@@ -79,7 +79,15 @@ fn live_weak_value_tracks_relocated_referent() {
     let moved = Heap::move_live_objects(&mut state, &mut live);
     let weak_index = Heap::find(&state, weak).unwrap_or(usize::MAX);
     let referent_index = Heap::find(&state, referent).unwrap_or(usize::MAX);
-    Heap::finish_collection(&mut state, &[], &moved, &live, true);
+    let finish = Heap::finish_collection(
+        &mut state,
+        &[],
+        &moved,
+        &live,
+        true,
+        crate::heap::PageRange::decommit_group,
+    );
+    assert!(finish.decommit_result.is_ok());
 
     let expected = Word::pointer(
         state.objects[referent_index].words.as_ptr().addr(),

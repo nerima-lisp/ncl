@@ -212,12 +212,7 @@ fn copy_pprint_dispatch_rejects_bad_arity_and_non_tables() {
 
 #[test]
 fn printer_registration_propagates_heap_capacity_failure() {
-    const OBJECT_HEADER_WORDS: usize = 1;
-    const COPY_NAME_WORDS: usize = "COPY-PPRINT-DISPATCH".len() + 1 + OBJECT_HEADER_WORDS;
-    const EMPTY_STRING_WORDS: usize = 1 + OBJECT_HEADER_WORDS;
-    const RESERVED_WORDS: usize = COPY_NAME_WORDS;
-    const RELEASED_EMPTY_ROOTS: usize = RESERVED_WORDS / EMPTY_STRING_WORDS;
-    const EMPTY_RESERVE_ROOTS: usize = RELEASED_EMPTY_ROOTS + 1;
+    const PAGE_WORDS: usize = 32 * 1024 / std::mem::size_of::<Word>();
 
     let runtime = runtime_with_dynamic_space_size(16 * 1024 * 1024).unwrap();
     let mut ctx = ThreadContext::new();
@@ -237,15 +232,9 @@ fn printer_registration_propagates_heap_capacity_failure() {
     );
 
     let mut roots = vec![common_lisp, copy_symbol];
-    roots.resize(1_024, Word::NIL);
+    roots.resize(8_192, Word::NIL);
     let result = ncl_object::with_rooted_slice(&mut ctx, &roots, |ctx, roots| {
-        register_printer_with_reserved_heap(
-            ctx,
-            &runtime,
-            roots,
-            RELEASED_EMPTY_ROOTS,
-            EMPTY_RESERVE_ROOTS,
-        )
+        register_printer_with_reserved_heap(ctx, &runtime, roots, PAGE_WORDS)
     });
     assert!(
         result.is_ok(),
@@ -257,13 +246,8 @@ fn register_printer_with_reserved_heap(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     roots: &mut [Word],
-    released_empty_roots: usize,
-    empty_reserve_roots: usize,
+    page_words: usize,
 ) -> Result<(), ObjectError> {
-    for root in roots.iter_mut().skip(2).take(empty_reserve_roots) {
-        *root = make_string(ctx, runtime, &[])?;
-    }
-
     let Some(common_lisp) = roots.first().copied() else {
         return Err(ObjectError::Layout);
     };
@@ -284,7 +268,22 @@ fn register_printer_with_reserved_heap(
     assert_eq!(second_symbol, copy_symbol);
     ctx.collect(true)?;
 
-    let mut next_root = 2 + empty_reserve_roots;
+    let mut next_root = 2;
+    loop {
+        match ncl_object::allocate(ctx, runtime, 0x7f, page_words - 1) {
+            Ok(object) => {
+                let Some(root) = roots.get_mut(next_root) else {
+                    return Err(ObjectError::Layout);
+                };
+                *root = object;
+                next_root += 1;
+            }
+            Err(error) => {
+                assert_capacity_exceeded(error, "heap page fill");
+                break;
+            }
+        }
+    }
     for words in [65_536, 4_096, 256, 16, 1] {
         loop {
             let value = vec!['x'; words - 1];
@@ -304,9 +303,10 @@ fn register_printer_with_reserved_heap(
         }
     }
 
-    for root in roots.iter_mut().skip(2).take(released_empty_roots) {
-        *root = Word::NIL;
-    }
+    let Some(reserve_root) = roots.get_mut(2) else {
+        return Err(ObjectError::Layout);
+    };
+    *reserve_root = Word::NIL;
     ctx.collect(true)?;
 
     let lambda_list_probe = make_string(ctx, runtime, &[])?;
@@ -317,7 +317,6 @@ fn register_printer_with_reserved_heap(
     *probe_root = lambda_list_probe;
     ctx.collect(true)?;
 
-    // The probe leaves 20 words, below one 22-word registration name string.
     let registration_error = ncl_printer::register(ctx, runtime).unwrap_err();
     assert_capacity_exceeded(registration_error, "printer registration");
 

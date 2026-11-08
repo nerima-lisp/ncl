@@ -21,8 +21,13 @@ fn call_package_builtin(
     runtime.call_builtin(ctx, function, args)
 }
 
-fn register_with_released_cells(setup: Setup, released_cells: usize) -> Result<(), ObjectError> {
-    let runtime = Runtime::new()?;
+fn register_with_released_pages(setup: Setup, released_pages: usize) -> Result<(), ObjectError> {
+    const PAGE_WORDS: usize = 32 * 1024 / std::mem::size_of::<Word>();
+    let default_runtime = Runtime::new()?;
+    let mut config = default_runtime.gc_config();
+    config.dynamic_space_size = 16 * 1024 * 1024;
+    drop(default_runtime);
+    let runtime = Runtime::with_config(config)?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     ncl_stdlib::register_all(&mut ctx, &runtime)?;
@@ -48,15 +53,19 @@ fn register_with_released_cells(setup: Setup, released_cells: usize) -> Result<(
         }
     }
 
-    let roots = vec![Word::NIL; 1_024];
+    let roots = vec![Word::NIL; config.dynamic_space_size / (32 * 1024) + PAGE_WORDS];
     with_rooted_slice(&mut ctx, &roots, |ctx, roots| {
         let mut next_root = 0;
-        for words in [65_536, 4_096, 256, 16, 1] {
+        let mut page_roots = 0;
+        for words in [PAGE_WORDS - 1, 1] {
             loop {
                 match ncl_object::allocate(ctx, &runtime, 0x7f, words) {
                     Ok(value) => {
                         roots[next_root] = value;
                         next_root += 1;
+                        if words == PAGE_WORDS - 1 {
+                            page_roots += 1;
+                        }
                     }
                     Err(ObjectError::Storage(ncl_sys::StorageCondition::CapacityExceeded)) => {
                         break;
@@ -66,7 +75,7 @@ fn register_with_released_cells(setup: Setup, released_cells: usize) -> Result<(
             }
         }
 
-        for root in &mut roots[next_root - released_cells..next_root] {
+        for root in &mut roots[page_roots - released_pages..page_roots] {
             *root = Word::NIL;
         }
         ctx.collect(true)?;
@@ -78,8 +87,8 @@ fn register_with_released_cells(setup: Setup, released_cells: usize) -> Result<(
 fn upcase_interning_propagates_capacity_errors() {
     let mut saw_capacity_error = false;
     let mut succeeded = false;
-    for released_cells in 0..=32 {
-        match register_with_released_cells(Setup::MissingUpcase, released_cells) {
+    for released_pages in 0..=32 {
+        match register_with_released_pages(Setup::MissingUpcase, released_pages) {
             Err(ObjectError::Storage(ncl_sys::StorageCondition::CapacityExceeded)) => {
                 saw_capacity_error = true;
             }
@@ -101,8 +110,8 @@ fn upcase_interning_propagates_capacity_errors() {
 fn keyword_package_creation_propagates_capacity_errors() {
     let mut saw_capacity_error = false;
     let mut succeeded = false;
-    for released_cells in 0..=32 {
-        match register_with_released_cells(Setup::MissingKeywordPackage, released_cells) {
+    for released_pages in 0..=32 {
+        match register_with_released_pages(Setup::MissingKeywordPackage, released_pages) {
             Err(ObjectError::Storage(ncl_sys::StorageCondition::CapacityExceeded)) => {
                 saw_capacity_error = true;
             }

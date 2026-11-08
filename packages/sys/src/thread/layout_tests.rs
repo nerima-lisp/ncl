@@ -7,6 +7,14 @@ fn layout_matches_c_struct_offsets() {
     assert_eq!(layout.tlab_bump, std::mem::offset_of!(Thread, tlab_bump));
     assert_eq!(layout.tlab_limit, std::mem::offset_of!(Thread, tlab_limit));
     assert_eq!(
+        layout.cons_tlab_bump,
+        std::mem::offset_of!(Thread, cons_tlab_bump)
+    );
+    assert_eq!(
+        layout.cons_tlab_limit,
+        std::mem::offset_of!(Thread, cons_tlab_limit)
+    );
+    assert_eq!(
         layout.safepoint_request,
         std::mem::offset_of!(Thread, safepoint_request)
     );
@@ -38,6 +46,14 @@ fn machine_visible_fields_are_aligned_single_words() {
         (layout.tlab_bump, std::mem::size_of_val(&thread.tlab_bump)),
         (layout.tlab_limit, std::mem::size_of_val(&thread.tlab_limit)),
         (
+            layout.cons_tlab_bump,
+            std::mem::size_of_val(&thread.cons_tlab_bump),
+        ),
+        (
+            layout.cons_tlab_limit,
+            std::mem::size_of_val(&thread.cons_tlab_limit),
+        ),
+        (
             layout.safepoint_request,
             std::mem::size_of_val(&thread.safepoint_request),
         ),
@@ -60,4 +76,22 @@ fn machine_visible_fields_are_aligned_single_words() {
         std::mem::size_of::<[Word; MULTIPLE_VALUE_AREA_WORDS]>(),
         MULTIPLE_VALUE_AREA_WORDS * 8
     );
+}
+
+#[test]
+fn setting_cons_tlab_preserves_header_tlab() {
+    for (bump, limit) in [(0, 0), (8, 64), (64, 64)] {
+        let mut thread = Thread::new();
+        crate::set_tlab(&mut thread, 12, 48);
+        thread.cons_tlab_start = Some(std::ptr::NonNull::dangling());
+        thread.cons_tlab_page = Some(1);
+        crate::set_cons_tlab(&mut thread, bump, limit);
+        assert_eq!(
+            (thread.cons_tlab_bump, thread.cons_tlab_limit),
+            (bump, limit)
+        );
+        assert_eq!((thread.tlab_bump, thread.tlab_limit), (12, 48));
+        assert!(thread.cons_tlab_start.is_none());
+        assert!(thread.cons_tlab_page.is_none());
+    }
 }

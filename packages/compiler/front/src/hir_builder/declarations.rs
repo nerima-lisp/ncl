@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
+use ncl_hir::binding::ScopeHandle;
 use ncl_hir::form::{HirDeclaration, HirQuality, OptimizationSetting, ScopeMetadata};
-use ncl_hir::{OptimizationQuality, ScopeId, SymbolId};
+use ncl_hir::{OptimizationQuality, SymbolId};
 
 use super::HirBuildError;
 use super::context::BuildContext;
@@ -10,7 +11,7 @@ use crate::declaration::{Declaration, Quality};
 impl BuildContext<'_> {
     pub(super) fn attach_declarations(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         declarations: &[Declaration],
     ) -> Result<(), HirBuildError> {
         let mut hir_declarations = Vec::with_capacity(declarations.len());
@@ -75,16 +76,13 @@ impl BuildContext<'_> {
             hir_declarations.push(hir_declaration);
         }
 
-        self.form.set_scope_metadata(
+        self.form.set_scope_metadata_issued(
             scope,
             ScopeMetadata {
                 declarations: hir_declarations,
                 policy,
             },
         )?;
-        if scope == self.form.root_scope() {
-            self.form.set_policy(policy);
-        }
         if let Some(current) = self.policies.last_mut() {
             *current = policy;
         }
@@ -155,18 +153,24 @@ impl BuildContext<'_> {
 
     pub(super) fn lower_declared_sequence(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         declarations: &[Declaration],
         body: &[crate::ast::Expr],
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
-        let body_scope = self.form.bindings_mut().push_scope(scope)?;
+        let body_scope = self.push_scope(scope)?;
         self.push_scope_maps();
-        self.attach_declarations(body_scope, declarations)?;
+        self.attach_declarations(&body_scope, declarations)?;
         let forms = body
             .iter()
-            .map(|form| self.lower_expr(form, body_scope))
+            .map(|form| self.lower_expr(form, &body_scope))
             .collect::<Result<Vec<_>, _>>()?;
         self.pop_scope_maps();
-        self.node(scope, ncl_hir::NodeKind::Sequence { body_scope, forms })
+        self.node(
+            scope,
+            ncl_hir::NodeKind::Sequence {
+                body_scope: body_scope.id(),
+                forms,
+            },
+        )
     }
 }

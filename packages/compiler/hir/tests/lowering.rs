@@ -66,7 +66,7 @@ fn check_type_lowers_a_dominating_producer_and_runtime_failure_path() -> Result<
     let form = builder.finish()?;
     let symbols = SymbolTable::new(compilation_unit);
     // HIR's SSA contract requires dominance, not same-block placement (docs/src/design/hir.md).
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     assert!(lowered.entry.blocks.iter().any(|block| {
         block.ops.iter().any(|operation| {
             matches!(
@@ -152,7 +152,7 @@ fn cached_preheader_condition_lowers_in_a_reachable_cfg_block() -> Result<(), Bo
 
     let form = builder.finish()?;
     let symbols = SymbolTable::new(compilation_unit);
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     assert!(
         lowered
             .entry
@@ -361,7 +361,7 @@ fn cached_preheader_value_is_rejected_in_unreachable_check_block() -> Result<(),
     let symbols = SymbolTable::new(compilation_unit);
     assert!(form.verify(&symbols).is_ok());
     assert!(matches!(
-        ncl_hir::lower::lower(&form, &symbols),
+        ncl_hir::lower::lower(&form.verify(&symbols)?),
         Err(ncl_hir::lower::LowerError::NodeValueNotAvailableInBlock {
             node: actual_node,
             use_block: Some(actual_block),
@@ -394,8 +394,8 @@ fn specialized_general_array_lowers_with_general_element_storage() -> Result<(),
     let form = builder.finish()?;
     let symbols = SymbolTable::new(compilation_unit);
     // CLHS 15.1.2 defines general arrays as accepting any object; `T` needs general element storage.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/15_ab.htm
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    // CLHS HyperSpec Body/15_ab
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     assert!(lowered.entry.constants.iter().any(|constant| matches!(
         constant,
         ncl_ir::Constant::Structure {
@@ -435,8 +435,8 @@ fn lambda_without_signature_metadata_lowers_zero_required_parameters() -> Result
     let form = builder.finish()?;
     let symbols = SymbolTable::new(compilation_unit);
     // CLHS 3.4 defines the lambda list; `()` has zero required Lisp parameters. NCL passes `argc` separately.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_d.htm
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    // CLHS HyperSpec Body/03_d
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     let [nested] = lowered.nested.as_slice() else {
         return Err("expected one nested lambda function".into());
     };

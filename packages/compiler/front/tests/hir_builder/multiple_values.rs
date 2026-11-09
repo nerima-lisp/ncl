@@ -32,7 +32,7 @@ fn multiple_value_call_passes_each_returned_value_to_its_function() -> TestResul
     let (lowered, _) = lower_both_and_verify(&builder, &form, &expr)?;
 
     // CLHS MULTIPLE-VALUE-CALL passes every value from each form to its function.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_multip.htm
+    // CLHS HyperSpec Body/s_multip
     let produced_values = lowered
         .entry
         .blocks
@@ -111,7 +111,7 @@ fn zero_values_use_nil_as_the_primary_value() -> TestResult<()> {
     let (lowered, _) = lower_both_and_verify(&builder, &form, &expr)?;
 
     // CLHS specifies that an unrequested zero-value result supplies NIL to the caller.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_ag.htm
+    // CLHS HyperSpec Body/03_ag
     assert!(lowered.entry.constants.contains(&Constant::Nil));
     assert!(lowered.entry.blocks.iter().any(|block| {
         block.ops.iter().any(|operation| {

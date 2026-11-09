@@ -33,7 +33,7 @@ pub use control::{
 pub use form::{
     FormError, HirDeclaration, HirForm, HirFormBuilder, HirQuality, LambdaAux, LambdaKey,
     LambdaOptional, LambdaSignature, LambdaSignatureKey, OptimizationSetting, ScopeMetadata,
-    TypeSpecConstantArena,
+    TypeSpecConstantArena, Verified,
 };
 pub use ids::{
     ArenaIndex, BindingId, BlockId, CleanupId, CompilationUnitId, FormId, IdError, NodeId,

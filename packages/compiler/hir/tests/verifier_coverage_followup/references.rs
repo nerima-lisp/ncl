@@ -17,13 +17,13 @@ fn lexical_references_reject_bindings_hidden_in_sibling_scopes() -> Result<(), B
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["VARIABLE"])?),
         Err(VerifyError::InvisibleVariable {
-            node: reference,
-            binding,
-        })
-    );
+            node: actual_node,
+            binding: actual_binding,
+        }) if actual_node == reference && actual_binding == binding
+    ));
     Ok(())
 }
 
@@ -45,10 +45,10 @@ fn calls_reject_arguments_outside_the_call_scope() -> Result<(), Box<dyn Error>>
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["FUNCTION"])?),
-        Err(VerifyError::InvalidScope(child_scope))
-    );
+        Err(VerifyError::InvalidScope(actual)) if actual == child_scope
+    ));
     Ok(())
 }
 
@@ -77,13 +77,13 @@ fn local_function_references_must_be_visible_at_their_use_site() -> Result<(), B
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["LOCAL-FUNCTION"])?),
         Err(VerifyError::InvisibleFunction {
-            node: reference,
-            binding: definition.binding,
-        })
-    );
+            node: actual_node,
+            binding: actual_binding,
+        }) if actual_node == reference && actual_binding == definition.binding
+    ));
     Ok(())
 }
 
@@ -98,10 +98,10 @@ fn semantic_node_references_reject_missing_symbols_nodes_blocks_scopes_and_value
         NodeKind::Literal(Literal::Symbol(missing_symbol)),
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidSymbol(missing_symbol))
-    );
+        Err(VerifyError::InvalidSymbol(actual)) if actual == missing_symbol
+    ));
 
     let form = FormId::new(CompilationUnitId::new(84), 1);
     let mut builder = form_builder(form)?;
@@ -116,10 +116,10 @@ fn semantic_node_references_reject_missing_symbols_nodes_blocks_scopes_and_value
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["FUNCTION"])?),
-        Err(VerifyError::InvalidNode(missing_node))
-    );
+        Err(VerifyError::InvalidNode(actual)) if actual == missing_node
+    ));
 
     let form = FormId::new(CompilationUnitId::new(84), 2);
     let mut builder = form_builder(form)?;
@@ -131,10 +131,10 @@ fn semantic_node_references_reject_missing_symbols_nodes_blocks_scopes_and_value
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidBlock(missing_block))
-    );
+        Err(VerifyError::InvalidBlock(actual)) if actual == missing_block
+    ));
 
     let form = FormId::new(CompilationUnitId::new(84), 3);
     let mut builder = form_builder(form)?;
@@ -149,10 +149,10 @@ fn semantic_node_references_reject_missing_symbols_nodes_blocks_scopes_and_value
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidScope(body_scope))
-    );
+        Err(VerifyError::InvalidScope(actual)) if actual == body_scope
+    ));
 
     let form = FormId::new(CompilationUnitId::new(84), 4);
     let mut builder = form_builder(form)?;
@@ -170,10 +170,10 @@ fn semantic_node_references_reject_missing_symbols_nodes_blocks_scopes_and_value
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidValue(missing_value))
-    );
+        Err(VerifyError::InvalidValue(actual)) if actual == missing_value
+    ));
     Ok(())
 }
 
@@ -245,7 +245,7 @@ fn semantic_reference_nodes_accept_visible_bindings_and_same_scope_operands()
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(
         hir.verify(&symbol_table(
             form,
             &[
@@ -256,8 +256,8 @@ fn semantic_reference_nodes_accept_visible_bindings_and_same_scope_operands()
                 "INTRINSIC",
                 "LOCAL-FUNCTION",
             ],
-        )?),
-        Ok(())
+        )?)
+        .is_ok()
     );
     Ok(())
 }
@@ -288,12 +288,17 @@ fn add_variable_references(
             target: VariableTarget::Global(global_name),
         },
     )?;
-    builder.alloc_node(
+    let assignment = builder.alloc_node(
         scope,
         NodeKind::Assignment {
             target: VariableTarget::Lexical(variable),
             value,
         },
+    )?;
+    builder.bindings_mut().record_use(
+        variable,
+        assignment,
+        ncl_hir::binding::BindingUseKind::Write,
     )?;
     Ok(())
 }

@@ -1,11 +1,19 @@
 //! Lexical variable and local-function identity with explicit scope visibility.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
+use std::sync::Arc;
 
-use crate::arena::Arena;
+use crate::arena::{Arena, validated_index_to_usize};
 use crate::ids::{BindingId, FormId, IdError, NodeId, SymbolId};
+
+#[path = "binding/issued.rs"]
+mod issued;
+pub use issued::{
+    BindingHandle, IssuedLocalFunctionBinding, IssuedLocalFunctionGroup, ScopeHandle,
+};
+use issued::{ScopeFrame, ScopeLocation};
 
 /// Storage for bindings in one top-level form.
 pub type BindingArena = Arena<Binding, BindingId>;
@@ -167,14 +175,6 @@ impl From<IdError> for BindingError {
     }
 }
 
-#[derive(Clone, Debug)]
-struct ScopeFrame {
-    id: ScopeId,
-    parent: Option<ScopeId>,
-    variables: HashMap<SymbolId, BindingId>,
-    functions: HashMap<SymbolId, BindingId>,
-}
-
 /// A form-local lexical environment and binding table.
 #[derive(Debug)]
 pub struct BindingEnvironment {
@@ -182,24 +182,15 @@ pub struct BindingEnvironment {
     bindings: BindingArena,
     scopes: Vec<ScopeFrame>,
     root: ScopeId,
+    handle_owner: Arc<()>,
+    node_owner: Arc<()>,
 }
 
 impl BindingEnvironment {
     /// Creates an environment with one empty root scope.
     #[must_use]
     pub fn new(form: FormId) -> Self {
-        let root = ScopeId { form, index: 0 };
-        Self {
-            form,
-            bindings: BindingArena::new(form),
-            scopes: vec![ScopeFrame {
-                id: root,
-                parent: None,
-                variables: HashMap::new(),
-                functions: HashMap::new(),
-            }],
-            root,
-        }
+        Self::new_with_node_owner(form, Arc::new(()))
     }
 
     /// Returns the scope used to resolve top-level lexical bindings.
@@ -208,99 +199,96 @@ impl BindingEnvironment {
         self.root
     }
 
-    /// Returns the parent scope, or `None` for the root scope.
+    /// Returns a scope's parent, rejecting a scope outside this environment.
     ///
     /// # Errors
     ///
-    /// Returns `BindingError::UnknownScope` when `scope` is outside this environment.
+    /// Returns `BindingError::UnknownScope` when the scope is foreign or invalid.
     pub fn scope_parent(&self, scope: ScopeId) -> Result<Option<ScopeId>, BindingError> {
-        Ok(self.scope_frame(scope)?.parent)
+        let scope = self.scope_frame(scope)?;
+        Ok(self
+            .scope_frame_issued(scope)
+            .parent
+            .map(|parent| parent.id))
     }
 
-    /// Creates a child scope under `parent`.
-    ///
-    /// # Errors
-    ///
-    /// Returns `BindingError::UnknownScope` when `parent` is invalid, or
-    /// `BindingError::Id` if the scope index cannot fit in `u32`.
-    pub fn push_scope(&mut self, parent: ScopeId) -> Result<ScopeId, BindingError> {
-        self.scope_frame(parent)?;
-        let index = u32::try_from(self.scopes.len()).map_err(|_| IdError::IndexOverflow {
-            index: self.scopes.len(),
-        })?;
-        let id = ScopeId {
-            form: self.form,
-            index,
+    pub(crate) fn scope_parent_by_validated_id(&self, scope: ScopeId) -> Option<ScopeId> {
+        let location = ScopeLocation {
+            id: scope,
+            slot: validated_index_to_usize(scope.index),
         };
-        self.scopes.push(ScopeFrame {
-            id,
-            parent: Some(parent),
-            variables: HashMap::new(),
-            functions: HashMap::new(),
-        });
-        Ok(id)
+        self.scope_frame_issued(location)
+            .parent
+            .map(|parent| parent.id)
     }
 
-    /// Adds a lexical variable binding to `scope`.
+    /// Creates a child scope; rejects an invalid parent or exhausted scope index.
     ///
     /// # Errors
     ///
-    /// Returns an error for an invalid scope, duplicate name, or exhausted
-    /// binding identity space.
+    /// Returns `UnknownScope` for an invalid parent or `Id` when the scope index is exhausted.
+    pub fn push_scope(&mut self, parent: ScopeId) -> Result<ScopeId, BindingError> {
+        let parent = self.scope_frame(parent)?;
+        self.push_scope_validated(parent).map(|scope| scope.id)
+    }
+
+    /// Adds a lexical variable; rejects an invalid scope, duplicate name, or exhausted ID space.
+    ///
+    /// # Errors
+    ///
+    /// Returns `UnknownScope`, `DuplicateName`, or `Id` when scope, name, or ID validation fails.
     pub fn bind_variable(
         &mut self,
         scope: ScopeId,
         symbol: SymbolId,
     ) -> Result<BindingId, BindingError> {
-        self.insert(
+        let scope = self.scope_frame(scope)?;
+        self.insert_issued(
             scope,
             symbol,
             BindingKind::LexicalVariable,
             BindingNamespace::Variable,
         )
+        .map(|binding| binding.id)
     }
 
-    /// Adds a local function binding to `scope`.
+    /// Adds a local function; rejects an invalid scope, duplicate name, or exhausted ID space.
     ///
     /// # Errors
     ///
-    /// Returns an error for an invalid scope, duplicate name, or exhausted
-    /// binding identity space.
+    /// Returns `UnknownScope`, `DuplicateName`, or `Id` when scope, name, or ID validation fails.
     pub fn bind_function(
         &mut self,
         scope: ScopeId,
         symbol: SymbolId,
     ) -> Result<BindingId, BindingError> {
-        self.insert(
+        let scope = self.scope_frame(scope)?;
+        self.insert_issued(
             scope,
             symbol,
             BindingKind::LocalFunction,
             BindingNamespace::Function,
         )
+        .map(|binding| binding.id)
     }
 
-    /// Creates a FLET or LABELS group with the specified visibility rules.
-    ///
-    /// FLET definition bodies resolve in the outer scope. LABELS definitions
-    /// resolve in the group's body scope, so they can refer to themselves and
-    /// to each other.
+    /// Creates a FLET or LABELS group; duplicate names are rejected before mutation.
     ///
     /// # Errors
     ///
-    /// Returns an error for an invalid parent, duplicate name, or exhausted ID
-    /// space. Duplicate names are checked before the environment is changed.
+    /// Returns `UnknownScope`, `DuplicateName`, or `Id` when scope, name, or ID validation fails.
     pub fn bind_local_functions(
         &mut self,
         parent: ScopeId,
         kind: LocalFunctionKind,
         names: &[SymbolId],
     ) -> Result<LocalFunctionGroup, BindingError> {
-        self.scope_frame(parent)?;
+        let parent = self.scope_frame(parent)?;
         let mut seen = HashSet::with_capacity(names.len());
         for symbol in names {
             if !seen.insert(*symbol) {
                 return Err(BindingError::DuplicateName {
-                    scope: parent,
+                    scope: parent.id,
                     symbol: *symbol,
                     namespace: BindingNamespace::Function,
                 });
@@ -309,31 +297,36 @@ impl BindingEnvironment {
         check_append_capacity(self.scopes.len(), 1)?;
         check_append_capacity(self.bindings.len(), names.len())?;
 
-        let body_scope = self.push_scope(parent)?;
+        let body_scope = self.push_scope_validated(parent)?;
         let mut definitions = Vec::with_capacity(names.len());
         for symbol in names {
-            let binding = self.bind_function(body_scope, *symbol)?;
+            let binding = self.insert_issued(
+                body_scope,
+                *symbol,
+                BindingKind::LocalFunction,
+                BindingNamespace::Function,
+            )?;
             let definition_scope = match kind {
                 LocalFunctionKind::Flet => parent,
                 LocalFunctionKind::Labels => body_scope,
             };
             definitions.push(LocalFunctionBinding {
                 symbol: *symbol,
-                binding,
-                definition_scope,
+                binding: binding.id,
+                definition_scope: definition_scope.id,
             });
         }
         Ok(LocalFunctionGroup {
-            body_scope,
+            body_scope: body_scope.id,
             definitions,
         })
     }
 
-    /// Resolves the nearest lexical variable binding for `symbol`.
+    /// Resolves the nearest lexical variable; rejects a scope outside this environment.
     ///
     /// # Errors
     ///
-    /// Returns `BindingError::UnknownScope` for a scope outside this environment.
+    /// Returns `BindingError::UnknownScope` when `scope` is foreign or invalid.
     pub fn resolve_variable(
         &self,
         scope: ScopeId,
@@ -342,11 +335,11 @@ impl BindingEnvironment {
         self.resolve(scope, symbol, BindingNamespace::Variable)
     }
 
-    /// Resolves the nearest local function binding for `symbol`.
+    /// Resolves the nearest local function; rejects a scope outside this environment.
     ///
     /// # Errors
     ///
-    /// Returns `BindingError::UnknownScope` for a scope outside this environment.
+    /// Returns `BindingError::UnknownScope` when `scope` is foreign or invalid.
     pub fn resolve_function(
         &self,
         scope: ScopeId,
@@ -361,17 +354,21 @@ impl BindingEnvironment {
         self.bindings.get(id)
     }
 
+    pub(crate) fn binding_by_validated_id(&self, id: BindingId) -> &Binding {
+        self.bindings
+            .get_by_validated_slot(validated_index_to_usize(id.index()))
+    }
+
     /// Iterates over bindings in allocation order.
     pub fn iter(&self) -> impl Iterator<Item = &Binding> {
         self.bindings.iter().map(|(_, binding)| binding)
     }
 
-    /// Records a read or write node on a binding.
+    /// Records a read or write; rejects an invalid binding or foreign node.
     ///
     /// # Errors
     ///
-    /// Returns `BindingError::UnknownBinding` for an invalid binding, or
-    /// `BindingError::ForeignUse` when `node` belongs to another form.
+    /// Returns `UnknownBinding` or `ForeignUse` when the binding is invalid or the node is foreign.
     pub fn record_use(
         &mut self,
         id: BindingId,
@@ -390,87 +387,6 @@ impl BindingEnvironment {
             BindingUseKind::Write => binding.writes.push(node),
         }
         Ok(())
-    }
-
-    fn insert(
-        &mut self,
-        scope: ScopeId,
-        symbol: SymbolId,
-        kind: BindingKind,
-        namespace: BindingNamespace,
-    ) -> Result<BindingId, BindingError> {
-        let frame = self.scope_frame(scope)?;
-        let exists = match namespace {
-            BindingNamespace::Variable => frame.variables.contains_key(&symbol),
-            BindingNamespace::Function => frame.functions.contains_key(&symbol),
-        };
-        if exists {
-            return Err(BindingError::DuplicateName {
-                scope,
-                symbol,
-                namespace,
-            });
-        }
-        check_append_capacity(self.bindings.len(), 1)?;
-        let id = BindingId::try_from_index(self.form, self.bindings.len())?;
-        let allocated = self.bindings.allocate(Binding {
-            id,
-            symbol,
-            kind,
-            scope,
-            reads: Vec::new(),
-            writes: Vec::new(),
-        })?;
-        let frame = self.scope_frame_mut(scope)?;
-        match namespace {
-            BindingNamespace::Variable => frame.variables.insert(symbol, allocated),
-            BindingNamespace::Function => frame.functions.insert(symbol, allocated),
-        };
-        Ok(allocated)
-    }
-
-    fn resolve(
-        &self,
-        mut scope: ScopeId,
-        symbol: SymbolId,
-        namespace: BindingNamespace,
-    ) -> Result<Option<BindingId>, BindingError> {
-        loop {
-            let frame = self.scope_frame(scope)?;
-            let binding = match namespace {
-                BindingNamespace::Variable => frame.variables.get(&symbol),
-                BindingNamespace::Function => frame.functions.get(&symbol),
-            };
-            if let Some(binding) = binding {
-                return Ok(Some(*binding));
-            }
-            let Some(parent) = frame.parent else {
-                return Ok(None);
-            };
-            scope = parent;
-        }
-    }
-
-    fn scope_frame(&self, scope: ScopeId) -> Result<&ScopeFrame, BindingError> {
-        if scope.form != self.form {
-            return Err(BindingError::UnknownScope(scope));
-        }
-        let index = usize::try_from(scope.index).map_err(|_| BindingError::UnknownScope(scope))?;
-        self.scopes
-            .get(index)
-            .filter(|frame| frame.id == scope)
-            .ok_or(BindingError::UnknownScope(scope))
-    }
-
-    fn scope_frame_mut(&mut self, scope: ScopeId) -> Result<&mut ScopeFrame, BindingError> {
-        if scope.form != self.form {
-            return Err(BindingError::UnknownScope(scope));
-        }
-        let index = usize::try_from(scope.index).map_err(|_| BindingError::UnknownScope(scope))?;
-        self.scopes
-            .get_mut(index)
-            .filter(|frame| frame.id == scope)
-            .ok_or(BindingError::UnknownScope(scope))
     }
 }
 

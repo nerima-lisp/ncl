@@ -120,7 +120,8 @@ fn positive_safety_type_assertion_emits_checked_mir() -> TestResult<()> {
         .ok_or_else(|| std::io::Error::other("positive safety policy is missing"))?;
     assert_eq!(policy.policy.safety().value(), 3);
 
-    let hir = ncl_hir::lower::lower(&form, builder.symbols())?;
+    let verified = form.verify(builder.symbols())?;
+    let hir = ncl_hir::lower::lower(&verified)?;
     verify_ir(&hir.entry, "verify checked HIR MIR")?;
     assert!(hir.entry.blocks.iter().any(|block| {
         block.ops.iter().any(|op| {
@@ -179,7 +180,7 @@ fn positive_safety_type_assertion_emits_checked_mir() -> TestResult<()> {
 fn local_declarations_preserve_binding_policy_and_unknown_arguments() -> TestResult<()> {
     // CLHS 3.8 defines these declaration specifiers and permits implementations to
     // ignore declaration names they do not recognize.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_h.htm
+    // CLHS HyperSpec Body/03_h
     let (id, mut builder, mut fixture) = context(45);
     let special_name = fixture.user("*DYNAMIC*");
     let special_head = fixture.cl("SPECIAL");

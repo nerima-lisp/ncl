@@ -3,6 +3,7 @@
 mod availability;
 mod checks;
 mod control;
+mod emit;
 mod exits;
 mod expr;
 mod handlers;
@@ -16,15 +17,12 @@ use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
-use ncl_ir::{
-    Function, FunctionBuilder, FunctionId, HandlerRegion, HandlerRegionId, Param, Terminator, Ty,
-    ValueId,
-};
+use ncl_ir::{Function, FunctionId, HandlerRegion, HandlerRegionId, Param, Ty, ValueId};
 
-use crate::form::HirForm;
-use crate::ids::{BlockId, NodeId, TypeSpecConstId};
-use crate::symbols::SymbolTable;
-use crate::verify::VerifyError;
+use crate::form::{HirForm, Verified};
+use crate::ids::{BlockId, NodeId};
+
+use self::emit::{EmitBlock, MirEmitter};
 
 /// The functions produced by lowering one HIR form.
 #[derive(Clone, Debug)]
@@ -39,23 +37,42 @@ pub struct Lowered {
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum LowerError {
-    /// The HIR form failed its structural verifier.
-    InvalidHir(VerifyError),
     /// The form contains no expression roots.
     EmptyForm,
-    /// A referenced HIR node is absent from the form arena.
-    InvalidNode(NodeId),
-    /// A semantic node depends on itself while being lowered.
-    CyclicNode(NodeId),
-    /// A type assertion references a missing type-specifier constant.
-    InvalidTypeSpecConstant(TypeSpecConstId),
-    /// A specialized array carries an element type stored only by general arrays.
-    InvalidSpecializedArray(NodeId),
+    /// A lambda's fixed parameter count exceeds the current MIR argument index.
+    TooManyParameters {
+        /// The lambda or local-function group that owns the signature.
+        node: NodeId,
+        /// The number of required and optional parameters.
+        count: usize,
+    },
+    /// A closure's capture count exceeds the current MIR capture index.
+    TooManyCaptures {
+        /// The lambda or local-function group that owns the closure.
+        node: NodeId,
+        /// The number of captured bindings.
+        count: usize,
+    },
+    /// A form has more nested functions than MIR function identities can name.
+    TooManyFunctions {
+        /// The number of nested functions, including the one that exceeded the limit.
+        count: u64,
+    },
+    /// A call's argument count cannot be represented as the MIR argc fixnum.
+    ArgumentCountOverflow {
+        /// The number of arguments requested by the call.
+        count: usize,
+    },
+    /// A constant's index cannot be represented by MIR's constant table index.
+    ConstantTableIndexOverflow {
+        /// The zero-based index of the constant that exceeded the limit.
+        index: u64,
+    },
     /// A lexical value is used outside a lowered binding.
     MissingLexicalValue(crate::ids::BindingId),
     /// A local function is used outside its lowered definition group.
     MissingLocalFunction(crate::ids::BindingId),
-    /// A check refers to a HIR value with no lowering-side producer mapping.
+    /// A checked HIR value is unavailable in the current lowering state.
     UnmappedHirValue {
         /// The check node requesting the value.
         node: NodeId,
@@ -71,10 +88,6 @@ pub enum LowerError {
         /// The block that first lowered the node, if any.
         definition_block: Option<BlockId>,
     },
-    /// A TAGBODY has no matching verified control-flow graph.
-    MissingTagbodyFlow(NodeId),
-    /// A referenced symbol has no spelling in the symbol table.
-    InvalidSymbol(crate::ids::SymbolId),
     /// The requested node has no faithful representation in the current IR.
     Unrepresentable {
         /// The HIR node that cannot be represented.
@@ -82,10 +95,24 @@ pub enum LowerError {
         /// The unsupported semantic operation.
         operation: &'static str,
     },
-    /// A MIR builder operation rejected the constructed function.
-    Ir(String),
     /// The generated function failed the MIR verifier.
     InvalidMir(Vec<ncl_ir::VerifyError>),
+    /// The MIR builder rejected an operation after verified HIR selected its inputs.
+    MirBuilderFailure(MirBuilderOperation),
+}
+
+/// An operation rejected by the MIR builder during lowering.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum MirBuilderOperation {
+    /// Positioning a block failed.
+    Position,
+    /// Emitting an operation failed.
+    Push,
+    /// Terminating a block failed.
+    Terminate,
+    /// Emitting an operation returned a result count different from the requested count.
+    ResultArity,
 }
 
 impl Display for LowerError {
@@ -102,10 +129,11 @@ impl Error for LowerError {}
 ///
 /// Returns [`LowerError`] when the HIR is invalid, a node cannot be represented,
 /// or the generated MIR fails verification.
-pub fn lower(form: &HirForm, symbols: &SymbolTable) -> Result<Lowered, LowerError> {
-    form.verify(symbols).map_err(LowerError::InvalidHir)?;
+pub fn lower(verified: &Verified<'_>) -> Result<Lowered, LowerError> {
+    let verified = *verified;
+    let form = verified.form();
     let mut pool = FunctionPool::default();
-    let mut lowering = FunctionLowerer::new(form, symbols, &mut pool);
+    let mut lowering = FunctionLowerer::new(verified, &mut pool);
     let roots = form.roots();
     let Some((last, preceding)) = roots.split_last() else {
         return Err(LowerError::EmptyForm);
@@ -121,10 +149,10 @@ pub fn lower(form: &HirForm, symbols: &SymbolTable) -> Result<Lowered, LowerErro
         if !lowering.is_terminated() {
             lowering.terminate(ncl_ir::Terminator::Return {
                 values: vec![result],
-            })?;
+            });
         }
     }
-    let entry = lowering.finish();
+    let entry = lowering.finish()?;
     ncl_ir::verify(&entry).map_err(LowerError::InvalidMir)?;
     pool.functions.sort_by_key(|function| function.id);
     for function in &pool.functions {
@@ -147,30 +175,30 @@ impl FunctionPool {
         let id = self
             .next_id
             .checked_add(1)
-            .ok_or_else(|| LowerError::Ir("nested function identity overflow".to_owned()))?;
+            .ok_or_else(|| LowerError::TooManyFunctions {
+                count: u64::from(self.next_id) + 1,
+            })?;
         self.next_id = id;
         Ok(FunctionId(id))
     }
 }
 
 pub(super) struct FunctionLowerer<'a> {
+    pub(super) verified: Verified<'a>,
     pub(super) form: &'a HirForm,
-    pub(super) symbols: &'a SymbolTable,
     pub(super) pool: &'a mut FunctionPool,
-    pub(super) builder: FunctionBuilder,
-    pub(super) current_block: ncl_ir::BlockId,
+    pub(in crate::lower) emitter: MirEmitter,
+    pub(in crate::lower) current_block: EmitBlock,
     pub(super) created_blocks: Vec<ncl_ir::BlockId>,
-    pub(super) terminators: HashMap<ncl_ir::BlockId, Terminator>,
+    pub(super) block_successors: HashMap<ncl_ir::BlockId, Vec<ncl_ir::BlockId>>,
     pub(super) terminated_blocks: std::collections::HashSet<ncl_ir::BlockId>,
     pub(super) handler_regions: Vec<HandlerRegion>,
     pub(super) active_handlers: Vec<HandlerRegionId>,
-    pub(super) next_handler_id: u32,
     pub(super) values: HashMap<NodeId, ValueId>,
     pub(super) hir_block: Option<BlockId>,
     pub(super) node_blocks: HashMap<NodeId, BlockId>,
     pub(super) dominance_contexts: Vec<DominanceContext>,
     pub(super) external_values_available: bool,
-    pub(super) lowering_nodes: HashSet<NodeId>,
     pub(super) lexical_values: HashMap<crate::ids::BindingId, ValueId>,
     pub(super) lexical_cells: std::collections::HashSet<crate::ids::BindingId>,
     pub(super) local_functions: HashMap<crate::ids::BindingId, ValueId>,
@@ -179,53 +207,52 @@ pub(super) struct FunctionLowerer<'a> {
     pub(super) tag_targets: HashMap<crate::ids::BlockId, (ncl_ir::BlockId, usize)>,
     pub(super) cleanup_forms: HashMap<crate::ids::CleanupId, Vec<NodeId>>,
     pub(super) literal_objects: HashMap<u32, ncl_ir::ConstantIndex>,
-    pub(super) constant_count: usize,
+    pub(super) constant_count: u64,
     pub(super) branch_depth: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct BlockTarget {
-    pub(super) block: ncl_ir::BlockId,
+    pub(in crate::lower) block: EmitBlock,
     pub(super) active_depth: usize,
 }
 
 pub(super) struct DominanceContext {
     pub(super) entry: BlockId,
-    pub(super) parent_block: Option<BlockId>,
+    pub(super) parent_block: BlockId,
     pub(super) dominators: HashMap<BlockId, HashSet<BlockId>>,
 }
 
 impl<'a> FunctionLowerer<'a> {
-    fn new(form: &'a HirForm, symbols: &'a SymbolTable, pool: &'a mut FunctionPool) -> Self {
-        Self::for_function(form, symbols, pool, FunctionId(0), "toplevel", Vec::new())
+    fn new(verified: Verified<'a>, pool: &'a mut FunctionPool) -> Self {
+        Self::for_function(verified, pool, FunctionId(0), "toplevel", Vec::new())
     }
 
     pub(super) fn for_function(
-        form: &'a HirForm,
-        symbols: &'a SymbolTable,
+        verified: Verified<'a>,
         pool: &'a mut FunctionPool,
         id: FunctionId,
         name: impl Into<String>,
         params: Vec<Param>,
     ) -> Self {
+        let form = verified.form();
+        let (emitter, entry) = MirEmitter::new(id, name, params, vec![Ty::Word]);
         Self {
+            verified,
             form,
-            symbols,
             pool,
-            builder: FunctionBuilder::new(id, name, params, vec![Ty::Word]),
-            current_block: ncl_ir::BlockId(0),
-            created_blocks: vec![ncl_ir::BlockId(0)],
-            terminators: HashMap::new(),
+            emitter,
+            current_block: entry,
+            created_blocks: vec![entry.id()],
+            block_successors: HashMap::new(),
             terminated_blocks: std::collections::HashSet::new(),
             handler_regions: Vec::new(),
             active_handlers: Vec::new(),
-            next_handler_id: 0,
             values: HashMap::new(),
             hir_block: None,
             node_blocks: HashMap::new(),
             dominance_contexts: Vec::new(),
             external_values_available: false,
-            lowering_nodes: HashSet::new(),
             lexical_values: HashMap::new(),
             lexical_cells: std::collections::HashSet::new(),
             local_functions: HashMap::new(),
@@ -239,10 +266,10 @@ impl<'a> FunctionLowerer<'a> {
         }
     }
 
-    pub(super) fn finish(mut self) -> Function {
+    pub(super) fn finish(mut self) -> Result<Function, LowerError> {
         for region in self.handler_regions.drain(..) {
-            self.builder.add_handler_region(region);
+            self.emitter.add_handler_region(region);
         }
-        self.builder.finish()
+        self.emitter.finish().map_err(LowerError::MirBuilderFailure)
     }
 }

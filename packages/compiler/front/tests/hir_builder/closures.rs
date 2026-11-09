@@ -35,7 +35,7 @@ fn closure_calls_capture_and_read_the_outer_lexical_binding() -> TestResult<()> 
         });
 
     // CLHS lexical closures retain the binding visible when the lambda is evaluated.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_ad.htm
+    // CLHS HyperSpec Body/03_ad
     assert_eq!(captures, Some(1));
     assert!(lowered.nested.iter().any(|function| {
         function.blocks.iter().any(|block| {
@@ -86,8 +86,8 @@ fn closure_calls_capture_a_lexical_flet_function() -> TestResult<()> {
         .collect::<Vec<_>>();
 
     // CLHS FLET function bindings are lexical and remain visible in closures created in the body.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_flet_.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_ad.htm
+    // CLHS HyperSpec Body/s_flet_
+    // CLHS HyperSpec Body/03_ad
     let mut closure_capture_counts = closure_capture_counts;
     closure_capture_counts.sort_unstable();
     assert_eq!(closure_capture_counts, vec![0, 1]);

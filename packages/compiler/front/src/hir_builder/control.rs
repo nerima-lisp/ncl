@@ -1,4 +1,6 @@
-use ncl_hir::{CleanupId, ExitTarget, NodeKind, ScopeId, TagbodyTag, Terminator};
+use ncl_hir::binding::ScopeHandle;
+use ncl_hir::control::{IssuedBlock, IssuedExitTarget, IssuedFunction, IssuedTerminator};
+use ncl_hir::{CleanupId, ExitTarget, NodeKind, TagbodyTag};
 
 use crate::ast::{Expr, TagbodyItem};
 use crate::symbols::SymbolRef;
@@ -6,21 +8,27 @@ use crate::symbols::SymbolRef;
 use super::context::BuildContext;
 use super::{HirBuildError, UnsupportedHirForm};
 
+enum TagbodyStep<'a> {
+    Tag(IssuedBlock),
+    Form(&'a Expr),
+}
+
 impl BuildContext<'_> {
     pub(super) fn lower_block(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         name: &SymbolRef,
         body: &[Expr],
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
         let symbol = self.intern(name)?;
-        let block = self.node(
+        let block_handle = self.node_handle(
             scope,
             NodeKind::Block {
                 name: symbol,
                 body: Vec::new(),
             },
         )?;
+        let block = block_handle.id();
         self.push_scope_maps();
         self.add_block_target(symbol, block);
         let body = body
@@ -28,16 +36,14 @@ impl BuildContext<'_> {
             .map(|form| self.lower_expr(form, scope))
             .collect::<Result<Vec<_>, _>>()?;
         self.pop_scope_maps();
-        let Some(node) = self.form.nodes_mut().get_mut(block) else {
-            return Err(HirBuildError::Form(ncl_hir::FormError::InvalidNode(block)));
-        };
-        node.kind = NodeKind::Block { name: symbol, body };
+        self.form
+            .set_node_kind_issued(&block_handle, NodeKind::Block { name: symbol, body })?;
         Ok(block)
     }
 
     pub(super) fn lower_return_from(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         name: &SymbolRef,
         value: Option<&Expr>,
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
@@ -66,23 +72,101 @@ impl BuildContext<'_> {
 
     pub(super) fn lower_tagbody(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         items: &[TagbodyItem],
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
-        let tagbody = self.node(
+        let tagbody_handle = self.node_handle(
             scope,
             NodeKind::Tagbody {
                 tags: Vec::new(),
                 forms: Vec::new(),
             },
         )?;
-        let control = self.form.control_flow_mut();
-        control.begin_function(tagbody)?;
-        let entry = self.form.control_flow_mut().create_block(tagbody)?;
+        let tagbody = tagbody_handle.id();
+        let function = self
+            .form
+            .control_flow_mut()
+            .begin_function_issued(&tagbody_handle)?;
+        let entry_handle = self
+            .form
+            .control_flow_mut()
+            .create_block_issued(&function)?;
+        let entry = entry_handle.id();
+        self.issued_blocks.push(entry_handle.clone());
 
         self.push_scope_maps();
+        self.tagbody_owners.push(tagbody);
+        let (tags, steps) = self.register_tagbody_tags(tagbody, &entry_handle, &function, items)?;
+        let forms = self.lower_tagbody_forms(scope, entry_handle, entry, &steps)?;
+        let _ = self.tagbody_owners.pop();
+        self.pop_scope_maps();
+        self.form
+            .set_node_kind_issued(&tagbody_handle, NodeKind::Tagbody { tags, forms })?;
+        Ok(tagbody)
+    }
+
+    fn lower_tagbody_forms(
+        &mut self,
+        scope: &ScopeHandle,
+        entry_handle: IssuedBlock,
+        entry: ncl_hir::BlockId,
+        steps: &[TagbodyStep<'_>],
+    ) -> Result<Vec<ncl_hir::NodeId>, HirBuildError> {
+        let mut forms = Vec::new();
+        let mut current_handle = entry_handle;
+        let mut current = entry;
+        let mut current_terminated = false;
+        for step in steps {
+            match step {
+                TagbodyStep::Tag(target_handle) => {
+                    let target_handle = target_handle.clone();
+                    let target = target_handle.id();
+                    if current != target && !current_terminated {
+                        self.form.control_flow_mut().set_terminator_issued(
+                            &current_handle,
+                            IssuedTerminator::Jump(target_handle.clone()),
+                        )?;
+                    }
+                    current_handle = target_handle;
+                    current = target;
+                    current_terminated = false;
+                }
+                TagbodyStep::Form(form) => {
+                    let node = self.lower_expr(form, scope)?;
+                    forms.push(node);
+                    if !current_terminated {
+                        let node_handle = self.issued_node(node).clone();
+                        self.form
+                            .control_flow_mut()
+                            .append_operation_issued(&current_handle, &node_handle)?;
+                        if let Some(terminator) = self.exit_terminator(node)? {
+                            self.form
+                                .control_flow_mut()
+                                .set_terminator_issued(&current_handle, terminator)?;
+                            current_terminated = true;
+                        }
+                    }
+                }
+            }
+        }
+        if !current_terminated {
+            self.form.control_flow_mut().set_terminator_issued(
+                &current_handle,
+                IssuedTerminator::Return { values: Vec::new() },
+            )?;
+        }
+        Ok(forms)
+    }
+
+    fn register_tagbody_tags<'a>(
+        &mut self,
+        tagbody: ncl_hir::NodeId,
+        entry_handle: &IssuedBlock,
+        function: &IssuedFunction,
+        items: &'a [TagbodyItem],
+    ) -> Result<(Vec<TagbodyTag>, Vec<TagbodyStep<'a>>), HirBuildError> {
         let mut tags = Vec::new();
-        let mut tag_blocks = Vec::new();
+        let mut steps = Vec::with_capacity(items.len());
         let mut has_form_before_first_tag = false;
         for item in items {
             match item {
@@ -94,97 +178,56 @@ impl BuildContext<'_> {
                         ));
                     }
                     let target = if tags.is_empty() && !has_form_before_first_tag {
-                        entry
+                        entry_handle.clone()
                     } else {
-                        self.form.control_flow_mut().create_block(tagbody)?
+                        let block = self.form.control_flow_mut().create_block_issued(function)?;
+                        self.issued_blocks.push(block.clone());
+                        block
                     };
-                    self.add_tag_target(symbol, target);
+                    self.add_tag_target(symbol, target.id(), tagbody);
                     tags.push(TagbodyTag {
                         name: symbol,
-                        block: target,
+                        block: target.id(),
                     });
-                    tag_blocks.push(target);
+                    steps.push(TagbodyStep::Tag(target));
                 }
-                TagbodyItem::Form(_) if tags.is_empty() => {
+                TagbodyItem::Form(form) if tags.is_empty() => {
                     has_form_before_first_tag = true;
+                    steps.push(TagbodyStep::Form(form));
                 }
-                TagbodyItem::Form(_) => {}
+                TagbodyItem::Form(form) => steps.push(TagbodyStep::Form(form)),
             }
         }
-
-        let mut forms = Vec::new();
-        let mut current = entry;
-        let mut current_terminated = false;
-        let mut tag_index = 0;
-
-        for item in items {
-            match item {
-                TagbodyItem::Tag(_) => {
-                    let Some(target) = tag_blocks.get(tag_index).copied() else {
-                        return Err(HirBuildError::Form(ncl_hir::FormError::InvalidNode(
-                            tagbody,
-                        )));
-                    };
-                    tag_index += 1;
-                    if current != target && !current_terminated {
-                        self.form
-                            .control_flow_mut()
-                            .set_terminator(current, Terminator::Jump(target))?;
-                    }
-                    current = target;
-                    current_terminated = false;
-                }
-                TagbodyItem::Form(form) => {
-                    let node = self.lower_expr(form, scope)?;
-                    forms.push(node);
-                    if !current_terminated {
-                        self.form
-                            .control_flow_mut()
-                            .append_operation(current, node)?;
-                        if let Some(terminator) = self.exit_terminator(node)? {
-                            self.form
-                                .control_flow_mut()
-                                .set_terminator(current, terminator)?;
-                            current_terminated = true;
-                        }
-                    }
-                }
-            }
-        }
-        if !current_terminated {
-            self.form
-                .control_flow_mut()
-                .set_terminator(current, Terminator::Return { values: Vec::new() })?;
-        }
-        self.pop_scope_maps();
-        let Some(node) = self.form.nodes_mut().get_mut(tagbody) else {
-            return Err(HirBuildError::Form(ncl_hir::FormError::InvalidNode(
-                tagbody,
-            )));
-        };
-        node.kind = NodeKind::Tagbody { tags, forms };
-        Ok(tagbody)
+        Ok((tags, steps))
     }
 
     pub(super) fn lower_go(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         tag: &SymbolRef,
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
         let symbol = self.intern(tag)?;
-        let Some((target, cleanup_depth)) = self.find_tag_target(symbol) else {
+        let Some(target) = self.find_tag_target(symbol) else {
             return Err(HirBuildError::Unrepresentable(
                 UnsupportedHirForm::UnknownTag,
             ));
         };
-        let cleanups = self.cleanups_from(cleanup_depth);
-        if cleanups.is_empty() {
-            self.node(scope, NodeKind::Go { target })
+        let cleanups = self.cleanups_from(target.cleanup_depth);
+        if cleanups.is_empty()
+            && target.function_depth == self.function_depth
+            && self.tagbody_owners.last().copied() == Some(target.owner)
+        {
+            self.node(
+                scope,
+                NodeKind::Go {
+                    target: target.block,
+                },
+            )
         } else {
             self.node(
                 scope,
                 NodeKind::NonLocalExit {
-                    target: ExitTarget::Tag(target),
+                    target: ExitTarget::Tag(target.block),
                     values: Vec::new(),
                     cleanups,
                 },
@@ -194,7 +237,7 @@ impl BuildContext<'_> {
 
     pub(super) fn lower_catch(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         tag: &Expr,
         body: &[Expr],
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
@@ -208,7 +251,7 @@ impl BuildContext<'_> {
 
     pub(super) fn lower_throw(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         tag: &Expr,
         value: &Expr,
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
@@ -231,7 +274,7 @@ impl BuildContext<'_> {
 
     pub(super) fn lower_unwind_protect(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         protected: &Expr,
         cleanup: &[Expr],
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
@@ -260,7 +303,7 @@ impl BuildContext<'_> {
 
     pub(super) fn lower_progv(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         symbols: &Expr,
         values: &Expr,
         body: &[Expr],
@@ -286,31 +329,51 @@ impl BuildContext<'_> {
     }
 
     fn exit_terminator(
-        &mut self,
+        &self,
         node: ncl_hir::NodeId,
-    ) -> Result<Option<Terminator>, HirBuildError> {
-        let Some(node) = self.form.nodes_mut().get(node).cloned() else {
-            return Err(HirBuildError::Form(ncl_hir::FormError::InvalidNode(node)));
-        };
-        Ok(Some(match node.kind {
-            NodeKind::Go { target } => Terminator::Jump(target),
-            NodeKind::ReturnFrom { target, value } => Terminator::NonLocalExit {
-                target: ExitTarget::Block(target),
-                values: value.into_iter().collect(),
+    ) -> Result<Option<IssuedTerminator>, HirBuildError> {
+        let kind = self.form.node_kind_issued(self.issued_node(node))?.clone();
+        Ok(Some(match kind {
+            NodeKind::Go { target } => IssuedTerminator::Jump(self.issued_block(target).clone()),
+            NodeKind::ReturnFrom { target, value } => IssuedTerminator::NonLocalExit {
+                target: IssuedExitTarget::Block(self.issued_node(target).clone()),
+                values: value
+                    .into_iter()
+                    .map(|value| self.issued_node(value).clone())
+                    .collect(),
                 cleanups: Vec::new(),
             },
-            NodeKind::Throw { tag, value } => Terminator::NonLocalExit {
-                target: ExitTarget::Dynamic(tag),
-                values: vec![value],
+            NodeKind::Throw { tag, value } => IssuedTerminator::NonLocalExit {
+                target: IssuedExitTarget::Dynamic(self.issued_node(tag).clone()),
+                values: vec![self.issued_node(value).clone()],
                 cleanups: Vec::new(),
             },
             NodeKind::NonLocalExit {
                 target,
                 values,
                 cleanups,
-            } => Terminator::NonLocalExit {
-                target,
-                values,
+            } => IssuedTerminator::NonLocalExit {
+                target: match target {
+                    ExitTarget::Block(node) => {
+                        IssuedExitTarget::Block(self.issued_node(node).clone())
+                    }
+                    ExitTarget::Tag(block) => {
+                        IssuedExitTarget::Tag(self.issued_block(block).clone())
+                    }
+                    ExitTarget::Dynamic(node) => {
+                        IssuedExitTarget::Dynamic(self.issued_node(node).clone())
+                    }
+                    // check-added-lines: allow(wildcard) ExitTarget is non_exhaustive and future variants have no issued-handle mapping
+                    _ => {
+                        return Err(HirBuildError::Unrepresentable(
+                            UnsupportedHirForm::UnrecognizedExitTarget,
+                        ));
+                    }
+                },
+                values: values
+                    .into_iter()
+                    .map(|value| self.issued_node(value).clone())
+                    .collect(),
                 cleanups,
             },
             _ => return Ok(None), // check-added-lines: allow(wildcard) only exit nodes produce this marker

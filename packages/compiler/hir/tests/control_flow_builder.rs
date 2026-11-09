@@ -2,8 +2,11 @@
 
 use std::error::Error;
 
-use ncl_hir::control::{ControlError, ControlFlowBuilder, ExitTarget, Terminator};
+use ncl_hir::control::{
+    ControlError, ControlFlowBuilder, ExitTarget, IssuedExitTarget, IssuedTerminator, Terminator,
+};
 use ncl_hir::ids::{BlockId, CleanupId, CompilationUnitId, FormId, IdError, NodeId};
+use ncl_hir::{HirFormBuilder, NodeKind, SourceFiles, SourceOrigins};
 
 const fn form(index: u32) -> FormId {
     FormId::new(CompilationUnitId::new(12), index)
@@ -116,6 +119,43 @@ fn function_and_block_builders_reject_foreign_unknown_and_duplicate_identities()
         ControlError::UnknownBlock(unknown_block)
             .to_string()
             .starts_with("control-flow error: UnknownBlock")
+    );
+    Ok(())
+}
+
+#[test]
+fn issued_terminator_rejects_foreign_cleanup_ids() -> Result<(), Box<dyn Error>> {
+    let owner = form(4);
+    let mut files = SourceFiles::new(owner.compilation_unit());
+    let file = files.add("issued-control-flow.lisp", "tagbody")?;
+    let span = files.span(file, 0, 7)?;
+    let mut origins = SourceOrigins::new(owner);
+    let origin = origins.add_source(&files, file, span)?;
+    let mut builder = HirFormBuilder::new(owner, origins, origin)?;
+    let scope = builder.root_scope_handle();
+    let function_handle = builder.alloc_node_issued(
+        &scope,
+        NodeKind::Tagbody {
+            tags: Vec::new(),
+            forms: Vec::new(),
+        },
+    )?;
+    let function = builder
+        .control_flow_mut()
+        .begin_function_issued(&function_handle)?;
+    let block = builder.control_flow_mut().create_block_issued(&function)?;
+    let foreign_cleanup = CleanupId::try_from_index(form(5), 0)?;
+
+    assert_eq!(
+        builder.control_flow_mut().set_terminator_issued(
+            &block,
+            IssuedTerminator::NonLocalExit {
+                target: IssuedExitTarget::Function(function_handle),
+                values: Vec::new(),
+                cleanups: vec![foreign_cleanup],
+            },
+        ),
+        Err(ControlError::ForeignCleanup(foreign_cleanup))
     );
     Ok(())
 }

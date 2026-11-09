@@ -1,10 +1,13 @@
 use ncl_ir::{Compare, Constant, OpKind, Param, Terminator, Ty, ValueId};
 
 use crate::binding::{BindingKind, ScopeId};
-use crate::form::{LambdaKey, LambdaOptional, LambdaSignature};
+use crate::form::{LambdaKey, LambdaOptional, LambdaSignature, Verified};
 use crate::ids::{BindingId, NodeId};
 
 use super::{FunctionLowerer, LowerError};
+#[path = "lambda/arity.rs"]
+mod arity;
+pub(super) use arity::{LambdaArity, lambda_arity};
 
 pub(super) fn required_signature(parameters: &[BindingId]) -> LambdaSignature {
     LambdaSignature {
@@ -29,70 +32,55 @@ impl FunctionLowerer<'_> {
             .form
             .lambda_signature_for_lambda(node)
             .map_or_else(|| required_signature(parameters), Clone::clone);
-        let definition_scope = self
-            .form
-            .nodes()
-            .get(node)
-            .ok_or(LowerError::InvalidNode(node))?
-            .scope;
-        let captures = capture_bindings(self.form, definition_scope, body_scope)?;
+        let definition_scope = self.verified.node(node).scope;
+        let captures = capture_bindings(self.verified, definition_scope, body_scope);
+        let arity = lambda_arity(node, &signature, captures.len())?;
         let id = self.pool.allocate()?;
-        let params = lambda_params(&signature)?;
+        let params = lambda_params(&signature, &arity);
         let closure = {
-            let form = self.form;
-            let symbols = self.symbols;
+            let verified = self.verified;
             let pool = &mut *self.pool;
-            let mut nested = FunctionLowerer::for_function(
-                form,
-                symbols,
-                pool,
-                id,
-                format!("lambda-{id:?}"),
-                params,
-            );
-            bind_captures(&mut nested, &captures)?;
-            bind_signature(&mut nested, &signature)?;
+            let mut nested =
+                FunctionLowerer::for_function(verified, pool, id, format!("lambda-{id:?}"), params);
+            bind_captures(&mut nested, &captures, &arity);
+            bind_signature(&mut nested, &signature, &arity)?;
             let result = nested.sequence(body)?;
             if !nested.is_terminated() {
                 nested.terminate(Terminator::Return {
                     values: vec![result],
-                })?;
+                });
             }
-            nested.finish()
+            nested.finish()?
         };
         self.pool.functions.push(closure);
 
         let entry = self.word_constant(Constant::FunctionEntry(id))?;
         let capture_values = capture_values(self, &captures)?;
-        self.push_one(
+        Ok(self.push_one(
             OpKind::MakeClosure {
                 entry,
                 captures: capture_values,
             },
             Ty::Word,
-        )
+        ))
     }
 }
 
 pub(super) fn capture_bindings(
-    form: &crate::form::HirForm,
+    verified: Verified<'_>,
     definition_scope: ScopeId,
     body_scope: ScopeId,
-) -> Result<Vec<CaptureBinding>, LowerError> {
+) -> Vec<CaptureBinding> {
     let mut captures = Vec::new();
-    for binding in form.bindings().iter() {
-        let outer = scope_is_ancestor(form, binding.scope(), definition_scope)?;
+    for binding in verified.form().bindings().iter() {
+        let outer = scope_is_ancestor(verified, binding.scope(), definition_scope);
         if !outer {
             continue;
         }
         let mut used = false;
-        for node in binding.reads().iter().chain(binding.writes()) {
-            let Some(node) = form.nodes().get(*node) else {
-                return Err(LowerError::Ir(
-                    "verified binding use has no node".to_owned(),
-                ));
-            };
-            if scope_is_ancestor(form, body_scope, node.scope)? {
+        for node_id in binding.reads().iter().chain(binding.writes()) {
+            let node = verified.node(*node_id);
+            if scope_is_ancestor(verified, body_scope, node.scope) {
                 used = true;
                 break;
             }
@@ -100,7 +88,9 @@ pub(super) fn capture_bindings(
         if used {
             let kind = match binding.kind() {
                 BindingKind::LexicalVariable => CaptureKind::Variable,
-                BindingKind::LocalFunction if is_recursive_function(form, binding.id()) => {
+                BindingKind::LocalFunction
+                    if is_recursive_function(verified.form(), binding.id()) =>
+                {
                     CaptureKind::RecursiveFunction
                 }
                 BindingKind::LocalFunction => CaptureKind::Function,
@@ -108,11 +98,12 @@ pub(super) fn capture_bindings(
             captures.push(CaptureBinding {
                 binding: binding.id(),
                 kind,
+                mutable_cell: !binding.writes().is_empty(),
             });
         }
     }
     captures.sort_by_key(|capture| capture.binding.index());
-    Ok(captures)
+    captures
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -126,6 +117,7 @@ pub(super) enum CaptureKind {
 pub(super) struct CaptureBinding {
     pub(super) binding: BindingId,
     pub(super) kind: CaptureKind,
+    mutable_cell: bool,
 }
 
 fn is_recursive_function(form: &crate::form::HirForm, binding: BindingId) -> bool {
@@ -142,20 +134,17 @@ fn is_recursive_function(form: &crate::form::HirForm, binding: BindingId) -> boo
 }
 
 pub(super) fn scope_is_ancestor(
-    form: &crate::form::HirForm,
+    verified: Verified<'_>,
     ancestor: ScopeId,
     mut scope: ScopeId,
-) -> Result<bool, LowerError> {
+) -> bool {
     loop {
         if scope == ancestor {
-            return Ok(true);
+            return true;
         }
-        let parent = form
-            .bindings()
-            .scope_parent(scope)
-            .map_err(|error| LowerError::Ir(error.to_string()))?;
+        let parent = verified.scope_parent(scope);
         let Some(parent) = parent else {
-            return Ok(false);
+            return false;
         };
         scope = parent;
     }
@@ -164,22 +153,16 @@ pub(super) fn scope_is_ancestor(
 pub(super) fn bind_captures(
     lowerer: &mut FunctionLowerer<'_>,
     captures: &[CaptureBinding],
-) -> Result<(), LowerError> {
-    for (index, capture) in captures.iter().copied().enumerate() {
-        let index = u8::try_from(index)
-            .map_err(|_| LowerError::Ir("capture index exceeds u8".to_owned()))?;
-        let value = lowerer.push_one(OpKind::LoadCapture { index }, Ty::Word)?;
+    arity: &LambdaArity,
+) {
+    for (capture, index) in captures.iter().copied().zip(0..arity.capture_count) {
+        let value = lowerer.push_one(OpKind::LoadCapture { index }, Ty::Word);
         match capture.kind {
             CaptureKind::Variable => {
-                let info = lowerer
-                    .form
-                    .bindings()
-                    .binding(capture.binding)
-                    .ok_or(LowerError::MissingLexicalValue(capture.binding))?;
-                if info.writes().is_empty() {
-                    let _ = lowerer.lexical_cells.remove(&capture.binding);
-                } else {
+                if capture.mutable_cell {
                     let _ = lowerer.lexical_cells.insert(capture.binding);
+                } else {
+                    let _ = lowerer.lexical_cells.remove(&capture.binding);
                 }
                 let _ = lowerer.lexical_values.insert(capture.binding, value);
             }
@@ -192,7 +175,6 @@ pub(super) fn bind_captures(
             }
         }
     }
-    Ok(())
 }
 
 pub(super) fn capture_values(
@@ -216,44 +198,43 @@ pub(super) fn capture_values(
         .collect()
 }
 
-pub(super) fn lambda_params(signature: &LambdaSignature) -> Result<Vec<Param>, LowerError> {
-    let fixed_arguments = signature
-        .required
-        .len()
-        .checked_add(signature.optional.len())
-        .ok_or_else(|| LowerError::Ir("lambda parameter count overflow".to_owned()))?;
-    if fixed_arguments > usize::from(u8::MAX) {
-        return Err(LowerError::Ir(
-            "lambda parameter index exceeds u8".to_owned(),
-        ));
-    }
-    let mut params = Vec::with_capacity(fixed_arguments + 1);
+pub(super) fn lambda_params(signature: &LambdaSignature, arity: &LambdaArity) -> Vec<Param> {
+    let mut params = Vec::with_capacity(usize::from(arity.fixed_arguments) + 1);
     params.push(parameter("argc"));
     params
         .extend((0..signature.required.len()).map(|index| parameter(&format!("required-{index}"))));
     params
         .extend((0..signature.optional.len()).map(|index| parameter(&format!("optional-{index}"))));
-    Ok(params)
+    params
 }
 
 pub(super) fn bind_signature(
     lowerer: &mut FunctionLowerer<'_>,
     signature: &LambdaSignature,
+    arity: &LambdaArity,
 ) -> Result<(), LowerError> {
-    for (index, binding) in signature.required.iter().copied().enumerate() {
-        let index = argument_index(index + 1)?;
-        let value = lowerer.push_one(OpKind::LoadArg { index }, Ty::Word)?;
-        lowerer.bind_lexical_value(binding, value)?;
+    for (binding, index) in signature
+        .required
+        .iter()
+        .copied()
+        .zip(arity.required_indices.iter().copied())
+    {
+        let value = lowerer.push_one(OpKind::LoadArg { index }, Ty::Word);
+        lowerer.bind_lexical_value(binding, value);
     }
 
-    for (offset, optional) in signature.optional.iter().enumerate() {
-        bind_optional(lowerer, signature.required.len(), offset, optional)?;
+    for (optional, index) in signature
+        .optional
+        .iter()
+        .zip(arity.optional_indices.iter().copied())
+    {
+        bind_optional(lowerer, index, optional)?;
     }
 
     if signature.rest.is_some() || !signature.keys.is_empty() {
-        let rest = make_rest_list(lowerer, signature.required.len() + signature.optional.len())?;
+        let rest = make_rest_list(lowerer, arity.fixed_arguments)?;
         if let Some(binding) = signature.rest {
-            lowerer.bind_lexical_value(binding, rest)?;
+            lowerer.bind_lexical_value(binding, rest);
         }
         if !signature.keys.is_empty() {
             bind_keys(lowerer, signature, rest)?;
@@ -265,30 +246,25 @@ pub(super) fn bind_signature(
             Some(node) => lowerer.node(node)?,
             None => lowerer.word_constant(Constant::Nil)?,
         };
-        lowerer.bind_lexical_value(aux.binding, value)?;
+        lowerer.bind_lexical_value(aux.binding, value);
     }
     Ok(())
 }
 
 fn bind_optional(
     lowerer: &mut FunctionLowerer<'_>,
-    required: usize,
-    offset: usize,
+    argument_index: u8,
     optional: &LambdaOptional,
 ) -> Result<(), LowerError> {
-    let argc_word = lowerer.push_one(OpKind::LoadArg { index: 0 }, Ty::Word)?;
+    let argc_word = lowerer.push_one(OpKind::LoadArg { index: 0 }, Ty::Word);
     let argc = lowerer.push_one(
         OpKind::Convert {
             op: ncl_ir::Convert::WordToI64,
             value: argc_word,
         },
         Ty::I64,
-    )?;
-    let threshold_value = required
-        .checked_add(offset)
-        .and_then(|index| index.checked_add(1))
-        .and_then(|index| i64::try_from(index).ok())
-        .ok_or_else(|| LowerError::Ir("optional argument threshold overflow".to_owned()))?;
+    );
+    let threshold_value = i64::from(argument_index);
     let threshold = lowerer.push_constant(Constant::Fixnum(threshold_value), Ty::I64)?;
     let present = lowerer.push_one(
         OpKind::Compare {
@@ -297,46 +273,50 @@ fn bind_optional(
             right: threshold,
         },
         Ty::Bool,
-    )?;
+    );
     let source = lowerer.current_block;
     let present_block = lowerer.create_block(Vec::new());
     let default_block = lowerer.create_block(Vec::new());
-    let value_result = lowerer.builder.fresh_value();
-    let supplied_result = lowerer.builder.fresh_value();
+    let value_result = lowerer.emitter.fresh_value();
+    let supplied_result = lowerer.emitter.fresh_value();
     let merge = lowerer.create_block(vec![(Ty::Word, value_result), (Ty::Word, supplied_result)]);
-    lowerer.position(source)?;
+    lowerer.position(source);
     lowerer.terminate(Terminator::Branch {
         condition: present,
-        then_target: present_block,
+        then_target: present_block.id(),
         then_args: Vec::new(),
-        else_target: default_block,
+        else_target: default_block.id(),
         else_args: Vec::new(),
-    })?;
+    });
 
-    lowerer.position(present_block)?;
-    let argument = argument_index(required + offset + 1)?;
-    let value = lowerer.push_one(OpKind::LoadArg { index: argument }, Ty::Word)?;
+    lowerer.position(present_block);
+    let value = lowerer.push_one(
+        OpKind::LoadArg {
+            index: argument_index,
+        },
+        Ty::Word,
+    );
     let supplied = lowerer.word_constant(Constant::T)?;
     lowerer.terminate(Terminator::Jump {
-        target: merge,
+        target: merge.id(),
         args: vec![value, supplied],
-    })?;
+    });
 
-    lowerer.position(default_block)?;
+    lowerer.position(default_block);
     let value = match optional.default {
         Some(node) => lowerer.node(node)?,
         None => lowerer.word_constant(Constant::Nil)?,
     };
     let supplied = lowerer.word_constant(Constant::Nil)?;
     lowerer.terminate(Terminator::Jump {
-        target: merge,
+        target: merge.id(),
         args: vec![value, supplied],
-    })?;
+    });
 
-    lowerer.position(merge)?;
-    lowerer.bind_lexical_value(optional.binding, value_result)?;
+    lowerer.position(merge);
+    lowerer.bind_lexical_value(optional.binding, value_result);
     if let Some(binding) = optional.supplied_p {
-        lowerer.bind_lexical_value(binding, supplied_result)?;
+        lowerer.bind_lexical_value(binding, supplied_result);
     }
     Ok(())
 }
@@ -353,8 +333,8 @@ fn bind_keys(
     };
     let mut allowed = lowerer.word_constant(Constant::Nil)?;
     for key in signature.keys.iter().rev() {
-        let keyword = lowerer.word_constant(lowerer.symbol_constant(key.keyword)?)?;
-        lowerer.push_none(OpKind::Safepoint)?;
+        let keyword = lowerer.word_constant(lowerer.symbol_constant(key.keyword))?;
+        lowerer.push_none(OpKind::Safepoint);
         allowed = lowerer.push_one(
             OpKind::Builtin {
                 name: "CONS".to_owned(),
@@ -363,9 +343,9 @@ fn bind_keys(
                 specialization_disabled: false,
             },
             Ty::Word,
-        )?;
+        );
     }
-    lowerer.push_none(OpKind::Safepoint)?;
+    lowerer.push_none(OpKind::Safepoint);
     let _ = lowerer.push_one(
         OpKind::Builtin {
             name: "check-keywords".to_owned(),
@@ -374,7 +354,7 @@ fn bind_keys(
             specialization_disabled: false,
         },
         Ty::Word,
-    )?;
+    );
     for key in &signature.keys {
         bind_key(lowerer, key, rest)?;
     }
@@ -386,8 +366,8 @@ fn bind_key(
     key: &LambdaKey,
     rest: ValueId,
 ) -> Result<(), LowerError> {
-    let keyword = lowerer.word_constant(lowerer.symbol_constant(key.keyword)?)?;
-    lowerer.push_none(OpKind::Safepoint)?;
+    let keyword = lowerer.word_constant(lowerer.symbol_constant(key.keyword))?;
+    lowerer.push_none(OpKind::Safepoint);
     let value = lowerer.push_one(
         OpKind::Builtin {
             name: "keyword-value".to_owned(),
@@ -396,8 +376,8 @@ fn bind_key(
             specialization_disabled: false,
         },
         Ty::Word,
-    )?;
-    lowerer.push_none(OpKind::Safepoint)?;
+    );
+    lowerer.push_none(OpKind::Safepoint);
     let supplied = lowerer.push_one(
         OpKind::Builtin {
             name: "keyword-supplied-p".to_owned(),
@@ -406,11 +386,11 @@ fn bind_key(
             specialization_disabled: false,
         },
         Ty::Word,
-    )?;
+    );
     let value = bind_keyword_default(lowerer, key, value, supplied)?;
-    lowerer.bind_lexical_value(key.binding, value)?;
+    lowerer.bind_lexical_value(key.binding, value);
     if let Some(binding) = key.supplied_p {
-        lowerer.bind_lexical_value(binding, supplied)?;
+        lowerer.bind_lexical_value(binding, supplied);
     }
     Ok(())
 }
@@ -429,41 +409,40 @@ fn bind_keyword_default(
             right: nil,
         },
         Ty::Bool,
-    )?;
+    );
     let source = lowerer.current_block;
     let present_block = lowerer.create_block(Vec::new());
     let default_block = lowerer.create_block(Vec::new());
-    let result_value = lowerer.builder.fresh_value();
+    let result_value = lowerer.emitter.fresh_value();
     let merge = lowerer.create_block(vec![(Ty::Word, result_value)]);
-    lowerer.position(source)?;
+    lowerer.position(source);
     lowerer.terminate(Terminator::Branch {
         condition: is_present,
-        then_target: present_block,
+        then_target: present_block.id(),
         then_args: Vec::new(),
-        else_target: default_block,
+        else_target: default_block.id(),
         else_args: Vec::new(),
-    })?;
-    lowerer.position(present_block)?;
+    });
+    lowerer.position(present_block);
     lowerer.terminate(Terminator::Jump {
-        target: merge,
+        target: merge.id(),
         args: vec![value],
-    })?;
-    lowerer.position(default_block)?;
+    });
+    lowerer.position(default_block);
     let value = match key.default {
         Some(node) => lowerer.node(node)?,
         None => lowerer.word_constant(Constant::Nil)?,
     };
     lowerer.terminate(Terminator::Jump {
-        target: merge,
+        target: merge.id(),
         args: vec![value],
-    })?;
-    lowerer.position(merge)?;
+    });
+    lowerer.position(merge);
     Ok(result_value)
 }
 
-fn make_rest_list(lowerer: &mut FunctionLowerer<'_>, start: usize) -> Result<ValueId, LowerError> {
-    let start = i64::try_from(start)
-        .map_err(|_| LowerError::Ir("rest parameter index overflow".to_owned()))?;
+fn make_rest_list(lowerer: &mut FunctionLowerer<'_>, start: u8) -> Result<ValueId, LowerError> {
+    let start = i64::from(start);
     let start = lowerer.push_constant(Constant::Fixnum(start), Ty::I64)?;
     let start = lowerer.push_one(
         OpKind::Convert {
@@ -471,10 +450,10 @@ fn make_rest_list(lowerer: &mut FunctionLowerer<'_>, start: usize) -> Result<Val
             value: start,
         },
         Ty::Word,
-    )?;
-    let argc = lowerer.push_one(OpKind::LoadArg { index: 0 }, Ty::Word)?;
-    lowerer.push_none(OpKind::Safepoint)?;
-    lowerer.push_one(
+    );
+    let argc = lowerer.push_one(OpKind::LoadArg { index: 0 }, Ty::Word);
+    lowerer.push_none(OpKind::Safepoint);
+    Ok(lowerer.push_one(
         OpKind::Builtin {
             name: "make-rest-list".to_owned(),
             args: vec![argc, start],
@@ -482,11 +461,7 @@ fn make_rest_list(lowerer: &mut FunctionLowerer<'_>, start: usize) -> Result<Val
             specialization_disabled: false,
         },
         Ty::Word,
-    )
-}
-
-fn argument_index(index: usize) -> Result<u8, LowerError> {
-    u8::try_from(index).map_err(|_| LowerError::Ir("argument index exceeds u8".to_owned()))
+    ))
 }
 
 fn parameter(name: &str) -> Param {

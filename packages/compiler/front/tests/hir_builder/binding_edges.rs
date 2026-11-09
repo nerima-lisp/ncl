@@ -28,7 +28,7 @@ fn zero_pair_setq_produces_nil() -> TestResult<()> {
     assert!(baseline.entry.constants.contains(&Constant::Nil));
 
     // CLHS SETQ returns NIL when no variable/form pairs are supplied.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_setq.htm
+    // CLHS HyperSpec Body/s_setq
     Ok(())
 }
 
@@ -118,7 +118,7 @@ fn multiple_setq_pairs_keep_assignment_order_and_final_value() -> TestResult<()>
     lower_both_and_verify(&builder, &form, &expr)?;
 
     // CLHS SETQ evaluates assignment pairs from left to right and returns the last form's value.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_setq.htm
+    // CLHS HyperSpec Body/s_setq
     Ok(())
 }
 
@@ -170,7 +170,7 @@ fn single_pair_setq_is_the_assignment_expression() -> TestResult<()> {
     lower_both_and_verify(&builder, &form, &expr)?;
 
     // CLHS SETQ with one pair assigns the value form to its variable.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_setq.htm
+    // CLHS HyperSpec Body/s_setq
     Ok(())
 }
 
@@ -189,7 +189,7 @@ fn repeated_tag_name_in_one_tagbody_fails_with_a_typed_unsupported_form() -> Tes
         ))
     ));
     // CLHS TAGBODY establishes lexical tags; this bridge rejects a repeated tag identity explicitly.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_tagbod.htm
+    // CLHS HyperSpec Body/s_tagbod
     Ok(())
 }
 
@@ -264,8 +264,8 @@ fn nested_tagbodies_resolve_go_to_the_innermost_matching_tag() -> TestResult<()>
     lower_both_and_verify(&builder, &form, &expr)?;
 
     // CLHS TAGBODY tags are lexical, and GO transfers to the nearest enclosing matching tag.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_tagbod.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_go.htm
+    // CLHS HyperSpec Body/s_tagbod
+    // CLHS HyperSpec Body/s_go
     Ok(())
 }
 
@@ -324,8 +324,8 @@ fn throw_inside_tagbody_terminates_its_entry_with_the_matching_catch_target() ->
     lower_both_and_verify(&builder, &form, &expr)?;
 
     // CLHS THROW transfers control to the matching active CATCH after evaluating its value.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_throw.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_catch.htm
+    // CLHS HyperSpec Body/s_throw
+    // CLHS HyperSpec Body/s_catch
     Ok(())
 }
 
@@ -397,7 +397,8 @@ fn throw_inside_unwind_protected_tagbody_preserves_its_cleanup_exit() -> TestRes
             && cleanups.len() == 1
             && cleanups.first() == Some(&cleanup)
     ));
-    let hir_lowered = ncl_hir::lower::lower(&form, builder.symbols())?;
+    let verified = form.verify(builder.symbols())?;
+    let hir_lowered = ncl_hir::lower::lower(&verified)?;
     verify_ir(
         &hir_lowered.entry,
         "verify HIR cleanup-preserving THROW MIR",
@@ -407,7 +408,7 @@ fn throw_inside_unwind_protected_tagbody_preserves_its_cleanup_exit() -> TestRes
     }
 
     // CLHS UNWIND-PROTECT runs cleanup forms when THROW exits the protected form.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_throw.htm
+    // CLHS HyperSpec Body/s_unwind
+    // CLHS HyperSpec Body/s_throw
     Ok(())
 }

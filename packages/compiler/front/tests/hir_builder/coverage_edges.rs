@@ -39,7 +39,8 @@ fn direct_lambda_operator_becomes_a_value_call_to_a_closure() -> TestResult<()> 
             ncl_hir::NumberLiteral::Fixnum(7)
         )))
     ));
-    let lowered = ncl_hir::lower::lower(&form, builder.symbols())?;
+    let verified = form.verify(builder.symbols())?;
+    let lowered = ncl_hir::lower::lower(&verified)?;
     verify_ir(&lowered.entry, "verify HIR MIR")?;
     for function in &lowered.nested {
         verify_ir(function, "verify nested HIR MIR")?;
@@ -55,7 +56,7 @@ fn direct_lambda_operator_becomes_a_value_call_to_a_closure() -> TestResult<()> 
     }));
 
     // CLHS lambda forms evaluate to functions that can appear as call operators.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_ababd.htm
+    // CLHS HyperSpec Body/03_ababd
     Ok(())
 }
 
@@ -93,8 +94,8 @@ fn function_of_lambda_becomes_a_value_function_reference() -> TestResult<()> {
     }));
 
     // CLHS FUNCTION accepts a lambda expression and returns its function object.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_fn.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_ababd.htm
+    // CLHS HyperSpec Body/s_fn
+    // CLHS HyperSpec Body/03_ababd
     Ok(())
 }
 
@@ -114,7 +115,7 @@ fn ordinary_lambda_docstring_reports_the_unrepresentable_form() -> TestResult<()
         ))
     ));
     // CLHS LAMBDA permits a documentation string in the lambda body.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_lambda.htm
+    // CLHS HyperSpec Body/s_lambda
     Ok(())
 }
 
@@ -139,7 +140,7 @@ fn flet_local_function_docstring_reports_the_unrepresentable_form() -> TestResul
         ))
     ));
     // CLHS FLET definitions allow local documentation strings.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_flet_.htm
+    // CLHS HyperSpec Body/s_flet_
     Ok(())
 }
 
@@ -205,7 +206,7 @@ fn return_from_inside_tagbody_terminates_with_its_enclosing_block_target() -> Te
     lower_both_and_verify(&builder, &form, &expr)?;
 
     // CLHS TAGBODY permits non-local control transfers, and RETURN-FROM exits its lexical BLOCK.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_tagbod.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_block.htm
+    // CLHS HyperSpec Body/s_tagbod
+    // CLHS HyperSpec Body/s_block
     Ok(())
 }

@@ -184,7 +184,7 @@ fn assert_keyword_default_values(lambda: &Function) -> TestResult<()> {
 #[test]
 fn optional_and_keyword_lambda_defaults_reach_their_result_values() -> TestResult<()> {
     let (form, symbols) = build_defaulted_lambda()?;
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     let lambda = lowered
         .nested
         .first()
@@ -192,6 +192,6 @@ fn optional_and_keyword_lambda_defaults_reach_their_result_values() -> TestResul
     assert_optional_default_values(lambda)?;
     assert_keyword_default_values(lambda)?;
     // CLHS ordinary lambda lists evaluate defaults for omitted optional and keyword arguments.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_da.htm
+    // CLHS HyperSpec Body/03_da
     Ok(())
 }

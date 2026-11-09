@@ -13,7 +13,7 @@ impl FunctionLowerer<'_> {
             .collect::<Result<Vec<_>, _>>()?;
         self.push_none(OpKind::SetMultipleValues {
             values: values.clone(),
-        })?;
+        });
         values
             .first()
             .copied()
@@ -56,8 +56,8 @@ impl FunctionLowerer<'_> {
                     condition: None,
                 },
                 Ty::Word,
-            )?;
-            self.bind_lexical_value(*binding, value)?;
+            );
+            self.bind_lexical_value(*binding, value);
             allocated.push(*binding);
             remaining = self.push_one(
                 OpKind::Prim {
@@ -66,7 +66,7 @@ impl FunctionLowerer<'_> {
                     condition: None,
                 },
                 Ty::Word,
-            )?;
+            );
         }
         let result = self.sequence(body)?;
         for binding in allocated {
@@ -124,19 +124,19 @@ impl FunctionLowerer<'_> {
             package: package.to_owned(),
             name: name.to_owned(),
         })?;
-        let closure = self.load_field(symbol, SYMBOL_FUNCTION_FIELD)?;
+        let closure = self.load_field(symbol, SYMBOL_FUNCTION_FIELD);
         let argc = self.argument_count(arguments.len())?;
         let mut call_args = Vec::with_capacity(arguments.len() + 1);
         call_args.push(argc);
         call_args.extend_from_slice(arguments);
-        self.push_none(OpKind::Safepoint)?;
-        self.push_one(
+        self.push_none(OpKind::Safepoint);
+        Ok(self.push_one(
             OpKind::CallClosure {
                 closure,
                 args: call_args,
                 named_symbol: named_symbol.then_some(symbol),
             },
             Ty::Word,
-        )
+        ))
     }
 }

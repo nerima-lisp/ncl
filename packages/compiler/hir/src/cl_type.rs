@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
-use crate::arena::Arena;
+use crate::arena::{Arena, validated_index_to_usize};
 use crate::ids::{FormId, IdError, SymbolId, TypeId, TypeSpecConstId};
 
 pub use compound::{
@@ -104,17 +104,20 @@ impl TypeArena {
     ///
     /// # Errors
     ///
-    /// Returns `ClTypeError::Id` if the first type identities cannot be represented.
+    /// The result is retained for API compatibility; seed identities 0 and 1 are always
+    /// representable.
     pub fn new(form: FormId) -> Result<Self, ClTypeError> {
-        let mut nodes = Arena::new(form);
         let any_kind = ClTypeKind::Any;
         let empty_kind = ClTypeKind::Empty;
-        let any = nodes.allocate(ClType {
-            kind: any_kind.clone(),
-        })?;
-        let empty = nodes.allocate(ClType {
-            kind: empty_kind.clone(),
-        })?;
+        let (nodes, any, empty) = Arena::with_type_seeds(
+            form,
+            ClType {
+                kind: any_kind.clone(),
+            },
+            ClType {
+                kind: empty_kind.clone(),
+            },
+        );
         let mut interned = HashMap::new();
         let _ = interned.insert(any_kind, any);
         let _ = interned.insert(empty_kind, empty);
@@ -426,6 +429,11 @@ impl TypeArena {
 
     fn node(&self, id: TypeId) -> Result<&ClType, ClTypeError> {
         self.get(id).ok_or(ClTypeError::UnknownType(id))
+    }
+
+    fn get_validated(&self, id: TypeId) -> &ClType {
+        let slot = validated_index_to_usize(id.index());
+        self.nodes.get_by_validated_slot(slot)
     }
 
     fn validate_type(&self, id: TypeId) -> Result<(), ClTypeError> {

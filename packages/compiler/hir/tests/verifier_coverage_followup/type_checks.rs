@@ -18,10 +18,10 @@ fn type_assertions_require_resolved_type_and_source_specifier_ids() -> Result<()
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidType(missing_type))
-    );
+        Err(VerifyError::InvalidType(actual)) if actual == missing_type
+    ));
 
     let form = FormId::new(CompilationUnitId::new(82), 1);
     let mut builder = form_builder(form)?;
@@ -39,10 +39,10 @@ fn type_assertions_require_resolved_type_and_source_specifier_ids() -> Result<()
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidTypeSpecConstant(missing_constant))
-    );
+        Err(VerifyError::InvalidTypeSpecConstant(actual)) if actual == missing_constant
+    ));
     Ok(())
 }
 
@@ -68,10 +68,10 @@ fn check_type_diagnostic_origin_must_exist_in_the_form() -> Result<(), Box<dyn E
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidOrigin(missing_origin))
-    );
+        Err(VerifyError::InvalidOrigin(actual)) if actual == missing_origin
+    ));
     Ok(())
 }
 
@@ -113,10 +113,10 @@ fn check_type_without_a_conditional_cfg_edge_is_rejected() -> Result<(), Box<dyn
     }
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidCheckEdges(check))
-    );
+        Err(VerifyError::InvalidCheckEdges(actual)) if actual == check
+    ));
     Ok(())
 }
 
@@ -169,9 +169,12 @@ fn one_check_value_cannot_be_produced_in_multiple_cfg_blocks() -> Result<(), Box
     }
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidValueProducer { check, producer })
-    );
+        Err(VerifyError::InvalidValueProducer {
+            check: actual_check,
+            producer: actual_producer,
+        }) if actual_check == check && actual_producer == producer
+    ));
     Ok(())
 }

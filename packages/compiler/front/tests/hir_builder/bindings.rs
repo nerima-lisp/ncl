@@ -149,8 +149,8 @@ fn assert_parallel_let_bindings(form: &HirForm) -> TestResult<()> {
     )?;
 
     // CLHS LET evaluates init forms before introducing its bindings; SETQ assigns to the resolved variable.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_let_l.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_setq.htm
+    // CLHS HyperSpec Body/s_let_l
+    // CLHS HyperSpec Body/s_setq
     assert_eq!(initializer_scope, outer.body_scope);
     assert_reference(
         form,
@@ -264,7 +264,7 @@ fn assert_special_let_shadow(form: &HirForm) -> TestResult<()> {
     )?;
 
     // CLHS SPECIAL makes the declared LET binding dynamic; an inner LET binding shadows it unless redeclared.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/d_specia.htm
+    // CLHS HyperSpec Body/d_specia
     assert_ne!(outer_binding, inner_binding);
     let outer_record = required(
         form.bindings().binding(outer_binding),
@@ -388,7 +388,7 @@ fn let_star_initializer_reads_the_previous_binding() -> TestResult<()> {
         .ok_or_else(|| std::io::Error::other("prior-binding reference node is missing"))?;
 
     // CLHS LET* makes each binding visible to later init forms.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_let_l.htm
+    // CLHS HyperSpec Body/s_let_l
     assert_eq!(second_scope, first_binding_scope);
     assert_eq!(argument_node.scope, second_scope);
     assert!(matches!(

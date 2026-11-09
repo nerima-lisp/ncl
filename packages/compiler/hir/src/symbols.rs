@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
+use crate::arena::validated_index_to_usize;
 use crate::ids::{CompilationUnitId, FormId, IdError, SymbolId};
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -136,6 +137,16 @@ impl SymbolTable {
             return None;
         }
         self.symbols.get(usize::try_from(id.index()).ok()?)
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "Verified requires every referenced symbol to be registered"
+    )]
+    pub(crate) fn get_by_validated_id(&self, id: SymbolId) -> &HirSymbol {
+        let slot = validated_index_to_usize(id.index());
+        // check-added-lines: allow(index) Verified checks symbol registration and compilation-unit ownership
+        &self.symbols[slot]
     }
 
     /// Returns every dense identity allocated in this compilation unit.

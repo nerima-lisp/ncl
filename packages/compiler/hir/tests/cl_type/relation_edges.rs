@@ -62,7 +62,7 @@ fn finite_member_values_must_all_fit_numeric_and_named_types() -> Result<(), Box
 
     // CLHS MEMBER denotes the listed EQL values, while numeric type specifiers
     // constrain every value in the set. An opaque HIR object cannot prove overlap.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(arena.subtype(one, range)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(one_and_two, range)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(one_and_three, range)?, SubtypeRelation::No);
@@ -120,7 +120,7 @@ fn numeric_and_array_relations_stay_unknown_without_a_proof() -> Result<(), Box<
 
     // CLHS defines these numeric formats and compound array constraints. HIR
     // keeps the result unknown where its model cannot prove subtyping or disjointness.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(
         arena.subtype(single_float, not_double_float)?,
         SubtypeRelation::Unknown
@@ -156,8 +156,8 @@ fn finite_member_overlap_uses_eql_and_preserves_symbol_uncertainty() -> Result<(
 
     // CLHS 4.2.3 lists MEMBER as a standardized compound type specifier; its
     // entry defines membership by EQL comparison.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_member.htm
+    // CLHS HyperSpec Body/04_bc
+    // CLHS HyperSpec Body/t_member
     assert_eq!(arena.subtype(one, one_or_two)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(one, two)?, SubtypeRelation::No);
     assert_eq!(
@@ -189,8 +189,8 @@ fn boolean_and_null_relations_match_nil_and_true_members() -> Result<(), Box<dyn
     )?;
 
     // CLHS defines NULL as the singleton NIL type and BOOLEAN as the set {NIL, T}.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_null.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_ban.htm
+    // CLHS HyperSpec Body/t_null
+    // CLHS HyperSpec Body/t_ban
     assert_eq!(arena.subtype(null, nil)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(nil, boolean)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(true_value, boolean)?, SubtypeRelation::Yes);
@@ -225,10 +225,10 @@ fn compound_types_prove_not_disjointness_only_when_every_case_is_known()
     let uncertain_intersection = arena.intersection([integer, number])?;
 
     // CLHS 4.2.3 defines OR, AND, and NOT as union, intersection, and complement.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_or.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_and.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_not.htm
+    // CLHS HyperSpec Body/04_bc
+    // CLHS HyperSpec Body/t_or
+    // CLHS HyperSpec Body/t_and
+    // CLHS HyperSpec Body/t_not
     assert_eq!(
         arena.subtype(disjoint_union, not_number)?,
         SubtypeRelation::Yes
@@ -295,7 +295,7 @@ fn complements_cover_reachable_disjoint_relation_pairs() -> Result<(), Box<dyn E
     let not_nested_exclusion = arena.complement(nested_exclusion)?;
 
     // CLHS NOT complements compound type specifiers, including OR and AND forms.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_not.htm
+    // CLHS HyperSpec Body/t_not
     assert_eq!(arena.subtype(integer, not_integer)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(character, not_integer)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(number, not_integer)?, SubtypeRelation::No);

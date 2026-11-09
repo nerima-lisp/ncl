@@ -118,9 +118,9 @@ fn nested_foreign_type_literal_is_rejected_without_consuming_a_constant_id()
     assert_eq!(hir.type_spec_constant(constant), Some(&Literal::True));
     assert_eq!(hir.type_spec_constant(foreign_constant), None);
     assert_eq!(hir.type_spec_constant_ids().len(), 1);
-    assert_eq!(
-        hir.verify(&SymbolTable::new(form.compilation_unit())),
-        Ok(())
+    assert!(
+        hir.verify(&SymbolTable::new(form.compilation_unit()))
+            .is_ok()
     );
     Ok(())
 }
@@ -154,10 +154,10 @@ fn unknown_declaration_verification_rejects_an_uninterned_nested_symbol()
         Ok(declaration_name)
     );
 
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbols),
-        Err(VerifyError::InvalidSymbol(hidden_operand))
-    );
+        Err(VerifyError::InvalidSymbol(actual)) if actual == hidden_operand
+    ));
     Ok(())
 }
 
@@ -219,7 +219,7 @@ fn rejected_scope_metadata_update_preserves_the_previous_declarations() -> Resul
         symbols.intern(form, Some("CL"), "LOCAL", None),
         Ok(local_name)
     );
-    assert_eq!(hir.verify(&symbols), Ok(()));
+    assert!(hir.verify(&symbols).is_ok());
     Ok(())
 }
 
@@ -252,15 +252,15 @@ fn ftype_metadata_verification_requires_its_function_name_in_the_symbol_table()
         symbols.intern(form, Some("CL"), "FUNCTION-TYPE", None),
         Ok(type_name)
     );
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbols),
-        Err(VerifyError::InvalidSymbol(function_name))
-    );
+        Err(VerifyError::InvalidSymbol(actual)) if actual == function_name
+    ));
     assert_eq!(
         symbols.intern(form, Some("CL"), "FUNCTION-NAME", None),
         Ok(function_name)
     );
-    assert_eq!(hir.verify(&symbols), Ok(()));
+    assert!(hir.verify(&symbols).is_ok());
     assert_eq!(
         hir.scope_metadata()
             .get(&root)

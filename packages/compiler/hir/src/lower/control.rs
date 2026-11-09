@@ -23,23 +23,23 @@ impl FunctionLowerer<'_> {
                 right: nil,
             },
             Ty::Bool,
-        )?;
+        );
         let branch = self.current_block;
         let then_block = self.create_block(Vec::new());
         let else_block = self.create_block(Vec::new());
-        let result = self.builder.fresh_value();
+        let result = self.emitter.fresh_value();
         let merge = self.create_block(vec![(Ty::Word, result)]);
-        self.position(branch)?;
+        self.position(branch);
         self.terminate(Terminator::Branch {
             condition,
-            then_target: then_block,
+            then_target: then_block.id(),
             then_args: Vec::new(),
-            else_target: else_block,
+            else_target: else_block.id(),
             else_args: Vec::new(),
-        })?;
+        });
 
         let outer_handlers = self.active_handlers.clone();
-        self.position(then_block)?;
+        self.position(then_block);
         self.active_handlers.clone_from(&outer_handlers);
         self.branch_depth += 1;
         let then_value = self.node(then_branch);
@@ -48,12 +48,12 @@ impl FunctionLowerer<'_> {
         let then_falls_through = !self.is_terminated();
         if then_falls_through {
             self.terminate(Terminator::Jump {
-                target: merge,
+                target: merge.id(),
                 args: vec![then_value],
-            })?;
+            });
         }
 
-        self.position(else_block)?;
+        self.position(else_block);
         self.active_handlers.clone_from(&outer_handlers);
         self.branch_depth += 1;
         let else_value = match else_branch {
@@ -65,43 +65,50 @@ impl FunctionLowerer<'_> {
         let else_falls_through = !self.is_terminated();
         if else_falls_through {
             self.terminate(Terminator::Jump {
-                target: merge,
+                target: merge.id(),
                 args: vec![else_value],
-            })?;
+            });
         }
-        self.position(merge)?;
+        self.position(merge);
         self.active_handlers = outer_handlers;
         if !then_falls_through && !else_falls_through {
             let nil = self.word_constant(Constant::Nil)?;
-            self.terminate(Terminator::Return { values: vec![nil] })?;
+            self.terminate(Terminator::Return { values: vec![nil] });
             return Ok(nil);
         }
         Ok(result)
     }
 
-    pub(super) fn create_block(&mut self, params: Vec<(Ty, ValueId)>) -> ncl_ir::BlockId {
-        let id = self.builder.create_block(params);
-        self.created_blocks.push(id);
+    pub(super) fn create_block(&mut self, params: Vec<(Ty, ValueId)>) -> super::EmitBlock {
+        let id = self.emitter.create_block(params);
+        self.created_blocks.push(id.id());
         self.current_block = id;
         id
     }
 
-    pub(super) fn position(&mut self, block: ncl_ir::BlockId) -> Result<(), LowerError> {
-        self.builder.position_at(block).map_err(LowerError::Ir)?;
+    pub(super) fn position(&mut self, block: super::EmitBlock) {
+        self.emitter.position(block);
         self.current_block = block;
-        Ok(())
     }
 
-    pub(super) fn terminate(&mut self, terminator: Terminator) -> Result<(), LowerError> {
-        self.builder
-            .terminate(terminator.clone())
-            .map_err(LowerError::Ir)?;
-        let _ = self.terminators.insert(self.current_block, terminator);
-        let _ = self.terminated_blocks.insert(self.current_block);
-        Ok(())
+    pub(super) fn terminate(&mut self, terminator: Terminator) {
+        let successors = match &terminator {
+            Terminator::Jump { target, .. } => vec![*target],
+            Terminator::Branch {
+                then_target,
+                else_target,
+                ..
+            } => vec![*then_target, *else_target],
+            _ => Vec::new(), // check-added-lines: allow(wildcard) other terminators have no CFG successors
+        };
+        self.emitter.terminate(terminator);
+        let _ = self
+            .block_successors
+            .insert(self.current_block.id(), successors);
+        let _ = self.terminated_blocks.insert(self.current_block.id());
     }
 
     pub(super) fn is_terminated(&self) -> bool {
-        self.terminated_blocks.contains(&self.current_block)
+        self.terminated_blocks.contains(&self.current_block.id())
     }
 }

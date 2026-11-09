@@ -35,8 +35,8 @@ fn float_member_types_compare_eql_values_and_keep_formats_distinct() -> Result<(
     let not_same_value = arena.complement(same_value)?;
 
     // CLHS MEMBER compares values by EQL; EQL distinguishes float formats.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_member.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_eql.htm
+    // CLHS HyperSpec Body/t_member
+    // CLHS HyperSpec Body/t_eql
     assert_eq!(positive_zero, negative_zero);
     assert_eq!(
         arena.subtype(positive_zero, negative_zero)?,
@@ -82,7 +82,7 @@ fn finite_numeric_members_do_not_match_cons_array_or_function_objects() -> Resul
     })?;
 
     // CLHS defines these object type families; an opaque member's structure is not modeled by HIR.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     // docs/src/design/hir.md:132-136
     for structural_type in [cons, array, function] {
         assert_eq!(
@@ -117,7 +117,7 @@ fn signed_integer_interval_limits_preserve_exclusive_and_inclusive_endpoints()
     let high_excluded = arena.member(vec![MemberValue::Integer(i64::MAX)])?;
 
     // CLHS INTEGER interval designators include or exclude each stated endpoint.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(arena.subtype(low_member, low)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(low_excluded, low)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(low, low_member)?, SubtypeRelation::Yes);
@@ -139,7 +139,7 @@ fn integer_ranges_leave_unclassified_character_relations_unknown() -> Result<(),
 
     // CLHS distinguishes numeric and character type specifiers. The HIR lattice
     // preserves an unknown relation when no rule proves either direction.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     // docs/src/design/hir.md:132-136
     assert_eq!(
         arena.subtype(integer_range, character)?,

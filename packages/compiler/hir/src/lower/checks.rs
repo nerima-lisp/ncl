@@ -12,10 +12,7 @@ impl FunctionLowerer<'_> {
         value: crate::ids::ValueId,
         expected_type: TypeSpecConstId,
     ) -> Result<ValueId, LowerError> {
-        let producer = self
-            .form
-            .value_producer(value)
-            .ok_or(LowerError::UnmappedHirValue { node, value })?;
+        let producer = self.verified.value_producer(value);
         let block = self
             .hir_block
             .ok_or(LowerError::UnmappedHirValue { node, value })?;
@@ -50,12 +47,8 @@ impl FunctionLowerer<'_> {
             return Ok(datum);
         }
         let saved_values = self.capture_multiple_values(datum)?;
-        let expected_literal = self
-            .form
-            .type_spec_constant(expected_type)
-            .cloned()
-            .ok_or(LowerError::InvalidTypeSpecConstant(expected_type))?;
-        let expected = self.literal(node, &expected_literal)?;
+        let expected_literal = self.verified.type_spec_constant(expected_type);
+        let expected = self.literal(node, expected_literal)?;
         let condition = self.push_one(
             OpKind::Prim {
                 op: Prim::Typep,
@@ -63,13 +56,8 @@ impl FunctionLowerer<'_> {
                 condition: None,
             },
             Ty::Bool,
-        )?;
-        let source_origin = self
-            .form
-            .nodes()
-            .get(node)
-            .ok_or(LowerError::InvalidNode(node))?
-            .origin;
+        );
+        let source_origin = self.verified.node(node).origin;
         let origin_index = self.push_constant(
             ncl_ir::Constant::Fixnum(i64::from(source_origin.index())),
             Ty::I64,
@@ -80,21 +68,21 @@ impl FunctionLowerer<'_> {
                 value: origin_index,
             },
             Ty::Word,
-        )?;
+        );
         let source = self.current_block;
         let success = self.create_block(Vec::new());
         let failure = self.create_block(Vec::new());
-        self.position(source)?;
+        self.position(source);
         self.terminate(Terminator::Branch {
             condition,
-            then_target: success,
+            then_target: success.id(),
             then_args: Vec::new(),
-            else_target: failure,
+            else_target: failure.id(),
             else_args: Vec::new(),
-        })?;
+        });
 
-        self.position(failure)?;
-        self.push_none(OpKind::Safepoint)?;
+        self.position(failure);
+        self.push_none(OpKind::Safepoint);
         let condition = self.push_one(
             OpKind::Builtin {
                 name: "ncl_signal_type_error".to_owned(),
@@ -103,10 +91,10 @@ impl FunctionLowerer<'_> {
                 specialization_disabled: false,
             },
             Ty::Word,
-        )?;
-        self.terminate(Terminator::Throw { condition })?;
+        );
+        self.terminate(Terminator::Throw { condition });
 
-        self.position(success)?;
+        self.position(success);
         self.restore_multiple_values(saved_values)
     }
 }

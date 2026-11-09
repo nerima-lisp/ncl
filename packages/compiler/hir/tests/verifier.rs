@@ -30,6 +30,8 @@ use ncl_hir::verify::{
     VerifyResources, verify,
 };
 
+#[path = "verifier/graph.rs"]
+mod graph;
 #[path = "verifier/structural.rs"]
 mod structural;
 
@@ -42,6 +44,7 @@ struct Fixture {
     origin: SourceOriginId,
     root: ScopeId,
     nodes: NodeArena,
+    roots: Vec<NodeId>,
     types: TypeArena,
     bindings: BindingEnvironment,
     origins: SourceOrigins,
@@ -68,6 +71,7 @@ impl Fixture {
             origin,
             root,
             nodes: NodeArena::new(form),
+            roots: Vec::new(),
             types: TypeArena::new(form)?,
             bindings,
             origins,
@@ -111,6 +115,8 @@ impl Fixture {
         verify(VerifyInput {
             form: self.form,
             nodes: &self.nodes,
+            roots: &self.roots,
+            function_default_edges: &[],
             types: &self.types,
             bindings: &self.bindings,
             control_flow: cfg,
@@ -449,6 +455,8 @@ fn stale_facts_are_rejected_after_declared_domain_invalidation() -> Result<(), B
     let input = VerifyInput {
         form: fixture.form,
         nodes: &fixture.nodes,
+        roots: &fixture.roots,
+        function_default_edges: &[],
         types: &fixture.types,
         bindings: &fixture.bindings,
         control_flow: &cfg,

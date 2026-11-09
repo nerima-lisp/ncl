@@ -62,9 +62,9 @@ fn composite_type_operands_remain_owned_and_verifiable() -> Result<(), Box<dyn E
 
     let hir = builder.finish()?;
     assert!(hir.types().get(opaque).is_some());
-    assert_eq!(
-        hir.verify(&symbol_table(form, &["TYPE", "CLASS", "MEMBER", "SOURCE"])?),
-        Ok(())
+    assert!(
+        hir.verify(&symbol_table(form, &["TYPE", "CLASS", "MEMBER", "SOURCE"])?)
+            .is_ok()
     );
     Ok(())
 }
@@ -137,7 +137,7 @@ fn declaration_variants_preserve_symbols_types_and_opaque_operands() -> Result<(
         .get(&root)
         .ok_or("root declarations were not retained")?;
     assert_eq!(metadata.declarations, declarations);
-    assert_eq!(
+    assert!(
         hir.verify(&symbol_table(
             form,
             &[
@@ -152,8 +152,8 @@ fn declaration_variants_preserve_symbols_types_and_opaque_operands() -> Result<(
                 "CAR",
                 "CDR",
             ],
-        )?),
-        Ok(())
+        )?)
+        .is_ok()
     );
     Ok(())
 }
@@ -174,7 +174,7 @@ fn sequence_body_forms_may_use_a_descendant_scope() -> Result<(), Box<dyn Error>
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(hir.verify(&symbol_table(form, &[])?), Ok(()));
+    assert!(hir.verify(&symbol_table(form, &[])?).is_ok());
     Ok(())
 }
 
@@ -211,10 +211,10 @@ fn local_function_parameters_require_a_distinct_body_scope() -> Result<(), Box<d
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["FUNCTION", "PARAMETER"])?),
-        Err(VerifyError::InvalidBindingScopes(local_functions))
-    );
+        Err(VerifyError::InvalidBindingScopes(actual)) if actual == local_functions
+    ));
     Ok(())
 }
 
@@ -244,10 +244,10 @@ fn parallel_let_initializer_scope_must_match_its_parent() -> Result<(), Box<dyn 
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["VARIABLE"])?),
-        Err(VerifyError::InvalidBindingScopes(let_node))
-    );
+        Err(VerifyError::InvalidBindingScopes(actual)) if actual == let_node
+    ));
     Ok(())
 }
 
@@ -278,10 +278,10 @@ fn sequential_let_body_scope_must_include_its_bindings() -> Result<(), Box<dyn E
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["VARIABLE"])?),
-        Err(VerifyError::InvalidBindingScopes(let_node))
-    );
+        Err(VerifyError::InvalidBindingScopes(actual)) if actual == let_node
+    ));
     Ok(())
 }
 
@@ -320,7 +320,7 @@ fn lambda_aux_without_an_initializer_verifies_as_a_nil_default() -> Result<(), B
     builder.add_root(lambda)?;
 
     let hir = builder.finish()?;
-    assert_eq!(hir.verify(&symbol_table(form, &["AUX"])?), Ok(()));
+    assert!(hir.verify(&symbol_table(form, &["AUX"])?).is_ok());
     Ok(())
 }
 
@@ -372,6 +372,6 @@ fn local_function_signature_search_skips_unrelated_nodes() -> Result<(), Box<dyn
     builder.add_root(local_functions)?;
 
     let hir = builder.finish()?;
-    assert_eq!(hir.verify(&symbol_table(form, &["F"])?), Ok(()));
+    assert!(hir.verify(&symbol_table(form, &["F"])?).is_ok());
     Ok(())
 }

@@ -115,10 +115,10 @@ fn multiple_value_bind_assigns_values_in_source_order() -> Result<(), Box<dyn Er
     builder.add_root(function)?;
 
     let form = builder.finish()?;
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
 
     // CLHS MULTIPLE-VALUE-BIND assigns each variable its corresponding returned value.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/m_multip.htm
+    // CLHS HyperSpec Body/m_multip
     assert_source_order_results(&lowered.entry);
     Ok(())
 }

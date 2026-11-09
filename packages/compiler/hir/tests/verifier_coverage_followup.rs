@@ -52,6 +52,8 @@ fn verify_with_resources(
     verify(VerifyInput {
         form,
         nodes: hir.nodes(),
+        roots: hir.roots(),
+        function_default_edges: &[],
         types: hir.types(),
         bindings: hir.bindings(),
         control_flow: hir.control_flow(),

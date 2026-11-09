@@ -7,7 +7,7 @@ use ncl_hir::{OptimizationPolicy, OptimizationQuality, OptimizationQualityError,
 #[test]
 fn optimization_qualities_accept_zero_through_three_and_reject_four() {
     // CLHS 3.8 defines the optimization qualities and their standard values.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_h.htm
+    // CLHS HyperSpec Body/03_h
     assert_eq!(
         OptimizationQuality::new(0).map(OptimizationQuality::value),
         Ok(0)
@@ -30,7 +30,7 @@ fn optimization_qualities_accept_zero_through_three_and_reject_four() {
 fn safety_controls_check_retention_without_changing_other_qualities() -> Result<(), Box<dyn Error>>
 {
     // CLHS 3.8 defines SAFETY as an independent optimization quality.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_h.htm
+    // CLHS HyperSpec Body/03_h
     let default = OptimizationPolicy::default();
     assert_eq!(default.speed().value(), 3);
     assert_eq!(default.safety().value(), 3);

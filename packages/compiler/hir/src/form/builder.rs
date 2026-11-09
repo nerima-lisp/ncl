@@ -1,4 +1,8 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+#[path = "builder/issued.rs"]
+mod issued;
 
 use crate::arena::Arena;
 use crate::binding::{BindingEnvironment, ScopeId};
@@ -12,9 +16,7 @@ use crate::verify::FactStore;
 
 use super::build_validation::BuilderValidation;
 use super::error::FormError;
-use super::metadata::{
-    FormMetadata, HirDeclaration, LambdaSignature, LambdaSignatureKey, ScopeMetadata,
-};
+use super::metadata::{FormMetadata, LambdaSignature, LambdaSignatureKey, ScopeMetadata};
 use super::storage::{HirForm, TypeSpecConstantArena};
 
 /// Mutable construction state for one top-level form.
@@ -22,6 +24,7 @@ use super::storage::{HirForm, TypeSpecConstantArena};
 pub struct HirFormBuilder {
     pub(super) form: FormId,
     default_origin: SourceOriginId,
+    node_owner: Arc<()>,
     pub(super) nodes: NodeArena,
     pub(super) bindings: BindingEnvironment,
     pub(super) types: TypeArena,
@@ -55,7 +58,8 @@ impl HirFormBuilder {
         if origins.get(default_origin).is_none() {
             return Err(FormError::InvalidOrigin(default_origin));
         }
-        let bindings = BindingEnvironment::new(form);
+        let node_owner = Arc::new(());
+        let bindings = BindingEnvironment::new_with_node_owner(form, Arc::clone(&node_owner));
         let root_scope = bindings.root_scope();
         let policy = OptimizationPolicy::default();
         let mut metadata = FormMetadata::default();
@@ -69,10 +73,11 @@ impl HirFormBuilder {
         Ok(Self {
             form,
             default_origin,
+            node_owner: Arc::clone(&node_owner),
             nodes: NodeArena::new(form),
             bindings,
             types: TypeArena::new(form).map_err(FormError::Type)?,
-            control_flow: ControlFlowBuilder::new(form),
+            control_flow: ControlFlowBuilder::new_with_node_owner(form, node_owner),
             origins,
             roots: Vec::new(),
             policy,
@@ -143,37 +148,7 @@ impl HirFormBuilder {
         metadata: ScopeMetadata,
     ) -> Result<(), FormError> {
         self.validate_scope(scope)?;
-        for declaration in &metadata.declarations {
-            match declaration {
-                HirDeclaration::Type {
-                    type_id,
-                    source_specifier,
-                    ..
-                }
-                | HirDeclaration::Ftype {
-                    type_id,
-                    source_specifier,
-                    ..
-                } => {
-                    self.validate_type(*type_id)?;
-                    self.validate_type_spec_constant(*source_specifier)?;
-                }
-                HirDeclaration::Special { .. }
-                | HirDeclaration::Inline { .. }
-                | HirDeclaration::Notinline { .. }
-                | HirDeclaration::Optimize { .. }
-                | HirDeclaration::DynamicExtent { .. }
-                | HirDeclaration::Ignore { .. }
-                | HirDeclaration::Ignorable { .. }
-                | HirDeclaration::Unknown { .. } => {}
-            }
-        }
-        self.register_declaration_symbols(&metadata.declarations)?;
-        if scope == self.bindings.root_scope() {
-            self.policy = metadata.policy;
-        }
-        let _ = self.metadata.scopes.insert(scope, metadata);
-        Ok(())
+        self.set_scope_metadata_validated(scope, metadata)
     }
 
     /// Stores the signature for an anonymous lambda node.

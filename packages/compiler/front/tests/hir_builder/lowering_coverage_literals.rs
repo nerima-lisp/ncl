@@ -27,7 +27,7 @@ fn read_only_load_time_value_accepts_a_string_literal() -> TestResult<()> {
     assert!(baseline.entry.constants.contains(&string_constant));
 
     // CLHS permits a read-only LOAD-TIME-VALUE result to be treated as a constant object.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_ld_tim.htm
+    // CLHS HyperSpec Body/s_ld_tim
     Ok(())
 }
 
@@ -84,7 +84,7 @@ fn bignum_integer_bounds_remain_opaque_and_still_emit_checked_type_mir() -> Test
     );
 
     // CLHS INTEGER type specifiers accept arbitrary integer bounds, including bignums.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     Ok(())
 }
 
@@ -135,6 +135,6 @@ fn complex_literals_with_ratio_components_survive_both_lowerers() -> TestResult<
     );
 
     // CLHS #C syntax constructs complex numbers from real numeric components.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/02_ca.htm
+    // CLHS HyperSpec Body/02_ca
     Ok(())
 }

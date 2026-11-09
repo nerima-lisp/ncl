@@ -1,8 +1,8 @@
 use ncl_ir::{Constant, OpKind, Terminator as IrTerminator, Ty, ValueId};
+use std::collections::HashMap;
 
 use crate::control::Terminator as HirTerminator;
 use crate::ids::{BlockId, NodeId};
-use crate::node::TagbodyTag;
 
 use super::{BlockTarget, FunctionLowerer, LowerError};
 
@@ -14,9 +14,9 @@ impl FunctionLowerer<'_> {
     ) -> Result<ValueId, LowerError> {
         let source = self.current_block;
         let outer_handlers = self.active_handlers.clone();
-        let values = self.builder.fresh_value();
+        let values = self.emitter.fresh_value();
         let exit = self.create_block(vec![(Ty::Word, values)]);
-        self.position(source)?;
+        self.position(source);
         let target = BlockTarget {
             block: exit,
             active_depth: outer_handlers.len(),
@@ -26,13 +26,13 @@ impl FunctionLowerer<'_> {
         if !self.is_terminated() {
             let values = self.capture_multiple_values(value)?;
             self.terminate(IrTerminator::Jump {
-                target: exit,
+                target: exit.id(),
                 args: vec![values],
-            })?;
+            });
         }
         let _ = self.block_targets.remove(&node);
         self.active_handlers = outer_handlers;
-        self.position(exit)?;
+        self.position(exit);
         self.restore_multiple_values(values)
     }
 
@@ -51,73 +51,48 @@ impl FunctionLowerer<'_> {
         };
         if !self.is_terminated() {
             let values = self.capture_multiple_values(value)?;
-            self.close_handlers_since(target_info.active_depth)?;
+            self.close_handlers_since(target_info.active_depth);
             self.terminate(IrTerminator::Jump {
-                target: target_info.block,
+                target: target_info.block.id(),
                 args: vec![values],
-            })?;
+            });
         }
         Ok(value)
     }
 
-    pub(super) fn tagbody(
-        &mut self,
-        node: NodeId,
-        tags: &[TagbodyTag],
-    ) -> Result<ValueId, LowerError> {
-        let flow = self
-            .form
-            .control_flow()
-            .function(node)
-            .cloned()
-            .ok_or(LowerError::MissingTagbodyFlow(node))?;
+    pub(super) fn tagbody(&mut self, node: NodeId) -> Result<ValueId, LowerError> {
+        let flow = self.verified.tagbody_flow(node).clone();
         let mut blocks = flow
             .blocks()
             .iter()
-            .map(|id| {
-                self.form
-                    .control_flow()
-                    .block(*id)
-                    .cloned()
-                    .map(|block| (*id, block))
-                    .ok_or_else(|| LowerError::Ir("verified HIR CFG block is missing".to_owned()))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let dominators = self
-            .form
-            .control_flow()
-            .dominators(node)
-            .ok_or(LowerError::MissingTagbodyFlow(node))?;
+            .map(|id| (*id, self.verified.block(*id).clone()))
+            .collect::<Vec<_>>();
+        let dominators = self.verified.tagbody_dominators(node);
         blocks.sort_by_key(|(id, _)| dominators.get(id).map_or(0, std::collections::HashSet::len));
         let source = self.current_block;
         let base_handlers = self.active_handlers.clone();
         let mut targets = Vec::with_capacity(blocks.len());
+        let mut target_indices = HashMap::with_capacity(blocks.len());
         for (hir_block, _) in &blocks {
             let mir_block = self.create_block(Vec::new());
+            let index = targets.len();
             targets.push((*hir_block, mir_block));
+            let _ = target_indices.insert(*hir_block, index);
         }
         let exit = self.create_block(Vec::new());
-        let entry = lookup_tag_target(&targets, flow.entry())?;
-        self.position(source)?;
+        let entry = lookup_tag_target(&targets, &target_indices, flow.entry());
+        self.position(source);
         if !self.is_terminated() {
             self.terminate(IrTerminator::Jump {
-                target: entry,
+                target: entry.id(),
                 args: Vec::new(),
-            })?;
+            });
         }
         for (hir_block, mir_block) in &targets {
             let _ = self
                 .tag_targets
-                .insert(*hir_block, (*mir_block, base_handlers.len()));
+                .insert(*hir_block, (mir_block.id(), base_handlers.len()));
         }
-        for tag in tags {
-            if !self.tag_targets.contains_key(&tag.block) {
-                return Err(LowerError::Ir(
-                    "tagbody tag target is absent from its CFG".to_owned(),
-                ));
-            }
-        }
-
         let previous_hir_block = self.hir_block;
         let parent_block_reachable = self.dominance_contexts.last().is_none_or(|context| {
             self.hir_block.is_some_and(|parent| {
@@ -130,14 +105,16 @@ impl FunctionLowerer<'_> {
         let previous_external_values_available = self.external_values_available;
         self.external_values_available = parent_block_reachable
             && (self.dominance_contexts.is_empty() || previous_external_values_available);
+        let root_entry = flow.entry();
+        let parent_block = previous_hir_block.unwrap_or(root_entry);
         self.dominance_contexts.push(super::DominanceContext {
             entry: flow.entry(),
-            parent_block: previous_hir_block,
+            parent_block,
             dominators,
         });
         for (hir_id, hir_block) in blocks {
-            let mir_id = lookup_tag_target(&targets, hir_id)?;
-            self.position(mir_id)?;
+            let mir_id = lookup_tag_target(&targets, &target_indices, hir_id);
+            self.position(mir_id);
             self.hir_block = Some(hir_id);
             self.active_handlers.clone_from(&base_handlers);
             for operation in hir_block.operations() {
@@ -147,7 +124,13 @@ impl FunctionLowerer<'_> {
                 let _ = self.node(*operation)?;
             }
             if !self.is_terminated() {
-                self.lower_cfg_terminator(node, hir_block.terminator(), &targets, exit)?;
+                self.lower_cfg_terminator(
+                    node,
+                    hir_block.terminator(),
+                    &targets,
+                    &target_indices,
+                    exit,
+                )?;
             }
         }
         self.hir_block = previous_hir_block;
@@ -158,7 +141,7 @@ impl FunctionLowerer<'_> {
             let _ = self.tag_targets.remove(&hir_block);
         }
         self.active_handlers = base_handlers;
-        self.position(exit)?;
+        self.position(exit);
         self.word_constant(Constant::Nil)
     }
 
@@ -166,18 +149,20 @@ impl FunctionLowerer<'_> {
         &mut self,
         node: NodeId,
         terminator: &HirTerminator,
-        targets: &[(BlockId, ncl_ir::BlockId)],
-        exit: ncl_ir::BlockId,
+        targets: &[(BlockId, super::EmitBlock)],
+        target_indices: &HashMap<BlockId, usize>,
+        exit: super::EmitBlock,
     ) -> Result<(), LowerError> {
         match terminator {
             HirTerminator::Jump(target) => {
                 if self.is_tagbody_backedge(*target) {
-                    self.push_none(OpKind::Safepoint)?;
+                    self.push_none(OpKind::Safepoint);
                 }
                 self.terminate(IrTerminator::Jump {
-                    target: lookup_tag_target(targets, *target)?,
+                    target: lookup_tag_target(targets, target_indices, *target).id(),
                     args: Vec::new(),
-                })
+                });
+                Ok(())
             }
             HirTerminator::Conditional {
                 condition,
@@ -196,22 +181,26 @@ impl FunctionLowerer<'_> {
                         right: nil,
                     },
                     Ty::Bool,
-                )?;
+                );
                 if self.is_tagbody_backedge(*if_true) || self.is_tagbody_backedge(*if_false) {
-                    self.push_none(OpKind::Safepoint)?;
+                    self.push_none(OpKind::Safepoint);
                 }
                 self.terminate(IrTerminator::Branch {
                     condition,
-                    then_target: lookup_tag_target(targets, *if_true)?,
+                    then_target: lookup_tag_target(targets, target_indices, *if_true).id(),
                     then_args: Vec::new(),
-                    else_target: lookup_tag_target(targets, *if_false)?,
+                    else_target: lookup_tag_target(targets, target_indices, *if_false).id(),
                     else_args: Vec::new(),
-                })
+                });
+                Ok(())
             }
-            HirTerminator::Return { .. } => self.terminate(IrTerminator::Jump {
-                target: exit,
-                args: Vec::new(),
-            }),
+            HirTerminator::Return { .. } => {
+                self.terminate(IrTerminator::Jump {
+                    target: exit.id(),
+                    args: Vec::new(),
+                });
+                Ok(())
+            }
             HirTerminator::NonLocalExit {
                 target,
                 values,
@@ -219,7 +208,10 @@ impl FunctionLowerer<'_> {
             } => self
                 .non_local_exit(node, *target, values, cleanups)
                 .map(|_| ()),
-            HirTerminator::Unreachable => self.terminate(IrTerminator::Unreachable),
+            HirTerminator::Unreachable => {
+                self.terminate(IrTerminator::Unreachable);
+                Ok(())
+            }
         }
     }
 
@@ -229,14 +221,14 @@ impl FunctionLowerer<'_> {
         };
         let value = self.word_constant(Constant::Nil)?;
         if !self.is_terminated() {
-            self.close_handlers_since(active_depth)?;
+            self.close_handlers_since(active_depth);
             if self.is_tagbody_backedge(target) {
-                self.push_none(OpKind::Safepoint)?;
+                self.push_none(OpKind::Safepoint);
             }
             self.terminate(IrTerminator::Jump {
                 target: block,
                 args: Vec::new(),
-            })?;
+            });
         }
         Ok(value)
     }
@@ -251,12 +243,17 @@ impl FunctionLowerer<'_> {
     }
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "verified TAGBODY flow creates one MIR target for every listed block"
+)]
 fn lookup_tag_target(
-    targets: &[(BlockId, ncl_ir::BlockId)],
+    targets: &[(BlockId, super::EmitBlock)],
+    target_indices: &HashMap<BlockId, usize>,
     target: BlockId,
-) -> Result<ncl_ir::BlockId, LowerError> {
-    targets
-        .iter()
-        .find_map(|(hir, mir)| (*hir == target).then_some(*mir))
-        .ok_or_else(|| LowerError::Ir("verified HIR tag target is missing".to_owned()))
+) -> super::EmitBlock {
+    // check-added-lines: allow(index) verified TAGBODY blocks are present in the target index
+    let index = target_indices[&target];
+    // check-added-lines: allow(index) the target index comes from this ordered target vector
+    targets[index].1
 }

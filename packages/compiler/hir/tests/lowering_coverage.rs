@@ -81,7 +81,7 @@ fn assert_unrepresentable(
     let form = builder.finish()?;
 
     assert!(matches!(
-        ncl_hir::lower::lower(&form, &symbols),
+        ncl_hir::lower::lower(&form.verify(&symbols)?),
         Err(ncl_hir::lower::LowerError::Unrepresentable {
             node: found_node,
             operation,
@@ -112,7 +112,7 @@ fn read_only_load_time_vector_keeps_its_ordered_elements() -> TestResult<()> {
     let form = builder.finish()?;
     assert_eq!(form.id(), form_id);
 
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     verify(&lowered.entry)?;
     let returned = returned_value(&lowered.entry)
         .ok_or_else(|| std::io::Error::other("vector result is not returned"))?;
@@ -137,8 +137,8 @@ fn read_only_load_time_vector_keeps_its_ordered_elements() -> TestResult<()> {
     assert_eq!(first, &Constant::Fixnum(2));
     assert_eq!(second, &Constant::Fixnum(7));
     // CLHS LOAD-TIME-VALUE treats a read-only result as a literal object; vector element order is retained.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_ld_tim.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_smp_ve.htm
+    // CLHS HyperSpec Body/s_ld_tim
+    // CLHS HyperSpec Body/t_smp_ve
     Ok(())
 }
 
@@ -152,7 +152,7 @@ fn zero_value_production_keeps_zero_arity_and_a_nil_primary_value() -> TestResul
     builder.add_root(root)?;
     let form = builder.finish()?;
 
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     verify(&lowered.entry)?;
     assert!(lowered.entry.blocks.iter().flat_map(|block| &block.ops).any(
         |operation| matches!(&operation.kind, OpKind::SetMultipleValues { values } if values.is_empty())
@@ -165,7 +165,7 @@ fn zero_value_production_keeps_zero_arity_and_a_nil_primary_value() -> TestResul
     );
     assert_eq!(form.id(), form_id);
     // CLHS VALUES returns exactly the objects supplied, including zero objects.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/f_values.htm
+    // CLHS HyperSpec Body/f_values
     Ok(())
 }
 
@@ -187,7 +187,7 @@ fn execute_situation_lowers_the_eval_when_body_value() -> TestResult<()> {
     builder.add_root(eval_when)?;
     let form = builder.finish()?;
 
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     verify(&lowered.entry)?;
     let returned = returned_value(&lowered.entry)
         .ok_or_else(|| std::io::Error::other("EVAL-WHEN body value is not returned"))?;
@@ -197,7 +197,7 @@ fn execute_situation_lowers_the_eval_when_body_value() -> TestResult<()> {
     );
     assert_eq!(form.id(), form_id);
     // CLHS says :EXECUTE processes the body as an implicit PROGN outside top-level compilation.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_eval_w.htm
+    // CLHS HyperSpec Body/s_eval_w
     Ok(())
 }
 
@@ -295,7 +295,7 @@ fn runtime_check_fails_closed_when_used_as_a_control_flow_condition() -> TestRes
     let form = builder.finish()?;
 
     assert!(matches!(
-        ncl_hir::lower::lower(&form, &symbols),
+        ncl_hir::lower::lower(&form.verify(&symbols)?),
         Err(ncl_hir::lower::LowerError::Unrepresentable {
             node,
             operation: "runtime-check",
@@ -341,13 +341,9 @@ fn go_outside_its_lowered_tagbody_fails_closed() -> TestResult<()> {
     builder.add_root(tagbody)?;
 
     let form = builder.finish()?;
-    form.verify(&symbols)?;
     assert!(matches!(
-        ncl_hir::lower::lower(&form, &symbols),
-        Err(ncl_hir::lower::LowerError::Unrepresentable {
-            node,
-            operation: "go-outside-lowered-tagbody",
-        }) if node == go
+        form.verify(&symbols),
+        Err(ncl_hir::VerifyError::InvalidTagTarget(error_target)) if error_target == target
     ));
     Ok(())
 }

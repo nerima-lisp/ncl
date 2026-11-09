@@ -47,7 +47,7 @@ fn multiple_value_variants_accept_well_scoped_operands() -> Result<(), Box<dyn E
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(hir.verify(&symbol_table(form, &["VALUE"])?), Ok(()));
+    assert!(hir.verify(&symbol_table(form, &["VALUE"])?).is_ok());
     Ok(())
 }
 
@@ -71,10 +71,10 @@ fn multiple_value_bind_requires_a_distinct_body_scope_for_bindings() -> Result<(
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["VALUE"])?),
-        Err(VerifyError::InvalidBindingScopes(operation))
-    );
+        Err(VerifyError::InvalidBindingScopes(actual)) if actual == operation
+    ));
     Ok(())
 }
 
@@ -103,10 +103,10 @@ fn parallel_let_bindings_must_be_lexical_variables() -> Result<(), Box<dyn Error
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["FUNCTION"])?),
-        Err(VerifyError::InvalidBinding(binding))
-    );
+        Err(VerifyError::InvalidBinding(actual)) if actual == binding
+    ));
     Ok(())
 }
 
@@ -128,10 +128,10 @@ fn lambda_parameters_require_a_distinct_body_scope() -> Result<(), Box<dyn Error
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["PARAMETER"])?),
-        Err(VerifyError::InvalidBindingScopes(lambda))
-    );
+        Err(VerifyError::InvalidBindingScopes(actual)) if actual == lambda
+    ));
     Ok(())
 }
 
@@ -161,10 +161,10 @@ fn let_initializer_node_must_match_its_declared_scope() -> Result<(), Box<dyn Er
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["VARIABLE"])?),
-        Err(VerifyError::InvalidBindingScopes(let_node))
-    );
+        Err(VerifyError::InvalidBindingScopes(actual)) if actual == let_node
+    ));
     Ok(())
 }
 
@@ -200,10 +200,10 @@ fn local_function_definitions_must_preserve_their_binding_scopes() -> Result<(),
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["LOCAL-FUNCTION"])?),
-        Err(VerifyError::InvalidBindingScopes(collapsed))
-    );
+        Err(VerifyError::InvalidBindingScopes(actual)) if actual == collapsed
+    ));
 
     let form = FormId::new(CompilationUnitId::new(92), 1);
     let mut builder = form_builder(form)?;
@@ -235,9 +235,9 @@ fn local_function_definitions_must_preserve_their_binding_scopes() -> Result<(),
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["LOCAL-FUNCTION"])?),
-        Err(VerifyError::InvalidBindingScopes(wrong_definition_scope))
-    );
+        Err(VerifyError::InvalidBindingScopes(actual)) if actual == wrong_definition_scope
+    ));
     Ok(())
 }

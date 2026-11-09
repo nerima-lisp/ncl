@@ -57,9 +57,9 @@ fn control_nodes_accept_resolved_targets_and_same_scope_children() -> Result<(),
     builder.alloc_node(
         scope,
         NodeKind::NonLocalExit {
-            target: ExitTarget::Function(tagbody),
+            target: ExitTarget::Dynamic(tag),
             values: vec![value],
-            cleanups: vec![cleanup],
+            cleanups: Vec::new(),
         },
     )?;
     {
@@ -71,7 +71,7 @@ fn control_nodes_accept_resolved_targets_and_same_scope_children() -> Result<(),
     }
 
     let hir = builder.finish()?;
-    assert_eq!(hir.verify(&symbol_table(form, &["BLOCK", "TAG"])?), Ok(()));
+    assert!(hir.verify(&symbol_table(form, &["BLOCK", "TAG"])?).is_ok());
     Ok(())
 }
 
@@ -103,7 +103,7 @@ fn unreachable_function_terminator_is_accepted_by_full_form_verification()
             .map(ncl_hir::BasicBlock::terminator),
         Some(&Terminator::Unreachable)
     );
-    assert_eq!(hir.verify(&symbol_table(form, &[])?), Ok(()));
+    assert!(hir.verify(&symbol_table(form, &[])?).is_ok());
     Ok(())
 }
 
@@ -130,31 +130,37 @@ fn go_target_must_be_a_registered_tagbody_tag() -> Result<(), Box<dyn Error>> {
     builder.alloc_node(scope, NodeKind::Go { target })?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidTagTarget(target))
-    );
+        Err(VerifyError::InvalidTagTarget(actual)) if actual == target
+    ));
     Ok(())
 }
 
 #[test]
-fn nonlocal_exit_accepts_an_existing_tag_target_block() -> Result<(), Box<dyn Error>> {
+fn nonlocal_exit_accepts_a_registered_active_tag_target() -> Result<(), Box<dyn Error>> {
     let form = FormId::new(CompilationUnitId::new(77), 0);
     let mut builder = form_builder(form)?;
     let scope = builder.root_scope();
-    let function = builder.alloc_node(
+    let tag_name = SymbolId::try_from_index(form.compilation_unit(), 0)?;
+    builder.register_symbol(tag_name)?;
+    let target = ncl_hir::BlockId::try_from_index(form, 1)?;
+    let tagbody = builder.alloc_node(
         scope,
-        NodeKind::Lambda {
-            parameters: Vec::new(),
-            body_scope: scope,
-            body: Vec::new(),
+        NodeKind::Tagbody {
+            tags: vec![TagbodyTag {
+                name: tag_name,
+                block: target,
+            }],
+            forms: Vec::new(),
         },
     )?;
+    builder.add_root(tagbody)?;
     {
         let cfg = builder.control_flow_mut();
-        cfg.begin_function(function)?;
-        let entry = cfg.create_block(function)?;
-        let target = cfg.create_block(function)?;
+        cfg.begin_function(tagbody)?;
+        let entry = cfg.create_block(tagbody)?;
+        assert_eq!(cfg.create_block(tagbody)?, target);
         cfg.set_terminator(
             entry,
             Terminator::NonLocalExit {
@@ -167,7 +173,7 @@ fn nonlocal_exit_accepts_an_existing_tag_target_block() -> Result<(), Box<dyn Er
     }
 
     let hir = builder.finish()?;
-    assert_eq!(hir.verify(&symbol_table(form, &[])?), Ok(()));
+    assert!(hir.verify(&symbol_table(form, &["TAG"])?).is_ok());
     Ok(())
 }
 
@@ -186,10 +192,10 @@ fn return_from_target_must_resolve_to_a_block_node() -> Result<(), Box<dyn Error
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidExitTarget(target))
-    );
+        Err(VerifyError::InvalidExitTarget(actual)) if actual == target
+    ));
     Ok(())
 }
 
@@ -212,10 +218,10 @@ fn unwind_protect_cleanup_ids_must_be_unique_within_a_form() -> Result<(), Box<d
     }
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidCleanup(cleanup))
-    );
+        Err(VerifyError::InvalidCleanup(actual)) if actual == cleanup
+    ));
     Ok(())
 }
 
@@ -246,10 +252,10 @@ fn return_terminator_values_must_resolve_to_nodes() -> Result<(), Box<dyn Error>
     }
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &[])?),
-        Err(VerifyError::InvalidNode(missing_value))
-    );
+        Err(VerifyError::InvalidNode(actual)) if actual == missing_value
+    ));
     Ok(())
 }
 
@@ -273,10 +279,10 @@ fn tagbody_tags_must_reference_existing_blocks() -> Result<(), Box<dyn Error>> {
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["TAG"])?),
-        Err(VerifyError::InvalidBlock(missing_block))
-    );
+        Err(VerifyError::InvalidBlock(actual)) if actual == missing_block
+    ));
     Ok(())
 }
 
@@ -321,7 +327,7 @@ fn control_flow_edges_reject_foreign_and_missing_references() -> Result<(), Box<
         builder.set_terminator(
             entry,
             Terminator::NonLocalExit {
-                target: ExitTarget::Function(function),
+                target: ExitTarget::Dynamic(function),
                 values: vec![foreign_value],
                 cleanups: Vec::new(),
             },
@@ -352,7 +358,7 @@ fn nonlocal_exit_terminator_accepts_resolved_values() -> Result<(), Box<dyn Erro
         cfg.set_terminator(
             entry,
             Terminator::NonLocalExit {
-                target: ExitTarget::Function(function),
+                target: ExitTarget::Dynamic(value),
                 values: vec![value],
                 cleanups: Vec::new(),
             },
@@ -360,6 +366,6 @@ fn nonlocal_exit_terminator_accepts_resolved_values() -> Result<(), Box<dyn Erro
     }
 
     let hir = builder.finish()?;
-    assert_eq!(hir.verify(&symbol_table(form, &[])?), Ok(()));
+    assert!(hir.verify(&symbol_table(form, &[])?).is_ok());
     Ok(())
 }

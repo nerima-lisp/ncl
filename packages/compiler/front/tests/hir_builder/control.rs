@@ -239,8 +239,8 @@ fn backward_go_revisits_its_tag_after_the_initial_tagbody_form() -> TestResult<(
     assert_ne!(first_tag, second_tag);
 
     // CLHS specifies that TAGBODY statements run in order and GO transfers to its matching tag.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_tagbod.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_go.htm
+    // CLHS HyperSpec Body/s_tagbod
+    // CLHS HyperSpec Body/s_go
     let (lowered, _) = lower_both_and_verify(&builder, &form, &expr)?;
     let first_assignment = lowered
         .entry

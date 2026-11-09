@@ -91,8 +91,8 @@ fn labels_recursive_functions_capture_cells_for_nested_function_references() -> 
     let (lowered, _) = lower_both_and_verify(&builder, &form, &expr)?;
 
     // CLHS LABELS definitions are visible in their own bodies and retain lexical function bindings.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_labels_.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_ad.htm
+    // CLHS HyperSpec Body/s_labels_
+    // CLHS HyperSpec Body/03_ad
     assert!(lowered.entry.blocks.iter().any(|block| {
         block
             .ops
@@ -152,7 +152,7 @@ fn omitted_optional_key_and_aux_initializers_lower_to_nil() -> TestResult<()> {
         .ok_or_else(|| std::io::Error::other("lambda function is missing"))?;
 
     // CLHS lambda lists default omitted optional, keyword, and auxiliary init forms to NIL.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_da.htm
+    // CLHS HyperSpec Body/03_da
     assert!(function.constants.contains(&Constant::Nil));
     assert!(
         function

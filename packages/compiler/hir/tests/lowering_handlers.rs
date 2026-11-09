@@ -64,8 +64,8 @@ fn constant_at(function: &ncl_ir::Function, index: ncl_ir::ConstantIndex) -> Opt
 fn assert_throw_value_reaches_catch_result(function: &ncl_ir::Function) -> TestResult<()> {
     // CLHS specifies that THROW transfers to the most recently established matching CATCH,
     // which returns the result form's values. This case carries one value.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_throw.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_catch.htm
+    // CLHS HyperSpec Body/s_throw
+    // CLHS HyperSpec Body/s_catch
     let region = function
         .handler_regions
         .iter()
@@ -257,7 +257,7 @@ fn throw_value_reaches_the_matching_catch_result() -> TestResult<()> {
     builder.add_root(catch)?;
 
     let form = builder.finish()?;
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
 
     assert_throw_value_reaches_catch_result(&lowered.entry)
 }
@@ -303,10 +303,10 @@ fn progv_normal_exit_leaves_its_dynamic_binding_and_returns_the_body_value() -> 
     builder.add_root(progv)?;
 
     let form = builder.finish()?;
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
 
     // CLHS specifies that PROGV bindings are undone when its body forms exit normally.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_progv.htm
+    // CLHS HyperSpec Body/s_progv
     let region = lowered
         .entry
         .handler_regions

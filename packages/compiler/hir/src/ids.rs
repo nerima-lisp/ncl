@@ -244,6 +244,12 @@ define_form_id!(
     "Identity of a HIR type node within one top-level form."
 );
 
+impl TypeId {
+    pub(crate) const fn from_u32_index(form: FormId, index: u32) -> Self {
+        Self { form, index }
+    }
+}
+
 define_form_id!(
     BindingId,
     "Identity of a lexical binding within one top-level form."

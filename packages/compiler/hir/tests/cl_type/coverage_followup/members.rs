@@ -45,8 +45,8 @@ fn member_values_reach_float_union_and_named_relation_cases() -> Result<(), Box<
     let not_atom = arena.complement(atom)?;
 
     // CLHS MEMBER uses EQL values; Common Lisp numeric format and named type rules remain distinct.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_member.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_eql.htm
+    // CLHS HyperSpec Body/t_member
+    // CLHS HyperSpec Body/t_eql
     assert_eq!(
         arena.subtype(single_member, single_range)?,
         SubtypeRelation::Yes
@@ -71,12 +71,12 @@ fn member_values_reach_float_union_and_named_relation_cases() -> Result<(), Box<
     assert_eq!(arena.subtype(nil_member, integer)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(true_member, null)?, SubtypeRelation::No);
     // CLHS numeric types and CHARACTER have disjoint values.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_intege.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_char.htm
+    // CLHS HyperSpec Body/t_intege
+    // CLHS HyperSpec Body/t_char
     assert_eq!(arena.subtype(integer, character)?, SubtypeRelation::No);
     // ATOM includes INTEGER, so an integer is excluded by the complement of ATOM.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_atom.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_not.htm
+    // CLHS HyperSpec Body/t_atom
+    // CLHS HyperSpec Body/t_not
     assert_eq!(arena.subtype(integer, not_atom)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(null, not_true)?, SubtypeRelation::No);
     assert_eq!(

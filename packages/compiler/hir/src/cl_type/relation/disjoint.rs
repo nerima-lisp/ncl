@@ -15,9 +15,8 @@ pub(super) fn disjoint_relation(
     if left == right {
         return SubtypeRelation::No;
     }
-    let (Some(left_node), Some(right_node)) = (arena.get(left), arena.get(right)) else {
-        return SubtypeRelation::Unknown;
-    };
+    let left_node = arena.get_validated(left);
+    let right_node = arena.get_validated(right);
     match (left_node.kind(), right_node.kind()) {
         (ClTypeKind::Named(left), ClTypeKind::Named(right)) => {
             if are_disjoint(*left, *right) {

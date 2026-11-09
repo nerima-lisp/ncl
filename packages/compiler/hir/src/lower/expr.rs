@@ -22,12 +22,7 @@ impl FunctionLowerer<'_> {
             }
             return Ok(value);
         }
-        if !self.lowering_nodes.insert(id) {
-            return Err(LowerError::CyclicNode(id));
-        }
-        let lowered = self.lower_node(id);
-        let _ = self.lowering_nodes.remove(&id);
-        let value = lowered?;
+        let value = self.lower_node(id)?;
         let _ = self.values.insert(id, value);
         if let Some(block) = self.hir_block {
             let _ = self.node_blocks.insert(id, block);
@@ -36,11 +31,7 @@ impl FunctionLowerer<'_> {
     }
 
     fn lower_node(&mut self, id: crate::ids::NodeId) -> Result<ValueId, LowerError> {
-        let node = self
-            .form
-            .nodes()
-            .get(id)
-            .ok_or(LowerError::InvalidNode(id))?;
+        let node = self.verified.node(id);
         let kind = node.kind.clone();
         let value = match kind {
             NodeKind::Literal(literal) => self.literal(id, &literal)?,
@@ -89,7 +80,7 @@ impl FunctionLowerer<'_> {
                 body,
             } => self.dynamic_binding(id, symbols, values, &body)?,
             NodeKind::ReturnFrom { target, value } => self.return_from(id, target, value)?,
-            NodeKind::Tagbody { tags, .. } => self.tagbody(id, &tags)?,
+            NodeKind::Tagbody { .. } => self.tagbody(id)?,
             NodeKind::Go { target } => self.go(id, target)?,
             NodeKind::Catch { tag, body } => self.catch(id, tag, &body)?,
             NodeKind::Throw { tag, value } => self.throw(id, tag, value)?,
@@ -172,19 +163,22 @@ impl FunctionLowerer<'_> {
         form: crate::ids::NodeId,
         read_only: bool,
     ) -> Result<ValueId, LowerError> {
-        let Some(form_node) = self.form.nodes().get(form) else {
-            return Err(LowerError::InvalidNode(form));
-        };
-        match &form_node.kind {
+        let form_node = self.verified.node(form);
+        let is_literal = matches!(&form_node.kind, NodeKind::Literal(_));
+        let is_self_evaluating = matches!(
+            &form_node.kind,
             NodeKind::Literal(
                 crate::node::Literal::Nil
-                | crate::node::Literal::True
-                | crate::node::Literal::Symbol(_)
-                | crate::node::Literal::Number(_)
-                | crate::node::Literal::Character(_),
-            ) => self.node(form),
-            NodeKind::Literal(_) if read_only => self.node(form),
-            _ => Self::unsupported(node, "load-time-value-with-runtime-form"), // check-added-lines: allow(wildcard) runtime load-time forms must fail closed
+                    | crate::node::Literal::True
+                    | crate::node::Literal::Symbol(_)
+                    | crate::node::Literal::Number(_)
+                    | crate::node::Literal::Character(_)
+            )
+        );
+        if is_self_evaluating || (read_only && is_literal) {
+            self.node(form)
+        } else {
+            Self::unsupported(node, "load-time-value-with-runtime-form")
         }
     }
 
@@ -201,13 +195,13 @@ impl FunctionLowerer<'_> {
                     .copied()
                     .ok_or(LowerError::MissingLexicalValue(binding))?;
                 if self.lexical_cells.contains(&binding) {
-                    self.load_field(value, VALUE_CELL_VALUE_FIELD)
+                    Ok(self.load_field(value, VALUE_CELL_VALUE_FIELD))
                 } else {
                     Ok(value)
                 }
             }
             VariableTarget::Global(symbol) | VariableTarget::Special(symbol) => {
-                let symbol = self.word_constant(self.symbol_constant(symbol)?)?;
+                let symbol = self.word_constant(self.symbol_constant(symbol))?;
                 self.bound_symbol_value(symbol)
             }
         }
@@ -230,7 +224,7 @@ impl FunctionLowerer<'_> {
                         object: location,
                         field: VALUE_CELL_VALUE_FIELD,
                         value,
-                    })?;
+                    });
                 } else {
                     if self.branch_depth != 0 {
                         return Self::unsupported(node, "uncelled-assignment-in-conditional");
@@ -240,12 +234,12 @@ impl FunctionLowerer<'_> {
                 Ok(value)
             }
             VariableTarget::Global(symbol) | VariableTarget::Special(symbol) => {
-                let symbol = self.word_constant(self.symbol_constant(symbol)?)?;
+                let symbol = self.word_constant(self.symbol_constant(symbol))?;
                 self.push_none(OpKind::StoreField {
                     object: symbol,
                     field: SYMBOL_VALUE_FIELD,
                     value,
-                })?;
+                });
                 Ok(value)
             }
         }
@@ -268,7 +262,7 @@ impl FunctionLowerer<'_> {
             }
             if !self.is_terminated() {
                 for (binding, value) in &allocated {
-                    self.bind_lexical_value(*binding, *value)?;
+                    self.bind_lexical_value(*binding, *value);
                 }
             }
         } else {
@@ -277,7 +271,7 @@ impl FunctionLowerer<'_> {
                 if self.is_terminated() {
                     break;
                 }
-                self.bind_lexical_value(binding.binding, value)?;
+                self.bind_lexical_value(binding.binding, value);
                 allocated.push((binding.binding, value));
             }
         }
@@ -319,31 +313,21 @@ impl FunctionLowerer<'_> {
 
     fn node_policy(&self, id: crate::ids::NodeId) -> crate::policy::OptimizationPolicy {
         self.form
-            .nodes()
-            .get(id)
-            .and_then(|node| self.form.scope_metadata().get(&node.scope))
+            .scope_metadata()
+            .get(&self.verified.node(id).scope)
             .map_or_else(|| self.form.policy(), |metadata| metadata.policy)
     }
 
-    pub(super) fn bind_lexical_value(
-        &mut self,
-        binding: BindingId,
-        value: ValueId,
-    ) -> Result<(), LowerError> {
-        let info = self
-            .form
-            .bindings()
-            .binding(binding)
-            .ok_or(LowerError::MissingLexicalValue(binding))?;
+    pub(super) fn bind_lexical_value(&mut self, binding: BindingId, value: ValueId) {
+        let info = self.verified.binding(binding);
         if info.writes().is_empty() {
             let _ = self.lexical_cells.remove(&binding);
             let _ = self.lexical_values.insert(binding, value);
         } else {
-            let cell = self.push_one(OpKind::MakeValueCell { value }, Ty::Word)?;
+            let cell = self.push_one(OpKind::MakeValueCell { value }, Ty::Word);
             let _ = self.lexical_cells.insert(binding);
             let _ = self.lexical_values.insert(binding, cell);
         }
-        Ok(())
     }
 
     fn call(
@@ -354,8 +338,8 @@ impl FunctionLowerer<'_> {
     ) -> Result<ValueId, LowerError> {
         let (closure, named_symbol) = match target {
             CallTarget::Global(symbol) | CallTarget::Intrinsic(symbol) => {
-                let symbol_value = self.word_constant(self.symbol_constant(symbol)?)?;
-                let function = self.load_field(symbol_value, SYMBOL_FUNCTION_FIELD)?;
+                let symbol_value = self.word_constant(self.symbol_constant(symbol))?;
+                let function = self.load_field(symbol_value, SYMBOL_FUNCTION_FIELD);
                 (function, Some(symbol_value))
             }
             CallTarget::Value(function) => (self.node(function)?, None),
@@ -369,15 +353,15 @@ impl FunctionLowerer<'_> {
         let mut call_args = Vec::with_capacity(values.len() + 1);
         call_args.push(argc);
         call_args.extend(values);
-        self.push_none(OpKind::Safepoint)?;
-        self.push_one(
+        self.push_none(OpKind::Safepoint);
+        Ok(self.push_one(
             OpKind::CallClosure {
                 closure,
                 args: call_args,
                 named_symbol,
             },
             Ty::Word,
-        )
+        ))
     }
 
     fn function_reference(
@@ -387,8 +371,8 @@ impl FunctionLowerer<'_> {
     ) -> Result<ValueId, LowerError> {
         match target {
             CallTarget::Global(symbol) | CallTarget::Intrinsic(symbol) => {
-                let symbol = self.word_constant(self.symbol_constant(symbol)?)?;
-                self.load_field(symbol, SYMBOL_FUNCTION_FIELD)
+                let symbol = self.word_constant(self.symbol_constant(symbol))?;
+                Ok(self.load_field(symbol, SYMBOL_FUNCTION_FIELD))
             }
             CallTarget::Value(value) => self.node(value),
             CallTarget::Local(binding) => self.local_function_value(binding),
@@ -402,14 +386,14 @@ impl FunctionLowerer<'_> {
             .copied()
             .ok_or(LowerError::MissingLocalFunction(binding))?;
         if self.local_function_cells.contains(&binding) {
-            self.load_field(value, VALUE_CELL_VALUE_FIELD)
+            Ok(self.load_field(value, VALUE_CELL_VALUE_FIELD))
         } else {
             Ok(value)
         }
     }
 
     fn bound_symbol_value(&mut self, symbol: ValueId) -> Result<ValueId, LowerError> {
-        let value = self.load_field(symbol, SYMBOL_VALUE_FIELD)?;
+        let value = self.load_field(symbol, SYMBOL_VALUE_FIELD);
         let unbound = self.word_constant(Constant::Unbound)?;
         let is_unbound = self.push_one(
             OpKind::Compare {
@@ -418,35 +402,35 @@ impl FunctionLowerer<'_> {
                 right: unbound,
             },
             Ty::Bool,
-        )?;
+        );
         let start = self.current_block;
         let slow = self.create_block(Vec::new());
         let fast = self.create_block(Vec::new());
-        let result = self.builder.fresh_value();
+        let result = self.emitter.fresh_value();
         let merge = self.create_block(vec![(Ty::Word, result)]);
-        self.position(start)?;
+        self.position(start);
         self.terminate(Terminator::Branch {
             condition: is_unbound,
-            then_target: slow,
+            then_target: slow.id(),
             then_args: Vec::new(),
-            else_target: fast,
+            else_target: fast.id(),
             else_args: Vec::new(),
-        })?;
+        });
 
-        self.position(fast)?;
+        self.position(fast);
         self.terminate(Terminator::Jump {
-            target: merge,
+            target: merge.id(),
             args: vec![value],
-        })?;
+        });
 
-        self.position(slow)?;
+        self.position(slow);
         let helper = self.word_constant(Constant::Symbol {
             package: "NCL-EXT".to_owned(),
             name: "BOUND-SYMBOL-VALUE".to_owned(),
         })?;
-        let function = self.load_field(helper, SYMBOL_FUNCTION_FIELD)?;
+        let function = self.load_field(helper, SYMBOL_FUNCTION_FIELD);
         let argc = self.argument_count(1)?;
-        self.push_none(OpKind::Safepoint)?;
+        self.push_none(OpKind::Safepoint);
         let signaled = self.push_one(
             OpKind::CallClosure {
                 closure: function,
@@ -454,12 +438,12 @@ impl FunctionLowerer<'_> {
                 named_symbol: Some(helper),
             },
             Ty::Word,
-        )?;
+        );
         self.terminate(Terminator::Jump {
-            target: merge,
+            target: merge.id(),
             args: vec![signaled],
-        })?;
-        self.position(merge)?;
+        });
+        self.position(merge);
         Ok(result)
     }
 }

@@ -13,4 +13,4 @@ pub use metadata::{
     FormMetadata, HirDeclaration, HirQuality, LambdaAux, LambdaKey, LambdaOptional,
     LambdaSignature, LambdaSignatureKey, OptimizationSetting, ScopeMetadata,
 };
-pub use storage::{HirForm, TypeSpecConstantArena};
+pub use storage::{HirForm, TypeSpecConstantArena, Verified};

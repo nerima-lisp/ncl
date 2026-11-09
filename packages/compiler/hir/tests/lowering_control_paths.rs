@@ -193,7 +193,7 @@ fn omitted_if_else_branch_merges_nil_with_the_then_value() -> TestResult<()> {
     builder.add_root(conditional)?;
 
     let form = builder.finish()?;
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     let entry = lowered
         .entry
         .blocks
@@ -251,7 +251,7 @@ fn omitted_if_else_branch_merges_nil_with_the_then_value() -> TestResult<()> {
         .map(|parameter| parameter.value);
     assert_eq!(merge_value, Some(returned));
     // CLHS IF yields NIL when its false branch is omitted.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_if.htm
+    // CLHS HyperSpec Body/s_if
     Ok(())
 }
 
@@ -285,7 +285,7 @@ fn block_return_without_a_value_restores_nil_as_the_function_result() -> TestRes
     builder.add_root(block)?;
 
     let form = builder.finish()?;
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     let returned = returned_value(&lowered.entry)
         .ok_or_else(|| std::io::Error::other("block result is not returned"))?;
     let values_list_result = named_call_result(&lowered.entry, "COMMON-LISP", "VALUES-LIST")
@@ -301,8 +301,8 @@ fn block_return_without_a_value_restores_nil_as_the_function_result() -> TestRes
         Some(&Constant::Nil)
     );
     // CLHS RETURN-FROM without a form returns no values, whose primary value is NIL.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_block.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/05_b.htm
+    // CLHS HyperSpec Body/s_block
+    // CLHS HyperSpec Body/05_b
     Ok(())
 }
 
@@ -343,7 +343,7 @@ fn go_reaches_its_tagbody_block_and_tagbody_returns_nil() -> TestResult<()> {
     builder.add_root(tagbody)?;
 
     let form = builder.finish()?;
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     let go_block = lowered
         .entry
         .blocks
@@ -374,8 +374,8 @@ fn go_reaches_its_tagbody_block_and_tagbody_returns_nil() -> TestResult<()> {
         Some(&Constant::Nil)
     );
     // CLHS GO transfers control to its tag; TAGBODY returns NIL when it completes.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_go.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_tagbod.htm
+    // CLHS HyperSpec Body/s_go
+    // CLHS HyperSpec Body/s_tagbod
     Ok(())
 }
 
@@ -437,7 +437,7 @@ fn labels_recursion_calls_through_its_captured_function_cell() -> TestResult<()>
     builder.add_root(local_functions)?;
 
     let form = builder.finish()?;
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     let nested = lowered
         .nested
         .first()
@@ -467,6 +467,6 @@ fn labels_recursion_calls_through_its_captured_function_cell() -> TestResult<()>
         matches!(&operation.kind, OpKind::CallClosure { closure, .. } if *closure == captured_function)
     }));
     // CLHS LABELS definitions can refer to themselves and to each other.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_flet_.htm
+    // CLHS HyperSpec Body/s_flet_
     Ok(())
 }

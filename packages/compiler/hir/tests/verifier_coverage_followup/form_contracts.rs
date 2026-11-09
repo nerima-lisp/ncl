@@ -50,12 +50,12 @@ fn type_specifier_arrays_preserve_nested_symbol_identity() -> Result<(), Box<dyn
     })?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(
         hir.verify(&symbol_table(
             form,
             &["ARRAY-ELEMENT", "SPECIALIZED-ELEMENT"]
-        )?),
-        Ok(())
+        )?)
+        .is_ok()
     );
     Ok(())
 }
@@ -137,6 +137,108 @@ fn lambda_signatures_reject_duplicate_parameters_and_self_scope_defaults()
 }
 
 #[test]
+fn lambda_signature_default_participates_in_cycle_detection() -> Result<(), Box<dyn Error>> {
+    let form = FormId::new(CompilationUnitId::new(150), 0);
+    let mut builder = form_builder(form)?;
+    let root = builder.root_scope();
+    let body_scope = builder.bindings_mut().push_scope(root)?;
+    let name = SymbolId::try_from_index(form.compilation_unit(), 0)?;
+    builder.register_symbol(name)?;
+    let binding = builder.bindings_mut().bind_variable(body_scope, name)?;
+    let lambda = builder.alloc_node(
+        root,
+        NodeKind::Lambda {
+            parameters: Vec::new(),
+            body_scope,
+            body: Vec::new(),
+        },
+    )?;
+    let default = builder.alloc_node(root, NodeKind::ClosureReference { function: lambda })?;
+    builder.set_lambda_signature_for_lambda(
+        lambda,
+        LambdaSignature {
+            optional: vec![LambdaOptional {
+                binding,
+                default: Some(default),
+                initializer_scope: root,
+                supplied_p: None,
+            }],
+            ..empty_lambda_signature()
+        },
+    )?;
+    builder.add_root(lambda)?;
+
+    let hir = builder.finish()?;
+    assert!(matches!(
+        hir.verify(&symbol_table(form, &["ARG"])?),
+        Err(VerifyError::CyclicNode(actual)) if actual == lambda
+    ));
+    Ok(())
+}
+
+#[test]
+fn lambda_default_exit_rejects_cleanup_outside_its_dynamic_extent() -> Result<(), Box<dyn Error>> {
+    let form = FormId::new(CompilationUnitId::new(151), 0);
+    let mut builder = form_builder(form)?;
+    let root = builder.root_scope();
+    let body_scope = builder.bindings_mut().push_scope(root)?;
+    let name = SymbolId::try_from_index(form.compilation_unit(), 0)?;
+    builder.register_symbol(name)?;
+    let binding = builder.bindings_mut().bind_variable(body_scope, name)?;
+    let lambda = builder.alloc_node(
+        root,
+        NodeKind::Lambda {
+            parameters: Vec::new(),
+            body_scope,
+            body: Vec::new(),
+        },
+    )?;
+    let tag = builder.alloc_node(root, NodeKind::Literal(Literal::Nil))?;
+    let cleanup = CleanupId::try_from_index(form, 0)?;
+    let exit = builder.alloc_node(
+        root,
+        NodeKind::NonLocalExit {
+            target: ExitTarget::Dynamic(tag),
+            values: Vec::new(),
+            cleanups: vec![cleanup],
+        },
+    )?;
+    builder.set_lambda_signature_for_lambda(
+        lambda,
+        LambdaSignature {
+            optional: vec![LambdaOptional {
+                binding,
+                default: Some(exit),
+                initializer_scope: root,
+                supplied_p: None,
+            }],
+            ..empty_lambda_signature()
+        },
+    )?;
+    let region = builder.alloc_node(
+        root,
+        NodeKind::UnwindProtect {
+            cleanup,
+            protected: lambda,
+            cleanup_forms: Vec::new(),
+        },
+    )?;
+    builder.add_root(region)?;
+
+    let hir = builder.finish()?;
+    // A cleanup applies only to non-local exits in its active dynamic extent.
+    // CLHS HyperSpec Body/05_b
+    assert!(matches!(
+        hir.verify(&symbol_table(form, &["ARG"])?),
+        Err(VerifyError::CleanupNotEnclosingExit {
+            node: actual_exit,
+            cleanup: actual_cleanup,
+        }) if actual_exit == exit && actual_cleanup == cleanup
+    ));
+    Ok(())
+}
+
+#[test]
 fn optional_and_keyword_lambda_signatures_verify_with_outer_defaults() -> Result<(), Box<dyn Error>>
 {
     let form = FormId::new(CompilationUnitId::new(102), 0);
@@ -176,9 +278,9 @@ fn optional_and_keyword_lambda_signatures_verify_with_outer_defaults() -> Result
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
-        hir.verify(&symbol_table(form, &["OPTIONAL", "REST"])?),
-        Ok(())
+    assert!(
+        hir.verify(&symbol_table(form, &["OPTIONAL", "REST"])?)
+            .is_ok()
     );
 
     let form = FormId::new(CompilationUnitId::new(102), 1);
@@ -212,9 +314,9 @@ fn optional_and_keyword_lambda_signatures_verify_with_outer_defaults() -> Result
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
-        hir.verify(&symbol_table(form, &["KEY-VALUE", "KEYWORD"])?),
-        Ok(())
+    assert!(
+        hir.verify(&symbol_table(form, &["KEY-VALUE", "KEYWORD"])?)
+            .is_ok()
     );
     Ok(())
 }

@@ -1,14 +1,14 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::arena::Arena;
-use crate::binding::{BindingEnvironment, ScopeId};
+use crate::arena::{Arena, validated_index_to_usize};
+use crate::binding::{Binding, BindingEnvironment, ScopeId};
 use crate::cl_type::TypeArena;
-use crate::control::ControlFlowGraph;
-use crate::ids::{BindingId, FormId, NodeId, SymbolId, TypeSpecConstId, ValueId};
-use crate::node::{Literal, NodeArena};
+use crate::control::{BasicBlock, ControlFlowGraph, FunctionFlow};
+use crate::ids::{BindingId, BlockId, FormId, NodeId, SymbolId, TypeSpecConstId, ValueId};
+use crate::node::{Literal, Node, NodeArena};
 use crate::policy::OptimizationPolicy;
 use crate::source::SourceOrigins;
-use crate::symbols::SymbolTable;
+use crate::symbols::{HirSymbol, SymbolTable};
 use crate::verify::{FactEpochs, FactStore, VerifyError, VerifyInput, VerifyResources, verify};
 
 use super::metadata::{FormMetadata, LambdaSignature, LambdaSignatureKey, ScopeMetadata};
@@ -34,6 +34,81 @@ pub struct HirForm {
     pub(super) value_producers: HashMap<ValueId, NodeId>,
     pub(super) type_spec_constant_ids: HashSet<TypeSpecConstId>,
     pub(super) metadata: FormMetadata,
+}
+
+/// A form whose identities and references passed HIR verification.
+#[derive(Clone, Copy, Debug)]
+pub struct Verified<'a> {
+    form: &'a HirForm,
+    symbols: &'a SymbolTable,
+}
+
+impl<'a> Verified<'a> {
+    /// Returns a node whose identity was checked by verification.
+    #[must_use]
+    pub(crate) fn node(&self, id: NodeId) -> &'a Node {
+        self.form
+            .nodes
+            .get_by_validated_slot(validated_index_to_usize(id.index()))
+    }
+
+    /// Returns a binding whose identity was checked by verification.
+    #[must_use]
+    pub(crate) fn binding(&self, id: BindingId) -> &'a Binding {
+        self.form.bindings.binding_by_validated_id(id)
+    }
+
+    /// Returns a TAGBODY control-flow record whose owner was checked by verification.
+    #[must_use]
+    pub(crate) fn tagbody_flow(&self, node: NodeId) -> &'a FunctionFlow {
+        self.form.control_flow.function_by_validated_node(node)
+    }
+
+    /// Returns a basic block whose identity was checked by verification.
+    #[must_use]
+    pub(crate) fn block(&self, id: BlockId) -> &'a BasicBlock {
+        self.form.control_flow.block_by_validated_id(id)
+    }
+
+    /// Returns the parent of a scope whose identity was checked by verification.
+    #[must_use]
+    pub(crate) fn scope_parent(&self, scope: ScopeId) -> Option<ScopeId> {
+        self.form.bindings.scope_parent_by_validated_id(scope)
+    }
+
+    /// Returns a type-specifier constant whose identity was checked by verification.
+    #[must_use]
+    pub(crate) fn type_spec_constant(&self, id: TypeSpecConstId) -> &'a Literal {
+        self.form
+            .type_spec_constants
+            .get_by_validated_slot(validated_index_to_usize(id.index()))
+    }
+
+    /// Returns a producer whose HIR value reference was checked by verification.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "verification requires a producer for every referenced type-check value"
+    )]
+    #[must_use]
+    pub(crate) fn value_producer(&self, value: ValueId) -> NodeId {
+        // check-added-lines: allow(index) type-check values require a registered producer
+        self.form.value_producers[&value]
+    }
+
+    /// Returns a symbol whose identity was checked by verification.
+    #[must_use]
+    pub(crate) fn symbol(&self, id: SymbolId) -> &'a HirSymbol {
+        self.symbols.get_by_validated_id(id)
+    }
+
+    #[must_use]
+    pub(crate) fn tagbody_dominators(&self, node: NodeId) -> HashMap<BlockId, HashSet<BlockId>> {
+        self.form.control_flow.dominators_by_validated_node(node)
+    }
+
+    pub(crate) const fn form(&self) -> &'a HirForm {
+        self.form
+    }
 }
 
 impl HirForm {
@@ -160,7 +235,7 @@ impl HirForm {
     ///
     /// Returns the first structural, identity, scope, CFG, origin, or fact
     /// invariant rejected by the HIR verifier.
-    pub fn verify(&self, symbols: &SymbolTable) -> Result<(), VerifyError> {
+    pub fn verify<'a>(&'a self, symbols: &'a SymbolTable) -> Result<Verified<'a>, VerifyError> {
         if symbols.compilation_unit() != self.id.compilation_unit() {
             return Err(VerifyError::WrongForm);
         }
@@ -171,9 +246,58 @@ impl HirForm {
         }
         self.verify_metadata()?;
         let symbol_ids = symbols.ids();
+        let mut roots = self.roots.clone();
+        let mut function_default_edges = Vec::new();
+        for (key, signature) in &self.metadata.lambda_signatures {
+            let owner = match key {
+                LambdaSignatureKey::Lambda(node) => *node,
+                LambdaSignatureKey::LocalFunction(binding) => {
+                    let owner_index = self
+                        .nodes
+                        .iter()
+                        .find_map(|(index, node)| {
+                            let crate::node::NodeKind::LocalFunctions { definitions, .. } =
+                                &node.kind
+                            else {
+                                return None;
+                            };
+                            definitions
+                                .iter()
+                                .any(|definition| definition.binding == *binding)
+                                .then_some(index)
+                        })
+                        .ok_or(VerifyError::InvalidBinding(*binding))?;
+                    NodeId::try_from_index(self.id, owner_index)?
+                }
+            };
+            for default in signature
+                .optional
+                .iter()
+                .filter_map(|parameter| parameter.default)
+                .chain(
+                    signature
+                        .keys
+                        .iter()
+                        .filter_map(|parameter| parameter.default),
+                )
+                .chain(
+                    signature
+                        .aux
+                        .iter()
+                        .filter_map(|parameter| parameter.default),
+                )
+            {
+                roots.push(default);
+                function_default_edges.push((owner, default));
+            }
+        }
+        function_default_edges
+            .sort_unstable_by_key(|(owner, default)| (owner.index(), default.index()));
         verify(VerifyInput {
             form: self.id,
             nodes: &self.nodes,
+            roots: &roots,
+            function_default_edges: &function_default_edges,
             types: &self.types,
             bindings: &self.bindings,
             control_flow: &self.control_flow,
@@ -188,6 +312,10 @@ impl HirForm {
                 &self.value_producers,
                 &self.type_spec_constant_ids,
             ),
+        })?;
+        Ok(Verified {
+            form: self,
+            symbols,
         })
     }
 

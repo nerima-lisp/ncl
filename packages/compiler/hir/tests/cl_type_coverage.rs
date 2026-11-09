@@ -31,7 +31,7 @@ fn empty_and_singleton_types_reuse_their_canonical_identities() -> Result<(), Bo
     // HIR represents the empty type and canonicalizes OR/AND forms.
     // docs/src/design/hir.md:122-126
     // CLHS 4.2.3 defines OR and AND type specifiers.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(arena.len(), 2);
     assert!(!arena.is_empty());
     assert_eq!(arena.member(Vec::new())?, empty);
@@ -70,7 +70,7 @@ fn numeric_ranges_distinguish_overlap_disjointness_and_unknown_formats()
     let not_overlap = arena.complement(overlap)?;
 
     // CLHS integer type intervals include or exclude endpoints as specified.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(arena.subtype(left, not_right)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(left, not_overlap)?, SubtypeRelation::No);
 
@@ -134,8 +134,8 @@ fn singleton_float_ranges_match_their_exact_member_values() -> Result<(), Box<dy
     let double_member = arena.member(vec![MemberValue::DoubleFloat(double_bits)])?;
 
     // CLHS MEMBER compares objects with EQL, including the exact float value.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_member.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_eql.htm
+    // CLHS HyperSpec Body/t_member
+    // CLHS HyperSpec Body/t_eql
     assert_eq!(
         arena.subtype(single_point, single_member)?,
         SubtypeRelation::Yes
@@ -184,8 +184,8 @@ fn finite_values_keep_named_union_and_complement_relations_conservative()
     let character_member = arena.member(vec![MemberValue::Character('x')])?;
 
     // CLHS MEMBER uses EQL values; unresolved symbol identity stays conservative.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_member.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_eql.htm
+    // CLHS HyperSpec Body/t_member
+    // CLHS HyperSpec Body/t_eql
     assert_eq!(
         arena.subtype(symbol, symbol_or_integer)?,
         SubtypeRelation::Yes
@@ -228,7 +228,7 @@ fn floating_members_follow_their_common_lisp_numeric_type_families() -> Result<(
     let integer = arena.named(BuiltinType::Integer)?;
 
     // CLHS 4.2.3 defines the distinct float formats and their numeric super-types.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     for supertype in [single_float, float, real, number] {
         assert_eq!(
             arena.subtype(single_member, supertype)?,
@@ -315,7 +315,7 @@ fn float_intervals_order_negative_values_and_include_both_closed_endpoints()
     let double_above = arena.member(vec![MemberValue::DoubleFloat(2.0_f64.to_bits())])?;
 
     // CLHS numeric type intervals include both stated endpoints here.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     for (member, expected) in [
         (single_below, SubtypeRelation::No),
         (single_lower, SubtypeRelation::Yes),
@@ -398,7 +398,7 @@ fn same_format_float_ranges_prove_containment_and_disjointness() -> Result<(), B
     let not_double_before = arena.complement(double_before)?;
 
     // CLHS 4.2.3 distinguishes numeric type specifiers and interval endpoints.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(
         arena.subtype(single_inner, single_outer)?,
         SubtypeRelation::Yes
@@ -456,7 +456,7 @@ fn array_axis_constraints_match_each_dimension_and_preserve_vector_relations()
     let vector = arena.named(BuiltinType::Vector)?;
 
     // CLHS ARRAY dimensions constrain rank and each specified axis.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_array.htm
+    // CLHS HyperSpec Body/t_array
     assert_eq!(arena.subtype(axes, same_axes)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(axes, fixed_second_axis)?, SubtypeRelation::No);
     assert_eq!(

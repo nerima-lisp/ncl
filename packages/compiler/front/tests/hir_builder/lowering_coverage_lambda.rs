@@ -100,7 +100,7 @@ fn lambda_optional_keyword_rest_and_aux_modes_lower_to_distinct_argument_paths()
     assert!(function.constants.contains(&Constant::Nil));
 
     // CLHS lambda lists bind supplied-p variables and evaluate optional, keyword, and auxiliary defaults.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_da.htm
+    // CLHS HyperSpec Body/03_da
     Ok(())
 }
 
@@ -168,8 +168,8 @@ fn nested_lambda_captures_only_used_variables_and_a_local_function() -> TestResu
     }));
 
     // CLHS FLET has lexical function scope, and closures retain referenced lexical bindings.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_flet_.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_ad.htm
+    // CLHS HyperSpec Body/s_flet_
+    // CLHS HyperSpec Body/03_ad
     Ok(())
 }
 
@@ -260,8 +260,8 @@ fn sibling_lambdas_share_a_mutated_outer_binding_cell() -> TestResult<()> {
     assert!(reads_capture);
 
     // CLHS lexical closures share the captured binding, so mutation is visible to sibling closures.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_ad.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_setq.htm
+    // CLHS HyperSpec Body/03_ad
+    // CLHS HyperSpec Body/s_setq
     Ok(())
 }
 
@@ -318,7 +318,7 @@ fn absent_optional_keyword_and_aux_defaults_lower_to_nil_paths() -> TestResult<(
     assert!(function.constants.contains(&Constant::Nil));
 
     // CLHS optional, keyword, and auxiliary parameters default to NIL when no initform is supplied.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_da.htm
+    // CLHS HyperSpec Body/03_da
     Ok(())
 }
 
@@ -366,7 +366,7 @@ fn rest_only_lambda_builds_a_rest_list_without_keyword_validation() -> TestResul
     );
 
     // CLHS binds the rest parameter to a list of arguments after required parameters.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_da.htm
+    // CLHS HyperSpec Body/03_da
     Ok(())
 }
 
@@ -411,7 +411,7 @@ fn nested_lambda_captures_a_recursive_labels_function_cell() -> TestResult<()> {
     }));
 
     // CLHS LABELS gives its local functions recursive lexical scope that nested closures can retain.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_labels.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_ad.htm
+    // CLHS HyperSpec Body/s_labels
+    // CLHS HyperSpec Body/03_ad
     Ok(())
 }

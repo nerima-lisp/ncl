@@ -101,7 +101,7 @@ fn omitted_lambda_parameters_bind_nil_with_and_without_keyword_processing() -> T
     }));
 
     // CLHS defaults omitted optional, keyword, and auxiliary parameters to NIL.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/03_da.htm
+    // CLHS HyperSpec Body/03_da
     Ok(())
 }
 
@@ -158,7 +158,7 @@ fn conditional_tagbody_go_paths_keep_a_verified_loop_backedge() -> TestResult<()
     }));
 
     // CLHS TAGBODY returns NIL; GO transfers to its target tag.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_tagbod.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_go.htm
+    // CLHS HyperSpec Body/s_tagbod
+    // CLHS HyperSpec Body/s_go
     Ok(())
 }

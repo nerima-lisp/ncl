@@ -46,9 +46,9 @@ fn numeric_ranges_cover_named_formats_and_order_both_interval_directions()
     )?)?;
 
     // CLHS defines the standard numeric type families and their interval bounds.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_intege.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_float.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_complex.htm
+    // CLHS HyperSpec Body/t_intege
+    // CLHS HyperSpec Body/t_float
+    // CLHS HyperSpec Body/t_complex
     // docs/src/design/hir.md: unresolved relations remain Unknown.
     assert_eq!(arena.subtype(integer, full_integer)?, SubtypeRelation::Yes);
     assert_eq!(
@@ -132,9 +132,9 @@ fn double_float_singleton_ranges_match_only_their_eql_member() -> Result<(), Box
     let other = arena.member(vec![MemberValue::DoubleFloat(1.0_f64.to_bits())])?;
 
     // A singleton float type contains only its EQL value.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_float.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_member.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_eql.htm
+    // CLHS HyperSpec Body/t_float
+    // CLHS HyperSpec Body/t_member
+    // CLHS HyperSpec Body/t_eql
     assert_eq!(arena.subtype(range, matching)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(range, other)?, SubtypeRelation::No);
     Ok(())
@@ -162,8 +162,8 @@ fn nonsingleton_ranges_and_finite_members_keep_exact_overlap_results() -> Result
     let not_interval = arena.complement(interval)?;
 
     // CLHS MEMBER is the set of listed EQL values; numeric interval endpoints are inclusive here.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_member.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_eql.htm
+    // CLHS HyperSpec Body/t_member
+    // CLHS HyperSpec Body/t_eql
     assert_eq!(arena.subtype(all_integers, one)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(interval, one)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(singleton, one)?, SubtypeRelation::Yes);
@@ -171,8 +171,8 @@ fn nonsingleton_ranges_and_finite_members_keep_exact_overlap_results() -> Result
     assert_eq!(arena.subtype(interval, not_one)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(all_integers, not_one)?, SubtypeRelation::No);
     // The unbounded INTEGER range overlaps every bounded INTEGER interval.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_intege.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_not.htm
+    // CLHS HyperSpec Body/t_intege
+    // CLHS HyperSpec Body/t_not
     assert_eq!(
         arena.subtype(all_integers, not_interval)?,
         SubtypeRelation::No

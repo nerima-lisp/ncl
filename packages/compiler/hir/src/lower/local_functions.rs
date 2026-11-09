@@ -6,7 +6,7 @@ use crate::ids::NodeId;
 use crate::node::LocalFunctionDefinition;
 
 use super::lambda::{
-    CaptureBinding, bind_captures, capture_bindings, capture_values, lambda_params,
+    CaptureBinding, bind_captures, capture_bindings, capture_values, lambda_arity, lambda_params,
     required_signature,
 };
 use super::ops::VALUE_CELL_VALUE_FIELD;
@@ -23,18 +23,21 @@ impl FunctionLowerer<'_> {
         let captures = definitions
             .iter()
             .map(|definition| {
-                capture_bindings(
-                    self.form,
-                    definition.definition_scope,
-                    definition.body_scope,
+                (
+                    definition.binding,
+                    definition,
+                    capture_bindings(
+                        self.verified,
+                        definition.definition_scope,
+                        definition.body_scope,
+                    ),
                 )
-                .map(|captures| (definition.binding, definition, captures))
             })
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Vec<_>>();
         if kind == LocalFunctionKind::Labels {
             for (binding, _, _) in &captures {
                 let nil = self.word_constant(Constant::Nil)?;
-                let cell = self.push_one(OpKind::MakeValueCell { value: nil }, Ty::Word)?;
+                let cell = self.push_one(OpKind::MakeValueCell { value: nil }, Ty::Word);
                 let _ = self.local_functions.insert(*binding, cell);
                 let _ = self.local_function_cells.insert(*binding);
             }
@@ -57,7 +60,7 @@ impl FunctionLowerer<'_> {
                     object: cell,
                     field: VALUE_CELL_VALUE_FIELD,
                     value: function,
-                })?;
+                });
             } else {
                 let _ = self.local_functions.insert(binding, function);
             }
@@ -74,39 +77,33 @@ impl FunctionLowerer<'_> {
 
     fn lower_local_function(
         &mut self,
-        _node: NodeId,
+        node: NodeId,
         definition: &LocalFunctionDefinition,
         signature: &LambdaSignature,
         captures: &[CaptureBinding],
     ) -> Result<ncl_ir::ValueId, LowerError> {
+        let arity = lambda_arity(node, signature, captures.len())?;
         let id = self.pool.allocate()?;
-        let params = lambda_params(signature)?;
+        let params = lambda_params(signature, &arity);
         let function = {
-            let form = self.form;
-            let symbols = self.symbols;
+            let verified = self.verified;
             let pool = &mut *self.pool;
-            let mut nested = FunctionLowerer::for_function(
-                form,
-                symbols,
-                pool,
-                id,
-                format!("lambda-{id:?}"),
-                params,
-            );
-            bind_captures(&mut nested, captures)?;
-            super::lambda::bind_signature(&mut nested, signature)?;
+            let mut nested =
+                FunctionLowerer::for_function(verified, pool, id, format!("lambda-{id:?}"), params);
+            bind_captures(&mut nested, captures, &arity);
+            super::lambda::bind_signature(&mut nested, signature, &arity)?;
             let result = nested.sequence(&definition.body)?;
             if !nested.is_terminated() {
                 nested.terminate(Terminator::Return {
                     values: vec![result],
-                })?;
+                });
             }
-            nested.finish()
+            nested.finish()?
         };
         self.pool.functions.push(function);
 
         let entry = self.word_constant(Constant::FunctionEntry(id))?;
         let captures = capture_values(self, captures)?;
-        self.push_one(OpKind::MakeClosure { entry, captures }, Ty::Word)
+        Ok(self.push_one(OpKind::MakeClosure { entry, captures }, Ty::Word))
     }
 }

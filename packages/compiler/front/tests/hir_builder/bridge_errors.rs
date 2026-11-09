@@ -23,7 +23,7 @@ fn return_from_without_a_visible_block_reports_unknown_block()
         ))
     ));
     // CLHS BLOCK gives RETURN-FROM a lexical target only within the block's body.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_block.htm
+    // CLHS HyperSpec Body/s_block
     Ok(())
 }
 
@@ -44,7 +44,7 @@ fn go_without_a_visible_tagbody_tag_reports_unknown_tag() -> Result<(), Box<dyn 
         ))
     ));
     // CLHS GO resolves a tag in a lexically containing TAGBODY.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_go.htm
+    // CLHS HyperSpec Body/s_go
     Ok(())
 }
 
@@ -96,7 +96,7 @@ fn flet_return_from_keeps_its_enclosing_block_target_in_hir()
     ));
     form.verify(builder.symbols())?;
     // CLHS BLOCK permits RETURN-FROM from an invoked FLET function in its dynamic extent.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_block.htm
+    // CLHS HyperSpec Body/s_block
     Ok(())
 }
 

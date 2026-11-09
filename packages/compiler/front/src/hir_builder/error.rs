@@ -26,6 +26,8 @@ pub enum UnsupportedHirForm {
     SymbolMacrolet,
     /// A TAGBODY contains duplicate tag names.
     DuplicateTag,
+    /// An HIR exit target has no front-side issued-handle mapping.
+    UnrecognizedExitTarget,
     /// The frozen front AST lost an unknown optimization-quality name.
     UnknownOptimizationQuality,
 }

@@ -24,7 +24,7 @@ fn normal_catch_exit_returns_the_body_value_and_leaves_its_handler() -> TestResu
     builder.add_root(catch)?;
 
     let form = builder.finish()?;
-    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     let returned = returned_value(&lowered.entry)
         .ok_or_else(|| std::io::Error::other("CATCH body value is not returned"))?;
     let merge = lowered
@@ -71,7 +71,7 @@ fn normal_catch_exit_returns_the_body_value_and_leaves_its_handler() -> TestResu
         Some(&Constant::Fixnum(7))
     );
     // CLHS CATCH returns the body values when no matching THROW occurs.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_catch.htm
+    // CLHS HyperSpec Body/s_catch
     Ok(())
 }
 
@@ -143,9 +143,9 @@ fn return_from_leaves_progv_before_restoring_the_returned_value() -> TestResult<
     }));
     assert_eq!(returned_value(&lowered.entry), Some(values_list_result));
     // CLHS requires PROGV's dynamic bindings to end when RETURN-FROM leaves its body.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_progv.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_block.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/05_b.htm
+    // CLHS HyperSpec Body/s_progv
+    // CLHS HyperSpec Body/s_block
+    // CLHS HyperSpec Body/05_b
     Ok(())
 }
 
@@ -209,5 +209,5 @@ fn lower_progv_return() -> TestResult<ncl_hir::lower::Lowered> {
     builder.add_root(block)?;
 
     let form = builder.finish()?;
-    Ok(ncl_hir::lower::lower(&form, &symbols)?)
+    Ok(ncl_hir::lower::lower(&form.verify(&symbols)?)?)
 }

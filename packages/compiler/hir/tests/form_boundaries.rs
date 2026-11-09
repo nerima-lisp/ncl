@@ -169,9 +169,9 @@ fn form_builder_rejects_foreign_and_missing_scope_node_and_origin_ids() -> Resul
     builder.add_root(root)?;
     let hir = builder.finish()?;
     assert_eq!(hir.roots(), &[root]);
-    assert_eq!(
-        hir.verify(&SymbolTable::new(form.compilation_unit())),
-        Ok(())
+    assert!(
+        hir.verify(&SymbolTable::new(form.compilation_unit()))
+            .is_ok()
     );
     Ok(())
 }
@@ -365,10 +365,10 @@ fn scope_metadata_preserves_type_source_and_requires_interned_symbols() -> Resul
     assert!(hir.symbol_ids().contains(&name));
     assert!(hir.symbol_ids().contains(&type_name));
     let mut symbols = SymbolTable::new(unit);
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&SymbolTable::new(CompilationUnitId::new(32))),
         Err(VerifyError::WrongForm)
-    );
+    ));
     assert!(matches!(
         hir.verify(&symbols),
         Err(VerifyError::InvalidSymbol(found)) if found == name || found == type_name
@@ -378,7 +378,7 @@ fn scope_metadata_preserves_type_source_and_requires_interned_symbols() -> Resul
         Ok(type_name)
     );
     assert_eq!(symbols.intern(form, Some("CL"), "X", None), Ok(name));
-    assert_eq!(hir.verify(&symbols), Ok(()));
+    assert!(hir.verify(&symbols).is_ok());
     Ok(())
 }
 
@@ -449,7 +449,7 @@ fn lambda_signatures_reject_wrong_nodes_and_preserve_valid_parameters() -> Resul
         symbols.intern(form, Some("CL"), "ARG", None),
         Ok(parameter_symbol)
     );
-    assert_eq!(hir.verify(&symbols), Ok(()));
+    assert!(hir.verify(&symbols).is_ok());
     Ok(())
 }
 

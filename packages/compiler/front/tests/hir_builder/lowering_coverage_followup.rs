@@ -36,8 +36,8 @@ fn empty_local_macro_environments_preserve_their_body_values() -> TestResult<()>
     assert!(lowered.entry.constants.contains(&Constant::Fixnum(37)));
 
     // CLHS specifies an implicit progn for MACROLET and SYMBOL-MACROLET bodies.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_flet_.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_symbol.htm
+    // CLHS HyperSpec Body/s_flet_
+    // CLHS HyperSpec Body/s_symbol
     Ok(())
 }
 
@@ -71,7 +71,7 @@ fn eval_when_retains_load_and_execute_situations_in_hir_and_mir() -> TestResult<
     assert!(!lowered.entry.constants.contains(&Constant::Fixnum(17)));
 
     // CLHS EVAL-WHEN executes non-top-level forms for :EXECUTE; :LOAD-TOPLEVEL is distinct.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_eval_w.htm
+    // CLHS HyperSpec Body/s_eval_w
     Ok(())
 }
 
@@ -134,8 +134,8 @@ fn empty_let_and_local_function_groups_preserve_their_body_values() -> TestResul
     }
 
     // CLHS LET, LET*, FLET, and LABELS bodies are implicit progns, including empty definition lists.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_let_l.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_flet_.htm
+    // CLHS HyperSpec Body/s_let_l
+    // CLHS HyperSpec Body/s_flet_
     Ok(())
 }
 
@@ -209,11 +209,11 @@ fn empty_implicit_progn_bodies_return_nil() -> TestResult<()> {
     assert!(lowered.entry.constants.contains(&Constant::Nil));
 
     // CLHS implicit-progn bodies and PROGN itself return NIL when empty.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_progn.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_let_l.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_flet_.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_locall.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_symbol.htm
+    // CLHS HyperSpec Body/s_progn
+    // CLHS HyperSpec Body/s_let_l
+    // CLHS HyperSpec Body/s_flet_
+    // CLHS HyperSpec Body/s_locall
+    // CLHS HyperSpec Body/s_symbol
     Ok(())
 }
 
@@ -244,7 +244,7 @@ fn if_without_an_else_form_returns_nil_in_hir_and_mir() -> TestResult<()> {
     );
 
     // CLHS gives the omitted IF else-form the default value NIL.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_if.htm
+    // CLHS HyperSpec Body/s_if
     Ok(())
 }
 
@@ -286,7 +286,7 @@ fn omitted_let_initializer_defaults_to_nil_in_hir_and_mir() -> TestResult<()> {
     );
 
     // CLHS specifies NIL as the default initform when a LET binding omits one.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_let_l.htm
+    // CLHS HyperSpec Body/s_let_l
     Ok(())
 }
 
@@ -323,8 +323,8 @@ fn let_optimization_declaration_is_preserved_alongside_its_binding() -> TestResu
     assert!(lowered.entry.constants.contains(&Constant::Fixnum(13)));
 
     // CLHS permits OPTIMIZE declarations in a LET body and defines SPEED as an optimization quality.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_let_l.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/d_optimi.htm
+    // CLHS HyperSpec Body/s_let_l
+    // CLHS HyperSpec Body/d_optimi
     Ok(())
 }
 
@@ -387,7 +387,7 @@ fn flet_functions_shadow_global_values_and_funcall_calls() -> TestResult<()> {
     assert_eq!(lowered_local_call_arities, [0, 1]);
 
     // CLHS FLET establishes lexical function bindings that shadow same-named global functions.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_flet_.htm
+    // CLHS HyperSpec Body/s_flet_
     Ok(())
 }
 
@@ -442,7 +442,7 @@ fn finite_integer_and_two_operand_cons_types_survive_hir_lowering() -> TestResul
     lower_both_and_verify(&builder, &form, &expr)?;
 
     // CLHS CONS accepts two element type operands; INTEGER accepts finite inclusive bounds.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_cons.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_intege.htm
+    // CLHS HyperSpec Body/t_cons
+    // CLHS HyperSpec Body/t_intege
     Ok(())
 }

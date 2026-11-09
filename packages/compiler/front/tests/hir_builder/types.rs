@@ -74,7 +74,7 @@ fn atomic_and_boolean_type_specifiers_build_their_set_operations() -> TestResult
     let actual = asserted_types(&form)?;
 
     // CLHS 4.2.3 defines atomic names and OR, AND, and NOT compound specifiers.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(at(&actual, 0)?.1, ClTypeKind::Any);
     assert_eq!(at(&actual, 1)?.1, ClTypeKind::Empty);
     assert_eq!(at(&actual, 2)?.1, ClTypeKind::Named(BuiltinType::Integer));
@@ -124,9 +124,9 @@ fn member_integer_and_cons_specifiers_preserve_members_and_bounds() -> TestResul
     let actual = asserted_types(&form)?;
 
     // CLHS defines MEMBER, finite INTEGER bounds, and CONS element type operands.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_intege.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_cons.htm
+    // CLHS HyperSpec Body/04_bc
+    // CLHS HyperSpec Body/t_intege
+    // CLHS HyperSpec Body/t_cons
     let ClTypeKind::Member(values) = &at(&actual, 0)?.1 else {
         return Err(std::io::Error::other("MEMBER did not become a finite member type").into());
     };
@@ -202,8 +202,8 @@ fn finite_integer_and_cons_element_specifiers_preserve_bounds() -> TestResult<()
     let actual = asserted_types(&form)?;
 
     // CLHS defines finite INTEGER bounds and the two CONS element type operands.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_intege.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_cons.htm
+    // CLHS HyperSpec Body/t_intege
+    // CLHS HyperSpec Body/t_cons
     let ClTypeKind::NumericRange(finite) = &at(&actual, 0)?.1 else {
         return Err(std::io::Error::other("finite INTEGER did not become a numeric range").into());
     };
@@ -248,7 +248,7 @@ fn unsupported_type_forms_keep_their_original_source_constants() -> TestResult<(
     let actual = asserted_types(&form)?;
 
     // CLHS 4.2.3 permits user-defined type specifiers; unknown meanings remain represented as source data.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     for (_, kind) in actual {
         let ClTypeKind::Opaque {
             specifier,
@@ -287,7 +287,7 @@ fn eql_empty_boolean_and_invalid_ranges_keep_their_type_meaning() -> TestResult<
     let actual = asserted_types(&form)?;
 
     // CLHS 4.2.3 defines EQL, OR, AND, and bounded INTEGER type specifiers.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(
         at(&actual, 0)?.1,
         ClTypeKind::Member(vec![ncl_hir::MemberValue::Integer(7)])

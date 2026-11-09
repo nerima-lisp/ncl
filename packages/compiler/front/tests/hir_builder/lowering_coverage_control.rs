@@ -29,8 +29,8 @@ fn empty_tagbody_returns_nil_and_block_returns_its_body_value() -> TestResult<()
     assert!(lowered.entry.constants.contains(&Constant::Fixnum(59)));
 
     // CLHS TAGBODY returns NIL; BLOCK returns the values of its body unless RETURN-FROM exits it.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_tagbod.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_block.htm
+    // CLHS HyperSpec Body/s_tagbod
+    // CLHS HyperSpec Body/s_block
     Ok(())
 }
 
@@ -66,9 +66,9 @@ fn empty_catch_and_progv_bodies_and_valueless_return_from_produce_nil() -> TestR
     assert!(lowered.entry.constants.contains(&Constant::Nil));
 
     // CLHS RETURN-FROM without a result form, empty CATCH, and empty PROGV bodies return NIL.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_block.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_catch.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_progv.htm
+    // CLHS HyperSpec Body/s_block
+    // CLHS HyperSpec Body/s_catch
+    // CLHS HyperSpec Body/s_progv
     Ok(())
 }
 
@@ -133,8 +133,8 @@ fn nested_unwind_protect_runs_each_cleanup_while_throw_unwinds_outward() -> Test
     }));
 
     // CLHS runs each UNWIND-PROTECT cleanup before THROW leaves that form's dynamic extent.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_throw.htm
+    // CLHS HyperSpec Body/s_unwind
+    // CLHS HyperSpec Body/s_throw
     Ok(())
 }
 
@@ -185,8 +185,8 @@ fn go_through_unwind_protect_runs_cleanup_before_tagbody_transfer() -> TestResul
     );
 
     // CLHS GO transfers control to its tag after active UNWIND-PROTECT cleanup forms run.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_go.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
+    // CLHS HyperSpec Body/s_go
+    // CLHS HyperSpec Body/s_unwind
     Ok(())
 }
 
@@ -238,9 +238,9 @@ fn cleanup_throw_replaces_return_from() -> TestResult<()> {
     );
 
     // CLHS UNWIND-PROTECT cleanup forms run before an exit; a transfer from cleanup supersedes it.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_throw.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_block.htm
+    // CLHS HyperSpec Body/s_unwind
+    // CLHS HyperSpec Body/s_throw
+    // CLHS HyperSpec Body/s_block
     Ok(())
 }
 
@@ -286,8 +286,8 @@ fn cleanup_return_from_supersedes_protected_value() -> TestResult<()> {
     }));
 
     // CLHS says UNWIND-PROTECT cleanup runs before RETURN-FROM, whose transfer then takes effect.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_block.htm
+    // CLHS HyperSpec Body/s_unwind
+    // CLHS HyperSpec Body/s_block
     Ok(())
 }
 
@@ -348,8 +348,8 @@ fn cleanup_throw_supersedes_pending_throw() -> TestResult<()> {
     assert!(catch.protected.contains(&cleanup.id));
 
     // CLHS cleanup forms run during UNWIND-PROTECT exit; THROW from cleanup takes effect.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_throw.htm
+    // CLHS HyperSpec Body/s_unwind
+    // CLHS HyperSpec Body/s_throw
     Ok(())
 }
 
@@ -373,7 +373,8 @@ fn backward_go_through_unwind_protect_runs_cleanup_before_looping() -> TestResul
             if values.is_empty() && cleanups.len() == 1
     )));
     // The legacy frontend lowerer emits invalid MIR for this backedge; inspect the HIR path directly.
-    let lowered = ncl_hir::lower::lower(&form, builder.symbols())?;
+    let verified = form.verify(builder.symbols())?;
+    let lowered = ncl_hir::lower::lower(&verified)?;
     let (start_block, _) = named_call_position(&lowered.entry, "COMMON-LISP-USER", "BEFORE", true)
         .ok_or_else(|| std::io::Error::other("backward GO target form is missing"))?;
     let (cleanup_block, cleanup_index) =
@@ -402,8 +403,8 @@ fn backward_go_through_unwind_protect_runs_cleanup_before_looping() -> TestResul
     );
 
     // CLHS GO transfers to an earlier tag after active UNWIND-PROTECT cleanup completes.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_go.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
+    // CLHS HyperSpec Body/s_go
+    // CLHS HyperSpec Body/s_unwind
     Ok(())
 }
 
@@ -493,7 +494,7 @@ fn non_local_exits_during_catch_tag_and_progv_arguments_use_outer_catchers() -> 
 
     // CLHS evaluates a CATCH tag before establishing its catcher and evaluates PROGV's
     // symbols and values arguments before establishing its dynamic bindings.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_catch.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_progv.htm
+    // CLHS HyperSpec Body/s_catch
+    // CLHS HyperSpec Body/s_progv
     Ok(())
 }

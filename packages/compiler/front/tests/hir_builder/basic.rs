@@ -60,7 +60,7 @@ fn zero_argument_funcall_lowers_zero_argc_in_mir() -> TestResult<()> {
     let (hir, _) = lower_both_and_verify(&builder, &form, &expr)?;
     // CLHS FUNCALL syntax requires a function designator before its rest arguments.
     // Preserve argc=0 so the runtime sees the missing function designator.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/f_funcal.htm
+    // CLHS HyperSpec Body/f_funcal
     let argc = hir
         .entry
         .blocks

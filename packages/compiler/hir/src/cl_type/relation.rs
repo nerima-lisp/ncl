@@ -72,12 +72,8 @@ fn subtype_inner(
     if let Some(result) = cache.get(&(sub, sup)) {
         return *result;
     }
-    let Some(source_type) = arena.get(sub) else {
-        return SubtypeRelation::Unknown;
-    };
-    let Some(target_type) = arena.get(sup) else {
-        return SubtypeRelation::Unknown;
-    };
+    let source_type = arena.get_validated(sub);
+    let target_type = arena.get_validated(sup);
     let result = match (source_type.kind(), target_type.kind()) {
         (ClTypeKind::Named(sub), ClTypeKind::Named(sup)) => named_relation(*sub, *sup),
         (ClTypeKind::NumericRange(sub), ClTypeKind::NumericRange(sup)) => {

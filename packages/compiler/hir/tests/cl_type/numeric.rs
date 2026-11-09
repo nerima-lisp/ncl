@@ -20,7 +20,7 @@ const fn bound(value: NumericValue, inclusive: bool) -> NumericBound {
 #[test]
 fn numeric_ranges_reject_mixed_domains_nan_and_empty_endpoints() {
     // CLHS 4.2.3 defines INTEGER bounds; empty open intervals contain no values.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert!(matches!(
         NumericRange::new(
             NumericDomain::Integer,
@@ -103,7 +103,7 @@ fn signed_zero_and_inclusive_bounds_keep_numeric_membership_results() -> Result<
     let zero_member = arena.member(vec![MemberValue::SingleFloat(0.0_f32.to_bits())])?;
 
     // CLHS numeric type specifiers distinguish integer and float values and preserve interval endpoints.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(arena.subtype(one, upper_id)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(four, upper_id)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(character, upper_id)?, SubtypeRelation::No);
@@ -132,7 +132,7 @@ fn numeric_range_relations_cover_unbounded_and_cross_format_intervals() -> Resul
     let double = named(&mut arena, BuiltinType::DoubleFloat)?;
 
     // CLHS 4.2.3 distinguishes single-float and double-float type specifiers.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(
         arena.subtype(positive_integers, all_integers)?,
         SubtypeRelation::Yes
@@ -196,7 +196,7 @@ fn range_subtyping_respects_open_endpoints_and_canonical_signed_zero() -> Result
     )?)?;
 
     // CLHS numeric ranges include or exclude each stated boundary according to its endpoint.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(arena.subtype(open, closed)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(closed, open)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(positive, all_integers)?, SubtypeRelation::Yes);
@@ -223,7 +223,7 @@ fn integer_range_membership_respects_each_open_or_closed_endpoint() -> Result<()
     let three = arena.member(vec![MemberValue::Integer(3)])?;
 
     // CLHS interval designators make the lower bound exclusive and upper bound inclusive.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/12_af.htm
+    // CLHS HyperSpec Body/12_af
     assert_eq!(arena.subtype(zero, interval)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(one, interval)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(two, interval)?, SubtypeRelation::Yes);
@@ -263,7 +263,7 @@ fn adjacent_float_bounds_select_the_smallest_positive_representable_value()
     let smallest_double = arena.member(vec![MemberValue::DoubleFloat(smallest_double_bits)])?;
 
     // CLHS interval designators exclude the lower endpoint and include the upper endpoint.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/12_af.htm
+    // CLHS HyperSpec Body/12_af
     assert_eq!(
         arena.subtype(single_zero, single_range)?,
         SubtypeRelation::No

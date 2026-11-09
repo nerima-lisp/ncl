@@ -74,10 +74,10 @@ fn lexical_parameters_and_let_scope_lists_match_their_bindings() -> Result<(), B
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["F"])?),
-        Err(VerifyError::InvalidBindingScopes(lambda))
-    );
+        Err(VerifyError::InvalidBindingScopes(actual)) if actual == lambda
+    ));
 
     let form = FormId::new(CompilationUnitId::new(41), 1);
     let symbol = SymbolId::try_from_index(form.compilation_unit(), 0)?;
@@ -102,10 +102,10 @@ fn lexical_parameters_and_let_scope_lists_match_their_bindings() -> Result<(), B
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["X"])?),
-        Err(VerifyError::InvalidBindingScopes(let_node))
-    );
+        Err(VerifyError::InvalidBindingScopes(actual)) if actual == let_node
+    ));
     Ok(())
 }
 
@@ -122,10 +122,10 @@ fn function_references_reject_missing_symbol_and_computed_function_nodes()
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&symbol_table(form, &["OTHER"])?),
-        Err(VerifyError::InvalidSymbol(missing_symbol))
-    );
+        Err(VerifyError::InvalidSymbol(actual)) if actual == missing_symbol
+    ));
 
     let form = FormId::new(CompilationUnitId::new(42), 1);
     let missing_node = NodeId::try_from_index(form, 9)?;
@@ -138,10 +138,10 @@ fn function_references_reject_missing_symbol_and_computed_function_nodes()
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&SymbolTable::new(form.compilation_unit())),
-        Err(VerifyError::InvalidNode(missing_node))
-    );
+        Err(VerifyError::InvalidNode(actual)) if actual == missing_node
+    ));
     Ok(())
 }
 
@@ -157,10 +157,10 @@ fn tagbody_flow_requires_nonvalued_completion() -> Result<(), Box<dyn Error>> {
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&SymbolTable::new(form.compilation_unit())),
-        Err(VerifyError::InvalidFunctionFlow(tagbody))
-    );
+        Err(VerifyError::InvalidFunctionFlow(actual)) if actual == tagbody
+    ));
 
     let form = FormId::new(CompilationUnitId::new(43), 1);
     let mut builder = form_builder(form)?;
@@ -183,10 +183,10 @@ fn tagbody_flow_requires_nonvalued_completion() -> Result<(), Box<dyn Error>> {
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&SymbolTable::new(form.compilation_unit())),
-        Err(VerifyError::TagbodyReturnValues(block))
-    );
+        Err(VerifyError::TagbodyReturnValues(actual)) if actual == block
+    ));
     Ok(())
 }
 
@@ -232,10 +232,10 @@ fn check_type_condition_rejects_shared_success_and_failure_edges() -> Result<(),
     )?;
 
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&SymbolTable::new(form.compilation_unit())),
-        Err(VerifyError::InvalidCheckEdges(check))
-    );
+        Err(VerifyError::InvalidCheckEdges(actual)) if actual == check
+    ));
     Ok(())
 }
 
@@ -266,14 +266,15 @@ fn nonlocal_exit_terminators_reject_wrong_target_and_unregistered_cleanup()
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&SymbolTable::new(form.compilation_unit())),
-        Err(VerifyError::InvalidExitTarget(target))
-    );
+        Err(VerifyError::InvalidExitTarget(actual)) if actual == target
+    ));
 
     let form = FormId::new(CompilationUnitId::new(45), 1);
     let mut builder = form_builder(form)?;
     let scope = builder.root_scope();
+    let tag = builder.alloc_node(scope, NodeKind::Literal(Literal::True))?;
     let function = builder.alloc_node(
         scope,
         NodeKind::Lambda {
@@ -289,16 +290,16 @@ fn nonlocal_exit_terminators_reject_wrong_target_and_unregistered_cleanup()
     cfg.set_terminator(
         entry,
         Terminator::NonLocalExit {
-            target: ExitTarget::Function(function),
+            target: ExitTarget::Dynamic(tag),
             values: Vec::new(),
             cleanups: vec![cleanup],
         },
     )?;
     let hir = builder.finish()?;
-    assert_eq!(
+    assert!(matches!(
         hir.verify(&SymbolTable::new(form.compilation_unit())),
-        Err(VerifyError::InvalidCleanup(cleanup))
-    );
+        Err(VerifyError::InvalidCleanup(actual)) if actual == cleanup
+    ));
     Ok(())
 }
 
@@ -337,9 +338,9 @@ fn flet_signature_is_verified_against_its_definition_scope() -> Result<(), Box<d
     builder.set_lambda_signature_for_local_function(definition.binding, empty_signature())?;
     builder.add_root(node)?;
     let hir = builder.finish()?;
-    assert_eq!(
-        hir.verify(&symbol_table(form, &["LOCAL-FUNCTION"])?),
-        Ok(())
+    assert!(
+        hir.verify(&symbol_table(form, &["LOCAL-FUNCTION"])?)
+            .is_ok()
     );
     Ok(())
 }

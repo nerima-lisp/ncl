@@ -63,7 +63,7 @@ fn standardized_type_names_resolve_to_their_builtin_type_identities() {
     ];
 
     // CLHS 4.2.3 specifies the Common Lisp type names represented by this table.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     for (name, expected) in cases {
         assert_eq!(BuiltinType::from_name(name), Some(expected));
     }
@@ -109,7 +109,7 @@ fn builtin_type_relations_preserve_numeric_sequence_and_object_families()
     ];
 
     // CLHS 4.2.3 defines the type-specifier families represented by these relations.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     for (sub_name, super_name) in subtype_edges {
         let sub = named(&mut arena, sub_name)?;
         let sup = named(&mut arena, super_name)?;
@@ -196,7 +196,7 @@ fn named_subtypes_follow_numeric_sequence_and_character_relations() -> Result<()
         ),
     ];
     // CLHS 4.2.3 lists these standardized type names and type-specifier families.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     for (sub_name, sup_name, expected) in cases {
         let sub = named(&mut arena, sub_name)?;
         let sup = named(&mut arena, sup_name)?;
@@ -249,7 +249,7 @@ fn finite_members_compare_with_members_numeric_ranges_and_named_types() -> Resul
     let integer_union = arena.union([character_type, integer])?;
 
     // CLHS 4.2.3 defines MEMBER, EQL values, and numeric range type specifiers.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(arena.subtype(one, one_and_two)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(one, two)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(one, number)?, SubtypeRelation::Yes);
@@ -325,7 +325,7 @@ fn array_function_and_multiple_value_types_preserve_structural_constraints()
     let function = named(&mut arena, BuiltinType::Function)?;
 
     // CLHS 4.2.3 specifies compound arrays, functions, and values type specifiers.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(
         arena.subtype(rank_two_simple, axes_two_general)?,
         SubtypeRelation::Yes
@@ -389,7 +389,7 @@ fn boolean_cons_complement_and_class_relations_remain_conservative() -> Result<(
     let opaque = arena.opaque(opaque_name, [OpaqueOperand::Type(integer)])?;
 
     // CLHS 4.2.3 defines the source Boolean, CONS, NOT, OR, and AND type forms.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/04_bc.htm
+    // CLHS HyperSpec Body/04_bc
     assert_eq!(arena.subtype(integer, either)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(either, number)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(both, number)?, SubtypeRelation::Yes);

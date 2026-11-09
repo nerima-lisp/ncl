@@ -47,7 +47,7 @@ fn array_relation_respects_unbounded_elements_and_axis_shapes() -> Result<(), Bo
     })?;
 
     // CLHS array type specifiers constrain element type, rank, and dimensions.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_array.htm
+    // CLHS HyperSpec Body/t_array
     assert_eq!(
         arena.subtype(typed_rank_one, untyped_rank_one)?,
         SubtypeRelation::Yes

@@ -53,9 +53,10 @@ impl HirBuilder {
     ) -> Result<HirForm, HirBuildError> {
         let mut context =
             context::BuildContext::new(form, origins, default_origin, &mut self.symbols)?;
-        let root_scope = context.form.root_scope();
-        let root = context.lower_expr(expr, root_scope)?;
-        context.form.add_root(root)?;
+        let root_scope = context.root_scope.clone();
+        let root = context.lower_expr(expr, &root_scope)?;
+        let root_handle = context.issued_node(root).clone();
+        context.form.add_root_issued(&root_handle)?;
         let form = context.finish()?;
         form.verify(&self.symbols)
             .map_err(HirBuildError::Verification)?;

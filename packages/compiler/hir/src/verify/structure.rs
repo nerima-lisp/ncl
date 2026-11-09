@@ -2,7 +2,7 @@
 
 use super::{Verifier, VerifyError};
 use crate::binding::{BindingKind, LocalFunctionKind, ScopeId};
-use crate::cl_type::{ClTypeKind, FunctionParameters, MemberValue, OpaqueOperand};
+use crate::cl_type::{ClTypeKind, MemberValue, OpaqueOperand};
 use crate::ids::{BindingId, NodeId, SourceOriginId, TypeId, TypeSpecConstId, ValueId};
 use crate::node::{LetKind, LocalFunctionDefinition, Node, NodeKind};
 use crate::source::SourceOriginKind;
@@ -10,15 +10,19 @@ use crate::source::SourceOriginKind;
 impl Verifier<'_> {
     pub(super) fn prepare_cleanups(&mut self) -> Result<(), VerifyError> {
         let nodes = self.input.nodes;
-        let (cleanups, tag_blocks) = (&mut self.cleanups, &mut self.tag_blocks);
-        for (_, node) in nodes.iter() {
+        for (index, node) in nodes.iter() {
+            let id = NodeId::try_from_index(self.input.form, index)?;
             if let NodeKind::UnwindProtect { cleanup, .. } = &node.kind
-                && (cleanup.form() != self.input.form || !cleanups.insert(*cleanup))
+                && (cleanup.form() != self.input.form || !self.cleanups.insert(*cleanup))
             {
                 return Err(VerifyError::InvalidCleanup(*cleanup));
             }
             if let NodeKind::Tagbody { tags, .. } = &node.kind {
-                tag_blocks.extend(tags.iter().map(|tag| tag.block));
+                for tag in tags {
+                    if self.tag_blocks.insert(tag.block, id).is_some() {
+                        return Err(VerifyError::InvalidTagTarget(tag.block));
+                    }
+                }
             }
         }
         Ok(())
@@ -96,65 +100,33 @@ impl Verifier<'_> {
         Ok(())
     }
     pub(super) fn origins(&self) -> Result<(), VerifyError> {
-        for (id, origin) in self.input.origins.iter() {
-            let location = origin.location();
-            if self.input.origins.get(id).is_none()
-                || location.form() != self.input.form
-                || location.file().compilation_unit() != self.input.form.compilation_unit()
-            {
-                return Err(VerifyError::InvalidOrigin(id));
-            }
-            if let SourceOriginKind::Expansion { parent, transform } = origin.kind() {
-                if parent.index() >= id.index() || self.input.origins.get(parent).is_none() {
-                    return Err(VerifyError::InvalidOrigin(parent));
-                }
+        for (_, origin) in self.input.origins.iter() {
+            if let SourceOriginKind::Expansion { transform, .. } = origin.kind() {
                 self.symbol(transform.name())?;
             }
         }
         Ok(())
     }
     pub(super) fn types(&self) -> Result<(), VerifyError> {
-        for (index, ty) in self.input.types.iter() {
-            let id = TypeId::try_from_index(self.input.form, index)?;
-            if self.input.types.get(id).is_none() {
-                return Err(VerifyError::InvalidType(id));
-            }
+        for (_, ty) in self.input.types.iter() {
             match ty.kind() {
                 ClTypeKind::Any
                 | ClTypeKind::Empty
                 | ClTypeKind::Named(_)
-                | ClTypeKind::NumericRange(_) => {}
+                | ClTypeKind::NumericRange(_)
+                | ClTypeKind::Union(_)
+                | ClTypeKind::Intersection(_)
+                | ClTypeKind::MultipleValues(_)
+                | ClTypeKind::Complement(_)
+                | ClTypeKind::Cons { .. }
+                | ClTypeKind::Array(_)
+                | ClTypeKind::Function(_) => {}
                 ClTypeKind::Member(values) => {
                     for value in values {
                         if let MemberValue::Symbol(symbol) = value {
                             self.symbol(*symbol)?;
                         }
                     }
-                }
-                ClTypeKind::Union(types)
-                | ClTypeKind::Intersection(types)
-                | ClTypeKind::MultipleValues(types) => {
-                    for ty in types {
-                        self.ty(*ty)?;
-                    }
-                }
-                ClTypeKind::Complement(ty) => self.ty(*ty)?,
-                ClTypeKind::Cons { car, cdr } => {
-                    self.ty(*car)?;
-                    self.ty(*cdr)?;
-                }
-                ClTypeKind::Array(array) => {
-                    if let Some(ty) = array.element_type {
-                        self.ty(ty)?;
-                    }
-                }
-                ClTypeKind::Function(function) => {
-                    if let FunctionParameters::Fixed(parameters) = &function.parameters {
-                        for ty in parameters {
-                            self.ty(*ty)?;
-                        }
-                    }
-                    self.ty(function.returns)?;
                 }
                 ClTypeKind::Class(symbol) => self.symbol(*symbol)?,
                 ClTypeKind::Opaque {
@@ -164,7 +136,7 @@ impl Verifier<'_> {
                     self.symbol(*specifier)?;
                     for operand in operands {
                         match operand {
-                            OpaqueOperand::Type(ty) => self.ty(*ty)?,
+                            OpaqueOperand::Type(_) => {}
                             OpaqueOperand::Constant(id) => self.type_constant(*id)?,
                             OpaqueOperand::Symbol(symbol) => self.symbol(*symbol)?,
                         }
@@ -179,6 +151,17 @@ impl Verifier<'_> {
         for (index, node) in nodes.iter() {
             let id = NodeId::try_from_index(self.input.form, index)?;
             self.node_kind(id, node)?;
+            if let NodeKind::Assignment {
+                target: crate::node::VariableTarget::Lexical(binding),
+                ..
+            } = &node.kind
+                && !self.binding(*binding)?.writes().contains(&id)
+            {
+                return Err(VerifyError::MissingBindingWrite {
+                    binding: *binding,
+                    node: id,
+                });
+            }
         }
         Ok(())
     }

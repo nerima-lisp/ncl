@@ -1,6 +1,5 @@
-use ncl_hir::{
-    CompileTimeSituation, Literal as HirLiteral, MultipleValueOperation, NodeKind, ScopeId,
-};
+use ncl_hir::binding::ScopeHandle;
+use ncl_hir::{CompileTimeSituation, Literal as HirLiteral, MultipleValueOperation, NodeKind};
 
 use crate::ast::{EvalSituation, Expr};
 
@@ -11,7 +10,7 @@ impl BuildContext<'_> {
     pub(super) fn lower_expr(
         &mut self,
         expr: &Expr,
-        scope: ScopeId,
+        scope: &ScopeHandle,
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
         match expr {
             Expr::Constant(literal) => {
@@ -111,7 +110,7 @@ impl BuildContext<'_> {
 
     fn lower_if(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         test: &Expr,
         then_branch: &Expr,
         else_branch: Option<&Expr>,
@@ -133,7 +132,7 @@ impl BuildContext<'_> {
 
     fn lower_multiple_value_call(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         function: &Expr,
         arguments: &[Expr],
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
@@ -153,7 +152,7 @@ impl BuildContext<'_> {
 
     fn lower_multiple_value_prog1(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         first: &Expr,
         forms: &[Expr],
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
@@ -170,7 +169,7 @@ impl BuildContext<'_> {
 
     fn lower_type_assertion(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         type_specifier: &crate::types::TypeSpecifier,
         value: &Expr,
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
@@ -188,7 +187,7 @@ impl BuildContext<'_> {
 
     fn lower_eval_when(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         situations: &[EvalSituation],
         body: &[Expr],
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
@@ -199,7 +198,7 @@ impl BuildContext<'_> {
 
     fn lower_load_time_value(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         form: &Expr,
         read_only: bool,
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
@@ -210,7 +209,7 @@ impl BuildContext<'_> {
     pub(super) fn lower_sequence(
         &mut self,
         forms: &[Expr],
-        scope: ScopeId,
+        scope: &ScopeHandle,
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
         if forms.is_empty() {
             return self.node(scope, NodeKind::Literal(HirLiteral::Nil));
@@ -222,7 +221,7 @@ impl BuildContext<'_> {
         self.node(
             scope,
             NodeKind::Sequence {
-                body_scope: scope,
+                body_scope: scope.id(),
                 forms,
             },
         )
@@ -230,12 +229,23 @@ impl BuildContext<'_> {
 
     pub(super) fn node(
         &mut self,
-        scope: ScopeId,
+        scope: &ScopeHandle,
         kind: NodeKind,
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
-        self.form
-            .alloc_node(scope, kind)
-            .map_err(HirBuildError::Form)
+        Ok(self.node_handle(scope, kind)?.id())
+    }
+
+    pub(super) fn node_handle(
+        &mut self,
+        scope: &ScopeHandle,
+        kind: NodeKind,
+    ) -> Result<ncl_hir::control::IssuedNode, HirBuildError> {
+        let handle = self
+            .form
+            .alloc_node_issued(scope, kind)
+            .map_err(HirBuildError::Form)?;
+        self.issued_nodes.push(handle.clone());
+        Ok(handle)
     }
 }
 

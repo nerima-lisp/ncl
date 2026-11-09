@@ -24,7 +24,8 @@ fn return_from_runs_unwind_cleanup_and_preserves_multiple_values() -> TestResult
         &node.kind,
         NodeKind::NonLocalExit { target: ncl_hir::ExitTarget::Block(_), cleanups, .. } if cleanups.len() == 1
     )));
-    let hir = ncl_hir::lower::lower(&form, builder.symbols())?;
+    let verified = form.verify(builder.symbols())?;
+    let hir = ncl_hir::lower::lower(&verified)?;
     let baseline = ncl_compiler_front::lower::lower_toplevel(&expr)?;
     verify_ir(&hir.entry, "verify HIR MIR")?;
     verify_ir(&baseline.entry, "verify baseline MIR")?;
@@ -41,8 +42,8 @@ fn return_from_runs_unwind_cleanup_and_preserves_multiple_values() -> TestResult
         true,
     ));
     // CLHS requires cleanup forms to run before RETURN-FROM transfers control and values.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_block.htm
+    // CLHS HyperSpec Body/s_unwind
+    // CLHS HyperSpec Body/s_block
     let region = handler_region(&hir.entry, ncl_ir::HandlerKind::UnwindProtect)?;
     assert!(region.cleanup.is_some());
     let cleanup_block_id = named_call_block(&hir.entry, "COMMON-LISP-USER", "CLEANUP", true)
@@ -91,11 +92,12 @@ fn catch_normal_completion_returns_body_value_and_leaves_handler() -> TestResult
     let input = fixture.form("CATCH", &[tag, Word::fixnum(7)]);
     let expr = fixture.expand(input)?;
     let form = super::common::build(&mut builder, id, &expr, "(catch :tag 7)")?;
-    let lowered = ncl_hir::lower::lower(&form, builder.symbols())?;
+    let verified = form.verify(builder.symbols())?;
+    let lowered = ncl_hir::lower::lower(&verified)?;
     verify_ir(&lowered.entry, "verify normal catch MIR")?;
 
     // CLHS specifies that normal CATCH completion returns its body values and disestablishes the tag.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_catch.htm
+    // CLHS HyperSpec Body/s_catch
     let region = handler_region(&lowered.entry, ncl_ir::HandlerKind::Catch)?;
     assert!(region.catch_tag.is_some());
     assert!(lowered.entry.constants.contains(&Constant::Fixnum(7)));
@@ -118,11 +120,12 @@ fn progv_normal_completion_returns_body_value_and_restores_bindings() -> TestRes
     let input = fixture.form("PROGV", &[quoted_symbols, quoted_values, Word::fixnum(9)]);
     let expr = fixture.expand(input)?;
     let form = super::common::build(&mut builder, id, &expr, "(progv '(special) '(5) 9)")?;
-    let lowered = ncl_hir::lower::lower(&form, builder.symbols())?;
+    let verified = form.verify(builder.symbols())?;
+    let lowered = ncl_hir::lower::lower(&verified)?;
     verify_ir(&lowered.entry, "verify normal progv MIR")?;
 
     // CLHS specifies that PROGV undoes its dynamic bindings when its forms finish normally.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_progv.htm
+    // CLHS HyperSpec Body/s_progv
     let region = handler_region(&lowered.entry, ncl_ir::HandlerKind::Progv)?;
     assert_eq!(region.binding_targets.len(), 2);
     assert!(lowered.entry.constants.contains(&Constant::Fixnum(9)));
@@ -153,12 +156,13 @@ fn progv_return_from_leaves_handler_and_transfers_body_value() -> TestResult<()>
         &expr,
         "(block done (progv '(special) '(5) (return-from done 9)))",
     )?;
-    let lowered = ncl_hir::lower::lower(&form, builder.symbols())?;
+    let verified = form.verify(builder.symbols())?;
+    let lowered = ncl_hir::lower::lower(&verified)?;
     verify_ir(&lowered.entry, "verify progv return-from MIR")?;
 
     // CLHS specifies that PROGV bindings are undone on exit and RETURN-FROM transfers its values.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_progv.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_block.htm
+    // CLHS HyperSpec Body/s_progv
+    // CLHS HyperSpec Body/s_block
     assert!(has_node(&form, |node| matches!(
         node,
         NodeKind::ReturnFrom { .. }
@@ -241,11 +245,12 @@ fn unwind_protect_runs_normal_cleanup_and_preserves_protected_values() -> TestRe
         &expr,
         "(unwind-protect (protected) (cleanup))",
     )?;
-    let lowered = ncl_hir::lower::lower(&form, builder.symbols())?;
+    let verified = form.verify(builder.symbols())?;
+    let lowered = ncl_hir::lower::lower(&verified)?;
     verify_ir(&lowered.entry, "verify normal unwind-protect MIR")?;
 
     // CLHS requires cleanup forms to run on normal exit while preserving the protected form's values.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
+    // CLHS HyperSpec Body/s_unwind
     let region = handler_region(&lowered.entry, ncl_ir::HandlerKind::UnwindProtect)?;
     let (protected_block, protected_call) =
         named_call_position(&lowered.entry, "COMMON-LISP-USER", "PROTECTED", true)
@@ -349,12 +354,13 @@ fn unwind_protect_runs_cleanup_when_throw_crosses_a_catch() -> TestResult<()> {
         &expr,
         "(catch 77 (unwind-protect (throw 77 9) (cleanup)))",
     )?;
-    let lowered = ncl_hir::lower::lower(&form, builder.symbols())?;
+    let verified = form.verify(builder.symbols())?;
+    let lowered = ncl_hir::lower::lower(&verified)?;
     verify_ir(&lowered.entry, "verify non-local unwind-protect MIR")?;
 
     // CLHS specifies cleanup execution before a THROW completes its non-local transfer.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_throw.htm
+    // CLHS HyperSpec Body/s_unwind
+    // CLHS HyperSpec Body/s_throw
     let catch_region = handler_region(&lowered.entry, ncl_ir::HandlerKind::Catch)?;
     let unwind_region = handler_region(&lowered.entry, ncl_ir::HandlerKind::UnwindProtect)?;
     let throw_block = lowered

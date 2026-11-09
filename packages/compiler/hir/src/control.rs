@@ -2,12 +2,16 @@
 
 #[path = "control/dominance.rs"]
 mod dominance;
+#[path = "control/issued.rs"]
+mod issued;
+pub use issued::{IssuedBlock, IssuedExitTarget, IssuedFunction, IssuedNode, IssuedTerminator};
 
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt::{Display, Formatter};
+use std::sync::Arc;
 
-use crate::arena::Arena;
+use crate::arena::{Arena, validated_index_to_usize};
 use crate::ids::{BlockId, CleanupId, FormId, IdError, NodeId};
 
 /// The target carried by an exit that may cross a function boundary.
@@ -114,10 +118,10 @@ impl FunctionFlow {
 }
 
 /// A completed CFG sharing one block arena across all functions in a form.
-#[derive(Debug)]
 pub struct ControlFlowGraph {
     blocks: Arena<BasicBlock, BlockId>,
     functions: Vec<FunctionFlow>,
+    function_slots: HashMap<NodeId, usize>,
 }
 
 impl ControlFlowGraph {
@@ -127,10 +131,33 @@ impl ControlFlowGraph {
         self.blocks.get(id)
     }
 
+    pub(crate) fn block_by_validated_id(&self, id: BlockId) -> &BasicBlock {
+        self.blocks
+            .get_by_validated_slot(validated_index_to_usize(id.index()))
+    }
+
     /// Returns the flow record for a function node.
     #[must_use]
     pub fn function(&self, function: NodeId) -> Option<&FunctionFlow> {
         self.functions.iter().find(|flow| flow.function == function)
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "verification checks each TAGBODY has an indexed function flow"
+    )]
+    pub(crate) fn function_by_validated_node(&self, function: NodeId) -> &FunctionFlow {
+        // check-added-lines: allow(index) verifier requires every TAGBODY node to have a registered flow
+        let slot = self.function_slots[&function];
+        // check-added-lines: allow(index) finish builds these slots from the functions vector
+        &self.functions[slot]
+    }
+
+    pub(crate) fn dominators_by_validated_node(
+        &self,
+        function: NodeId,
+    ) -> HashMap<BlockId, HashSet<BlockId>> {
+        dominance::compute(self, self.function_by_validated_node(function))
     }
 
     /// Returns all function-flow records in declaration order.
@@ -219,29 +246,40 @@ pub struct ControlFlowBuilder {
     form: FormId,
     blocks: Arena<OpenBlock, BlockId>,
     functions: Vec<OpenFunctionFlow>,
+    handle_owner: Arc<()>,
+    node_owner: Arc<()>,
 }
 
 impl ControlFlowBuilder {
     /// Creates a builder for one top-level form.
     #[must_use]
     pub fn new(form: FormId) -> Self {
+        Self::new_with_node_owner(form, Arc::new(()))
+    }
+
+    pub(crate) fn new_with_node_owner(form: FormId, node_owner: Arc<()>) -> Self {
         Self {
             form,
             blocks: Arena::new(form),
             functions: Vec::new(),
+            handle_owner: Arc::new(()),
+            node_owner,
         }
     }
 
-    /// Registers a function before allocating its blocks.
+    /// Registers a same-form function, rejecting foreign or duplicate identities.
     ///
     /// # Errors
     ///
-    /// Returns `ControlError::ForeignFunction` for a node from another form or
-    /// `ControlError::DuplicateFunction` if the node was already registered.
+    /// Returns `ForeignFunction` for a foreign node or `DuplicateFunction` if already registered.
     pub fn begin_function(&mut self, function: NodeId) -> Result<(), ControlError> {
         if function.form() != self.form {
             return Err(ControlError::ForeignFunction(function));
         }
+        self.register_function(function)
+    }
+
+    fn register_function(&mut self, function: NodeId) -> Result<(), ControlError> {
         if self.functions.iter().any(|flow| flow.function == function) {
             return Err(ControlError::DuplicateFunction(function));
         }
@@ -253,18 +291,20 @@ impl ControlFlowBuilder {
         Ok(())
     }
 
-    /// Allocates a block for a registered function.
-    ///
-    /// The first block allocated for a function becomes its entry block.
+    /// Allocates a registered function's block; its first block becomes the entry.
     ///
     /// # Errors
     ///
-    /// Returns `ControlError::UnknownFunction` if `function` is not registered
-    /// or `ControlError::Id` when the block identity space is exhausted.
+    /// Returns `ForeignFunction`, `UnknownFunction`, or `Id` if ownership, registration,
+    /// or block allocation fails.
     pub fn create_block(&mut self, function: NodeId) -> Result<BlockId, ControlError> {
         if function.form() != self.form {
             return Err(ControlError::ForeignFunction(function));
         }
+        self.create_block_id(function)
+    }
+
+    fn create_block_id(&mut self, function: NodeId) -> Result<BlockId, ControlError> {
         let flow = self
             .functions
             .iter_mut()
@@ -282,11 +322,12 @@ impl ControlFlowBuilder {
         Ok(block)
     }
 
-    /// Appends an operation to an unterminated block.
+    /// Appends a same-form node to an unterminated block, rejecting invalid references.
     ///
     /// # Errors
     ///
-    /// Returns an error for an unknown block, foreign node, or terminated block.
+    /// Returns `ControlError` when a node or block is foreign or unknown, or when
+    /// the block is already terminated.
     pub fn append_operation(&mut self, block: BlockId, node: NodeId) -> Result<(), ControlError> {
         if node.form() != self.form {
             return Err(ControlError::ForeignNode(node));
@@ -299,12 +340,12 @@ impl ControlFlowBuilder {
         Ok(())
     }
 
-    /// Sets the unique terminator for a block.
+    /// Sets a block's unique terminator, rejecting foreign references and reassignment.
     ///
     /// # Errors
     ///
-    /// Returns an error for an unknown block, foreign reference, or a second
-    /// terminator assignment.
+    /// Returns `ControlError` when a reference or block is foreign or invalid, or
+    /// when the block is already terminated.
     pub fn set_terminator(
         &mut self,
         block: BlockId,
@@ -317,41 +358,6 @@ impl ControlFlowBuilder {
         }
         open.terminator = Some(terminator);
         Ok(())
-    }
-
-    /// Completes the graph after validating every block and local edge.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for a missing entry, unterminated block, invalid edge,
-    /// or exhausted block identity space.
-    pub fn finish(self) -> Result<ControlFlowGraph, ControlError> {
-        let mut blocks = Arena::new(self.form);
-        for open in self.blocks.into_values() {
-            let expected = BlockId::try_from_index(self.form, blocks.len())?;
-            let terminator = open
-                .terminator
-                .ok_or(ControlError::MissingTerminator(expected))?;
-            blocks.allocate(BasicBlock {
-                function: open.function,
-                operations: open.operations,
-                terminator,
-            })?;
-        }
-
-        let mut functions = Vec::with_capacity(self.functions.len());
-        for open in self.functions {
-            let entry = open
-                .entry
-                .ok_or(ControlError::MissingEntry(open.function))?;
-            functions.push(FunctionFlow {
-                function: open.function,
-                entry,
-                blocks: open.blocks,
-            });
-        }
-        validate_successors(&blocks, &functions)?;
-        Ok(ControlFlowGraph { blocks, functions })
     }
 
     fn open_block_mut(&mut self, block: BlockId) -> Result<&mut OpenBlock, ControlError> {
@@ -394,15 +400,23 @@ fn validate_terminator_references(
             for value in values {
                 validate_node_owner(form, *value)?;
             }
-            for cleanup in cleanups {
-                if cleanup.form() != form {
-                    return Err(ControlError::ForeignCleanup(*cleanup));
-                }
-            }
+            validate_cleanup_owners(form, cleanups)?;
             Ok(())
         }
         Terminator::Unreachable => Ok(()),
     }
+}
+
+pub(super) fn validate_cleanup_owners(
+    form: FormId,
+    cleanups: &[CleanupId],
+) -> Result<(), ControlError> {
+    for cleanup in cleanups {
+        if cleanup.form() != form {
+            return Err(ControlError::ForeignCleanup(*cleanup));
+        }
+    }
+    Ok(())
 }
 
 fn validate_target_owner(form: FormId, target: ExitTarget) -> Result<(), ControlError> {
@@ -462,10 +476,6 @@ const fn terminator_blocks(terminator: &Terminator) -> [Option<BlockId>; 2] {
         Terminator::Conditional {
             if_true, if_false, ..
         } => [Some(*if_true), Some(*if_false)],
-        Terminator::NonLocalExit {
-            target: ExitTarget::Tag(block),
-            ..
-        } => [Some(*block), None],
         Terminator::Return { .. } | Terminator::NonLocalExit { .. } | Terminator::Unreachable => {
             [None, None]
         }

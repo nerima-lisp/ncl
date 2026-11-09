@@ -26,6 +26,7 @@ mod hir_builder {
     mod lowering_hir_coverage_followup;
     mod lowering_paths;
     mod multiple_values;
+    mod source_results;
     mod types;
     mod unsupported;
 }

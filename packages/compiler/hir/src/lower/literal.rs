@@ -17,14 +17,14 @@ impl FunctionLowerer<'_> {
         let constant = self.literal_value(node, literal)?;
         let (ty, conversion) = literal_type(&constant);
         let value = self.push_constant(constant, ty)?;
-        self.coerce_to_word(value, conversion)
+        Ok(self.coerce_to_word(value, conversion))
     }
 
     fn literal_value(&mut self, node: NodeId, literal: &Literal) -> Result<Constant, LowerError> {
         Ok(match literal {
             Literal::Nil => Constant::Nil,
             Literal::True => Constant::T,
-            Literal::Symbol(symbol) => self.symbol_constant(*symbol)?,
+            Literal::Symbol(symbol) => self.symbol_constant(*symbol),
             Literal::Number(number) => self.number_constant(number)?,
             Literal::Character(character) => Constant::Character(*character),
             Literal::String(characters) => Constant::StringBytes(encode_utf8(characters)),
@@ -55,32 +55,23 @@ impl FunctionLowerer<'_> {
             )?),
             Literal::SpecializedArray {
                 identity,
-                element_type: LiteralElementType::T,
-                elements,
-            } => Constant::Object(self.array_constant(
-                node,
-                *identity,
-                StructureKind::Array {
-                    dimensions: vec![elements.len()],
-                    element_type: ArrayElementType::T,
-                },
-                elements.iter().collect(),
-            )?),
-            Literal::SpecializedArray {
-                identity,
                 element_type,
                 elements,
-            } => Constant::Object(
-                self.array_constant(
+            } => {
+                let kind = ir_specialized_array_element_type(*element_type).map_or_else(
+                    || StructureKind::Array {
+                        dimensions: vec![elements.len()],
+                        element_type: ArrayElementType::T,
+                    },
+                    |element_type| StructureKind::SpecializedArray { element_type },
+                );
+                Constant::Object(self.array_constant(
                     node,
                     *identity,
-                    StructureKind::SpecializedArray {
-                        element_type: ir_specialized_array_element_type(*element_type)
-                            .ok_or(LowerError::InvalidSpecializedArray(node))?,
-                    },
+                    kind,
                     elements.iter().collect(),
-                )?,
-            ),
+                )?)
+            }
         })
     }
 

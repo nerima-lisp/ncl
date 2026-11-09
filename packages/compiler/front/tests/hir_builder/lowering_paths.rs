@@ -72,7 +72,7 @@ fn throw_from_a_local_function_uses_the_active_dynamic_catch() -> TestResult<()>
     );
     verify_ir(thrower, "verify local function THROW MIR")?;
     // CLHS CATCH and THROW use dynamic extent, including calls from nested functions.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_catch.htm
+    // CLHS HyperSpec Body/s_catch
     Ok(())
 }
 
@@ -118,8 +118,8 @@ fn go_out_of_unwind_protect_runs_cleanup_before_tagbody_transfer() -> TestResult
     assert!(cleanup_index < leave_index);
     assert!(matches!(&block.terminator, Terminator::Jump { .. }));
     // CLHS requires UNWIND-PROTECT cleanup forms to run before a GO leaves the protected form.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_tagbod.htm
+    // CLHS HyperSpec Body/s_unwind
+    // CLHS HyperSpec Body/s_tagbod
     Ok(())
 }
 
@@ -189,8 +189,8 @@ fn throw_in_unwind_cleanup_supersedes_the_protected_form_result() -> TestResult<
         Terminator::Return { values } if values.first() == Some(&result_value)
     ));
     // A non-local exit in cleanup takes effect, and CATCH returns the thrown values.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_catch.htm
+    // CLHS HyperSpec Body/s_unwind
+    // CLHS HyperSpec Body/s_catch
     Ok(())
 }
 
@@ -224,6 +224,6 @@ fn compile_toplevel_only_eval_when_lowers_to_nil_at_execution_time() -> TestResu
             .contains(&ncl_ir::Constant::Fixnum(9))
     );
     // CLHS EVAL-WHEN returns NIL when the current situation is not listed.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/s_eval_w.htm
+    // CLHS HyperSpec Body/s_eval_w
     Ok(())
 }

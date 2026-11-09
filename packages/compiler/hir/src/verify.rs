@@ -19,6 +19,8 @@ use crate::source::SourceOrigins;
 mod control;
 #[path = "verify/facts.rs"]
 mod facts;
+#[path = "verify/graph.rs"]
+mod graph;
 #[path = "verify/references.rs"]
 mod references;
 #[path = "verify/structure.rs"]
@@ -63,6 +65,10 @@ pub struct VerifyInput<'a> {
     pub form: FormId,
     /// Semantic node arena for the form.
     pub nodes: &'a NodeArena,
+    /// Top-level expression roots that seed independent evaluation paths.
+    pub roots: &'a [NodeId],
+    /// Function-signature defaults evaluated in their owning function bodies.
+    pub function_default_edges: &'a [(NodeId, NodeId)],
     /// Type lattice for the form.
     pub types: &'a TypeArena,
     /// Lexical bindings and scopes for the form.
@@ -93,6 +99,8 @@ pub enum VerifyError {
     InvalidSymbol(SymbolId),
     /// A node identity does not resolve.
     InvalidNode(NodeId),
+    /// A node participates in a cyclic evaluation graph.
+    CyclicNode(NodeId),
     /// A type identity does not resolve.
     InvalidType(TypeId),
     /// A lexical binding identity does not resolve.
@@ -118,6 +126,20 @@ pub enum VerifyError {
     InvalidTypeSpecConstant(TypeSpecConstId),
     /// A cleanup has no matching UNWIND-PROTECT node.
     InvalidCleanup(CleanupId),
+    /// A non-local exit lists a cleanup that does not enclose it.
+    CleanupNotEnclosingExit {
+        /// The exit node.
+        node: NodeId,
+        /// The cleanup that is not active at the exit.
+        cleanup: CleanupId,
+    },
+    /// A lexical assignment is absent from its binding's write set.
+    MissingBindingWrite {
+        /// The binding being assigned.
+        binding: BindingId,
+        /// The assignment node missing from the binding's write set.
+        node: NodeId,
+    },
     /// A variable reference does not resolve to the visible binding.
     InvisibleVariable {
         /// The reference node.
@@ -134,7 +156,7 @@ pub enum VerifyError {
     },
     /// Scope metadata is inconsistent with lexical bindings.
     InvalidBindingScopes(NodeId),
-    /// A non-local exit names a node of the wrong semantic kind.
+    /// A non-local exit uses an invalid or unsupported target kind.
     InvalidExitTarget(NodeId),
     /// GO names a block that is not a TAGBODY tag.
     InvalidTagTarget(BlockId),
@@ -142,15 +164,6 @@ pub enum VerifyError {
     InvalidFunctionFlow(NodeId),
     /// A TAGBODY CFG returns values instead of completing the tagbody.
     TagbodyReturnValues(BlockId),
-    /// A block is duplicated or owned by another function.
-    InvalidFunctionBlock(BlockId),
-    /// A successor is absent or belongs to another function.
-    InvalidSuccessor {
-        /// The block containing the invalid edge.
-        source: BlockId,
-        /// The missing or foreign successor block.
-        target: BlockId,
-    },
     /// A check has no unique success/failure conditional edge.
     InvalidCheckEdges(NodeId),
     /// `CheckType` diagnostic origin differs from the node origin.
@@ -193,7 +206,7 @@ pub fn verify(input: VerifyInput<'_>) -> Result<(), VerifyError> {
     let mut verifier = Verifier {
         input,
         cleanups: HashSet::new(),
-        tag_blocks: HashSet::new(),
+        tag_blocks: HashMap::new(),
         check_edges: HashMap::new(),
     };
     verifier.owners()?;
@@ -204,12 +217,13 @@ pub fn verify(input: VerifyInput<'_>) -> Result<(), VerifyError> {
     let check_edges = verifier.cfg()?;
     verifier.check_edges = check_edges;
     verifier.check_edges()?;
+    verifier.verify_node_graph()?;
     verifier.verify_facts()
 }
 
 struct Verifier<'a> {
     input: VerifyInput<'a>,
     cleanups: HashSet<CleanupId>,
-    tag_blocks: HashSet<BlockId>,
+    tag_blocks: HashMap<BlockId, NodeId>,
     check_edges: HashMap<NodeId, usize>,
 }

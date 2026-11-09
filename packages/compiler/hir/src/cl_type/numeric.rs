@@ -4,6 +4,10 @@ use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt::{Display, Formatter};
 
+#[path = "numeric/range_bounds.rs"]
+mod range_bounds;
+use self::range_bounds::NumericRangeBounds;
+
 /// A numeric representation whose range can be bounded in HIR.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[non_exhaustive]
@@ -48,19 +52,7 @@ impl NumericValue {
     }
 
     fn cmp(self, other: Self) -> Ordering {
-        match (self, other) {
-            (Self::Integer(left), Self::Integer(right)) => left.cmp(&right),
-            (Self::SingleFloat(left), Self::SingleFloat(right)) => {
-                f32::from_bits(left).total_cmp(&f32::from_bits(right))
-            }
-            (Self::DoubleFloat(left), Self::DoubleFloat(right)) => {
-                f64::from_bits(left).total_cmp(&f64::from_bits(right))
-            }
-            (Self::Integer(_), Self::SingleFloat(_) | Self::DoubleFloat(_))
-            | (Self::SingleFloat(_), Self::DoubleFloat(_)) => Ordering::Less,
-            (Self::SingleFloat(_), Self::Integer(_))
-            | (Self::DoubleFloat(_), Self::Integer(_) | Self::SingleFloat(_)) => Ordering::Greater,
-        }
+        self.order_key().cmp(&other.order_key())
     }
 
     fn partial_cmp(self, other: Self) -> Option<Ordering> {
@@ -75,6 +67,14 @@ impl NumericValue {
             (Self::Integer(_), Self::SingleFloat(_) | Self::DoubleFloat(_))
             | (Self::SingleFloat(_), Self::Integer(_) | Self::DoubleFloat(_))
             | (Self::DoubleFloat(_), Self::Integer(_) | Self::SingleFloat(_)) => None,
+        }
+    }
+
+    fn order_key(self) -> (u8, i128) {
+        match self {
+            Self::Integer(value) => (0, i128::from(value)),
+            Self::SingleFloat(bits) => (1, i128::from(single_float_order_key(bits))),
+            Self::DoubleFloat(bits) => (2, i128::from(double_float_order_key(bits))),
         }
     }
 }
@@ -135,11 +135,12 @@ impl NumericBound {
 }
 
 /// An interval over one numeric representation.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub struct NumericRange {
     domain: NumericDomain,
     lower: Option<NumericBound>,
     upper: Option<NumericBound>,
+    bounds: NumericRangeBounds,
 }
 
 impl NumericRange {
@@ -156,17 +157,7 @@ impl NumericRange {
     ) -> Result<Self, NumericRangeError> {
         let lower = lower.map(NumericBound::canonicalized);
         let upper = upper.map(NumericBound::canonicalized);
-        for bound in lower.into_iter().chain(upper) {
-            if bound.value.domain() != domain {
-                return Err(NumericRangeError::DomainMismatch {
-                    expected: domain,
-                    actual: bound.value.domain(),
-                });
-            }
-            if bound.value.is_nan() {
-                return Err(NumericRangeError::NaNBoundary);
-            }
-        }
+        let bounds = NumericRangeBounds::new(domain, lower, upper)?;
         if let (Some(lower), Some(upper)) = (lower, upper) {
             match lower.value.cmp(upper.value) {
                 Ordering::Greater => return Err(NumericRangeError::EmptyInterval),
@@ -178,19 +169,14 @@ impl NumericRange {
                 Ordering::Less => {}
             }
         }
-        if domain == NumericDomain::Integer && integer_interval_is_empty(lower, upper) {
-            return Err(NumericRangeError::EmptyInterval);
-        }
-        if domain == NumericDomain::SingleFloat && single_float_interval_is_empty(lower, upper) {
-            return Err(NumericRangeError::EmptyInterval);
-        }
-        if domain == NumericDomain::DoubleFloat && double_float_interval_is_empty(lower, upper) {
+        if bounds.is_empty() {
             return Err(NumericRangeError::EmptyInterval);
         }
         Ok(Self {
             domain,
             lower,
             upper,
+            bounds,
         })
     }
 
@@ -213,54 +199,11 @@ impl NumericRange {
     }
 
     pub(super) fn contains_range(self, other: Self) -> bool {
-        match self.domain {
-            NumericDomain::Integer => {
-                let (container_lower, container_upper) =
-                    integer_range_bounds(self.lower, self.upper);
-                let (candidate_lower, candidate_upper) =
-                    integer_range_bounds(other.lower, other.upper);
-                lower_bound_contains(container_lower, candidate_lower)
-                    && upper_bound_contains(container_upper, candidate_upper)
-            }
-            NumericDomain::SingleFloat => {
-                let (container_lower, container_upper) =
-                    single_float_range_bounds(self.lower, self.upper);
-                let (candidate_lower, candidate_upper) =
-                    single_float_range_bounds(other.lower, other.upper);
-                lower_bound_contains(Some(container_lower), Some(candidate_lower))
-                    && upper_bound_contains(Some(container_upper), Some(candidate_upper))
-            }
-            NumericDomain::DoubleFloat => {
-                let (container_lower, container_upper) =
-                    double_float_range_bounds(self.lower, self.upper);
-                let (candidate_lower, candidate_upper) =
-                    double_float_range_bounds(other.lower, other.upper);
-                lower_bound_contains(Some(container_lower), Some(candidate_lower))
-                    && upper_bound_contains(Some(container_upper), Some(candidate_upper))
-            }
-        }
+        self.bounds.contains_range(other.bounds)
     }
 
     pub(super) fn is_disjoint(self, other: Self) -> bool {
-        match self.domain {
-            NumericDomain::Integer => {
-                let (left_lower, left_upper) = integer_range_bounds(self.lower, self.upper);
-                let (right_lower, right_upper) = integer_range_bounds(other.lower, other.upper);
-                ends_before(left_upper, right_lower) || ends_before(right_upper, left_lower)
-            }
-            NumericDomain::SingleFloat => {
-                let (left_lower, left_upper) = single_float_range_bounds(self.lower, self.upper);
-                let (right_lower, right_upper) =
-                    single_float_range_bounds(other.lower, other.upper);
-                left_upper < right_lower || right_upper < left_lower
-            }
-            NumericDomain::DoubleFloat => {
-                let (left_lower, left_upper) = double_float_range_bounds(self.lower, self.upper);
-                let (right_lower, right_upper) =
-                    double_float_range_bounds(other.lower, other.upper);
-                left_upper < right_lower || right_upper < left_lower
-            }
-        }
+        self.bounds.is_disjoint(other.bounds)
     }
 
     pub(super) fn contains_value(self, value: NumericValue) -> Option<bool> {
@@ -284,135 +227,28 @@ impl NumericRange {
         Some(above_lower && below_upper)
     }
 
-    pub(super) fn singleton(self) -> Option<NumericValue> {
-        match self.domain {
-            NumericDomain::Integer => {
-                let (Some(lower), Some(upper)) = integer_range_bounds(self.lower, self.upper)
-                else {
-                    return None;
-                };
-                if lower != upper {
-                    return None;
-                }
-                i64::try_from(lower).ok().map(NumericValue::Integer)
-            }
-            NumericDomain::SingleFloat => {
-                let (lower, upper) = single_float_range_bounds(self.lower, self.upper);
-                (lower == upper)
-                    .then(|| NumericValue::SingleFloat(single_float_from_order_key(lower)))
-            }
-            NumericDomain::DoubleFloat => {
-                let (lower, upper) = double_float_range_bounds(self.lower, self.upper);
-                (lower == upper)
-                    .then(|| NumericValue::DoubleFloat(double_float_from_order_key(lower)))
-            }
-        }
+    pub(super) const fn singleton(self) -> Option<NumericValue> {
+        self.bounds.singleton()
     }
 
     pub(super) fn covers_single_float_domain(self) -> bool {
-        single_float_range_bounds(self.lower, self.upper)
-            == (
-                single_float_order_key(f32::NEG_INFINITY.to_bits()),
-                single_float_order_key(f32::INFINITY.to_bits()),
-            )
+        self.bounds.covers_single_float_domain()
     }
 
     pub(super) fn covers_double_float_domain(self) -> bool {
-        double_float_range_bounds(self.lower, self.upper)
-            == (
-                double_float_order_key(f64::NEG_INFINITY.to_bits()),
-                double_float_order_key(f64::INFINITY.to_bits()),
-            )
+        self.bounds.covers_double_float_domain()
     }
 }
 
-fn integer_interval_is_empty(lower: Option<NumericBound>, upper: Option<NumericBound>) -> bool {
-    let (lower, upper) = integer_range_bounds(lower, upper);
-    match (lower, upper) {
-        (Some(lower), Some(upper)) => lower > upper,
-        _ => false, // check-added-lines: allow(wildcard) missing endpoints cannot prove emptiness
+impl std::fmt::Debug for NumericRange {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("NumericRange")
+            .field("domain", &self.domain)
+            .field("lower", &self.lower)
+            .field("upper", &self.upper)
+            .finish_non_exhaustive()
     }
-}
-
-fn integer_range_bounds(
-    lower: Option<NumericBound>,
-    upper: Option<NumericBound>,
-) -> (Option<i128>, Option<i128>) {
-    let lower = lower.and_then(|bound| match bound.value {
-        NumericValue::Integer(value) => Some(i128::from(value) + i128::from(!bound.inclusive)),
-        _ => None, // check-added-lines: allow(wildcard) constructor enforces integer endpoint domains
-    });
-    let upper = upper.and_then(|bound| match bound.value {
-        NumericValue::Integer(value) => Some(i128::from(value) - i128::from(!bound.inclusive)),
-        _ => None, // check-added-lines: allow(wildcard) constructor enforces integer endpoint domains
-    });
-    (lower, upper)
-}
-
-fn single_float_range_bounds(
-    lower: Option<NumericBound>,
-    upper: Option<NumericBound>,
-) -> (u32, u32) {
-    let lower = lower.map_or_else(
-        || single_float_order_key(f32::NEG_INFINITY.to_bits()),
-        |bound| match bound.value {
-            NumericValue::SingleFloat(bits) => {
-                single_float_order_key(bits) + u32::from(!bound.inclusive)
-            }
-            _ => u32::MAX, // check-added-lines: allow(wildcard) constructor enforces single-float endpoint domains
-        },
-    );
-    let upper = upper.map_or_else(
-        || single_float_order_key(f32::INFINITY.to_bits()),
-        |bound| match bound.value {
-            NumericValue::SingleFloat(bits) => {
-                single_float_order_key(bits) - u32::from(!bound.inclusive)
-            }
-            _ => 0, // check-added-lines: allow(wildcard) constructor enforces single-float endpoint domains
-        },
-    );
-    (lower, upper)
-}
-
-fn double_float_range_bounds(
-    lower: Option<NumericBound>,
-    upper: Option<NumericBound>,
-) -> (u64, u64) {
-    let lower = lower.map_or_else(
-        || double_float_order_key(f64::NEG_INFINITY.to_bits()),
-        |bound| match bound.value {
-            NumericValue::DoubleFloat(bits) => {
-                double_float_order_key(bits) + u64::from(!bound.inclusive)
-            }
-            _ => u64::MAX, // check-added-lines: allow(wildcard) constructor enforces double-float endpoint domains
-        },
-    );
-    let upper = upper.map_or_else(
-        || double_float_order_key(f64::INFINITY.to_bits()),
-        |bound| match bound.value {
-            NumericValue::DoubleFloat(bits) => {
-                double_float_order_key(bits) - u64::from(!bound.inclusive)
-            }
-            _ => 0, // check-added-lines: allow(wildcard) constructor enforces double-float endpoint domains
-        },
-    );
-    (lower, upper)
-}
-
-fn single_float_interval_is_empty(
-    lower: Option<NumericBound>,
-    upper: Option<NumericBound>,
-) -> bool {
-    let (lower, upper) = single_float_range_bounds(lower, upper);
-    lower > upper
-}
-
-fn double_float_interval_is_empty(
-    lower: Option<NumericBound>,
-    upper: Option<NumericBound>,
-) -> bool {
-    let (lower, upper) = double_float_range_bounds(lower, upper);
-    lower > upper
 }
 
 const fn single_float_order_key(bits: u32) -> u32 {

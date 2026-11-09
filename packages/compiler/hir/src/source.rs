@@ -144,6 +144,10 @@ impl SourceFile {
         }
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "line_starts begins with zero and partition_point keeps the index in bounds"
+    )]
     fn position(&self, byte_offset: usize) -> Result<SourcePosition, SourceError> {
         if byte_offset > self.byte_len {
             return Err(SourceError::OffsetOutOfBounds {
@@ -155,11 +159,8 @@ impl SourceFile {
             .line_starts
             .partition_point(|line_start| *line_start <= byte_offset)
             .saturating_sub(1);
-        let line_start = self
-            .line_starts
-            .get(line_index)
-            .copied()
-            .ok_or(SourceError::InvalidSourceFile)?;
+        // check-added-lines: allow(index) line_starts always begins at zero and the offset is bounded
+        let line_start = self.line_starts[line_index];
         Ok(SourcePosition {
             byte_offset,
             line: line_index + 1,

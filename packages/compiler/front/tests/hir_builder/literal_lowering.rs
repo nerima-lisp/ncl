@@ -92,10 +92,10 @@ fn numeric_character_and_string_literals_lower_to_exact_mir_values() -> TestResu
     let (hir, baseline) = lower_both_and_verify(&builder, &form, &expr)?;
 
     // CLHS 2.3.1 defines numeric token classes; MIR keeps recursive parts and IEEE bits.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/02_ca.htm
+    // CLHS HyperSpec Body/02_ca
     // CLHS 2.4.8.1 and 2.4.5 define character and string literal syntax.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/02_dha.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/02_de.htm
+    // CLHS HyperSpec Body/02_dha
+    // CLHS HyperSpec Body/02_de
     for function in [&hir.entry, &baseline.entry] {
         assert!(emits_value(
             function,
@@ -217,10 +217,10 @@ fn vectors_and_array_literals_lower_with_rank_element_type_and_identity() -> Tes
     let (hir, baseline) = lower_both_and_verify(&builder, &form, &expr)?;
 
     // CLHS defines vectors in 2.4.8.3 and general array syntax in 2.4.8.12.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/02_dhc.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/02_dhl.htm
+    // CLHS HyperSpec Body/02_dhc
+    // CLHS HyperSpec Body/02_dhl
     // Array element type, rank, and dimensions are part of the array type.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/t_array.htm
+    // CLHS HyperSpec Body/t_array
     for function in [&hir.entry, &baseline.entry] {
         assert!(function.constants.iter().any(|constant| matches!(constant,
             Constant::Structure { kind: StructureKind::Cons, elements } if elements.len() == 2

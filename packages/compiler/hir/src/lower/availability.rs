@@ -10,9 +10,6 @@ impl FunctionLowerer<'_> {
     ) -> bool {
         match (definition_block, use_block) {
             (Some(definition), Some(use_block)) => {
-                let Some(use_context_index) = self.dominance_contexts.len().checked_sub(1) else {
-                    return false;
-                };
                 let Some(definition_context_index) = self
                     .dominance_contexts
                     .iter()
@@ -20,48 +17,31 @@ impl FunctionLowerer<'_> {
                 else {
                     return false;
                 };
-                if definition_context_index == use_context_index {
-                    return self
-                        .dominance_contexts
-                        .get(use_context_index)
-                        .and_then(|context| context.dominators.get(&use_block))
-                        .is_some_and(|dominators| dominators.contains(&definition));
-                }
-                if definition_context_index > use_context_index {
-                    return false;
-                }
-                for child_index in definition_context_index + 1..=use_context_index {
-                    let Some(parent) = self.dominance_contexts.get(child_index - 1) else {
-                        return false;
-                    };
-                    let Some(child) = self.dominance_contexts.get(child_index) else {
-                        return false;
-                    };
-                    let Some(parent_block) = child.parent_block else {
-                        return false;
-                    };
-                    let Some(parent_dominators) = parent.dominators.get(&parent_block) else {
-                        return false;
-                    };
-                    if !parent_dominators.contains(&parent.entry)
-                        || (child_index == definition_context_index + 1
-                            && !parent_dominators.contains(&definition))
-                    {
-                        return false;
-                    }
+                if definition_context_index == self.dominance_contexts.len() - 1 {
+                    return self.dominance_contexts.last().is_some_and(|context| {
+                        context
+                            .dominators
+                            .get(&use_block)
+                            .is_some_and(|dominators| dominators.contains(&definition))
+                    });
                 }
                 self.dominance_contexts
-                    .get(use_context_index)
-                    .and_then(|context| context.dominators.get(&use_block))
-                    .is_some_and(|dominators| {
+                    .iter()
+                    .skip(definition_context_index)
+                    .zip(
                         self.dominance_contexts
-                            .get(use_context_index)
-                            .is_some_and(|context| dominators.contains(&context.entry))
+                            .iter()
+                            .skip(definition_context_index + 1),
+                    )
+                    .enumerate()
+                    .all(|(link_index, (parent, child))| {
+                        parent.dominators.get(&child.parent_block).is_some_and(
+                            |parent_dominators| {
+                                parent_dominators.contains(&parent.entry)
+                                    && (link_index != 0 || parent_dominators.contains(&definition))
+                            },
+                        )
                     })
-            }
-            (Some(_), None) => false,
-            (None, Some(use_block)) => {
-                self.external_values_available
                     && self.dominance_contexts.last().is_some_and(|context| {
                         context
                             .dominators
@@ -69,6 +49,15 @@ impl FunctionLowerer<'_> {
                             .is_some_and(|dominators| dominators.contains(&context.entry))
                     })
             }
+            (None, Some(use_block)) if self.external_values_available => {
+                self.dominance_contexts.last().is_some_and(|context| {
+                    context
+                        .dominators
+                        .get(&use_block)
+                        .is_some_and(|dominators| dominators.contains(&context.entry))
+                })
+            }
+            (Some(_), None) | (None, Some(_)) => false,
             (None, None) => true,
         }
     }

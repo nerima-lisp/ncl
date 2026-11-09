@@ -53,7 +53,7 @@ fn numeric_and_atomic_literals_preserve_source_values() -> TestResult<()> {
     let actual = literal_nodes(&form);
 
     // CLHS 2.3.1 defines numeric token forms; retain exact numeric kinds and float bits.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/02_ca.htm
+    // CLHS HyperSpec Body/02_ca
     assert_eq!(actual.len(), 14);
     assert_eq!(
         actual.iter().take(4).cloned().collect::<Vec<_>>(),
@@ -150,8 +150,8 @@ fn nested_and_array_literals_preserve_shape_and_storage_type() -> TestResult<()>
     let actual = literal_nodes(&form);
 
     // CLHS sharpsign syntax includes vectors, arrays, and pathnames; arrays retain their element type.
-    // https://www.lispworks.com/documentation/HyperSpec/Body/02_dh.htm
-    // https://www.lispworks.com/documentation/HyperSpec/Body/15_ab.htm
+    // CLHS HyperSpec Body/02_dh
+    // CLHS HyperSpec Body/15_ab
     assert_eq!(
         actual.first(),
         Some(&HirLiteral::Cons(

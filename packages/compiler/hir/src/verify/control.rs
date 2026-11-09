@@ -7,14 +7,13 @@ use crate::node::{MultipleValueOperation, Node, NodeKind};
 use std::collections::{HashMap, HashSet};
 
 impl Verifier<'_> {
-    pub(super) fn node_control(&self, id: NodeId, node: &Node) -> Result<(), VerifyError> {
+    pub(super) fn node_control(&self, _id: NodeId, node: &Node) -> Result<(), VerifyError> {
         match &node.kind {
             NodeKind::Block { name, body } => {
                 self.symbol(*name)?;
                 self.children(node.scope, body)?;
             }
             NodeKind::ReturnFrom { target, value } => {
-                self.node(*target)?;
                 if !matches!(&self.node_ref(*target)?.kind, NodeKind::Block { .. }) {
                     return Err(VerifyError::InvalidExitTarget(*target));
                 }
@@ -58,14 +57,33 @@ impl Verifier<'_> {
                 self.children(node.scope, values)?;
                 self.cleanups_ref(cleanups)?;
             }
-            _ => return Err(VerifyError::InvalidNode(id)), // check-added-lines: allow(wildcard) dispatch subset
+            NodeKind::Literal(_)
+            | NodeKind::VariableReference { .. }
+            | NodeKind::FunctionReference { .. }
+            | NodeKind::ClosureReference { .. }
+            | NodeKind::Assignment { .. }
+            | NodeKind::Let { .. }
+            | NodeKind::DynamicBinding { .. }
+            | NodeKind::Lambda { .. }
+            | NodeKind::LocalFunctions { .. }
+            | NodeKind::Call { .. }
+            | NodeKind::If { .. }
+            | NodeKind::Sequence { .. }
+            | NodeKind::MultipleValues(_)
+            | NodeKind::TypeAssertion { .. }
+            | NodeKind::KnownFunctionOperation { .. }
+            | NodeKind::SequenceOperation { .. }
+            | NodeKind::ArrayOperation { .. }
+            | NodeKind::RuntimeCheck { .. }
+            | NodeKind::CheckType { .. }
+            | NodeKind::TopLevelDefinition { .. }
+            | NodeKind::CompileTimeForm { .. }
+            | NodeKind::LoadTimeValue { .. } => {}
         }
         Ok(())
     }
 
     pub(super) fn cfg(&self) -> Result<HashMap<NodeId, usize>, VerifyError> {
-        let mut functions = HashSet::new();
-        let mut blocks = HashSet::new();
         let mut check_edges = HashMap::new();
         let control_flow = self.input.control_flow;
         for (index, node) in self.input.nodes.iter() {
@@ -76,36 +94,29 @@ impl Verifier<'_> {
             }
         }
         for flow in control_flow.functions() {
-            self.node(flow.function())?;
-            if !functions.insert(flow.function()) || !flow.blocks().contains(&flow.entry()) {
-                return Err(VerifyError::InvalidFunctionFlow(flow.function()));
-            }
-            let dominators = control_flow
-                .dominators(flow.function())
-                .ok_or_else(|| VerifyError::InvalidFunctionFlow(flow.function()))?;
-            if matches!(
-                &self.node_ref(flow.function())?.kind,
-                NodeKind::Tagbody { .. }
-            ) {
-                for block_id in flow.blocks() {
-                    let block = control_flow
-                        .block(*block_id)
-                        .ok_or(VerifyError::InvalidBlock(*block_id))?;
-                    if matches!(block.terminator(), Terminator::Return { values } if !values.is_empty())
-                    {
-                        return Err(VerifyError::TagbodyReturnValues(*block_id));
+            let owner = flow.function();
+            let owner_node = self.node_ref(owner)?;
+            if let NodeKind::Tagbody { tags, .. } = &owner_node.kind {
+                for tag in tags {
+                    if !flow.blocks().contains(&tag.block) {
+                        return Err(VerifyError::InvalidTagTarget(tag.block));
                     }
                 }
+            } else if !matches!(&owner_node.kind, NodeKind::Lambda { .. }) {
+                return Err(VerifyError::InvalidFunctionFlow(owner));
             }
+            let dominators = control_flow
+                .dominators(owner)
+                .ok_or(VerifyError::InvalidFunctionFlow(owner))?;
+            let is_tagbody = matches!(&owner_node.kind, NodeKind::Tagbody { .. });
             for id in flow.blocks() {
-                if !blocks.insert(*id) {
-                    return Err(VerifyError::InvalidFunctionBlock(*id));
-                }
                 let block = control_flow
                     .block(*id)
                     .ok_or(VerifyError::InvalidBlock(*id))?;
-                if block.function() != flow.function() {
-                    return Err(VerifyError::InvalidFunctionBlock(*id));
+                if is_tagbody
+                    && matches!(block.terminator(), Terminator::Return { values } if !values.is_empty())
+                {
+                    return Err(VerifyError::TagbodyReturnValues(*id));
                 }
                 self.nodes_ref(block.operations())?;
                 self.terminator(*id, flow, block.terminator(), &dominators, &mut check_edges)?;
@@ -176,20 +187,18 @@ impl Verifier<'_> {
         check_edges: &mut HashMap<NodeId, usize>,
     ) -> Result<(), VerifyError> {
         match term {
-            Terminator::Jump(target) => self.successor(source, flow, *target)?,
+            Terminator::Jump(_) | Terminator::Unreachable => {}
             Terminator::Conditional {
                 condition,
                 if_true,
                 if_false,
             } => {
-                self.node(*condition)?;
-                self.successor(source, flow, *if_true)?;
-                self.successor(source, flow, *if_false)?;
+                let condition_node = self.node_ref(*condition)?;
                 if matches!(
-                    &self.node_ref(*condition)?.kind,
+                    &condition_node.kind,
                     NodeKind::CheckType { .. } | NodeKind::RuntimeCheck { .. }
                 ) {
-                    if let NodeKind::CheckType { value, .. } = &self.node_ref(*condition)?.kind {
+                    if let NodeKind::CheckType { value, .. } = &condition_node.kind {
                         self.check_type_producer(source, flow, *condition, *value, dominators)?;
                     }
                     if if_true == if_false {
@@ -208,18 +217,12 @@ impl Verifier<'_> {
                 self.nodes_ref(values)?;
                 self.cleanups_ref(cleanups)?;
             }
-            Terminator::Unreachable => {}
         }
         Ok(())
     }
     pub(super) fn check_edges(&self) -> Result<(), VerifyError> {
-        for index in 0..self.input.nodes.len() {
+        for (index, node) in self.input.nodes.iter() {
             let id = NodeId::try_from_index(self.input.form, index)?;
-            let node = self
-                .input
-                .nodes
-                .get(id)
-                .ok_or(VerifyError::InvalidNode(id))?;
             if matches!(
                 &node.kind,
                 NodeKind::CheckType { .. } | NodeKind::RuntimeCheck { .. }
@@ -228,7 +231,7 @@ impl Verifier<'_> {
                 return Err(VerifyError::InvalidCheckEdges(id));
             }
             if let NodeKind::Go { target } = &node.kind
-                && !self.tag_blocks.contains(target)
+                && !self.tag_blocks.contains_key(target)
             {
                 return Err(VerifyError::InvalidTagTarget(*target));
             }
@@ -274,13 +277,21 @@ impl Verifier<'_> {
     pub(super) fn exit_target(&self, target: ExitTarget) -> Result<(), VerifyError> {
         match target {
             ExitTarget::Block(id) => {
-                self.node(id)?;
                 if !matches!(&self.node_ref(id)?.kind, NodeKind::Block { .. }) {
                     return Err(VerifyError::InvalidExitTarget(id));
                 }
             }
-            ExitTarget::Function(id) | ExitTarget::Dynamic(id) => self.node(id)?,
-            ExitTarget::Tag(id) => self.block(id)?,
+            ExitTarget::Function(id) => {
+                self.node_ref(id)?;
+                return Err(VerifyError::InvalidExitTarget(id));
+            }
+            ExitTarget::Dynamic(id) => self.node(id)?,
+            ExitTarget::Tag(id) => {
+                self.block(id)?;
+                if !self.tag_blocks.contains_key(&id) {
+                    return Err(VerifyError::InvalidTagTarget(id));
+                }
+            }
         }
         Ok(())
     }
@@ -289,22 +300,6 @@ impl Verifier<'_> {
             if id.form() != self.input.form || !self.cleanups.contains(id) {
                 return Err(VerifyError::InvalidCleanup(*id));
             }
-        }
-        Ok(())
-    }
-    pub(super) fn successor(
-        &self,
-        source: BlockId,
-        flow: &FunctionFlow,
-        target: BlockId,
-    ) -> Result<(), VerifyError> {
-        let block = self
-            .input
-            .control_flow
-            .block(target)
-            .ok_or(VerifyError::InvalidSuccessor { source, target })?;
-        if !flow.blocks().contains(&target) || block.function() != flow.function() {
-            return Err(VerifyError::InvalidSuccessor { source, target });
         }
         Ok(())
     }

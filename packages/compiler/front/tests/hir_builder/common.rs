@@ -67,7 +67,8 @@ pub(super) fn lower_both_and_verify(
     form: &HirForm,
     expr: &Expr,
 ) -> TestResult<(ncl_hir::lower::Lowered, ncl_compiler_front::Lowered)> {
-    let hir = ncl_hir::lower::lower(form, builder.symbols())?;
+    let verified = form.verify(builder.symbols())?;
+    let hir = ncl_hir::lower::lower(&verified)?;
     let baseline = ncl_compiler_front::lower::lower_toplevel(expr)?;
     verify_ir(&hir.entry, "verify HIR MIR")?;
     for function in &hir.nested {

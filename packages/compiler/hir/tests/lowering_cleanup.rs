@@ -96,26 +96,65 @@ fn named_call_position(
             .flatten()
         })?;
     function.blocks.iter().find_map(|block| {
-        block
-            .ops
-            .iter()
-            .position(|operation| {
-                matches!(
-                    &operation.kind,
-                    OpKind::CallClosure {
-                        closure,
-                        named_symbol: call_symbol,
-                        ..
-                    } if *closure == function_value
-                        && match (named_symbol, call_symbol) {
-                            (true, Some(call_symbol)) => *call_symbol == symbol_value,
-                            (false, None) => true,
-                            _ => false,
-                        }
-                )
-            })
+        named_call_position_in_block(block, function_value, symbol_value, named_symbol)
             .map(|position| (block.id, position))
     })
+}
+
+fn named_call_position_in_block(
+    block: &ncl_ir::BasicBlock,
+    function_value: ValueId,
+    symbol_value: ValueId,
+    named_symbol: bool,
+) -> Option<usize> {
+    block.ops.iter().position(|operation| {
+        matches!(
+            &operation.kind,
+            OpKind::CallClosure {
+                closure,
+                named_symbol: call_symbol,
+                ..
+            } if *closure == function_value
+                && match (named_symbol, call_symbol) {
+                    (true, Some(call_symbol)) => *call_symbol == symbol_value,
+                    (false, None) => true,
+                    _ => false,
+                }
+        )
+    })
+}
+
+fn named_call_position_in_block_by_name(
+    function: &ncl_ir::Function,
+    block: &ncl_ir::BasicBlock,
+    package: &str,
+    name: &str,
+    named_symbol: bool,
+) -> Option<usize> {
+    let symbol_value = block.ops.iter().find_map(|operation| {
+        let OpKind::Const { result } = &operation.kind else {
+            return None;
+        };
+        matches!(
+            constant_at(function, *result),
+            Some(Constant::Symbol {
+                package: actual_package,
+                name: actual_name,
+            }) if actual_package == package && actual_name == name
+        )
+        .then(|| operation.results.first().map(|(value, _)| *value))
+        .flatten()
+    })?;
+    let function_value = block.ops.iter().find_map(|operation| {
+        matches!(
+            &operation.kind,
+            OpKind::LoadField { object, field: 1 } if *object == symbol_value
+        )
+        .then(|| operation.results.first().map(|(value, _)| *value))
+        .flatten()
+    })?;
+
+    named_call_position_in_block(block, function_value, symbol_value, named_symbol)
 }
 
 #[test]
@@ -160,6 +199,60 @@ fn unwind_protect_runs_normal_cleanup_before_returning_protected_values() -> Tes
     // returns the protected form's values.
     // https://www.lispworks.com/documentation/HyperSpec/Body/s_unwind.htm
     assert_normal_unwind_protect_flow(&lowered.entry)
+}
+
+#[test]
+fn unwind_protect_emits_cleanup_call_in_handler_path() -> TestResult<()> {
+    let source = "(unwind-protect (f) (g))";
+    let (form_id, mut builder, mut symbols) = context(4, source)?;
+    let scope = builder.root_scope();
+    let function_name =
+        intern_symbol(form_id, &mut builder, &mut symbols, "COMMON-LISP-USER", "F")?;
+    let cleanup_name = intern_symbol(form_id, &mut builder, &mut symbols, "COMMON-LISP-USER", "G")?;
+    let protected = builder.alloc_node(
+        scope,
+        NodeKind::Call {
+            target: CallTarget::Global(function_name),
+            arguments: Vec::new(),
+        },
+    )?;
+    let cleanup_call = builder.alloc_node(
+        scope,
+        NodeKind::Call {
+            target: CallTarget::Global(cleanup_name),
+            arguments: Vec::new(),
+        },
+    )?;
+    let cleanup = CleanupId::try_from_index(form_id, 0)?;
+    let unwind_protect = builder.alloc_node(
+        scope,
+        NodeKind::UnwindProtect {
+            cleanup,
+            protected,
+            cleanup_forms: vec![cleanup_call],
+        },
+    )?;
+    builder.add_root(unwind_protect)?;
+
+    let form = builder.finish()?;
+    let lowered = ncl_hir::lower::lower(&form, &symbols)?;
+    let function = &lowered.entry;
+    let region = function
+        .handler_regions
+        .iter()
+        .find(|region| region.kind == HandlerKind::UnwindProtect)
+        .ok_or_else(|| std::io::Error::other("UNWIND-PROTECT region is missing"))?;
+    let handler = function
+        .blocks
+        .iter()
+        .find(|block| block.id == region.handler)
+        .ok_or_else(|| std::io::Error::other("UNWIND-PROTECT handler block is missing"))?;
+    assert!(
+        named_call_position_in_block_by_name(function, handler, "COMMON-LISP-USER", "G", true,)
+            .is_some(),
+        "cleanup call must be emitted in the unwind-protect handler block"
+    );
+    Ok(())
 }
 
 fn assert_normal_unwind_protect_flow(function: &ncl_ir::Function) -> TestResult<()> {

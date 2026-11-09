@@ -187,17 +187,25 @@ impl FunctionLowerer<'_> {
         };
         let handler = self.create_block(Vec::new());
         self.push_none(OpKind::LeaveHandler { region: id })?;
-        for form in cleanup_forms {
-            if self.is_terminated() {
-                break;
+        let normal_values = std::mem::take(&mut self.values);
+        let normal_node_blocks = std::mem::take(&mut self.node_blocks);
+        let handler_result = (|| {
+            for form in cleanup_forms {
+                if self.is_terminated() {
+                    break;
+                }
+                let _ = self.node(*form)?;
             }
-            let _ = self.node(*form)?;
-        }
-        if !self.is_terminated() {
-            self.push_none(OpKind::LeaveHandler { region: id })?;
-            let nil = self.word_constant(Constant::Nil)?;
-            self.terminate(IrTerminator::Return { values: vec![nil] })?;
-        }
+            if !self.is_terminated() {
+                self.push_none(OpKind::LeaveHandler { region: id })?;
+                let nil = self.word_constant(Constant::Nil)?;
+                self.terminate(IrTerminator::Return { values: vec![nil] })?;
+            }
+            Ok(())
+        })();
+        self.values = normal_values;
+        self.node_blocks = normal_node_blocks;
+        handler_result?;
         self.handler_regions.push(HandlerRegion {
             id,
             kind: HandlerKind::UnwindProtect,

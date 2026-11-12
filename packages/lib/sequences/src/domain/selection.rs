@@ -40,6 +40,17 @@ fn scope_roots<T>(
     ncl_object::with_rooted_slice(ctx, values, f)
 }
 
+fn fixed_roots<const N: usize, T>(
+    ctx: &mut ThreadContext,
+    values: &[Word; N],
+    f: impl FnOnce(&mut ThreadContext, &mut [Word; N]) -> Result<T, ObjectError>,
+) -> Result<T, ObjectError> {
+    scope_roots(ctx, values, |ctx, roots| {
+        let roots = roots.try_into().map_err(|_| ObjectError::Layout)?;
+        f(ctx, roots)
+    })
+}
+
 fn scope_rooted_slice<T>(
     ctx: &mut ThreadContext,
     values: &[Word],
@@ -92,13 +103,14 @@ fn call_one<C: FunctionCaller>(
     argument: Word,
 ) -> Result<Word, ObjectError> {
     let roots = [designator, argument];
-    scope_roots(ctx, &roots, |ctx, roots| {
+    fixed_roots(ctx, &roots, |ctx, roots| {
+        let [designator, argument] = *roots;
         let mut values = MultipleValues::new();
         caller.call_function(
             ctx,
             runtime,
-            function(ctx, *roots.first().ok_or(ObjectError::Layout)?)?,
-            FunctionArguments::new(&[*roots.get(1).ok_or(ObjectError::Layout)?]),
+            function(ctx, designator)?,
+            FunctionArguments::new(&[argument]),
             &mut values,
         )
     })
@@ -112,55 +124,61 @@ fn matches<C: FunctionCaller>(
     item: Word,
     object: Word,
 ) -> Result<bool, ObjectError> {
-    let keyed = if let Some(key) = options.key {
-        call_one(caller, ctx, runtime, key, item)?
-    } else {
-        item
-    };
-    let predicate_roots = [
-        keyed,
+    let has_key = options.key.is_some();
+    let has_test = options.test.is_some();
+    let has_test_not = options.test_not.is_some();
+    let roots = [
+        item,
         object,
         options.key.unwrap_or(Word::NIL),
         options.test.unwrap_or(Word::NIL),
         options.test_not.unwrap_or(Word::NIL),
     ];
-    scope_roots(ctx, &predicate_roots, |ctx, roots| {
-        let keyed = *roots.first().ok_or(ObjectError::Layout)?;
-        let object = *roots.get(1).ok_or(ObjectError::Layout)?;
-        let result = if options.test.is_some() {
-            let designator = function(ctx, *roots.get(3).ok_or(ObjectError::Layout)?)?;
-            let mut values = MultipleValues::new();
-            let args = [object, keyed];
-            caller.call_function(
-                ctx,
-                runtime,
-                designator,
-                FunctionArguments::new(&args),
-                &mut values,
-            )?
-        } else if options.test_not.is_some() {
-            let designator = function(ctx, *roots.get(4).ok_or(ObjectError::Layout)?)?;
-            let mut values = MultipleValues::new();
-            let args = [object, keyed];
-            caller.call_function(
-                ctx,
-                runtime,
-                designator,
-                FunctionArguments::new(&args),
-                &mut values,
-            )?
+    fixed_roots(ctx, &roots, |ctx, roots| {
+        let [item, _, key, _, _] = *roots;
+        let keyed = if has_key {
+            call_one(caller, ctx, runtime, key, item)?
         } else {
-            Word::NIL
+            item
         };
-        let keyed = *roots.first().ok_or(ObjectError::Layout)?;
-        let object = *roots.get(1).ok_or(ObjectError::Layout)?;
-        let truth = result != Word::NIL;
-        Ok(if options.test_not.is_some() {
-            !truth
-        } else if options.test.is_some() {
-            truth
-        } else {
-            keyed == object
+        let [_, object, key, test, test_not] = *roots;
+        let predicate_roots = [keyed, object, key, test, test_not];
+        fixed_roots(ctx, &predicate_roots, |ctx, roots| {
+            let [keyed, object, _, test, test_not] = *roots;
+            let result = if has_test {
+                let designator = function(ctx, test)?;
+                let mut values = MultipleValues::new();
+                let args = [object, keyed];
+                caller.call_function(
+                    ctx,
+                    runtime,
+                    designator,
+                    FunctionArguments::new(&args),
+                    &mut values,
+                )?
+            } else if has_test_not {
+                let designator = function(ctx, test_not)?;
+                let mut values = MultipleValues::new();
+                let args = [object, keyed];
+                caller.call_function(
+                    ctx,
+                    runtime,
+                    designator,
+                    FunctionArguments::new(&args),
+                    &mut values,
+                )?
+            } else {
+                Word::NIL
+            };
+            let [keyed, object, _, _, _] = *roots;
+            let truth = result != Word::NIL;
+            Ok(if has_test_not {
+                !truth
+            } else if has_test {
+                truth
+            } else {
+                keyed == object
+            })
         })
     })
 }
@@ -201,18 +219,7 @@ pub fn matching_indices<C: FunctionCaller>(
             options.test.unwrap_or(Word::NIL),
             options.test_not.unwrap_or(Word::NIL),
         ];
-        scope_roots(ctx, &option_roots, |ctx, option_roots| {
-            let rooted_options = || -> Result<SelectionOptions, ObjectError> {
-                let key = option_roots.get(1).ok_or(ObjectError::Layout).copied()?;
-                let test = option_roots.get(2).ok_or(ObjectError::Layout).copied()?;
-                let test_not = option_roots.get(3).ok_or(ObjectError::Layout).copied()?;
-                Ok(SelectionOptions {
-                    key: (key != Word::NIL).then_some(key),
-                    test: (test != Word::NIL).then_some(test),
-                    test_not: (test_not != Word::NIL).then_some(test_not),
-                    ..options
-                })
-            };
+        fixed_roots(ctx, &option_roots, |ctx, option_roots| {
             let (start, end) = bounds(options, values.len())?;
             if options.count == Some(0) {
                 return Ok(Vec::new());
@@ -223,13 +230,20 @@ pub fn matching_indices<C: FunctionCaller>(
             }
             let mut found = Vec::new();
             for index in indices {
+                let [object, key, test, test_not] = *option_roots;
+                let rooted_options = SelectionOptions {
+                    key: (key != Word::NIL).then_some(key),
+                    test: (test != Word::NIL).then_some(test),
+                    test_not: (test_not != Word::NIL).then_some(test_not),
+                    ..options
+                };
                 if matches(
                     caller,
                     ctx,
                     runtime,
-                    rooted_options()?,
+                    rooted_options,
                     *roots.get(index).ok_or(ObjectError::Layout)?,
-                    *option_roots.first().ok_or(ObjectError::Layout)?,
+                    object,
                 )? {
                     found.push(index);
                     if let Some(count) = options.count

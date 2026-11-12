@@ -23,6 +23,17 @@ fn scope_rooted_slice<T>(
     ncl_object::with_rooted_slice(ctx, values, f)
 }
 
+fn fixed_roots<const N: usize, T>(
+    ctx: &mut ThreadContext,
+    values: &[Word; N],
+    f: impl FnOnce(&mut ThreadContext, &mut [Word; N]) -> Result<T, ObjectError>,
+) -> Result<T, ObjectError> {
+    scope_roots(ctx, values, |ctx, roots| {
+        let roots = roots.try_into().map_err(|_| ObjectError::Layout)?;
+        f(ctx, roots)
+    })
+}
+
 use core::ops::Range;
 
 fn list_word(list: List) -> Word {
@@ -152,8 +163,9 @@ pub fn map<C: FunctionCaller>(
 ) -> Result<Word, ObjectError> {
     let callback_word = function;
     let callback_roots = [callback_word];
-    scope_roots(ctx, &callback_roots, |ctx, rooted_callback| {
-        let callback = callback(ctx, *rooted_callback.first().ok_or(ObjectError::Layout)?)?;
+    fixed_roots(ctx, &callback_roots, |ctx, rooted_callback| {
+        let [function] = *rooted_callback;
+        callback(ctx, function)?;
         let sources = sequences
             .iter()
             .map(|sequence| values(ctx, *sequence))
@@ -167,6 +179,8 @@ pub fn map<C: FunctionCaller>(
                         .iter()
                         .map(|source| source.get(index).copied().ok_or(ObjectError::Layout))
                         .collect::<Result<Vec<_>, _>>()?;
+                    let [function] = *rooted_callback;
+                    let callback = callback(ctx, function)?;
                     *value = call(ctx, runtime, caller, callback, &args)?.0;
                 }
                 sequence_result(ctx, runtime, result_type, rooted_result)
@@ -185,9 +199,9 @@ pub fn map_into<C: FunctionCaller>(
     caller: &mut C,
 ) -> Result<Word, ObjectError> {
     let roots = [destination, function];
-    scope_roots(ctx, &roots, |ctx, roots| {
-        let destination_sequence =
-            super::sequence_value(ctx, *roots.first().ok_or(ObjectError::Layout)?)?;
+    fixed_roots(ctx, &roots, |ctx, roots| {
+        let [destination, _] = *roots;
+        let destination_sequence = super::sequence_value(ctx, destination)?;
         let destination_values = values(ctx, destination_sequence)?;
         let sources = sequences
             .iter()
@@ -204,19 +218,14 @@ pub fn map_into<C: FunctionCaller>(
                         .iter()
                         .map(|source| source.get(index).copied().ok_or(ObjectError::Layout))
                         .collect::<Result<Vec<_>, _>>()?;
+                    let [_, function] = *roots;
                     *rooted_destination
                         .get_mut(index)
-                        .ok_or(ObjectError::Layout)? = call(
-                        ctx,
-                        runtime,
-                        caller,
-                        callback(ctx, *roots.get(1).ok_or(ObjectError::Layout)?)?,
-                        &args,
-                    )?
-                    .0;
+                        .ok_or(ObjectError::Layout)? =
+                        call(ctx, runtime, caller, callback(ctx, function)?, &args)?.0;
                 }
-                let destination_sequence =
-                    super::sequence_value(ctx, *roots.first().ok_or(ObjectError::Layout)?)?;
+                let [destination, _] = *roots;
+                let destination_sequence = super::sequence_value(ctx, destination)?;
                 match destination_sequence {
                     Sequence::List(list) => {
                         let mut cursor = list_word(list);
@@ -246,7 +255,8 @@ pub fn map_into<C: FunctionCaller>(
                         }
                     }
                 }
-                Ok(*roots.first().ok_or(ObjectError::Layout)?)
+                let [destination, _] = *roots;
+                Ok(destination)
             })
         })
     })
@@ -269,8 +279,9 @@ pub fn predicate<C: FunctionCaller>(
         return Err(ObjectError::TypeError);
     }
     let callback_root = [function];
-    scope_roots(ctx, &callback_root, |ctx, root| {
-        let callback = callback(ctx, *root.first().ok_or(ObjectError::Layout)?)?;
+    fixed_roots(ctx, &callback_root, |ctx, root| {
+        let [function] = *root;
+        callback(ctx, function)?;
         let source_values = sequences
             .iter()
             .map(|sequence| values(ctx, *sequence))
@@ -284,6 +295,8 @@ pub fn predicate<C: FunctionCaller>(
                     .iter()
                     .map(|source| source.get(index).copied().ok_or(ObjectError::Layout))
                     .collect::<Result<Vec<_>, _>>()?;
+                let [function] = *root;
+                let callback = callback(ctx, function)?;
                 let predicate_result = call(ctx, runtime, caller, callback, &args)?.0;
                 let truth = predicate_result != Word::NIL;
                 result = match kind {
@@ -332,7 +345,7 @@ fn list_map<C: FunctionCaller>(
     let list_roots = lists.to_vec();
     scope_roots(ctx, &list_roots, |ctx, lists| {
         let function_root = [function];
-        scope_roots(ctx, &function_root, |ctx, function_root| {
+        fixed_roots(ctx, &function_root, |ctx, function_root| {
             let sources = lists
                 .iter()
                 .map(|list| list_values(ctx, super::sequence_value(ctx, *list)?))
@@ -341,8 +354,8 @@ fn list_map<C: FunctionCaller>(
             rooted_nested(ctx, &sources, |ctx, sources| {
                 let result = vec![Word::NIL; length];
                 scope_rooted_slice(ctx, &result, |ctx, rooted_result| {
-                    let callback =
-                        callback(ctx, *function_root.first().ok_or(ObjectError::Layout)?)?;
+                    let [function] = *function_root;
+                    callback(ctx, function)?;
                     for (index, value) in rooted_result.iter_mut().enumerate() {
                         let args = if tails {
                             lists
@@ -355,6 +368,8 @@ fn list_map<C: FunctionCaller>(
                                 .map(|source| source.get(index).copied().ok_or(ObjectError::Layout))
                                 .collect::<Result<Vec<_>, _>>()?
                         };
+                        let [function] = *function_root;
+                        let callback = callback(ctx, function)?;
                         *value = call(ctx, runtime, caller, callback, &args)?.0;
                     }
                     Ok(rooted_result.to_vec())

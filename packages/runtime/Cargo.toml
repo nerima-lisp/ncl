@@ -27,5 +27,8 @@ ncl-sys = { path = "../sys" }
 ncl-asm-aarch64 = { path = "../asm/aarch64" }
 ncl-asm-x86-64 = { path = "../asm/x86-64" }
 
+[dev-dependencies]
+ncl-sys = { path = "../sys", features = ["test-support"] }
+
 [lints]
 workspace = true

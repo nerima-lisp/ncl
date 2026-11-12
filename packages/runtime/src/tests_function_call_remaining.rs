@@ -114,6 +114,156 @@ fn calls_a_published_simple_fun_through_the_native_abi() {
     assert_eq!(values.as_slice(), &[Word::fixnum(42)]);
 }
 
+fn expect_ok<T, E: std::fmt::Debug>(result: Result<T, E>, what: &str) -> T {
+    result.unwrap_or_else(|error| panic!("{what}: {error:?}"))
+}
+
+fn collect_after_registering_stale_macro(runtime: &std::sync::Arc<ncl_object::Runtime>) -> u64 {
+    let setup_runtime = std::sync::Arc::clone(runtime);
+    let stale_function_bits = expect_ok(
+        std::thread::spawn(move || {
+            let mut setup = ncl_object::ThreadContext::new();
+            expect_ok(setup.register(&setup_runtime), "register setup context");
+            let function = expect_ok(
+                setup_runtime.register_builtin(
+                    &mut setup,
+                    ncl_object::BuiltinIdentifier::new(
+                        ncl_object::BuiltinPackage::NclTest,
+                        ncl_object::BuiltinName::new("STALE-MACRO"),
+                    ),
+                    ncl_object::BuiltinImplementation::direct(
+                        ncl_object::Builtin {
+                            lambda_list: ncl_object::LambdaList::fixed(&[]),
+                            convention: ncl_object::BuiltinConvention::Direct(
+                                ncl_object::Arity::exact(0),
+                            ),
+                        },
+                        stale_macro_target,
+                    ),
+                ),
+                "register stale macro",
+            );
+            !function.as_word().bits()
+        })
+        .join(),
+        "setup thread",
+    );
+
+    let collection_runtime = std::sync::Arc::clone(runtime);
+    expect_ok(
+        std::thread::spawn(move || {
+            let mut collector = ncl_object::ThreadContext::new();
+            expect_ok(
+                collector.register(&collection_runtime),
+                "register collector context",
+            );
+            collector
+                .thread_access()
+                .set_conservative_scan_for_test(false);
+            expect_ok(collector.collect(true), "full collection");
+        })
+        .join(),
+        "collector thread",
+    );
+    stale_function_bits
+}
+
+#[test]
+fn macro_call_rejects_a_forwarded_function_under_strict_forwarding() {
+    let runtime = std::sync::Arc::new(expect_ok(ncl_object::Runtime::new(), "runtime"));
+    let stale_function_bits = collect_after_registering_stale_macro(&runtime);
+
+    let mut caller = ncl_object::ThreadContext::new();
+    expect_ok(caller.register(&runtime), "register caller context");
+    let stale_word = Word::from_bits(!stale_function_bits);
+    let current_function = expect_ok(
+        runtime
+            .function(&mut caller, "NCL-TEST", "STALE-MACRO")
+            .ok_or("missing stale macro builtin"),
+        "current function",
+    );
+    assert_ne!(current_function, stale_word);
+    let stale_function = expect_ok(
+        FunctionObject::try_from(stale_word),
+        "stale function object",
+    );
+    let (symbol, _) = expect_ok(
+        Package::from_word(expect_ok(
+            runtime
+                .find_package(&caller, "NCL-TEST")
+                .ok_or("missing package"),
+            "NCL-TEST package",
+        ))
+        .intern(&mut caller, &runtime, "STALE-CELL"),
+        "intern stale cell symbol",
+    );
+    expect_ok(
+        caller.write_object_slot(symbol, ncl_object::symbol_offset::FUNCTION, stale_word),
+        "write stale function cell",
+    );
+    caller.set_strict_forwarding(true);
+
+    let entry_codes = std::collections::BTreeMap::<usize, (Box<Word>, ncl_sys::RootToken)>::new();
+    let violation = Err(ncl_object::ObjectError::ForwardingViolation);
+    assert_eq!(
+        crate::support::call_macro_function(
+            &mut caller,
+            &runtime,
+            stale_function,
+            &[],
+            &entry_codes
+        ),
+        violation
+    );
+    let mut values = MultipleValues::new();
+    let mut function_caller = RuntimeFunctionCaller;
+    assert_eq!(
+        function_caller.call_function(
+            &mut caller,
+            &runtime,
+            FunctionDesignator::Function(stale_function),
+            FunctionArguments::new(&[]),
+            &mut values,
+        ),
+        violation
+    );
+    assert_eq!(
+        function_caller.call_function(
+            &mut caller,
+            &runtime,
+            FunctionDesignator::Symbol(ncl_object::typed::Symbol::from_word(symbol)),
+            FunctionArguments::new(&[]),
+            &mut values,
+        ),
+        violation
+    );
+    assert_eq!(
+        runtime.call_builtin_from_generated_code(&mut caller, stale_function, &[]),
+        violation
+    );
+    let current_function = expect_ok(
+        FunctionObject::try_from(current_function),
+        "current function object",
+    );
+    assert_eq!(
+        runtime.call_builtin_from_generated_code(&mut caller, current_function, &[]),
+        Ok(Word::NIL)
+    );
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "BuiltinImplementation::direct requires the Result callback signature"
+)]
+fn stale_macro_target(
+    _ctx: &mut ncl_object::ThreadContext,
+    _runtime: &ncl_object::Runtime,
+    _args: &ncl_object::BuiltinArgs<'_>,
+    _values: &mut ncl_object::MultipleValues,
+) -> Result<Word, ncl_object::ObjectError> {
+    Ok(Word::NIL)
+}
+
 #[test]
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 fn native_call_reports_pending_non_local_exit_after_preserving_values() {

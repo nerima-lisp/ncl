@@ -198,7 +198,6 @@ impl Heap {
     pub fn set_strict_forwarding(&self, on: bool) {
         self.strict_forwarding.store(on, Ordering::Relaxed);
     }
-    #[cfg(test)]
     pub(crate) fn is_forwarding_violation(&self, object: Word) -> bool {
         if !self.strict_forwarding.load(Ordering::Relaxed) {
             return false;

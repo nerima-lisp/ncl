@@ -107,7 +107,6 @@ impl Heap {
                 used: 0,
                 gc_epoch: 0,
                 objects: Vec::new(),
-                forwarding_sources: Vec::new(),
                 compact_at_object_count: MIN_OBJECTS_BEFORE_COMPACTION,
                 page_range,
                 page_error,

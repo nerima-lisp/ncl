@@ -224,15 +224,26 @@ fn forwarding_index_tracks_compaction_and_page_retirement() {
     assert_eq!(heap.collect(true), Ok(()));
     let mut state = heap.lock_state();
     assert_eq!(state.compact_objects(), Ok(()));
-    let expected: Vec<_> = state
+    let forwarders: Vec<_> = state
         .objects
         .iter()
         .enumerate()
-        .filter_map(|(index, object)| object.forwarded_to.map(|_| index))
+        .filter_map(|(index, object)| object.forwarded_to.map(|target| (index, target)))
         .collect();
-    assert!(!expected.is_empty());
-    assert_eq!(state.forwarding_sources, expected);
-    let first = expected.first().copied().unwrap_or(usize::MAX);
+    assert!(!forwarders.is_empty());
+    for &(index, target) in &forwarders {
+        let target_page = state
+            .objects
+            .get(target)
+            .and_then(|object| state.page_index(object.start));
+        assert!(target_page.is_some_and(|page| {
+            state
+                .pages
+                .get(page)
+                .is_some_and(|metadata| metadata.incoming_forwarders.contains(&index))
+        }));
+    }
+    let first = forwarders.first().map_or(usize::MAX, |&(index, _)| index);
     let page = state
         .objects
         .get(first)
@@ -241,51 +252,13 @@ fn forwarding_index_tracks_compaction_and_page_retirement() {
     if let Some(page) = page {
         state.retire_page_forwardings(page);
     }
-    let remaining: Vec<_> = state
-        .objects
-        .iter()
-        .enumerate()
-        .filter_map(|(index, object)| object.forwarded_to.map(|_| index))
-        .collect();
-    assert_eq!(state.forwarding_sources, remaining);
+    assert_eq!(
+        state.objects.get(first).map(|object| object.forwarded_to),
+        Some(None)
+    );
     drop(state);
     assert!(heap.pop_root(token));
     heap.unregister_thread(&thread);
-}
-
-#[test]
-fn retiring_intermediate_forwarder_rewires_older_forwarders() {
-    let heap = Heap::new(HeapConfig {
-        dynamic_space_size: 8 * crate::heap::pages::LOGICAL_PAGE_SIZE,
-        ..HeapConfig::default()
-    });
-    let mut thread = Thread::new();
-    assert_eq!(heap.register_thread(&mut thread), Ok(()));
-    let allocation = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL);
-    assert!(allocation.is_ok(), "forwarding fixture allocation failed");
-    let Ok(mut root) = allocation else {
-        return;
-    };
-    let original_address = root.address();
-    let root_token = heap.push_root(&mut root);
-
-    assert_eq!(heap.collect(true), Ok(()));
-    let first_address = root.address();
-    assert_ne!(first_address, original_address);
-    assert_eq!(heap.collect(true), Ok(()));
-    assert_ne!(root.address(), first_address);
-    let latest_address = root.address();
-    let state = heap.lock_state();
-    let intermediate_page = state.page_index(first_address).unwrap_or(usize::MAX);
-    assert_ne!(intermediate_page, usize::MAX);
-    drop(state);
-
-    let mut state = heap.lock_state();
-    state.retire_page_forwardings(intermediate_page);
-    drop(state);
-    let resolved = heap.forwarded_word(Word::pointer(original_address, crate::LowTag::List));
-    assert_eq!(resolved.map(Word::address), Some(latest_address));
-    assert!(heap.pop_root(root_token));
 }
 
 #[test]

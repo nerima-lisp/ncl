@@ -113,7 +113,11 @@ impl Heap {
         full: bool,
         decommit_group: impl FnMut(&mut PageRange, usize) -> Result<(), PageError>,
     ) -> Result<(), PageError> {
-        let _gate = self.acquire_slow_path_gate(thread);
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        let stack_scan_start = Some(crate::thread::stack::current_stack_pointer());
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        let stack_scan_start = None;
+        let _gate = self.acquire_slow_path_gate(thread, stack_scan_start);
         self.collect_with_gate_and_decommit(thread, full, decommit_group)
     }
 
@@ -262,24 +266,17 @@ mod tests {
         });
         assert!(collector_ready_receiver.recv().is_ok());
 
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let mut stop_world = heap
-            .stop_world
-            .lock()
+        let (stop_world, wait) = heap
+            .stop_world_ready
+            .wait_timeout_while(
+                heap.stop_world
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+                std::time::Duration::from_secs(5),
+                |state| !state.requested,
+            )
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        while !stop_world.requested {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            assert!(
-                !remaining.is_zero(),
-                "collector did not request a safepoint"
-            );
-            let (next, wait) = heap
-                .stop_world_ready
-                .wait_timeout(stop_world, remaining)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            stop_world = next;
-            assert!(!wait.timed_out() || stop_world.requested);
-        }
+        assert!(!wait.timed_out(), "collector did not request a safepoint");
         drop(stop_world);
 
         assert!(matches!(

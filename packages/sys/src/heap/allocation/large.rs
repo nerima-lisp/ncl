@@ -53,8 +53,7 @@ impl Heap {
             .pages
             .get_mut(start_page)
             .ok_or(StorageCondition::CapacityExceeded)?
-            .object_starts
-            .push((0, index));
+            .add_object_start(0, index);
         state.objects.push(Object {
             words: managed,
             start: address,

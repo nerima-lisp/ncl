@@ -263,12 +263,12 @@ impl Runtime {
             .extend(pending_functions);
         for function in function_roots {
             self.evaluator
-                .root_function(&mut self.context, function.get());
+                .root_function(&self.context, function.get())?;
         }
         pending_entry_codes.push((entry_address, entry_constants));
         for (entry, code) in pending_entry_codes {
             self.evaluator
-                .root_entry_code(&mut self.context, entry, code.get());
+                .root_entry_code(&self.context, entry, code.get())?;
         }
         let result = self.invoke_compiled(
             &published_entry.1.0,
@@ -382,7 +382,7 @@ impl Runtime {
 }
 impl Drop for Runtime {
     fn drop(&mut self) {
-        self.evaluator.clear_roots(&mut self.context);
+        self.evaluator.clear_roots();
     }
 }
 #[cfg(test)]

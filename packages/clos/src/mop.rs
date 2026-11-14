@@ -114,14 +114,14 @@ pub(super) fn method_qualifiers_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
-    let method: ncl_object::Handle<'_, Word> = scope.root(Local::from_word(args.required(0)?));
+    // check-added-lines: allow(index) the builtin descriptor enforces one argument.
+    let method_word = args.as_slice()[0];
+    let method: ncl_object::Handle<'_, Word> = scope.root(Local::from_word(method_word));
     let fields = scope.list_to_handle_vec(Local::from_word(scope.get(method).as_word()))?;
-    if fields.len() != 6 {
+    let [_, _, _, _, qualifiers, _] = fields.as_slice() else {
         return Err(ObjectError::TypeError);
-    }
-    Ok(scope
-        .get(*fields.as_slice().get(4).ok_or(ObjectError::TypeError)?)
-        .as_word())
+    };
+    Ok(scope.get(*qualifiers).as_word())
 }
 
 const fn descriptor(

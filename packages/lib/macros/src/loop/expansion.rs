@@ -1,7 +1,9 @@
 use super::clause::HeldLoopClause;
 use super::conditional::{bind_for_variable, expand_selectable_clause, find_it_word};
 use super::hash::wrap_hash_iteration;
-use super::held::{expand_body, held_form, held_fresh_symbol, held_get, held_list, held_symbol};
+use super::held::{
+    expand_body, form, held_form, held_fresh_symbol, held_get, held_list, held_symbol,
+};
 use super::holding::hold_clauses;
 use super::typed::{type_declaration, typed_numeric_placeholder, typed_placeholder};
 use super::{
@@ -15,6 +17,9 @@ use super::{
     reason = "LOOP expansion preserves clause order while preparing rooted forms and the final body"
 )]
 pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst) -> Result {
+    if let Some(body) = &ast.simple_body {
+        return expand_simple_loop(ctx, runtime, body);
+    }
     let mut held = Vec::new();
     let name = ast.name.map(|name| {
         held.push(name);
@@ -465,4 +470,19 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
     let_body.push(block);
     let expansion = held_form(ctx, runtime, &mut held, "LET", &let_body)?;
     held_get(&held, expansion)
+}
+
+fn expand_simple_loop(ctx: &mut ThreadContext, runtime: &Runtime, body: &[Word]) -> Result {
+    ncl_object::with_roots(ctx, body, |ctx, rooted_body| {
+        let mut start = super::fresh_symbol(ctx, runtime)?;
+        ncl_object::with_root(ctx, &mut start, |ctx, start| {
+            let go = form(ctx, runtime, "GO", &[*start])?;
+            let mut tagbody = Vec::with_capacity(rooted_body.len() + 2);
+            tagbody.push(*start);
+            tagbody.extend(rooted_body.iter().map(|word| **word));
+            tagbody.push(go);
+            let tagbody = form(ctx, runtime, "TAGBODY", &tagbody)?;
+            form(ctx, runtime, "BLOCK", &[Word::NIL, tagbody])
+        })
+    })
 }

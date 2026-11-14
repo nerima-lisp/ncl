@@ -36,8 +36,12 @@ const ARGS_3: &[ncl_object::Parameter] = &[ARGUMENT, ARGUMENT, ARGUMENT];
 
 include!("lib_helpers.rs");
 mod lib_dispatch_custom;
+mod lib_dispatch_custom_arguments;
+mod lib_dispatch_custom_cache;
 mod lib_dispatch_effective_methods;
 mod lib_dispatch_selection;
+mod lib_method_combination_eval;
+mod lib_method_combination_macro;
 include!("lib_dispatch.rs");
 include!("lib_generic_registration.rs");
 include!("lib_find_method.rs");

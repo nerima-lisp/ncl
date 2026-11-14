@@ -127,6 +127,38 @@ fn handler_case_catches_a_matching_error_and_binds_the_condition() {
 }
 
 #[test]
+fn invalid_method_error_signals_with_its_method_and_format_arguments() {
+    let mut runtime = Runtime::new().expect("runtime");
+    let result = runtime
+        .eval(
+            r#"
+            (progn
+              (defparameter *ncl-invalid-method-error-result* nil)
+              (define-method-combination ncl-invalid-method-error-probe-combination ()
+                ((methods *))
+                (handler-case
+                    (invalid-method-error (first methods) "invalid method ~A" "probe")
+                  (error (condition)
+                    (setq *ncl-invalid-method-error-result*
+                          (list :caught
+                                (simple-condition-format-control condition)
+                                (simple-condition-format-arguments condition)))))
+                `(progn))
+              (defgeneric ncl-invalid-method-error-probe (value)
+                (:method-combination ncl-invalid-method-error-probe-combination))
+              (defmethod ncl-invalid-method-error-probe ((value t)) :method)
+              (ncl-invalid-method-error-probe 1)
+              *ncl-invalid-method-error-result*)
+            "#,
+        )
+        .expect("INVALID-METHOD-ERROR evaluation");
+    assert_eq!(
+        runtime.format_result(result),
+        "(:CAUGHT \"invalid method ~A\" (\"probe\"))"
+    );
+}
+
+#[test]
 fn handler_case_falls_through_when_no_clause_matches() {
     let output = Command::new(env!("CARGO_BIN_EXE_ncl"))
         .args([

@@ -1,1 +1,2 @@
-include!("tests/dispatch_tests.rs");
+#[path = "tests/dispatch_tests.rs"]
+mod included_tests;

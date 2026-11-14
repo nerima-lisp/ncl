@@ -145,6 +145,7 @@ pub enum LoopClause {
 pub struct LoopAst {
     pub name: Option<Word>,
     pub clauses: Vec<LoopClause>,
+    pub simple_body: Option<Vec<Word>>,
 }
 
 mod accumulator;

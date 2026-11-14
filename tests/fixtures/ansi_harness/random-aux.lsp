@@ -1,0 +1,13 @@
+(defmacro rcase (&body cases)
+  (let* ((choice (gensym "RCASE-CHOICE"))
+         (limits (let ((sum 0))
+                   (mapcar (lambda (case)
+                             (incf sum (first case)))
+                           cases))))
+    `(let ((,choice (random ,(car (last limits)))))
+       (cond
+         ,@(mapcar (lambda (case limit)
+                     `((< ,choice ,limit) ,@(cdr case)))
+                   (butlast cases)
+                   limits)
+         (t ,@(cdr (car (last cases))))))))

@@ -8,6 +8,30 @@ fn fixture() -> Result<(Runtime, ThreadContext), ObjectError> {
     Ok((runtime, ctx))
 }
 
+#[test]
+fn expands_simple_loop_body_into_a_repeating_tagbody() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let progn = symbol(&mut ctx, &runtime, "PROGN")?;
+    let body_form = list(&mut ctx, &runtime, &[progn, Word::fixnum(17)])?;
+    let ast = parse_loop(&mut ctx, &runtime, &[body_form])?;
+
+    assert_eq!(ast.simple_body.as_deref(), Some(&[body_form][..]));
+    let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
+    let block = elements(&mut ctx, expansion)?;
+    assert_eq!(block.first(), Some(&symbol(&mut ctx, &runtime, "BLOCK")?));
+    assert_eq!(block.get(1), Some(&Word::NIL));
+    let tagbody = elements(&mut ctx, *block.get(2).ok_or(ObjectError::TypeError)?)?;
+    assert_eq!(
+        tagbody.first(),
+        Some(&symbol(&mut ctx, &runtime, "TAGBODY")?)
+    );
+    assert_eq!(tagbody.get(2), Some(&body_form));
+    let go = elements(&mut ctx, *tagbody.get(3).ok_or(ObjectError::TypeError)?)?;
+    assert_eq!(go.first(), Some(&symbol(&mut ctx, &runtime, "GO")?));
+    assert_eq!(go.get(1), tagbody.get(1));
+    Ok(())
+}
+
 fn initial_binding(
     ctx: &mut ThreadContext,
     expansion: Word,
@@ -789,6 +813,7 @@ fn expansion_has_block_tagbody_and_lexical_bindings() -> Result<(), ObjectError>
     let x = symbol(&mut ctx, &runtime, "X")?;
     let ast = LoopAst {
         name: None,
+        simple_body: None,
         clauses: vec![
             LoopClause::With {
                 variable: x,
@@ -820,6 +845,7 @@ fn loop_finish_becomes_go_to_the_generated_end_tag() -> Result<(), ObjectError> 
     let call = list(&mut ctx, &runtime, &[finish])?;
     let ast = LoopAst {
         name: None,
+        simple_body: None,
         clauses: vec![LoopClause::Do(vec![call])],
     };
     let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
@@ -1149,6 +1175,7 @@ fn expands_hash_iteration_through_maphash() -> Result<(), ObjectError> {
         &runtime,
         &LoopAst {
             name: None,
+            simple_body: None,
             clauses: vec![
                 LoopClause::Hash(HashClause {
                     variable: key,
@@ -1207,6 +1234,7 @@ fn assert_package_expansion_case(
         .transpose()?;
     let ast = LoopAst {
         name: None,
+        simple_body: None,
         clauses: vec![LoopClause::Package(PackageClause {
             variable,
             type_spec,
@@ -1321,6 +1349,7 @@ fn equals_then_expansion_uses_then_or_initial_value_for_updates() -> Result<(), 
             &runtime,
             &LoopAst {
                 name: None,
+                simple_body: None,
                 clauses: vec![
                     LoopClause::Package(PackageClause {
                         variable: symbol_variable,
@@ -1490,6 +1519,7 @@ fn package_iteration_expansion_propagates_heap_capacity_failures() -> Result<(),
             &runtime,
             &LoopAst {
                 name: None,
+                simple_body: None,
                 clauses: vec![LoopClause::Package(PackageClause {
                     variable: roots[0],
                     type_spec: None,

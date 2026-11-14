@@ -211,23 +211,34 @@ fn invoke_core<'ctx, C: ncl_object::FunctionCaller>(
     let before = dispatch_list_to_handles(scope, before)?;
     let primary = dispatch_list_to_handles(scope, primary)?;
     let after = dispatch_list_to_handles(scope, after)?;
-    if combination_kind == MethodCombination::Standard {
-        return lib_dispatch_effective_methods::invoke_standard_effective_method(
-            scope,
-            runtime,
-            &before,
-            &primary,
-            &after,
-            arguments,
-            argument_list,
-            caller,
-            values,
-        );
-    }
+    let short_combination = match combination_kind {
+        MethodCombination::Standard => {
+            return lib_dispatch_effective_methods::invoke_standard_effective_method(
+                scope,
+                runtime,
+                &before,
+                &primary,
+                &after,
+                arguments,
+                argument_list,
+                caller,
+                values,
+            );
+        }
+        MethodCombination::And => lib_dispatch_effective_methods::ShortMethodCombination::And,
+        MethodCombination::Or => lib_dispatch_effective_methods::ShortMethodCombination::Or,
+        MethodCombination::Progn => lib_dispatch_effective_methods::ShortMethodCombination::Progn,
+        MethodCombination::Plus => lib_dispatch_effective_methods::ShortMethodCombination::Plus,
+        MethodCombination::Append => lib_dispatch_effective_methods::ShortMethodCombination::Append,
+        MethodCombination::List => lib_dispatch_effective_methods::ShortMethodCombination::List,
+        MethodCombination::Max => lib_dispatch_effective_methods::ShortMethodCombination::Max,
+        MethodCombination::Min => lib_dispatch_effective_methods::ShortMethodCombination::Min,
+        MethodCombination::Nconc => lib_dispatch_effective_methods::ShortMethodCombination::Nconc,
+    };
     lib_dispatch_effective_methods::invoke_short_effective_method(
         scope,
         runtime,
-        combination_kind,
+        short_combination,
         combination,
         &primary,
         arguments,
@@ -369,11 +380,13 @@ fn clos_dispatch_builtin(
     if !has_method_registry(&mut scope, runtime, name)? {
         return Err(ObjectError::UndefinedFunction);
     }
-    let (combination, order) = generic_method_combination(&mut scope, runtime, name)?;
+    let (combination, order, combination_options) =
+        generic_method_combination(&mut scope, runtime, name)?;
     let combination_name = scope.root(Local::from_word(scope.get(combination).as_word()));
     let custom_dispatch = lib_dispatch_custom::CustomMethodCombinationDispatch {
         generic_name: name,
         combination_name,
+        combination_options,
         arguments: &arguments,
         argument_list,
     };
@@ -407,7 +420,7 @@ fn clos_dispatch_builtin(
         &entries,
     )?;
     if groups.primary.is_empty() {
-        return Err(ObjectError::UndefinedFunction);
+        return invoke_without_primary_method(&mut scope, runtime, name, &arguments, &groups, values);
     }
     let before = scope.root_many(
         &groups
@@ -452,6 +465,32 @@ fn clos_dispatch_builtin(
         &around,
         &arguments,
         argument_list,
+        &mut caller,
+        values,
+    )?;
+    Ok(scope.get(result).as_word())
+}
+
+fn invoke_without_primary_method<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    generic_name: ncl_object::Handle<'ctx>,
+    arguments: &ncl_object::HandleVec<'ctx>,
+    groups: &lib_dispatch_selection::ApplicableMethods,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    if !groups.before.is_empty() || !groups.after.is_empty() || !groups.around.is_empty() {
+        return Err(ObjectError::UndefinedFunction);
+    }
+    let generic_function_word =
+        symbol_function(scope.context(), scope.get(generic_name).as_word())?;
+    let generic_function = scope.root(Local::from_word(generic_function_word));
+    let mut caller = BuiltinFunctionCaller;
+    let result = lib_dispatch_custom::invoke_no_applicable_method(
+        scope,
+        runtime,
+        generic_function,
+        arguments,
         &mut caller,
         values,
     )?;

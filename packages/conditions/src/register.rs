@@ -29,6 +29,14 @@ const CONDITION_ARGUMENT: Parameter = Parameter {
     name: BuiltinName::new("CONDITION"),
     ty: ParameterType::Any,
 };
+const METHOD_ARGUMENT: Parameter = Parameter {
+    name: BuiltinName::new("METHOD"),
+    ty: ParameterType::Any,
+};
+const FORMAT_CONTROL_ARGUMENT: Parameter = Parameter {
+    name: BuiltinName::new("FORMAT-CONTROL"),
+    ty: ParameterType::Any,
+};
 const CONTINUE_FORMAT_CONTROL: Parameter = Parameter {
     name: BuiltinName::new("CONTINUE-FORMAT-CONTROL"),
     ty: ParameterType::Any,
@@ -74,6 +82,13 @@ fn register_condition_builtins(
         lambda_list: LambdaList::with_rest(&[CONDITION_ARGUMENT], FORMAT_ARGUMENT),
         convention: BuiltinConvention::Adapted,
     };
+    let invalid_method_error = Builtin {
+        lambda_list: LambdaList::with_rest(
+            &[METHOD_ARGUMENT, FORMAT_CONTROL_ARGUMENT],
+            FORMAT_ARGUMENT,
+        ),
+        convention: BuiltinConvention::Adapted,
+    };
     let cerror = Builtin {
         lambda_list: LambdaList::with_rest(
             &[CONTINUE_FORMAT_CONTROL, CONDITION_ARGUMENT],
@@ -93,6 +108,14 @@ fn register_condition_builtins(
             BuiltinImplementation::adapted(condition_and_rest, error_builtin, |args| {
                 Ok(args.as_slice().to_vec())
             }),
+        ),
+        (
+            "INVALID-METHOD-ERROR",
+            BuiltinImplementation::adapted(
+                invalid_method_error,
+                invalid_method_error_builtin,
+                |args| Ok(args.as_slice().to_vec()),
+            ),
         ),
         (
             "WARN",
@@ -235,8 +258,29 @@ fn error_builtin(
 ) -> Result<Word, ObjectError> {
     let value = HeapRootedWord::new(ctx, args.required(0)?)?;
     let format_arguments = rest_arguments(ctx, args, 1)?;
+    signal_error_condition(ctx, runtime, &value, &format_arguments)
+}
+
+fn invalid_method_error_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let _method = HeapRootedWord::new(ctx, args.required(0)?)?;
+    let format_control = HeapRootedWord::new(ctx, args.required(1)?)?;
+    let format_arguments = rest_arguments(ctx, args, 2)?;
+    signal_error_condition(ctx, runtime, &format_control, &format_arguments)
+}
+
+fn signal_error_condition(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    value: &HeapRootedWord,
+    format_arguments: &HeapRootedWords,
+) -> Result<Word, ObjectError> {
     let condition =
-        condition_argument(ctx, runtime, value.get(), "SIMPLE-ERROR", &format_arguments)?;
+        condition_argument(ctx, runtime, value.get(), "SIMPLE-ERROR", format_arguments)?;
     let condition = HeapRootedWord::new(ctx, condition)?;
     let report = condition_report(ctx, condition.get());
     let result = crate::error(ctx, condition.get()).map_err(|error| match error {

@@ -3,11 +3,14 @@
 #[path = "common/mod.rs"]
 mod common;
 
+use std::path::Path;
 use std::process::{Command, Output};
 
 fn run_eval(source: &str) -> Output {
+    let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ansi_harness");
+    let source = format!("(progn (load \"random-aux.lsp\") {source})");
     let mut command = Command::new(env!("CARGO_BIN_EXE_ncl"));
-    command.args(["--eval", source]);
+    command.current_dir(fixture_dir).args(["--eval", &source]);
     common::run_command(&mut command)
 }
 
@@ -17,14 +20,9 @@ fn qualifier_groups_chain_around_and_primary_methods_in_specificity_order() {
     let source = r"
         (progn
           (define-method-combination chain-cases nil
-            ((around-methods (:around)) (primary-methods))
+            ((around-methods (:around)) (primary-methods ()))
             (let ((around (car around-methods)))
-              (list 'loop
-                    (list 'catch 'fail
-                          (list 'return
-                                (list 'rcase
-                                      (list 1
-                                            (list 'call-method around primary-methods))))))))
+              (list 'call-method around primary-methods)))
           (defgeneric chain-probe (value)
             (:method-combination chain-cases :most-specific-first))
           (defmethod chain-probe :around ((value integer))
@@ -49,12 +47,8 @@ fn method_groups_filter_qualifiers_and_skip_inapplicable_methods() {
     let source = r"
         (progn
           (define-method-combination exact-group nil
-            ((selected (:pick)))
-            (list 'loop
-                  (list 'catch 'fail
-                        (list 'return
-                              (list 'rcase
-                                    (list 1 (list 'call-method (car selected))))))))
+            ((selected (:pick)) (other-methods (:other)))
+            (list 'call-method (car selected)))
           (defgeneric exact-group-probe (value)
             (:method-combination exact-group))
           (defmethod exact-group-probe :pick ((value integer)) :picked)
@@ -66,6 +60,80 @@ fn method_groups_filter_qualifiers_and_skip_inapplicable_methods() {
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), ":PICKED");
+}
+
+#[test]
+fn arguments_key_preserves_supplied_p_and_non_nil_initform() {
+    // CLHS DEFINE-METHOD-COMBINATION and 3.4.1.4 define :arguments key mapping.
+    let source = r"
+        (progn
+          (define-method-combination key-argument-probe nil
+            ((methods ()))
+            (:arguments &key (mode :fallback mode-supplied-p))
+            `(list (if ,mode-supplied-p :supplied :omitted) ,mode))
+          (defgeneric key-argument-probe (&key mode)
+            (:method-combination key-argument-probe))
+          (defmethod key-argument-probe (&key mode) :method)
+          (list (key-argument-probe)
+                (key-argument-probe :mode nil)))
+    ";
+    let output = run_eval(source);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "((:OMITTED :FALLBACK) (:SUPPLIED NIL))"
+    );
+}
+
+#[test]
+fn arguments_key_ignores_call_site_collision_with_supplied_p_keyword() {
+    // A declared key matching the generated supplied-p key must keep its call-site value.
+    let source = r"
+        (progn
+          (define-method-combination supplied-key-collision nil
+            ((methods ()))
+            (:arguments &key (flag nil flag-supplied-p) ncl-dmc-supplied-p-0)
+            `(list ,flag-supplied-p
+                   ,ncl-dmc-supplied-p-0
+                   (call-method ,(first methods))))
+          (defgeneric supplied-key-collision-probe (&key flag ncl-dmc-supplied-p-0)
+            (:method-combination supplied-key-collision))
+          (defmethod supplied-key-collision-probe (&key flag ncl-dmc-supplied-p-0)
+            (list ncl-dmc-supplied-p-0))
+          (supplied-key-collision-probe :ncl-dmc-supplied-p-0 :attacker))
+    ";
+    let output = run_eval(source);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "(NIL :ATTACKER (:ATTACKER))"
+    );
+}
+
+#[test]
+fn empty_arguments_clause_runs_the_method_combination_body() {
+    // CLHS 7.6.6.3 permits an empty lambda list in the :ARGUMENTS clause.
+    let source = r"
+        (progn
+          (define-method-combination empty-arguments-probe nil
+            ((primary () :required t))
+            (:arguments)
+            `(list :empty-arguments
+                   (call-method ,(first primary))))
+          (defgeneric empty-arguments-probe-test (value)
+            (:method-combination empty-arguments-probe))
+          (defmethod empty-arguments-probe-test ((value integer)) :method-result)
+          (empty-arguments-probe-test 17))
+    ";
+    let output = run_eval(source);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "(:EMPTY-ARGUMENTS :METHOD-RESULT)"
+    );
 }
 
 #[test]
@@ -176,9 +244,7 @@ fn qualifier_predicates_select_the_weighted_method_at_each_boundary() {
                                 (let ((weight (car (method-qualifiers method))))
                                   (list weight (list 'call-method method))))
                             methods)))
-              (list 'loop
-                    (list 'catch 'fail
-                          (list 'return (cons 'rcase clauses))))))
+              (cons 'rcase clauses)))
           (defgeneric weighted-first (value)
             (:method-combination weighted-probe))
           (defmethod weighted-first 1 ((value integer)) :specific)
@@ -200,12 +266,8 @@ fn qualifier_predicates_select_the_weighted_method_at_each_boundary() {
 
 #[test]
 fn malformed_long_form_method_combinations_are_rejected() {
-    // CLHS 7.6.6.3 requires a valid method-group specifier and a body.
+    // CLHS 7.6.6.3 requires valid method-group specifiers and method-combination options.
     let cases = [
-        (
-            "empty method-combination body",
-            "(define-method-combination no-body nil ())",
-        ),
         (
             "group without a variable",
             "(define-method-combination no-group nil (()))",
@@ -218,10 +280,6 @@ fn malformed_long_form_method_combinations_are_rejected() {
             "undefined custom combination",
             "(defgeneric unknown-combination (value) (:method-combination unknown-combination))",
         ),
-        (
-            "unsupported custom order",
-            "(progn (define-method-combination ordered nil ((methods)) (first methods)) (defgeneric invalid-order (value) (:method-combination ordered :sideways)))",
-        ),
     ];
 
     for (name, source) in cases {
@@ -232,6 +290,27 @@ fn malformed_long_form_method_combinations_are_rejected() {
             "{name}: {output:?}"
         );
     }
+}
+
+#[test]
+fn invalid_long_form_method_group_order_signals_an_error() {
+    // CLHS 7.6.6.3 restricts a method-group :ORDER form to two values.
+    let source = r"
+        (progn
+          (define-method-combination ordered nil
+            ((methods () :order :sideways))
+            (first methods))
+          (defgeneric invalid-order-probe (value)
+            (:method-combination ordered))
+          (defmethod invalid-order-probe ((value t)) :method)
+          (invalid-order-probe 1))
+    ";
+    let output = run_eval(source);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("Invalid method group order"),
+        "{output:?}"
+    );
 }
 
 #[test]
@@ -251,4 +330,122 @@ fn method_qualifiers_rejects_values_that_are_not_methods() {
             "{name}: {output:?}"
         );
     }
+}
+
+#[test]
+fn standard_print_name_in_another_package_uses_custom_dispatch() {
+    // CLHS 7.6.6 treats method-combination names as symbols, including package identity.
+    let source = r#"
+        (let* ((foo-package (make-package "FOO" :use nil))
+               (foo-standard (intern "STANDARD" foo-package)))
+          (list
+            (handler-case
+                (progn
+                  (eval `(defgeneric undefined-standard-probe (value)
+                           (:method-combination ,foo-standard)))
+                  :accepted)
+              (error () :rejected))
+            (progn
+              (eval `(define-method-combination ,foo-standard nil
+                       ((primary () :required t))
+                       (list 'call-method (first primary))))
+              (eval `(defgeneric foo-standard-probe (value)
+                       (:method-combination ,foo-standard)))
+              (eval '(defmethod foo-standard-probe ((value integer))
+                       :custom-standard))
+              (foo-standard-probe 1))))
+    "#;
+    let output = run_eval(source);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "(:REJECTED :CUSTOM-STANDARD)"
+    );
+}
+
+#[test]
+fn argument_defaults_use_preceding_forms_and_optional_supplied_p() {
+    // CLHS 7.6.6 and 3.4.1 define :ARGUMENTS initform and supplied-p binding.
+    let source = r"
+        (progn
+          (define-method-combination argument-default-forms nil
+            ((methods *))
+            (:arguments input
+              &optional (optional (list 'list :optional input) optional-p)
+              &key (keyword (list 'list :keyword input) keyword-p))
+            `(list ,optional ,optional-p ,keyword ,keyword-p
+                   (call-method ,(first methods))))
+          (defgeneric argument-default-forms-probe (input &key keyword)
+            (:method-combination argument-default-forms))
+          (defmethod argument-default-forms-probe ((input t) &key keyword) :method)
+          (list (argument-default-forms-probe :no-key)
+                (argument-default-forms-probe :with-key :keyword :value)))
+    ";
+    let output = run_eval(source);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "(((:OPTIONAL :NO-KEY) NIL (:KEYWORD :NO-KEY) NIL :METHOD) \
+         ((:OPTIONAL :WITH-KEY) NIL :VALUE T :METHOD))"
+    );
+}
+
+#[test]
+fn qualifier_predicates_test_each_method_left_to_right() {
+    // CLHS DEFINE-METHOD-COMBINATION tests methods against predicates left-to-right.
+    let source = r"
+        (progn
+          (defparameter *method-group-predicate-order* nil)
+          (defun record-first-method-group (qualifiers)
+            (push (list :first (first qualifiers)) *method-group-predicate-order*)
+            nil)
+          (defun record-second-method-group (qualifiers)
+            (push (list :second (first qualifiers)) *method-group-predicate-order*)
+            t)
+          (define-method-combination method-group-predicate-order nil
+            ((first-group record-first-method-group)
+             (second-group record-second-method-group))
+            `(list (reverse *method-group-predicate-order*)
+                   ,@(mapcar (lambda (method) `(call-method ,method)) second-group)))
+          (defgeneric method-group-predicate-order-probe (value)
+            (:method-combination method-group-predicate-order))
+          (defmethod method-group-predicate-order-probe :specific ((value integer)) :specific)
+          (defmethod method-group-predicate-order-probe :general ((value t)) :general)
+          (method-group-predicate-order-probe 1))
+    ";
+    let output = run_eval(source);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "(((:FIRST :SPECIFIC) (:SECOND :SPECIFIC) \
+         (:FIRST :GENERAL) (:SECOND :GENERAL)) :SPECIFIC :GENERAL)"
+    );
+}
+
+#[test]
+fn predicate_group_rejects_equal_specializers_with_distinct_qualifiers() {
+    // CLHS 7.6.6.3 rejects order-ambiguous methods in a single role.
+    let source = r"
+        (progn
+          (defun accept-every-method-qualifier (qualifiers)
+            (declare (ignore qualifiers))
+            t)
+          (define-method-combination predicate-order-ambiguity nil
+            ((methods accept-every-method-qualifier))
+            `(progn ,@(mapcar (lambda (method) `(call-method ,method)) methods)))
+          (defgeneric predicate-order-ambiguity-probe (value)
+            (:method-combination predicate-order-ambiguity))
+          (defmethod predicate-order-ambiguity-probe :left ((value integer)) :left)
+          (defmethod predicate-order-ambiguity-probe :right ((value integer)) :right)
+          (handler-case
+              (predicate-order-ambiguity-probe 1)
+            (error () :caught)))
+    ";
+    let output = run_eval(source);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), ":CAUGHT");
 }

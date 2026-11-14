@@ -205,22 +205,25 @@ fn generic_method_combination<'ctx>(
     (
         ncl_object::Handle<'ctx>,
         ncl_object::Handle<'ctx>,
+        ncl_object::Handle<'ctx>,
     ),
     ObjectError,
 > {
     let key = scope.intern(runtime, "NCL", METHOD_COMBINATION_KEY_NAME)?;
     if let Some(encoded) = symbol_plist_property(scope, name, key)? {
         let fields = scope.list_to_handle_vec(Local::from_word(scope.get(encoded).as_word()))?;
-        if fields.len() != 2 {
+        if fields.len() != 3 {
             return Err(ObjectError::TypeError);
         }
         let combination = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
         let order = *fields.as_slice().get(1).ok_or(ObjectError::TypeError)?;
-        return Ok((combination, order));
+        let options = *fields.as_slice().get(2).ok_or(ObjectError::TypeError)?;
+        return Ok((combination, order, options));
     }
     let standard = scope.intern(runtime, COMMON_LISP, "STANDARD")?;
     let order = scope.intern(runtime, "KEYWORD", "MOST-SPECIFIC-FIRST")?;
-    Ok((standard, order))
+    let options = scope.root(Local::from_word(Word::NIL));
+    Ok((standard, order, options))
 }
 
 fn method_definition_parts<'ctx>(

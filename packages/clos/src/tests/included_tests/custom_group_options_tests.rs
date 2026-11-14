@@ -1,0 +1,70 @@
+#[cfg(test)]
+mod tests {
+use super::super::*;
+
+#[test]
+fn method_group_order_and_required_options_are_not_qualifier_patterns() {
+    // CLHS 7.6.6.4: :ORDER and :REQUIRED terminate the qualifier-pattern list.
+    let _lock = TRACE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (runtime, mut context) = setup();
+    register_trace_methods(&runtime, &mut context);
+    let generic = define_test_generic(&runtime, &mut context);
+    let integer = class_symbol(&runtime, &mut context, "INTEGER");
+    let fast = scope_intern(&runtime, &mut context, "KEYWORD", "FAST");
+    add_test_method(
+        &runtime,
+        &mut context,
+        generic,
+        integer,
+        &[fast],
+        "TRACE-SPECIFIC-TWO",
+    )
+    .expect("qualified method");
+
+    let mut scope = ncl_object::Scope::new(&mut context);
+    let group = scope
+        .intern(&runtime, "NCL", "REQUIRED-FAST-METHODS")
+        .expect("required fast method group symbol");
+    let order = scope
+        .intern(&runtime, "KEYWORD", "ORDER")
+        .expect("order keyword");
+    let last = scope
+        .intern(&runtime, "KEYWORD", "MOST-SPECIFIC-LAST")
+        .expect("most-specific-last keyword");
+    let required = scope
+        .intern(&runtime, "KEYWORD", "REQUIRED")
+        .expect("required keyword");
+    let fast_pattern = scope_list_from_words(&mut scope, &runtime, &[fast])
+        .expect("fast qualifier pattern");
+    let group_word = scope.get(group).as_word();
+    let fast_word = scope.get(fast_pattern).as_word();
+    let order_word = scope.get(order).as_word();
+    let last_word = scope.get(last).as_word();
+    let required_word = scope.get(required).as_word();
+    let group_spec = scope_list_from_words(
+        &mut scope,
+        &runtime,
+        &[
+            group_word,
+            fast_word,
+            order_word,
+            last_word,
+            required_word,
+            Word::TRUE,
+        ],
+    )
+    .expect("required method group");
+    let group_spec_word = scope.get(group_spec).as_word();
+    let group_specs = scope_list_from_words(&mut scope, &runtime, &[group_spec_word])
+        .expect("method group list");
+
+    let groups = observed_custom_groups(&mut scope, &runtime, generic, group_specs)
+        .expect("method groups");
+
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].len(), 1);
+    assert_eq!(groups[0][0].qualifiers, ["FAST"]);
+}
+}

@@ -63,8 +63,8 @@ impl NativeCompilation {
 }
 
 struct EvaluatorLocalState {
-    entry_codes: RefCell<BTreeMap<usize, (Box<Word>, RootToken)>>, // check-added-lines: allow(word-table) each code object remains rooted until Runtime::drop
-    rooted_functions: RefCell<Vec<(Box<Word>, RootToken)>>,
+    entry_codes: RefCell<BTreeMap<usize, HeapRootedWord>>,
+    rooted_functions: RefCell<Vec<HeapRootedWord>>,
     pending_undefined_function_condition: RefCell<Option<HeapRootedWord>>,
 }
 
@@ -116,22 +116,29 @@ impl EvaluatorService {
         self.local.pending_undefined_function_condition.borrow_mut()
     }
 
-    pub(crate) fn root_entry_code(&self, context: &mut ThreadContext, entry: usize, code: Word) {
-        let mut rooted = Box::new(code);
-        let token = ncl_object::push_root(context, &mut rooted);
+    pub(crate) fn root_entry_code(
+        &self,
+        context: &ThreadContext,
+        entry: usize,
+        code: Word,
+    ) -> Result<(), ncl_object::ObjectError> {
         self.local
             .entry_codes
             .borrow_mut()
-            .insert(entry, (rooted, token));
+            .insert(entry, HeapRootedWord::new(context, code)?);
+        Ok(())
     }
 
-    pub(crate) fn root_function(&self, context: &mut ThreadContext, function: Word) {
-        let mut rooted = Box::new(function);
-        let token = ncl_object::push_root(context, &mut rooted);
+    pub(crate) fn root_function(
+        &self,
+        context: &ThreadContext,
+        function: Word,
+    ) -> Result<(), ncl_object::ObjectError> {
         self.local
             .rooted_functions
             .borrow_mut()
-            .push((rooted, token));
+            .push(HeapRootedWord::new(context, function)?);
+        Ok(())
     }
 
     pub(crate) fn entry_code(&self, entry: usize) -> Option<Word> {
@@ -139,7 +146,7 @@ impl EvaluatorService {
             .entry_codes
             .borrow()
             .get(&entry)
-            .map(|(word, _)| **word)
+            .map(HeapRootedWord::get)
     }
 
     pub(crate) fn push_code(&self, code: CodePtr) {
@@ -150,15 +157,9 @@ impl EvaluatorService {
             .push(code);
     }
 
-    pub(crate) fn clear_roots(&self, context: &mut ThreadContext) {
-        let entry_codes = std::mem::take(&mut *self.local.entry_codes.borrow_mut());
-        for (_, (_, token)) in entry_codes {
-            let _ = ncl_object::pop_root(context, token);
-        }
-        let rooted_functions = std::mem::take(&mut *self.local.rooted_functions.borrow_mut());
-        for (_, token) in rooted_functions.into_iter().rev() {
-            let _ = ncl_object::pop_root(context, token);
-        }
+    pub(crate) fn clear_roots(&self) {
+        self.local.entry_codes.borrow_mut().clear();
+        self.local.rooted_functions.borrow_mut().clear();
     }
 }
 
@@ -325,16 +326,22 @@ mod tests {
     }
 
     #[test]
-    fn evaluator_service_looks_up_rooted_entry_codes() {
+    fn evaluator_service_looks_up_rooted_entry_codes() -> Result<(), ncl_object::ObjectError> {
+        let object = ncl_object::Runtime::new()?;
         let mut context = ncl_object::ThreadContext::new();
+        context.register(&object)?;
         let evaluator = EvaluatorService::new(Vec::new(), 0);
-        evaluator.root_entry_code(&mut context, 17, Word::TRUE);
-        evaluator.root_function(&mut context, Word::NIL);
+        let mut stack_value = Word::fixnum(1);
+        let stack_token = ncl_object::push_root(&mut context, &mut stack_value);
+        evaluator.root_entry_code(&context, 17, Word::TRUE)?;
+        evaluator.root_function(&context, Word::NIL)?;
 
         assert_eq!(evaluator.code_object_word(17), Some(Word::TRUE));
         assert_eq!(evaluator.code_object_word(18), None);
+        assert!(ncl_object::pop_root(&mut context, stack_token));
 
-        evaluator.clear_roots(&mut context);
+        evaluator.clear_roots();
+        Ok(())
     }
 
     #[test]

@@ -11,6 +11,7 @@ ncl-lib-numbers = { path = "../lib/numbers" }
 ncl-lib-streams = { path = "../lib/streams" }
 ncl-types = { path = "../types" }
 ncl-conditions = { path = "../conditions" }
+ncl-packages = { path = "../packages" }
 
 [dev-dependencies]
 ncl-readtables = { path = "../readtables" }

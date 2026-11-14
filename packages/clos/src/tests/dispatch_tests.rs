@@ -1,5 +1,3 @@
-#[cfg(test)]
-mod included_tests {
     use super::super::{BuiltinFunctionCaller, COMMON_LISP, METHOD_COMBINATION_KEY_NAME};
     use ncl_object::{
         Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
@@ -12,10 +10,8 @@ mod included_tests {
         name: BuiltinName::new("VALUE"),
         ty: ParameterType::Any,
     };
-    const WEIGHTED_BUILDER_ARGUMENTS: &[Parameter] = &[TRACE_ARGUMENT, TRACE_ARGUMENT];
     static TRACE_TEST_LOCK: Mutex<()> = Mutex::new(());
     static METHOD_LOG: Mutex<Vec<i64>> = Mutex::new(Vec::new());
-    static QUALIFIER_PREDICATE_LOG: Mutex<Vec<bool>> = Mutex::new(Vec::new());
 
     fn record_method(event: i64) {
         METHOD_LOG
@@ -38,19 +34,9 @@ mod included_tests {
             .clone()
     }
 
-    fn reset_qualifier_predicate_log() {
-        QUALIFIER_PREDICATE_LOG
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
-    }
 
-    fn qualifier_predicate_log() -> Vec<bool> {
-        QUALIFIER_PREDICATE_LOG
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-    }
+
+
 
     struct AroundNextMethodCaller {
         function: Word,
@@ -104,6 +90,8 @@ mod included_tests {
 
     trace_method!(trace_specific_two, 1, Word::fixnum(2), &[Word::fixnum(2)]);
     trace_method!(trace_general_three, 2, Word::fixnum(3), &[Word::fixnum(3)]);
+
+
     trace_method!(trace_false_specific, 1, Word::NIL, &[Word::NIL]);
     trace_method!(
         trace_false_specific_multi,
@@ -162,28 +150,7 @@ mod included_tests {
         Err(ncl_object::ObjectError::TypeError)
     }
 
-    fn fast_qualifier_p(
-        ctx: &mut ThreadContext,
-        runtime: &Runtime,
-        args: &BuiltinArgs<'_>,
-        values: &mut MultipleValues,
-    ) -> Result<Word, ncl_object::ObjectError> {
-        let mut scope = ncl_object::Scope::new(ctx);
-        let qualifiers = scope.root(Local::<Word>::from_word(args.required(0)?));
-        let qualifiers = scope.list_to_handle_vec(Local::from_word(scope.get(qualifiers).as_word()))?;
-        let fast = scope.intern(runtime, "KEYWORD", "FAST")?;
-        let fast_word = scope.get(fast).as_word();
-        let matches = qualifiers
-            .iter()
-            .any(|qualifier| scope.get(*qualifier).as_word() == fast_word);
-        QUALIFIER_PREDICATE_LOG
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(matches);
-        let result = if matches { Word::TRUE } else { Word::NIL };
-        values.set(&[result]);
-        Ok(result)
-    }
+
 
     fn trace_list(
         ctx: &mut ThreadContext,
@@ -235,11 +202,7 @@ mod included_tests {
         if concatenate {
             for list in [first, second] {
                 let elements = scope.list_to_handle_vec(Local::from_word(list))?;
-                items.extend(
-                    elements
-                        .iter()
-                        .map(|element| scope.get(*element).as_word()),
-                );
+                items.extend(elements.iter().map(|element| scope.get(*element).as_word()));
             }
         } else {
             items.extend([first, second]);
@@ -284,130 +247,15 @@ mod included_tests {
         test_list_operator(ctx, runtime, args, values, false)
     }
 
-    fn weighted_combination_form(
-        ctx: &mut ThreadContext,
-        runtime: &Runtime,
-        args: &BuiltinArgs<'_>,
-        values: &mut MultipleValues,
-    ) -> Result<Word, ncl_object::ObjectError> {
-        let mut scope = ncl_object::Scope::new(ctx);
-        let groups: ncl_object::Handle<'_, Word> =
-            scope.root(Local::from_word(args.required(0)?));
-        let groups_word = scope.get(groups).as_word();
-        let groups = scope.list_to_handle_vec(Local::from_word(groups_word))?;
-        let method_qualifiers = scope.intern(runtime, "NCL-MOP", "METHOD-QUALIFIERS")?;
-        let method_qualifiers = super::super::symbol_function(
-            scope.context(),
-            scope.get(method_qualifiers).as_word(),
-        )?;
-        let method_qualifiers = scope.root(Local::from_word(method_qualifiers));
-        let mut caller = BuiltinFunctionCaller;
-        let mut clauses = scope.root_many(&[]);
-        let fast_qualifier = scope.intern(runtime, "KEYWORD", "FAST")?;
-        for (group_index, group) in groups.iter().copied().enumerate() {
-            let method_group_word = scope.get(group).as_word();
-            let methods = scope.list_to_handle_vec(Local::from_word(method_group_word))?;
-            for method in methods.iter().copied() {
-                let method_word = scope.get(method).as_word();
-                let method_args = scope.root_many(&[Local::from_word(method_word)]);
-                let qualifiers = scope.call_function(
-                    runtime,
-                    method_qualifiers,
-                    &method_args,
-                    &mut caller,
-                    values,
-                )?;
-                let qualifiers_word = scope.get(qualifiers).as_word();
-                let qualifiers = scope.list_to_handle_vec(Local::from_word(qualifiers_word))?;
-                if group_index == 0
-                    && (qualifiers.len() != 2
-                        || scope.get(*qualifiers.as_slice().get(1).ok_or(ncl_object::ObjectError::Layout)?).as_word()
-                            != scope.get(fast_qualifier).as_word())
-                {
-                    return Err(ncl_object::ObjectError::TypeError);
-                }
-                if group_index == 1 && qualifiers.len() != 1 {
-                    return Err(ncl_object::ObjectError::TypeError);
-                }
-                let weight = *qualifiers.as_slice().first().ok_or(ncl_object::ObjectError::TypeError)?;
-                let call = scope.intern(runtime, COMMON_LISP, "CALL-METHOD")?;
-                let call_word = scope.get(call).as_word();
-                let call_fields = scope.root_many(&[
-                    Local::from_word(call_word),
-                    Local::from_word(method_word),
-                ]);
-                let call_form = scope.make_list(runtime, &call_fields)?;
-                let weight_word = scope.get(weight).as_word();
-                let call_form_word = scope.get(call_form).as_word();
-                let clause_fields = scope.root_many(&[
-                    Local::from_word(weight_word),
-                    Local::from_word(call_form_word),
-                ]);
-                let clause = scope.make_list(runtime, &clause_fields)?;
-                super::super::dispatch_push_handle(&mut scope, &mut clauses, clause);
-            }
-        }
 
-        let rcase = scope.intern(runtime, COMMON_LISP, "RCASE")?;
-        let mut rcase_fields = scope.root_many(&[]);
-        super::super::dispatch_push_handle(&mut scope, &mut rcase_fields, rcase);
-        for clause in clauses.iter().copied() {
-            super::super::dispatch_push_handle(&mut scope, &mut rcase_fields, clause);
-        }
-        let rcase_form = scope.make_list(runtime, &rcase_fields)?;
-        let return_form = {
-            let return_symbol = scope.intern(runtime, COMMON_LISP, "RETURN")?;
-            let return_word = scope.get(return_symbol).as_word();
-            let rcase_word = scope.get(rcase_form).as_word();
-            let fields = scope.root_many(&[
-                Local::from_word(return_word),
-                Local::from_word(rcase_word),
-            ]);
-            scope.make_list(runtime, &fields)?
-        };
-        let catch_form = {
-            let catch = scope.intern(runtime, COMMON_LISP, "CATCH")?;
-            let catch_word = scope.get(catch).as_word();
-            let return_word = scope.get(return_form).as_word();
-            let fields = scope.root_many(&[
-                Local::from_word(catch_word),
-                Local::from_word(Word::NIL),
-                Local::from_word(return_word),
-            ]);
-            scope.make_list(runtime, &fields)?
-        };
-        let loop_symbol = scope.intern(runtime, COMMON_LISP, "LOOP")?;
-        let loop_word = scope.get(loop_symbol).as_word();
-        let catch_word = scope.get(catch_form).as_word();
-        let loop_fields = scope.root_many(&[
-            Local::from_word(loop_word),
-            Local::from_word(catch_word),
-        ]);
-        let effective_form = scope.make_list(runtime, &loop_fields)?;
-        let result = scope.get(effective_form).as_word();
-        values.set(&[result]);
-        Ok(result)
-    }
 
-    fn register_weighted_combination_builder(runtime: &Runtime, context: &mut ThreadContext) {
-        let implementation = BuiltinImplementation::direct(
-            Builtin {
-                lambda_list: LambdaList::fixed(WEIGHTED_BUILDER_ARGUMENTS),
-                convention: BuiltinConvention::Direct(Arity::exact(2)),
-            },
-            weighted_combination_form,
-        );
-        runtime
-            .register_builtin(
-                context,
-                BuiltinIdentifier::new(
-                    BuiltinPackage::NclTest,
-                    BuiltinName::new("WEIGHTED-COMBINATION-FORM"),
-                ),
-                implementation,
-            )
-            .expect("weighted combination builder");
-    }
+
+
+
+
+
+
+
 
     fn register_trace_methods(runtime: &Runtime, context: &mut ThreadContext) {
         let callbacks: [(&str, ncl_object::RustBuiltin); 16] = [
@@ -439,40 +287,19 @@ mod included_tests {
             runtime
                 .register_builtin(
                     context,
-                    BuiltinIdentifier::new(
-                        BuiltinPackage::NclTest,
-                        BuiltinName::new(name),
-                    ),
+                    BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new(name)),
                     implementation,
                 )
                 .expect("trace method builtin");
         }
     }
 
-    
 
-    fn register_fast_qualifier_predicate(runtime: &Runtime, context: &mut ThreadContext) {
-        let implementation = BuiltinImplementation::direct(
-            Builtin {
-                lambda_list: LambdaList::fixed(&[TRACE_ARGUMENT]),
-                convention: BuiltinConvention::Direct(Arity::exact(1)),
-            },
-            fast_qualifier_p,
-        );
-        runtime
-            .register_builtin(
-                context,
-                BuiltinIdentifier::new(
-                    BuiltinPackage::NclTest,
-                    BuiltinName::new("FAST-QUALIFIER-P"),
-                ),
-                implementation,
-            )
-            .expect("fast qualifier predicate");
-    }
 
     fn class_symbol(runtime: &Runtime, context: &mut ThreadContext, name: &str) -> Word {
-        let package = runtime.find_package(context, COMMON_LISP).expect("CL package");
+        let package = runtime
+            .find_package(context, COMMON_LISP)
+            .expect("CL package");
         Package::from_word(package)
             .intern(context, runtime, name)
             .expect("class symbol")
@@ -497,7 +324,15 @@ mod included_tests {
         runtime
             .call_builtin(context, define, &[generic, lambda_list])
             .expect("generic registration");
-        generic
+        let mut scope = ncl_object::Scope::new(context);
+        let generic = scope.root(Local::from_word(generic));
+        let lambda_list = scope.root(Local::from_word(lambda_list));
+        let key = scope
+            .intern(runtime, "NCL", "%CLOS-GENERIC-FUNCTION-LAMBDA-LIST")
+            .expect("generic lambda-list key");
+        super::super::set_symbol_plist_property(&mut scope, runtime, generic, key, lambda_list)
+            .expect("generic lambda-list metadata");
+        scope.get(generic).as_word()
     }
 
     fn set_test_method_combination(
@@ -515,14 +350,10 @@ mod included_tests {
         let mut fields = scope.root_many(&[]);
         super::super::dispatch_push_handle(&mut scope, &mut fields, combination);
         super::super::dispatch_push_handle(&mut scope, &mut fields, order);
+        let options = scope.root(Local::from_word(Word::NIL));
+        super::super::dispatch_push_handle(&mut scope, &mut fields, options);
         let descriptor = scope.make_list(runtime, &fields)?;
-        super::super::set_symbol_plist_property(
-            &mut scope,
-            runtime,
-            generic,
-            key,
-            descriptor,
-        )
+        super::super::set_symbol_plist_property(&mut scope, runtime, generic, key, descriptor)
     }
 
     fn set_test_method_combination_designator(
@@ -540,119 +371,15 @@ mod included_tests {
         let mut fields = scope.root_many(&[]);
         super::super::dispatch_push_handle(&mut scope, &mut fields, combination);
         super::super::dispatch_push_handle(&mut scope, &mut fields, order);
+        let options = scope.root(Local::from_word(Word::NIL));
+        super::super::dispatch_push_handle(&mut scope, &mut fields, options);
         let descriptor = scope.make_list(runtime, &fields)?;
-        super::super::set_symbol_plist_property(
-            &mut scope,
-            runtime,
-            generic,
-            key,
-            descriptor,
-        )
+        super::super::set_symbol_plist_property(&mut scope, runtime, generic, key, descriptor)
     }
 
-    fn install_weighted_method_combination(
-        runtime: &Runtime,
-        context: &mut ThreadContext,
-        generic: Word,
-        positive_weight: i64,
-    ) -> Result<(), ncl_object::ObjectError> {
-        install_weighted_method_combination_with_predicate(
-            runtime,
-            context,
-            generic,
-            positive_weight,
-            false,
-        )
-    }
 
-    fn install_weighted_method_combination_with_predicate(
-        runtime: &Runtime,
-        context: &mut ThreadContext,
-        generic: Word,
-        positive_weight: i64,
-        use_predicate: bool,
-    ) -> Result<(), ncl_object::ObjectError> {
-        let mut scope = ncl_object::Scope::new(context);
-        let combination = scope.intern(runtime, COMMON_LISP, "RANDOMIZED")?;
-        let helper = scope.intern(runtime, "NCL-TEST", "WEIGHTED-COMBINATION-FORM")?;
-        let positive_variable = scope.intern(runtime, "NCL", "POSITIVE-METHODS")?;
-        let zero_variable = scope.intern(runtime, "NCL", "ZERO-METHODS")?;
-        let fast_qualifier = scope.intern(runtime, "KEYWORD", "FAST")?;
-        let fast_qualifier_word = scope.get(fast_qualifier).as_word();
-        let positive_pattern = if use_predicate {
-            scope.intern(runtime, "NCL-TEST", "FAST-QUALIFIER-P")?
-        } else {
-            let values = scope.root_many(&[
-                Local::from_word(Word::fixnum(positive_weight)),
-                Local::from_word(fast_qualifier_word),
-            ]);
-            scope.make_list(runtime, &values)?
-        };
-        let zero_pattern_values =
-            scope.root_many(&[Local::from_word(Word::fixnum(1 - positive_weight))]);
-        let zero_pattern = scope.make_list(runtime, &zero_pattern_values)?;
-        let positive_spec = {
-            let variable = scope.get(positive_variable).as_word();
-            let pattern = scope.get(positive_pattern).as_word();
-            let values = scope.root_many(&[
-                Local::from_word(variable),
-                Local::from_word(pattern),
-            ]);
-            scope.make_list(runtime, &values)?
-        };
-        let zero_spec = {
-            let variable = scope.get(zero_variable).as_word();
-            let pattern = scope.get(zero_pattern).as_word();
-            let values = scope.root_many(&[
-                Local::from_word(variable),
-                Local::from_word(pattern),
-            ]);
-            scope.make_list(runtime, &values)?
-        };
-        let group_specs = {
-            let positive = scope.get(positive_spec).as_word();
-            let zero = scope.get(zero_spec).as_word();
-            let values = scope.root_many(&[
-                Local::from_word(positive),
-                Local::from_word(zero),
-            ]);
-            scope.make_list(runtime, &values)?
-        };
-        let definition = {
-            let define = scope.intern(runtime, COMMON_LISP, "DEFINE-METHOD-COMBINATION")?;
-            let define_word = scope.get(define).as_word();
-            let combination_word = scope.get(combination).as_word();
-            let group_specs_word = scope.get(group_specs).as_word();
-            let values = scope.root_many(&[
-                Local::from_word(define_word),
-                Local::from_word(combination_word),
-                Local::from_word(Word::NIL),
-                Local::from_word(group_specs_word),
-                Local::from_word(Word::NIL),
-            ]);
-            scope.make_list(runtime, &values)?
-        };
-        let definition_key =
-            scope.intern(runtime, "NCL", super::super::METHOD_COMBINATION_DEFINITION_KEY_NAME)?;
-        let function_key =
-            scope.intern(runtime, "NCL", super::super::METHOD_COMBINATION_FUNCTION_KEY_NAME)?;
-        super::super::set_symbol_plist_property(
-            &mut scope,
-            runtime,
-            combination,
-            definition_key,
-            definition,
-        )?;
-        super::super::set_symbol_plist_property(
-            &mut scope,
-            runtime,
-            combination,
-            function_key,
-            helper,
-        )?;
-        drop(scope);
-        set_test_method_combination(runtime, context, generic, "RANDOMIZED", "MOST-SPECIFIC-FIRST")
-    }
+
+
 
     fn add_test_method(
         runtime: &Runtime,
@@ -732,6 +459,100 @@ mod included_tests {
             }
             (result, values.as_slice().to_vec())
         })
+    }
+
+    #[derive(Debug, Eq, PartialEq)]
+    struct ObservedCustomMethod {
+        specializer: String,
+        qualifiers: Vec<String>,
+    }
+
+    fn scope_list_from_words<'ctx>(
+        scope: &mut ncl_object::Scope<'ctx>,
+        runtime: &Runtime,
+        words: &[Word],
+    ) -> Result<ncl_object::Handle<'ctx>, ncl_object::ObjectError> {
+        let values = scope.root_many(
+            &words
+                .iter()
+                .copied()
+                .map(Local::from_word)
+                .collect::<Vec<_>>(),
+        );
+        scope.make_list(runtime, &values)
+    }
+
+    fn observed_custom_groups<'ctx>(
+        scope: &mut ncl_object::Scope<'ctx>,
+        runtime: &Runtime,
+        generic: Word,
+        group_specs: ncl_object::Handle<'ctx>,
+    ) -> Result<Vec<Vec<ObservedCustomMethod>>, ncl_object::ObjectError> {
+        let generic = scope.root(Local::from_word(generic));
+        let registry = super::super::method_registry(scope, runtime, generic)?;
+        let entries = super::super::dispatch_list_to_handles(scope, registry)?;
+        let arguments = scope.root_many(&[Local::from_word(Word::fixnum(7))]);
+        let mut caller = BuiltinFunctionCaller;
+        let mut values = MultipleValues::new();
+        let groups = super::super::lib_dispatch_selection::collect_custom_method_groups(
+            scope,
+            runtime,
+            group_specs,
+            &arguments,
+            &entries,
+            &mut caller,
+            &mut values,
+        )?;
+        let mut observed_groups = Vec::with_capacity(groups.len());
+        for group in groups.iter().copied() {
+            let methods = scope.list_to_handle_vec(Local::from_word(scope.get(group).as_word()))?;
+            let mut observed_methods = Vec::with_capacity(methods.len());
+            for method in methods.iter().copied() {
+                let fields = super::super::dispatch_list_to_handles(scope, method)?;
+                let specializers = super::super::dispatch_list_to_handles(
+                    scope,
+                    *fields
+                        .as_slice()
+                        .first()
+                        .ok_or(ncl_object::ObjectError::TypeError)?,
+                )?;
+                let specializer = *specializers
+                    .as_slice()
+                    .first()
+                    .ok_or(ncl_object::ObjectError::TypeError)?;
+                let specializer_fields =
+                    super::super::dispatch_list_to_handles(scope, specializer)?;
+                let specializer = *specializer_fields
+                    .as_slice()
+                    .get(1)
+                    .ok_or(ncl_object::ObjectError::TypeError)?;
+                let specializer = super::super::symbol_name_string(
+                    scope.context(),
+                    scope.get(specializer).as_word(),
+                )?;
+                let qualifier_list = *fields
+                    .as_slice()
+                    .get(4)
+                    .ok_or(ncl_object::ObjectError::TypeError)?;
+                let qualifiers = scope
+                    .list_to_handle_vec(Local::from_word(scope.get(qualifier_list).as_word()))?;
+                let qualifiers = qualifiers
+                    .iter()
+                    .map(|qualifier| {
+                        super::super::symbol_name_string(
+                            scope.context(),
+                            scope.get(*qualifier).as_word(),
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                observed_methods.push(ObservedCustomMethod {
+                    specializer,
+                    qualifiers,
+                });
+            }
+            observed_groups.push(observed_methods);
+        }
+        Ok(observed_groups)
     }
 
     fn list_words(context: &mut ThreadContext, value: Word) -> Vec<Word> {
@@ -828,7 +649,10 @@ mod included_tests {
         for (name, callback) in [
             ("APPEND", test_append_operator as ncl_object::RustBuiltin),
             ("NCONC", test_nconc_operator as ncl_object::RustBuiltin),
-            ("LIST", test_list_operator_builtin as ncl_object::RustBuiltin),
+            (
+                "LIST",
+                test_list_operator_builtin as ncl_object::RustBuiltin,
+            ),
         ] {
             if runtime.function(context, COMMON_LISP, name).is_none() {
                 let implementation = BuiltinImplementation::direct(
@@ -841,10 +665,7 @@ mod included_tests {
                 runtime
                     .register_builtin(
                         context,
-                        BuiltinIdentifier::new(
-                            BuiltinPackage::CommonLisp,
-                            BuiltinName::new(name),
-                        ),
+                        BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
                         implementation,
                     )
                     .expect("sequence operator");
@@ -857,98 +678,136 @@ mod included_tests {
         generic
     }
 
-    fn assert_weighted_dispatch_result(
-        positive_specific_method: bool,
-        expected_result: i64,
-        expected_method: i64,
-    ) {
-        let (runtime, mut context) = setup();
-        if runtime.function(&mut context, COMMON_LISP, "+").is_none() {
-            ncl_lib_numbers::register(&runtime).expect("numeric functions");
-        }
-        register_trace_methods(&runtime, &mut context);
-        register_weighted_combination_builder(&runtime, &mut context);
-        let generic = define_test_generic(&runtime, &mut context);
-        install_weighted_method_combination(&runtime, &mut context, generic, 1)
-            .expect("weighted method combination");
 
-        let integer = class_symbol(&runtime, &mut context, "INTEGER");
-        let t = class_symbol(&runtime, &mut context, "T");
-        let fast = scope_intern(&runtime, &mut context, "KEYWORD", "FAST");
-        let (specific_qualifiers, general_qualifiers) = if positive_specific_method {
-            (vec![Word::fixnum(1), fast], vec![Word::fixnum(0)])
-        } else {
-            (vec![Word::fixnum(0)], vec![Word::fixnum(1), fast])
-        };
-        add_test_method(
-            &runtime,
-            &mut context,
-            generic,
-            integer,
-            &specific_qualifiers,
-            "TRACE-SPECIFIC-TWO",
-        )
-        .expect("positive specific method");
-        add_test_method(
-            &runtime,
-            &mut context,
-            generic,
-            t,
-            &general_qualifiers,
-            "TRACE-GENERAL-THREE",
-        )
-        .expect("general method");
 
-        reset_method_log();
-        let (result, values) =
-            dispatch_with_values(&runtime, &mut context, generic).expect("weighted result");
-        assert_eq!(result, Word::fixnum(expected_result));
-        assert_eq!(values, [Word::fixnum(expected_result)]);
-        assert_eq!(method_log(), [expected_method]);
+
+
+
+
+    #[cfg(test)]
+    mod custom_method_group_error_tests {
+        include!("included_tests/custom_method_group_error_tests.rs");
+    }
+
+    #[cfg(test)]
+    mod custom_group_options_tests {
+        include!("included_tests/custom_group_options_tests.rs");
     }
 
     #[test]
-    fn weighted_custom_dispatch_selects_the_positive_method_group() {
-        let _lock = TRACE_TEST_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        assert_weighted_dispatch_result(true, 2, 1);
-        assert_weighted_dispatch_result(false, 3, 2);
-    }
-
-    #[test]
-    fn custom_method_group_predicate_classifies_applicable_qualifiers() {
-        // CLHS 7.6.6.3: long-form group predicates select methods from their qualifier lists.
+    fn custom_method_groups_match_empty_and_alternative_qualifier_patterns() {
+        // CLHS 7.6.6.4: NIL matches unqualified methods, patterns are alternatives, and :DESCRIPTION is a group option.
         let _lock = TRACE_TEST_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, mut context) = setup();
-        if runtime.function(&mut context, COMMON_LISP, "+").is_none() {
-            ncl_lib_numbers::register(&runtime).expect("numeric functions");
-        }
         register_trace_methods(&runtime, &mut context);
-        register_fast_qualifier_predicate(&runtime, &mut context);
-        register_weighted_combination_builder(&runtime, &mut context);
         let generic = define_test_generic(&runtime, &mut context);
-        install_weighted_method_combination_with_predicate(
-            &runtime,
-            &mut context,
-            generic,
-            1,
-            true,
-        )
-        .expect("weighted method combination");
-
         let integer = class_symbol(&runtime, &mut context, "INTEGER");
         let general = class_symbol(&runtime, &mut context, "T");
-        let string = class_symbol(&runtime, &mut context, "STRING");
+        let fast = scope_intern(&runtime, &mut context, "KEYWORD", "FAST");
+        let slow = scope_intern(&runtime, &mut context, "KEYWORD", "SLOW");
+        let description_keyword = scope_intern(&runtime, &mut context, "KEYWORD", "DESCRIPTION");
+        add_test_method(
+            &runtime,
+            &mut context,
+            generic,
+            general,
+            &[],
+            "TRACE-STANDARD-PRIMARY",
+        )
+        .expect("unqualified method");
+        add_test_method(
+            &runtime,
+            &mut context,
+            generic,
+            integer,
+            &[fast],
+            "TRACE-SPECIFIC-TWO",
+        )
+        .expect("fast method");
+        add_test_method(
+            &runtime,
+            &mut context,
+            generic,
+            general,
+            &[slow],
+            "TRACE-GENERAL-THREE",
+        )
+        .expect("slow method");
+
+        let mut scope = ncl_object::Scope::new(&mut context);
+        let fast_pattern =
+            scope_list_from_words(&mut scope, &runtime, &[fast]).expect("fast qualifier pattern");
+        let slow_pattern =
+            scope_list_from_words(&mut scope, &runtime, &[slow]).expect("slow qualifier pattern");
+        let first_group = scope
+            .intern(&runtime, "NCL", "UNQUALIFIED-OR-FAST")
+            .expect("first method group symbol");
+        let second_group = scope
+            .intern(&runtime, "NCL", "SLOW")
+            .expect("second method group symbol");
+        let first_group_word = scope.get(first_group).as_word();
+        let fast_pattern_word = scope.get(fast_pattern).as_word();
+        let description_keyword_word = description_keyword;
+        let description = scope
+            .make_string(&runtime, &"unqualified or fast".chars().collect::<Vec<_>>())
+            .expect("group description");
+        let description_word = scope.get(description).as_word();
+        let first_spec = scope_list_from_words(
+            &mut scope,
+            &runtime,
+            &[
+                first_group_word,
+                Word::NIL,
+                fast_pattern_word,
+                description_keyword_word,
+                description_word,
+            ],
+        )
+        .expect("alternative pattern group");
+        let second_group_word = scope.get(second_group).as_word();
+        let slow_pattern_word = scope.get(slow_pattern).as_word();
+        let second_spec = scope_list_from_words(
+            &mut scope,
+            &runtime,
+            &[second_group_word, slow_pattern_word],
+        )
+        .expect("slow pattern group");
+        let first_spec_word = scope.get(first_spec).as_word();
+        let second_spec_word = scope.get(second_spec).as_word();
+        let group_specs =
+            scope_list_from_words(&mut scope, &runtime, &[first_spec_word, second_spec_word])
+                .expect("method group specifiers");
+        let groups = observed_custom_groups(&mut scope, &runtime, generic, group_specs)
+            .expect("method groups");
+
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].len(), 2);
+        assert_eq!(groups[0][0].qualifiers, ["FAST"]);
+        assert!(groups[0][1].qualifiers.is_empty());
+        assert_eq!(groups[1].len(), 1);
+        assert_eq!(groups[1][0].qualifiers, ["SLOW"]);
+    }
+
+    #[test]
+    fn custom_method_groups_assign_each_method_to_the_first_matching_group() {
+        // CLHS 7.6.6.4: methods join the first matching group and wildcard selects the rest.
+        let _lock = TRACE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (runtime, mut context) = setup();
+        register_trace_methods(&runtime, &mut context);
+        let generic = define_test_generic(&runtime, &mut context);
+        let integer = class_symbol(&runtime, &mut context, "INTEGER");
+        let general = class_symbol(&runtime, &mut context, "T");
         let fast = scope_intern(&runtime, &mut context, "KEYWORD", "FAST");
         add_test_method(
             &runtime,
             &mut context,
             generic,
             integer,
-            &[Word::fixnum(1), fast],
+            &[fast],
             "TRACE-SPECIFIC-TWO",
         )
         .expect("specific fast method");
@@ -957,77 +816,275 @@ mod included_tests {
             &mut context,
             generic,
             general,
-            &[Word::fixnum(0)],
+            &[fast],
             "TRACE-GENERAL-THREE",
         )
-        .expect("general method");
+        .expect("general fast method");
         add_test_method(
             &runtime,
             &mut context,
             generic,
-            string,
-            &[Word::fixnum(1), fast],
-            "TRACE-SPECIFIC-TWO",
+            general,
+            &[],
+            "TRACE-STANDARD-PRIMARY",
         )
-        .expect("inapplicable string method");
+        .expect("unqualified method");
 
-        reset_method_log();
-        reset_qualifier_predicate_log();
-        let (result, values) =
-            dispatch_with_values(&runtime, &mut context, generic).expect("weighted result");
-        assert_eq!(result, Word::fixnum(2));
-        assert_eq!(values, [Word::fixnum(2)]);
-        assert_eq!(method_log(), [1]);
-        let mut predicate_results = qualifier_predicate_log();
-        predicate_results.sort_unstable();
-        assert_eq!(predicate_results, [false, true]);
+        let mut scope = ncl_object::Scope::new(&mut context);
+        let fast_pattern =
+            scope_list_from_words(&mut scope, &runtime, &[fast]).expect("fast qualifier pattern");
+        let first_group = scope
+            .intern(&runtime, "NCL", "FAST-METHODS")
+            .expect("fast method group symbol");
+        let rest_group = scope
+            .intern(&runtime, "NCL", "REMAINING-METHODS")
+            .expect("remaining method group symbol");
+        let wildcard = scope
+            .intern(&runtime, COMMON_LISP, "*")
+            .expect("wildcard qualifier");
+        let first_group_word = scope.get(first_group).as_word();
+        let fast_pattern_word = scope.get(fast_pattern).as_word();
+        let first_spec =
+            scope_list_from_words(&mut scope, &runtime, &[first_group_word, fast_pattern_word])
+                .expect("fast group");
+        let rest_group_word = scope.get(rest_group).as_word();
+        let wildcard_word = scope.get(wildcard).as_word();
+        let rest_spec =
+            scope_list_from_words(&mut scope, &runtime, &[rest_group_word, wildcard_word])
+                .expect("wildcard group");
+        let first_spec_word = scope.get(first_spec).as_word();
+        let rest_spec_word = scope.get(rest_spec).as_word();
+        let group_specs =
+            scope_list_from_words(&mut scope, &runtime, &[first_spec_word, rest_spec_word])
+                .expect("method group specifiers");
+        let groups = observed_custom_groups(&mut scope, &runtime, generic, group_specs)
+            .expect("method groups");
+
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].len(), 2);
+        assert_eq!(groups[0][0].specializer, "INTEGER");
+        assert_eq!(groups[0][1].specializer, "T");
+        assert_eq!(groups[1].len(), 1);
+        assert!(groups[1][0].qualifiers.is_empty());
     }
 
     #[test]
-    fn weighted_custom_dispatch_preserves_selected_method_multiple_values() {
-        // CLHS 7.6.6.1: the effective method's multiple values are returned by the generic function.
+    fn dotted_wildcard_qualifier_pattern_matches_the_remaining_qualifiers() {
+        // CLHS 7.6.6.4: a dotted pattern ending in * matches additional qualifiers.
         let _lock = TRACE_TEST_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, mut context) = setup();
-        if runtime.function(&mut context, COMMON_LISP, "+").is_none() {
-            ncl_lib_numbers::register(&runtime).expect("numeric functions");
-        }
         register_trace_methods(&runtime, &mut context);
-        register_weighted_combination_builder(&runtime, &mut context);
         let generic = define_test_generic(&runtime, &mut context);
-        install_weighted_method_combination(&runtime, &mut context, generic, 1)
-            .expect("weighted method combination");
-
         let integer = class_symbol(&runtime, &mut context, "INTEGER");
-        let t = class_symbol(&runtime, &mut context, "T");
         let fast = scope_intern(&runtime, &mut context, "KEYWORD", "FAST");
+        let slow = scope_intern(&runtime, &mut context, "KEYWORD", "SLOW");
         add_test_method(
             &runtime,
             &mut context,
             generic,
             integer,
-            &[Word::fixnum(1), fast],
-            "TRACE-TRUE-SPECIFIC-MULTI",
+            &[fast, slow],
+            "TRACE-SPECIFIC-TWO",
         )
-        .expect("positive specific method");
+        .expect("method with trailing qualifiers");
+
+        let mut scope = ncl_object::Scope::new(&mut context);
+        let wildcard = scope
+            .intern(&runtime, COMMON_LISP, "*")
+            .expect("wildcard qualifier");
+        let fast_pattern_head = scope
+            .intern(&runtime, "KEYWORD", "FAST")
+            .expect("fast qualifier");
+        let group = scope
+            .intern(&runtime, "NCL", "FAST-QUALIFIED-METHODS")
+            .expect("fast-qualified method group symbol");
+        let pattern = scope
+            .make_cons(&runtime, fast_pattern_head, wildcard)
+            .expect("dotted qualifier pattern");
+        let pattern_word = scope.get(pattern).as_word();
+        let group_word = scope.get(group).as_word();
+        let spec = scope_list_from_words(&mut scope, &runtime, &[group_word, pattern_word])
+            .expect("dotted qualifier group");
+        let spec_word = scope.get(spec).as_word();
+        let specs = scope_list_from_words(&mut scope, &runtime, &[spec_word])
+            .expect("method group list");
+        let groups = observed_custom_groups(&mut scope, &runtime, generic, specs)
+            .expect("dotted qualifier group selection");
+
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].len(), 1);
+        assert_eq!(groups[0][0].qualifiers, ["FAST", "SLOW"]);
+    }
+
+    #[test]
+    fn custom_method_group_rejects_applicable_methods_without_a_matching_pattern() {
+        // CLHS 7.6.6.4: every applicable method must belong to a method group.
+        let _lock = TRACE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (runtime, mut context) = setup();
+        register_trace_methods(&runtime, &mut context);
+        let generic = define_test_generic(&runtime, &mut context);
+        let general = class_symbol(&runtime, &mut context, "T");
+        let fast = scope_intern(&runtime, &mut context, "KEYWORD", "FAST");
+        let slow = scope_intern(&runtime, &mut context, "KEYWORD", "SLOW");
         add_test_method(
             &runtime,
             &mut context,
             generic,
-            t,
-            &[Word::fixnum(0)],
-            "TRACE-TRUE-GENERAL-MULTI",
+            general,
+            &[slow],
+            "TRACE-GENERAL-THREE",
         )
-        .expect("general method");
+        .expect("unmatched applicable method");
 
-        reset_method_log();
-        let (result, values) =
-            dispatch_with_values(&runtime, &mut context, generic).expect("weighted result");
-        assert_eq!(result, Word::TRUE);
-        assert_eq!(values, [Word::TRUE, Word::fixnum(11)]);
-        assert_eq!(method_log(), [1]);
+        let mut scope = ncl_object::Scope::new(&mut context);
+        let group = scope
+            .intern(&runtime, "NCL", "FAST-METHODS")
+            .expect("fast method group symbol");
+        let pattern = scope_list_from_words(&mut scope, &runtime, &[fast]).expect("fast pattern");
+        let pattern_word = scope.get(pattern).as_word();
+        let group_word = scope.get(group).as_word();
+        let spec = scope_list_from_words(&mut scope, &runtime, &[group_word, pattern_word])
+            .expect("fast method group");
+        let spec_word = scope.get(spec).as_word();
+        let specs = scope_list_from_words(&mut scope, &runtime, &[spec_word])
+            .expect("method group list");
+
+        let result = observed_custom_groups(&mut scope, &runtime, generic, specs);
+
+        assert!(matches!(result, Err(ncl_object::ObjectError::Unsupported)));
     }
+
+    #[test]
+    fn custom_method_group_requires_at_least_one_qualifier_pattern() {
+        let _lock = TRACE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (runtime, mut context) = setup();
+        register_trace_methods(&runtime, &mut context);
+        let generic = define_test_generic(&runtime, &mut context);
+
+        let mut scope = ncl_object::Scope::new(&mut context);
+        let group = scope
+            .intern(&runtime, "NCL", "EMPTY-METHOD-GROUP")
+            .expect("empty method group symbol");
+        let group_word = scope.get(group).as_word();
+        let spec = scope_list_from_words(&mut scope, &runtime, &[group_word])
+            .expect("empty method group specifier");
+        let spec_word = scope.get(spec).as_word();
+        let specs = scope_list_from_words(&mut scope, &runtime, &[spec_word])
+            .expect("method group list");
+
+        let result = observed_custom_groups(&mut scope, &runtime, generic, specs);
+
+        assert!(matches!(result, Err(ncl_object::ObjectError::TypeError)));
+    }
+
+    #[test]
+    fn custom_method_group_without_matches_is_empty_when_not_required() {
+        // CLHS 7.6.6.4: :required defaults to NIL, so a method group may be empty.
+        let _lock = TRACE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (runtime, mut context) = setup();
+        let generic = define_test_generic(&runtime, &mut context);
+        let mut scope = ncl_object::Scope::new(&mut context);
+        let group = scope
+            .intern(&runtime, "NCL", "OPTIONAL-METHODS")
+            .expect("optional method group symbol");
+        let wildcard = scope
+            .intern(&runtime, COMMON_LISP, "*")
+            .expect("wildcard qualifier");
+        let group_word = scope.get(group).as_word();
+        let wildcard_word = scope.get(wildcard).as_word();
+        let group_spec = scope_list_from_words(
+            &mut scope,
+            &runtime,
+            &[group_word, wildcard_word],
+        )
+        .expect("optional method group");
+        let group_spec_word = scope.get(group_spec).as_word();
+        let group_specs = scope_list_from_words(&mut scope, &runtime, &[group_spec_word])
+            .expect("method group list");
+
+        let groups = observed_custom_groups(&mut scope, &runtime, generic, group_specs)
+            .expect("empty optional method group");
+        assert_eq!(groups.len(), 1);
+        assert!(groups[0].is_empty());
+    }
+
+    #[test]
+    fn custom_group_selection_rejects_malformed_method_specializers() {
+        let _lock = TRACE_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (runtime, mut context) = setup();
+        let generic = define_test_generic(&runtime, &mut context);
+        let mut scope = ncl_object::Scope::new(&mut context);
+        let group = scope
+            .intern(&runtime, "NCL", "PRIMARY-METHODS")
+            .expect("primary method group symbol");
+        let wildcard = scope
+            .intern(&runtime, COMMON_LISP, "*")
+            .expect("wildcard qualifier");
+        let malformed_specializers = Word::fixnum(73);
+        let method_entry = scope_list_from_words(
+            &mut scope,
+            &runtime,
+            &[
+                malformed_specializers,
+                Word::NIL,
+                Word::NIL,
+                Word::NIL,
+                Word::NIL,
+                Word::NIL,
+            ],
+        )
+        .expect("malformed method entry");
+        let method_entry = scope.get(method_entry).as_word();
+        let entries = scope_list_from_words(&mut scope, &runtime, &[method_entry])
+            .expect("method registry entries");
+        let registry_key = scope
+            .intern(
+                &runtime,
+                "NCL",
+                super::super::METHOD_REGISTRY_KEY_NAME,
+            )
+            .expect("method registry key");
+        let generic = scope.root(Local::from_word(generic));
+        super::super::set_symbol_plist_property(
+            &mut scope,
+            &runtime,
+            generic,
+            registry_key,
+            entries,
+        )
+        .expect("malformed method registry");
+
+        let group_word = scope.get(group).as_word();
+        let wildcard_word = scope.get(wildcard).as_word();
+        let group_spec = scope_list_from_words(
+            &mut scope,
+            &runtime,
+            &[group_word, wildcard_word],
+        )
+        .expect("wildcard method group");
+        let group_spec_word = scope.get(group_spec).as_word();
+        let group_specs = scope_list_from_words(&mut scope, &runtime, &[group_spec_word])
+            .expect("method group list");
+        let generic_word = scope.get(generic).as_word();
+        let result = observed_custom_groups(&mut scope, &runtime, generic_word, group_specs);
+        assert!(matches!(result, Err(ncl_object::ObjectError::TypeError)));
+    }
+
+
+
+
+
+
 
     #[test]
     fn method_qualifiers_rejects_a_non_method_value() {
@@ -1129,12 +1186,7 @@ mod included_tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, mut context) = setup();
-        let generic = prepare_short_generic(
-            &runtime,
-            &mut context,
-            "AND",
-            "MOST-SPECIFIC-FIRST",
-        );
+        let generic = prepare_short_generic(&runtime, &mut context, "AND", "MOST-SPECIFIC-FIRST");
         let and = class_symbol(&runtime, &mut context, "AND");
         let around = scope_intern(&runtime, &mut context, "KEYWORD", "AROUND");
         let integer = class_symbol(&runtime, &mut context, "INTEGER");
@@ -1164,12 +1216,7 @@ mod included_tests {
         );
 
         let (runtime, mut context) = setup();
-        let generic = prepare_short_generic(
-            &runtime,
-            &mut context,
-            "OR",
-            "MOST-SPECIFIC-FIRST",
-        );
+        let generic = prepare_short_generic(&runtime, &mut context, "OR", "MOST-SPECIFIC-FIRST");
         let around = scope_intern(&runtime, &mut context, "KEYWORD", "AROUND");
         let t = class_symbol(&runtime, &mut context, "T");
         add_test_method(
@@ -1200,12 +1247,7 @@ mod included_tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, mut context) = setup();
-        let generic = prepare_short_generic(
-            &runtime,
-            &mut context,
-            "AND",
-            "MOST-SPECIFIC-FIRST",
-        );
+        let generic = prepare_short_generic(&runtime, &mut context, "AND", "MOST-SPECIFIC-FIRST");
         let false_specific = class_symbol(&runtime, &mut context, "INTEGER");
         let t = class_symbol(&runtime, &mut context, "T");
         let and = class_symbol(&runtime, &mut context, "AND");
@@ -1235,12 +1277,7 @@ mod included_tests {
         assert_eq!(method_log(), [1]);
 
         let (runtime, mut context) = setup();
-        let generic = prepare_short_generic(
-            &runtime,
-            &mut context,
-            "AND",
-            "MOST-SPECIFIC-FIRST",
-        );
+        let generic = prepare_short_generic(&runtime, &mut context, "AND", "MOST-SPECIFIC-FIRST");
         let integer = class_symbol(&runtime, &mut context, "INTEGER");
         let t = class_symbol(&runtime, &mut context, "T");
         let and = class_symbol(&runtime, &mut context, "AND");
@@ -1276,12 +1313,7 @@ mod included_tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, mut context) = setup();
-        let generic = prepare_short_generic(
-            &runtime,
-            &mut context,
-            "OR",
-            "MOST-SPECIFIC-FIRST",
-        );
+        let generic = prepare_short_generic(&runtime, &mut context, "OR", "MOST-SPECIFIC-FIRST");
         let integer = class_symbol(&runtime, &mut context, "INTEGER");
         let t = class_symbol(&runtime, &mut context, "T");
         let or = class_symbol(&runtime, &mut context, "OR");
@@ -1311,12 +1343,7 @@ mod included_tests {
         assert_eq!(method_log(), [1, 2]);
 
         let (runtime, mut context) = setup();
-        let generic = prepare_short_generic(
-            &runtime,
-            &mut context,
-            "OR",
-            "MOST-SPECIFIC-FIRST",
-        );
+        let generic = prepare_short_generic(&runtime, &mut context, "OR", "MOST-SPECIFIC-FIRST");
         let integer = class_symbol(&runtime, &mut context, "INTEGER");
         let t = class_symbol(&runtime, &mut context, "T");
         let or = class_symbol(&runtime, &mut context, "OR");
@@ -1352,12 +1379,7 @@ mod included_tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (runtime, mut context) = setup();
-        let generic = prepare_short_generic(
-            &runtime,
-            &mut context,
-            "OR",
-            "MOST-SPECIFIC-FIRST",
-        );
+        let generic = prepare_short_generic(&runtime, &mut context, "OR", "MOST-SPECIFIC-FIRST");
         let integer = class_symbol(&runtime, &mut context, "INTEGER");
         let t = class_symbol(&runtime, &mut context, "T");
         let or = class_symbol(&runtime, &mut context, "OR");
@@ -1452,12 +1474,7 @@ mod included_tests {
         }
 
         let (runtime, mut context) = setup();
-        let generic = prepare_short_generic(
-            &runtime,
-            &mut context,
-            "PROGN",
-            "MOST-SPECIFIC-FIRST",
-        );
+        let generic = prepare_short_generic(&runtime, &mut context, "PROGN", "MOST-SPECIFIC-FIRST");
         add_two_short_primaries(
             &runtime,
             &mut context,
@@ -2139,4 +2156,3 @@ mod included_tests {
         ));
         let _ = (variable_root, specializer_value_root, argument_value_root);
     }
-}

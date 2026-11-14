@@ -1,3 +1,13 @@
+const GENERIC_FUNCTION_LAMBDA_LIST_KEY_NAME: &str = "%CLOS-GENERIC-FUNCTION-LAMBDA-LIST";
+const MACRO_FORM: ncl_object::Parameter = ncl_object::Parameter {
+    name: BuiltinName::new("FORM"),
+    ty: ncl_object::ParameterType::Any,
+};
+const MACRO_ENV: ncl_object::Parameter = ncl_object::Parameter {
+    name: BuiltinName::new("ENV"),
+    ty: ncl_object::ParameterType::Any,
+};
+
 #[expect(
     clippy::too_many_lines,
     reason = "The DEFCLASS expansion builds its class definition and registration forms together."
@@ -144,13 +154,11 @@ fn defgeneric_method_combination<'ctx>(
             return Err(ObjectError::TypeError);
         }
         let fields = macro_list_to_handles(scope, option)?;
-        let Some(option_name) = fields.as_slice().first().copied() else {
-            return Err(ObjectError::TypeError);
-        };
+        let option_name = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
         if scope.get(option_name).as_word() != scope.get(method_combination_keyword).as_word() {
             continue;
         }
-        if selected.is_some() || fields.len() < 2 || fields.len() > 3 {
+        if selected.is_some() || fields.len() < 2 {
             return Err(ObjectError::TypeError);
         }
         let combination_name = *fields.as_slice().get(1).ok_or(ObjectError::TypeError)?;
@@ -162,43 +170,63 @@ fn defgeneric_method_combination<'ctx>(
         }
         let name = symbol_name_string(scope.context(), scope.get(combination_name).as_word())?;
         let normalized = name.to_ascii_uppercase();
-        let is_standard = normalized == "STANDARD";
-        let is_builtin = is_standard
-            || matches!(
-                normalized.as_str(),
-                "+" | "AND" | "APPEND" | "LIST" | "MAX" | "MIN" | "NCONC" | "OR" | "PROGN"
-            );
-        if is_builtin {
+        let is_builtin_candidate = [
+            "STANDARD", "+", "AND", "APPEND", "LIST", "MAX", "MIN", "NCONC", "OR", "PROGN",
+        ]
+        .contains(&normalized.as_str());
+        let canonical_builtin = if is_builtin_candidate {
             let canonical_name = scope.intern(runtime, COMMON_LISP, &normalized)?;
-            if scope.get(canonical_name).as_word() != scope.get(combination_name).as_word() {
-                return Err(ObjectError::TypeError);
-            }
+            scope.get(canonical_name).as_word() == scope.get(combination_name).as_word()
+        } else {
+            false
+        };
+        let has_custom_definition = if canonical_builtin {
+            false
         } else {
             let definition_key =
                 scope.intern(runtime, "NCL", METHOD_COMBINATION_DEFINITION_KEY_NAME)?;
-            if symbol_plist_property(scope, combination_name, definition_key)?.is_none() {
+            symbol_plist_property(scope, combination_name, definition_key)?.is_some()
+        };
+        let is_standard = normalized == "STANDARD" && canonical_builtin;
+        let is_builtin = is_standard || canonical_builtin;
+        if !is_builtin && !has_custom_definition {
+            return Err(ObjectError::TypeError);
+        }
+        let mut combination_options = scope.root_many(&[]);
+        let order = if is_standard {
+            if fields.len() != 2 {
                 return Err(ObjectError::TypeError);
             }
-        }
-        let order = match fields.as_slice().get(2).copied() {
-            None => most_specific_first,
-            Some(order)
-                if !is_standard
-                    && scope.get(order).as_word() == scope.get(most_specific_last).as_word() =>
-            {
-                most_specific_last
+            most_specific_first
+        } else if is_builtin {
+            if fields.len() > 3 {
+                return Err(ObjectError::TypeError);
             }
-            Some(order)
-                if !is_builtin
-                    && scope.get(order).as_word() == scope.get(most_specific_first).as_word() =>
-            {
-                most_specific_first
+            match fields.as_slice().get(2).copied() {
+                None => most_specific_first,
+                Some(order)
+                    if scope.get(order).as_word() == scope.get(most_specific_first).as_word() =>
+                {
+                    most_specific_first
+                }
+                Some(order)
+                    if scope.get(order).as_word() == scope.get(most_specific_last).as_word() =>
+                {
+                    most_specific_last
+                }
+                Some(_) => return Err(ObjectError::TypeError),
             }
-            Some(_) => return Err(ObjectError::TypeError),
+        } else {
+            for option in fields.as_slice().iter().copied().skip(2) {
+                macro_push_handle(scope, &mut combination_options, option);
+            }
+            most_specific_first
         };
         let mut descriptor = scope.root_many(&[]);
         macro_push_handle(scope, &mut descriptor, combination_name);
         macro_push_handle(scope, &mut descriptor, order);
+        let combination_options = scope.make_list(runtime, &combination_options)?;
+        macro_push_handle(scope, &mut descriptor, combination_options);
         selected = Some(scope.make_list(runtime, &descriptor)?);
     }
 
@@ -209,6 +237,8 @@ fn defgeneric_method_combination<'ctx>(
     let mut descriptor = scope.root_many(&[]);
     macro_push_handle(scope, &mut descriptor, standard);
     macro_push_handle(scope, &mut descriptor, most_specific_first);
+    let no_options = scope.root(ncl_object::Local::from_word(Word::NIL));
+    macro_push_handle(scope, &mut descriptor, no_options);
     scope.make_list(runtime, &descriptor)
 }
 
@@ -229,69 +259,18 @@ fn defgeneric_macro_builtin(
         return defgeneric_error_expansion(&mut scope, runtime, name);
     }
 
-    let Some(options) = parts.as_slice().get(3..) else {
-        return defgeneric_error_expansion(&mut scope, runtime, name);
-    };
-    let Ok(method_combination) =
-        defgeneric_method_combination(&mut scope, runtime, options)
-    else {
+    let options = parts.iter().skip(3).copied().collect::<Vec<_>>();
+    let Ok(method_combination) = defgeneric_method_combination(&mut scope, runtime, &options) else {
         return defgeneric_error_expansion(&mut scope, runtime, name);
     };
     let (progn, quoted_name, ensure_generic) =
         defgeneric_setup(&mut scope, runtime, name, generic_lambda_list)?;
 
-    let method_keyword = scope.intern(runtime, "KEYWORD", "METHOD")?;
-    let standard_options = [
-        "ARGUMENT-PRECEDENCE-ORDER",
-        "DECLARE",
-        "DOCUMENTATION",
-        "GENERIC-FUNCTION-CLASS",
-        "METHOD-CLASS",
-        "METHOD-COMBINATION",
-    ]
-    .into_iter()
-    .map(|option| scope.intern(runtime, "KEYWORD", option))
-    .collect::<Result<Vec<_>, _>>()?;
-    let defmethod = scope.intern(runtime, COMMON_LISP, "DEFMETHOD")?;
-    let mut method_forms = scope.root_many(&[]);
-    for option in options.iter().copied() {
-        if !scope.get(option).as_word().is_cons() {
-            return defgeneric_error_expansion(&mut scope, runtime, name);
-        }
-        let Ok(fields) = macro_list_to_handles(&mut scope, option) else {
-            return defgeneric_error_expansion(&mut scope, runtime, name);
-        };
-        let Some(option_name) = fields.as_slice().first().copied() else {
-            return defgeneric_error_expansion(&mut scope, runtime, name);
-        };
-        let option_word = scope.get(option_name).as_word();
-        if option_word == scope.get(method_keyword).as_word() {
-            let mut method_form_values = scope.root_many(&[]);
-            macro_push_handle(&mut scope, &mut method_form_values, defmethod);
-            macro_push_handle(&mut scope, &mut method_form_values, name);
-            for field in fields.iter().copied().skip(1) {
-                macro_push_handle(&mut scope, &mut method_form_values, field);
-            }
-            let Ok(method_form) = scope.make_list(runtime, &method_form_values) else {
-                return defgeneric_error_expansion(&mut scope, runtime, name);
-            };
-            let Ok(expansion) = defmethod_macro_expansion(&mut scope, runtime, method_form, true)
-            else {
-                return defgeneric_error_expansion(&mut scope, runtime, name);
-            };
-            let Ok(expansion_forms) = macro_list_to_handles(&mut scope, expansion) else {
-                return defgeneric_error_expansion(&mut scope, runtime, name);
-            };
-            for expanded_form in expansion_forms.iter().copied().skip(1) {
-                macro_push_handle(&mut scope, &mut method_forms, expanded_form);
-            }
-        } else if !standard_options
-            .iter()
-            .any(|option| scope.get(*option).as_word() == option_word)
-        {
-            return defgeneric_error_expansion(&mut scope, runtime, name);
-        }
-    }
+    let Some(method_forms) =
+        defgeneric_method_forms(&mut scope, runtime, name, &options)?
+    else {
+        return defgeneric_error_expansion(&mut scope, runtime, name);
+    };
 
     let setf = scope.intern(runtime, COMMON_LISP, "SETF")?;
     let get = scope.intern(runtime, COMMON_LISP, "GET")?;
@@ -299,8 +278,25 @@ fn defgeneric_macro_builtin(
     let quoted_key = quoted(&mut scope, runtime, combination_key)?;
     let get_place = make_form(&mut scope, runtime, &[get, quoted_name, quoted_key])?;
     let quoted_combination = quoted(&mut scope, runtime, method_combination)?;
-    let set_method_combination =
-        make_form(&mut scope, runtime, &[setf, get_place, quoted_combination])?;
+    let generic_lambda_key = scope.intern(runtime, "NCL", GENERIC_FUNCTION_LAMBDA_LIST_KEY_NAME)?;
+    let quoted_generic_lambda_key = quoted(&mut scope, runtime, generic_lambda_key)?;
+    let generic_lambda_place = make_form(
+        &mut scope,
+        runtime,
+        &[get, quoted_name, quoted_generic_lambda_key],
+    )?;
+    let quoted_generic_lambda_list = quoted(&mut scope, runtime, generic_lambda_list)?;
+    let set_method_combination = make_form(
+        &mut scope,
+        runtime,
+        &[
+            setf,
+            get_place,
+            quoted_combination,
+            generic_lambda_place,
+            quoted_generic_lambda_list,
+        ],
+    )?;
 
     let mut result = scope.root_many(&[]);
     macro_push_handle(&mut scope, &mut result, progn);
@@ -356,6 +352,64 @@ fn defgeneric_setup<'ctx>(
     Ok((progn, quoted_name, ensure_generic))
 }
 
+fn defgeneric_method_forms<'ctx>(
+    scope: &mut ncl_object::Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+    options: &[ncl_object::Handle<'ctx>],
+) -> Result<Option<ncl_object::HandleVec<'ctx>>, ObjectError> {
+    let method_keyword = scope.intern(runtime, "KEYWORD", "METHOD")?;
+    let standard_options = [
+        "ARGUMENT-PRECEDENCE-ORDER",
+        "DECLARE",
+        "DOCUMENTATION",
+        "GENERIC-FUNCTION-CLASS",
+        "METHOD-CLASS",
+        "METHOD-COMBINATION",
+    ]
+    .into_iter()
+    .map(|option| scope.intern(runtime, "KEYWORD", option))
+    .collect::<Result<Vec<_>, _>>()?;
+    let defmethod = scope.intern(runtime, COMMON_LISP, "DEFMETHOD")?;
+    let mut method_forms = scope.root_many(&[]);
+    for option in options.iter().copied() {
+        if !scope.get(option).as_word().is_cons() {
+            return Ok(None);
+        }
+        let Ok(fields) = macro_list_to_handles(scope, option) else {
+            return Ok(None);
+        };
+        let option_name = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
+        let option_word = scope.get(option_name).as_word();
+        if option_word == scope.get(method_keyword).as_word() {
+            let mut method_form_values = scope.root_many(&[]);
+            macro_push_handle(scope, &mut method_form_values, defmethod);
+            macro_push_handle(scope, &mut method_form_values, name);
+            for field in fields.iter().copied().skip(1) {
+                macro_push_handle(scope, &mut method_form_values, field);
+            }
+            let Ok(method_form) = scope.make_list(runtime, &method_form_values) else {
+                return Ok(None);
+            };
+            let Ok(expansion) = defmethod_macro_expansion(scope, runtime, method_form, true) else {
+                return Ok(None);
+            };
+            let Ok(expansion_forms) = macro_list_to_handles(scope, expansion) else {
+                return Ok(None);
+            };
+            for expanded_form in expansion_forms.iter().copied().skip(1) {
+                macro_push_handle(scope, &mut method_forms, expanded_form);
+            }
+        } else if !standard_options
+            .iter()
+            .any(|option| scope.get(*option).as_word() == option_word)
+        {
+            return Ok(None);
+        }
+    }
+    Ok(Some(method_forms))
+}
+
 fn defgeneric_error_expansion<'ctx>(
     scope: &mut ncl_object::Scope<'ctx>,
     runtime: &Runtime,
@@ -394,4 +448,29 @@ fn macro_push_handle<'ctx>(
 ) {
     let word = scope.get(handle).as_word();
     values.push(scope, ncl_object::Local::from_word(word));
+}
+
+fn macro_registrations() -> Vec<Registration> {
+    let macro_builtin = Builtin {
+        lambda_list: LambdaList::with_rest(&[MACRO_FORM], MACRO_ENV),
+        convention: ncl_object::BuiltinConvention::Adapted,
+    };
+    let macro_registration = |name, callback| Registration {
+        identifier: BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
+        implementation: BuiltinImplementation::adapted(macro_builtin, callback, |args| {
+            Ok((0..args.len())
+                .filter_map(|index| args.get(index))
+                .collect())
+        }),
+    };
+    vec![
+        macro_registration("DEFCLASS", defclass_macro_builtin),
+        macro_registration("DEFGENERIC", defgeneric_macro_builtin),
+        macro_registration(
+            "DEFINE-METHOD-COMBINATION",
+            define_method_combination_macro_builtin,
+        ),
+        macro_registration("DEFMETHOD", defmethod_macro_builtin),
+        macro_registration("DEFSTRUCT", defstruct_macro_builtin),
+    ]
 }

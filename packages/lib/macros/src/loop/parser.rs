@@ -157,6 +157,13 @@ fn required(input: &[Word], cursor: &mut usize) -> Result<Word> {
     reason = "the top-level LOOP parser is a single cursor-driven grammar state machine"
 )]
 pub fn parse_loop(ctx: &mut ThreadContext, runtime: &Runtime, input: &[Word]) -> Result<LoopAst> {
+    if input.first().is_some_and(|word| !is_keyword(ctx, *word)) {
+        return Ok(LoopAst {
+            name: None,
+            clauses: Vec::new(),
+            simple_body: Some(input.to_vec()),
+        });
+    }
     let mut cursor = 0;
     let mut name = None;
     let mut clauses = Vec::new();
@@ -316,5 +323,9 @@ pub fn parse_loop(ctx: &mut ThreadContext, runtime: &Runtime, input: &[Word]) ->
             return Err(unsupported_clause(ctx, runtime, &keyword));
         }
     }
-    Ok(LoopAst { name, clauses })
+    Ok(LoopAst {
+        name,
+        clauses,
+        simple_body: None,
+    })
 }

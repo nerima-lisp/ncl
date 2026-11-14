@@ -1,0 +1,460 @@
+//! Long-form DEFINE-METHOD-COMBINATION behavior tests.
+
+use ncl_runtime::Runtime;
+use ncl_sys::Word;
+
+#[test]
+fn long_form_arguments_follow_each_call_after_effective_method_is_cached() {
+    // CLHS 7.6.6.3: :ARGUMENTS binds forms that evaluate to the generic function's arguments.
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (stage, form) in [
+        ("counter", "(defparameter *ncl-long-form-build-count* 0)"),
+        (
+            "combination",
+            r"(define-method-combination ncl-long-arguments-progn ()
+                  ((primary () :required t))
+                  (:arguments value)
+                  (progn
+                    (setq *ncl-long-form-build-count* (1+ *ncl-long-form-build-count*))
+                    `(+ ,value (call-method ,(first primary)))))",
+        ),
+        (
+            "generic function",
+            "(defgeneric ncl-long-form-arguments-test (value) \
+               (:method-combination ncl-long-arguments-progn))",
+        ),
+        (
+            "method",
+            "(defmethod ncl-long-form-arguments-test ((value integer)) (* value 2))",
+        ),
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("long-form :ARGUMENTS {stage} failed: {error}"));
+    }
+    let result = runtime
+        .eval(
+            "(list (ncl-long-form-arguments-test 17) \
+                   (ncl-long-form-arguments-test 29) \
+                   *ncl-long-form-build-count*)",
+        )
+        .unwrap_or_else(|error| panic!("long-form :ARGUMENTS dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(result), "(51 87 1)");
+}
+
+#[test]
+fn long_form_method_cache_tracks_methods_added_after_first_call() {
+    // CLHS 7.6.1 and 7.6.2: DEFMETHOD adds a method to the generic function.
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval(
+            r#"
+            (progn
+              (define-method-combination ncl-long-cache-primary ()
+                ((primary () :required t))
+                `(call-method ,(first primary)))
+              (defgeneric ncl-long-cache-test (value)
+                (:method-combination ncl-long-cache-primary))
+              (defmethod ncl-long-cache-test ((value t)) :general))
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("long-form cache setup failed: {error}"));
+
+    let before = runtime
+        .eval("(ncl-long-cache-test 1)")
+        .unwrap_or_else(|error| panic!("initial long-form dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(before), ":GENERAL");
+
+    runtime
+        .eval("(defmethod ncl-long-cache-test ((value integer)) :specific)")
+        .unwrap_or_else(|error| panic!("adding the specific method failed: {error}"));
+    let after = runtime
+        .eval("(ncl-long-cache-test 1)")
+        .unwrap_or_else(|error| panic!("long-form redispatch failed: {error}"));
+    assert_eq!(runtime.format_result(after), ":SPECIFIC");
+}
+
+#[test]
+fn long_form_argument_lambda_list_maps_whole_optional_rest_and_key_values() {
+    // CLHS 7.6.6.3: :ARGUMENTS binds forms for the generic function's arguments.
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval(
+            r"
+            (progn
+              (define-method-combination ncl-long-argument-sections ()
+                ((primary () :required t))
+                (:arguments &whole whole value &optional optional
+                            &rest rest &key marker &aux ignored)
+                `(list ,whole ,value ,optional ,rest ,marker
+                       (call-method ,(first primary))))
+              (defgeneric ncl-long-argument-sections-test
+                  (value &optional optional &rest rest &key marker)
+                (:method-combination ncl-long-argument-sections))
+              (defmethod ncl-long-argument-sections-test
+                  ((value integer) &optional optional &rest rest &key marker)
+                :method))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("long-form argument definitions failed: {error}"));
+    let result = runtime
+        .eval("(ncl-long-argument-sections-test 5 7 :marker 9)")
+        .unwrap_or_else(|error| panic!("long-form argument dispatch failed: {error}"));
+    assert_eq!(
+        runtime.format_result(result),
+        "((5 7 :MARKER 9) 5 7 (:MARKER 9) 9 :METHOD)"
+    );
+}
+
+#[test]
+fn long_form_qualifier_groups_honor_order_and_generic_function_binding() {
+    // CLHS 7.6.6.3: group patterns classify methods, and :ORDER controls group order.
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval(
+            r#"
+            (progn
+              (define-method-combination ncl-long-order
+                  (&optional (order :most-specific-first))
+                ((primary () :order order :required t)
+                 (other (:other)))
+                (:generic-function generic-function)
+                (if (eq generic-function #'ncl-long-order-test)
+                    `(list ,@(mapcar (lambda (method)
+                                      `(call-method ,method))
+                                    primary))
+                    `(error "wrong generic function")))
+              (defgeneric ncl-long-order-test (value)
+                (:method-combination ncl-long-order :most-specific-last))
+              (defmethod ncl-long-order-test ((value integer)) :specific)
+              (defmethod ncl-long-order-test ((value t)) :general)
+              (defmethod ncl-long-order-test :other ((value integer)) :other))
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("long-form group definitions failed: {error}"));
+    let result = runtime
+        .eval("(ncl-long-order-test 5)")
+        .unwrap_or_else(|error| panic!("long-form group dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(result), "(:GENERAL :SPECIFIC)");
+}
+
+#[test]
+fn long_form_required_group_rejects_an_empty_group() {
+    // CLHS 7.6.6.3: :REQUIRED signals an error when its method group is empty.
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime
+        .eval(
+            r"
+            (progn
+              (define-method-combination ncl-long-required ()
+                ((primary () :required t)
+                 (other (:other)))
+                `(call-method ,(first primary)))
+              (defgeneric ncl-long-required-test (value)
+                (:method-combination ncl-long-required))
+              (defmethod ncl-long-required-test :other ((value t)) :other)
+              (eq (handler-case
+                      (progn (ncl-long-required-test :value) :not-signaled)
+                    (error () :caught))
+                  :caught))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("long-form required-group check failed: {error}"));
+    assert_eq!(result, Word::TRUE);
+}
+
+#[test]
+fn long_form_around_methods_use_make_method_and_call_next_method() {
+    // CLHS 7.6.6.3's long-form STANDARD example wraps the primary method with MAKE-METHOD.
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval(
+            r"
+            (progn
+              (define-method-combination ncl-long-around-example ()
+                ((around (:around))
+                 (primary () :required t))
+                (let ((form `(call-method ,(first primary))))
+                  (if around
+                      `(call-method ,(first around)
+                                    ((make-method ,form)))
+                      form)))
+              (defgeneric ncl-long-around-test (value)
+                (:method-combination ncl-long-around-example))
+              (defmethod ncl-long-around-test :around ((value integer))
+                (+ 100 (call-next-method)))
+              (defmethod ncl-long-around-test ((value integer))
+                (+ value 1)))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("long-form around definitions failed: {error}"));
+    let result = runtime
+        .eval("(ncl-long-around-test 17)")
+        .unwrap_or_else(|error| panic!("long-form around dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(result), "118");
+}
+
+#[test]
+fn errors_from_long_form_effective_methods_reach_the_caller() {
+    // CLHS 7.6.6.1: the effective method is invoked as the generic function's implementation.
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime
+        .eval(
+            r#"
+            (progn
+              (defparameter *ncl-long-form-method-ran* nil)
+              (define-method-combination ncl-long-error-example ()
+                ((primary () :required t))
+                `(error "long-form effective method failure"))
+              (defgeneric ncl-long-error-test (value)
+                (:method-combination ncl-long-error-example))
+              (defmethod ncl-long-error-test ((value t))
+                (setq *ncl-long-form-method-ran* t))
+              (and
+                (eq (handler-case
+                        (progn (ncl-long-error-test :value) :not-signaled)
+                      (error () :caught))
+                    :caught)
+                (not *ncl-long-form-method-ran*)))
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("long-form error propagation failed: {error}"));
+    assert_eq!(result, Word::TRUE);
+}
+
+#[test]
+fn long_form_custom_combination_with_builtin_print_name_uses_symbol_identity() {
+    // CLHS 7.6.6: method-combination names are symbols, including package identity.
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval("(make-package \"FOO\" :use nil)")
+        .unwrap_or_else(|error| panic!("creating FOO failed: {error}"));
+    runtime
+        .eval("(intern \"AND\" \"FOO\")")
+        .unwrap_or_else(|error| panic!("interning FOO::AND failed: {error}"));
+
+    let result = runtime
+        .eval(
+            r#"
+            (progn
+              (define-method-combination foo::and ()
+                ((primary () :required t))
+                `(call-method ,(first primary)))
+              (defgeneric foo-and-identity-test (value)
+                (:method-combination foo::and))
+              (defmethod foo-and-identity-test ((value integer)) :custom-and)
+              (unless (not (eq 'foo::and 'cl:and))
+                (error "FOO::AND is not distinct from COMMON-LISP:AND"))
+              (foo-and-identity-test 1))
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("package-local long-form dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(result), ":CUSTOM-AND");
+}
+
+#[test]
+fn unmatched_applicable_method_signals_a_catchable_invalid_method_error() {
+    // CLHS 7.6.6.3: unmatched applicable methods use INVALID-METHOD-ERROR.
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime
+        .eval(
+            r#"
+            (progn
+              (define-method-combination ncl-unmatched-method-error ()
+                ((known (:known)))
+                `(call-method ,(first known)))
+              (defgeneric ncl-unmatched-method-error-test (value)
+                (:method-combination ncl-unmatched-method-error))
+              (defmethod ncl-unmatched-method-error-test :unknown ((value t)) :method)
+              (handler-case
+                  (ncl-unmatched-method-error-test 1)
+                (error () :caught)))
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("unmatched-method dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(result), ":CAUGHT");
+}
+
+#[test]
+fn unmatched_method_calls_invalid_method_error() {
+    // CLHS 7.6.6.3: unmatched applicable methods call INVALID-METHOD-ERROR.
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime
+        .eval(
+            r#"
+            (progn
+              (defparameter *ncl-invalid-method-error-observed* nil)
+              (defun invalid-method-error (method format-control &rest arguments)
+                (setq *ncl-invalid-method-error-observed*
+                      (list :called
+                            (not (null method))
+                            (string= format-control
+                                     "Applicable method is not accepted by a method group")))
+                nil)
+              (define-method-combination ncl-invalid-method-context ()
+                ((known (:known)))
+                :combination-result)
+              (defgeneric ncl-invalid-method-context-test (value)
+                (:method-combination ncl-invalid-method-context))
+              (defmethod ncl-invalid-method-context-test :unknown ((value t)) :method)
+              (setq *ncl-invalid-method-error-observed* nil)
+              (ncl-invalid-method-context-test :value)
+              *ncl-invalid-method-error-observed*)
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("invalid-method combination dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(result), "(:CALLED T T)");
+}
+
+#[test]
+fn no_applicable_method_receives_generic_function_and_original_arguments() {
+    // CLHS NO-APPLICABLE-METHOD's default method signals an error.
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let default_result = runtime
+        .eval(
+            r"
+            (progn
+              (define-method-combination ncl-no-applicable-method-progn ()
+                ((methods *))
+                `(progn))
+              (defgeneric ncl-no-applicable-method-test (value marker)
+                (:method-combination ncl-no-applicable-method-progn))
+              (defmethod ncl-no-applicable-method-test ((value integer) marker) :method)
+              (list
+                (if (%clos-generic-function-registered-p 'cl:no-applicable-method)
+                    :registered
+                    :unregistered)
+                (handler-case
+                    (ncl-no-applicable-method-test :sentinel :second)
+                  (error () :default-error))))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("default no-applicable-method dispatch failed: {error}"));
+    assert_eq!(
+        runtime.format_result(default_result),
+        "(:REGISTERED :DEFAULT-ERROR)"
+    );
+
+    let result = runtime
+        .eval(
+            r#"
+            (progn
+              (defmethod cl:no-applicable-method
+                  ((generic-function t) &rest arguments)
+                (let ((symbol-status
+                        (multiple-value-list
+                          (find-symbol "NO-APPLICABLE-METHOD" "COMMON-LISP"))))
+                  (list :no-applicable
+                        (eq generic-function #'ncl-no-applicable-method-test)
+                        arguments
+                        (and (eq (first symbol-status) 'cl:no-applicable-method)
+                             (eq (second symbol-status) :external)))))
+              (ncl-no-applicable-method-test :sentinel :second))
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("user no-applicable-method dispatch failed: {error}"));
+    assert_eq!(
+        runtime.format_result(result),
+        "(:NO-APPLICABLE T (:SENTINEL :SECOND) T)"
+    );
+}
+
+#[test]
+fn standard_dispatch_calls_no_applicable_method_with_generic_function_and_arguments() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime
+        .eval(
+            r"
+            (progn
+              (defgeneric ncl-standard-no-applicable-test (value))
+              (defmethod ncl-standard-no-applicable-test ((value string)) :method)
+              (defmethod cl:no-applicable-method ((generic-function t) &rest arguments)
+                (list :no-applicable
+                      (eq generic-function #'ncl-standard-no-applicable-test)
+                      arguments))
+              (ncl-standard-no-applicable-test 1))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("standard no-applicable-method dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(result), "(:NO-APPLICABLE T (1))");
+}
+
+#[test]
+fn long_form_qualifier_predicates_run_in_method_precedence_order() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime
+        .eval(
+            r"
+            (progn
+              (defparameter *ncl-qualifier-predicate-order* nil)
+              (defun ncl-record-qualifier-predicate-order (qualifiers)
+                (push (first qualifiers) *ncl-qualifier-predicate-order*)
+                t)
+              (define-method-combination ncl-qualifier-predicate-order ()
+                ((methods ncl-record-qualifier-predicate-order))
+                `(list
+                   (reverse *ncl-qualifier-predicate-order*)
+                   ,@(mapcar (lambda (method) `(call-method ,method)) methods)))
+              (defgeneric ncl-qualifier-predicate-order-test (value)
+                (:method-combination ncl-qualifier-predicate-order))
+              (defmethod ncl-qualifier-predicate-order-test :specific ((value integer)) :specific)
+              (defmethod ncl-qualifier-predicate-order-test :general ((value t)) :general)
+              (ncl-qualifier-predicate-order-test 1))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("qualifier predicate dispatch failed: {error}"));
+    assert_eq!(
+        runtime.format_result(result),
+        "((:SPECIFIC :GENERAL) :SPECIFIC :GENERAL)"
+    );
+}
+
+#[test]
+fn long_form_rejects_equal_specializers_with_distinct_qualifiers_in_one_role() {
+    // CLHS DEFINE-METHOD-COMBINATION: an order-sensitive role cannot order tied methods.
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime
+        .eval(
+            r"
+            (progn
+              (define-method-combination ncl-same-role-order-sensitive ()
+                ((methods *))
+                `(list ,@(mapcar (lambda (method) `(call-method ,method)) methods)))
+              (defgeneric ncl-same-role-order-sensitive-test (value)
+                (:method-combination ncl-same-role-order-sensitive))
+              (defmethod ncl-same-role-order-sensitive-test :left ((value integer)) :left)
+              (defmethod ncl-same-role-order-sensitive-test :right ((value integer)) :right)
+              (handler-case
+                  (progn
+                    (ncl-same-role-order-sensitive-test 1)
+                    :no-error)
+                (error () :order-error)))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("ambiguous method order dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(result), ":ORDER-ERROR");
+}
+
+#[test]
+fn long_form_accepts_equal_specializers_in_distinct_roles() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime
+        .eval(
+            r"
+            (progn
+              (define-method-combination ncl-distinct-method-roles ()
+                ((left (:left))
+                 (right (:right)))
+                `(list
+                   ,@(mapcar (lambda (method) `(call-method ,method)) left)
+                   ,@(mapcar (lambda (method) `(call-method ,method)) right)))
+              (defgeneric ncl-distinct-method-roles-test (value)
+                (:method-combination ncl-distinct-method-roles))
+              (defmethod ncl-distinct-method-roles-test :left ((value integer)) :left)
+              (defmethod ncl-distinct-method-roles-test :right ((value integer)) :right)
+              (ncl-distinct-method-roles-test 1))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("distinct method roles dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(result), "(:LEFT :RIGHT)");
+}

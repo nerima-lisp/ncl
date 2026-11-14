@@ -4,6 +4,10 @@ use super::*;
 #[path = "../defgeneric_macro_tests.rs"]
 mod defgeneric_macro_tests;
 
+#[cfg(test)]
+#[path = "long_form_method_combination_tests.rs"]
+mod long_form_method_combination_tests;
+
 fn make_list<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
@@ -36,17 +40,33 @@ fn method_form<'ctx>(
     let value = scope.intern(runtime, "NCL", "VALUE")?;
     let integer = scope.intern(runtime, COMMON_LISP, "INTEGER")?;
     let optional = scope.intern(runtime, COMMON_LISP, "&OPTIONAL")?;
+    let rest = scope.intern(runtime, COMMON_LISP, "&REST")?;
+    let key = scope.intern(runtime, COMMON_LISP, "&KEY")?;
     let fallback = scope.intern(runtime, "NCL", "FALLBACK")?;
+    let extras = scope.intern(runtime, "NCL", "EXTRAS")?;
+    let keyed = scope.intern(runtime, "NCL", "KEYED")?;
     let value_word = scope.get(value).as_word();
     let integer_word = scope.get(integer).as_word();
     let specializer = make_list(scope, runtime, &[value_word, integer_word])?;
     let specializer_word = scope.get(specializer).as_word();
     let optional_word = scope.get(optional).as_word();
+    let rest_word = scope.get(rest).as_word();
+    let key_word = scope.get(key).as_word();
     let fallback_word = scope.get(fallback).as_word();
+    let extras_word = scope.get(extras).as_word();
+    let keyed_word = scope.get(keyed).as_word();
     let lambda_list = make_list(
         scope,
         runtime,
-        &[specializer_word, optional_word, fallback_word],
+        &[
+            specializer_word,
+            optional_word,
+            fallback_word,
+            rest_word,
+            extras_word,
+            key_word,
+            keyed_word,
+        ],
     )?;
     let defmethod_word = scope.get(defmethod).as_word();
     let name_word = scope.get(name).as_word();
@@ -72,7 +92,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
 }
 
 #[test]
-fn implicit_generic_expansion_keeps_optional_arguments_in_its_lambda_list()
+fn implicit_generic_expansion_records_specialized_rest_and_key_lambda_list()
 -> Result<(), ObjectError> {
     let (runtime, mut context) = setup()?;
     let mut scope = Scope::new(&mut context);
@@ -90,7 +110,12 @@ fn implicit_generic_expansion_keeps_optional_arguments_in_its_lambda_list()
         "%CLOS-GENERIC-FUNCTION-REGISTERED-P"
     );
     assert_eq!(generic_init[2], Word::NIL);
-    let ensure_generic = list_words(&mut scope, generic_init[3])?;
+    let initialization = list_words(&mut scope, generic_init[3])?;
+    assert_eq!(
+        symbol_name_string(scope.context(), initialization[0])?,
+        "PROGN"
+    );
+    let ensure_generic = list_words(&mut scope, initialization[1])?;
     let new_generic = list_words(&mut scope, ensure_generic[3])?;
     let define_generic = list_words(&mut scope, new_generic[2])?;
     let quoted_lambda_list = list_words(&mut scope, define_generic[2])?;
@@ -99,7 +124,46 @@ fn implicit_generic_expansion_keeps_optional_arguments_in_its_lambda_list()
         .iter()
         .map(|word| symbol_name_string(scope.context(), *word))
         .collect::<Result<Vec<_>, _>>()?;
-    assert_eq!(lambda_names, ["VALUE", "&OPTIONAL", "FALLBACK"]);
+    assert_eq!(
+        lambda_names,
+        [
+            "VALUE",
+            "&OPTIONAL",
+            "FALLBACK",
+            "&REST",
+            "EXTRAS",
+            "&KEY",
+            "KEYED"
+        ]
+    );
+    let stored_lambda_list = list_words(&mut scope, initialization[2])?;
+    assert_eq!(
+        symbol_name_string(scope.context(), stored_lambda_list[0])?,
+        "SETF"
+    );
+    let lambda_list_place = list_words(&mut scope, stored_lambda_list[1])?;
+    assert_eq!(
+        symbol_name_string(scope.context(), lambda_list_place[0])?,
+        "GET"
+    );
+    let property_key = list_words(&mut scope, lambda_list_place[2])?;
+    assert_eq!(
+        symbol_name_string(scope.context(), property_key[0])?,
+        "QUOTE"
+    );
+    assert_eq!(
+        symbol_name_string(scope.context(), property_key[1])?,
+        GENERIC_FUNCTION_LAMBDA_LIST_KEY_NAME
+    );
+    let stored_quoted_lambda_list = list_words(&mut scope, stored_lambda_list[2])?;
+    assert_eq!(
+        symbol_name_string(scope.context(), stored_quoted_lambda_list[0])?,
+        "QUOTE"
+    );
+    assert_eq!(
+        list_words(&mut scope, stored_quoted_lambda_list[1])?,
+        lambda_list
+    );
     Ok(())
 }
 
@@ -161,6 +225,65 @@ fn defmethod_macro_preserves_non_symbol_and_multiple_qualifiers() -> Result<(), 
 }
 
 #[test]
+fn defmethod_macro_expands_unspecialized_parameters_with_the_t_specializer()
+-> Result<(), ObjectError> {
+    let (runtime, mut context) = setup()?;
+    let mut scope = Scope::new(&mut context);
+    let defmethod = scope.intern(&runtime, COMMON_LISP, "DEFMETHOD")?;
+    let next_method_p = scope.intern(&runtime, COMMON_LISP, "NEXT-METHOD-P")?;
+    let name = scope.intern(&runtime, "NCL", "UNSPECIALIZED-METHOD")?;
+    let value = scope.intern(&runtime, "NCL", "VALUE")?;
+    let value_word = scope.get(value).as_word();
+    let defmethod_word = scope.get(defmethod).as_word();
+    let next_method_p_word = scope.get(next_method_p).as_word();
+    let name_word = scope.get(name).as_word();
+    let lambda_list = make_list(&mut scope, &runtime, &[value_word])?;
+    let body = make_list(&mut scope, &runtime, &[next_method_p_word])?;
+    let lambda_list_word = scope.get(lambda_list).as_word();
+    let body_word = scope.get(body).as_word();
+    let form = make_list(
+        &mut scope,
+        &runtime,
+        &[defmethod_word, name_word, lambda_list_word, body_word],
+    )?;
+    let mut form_word = scope.get(form).as_word();
+    let _form_root = ncl_object::push_heap_root(&runtime, &mut form_word);
+    drop(scope);
+
+    let input = [form_word];
+    let args = BuiltinArgs::new(&input);
+    let mut values = MultipleValues::new();
+    let mut expansion_word = defmethod_macro_builtin(&mut context, &runtime, &args, &mut values)?;
+    let _expansion_root = ncl_object::push_heap_root(&runtime, &mut expansion_word);
+    let mut scope = Scope::new(&mut context);
+    let expansion = list_words(&mut scope, expansion_word)?;
+    let method_definition = list_words(&mut scope, expansion[3])?;
+    let method_lambda_list = list_words(&mut scope, method_definition[2])?;
+    assert_eq!(method_lambda_list.len(), 3);
+    assert_eq!(method_lambda_list[2], value_word);
+
+    let registration = list_words(&mut scope, expansion[4])?;
+    let definition_form = list_words(&mut scope, registration[2])?;
+    let definition = list_words(&mut scope, definition_form[1])?;
+    let dispatch_specializers = list_words(&mut scope, definition[3])?;
+    let value_specializer = list_words(&mut scope, dispatch_specializers[0])?;
+    assert_eq!(value_specializer[0], value_word);
+    assert_eq!(
+        symbol_name_string(scope.context(), value_specializer[1])?,
+        "T"
+    );
+
+    let method_body = list_words(&mut scope, method_definition[3])?;
+    let next_method_p_call = list_words(&mut scope, method_body[1])?;
+    assert_eq!(
+        symbol_name_string(scope.context(), next_method_p_call[0])?,
+        "%CLOS-NEXT-METHOD-P"
+    );
+    assert_eq!(next_method_p_call.len(), 2);
+    Ok(())
+}
+
+#[test]
 fn method_body_rewriting_preserves_quoted_forms_and_local_functions() -> Result<(), ObjectError> {
     let (runtime, mut context) = setup()?;
     let mut scope = Scope::new(&mut context);
@@ -169,6 +292,7 @@ fn method_body_rewriting_preserves_quoted_forms_and_local_functions() -> Result<
     let quote = scope.intern(&runtime, COMMON_LISP, "QUOTE")?;
     let lambda = scope.intern(&runtime, COMMON_LISP, "LAMBDA")?;
     let defun = scope.intern(&runtime, COMMON_LISP, "DEFUN")?;
+    let list = scope.intern(&runtime, COMMON_LISP, "LIST")?;
     let value = scope.intern(&runtime, "NCL", "VALUE")?;
     let local_helper = scope.intern(&runtime, "NCL", "LOCAL-HELPER")?;
     let next_methods = scope.intern(&runtime, "NCL", "NEXT-METHODS")?;
@@ -180,6 +304,7 @@ fn method_body_rewriting_preserves_quoted_forms_and_local_functions() -> Result<
     let quote_word = scope.get(quote).as_word();
     let lambda_word = scope.get(lambda).as_word();
     let defun_word = scope.get(defun).as_word();
+    let list_word = scope.get(list).as_word();
     let value_word = scope.get(value).as_word();
     let local_helper_word = scope.get(local_helper).as_word();
 
@@ -212,6 +337,16 @@ fn method_body_rewriting_preserves_quoted_forms_and_local_functions() -> Result<
     )?;
     let defun_form_word = scope.get(defun_form).as_word();
     let call_with_argument_word = scope.get(call_with_argument).as_word();
+    let nested_rewrite = make_list(
+        &mut scope,
+        &runtime,
+        &[
+            list_word,
+            next_method_p_form_word,
+            call_without_arguments_word,
+        ],
+    )?;
+    let nested_rewrite_word = scope.get(nested_rewrite).as_word();
     let source_forms = make_list(
         &mut scope,
         &runtime,
@@ -219,6 +354,7 @@ fn method_body_rewriting_preserves_quoted_forms_and_local_functions() -> Result<
             call_without_arguments_word,
             call_with_argument_word,
             next_method_p_form_word,
+            nested_rewrite_word,
             quoted_form_word,
             lambda_form_word,
             defun_form_word,
@@ -282,10 +418,27 @@ fn assert_rewritten_method_body(
         "%CLOS-NEXT-METHOD-P"
     );
     assert_eq!(next_method_p_call[1], next_methods);
-    assert_eq!(forms[4], preserved_forms[0]);
-    assert_eq!(forms[5], preserved_forms[1]);
-    assert_eq!(forms[6], preserved_forms[2]);
-    assert_eq!(forms[7], Word::fixnum(19));
+    let nested_rewrite = list_words(scope, forms[4])?;
+    assert_eq!(
+        symbol_name_string(scope.context(), nested_rewrite[0])?,
+        "LIST"
+    );
+    let nested_next_method_p = list_words(scope, nested_rewrite[1])?;
+    assert_eq!(
+        symbol_name_string(scope.context(), nested_next_method_p[0])?,
+        "%CLOS-NEXT-METHOD-P"
+    );
+    let nested_call_next = list_words(scope, nested_rewrite[2])?;
+    assert_eq!(
+        symbol_name_string(scope.context(), nested_call_next[0])?,
+        "%CLOS-CALL-NEXT-METHOD"
+    );
+    assert_eq!(nested_call_next[1], next_methods);
+    assert_eq!(nested_call_next[2], current_arguments);
+    assert_eq!(forms[5], preserved_forms[0]);
+    assert_eq!(forms[6], preserved_forms[1]);
+    assert_eq!(forms[7], preserved_forms[2]);
+    assert_eq!(forms[8], Word::fixnum(19));
     Ok(())
 }
 
@@ -323,158 +476,6 @@ fn initialization_method_expansion_installs_the_base_generic() -> Result<(), Obj
         "%CLOS-ENSURE-INITIALIZATION-BASE"
     );
     Ok(())
-}
-
-fn assert_long_form_method_combination_expansion(
-    runtime: &Runtime,
-    context: &mut ThreadContext,
-    expansion_word: Word,
-    lambda_list_word: Word,
-) -> Result<(), ObjectError> {
-    let mut scope = Scope::new(context);
-    let expansion = list_words(&mut scope, expansion_word)?;
-    assert_eq!(symbol_name_string(scope.context(), expansion[0])?, "PROGN");
-    assert_eq!(expansion.len(), 5);
-
-    let helper = list_words(&mut scope, expansion[1])?;
-    assert_eq!(symbol_name_string(scope.context(), helper[0])?, "DEFUN");
-    assert!(
-        symbol_name_string(scope.context(), helper[1])?.starts_with("%CLOS-METHOD-COMBINATION-")
-    );
-    let helper_arguments = list_words(&mut scope, helper[2])?;
-    assert_eq!(
-        symbol_name_string(scope.context(), helper_arguments[0])?,
-        "GROUPS"
-    );
-    assert_eq!(
-        symbol_name_string(scope.context(), helper_arguments[1])?,
-        "OPTIONS"
-    );
-    let helper_body = list_words(&mut scope, helper[3])?;
-    assert_eq!(symbol_name_string(scope.context(), helper_body[0])?, "LET");
-    let bindings = list_words(&mut scope, helper_body[1])?;
-    assert_eq!(bindings.len(), 2);
-    let positive_binding = list_words(&mut scope, bindings[0])?;
-    let positive_methods = scope.intern(runtime, "NCL", "POSITIVE-METHODS")?;
-    assert_eq!(positive_binding[0], scope.get(positive_methods).as_word());
-    let positive_nth = list_words(&mut scope, positive_binding[1])?;
-    assert_eq!(symbol_name_string(scope.context(), positive_nth[0])?, "NTH");
-    assert_eq!(positive_nth[1], Word::fixnum(0));
-    assert_eq!(
-        symbol_name_string(scope.context(), positive_nth[2])?,
-        "GROUPS"
-    );
-    let zero_binding = list_words(&mut scope, bindings[1])?;
-    let zero_methods = scope.intern(runtime, "NCL", "ZERO-METHODS")?;
-    assert_eq!(zero_binding[0], scope.get(zero_methods).as_word());
-    let zero_nth = list_words(&mut scope, zero_binding[1])?;
-    assert_eq!(symbol_name_string(scope.context(), zero_nth[0])?, "NTH");
-    assert_eq!(zero_nth[1], Word::fixnum(1));
-    assert_eq!(symbol_name_string(scope.context(), zero_nth[2])?, "GROUPS");
-
-    let body = list_words(&mut scope, helper_body[2])?;
-    assert_eq!(symbol_name_string(scope.context(), body[0])?, "APPLY");
-    let function_form = list_words(&mut scope, body[1])?;
-    assert_eq!(
-        symbol_name_string(scope.context(), function_form[0])?,
-        "FUNCTION"
-    );
-    let lambda_form = list_words(&mut scope, function_form[1])?;
-    assert_eq!(
-        symbol_name_string(scope.context(), lambda_form[0])?,
-        "LAMBDA"
-    );
-    assert_eq!(lambda_form[1], lambda_list_word);
-    assert_eq!(lambda_form[2], Word::fixnum(23));
-    assert_eq!(lambda_form[3], Word::fixnum(29));
-    assert_eq!(symbol_name_string(scope.context(), body[2])?, "OPTIONS");
-
-    let stored_definition = list_words(&mut scope, expansion[2])?;
-    assert_eq!(
-        symbol_name_string(scope.context(), stored_definition[0])?,
-        "SETF"
-    );
-    let stored_function = list_words(&mut scope, expansion[3])?;
-    assert_eq!(
-        symbol_name_string(scope.context(), stored_function[0])?,
-        "SETF"
-    );
-    let result_name = list_words(&mut scope, expansion[4])?;
-    assert_eq!(
-        symbol_name_string(scope.context(), result_name[0])?,
-        "QUOTE"
-    );
-    assert_eq!(
-        symbol_name_string(scope.context(), result_name[1])?,
-        "WEIGHTED-PROBE"
-    );
-    Ok(())
-}
-
-#[test]
-fn long_form_method_combination_expansion_stores_definition_and_builder() -> Result<(), ObjectError>
-{
-    // CLHS 7.6.6.3: each group variable receives the applicable methods matching its specifier.
-    let (runtime, mut context) = setup()?;
-    let mut scope = Scope::new(&mut context);
-    let define = scope.intern(&runtime, COMMON_LISP, "DEFINE-METHOD-COMBINATION")?;
-    let name = scope.intern(&runtime, "NCL", "WEIGHTED-PROBE")?;
-    let positive_group = scope.intern(&runtime, "NCL", "POSITIVE-METHODS")?;
-    let zero_group = scope.intern(&runtime, "NCL", "ZERO-METHODS")?;
-    let qualifier = scope.intern(&runtime, "KEYWORD", "POSITIVE")?;
-    let zero_qualifier = scope.intern(&runtime, "KEYWORD", "ZERO")?;
-    let argument = scope.intern(&runtime, "NCL", "ARGUMENT")?;
-    let define_word = scope.get(define).as_word();
-    let name_word = scope.get(name).as_word();
-    let positive_group_word = scope.get(positive_group).as_word();
-    let zero_group_word = scope.get(zero_group).as_word();
-    let qualifier_word = scope.get(qualifier).as_word();
-    let zero_qualifier_word = scope.get(zero_qualifier).as_word();
-    let positive_pattern = make_list(&mut scope, &runtime, &[qualifier_word])?;
-    let positive_pattern_word = scope.get(positive_pattern).as_word();
-    let positive_spec = make_list(
-        &mut scope,
-        &runtime,
-        &[positive_group_word, positive_pattern_word],
-    )?;
-    let positive_spec_word = scope.get(positive_spec).as_word();
-    let zero_pattern = make_list(&mut scope, &runtime, &[zero_qualifier_word])?;
-    let zero_pattern_word = scope.get(zero_pattern).as_word();
-    let zero_spec = make_list(&mut scope, &runtime, &[zero_group_word, zero_pattern_word])?;
-    let zero_spec_word = scope.get(zero_spec).as_word();
-    let group_specs = make_list(&mut scope, &runtime, &[positive_spec_word, zero_spec_word])?;
-    let group_definitions_word = scope.get(group_specs).as_word();
-    let argument_word = scope.get(argument).as_word();
-    let lambda_list = make_list(&mut scope, &runtime, &[argument_word])?;
-    let lambda_list_word = scope.get(lambda_list).as_word();
-    let form = make_list(
-        &mut scope,
-        &runtime,
-        &[
-            define_word,
-            name_word,
-            lambda_list_word,
-            group_definitions_word,
-            Word::fixnum(23),
-            Word::fixnum(29),
-        ],
-    )?;
-    let mut form_word = scope.get(form).as_word();
-    let _form_root = ncl_object::push_heap_root(&runtime, &mut form_word);
-    drop(scope);
-
-    let input = [form_word];
-    let args = BuiltinArgs::new(&input);
-    let mut values = MultipleValues::new();
-    let mut expansion_word =
-        define_method_combination_macro_builtin(&mut context, &runtime, &args, &mut values)?;
-    let _expansion_root = ncl_object::push_heap_root(&runtime, &mut expansion_word);
-    assert_long_form_method_combination_expansion(
-        &runtime,
-        &mut context,
-        expansion_word,
-        lambda_list_word,
-    )
 }
 
 #[test]
@@ -530,7 +531,7 @@ fn defgeneric_macroexpansion_records_most_specific_last() -> Result<(), ObjectEr
 }
 
 #[test]
-fn defgeneric_macroexpansion_rejects_explicit_most_specific_first() -> Result<(), ObjectError> {
+fn defgeneric_macroexpansion_accepts_explicit_most_specific_first() -> Result<(), ObjectError> {
     let (runtime, mut context) = setup()?;
     let mut scope = Scope::new(&mut context);
     let defgeneric = scope.intern(&runtime, COMMON_LISP, "DEFGENERIC")?;
@@ -565,20 +566,15 @@ fn defgeneric_macroexpansion_rejects_explicit_most_specific_first() -> Result<()
     let _expansion_root = ncl_object::push_heap_root(&runtime, &mut expansion_word);
     let mut scope = Scope::new(&mut context);
     let expansion = list_words(&mut scope, expansion_word)?;
-    assert_eq!(expansion.len(), 2);
+    assert_eq!(symbol_name_string(scope.context(), expansion[0])?, "PROGN");
+    let set_combination = list_words(&mut scope, expansion[2])?;
+    let quoted_descriptor = list_words(&mut scope, set_combination[2])?;
+    let descriptor = list_words(&mut scope, quoted_descriptor[1])?;
+    assert_eq!(symbol_name_string(scope.context(), descriptor[0])?, "AND");
     assert_eq!(
-        symbol_name_string(scope.context(), expansion[0])?,
-        "%CLOS-DEFGENERIC-ERROR"
+        symbol_name_string(scope.context(), descriptor[1])?,
+        "MOST-SPECIFIC-FIRST"
     );
-    let quoted_name = list_words(&mut scope, expansion[1])?;
-    assert_eq!(quoted_name.len(), 2);
-    assert_eq!(
-        symbol_name_string(scope.context(), quoted_name[0])?,
-        "QUOTE"
-    );
-    assert_eq!(
-        symbol_name_string(scope.context(), quoted_name[1])?,
-        "ORDERED-GENERIC"
-    );
+    assert_eq!(descriptor[2], Word::NIL);
     Ok(())
 }

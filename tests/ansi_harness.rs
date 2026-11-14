@@ -8,10 +8,11 @@ use std::process::Command;
 
 // CLHS 7.6.6.3: a predicate selects which applicable methods enter its method group.
 #[test]
-fn ansi_harness_fixture_loads_and_dispatches_custom_method_combination() {
+fn ansi_harness_fixture_loads_and_reaches_begin() {
     let fixture_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ansi_harness");
     let source = r#"
         (progn
+          (load "random-aux.lsp")
           (load "gclload1.lsp")
           (load "gclload2.lsp")
           (format t "BEGIN ansi-harness-smoke~%")

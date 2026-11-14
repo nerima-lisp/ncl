@@ -20,6 +20,7 @@ fn loop_clause_expansion_survives_gc_stress_and_strict_forwarding() -> Result<()
     let final_form = list(&mut ctx, &runtime, &[z])?;
     let ast = r#loop::LoopAst {
         name: Some(named),
+        simple_body: None,
         clauses: vec![
             r#loop::LoopClause::With {
                 variable: x,
@@ -385,6 +386,7 @@ fn loop_conditional_clause_expansion_survives_gc_stress_and_strict_forwarding()
     let oddp_call = list(&mut ctx, &runtime, &[oddp, i])?;
     let ast = r#loop::LoopAst {
         name: None,
+        simple_body: None,
         clauses: vec![
             r#loop::LoopClause::For(r#loop::ForClause {
                 variable: i,

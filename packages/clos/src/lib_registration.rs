@@ -12,19 +12,10 @@ struct DirectBuiltin {
     callback: ncl_object::RustBuiltin,
 }
 
-const MACRO_FORM: ncl_object::Parameter = ncl_object::Parameter {
-    name: BuiltinName::new("FORM"),
-    ty: ncl_object::ParameterType::Any,
-};
-const MACRO_ENV: ncl_object::Parameter = ncl_object::Parameter {
-    name: BuiltinName::new("ENV"),
-    ty: ncl_object::ParameterType::Any,
-};
 const STRUCTURE_REST: ncl_object::Parameter = ncl_object::Parameter {
     name: BuiltinName::new("SLOT"),
     ty: ncl_object::ParameterType::Any,
 };
-
 fn direct_registration(
     package: BuiltinPackage,
     name: &'static str,
@@ -217,18 +208,9 @@ fn builtin_manifest() -> Vec<Registration> {
             });
         }
     }
-    let macro_builtin = Builtin {
-        lambda_list: LambdaList::with_rest(&[MACRO_FORM], MACRO_ENV),
-        convention: ncl_object::BuiltinConvention::Adapted,
-    };
-    let macro_registration = |name, callback| Registration {
-        identifier: BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
-        implementation: BuiltinImplementation::adapted(macro_builtin, callback, |args| {
-            Ok((0..args.len())
-                .filter_map(|index| args.get(index))
-                .collect())
-        }),
-    };
+    registrations.extend(lib_method_combination_eval::registrations());
+    registrations.extend(generic_method_registrations());
+    registrations.extend(macro_registrations());
     registrations.push(Registration {
         identifier: BuiltinIdentifier::new(
             BuiltinPackage::CommonLisp,
@@ -243,13 +225,6 @@ fn builtin_manifest() -> Vec<Registration> {
             |args| Ok(args.as_slice().to_vec()),
         ),
     });
-    registrations.push(macro_registration("DEFCLASS", defclass_macro_builtin));
-    registrations.push(macro_registration("DEFGENERIC", defgeneric_macro_builtin));
-    registrations.push(macro_registration(
-        "DEFINE-METHOD-COMBINATION",
-        define_method_combination_macro_builtin,
-    ));
-    registrations.push(macro_registration("DEFMETHOD", defmethod_macro_builtin));
     registrations.push(Registration {
         identifier: BuiltinIdentifier::new(
             BuiltinPackage::CommonLisp,
@@ -268,7 +243,6 @@ fn builtin_manifest() -> Vec<Registration> {
             },
         ),
     });
-    registrations.push(macro_registration("DEFSTRUCT", defstruct_macro_builtin));
     registrations
 }
 
@@ -485,7 +459,7 @@ fn install_typed_class(
 pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     let mut ctx = ThreadContext::new();
     ctx.register(runtime)?;
-    runtime.ensure_package(&mut ctx, NCL_MOP)?;
+    register_method_combination_packages(&mut ctx, runtime)?;
     register_classes(&mut ctx, runtime)?;
     ncl_conditions::wire_condition_root_to_t(&mut ctx, runtime)?;
     for registration in builtin_manifest() {
@@ -495,5 +469,6 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             registration.implementation,
         )?;
     }
+    initialize_no_applicable_method_generic_function(&mut ctx, runtime)?;
     Ok(())
 }

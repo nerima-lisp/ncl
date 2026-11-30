@@ -12,10 +12,11 @@ build on FR-O03. FR-M09 covers native stack inspection in perf and LLDB.
 
 `ncl dap` serves one local launch session over stdin and stdout. Each frame is
 an ASCII `Content-Length: <bytes>` header, `\r\n\r\n`, and a UTF-8 JSON message.
-`<bytes>` is the decimal body length in bytes. Use DAP request, response, and event
-envelopes with an increasing `seq` in each direction and `request_seq` on every
-response. The adapter sends its own logs to stderr and reports debuggee stdout
-and stderr as DAP `output` events with their corresponding categories.
+<bytes> is the decimal body length in bytes. Use DAP request, response, and
+event envelopes. Each sender starts its own `seq` at 1 and increments it by
+1 for every message. Every response carries the corresponding `request_seq`.
+The adapter sends its logs to stderr and reports debuggee stdout and stderr
+as DAP `output` events with their corresponding categories.
 [DAP base protocol](https://microsoft.github.io/debug-adapter-protocol/overview#base-protocol),
 [DAP message schema](https://github.com/microsoft/debug-adapter-protocol/blob/main/debugAdapterProtocol.json).
 
@@ -47,10 +48,16 @@ with the cause, followed by `terminated`. After a successfully launched
 child exits on its own, drain its output, send `exited` with its exit code,
 and send `terminated`.
 
-On `disconnect`, terminate and reap the child. If `launch` is pending, send
-its unsuccessful response with `message: "cancelled"` before acknowledging
-`disconnect`. Send `terminated` once when ending the session. On client EOF,
-terminate and reap the child, release session state, and close the transport.
+On `disconnect` or client EOF, terminate the launched debuggee and all of
+its descendants, reap the adapter's child processes, and confirm that no
+descendant is still running before the adapter exits. The cleanup mechanism
+must retain control of all descendants after the debuggee exits or a
+descendant changes its process group. A process group alone suffices only
+if launch prevents descendants from leaving it. If `disconnect` arrives
+while `launch` is pending, send the unsuccessful `launch` response with
+`message: "cancelled"` before acknowledging `disconnect`. Send `terminated`
+once if the client can still receive messages. Release session state and
+close the transport.
 [DAP launch sequencing](https://microsoft.github.io/debug-adapter-protocol/overview#launch-sequencing),
 [DAP session end](https://microsoft.github.io/debug-adapter-protocol/overview#debug-session-end).
 
@@ -61,8 +68,10 @@ recorded for a file and the session's `sourceRoot`. The runtime supplies
 compiled source bytes or their digest for each file identity. Verify the
 current source file at that path against this identity before publishing a
 client location. Use the compiled snapshot or matching file bytes to convert
-compiler byte offsets to UTF-16 columns. Without matching bytes or a compiled
-identity, report the source location as unavailable. Honor `linesStartAt1`
+compiler byte offsets to UTF-16 columns. A path with mismatched bytes cannot
+be reported as a source location, even when the adapter has a compiled
+snapshot. Without matching bytes or a compiled identity, report the source
+location as unavailable. Honor `linesStartAt1`
 and `columnsStartAt1` in both directions. Both default to true. Use
 client-native paths by default and percent-encoded local file URIs when
 `pathFormat` is `uri`.
@@ -90,9 +99,11 @@ A source that never loads leaves its entries pending until replacement or
 session end. Send a `breakpoint` event with `reason: "changed"` and the same
 ID if verification or the resolved position changes. Associate each location
 with the code ID and offset so redefinition cannot retarget a breakpoint in a
-live older frame. Retain bindings for matching live code until retirement, and
-drop them before the underlying addresses can be reused. A breakpoint hit
-sends `stopped` with `reason: "breakpoint"` and `hitBreakpointIds`.
+live older frame. Retain bindings for matching live code until retirement.
+Remove a retired range from breakpoint resolution and drop its bindings
+before reusing its addresses. If the last live binding is removed, report
+the breakpoint as unverified. A breakpoint hit sends `stopped` with
+`reason: "breakpoint"` and `hitBreakpointIds`.
 [DAP breakpoint configuration](https://microsoft.github.io/debug-adapter-protocol/overview#configuring-breakpoint-and-exception-behavior).
 
 ### Stepping and frame locations
@@ -119,18 +130,18 @@ Stage matching source and binding maps with relocated code before publishing
 its callable entry. Keep code and maps available until live frames and
 metadata readers quiesce. Retire maps and breakpoint bindings before reuse
 of the address. Expose L3-13 FASL records after normal validation and
-publication. These interfaces follow C-2b `docs/src/design/debug-info.md`
-at `34f2a90d`, "Function and source identity" (26–59), "Call frame
-information" (76–82), and "JIT registration and retirement" (128–153,
-168–175). [FASL debug records](fasl.md#debug-and-top-level-records).
+publication. See [function and source identity](debug-info.md#function-and-source-identity),
+[call frame information](debug-info.md#call-frame-information),
+[JIT registration and retirement](debug-info.md#jit-registration-and-retirement),
+and the [FASL debug records](fasl.md#debug-and-top-level-records).
 
 For source-debug builds, tier-0 must preserve debuggable call boundaries,
 stoppable source locations, and argument and local binding locations.
 Keep these functions in tier-0 for the session. Runtime metadata identifies
-the in-scope bindings at each stop and their recoverable locations. C-2b
-`docs/src/design/debug-info.md` lines 181–189 limits optimized-frame recovery.
-An optimized or foreign frame can have a display name and location even when
-its bindings are unavailable.
+the in-scope bindings at each stop and their recoverable locations. See
+[optimized frames](debug-info.md#optimized-frames) for native frame
+metadata. An optimized or foreign frame can have a display name and
+location even when its bindings are unavailable.
 
 `next` goes to the next executed source line in the same activation or in a
 caller after that activation returns. `stepIn` enters the first debuggable
@@ -245,9 +256,33 @@ framed DAP messages to it. Use this fixture with one-based lines and columns.
    an unsuccessful `launch` response with `message: "cancelled"`, the
    successful `disconnect` response, and one `terminated` event, in that
    order. Assert that the child has exited and emitted no program output.
-7. Launch a script that writes `running` on its own line, flushes stdout,
-   and enters an infinite loop. After receiving the output, use the child
-   thread ID in `stackTrace`. Require `success: false` and message
-   `notStopped`. Record the direct child PID from the local process table,
-   close the client's write end of the protocol connection, and require
-   both adapter and child to exit.
+7. Launch a fixture in which the debuggee starts a child that starts another
+   child. Keep all three processes alive. Have the grandchild attempt to
+   leave the process group. Record its new group or confirm the launch
+   policy prevented the departure. Report `running` on stdout after the
+   descendants signal readiness. Use the managed thread ID in `stackTrace`
+   and require `success: false` with `message: "notStopped"`. Record the
+   debuggee and both descendants from the local process table and assert
+   they are alive before cleanup. In one run, send `disconnect`. In a second
+   run, close the client's write end of the protocol connection. Require the
+   adapter and all three recorded processes to exit. In the `disconnect`
+   run also require the successful response and one `terminated` event.
+   Repeat cleanup with the original debuggee already exited and both
+   descendants still alive. Require the adapter and descendants to exit.
+8. Launch a copy of the source fixture and stop at a verified breakpoint.
+   Replace the actual file at the mapped path with different bytes while
+   the debuggee is stopped. With `sourceModified` false, set a breakpoint
+   for that source and require `verified: false` with `reason: "failed"`
+   for the digest mismatch. Require `stackTrace` for the affected frame to
+   omit `source` and return zero for both `line` and `column`.
+9. Use two files with matching on-disk source and distinct locations for
+   two definitions of the same Lisp function. While an invocation of the
+   first definition is still on the stack, load the second definition and
+   stop inside it on a nested call. Require `stackTrace` to show each
+   activation at its own source location. Match the frame PCs and code
+   IDs to the runtime trace and confirm the older frame retains its
+   original ID. Resume until the older frame returns, drop the remaining
+   references to the old body, and trigger code collection. Observe
+   retirement in the runtime trace. Require a `breakpoint` change event
+   marking the old location unverified and require a new breakpoint request
+   for that location to remain unverified.

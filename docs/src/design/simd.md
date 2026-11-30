@@ -11,15 +11,17 @@ The source links here use SBCL 2.6.10 as design evidence.
 
 ### Lisp API
 
-Loading the `SB-SIMD` contrib provides the same public packages, exported
-symbol identities, types, functions, macros, and `SETF` forms as the
-reference on each target. The common package is `SB-SIMD`. The x86-64
-packages include `SB-SIMD-X86-64` and `SB-SIMD-AVX2`. AArch64 provides
-`SB-SIMD-ARM64` and `SB-SIMD-NEON`. Each architecture keeps its upstream
-package names and re-exports. Follow the
-[extension registration and ownership contract](extension-api.md) for
-registration. FR-M04 governs target coverage. Advertise NCL as `:ncl`
-(D-15).
+Loading the `SB-SIMD` contrib supplies the reference's public packages
+and exports on each native target. Preserve each symbol's home package
+and re-export identity. Match type bindings, function and macro
+signatures, `SETF` places and writes, and constant bindings and values.
+For example, `SB-SIMD:MOST-POSITIVE-F32` is the largest finite single float
+and `SB-SIMD:+U64-TRUE+` has all 64 bits set. The x86-64 packages include
+`SB-SIMD-X86-64` and `SB-SIMD-AVX2`. AArch64 provides `SB-SIMD-ARM64` and
+`SB-SIMD-NEON`. Follow the [extension registration contract](extension-api.md)
+for ownership and registration. FR-M04 governs target coverage.
+Advertise NCL as `:ncl` (D-15).
+
 [Common package and dispatch export](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/contrib/sb-simd/code/packages.lisp#L270-L326).
 [x86-64 AVX2 package](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/contrib/sb-simd/code/packages.lisp#L1759-L1768).
 [ARM64 and NEON packages](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/contrib/sb-simd/code/packages.lisp#L2646-L2671).
@@ -55,15 +57,21 @@ the requested element of a specialized array. For `X.Y-AREF`, all
 subscripts must be valid and the full pack must fit on the last axis.
 `X.Y-ROW-MAJOR-AREF` checks the full span against total array size and can
 cross a row boundary. Resolve displacement before accessing storage.
-Check index arithmetic and bounds before any lane is touched. A rejected
-store leaves the destination unchanged. Ordinary array access supports
-unaligned starts. The reference's non-temporal and system-area-pointer
-(SAP) forms keep their own availability, alignment, and memory contracts.
-For SAP access, the caller keeps the foreign range live. Mirror the checked
-scalar SAP access boundary for packs (`packages/ffi/src/memory.rs`,
-lines 104–157). Validate the full span and hold the region live through the
-load or store. Report validation errors through the FFI condition mapping
-before touching any lane.
+Check subscript and offset arithmetic and the full pack span at every
+safety level. An invalid array index or span signals
+[`TYPE-ERROR`](conditions.md#error-to-condition-mapping) with the
+offending index and its admissible type or range. The multidimensional
+last-axis range accounts for the pack width. SBCL subscript checks can
+depend on its compiled safety policy.
+
+Ordinary array access supports unaligned starts. Non-temporal and
+system-area-pointer (SAP) operations have their own alignment and
+availability rules. NCL also requires a live tracked SAP region. Hold the
+validated region live through the access. Use the scalar SAP error
+mapping (`packages/ffi/src/memory.rs`, lines 104–157) with a typed memory
+reason such as `UnknownRegion`, `OutOfBounds`, `Misaligned`, or
+`AddressOverflow`. Reject any failed validation before touching a lane.
+Every rejected `SETF` leaves the destination bytes unchanged.
 [SBCL subscript checks](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/contrib/sb-simd/code/define-arefs.lisp#L25-L85).
 [SBCL array span and SAP forms](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/contrib/sb-simd/code/define-vrefs.lisp#L28-L61).
 [SBCL alignment rules](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/contrib/sb-simd/sb-simd.texinfo#L159-L188).
@@ -98,10 +106,9 @@ scalar code. A direct call to an unavailable named instruction signals
 the same condition as the reference. When a set is available, NCL may
 implement an operation with a native instruction, an equivalent
 instruction sequence, or scalar code that preserves its semantics. The
-AVX2 and NEON native paths must cover representative pack arithmetic,
-comparisons, and array loads and stores on supported hosts. Record which
-operations use scalar lowering. The full compatibility gate includes
-other sets and widths in the SBCL release pinned for the acceptance run.
+The instruction families in the handoff are mandatory on capable hosts.
+Record other operations that use scalar lowering. The full compatibility
+gate includes the other sets and widths in the pinned SBCL release.
 [SBCL runtime clause order and startup hook](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/contrib/sb-simd/code/instruction-set-case.lisp#L42-L86).
 [SBCL unavailable instruction condition](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/contrib/sb-simd/code/missing-instruction.lisp#L8-L35).
 
@@ -124,6 +131,10 @@ for load-time rejection under the [FASL and image contract](fasl.md).
 An unchecked native address or a host's cached feature decision cannot
 serve as serialized dispatch state.
 [SBCL image dispatch rationale](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/contrib/sb-simd/sb-simd.texinfo#L210-L230).
+
+The [WASI and browser releases](wasm-target.md) omit the native
+`SB-SIMD` contrib, packages, and feature keywords. They compile ordinary
+Lisp array and numeric code to scalar Wasm and require no SIMD128.
 
 ## Rejected alternatives
 
@@ -152,10 +163,12 @@ serve as serialized dispatch state.
 
 ## Implementation handoff
 
-- Inventory the acceptance run's pinned SBCL packages, exports, symbol
-  identities, signatures, and `SETF` bindings per target. Record ISA
-  availability and expected missing-instruction conditions. Each reference
-  binding requires the corresponding callable or type binding in NCL.
+- Use C-5's per-target inventory for the pinned SBCL. Compare exports,
+  implementation bindings, symbol identities, and home packages for
+  re-exports. Exercise type bindings, function signatures, macro expansion,
+  and `SETF` places. Compare constant bindings and values, including integer
+  masks and floating-point limits. Record ISA availability and expected
+  missing-instruction conditions.
 - Run that revision's `sb-simd` suite on SBCL and NCL on the same day in
   comparable x86-64 and AArch64 environments, including macOS ARM64.
   Record the release and exact source revision, target, feature state,
@@ -167,20 +180,32 @@ serve as serialized dispatch state.
   each assertion and test ID. Record probes with no equivalent as gaps.
   [SBCL package tests also check VOP registration](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/contrib/sb-simd/test-suite/test-packages.lisp#L5-L29).
   [SBCL counts a test before checking its availability](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/contrib/sb-simd/test-suite/test-suite.lisp#L60-L93).
-- On capable x86-64 and AArch64 hosts, execute representative explicit
-  pack operations, assert native dispatch, and inspect generated code
-  for AVX2 and NEON instructions respectively. Under a test capability
-  mask, assert portable clause selection, direct-call condition behavior,
-  and the absence of execution of the disabled native path. Verify the
-  first-applicable clause rule and the error when no clause applies.
+- On capable x86-64 and AArch64 hosts, execute each operation below
+  with nonconstant inputs. Record its ID, native dispatch, result, and
+  the disassembled instruction family in the executed body.
+
+  | Family | AVX2 host | NEON host |
+  | --- | --- | --- |
+  | Wrapping add | `SB-SIMD-AVX2:U32.8+`, YMM `vpaddd` | `SB-SIMD-NEON:U32.4+`, vector `add` on four 32-bit lanes |
+  | Unsigned saturation | `SB-SIMD-AVX2:U8.32-SAT-`, YMM `vpsubusb` | `SB-SIMD-NEON:U32.4+-SATURATING`, vector `uqadd` on four 32-bit lanes |
+  | Equality mask | `SB-SIMD-AVX2:U32.8=`, YMM `vpcmpeqd` | `SB-SIMD-NEON:U32.4=`, vector `cmeq` on four 32-bit lanes |
+  | Array pack load and store | `SB-SIMD-AVX:U32.8-AREF` and its `SETF` form, YMM memory moves such as `vmovdqu` | `SB-SIMD-NEON:U32.4-AREF` and its `SETF` form, 128-bit moves such as `ldr` and `str` with Q registers |
+
+  Under a test capability mask, verify portable clause selection and
+  absence of disabled native execution. Check first-applicable clause
+  order, direct-call errors, and the error when no clause applies.
 - Compare native and scalar results for wrapping, saturation,
   comparison masks, lane order, float edge cases, and reductions.
-  Exercise unaligned and displaced arrays, the last valid span, a
-  rejected store, and the difference between multidimensional and
-  row-major access. Reject an out-of-range SAP span before writing any
-  lane. Force collection with both boxed packs and raw lanes live and
-  verify the result and the safepoint maps.
+  Exercise unaligned and displaced arrays, the last valid span, and
+  multidimensional and row-major access. Reject a negative index, a
+  pack extending past an array, an untracked SAP, and a pack extending
+  past a tracked SAP region. Match each typed error and compare the
+  complete destination bytes before and after rejection. Read untracked
+  test storage through its owning fixture. Force collection with boxed
+  packs and raw lanes live and verify results and safepoint maps.
 - Load or restore code under a compatible and an incompatible
   capability set. Observe recomputed dispatch for portable artifacts
   and rejection before publication for artifacts that require a
   missing feature.
+- M-8 verifies the [Wasm release fixtures](wasm-target.md#handoff) with
+  native SB-SIMD exports unavailable and SIMD128 disabled.

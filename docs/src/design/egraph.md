@@ -44,8 +44,9 @@ width `w`. Generic Lisp overflow and tagged fixnum range checks belong to the
 checked paths. Keep checked builtins and boxing conversions outside the graph.
 [Native lowering contract](native-backend.md)
 
-Keep every value used outside the region as an output, with its original type
-and origin. Use dominating SSA values and integer constants as leaves. The
+Keep every value used outside the region available with its original type.
+Preserve the origins of its consumers and unchanged definitions. Use
+dominating SSA values and integer constants as leaves. The
 allowlist governs admission because a primitive's broad purity flag can also
 cover memory reads. End a region at every instruction outside the allowlist,
 including explicit SIMD operations and points that record a tiering
@@ -56,6 +57,17 @@ debug provenance. Invalidate any dependent facts changed by the rewrite and
 recompute them before use.
 [Tier transfer state](tiering.md#deoptimization-and-continuation-identity) ·
 [SIMD operation and memory semantics](simd.md#memory-and-representation)
+
+Track instruction origins separately from the SSA values a rewrite returns.
+If `(x - y) + y` is replaced by the existing value `x`, keep the origin of
+`x`'s definition and the origins of its consumers. Removed operations can
+remain in the pass trace. They contribute no instruction or line ranges.
+Give a new instruction the file, form, span, and expansion and inline
+ancestry of the operation it represents when extraction can identify that
+origin. Otherwise retain its function and PC identity without assigning a
+source line. Build final source ranges from instructions that survive layout.
+[HIR source locations](hir.md#source-locations) ·
+[Debug source identity](debug-info.md#function-and-source-identity)
 
 Assign stable IDs to rules and enumerate regions, matches, and candidates in a
 stable order. Use finite per-function work and per-region iteration and node
@@ -99,6 +111,10 @@ constant folder, and extractor. Small-width enumeration detects mistakes
 within that domain. Admission also requires a width-general argument or a
 proof at every production width that the rule permits, including its
 precondition. Treat an unproved rule as disabled.
+
+The mutation check replaces the test copy of `(x - y) + y → x` with
+`(x - y) + y → y`. Run the same independent check against the selected
+mutated rule and require a counterexample.
 
 ### SBCL comparison
 
@@ -145,10 +161,11 @@ candidates when saturation reaches a fixed point within budget.
   function and verify that only earlier completed regions can change. Repeat
   the same compilation and compare the extracted MIR and pass outcome for
   deterministic results.
-- The rule check reports a nonzero applicable case count for every enabled
-  rule. Run it with a test-only replacement of `(x - y) + y → x` by
-  `(x - y) + y → y`. The check must fail and report a concrete counterexample.
-  Rule and mutation runs must both prove that the intended rule was selected.
+- Publish the per-rule manifest with rule IDs, the selected rules for each
+  run, enumerated and applicable counts per width, the production-width
+  argument or proof, and fixtures for accepted and rejected preconditions.
+  Include the mutation run's failing status and counterexample with width,
+  binding, and both results.
 - For each rule, generate well-typed MIR with the left side, round-trip it
   through the IR printer and parser, and verify it. Exercise the rule and assert
   its application on an eligible fixture. Round-trip and verify the resulting
@@ -162,6 +179,13 @@ candidates when saturation reaches a fixed point within budget.
   conditions with M025 disabled and enabled. Verify the safepoint's roots in
   both cases. When tiering metadata is available, compare a retained deopt or
   OSR state operand across the same two configurations.
+- Compile a fixture with M025 enabled and disabled under the same debug
+  policy. Use an inlined callee with `(x - y) + y` and source-bearing
+  operations that survive the rewrite in both caller and callee. Confirm
+  extraction from the pass trace. Match surviving instructions in the
+  emitted source tables by instruction identity and compare file, form,
+  span, and inline call-site ancestry. Require no synthetic range for the
+  eliminated arithmetic and preserve the origins of `x` and its surviving uses.
 - Compare cl-bench with M025 enabled and disabled using identical inputs and
   compiler settings otherwise. FR-M03 and FR-008 require no worsening of the
   geometric mean. Apply D-34's selection of 64 benchmarks and its normalization

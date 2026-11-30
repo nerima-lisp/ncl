@@ -17,10 +17,51 @@ The current Rust `Runtime` owns a `ThreadContext`, evaluator state, and an `Rc<O
 ### Lifecycle and host ownership
 
 - Require the host to link or load a single copy of `libncl` per process. Each library instance enforces one active session. The host thread that creates the session owns all session calls and teardown. Return a typed busy status for a second create and a wrong-thread status before a foreign thread touches runtime state. Keep this ownership check independent of Lisp allocation and collection. Lisp-created threads use their own registered contexts and complete before teardown.
-- Creation validates configuration and acquires the resources it needs before publishing a session handle. A failed create leaves the owner slot idle and restores resources acquired during that attempt. Successful destruction invalidates session, value, result, and diagnostic handles. If a callback or Lisp thread is still active, destruction reports busy and leaves the session live so the owner can retry. A later create, including on a different owner thread, starts a fresh Lisp state.
+- Creation validates configuration and acquires resources before publishing a
+  session handle. A failed create restores resources acquired during that
+  attempt and leaves the owner slot idle.
+- Destruction checks arguments and session identity in the ABI registry
+  before accessing Lisp state. An invalid argument or handle returns the
+  corresponding validation status. For a valid call, return `wrong-thread`
+  from a different thread, `reentrant` from an owner-thread synchronous
+  callback, then `busy` while a Lisp-created thread is active. Each rejection
+  precedes teardown and preserves the session and handles. Successful
+  destruction invalidates session, value, result, and diagnostic handles.
+  A later create starts a fresh Lisp state, including on a different owner.
 - The host supplies runtime paths and options explicitly or uses documented packaged defaults. The library does not parse host command-line arguments, change the working directory, enter a REPL, or expose a host process exit operation. Lisp code runs with the host process's privileges. Treat Lisp source, native FASLs, and callable foreign addresses as trusted input. A host that needs isolation must run Lisp in a separate process.
-- Require explicit host consent for process-wide changes required by [signal handling](signals.md). Refuse incompatible host signal dispositions before taking ownership. Restore the dispositions, thread mask, and alternate stack that the library changed on failed creation and on destruction, after its workers and handlers have quiesced. The host keeps reserved dispositions under library control for the session lifetime. On hardened macOS the host executable supplies the JIT entitlement when the [code-space](code-space.md) allocator needs it. Report executable-memory denial through a typed status.
+- On hardened macOS the host executable supplies the JIT entitlement when
+  required by the [code-space](code-space.md) allocator. Report denial
+  through a typed status.
 - Keep the shared library loaded until process exit. Host code must coordinate process-wide operations with the owner. Raw host `fork` is outside the active-session contract. Any supported Lisp-initiated `fork` must use the [collector's fork protocol](gc-concurrent.md) and comply with its child restrictions. A v1 host uses its own process launcher or shuts down the Lisp session before raw `fork`.
+
+### Embedded signals
+
+Linking, loading, and ABI negotiation leave host signal state intact.
+Embedded sessions use this policy in place of the [CLI signal policy](signals.md#signal-policy).
+The host serializes process-wide changes and reserves any transferred
+dispositions for the library until teardown.
+
+| Signal | Embedded policy |
+| --- | --- |
+| `SIGSEGV`, `SIGBUS` | Creation requires consent to the guarded-stack facility. It may install NCL's fault dispositions and a suitable alternate stack on the owner and library-created threads. Consent includes fatal redelivery of faults outside recognized NCL guards. A custom host fault disposition is incompatible and causes creation to fail. |
+| `SIGPIPE` | The host can opt in to `SIG_IGN` when its disposition is default or ignored. Without consent, preserve the host disposition. A write that cannot suppress `SIGPIPE` within this policy reports unavailable capability before attempting the write. |
+| `SIGINT`, `SIGTERM`, `SIGCHLD`, `SIGPROF` | The host owns dispositions and delivery. The library leaves their mask bits intact on host threads and disables the CLI signal control thread and signal sampler. It never requests host termination or reaps host-owned children. |
+
+Validate required consent and affected dispositions before the first
+process or thread setting changes. Missing required consent or an
+incompatible disposition returns unavailable capability with no session
+published. Save the old actions, the owner's signal mask, and its
+alternate stack registration before changing them. On later creation
+failure or successful teardown, quiesce library threads and handlers,
+restore every changed disposition and owner setting, then release the
+library stack and owner slot. Preserve settings on other host threads.
+
+If the session starts a child, it waits only for that recorded PID.
+The host retains its own child statuses and leaves session-owned PIDs
+for the session to wait on. Disable session child launch when the host
+automatically reaps children. Follow the [fork admission rules](gc-concurrent.md#fork-handshake)
+for any Lisp-initiated fork. The embedded signal ownership policy applies
+through the handshake.
 
 ### Values, buffers, and execution
 
@@ -58,14 +99,42 @@ Direct calls into Lisp from arbitrary foreign threads and general-purpose `NCL-F
 
 - Freeze the table layout, status numbers, diagnostic accessors, supported minimum OS versions, and linker metadata before releasing ABI v1.
 - Determine the crate or shim layout that preserves the existing unsafe boundary and keeps private exports out of the linked shared library. Record ownership and dependency changes in the crate map when O-1 lands.
-- Confirm packaged core selection, the required signal dispositions, and executable-memory ownership against real hosts. Decide whether a second signal policy can share custom host dispositions.
+- Qualify packaged core selection, executable-memory ownership, and minimum
+  supported OS versions against the packaged C host.
 - Coordinate synchronous callback availability with L4-2. Record its capability status separately for each released artifact.
 
 ## Handoff
 
-1. Compile a C11 smoke host against the installed header and link it against each release artifact on every supported native target. Use both a shared-library build and a static-library build. Inspect the built shared library's export list and major compatibility identity. The smoke host must run outside the source checkout using packaged runtime data.
+1. Compile a C11 smoke host against the installed header and link it against each release artifact on every supported native target. Use both a shared-library build and a static-library build. Inspect the built shared library's export list and major compatibility identity. The smoke host must run outside the source checkout using packaged runtime data. Record the runner, artifact identity, and result for Linux x86-64 and AArch64 and macOS x86-64 and arm64 (FR-D04). The macOS x86-64 artifact needs a packaging entry before qualification.
 2. Assert current negotiation succeeds, an unavailable major or minimum minor returns null, and an older-header client can use the stable prefix of a newer table. Compare the installed header's field sizes and offsets with the shared and static builds on each target.
 3. Create a session, evaluate and load a Lisp definition, invoke it by package and symbol, and assert its exact integer and UTF-8 results. Load a compatible FASL and reject an incompatible one before execution. Assert result counts for zero values, one `NIL`, and several values. Use undersized buffers and embedded zero bytes to verify byte-count and ownership rules.
 4. Keep a returned heap object live through generated allocations and a moving GC under stress. Read its original contents through the handle afterward. Release and reallocate to verify that stale and wrong-kind handles fail. Destroy and recreate, including from a different owner thread, and verify that old session identifiers and handles fail.
-5. Drive wrong-thread entry, a second create, initialization failure after partial setup, error signaling, and a Lisp non-local exit through the C host. Assert cleanup, reported status and condition type, no library process exit, and a successful call afterward. Verify owned diagnostic lifetime and teardown of every registration, mapping, and signal or stack resource the session owns. Observe preserved host dispositions after successful and failed lifecycles.
-6. Where the callback bit is set, exercise a successful owner-thread callback, a returned error with no ownership transfer, borrowed-handle release and expiry, refusal of reentrant evaluation, and unregister while a Lisp reference remains. Check that GC during permitted callback operations preserves the outer call's live values. Where the bit is clear, assert the core smoke host runs without a callback entry.
+5. Drive wrong-thread entry, a second create, initialization failure after
+   partial setup, condition signaling, and a Lisp non-local exit through the
+   C host. Check cleanup, status and condition type, absence of host process
+   exit, owned diagnostic lifetime, and a successful call afterward.
+6. Test destruction with an invalid handle, a foreign thread during an
+   owner callback, owner callback reentry with a live Lisp thread, and an
+   owner call with an active Lisp thread outside a callback. Check each
+   status in precedence order. Use the same session and a prior handle
+   after each rejection, then destroy it after activity ends.
+7. Check linking and negotiation, missing required consent, custom fault
+   disposition rejection, optional `SIGPIPE` denial, successful teardown,
+   and injected failure after each signal setup mutation. Compare prior
+   actions, flags and masks, and owner and other-host-thread alternate
+   stack state after each case. Use a host `SIGTERM` handler and one child
+   owned by each side. Verify that each side can receive its own status
+   and that the host handler remains active. Verify that a Lisp-continuing
+   fork with an unmanaged host thread rejects before the syscall and the
+   session remains usable.
+8. Where the callback bit is set, exercise a successful owner-thread
+   callback, a returned error with no ownership transfer, borrowed-handle
+   release and expiry, refusal of reentrant evaluation, and unregister
+   while a Lisp reference remains. Check that GC during permitted callback
+   operations preserves the outer call's live values. With the bit clear,
+   require the core smoke host to run without a callback entry.
+9. In a host with no other JIT provider, qualify
+   [debugger discovery](debug-info.md#jit-registration-and-retirement)
+   for shared and static release links. Launch and attach with LLDB, check
+   a named Lisp frame, and observe code retirement. Check the shared
+   library's dynamic export set for only `ncl_get_api`.

@@ -12,6 +12,11 @@ The release recursion probe documented in `docs/src/design/conditions.md` exits 
 
 ## Signal installation and ownership
 
+The signal installation and policy below apply to the standalone runtime.
+[`libncl` defines embedded ownership and restoration](libncl.md#embedded-signals).
+Use the [GC fork handshake](gc-concurrent.md#fork-handshake) to stop and
+restore the signal control thread when that thread is configured.
+
 POSIX dispositions are process-wide; signal masks and alternate signal stacks are per-thread. Install dispositions once after Rust std initialization. Rust std source in repository `rust-lang/rust` at revision `52d0866` installs its handler only for default dispositions and exposes no public chaining API (`library/std/src/sys/pal/unix/stack_overflow.rs`, install path lines 154-176). NCL therefore replaces Rust std's `SIGSEGV` and `SIGBUS` dispositions. The required alternate-stack size is the page-rounded maximum of the target's `SIGSTKSZ` and `MINSIGSTKSZ`, plus 64 KiB of NCL handler reserve. Reuse an enabled Rust std alternate stack only when `sigaltstack` reports at least that size; otherwise `ncl-sys` installs a runtime-owned stack of that size. Thread startup verifies its own alternate stack before Lisp execution. Rust std's stack-overflow diagnostic is not preserved: Rust-only stack overflows and every unrecognized fault remain fatal. For an unrecognized fault, restore the default disposition and terminate by redelivery; do not return to a computational `SIGSEGV` instruction.
 
 Use `sigaction` with fault information and machine context for `SIGSEGV`/`SIGBUS`, and `SA_ONSTACK`. Masks are configured per thread with `pthread_sigmask`. Block `SIGINT`, `SIGTERM`, and `SIGCHLD` in the main thread before creating runtime threads, then receive them on a dedicated `sigwait` control thread. Runtime threads keep them blocked. The control thread writes fixed signal events to a runtime queue; it never mutates a `ThreadContext`. Process `SIGINT` is routed to the designated main Lisp thread at its next safepoint, independent of which thread the kernel selected for delivery. Normal runtime code drains the event and calls `request_interrupt(&mut self)` there (`packages/sys/src/thread.rs:301-320`). The signal thread handles child reaping outside signal-handler context and requests orderly termination through normal runtime control.

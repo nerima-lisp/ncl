@@ -57,8 +57,11 @@ nav:
   - Design:
       - Object layout: design/object-layout.md
       - GC interface: design/gc-interface.md
+      - Concurrent and parallel GC: design/gc-concurrent.md
       - Calling convention: design/calling-convention.md
       - Native backend: design/native-backend.md
+      - WebAssembly target: design/wasm-target.md
+      - Debug information: design/debug-info.md
       - Code space: design/code-space.md
       - Native FASL: design/fasl.md
       - Coding standards: design/coding-standards.md
@@ -67,8 +70,15 @@ nav:
       - Signals: design/signals.md
       - Compiler pipeline: design/compiler-pipeline.md
       - HIR: design/hir.md
+      - Native tiering: design/tiering.md
+      - MIR equality saturation: design/egraph.md
+      - SIMD API: design/simd.md
       - Crates: design/crates.md
       - Extension API: design/extension-api.md
+      - libncl C ABI: design/libncl.md
+      - Project manifest and lockfile: design/lockfile.md
+      - Language Server Protocol: design/lsp.md
+      - Debug Adapter Protocol: design/dap.md
   - Project:
       - Development: project/development.md
       - Roadmap: project/roadmap.md

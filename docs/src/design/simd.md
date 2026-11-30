@@ -1,9 +1,9 @@
 # SIMD API and native lowering
 
 FR-M04 makes the SIMD API a release requirement. It covers the public
-`sb-simd` surface with AVX2 lowering on x86-64 and, under plan fact-check
-correction 2, `SB-SIMD-ARM64` and NEON lowering on AArch64. SBCL added ARM64
-support in 2.6.7. Pin the latest SBCL at each acceptance run (D-16, D-29).
+`sb-simd` surface with AVX2 lowering on x86-64 and the `SB-SIMD-ARM64`
+surface with NEON lowering on AArch64. SBCL added ARM64 support in 2.6.7.
+Pin the latest SBCL at each acceptance run (D-16, D-29).
 The source links here use SBCL 2.6.10 as design evidence.
 [SBCL release notes](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/NEWS#L197-L207).
 
@@ -105,7 +105,7 @@ compatible error. Portable callers can supply a `:SB-SIMD` clause with
 scalar code. A direct call to an unavailable named instruction signals
 the same condition as the reference. When a set is available, NCL may
 implement an operation with a native instruction, an equivalent
-instruction sequence, or scalar code that preserves its semantics. The
+instruction sequence, or scalar code that preserves its semantics.
 The instruction families in the handoff are mandatory on capable hosts.
 Record other operations that use scalar lowering. The full compatibility
 gate includes the other sets and widths in the pinned SBCL release.

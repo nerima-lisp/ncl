@@ -109,6 +109,8 @@ Direct calls into Lisp from arbitrary foreign threads and general-purpose `NCL-F
 2. Assert current negotiation succeeds, an unavailable major or minimum minor returns null, and an older-header client can use the stable prefix of a newer table. Compare the installed header's field sizes and offsets with the shared and static builds on each target.
 3. Create a session, evaluate and load a Lisp definition, invoke it by package and symbol, and assert its exact integer and UTF-8 results. Load a compatible FASL and reject an incompatible one before execution. Assert result counts for zero values, one `NIL`, and several values. Use undersized buffers and embedded zero bytes to verify byte-count and ownership rules.
 4. Keep a returned heap object live through generated allocations and a moving GC under stress. Read its original contents through the handle afterward. Release and reallocate to verify that stale and wrong-kind handles fail. Destroy and recreate, including from a different owner thread, and verify that old session identifiers and handles fail.
+   Submit the FR-RS01 compile-fail evidence and audit for zero public raw
+   `Word` signatures outside the kernel adapter.
 5. Drive wrong-thread entry, a second create, initialization failure after
    partial setup, condition signaling, and a Lisp non-local exit through the
    C host. Check cleanup, status and condition type, absence of host process

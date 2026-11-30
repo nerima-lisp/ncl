@@ -80,7 +80,8 @@ exact builds, OS, architecture, and feature flags for comparison and V16.
 
 The guest has one mutator and unshared linear memory for byte buffers.
 The Lisp heap can use NCL-managed precise stop-the-world collection in
-linear memory or WasmGC typed references. Guest lowering keeps live
+linear memory or [WasmGC typed references](https://webassembly.org/news/2025-09-17-wasm-3.0/).
+Guest lowering keeps live
 values rooted across each GC-capable call. The linear-memory candidate
 publishes registered root slots and reloads moved references. The
 WasmGC candidate must account for globals, rooted handles, weak
@@ -123,7 +124,8 @@ release artifact sizes on the supported engine floors. Record the
 measurement method for engine collection pauses and flag missing data.
 
 A candidate qualifies only when it passes the semantic and memory checks
-on every floor. If both qualify, prefer the lower geometric mean of
+on every floor. Select the sole qualifying candidate when there is one.
+If both qualify, prefer the lower geometric mean of
 paired median elapsed times when it is more than 5% lower. Within 5%,
 compare worst-case p95 pause, then worst-case peak resident bytes, then
 total stripped artifact bytes, preferring smaller values. If neither
@@ -253,8 +255,9 @@ portable Lisp behavior remains in scope.
    rooting, layout, and lifetime checks under FR-RS01, FR-RS02, and FR-RS06.
 4. Run the complete pinned ANSI test inventory on native NCL and NCL under
    Nix-provided Wasmtime with the same NCL revision, test policy, and
-   equivalent fixtures. Use an AC-1 qualifying native ledger from the same
-   NCL revision. Require AC-1 evidence for all required native targets and
+   equivalent fixtures. Before running V16, M-8 records the reference
+   Linux x86-64 AC-1 policy and native ledger in the input manifest. Require
+   AC-1 evidence from the same NCL revision for all native targets and
    policies against the same-day latest SBCL before applying Wasmtime
    exclusions. Record suite and runtime revisions, effective flags, and
    one outcome per inventory name on each target. Reject a

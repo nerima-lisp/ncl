@@ -119,8 +119,9 @@ These compatibility cases use an actual fork of the caller's process:
 
 1. Serialize preparation through a process-wide gate. Reject a caller in a
    GC-critical region, native callback, or hook dispatch. Save the caller's
-   signal mask and block runtime interrupt delivery. Close admission to new
-   GC epochs, mutator attachment, runtime thread creation, external managed
+   signal mask and block only interrupt signals owned by the runtime. Keep
+   synchronous fault handling active. Close admission to new GC epochs,
+   mutator attachment, runtime thread creation, external managed
    entry, and [tier compilation, publication, and transfer](tiering.md#managed-fork).
    Emit `fork_admission_closed`. Let admitted tier work finish or cancel at a
    published boundary before parking its participants. Reject preparation if

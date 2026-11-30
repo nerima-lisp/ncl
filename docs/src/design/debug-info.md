@@ -262,21 +262,26 @@ Full optimized-variable recovery remains outside FR-M09.
    runtime-generated code. Repeat the runtime test using a native FASL
    with version 1 `debug-info` and no source available to its loader.
    Exercise an older FASL against the documented reader policy and
-   confirm the older format cannot satisfy the M09 unwind gate. Build a
-   call chain from
-   `NCL-DEBUG-FIXTURE:OUTER` through `NCL-DEBUG-FIXTURE:INNER` and
-   `ncl_debug_probe_callback` to the hot `NCL-DEBUG-FIXTURE:LEAF`. Keep
-   those physical calls in the release fixture. Inside the leaf, call
-   `ncl_debug_probe_stop` as the LLDB breakpoint. Leave address
-   randomization enabled. Record the release artifact identity, tool
-   versions, source maps, and commands.
+   confirm the older format cannot satisfy the FR-M09 unwind gate.
+   Both call chains run from `NCL-DEBUG-FIXTURE:OUTER` through
+   `NCL-DEBUG-FIXTURE:INNER` to the hot `NCL-DEBUG-FIXTURE:LEAF`.
+   The single-segment fixture inserts `ncl_debug_probe_bridge`, a trusted
+   native C-ABI assembly shim on the Lisp control stack. The shim holds
+   no Lisp values, calls the leaf through the native backend's mapped
+   entry convention, and provides frame links and CFI. It calls no host
+   C or Rust code. The disjoint-stack fixture instead calls the actual
+   foreign `ncl_debug_probe_callback` under the
+   [runtime stack protocol](signals.md#runtime-mapped-stacks).
+   Its leaf calls `ncl_debug_probe_stop` as the LLDB breakpoint. Preserve
+   the physical frames and leave address randomization enabled. Record
+   artifact identity, tool versions, source maps, and commands.
 3. On both Linux architectures, record with
    `perf record -g --clockid CLOCK_MONOTONIC -o fixture.data -- <fixture command>`
    and repeat with `--call-graph dwarf`. For JIT captures, run
    `perf inject --jit -i fixture.data -o fixture.jit.data`.
    On the AOT data and the injected JIT data, `perf script -i <data>`
    must contain at least one sample in the hot leaf with the expected
-   caller chain in order across the native callback. Match the sampled PCs
+   caller chain in order across the single-segment native shim. Match the sampled PCs
    to the expected loaded ranges and, for JIT code, the recorded code IDs.
    A flat count for the leaf fails the check. Record event selection, stack dump size, and the
    sample count for the accepted chain. Keep the required perf chain within a single
@@ -286,9 +291,9 @@ Full optimized-variable recovery remains outside FR-M09.
    that the sample has no inferred frames from the unavailable stack.
 4. On each native release target, launch the fixture under LLDB, set a
    breakpoint at the native stop function, run, and issue `bt`.
-   Assert the Lisp names, source lines, native callback, and ordering.
-   In the disjoint-stack fixture, stop on the new stack and check that LLDB
-   recovers the independently saved older SP and CFA and the expected
+   Assert the Lisp names, source lines, foreign callback, and ordering.
+   Stop on the new stack and check that LLDB recovers the independently
+   saved older SP and CFA and the expected
    older Lisp and C frames. Exercise late JIT attach, then hold a
    saved closure across redefinition and check both definitions resolve
    to their own code IDs and source ranges. Retire the old range and

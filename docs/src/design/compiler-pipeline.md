@@ -130,6 +130,11 @@ fact is not itself a register assignment.
 | 7. Lower and optimize | MIR | Lower semantic operations and selected representations; run MIR cleanup, equality saturation (M025) on the optimizing path, instruction selection, address/immediate folding, compare/branch fusion, and peephole optimization. Preserve explicit GC maps and debug origins. |
 | 8. Allocate and emit | Machine IR and code | Run register allocation and its checker, emit target code and relocation data, and publish specialized/public entries with the runtime metadata. |
 
+The [tiering contract](tiering.md) defines tier-0 as the native baseline
+for initial calls and type feedback (D-33). Tier-1 uses guarded specialization
+when hotness, policy, feedback, and compilation budget permit (FR-M02).
+The contract defines deoptimization back to tier-0 and OSR at loop headers.
+
 The HIR verifier runs after construction and after every HIR pass. The MIR
 verifier runs after each MIR pass. The machine verifier and register allocator
 checker run before encoding. A pass that changes a fact invalidates dependent
@@ -227,7 +232,7 @@ mismatches.
 | C17 calling convention | HIR call analysis, then MIR/codegen | Separate public/fdefn entry from statically known internal entry; avoid rest-list construction for supported optional/key calls. |
 | C18 block compilation | Compilation-unit HIR | Index definitions across the `WITH-COMPILATION-UNIT` or `:BLOCK-COMPILE` extent while retaining per-form arenas and source origins. |
 | [C19 SIMD API](simd.md) (required by FR-M04) | HIR API nodes, then target MIR/codegen | Preserve operation semantics. Select x86-64 AVX2 or AArch64 NEON when supported. Automatic vectorization is optional. |
-| C20 PGO (optional) | Runtime profile data and HIR/MIR | Collect versioned profile data separately from compilation; use it only when source, compiler, policy, and target keys match. |
+| C20 PGO (optional) | Runtime profile data and HIR/MIR | Collect versioned profiles separately from compilation and tier-0 type feedback. Use them only when source, compiler, policy, and target keys match. |
 
 MIR may refine a machine operation only from facts that HIR proved. When HIR inserts a check, later MIR passes may
 remove or fold its machine sequence only when they preserve the same condition

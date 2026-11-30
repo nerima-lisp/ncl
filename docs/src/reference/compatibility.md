@@ -1,40 +1,29 @@
 # Compatibility
 
-NCL targets ANSI Common Lisp and the selected SBCL public APIs, contribs, and
-58 library-referenced internal symbols recorded by D-9 in the
-[wave plan](../project/wave-plan.md). SBCL 2.6.0 supplies the conformance and
-performance baselines. NCL has its own implementation and extension API.
+NCL targets ANSI Common Lisp, SBCL public APIs and contribs, and ASDF/UIOP.
+Its own extensions use NCL-named packages. The
+[wave plan](../project/wave-plan.md) records the 1.0 scope and gates.
 
 ## Language target
 
 The ANSI language target is the 978 external symbols of the `COMMON-LISP`
-package. The selected SBCL surface is enumerated in the wave plan and
-conformance tables. NCL-specific extensions are exposed through NCL-named
-packages: `NCL-THREADS`,
+package. The compatibility matrices track the SBCL surface and behavior.
+The organization migration maps private SBCL references to public APIs
+under D-30. NCL-specific extensions are exposed through `NCL-THREADS`,
 `NCL-FFI`, `NCL-MOP`, `NCL-GRAY`, `NCL-GC`, `NCL-IMAGE`, `NCL-UNICODE`,
 `NCL-OS`, `NCL-EXT`, and `NCL-SYS`.
 
 ## Acceptance
 
-Acceptance uses same-day comparisons with SBCL 2.6.0. The reference values
-recorded in `conformance/baselines/` are:
-
-- ansi-test pass count: 21,768 of 21,942 tests
-- cl-bench geometric mean: 0.0755 s
-- startup time: 17 ms
-- executable size: 82.5 MB
-
-Each comparison is measured against SBCL again on the same machine and
-environment, not against the recorded numbers alone.
+D-16 uses the latest SBCL at evaluation time. Measure both implementations on
+the same day under the same conditions. AC-1 compares ANSI passing test sets
+by target and policy. AC-13 compares behavior using SBCL core and contrib
+tests. AC-3 uses the 64 measured cl-bench cases specified in D-34. The
+[project decisions](../project/decisions.md) record the original baselines and
+their replacements.
 
 ## Boundary
 
-The intended compatibility boundary is defined by the design contracts in
-`docs/src/design/` and summarized in the wave plan. The
-`ncl-conformance` runner is planned under lane N62. The retired interpreter,
-VM, and syntax crates ended at commit `d9bbb4ec` and offer no backward
-compatibility.
-
-See the [API reference](api.md) for the current surface, the
-[architecture](architecture.md) for the crate layout, and the
-[wave plan](../project/wave-plan.md) for how the surface lands.
+The [API reference](api.md) describes the current surface, and the
+[architecture](architecture.md) describes the crate layout. The retired
+interpreter, VM, and syntax crates ended at commit `d9bbb4ec`.

@@ -1,12 +1,16 @@
 # NCL
 
-NCL is a Rust-native Common Lisp implementation. It targets ANSI Common Lisp
-and the selected SBCL public APIs, contribs, and library-referenced symbols
-recorded in the [wave plan](docs/src/project/wave-plan.md). SBCL 2.6.0 supplies
-the conformance and performance baselines; NCL has its own implementation and
-extension API.
+NCL is a Rust-native Common Lisp implementation. For 1.0 it targets ANSI
+Common Lisp and SBCL public API and contrib behavior on x86-64 and AArch64
+on Linux and macOS. Compatibility and performance use the latest SBCL on the
+same day. NCL identifies itself with `:ncl` in `*features*`.
 
-The [wave plan](docs/src/project/wave-plan.md) records current decisions, phases, and acceptance criteria. Design contracts are in [docs/src/design/](docs/src/design/).
+The [roadmap](docs/src/project/roadmap.md) describes the work sequence.
+The [wave plan](docs/src/project/wave-plan.md) defines the 1.0 criteria, including
+the 64-case cl-bench comparison, support for the Quicklisp top 100 and the
+nerima-lisp Nix package manifest, dogfooding, and a 24-hour soak.
+[Project decisions](docs/src/project/decisions.md) records choices and sources.
+Design contracts are in [docs/src/design/](docs/src/design/).
 
 ## Install
 
@@ -56,7 +60,7 @@ Version 0.1.1 fixes the macOS arm64 `LOAD` crash in v0.1.0: when garbage collect
 
 The release workflow builds assets for all four platforms listed above. The earlier [ANSI scoreboard run 40651047770](https://github.com/nerima-lisp/ncl/actions/runs/40651047770) at commit [`d41da4a0`](https://github.com/nerima-lisp/ncl/commit/d41da4a0) reported 21,732 tests, all of which errored before reaching their assertions with the shared compiler front-end `UnsupportedLiteral` failure. The later [ANSI scoreboard run 40827116309](https://github.com/nerima-lisp/ncl/actions/runs/40827116309) on head [`842988a2`](https://github.com/nerima-lisp/ncl/commit/842988a2b998a2babfc5211b9673606c6de41901) did not report `UnsupportedLiteral`; all 21,732 tests errored with `ncl: object error: TypeError`, and 0 passed. This is a separate issue from the macOS arm64 GC crash, and ANSI conformance remains unconfirmed.
 
-The [latest complete cl-bench run, 40626164969](https://github.com/nerima-lisp/ncl/actions/runs/40626164969) at commit [`215a0f1ff9560e378552b9693ab5d10efca78326`](https://github.com/nerima-lisp/ncl/commit/215a0f1ff9560e378552b9693ab5d10efca78326) reported:
+The recorded [cl-bench run 40626164969](https://github.com/nerima-lisp/ncl/actions/runs/40626164969) at commit [`215a0f1ff9560e378552b9693ab5d10efca78326`](https://github.com/nerima-lisp/ncl/commit/215a0f1ff9560e378552b9693ab5d10efca78326) reported the results below. The run used the older 65-row inventory. The 1.0 gate uses 64 measured cases and excludes `WALK-LIST/MESS`.
 
 Load failures occur while benchmark source files are loaded. Execute failures occur while a registered benchmark's setup or function runs.
 
@@ -67,7 +71,7 @@ Load failures occur while benchmark source files are loaded. Execute failures oc
 | Passed | 0 |
 | Total | 65 |
 
-The [latest complete workspace coverage run, 40677969202](https://github.com/nerima-lisp/ncl/actions/runs/40677969202) at commit [`aafb21a2c70af214b211a47178a2ee6cf14a5ba9`](https://github.com/nerima-lisp/ncl/commit/aafb21a2c70af214b211a47178a2ee6cf14a5ba9) reported 84.31% Rust workspace region coverage: tests exercised 131,620 of the 156,112 code regions counted by LLVM coverage. This measures Rust code coverage, not ANSI conformance coverage. Performance is not yet competitive with SBCL. The remaining ANSI surface, performance work, and load coverage for the 14 target libraries are tracked in [the wave plan](docs/src/project/wave-plan.md).
+The recorded [workspace coverage run 40677969202](https://github.com/nerima-lisp/ncl/actions/runs/40677969202) at commit [`aafb21a2c70af214b211a47178a2ee6cf14a5ba9`](https://github.com/nerima-lisp/ncl/commit/aafb21a2c70af214b211a47178a2ee6cf14a5ba9) reported 84.31% Rust workspace region coverage, with 131,620 of 156,112 LLVM code regions exercised. The [wave plan](docs/src/project/wave-plan.md) tracks the remaining ANSI, performance, and library work.
 
 ## Development
 
@@ -86,8 +90,9 @@ python3 scripts/check_standards.py
 ```
 
 For local code changes, run `cargo test -p <crate>` for each changed crate. If a
-test under `tests/` changes, run `cargo test -p ncl --test <name>`. CI runs
-workspace tests in debug and release on x86-64 Linux and AArch64 macOS:
+test under `tests/` changes, run `cargo test -p ncl --test <name>`. General CI
+runs debug workspace tests on x86-64 and AArch64 Linux and optimized tests
+on x86-64 Linux. The release workflow tests all four targets.
 
 ```sh
 cargo test --locked --workspace --all-features --all-targets

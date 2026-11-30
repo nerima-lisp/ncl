@@ -176,7 +176,7 @@ under `logs/`.
 ```sh
 nixpkgs_ref=github:NixOS/nixpkgs/d9479961b0aad699cf4ab2f6b5b4d8751dabeaea
 nix shell "${nixpkgs_ref}#wasmtime" "${nixpkgs_ref}#wasm-tools" \
-  "${nixpkgs_ref}#python3" "${nixpkgs_ref}#coreutils" \
+  "${nixpkgs_ref}#python3" "${nixpkgs_ref}#coreutils" "${nixpkgs_ref}#which" \
   --command timeout -k 3s 45s python3 run_probe.py > results.json
 ```
 

@@ -15,11 +15,18 @@ safepoint maps while leaving source locations and debug tables empty.
 The executable writers in `packages/objfile/src/executable.rs` emit
 minimal ELF and Mach-O images.
 
-The debug format and LLDB/JIT contract covers x86-64 and AArch64 on both
-native operating systems. Qualify Linux x86-64 and AArch64 with perf and
-LLDB, and macOS x86-64 and arm64 with LLDB. The current `flake.nix` package
-matrix lacks macOS x86-64, so the implementation lane must cover it before
-claiming the four-target FR-D04 release requirement.
+Qualify AOT executables, CLI-hosted JIT, and native FASL code on FR-D04's
+four release targets. Run perf and LLDB on Linux x86-64 and AArch64, and
+LLDB on macOS x86-64 and arm64. The current `flake.nix` package matrix
+lacks macOS x86-64. Qualification requires the release artifact and the
+applicable tool results for each target.
+
+The FR-M09 implementation owner supplies DWARF, CFI, JIT registration,
+and release smoke fixtures. L3-13 owns native FASL serialization and
+reader compatibility. FR-M09 supplies and validates the debug records
+and the FASL fixture. O-4 consumes this metadata for profiling modes,
+counters, and coverage. O-1 supplies [libncl artifacts and its C host](libncl.md#handoff)
+on the same targets.
 
 ## Decisions
 
@@ -41,22 +48,31 @@ records against the process, code ID, and load address. Use the display name
 in the external function symbols or preserve a linkage spelling that the
 consumer renders as that name.
 
-Build the source map after final instruction layout and branch relaxation.
-Use code-relative half-open ranges whose endpoints fall on instruction
-boundaries. Each range carries its source span, function identity, and
-inline ancestry when available. Keep physical function ranges, line
-ranges, GC safepoint PCs, and unwind rows in their respective tables.
+Resolve the current PC or saved caller return PC through the leased
+[code-space range index](code-space.md#code-retirement-and-the-heap-collector).
+Each physical activation selects its own immutable code ID, including
+when several tiers of one function are live. Use the target's PC
+convention to identify the range. Use the precise safepoint continuation
+key for GC maps and the exact transfer site for deoptimization, as
+specified by [tiering](tiering.md#garbage-collection-and-fork). The debug
+consumer uses the appropriate instruction location within that same code ID.
+
+Build source maps after final layout and branch relaxation. Use code-relative
+half-open ranges with endpoints on instruction boundaries. Record the
+source span, function, and inline ancestry where known. Keep physical
+function ranges, line ranges, safepoint PCs, and unwind rows in their own
+tables. Preserve the origins of surviving operations under
+[M025](egraph.md#eligible-regions-and-extraction).
+
 Follow the [FASL debug records](fasl.md#debug-and-top-level-records) for
-portable source records. M09 and L3-13 use the version 1 `debug-info`
-capability for relocatable CFI and inline ancestry. Record it in the FASL
-feature metadata and cache fingerprint. Use a new semantic FASL version
-for the added records, with an explicit reader policy as defined by the
+portable source records. The independent `debug-info` feature version 1
+adds relocatable CFI and inline ancestry. L3-13 owns format versioning,
+feature fingerprints, and reader policy under the
 [FASL compatibility contract](fasl.md#compiler-image-and-cache-compatibility).
-Validate all records and bind them to the relocated code before publication.
-An old FASL remains subject to its existing compatibility checks. If it
-loads, it retains its existing source records and never claims external
-CFI or inline ancestry. Loading it does not invoke a source compiler to
-recover that information.
+Validate debug records and bind them to relocated code before publication.
+An accepted older FASL retains its original source records. Its absent
+extended data cannot qualify the unwind gate. Loading requires no
+source compilation.
 
 ### Call frame information
 
@@ -85,11 +101,12 @@ Emit rules for managed/native call and callback bridges that change SP,
 the frame pointer, or a preserved register. The inline assembly in
 `packages/sys/src/invoke.rs` already changes SP in both entry paths.
 Use a bridge with explicitly annotated instructions if compiler-generated
-unwind tables cannot describe those changes. A bridge that switches
-between the native stack and a Lisp control stack must describe the saved
-caller stack state. A reader without memory from the older stack ends at
-the bridge. Confirm the mixed-call fixture on a sampled stack segment that
-contains both Lisp and native frames.
+unwind tables cannot describe those changes. A stack-switch bridge
+records enough state to restore the previous SP and CFA. A stopped
+debugger with access to both stacks must recover that state. Perf records
+one user stack segment in DWARF mode. Its walk stops once the next
+required read falls outside that segment.
+[perf libdw memory reads](https://github.com/torvalds/linux/blob/master/tools/perf/util/unwind-libdw.c)
 
 Retain walkable frame-pointer links in generated code and in the NCL
 release runtime on the supported Linux profiling path. Plain
@@ -155,6 +172,14 @@ or attach. [GDB JIT interface](https://sourceware.org/gdb/current/onlinedocs/gdb
 [LLDB loader implementation](https://github.com/llvm/llvm-project/blob/main/lldb/source/Plugins/JITLoader/GDB/JITLoaderGDB.cpp),
 [LLDB loader setting](https://github.com/llvm/llvm-project/blob/main/lldb/source/Plugins/JITLoader/GDB/JITLoaderGDBProperties.td).
 
+In the shared `libncl` and the statically linked C host, keep
+`__jit_debug_descriptor` and `__jit_debug_register_code` discoverable
+through private debugger symbols or a matching symbol companion. Preserve
+their addresses and visibility to LLDB after LTO and release stripping.
+Document how to load the companion if required. Embedded qualification
+uses a process without a competing GDB JIT provider and keeps
+`ncl_get_api` as the sole public C ABI export.
+
 For Linux perf, expose an opt-in jitdump stream with the discovery
 mapping and a clock shared with the recording. Emit code-load records
 with display names, executable bytes, loaded ranges, and unique code
@@ -177,6 +202,16 @@ Failed preparation leaves no callable body or live debugger registration.
 An append-only perf load record can survive failure of a later record in
 the same batch. Keep its address reserved until the capture closes so the
 record cannot identify unrelated code.
+
+A Linux jitdump belongs to its opening PID. After a Lisp-continuing fork,
+the parent keeps its capture. During [child reset](gc-concurrent.md#fork-handshake)
+the child drops the inherited jitdump mapping and descriptor without
+flushing buffers or writing a close record. Retain inherited immutable
+debugger objects in the child's registry and restore their unwind and
+debugger registrations before admission reopens. Record new debugger
+events with the child PID and code ID. The first release reports JIT
+profiling as unsupported in a continuing child. An exec-only child
+performs only the prepared native actions from the fork contract.
 
 ### Optimized frames
 
@@ -202,9 +237,8 @@ Full optimized-variable recovery remains outside FR-M09.
 
 ## Open questions
 
-- Assign the semantic FASL version and wire layout for the version 1
-  `debug-info` capability with L3-13. Preserve existing debug fields and
-  their validation for readers that support older FASLs.
+- Freeze the `debug-info` record layout with L3-13. Use the FASL reader
+  policy to preserve validation of existing source records.
 - Pin tested perf and LLDB versions and confirm process-unwinder
   registration on each native platform, including the AArch64 Linux perf
   DWARF path and the macOS JIT loader. Record any system debugger without
@@ -245,11 +279,17 @@ Full optimized-variable recovery remains outside FR-M09.
    caller chain in order across the native callback. Match the sampled PCs
    to the expected loaded ranges and, for JIT code, the recorded code IDs.
    A flat count for the leaf fails the check. Record event selection, stack dump size, and the
-   sample count for the accepted chain.
+   sample count for the accepted chain. Keep the required perf chain within a single
+   captured stack segment. In a separate disjoint-stack fixture, record
+   the sampled bounds and require DWARF mode to stop once the older
+   stack falls outside the capture. Check the last recoverable frame and
+   that the sample has no inferred frames from the unavailable stack.
 4. On each native release target, launch the fixture under LLDB, set a
    breakpoint at the native stop function, run, and issue `bt`.
-   Assert the Lisp names, expected source lines, native callback, and
-   ordering on the same stack. Exercise late JIT attach, then hold a
+   Assert the Lisp names, source lines, native callback, and ordering.
+   In the disjoint-stack fixture, stop on the new stack and check that LLDB
+   recovers the independently saved older SP and CFA and the expected
+   older Lisp and C frames. Exercise late JIT attach, then hold a
    saved closure across redefinition and check both definitions resolve
    to their own code IDs and source ranges. Retire the old range and
    verify its object is no longer registered before address reuse.
@@ -262,3 +302,15 @@ Full optimized-variable recovery remains outside FR-M09.
    the physical call chain. Exercise a recoverable Lisp non-local exit and
    callback error across a native bridge, and require normal return or
    status propagation through `extern "C"` frames.
+6. Keep tier-0 and tier-1 activations of one function simultaneously live
+   while changing its dispatch entry. Use the
+   [mixed-tier fixture](tiering.md#implementation-handoff) to verify each
+   frame's GC roots during movement, its deoptimization record, and its
+   names, source and unwind data in LLDB. Correlate Linux perf PCs with
+   the same code IDs on the single-segment fixture.
+7. Fork with parent JIT capture active. In the continuing child inspect
+   inherited code with LLDB, publish and retire another code range, and
+   require the documented unsupported result for JIT profiling. Match
+   both PIDs and the inherited code IDs in the trace. Verify the parent's
+   jitdump has no child writes, including close records, and resolves
+   later parent loads.

@@ -2,7 +2,7 @@
 
 The [roadmap](roadmap.md) describes the order of work for NCL 1.0. [Project decisions](decisions.md) records the decisions and their sources. This page defines the release criteria, requirements, verification, and lane dependencies. Entries describe planned work unless they identify an observed result.
 
-The 2026-11-29 revision and its fact-check corrections govern this plan. The 2026-11-07 requirements, verification layers, and L0–L5 lanes still apply where the revision leaves them in place. The R, M, T, and S requirements and lane details retained from the first 2026-11-29 revision are reflected below.
+The 2026-11-07 specification and the 2026-11-29 plan revisions and fact check are internal project records held outside this repository. This page records the resulting 1.0 rules. The 2026-11-29 decisions take precedence where they update the earlier requirements, verification layers, or L0–L5 lanes.
 
 ## Project acceptance criteria
 
@@ -17,17 +17,19 @@ All criteria apply to the same 1.0 release candidate. Compare with the latest re
 | AC-5 | Startup time and distribution size are at most SBCL's, with matching startup options. | V8 |
 | AC-6 | Every SBCL-passing test in the fixed Quicklisp top-100 set passes in NCL. SLIME/SLY, LSP, and DAP end-to-end tests pass. | V9, V10 |
 | AC-7 | GC stress, sanitizers, and fuzzing report zero crashes. All nightly jobs pass. A 24-hour soak stays within the RSS budget. | V5, V6, V12a |
-| AC-8 | The retained FR-A–FR-K requirements and the FR-M features required by D-18 meet their acceptance conditions. | Feature tests |
+| AC-8 | The [retained FR-A–FR-K requirements](retained-requirements.md#language-compiler-and-runtime-requirements), including Unicode 18 support, and the FR-M features required by D-18 meet their acceptance conditions. | Feature tests |
 | AC-9 | The FR-J and FR-RS Rust quality checks pass. | Lints, scripts, compile-fail tests |
 | AC-10 | Test classification reports zero example-only tests. TLC, implementation trace checks, and every seeded mutation check pass. | V0, V4, V14 |
 | AC-11 | The FR-S security requirements pass. | V6, documentation, CI |
 | AC-12 | The FR-Q design requirements pass. | Architecture checks |
 | AC-13 | SB-* public APIs and contrib behavior match the SBCL-passing tests, subject to documented internal-only exclusions. | V15 |
-| AC-14 | Every repository in the fixed nerima-lisp manifest passes the SBCL and NCL nix flake checks on both targets. Dogfooding completes with zero NCL-caused regressions. | V9n |
+| AC-14 | Every repository in the fixed nerima-lisp manifest passes `nix flake check` under both SBCL and NCL on `x86_64-linux` and `aarch64-darwin`. Dogfooding completes with zero NCL-caused regressions. | V9n |
 | AC-15 | The CLI, project tooling, diagnostics, editor and debugger integrations meet FR-TL. | V10, CLI tests |
 | AC-16 | The public release claims, distribution, and support evidence meet FR-V. | V11, audit records |
 
 D-34 excludes `WALK-LIST/MESS` and requires per-iteration normalization for cases under 3 ms. Collect passing ANSI test names, benchmark times, startup measurements, and distribution sizes for the candidate's same-day baseline. Fixed counts and timings from earlier baselines are historical measurements. The scheduled or manually dispatched scoreboard can provide evidence for comparison. Its job status is optional for the tag decision.
+
+The commands are in the repository's `docs/release.md` under **Measure compatibility and performance**. Both runners currently pin SBCL 2.6.10. C-5 updates the pins if they differ from the latest release at evaluation time.
 
 Landing uses the changed-path coverage gate. Tagging also requires at least 95% workspace regions coverage under D-21. The 24-hour soak and the dogfooding period precede 1.0. The production-workload canary follows it.
 
@@ -35,15 +37,17 @@ Landing uses the changed-path coverage gate. Tagging also requires at least 95% 
 
 ### Language, runtime, and compiler
 
+The [retained requirements](retained-requirements.md#language-compiler-and-runtime-requirements) give the scope and acceptance conditions for each FR-A–FR-K ID.
+
 | Group | Retained scope |
 |---|---|
 | FR-A | Signal typed CL conditions from compiled code, recover from stack and heap exhaustion, complete FORMAT and the reader, report harness outcomes, handle runtime signals, and manage executable code pages safely. |
-| FR-B | Track all 978 COMMON-LISP external symbols by ANSI chapter, including compiler and environment semantics, types, sequences, LOOP, CLOS, structures, conditions, packages, numbers, strings, arrays, pathnames, streams, printer, and I/O. |
+| FR-B | Track all 978 COMMON-LISP external symbols by ANSI chapter, including compiler and environment semantics, types, sequences, LOOP, CLOS, structures, conditions, packages, numbers, strings, arrays, pathnames, streams, printer, and I/O. FR-B10 requires Unicode 18. |
 | FR-C | Ship the HIR contract and the required optimization passes. Keep IR checks and generated-code assertions for code quality. |
 | FR-D | Match native behavior across the four targets. Cover instruction selection, register allocation, GC maps, versioned native FASLs, saved images, disassembly, and JIT debug data. |
 | FR-E | Provide source-located warnings and notes, correct `COMPILE` and `COMPILE-FILE` status values, and efficiency notes at `(speed 3)`. |
 | FR-F | Provide the generational heap, Lisp GC API, threads and synchronization, external formats, hash-table extensions, startup, shutdown, and evaluation. FR-M01 adds parallel and concurrent marking. |
-| FR-G | Cover Gray streams, AMOP, FFI, OS and sockets, upstream ASDF/UIOP, Quicklisp/ocicl/qlot, introspection, Swank/Slynk, and contribs. |
+| FR-G | Cover Gray streams, AMOP, FFI, OS and sockets, upstream ASDF/UIOP, Quicklisp/ocicl/qlot, introspection, Swank/Slynk, and contribs. FR-G10 requires proposing `#+ncl` backends upstream for ASDF, CFFI, bordeaux-threads, and trivial-features, with separate approval for each upstream PR. |
 | FR-H | Provide interactive and low-level debugging, REPL, profiler, and coverage. O03 makes breakpoints and stepping required. |
 | FR-I | Measure per-pass time and memory, compile-file throughput on a fixed corpus, and tier-0 latency for interactive compilation. |
 | FR-J | Enforce typed errors, package by feature, crate-dependency rules, hot-path costs, lint ratchets, safety documentation, and the full target matrix. |
@@ -63,7 +67,7 @@ For FR-B18, [CLHS 1.5.1.2](https://www.lispworks.com/documentation/lw51/CLHS/Bod
 | X06 | Accept `*evaluator-mode*` with `:interpret` and use tier 0 to evaluate. |
 | X07 | Require extensible sequences if the Quicklisp top-100 scan finds usage. |
 
-W-D9 defines the initial SB-* public packages, contribs, and 58 library-referenced internal symbols. The SB-* compatibility packages share symbol objects with NCL packages where behavior matches. The owning domain crate implements SBCL-only names. NCL identifies itself as `:ncl` in `*features*`, and libraries can select an NCL backend with `#+ncl`. N7-D05 selects the upstream `asdf.lisp` distribution. FR-Q requires removing the existing `ncl-asdf` and `ncl-uiop` stub crates from the workspace.
+W-D9 defines the initial SB-* public packages, contribs, and 58 library-referenced internal symbols. The SB-* compatibility packages share symbol objects with NCL packages where behavior matches. The owning domain crate implements SBCL-only names. D-15 sets `:ncl` in `*features*` as the 1.0 goal so libraries can select an NCL backend with `#+ncl`. N7-D05 selects the upstream `asdf.lisp` distribution. FR-Q requires removing the existing `ncl-asdf` and `ncl-uiop` stub crates from the workspace.
 
 Scope contribs using the current per-platform SBCL baseline. SBCL 2.6.7 added ARM64 SB-SIMD support, so FR-M04 includes SB-SIMD-ARM64 and NEON on macOS arm64. The historical extraction's exclusions apply to that recorded baseline.
 
@@ -78,14 +82,14 @@ Scope contribs using the current per-platform SBCL baseline. SBCL 2.6.7 added AR
 | N05 | Add NCL to `cl-nix-forge` in `lispImplementations`, the app.nix `dynamicSpaceSize` assertion, and `coverage.nix`. Package NCL and an equivalent of `nclPackages`. Build nixpkgs Lisp packages such as alexandria, cffi, and usocket with NCL. |
 | N06–N08 | Add `#+ncl` support across the manifest, preserve passing checks on both implementations, and switch the organization's CI default to NCL for dogfooding. |
 
-The nix route uses nixpkgs Lisp packages sourced from Quicklisp through `cl-nix-forge`. The organization builds use this route without the Quicklisp client. The November dependency inventory counted 65 repositories depending on `cl-weave`, excluding the organization template. AC-14 uses the frozen manifest rather than a repository count. D-23 requires tests, coverage checks, and `program-op` executables on x86_64-linux and aarch64-darwin.
+The nix route uses nixpkgs Lisp packages sourced from Quicklisp through `cl-nix-forge`. The organization builds use this route without the Quicklisp client. The November dependency inventory counted 65 repositories depending on `cl-weave`, excluding the organization template. AC-14 applies to the repositories in the frozen organization manifest. D-23 requires tests, coverage checks, and `program-op` executables on x86_64-linux and aarch64-darwin.
 
 ### Compiler and runtime features (FR-M)
 
 | ID | Requirement | Acceptance |
 |---|---|---|
 | FR-M01 | Generational GC supports parallel and concurrent marking with SMP mutators. Specify how collectors stop and resume for `sb-posix:fork`. | Pause budget set from L0-3 measurements, TLC and trace tests for barriers and fork, V5. |
-| FR-M02 | Native tier 0 collects type feedback and inline-cache data. Tier 1 speculates, restores frames on deopt, and enters through OSR for long loops. FASL carries tier-0 code and reoptimization data. | V13 and cl-bench. Bytecode is conditional on tier 0 missing the latency budget. |
+| FR-M02 | Native tier 0 collects type feedback and inline-cache data. Tier 1 speculates, restores frames and returns to tier 0 when a guard fails, and enters through OSR for long loops. FASL carries tier-0 code and reoptimization data. | Test deoptimization for every speculation, require zero tier mismatches in V13, and demonstrate a cl-bench improvement. Bytecode is conditional on tier 0 missing the latency budget. |
 | FR-M03 | Apply e-graph equality saturation. C-2 chooses its compiler stage. | IR round trips, exhaustive equivalence at small bit widths, detection of a seeded unsound rule, and no cl-bench geometric-mean regression. |
 | FR-M04 | Provide the SB-SIMD API, including SB-SIMD-ARM64, with AVX2 and NEON. Auto-vectorization is optional. | Compare passing SB-SIMD tests with SBCL. |
 | FR-M05–FR-M07 | Provide LSP, JSON and SARIF diagnostics, and an ASDF-backed project CLI that works with existing registries. | V10, SARIF 2.1.0 validation, and a create-to-test CLI round trip. |
@@ -122,7 +126,7 @@ The nix route uses nixpkgs Lisp packages sourced from Quicklisp through `cl-nix-
 | O11 | Full SB-UNICODE API and a restart to disable floating-point traps. |
 | O12 | Map a file as a Lisp vector. |
 
-C++ and Objective-C interop, GUI and IDE, mobile, bundled libraries, and other targets are post-1.0 candidates.
+C++ and Objective-C interop, GUI and IDE features beyond LSP and DAP integrations, mobile, bundled libraries, and other targets are post-1.0 candidates. The LSP and DAP integrations in TL06–TL07 are required for 1.0.
 
 ### Rust and design (FR-RS, FR-Q)
 
@@ -140,13 +144,13 @@ Use stable Rust for builds and pin nightly by date for Miri and sanitizer jobs. 
 
 - Classify tests as properties, state-machine comparisons, or fixed-seed regression cases found by a property. Record generators and invariants per crate and ratchet the parent count of example-only tests down to zero. Leave external suites in their original format.
 - Limit proptest and its pinned transitive dependencies to development. Check `cargo tree -e normal` for zero third-party runtime crates and audit the permitted development dependency tree.
-- Put TLA+ specifications under `specs/tla/` and check safety, liveness, and fairness in TLC. Model safepoints and stop-the-world handshakes, heap/TLAB, marking/barriers and fork, thread state and synchronization, signals and guards, interrupts, deopt/OSR, and code publication. Check implementation traces, exercise seeded violations, and require a passing model before the corresponding implementation lands.
+- Put TLA+ specifications under `specs/tla/` and check safety, liveness, and fairness in TLC. Model safepoints and stop-the-world handshakes, heap/TLAB, marking/barriers and fork, thread state and synchronization, signals and guards, interrupts, deopt/OSR, and code publication. Require a passing TLC model before the corresponding implementation lands (FR-T06). Fail the gate if a protocol changes without a corresponding specification update. For FR-T05, log implementation events in test builds and check that the TLA+ specification permits each trace. A deliberate implementation defect must make the trace check fail.
 - Inject documented mutations into GC, register allocation, type inference, and the reader. Verify that nightly checks detect every mutation and report mutation scores for critical crates. Exercise deliberately bad e-graph rules and empty verification inputs as well.
 - Run the lightweight V7 performance comparison for each candidate. Use at least five interleaved A/B repetitions. A regression has both the median and minimum at least 10% slower. Record GC pause p50, p99 and maximum, allocation rate, and generated-code counters.
 - Document source, FASL, image, network, FFI, environment, and CLI trust boundaries. Treat FASLs and images as trusted code. Protect the ASDF cache with content hashes and permission checks. An untrusted-code sandbox and signed FASLs are outside the assumed 1.0 scope.
-- Fuzz the reader, FORMAT, FASL and image decoders, pathnames, external formats, and compiler inputs. Bound bignum growth, reader nesting, and hash flooding. Preserve the specified `*read-eval*` default and offer a safe reading API.
+- Fuzz the reader, FORMAT, FASL and image decoders, pathnames, external formats, and compiler inputs. Bound bignum growth, reader nesting, and hash flooding. Keep the CLHS default of `T` for `*read-eval*` and offer a safe reading API (FR-S03).
 - Keep unsafe Rust in `ncl-sys` and document safety invariants. Run Miri, ASan, and TSan. Enforce W^X, macOS MAP_JIT, and FASL/image integrity checks. Provide a vulnerability reporting path.
-- Pin checksums, produce an SBOM and third-party notices, add a root license and a license check, verify reproducibility, and publish attestations and instructions for validating them. Verify lockfile hashes for users.
+- Pin checksums, produce an SBOM and third-party notices, add a root license and a license check, verify reproducibility, and publish attestations and instructions for validating them. Verify lockfile hashes for users. Run gitleaks in CI for FR-S05.
 
 ### Publication evidence (FR-V)
 
@@ -165,13 +169,13 @@ Tie each published claim to an artifact from the exact release commit and record
 | Layer | Check |
 |---|---|
 | V0 | Run Rust unit and integration tests, test classification, and the normal dependency check. Fail on zero tests. |
-| V1 | Compare ANSI test-name sets on four targets and two policies against same-day SBCL. |
+| V1 | Compare ANSI test-name sets on four targets under `safety-3` and `speed-3-safety-1`. Generate the SBCL baseline that day on the same target and under the same policy as NCL. Pass `--policy` and `--source-revision` to both runner subcommands. |
 | V2 | Compare fixed-seed ansi-test random tests, including RTP and loop forms. |
 | V3 | Generate programs in a defined subset and compare NCL's policy matrix with SBCL. |
-| V4 | Run IR and register-allocation checkers, optimization bisection, TLC, and trace validation. |
+| V4 | Run IR and register-allocation checkers, optimization bisection, TLC, and trace validation. Require zero protocol violations in unmodified runs. Verify that TLC rejects a deliberately invalid specification and that trace validation detects a deliberate implementation defect. Fail on a protocol change without a corresponding specification update. |
 | V5 | Run GC and concurrency stress, heap checks, signal torture, and Miri, ASan, and TSan. |
-| V6 | Fuzz and check the trust boundaries in FR-S. |
-| V7 | Run the 64-case paired cl-bench comparison, pass-specific microbenchmarks, and generated-code checks. |
+| V6 | Fuzz and check the trust boundaries in FR-S. Require a passing gitleaks CI job for FR-S05. |
+| V7 | Run the 64-case paired cl-bench comparison with at least five measured runs each for NCL `default` and SBCL. Retain the raw JSON and per-case times. Run pass-specific microbenchmarks and generated-code checks. |
 | V8 | Measure pass times, peak RSS, startup, distribution size, and `compile-file` on ansi-test, alexandria, cl-ppcre, `asdf.lisp`, and a synthetic 2,000-definition file. |
 | V9 | Expand the 14-library load and test matrix to the fixed Quicklisp top 100 and compare each test with SBCL. |
 | V9n | Nightly `nix flake check` for both implementations across the nerima-lisp manifest on x86_64-linux and aarch64-darwin. |
@@ -179,7 +183,7 @@ Tie each published claim to an artifact from the exact release commit and record
 | V11 | Verify installation, image restore, signals and exit status, and the FR-K01 release artifacts on four targets. Record signing and notarization with allow-jit on macOS, the libc/linkage policy on Linux, provenance, SBOM, reproducibility, and debug symbols. |
 | V12a | Run a 24-hour soak before 1.0 with zero crashes and bounded RSS. |
 | V12 | Run the user-workload production canary after 1.0. |
-| V13 | Compare tier 0, optimized, tier 1, and forced-deopt results under GC stress. |
+| V13 | Compare tier 0, optimized, tier 1, and forced-deopt results under GC stress. Test deoptimization for every speculation and require zero tier mismatches. Record the cl-bench improvement required by FR-M02 with the V7 evidence. |
 | V14 | Run mutation, test classification, and compile-fail checks. |
 | V15 | Compare per-test outcomes for SBCL's `tests/` and contrib suites on the same day. |
 | V16 | Compare supported ANSI cases and run cl-bench on WASM with Wasmtime. |
@@ -190,7 +194,7 @@ Fail closed when a required run selects zero tests or lacks an artifact.
 
 Start with R-0. R-1 takes priority among the recovery lanes because a broken harness prevents ANSI measurement. C-2 through C-7 can start in parallel with recovery. The L0–L5 implementation lanes retain their dependencies unless a row below replaces them.
 
-The combined NCL and nerima-lisp schedule allows up to 16 concurrent lanes including integration (W-D6). Give each lane its own workspace and keep shared paths under one owner at a time. Run CI polls at least five minutes apart and store artifacts outside worktrees. Cross-repository pushes require authorization naming the repositories and target branches. After each authorized push to a nerima-lisp repository, verify that its SBCL nix flake check passes.
+The combined NCL and nerima-lisp schedule allows up to 16 concurrent lanes including integration (W-D6). Give each lane its own workspace and keep shared paths under one owner at a time. Run CI polls at least five minutes apart and store transient artifacts outside worktrees. Cross-repository pushes require authorization naming the repositories and target branches. After each authorized push to a nerima-lisp repository, verify that its SBCL nix flake check passes.
 
 ### Recovery and design contracts
 
@@ -208,7 +212,7 @@ The combined NCL and nerima-lisp schedule allows up to 16 concurrent lanes inclu
 | R-9 | Recover paired benchmark comparison (L0-3b). | R-0 | Paired results and the remaining handoff checks |
 | R-10 | Recover nightly checks, including the TSan failure in `packages/sys/src/stw.rs`. | R-2 | Passing nightly |
 | C-1 | proptest exception, classification checker, TLC CI, compile-fail and mutation harnesses. | R-4 | Each gate rejects an injected violation |
-| C-2 | Tiering, deopt/OSR, e-graph placement, concurrent GC and fork, SIMD, WASM, debug information, lockfile, LSP/DAP, and `libncl` contracts. Review SBCL compiler sources. | None | Reviewed contracts |
+| C-2 | Tiering, deopt/OSR, e-graph placement, concurrent GC and fork, SIMD, WASM, lockfile, LSP/DAP, and `libncl` contracts. Review SBCL compiler sources. | None | Reviewed contracts |
 | C-3 | Threat and trust models, license inventory. | None | Documents and license CI |
 | C-4 | Repository plan (FR-R04), decision register, names. | None | Strict MkDocs build |
 | C-5 | Quicklisp top-100 selection, harness design, manual and option matrices, latest-SBCL pin maintenance. | None | Matrix checks |
@@ -216,7 +220,11 @@ The combined NCL and nerima-lisp schedule allows up to 16 concurrent lanes inclu
 | C-7 | Context map, glossary, ADRs, architecture checks, RS03/RS11/RS12 policy. Update the ownership map after the object split. | None | Architecture checks |
 | C-8 | Repository manifest, mapping for the 151 internal symbols and affected public APIs (N02/N02a), `cl-host-kit` backend design. | C-2 | Mapping and manifest |
 
+PR #87 includes the FR-M09 design, “Native debug and unwind information”.
+
 ### Retained implementation lanes
+
+The [retained lane table](retained-requirements.md#lane-prerequisites) lists the prerequisites and acceptance conditions for each lane.
 
 | Lanes | Work | Dependencies and evidence |
 |---|---|---|
@@ -224,13 +232,13 @@ The combined NCL and nerima-lisp schedule allows up to 16 concurrent lanes inclu
 | L1-1–L1-4 | Compiled conditions, stacks/signals, code publication, and heap/GC. | Follow L0-2. L1-4's object work follows L1-10. The appropriate TLC models and stress checks must pass. |
 | L1-5–L1-9 | FORMAT, reader, numbers, printer, and streams. | Follow L1-1. The printer follows FORMAT. Verify corresponding ANSI chapters. |
 | L1-10, L1-11 | Split feature ownership out of `ncl-object` and apply the lint policy. | Follow L0-2. Check test counts, dependency graph, and Clippy. |
-| L2-ch3, L2-ch4, L2-ch5/14/17, L2-ch6, L2-ch7, L2-ch8, L2-ch9, L2-ch10/11, L2-ch12, L2-ch13/16, L2-ch15/18, L2-ch19/20, L2-ch24/25 | ANSI coverage by chapter. | Follow foundational L1 work. LOOP follows the chapter 5 lane, structures follow CLOS, numbers follow L1-7, and hash/arrays follow the GC rehash work. |
+| L2-ch3, L2-ch4, L2-ch5/14/17, L2-ch6, L2-ch7, L2-ch8, L2-ch9, L2-ch10/11, L2-ch12, L2-ch13/16, L2-ch15/18, L2-ch19/20, L2-ch24/25 | ANSI coverage by chapter. | Follow foundational L1 work. LOOP follows the chapter 5 lane, structures follow CLOS, conditions follow L1-1, numbers follow L1-7, and hash/arrays follow the GC rehash work. |
 | L3-1–L3-5 | HIR, tail calls, folding and compiler macros, type inference, and inlining. | L3-1 follows L0-2 and gates later passes. Inlining follows L3-3. Check the verifier, allocation, RTP, and the generated code. |
 | L3-6–L3-10 | Unboxing and GC maps, escape analysis, loop optimization, dispatch, and argument lowering. | L3-6 and L3-8 follow L3-4. L3-7 follows L3-2 and L1-4. L3-9 follows the CLOS lane and L3-3. L3-10 follows L3-1. |
-| L3-11–L3-15 | Register allocation and instruction selection, diagnostics, FASL/images, compiler performance, and the overlapping FR-C19 SIMD and optional FR-C20 PGO assignments. | L3-11 follows L3-6. L3-12 follows L3-4. L3-13 follows L1-3. L3-14 follows L0-3. The ledger proposes a single SIMD owner to resolve the L3-15 and M-4 overlap. |
+| L3-11–L3-15 | Register allocation and instruction selection, diagnostics, FASL/images, compiler performance, and the overlapping FR-C19 SIMD and optional FR-C20 PGO assignments. | L3-11 follows L3-6. L3-12 follows L3-4. L3-13 follows L1-3. L3-14 follows L0-3. L3-15 follows L3-6. The ledger proposes a single SIMD owner to resolve the L3-15 and M-4 overlap. |
 | L4-1–L4-4 | Threads, FFI, OS/socket APIs, and ASDF/UIOP. | Threads follow L1-4 and L1-2. FFI and OS follow L1-2. ASDF/UIOP follow L2-ch24/25. |
-| L4-5–L4-8 | Introspection/SLIME/SLY, debugger and tools, CLI startup, and library matrix. | L4-5 follows L3-13, L4-6 follows L3-13 and L1-2, L4-7 follows L1-2, L4-8 follows L4-4. Verify V9 and V10. |
-| L5-1–L5-5 | Release, security/fuzz, crash reporting, documentation, soak and canary. | Tag after AC-1–AC-16 and the workspace coverage gate. L5-2 follows L0-4, L5-3 follows L1-2, and L5-4 follows the feature lanes. Split L5-5's soak and canary across 1.0. |
+| L4-5–L4-8 | Introspection/SLIME/SLY, debugger and tools, CLI startup, and library matrix. | L4-5 follows L3-13, L4-6 follows L3-13 and L1-2, L4-7 follows L1-2, L4-8 follows L4-4 and prepares the FR-G10 upstream proposals. Obtain separate approval before opening each PR. Verify V9 and V10. |
+| L5-1–L5-5 | Release, security/fuzz, crash reporting, documentation, soak and canary. | L5-1 and the L5-5 soak follow the beta gate. Tag after AC-1–AC-16 and the workspace coverage gate. L5-2 follows L0-4, L5-3 follows L1-2, and L5-4 follows the feature lanes. Split L5-5's soak and canary across 1.0. |
 
 ### Additional implementation and release lanes
 
@@ -241,10 +249,10 @@ The combined NCL and nerima-lisp schedule allows up to 16 concurrent lanes inclu
 | RS-3 | Builtin registration and ownership proc macro. | C-7 | Zero handwritten registration |
 | X-1–X-7 | SB-* behavior for ext, thread/concurrency, alien/sys, POSIX/sockets, Unicode, cover/sprof/introspect, and remaining contribs, respectively. | C-5 and corresponding L lanes | V15 |
 | T-* | Convert tests in crates without a feature lane. Feature lanes convert their own crates. | C-1 | Classification ratchet |
-| TLA-1–TLA-6 | Model and trace protocol transitions. | C-1, C-2 | TLC and trace checks for M-1, L1-2, L4-1, M-2, L1-3 before landing |
-| S-1–S-4 | Fuzz, input limits, memory safety, supply chain. | C-3, L0-4 | Zero fuzz crashes and SBOM |
+| TLA-1–TLA-6 | Model and trace protocol transitions. | C-1, C-2 | Pass V4 for the relevant protocols before M-1, L1-2, L4-1, M-2, and L1-3 land |
+| S-1–S-4 | Fuzz, input limits, memory safety, supply chain. | C-3, L0-4 | Zero fuzz crashes, SBOM, and passing gitleaks CI for FR-S05 |
 | M-1 | Concurrent and parallel GC, including fork coordination. | R-2, L1-4, GC TLA+ model | Pause budget and V5 |
-| M-2 | Native tiering, speculative optimization, deopt and OSR. | R-3, L3-4, L3-11, L1-2, deopt TLA+ model | V13 |
+| M-2 | Native tiering, speculative optimization, deopt and OSR. | R-3, L3-4, L3-11, L1-2, deopt TLA+ model | Per-speculation deopt tests, zero tier mismatches in V13, and a demonstrated cl-bench improvement |
 | M-3 | E-graph optimization. | R-3, C-2 | cl-bench and seeded-rule checks |
 | M-4 | Public SIMD API and code generation for AVX2 and NEON. | L3-6, L3-11 | SB-SIMD tests, including ARM64 |
 | M-5 | FR-M05–FR-M07 tooling coordinated with TL. | L4-5, L3-12, L4-4 | V10 |
@@ -259,11 +267,11 @@ The combined NCL and nerima-lisp schedule allows up to 16 concurrent lanes inclu
 | V-1–V-3 | Audit claims and reproduction, rehearse the release, publish known issues and support. | Before 1.0 | V11 |
 | D-1 (lane) | Dogfood NCL as the organization's CI default. | N-4–N-7 | AC-14 |
 
-N-1 through N-3 can proceed after C-8 before the compiler work finishes. During RS-1, use typed handles for new runtime code. FR-R01–FR-R04 are tracked in R-0, R-1, C-6, and C-4, respectively.
+N-1 through N-3 can proceed after C-8 before the compiler work finishes. During RS-1, use typed handles for new runtime code. FR-R01–FR-R04 are tracked in R-0, R-1, C-6, and C-4, respectively. For FR-R01, match the 11 unlanded lanes to local jj changes and remote candidates, recording each change ID and its conflicts with `main`. FR-R02 restores the ANSI harness as the first recovery priority. FR-R03 requires full workspaces, a candidate CI time budget, and the artifact and polling rules above. FR-R04 keeps the wave plan and roadmap current in the repository.
 
 ### Recorded amendments awaiting adoption
 
-The 2026-12-01 plan ledger records the following C-2 handoffs. The operator decides when ledger entries become part of the plan.
+The 2026-12-01 amendment ledger is an internal project record held outside this repository. These entries summarize proposals from that ledger. The project maintainer decides when to adopt them.
 
 | Item | Recorded work |
 |---|---|
@@ -275,4 +283,4 @@ The 2026-12-01 plan ledger records the following C-2 handoffs. The operator deci
 
 ### Open conditions
 
-Fix the GC pause, RSS, and REPL latency budgets after the baseline measurements and before 1.0. The plan assumes four weeks for dogfooding pending a duration decision. L5-1 selects the glibc floor or a musl distribution under N7-D11. C-1 records the audited proptest dependency set.
+Fix the GC pause, RSS, and REPL latency budgets after the baseline measurements and before 1.0. The plan assumes four weeks for dogfooding pending a duration decision. L5-1 applies [FR-K01](retained-requirements.md#language-compiler-and-runtime-requirements) by choosing and documenting a minimum glibc version or distributing a statically linked musl build on Linux. C-1 records the audited proptest dependency set.

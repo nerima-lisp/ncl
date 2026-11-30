@@ -26,8 +26,9 @@ two policies. The performance gate covers 64 cl-bench cases, excluding
 must be within 1.5 times SBCL's time.
 
 The library tests cover the Quicklisp top 100 and the fixed nerima-lisp
-manifest. The latter includes building nixpkgs Lisp packages via
-`cl-nix-forge`. SB-SIMD includes ARM64, which SBCL added in 2.6.7.
+manifest. AC-14 applies to the repositories in that manifest. FR-N05 also
+requires building nixpkgs Lisp packages with NCL through `cl-nix-forge`.
+SB-SIMD includes ARM64, which SBCL added in 2.6.7.
 
 The [1.0 criteria](wave-plan.md#project-acceptance-criteria) also require
 matching SBCL behavior tests, interactive tooling, and release and support

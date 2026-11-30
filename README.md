@@ -3,7 +3,8 @@
 NCL is a Rust-native Common Lisp implementation. For 1.0 it targets ANSI
 Common Lisp and SBCL public API and contrib behavior on x86-64 and AArch64
 on Linux and macOS. Compatibility and performance use the latest SBCL on the
-same day. NCL identifies itself with `:ncl` in `*features*`.
+same day. Under [D-15](docs/src/project/decisions.md#decision-table), NCL will
+use `:ncl` in `*features*` for 1.0 so libraries can select NCL code with `#+ncl`.
 
 The [roadmap](docs/src/project/roadmap.md) describes the work sequence.
 The [wave plan](docs/src/project/wave-plan.md) defines the 1.0 criteria, including

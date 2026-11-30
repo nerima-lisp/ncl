@@ -66,15 +66,30 @@ The heap collector owns tracing and moving Lisp references. This contract also o
 
 The existing `widetag::CODE` value 17 is the code-handle object. Its five payload words are `ENTRY` (a fixnum containing the stable native entry address), `SIZE` (a fixnum byte length), `CONSTANTS` (a traced constant-vector reference), `STACK_MAP` (a traced stack-map reference), and `DEBUG` (a traced debug-table reference). The `function_offset::CODE` slot at offset 3 of both `SIMPLE_FUN` and `CLOSURE` contains a heap reference to this `CODE` object, not a raw native address. A moving collection updates this heap reference; it does not move the native code or rewrite the entry address. The layout follows `packages/object/src/layout.rs` lines 17–29 and 93–100, `packages/object/src/code.rs` lines 11–34, and `packages/object/src/function.rs` lines 20–83.
 
+In M-2, the heap trace follows the strongly reachable definition to the
+`CODE` handles of all its published [tier entry descriptors](tiering.md#tier-selection-and-code-publication).
+Keep a prepared handle rooted through metadata validation and allocation.
+Install its traced reference before releasing the descriptor to readers.
+Unpublish an invalidated descriptor before removing that reference. A
+reader that acquired it must obtain a root or lease before its read
+protection ends. An entry-reader lease keeps the handle, its heap
+references, and the native range live until the reader publishes an
+execution or transfer root or abandons the entry. Keep the descriptor's
+old reference until its readers hold their own root or lease or abandon
+the entry. Apply the
+[GC root and store barriers](tiering.md#garbage-collection-and-fork) when
+installing or removing managed references. A failed compilation discards
+its unpublished state and releases its preparation root.
+
 Every Lisp thread, including the main thread, runs on a control stack mapped by the runtime, with a guard page at each end. `--control-stack-size` sets the size. At a code-GC safepoint, the collector captures each mutator's current PC and scans saved return PCs only within the registered bounds of these control stacks. The saved return PC is frame-header word 1 as defined in `packages/sys/src/code/frames.rs` lines 29–39; no unrelated native or foreign stack is scanned.
 
 Code GC follows this handoff:
 
-1. Stop every Lisp mutator at a safepoint and run the ordinary heap trace. Mark each reachable `widetag::CODE` handle, following `SIMPLE_FUN` and `CLOSURE` slot 3 and any other traced references. Keep its entry range and heap references to constants, maps, and debug data alive.
+1. Stop every Lisp mutator at a safepoint and run the ordinary heap trace. Mark each reachable `widetag::CODE` handle, following `SIMPLE_FUN` and `CLOSURE` slot 3 and any other traced references, including published tier descriptors in M-2. Keep its entry range and heap references to constants, maps, and debug data alive.
 2. Resolve every captured current PC and saved return PC within the registered control-stack bounds to its published code range. A captured PC identifies the executing instruction. Normalize saved return PCs under the target's caller lookup convention, including a return at the end of a range. The same resolution supplies the immutable code ID and offset for [frame metadata](tiering.md#garbage-collection-and-fork). Mark that range's `CODE` handle and its constant vector, stack maps, and debug data as live roots, even if ordinary heap tracing missed them. Also pin ranges with outstanding compiler, linker, debugger, unwinder, profiler, or registry-reader leases.
 3. After heap marks, stack-PC roots, and reader leases have been combined, pass each remaining unreachable handle's stable entry address to the code-space retire queue. Heap sweep may reclaim the handle object, but code space retains the executable extent and metadata as a retired candidate. It must not unmap or reuse the address during this handoff.
 4. Before reclaiming a candidate, recheck that no reachable handle, active PC, saved return PC, or metadata lease names its range. Wait until every mutator has left the old range, reached a safepoint, and acknowledged a context-synchronizing retire epoch (`isb sy` on AArch64; a serializing `cpuid` on x86-64). Only after this quiescent point may code space unmap the extent or return it to the arena free set. A page shared with live code remains sealed and allocated.
-5. Re-definition release-publishes a new function-cell value. Previously retained function objects and closures keep the old `CODE` handle reachable and callable; active return PCs independently pin old code. The old extent becomes a retire candidate only after both forms of liveness disappear.
+5. Re-definition release-publishes a new function-cell value. Previously retained function objects and closures keep the old definition and its published code handles reachable for dispatch. Retirement of an old extent still requires the checks above.
 
 The collector never rewrites a live return PC because code addresses are stable. The registry, maps, and debug metadata are retained through the same quiescent epoch as the bytes. `Heap::release_code` currently checks saved return PCs (`packages/sys/src/heap.rs` lines 201–259), but it does not trace `CODE` handles or implement this full handoff; L1-3.3 adds that integration while L02c-GC supplies heap reachability.
 

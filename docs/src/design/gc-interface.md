@@ -65,7 +65,7 @@ Most functions registered by `packages/object/src/gc.rs` lines 163-200 have `Wor
 
 ### Collection, roots, and safepoints
 
-- Keep collection stop-the-world. A collector increments the epoch, requests polls, waits for every registered Lisp mutator to publish its stack bounds and callee-saved snapshot or enter `Safe`, then scans, updates, and resumes mutators. L1-4 delivers the stop-the-world collector and must pass V5 before M-1 starts. The [M-1 contract](gc-concurrent.md) requires both marking modes for 1.0. Measurements guide worker counts and pause targets.
+- L1-4 delivers the stop-the-world collector and must pass V5 before M-1 starts. For the stop-the-world handshake, the collector increments the safepoint epoch and requests polls. It waits for each registered Lisp mutator to publish its stack bounds and callee-saved snapshot or enter `Safe` before scanning. Update references before resuming mutators. Movement and reclamation keep this stop-the-world boundary in M-1. The [M-1 contract](gc-concurrent.md) requires parallel and concurrent marking for 1.0 and defines when mutators may run during marking. Measurements guide worker counts and pause targets.
 - The runtime maps a control stack with `mmap` for every Lisp thread, including the main thread. `--control-stack-size` sets its usable size, and guard pages sit at both ends. GC starts at saved SP and walks to the usable stack base, dispatching each interval according to the table below; neither endpoint includes a guard page. Publish the usable bounds and native-segment markers through the thread snapshot protocol. A guard-page fault follows the runtime signal path and raises the preallocated `STORAGE-CONDITION`.
 
 | Region | Scan method | Limit |
@@ -142,7 +142,11 @@ unregister_thread(&Heap, &Thread)
 register_layout(&Heap, u8, ReferenceLayout) -> Result<(), LayoutError>
 ```
 
-The closure's raw index 4 `code` slot is a strong heap reference to a code-handle object, not a raw code pointer. When GC determines that a code-handle is unreachable, it passes that handle to code space. The code-handle definition and code-GC procedure belong to the [code-space contract](code-space.md); this contract defines only that handoff boundary.
+The closure's raw index 4 `code` slot strongly references a code-handle
+object. GC combines heap reachability, stack PC roots, and leases before
+passing the stable entry address of an unreachable handle to code space.
+See [code retirement](code-space.md#code-retirement-and-the-heap-collector)
+for the handoff and reclamation procedure.
 
 A native `SafepointMap` retains its 16-byte little-endian header: `pc_offset:u32`, `frame_words:u16`, `slot_words:u16`, `word_slot_count:u16`, `register_mask:u16`, and `map_flags:u32`, followed by a slot bitmap and `u16` register IDs. The bitmap assigns bits 0..3 to header words 0..3, with bit 2 always one and the other header bits always zero; header word 2 is the precise function-object root. Bit 4 is the first local, followed by local and outgoing slots. Only registers that may contain a `Word` are listed. Return PCs point into nonmoving code and are not forwarded. `map_flags` bit 0 is call, bit 1 loop-backedge, bit 2 allocation-slow, and bit 3 has-derived-address. Register IDs and flags follow [Native backend](native-backend.md).
 

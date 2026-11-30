@@ -38,16 +38,25 @@ acquire the current function-cell binding before using the cached target.
 The call holds the acquired target live through the call, including when a
 concurrent redefinition updates the cell after that acquisition.
 
+A function object or closure keeps its definition's entry descriptors
+reachable. Each published normal or OSR descriptor has a strong, traced
+reference to its `CODE` handle, including entries that have never run.
+The baseline handle remains reachable through the definition. See
+[code retirement](code-space.md#code-retirement-and-the-heap-collector)
+for the root rules during publication and invalidation.
+
 Use [code-space publication](code-space.md#publication-and-concurrent-calls)
 to prepare and validate native bytes, stack maps, and transfer metadata
 before exposing either kind of tier-1 entry. Recheck the function version
 and dependency versions at publication. Release-publish normal and OSR entry
-descriptors to acquiring readers only after the code registry is active.
-Reject a stale compilation result. Invalidate descriptors before admitting
-new entries that would depend on a stale fact. An active frame must
-acquire and retain a valid snapshot through each use of a mutable
-assumption, or synchronize the guard and use with the invalidating
-update. Disable the specialization if neither is possible. A cooperative
+descriptors to acquiring readers only after the code registry is active
+and the collector can trace their handles. Reject a stale compilation
+result. Remove an invalidated descriptor from dispatch before admitting
+any further entry that depends on the stale fact. Drop its strong reference
+only after acquiring readers hold their own root or lease or abandon the
+entry. An active frame must acquire and retain a valid snapshot through
+each use of a mutable assumption, or synchronize the guard and use with
+the invalidating update. Disable the specialization if neither is possible. A cooperative
 poll that observes invalidation and returns normally transfers to the
 matching baseline continuation after poll handling and before the next
 operation. Outstanding activations, saved return PCs, and transfer readers
@@ -179,19 +188,21 @@ publishes a fully mapped destination or leaves its source frame and
 roots intact. If draining previously admitted execution requires a
 transfer, finish it within that admission or reject preparation. Emit
 `tiering_drained` after resolving all admitted work and sealing the code
-registry. The GC handshake stops runtime helpers and the signal control
-thread, joins them for Lisp continuation, and controls when admission
-reopens after restoration.
+registry. The GC handshake owns helper shutdown and restoration. Its
+[signal controller start exception](gc-concurrent.md#fork-handshake)
+allows only the controller during restoration. Tier work stays closed until
+`admission_opened`.
 
 The continuing child's `child_reset` advances the tier generation before
 admission reopens. Retain active frames and their code IDs, metadata, and
 roots. Discard inherited worker requests, counters, and inline caches.
 New calls start in tier-0. An immediate or later return, a catch target, or
 a cleanup entry in inherited optimized code checks the generation before
-running any Lisp at the destination. On mismatch, use the source code ID
-and destination's transfer map to enter the matching tier-0 continuation.
-Preserve pending values and unwind state already applied. Cleanup remains
-LIFO with one execution per active record. Sites without these maps
+running any Lisp at the destination. On mismatch, take the code ID of the
+inherited optimized frame being resumed and use the transfer map at its
+destination PC to enter the matching tier-0 continuation. Preserve pending
+values and unwind state already applied. Cleanup remains LIFO with one
+execution per active record. Sites without these maps
 remain in tier-0. Include the generation check and any transfer in the
 common fork trace.
 
@@ -259,6 +270,7 @@ input (D-33, FR-M02).
 | M-2 guards and OSR | Each implemented speculation site has a guard-success and a forced or natural guard-failure case (FR-009). The trace identifies the guard, source PC, continuation, and destination tier. Check that a failed fixnum guard resumes with the same bignum sum and condition log as baseline. One call to a long baseline loop records a backedge-triggered OSR entry. An incompatible entry records a refusal and runs the same iteration in baseline. Force deoptimization after successful OSR and compare values, condition behavior, and an effect log with baseline. |
 | M-2 differential tests | Extend V3 across its existing optimization policies and use the V13 modes (tier-0, optimization enabled, tier-1 entered, deoptimization forced). Assert zero mismatches in returned values and counts, conditions, and applicable effects. Prove each forced mode entered its requested path with trace events. Include effect markers around failed guards, invalidation observed at a poll, call returns, dynamic bindings, handlers, catches, and `UNWIND-PROTECT` cleanup. Verify the next baseline operation runs once after poll handling. |
 | M-1, M-2, and TLA+ lanes | Under V5/V13, collect at transition preparation and allocation as well as in optimized code. A moving collection must preserve all live object references and aliases. Fault injection that releases a source root before destination publication must fail trace validation. Model safepoints, frame transfers, and managed fork using the safety, liveness, and fairness checks of FR-T04 to FR-T06. |
+| M-1 and M-2 published entries | Park a baseline activation before its eligible loop header. Publish a normal tier-1 entry and a separate OSR entry for that definition. With no compiler or external reader lease on either entry, require a full moving heap collection and code GC to complete before either entry runs. Call the normal entry and resume the parked activation through OSR. Check both published code IDs and compare values and effects with baseline. After invalidation, release the readers and frames, complete the retire epoch, and verify both former entries are reclaimable. |
 | M-1, M-2, and FR-M09 | Hold two physical activations of the same function object in different tiers with different live slot layouts. After promotion, force moving GC and deoptimization with both activations on the stack. Check moved references and aliases. Use the release debug fixture to unwind both frames and match each GC, deopt, and external unwind lookup to that activation's code ID and exact metadata key. Test a saved return PC at the end of a range adjacent to a different code ID and require the caller's map. Reject a missing precise map before movement or reuse. |
 | M-1 and M-2 barriers | Verify a card-elided overwrite that still needs a SATB deletion record, a managed overwrite with unknown generation that requires a card mark, and publication of an initialized old or large object after all batched marks. |
 | M-1, M-2, and TLA+ fork | Replay the shared fork trace with compile, publication, and transfer contenders and an enabled signal controller. Require restored parent operation after an injected syscall failure. In a continuing child, test ordinary return and a `THROW` through an inherited optimized cleanup to an inherited catch. Check the new generation, baseline destinations, pending values, and once-only cleanup order. Replay must reject an inherited optimized resume before its generation check. |

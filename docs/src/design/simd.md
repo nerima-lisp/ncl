@@ -19,7 +19,7 @@ For example, `SB-SIMD:MOST-POSITIVE-F32` is the largest finite single float
 and `SB-SIMD:+U64-TRUE+` has all 64 bits set. The x86-64 packages include
 `SB-SIMD-X86-64` and `SB-SIMD-AVX2`. AArch64 provides `SB-SIMD-ARM64` and
 `SB-SIMD-NEON`. Follow the [extension registration contract](extension-api.md)
-for ownership and registration. FR-M04 governs target coverage.
+for ownership and registration.
 Advertise NCL as `:ncl` (D-15).
 
 [Common package and dispatch export](https://github.com/sbcl/sbcl/blob/ee8952af37ab5a2a2408e7bddd966f2a903ffe9d/contrib/sb-simd/code/packages.lisp#L270-L326).

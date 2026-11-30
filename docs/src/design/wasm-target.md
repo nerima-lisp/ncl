@@ -86,7 +86,7 @@ values rooted across each GC-capable call. The linear-memory candidate
 publishes registered root slots and reloads moved references. The
 WasmGC candidate must account for globals, rooted handles, weak
 references, and finalizers within its engine-managed representation.
-Host handles retain guest roots without exposing heap addresses.
+
 
 Share the [heap contract's](gc-interface.md) reachability, identity, and
 storage reuse rules. Guest layout and page accounting are defined here.
@@ -108,7 +108,11 @@ input data, and Lisp-visible object accounting for both candidates.
   nodes and a 32 MiB logical live set. Check reachable contents, node
   counts, and EQ identity. Drop the last strong edge and check weak
   clearing and one finalizer call per eligible object at the designated
-  collection checkpoints.
+  collection checkpoints. Use the first observed completed collection
+  after each workload phase. Trigger collection through test-only engine
+  instrumentation or sustained allocation pressure with collection events.
+  Record how checkpoints were observed on each engine. If completion is
+  unobservable, record that gap and leave selection open.
 - Run a closure and rooted-handle workload that allocates transient
   objects totaling four times the quota. Force collection and check the
   retained values. Grow a live set past the quota and require a catchable
@@ -228,7 +232,7 @@ portable Lisp behavior remains in scope.
 - Freeze guest tag encoding, exact root slot and closure-call layouts, and
   the compatible Lisp artifact format with the lowering and loader owners.
 - Choose the collector, growth, and collection policies through the C-2
-  comparison. The historical list probe leaves the production choice open.
+  comparison.
 - Pin the exact Wasmtime and Rust target toolchain for V16. Evaluate a WASI
   component profile after the command-module profile meets its gate.
 
@@ -271,6 +275,8 @@ portable Lisp behavior remains in scope.
    Require a nonempty compared native pass set, including `CAR.1` from
    the pinned inventory, and a zero symmetric difference. Publish both
    difference sets, the full outcome ledger, and the exclusion manifest.
+   Record the separate SBCL-to-NCL comparison from `conformance/README.md`
+   as supporting evidence when available.
 5. Run the pinned `cl-bench` suite under the WASI command adapter. Require
    a nonempty inventory from the shared runner's `DEFBENCH` registrations
    and at least one supported benchmark after reviewed exclusions. Require

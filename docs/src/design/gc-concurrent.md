@@ -35,8 +35,9 @@ membership covers initialized old and large objects published by that
 boundary. Workers scan within that set and use stable addresses until
 marking stops. Carry out minor collections, full movement,
 weak processing, finalization decisions, and reclamation at stop-the-world
-boundaries. If a minor collection becomes due during concurrent marking,
-close the active mark epoch before starting the minor collection.
+boundaries. If a minor collection becomes due, finish final remark at
+the next stop-the-world boundary before running the minor collection.
+On record loss or worker failure, use the fresh trace below.
 
 The initial safepoint defines snapshot reachability from the published roots
 and strong edges at that boundary, including paths through young objects. In
@@ -149,8 +150,11 @@ These compatibility cases use an actual fork of the caller's process:
    emit `admission_opened`. Preparation failure emits `fork_rejected` and
    restores every acquired resource through the same parent path. GC worker
    restart failure leaves serial collection available. If the configured
-   signal controller cannot restart, keep signal-dependent entry closed and
-   report the restoration failure while preserving the original fork result.
+   signal controller cannot restart, preserve the original fork result and
+   report a runtime restoration error. Retain the runtime-owned async mask
+   and closed admission until signal control is restored. The original
+   caller receives the saved outcome at the fork boundary. Emit no
+   `parent_restored` or `admission_opened` on that failure.
 5. In a Lisp-continuing child, preserve the caller's roots, frames, bindings,
    and live code metadata. Rebuild process-local synchronization, register
    only the caller, and discard copied worker queues, signal events, and

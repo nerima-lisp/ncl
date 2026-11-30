@@ -43,7 +43,7 @@ dispositions for the library until teardown.
 
 | Signal | Embedded policy |
 | --- | --- |
-| `SIGSEGV`, `SIGBUS` | Creation requires consent to the guarded-stack facility. It may install NCL's fault dispositions and a suitable alternate stack on the owner and library-created threads. Consent includes fatal redelivery of faults outside recognized NCL guards. A custom host fault disposition is incompatible and causes creation to fail. |
+| `SIGSEGV`, `SIGBUS` | Creation requires consent to the guarded-stack facility. It may install NCL's fault dispositions and a suitable alternate stack on the owner and library-created threads. Consent includes fatal redelivery of faults outside recognized NCL guards. An existing non-default disposition, including one installed by the host runtime, is incompatible and causes creation to fail. |
 | `SIGPIPE` | The host can opt in to `SIG_IGN` when its disposition is default or ignored. Without consent, preserve the host disposition. A write that cannot suppress `SIGPIPE` within this policy reports unavailable capability before attempting the write. |
 | `SIGINT`, `SIGTERM`, `SIGCHLD`, `SIGPROF` | The host owns dispositions and delivery. The library leaves their mask bits intact on host threads and disables the CLI signal control thread and signal sampler. It never requests host termination or reaps host-owned children. |
 
@@ -58,8 +58,9 @@ library stack and owner slot. Preserve settings on other host threads.
 
 If the session starts a child, it waits only for that recorded PID.
 The host retains its own child statuses and leaves session-owned PIDs
-for the session to wait on. Disable session child launch when the host
-automatically reaps children. Follow the [fork admission rules](gc-concurrent.md#fork-handshake)
+for the session to wait on. Return unavailable capability before launch
+if the host declares automatic reaping or `SIGCHLD` is ignored or has
+`SA_NOCLDWAIT`. Follow the [fork admission rules](gc-concurrent.md#fork-handshake)
 for any Lisp-initiated fork. The embedded signal ownership policy applies
 through the handshake.
 
@@ -126,7 +127,8 @@ Direct calls into Lisp from arbitrary foreign threads and general-purpose `NCL-F
    actions, flags and masks, and owner and other-host-thread alternate
    stack state after each case. Use a host `SIGTERM` handler and one child
    owned by each side. Verify that each side can receive its own status
-   and that the host handler remains active. Verify that a Lisp-continuing
+   and that the host handler remains active. With automatic reaping enabled,
+   require unavailable capability before child creation. Verify that a Lisp-continuing
    fork with an unmanaged host thread rejects before the syscall and the
    session remains usable.
 8. Where the callback bit is set, exercise a successful owner-thread

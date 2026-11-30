@@ -67,6 +67,9 @@ nav:
       - Signals: design/signals.md
       - Compiler pipeline: design/compiler-pipeline.md
       - HIR: design/hir.md
+      - Native tiering: design/tiering.md
+      - MIR equality saturation: design/egraph.md
+      - SIMD API: design/simd.md
       - Crates: design/crates.md
       - Extension API: design/extension-api.md
   - Project:

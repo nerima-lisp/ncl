@@ -38,7 +38,7 @@ compile functions (`packages/codegen/src/target_x86_64.rs:101`,
 
 The default optimizer order is SCCP, TypeEffect, InlineDirectCalls, global
 value numbering, and dead-code elimination
-(`packages/compiler/opt/src/manager.rs:37-44`). The manager repeats the pass
+(`packages/compiler/opt/src/manager.rs:42-49`). The manager repeats the pass
 sequence until unchanged or until its configured iteration limit, and verifies
 after each pass by default (`packages/compiler/opt/src/manager.rs:55-127`,
 `packages/compiler/opt/src/lib.rs:216-222`). This is the current pass list.
@@ -127,7 +127,7 @@ fact is not itself a register assignment.
 | 4. Infer and optimize | HIR | Run type/effect/constraint propagation, known-function and sequence transforms, inlining, SCCP, GVN/CSE, copy propagation, jump threading, and loop transforms. Re-run dependent analyses after a rewrite changes calls or control flow. |
 | 5. Generate required checks | HIR | `H130 CheckGeneration` inserts policy-required type, argument-count, keyword, and array-bound checks as explicit condition edges after inference. Lower type-check failures through `ncl_signal_type_error(datum, expected_type, source_origin)`; pass a full type-specifier constant and code-origin ID. Apply the [FR-C08 safety matrix](hir.md#declarations-and-optimization-policy), then run post-check simplification. |
 | 6. Select allocation lifetime | HIR facts | Run escape and dynamic-extent analysis after HIR transforms and required checks have exposed all relevant control flow. Decide which values may use stack lifetime; defer layout, barriers, TLAB code, and physical representation to MIR/codegen. Omit a write barrier only for a raw non-managed slot, as specified by the [GC contract](gc-interface.md); every managed reference store writes the slot and then calls the barrier. |
-| 7. Lower and optimize | MIR | Lower semantic operations and selected representations; run MIR cleanup, instruction selection, address/immediate folding, compare/branch fusion, and peephole optimization. Preserve explicit GC maps and debug origins. |
+| 7. Lower and optimize | MIR | Lower semantic operations and selected representations; run MIR cleanup, equality saturation (M025) on the optimizing path, instruction selection, address/immediate folding, compare/branch fusion, and peephole optimization. Preserve explicit GC maps and debug origins. |
 | 8. Allocate and emit | Machine IR and code | Run register allocation and its checker, emit target code and relocation data, and publish specialized/public entries with the runtime metadata. |
 
 The HIR verifier runs after construction and after every HIR pass. The MIR
@@ -160,6 +160,7 @@ and an explicit order before any implementation lane starts.
 | Final HIR analysis | H150 | Escape and allocation-lifetime analysis |
 | MIR | M010 | Representation selection and semantic lowering |
 | MIR | M020 | MIR value and control-flow cleanup |
+| MIR | M025 | [Equality saturation](egraph.md#pass-placement) (FR-M03) |
 | MIR | M030 | Target instruction selection |
 | MIR | M040 | Address and immediate folding |
 | MIR | M050 | Compare/branch fusion |
@@ -169,7 +170,9 @@ and an explicit order before any implementation lane starts.
 HIR passes H010-H110 run in ID order to a fixed point. H130 runs once after
 that fixed point; H140 then runs to a fixed point, and H150 recomputes escape
 and lifetime facts from the final checked CFG. MIR and machine passes run in ID
-order after lowering. Each pass reports which fact domains it invalidates.
+order after lowering. M025 runs once per function on the optimizing path,
+outside the MIR cleanup fixed point. After tiering is available, M025 runs
+only in tier-1. Each pass reports which fact domains it invalidates.
 
 ### Fixed points and opt-bisect
 

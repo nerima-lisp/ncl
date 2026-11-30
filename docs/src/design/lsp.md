@@ -41,6 +41,16 @@ malformed JSON receives `ParseError` (`-32700`) with a `null` ID and leaves
 the session open. An unknown request receives `MethodNotFound` (`-32601`).
 Response IDs preserve the request ID and its type. Notifications get no reply.
 
+For `Content-Type`, an omitted charset defaults to UTF-8. Accept
+`utf-8` and the legacy spelling `utf8`, case-insensitively. For another
+charset, discard the complete frame using its byte count and send
+`ParseError` with a `null` ID. The next frame can still be processed.
+
+For a positive `initialize.processId`, monitor the named parent process
+and exit when it dies. Use status 0 after `shutdown` and 1 otherwise.
+A `null` process ID leaves lifetime under stdio and the exit protocol.
+Reject a nonpositive process ID with `InvalidParams` (`-32602`).
+
 ### Source snapshots and trust
 
 `didOpen` installs the supplied text and version and starts a new open
@@ -50,14 +60,14 @@ An open buffer takes precedence over its disk file. Queries use the workspace
 view current when the server dispatches the request. Locations from a disk or
 compiler index are valid only when their source content matches that view.
 
-Before sending diagnostics, check that the analysis belongs to the current
-open session and installed version. Serialize that check and enqueue with
-snapshot installation, and send queued frames in order. `didClose` removes
-the overlay and enqueues a distinct empty diagnostic notification. Include
-the last installed version in that notification when the client advertises
-`textDocument.publishDiagnostics.versionSupport` and omit it otherwise. Work
-from the closed session cannot publish after close or reopening, even if the
-client reuses the same version.
+Before enqueuing `textDocument/publishDiagnostics`, check that the analysis
+belongs to the current open session and installed version. Serialize the
+check and enqueue with snapshot installation, and send queued frames in
+order. Publish an empty array when an edit clears the last diagnostic.
+`didClose` removes the overlay and enqueues a distinct empty notification.
+Include the installed version, or the last installed version for a close,
+only if the client advertises
+`textDocument.publishDiagnostics.versionSupport`.
 [LSP document synchronization](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/specification.md#textdocument_synchronization)
 
 Document identities use file URIs. Convert half-open compiler byte spans to
@@ -96,7 +106,7 @@ resolve inside the trusted root. C-3 owns the wider trust model.
 
 | Feature | Wire method | Required result |
 | --- | --- | --- |
-| Diagnostics | `textDocument/publishDiagnostics` | Push diagnostics for open documents. Each item carries source `ncl`, a stable code, severity, message, and a source range from L3-12 or the reader. Publish an empty array when a fix clears the last diagnostic. Use the distinct close notification above. Include the document version when the client advertises version support. |
+| Diagnostics | `textDocument/publishDiagnostics` | Push diagnostics for open documents. Each item carries source `ncl`, a stable code, severity, message, and a source range from L3-12 or the reader. See [Source snapshots and trust](#source-snapshots-and-trust) for publication, version, and clearing rules. |
 | Definition | `textDocument/definition` | Return `Location[]` using source spans for resolved definitions or `null` when there is no source location. Return all source locations when a resolved identity has multiple recorded definitions. Return `null` when the symbol identity itself is ambiguous. |
 | Completion | `textDocument/completion` | Return plain-text `CompletionItem[]`. Resolve visible lexical bindings and package symbols in the relevant namespace. For `pkg:prefix` offer only external symbols, and for `pkg::prefix` include internal symbols. Use a range edit preserving the package qualifier. Apply the ordering and deduplication rules below. Use `[]` when there are no candidates. |
 | Hover | `textDocument/hover` | Return the symbol's qualified identity and kind, the lambda list for a known function or macro, and available source documentation. Render the contents as specified below and include the occurrence range. Return `null` when there is no resolved symbol. |
@@ -153,10 +163,11 @@ request outside the trusted root or in a default session. In a trusted
 session, run explicit expansion in a worker process scoped to the requested
 snapshot and discard it after the request. Keep worker output off protocol
 stdout. Expanding arbitrary macros can execute project code with the user's
-permissions. Bound each worker to five
-seconds and 128 successive outermost expansions. Terminate and reap it on
-timeout, and return `RequestFailed` with reason `expansion-limit` on either
-limit. A failed request leaves the server available.
+permissions. In normal use, the server limits each worker to five
+seconds and 128 successive outermost expansions. Terminate and reap
+the worker on timeout, and return `RequestFailed` with reason
+`expansion-limit` on either limit. A failed request leaves the server
+available.
 
 `ncl/xref` requires `kind` with value `who-calls`, `who-references`, or
 `who-macroexpands`. Resolve the symbol at the position in the function,
@@ -213,25 +224,33 @@ allowed events as a failure.
   writes and send two frames in one write. Assert that `-32700` for malformed
   JSON leaves the next valid request usable. Start separate processes for
   duplicate and oversized `Content-Length` and partial-frame EOF. Each exits
-  1. Assert `shutdown` returns `null`, a subsequent request returns
-  `InvalidRequest`, and `exit` yields 0. A standalone `exit` yields 1.
+  1. Assert `utf8` framing works and an unsupported charset returns
+  `-32700` and leaves the next valid frame usable. Assert `shutdown`
+  returns `null`, a subsequent request returns `InvalidRequest`, and
+  `exit` yields 0. A standalone `exit` yields 1. Run with a monitored
+  client parent and keep stdin open after the parent exits. Assert the
+  server exits 1, or 0 in a separate run after it replies to `shutdown`.
+  Assert that zero and negative process IDs fail initialization with
+  `InvalidParams`.
 - **Diagnostics and edits.** Assert code, severity, message, and exact span
   for a reader error and a compiler arity diagnostic. Use the stable code
   assigned to the arity case by L3-12 in the expected transcript. Fix the
   error in a newer unsaved version and assert `diagnostics: []` with the new
   version. Send a duplicate version and verify a subsequent query uses the
   installed text. Close an invalid buffer and assert the distinct empty
-  notification with its last installed version. Reopen it at a reused
-  version with clean text and assert that work from the previous open session
-  cannot publish for that version.
-- **Stale analysis.** With diagnostic version support enabled, send two
-  different invalid edits in order without waiting for diagnostics. Query an
-  unchanged symbol with `ncl/xref` and the later `documentVersion`. A successful
-  response with the expected locations proves the later edit is installed.
-  Require the complete later diagnostic set. It may arrive before or after
-  that response. Earlier diagnostic sets are optional and may appear before
-  both the response and the later diagnostic set. Fail if an earlier version
-  appears after either event.
+  notification with its last installed version.
+- **Stale analysis.** With diagnostic version support enabled, pause the
+  old analysis after it starts and before it can reach the publication
+  check. Use a test-only synchronization point outside the wire protocol.
+  In one run, install a higher version of the same open buffer and
+  wait for its expected diagnostics. In a separate run, close the buffer,
+  wait for its empty close notification, and reopen the same URI at the old
+  version with different text. Wait for the reopened buffer's expected
+  diagnostics, which must differ from the held analysis result. In each
+  run, release the old analysis and verify it completes with its old
+  result even if canceled. Wait until the server has handled the result
+  and drained its outbound queue. Compare the complete transcript and
+  require that the old analysis sent no diagnostic notification.
 - **Definition and references.** Use two source files with same-spelled symbols
   in different packages and a shadowing local binding. Assert exact source
   spans and verify that `includeDeclaration` affects declaration membership

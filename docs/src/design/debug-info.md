@@ -103,9 +103,12 @@ the frame pointer, or a preserved register. The inline assembly in
 Use a bridge with explicitly annotated instructions if compiler-generated
 unwind tables cannot describe those changes. A stack-switch bridge
 records enough state to restore the previous SP and CFA. A stopped
-debugger with access to both stacks must recover that state. Perf records
-one user stack segment in DWARF mode. Its walk stops once the next
-required read falls outside that segment.
+debugger with access to both stacks must recover that state. In DWARF
+mode, perf samples a contiguous range of stack bytes starting at the
+sampled SP. The libdw backend can also read bytes from mapped image files
+(DSOs). The stack walk needs the bytes for each required read. It stops
+at a read that the sample and the active backend's other memory sources
+cannot supply.
 [perf libdw memory reads](https://github.com/torvalds/linux/blob/master/tools/perf/util/unwind-libdw.c)
 
 Retain walkable frame-pointer links in generated code and in the NCL
@@ -184,9 +187,13 @@ For Linux perf, expose an opt-in jitdump stream with the discovery
 mapping and a clock shared with the recording. Emit code-load records
 with display names, executable bytes, loaded ranges, and unique code
 indices. Emit line and unwind records associated with the load according
-to jitdump ordering. Use `perf inject --jit` to reconstruct the ELF
-images and mappings used during symbolication. Keep the jitdump and
-generated files available for offline analysis after exit.
+to jitdump ordering. Jitdump function names and source file names are
+NUL-terminated ASCII. In those fields, percent-encode each non-ASCII
+UTF-8 byte, literal percent byte, and embedded NUL byte as `%HH` using
+uppercase hex. The original names and paths remain in DWARF and source
+maps. Use `perf inject --jit` to reconstruct the ELF images and mappings
+used during symbolication. Keep the jitdump and generated files available
+for offline analysis after exit.
 [perf jitdump specification](https://github.com/torvalds/linux/blob/master/tools/perf/Documentation/jitdump-specification.txt),
 [perf inject manual](https://github.com/torvalds/linux/blob/master/tools/perf/Documentation/perf-inject.txt).
 
@@ -275,22 +282,29 @@ Full optimized-variable recovery remains outside FR-M09.
    Its leaf calls `ncl_debug_probe_stop` as the LLDB breakpoint. Preserve
    the physical frames and leave address randomization enabled. Record
    artifact identity, tool versions, source maps, and commands.
-3. On both Linux architectures, record with
+3. On both Linux architectures, test the AOT, JIT, and native FASL
+   variants above. Record each with
    `perf record -g --clockid CLOCK_MONOTONIC -o fixture.data -- <fixture command>`
-   and repeat with `--call-graph dwarf`. For JIT captures, run
+   and repeat with `--call-graph dwarf`. For JIT and native FASL captures, run
    `perf inject --jit -i fixture.data -o fixture.jit.data`.
-   On the AOT data and the injected JIT data, `perf script -i <data>`
+   On the AOT data and both injected captures, `perf script -i <data>`
    must contain at least one sample in the hot leaf with the expected
    caller chain in order across the single-segment native shim. Match the sampled PCs
    to the expected loaded ranges and, for JIT code, the recorded code IDs.
-   A flat count for the leaf fails the check. Record event selection, stack dump size, and the
-   sample count for the accepted chain. Keep the required perf chain within a single
-   captured stack segment. In a separate disjoint-stack fixture, record
-   the sampled bounds and require DWARF mode to stop once the older
-   stack falls outside the capture. Check the last recoverable frame and
-   that the sample has no inferred frames from the unavailable stack.
-4. On each native release target, launch the fixture under LLDB, set a
-   breakpoint at the native stop function, run, and issue `bt`.
+   A flat count for the leaf fails the check. Record the event selection,
+   configured stack dump size, and sample count for the accepted chain.
+   Keep the required chain within the single captured stack segment. For
+   the disjoint-stack fixture, record the DWARF backend, actual sampled
+   byte bounds, and the address and size of a required read on the older
+   stack. Show that this read falls outside the sample and that the
+   backend cannot obtain the bytes from a DSO or another memory source.
+   Require the walk to reach the last recoverable frame and report no
+   frames that depend on the unavailable bytes. Use a JIT fixture with
+   a non-ASCII Lisp name and source path. Check the ASCII fields in the
+   jitdump and the expected escaped spellings after `perf inject --jit`.
+4. On each native release target, launch the AOT, JIT, and native FASL
+   fixtures under LLDB. In each case set a breakpoint at the native stop
+   function, run, and issue `bt`.
    Assert the Lisp names, source lines, foreign callback, and ordering.
    Stop on the new stack and check that LLDB recovers the independently
    saved older SP and CFA and the expected

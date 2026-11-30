@@ -98,10 +98,11 @@ Direct calls into Lisp from arbitrary foreign threads and general-purpose `NCL-F
 
 ## Open questions
 
-- Freeze the table layout, status numbers, diagnostic accessors, supported minimum OS versions, and linker metadata before releasing ABI v1.
+- Freeze the table layout, status numbers, diagnostic accessors, and linker metadata before releasing ABI v1.
 - Determine the crate or shim layout that preserves the existing unsafe boundary and keeps private exports out of the linked shared library. Record ownership and dependency changes in the crate map when O-1 lands.
-- Qualify packaged core selection, executable-memory ownership, and minimum
-  supported OS versions against the packaged C host.
+- Qualify packaged core selection and executable-memory ownership with the
+  packaged C host. Qualify the minimum supported OS versions with that host
+  before freezing them for ABI v1.
 - Coordinate synchronous callback availability with L4-2. Record its capability status separately for each released artifact.
 
 ## Handoff

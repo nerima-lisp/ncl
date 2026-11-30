@@ -182,10 +182,12 @@ candidates when saturation reaches a fixed point within budget.
 - Compile a fixture with M025 enabled and disabled under the same debug
   policy. Use an inlined callee with `(x - y) + y` and source-bearing
   operations that survive the rewrite in both caller and callee. Confirm
-  extraction from the pass trace. Match surviving instructions in the
-  emitted source tables by instruction identity and compare file, form,
-  span, and inline call-site ancestry. Require no synthetic range for the
-  eliminated arithmetic and preserve the origins of `x` and its surviving uses.
+   extraction from the pass trace. Record the mapping from each surviving
+   MIR origin in the fixture to its final code-relative native PCs. Use the
+   mapping to check the emitted source tables instruction by instruction and
+   compare file, form, span, and inline call-site ancestry. Require no synthetic
+   range for the eliminated arithmetic and preserve the origins of `x` and its
+   surviving uses.
 - Compare cl-bench with M025 enabled and disabled using identical inputs and
   compiler settings otherwise. FR-M03 and FR-008 require no worsening of the
   geometric mean. Apply D-34's selection of 64 benchmarks and its normalization

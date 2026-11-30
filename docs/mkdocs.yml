@@ -76,6 +76,9 @@ nav:
       - Crates: design/crates.md
       - Extension API: design/extension-api.md
       - libncl C ABI: design/libncl.md
+      - Project manifest and lockfile: design/lockfile.md
+      - Language Server Protocol: design/lsp.md
+      - Debug Adapter Protocol: design/dap.md
   - Project:
       - Development: project/development.md
       - Roadmap: project/roadmap.md

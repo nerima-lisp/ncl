@@ -223,7 +223,7 @@ mismatches.
 | C16 CLOS and structures | HIR transforms plus runtime | Specialize proven slots, accessors, constructors, and dispatch sites. Runtime owns mutable generic-function and effective-method caches. |
 | C17 calling convention | HIR call analysis, then MIR/codegen | Separate public/fdefn entry from statically known internal entry; avoid rest-list construction for supported optional/key calls. |
 | C18 block compilation | Compilation-unit HIR | Index definitions across the `WITH-COMPILATION-UNIT` or `:BLOCK-COMPILE` extent while retaining per-form arenas and source origins. |
-| C19 SIMD API (optional) | HIR API nodes, then target MIR/codegen | Preserve target-independent operation semantics; select x86-64 AVX2 or AArch64 NEON only when supported. |
+| [C19 SIMD API](simd.md) (required by FR-M04) | HIR API nodes, then target MIR/codegen | Preserve operation semantics. Select x86-64 AVX2 or AArch64 NEON when supported. Automatic vectorization is optional. |
 | C20 PGO (optional) | Runtime profile data and HIR/MIR | Collect versioned profile data separately from compilation; use it only when source, compiler, policy, and target keys match. |
 
 MIR may refine a machine operation only from facts that HIR proved. When HIR inserts a check, later MIR passes may
@@ -284,7 +284,7 @@ algorithms or file organization.
 | C16 | `src/pcl/dfun.lisp`, `src/pcl/cache.lisp`, `src/pcl/ctor.lisp`, `src/pcl/compiler-support.lisp` | Specialize proven slot and constructor sites in HIR; keep mutable dispatch caches in the CLOS runtime. |
 | C17 | `src/compiler/callable-args.lisp`, `src/compiler/ir1tran.lisp`, `src/compiler/ir2tran.lisp` | Separate checked public entries from known internal calling paths. |
 | C18 | `src/compiler/main.lisp:73-90`, `src/compiler/ir1tran.lisp` | Add a compilation-unit HIR index over per-form arenas. |
-| C19 | `src/compiler/x86-64/simd-pack*.lisp`, `src/compiler/arm64/simd-pack.lisp` | Keep SIMD optional and target-specific below the semantic API. |
+| C19 | `src/compiler/x86-64/simd-pack*.lisp`, `src/compiler/arm64/simd-pack.lisp` | Keep the required SB-SIMD-compatible API above target-specific lowering. |
 | C20 | No `PGO`, profile-guided, or profile-feedback match was found in the inspected SBCL `src/compiler/` tree (`rg` exit 1). | Treat NCL PGO as an optional profile collection and feedback workflow, not a verified SBCL compiler subsystem. |
 
 ## Verification contract
@@ -355,7 +355,7 @@ its requirement-specific suite.
 | L3-11 | FR-D01, FR-D02 | `packages/codegen/src/regalloc.rs`, `packages/codegen/src/instruction_select.rs`, `packages/codegen/tests/regalloc.rs` | L3-6 | Register checker is the oracle; inspect folded addresses/immediates, compare-branch fusion, and peephole output. |
 | L3-12 | Diagnostics (E01-E04) | `packages/compiler/front/src/compiler_diagnostics.rs`, `packages/runtime/src/compile_diagnostics.rs` | L3-4 | Warning and failure flags match the diagnostic tests; inspect file, form, and line locations. |
 | L3-14 | Compiler metrics and cache (I01-I03) | `scripts/compiler-metrics/**`, `packages/compiler/opt/src/metrics.rs`, `packages/runtime/src/compile_cache.rs` | L0-3 | V8 fixed-corpus time, pass time, peak RSS, and cache-key invalidation evidence. |
-| L3-15 | C19-C20 (optional) | `packages/compiler/opt/src/hir/profile_guided.rs`, `packages/runtime/src/profile.rs`, `packages/codegen/src/simd.rs`, `packages/codegen/src/simd_x86_64.rs`, `packages/codegen/src/simd_aarch64.rs` | L3-6 | Compare optional SIMD/PGO output with an unoptimized baseline; inspect target instruction selection and profile-key rejection. |
+| L3-15 | C19 (required), C20 (optional) | `packages/compiler/opt/src/hir/profile_guided.rs`, `packages/runtime/src/profile.rs`, `packages/codegen/src/simd.rs`, `packages/codegen/src/simd_x86_64.rs`, `packages/codegen/src/simd_aarch64.rs` | L3-6 | Check the [SIMD API acceptance conditions](simd.md#implementation-handoff). For optional PGO, compare with an unoptimized baseline and inspect profile-key rejection. |
 
 The paths in this table are ownership boundaries for the parallel lanes. A
 lane must coordinate a contract change before editing another lane's path.

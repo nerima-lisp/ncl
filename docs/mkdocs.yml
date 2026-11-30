@@ -73,6 +73,7 @@ nav:
       - Development: project/development.md
       - Roadmap: project/roadmap.md
       - Wave plan: project/wave-plan.md
+      - Decisions: project/decisions.md
 
 not_in_nav: |
   notes/

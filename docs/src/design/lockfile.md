@@ -241,9 +241,19 @@ derived from `ncl.lock` and carry only the guarantees listed here.
 | ocicl | Generate `ocicl.csv` with one row per primary system. Use `<system>,git+<url>@<revision>,<repo-basename>-<first-seven-revision-digits>/<asd>`. Remove a final `.git` from the repository basename. Reject ambiguous basename-plus-short-revision directories or fields that contain commas, newlines, or ocicl origin delimiters that cannot be represented. The consumer may re-fetch the pinned commits. |
 | Qlot | Generate `qlfile` containing one `local <source-id> vendor/<tree_sha256>` declaration per entry, with a copy of each verified source. The `local` entries place vendored source trees on the ASDF registry. Use a fresh export directory so a prior `qlfile.lock` cannot override the new definitions. Qlot's own installation can still need its bootstrap inputs. |
 
+The Nix exporter accepts a dependency's root-level `.asd` file or a nested
+one whose directory components each match `[A-Za-z0-9._+-]+` and satisfy the
+path rules above. Root-level files need no `lispAsdPath` entry. Pass nested
+directories as slash-separated strings relative to the source root.
+cl-nix-forge inserts each directory into a shell assignment for the
+colon-separated `CL_SOURCE_REGISTRY`. Reject an unsupported directory before
+publishing, with a diagnostic that names Nix, the source ID, and the offending
+path. Other export targets use their own path rules.
+[cl-nix-forge registry construction](https://github.com/nerima-lisp/cl-nix-forge/blob/main/lib/core/asdf-derivation.nix#L274-L281).
+
 The Nix projection targets the documented cl-nix-forge derivation API.
 Nix fixed-output fetcher hashes describe Nix outputs. NCL's tree digest
-uses the byte stream above and is used here to address the copied snapshots.
+uses the byte stream above to address the copied snapshots.
 [cl-nix-forge building systems](https://github.com/nerima-lisp/cl-nix-forge/blob/main/docs/src/reference/building.md#lispderivation) · [Nixpkgs fetchers](https://nixos.org/manual/nixpkgs/stable/#sec-pkgs-fetchers).
 
 ocicl's Git rows use a full commit ID and place the checkout under a path
@@ -255,7 +265,7 @@ delegates subsequent fetching to ocicl. [ocicl Git installation](https://github.
 Qlot supports pinned Git refs as well as project-relative local paths. A
 local source retains the verified copy and lets NCL emit a `qlfile` without
 depending on Qlot's lock serialization. Qlot may generate its own lock when
-consuming the output. [Qlot local source](https://github.com/fukamachi/qlot#local) · [Qlot relative path resolution](https://github.com/fukamachi/qlot/blob/master/src/source/local.lisp#L19-L49) · [Qlot install](https://github.com/fukamachi/qlot#install).
+consuming the output. [Qlot local source](https://github.com/fukamachi/qlot#local) · [Qlot relative path resolution](https://github.com/fukamachi/qlot/blob/master/src/source/local.lisp#L19-L50) · [Qlot install](https://github.com/fukamachi/qlot#install).
 
 ## Rejected alternatives
 
@@ -331,7 +341,18 @@ injected transport with assertions about exact request arguments.
    derivations, install the ocicl fixture from the CSV, and load the Qlot
    fixture with `qlot exec` after Qlot setup and installation. Assert the
    transitive macro value in all three consumer environments with empty
-   inherited ASDF registries. Move the upstream ref and repeat from clean
-   consumer state. Test that an unrepresentable ocicl path or a source
-   missing from both local stores fails without publishing an output
+   inherited ASDF registries. Use a root-level dependency definition and a
+   transitive definition in a nested directory such as `src-v1/core_lib+v2.0`.
+   For Nix, also assert that `lispAsdPath` contains the relative nested directory
+   and needs no entry for the source root. Move the upstream ref and repeat
+   from clean consumer state. Test that an unrepresentable ocicl path or a
+   source missing from both local stores fails without publishing an output
    directory, refreshing the lock, or calling the dependency transport.
+6. Keep verified sources in local storage and use otherwise valid lock
+   entries whose declared `.asd` directories contain `:`, `$`, and `"`,
+   in separate fixtures. For each, export to a fresh Nix destination and
+   assert a nonzero exit naming Nix, the source ID, and the offending path.
+   Assert that no destination was published and that the lock bytes and
+   any prior export's files and bytes are unchanged. Repeat with a prior
+   export as the destination and assert refusal and the same preservation.
+   Assert zero dependency transport calls in each run.

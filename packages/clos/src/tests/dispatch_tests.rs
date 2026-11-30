@@ -919,8 +919,9 @@
     }
 
     #[test]
-    fn custom_method_group_rejects_applicable_methods_without_a_matching_pattern() {
-        // CLHS 7.6.6.4: every applicable method must belong to a method group.
+    fn custom_method_group_collects_unmatched_applicable_methods() {
+        // A method that matches no group is reported as unmatched so the combination
+        // helper can signal INVALID-METHOD-ERROR.
         let _lock = TRACE_TEST_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -953,9 +954,27 @@
         let specs = scope_list_from_words(&mut scope, &runtime, &[spec_word])
             .expect("method group list");
 
-        let result = observed_custom_groups(&mut scope, &runtime, generic, specs);
-
-        assert!(matches!(result, Err(ncl_object::ObjectError::Unsupported)));
+        let generic_handle = scope.root(Local::from_word(generic));
+        let registry = super::super::method_registry(&mut scope, &runtime, generic_handle)
+            .expect("method registry");
+        let entries = super::super::dispatch_list_to_handles(&mut scope, registry)
+            .expect("method entries");
+        let arguments = scope.root_many(&[Local::from_word(Word::fixnum(7))]);
+        let mut caller = BuiltinFunctionCaller;
+        let mut values = MultipleValues::new();
+        let selection =
+            super::super::lib_dispatch_selection::collect_custom_method_group_selection(
+                &mut scope,
+                &runtime,
+                specs,
+                &arguments,
+                &entries,
+                &mut caller,
+                &mut values,
+            )
+            .expect("applicable method without a matching pattern is collected, not dropped");
+        assert!(selection.has_applicable_methods);
+        assert_eq!(selection.unmatched_methods.len(), 1);
     }
 
     #[test]

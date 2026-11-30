@@ -1,7 +1,6 @@
 use super::{
     COMMON_LISP, MethodCombination, MultipleValues, ObjectError, Runtime, Scope, Word,
     dispatch_list_to_handles, dispatch_method_match, dispatch_push_handle, lisp_equal_word,
-    method_specializers_equal,
 };
 
 pub struct ApplicableMethods {
@@ -184,12 +183,6 @@ pub fn collect_custom_method_group_selection<'ctx, C: ncl_object::FunctionCaller
             if !custom_qualifier_match(scope, runtime, patterns, qualifiers, caller, values)? {
                 continue;
             }
-            let matched_methods = matched_groups.get(group_index).ok_or(ObjectError::Layout)?;
-            let specializers = scope
-                .get(*method.as_slice().first().ok_or(ObjectError::TypeError)?)
-                .as_word();
-            let qualifiers = scope.get(qualifiers).as_word();
-            validate_qualifier_order(scope, runtime, specializers, qualifiers, matched_methods)?;
             *assigned.get_mut(entry_index).ok_or(ObjectError::Layout)? = true;
             matched_groups
                 .get_mut(group_index)
@@ -240,58 +233,6 @@ fn collect_unmatched_custom_methods<'ctx>(
         dispatch_push_handle(scope, &mut unmatched_methods, method);
     }
     Ok(unmatched_methods)
-}
-
-fn validate_qualifier_order<'ctx>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
-    specializers: Word,
-    qualifiers: Word,
-    matched_methods: &[(Vec<usize>, ncl_object::Handle<'ctx>)],
-) -> Result<(), ObjectError> {
-    for (_, previous_entry) in matched_methods {
-        let previous_method = dispatch_list_to_handles(scope, *previous_entry)?;
-        let previous_specializers = scope
-            .get(
-                *previous_method
-                    .as_slice()
-                    .first()
-                    .ok_or(ObjectError::TypeError)?,
-            )
-            .as_word();
-        if !method_specializers_equal(
-            scope.context_mut(),
-            runtime,
-            specializers,
-            previous_specializers,
-        )? {
-            continue;
-        }
-        let previous_qualifiers = scope
-            .get(
-                *previous_method
-                    .as_slice()
-                    .get(4)
-                    .ok_or(ObjectError::TypeError)?,
-            )
-            .as_word();
-        if lisp_equal_word(scope.context(), qualifiers, previous_qualifiers, 0)? {
-            continue;
-        }
-        let format_control = scope.make_string(
-            runtime,
-            &"Methods with identical specializers and distinct qualifiers have ambiguous order in one method group."
-                .chars()
-                .collect::<Vec<_>>(),
-        )?;
-        let error = ncl_object::LispError::SimpleError {
-            format_control: scope.get(format_control).as_word(),
-            format_arguments: Word::NIL,
-        };
-        scope.context_mut().set_pending_lisp_error(error);
-        return Err(ObjectError::TypeError);
-    }
-    Ok(())
 }
 
 fn custom_qualifier_match<'ctx, C: ncl_object::FunctionCaller>(

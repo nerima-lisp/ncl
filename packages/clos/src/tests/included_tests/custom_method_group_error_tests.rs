@@ -81,8 +81,9 @@ fn custom_method_group_propagates_qualifier_predicate_errors() {
 }
 
 #[test]
-fn custom_method_group_rejects_equal_specializers_with_distinct_qualifiers() {
-    // CLHS 7.6.6.3 requires an error when one role has order-ambiguous methods.
+fn custom_method_group_accepts_equal_specializers_with_distinct_qualifiers() {
+    // CLHS 7.6.6.1.2 leaves the order of equal-specializer, distinct-qualifier
+    // methods to the method combination; a predicate group admits both.
     let _lock = TRACE_TEST_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -98,7 +99,7 @@ fn custom_method_group_rejects_equal_specializers_with_distinct_qualifiers() {
         generic,
         integer,
         &[left],
-        "TRACE-LEFT",
+        "TRACE-LIST-ONE",
     )
     .expect("left method");
     add_test_method(
@@ -107,7 +108,7 @@ fn custom_method_group_rejects_equal_specializers_with_distinct_qualifiers() {
         generic,
         integer,
         &[right],
-        "TRACE-RIGHT",
+        "TRACE-LIST-TWO",
     )
     .expect("right method");
 
@@ -126,9 +127,15 @@ fn custom_method_group_rejects_equal_specializers_with_distinct_qualifiers() {
     let specs = scope_list_from_words(&mut scope, &runtime, &[spec_word])
         .expect("method group list");
 
-    let result = observed_custom_groups(&mut scope, &runtime, generic, specs);
-
-    assert!(matches!(result, Err(ncl_object::ObjectError::TypeError)));
+    let groups = observed_custom_groups(&mut scope, &runtime, generic, specs)
+        .expect("equal specializers with distinct qualifiers in one group");
+    assert_eq!(groups.len(), 1);
+    let mut qualifiers = groups[0]
+        .iter()
+        .map(|method| method.qualifiers.join(" "))
+        .collect::<Vec<_>>();
+    qualifiers.sort();
+    assert_eq!(qualifiers, vec!["LEFT", "RIGHT"]);
 }
 
 #[test]
@@ -142,9 +149,9 @@ fn custom_method_group_accepts_equal_specializers_in_distinct_roles() {
     let integer = class_symbol(&runtime, &mut context, "INTEGER");
     let left = scope_intern(&runtime, &mut context, "KEYWORD", "LEFT");
     let right = scope_intern(&runtime, &mut context, "KEYWORD", "RIGHT");
-    add_test_method(&runtime, &mut context, generic, integer, &[left], "TRACE-LEFT")
+    add_test_method(&runtime, &mut context, generic, integer, &[left], "TRACE-LIST-ONE")
         .expect("left method");
-    add_test_method(&runtime, &mut context, generic, integer, &[right], "TRACE-RIGHT")
+    add_test_method(&runtime, &mut context, generic, integer, &[right], "TRACE-LIST-TWO")
         .expect("right method");
 
     let mut scope = ncl_object::Scope::new(&mut context);

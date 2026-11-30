@@ -426,8 +426,9 @@ fn qualifier_predicates_test_each_method_left_to_right() {
 }
 
 #[test]
-fn predicate_group_rejects_equal_specializers_with_distinct_qualifiers() {
-    // CLHS 7.6.6.3 rejects order-ambiguous methods in a single role.
+fn predicate_group_accepts_equal_specializers_with_distinct_qualifiers() {
+    // CLHS 7.6.6.1.2 leaves the order of equal-specializer, distinct-qualifier
+    // methods to the combination body; a predicate group admits both.
     let source = r"
         (progn
           (defun accept-every-method-qualifier (qualifiers)
@@ -440,12 +441,15 @@ fn predicate_group_rejects_equal_specializers_with_distinct_qualifiers() {
             (:method-combination predicate-order-ambiguity))
           (defmethod predicate-order-ambiguity-probe :left ((value integer)) :left)
           (defmethod predicate-order-ambiguity-probe :right ((value integer)) :right)
-          (handler-case
-              (predicate-order-ambiguity-probe 1)
-            (error () :caught)))
+          (predicate-order-ambiguity-probe 1))
     ";
     let output = run_eval(source);
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), ":CAUGHT");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let result = stdout.trim();
+    assert!(
+        result == ":LEFT" || result == ":RIGHT",
+        "predicate group should return a method result, got {result:?}"
+    );
 }

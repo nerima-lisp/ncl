@@ -21,17 +21,22 @@ modules with their host import profile. Reject incompatible targets or ABI
 versions before installing definitions.
 
 For compilation within the guest, lower to portable guest bytecode and
-execute it in the guest runtime. `EVAL` runs forms in the guest, and
-`COMPILE` returns a callable function using that bytecode path. `COMPILE-FILE`
-serializes the bytecode and metadata, and `LOAD` reads source or validates a
-guest artifact before installing definitions. Guest bytecode is portable
-between the two hosts when its format version and guest ABI match. Both
-kinds of compiled functions obey the guest closure-call ABI, including scope, multiple values,
-and non-local exits. No host import compiles or instantiates generated code.
+execute it in the guest runtime. This path is independent of
+[native tiering](tiering.md). `EVAL` runs forms in the guest. `COMPILE`
+returns a callable bytecode function. `COMPILE-FILE` serializes the
+bytecode with its format version, guest ABI, and required capabilities.
+`LOAD` accepts common-profile artifacts on either host. Reject an
+unsupported profile, capability, version, incompatible ABI, malformed
+artifact, or native FASL before installing definitions or running an
+initializer. Both compilation paths obey the guest closure-call ABI
+for lexical scope, multiple values, and non-local exits. The host
+provides no import for compiling or instantiating generated code.
 
-Keep one guest runtime for both profiles. Represent Lisp values with tagged
-guest words, preserving numeric semantics independently of the wasm32
-address width. Represent heap references as checked linear-memory offsets.
+Keep one guest runtime for both profiles. The selected collector
+determines the guest value and reference representation. Preserve
+numeric semantics independently of the wasm32 address width. The
+1.0 emitter uses scalar instructions without requiring SIMD128.
+The guest omits the native [SB-SIMD packages and feature keywords](simd.md).
 Keep mutable globals, multiple values, closures, binding records, catch
 records, and cleanup records in guest state. A non-local exit propagates
 through the guest ABI and runs Lisp cleanups in order. Host calls return
@@ -59,26 +64,72 @@ enumerable in the artifact so the lane can audit the actual capabilities.
 [WebAssembly JavaScript API](https://webassembly.org/getting-started/js-api/)
 [Wasmtime command modules](https://docs.wasmtime.dev/cli-options.html#running-webassembly-cli-programs)
 
+### Supported engines
+
+Target WASI Preview 1 on Wasmtime 51.0.0 or later. The desktop browser
+floors are Chrome 119, Firefox 120, and Safari 18.2 with their default
+WebAssembly features. Both heap candidates must run on these releases,
+which support WasmGC. Feature-disabled runs are probe controls. Record
+exact builds, OS, architecture, and feature flags for comparison and V16.
+[Wasmtime 51.0.0](https://github.com/bytecodealliance/wasmtime/releases/tag/v51.0.0) ·
+[Chrome](https://developer.chrome.com/blog/wasmgc/) ·
+[Firefox](https://groups.google.com/a/mozilla.org/g/dev-platform/c/PNMmXnB6ba4) ·
+[Safari](https://webkit.org/blog/16301/webkit-features-in-safari-18-2/)
+
 ### Heap and collection
 
-Use one unshared linear memory with an NCL-managed precise stop-the-world
-collector for both profiles. Start with one mutator. Retain the logical
-rooting, object layout, identity, and reclamation contracts in the
-[GC and heap contract](gc-interface.md). The collector can enumerate only
-roots made visible by the Wasm runtime. Lowering materializes every live
-heap reference in a registered guest root slot across allocation or any
-GC-capable call, then reloads moved values. Guest global roots and active
-handles participate in the same walk. Model rooted handles with a branded
-lifetime and verify lowering input, as required by FR-RS01 and FR-RS02.
-Use compile-time layout checks for shared ABI fields under FR-RS06. Keep
-any unsafe platform boundary in `ncl-sys` and document its invariants under
-the [coding standards](coding-standards.md).
+The guest has one mutator and unshared linear memory for byte buffers.
+The Lisp heap can use NCL-managed precise stop-the-world collection in
+linear memory or WasmGC typed references. Guest lowering keeps live
+values rooted across each GC-capable call. The linear-memory candidate
+publishes registered root slots and reloads moved references. The
+WasmGC candidate must account for globals, rooted handles, weak
+references, and finalizers within its engine-managed representation.
+Host handles retain guest roots without exposing heap addresses.
 
-The guest can recycle storage within allocated pages and reports exhaustion
-as a catchable Lisp storage condition. Report live, reusable, and committed
-bytes separately. A collection can make memory reusable while the committed
-page count stays constant. Native heap addresses, native safepoint registers,
-and access to the engine's internal reference roots are outside the Wasm ABI.
+Share the [heap contract's](gc-interface.md) reachability, identity, and
+storage reuse rules. Guest layout and page accounting are defined here.
+Track live and reusable bytes and committed pages where the engine exposes
+them. A collection may free guest storage while committed backing stays
+the same. Report exhaustion as a catchable Lisp storage condition.
+Use branded root handles, verified lowering input, and compile-time
+layout checks for shared ABI fields (FR-RS01, FR-RS02, FR-RS06).
+Keep unsafe platform adapters in `ncl-sys` under the
+[coding standards](coding-standards.md).
+
+### GC comparison before selection
+
+C-2 owns the paired comparison and records the choice before M-8
+implements the production heap. Use the same compiler revision,
+input data, and Lisp-visible object accounting for both candidates.
+
+- Run the saved list probe and a deterministic cyclic graph with shared
+  nodes and a 32 MiB logical live set. Check reachable contents, node
+  counts, and EQ identity. Drop the last strong edge and check weak
+  clearing and one finalizer call per eligible object at the designated
+  collection checkpoints.
+- Run a closure and rooted-handle workload that allocates transient
+  objects totaling four times the quota. Force collection and check the
+  retained values. Grow a live set past the quota and require a catchable
+  storage condition followed by successful evaluation in the same runtime.
+
+Use a 64 MiB per-runtime quota in logical Lisp object bytes for both
+candidates. Count collector metadata, reserves, and engine overhead in
+a separate 256 MiB peak resident memory allowance above the idle host
+adapter. Define the object accounting, isolated host process set, and
+measurement method before the run. Measure repeated elapsed times, p95
+and maximum collection pauses, peak resident bytes, and stripped
+release artifact sizes on the supported engine floors. Record the
+measurement method for engine collection pauses and flag missing data.
+
+A candidate qualifies only when it passes the semantic and memory checks
+on every floor. If both qualify, prefer the lower geometric mean of
+paired median elapsed times when it is more than 5% lower. Within 5%,
+compare worst-case p95 pause, then worst-case peak resident bytes, then
+total stripped artifact bytes, preferring smaller values. If neither
+qualifies, required comparisons are unavailable, or the measures tie,
+keep selection open and record why. Give M-8 the choice, raw results,
+and pinned input and engine manifest when selection closes.
 
 ### Allocation and reachability probe
 
@@ -89,10 +140,8 @@ live list into alternating 2,048-byte semispaces on each checkpoint and
 reuses the old space. The WasmGC arm uses typed struct references and the
 engine's collector.
 
-The selection criterion was guest-controlled reuse inside a fixed linear
-memory budget with WasmGC disabled, while preserving the same list
-observations. The probe ran on macOS arm64 using Wasmtime 51.0.0 and
-wasm-tools 1.263.0 from Nix.
+This probe measures fixed-buffer reuse and feature-disabled controls.
+It ran on macOS arm64 using Wasmtime 51.0.0 and wasm-tools 1.263.0.
 
 | Observation | Linear memory | WasmGC |
 | --- | ---: | ---: |
@@ -104,27 +153,25 @@ wasm-tools 1.263.0 from Nix.
 | Peak occupied bytes in a guest semispace | 1,280 | Engine heap occupancy unobserved |
 | Committed linear memory | 1 page (64 KiB) | Module declares no linear memory |
 
-Linear memory met the fixed-budget criterion. Disabling copying in the
+The linear-memory arm reused its fixed guest buffer. Disabling copying in the
 same arm trapped at the allocation limit. Disabling WasmGC rejected the
 typed-struct module at validation. The smaller WasmGC module delegates
 allocation and tracing to Wasmtime. This probe leaves timing, process
 memory, cycles, weak references, and browser behavior unmeasured.
 
-The project-external scratch directory `/tmp/ncl-c2b-wasm-probe` contains
-`linear.wat`, `wasmgc.wat`, and `run_probe.py`. The C-2b run report lists
-a retained copy of these inputs under `reports/c2b-wasm-probe/` in the run
-directory. Copy the three files to scratch. Use Python 3, GNU `timeout`,
-and a `nixpkgs` input that provides the recorded tool versions. The
-retained `nixpkgs.json` identifies the exact Nix input used on the probe
-host. Run the following from the scratch directory.
-`results.json` records each argument list, exit status, and stripped binary
-size and hash. The positive outputs are `logs/linear-positive.stdout` and
-`logs/wasmgc-positive.stdout`. The control diagnostics are in
-`logs/linear-no-collection.stderr` and `logs/wasmgc-disabled.stderr`.
+Copy `linear.wat`, `wasmgc.wat`, and `run_probe.py` from
+`conformance/wasm/gc-probe/` into an empty scratch directory. The original
+Nix input was nixpkgs revision `d9479961b0aad699cf4ab2f6b5b4d8751dabeaea`
+(NAR hash `sha256-HunDlGCH5bjca3BHwRWYAEysLtHazGhqteeKXWH04Pk=`).
+Run from scratch. `results.json` records each subprocess, its exit
+status, and stripped binary sizes and hashes. The command outputs are
+under `logs/`.
 
 ```sh
-env CARGO_BUILD_JOBS=6 timeout -k 3s 45s nix shell nixpkgs#wasmtime \
-  nixpkgs#wasm-tools --command python3 run_probe.py > results.json
+nixpkgs_ref=github:NixOS/nixpkgs/d9479961b0aad699cf4ab2f6b5b4d8751dabeaea
+nix shell "${nixpkgs_ref}#wasmtime" "${nixpkgs_ref}#wasm-tools" \
+  "${nixpkgs_ref}#python3" "${nixpkgs_ref}#coreutils" \
+  --command timeout -k 3s 45s python3 run_probe.py > results.json
 ```
 
 The runner parses and strips both modules, then validates them, including
@@ -144,11 +191,7 @@ exit 0 after checking all four results.
 
 ## Rejected alternatives
 
-- Use WasmGC for the first release. The probe ran successfully with WasmGC
-  enabled. The first target requires guest-controlled collection and
-  accounting on an engine with WasmGC disabled. Engine-managed objects
-  would also require a separate plan for Lisp weak reachability and
-  finalization. [WebAssembly 3.0 garbage collection](https://webassembly.org/news/2025-09-17-wasm-3.0/)
+
 - Make the Wasm target a native FASL wrapper. Native artifacts carry
   machine code and platform metadata. Their relocations and frame maps
   cannot describe Wasm indirect calls and guest root slots.
@@ -182,30 +225,39 @@ portable Lisp behavior remains in scope.
 
 - Freeze guest tag encoding, exact root slot and closure-call layouts, and
   the compatible Lisp artifact format with the lowering and loader owners.
-- Choose heap growth and collection policies from pressure tests with
-  cycles, weak references, and exhausted memory. The probe uses a bounded
-  single live list and does not prescribe the production algorithm.
-- Pin the minimum browser versions and the exact Wasmtime and Rust target
-  toolchain used by V16. Evaluate a WASI component profile after the
-  command-module profile meets its gate.
+- Choose the collector, growth, and collection policies through the C-2
+  comparison. The historical list probe leaves the production choice open.
+- Pin the exact Wasmtime and Rust target toolchain for V16. Evaluate a WASI
+  component profile after the command-module profile meets its gate.
 
 ## Handoff
 
-1. Produce Wasmtime and browser artifacts from the same compiler revision
-   and guest runtime. Validate both binaries with WasmGC disabled and audit
-   their import lists. Run a browser fixture that initializes the runtime,
-   evaluates a closure and a multiple-value expression, catches a Lisp
-   condition, and reads and writes a file inside the virtual store. Check
-   that unsupported extensions signal their documented conditions.
-2. Exercise forced collection across generated calls and live locals.
-   Check cycles, retained handles, closure captures, EQ identity,
-   weak reachability, cleanup order, and catchable heap exhaustion. Record
-   the root-slot, layout, and lifetime checks under FR-RS01, FR-RS02, and
-   FR-RS06.
-3. Run the complete pinned ANSI test inventory on native NCL and NCL under
+1. Produce WASI and browser artifacts from the same compiler revision
+   and guest runtime. Validate both with the features declared for the
+   selected collector and with SIMD128 disabled. Audit the import lists.
+   Run the same scalar workload under Wasmtime and each browser floor and
+   compare the results. Assert the absence of the native SB-SIMD packages
+   and feature keywords. In the browser, initialize the runtime, evaluate
+   a closure and a multiple-value expression, catch a Lisp condition,
+   and read and write a file in the virtual store. Check the documented
+   conditions for unsupported extensions.
+2. In each host, `COMPILE-FILE` a common-profile closure factory and
+   `LOAD` its artifact in a fresh runtime on the other host. Require
+   the same captured value, multiple values, and non-local cleanup order
+   in both directions. Repeat with an incompatible version, ABI, or
+   required profile. A rejection leaves a sentinel definition intact and
+   executes no top-level initializer.
+3. Force collection across generated calls with live locals. Check cycles,
+   retained handles, closure captures, EQ identity, weak reachability,
+   cleanup order, and catchable heap exhaustion. Record the chosen mode's
+   rooting, layout, and lifetime checks under FR-RS01, FR-RS02, and FR-RS06.
+4. Run the complete pinned ANSI test inventory on native NCL and NCL under
    Nix-provided Wasmtime with the same NCL revision, test policy, and
-   equivalent fixtures. Record suite and runtime revisions, effective
-   flags, and one outcome per inventory name on each target. Reject a
+   equivalent fixtures. Use an AC-1 qualifying native ledger from the same
+   NCL revision. Require AC-1 evidence for all required native targets and
+   policies against the same-day latest SBCL before applying Wasmtime
+   exclusions. Record suite and runtime revisions, effective flags, and
+   one outcome per inventory name on each target. Reject a
    duplicate, missing, or unexecuted supported name, any harness error,
    timeout, or execution trap. On both targets, evaluate and compile a
    closure that captures 4, takes an argument, and returns their sum and
@@ -216,11 +268,11 @@ portable Lisp behavior remains in scope.
    Require a nonempty compared native pass set, including `CAR.1` from
    the pinned inventory, and a zero symmetric difference. Publish both
    difference sets, the full outcome ledger, and the exclusion manifest.
-   The SBCL-to-NCL inclusion scoreboard in `conformance/README.md` remains
-   a separate check.
-4. Run the pinned `cl-bench` suite under the WASI command adapter. Use the
-   shared runner's `DEFBENCH` registrations from the pinned suite as the
-   named inventory. Require a completed, valid result for every supported
-   benchmark and a disposition for every exclusion. Record the artifacts
-   and Wasmtime command line for V16. This check establishes execution and
-   leaves the native performance baseline in place.
+5. Run the pinned `cl-bench` suite under the WASI command adapter. Require
+   a nonempty inventory from the shared runner's `DEFBENCH` registrations
+   and at least one supported benchmark after reviewed exclusions. Require
+   exactly one disposition per registered name and a completed valid
+   result for each supported name. Reject duplicate, missing, and
+   unregistered results. Record the artifacts and Wasmtime command line
+   for V16. D-34's separate native gate uses its existing 64 benchmarks,
+   `WALK-LIST/MESS` exclusion, and normalization procedure.

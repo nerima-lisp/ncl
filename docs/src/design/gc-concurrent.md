@@ -19,9 +19,8 @@ outside the mutator quorum.
 
 Keep the serial stop-the-world collector as a correctness oracle and a
 fallback. Compare strong reachability and Lisp-visible behavior with serial
-collection at equivalent safepoints. Snapshot marking may retain otherwise
-dead objects until a later full cycle. Introduce parallel marking first. Several workers can trace the
-same mark epoch while every mutator is parked or in the GC-safe native state.
+collection at equivalent safepoints. Introduce parallel marking first. Several
+workers can trace the same epoch while every mutator is parked or GC-safe.
 Each worker atomically claims an object before scanning it and publishes any
 work it donates before reporting idle. The coordinator can finish an epoch
 only after every worker is idle and every local and shared queue is empty.
@@ -39,6 +38,13 @@ weak processing, finalization decisions, and reclamation at stop-the-world
 boundaries. If a minor collection becomes due during concurrent marking,
 close the active mark epoch before starting the minor collection.
 
+The initial safepoint defines snapshot reachability from the published roots
+and strong edges at that boundary, including paths through young objects. In
+a normally completed concurrent epoch, mark every old or large object in
+that strong closure. Snapshot-only targets stay live for the cycle. Preserve
+their weak references and defer finalization until a later collection finds
+them unreachable under the [heap rules](gc-interface.md#weak-references-finalizers-movement-and-lisp-api).
+
 Use a snapshot-at-the-beginning deletion barrier during this epoch. Before
 overwriting a strong managed slot, record its old referent if it belongs to
 the epoch's snapshot. A mutator that turns a weak reference into a strong
@@ -48,8 +54,9 @@ generational card barrier after the store. The managed reference store and
 both barrier steps form a nonallocating, nonblocking sequence with no Lisp
 safepoint. Generated setters, object setters, bulk stores, and any FFI
 adapter that writes managed slots share this contract. Foreign code can write
-managed references only through audited runtime operations. Generational
-card elision alone cannot justify eliding the deletion barrier.
+managed references only through audited runtime operations. Apply the
+[card elision and batching rules](gc-interface.md#allocation-and-barrier-abi)
+independently of the SATB deletion rule.
 
 A worker scans fully initialized reference slots through accesses that are
 race-free with mutator stores. During final remark, stop mutators, retire their
@@ -57,12 +64,11 @@ TLABs, and flush mutator buffers. Rescan current roots and initialized objects
 allocated since the initial snapshot. Before young movement or reclamation,
 trace young objects from current roots and from retained or newly marked old
 or large objects. Continue tracing across generation boundaries until no new
-object is found. Exclude new allocations from the concurrent
-epoch's reclaim set. Snapshot reachability can retain objects until a later
-full cycle. If a barrier buffer loses a record, a worker fails, or the
-coordinator cannot establish closure, discard the partial mark result and
-trace from fresh roots using the stop-the-world collector before reusing any
-page.
+object is found. Exclude new allocations from the concurrent epoch's reclaim
+set. If a barrier record is lost, a worker fails, or the coordinator cannot
+prove closure, quiesce the workers and discard the partial mark. Complete a
+fresh stop-the-world trace from current roots before clearing weak references,
+queuing finalizers, moving objects, or reusing pages.
 
 After marking, follow the heap contract for relocation reserve, pinning,
 forwarding, weak entries, and EQ/EQL rehash. Dispatch finalizers and hooks
@@ -111,52 +117,53 @@ These compatibility cases use an actual fork of the caller's process:
 
 ### Fork handshake
 
-1. Serialize preparation through a process-wide gate. Prevent new GC epochs,
-   worker startup, mutator attachment, runtime thread creation, and entry
-   into managed code from outside the participating threads. Reject admission
-   if the caller is inside a GC-critical region, native callback, or hook
-   dispatch. Save the caller's signal mask before blocking runtime interrupt
-   signals for the handshake. Let an in-flight collection and its barriers
-   run to completion before freezing their participants.
-2. Reach a stable heap at a safepoint. Finish any relocation or reclamation,
-   retire TLABs, and clear collection requests for the completed epoch. Park
-   every GC worker at a point with empty local work and no runtime locks
-   held. Join the workers for Lisp continuation. For a restricted exec
-   child, parked workers may stay alive in the parent. Before the syscall,
-   validate the chosen mode's conditions and precompute any child-side
-   native actions. For Lisp continuation, recheck pending finalizer and hook
-   dispatch after closing the epoch. Keep application callbacks out of
-   preparation. After restoring normal operation, the parent can dispatch
-   queued work through the usual GC path. A retry can fail while work is
-   still queued.
-3. In the parent, save the syscall result and `errno` before cleanup.
-   Release the safepoint and gate, and restore worker admission. Wake the
-   existing pool or make the joined workers eligible for lazy restart.
-   Restore the caller's signal mask before returning if it changed. Use the same restoration after a preparation
-   rejection or a syscall failure. If worker restart fails, keep the serial
-   collector operational and report the failure through GC diagnostics.
-   Preserve the syscall result even if a later worker restart fails.
-4. In a Lisp-continuing child, preserve the caller's roots, frames, and Lisp
-   bindings. Rebase process-local runtime state before returning zero.
-   Start with only the caller registered, empty worker queues, no copied
-   waiters or in-flight epoch, and freshly initialized collector
-   synchronization state. Reopen the child's fork gate as part of this reset
-   before accepting new runtime threads or work. Reuse only process-local
-   synchronization objects released before the fork. Restore the caller's
-   signal mask after child initialization. Allow serial collection
-   immediately and start a fresh GC worker pool lazily. Keep forked heap
-   and GC metadata private to each process.
-5. In a restricted exec child, run the prepared action list without using
-   the inherited runtime synchronization state. Report a setup or exec
-   error through the prepared error channel and call `_exit` on failure.
-
-At the syscall boundary, the heap must be in a completed epoch and all
-participating threads must have made their last barrier records visible.
-The fork gate excludes a new epoch and thread admission until the parent
-restores normal operation. A preparation failure must release every gate
-it acquired. A GC-safe native thread can remain alive for restricted exec,
-but it must have published roots and be barred from re-entering Lisp
-until the parent resumes.
+1. Serialize preparation through a process-wide gate. Reject a caller in a
+   GC-critical region, native callback, or hook dispatch. Save the caller's
+   signal mask and block runtime interrupt delivery. Close admission to new
+   GC epochs, mutator attachment, runtime thread creation, external managed
+   entry, and [tier compilation, publication, and transfer](tiering.md#managed-fork).
+   Emit `fork_admission_closed`. Let admitted tier work finish or cancel at a
+   published boundary before parking its participants. Reject preparation if
+   the work cannot drain with admission closed. Emit `tiering_drained` when
+   the code registry and all frame transfers are in a published state.
+2. Finish the active collection with its barriers still running. At a
+   safepoint, retire TLABs, publish final barrier records, and finish any
+   relocation or reclamation. Emit `gc_quiescent` with the completed epoch and
+   empty barrier and mark queues.
+3. Stop GC and compiler workers, the enabled [signal control thread](signals.md#signal-installation-and-ownership),
+   and other runtime helpers. Stop signal handling at an event publication
+   boundary. Keep accepted events in the parent. Each helper releases runtime
+   locks and emits or acknowledges `helper_stopped` with its role and stop
+   mode. Lisp continuation requires all helpers joined, no pending or active
+   finalizer or hook dispatch, and proof under thread-creation exclusion that
+   the caller is the sole OS thread. Restricted exec permits parked helpers
+   and GC-safe native threads with published roots and closed managed entry.
+   Prepare the child actions and error channel in the parent. Emit
+   `fork_ready` with the selected mode after its checks pass.
+4. Call fork and record `fork_result`. In the parent, save its result and
+   `errno` before cleanup. Wake parked helpers or make joined GC and compiler
+   workers eligible for lazy restart. Restore the configured signal
+   controller, the parent event queue, and the saved caller mask. Emit
+   `parent_restored` when runtime state is valid, then reopen admission and
+   emit `admission_opened`. Preparation failure emits `fork_rejected` and
+   restores every acquired resource through the same parent path. GC worker
+   restart failure leaves serial collection available. If the configured
+   signal controller cannot restart, keep signal-dependent entry closed and
+   report the restoration failure while preserving the original fork result.
+5. In a Lisp-continuing child, preserve the caller's roots, frames, bindings,
+   and live code metadata. Rebuild process-local synchronization, register
+   only the caller, and discard copied worker queues, signal events, and
+   parent child-process records. Advance the tier generation and emit
+   `child_reset` before any Lisp continuation. Restore the configured signal
+   controller with a fresh queue and restore the caller mask. Serial collection
+   is available before lazy worker startup. Apply the
+   [child JIT recording rule](debug-info.md#jit-registration-and-retirement)
+   during reset. Emit `child_restored` before reopening admission and emitting
+   `admission_opened`. If required restoration fails, stop the child outside
+   Lisp. The parent and child each own their heap and GC metadata.
+6. In a restricted exec child, run only the prepared native actions through
+   `execve` or `_exit`. Use the prepared channel for setup and exec errors
+   and the first-action trace. Inherited runtime admission stays closed.
 
 ### TLA+ model and runtime trace
 
@@ -165,25 +172,25 @@ and FR-T05 in `specs/tla/`. Use a finite heap with strong and weak edges,
 a nursery and an old generation, at least two mutators and two workers,
 one native transition, and competing collection and fork requests. Model
 root and queue publication, allocation publication, strong-slot overwrite,
-weak acquisition, card marking, overflow fallback, worker park and join,
-fork success and failure, and parent and child recovery.
+weak acquisition, card marking, overflow fallback, tier admission and drain,
+GC and signal control stop modes, and parent and child restoration.
 
 Check these safety properties:
 
 - Every parked or native-safe mutator has a published snapshot for the
   handshake. Every scanned heap slot is initialized. The remembered set
   covers old-to-young edges when a minor collection consumes it.
-- After a concurrent epoch closes, every reachable object in its reclaim
-  set is marked. A lost barrier record requires a fresh stop-the-world mark.
-  Relocation or reuse requires the worker scan phase to have ended.
-- Fork requires a completed epoch, drained barrier and mark queues, and
-  quiescent GC workers with no runtime locks held. A Lisp-continuing child
-  requires a sole caller at the syscall and starts without parent
-  registrations or waiters. A restricted child reaches `execve` or
-  `_exit` without entering the runtime.
-- Preparation rejection and syscall failure create no child. In the parent,
-  worker and mutator admission opens only after the system call or rejection
-  and restoration of a valid collector state.
+- Capture the initial strong closure as model-only state. Normal closure
+  marks snapshot and current strong reachability within the reclaim set.
+  A lost record requires a fresh stop-the-world trace before weak clearing,
+  finalizer enqueue, relocation, or reuse. Relocation or reuse requires
+  that the worker scan phase has ended.
+- The syscall requires drained tier work, a completed GC epoch, and helper
+  acknowledgements under the closed gate. Lisp continuation requires the
+  sole OS thread and a new child tier generation before return or unwind.
+  Restricted exec permits only the prepared child actions.
+- A rejected preparation has no syscall. A failed syscall has no child.
+  Each process restores its runtime state before reopening admission.
 
 Check liveness under fair scheduling, eventual safepoint polling or native
 publication, and completion or rejection of the OS request. An enabled
@@ -192,16 +199,14 @@ Every acquired fork gate eventually releases in the parent. A fresh
 collection can finish in a Lisp-continuing child. Document these fairness
 assumptions in the TLC configurations.
 
-In a test build, record a run-local process and actor identifier, event
-sequence, GC epoch or fork request ID, and logical object or card IDs where
-the transition depends on them. Emit the events at publication or
-linearization points. Capture root publication and park acknowledgements,
-barrier enqueue or overflow, mark closure, reclamation, worker stop or join,
-fork outcome, parent resumption, and the child's first permitted action.
-For a restricted child, record the permitted action through a prearranged
-native channel. Reject missing or overflowed traces as incomplete evidence.
-Replay test traces against the TLA+ transition relation, with a shared fork
-request ID relating the two process histories.
+Record GC and fork events at publication or linearization points. Include
+the process, actor, event sequence, epoch or fork request ID, and any code,
+object, or card ID needed to replay the transition. Record root publication,
+barrier enqueue or overflow, mark closure and reclamation. For fork, follow
+the event order above and use the same request ID and mode in the parent
+and child. Record the child's first continuation generation check or the
+restricted child's first native action. Reject missing or overflowed traces
+and replay complete traces against the TLA+ transition relation.
 
 ## Rejected alternatives
 
@@ -229,24 +234,33 @@ request ID relating the two process histories.
 
 ## Handoff
 
-1. Land the L1-4 stop-the-world heap and L4-1 thread boundaries before M-1
-   enables workers. Pass the FR-RS compile-fail, static assertion, and
-   no-unwind checks at the affected interfaces.
-2. Pass the TLC safety and liveness configurations and match real
-   instrumented traces in serial, parallel, concurrent, and fork runs.
-   Demonstrate counterexamples for a dropped deletion barrier and a fork
-   before worker acknowledgement. Demonstrate that trace replay rejects
-   those same faults in the implementation.
-3. Run V5 checks for each supported collector mode with zero crashes or
-   invariant violations. Exercise fork with idle and active marking, a
-   competing collection, an extra Lisp thread, an unmanaged-thread
-   configuration, and injected syscall failure. Verify deterministic rejection
-   before the syscall in unsupported cases and a subsequent successful
-   collection in the parent after each failure. On Linux and macOS run the
-   three consumer compatibility cases, require parent and child collections
-   after a Lisp-continuing fork, and check that the child cannot re-enter
-   Lisp on the restricted path.
-4. Publish the mode, heap limit, worker count, workload, target, toolchain,
+1. Land the L1-4 stop-the-world heap, V5 evidence for that heap, and the
+   L4-1 thread boundaries before starting M-1. Pass the FR-RS compile-fail,
+   static assertion, and no-unwind checks at the affected interfaces.
+2. Pass TLC safety and liveness configurations. Replay serial, parallel,
+   concurrent, and fork traces. Inject a dropped deletion record and a fork
+   before helper acknowledgement. Require a model counterexample and
+   rejection of each corresponding implementation trace.
+3. Delete the sole initial strong edge to an old target before it is scanned.
+   Normal closure keeps the target and its weak reference and defers its
+   finalizer. A later full collection clears the weak reference and queues
+   the finalizer once. Inject record loss and require a completed fresh
+   trace before weak clearing, finalizer enqueue, or reuse. Repeat with
+   a target still strongly reachable and with a weak-to-strong acquisition
+   during marking. Check reachability, weak state, and callback counts.
+   Exercise a card-elided overwrite that still records the deleted referent,
+   an unknown-generation overwrite that needs a card, and an unpublished
+   old or large object with batched card marks before its first publication.
+4. Pass V5 in each collector mode with zero crashes or invariant violations.
+   Exercise idle and active marking, competing collection, pending
+   compilation, publication and transfer, the live signal controller, extra
+   Lisp and unmanaged threads, and an injected syscall failure. Verify
+   pre-syscall rejection when required, parent signal restoration and
+   preserved syscall status, and a subsequent successful parent collection.
+   On Linux and macOS run the three compatibility cases and require
+   parent and child collections, independent child signal delivery, and
+   no Lisp entry on the restricted path.
+5. Publish the mode, heap limit, worker count, workload, target, toolchain,
    and commands with the raw measurements. Report pause distributions,
    longest individual pause, full-cycle time, fork preparation latency,
    throughput, and peak RSS against the serial collector at equal settings.

@@ -100,7 +100,9 @@ IR handler kinds select the record operation at `EnterHandler` and `LeaveHandler
 entry; and `Progv` calls `enter-progv`/`leave-progv` with the binding target values.
 The first operation links the corresponding record through the current ThreadContext
 pointer. The unwinder runs cleanup records in LIFO order and restores Progv bindings
-before transferring to a catch target.
+before transferring to a catch target. A catch or cleanup destination inherited
+after fork follows the [tier generation check](tiering.md#managed-fork)
+before it executes.
 
 ## Phase 1 runtime ABI binding
 

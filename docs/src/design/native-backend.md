@@ -105,13 +105,13 @@ HandlerRecord  { predicate, handler_entry, frame_address, depth, previous }
 ThreadContext  { catch, cleanup, handler }
 ```
 
-The unwinder sets pending status, runs cleanup in LIFO order, restores bindings and handler depth, and transfers to the selected frame address and `target_pc`. A cleanup exit replaces the old pending exit only after its record is linked. Rust frames are not machine-unwound: adapters return `NclStatus::NonLocalExit`, callers propagate it, and only the top NCL entry unwinds Lisp records. Panic is abort.
+The unwinder sets pending status, runs cleanup in LIFO order, restores bindings and handler depth, and transfers to the selected frame address and `target_pc`. Each catch target and cleanup entry follows the [tier generation check](tiering.md#managed-fork) before execution. A cleanup exit replaces the old pending exit only after its record is linked. Rust frames are not machine-unwound: adapters return `NclStatus::NonLocalExit`, callers propagate it, and only the top NCL entry unwinds Lisp records. Panic is abort.
 
 ## SafepointMap and code object
 
 Every map has a 16-byte little-endian header: `pc_offset:u32`, `frame_words:u16`, `slot_words:u16`, `word_slot_count:u16`, `register_mask:u16`, `map_flags:u32`. The bitmap uses bits 0..3 for header words 0..3, with bit 2 always one and the other header bits always zero, and bit 4 for the first local. The function object in header word 2 is forwarded during frame walking; return PC is not. Register ids are `u16` and list only registers that can hold `Word`. Flags are call, loop-backedge, allocation-slow, and has-derived-address at bits 0 through 3. PC lookup is binary search over code-relative offsets.
 
-The code handle layout and code-GC handoff are defined by [`code-space.md`](code-space.md). Backend metadata supplies entry, size, constant vector, stack maps, debug records, function name, source locations, frame size, and entry offset; the collector uses the active function object's code handle to resolve a return PC, finds the map, updates live slots and registers, and follows previous FP. Native transition records a conservative register spill area; JIT frames remain precise.
+The code handle layout and code-GC handoff are defined by [`code-space.md`](code-space.md). Backend metadata supplies entry, size, constant vector, stack maps, debug records, function name, source locations, frame size, and entry offset; the collector resolves each activation PC through the published code-range registry and uses that code range's precise map to update live slots and registers before following previous FP. The [tiering contract](tiering.md#garbage-collection-and-fork) defines mixed-tier lookup. Native transition records a conservative register spill area; JIT frames remain precise.
 
 ## Encoder verification
 
@@ -141,7 +141,7 @@ The loader never treats a generic Mach-O or ELF file as an NCL image. A missing 
 
 ### Frame walking invariants
 
-Previous FP is either null at native entry or points to an older frame. Return PC is interpreted only relative to the code object named by the function object. Flags distinguish Lisp, builtin, and native frames and carry tail and native state. A tail transfer does not manufacture a return frame. A malformed previous pointer terminates backtrace and GC walking safely.
+Previous FP is either null at native entry or points to an older frame. A saved return PC resolves the suspended caller under the target's return-address convention. Select metadata from the resolved range and code ID. Forward the function object independently as a traced header word. Flags distinguish Lisp, builtin, and native frames and carry tail and native state. A tail transfer does not manufacture a return frame. A malformed previous pointer terminates backtrace and GC walking safely.
 
 The map's `frame_words` includes the complete frame span, while `slot_words` describes bitmap capacity. `word_slot_count` bounds live Word slots. A register mask identifies tagged Word values only; integer, floating-point, and raw address registers remain clear. Derived addresses set `has-derived-address` and are reconstructed only when the base slot is live.
 

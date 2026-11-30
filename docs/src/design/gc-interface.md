@@ -11,7 +11,7 @@ The **Current implementation at baseline** section records source facts at commi
 - FR-F01 selects the page-based generational collector, TLAB allocation, card barrier, OS reclamation, large objects, conservative pinning, verification/stress modes, and EQ/EQL rehash.
 - FR-F03 requires weak references, finalizers, `*AFTER-GC-HOOKS*`, per-thread `GET-BYTES-CONSED`, `ROOM`, GC logs/metrics, and heap dump.
 - FR-A03 requires `--dynamic-space-size` and catchable `storage-condition` on exhaustion. At startup, the L1-4 runtime slice creates one `STORAGE-CONDITION` object and roots it for the runtime lifetime. Every heap or control-stack exhaustion signal reuses this same object identity without allocating another condition object. If a handler itself exhausts the heap while handling it, do not recursively re-enter that handler; pass the same rooted condition through outer handlers, or the normal unhandled-condition path if none remain. Do not abort.
-- FR-F02 makes parallel or concurrent marking optional after FR-F01. V5 is the stress/verification layer: collection at every allocation, heap verification, multithread stress, signal torture, ASan, TSan, and Miri.
+- FR-M01 requires parallel and concurrent marking for 1.0 after FR-F01. V5 is the stress/verification layer: collection at every allocation, heap verification, multithread stress, signal torture, ASan, TSan, and Miri.
 - L0-2 freezes this contract; L0-3 measures the baseline; L1-2 owns signals and stack guards; L1-10 migrates features out of `ncl-object`; L3-2 owns prerequisite HIR optimization; L3-7 checks allocation code generation; L4-1 implements threads. `l02d-cond` is the separate condition-mapping contract used for `storage-condition`.
 
 ## Current implementation at baseline `6aa6639d`
@@ -65,7 +65,7 @@ Most functions registered by `packages/object/src/gc.rs` lines 163-200 have `Wor
 
 ### Collection, roots, and safepoints
 
-- Keep collection stop-the-world. A collector increments the epoch, requests polls, waits for every registered Lisp mutator to publish its stack bounds and callee-saved snapshot or enter `Safe`, then scans, updates, and resumes mutators. Concurrent or parallel marking (FR-F02) is deferred until the stop-the-world design passes V5 and performance measurements justify it.
+- Keep collection stop-the-world. A collector increments the epoch, requests polls, waits for every registered Lisp mutator to publish its stack bounds and callee-saved snapshot or enter `Safe`, then scans, updates, and resumes mutators. L1-4 delivers the stop-the-world collector and must pass V5 before M-1 starts. The [M-1 contract](gc-concurrent.md) requires both marking modes for 1.0. Measurements guide worker counts and pause targets.
 - The runtime maps a control stack with `mmap` for every Lisp thread, including the main thread. `--control-stack-size` sets its usable size, and guard pages sit at both ends. GC starts at saved SP and walks to the usable stack base, dispatching each interval according to the table below; neither endpoint includes a guard page. Publish the usable bounds and native-segment markers through the thread snapshot protocol. A guard-page fault follows the runtime signal path and raises the preallocated `STORAGE-CONDITION`.
 
 | Region | Scan method | Limit |

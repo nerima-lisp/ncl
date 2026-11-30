@@ -4,7 +4,8 @@ This contract defines tiering for the native compiler (C-2, D-33, FR-M02).
 Deoptimization restores a running optimized activation to the baseline tier.
 On-stack replacement (OSR) transfers an already running baseline activation
 to optimized code. Both transfers preserve the Common Lisp behavior of the
-activation, including effects that preceded the transfer.
+activation, including effects that preceded the transfer. The [WebAssembly guest](wasm-target.md) has a
+separate execution path outside native tiering.
 
 ## Decisions
 
@@ -77,9 +78,14 @@ On guard failure, reconstruct the inputs and resume tier-0 just before
 the generic operation whose specialization failed. Earlier effects have
 already committed. If a guard checks the results of a normally returning
 call, use a post-call continuation with those results already stored.
-A pending non-local exit follows the ordinary Lisp unwind before any
-transfer at its destination. A failed speculative type or overflow
-guard reaches the baseline operation and its normal result or condition.
+A pending non-local exit follows the Lisp unwinder. An inherited optimized
+destination checks its generation under the fork rules below.
+
+A speculative type or overflow guard transfers to the baseline operation,
+which computes its result or signals its normal condition. Only
+language-required type checks under the selected safety policy call
+[`ncl_signal_type_error`](conditions.md). A fixnum-add guard encountering
+a bignum resumes generic `+` and returns the correct sum without a type error.
 [HIR control flow](hir.md#variables-functions-and-control-flow) ·
 [Calling convention](calling-convention.md)
 
@@ -119,7 +125,20 @@ calls.
 
 ### Garbage collection and fork
 
-Both tiers use the native frame ABI and precise stack maps. Maps at transfer
+Both tiers use the native frame ABI and precise stack maps. The
+[code-space PC lookup](code-space.md#code-retirement-and-the-heap-collector)
+resolves the current PC of the innermost Lisp frame and the saved return
+PC for each suspended caller under the backend's return-address convention.
+Each resolution selects one live code range, its immutable code ID, and
+a code-relative offset. Use that tuple for stack maps, transfer records,
+and debug and unwind metadata. The frame's function object remains a
+traced root and may already dispatch to a different tier. Bytes and
+metadata stay live together through active PCs, saved return PCs, and
+reader leases. Validate required maps before publication. Failure to
+resolve a precise Lisp map prevents movement and reclamation. A failed
+transfer lookup leaves the source frame intact.
+
+Maps at transfer
 points include every tagged input needed to reconstruct the destination,
 including inputs whose only use is in a reconstruction recipe. Raw native
 addresses and unboxed values stay outside the traced set. Keep source
@@ -137,34 +156,42 @@ The optimizing pipeline preserves transfer operands and their materialization
 definitions during [MIR equality saturation](egraph.md#eligible-regions-and-extraction).
 
 Concurrent and parallel marking use the same root handoff (FR-M01).
-For stores of managed references into caches, published metadata, or
-reconstructed heap objects, use the applicable collector barriers.
-Complete the required store and barrier sequence before publishing
-reconstructed objects or frames. The current remembered-set protocol
-writes the slot before updating its card, with no safepoint between them.
-M-1 and M-2 must agree on the ordering of transition root registration,
-frame publication, collector observation, and source root release in the
-TLA+ protocols (FR-T04 to FR-T06).
-[Allocation and barrier ABI](gc-interface.md#allocation-and-barrier-abi)
+For managed stores in caches, metadata, and reconstructed objects, apply
+the [card barrier rules](gc-interface.md#allocation-and-barrier-abi) and
+the [SATB deletion rule](gc-concurrent.md#marking-and-generational-collection)
+independently. Record the old referent before the store when SATB requires
+it. Mark the card after the store when required by the remembered set.
+Keep this sequence free of safepoints. Complete any batched card marks
+before publishing the object. Publish reconstructed frames before
+releasing source or transition roots. M-1 and M-2 verify this order in
+the FR-T04 through FR-T06 models and trace replay.
 
-For managed in-process fork (FR-M01, N02a), the runtime closes admission to
-new tier compilations, code publications, and transfers before it forks.
-It parks or drains workers and mutators at published states, brings the
-collector to a fork-safe boundary, and requires a sealed code registry and
-fully published frames. An in-flight tier transfer must commit before
-fork or cancel with its source frame still valid. The parent reopens
-admission and resumes workers after fork succeeds or fails.
+#### Managed fork
 
-The child rebuilds the thread registry for the surviving mutator and
-reestablishes collector and compiler coordination before it resumes Lisp.
-It retains code, metadata, and roots for that mutator's existing frames
-and discards inherited worker requests, counters, and inline caches. It
-starts with baseline dispatch and a fresh tier generation. Any return
-into an inherited optimized frame must check that generation at a mapped
-post-call continuation, including the immediate return from fork and
-later returns into older frames. On mismatch, transfer to tier-0 before
-executing the next operation. Code eligible for optimized call or fork
-continuations must supply those maps.
+The [GC fork handshake](gc-concurrent.md#fork-handshake) owns fork admission,
+thread quiescence, restoration, and the shared trace. At
+`fork_admission_closed`, close compilation submission and worker starts,
+code publication, and new OSR and deoptimization transfers. Let admitted
+work finish or cancel at a published boundary. An admitted transfer
+publishes a fully mapped destination or leaves its source frame and
+roots intact. If draining previously admitted execution requires a
+transfer, finish it within that admission or reject preparation. Emit
+`tiering_drained` after resolving all admitted work and sealing the code
+registry. The GC handshake stops runtime helpers and the signal control
+thread, joins them for Lisp continuation, and controls when admission
+reopens after restoration.
+
+The continuing child's `child_reset` advances the tier generation before
+admission reopens. Retain active frames and their code IDs, metadata, and
+roots. Discard inherited worker requests, counters, and inline caches.
+New calls start in tier-0. An immediate or later return, a catch target, or
+a cleanup entry in inherited optimized code checks the generation before
+running any Lisp at the destination. On mismatch, use the source code ID
+and destination's transfer map to enter the matching tier-0 continuation.
+Preserve pending values and unwind state already applied. Cleanup remains
+LIFO with one execution per active record. Sites without these maps
+remain in tier-0. Include the generation check and any transfer in the
+common fork trace.
 
 ### FASL
 
@@ -218,19 +245,20 @@ input (D-33, FR-M02).
 
 - Set production call and backedge thresholds, feedback widths, retry
   limits, and compile budgets after the L0-3 latency and V7 measurements.
-- Choose the binary representation and version for transfer metadata and
-  reoptimization input with the codegen and FASL owners.
-- Specify the runtime mechanism that quiesces collector workers and resets
-  coordination in the child with M-1. Define the managed fork preconditions
-  for foreign threads and native calls.
+- Choose the in-memory transfer-map representation with codegen.
+  The [FASL compatibility contract](fasl.md#compiler-image-and-cache-compatibility)
+  owns disk format versions, feature requirements, and reader policy.
 
 ## Implementation handoff
 
 | Owner | Observable completion condition |
 | --- | --- |
 | M-2 compiler and runtime | With deterministic thresholds, a cold call emits only a baseline-entry event. Crossing the call threshold emits one compile request, one publication, and a later optimized-entry event for that version. A stale result publishes no entry after redefinition. A retained function object and closure still call their original definition. |
-| M-2 guards and OSR | Each implemented speculation site has a guard-success and a forced or natural guard-failure case (FR-009). The trace identifies the guard, source PC, continuation, and destination tier. One call to a long baseline loop records a backedge-triggered OSR entry. An incompatible entry records a refusal and runs the same iteration in baseline. Force deoptimization after successful OSR and compare values, condition behavior, and an effect log with baseline. |
+| M-2 guards and OSR | Each implemented speculation site has a guard-success and a forced or natural guard-failure case (FR-009). The trace identifies the guard, source PC, continuation, and destination tier. Check that a failed fixnum guard resumes with the same bignum sum and condition log as baseline. One call to a long baseline loop records a backedge-triggered OSR entry. An incompatible entry records a refusal and runs the same iteration in baseline. Force deoptimization after successful OSR and compare values, condition behavior, and an effect log with baseline. |
 | M-2 differential tests | Extend V3 across its existing optimization policies and use the V13 modes (tier-0, optimization enabled, tier-1 entered, deoptimization forced). Assert zero mismatches in returned values and counts, conditions, and applicable effects. Prove each forced mode entered its requested path with trace events. Include effect markers around failed guards, invalidation observed at a poll, call returns, dynamic bindings, handlers, catches, and `UNWIND-PROTECT` cleanup. Verify the next baseline operation runs once after poll handling. |
-| M-1, M-2, and TLA+ lanes | Under V5/V13, collect at transition preparation and allocation as well as in optimized code. A moving collection must preserve all live object references and aliases. Fault injection that releases a source root before destination publication must fail trace validation. Model safepoints, frame transfers, and managed fork using the safety, liveness, and fairness checks of FR-T04 to FR-T06. Assert that a managed fork attempt has quiescent workers before the fork, that a failed fork resumes the parent, and that a successful child reestablishes roots before it allocates, collects, or returns into an inherited frame. |
+| M-1, M-2, and TLA+ lanes | Under V5/V13, collect at transition preparation and allocation as well as in optimized code. A moving collection must preserve all live object references and aliases. Fault injection that releases a source root before destination publication must fail trace validation. Model safepoints, frame transfers, and managed fork using the safety, liveness, and fairness checks of FR-T04 to FR-T06. |
+| M-1, M-2, and FR-M09 | Hold two physical activations of the same function object in different tiers with different live slot layouts. After promotion, force moving GC and deoptimization with both activations on the stack. Check moved references and aliases. Use the release debug fixture to unwind both frames and match each GC, deopt, and external unwind lookup to that activation's code ID and offset. |
+| M-1 and M-2 barriers | Verify a card-elided overwrite that still needs a SATB deletion record, a managed overwrite with unknown generation that requires a card mark, and publication of an initialized old or large object after all batched marks. |
+| M-1, M-2, and TLA+ fork | Replay the shared fork trace with compile, publication, and transfer contenders and an enabled signal controller. Require restored parent operation after an injected syscall failure. In a continuing child, test ordinary return and a `THROW` through an inherited optimized cleanup to an inherited catch. Check the new generation, baseline destinations, pending values, and once-only cleanup order. Replay must reject an inherited optimized resume before its generation check. |
 | FASL lane and M-2 | Load a valid artifact with no compiler invocation in `LOAD`; later calls can publish tier-1 and deopt into the loaded baseline. Malformed transfer or reoptimization references fail before code becomes visible. The versioned reader enforces its declared compatibility policy. |
 | M-2 performance | Show a cl-bench improvement with tier-1 enabled over the same build with tier-1 disabled (FR-M02). Report the same-day SBCL comparison under D-16 and V7. Use the D-34 benchmark selection and normalization. AC-3 requires a 64-benchmark geometric mean at or below SBCL's and each benchmark within 1.5 times SBCL's time. Apply the existing regression rule and REPL latency budget. |

@@ -83,6 +83,7 @@ nav:
       - Development: project/development.md
       - Roadmap: project/roadmap.md
       - Wave plan: project/wave-plan.md
+      - Retained requirements: project/retained-requirements.md
       - Decisions: project/decisions.md
 
 not_in_nav: |

@@ -9,7 +9,8 @@ mod entries;
 mod equality;
 mod options;
 mod support;
-use equality::{equal, hash_key, string_equal, string_hash};
+pub(crate) use equality::string_equal;
+use equality::{equal, hash_key, string_hash};
 use options::{
     next_capacity_from_value, refresh_forwarded_field, rehash_threshold_value, usize_to_f64,
 };
@@ -171,56 +172,27 @@ impl HashTable {
         let (index, kv) = self.storage(ctx)?;
         let test = self.test(ctx)?;
         let hash = hash_key(ctx, test, key)?;
-        let capacity = simple_vector_length(ctx, index)?;
-        for step in 0..capacity {
-            let slot = probe(hash, step, capacity);
-            let entry = simple_vector_ref(ctx, index, slot)?
-                .as_fixnum()
-                .ok_or(ObjectError::Layout)?;
-            if entry == EMPTY {
-                return Ok(None);
-            }
-            if entry == TOMBSTONE {
-                continue;
-            }
-            let position = usize::try_from(entry).map_err(|_| ObjectError::Layout)?;
-            let stored = simple_vector_ref(ctx, kv, position * 2)?;
-            if equal(ctx, test, stored, key, 0)? {
-                return Ok(Some(simple_vector_ref(ctx, kv, position * 2 + 1)?));
-            }
-        }
-        Ok(None)
+        probe_entries(ctx, index, kv, hash, |stored| {
+            equal(ctx, test, stored, key, 0)
+        })
     }
+    /// Find a value by string key in an EQUAL table.
+    ///
+    /// The table must compare keys with EQUAL and the key must be a string. A
+    /// string hashes by content, so the probe does not rehash the table and
+    /// stays valid across collections.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid heap layout.
     pub(crate) fn get_string(
         self,
-        ctx: &mut ThreadContext,
+        ctx: &ThreadContext,
         key: &str,
     ) -> Result<Option<Word>, ObjectError> {
-        self.rehash_if_needed(ctx)?;
-        if self.test(ctx)? != HashTest::Equal {
-            return Err(ObjectError::Layout);
-        }
         let (index, kv) = self.storage(ctx)?;
-        let hash = string_hash(key);
-        let capacity = simple_vector_length(ctx, index)?;
-        for step in 0..capacity {
-            let slot = probe(hash, step, capacity);
-            let entry = simple_vector_ref(ctx, index, slot)?
-                .as_fixnum()
-                .ok_or(ObjectError::Layout)?;
-            if entry == EMPTY {
-                return Ok(None);
-            }
-            if entry == TOMBSTONE {
-                continue;
-            }
-            let position = usize::try_from(entry).map_err(|_| ObjectError::Layout)?;
-            let stored = simple_vector_ref(ctx, kv, position * 2)?;
-            if string_equal(ctx, stored, key)? {
-                return Ok(Some(simple_vector_ref(ctx, kv, position * 2 + 1)?));
-            }
-        }
-        Ok(None)
+        probe_entries(ctx, index, kv, string_hash(key), |stored| {
+            Ok(string_equal(ctx, stored, key))
+        })
     }
     /// Insert or replace a key and value.
     ///
@@ -463,4 +435,32 @@ impl HashTable {
     fn read_usize(self, ctx: &ThreadContext, slot: usize) -> Result<usize, ObjectError> {
         usize::try_from(self.read_i64(ctx, slot)?).map_err(|_| ObjectError::Layout)
     }
+}
+
+fn probe_entries(
+    ctx: &ThreadContext,
+    index: Word,
+    kv: Word,
+    hash: u64,
+    mut matches: impl FnMut(Word) -> Result<bool, ObjectError>,
+) -> Result<Option<Word>, ObjectError> {
+    let capacity = simple_vector_length(ctx, index)?;
+    for step in 0..capacity {
+        let slot = probe(hash, step, capacity);
+        let entry = simple_vector_ref(ctx, index, slot)?
+            .as_fixnum()
+            .ok_or(ObjectError::Layout)?;
+        if entry == EMPTY {
+            return Ok(None);
+        }
+        if entry == TOMBSTONE {
+            continue;
+        }
+        let position = usize::try_from(entry).map_err(|_| ObjectError::Layout)?;
+        let stored = simple_vector_ref(ctx, kv, position * 2)?;
+        if matches(stored)? {
+            return Ok(Some(simple_vector_ref(ctx, kv, position * 2 + 1)?));
+        }
+    }
+    Ok(None)
 }

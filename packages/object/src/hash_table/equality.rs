@@ -76,23 +76,12 @@ fn strings_equal(
     Ok(true)
 }
 
-pub(super) fn string_equal(
-    ctx: &ThreadContext,
-    word: Word,
-    value: &str,
-) -> Result<bool, ObjectError> {
-    if ncl_sys::object_widetag(&ctx.thread, word) != Some(widetag::STRING) {
-        return Ok(false);
-    }
-    if string_length(ctx, word)? != value.chars().count() {
-        return Ok(false);
-    }
-    for (index, character) in value.chars().enumerate() {
-        if string_ref(ctx, word, index)? != character {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+pub fn string_equal(ctx: &ThreadContext, word: Word, value: &str) -> bool {
+    string_length(ctx, word).ok() == Some(value.chars().count())
+        && value
+            .chars()
+            .enumerate()
+            .all(|(index, character)| string_ref(ctx, word, index) == Ok(character))
 }
 
 fn numeric_equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
@@ -247,13 +236,34 @@ fn numeric_hash(ctx: &ThreadContext, word: Word) -> Result<Option<u64>, ObjectEr
 
 #[cfg(test)]
 mod tests {
-    use super::{equal, hash_key};
+    use super::{equal, hash_key, string_equal, string_hash};
     use crate::hash_table::HashTest;
     use crate::{
         Runtime, ThreadContext, make_bignum_from_i128, make_complex, make_cons, make_double,
         make_ratio, make_string,
     };
     use ncl_sys::Word;
+
+    #[test]
+    #[expect(
+        clippy::unwrap_used,
+        reason = "The test unwraps successful setup calls to assert string equality behavior."
+    )]
+    fn string_equal_compares_content_against_a_lisp_string() {
+        let runtime = Runtime::new().unwrap();
+        let mut context = ThreadContext::new();
+        context.register(&runtime).unwrap();
+        let word = make_string(&mut context, &runtime, &['A', 'B', 'C']).unwrap();
+
+        assert!(!string_equal(&context, Word::fixnum(1), "1"));
+        assert!(!string_equal(&context, word, "AB"));
+        assert!(!string_equal(&context, word, "ABD"));
+        assert!(string_equal(&context, word, "ABC"));
+        assert_eq!(
+            hash_key(&context, HashTest::Equal, word),
+            Ok(string_hash("ABC"))
+        );
+    }
 
     #[test]
     #[expect(

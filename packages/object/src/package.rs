@@ -166,38 +166,26 @@ impl Package {
         ctx: &mut ThreadContext,
         name: Word,
     ) -> Result<Option<(Word, FindStatus)>, ObjectError> {
-        let internal = HashTable::from_word(get(ctx, self.0, widetag::PACKAGE, INTERNAL)?);
-        if let Some(symbol) = internal.get(ctx, name)? {
-            return Ok(Some((symbol, FindStatus::Internal)));
-        }
-        let external = HashTable::from_word(get(ctx, self.0, widetag::PACKAGE, EXTERNAL)?);
-        if let Some(symbol) = external.get(ctx, name)? {
-            return Ok(Some((symbol, FindStatus::External)));
-        }
-        let mut used = get(ctx, self.0, widetag::PACKAGE, USE_LIST)?;
-        while used != Word::NIL {
-            let package =
-                ncl_sys::read_cons_word(&ctx.thread, used, 0).ok_or(ObjectError::Layout)?;
-            let package = Self::from_word(package);
-            let external = HashTable::from_word(get(ctx, package.0, widetag::PACKAGE, EXTERNAL)?);
-            if let Some(symbol) = external.get(ctx, name)? {
-                return Ok(Some((symbol, FindStatus::Inherited)));
-            }
-            used = ncl_sys::read_cons_word(&ctx.thread, used, 1).ok_or(ObjectError::Layout)?;
-        }
-        Ok(None)
+        self.find_symbol_with(ctx, |ctx, table| table.get(ctx, name))
     }
     fn find_symbol_by_name(
         self,
         ctx: &mut ThreadContext,
         name: &str,
     ) -> Result<Option<(Word, FindStatus)>, ObjectError> {
+        self.find_symbol_with(ctx, |ctx, table| table.get_string(ctx, name))
+    }
+    fn find_symbol_with(
+        self,
+        ctx: &mut ThreadContext,
+        mut lookup: impl FnMut(&mut ThreadContext, HashTable) -> Result<Option<Word>, ObjectError>,
+    ) -> Result<Option<(Word, FindStatus)>, ObjectError> {
         let internal = HashTable::from_word(get(ctx, self.0, widetag::PACKAGE, INTERNAL)?);
-        if let Some(symbol) = internal.get_string(ctx, name)? {
+        if let Some(symbol) = lookup(ctx, internal)? {
             return Ok(Some((symbol, FindStatus::Internal)));
         }
         let external = HashTable::from_word(get(ctx, self.0, widetag::PACKAGE, EXTERNAL)?);
-        if let Some(symbol) = external.get_string(ctx, name)? {
+        if let Some(symbol) = lookup(ctx, external)? {
             return Ok(Some((symbol, FindStatus::External)));
         }
         let mut used = get(ctx, self.0, widetag::PACKAGE, USE_LIST)?;
@@ -205,7 +193,7 @@ impl Package {
             let package =
                 ncl_sys::read_cons_word(&ctx.thread, used, 0).ok_or(ObjectError::Layout)?;
             let external = HashTable::from_word(get(ctx, package, widetag::PACKAGE, EXTERNAL)?);
-            if let Some(symbol) = external.get_string(ctx, name)? {
+            if let Some(symbol) = lookup(ctx, external)? {
                 return Ok(Some((symbol, FindStatus::Inherited)));
             }
             used = ncl_sys::read_cons_word(&ctx.thread, used, 1).ok_or(ObjectError::Layout)?;

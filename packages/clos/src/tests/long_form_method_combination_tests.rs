@@ -483,6 +483,34 @@ fn long_form_arguments_require_variables_after_whole_and_rest_markers() -> Resul
 }
 
 #[test]
+fn long_form_arguments_reject_unknown_lambda_list_markers() -> Result<(), ObjectError> {
+    let (runtime, mut context) = setup()?;
+    let mut scope = Scope::new(&mut context);
+    let arguments = scope.intern(&runtime, "KEYWORD", "ARGUMENTS")?;
+    let value = scope.intern(&runtime, "NCL", "VALUE")?;
+    let marker = scope.intern(&runtime, "NCL", "&UNKNOWN")?;
+    let clause_fields = [
+        scope.get(arguments).as_word(),
+        scope.get(value).as_word(),
+        scope.get(marker).as_word(),
+    ];
+    let clause = make_list(&mut scope, &runtime, &clause_fields)?;
+    let clause_word = scope.get(clause).as_word();
+    let form = long_form_definition(
+        &mut scope,
+        &runtime,
+        "UNKNOWN-ARGUMENT-MARKER",
+        Word::NIL,
+        &[clause_word],
+    )?;
+    let form_word = scope.get(form).as_word();
+    drop(scope);
+
+    assert_long_form_type_error(&runtime, &mut context, form_word);
+    Ok(())
+}
+
+#[test]
 fn long_form_generic_function_binding_requires_a_symbol() -> Result<(), ObjectError> {
     let (runtime, mut context) = setup()?;
     let mut scope = Scope::new(&mut context);

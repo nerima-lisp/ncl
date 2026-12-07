@@ -23,6 +23,77 @@ const fn form(index: u32) -> FormId {
 }
 
 #[test]
+fn unknown_member_and_array_relations_cannot_prove_complements() -> Result<(), Box<dyn Error>> {
+    let mut arena = TypeArena::new(form(310))?;
+    let member = arena.member(vec![MemberValue::Integer(5)])?;
+    let fixnum = arena.named(BuiltinType::Fixnum)?;
+    let integer = arena.named(BuiltinType::Integer)?;
+    let not_fixnum = arena.complement(fixnum)?;
+    let symbol = ncl_hir::SymbolId::try_from_index(CompilationUnitId::new(0), 0)?;
+    let opaque = arena.opaque(symbol, [])?;
+    let not_opaque = arena.complement(opaque)?;
+    assert_eq!(arena.subtype(member, not_fixnum)?, SubtypeRelation::Unknown);
+    assert_eq!(arena.subtype(member, not_opaque)?, SubtypeRelation::Unknown);
+    let fixnum_array = arena.array(ArrayType {
+        element_type: Some(fixnum),
+        dimensions: ArrayDimensions::Any,
+        simple: false,
+    })?;
+    let integer_array = arena.array(ArrayType {
+        element_type: Some(integer),
+        dimensions: ArrayDimensions::Any,
+        simple: false,
+    })?;
+    assert_ne!(
+        arena.subtype(fixnum_array, integer_array)?,
+        SubtypeRelation::Yes
+    );
+    Ok(())
+}
+
+#[test]
+fn unproved_range_and_universal_union_relations_are_unknown() -> Result<(), Box<dyn Error>> {
+    let mut arena = TypeArena::new(form(311))?;
+    let range = arena.numeric_range(NumericRange::new(
+        NumericDomain::Integer,
+        Some(NumericBound::inclusive(NumericValue::Integer(1))),
+        Some(NumericBound::inclusive(NumericValue::Integer(2))),
+    )?)?;
+    let members = arena.member(vec![MemberValue::Integer(1), MemberValue::Integer(2)])?;
+    assert_eq!(arena.subtype(range, members)?, SubtypeRelation::Unknown);
+    let integer = arena.named(BuiltinType::Integer)?;
+    let not_integer = arena.complement(integer)?;
+    let union = arena.union([integer, not_integer])?;
+    assert_ne!(arena.subtype(arena.any(), union)?, SubtypeRelation::No);
+    Ok(())
+}
+
+#[test]
+fn float_member_signed_zero_has_distinct_identity() -> Result<(), Box<dyn Error>> {
+    let mut arena = TypeArena::new(form(312))?;
+    for (positive, negative) in [
+        (
+            MemberValue::SingleFloat(0.0_f32.to_bits()),
+            MemberValue::SingleFloat((-0.0_f32).to_bits()),
+        ),
+        (
+            MemberValue::DoubleFloat(0.0_f64.to_bits()),
+            MemberValue::DoubleFloat((-0.0_f64).to_bits()),
+        ),
+    ] {
+        assert!(!positive.eql(negative));
+        let positive_type = arena.member(vec![positive])?;
+        let negative_type = arena.member(vec![negative])?;
+        assert_ne!(positive_type, negative_type);
+        assert_eq!(
+            arena.subtype(positive_type, negative_type)?,
+            SubtypeRelation::No
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn float_member_types_compare_eql_values_and_keep_formats_distinct() -> Result<(), Box<dyn Error>> {
     let mut arena = TypeArena::new(form(300))?;
     let positive_zero = arena.member(vec![MemberValue::SingleFloat(0.0_f32.to_bits())])?;
@@ -37,10 +108,10 @@ fn float_member_types_compare_eql_values_and_keep_formats_distinct() -> Result<(
     // CLHS MEMBER compares values by EQL; EQL distinguishes float formats.
     // CLHS HyperSpec Body/t_member
     // CLHS HyperSpec Body/t_eql
-    assert_eq!(positive_zero, negative_zero);
+    assert_ne!(positive_zero, negative_zero);
     assert_eq!(
         arena.subtype(positive_zero, negative_zero)?,
-        SubtypeRelation::Yes
+        SubtypeRelation::No
     );
     assert_eq!(arena.subtype(positive_zero, not_one)?, SubtypeRelation::Yes);
     assert_eq!(
@@ -87,7 +158,7 @@ fn finite_numeric_members_do_not_match_cons_array_or_function_objects() -> Resul
     for structural_type in [cons, array, function] {
         assert_eq!(
             arena.subtype(integer_member, structural_type)?,
-            SubtypeRelation::No
+            SubtypeRelation::Unknown
         );
         assert_eq!(
             arena.subtype(opaque_member, structural_type)?,

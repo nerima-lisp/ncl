@@ -154,7 +154,10 @@ fn singleton_float_ranges_match_their_exact_member_values() -> Result<(), Box<dy
             0.0_f32.to_bits(),
         ))),
     )?)?;
-    assert_eq!(arena.subtype(interval, single_member)?, SubtypeRelation::No);
+    assert_eq!(
+        arena.subtype(interval, single_member)?,
+        SubtypeRelation::Unknown
+    );
     Ok(())
 }
 
@@ -457,7 +460,7 @@ fn array_axis_constraints_match_each_dimension_and_preserve_vector_relations()
 
     // CLHS ARRAY dimensions constrain rank and each specified axis.
     // CLHS HyperSpec Body/t_array
-    assert_eq!(arena.subtype(axes, same_axes)?, SubtypeRelation::Yes);
+    assert_eq!(arena.subtype(axes, same_axes)?, SubtypeRelation::Unknown);
     assert_eq!(arena.subtype(axes, fixed_second_axis)?, SubtypeRelation::No);
     assert_eq!(
         arena.subtype(one_dimensional, vector)?,

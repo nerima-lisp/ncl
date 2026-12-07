@@ -66,8 +66,11 @@ fn subtype_inner(
     if sub == arena.empty() || sup == arena.any() {
         return SubtypeRelation::Yes;
     }
-    if sub == arena.any() || sup == arena.empty() {
+    if sup == arena.empty() {
         return SubtypeRelation::No;
+    }
+    if sub == arena.any() {
+        return SubtypeRelation::Unknown;
     }
     if let Some(result) = cache.get(&(sub, sup)) {
         return *result;

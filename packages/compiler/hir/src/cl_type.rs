@@ -193,7 +193,6 @@ impl TypeArena {
     pub fn member(&mut self, values: Vec<MemberValue>) -> Result<TypeId, ClTypeError> {
         let mut distinct: Vec<MemberValue> = Vec::with_capacity(values.len());
         for value in values {
-            let value = value.canonicalized();
             self.validate_member_owner(value)?;
             if !distinct.iter().any(|existing| existing.eql(value)) {
                 distinct.push(value);

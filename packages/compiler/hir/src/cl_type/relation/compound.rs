@@ -17,7 +17,7 @@ pub(super) fn multiple_values_relation(
                 .map(|(sub, sup)| subtype_inner(arena, *sub, *sup, cache)),
         )
     } else {
-        SubtypeRelation::No
+        SubtypeRelation::Unknown
     }
 }
 pub(super) fn array_to_named(array: &ArrayType, name: BuiltinType) -> SubtypeRelation {
@@ -42,7 +42,15 @@ pub(super) fn array_relation(
 ) -> SubtypeRelation {
     let element = match (sub.element_type, sup.element_type) {
         (_, None) => SubtypeRelation::Yes,
-        (Some(sub), Some(sup)) => subtype_inner(arena, sub, sup, cache),
+        (Some(sub), Some(sup)) => {
+            if subtype_inner(arena, sub, sup, cache) == SubtypeRelation::Yes
+                && subtype_inner(arena, sup, sub, cache) == SubtypeRelation::Yes
+            {
+                SubtypeRelation::Yes
+            } else {
+                SubtypeRelation::Unknown
+            }
+        }
         (None, Some(_)) => SubtypeRelation::No,
     };
     let dimensions = dimensions_relation(&sub.dimensions, &sup.dimensions);

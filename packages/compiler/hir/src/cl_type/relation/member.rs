@@ -71,11 +71,9 @@ fn member_value_subtype(
         ClTypeKind::Cons { .. }
         | ClTypeKind::Array(_)
         | ClTypeKind::Function(_)
-        | ClTypeKind::MultipleValues(_)
         | ClTypeKind::Class(_)
-        | ClTypeKind::Any
-        | ClTypeKind::Empty
-        | ClTypeKind::Opaque { .. } => {
+        | ClTypeKind::Opaque { .. } => SubtypeRelation::Unknown,
+        ClTypeKind::MultipleValues(_) | ClTypeKind::Any | ClTypeKind::Empty => {
             if matches!(value, MemberValue::OpaqueObject { .. }) {
                 SubtypeRelation::Unknown
             } else {
@@ -90,6 +88,13 @@ pub(super) fn member_value_in_member(
 ) -> SubtypeRelation {
     if candidates.iter().any(|candidate| candidate.eql(value)) {
         return SubtypeRelation::Yes;
+    }
+    if matches!(value, MemberValue::OpaqueObject { .. })
+        && candidates
+            .iter()
+            .any(|candidate| matches!(candidate, MemberValue::OpaqueObject { .. }))
+    {
+        return SubtypeRelation::Unknown;
     }
     if matches!(value, MemberValue::Symbol(_))
         && candidates
@@ -142,6 +147,19 @@ fn member_value_to_named(value: MemberValue, name: BuiltinType) -> SubtypeRelati
         MemberValue::Symbol(_) if matches!(name, Boolean | Keyword | List | Null | Sequence) => {
             SubtypeRelation::Unknown
         }
+        MemberValue::Integer(_) if matches!(name, BuiltinType::Fixnum | BuiltinType::Bignum) => {
+            SubtypeRelation::Unknown
+        }
+        MemberValue::Character(_)
+            if matches!(
+                name,
+                BuiltinType::BaseChar | BuiltinType::StandardChar | BuiltinType::ExtendedChar
+            ) =>
+        {
+            SubtypeRelation::Unknown
+        }
+        MemberValue::SingleFloat(_) if name == BuiltinType::ShortFloat => SubtypeRelation::Unknown,
+        MemberValue::DoubleFloat(_) if name == BuiltinType::LongFloat => SubtypeRelation::Unknown,
         MemberValue::OpaqueObject { .. } => SubtypeRelation::Unknown,
         MemberValue::Nil
         | MemberValue::True
@@ -195,7 +213,7 @@ pub(super) fn named_to_member(name: BuiltinType, values: &[MemberValue]) -> Subt
 }
 pub(super) fn range_to_member(range: NumericRange, values: &[MemberValue]) -> SubtypeRelation {
     let Some(value) = range.singleton() else {
-        return SubtypeRelation::No;
+        return SubtypeRelation::Unknown;
     };
     let member = match value {
         NumericValue::Integer(value) => MemberValue::Integer(value),

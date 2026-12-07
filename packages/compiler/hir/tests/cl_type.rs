@@ -381,7 +381,7 @@ fn member_types_use_eql_and_reject_foreign_identities() -> Result<(), Box<dyn Er
         Some(&ClTypeKind::Member(vec![
             MemberValue::Integer(1),
             MemberValue::SingleFloat(0.0_f32.to_bits()),
-            MemberValue::DoubleFloat(nan),
+            MemberValue::SingleFloat((-0.0_f32).to_bits()),
             MemberValue::DoubleFloat(nan),
         ]))
     );
@@ -394,7 +394,7 @@ fn member_types_use_eql_and_reject_foreign_identities() -> Result<(), Box<dyn Er
     let symbol_member = arena.member(vec![MemberValue::Symbol(symbol)])?;
     let positive_zero = arena.member(vec![MemberValue::DoubleFloat(0.0_f64.to_bits())])?;
     let negative_zero = arena.member(vec![MemberValue::DoubleFloat((-0.0_f64).to_bits())])?;
-    assert_eq!(positive_zero, negative_zero);
+    assert_ne!(positive_zero, negative_zero);
     assert!(matches!(
         arena.get(symbol_member).map(cl_type::ClType::kind),
         Some(ClTypeKind::Member(_))

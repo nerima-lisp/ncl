@@ -62,7 +62,7 @@ fn array_relation_respects_unbounded_elements_and_axis_shapes() -> Result<(), Bo
         (typed_rank_one, untyped_rank_one, SubtypeRelation::Yes),
         (typed_rank_one, any_dimensions, SubtypeRelation::Yes),
         (typed_rank_one, typed_rank_one, SubtypeRelation::Yes),
-        (typed_rank_one, number_rank_one, SubtypeRelation::Yes),
+        (typed_rank_one, number_rank_one, SubtypeRelation::Unknown),
         (typed_rank_one, typed_rank_two, SubtypeRelation::No),
         (axes_two, typed_rank_one, SubtypeRelation::No),
         (typed_rank_one, constrained_axis, SubtypeRelation::No),

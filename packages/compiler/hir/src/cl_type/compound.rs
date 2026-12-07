@@ -175,31 +175,10 @@ pub enum MemberValue {
 }
 
 impl MemberValue {
-    pub(super) const fn canonicalized(self) -> Self {
-        match self {
-            Self::SingleFloat(bits) if bits.trailing_zeros() >= 31 => Self::SingleFloat(0),
-            Self::DoubleFloat(bits) if bits.trailing_zeros() >= 63 => Self::DoubleFloat(0),
-            _ => self, // check-added-lines: allow(wildcard) other member values need no canonicalization
-        }
-    }
-
     /// Compares values using the represented Common Lisp `EQL` cases.
     #[must_use]
-    #[allow(clippy::float_cmp)]
     pub fn eql(self, other: Self) -> bool {
-        match (self, other) {
-            (Self::SingleFloat(left), Self::SingleFloat(right)) => {
-                let left = f32::from_bits(left);
-                let right = f32::from_bits(right);
-                !left.is_nan() && !right.is_nan() && left == right
-            }
-            (Self::DoubleFloat(left), Self::DoubleFloat(right)) => {
-                let left = f64::from_bits(left);
-                let right = f64::from_bits(right);
-                !left.is_nan() && !right.is_nan() && left == right
-            }
-            _ => self == other, // check-added-lines: allow(wildcard) nonfloat EQL cases use exact enum equality
-        }
+        self == other
     }
 }
 

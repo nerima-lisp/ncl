@@ -328,7 +328,7 @@ fn array_function_and_multiple_value_types_preserve_structural_constraints()
     // CLHS HyperSpec Body/04_bc
     assert_eq!(
         arena.subtype(rank_two_simple, axes_two_general)?,
-        SubtypeRelation::Yes
+        SubtypeRelation::Unknown
     );
     assert_eq!(
         arena.subtype(axes_two_simple, rank_two_simple)?,
@@ -360,7 +360,7 @@ fn array_function_and_multiple_value_types_preserve_structural_constraints()
     );
     assert_eq!(
         arena.subtype(values_integer, values_two)?,
-        SubtypeRelation::No
+        SubtypeRelation::Unknown
     );
     assert_eq!(arena.subtype(values_integer, any)?, SubtypeRelation::Yes);
     Ok(())

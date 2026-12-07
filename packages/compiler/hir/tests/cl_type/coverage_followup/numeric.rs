@@ -164,8 +164,8 @@ fn nonsingleton_ranges_and_finite_members_keep_exact_overlap_results() -> Result
     // CLHS MEMBER is the set of listed EQL values; numeric interval endpoints are inclusive here.
     // CLHS HyperSpec Body/t_member
     // CLHS HyperSpec Body/t_eql
-    assert_eq!(arena.subtype(all_integers, one)?, SubtypeRelation::No);
-    assert_eq!(arena.subtype(interval, one)?, SubtypeRelation::No);
+    assert_eq!(arena.subtype(all_integers, one)?, SubtypeRelation::Unknown);
+    assert_eq!(arena.subtype(interval, one)?, SubtypeRelation::Unknown);
     assert_eq!(arena.subtype(singleton, one)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(singleton, two)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(interval, not_one)?, SubtypeRelation::No);

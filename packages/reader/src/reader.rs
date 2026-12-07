@@ -3,16 +3,17 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 
-use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, make_cons, make_string};
+use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, make_string};
 
 use crate::error::ReadError;
 use crate::input::{CharSource, StringSource};
 use crate::readtable::{Readtable, SyntaxKind, readtable_from_word, syntax_kind};
-use crate::token::{intern_common_lisp, read_token};
+use crate::token::read_token;
 
 mod list;
 mod options;
 pub use list::read_list;
+use list::read_quoted;
 pub use options::{current_read_suppression, is_read_suppressed};
 
 pub type ReaderLabels = HashMap<i64, HeapRootedWord>;
@@ -458,28 +459,6 @@ fn read_macro_char(
         '#' => crate::dispatch::read_sharp(ctx, runtime, source, opts, rt, labels),
         _ => Err(ReadError::UninvocableMacroFunction(c)),
     }
-}
-
-/// Read a `'x`, `` `x ``, `,x`, or `,@x` form, expanding to a cons.
-fn read_quoted(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    source: &mut dyn CharSource,
-    opts: &ReadOptions,
-    rt: &ncl_object::HeapRootedWord,
-    labels: &mut ReaderLabels,
-    name: &str,
-) -> Result<Word, ReadError> {
-    let form = read_form(ctx, runtime, source, opts, rt, labels)?;
-    let Some(form) = form else {
-        return Err(ReadError::UnexpectedEof);
-    };
-    let form = HeapRootedWord::new(ctx, form)?;
-    let symbol = intern_common_lisp(ctx, runtime, name)?;
-    let symbol = HeapRootedWord::new(ctx, symbol)?;
-    let cell = make_cons(ctx, runtime, form.get(), Word::NIL)?;
-    let cell = HeapRootedWord::new(ctx, cell)?;
-    Ok(make_cons(ctx, runtime, symbol.get(), cell.get())?)
 }
 
 /// Read a `"..."` string literal.

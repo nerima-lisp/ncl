@@ -1,9 +1,32 @@
-use ncl_object::{Runtime, ThreadContext, Word, make_cons, rplacd};
+use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, make_cons, rplacd};
 
 use crate::error::ReadError;
 use crate::input::CharSource;
+use crate::token::intern_common_lisp;
 
 use super::{ReadOptions, ReaderLabels, read_form, skip_whitespace};
+
+/// Read a `'x`, `` `x ``, `,x`, or `,@x` form, expanding to a cons.
+pub(super) fn read_quoted(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn CharSource,
+    opts: &ReadOptions,
+    rt: &HeapRootedWord,
+    labels: &mut ReaderLabels,
+    name: &str,
+) -> Result<Word, ReadError> {
+    let form = read_form(ctx, runtime, source, opts, rt, labels)?;
+    let Some(form) = form else {
+        return Err(ReadError::UnexpectedEof);
+    };
+    let form = HeapRootedWord::new(ctx, form)?;
+    let symbol = intern_common_lisp(ctx, runtime, name)?;
+    let symbol = HeapRootedWord::new(ctx, symbol)?;
+    let cell = make_cons(ctx, runtime, form.get(), Word::NIL)?;
+    let cell = HeapRootedWord::new(ctx, cell)?;
+    Ok(make_cons(ctx, runtime, symbol.get(), cell.get())?)
+}
 
 pub fn read_list(
     ctx: &mut ThreadContext,

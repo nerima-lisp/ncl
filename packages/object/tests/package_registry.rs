@@ -1,7 +1,8 @@
-//! Runtime package-name index lifecycle tests.
+//! Runtime package registry lifecycle tests.
 
 use ncl_object::{
     ObjectError, Package, Runtime, ThreadContext, Word, make_string, pop_root, push_root,
+    string_length, string_ref,
 };
 
 fn string(ctx: &mut ThreadContext, runtime: &Runtime, value: &str) -> Word {
@@ -82,7 +83,7 @@ fn registration_and_owner_checked_removal_keep_the_index_consistent() {
 }
 
 #[test]
-fn sorted_index_keeps_neighbors_after_middle_name_removal_and_reinsertion() {
+fn sorted_registry_keeps_neighbors_after_middle_name_removal_and_reinsertion() {
     let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
@@ -165,7 +166,7 @@ fn non_string_package_name_is_rejected_without_changing_the_registry() {
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("register: {error:?}"));
     let package = runtime
-        .ensure_package(&mut ctx, "INDEX-NONSTRING-NAME")
+        .ensure_package(&mut ctx, "REGISTRY-NONSTRING-NAME")
         .unwrap_or_else(|error| panic!("package: {error:?}"));
 
     assert_eq!(
@@ -173,7 +174,61 @@ fn non_string_package_name_is_rejected_without_changing_the_registry() {
         Err(ObjectError::TypeError)
     );
     assert_eq!(
-        runtime.find_package(&ctx, "INDEX-NONSTRING-NAME"),
+        runtime.find_package(&ctx, "REGISTRY-NONSTRING-NAME"),
         Some(package)
     );
+}
+
+#[test]
+fn unregistered_context_keeps_the_package_lookup_contract() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+
+    assert_eq!(runtime.find_package(&ctx, "COMMON-LISP"), None);
+    assert_eq!(
+        runtime.ensure_package(&mut ctx, "UNREGISTERED-CONTEXT"),
+        Err(ObjectError::TypeError)
+    );
+
+    let mut registered = ThreadContext::new();
+    registered
+        .register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    assert!(runtime.find_package(&registered, "COMMON-LISP").is_some());
+}
+
+#[test]
+fn package_lookup_survives_full_collection() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let mut package = runtime
+        .ensure_package(&mut ctx, "GC-LOOKUP")
+        .unwrap_or_else(|error| panic!("package: {error:?}"));
+    let package_root = push_root(&mut ctx, &mut package);
+    let nickname = string(&mut ctx, &runtime, "GCL-NICK");
+    runtime
+        .register_package_name(&mut ctx, package, nickname)
+        .unwrap_or_else(|error| panic!("nickname: {error:?}"));
+
+    ctx.collect(true)
+        .unwrap_or_else(|error| panic!("collect: {error:?}"));
+
+    assert_eq!(runtime.find_package(&ctx, "GC-LOOKUP"), Some(package));
+    assert_eq!(runtime.find_package(&ctx, "GCL-NICK"), Some(package));
+    let name = Package::from_word(package)
+        .name(&ctx)
+        .unwrap_or_else(|error| panic!("name: {error:?}"));
+    let length = string_length(&ctx, name).unwrap_or_else(|error| panic!("length: {error:?}"));
+    let text: String = (0..length)
+        .map(|index| {
+            string_ref(&ctx, name, index).unwrap_or_else(|error| panic!("character: {error:?}"))
+        })
+        .collect();
+    assert_eq!(text, "GC-LOOKUP");
+
+    assert!(pop_root(&mut ctx, package_root));
 }

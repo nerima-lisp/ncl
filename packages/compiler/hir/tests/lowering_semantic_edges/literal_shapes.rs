@@ -315,3 +315,54 @@ fn specialized_arrays_preserve_element_representation() -> TestResult<()> {
     }
     Ok(())
 }
+
+#[test]
+fn float_literals_are_converted_to_word_without_losing_their_values() -> TestResult<()> {
+    for (index, literal, expected) in [
+        (
+            0,
+            NumberLiteral::SingleFloat(1.5_f32.to_bits()),
+            Constant::SingleFloat(1.5),
+        ),
+        (
+            1,
+            NumberLiteral::DoubleFloat((-2.25_f64).to_bits()),
+            Constant::DoubleFloat(-2.25),
+        ),
+    ] {
+        let (_, mut builder, symbols) = context(20 + index, "float")?;
+        let scope = builder.root_scope();
+        let root = super::literal(&mut builder, scope, Literal::Number(literal))?;
+        builder.add_root(root)?;
+        let form = builder.finish()?;
+        let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
+        let returned = lowered
+            .entry
+            .blocks
+            .iter()
+            .find_map(|block| match &block.terminator {
+                Terminator::Return { values } => values.first().copied(),
+                _ => None,
+            })
+            .ok_or("float result is not returned")?;
+        assert_eq!(
+            constant_for_value(&lowered.entry, returned),
+            Some(&expected)
+        );
+        assert!(
+            lowered
+                .entry
+                .blocks
+                .iter()
+                .flat_map(|block| &block.ops)
+                .any(|op| matches!(
+                    op.kind,
+                    OpKind::Convert {
+                        op: ncl_ir::Convert::F64ToWord,
+                        ..
+                    }
+                ))
+        );
+    }
+    Ok(())
+}

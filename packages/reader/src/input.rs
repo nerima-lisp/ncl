@@ -23,6 +23,7 @@ pub trait CharSource {
 pub struct StringSource<'a> {
     iter: std::iter::Peekable<std::str::Chars<'a>>,
     pushed: Vec<char>,
+    position: usize,
 }
 
 impl<'a> StringSource<'a> {
@@ -32,13 +33,22 @@ impl<'a> StringSource<'a> {
         Self {
             iter: text.chars().peekable(),
             pushed: Vec::new(),
+            position: 0,
         }
+    }
+
+    /// Return the number of characters consumed from this source.
+    #[must_use]
+    pub const fn position(&self) -> usize {
+        self.position
     }
 }
 
 impl CharSource for StringSource<'_> {
     fn read_char(&mut self) -> Option<char> {
-        self.pushed.pop().or_else(|| self.iter.next())
+        let ch = self.pushed.pop().or_else(|| self.iter.next())?;
+        self.position += 1;
+        Some(ch)
     }
 
     fn peek_char(&mut self) -> Option<char> {
@@ -49,6 +59,7 @@ impl CharSource for StringSource<'_> {
     }
 
     fn unread_char(&mut self, ch: char) {
+        self.position = self.position.saturating_sub(1);
         self.pushed.push(ch);
     }
 }

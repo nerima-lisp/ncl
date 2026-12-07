@@ -258,20 +258,29 @@ pub fn read(
     source: &mut dyn CharSource,
     opts: &ReadOptions,
 ) -> Result<Option<Word>, ReadError> {
+    read_with_token_kind(ctx, runtime, source, opts).map(|(form, _)| form)
+}
+pub fn read_with_token_kind(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn CharSource,
+    opts: &ReadOptions,
+) -> Result<(Option<Word>, bool), ReadError> {
     if opts.read_base().is_dynamic() {
         opts.cache_read_base(opts.read_base().value());
     }
     let rt = ncl_object::HeapRootedWord::new(ctx, opts.readtable.object().as_word())?;
     let mut labels = ReaderLabels::new();
-    read_form(ctx, runtime, source, opts, &rt, &mut labels).and_then(|form| {
-        if form.is_none() && source.peek_char() == Some(')') {
-            Err(ReadError::UnmatchedRightParen)
-        } else {
-            Ok(form)
-        }
-    })
+    read_form_with_token_kind(ctx, runtime, source, opts, &rt, &mut labels).and_then(
+        |(form, token)| {
+            if form.is_none() && source.peek_char() == Some(')') {
+                Err(ReadError::UnmatchedRightParen)
+            } else {
+                Ok((form, token))
+            }
+        },
+    )
 }
-
 /// Read the next form, preserving any trailing whitespace.
 ///
 /// This reader never consumes trailing whitespace, so the behavior is the same
@@ -329,24 +338,35 @@ pub fn read_form(
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
 ) -> Result<Option<Word>, ReadError> {
+    read_form_with_token_kind(ctx, runtime, source, opts, rt, labels).map(|(form, _)| form)
+}
+fn read_form_with_token_kind(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn CharSource,
+    opts: &ReadOptions,
+    rt: &ncl_object::HeapRootedWord,
+    labels: &mut ReaderLabels,
+) -> Result<(Option<Word>, bool), ReadError> {
     loop {
         skip_whitespace(ctx, source, opts, rt)?;
         let Some(c) = source.peek_char() else {
-            return Ok(None);
+            return Ok((None, false));
         };
         let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, c)?;
         match kind {
             SyntaxKind::Constituent | SyntaxKind::SingleEscape | SyntaxKind::MultipleEscape => {
                 let form = read_token(ctx, runtime, source, opts, rt)?;
-                return apply_suppress(ctx, runtime, form, opts);
+                return apply_suppress(ctx, runtime, form, opts).map(|form| (form, true));
             }
             SyntaxKind::TerminatingMacro | SyntaxKind::NonTerminatingMacro => {
                 source.read_char();
                 if let Some(word) = read_macro_char(ctx, runtime, source, opts, rt, labels, c)? {
-                    return apply_suppress(ctx, runtime, Some(word), opts);
+                    return apply_suppress(ctx, runtime, Some(word), opts)
+                        .map(|form| (form, false));
                 }
                 if source.peek_char() == Some(')') {
-                    return Ok(None);
+                    return Ok((None, false));
                 }
             }
             SyntaxKind::CustomMacro(_) | SyntaxKind::Invalid => {

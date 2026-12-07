@@ -1,0 +1,260 @@
+//! Integration tests for the Common Lisp READ-FROM-STRING function.
+
+use ncl_runtime::Runtime;
+
+fn eval_printed(runtime: &mut Runtime, source: &str) -> String {
+    let value = runtime.eval(source).unwrap_or_else(|error| {
+        panic!("READ-FROM-STRING evaluation failed for {source:?}: {error:?}")
+    });
+    runtime.format_result(value)
+}
+
+#[test]
+fn read_from_string_returns_the_unread_character_position() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+
+    // CLHS READ-FROM-STRING (23.2.6) defines the second value as a character index.
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(multiple-value-list (read-from-string \"λ 12\" nil nil :start 2))",
+        ),
+        "(12 4)"
+    );
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(multiple-value-list (read-from-string \"(a) x\"))",
+        ),
+        "((COMMON-LISP-USER:A) 3)"
+    );
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(multiple-value-list (read-from-string \"(a) x\" nil nil :preserve-whitespace t))",
+        ),
+        "((COMMON-LISP-USER:A) 3)"
+    );
+}
+
+#[test]
+fn read_from_string_obeys_start_and_end_character_indices() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(multiple-value-list (read-from-string \"λ 12 trailing\" nil nil :start 2 :end 4))",
+        ),
+        "(12 4)"
+    );
+}
+
+#[test]
+fn read_from_string_preserves_whitespace_when_requested() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(multiple-value-list (read-from-string \" 1 3 5\" t nil :start 2))",
+        ),
+        "(3 5)"
+    );
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(multiple-value-list (read-from-string \" 1 3 5\" t nil :start 2 :preserve-whitespace t))",
+        ),
+        "(3 4)"
+    );
+}
+
+#[test]
+fn read_from_string_uses_live_read_base_and_exact_keyword_names() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+
+    // CLHS *READ-BASE*: https://www.lispworks.com/documentation/HyperSpec/Body/v_rd_bas.htm
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(let ((*read-base* 16)) (read-from-string \"F\"))"
+        ),
+        "15"
+    );
+    // CLHS keyword matching uses STRING=: https://www.lispworks.com/documentation/HyperSpec/Body/03_dad.htm
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(handler-case (read-from-string \"1\" nil nil :|start| 0) (program-error () :seen))",
+        ),
+        ":SEEN"
+    );
+}
+
+#[test]
+fn read_from_string_keeps_eof_value_and_readtable_live_during_gc() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(let ((value (list 42)) (table (copy-readtable)))\n                 (let ((*readtable* table))\n                   (multiple-value-list (read-from-string \"\" nil value))))",
+        ),
+        "((42) 0)"
+    );
+
+    runtime.set_gc_stress(false);
+}
+
+#[test]
+fn read_from_string_returns_eof_value_or_signals_end_of_file() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(multiple-value-list (read-from-string \"λ \" nil :eof :start 1))",
+        ),
+        "(:EOF 2)"
+    );
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(handler-case (read-from-string \"\") (end-of-file () :seen))",
+        ),
+        ":SEEN"
+    );
+}
+
+#[test]
+fn read_from_string_obeys_read_eval() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+
+    assert_eq!(
+        eval_printed(&mut runtime, "(read-from-string \"#.(+ 1 2)\")"),
+        "3"
+    );
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(handler-case (let ((*read-eval* nil)) (read-from-string \"#.(+ 1 2)\")) (reader-error () :seen))",
+        ),
+        ":SEEN"
+    );
+}
+
+#[test]
+fn read_from_string_consumes_token_whitespace_after_block_comment() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(multiple-value-list (read-from-string \"#|x|#1 2\"))"
+        ),
+        "(1 7)"
+    );
+}
+
+#[test]
+fn read_from_string_checks_arguments_and_keyword_options() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    for (source, expected) in [
+        (
+            "(handler-case (read-from-string 42) (type-error () :type))",
+            ":TYPE",
+        ),
+        (
+            "(handler-case (read-from-string \"1\" nil nil :start) (program-error () :program))",
+            ":PROGRAM",
+        ),
+        (
+            "(handler-case (read-from-string \"1\" nil nil :unknown 1) (program-error () :program))",
+            ":PROGRAM",
+        ),
+        (
+            "(read-from-string \"12\" nil nil :unknown 1 :allow-other-keys t)",
+            "12",
+        ),
+        (
+            "(multiple-value-list (read-from-string \"12\" nil nil :start 0 :start 1 :end nil))",
+            "(12 2)",
+        ),
+        (
+            "(handler-case (read-from-string \"12\" nil nil :start -1) (type-error () :type))",
+            ":TYPE",
+        ),
+        (
+            "(handler-case (read-from-string \"12\" nil nil :end 3) (type-error () :type))",
+            ":TYPE",
+        ),
+        (
+            "(handler-case (read-from-string \"12\" nil nil :start \"x\") (type-error () :type))",
+            ":TYPE",
+        ),
+        (
+            "(handler-case (read-from-string \"12\" nil nil :start 2 :end 1) (type-error () :type))",
+            ":TYPE",
+        ),
+        (
+            "(handler-case (read-from-string \"12\" nil nil :start 10000000000000000000000000000000000000000) (type-error () :type))",
+            ":TYPE",
+        ),
+        (
+            "(handler-case (read-from-string \"12\" nil nil :start -10000000000000000000000000000000000000000) (type-error () :type))",
+            ":TYPE",
+        ),
+    ] {
+        assert_eq!(eval_printed(&mut runtime, source), expected, "{source}");
+    }
+}
+
+#[test]
+fn read_from_string_observes_dynamic_reader_options_and_errors() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    for (source, expected) in [
+        (
+            "(multiple-value-bind (value position) (read-from-string \"\" nil) (and (null value) (= position 0)))",
+            "T",
+        ),
+        ("(multiple-value-list (read-from-string \"1)x\"))", "(1 1)"),
+        (
+            "(let ((*read-default-float-format* (quote double-float))) (typep (read-from-string \"1.0\") (quote double-float)))",
+            "T",
+        ),
+        (
+            "(handler-case (read-from-string \"(\") (reader-error () :reader))",
+            ":READER",
+        ),
+        (
+            "(let ((*read-suppress* t)) (read-from-string \"123\"))",
+            "NIL",
+        ),
+    ] {
+        assert_eq!(eval_printed(&mut runtime, source), expected, "{source}");
+    }
+}
+
+#[test]
+fn read_from_string_rejects_invalid_dynamic_read_base() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    assert!(matches!(
+        runtime.eval("(let ((*read-base* 1)) (read-from-string \"10\"))"),
+        Err(ncl_runtime::RuntimeError::Object(
+            ncl_object::ObjectError::TypeError
+        ))
+    ));
+}

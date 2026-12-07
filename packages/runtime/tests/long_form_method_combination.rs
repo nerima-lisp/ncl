@@ -149,14 +149,22 @@ fn long_form_required_group_rejects_an_empty_group() {
               (define-method-combination ncl-long-required ()
                 ((primary () :required t)
                  (other (:other)))
-                `(call-method ,(first primary)))
+                (if primary `(call-method ,(first primary)) :no-primary))
               (defgeneric ncl-long-required-test (value)
                 (:method-combination ncl-long-required))
               (defmethod ncl-long-required-test :other ((value t)) :other)
-              (eq (handler-case
-                      (progn (ncl-long-required-test :value) :not-signaled)
-                    (error () :caught))
-                  :caught))
+              (define-method-combination ncl-long-optional ()
+                ((primary () :required nil)
+                 (other (:other)))
+                (if primary `(call-method ,(first primary)) :no-primary))
+              (defgeneric ncl-long-optional-test (value)
+                (:method-combination ncl-long-optional))
+              (defmethod ncl-long-optional-test :other ((value t)) :other)
+              (and (eq (handler-case
+                           (progn (ncl-long-required-test :value) :not-signaled)
+                         (error () :caught))
+                       :caught)
+                   (eq (ncl-long-optional-test :value) :no-primary)))
             ",
         )
         .unwrap_or_else(|error| panic!("long-form required-group check failed: {error}"));
@@ -262,17 +270,19 @@ fn unmatched_applicable_method_signals_a_catchable_invalid_method_error() {
             (progn
               (define-method-combination ncl-unmatched-method-error ()
                 ((known (:known)))
-                `(call-method ,(first known)))
+                :combination-result)
               (defgeneric ncl-unmatched-method-error-test (value)
                 (:method-combination ncl-unmatched-method-error))
               (defmethod ncl-unmatched-method-error-test :unknown ((value t)) :method)
-              (handler-case
-                  (ncl-unmatched-method-error-test 1)
-                (error () :caught)))
+              (eq (handler-case
+                      (ncl-unmatched-method-error-test 1)
+                    (type-error () :wrong-type)
+                    (error () :caught))
+                  :caught))
             ",
         )
         .unwrap_or_else(|error| panic!("unmatched-method dispatch failed: {error}"));
-    assert_eq!(runtime.format_result(result), ":CAUGHT");
+    assert_eq!(result, Word::TRUE);
 }
 
 #[test]

@@ -3,7 +3,8 @@ mod tests {
     use super::super::*;
 
     #[test]
-    fn method_group_order_and_required_options_are_not_qualifier_patterns() {
+    fn method_group_selection_precedes_order_and_excludes_options_from_patterns() {
+        // Selection is most-specific-first; the combination builder applies :ORDER later.
         // CLHS 7.6.6.4: :ORDER and :REQUIRED terminate the qualifier-pattern list.
         let _lock = TRACE_TEST_LOCK
             .lock()

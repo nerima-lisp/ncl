@@ -68,6 +68,57 @@ fn key_default_captures_outer_variable() -> TestResult<()> {
 }
 
 #[test]
+fn nested_lambda_default_captures_outer_variable() -> TestResult<()> {
+    nested_default_captures_outer_variable(false)
+}
+
+#[test]
+fn nested_local_function_default_captures_outer_variable() -> TestResult<()> {
+    nested_default_captures_outer_variable(true)
+}
+
+fn nested_default_captures_outer_variable(local: bool) -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(236);
+    let y = fixture.user("Y");
+    let x = fixture.user("X");
+    let z = fixture.user("Z");
+    let optional = fixture.cl("&OPTIONAL");
+    let inner_parameter = fixture.list(&[z, y]);
+    let inner_parameters = fixture.list(&[optional, inner_parameter]);
+    let inner = if local {
+        let f = fixture.user("F");
+        let definition = fixture.list(&[f, inner_parameters, z]);
+        let definitions = fixture.list(&[definition]);
+        let function = fixture.form("FUNCTION", &[f]);
+        fixture.form("FLET", &[definitions, function])
+    } else {
+        let lambda = fixture.form("LAMBDA", &[inner_parameters, z]);
+        fixture.form("FUNCTION", &[lambda])
+    };
+    let outer_parameter = fixture.list(&[x, inner]);
+    let outer_parameters = fixture.list(&[optional, outer_parameter]);
+    let outer_lambda = fixture.form("LAMBDA", &[outer_parameters, x]);
+    let function = fixture.form("FUNCTION", &[outer_lambda]);
+    let binding = fixture.list(&[y, Word::fixnum(1)]);
+    let bindings = fixture.list(&[binding]);
+    let input = fixture.form("LET", &[bindings, function]);
+    let (_, form) = expand_build(
+        &mut builder,
+        &mut fixture,
+        id,
+        input,
+        "nested default captures",
+    )?;
+    let lowered = ncl_hir::lower::lower(&form.verify(builder.symbols())?)?;
+    let captures = lowered.entry.blocks.iter().flat_map(|block| &block.ops)
+        .chain(lowered.nested.iter().flat_map(|function| &function.blocks).flat_map(|block| &block.ops))
+        .filter(|op| matches!(&op.kind, ncl_ir::OpKind::MakeClosure { captures, .. } if captures.len() == 1))
+        .count();
+    assert_eq!(captures, 2);
+    Ok(())
+}
+
+#[test]
 fn aux_default_captures_outer_variable() -> TestResult<()> {
     default_captures_outer_variable("&AUX")
 }

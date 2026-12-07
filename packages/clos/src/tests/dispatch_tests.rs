@@ -2187,3 +2187,24 @@
             assert!(!super::super::is_installed_class(&mut context, &runtime, "NCL-TEST-PLACEHOLDER"));
         }
     }
+
+
+    #[test]
+    fn method_combination_rejects_symbols_from_other_packages() {
+        let (runtime, mut context) = setup();
+        let standard = scope_intern(&runtime, &mut context, COMMON_LISP, "STANDARD");
+        let other = scope_intern(&runtime, &mut context, "NCL", "STANDARD");
+        assert!(matches!(super::super::method_combination_kind(&context, standard), Ok(super::super::MethodCombination::Standard)));
+        assert!(matches!(super::super::method_combination_kind(&context, other), Err(ncl_object::ObjectError::TypeError)));
+    }
+
+
+    #[test]
+    fn eql_specializer_lists_validate_their_arity() {
+        let (runtime, mut context) = setup();
+        let eql = scope_intern(&runtime, &mut context, COMMON_LISP, "EQL");
+        let valid = list(&mut context, &runtime, &[eql, Word::fixnum(42)]);
+        assert!(matches!(super::super::dispatch_eql_specializer(&context, valid), Ok(Some(value)) if value == Word::fixnum(42)));
+        let malformed = list(&mut context, &runtime, &[eql]);
+        assert!(matches!(super::super::dispatch_eql_specializer(&context, malformed), Err(ncl_object::ObjectError::TypeError)));
+    }

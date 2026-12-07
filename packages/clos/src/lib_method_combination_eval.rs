@@ -2,7 +2,7 @@ use super::{
     Builtin, BuiltinArgs, BuiltinFunctionCaller, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, COMMON_LISP, FunctionObject, LambdaList, Local, MultipleValues,
     ObjectError, Runtime, Scope, ThreadContext, Word, call_method, dispatch_list_to_handles,
-    dispatch_push_handle, symbol_function, symbol_name_string,
+    dispatch_push_handle, intern_names, symbol_function, symbol_name_string,
 };
 
 static METHOD_FUNCTION_ALIAS_COUNTER: std::sync::atomic::AtomicUsize =
@@ -218,18 +218,37 @@ fn effective_method_function_form<'ctx>(
     runtime: &Runtime,
     effective_form: ncl_object::Handle<'ctx>,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let function = scope.intern(runtime, COMMON_LISP, "FUNCTION")?;
-    let lambda = scope.intern(runtime, COMMON_LISP, "LAMBDA")?;
-    let macrolet = scope.intern(runtime, COMMON_LISP, "MACROLET")?;
-    let whole = scope.intern(runtime, COMMON_LISP, "&WHOLE")?;
-    let rest = scope.intern(runtime, COMMON_LISP, "&REST")?;
-    let transformer_form = scope.intern(runtime, "NCL", "FORM")?;
-    let ignored_arguments = scope.intern(runtime, "NCL", "%IGNORED-MACRO-ARGUMENTS")?;
-    let call_method = scope.intern(runtime, COMMON_LISP, "CALL-METHOD")?;
-    let make_method = scope.intern(runtime, COMMON_LISP, "MAKE-METHOD")?;
-    let call_method_expander = scope.intern(runtime, "NCL-MOP", "%CLOS-EXPAND-CALL-METHOD")?;
-    let make_method_expander = scope.intern(runtime, "NCL-MOP", "%CLOS-EXPAND-MAKE-METHOD")?;
-    let arguments = method_arguments_symbol(scope, runtime)?;
+    let [
+        function,
+        lambda,
+        macrolet,
+        whole,
+        rest,
+        transformer_form,
+        ignored_arguments,
+        call_method,
+        make_method,
+        call_method_expander,
+        make_method_expander,
+        arguments,
+    ] = intern_names(
+        scope,
+        runtime,
+        [
+            (COMMON_LISP, "FUNCTION"),
+            (COMMON_LISP, "LAMBDA"),
+            (COMMON_LISP, "MACROLET"),
+            (COMMON_LISP, "&WHOLE"),
+            (COMMON_LISP, "&REST"),
+            ("NCL", "FORM"),
+            ("NCL", "%IGNORED-MACRO-ARGUMENTS"),
+            (COMMON_LISP, "CALL-METHOD"),
+            (COMMON_LISP, "MAKE-METHOD"),
+            ("NCL-MOP", "%CLOS-EXPAND-CALL-METHOD"),
+            ("NCL-MOP", "%CLOS-EXPAND-MAKE-METHOD"),
+            ("NCL", METHOD_ARGUMENTS_NAME),
+        ],
+    )?;
     let quoted_arguments = quoted_eval_symbol(scope, runtime, arguments)?;
     let call_method_body = make_eval_form(
         scope,
@@ -308,13 +327,27 @@ fn expand_make_method_form<'ctx>(
     let [_, method_form] = fields.as_slice() else {
         return Err(ObjectError::TypeError);
     };
-    let function = scope.intern(runtime, COMMON_LISP, "FUNCTION")?;
-    let lambda = scope.intern(runtime, COMMON_LISP, "LAMBDA")?;
-    let rest = scope.intern(runtime, COMMON_LISP, "&REST")?;
-    let raw_arguments = scope.intern(runtime, "NCL", MAKE_METHOD_RAW_ARGUMENTS_NAME)?;
-    let arguments = method_arguments_symbol(scope, runtime)?;
-    let let_symbol = scope.intern(runtime, COMMON_LISP, "LET")?;
-    let nthcdr = scope.intern(runtime, COMMON_LISP, "NTHCDR")?;
+    let [
+        function,
+        lambda,
+        rest,
+        raw_arguments,
+        arguments,
+        let_symbol,
+        nthcdr,
+    ] = intern_names(
+        scope,
+        runtime,
+        [
+            (COMMON_LISP, "FUNCTION"),
+            (COMMON_LISP, "LAMBDA"),
+            (COMMON_LISP, "&REST"),
+            ("NCL", MAKE_METHOD_RAW_ARGUMENTS_NAME),
+            ("NCL", METHOD_ARGUMENTS_NAME),
+            (COMMON_LISP, "LET"),
+            (COMMON_LISP, "NTHCDR"),
+        ],
+    )?;
     let index = scope.root(Local::from_word(Word::fixnum(2)));
     let tail = make_eval_form(scope, runtime, &[nthcdr, index, raw_arguments])?;
     let binding = make_eval_form(scope, runtime, &[arguments, tail])?;

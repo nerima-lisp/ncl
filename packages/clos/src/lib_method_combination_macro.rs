@@ -1,8 +1,8 @@
 use super::{
     BuiltinArgs, COMMON_LISP, Local, METHOD_COMBINATION_DEFINITION_KEY_NAME,
     METHOD_COMBINATION_FUNCTION_KEY_NAME, MultipleValues, ObjectError, ObjectRef, Runtime, Scope,
-    ThreadContext, Word, gensym, macro_list_to_handles, macro_push_handle, make_form, quoted,
-    symbol_name_string,
+    ThreadContext, Word, gensym, intern_names, macro_list_to_handles, macro_push_handle, make_form,
+    quoted, symbol_name_string,
 };
 
 static METHOD_COMBINATION_FUNCTION_COUNTER: std::sync::atomic::AtomicUsize =
@@ -68,13 +68,27 @@ pub fn define_method_combination_macro_builtin(
         "NCL",
         &format!("%CLOS-METHOD-COMBINATION-{function_id}"),
     )?;
-    let options_arg = scope.intern(runtime, "NCL", "OPTIONS")?;
-    let lambda = scope.intern(runtime, COMMON_LISP, "LAMBDA")?;
-    let function = scope.intern(runtime, COMMON_LISP, "FUNCTION")?;
-    let apply = scope.intern(runtime, COMMON_LISP, "APPLY")?;
-    let generic_function_arg = scope.intern(runtime, "NCL", "GENERIC-FUNCTION")?;
-    let whole_form_arg = scope.intern(runtime, "NCL", "WHOLE-FORM")?;
-    let mapped_arguments_arg = scope.intern(runtime, "NCL", "MAPPED-ARGUMENTS")?;
+    let [
+        options_arg,
+        lambda,
+        function,
+        apply,
+        generic_function_arg,
+        whole_form_arg,
+        mapped_arguments_arg,
+    ] = intern_names(
+        &mut scope,
+        runtime,
+        [
+            ("NCL", "OPTIONS"),
+            (COMMON_LISP, "LAMBDA"),
+            (COMMON_LISP, "FUNCTION"),
+            (COMMON_LISP, "APPLY"),
+            ("NCL", "GENERIC-FUNCTION"),
+            ("NCL", "WHOLE-FORM"),
+            ("NCL", "MAPPED-ARGUMENTS"),
+        ],
+    )?;
     let body = long_form_method_combination_helper_body(
         &mut scope,
         runtime,
@@ -129,8 +143,11 @@ fn long_form_method_combination_clauses<'ctx>(
     runtime: &Runtime,
     parts: &ncl_object::HandleVec<'ctx>,
 ) -> Result<LongFormMethodCombinationClauses<'ctx>, ObjectError> {
-    let arguments_keyword = scope.intern(runtime, "KEYWORD", "ARGUMENTS")?;
-    let generic_function_keyword = scope.intern(runtime, "KEYWORD", "GENERIC-FUNCTION")?;
+    let [arguments_keyword, generic_function_keyword] = intern_names(
+        scope,
+        runtime,
+        [("KEYWORD", "ARGUMENTS"), ("KEYWORD", "GENERIC-FUNCTION")],
+    )?;
     let mut clauses = LongFormMethodCombinationClauses {
         arguments_lambda_list: None,
         generic_function_variable: None,
@@ -283,10 +300,16 @@ fn unmatched_method_check<'ctx>(
     runtime: &Runtime,
     unmatched_methods: ncl_object::Handle<'ctx>,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let lambda = scope.intern(runtime, COMMON_LISP, "LAMBDA")?;
-    let function = scope.intern(runtime, COMMON_LISP, "FUNCTION")?;
-    let mapc = scope.intern(runtime, COMMON_LISP, "MAPC")?;
-    let invalid_method_error = scope.intern(runtime, COMMON_LISP, "INVALID-METHOD-ERROR")?;
+    let [lambda, function, mapc, invalid_method_error] = intern_names(
+        scope,
+        runtime,
+        [
+            (COMMON_LISP, "LAMBDA"),
+            (COMMON_LISP, "FUNCTION"),
+            (COMMON_LISP, "MAPC"),
+            (COMMON_LISP, "INVALID-METHOD-ERROR"),
+        ],
+    )?;
     let method = gensym(scope, runtime)?;
     let format_control = scope.make_string(
         runtime,
@@ -345,9 +368,15 @@ fn parse_method_group_options<'ctx>(
     runtime: &Runtime,
     fields: &ncl_object::HandleVec<'ctx>,
 ) -> Result<MethodGroupOptions<'ctx>, ObjectError> {
-    let order_keyword = scope.intern(runtime, "KEYWORD", "ORDER")?;
-    let required_keyword = scope.intern(runtime, "KEYWORD", "REQUIRED")?;
-    let description_keyword = scope.intern(runtime, "KEYWORD", "DESCRIPTION")?;
+    let [order_keyword, required_keyword, description_keyword] = intern_names(
+        scope,
+        runtime,
+        [
+            ("KEYWORD", "ORDER"),
+            ("KEYWORD", "REQUIRED"),
+            ("KEYWORD", "DESCRIPTION"),
+        ],
+    )?;
     let mut options = MethodGroupOptions {
         order: None,
         required: None,
@@ -394,13 +423,27 @@ fn order_method_group<'ctx>(
     let Some(order_form) = order else {
         return Ok(group);
     };
-    let let_symbol = scope.intern(runtime, COMMON_LISP, "LET")?;
-    let if_symbol = scope.intern(runtime, COMMON_LISP, "IF")?;
-    let eq_symbol = scope.intern(runtime, COMMON_LISP, "EQ")?;
-    let reverse = scope.intern(runtime, COMMON_LISP, "REVERSE")?;
-    let error = scope.intern(runtime, COMMON_LISP, "ERROR")?;
-    let first = scope.intern(runtime, "KEYWORD", "MOST-SPECIFIC-FIRST")?;
-    let last = scope.intern(runtime, "KEYWORD", "MOST-SPECIFIC-LAST")?;
+    let [
+        let_symbol,
+        if_symbol,
+        eq_symbol,
+        reverse,
+        error,
+        first,
+        last,
+    ] = intern_names(
+        scope,
+        runtime,
+        [
+            (COMMON_LISP, "LET"),
+            (COMMON_LISP, "IF"),
+            (COMMON_LISP, "EQ"),
+            (COMMON_LISP, "REVERSE"),
+            (COMMON_LISP, "ERROR"),
+            ("KEYWORD", "MOST-SPECIFIC-FIRST"),
+            ("KEYWORD", "MOST-SPECIFIC-LAST"),
+        ],
+    )?;
     let variable = gensym(scope, runtime)?;
     let first_condition = make_form(scope, runtime, &[eq_symbol, variable, first])?;
     let last_condition = make_form(scope, runtime, &[eq_symbol, variable, last])?;
@@ -436,9 +479,15 @@ fn require_method_group<'ctx>(
     let Some(required_form) = required else {
         return Ok(group);
     };
-    let let_symbol = scope.intern(runtime, COMMON_LISP, "LET")?;
-    let if_symbol = scope.intern(runtime, COMMON_LISP, "IF")?;
-    let error = scope.intern(runtime, COMMON_LISP, "ERROR")?;
+    let [let_symbol, if_symbol, error] = intern_names(
+        scope,
+        runtime,
+        [
+            (COMMON_LISP, "LET"),
+            (COMMON_LISP, "IF"),
+            (COMMON_LISP, "ERROR"),
+        ],
+    )?;
     let variable = gensym(scope, runtime)?;
     let message = scope.make_string(
         runtime,

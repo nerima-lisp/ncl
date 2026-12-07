@@ -3,7 +3,7 @@ use super::lib_dispatch_custom::{
 };
 use super::{
     COMMON_LISP, Local, MultipleValues, ObjectError, Runtime, Scope, Word,
-    dispatch_list_to_handles, dispatch_push_handle, gensym, macro_list_to_handles,
+    dispatch_list_to_handles, dispatch_push_handle, gensym, intern_names, macro_list_to_handles,
     macro_push_handle, symbol_function, symbol_name_string,
 };
 
@@ -43,8 +43,11 @@ pub fn custom_arguments_lambda_list<'ctx>(
     runtime: &Runtime,
     definition: &ncl_object::HandleVec<'ctx>,
 ) -> Result<Option<ncl_object::Handle<'ctx>>, ObjectError> {
-    let arguments_keyword = scope.intern(runtime, "KEYWORD", "ARGUMENTS")?;
-    let generic_function_keyword = scope.intern(runtime, "KEYWORD", "GENERIC-FUNCTION")?;
+    let [arguments_keyword, generic_function_keyword] = intern_names(
+        scope,
+        runtime,
+        [("KEYWORD", "ARGUMENTS"), ("KEYWORD", "GENERIC-FUNCTION")],
+    )?;
     for form in definition
         .as_slice()
         .get(4..)
@@ -172,9 +175,15 @@ fn map_key_arguments<'ctx, C: ncl_object::FunctionCaller>(
     if !argument_sections.has_key {
         return Ok(());
     }
-    let getf = scope.intern(runtime, COMMON_LISP, "GETF")?;
-    let eq = scope.intern(runtime, COMMON_LISP, "EQ")?;
-    let not = scope.intern(runtime, COMMON_LISP, "NOT")?;
+    let [getf, eq, not] = intern_names(
+        scope,
+        runtime,
+        [
+            (COMMON_LISP, "GETF"),
+            (COMMON_LISP, "EQ"),
+            (COMMON_LISP, "NOT"),
+        ],
+    )?;
     for parameter in argument_sections.keys.iter().copied() {
         let rest = argument_nthcdr_form(scope, runtime, arguments, keyword_start)?;
         let sentinel = gensym(scope, runtime)?;
@@ -555,13 +564,19 @@ fn split_arguments_lambda_list<'ctx>(
     lambda_list: &ncl_object::HandleVec<'ctx>,
     allow_whole: bool,
 ) -> Result<ArgumentLambdaSections<'ctx>, ObjectError> {
-    let whole = scope.intern(runtime, COMMON_LISP, "&WHOLE")?;
-    let optional = scope.intern(runtime, COMMON_LISP, "&OPTIONAL")?;
-    let rest = scope.intern(runtime, COMMON_LISP, "&REST")?;
-    let body = scope.intern(runtime, COMMON_LISP, "&BODY")?;
-    let key = scope.intern(runtime, COMMON_LISP, "&KEY")?;
-    let allow_other_keys = scope.intern(runtime, COMMON_LISP, "&ALLOW-OTHER-KEYS")?;
-    let aux = scope.intern(runtime, COMMON_LISP, "&AUX")?;
+    let [whole, optional, rest, body, key, allow_other_keys, aux] = intern_names(
+        scope,
+        runtime,
+        [
+            (COMMON_LISP, "&WHOLE"),
+            (COMMON_LISP, "&OPTIONAL"),
+            (COMMON_LISP, "&REST"),
+            (COMMON_LISP, "&BODY"),
+            (COMMON_LISP, "&KEY"),
+            (COMMON_LISP, "&ALLOW-OTHER-KEYS"),
+            (COMMON_LISP, "&AUX"),
+        ],
+    )?;
     let mut index = if lambda_list
         .as_slice()
         .first()

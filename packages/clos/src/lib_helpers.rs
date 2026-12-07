@@ -261,3 +261,15 @@ fn method_definition_parts<'ctx>(
 }
 
 
+fn intern_names<'ctx, const N: usize>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    names: [(&str, &str); N],
+) -> Result<[ncl_object::Handle<'ctx>; N], ObjectError> {
+    let mut symbols = [scope.root(Local::<Word>::from_word(Word::NIL)); N];
+    for (symbol, (package, name)) in symbols.iter_mut().zip(names) {
+        *symbol = scope.intern(runtime, package, name)?;
+    }
+    Ok(symbols)
+}
+

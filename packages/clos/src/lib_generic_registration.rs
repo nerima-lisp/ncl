@@ -229,10 +229,11 @@ fn set_generic_function_mapping<'ctx>(
     let mut next = scope.root_many(&[]);
     for entry in previous.iter().copied() {
         let fields = dispatch_list_to_handles(scope, entry)?;
-        let old_function = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
-        let old_name = *fields.as_slice().get(1).ok_or(ObjectError::TypeError)?;
-        if scope.get(old_function).as_word() != scope.get(function).as_word()
-            && scope.get(old_name).as_word() != scope.get(name).as_word()
+        let [old_function, old_name, ..] = fields.as_slice() else {
+            return Err(ObjectError::TypeError);
+        };
+        if scope.get(*old_function).as_word() != scope.get(function).as_word()
+            && scope.get(*old_name).as_word() != scope.get(name).as_word()
         {
             dispatch_push_handle(scope, &mut next, entry);
         }

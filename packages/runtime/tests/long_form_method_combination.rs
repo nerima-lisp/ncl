@@ -234,6 +234,27 @@ fn long_form_arguments_bind_defaults_and_supplied_flags() {
 }
 
 #[test]
+fn long_form_excess_arguments_default_to_nil() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval(
+            "(progn
+              (define-method-combination ncl-extra-arguments ()
+                ((primary () :required t))
+                (:arguments value missing &optional extra)
+                `(list ,value ,missing ,extra (call-method ,(first primary))))
+              (defgeneric ncl-extra-arguments-test (value)
+                (:method-combination ncl-extra-arguments))
+              (defmethod ncl-extra-arguments-test ((value integer)) :method))",
+        )
+        .unwrap_or_else(|error| panic!("definitions failed: {error}"));
+    let result = runtime
+        .eval("(ncl-extra-arguments-test 13)")
+        .unwrap_or_else(|error| panic!("dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(result), "(13 NIL NIL :METHOD)");
+}
+
+#[test]
 fn long_form_excess_optional_init_forms_are_evaluated_and_errors_propagate() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     runtime

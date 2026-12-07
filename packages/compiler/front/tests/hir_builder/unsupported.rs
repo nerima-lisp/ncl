@@ -408,3 +408,40 @@ fn declarations_reject_invalid_symbol_identities_and_quality_values() -> TestRes
     }
     Ok(())
 }
+
+#[test]
+fn composite_literals_reject_invalid_nested_symbol_identities() -> TestResult<()> {
+    let invalid = Literal::Symbol(SymbolRef {
+        package: None,
+        name: "BAD".to_owned(),
+        uninterned: None,
+    });
+    let literals = [
+        Literal::Cons(Box::new(invalid.clone()), Box::new(Literal::Nil)),
+        Literal::Cons(Box::new(Literal::Nil), Box::new(invalid.clone())),
+        Literal::Vector(vec![Literal::Nil, invalid.clone()]),
+        Literal::Array {
+            identity: 1,
+            dimensions: vec![1],
+            element_type: ncl_object::ArrayElementType::T,
+            elements: vec![invalid.clone()],
+        },
+        Literal::SpecializedArray {
+            identity: 2,
+            element_type: ncl_object::ArrayElementType::T,
+            elements: vec![invalid],
+        },
+    ];
+    for literal in literals {
+        let id = FormId::new(CompilationUnitId::new(214), 0);
+        let mut builder = HirBuilder::new(id.compilation_unit());
+        let (origins, origin) = source_origin(id, "invalid nested symbol")?;
+        assert!(matches!(
+            builder.build_form(id, &Expr::Constant(literal), origins, origin),
+            Err(HirBuildError::Symbol(
+                ncl_hir::SymbolError::InvalidIdentityShape
+            ))
+        ));
+    }
+    Ok(())
+}

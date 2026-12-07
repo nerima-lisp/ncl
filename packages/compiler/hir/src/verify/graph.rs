@@ -1,14 +1,18 @@
 //! Evaluation-graph acyclicity and dynamic cleanup/tag context verification.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::{Verifier, VerifyError};
 use crate::control::{ExitTarget, Terminator};
 use crate::ids::{CleanupId, NodeId};
 use crate::node::NodeKind;
 
+#[path = "graph/context.rs"]
+mod context;
 #[path = "graph/edges.rs"]
 mod edges;
+
+use context::{Context, merge_context};
 
 #[derive(Clone, Copy)]
 enum EdgeKind {
@@ -23,23 +27,6 @@ enum EdgeKind {
 struct Edge {
     target: NodeId,
     kind: EdgeKind,
-}
-
-#[derive(Clone)]
-struct Context {
-    cleanups: Vec<Vec<CleanupId>>,
-    tagbodies: HashSet<NodeId>,
-    nonlocal_tagbodies: HashSet<NodeId>,
-}
-
-impl Default for Context {
-    fn default() -> Self {
-        Self {
-            cleanups: vec![Vec::new()],
-            tagbodies: HashSet::new(),
-            nonlocal_tagbodies: HashSet::new(),
-        }
-    }
 }
 
 struct CfgExit {
@@ -483,23 +470,5 @@ impl Verifier<'_> {
             }
         }
         Ok(())
-    }
-}
-
-fn merge_context(target: &mut Option<Context>, incoming: Context) {
-    if let Some(target) = target {
-        for stack in incoming.cleanups {
-            if !target.cleanups.contains(&stack) {
-                target.cleanups.push(stack);
-            }
-        }
-        target
-            .tagbodies
-            .retain(|id| incoming.tagbodies.contains(id));
-        target
-            .nonlocal_tagbodies
-            .extend(incoming.nonlocal_tagbodies.iter().copied());
-    } else {
-        *target = Some(incoming);
     }
 }

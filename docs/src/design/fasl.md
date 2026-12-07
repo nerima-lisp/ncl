@@ -172,6 +172,15 @@ FASL format version, container schema version, compiler version, runtime ABI ver
 - Image saving and restoring use `NCLIMAGE` and its own format/runtime compatibility versions. FASL v1 does not replace `SAVE-LISP-AND-DIE` options `:executable`, `:toplevel`, and `:save-runtime-options`. Image restore validates architecture, image format, runtime ABI, and required features before rebuilding code. It must not trust feature strings that are parsed and then discarded.
 - The FASL cache key is the tuple of source-content SHA-256, compiler identity, runtime ABI version, policy fingerprint, feature fingerprint, and target architecture. Policy or feature changes cannot reuse a prior entry. The cache location follows the XDG cache directory contract.
 
+Declare tier reoptimization and extended debug/CFI records as independent
+features and include them in the feature fingerprint. The FASL owner
+assigns the semantic version and records which reader accepts each
+version and feature set. A reader that supports only v1 rejects newer
+semantic versions. A newer reader can accept v1 only under an explicit
+reader policy. It loads the baseline code and existing source records
+and reports unavailable reoptimization or extended debug metadata as
+absent. An unknown required feature is rejected before publication.
+
 A version mismatch is a rejection, not a best-effort load. FASL and image readers never infer compatibility from the package version alone.
 
 ## Reproducible output

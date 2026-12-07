@@ -38,7 +38,7 @@ compile functions (`packages/codegen/src/target_x86_64.rs:101`,
 
 The default optimizer order is SCCP, TypeEffect, InlineDirectCalls, global
 value numbering, and dead-code elimination
-(`packages/compiler/opt/src/manager.rs:37-44`). The manager repeats the pass
+(`packages/compiler/opt/src/manager.rs:42-49`). The manager repeats the pass
 sequence until unchanged or until its configured iteration limit, and verifies
 after each pass by default (`packages/compiler/opt/src/manager.rs:55-127`,
 `packages/compiler/opt/src/lib.rs:216-222`). This is the current pass list.
@@ -126,9 +126,14 @@ fact is not itself a register assignment.
 | 3. Normalize local functions | HIR | Perform local-call analysis, assignment conversion, contification, capture analysis, and tail-position marking. Preserve `FLET` and `LABELS` scope rules. |
 | 4. Infer and optimize | HIR | Run type/effect/constraint propagation, known-function and sequence transforms, inlining, SCCP, GVN/CSE, copy propagation, jump threading, and loop transforms. Re-run dependent analyses after a rewrite changes calls or control flow. |
 | 5. Generate required checks | HIR | `H130 CheckGeneration` inserts policy-required type, argument-count, keyword, and array-bound checks as explicit condition edges after inference. Lower type-check failures through `ncl_signal_type_error(datum, expected_type, source_origin)`; pass a full type-specifier constant and code-origin ID. Apply the [FR-C08 safety matrix](hir.md#declarations-and-optimization-policy), then run post-check simplification. |
-| 6. Select allocation lifetime | HIR facts | Run escape and dynamic-extent analysis after HIR transforms and required checks have exposed all relevant control flow. Decide which values may use stack lifetime; defer layout, barriers, TLAB code, and physical representation to MIR/codegen. Omit a write barrier only for a raw non-managed slot, as specified by the [GC contract](gc-interface.md); every managed reference store writes the slot and then calls the barrier. |
-| 7. Lower and optimize | MIR | Lower semantic operations and selected representations; run MIR cleanup, instruction selection, address/immediate folding, compare/branch fusion, and peephole optimization. Preserve explicit GC maps and debug origins. |
+| 6. Select allocation lifetime | HIR facts | Run escape and dynamic-extent analysis after HIR transforms and required checks have exposed all relevant control flow. Decide which values may use stack lifetime; defer layout, barriers, TLAB code, and physical representation to MIR/codegen. Apply the [generational card-barrier elision and batching rules](gc-interface.md#allocation-and-barrier-abi) and independently apply the [SATB deletion-barrier rules](gc-concurrent.md#marking-and-generational-collection). |
+| 7. Lower and optimize | MIR | Lower semantic operations and selected representations; run MIR cleanup, equality saturation (M025) on the optimizing path, instruction selection, address/immediate folding, compare/branch fusion, and peephole optimization. Preserve explicit GC maps and debug origins. |
 | 8. Allocate and emit | Machine IR and code | Run register allocation and its checker, emit target code and relocation data, and publish specialized/public entries with the runtime metadata. |
+
+The [tiering contract](tiering.md) defines tier-0 as the native baseline
+for initial calls and type feedback (D-33). Tier-1 uses guarded specialization
+when hotness, policy, feedback, and compilation budget permit (FR-M02).
+The contract defines deoptimization back to tier-0 and OSR at loop headers.
 
 The HIR verifier runs after construction and after every HIR pass. The MIR
 verifier runs after each MIR pass. The machine verifier and register allocator
@@ -160,6 +165,7 @@ and an explicit order before any implementation lane starts.
 | Final HIR analysis | H150 | Escape and allocation-lifetime analysis |
 | MIR | M010 | Representation selection and semantic lowering |
 | MIR | M020 | MIR value and control-flow cleanup |
+| MIR | M025 | [Equality saturation](egraph.md#pass-placement) (FR-M03) |
 | MIR | M030 | Target instruction selection |
 | MIR | M040 | Address and immediate folding |
 | MIR | M050 | Compare/branch fusion |
@@ -169,7 +175,9 @@ and an explicit order before any implementation lane starts.
 HIR passes H010-H110 run in ID order to a fixed point. H130 runs once after
 that fixed point; H140 then runs to a fixed point, and H150 recomputes escape
 and lifetime facts from the final checked CFG. MIR and machine passes run in ID
-order after lowering. Each pass reports which fact domains it invalidates.
+order after lowering. M025 runs once per function on the optimizing path,
+outside the MIR cleanup fixed point. After tiering is available, M025 runs
+only in tier-1. Each pass reports which fact domains it invalidates.
 
 ### Fixed points and opt-bisect
 
@@ -217,14 +225,14 @@ mismatches.
 | C10 arithmetic | HIR transforms, then MIR | Specialize generic arithmetic by proven types and arity; preserve overflow and bignum fallback. Resolve operators by symbol identity, not printed name. |
 | C11 sequences and arrays | HIR transforms, then MIR | Specialize only with proven sequence/element types; resolve constant keyword arguments; let safety policy control bounds checks. |
 | C12 control and multiple values | HIR control, then MIR/codegen | Preserve multiple-value and NLX semantics; select jump tables only when type range, density, policy, and target favor them. |
-| C13 allocation | HIR escape/lifetime analysis, then MIR/codegen | Honor `DYNAMIC-EXTENT`; stack-allocate only proven non-escaping values; lower TLAB allocation. Omit a write barrier only for a raw non-managed slot, as specified by the [GC contract](gc-interface.md); every managed reference store writes the slot and then calls the barrier. |
+| C13 allocation | HIR escape/lifetime analysis, then MIR/codegen | Honor `DYNAMIC-EXTENT`; stack-allocate only proven non-escaping values; lower TLAB allocation. Apply the [generational card-barrier elision and batching rules](gc-interface.md#allocation-and-barrier-abi) and independently apply the [SATB deletion-barrier rules](gc-concurrent.md#marking-and-generational-collection). |
 | C14 loops | HIR analysis and transforms, then MIR | Recognize loops and induction variables before LICM, strength reduction, and bounds-check removal. Unswitching and unrolling remain optional. |
 | C15 global SSA optimization | HIR and MIR | HIR owns semantic SCCP/GVN/copy propagation/jump threading; MIR owns target-aware cleanup and peepholes. Preserve effects and error paths. |
 | C16 CLOS and structures | HIR transforms plus runtime | Specialize proven slots, accessors, constructors, and dispatch sites. Runtime owns mutable generic-function and effective-method caches. |
 | C17 calling convention | HIR call analysis, then MIR/codegen | Separate public/fdefn entry from statically known internal entry; avoid rest-list construction for supported optional/key calls. |
 | C18 block compilation | Compilation-unit HIR | Index definitions across the `WITH-COMPILATION-UNIT` or `:BLOCK-COMPILE` extent while retaining per-form arenas and source origins. |
-| C19 SIMD API (optional) | HIR API nodes, then target MIR/codegen | Preserve target-independent operation semantics; select x86-64 AVX2 or AArch64 NEON only when supported. |
-| C20 PGO (optional) | Runtime profile data and HIR/MIR | Collect versioned profile data separately from compilation; use it only when source, compiler, policy, and target keys match. |
+| [C19 SIMD API](simd.md) (required by FR-M04) | HIR API nodes, then target MIR/codegen | Preserve operation semantics. Select x86-64 AVX2 or AArch64 NEON when supported. Automatic vectorization is optional. |
+| C20 PGO (optional) | Runtime profile data and HIR/MIR | Collect versioned profiles separately from compilation and tier-0 type feedback. Use them only when source, compiler, policy, and target keys match. |
 
 MIR may refine a machine operation only from facts that HIR proved. When HIR inserts a check, later MIR passes may
 remove or fold its machine sequence only when they preserve the same condition
@@ -284,7 +292,7 @@ algorithms or file organization.
 | C16 | `src/pcl/dfun.lisp`, `src/pcl/cache.lisp`, `src/pcl/ctor.lisp`, `src/pcl/compiler-support.lisp` | Specialize proven slot and constructor sites in HIR; keep mutable dispatch caches in the CLOS runtime. |
 | C17 | `src/compiler/callable-args.lisp`, `src/compiler/ir1tran.lisp`, `src/compiler/ir2tran.lisp` | Separate checked public entries from known internal calling paths. |
 | C18 | `src/compiler/main.lisp:73-90`, `src/compiler/ir1tran.lisp` | Add a compilation-unit HIR index over per-form arenas. |
-| C19 | `src/compiler/x86-64/simd-pack*.lisp`, `src/compiler/arm64/simd-pack.lisp` | Keep SIMD optional and target-specific below the semantic API. |
+| C19 | `src/compiler/x86-64/simd-pack*.lisp`, `src/compiler/arm64/simd-pack.lisp` | Keep the required SB-SIMD-compatible API above target-specific lowering. |
 | C20 | No `PGO`, profile-guided, or profile-feedback match was found in the inspected SBCL `src/compiler/` tree (`rg` exit 1). | Treat NCL PGO as an optional profile collection and feedback workflow, not a verified SBCL compiler subsystem. |
 
 ## Verification contract
@@ -355,7 +363,7 @@ its requirement-specific suite.
 | L3-11 | FR-D01, FR-D02 | `packages/codegen/src/regalloc.rs`, `packages/codegen/src/instruction_select.rs`, `packages/codegen/tests/regalloc.rs` | L3-6 | Register checker is the oracle; inspect folded addresses/immediates, compare-branch fusion, and peephole output. |
 | L3-12 | Diagnostics (E01-E04) | `packages/compiler/front/src/compiler_diagnostics.rs`, `packages/runtime/src/compile_diagnostics.rs` | L3-4 | Warning and failure flags match the diagnostic tests; inspect file, form, and line locations. |
 | L3-14 | Compiler metrics and cache (I01-I03) | `scripts/compiler-metrics/**`, `packages/compiler/opt/src/metrics.rs`, `packages/runtime/src/compile_cache.rs` | L0-3 | V8 fixed-corpus time, pass time, peak RSS, and cache-key invalidation evidence. |
-| L3-15 | C19-C20 (optional) | `packages/compiler/opt/src/hir/profile_guided.rs`, `packages/runtime/src/profile.rs`, `packages/codegen/src/simd.rs`, `packages/codegen/src/simd_x86_64.rs`, `packages/codegen/src/simd_aarch64.rs` | L3-6 | Compare optional SIMD/PGO output with an unoptimized baseline; inspect target instruction selection and profile-key rejection. |
+| L3-15 | C19 (required), C20 (optional) | `packages/compiler/opt/src/hir/profile_guided.rs`, `packages/runtime/src/profile.rs`, `packages/codegen/src/simd.rs`, `packages/codegen/src/simd_x86_64.rs`, `packages/codegen/src/simd_aarch64.rs` | L3-6 | Check the [SIMD API acceptance conditions](simd.md#implementation-handoff). For optional PGO, compare with an unoptimized baseline and inspect profile-key rejection. |
 
 The paths in this table are ownership boundaries for the parallel lanes. A
 lane must coordinate a contract change before editing another lane's path.

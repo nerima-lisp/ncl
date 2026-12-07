@@ -12,9 +12,36 @@ The release recursion probe documented in `docs/src/design/conditions.md` exits 
 
 ## Signal installation and ownership
 
+The signal installation and policy below apply to the standalone runtime.
+[`libncl` defines embedded ownership and restoration](libncl.md#embedded-signals).
+Use the [GC fork handshake](gc-concurrent.md#fork-handshake) to stop and
+restore the configured CLI signal controller. A controller with multiple
+signal waiters stops and restores all of them.
+
+Publish a stop request before sending a private thread-directed wake to
+each waiter. Include the wake in the blocking wait so a request posted
+just before the waiter blocks is also observed. Block the wake signal
+before starting the waiters. A waiter publishes any public event it has
+already accepted, acknowledges the stop at that boundary, then parks or
+exits as the handshake requires. A private wake creates no Lisp or process
+event. Keep runtime-owned control signals blocked while the controller is
+stopped. The parent retains its accepted events. A continuing child
+starts with an empty event queue.
+
 POSIX dispositions are process-wide; signal masks and alternate signal stacks are per-thread. Install dispositions once after Rust std initialization. Rust std source in repository `rust-lang/rust` at revision `52d0866` installs its handler only for default dispositions and exposes no public chaining API (`library/std/src/sys/pal/unix/stack_overflow.rs`, install path lines 154-176). NCL therefore replaces Rust std's `SIGSEGV` and `SIGBUS` dispositions. The required alternate-stack size is the page-rounded maximum of the target's `SIGSTKSZ` and `MINSIGSTKSZ`, plus 64 KiB of NCL handler reserve. Reuse an enabled Rust std alternate stack only when `sigaltstack` reports at least that size; otherwise `ncl-sys` installs a runtime-owned stack of that size. Thread startup verifies its own alternate stack before Lisp execution. Rust std's stack-overflow diagnostic is not preserved: Rust-only stack overflows and every unrecognized fault remain fatal. For an unrecognized fault, restore the default disposition and terminate by redelivery; do not return to a computational `SIGSEGV` instruction.
 
-Use `sigaction` with fault information and machine context for `SIGSEGV`/`SIGBUS`, and `SA_ONSTACK`. Masks are configured per thread with `pthread_sigmask`. Block `SIGINT`, `SIGTERM`, and `SIGCHLD` in the main thread before creating runtime threads, then receive them on a dedicated `sigwait` control thread. Runtime threads keep them blocked. The control thread writes fixed signal events to a runtime queue; it never mutates a `ThreadContext`. Process `SIGINT` is routed to the designated main Lisp thread at its next safepoint, independent of which thread the kernel selected for delivery. Normal runtime code drains the event and calls `request_interrupt(&mut self)` there (`packages/sys/src/thread.rs:301-320`). The signal thread handles child reaping outside signal-handler context and requests orderly termination through normal runtime control.
+Use `sigaction` with fault information and machine context for `SIGSEGV`/`SIGBUS`, and `SA_ONSTACK`. Masks are configured per thread with `pthread_sigmask`. Block `SIGINT`, `SIGTERM`, and `SIGCHLD` in the main thread before creating runtime threads, then receive them on the dedicated `sigwait` controller. Runtime threads keep them blocked. The controller writes fixed signal events to a runtime queue. The receiving runtime code owns `ThreadContext` mutation. Process `SIGINT` is routed to the designated main Lisp thread at its next safepoint, independent of which thread the kernel selected for delivery. Normal runtime code drains the event and calls `request_interrupt(&mut self)` there (`packages/sys/src/thread.rs:301-320`). Orderly termination also runs in normal runtime control.
+
+The controller owns reaping for PIDs explicitly registered to the CLI
+runtime's managed process API. On a child notification, use nonblocking
+`waitpid` on those positive PIDs only. Run the same check at PID registration
+and controller restoration to cover exits before registration, while the
+controller is stopped, or when notifications coalesce. Serialize the
+controller's wait per PID and publish the status for the managed wait API.
+The caller of the Lisp fork operation owns its child's PID and waits for
+it through the POSIX wait API. Never register that fork child in the
+controller's registry. Embedded sessions use the host and session
+ownership rules in [libncl](libncl.md#embedded-signals).
 
 An asynchronous handler may only inspect its supplied context, recognize a registered fault range, and transfer control through a target adapter. It must not allocate, lock, format, log, panic, access uninitialized thread-local state, call Lisp, unwind Rust frames, call exit hooks, or invoke `request_interrupt(&mut self)`. Normal runtime code constructs conditions after control reaches a safe stack and boundary.
 
@@ -26,7 +53,7 @@ An asynchronous handler may only inspect its supplied context, recognize a regis
 | `SIGPIPE` | Ignore the process signal during runtime setup. | Convert a failed stream write (`EPIPE`) to `STREAM-ERROR` with the affected `:stream`. |
 | `SIGINT` | Dedicated `sigwait` thread records an interrupt event. | Deliver `NCL-EXT::INTERACTIVE-INTERRUPT` to the designated main Lisp thread at its next safepoint. This condition is an NCL extension. |
 | `SIGTERM` | Dedicated `sigwait` thread records a termination event. | Run exit hooks once in normal runtime control, then exit. |
-| `SIGCHLD` | Dedicated `sigwait` thread receives the event. | Reap children and update process records outside a handler. |
+| `SIGCHLD` | The controller receives a child notification. | Check registered CLI-managed PIDs and record statuses outside a handler. The caller's POSIX wait retains ownership of raw fork PIDs. |
 | `SIGPROF` | When profiling is enabled, the `ncl-profiler` timer selects a running Lisp thread and sends it a thread-directed `SIGPROF`. The handler copies bounded sample data to that thread's preallocated ring buffer and increments its lost-sample `AtomicUsize`; the four supported targets provide pointer-width atomics (`target_has_atomic = "ptr"`). | Drain and symbolize samples outside signal context; profiling is disabled by default. |
 
 `SIGSEGV` and `SIGBUS` are not interchangeable on every target. POSIX specifies undefined behavior for simply returning from a handler for a computational `SIGSEGV`; Linux AArch64 can report `SIGBUS` for some page faults. A handler that returns to the same faulting instruction without changing its mapping or context will fault again. Only registered guard addresses are recoverable; all other addresses stay fatal.
@@ -77,7 +104,7 @@ L1-2 contributes these cases to V5; it does not claim the full V5 job passes.
 | `SIGPIPE` | A write to a closed pipe returns as `STREAM-ERROR` rather than terminating the process. |
 | `SIGINT` | The sigwait event reaches the main Lisp thread at a safepoint and a Lisp handler catches `NCL-EXT::INTERACTIVE-INTERRUPT`. |
 | `SIGTERM` | Exit hooks run once in normal runtime control. |
-| `SIGCHLD` | Child status is reaped by the control thread without losing another child's status. |
+| `SIGCHLD` | The controller records a managed child's status for the managed wait API. Verify raw fork PIDs remain waitable only by their caller, including during and after [fork restoration](gc-concurrent.md#fork-handshake). |
 | `SIGPROF` | The `ncl-profiler` timer directs samples during allocation, GC, and generated execution; the handler does not allocate, lock, or format, and full buffers increment the lost-sample counter. |
 | Repeated delivery | Startup, teardown, GC, and nested non-local exits do not corrupt context or leave a signal blocked. |
 

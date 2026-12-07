@@ -331,3 +331,80 @@ fn invalid_symbol_identity_is_rejected_in_binding_and_control_positions() -> Tes
     }
     Ok(())
 }
+
+#[test]
+fn declarations_reject_invalid_symbol_identities_and_quality_values() -> TestResult<()> {
+    let invalid = SymbolRef {
+        package: None,
+        name: "BAD".to_owned(),
+        uninterned: None,
+    };
+    let valid_type = TypeSpecifier::new(Literal::Symbol(SymbolRef::interned(
+        "COMMON-LISP",
+        "INTEGER",
+    )));
+    let declarations = [
+        Declaration::Type {
+            type_specifier: valid_type.clone(),
+            names: vec![invalid.clone()],
+        },
+        Declaration::Ftype {
+            type_specifier: valid_type,
+            name: invalid.clone(),
+        },
+        Declaration::Notinline(vec![invalid.clone()]),
+        Declaration::DynamicExtent(vec![invalid.clone()]),
+        Declaration::Ignore(vec![invalid.clone()]),
+        Declaration::Ignorable(vec![invalid.clone()]),
+        Declaration::Unknown {
+            name: invalid.clone(),
+            arguments: vec![],
+        },
+        Declaration::Unknown {
+            name: SymbolRef::interned("COMMON-LISP-USER", "DECL"),
+            arguments: vec![Literal::Symbol(invalid)],
+        },
+    ];
+    let id = FormId::new(CompilationUnitId::new(212), 0);
+    for (index, declaration) in declarations.into_iter().enumerate() {
+        let mut builder = HirBuilder::new(id.compilation_unit());
+        let expr = Expr::Locally {
+            declarations: vec![declaration],
+            body: vec![],
+        };
+        let (origins, origin) = source_origin(id, "invalid declaration")?;
+        let result = builder.build_form(id, &expr, origins, origin);
+        assert!(
+            matches!(
+                result,
+                Err(HirBuildError::Symbol(
+                    ncl_hir::SymbolError::InvalidIdentityShape
+                ))
+            ),
+            "declaration {index}: {result:?}"
+        );
+    }
+    for quality in [
+        Quality::Speed,
+        Quality::Space,
+        Quality::Safety,
+        Quality::Debug,
+    ] {
+        let mut builder = HirBuilder::new(id.compilation_unit());
+        let expr = Expr::Locally {
+            declarations: vec![Declaration::Optimize(vec![OptimizeQuality {
+                quality,
+                value: 4,
+            }])],
+            body: vec![],
+        };
+        let (origins, origin) = source_origin(id, "invalid quality")?;
+        assert!(matches!(
+            builder.build_form(id, &expr, origins, origin),
+            Err(HirBuildError::Policy(
+                ncl_hir::OptimizationQualityError::OutOfRange(4)
+            ))
+        ));
+    }
+    Ok(())
+}

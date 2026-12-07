@@ -14,3 +14,13 @@ fn signal_rejects_invalid_condition_designators() {
         );
     }
 }
+
+#[test]
+fn cerror_rejects_invalid_condition_designator() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime.eval("(cerror \"continue\" 42)");
+    assert!(
+        matches!(result, Err(RuntimeError::Object(ObjectError::TypeError))),
+        "{result:?}"
+    );
+}

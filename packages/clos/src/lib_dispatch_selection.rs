@@ -35,13 +35,12 @@ pub fn collect_applicable_methods<'ctx>(
     let mut matches = Vec::new();
     for entry in entries.iter().copied() {
         let fields = dispatch_list_to_handles(scope, entry)?;
-        let specializers = scope
-            .get(*fields.as_slice().first().ok_or(ObjectError::TypeError)?)
-            .as_word();
-        let function = scope
-            .get(*fields.as_slice().get(2).ok_or(ObjectError::TypeError)?)
-            .as_word();
-        let qualifier_list = *fields.as_slice().get(4).ok_or(ObjectError::TypeError)?;
+        let [specializers, _, function, _, qualifier_list, ..] = fields.as_slice() else {
+            return Err(ObjectError::TypeError);
+        };
+        let specializers = scope.get(*specializers).as_word();
+        let function = scope.get(*function).as_word();
+        let qualifier_list = *qualifier_list;
         if let Some(specificity) =
             dispatch_method_match(scope.context_mut(), runtime, specializers, &argument_words)?
         {

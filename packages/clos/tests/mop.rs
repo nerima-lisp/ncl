@@ -2,13 +2,7 @@
 
 #![expect(clippy::unwrap_used, reason = "Tests assert on MOP registration.")]
 
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "The source module is path-included under tests and its crate-visible items are used by the parent test module."
-)]
-#[path = "../src/mop.rs"]
-mod mop;
-
+use ncl_clos::mop;
 use ncl_object::{
     BuiltinArgs, BuiltinPackage, MultipleValues, Runtime, ThreadContext, Word, make_simple_vector,
 };

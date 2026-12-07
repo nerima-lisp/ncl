@@ -32,6 +32,17 @@ fn expands_simple_loop_body_into_a_repeating_tagbody() -> Result<(), ObjectError
     Ok(())
 }
 
+#[test]
+fn rejects_atomic_loop_heads() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let colect = symbol(&mut ctx, &runtime, "COLECT")?;
+    let x = symbol(&mut ctx, &runtime, "X")?;
+    assert!(parse_loop(&mut ctx, &runtime, &[colect, x]).is_err());
+    assert!(ctx.take_pending_lisp_error().is_some());
+    assert!(parse_loop(&mut ctx, &runtime, &[Word::fixnum(1)]).is_err());
+    Ok(())
+}
+
 fn initial_binding(
     ctx: &mut ThreadContext,
     expansion: Word,

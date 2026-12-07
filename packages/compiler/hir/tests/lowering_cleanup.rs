@@ -14,55 +14,62 @@ use ncl_ir::{Constant, HandlerKind, OpKind, Terminator as MirTerminator, ValueId
 type TestResult<T> = Result<T, Box<dyn Error>>;
 
 #[test]
-fn verifier_rejects_missing_and_duplicate_exit_cleanups() -> TestResult<()> {
-    for duplicated in [false, true] {
-        let (form_id, mut builder, mut symbols) = context(40, "cleanup stack")?;
-        let scope = builder.root_scope();
-        let name = intern_symbol(
-            form_id,
-            &mut builder,
-            &mut symbols,
-            "COMMON-LISP-USER",
-            "DONE",
-        )?;
-        let cleanup = CleanupId::try_from_index(form_id, 0)?;
-        let target = NodeId::try_from_index(form_id, builder.nodes_mut().len() + 2)?;
-        let cleanups = if duplicated {
-            vec![cleanup, cleanup]
-        } else {
-            vec![]
-        };
-        let exit = builder.alloc_node(
-            scope,
-            NodeKind::NonLocalExit {
-                target: ExitTarget::Block(target),
-                values: vec![],
-                cleanups,
-            },
-        )?;
-        let protected = builder.alloc_node(
-            scope,
-            NodeKind::UnwindProtect {
-                cleanup,
-                protected: exit,
-                cleanup_forms: vec![],
-            },
-        )?;
-        let block = builder.alloc_node(
-            scope,
-            NodeKind::Block {
-                name,
-                body: vec![protected],
-            },
-        )?;
-        assert_eq!(block, target);
-        builder.add_root(block)?;
-        let form = builder.finish()?;
-        assert!(
-            matches!(form.verify(&symbols), Err(ncl_hir::VerifyError::CleanupStackMismatch { node }) if node == exit),
-            "duplicated={duplicated}"
-        );
-    }
+fn verifier_rejects_missing_exit_cleanup() -> TestResult<()> {
+    assert_rejects_exit_cleanup(false)
+}
+
+#[test]
+fn verifier_rejects_duplicate_exit_cleanup() -> TestResult<()> {
+    assert_rejects_exit_cleanup(true)
+}
+
+fn assert_rejects_exit_cleanup(duplicated: bool) -> TestResult<()> {
+    let (form_id, mut builder, mut symbols) = context(40, "cleanup stack")?;
+    let scope = builder.root_scope();
+    let name = intern_symbol(
+        form_id,
+        &mut builder,
+        &mut symbols,
+        "COMMON-LISP-USER",
+        "DONE",
+    )?;
+    let cleanup = CleanupId::try_from_index(form_id, 0)?;
+    let target = NodeId::try_from_index(form_id, builder.nodes_mut().len() + 2)?;
+    let cleanups = if duplicated {
+        vec![cleanup, cleanup]
+    } else {
+        vec![]
+    };
+    let exit = builder.alloc_node(
+        scope,
+        NodeKind::NonLocalExit {
+            target: ExitTarget::Block(target),
+            values: vec![],
+            cleanups,
+        },
+    )?;
+    let protected = builder.alloc_node(
+        scope,
+        NodeKind::UnwindProtect {
+            cleanup,
+            protected: exit,
+            cleanup_forms: vec![],
+        },
+    )?;
+    let block = builder.alloc_node(
+        scope,
+        NodeKind::Block {
+            name,
+            body: vec![protected],
+        },
+    )?;
+    assert_eq!(block, target);
+    builder.add_root(block)?;
+    let form = builder.finish()?;
+    assert!(
+        matches!(form.verify(&symbols), Err(ncl_hir::VerifyError::CleanupStackMismatch { node }) if node == exit),
+        "duplicated={duplicated}"
+    );
     Ok(())
 }
 

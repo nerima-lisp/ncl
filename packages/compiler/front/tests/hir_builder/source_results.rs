@@ -4,9 +4,7 @@ use ncl_compiler_front::{
     LambdaList, LetBinding, Literal, LocalFunction, NumberLiteral as FrontNumber, Operator,
     OptimizeQuality, OptionalParam, ParamName, Quality, SymbolRef, TagbodyItem, TypeSpecifier,
 };
-use ncl_hir::{
-    ClTypeKind, ExitTarget, FormId, MemberValue, NodeKind, OptimizationQualityError,
-};
+use ncl_hir::{ClTypeKind, ExitTarget, FormId, MemberValue, NodeKind, OptimizationQualityError};
 use ncl_object::Word;
 
 use super::common::{TestResult, build, context, source_origin};

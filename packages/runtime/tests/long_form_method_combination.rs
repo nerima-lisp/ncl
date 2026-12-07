@@ -75,6 +75,40 @@ fn long_form_method_cache_tracks_methods_added_after_first_call() {
 }
 
 #[test]
+fn long_form_cache_refreshes_after_combination_redefinition() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval(
+            "(progn
+              (define-method-combination ncl-redefined-combination ()
+                ((primary ()))
+                (declare (ignore primary))
+                '':old)
+              (defgeneric ncl-redefined-combination-test (value)
+                (:method-combination ncl-redefined-combination))
+              (defmethod ncl-redefined-combination-test ((value integer)) value))",
+        )
+        .unwrap_or_else(|error| panic!("cache setup failed: {error}"));
+    let before = runtime
+        .eval("(ncl-redefined-combination-test 1)")
+        .unwrap_or_else(|error| panic!("initial dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(before), ":OLD");
+
+    runtime
+        .eval(
+            "(define-method-combination ncl-redefined-combination ()
+               ((primary ()))
+               (declare (ignore primary))
+               '':new)",
+        )
+        .unwrap_or_else(|error| panic!("redefining combination failed: {error}"));
+    let after = runtime
+        .eval("(ncl-redefined-combination-test 1)")
+        .unwrap_or_else(|error| panic!("dispatch after redefinition failed: {error}"));
+    assert_eq!(runtime.format_result(after), ":NEW");
+}
+
+#[test]
 fn long_form_cache_refreshes_after_method_redefinition() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     runtime

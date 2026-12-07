@@ -56,3 +56,15 @@ fn registration_restores_the_standard_package() {
     ncl_reader::register(&runtime).unwrap();
     assert!(runtime.find_package(&ctx, "COMMON-LISP").is_some());
 }
+
+#[test]
+fn empty_current_package_is_rejected() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    let mut options = ReadOptions::standard(&mut ctx, &runtime).unwrap();
+    assert!(matches!(
+        options.set_current_package(""),
+        Err(ncl_reader::ReadError::InvalidSymbolToken(name)) if name.is_empty()
+    ));
+}

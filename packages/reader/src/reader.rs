@@ -49,7 +49,6 @@ impl ReadBase {
             })
         }
     }
-
     /// Read the runtime's live `*READ-BASE*` value for each token.
     #[must_use]
     pub const fn dynamic(self) -> Self {
@@ -58,13 +57,11 @@ impl ReadBase {
             ..self
         }
     }
-
     /// Return the numeric radix for the object-layer parser boundary.
     #[must_use]
     pub const fn value(self) -> u32 {
         self.value
     }
-
     /// Whether the radix comes from the runtime's live `*READ-BASE*` value.
     #[must_use]
     pub const fn is_dynamic(self) -> bool {
@@ -144,7 +141,10 @@ impl ReadOptions {
     pub fn standard(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Self, ReadError> {
         Ok(Self {
             readtable: crate::readtable::standard_readtable(ctx, runtime)?,
-            read_base: ReadBase::new(10)?,
+            read_base: ReadBase {
+                value: 10,
+                dynamic: false,
+            },
             dynamic_read_base: Cell::new(None),
             read_eval: ReadEvaluation::Enabled,
             read_suppress: ReadSuppression::Keep,

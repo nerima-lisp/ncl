@@ -258,3 +258,62 @@ fn read_from_string_rejects_invalid_dynamic_read_base() {
         ))
     ));
 }
+
+#[test]
+fn read_from_string_reports_incomplete_reader_macros() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    for source in [
+        "(handler-case (read-from-string \"'\") (reader-error () :reader))",
+        "(handler-case (read-from-string \"\\\"abc\\\\\") (reader-error () :reader))",
+    ] {
+        assert_eq!(eval_printed(&mut runtime, source), ":READER", "{source}");
+    }
+}
+
+#[test]
+fn read_from_string_rejects_invalid_dynamic_reader_options() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    for source in [
+        "(let ((*read-base* nil)) (read-from-string \"10\"))",
+        "(let ((*read-base* -1)) (read-from-string \"10\"))",
+        "(let ((*read-default-float-format* nil)) (read-from-string \"1.0\"))",
+        "(let ((*read-default-float-format* (quote invalid))) (read-from-string \"1.0\"))",
+    ] {
+        assert!(
+            matches!(
+                runtime.eval(source),
+                Err(ncl_runtime::RuntimeError::Object(
+                    ncl_object::ObjectError::TypeError
+                ))
+            ),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn read_from_string_reads_unquote_splicing() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(symbol-name (car (read-from-string \",@x\")))"
+        ),
+        "\"UNQUOTE-SPLICING\""
+    );
+}
+
+#[test]
+fn read_from_string_rejects_bignum_indices() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    for index in ["4611686018427387904", "18446744073709551616"] {
+        let source = format!(
+            "(handler-case (read-from-string \"12\" nil nil :start {index}) (type-error () :type))"
+        );
+        assert_eq!(eval_printed(&mut runtime, &source), ":TYPE", "{source}");
+    }
+}

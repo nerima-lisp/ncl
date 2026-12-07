@@ -200,6 +200,40 @@ fn long_form_arguments_bind_defaults_and_supplied_flags() {
 }
 
 #[test]
+fn long_form_excess_optional_init_forms_are_evaluated_and_errors_propagate() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval(
+            r#"
+            (progn
+              (define-method-combination ncl-extra-optional ()
+                ((primary () :required t))
+                (:arguments value &optional (extra (+ 1 2)))
+                `(list ,extra (call-method ,(first primary))))
+              (defgeneric ncl-extra-optional-test (value)
+                (:method-combination ncl-extra-optional))
+              (defmethod ncl-extra-optional-test ((value integer)) :method)
+              (define-method-combination ncl-extra-optional-error ()
+                ((primary () :required t))
+                (:arguments value &optional (extra (error "init-failed")))
+                `(list :body ,extra))
+              (defgeneric ncl-extra-optional-error-test (value)
+                (:method-combination ncl-extra-optional-error))
+              (defmethod ncl-extra-optional-error-test ((value integer)) :method))
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("definitions failed: {error}"));
+    let value = runtime
+        .eval("(ncl-extra-optional-test 1)")
+        .unwrap_or_else(|error| panic!("dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(value), "(3 :METHOD)");
+    let error = runtime
+        .eval("(handler-case (ncl-extra-optional-error-test 1) (error () :caught))")
+        .unwrap_or_else(|error| panic!("error handler failed: {error}"));
+    assert_eq!(runtime.format_result(error), ":CAUGHT");
+}
+
+#[test]
 fn long_form_optional_supplied_flag_avoids_user_keyword_collision() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     runtime

@@ -4,7 +4,7 @@ The current 1.0 scope and gates are in the [wave plan](wave-plan.md).
 The decision IDs preserve four source series. `S1` through `S9` identify the
 September 15 decisions. `W-D1` through `W-D13` identify the former wave plan
 decisions. `N7-D02` through `N7-D14` identify the November 7 specification
-decisions. `D-15` through `D-36` identify the revised 1.0 decisions.
+decisions. `D-15` through `D-40` identify the revised 1.0 decisions.
 
 ## Decision table
 
@@ -71,6 +71,10 @@ individual rationale where the source records one.
 | D-34 | Use 64 cl-bench cases and exclude `WALK-LIST/MESS`. Normalize sub-3 ms measurements by repetitions. | The internal approval dated 2026-10-19 fixed the 64-case scope. [Commit `aaa51bb2`](https://github.com/nerima-lisp/ncl/commit/aaa51bb2e1938c2095d74101c971ae0b146225d8) implements the per-iteration normalization. | Revised plan §2 and §3 AC-3, November fact check |
 | D-35 | Include the core and valuable FR-O features and the FR-TL LSP and DAP integrations in 1.0. Leave C++ and Objective-C interop, GUI and IDE features beyond LSP and DAP integrations, mobile, bundled libraries, and additional platforms as later candidates. | Approved plan response. No separate rationale recorded. | Revised plan §2 and §4 FR-O |
 | D-36 | Treat FASLs and images as trusted code. Key the ASDF cache by content hash and check permissions. Defer signed FASLs beyond 1.0. | Loading a FASL or image can run trusted native code. Deferring FASL signatures is a planning assumption. | Revised plan §2 and §4 FR-S |
+| D-37 | Keep the 1.0 target at AC-1 through AC-16. Run M1 through M5 in order, and start a milestone's implementation lanes only after its gate passes, except for the contract lanes allowed by D-38. | This keeps the full release scope while making the ANSI baseline the first implementation gate. | Milestone plan, Decisions |
+| D-38 | Allow the documentation-only contract lanes C-2, C-4, C-5, C-7, and C-8 to proceed outside the milestone order. | These contracts do not depend on runtime implementation and need to be ready before their dependent milestones. | Milestone plan, Decisions |
+| D-39 | Run lanes that change `packages/sys` one at a time, in this order: the GC frame-corruption fix, the L1-4a page heap, then RS-1a. | The lanes share thread and heap code; serial work keeps their changes and failure causes separate. | Milestone plan, Decisions |
+| D-40 | During M1, run at most six lanes concurrently. Retain W-D6's limit of sixteen lanes for the broader schedule. | The M1 limit is an operating assumption and may be revised. | Milestone plan, Decisions |
 
 ## Sources
 
@@ -83,3 +87,4 @@ individual rationale where the source records one.
   (`Revised plan`), and fact check are internal records held outside this
   repository. This table records their decisions and rationale. The
   [wave plan](wave-plan.md) gives the requirements and release gates.
+- Milestone plan. This internal record supplies D-37 through D-40 and the M1 through M5 gates. The wave plan records accepted amendments and the open coverage-gate choice.

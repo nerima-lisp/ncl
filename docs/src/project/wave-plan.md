@@ -192,16 +192,20 @@ Fail closed when a required run selects zero tests or lacks an artifact.
 
 ## Lane schedule
 
-Start with R-0. R-1 takes priority among the recovery lanes because a broken harness prevents ANSI measurement. C-2 through C-7 can start in parallel with recovery. The L0–L5 implementation lanes retain their dependencies unless a row below replaces them.
+Start with R-0. R-1 takes priority among the recovery lanes because a broken harness prevents ANSI measurement. Follow the milestone gates below; D-38 lists the contract lanes permitted to proceed outside their order. The L0–L5 implementation lanes retain their dependencies unless a row below replaces them.
 
-The combined NCL and nerima-lisp schedule allows up to 16 concurrent lanes including integration (W-D6). Give each lane its own workspace and keep shared paths under one owner at a time. Run CI polls at least five minutes apart and store transient artifacts outside worktrees. Cross-repository pushes require authorization naming the repositories and target branches. After each authorized push to a nerima-lisp repository, verify that its SBCL nix flake check passes.
+The combined NCL and nerima-lisp schedule allows up to 16 concurrent lanes including integration (W-D6), with at most six during M1 (D-40).
+
+Run implementation work through M1 to M5 in order. Start each milestone only after the previous gate passes (D-37). Contract-only lanes C-2, C-4, C-5, C-7, and C-8 may proceed outside that order (D-38). Schedule `packages/sys` changes one lane at a time: the GC frame-corruption fix, L1-4a page heap, then RS-1a (D-39).
+
+Give each lane its own workspace and keep shared paths under one owner at a time. Run CI polls at least five minutes apart and store transient artifacts outside worktrees. Cross-repository pushes require authorization naming the repositories and target branches. After each authorized push to a nerima-lisp repository, verify that its SBCL nix flake check passes.
 
 ### Recovery and design contracts
 
 | Lane | Work | Prerequisite | Acceptance |
 |---|---|---|---|
 | R-0 | Map the 11 unlanded lanes to jj changes and candidates. | First, serial | Heads and main conflict estimate |
-| R-1 | Fix ANSI harness startup during `gclload1.lsp`. The recovery lane reproduced a failure loading the 978-symbol quoted list in `cl-symbol-names.lsp`. | R-0 | Zero harness errors |
+| R-1 | Fix ANSI harness startup during `gclload1.lsp`; its scope includes runtime `load.rs` and `packages/lib/pathnames`. The reproduced blocker is a reader/eval crash loading the quoted list in `cl-symbol-names.lsp`. | R-0 | Zero harness errors; reader/eval reproducer passes |
 | R-2 | Recover the page heap (L1-4a). | R-0 | V5 and coverage |
 | R-3 | Recover the HIR boundary (L3-1). | R-0 | HIR verifier |
 | R-4 | Recover Rust lint policy (L1-11 stage 2). | R-0 | Clippy |
@@ -212,7 +216,7 @@ The combined NCL and nerima-lisp schedule allows up to 16 concurrent lanes inclu
 | R-9 | Recover paired benchmark comparison (L0-3b). | R-0 | Paired results and the remaining handoff checks |
 | R-10 | Recover nightly checks, including the TSan failure in `packages/sys/src/stw.rs`. | R-2 | Passing nightly |
 | C-1 | proptest exception, classification checker, TLC CI, compile-fail and mutation harnesses. | R-4 | Each gate rejects an injected violation |
-| C-2 | Tiering, deopt/OSR, e-graph placement, concurrent GC and fork, SIMD, WASM, lockfile, LSP/DAP, and `libncl` contracts. Review SBCL compiler sources. | None | Reviewed contracts |
+| C-2 | Design contracts for tiering/deopt/OSR, e-graph placement, concurrent GC and fork, SIMD, WASM, lockfile, LSP, DAP, and `libncl`; review SBCL compiler sources. Hand off lockfile, LSP, and DAP contracts to TL-2, TL-5, and TL-6 with AC-6, AC-15, and V10 evidence. | None | Reviewed contracts and handoffs |
 | C-3 | Threat and trust models, license inventory. | None | Documents and license CI |
 | C-4 | Repository plan (FR-R04), decision register, names. | None | Strict MkDocs build |
 | C-5 | Quicklisp top-100 selection, harness design, manual and option matrices, latest-SBCL pin maintenance. | None | Matrix checks |
@@ -235,7 +239,7 @@ The [retained lane table](retained-requirements.md#lane-prerequisites) lists the
 | L2-ch3, L2-ch4, L2-ch5/14/17, L2-ch6, L2-ch7, L2-ch8, L2-ch9, L2-ch10/11, L2-ch12, L2-ch13/16, L2-ch15/18, L2-ch19/20, L2-ch24/25 | ANSI coverage by chapter. | Follow foundational L1 work. LOOP follows the chapter 5 lane, structures follow CLOS, conditions follow L1-1, numbers follow L1-7, and hash/arrays follow the GC rehash work. |
 | L3-1–L3-5 | HIR, tail calls, folding and compiler macros, type inference, and inlining. | L3-1 follows L0-2 and gates later passes. Inlining follows L3-3. Check the verifier, allocation, RTP, and the generated code. |
 | L3-6–L3-10 | Unboxing and GC maps, escape analysis, loop optimization, dispatch, and argument lowering. | L3-6 and L3-8 follow L3-4. L3-7 follows L3-2 and L1-4. L3-9 follows the CLOS lane and L3-3. L3-10 follows L3-1. |
-| L3-11–L3-15 | Register allocation and instruction selection, diagnostics, FASL/images, compiler performance, and the overlapping FR-C19 SIMD and optional FR-C20 PGO assignments. | L3-11 follows L3-6. L3-12 follows L3-4. L3-13 follows L1-3. L3-14 follows L0-3. L3-15 follows L3-6. The ledger proposes a single SIMD owner to resolve the L3-15 and M-4 overlap. |
+| L3-11–L3-15 | Register allocation and instruction selection, diagnostics, FASL/images, compiler performance, and optional FR-C20 PGO. M-4 owns FR-M04/FR-C19 SIMD. | L3-11 follows L3-6. L3-12 follows L3-4. L3-13 follows L1-3. L3-14 follows L0-3. L3-15 follows L3-6 and retains optional PGO only. |
 | L4-1–L4-4 | Threads, FFI, OS/socket APIs, and ASDF/UIOP. | Threads follow L1-4 and L1-2. FFI and OS follow L1-2. ASDF/UIOP follow L2-ch24/25. |
 | L4-5–L4-8 | Introspection/SLIME/SLY, debugger and tools, CLI startup, and library matrix. | L4-5 follows L3-13, L4-6 follows L3-13 and L1-2, L4-7 follows L1-2, L4-8 follows L4-4 and prepares the FR-G10 upstream proposals. Obtain separate approval before opening each PR. Verify V9 and V10. |
 | L5-1–L5-5 | Release, security/fuzz, crash reporting, documentation, soak and canary. | L5-1 and the L5-5 soak follow the beta gate. Tag after AC-1–AC-16 and the workspace coverage gate. L5-2 follows L0-4, L5-3 follows L1-2, and L5-4 follows the feature lanes. Split L5-5's soak and canary across 1.0. |
@@ -254,12 +258,14 @@ The [retained lane table](retained-requirements.md#lane-prerequisites) lists the
 | M-1 | Concurrent and parallel GC, including fork coordination. | R-2, L1-4, GC TLA+ model | Pause budget and V5 |
 | M-2 | Native tiering, speculative optimization, deopt and OSR. | R-3, L3-4, L3-11, L1-2, deopt TLA+ model | Per-speculation deopt tests, zero tier mismatches in V13, and a demonstrated cl-bench improvement |
 | M-3 | E-graph optimization. | R-3, C-2 | cl-bench and seeded-rule checks |
-| M-4 | Public SIMD API and code generation for AVX2 and NEON. | L3-6, L3-11 | SB-SIMD tests, including ARM64 |
+| M-4 | Own the public SIMD API, AVX2/NEON code generation, and on-device acceptance. | L3-6 and L3-11 | SB-SIMD tests, including ARM64, and device acceptance |
 | M-5 | FR-M05–FR-M07 tooling coordinated with TL. | L4-5, L3-12, L4-4 | V10 |
-| M-8 | WASM target. | C-2 GC selection, R-3, L3-11 | V16 |
+| M-8 | WASM target. | Start after C-2 records the WasmGC versus linear-memory comparison and selection; also requires R-3 and L3-11. | V16 and the selected collector evidence |
+| M-9 | FR-M09 debug information: DWARF/CFI, JIT registration and retirement. | L3-13 for the FASL record format. | Perf and LLDB acceptance on release artifacts; TL-8 supplies the macOS x86-64 runner and records artifact, environment, and result per target. |
 | TL-1–TL-4 | CLI grammar/help/options, project and lockfile, test runner, formatter and linter. | TL-1 follows L4-7. TL-2 and TL-3 follow L4-4. | V10 and CLI tests |
-| TL-5–TL-8 | LSP, DAP, docs and benchmarks, installer and toolchain pinning. | TL-5 and TL-6 follow L4-5 and L3-12. | V10 and CLI tests |
-| O-1–O-12 | Implement the corresponding FR-O item per lane. | O-1 follows L3-13 and C-2. O-2 and O-3 follow L4-6 and FR-C17. O-9 follows L4-2. Others follow the corresponding L lanes. | Feature tests |
+| TL-5–TL-7 | LSP, DAP, documentation, and benchmarks. | TL-5 and TL-6 follow L4-5 and L3-12. | V10 and CLI tests |
+| TL-8 | Installer, toolchain pinning, macOS x86-64 runner, and coordination of per-target artifacts, environments, and results with M-9 and O-1. | None | Runner verification and per-target release evidence |
+| O-1–O-12 | Implement the corresponding FR-O item per lane. O-1 owns `libncl` distribution and embedded LLDB acceptance; O-4 owns profiler and coverage UX. | O-1 follows L3-13, C-2, and M-9 FR-M09 JIT registration. O-2 and O-3 follow L4-6 and FR-C17. O-9 follows L4-2. Others follow the corresponding L lanes. | Feature and per-target artifact tests |
 | N-1 | Add the NCL implementation and package set to `cl-nix-forge`. | C-8 | Passing SBCL flake check |
 | N-2 | Consolidate `cl-host-kit` with the SBCL backend first. | C-8 | All dependents pass on SBCL |
 | N-3 | Revise organization policy. | C-8 | Updated policy |
@@ -269,18 +275,20 @@ The [retained lane table](retained-requirements.md#lane-prerequisites) lists the
 
 N-1 through N-3 can proceed after C-8 before the compiler work finishes. During RS-1, use typed handles for new runtime code. FR-R01–FR-R04 are tracked in R-0, R-1, C-6, and C-4, respectively. For FR-R01, match the 11 unlanded lanes to local jj changes and remote candidates, recording each change ID and its conflicts with `main`. FR-R02 restores the ANSI harness as the first recovery priority. FR-R03 requires full workspaces, a candidate CI time budget, and the artifact and polling rules above. FR-R04 keeps the wave plan and roadmap current in the repository.
 
-### Recorded amendments awaiting adoption
+### Accepted amendments and open item
 
-The 2026-12-01 amendment ledger is an internal project record held outside this repository. These entries summarize proposals from that ledger. The project maintainer decides when to adopt them.
+The amendment ledger is an internal project record held outside this repository. The plan adopts the changes below. The coverage-gate choice remains open, so D-21 stays in force.
 
-| Item | Recorded work |
+| Item | Plan update |
 |---|---|
-| C-2c | Lockfile, LSP, and DAP contracts hand off to TL-2 (TL03), TL-5 (TL06), and TL-6 (TL07), with AC-6, AC-15, and V10 evidence. |
-| WASM GC comparison | Assign a C-2 sub-lane to prototype WasmGC and linear-memory GC, pin the inputs and engine versions/settings, and retain raw engine-specific observations. Record unobservable metrics and the basis for choosing a collector. M-8 starts after C-2 records the decision and evidence. |
-| SIMD | M-4 takes FR-M04, FR-C19, AVX2/NEON codegen and device acceptance. L3-6 supplies shared lowering, dispatch and safepoints. L3-11 supplies instruction selection and allocation. L3-15 keeps optional PGO (FR-C20). |
-| Debug information | Proposed M-9 would own FR-M09 DWARF/CFI, JIT registration and retirement, and perf/LLDB release acceptance. L3-13 owns the FASL record format and reader. O-4 owns user-facing profiler/coverage. O-1 supplies shared/static `libncl`, headers, runtime data, and C ABI and embedded LLDB evidence. The O-1 LLDB check needs FR-M09 JIT registration. |
-| Four-target evidence | Record artifact, runner, device environment when required, and result for FR-M09 and O-1 on both Linux and both macOS targets. The Nix x86-64 macOS distribution configuration and the runner verification have no assigned owner in the ledger. |
+| C-2c | C-2 owns the lockfile, LSP, and DAP contracts. Hand off to TL-2, TL-5, and TL-6 with AC-6, AC-15, and V10 evidence. |
+| WASM GC comparison | C-2 assigns a sub-lane to compare WasmGC and linear-memory collection. Record inputs, engine settings, raw observations, unobservable metrics, and the selection basis before M-8 starts. |
+| SIMD | M-4 owns FR-M04/FR-C19, including the public API, AVX2/NEON code generation, and device acceptance. L3-6 and L3-11 are prerequisites. L3-15 retains optional PGO only. |
+| Debug information | M-9 owns FR-M09 DWARF/CFI, JIT registration and retirement, and perf/LLDB acceptance on release artifacts. L3-13 owns the FASL record format and reader; O-4 owns profiler and coverage UX; O-1 owns `libncl` distribution and embedded LLDB acceptance. |
+| Target evidence | M-9 and O-1 record artifacts, environments, and results for FR-D04 on each target. TL-8 owns the macOS x86-64 runner. |
+| R-1 blocker | The lane retains its runtime `load.rs` and `packages/lib/pathnames` scope. The reproduced blocker is a reader/eval crash loading the quoted list in `cl-symbol-names.lsp`. |
+| Coverage gate | The previous A/B/C selection remains open; no gate is selected here. See Open conditions. |
 
 ### Open conditions
 
-Fix the GC pause, RSS, and REPL latency budgets after the baseline measurements and before 1.0. The plan assumes four weeks for dogfooding pending a duration decision. L5-1 applies [FR-K01](retained-requirements.md#language-compiler-and-runtime-requirements) by choosing and documenting a minimum glibc version or distributing a statically linked musl build on Linux. C-1 records the audited proptest dependency set.
+Fix the GC pause, RSS, and REPL latency budgets after the baseline measurements and before 1.0. The plan assumes four weeks for dogfooding pending a duration decision. The coverage-gate choice A/B/C remains open; D-21 keeps changed-path coverage for landing and the 95% workspace coverage gate for release tagging. L5-1 applies [FR-K01](retained-requirements.md#language-compiler-and-runtime-requirements) by choosing and documenting a minimum glibc version or distributing a statically linked musl build on Linux. C-1 records the audited proptest dependency set.

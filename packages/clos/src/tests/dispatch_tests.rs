@@ -2175,3 +2175,15 @@
         ));
         let _ = (variable_root, specializer_value_root, argument_value_root);
     }
+
+
+    #[test]
+    fn installed_class_rejects_placeholders() {
+        let (runtime, mut context) = setup();
+        assert!(super::super::is_installed_class(&mut context, &runtime, "INTEGER"));
+        assert!(!super::super::is_installed_class(&mut context, &runtime, "NCL-UNKNOWN-CLASS"));
+        for placeholder in [Word::UNBOUND, Word::fixnum(1)] {
+            runtime.define_class(&mut context, "NCL-TEST-PLACEHOLDER", placeholder).expect("placeholder");
+            assert!(!super::super::is_installed_class(&mut context, &runtime, "NCL-TEST-PLACEHOLDER"));
+        }
+    }

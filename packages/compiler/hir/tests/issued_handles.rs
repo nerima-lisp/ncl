@@ -297,6 +297,22 @@ fn issued_cfg_rejects_foreign_handles_and_terminated_blocks() -> Result<(), Box<
             .set_terminator_issued(&block, IssuedTerminator::Jump(peer_block.clone())),
         Err(ControlError::ForeignBlock(peer_block.id()))
     );
+    for (if_true, if_false) in [
+        (peer_block.clone(), block.clone()),
+        (block.clone(), peer_block.clone()),
+    ] {
+        assert_eq!(
+            builder.control_flow_mut().set_terminator_issued(
+                &block,
+                IssuedTerminator::Conditional {
+                    condition: node.clone(),
+                    if_true,
+                    if_false
+                },
+            ),
+            Err(ControlError::ForeignBlock(peer_block.id()))
+        );
+    }
     builder
         .control_flow_mut()
         .set_terminator_issued(&block, IssuedTerminator::Unreachable)?;
@@ -384,6 +400,9 @@ fn issued_cfg_preserves_conditional_edges_and_exit_targets() -> Result<(), Box<d
     let entry = builder.control_flow_mut().create_block_issued(&flow)?;
     let yes = builder.control_flow_mut().create_block_issued(&flow)?;
     let no = builder.control_flow_mut().create_block_issued(&flow)?;
+    let block_exit = builder.control_flow_mut().create_block_issued(&flow)?;
+    let tag_exit = builder.control_flow_mut().create_block_issued(&flow)?;
+    let dynamic_exit = builder.control_flow_mut().create_block_issued(&flow)?;
     builder.control_flow_mut().set_terminator_issued(
         &entry,
         IssuedTerminator::Conditional {
@@ -406,6 +425,20 @@ fn issued_cfg_preserves_conditional_edges_and_exit_targets() -> Result<(), Box<d
             values: vec![value.clone()],
         },
     )?;
+    for (block, target) in [
+        (&block_exit, IssuedExitTarget::Block(function.clone())),
+        (&tag_exit, IssuedExitTarget::Tag(no.clone())),
+        (&dynamic_exit, IssuedExitTarget::Dynamic(value.clone())),
+    ] {
+        builder.control_flow_mut().set_terminator_issued(
+            block,
+            IssuedTerminator::NonLocalExit {
+                target,
+                values: vec![value.clone()],
+                cleanups: Vec::new(),
+            },
+        )?;
+    }
     let form = builder.finish()?;
     assert_eq!(
         form.control_flow()
@@ -417,6 +450,22 @@ fn issued_cfg_preserves_conditional_edges_and_exit_targets() -> Result<(), Box<d
             if_false: no.id()
         })
     );
+    for (block, target) in [
+        (&block_exit, ExitTarget::Block(function.id())),
+        (&tag_exit, ExitTarget::Tag(no.id())),
+        (&dynamic_exit, ExitTarget::Dynamic(value.id())),
+    ] {
+        assert_eq!(
+            form.control_flow()
+                .block(block.id())
+                .map(|block| block.terminator()),
+            Some(&Terminator::NonLocalExit {
+                target,
+                values: vec![value.id()],
+                cleanups: Vec::new()
+            })
+        );
+    }
     assert_eq!(
         form.control_flow()
             .block(yes.id())

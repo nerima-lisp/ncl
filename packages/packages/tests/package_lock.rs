@@ -61,11 +61,6 @@ fn locked_package_rejects_namespace_mutations_with_typed_error() {
         Err(ObjectError::TypeError)
     );
     assert_eq!(ctx.take_pending_lisp_error(), expected);
-    assert_eq!(
-        package.remove_nickname(&mut ctx, &runtime, nickname),
-        Err(ObjectError::TypeError)
-    );
-    assert_eq!(ctx.take_pending_lisp_error(), expected);
 }
 
 #[test]

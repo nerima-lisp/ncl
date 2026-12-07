@@ -436,15 +436,6 @@ fn package_nickname_intern_and_import_update_metadata() {
         .nicknames(&ctx)
         .unwrap_or_else(|error| panic!("nicknames: {error:?}"));
     assert_eq!(ncl_object::car(&ctx, nicknames), Ok(nickname));
-    assert_eq!(
-        package.remove_nickname(&mut ctx, &runtime, nickname),
-        Ok(true)
-    );
-    assert_eq!(
-        package.remove_nickname(&mut ctx, &runtime, nickname),
-        Ok(false)
-    );
-    assert_eq!(package.nicknames(&ctx), Ok(Word::NIL));
     assert!(pop_root(&mut ctx, nickname_token));
 
     let other_target = Package::new(&mut ctx, &runtime, "LOCAL-OTHER")

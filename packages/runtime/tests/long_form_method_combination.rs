@@ -200,6 +200,37 @@ fn long_form_arguments_bind_defaults_and_supplied_flags() {
 }
 
 #[test]
+fn long_form_arguments_support_explicit_keyword_names_and_other_keys() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval(
+            r"
+            (progn
+              (define-method-combination ncl-explicit-argument-key ()
+                ((primary () :required t))
+                (:arguments value &key ((:external local) :fallback local-p)
+                            &allow-other-keys)
+                `(list ,local ,local-p (call-method ,(first primary))))
+              (defgeneric ncl-explicit-argument-key-test
+                  (value &key external &allow-other-keys)
+                (:method-combination ncl-explicit-argument-key))
+              (defmethod ncl-explicit-argument-key-test
+                  ((value integer) &key ((:external local)) &allow-other-keys)
+                local))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("definitions failed: {error}"));
+    let supplied = runtime
+        .eval("(ncl-explicit-argument-key-test 1 :external 7 :unlisted 9)")
+        .unwrap_or_else(|error| panic!("supplied keyword dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(supplied), "(7 T 7)");
+    let omitted = runtime
+        .eval("(ncl-explicit-argument-key-test 1)")
+        .unwrap_or_else(|error| panic!("omitted keyword dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(omitted), "(:FALLBACK NIL NIL)");
+}
+
+#[test]
 fn long_form_rejects_malformed_group_options() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     for form in [

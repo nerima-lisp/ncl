@@ -104,6 +104,35 @@ fn long_form_cache_refreshes_after_method_redefinition() {
 }
 
 #[test]
+fn long_form_cache_refreshes_after_adding_a_method() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval(
+            r"
+            (progn
+              (define-method-combination ncl-long-cache-add ()
+                ((primary () :required t))
+                `(list ,@(mapcar (lambda (method) `(call-method ,method)) primary)))
+              (defgeneric ncl-long-cache-add-test (value)
+                (:method-combination ncl-long-cache-add))
+              (defmethod ncl-long-cache-add-test ((value integer)) :integer))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("cache setup failed: {error}"));
+    let before = runtime
+        .eval("(ncl-long-cache-add-test 1)")
+        .unwrap_or_else(|error| panic!("initial dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(before), "(:INTEGER)");
+    runtime
+        .eval("(defmethod ncl-long-cache-add-test ((value number)) :number)")
+        .unwrap_or_else(|error| panic!("adding method failed: {error}"));
+    let after = runtime
+        .eval("(ncl-long-cache-add-test 1)")
+        .unwrap_or_else(|error| panic!("redispatch failed: {error}"));
+    assert_eq!(runtime.format_result(after), "(:INTEGER :NUMBER)");
+}
+
+#[test]
 fn long_form_argument_lambda_list_maps_whole_optional_rest_and_key_values() {
     // CLHS 7.6.6.3: :ARGUMENTS binds forms for the generic function's arguments.
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
@@ -168,6 +197,18 @@ fn long_form_arguments_bind_defaults_and_supplied_flags() {
         .eval("(ncl-long-argument-defaults-test 5)")
         .unwrap_or_else(|error| panic!("omitted arguments failed: {error}"));
     assert_eq!(runtime.format_result(omitted), "(NIL NIL 13 NIL :METHOD)");
+}
+
+#[test]
+fn long_form_rejects_malformed_group_options() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(define-method-combination ncl-bad-required () ((primary () :required t :required nil)) nil)",
+        "(define-method-combination ncl-missing-order () ((primary () :order)) nil)",
+        "(define-method-combination ncl-late-qualifier () ((primary () :required t :other)) nil)",
+    ] {
+        assert!(runtime.eval(form).is_err(), "accepted {form}");
+    }
 }
 
 #[test]

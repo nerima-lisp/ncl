@@ -511,6 +511,38 @@ fn long_form_arguments_reject_unknown_lambda_list_markers() -> Result<(), Object
 }
 
 #[test]
+fn long_form_arguments_reject_keyword_specifier_without_variable() -> Result<(), ObjectError> {
+    let (runtime, mut context) = setup()?;
+    let mut scope = Scope::new(&mut context);
+    let arguments = scope.intern(&runtime, "KEYWORD", "ARGUMENTS")?;
+    let key_marker = scope.intern(&runtime, COMMON_LISP, "&KEY")?;
+    let external = scope.intern(&runtime, "KEYWORD", "EXTERNAL")?;
+    let external_word = scope.get(external).as_word();
+    let keyword_specifier = make_list(&mut scope, &runtime, &[external_word])?;
+    let keyword_specifier_word = scope.get(keyword_specifier).as_word();
+    let parameter = make_list(&mut scope, &runtime, &[keyword_specifier_word])?;
+    let clause_fields = [
+        scope.get(arguments).as_word(),
+        scope.get(key_marker).as_word(),
+        scope.get(parameter).as_word(),
+    ];
+    let clause = make_list(&mut scope, &runtime, &clause_fields)?;
+    let clause_word = scope.get(clause).as_word();
+    let form = long_form_definition(
+        &mut scope,
+        &runtime,
+        "MISSING-KEY-VARIABLE",
+        Word::NIL,
+        &[clause_word],
+    )?;
+    let form_word = scope.get(form).as_word();
+    drop(scope);
+
+    assert_long_form_type_error(&runtime, &mut context, form_word);
+    Ok(())
+}
+
+#[test]
 fn long_form_generic_function_binding_requires_a_symbol() -> Result<(), ObjectError> {
     let (runtime, mut context) = setup()?;
     let mut scope = Scope::new(&mut context);

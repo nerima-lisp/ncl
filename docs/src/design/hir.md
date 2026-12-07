@@ -86,7 +86,7 @@ Macro expansion may replace source forms, but every generated node retains a
 link to the originating source form and expansion chain. Unsupported forms
 must produce a front-end diagnostic; they must not silently become an
 unoptimizable placeholder node.
-The HIR front-end rejects `MACROLET` and `SYMBOL-MACROLET` forms.
+HIR construction rejects `MACROLET` and `SYMBOL-MACROLET` forms that remain after expansion.
 
 ## Variables, functions, and control flow
 

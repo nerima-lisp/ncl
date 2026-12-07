@@ -1,3 +1,5 @@
+//! Integration tests for LOOP quantifiers.
+
 use ncl_runtime::Runtime;
 use ncl_sys::Word;
 

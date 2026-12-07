@@ -1,3 +1,5 @@
+//! Integration tests for condition designator validation.
+
 use ncl_object::ObjectError;
 use ncl_runtime::{Runtime, RuntimeError};
 

@@ -158,3 +158,160 @@ fn ratio_complex_and_array_literals_keep_their_ir_constant_shapes() -> TestResul
     // Ratio, complex, and array literal shapes follow the CLHS reader datum contracts: Body/02_cbab, Body/02_cbc, and Body/15_ab.
     Ok(())
 }
+
+#[test]
+fn array_element_types_survive_lowering() -> TestResult<()> {
+    let (_, mut builder, symbols) = context(12, "arrays")?;
+    let scope = builder.root_scope();
+    let cases = [
+        (LiteralElementType::T, ArrayElementType::T),
+        (LiteralElementType::Bit, ArrayElementType::Bit),
+        (LiteralElementType::Character, ArrayElementType::Character),
+        (LiteralElementType::BaseChar, ArrayElementType::BaseChar),
+        (LiteralElementType::Fixnum, ArrayElementType::Fixnum),
+        (LiteralElementType::Signed, ArrayElementType::Signed),
+        (LiteralElementType::Unsigned, ArrayElementType::Unsigned),
+        (
+            LiteralElementType::SingleFloat,
+            ArrayElementType::SingleFloat,
+        ),
+        (
+            LiteralElementType::DoubleFloat,
+            ArrayElementType::DoubleFloat,
+        ),
+    ];
+    for (index, (element_type, _)) in cases.iter().enumerate() {
+        let node = literal(
+            &mut builder,
+            scope,
+            Literal::Array {
+                identity: u32::try_from(index)?,
+                dimensions: vec![0],
+                element_type: *element_type,
+                elements: Vec::new(),
+            },
+        )?;
+        builder.add_root(node)?;
+    }
+    let form = builder.finish()?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
+    for (index, (_, expected)) in cases.iter().enumerate() {
+        let identity = u32::try_from(index)?;
+        let descriptor = lowered
+            .entry
+            .constants
+            .iter()
+            .find_map(|constant| match constant {
+                Constant::LiteralObject {
+                    identity: actual,
+                    value,
+                } if *actual == identity => constant_at(&lowered.entry, *value),
+                _ => None,
+            });
+        assert!(
+            matches!(descriptor, Some(Constant::Structure {
+            kind: StructureKind::Array { dimensions, element_type },
+            elements,
+        }) if dimensions == &[0] && element_type == expected && elements.is_empty()),
+            "array element type {expected:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn specialized_arrays_preserve_element_representation() -> TestResult<()> {
+    let (_, mut builder, symbols) = context(13, "specialized arrays")?;
+    let scope = builder.root_scope();
+    let cases = [
+        (LiteralElementType::T, None),
+        (
+            LiteralElementType::Bit,
+            Some(SpecializedArrayElementType::Bit),
+        ),
+        (
+            LiteralElementType::Character,
+            Some(SpecializedArrayElementType::Character),
+        ),
+        (
+            LiteralElementType::BaseChar,
+            Some(SpecializedArrayElementType::BaseChar),
+        ),
+        (
+            LiteralElementType::Fixnum,
+            Some(SpecializedArrayElementType::Fixnum),
+        ),
+        (
+            LiteralElementType::Signed,
+            Some(SpecializedArrayElementType::Signed),
+        ),
+        (
+            LiteralElementType::Unsigned,
+            Some(SpecializedArrayElementType::Unsigned),
+        ),
+        (
+            LiteralElementType::SingleFloat,
+            Some(SpecializedArrayElementType::SingleFloat),
+        ),
+        (
+            LiteralElementType::DoubleFloat,
+            Some(SpecializedArrayElementType::DoubleFloat),
+        ),
+    ];
+    for (index, (element_type, _)) in cases.iter().enumerate() {
+        let node = literal(
+            &mut builder,
+            scope,
+            Literal::SpecializedArray {
+                identity: u32::try_from(index)?,
+                element_type: *element_type,
+                elements: Vec::new(),
+            },
+        )?;
+        builder.add_root(node)?;
+    }
+    let form = builder.finish()?;
+    let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
+    for (index, (_, expected)) in cases.iter().enumerate() {
+        let identity = u32::try_from(index)?;
+        let descriptor = lowered
+            .entry
+            .constants
+            .iter()
+            .find_map(|constant| match constant {
+                Constant::LiteralObject {
+                    identity: actual,
+                    value,
+                } if *actual == identity => constant_at(&lowered.entry, *value),
+                _ => None,
+            });
+        match (expected, descriptor) {
+            (
+                Some(expected),
+                Some(Constant::Structure {
+                    kind: StructureKind::SpecializedArray { element_type },
+                    elements,
+                }),
+            ) => {
+                assert_eq!(element_type, expected);
+                assert!(elements.is_empty());
+            }
+            (
+                None,
+                Some(Constant::Structure {
+                    kind:
+                        StructureKind::Array {
+                            dimensions,
+                            element_type: ArrayElementType::T,
+                        },
+                    elements,
+                }),
+            ) => {
+                assert_eq!(dimensions, &[0]);
+                assert!(elements.is_empty());
+            }
+            _ => return Err(format!("wrong descriptor for {identity}").into()),
+        }
+    }
+    Ok(())
+}

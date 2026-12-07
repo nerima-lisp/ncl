@@ -746,3 +746,16 @@ fn long_form_accepts_equal_specializers_in_distinct_roles() {
         .unwrap_or_else(|error| panic!("distinct method roles dispatch failed: {error}"));
     assert_eq!(runtime.format_result(result), "(:LEFT :RIGHT)");
 }
+
+#[test]
+fn long_form_dispatch_distinguishes_eql_specializers() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime.eval("(progn
+      (define-method-combination ncl-eql-combination () ((primary () :required t)) `(call-method ,(first primary)))
+      (defgeneric ncl-eql-dispatch (value) (:method-combination ncl-eql-combination))
+      (defmethod ncl-eql-dispatch ((value t)) :general)
+      (defmethod ncl-eql-dispatch ((value (eql 42))) :specific)
+      (list (ncl-eql-dispatch 42) (ncl-eql-dispatch 41)))")
+      .unwrap_or_else(|error| panic!("EQL dispatch: {error}"));
+    assert_eq!(runtime.format_result(result), "(:SPECIFIC :GENERAL)");
+}

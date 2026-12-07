@@ -451,15 +451,10 @@ fn append_method_combination_key_parameter<'ctx>(
         return Ok(false);
     };
     let key_fields = macro_list_to_handles(scope, field)?;
-    if key_fields.len() < 3 {
+    let [variable, init_form, _, ..] = key_fields.as_slice() else {
         return Err(ObjectError::TypeError);
-    }
-    let variable = *key_fields
-        .as_slice()
-        .first()
-        .ok_or(ObjectError::TypeError)?;
-    let init_form = *key_fields.as_slice().get(1).ok_or(ObjectError::TypeError)?;
-    let original_parameter = make_form(scope, runtime, &[variable, init_form])?;
+    };
+    let original_parameter = make_form(scope, runtime, &[*variable, *init_form])?;
     macro_push_handle(scope, output, original_parameter);
     let supplied_p_keyword = parameter.supplied_p_keyword.ok_or(ObjectError::TypeError)?;
     let supplied_p_specifier = make_form(scope, runtime, &[supplied_p_keyword, supplied_p])?;

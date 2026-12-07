@@ -117,8 +117,10 @@ impl Runtime {
 
     /// Insert a package name in the runtime's rooted package table.
     ///
-    /// The table key is the authoritative name registry. Callers that also keep
-    /// `NAME` or `NICKNAMES` metadata must update both sides together.
+    /// The table key is the authoritative name registry. A key that is registered
+    /// here but absent from the package's `NAME` or `NICKNAMES` metadata is not
+    /// removed by `delete_package` or `rename_package`; for packages that keep
+    /// metadata, callers must update the key and the metadata together.
     ///
     /// # Errors
     /// Returns [`ObjectError::TypeError`] when the name is not a string, or an object error if
@@ -147,7 +149,8 @@ impl Runtime {
     ///
     /// The table key is authoritative. Removing a key leaves the package's
     /// `NAME` and `NICKNAMES` metadata unchanged, so callers that keep metadata
-    /// must remove the name there as well.
+    /// must remove the name there as well. `delete_package` and `rename_package`
+    /// do not remove keys that are absent from the metadata; this function does.
     ///
     /// # Errors
     /// Returns an object error if the table is malformed.

@@ -197,8 +197,10 @@ fn unregistered_context_keeps_the_package_lookup_contract() {
     assert!(runtime.find_package(&registered, "COMMON-LISP").is_some());
 }
 
-// The conservative stack scan pins the heap words visible to the test thread, so a
-// test cannot observe key relocation; this asserts the lookup after full collections.
+// The conservative stack scan pins values it finds in the thread's stack or
+// registers; keeping a key word for comparison is such a case. The relocation was
+// not observable from this test shape, so it asserts the lookup after full
+// collections instead.
 fn register_nickname_string(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

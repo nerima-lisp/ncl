@@ -15,7 +15,7 @@ use std::error::Error;
 use ncl_hir::binding::{
     BindingError, BindingKind, BindingNamespace, BindingUseKind, LocalFunctionKind,
 };
-use ncl_hir::control::{ControlError, IssuedTerminator, Terminator};
+use ncl_hir::control::{ControlError, ExitTarget, IssuedExitTarget, IssuedTerminator, Terminator};
 use ncl_hir::{
     CompilationUnitId, FormError, FormId, HirFormBuilder, LambdaSignature, Literal, NodeKind,
     SourceFiles, SourceOrigins, SymbolId, SymbolTable,
@@ -133,6 +133,12 @@ fn issued_bindings_preserve_owner_and_record_node_uses() -> Result<(), Box<dyn E
         Err(BindingError::UnknownBinding(actual)) if actual == peer_binding.id()
     ));
     let peer_node = peer.alloc_node_issued(&peer_scope, NodeKind::Literal(Literal::Nil))?;
+    assert_eq!(
+        builder
+            .bindings_mut()
+            .record_use_issued(&peer_binding, &use_node, BindingUseKind::Read),
+        Err(BindingError::UnknownBinding(peer_binding.id()))
+    );
     assert_eq!(
         builder
             .bindings_mut()
@@ -361,6 +367,73 @@ fn issued_local_functions_obey_scope_and_reject_duplicate_names() -> Result<(), 
     assert_eq!(
         builder.bindings_mut().scope_handle(root.id())?.id(),
         root.id()
+    );
+    Ok(())
+}
+
+#[test]
+fn issued_cfg_preserves_conditional_edges_and_exit_targets() -> Result<(), Box<dyn Error>> {
+    let id = form(4);
+    let mut builder = form_builder(id)?;
+    let root = builder.root_scope_handle();
+    let function = builder.alloc_node_issued(&root, NodeKind::Literal(Literal::True))?;
+    let value = builder.alloc_node_issued(&root, NodeKind::Literal(Literal::Nil))?;
+    let flow = builder
+        .control_flow_mut()
+        .begin_function_issued(&function)?;
+    let entry = builder.control_flow_mut().create_block_issued(&flow)?;
+    let yes = builder.control_flow_mut().create_block_issued(&flow)?;
+    let no = builder.control_flow_mut().create_block_issued(&flow)?;
+    builder.control_flow_mut().set_terminator_issued(
+        &entry,
+        IssuedTerminator::Conditional {
+            condition: value.clone(),
+            if_true: yes.clone(),
+            if_false: no.clone(),
+        },
+    )?;
+    builder.control_flow_mut().set_terminator_issued(
+        &yes,
+        IssuedTerminator::NonLocalExit {
+            target: IssuedExitTarget::Function(function.clone()),
+            values: vec![value.clone()],
+            cleanups: Vec::new(),
+        },
+    )?;
+    builder.control_flow_mut().set_terminator_issued(
+        &no,
+        IssuedTerminator::Return {
+            values: vec![value.clone()],
+        },
+    )?;
+    let form = builder.finish()?;
+    assert_eq!(
+        form.control_flow()
+            .block(entry.id())
+            .map(|block| block.terminator()),
+        Some(&Terminator::Conditional {
+            condition: value.id(),
+            if_true: yes.id(),
+            if_false: no.id()
+        })
+    );
+    assert_eq!(
+        form.control_flow()
+            .block(yes.id())
+            .map(|block| block.terminator()),
+        Some(&Terminator::NonLocalExit {
+            target: ExitTarget::Function(function.id()),
+            values: vec![value.id()],
+            cleanups: Vec::new()
+        })
+    );
+    assert_eq!(
+        form.control_flow()
+            .block(no.id())
+            .map(|block| block.terminator()),
+        Some(&Terminator::Return {
+            values: vec![value.id()]
+        })
     );
     Ok(())
 }

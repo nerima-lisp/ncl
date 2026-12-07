@@ -30,6 +30,8 @@ pub enum UnsupportedHirForm {
     UnrecognizedExitTarget,
     /// The frozen front AST lost an unknown optimization-quality name.
     UnknownOptimizationQuality,
+    /// The current HIR cannot represent a dynamic variable binding.
+    SpecialBinding,
 }
 
 /// A typed failure while building HIR from a front AST.

@@ -47,10 +47,12 @@ impl BuildContext<'_> {
                 initializer_scopes.push(current.clone());
                 current = self.push_scope(&current)?;
                 let symbol = self.intern(&binding.name)?;
-                let id = self.bind_variable(&current, symbol)?;
                 if special_names.contains(&symbol) {
-                    self.add_special(&current, symbol);
+                    return Err(HirBuildError::Unrepresentable(
+                        UnsupportedHirForm::SpecialBinding,
+                    ));
                 }
+                let id = self.bind_variable(&current, symbol)?;
                 binding_ids.push(id);
                 binding_scopes.push(current.clone());
             }
@@ -60,10 +62,12 @@ impl BuildContext<'_> {
             for binding in bindings {
                 initializer_scopes.push(scope.clone());
                 let symbol = self.intern(&binding.name)?;
-                let id = self.bind_variable(&body_scope, symbol)?;
                 if special_names.contains(&symbol) {
-                    self.add_special(&body_scope, symbol);
+                    return Err(HirBuildError::Unrepresentable(
+                        UnsupportedHirForm::SpecialBinding,
+                    ));
                 }
+                let id = self.bind_variable(&body_scope, symbol)?;
                 binding_ids.push(id);
                 binding_scopes.push(body_scope.clone());
             }

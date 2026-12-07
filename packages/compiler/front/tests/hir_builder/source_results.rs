@@ -154,7 +154,7 @@ mod nonlocal_tags;
 mod parent_errors;
 
 #[test]
-fn special_declaration_marks_the_sequential_binding_and_scope_metadata() -> TestResult<()> {
+fn special_declaration_on_sequential_binding_is_rejected() -> TestResult<()> {
     let (id, mut builder, _fixture) = context(112);
     let name = user_symbol("X");
     let expr = Expr::Let {
@@ -166,51 +166,13 @@ fn special_declaration_marks_the_sequential_binding_and_scope_metadata() -> Test
         declarations: vec![Declaration::Special(vec![name])],
         body: vec![Expr::Variable(user_symbol("X"))],
     };
-    let form = build(
+    build_error(
         &mut builder,
         id,
         &expr,
         "(let* ((x 3)) (declare (special x)) x)",
-    )?;
-    let root = form
-        .roots()
-        .first()
-        .and_then(|root| form.nodes().get(*root))
-        .ok_or_else(|| std::io::Error::other("LET* root is missing"))?;
-    let NodeKind::Let {
-        body_scope, body, ..
-    } = &root.kind
-    else {
-        return Err(std::io::Error::other("source LET* did not build a LET node").into());
-    };
-    let body_node = body
-        .first()
-        .and_then(|body| form.nodes().get(*body))
-        .ok_or_else(|| std::io::Error::other("declared variable read is missing"))?;
-    let metadata = form
-        .scope_metadata()
-        .get(body_scope)
-        .ok_or_else(|| std::io::Error::other("LET* body metadata is missing"))?;
-    let special_id = match metadata.declarations.as_slice() {
-        [HirDeclaration::Special { names }] if names.len() == 1 => names[0],
-        _ => return Err(std::io::Error::other("SPECIAL declaration metadata is missing").into()),
-    };
-    // CLHS SPECIAL declarations make a declared binding special.
-    // CLHS HyperSpec Body/d_specia
-    assert_eq!(
-        body_node.kind,
-        ncl_hir::NodeKind::VariableReference {
-            target: VariableTarget::Special(special_id)
-        }
-    );
-    assert_eq!(
-        builder
-            .symbols()
-            .get(special_id)
-            .map(ncl_hir::HirSymbol::name),
-        Some("X")
-    );
-    Ok(())
+        HirBuildError::Unrepresentable(UnsupportedHirForm::SpecialBinding),
+    )
 }
 
 #[test]

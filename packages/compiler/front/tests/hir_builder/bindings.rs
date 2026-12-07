@@ -1,11 +1,12 @@
 use ncl_hir::{
-    BindingId, BindingKind, HirDeclaration, HirForm, LetKind, NodeId, NodeKind, ScopeId,
-    VariableTarget,
+    BindingId, BindingKind, HirForm, LetKind, NodeId, NodeKind, ScopeId, VariableTarget,
 };
 use ncl_ir::{Constant, OpKind};
 use ncl_object::Word;
 
-use super::common::{TestResult, build, constant_for_value, context, lower_both_and_verify};
+use super::common::{
+    TestResult, build, constant_for_value, context, lower_both_and_verify, source_origin,
+};
 
 fn result_is_three_argument_call(function: &ncl_ir::Function, expected: ncl_ir::ValueId) -> bool {
     function.blocks.iter().any(|block| {
@@ -238,90 +239,6 @@ fn assert_parallel_let_mir_value_flow(function: &ncl_ir::Function) -> TestResult
     Ok(())
 }
 
-fn assert_special_let_shadow(form: &HirForm) -> TestResult<()> {
-    let outer = let_view(
-        form,
-        item(form.roots(), 0, "declared LET root is missing")?,
-        "declared LET node is missing",
-    )?;
-    let outer_binding = binding_id(&outer, "outer LET binding is missing")?;
-    let outer_binding_scope = item(outer.binding_scopes, 0, "outer binding scope is missing")?;
-    let symbol = required(
-        form.bindings().binding(outer_binding),
-        "outer binding identity is missing",
-    )?
-    .symbol();
-    let inner = let_view(
-        form,
-        item(outer.body, 0, "inner LET form is missing")?,
-        "inner LET node is missing",
-    )?;
-    let inner_binding = binding_id(&inner, "inner LET binding is missing")?;
-    let inner_binding_scope = item(
-        inner.binding_scopes,
-        0,
-        "inner LET binding scope is missing",
-    )?;
-
-    // CLHS SPECIAL makes the declared LET binding dynamic; an inner LET binding shadows it unless redeclared.
-    // CLHS HyperSpec Body/d_specia
-    assert_ne!(outer_binding, inner_binding);
-    let outer_record = required(
-        form.bindings().binding(outer_binding),
-        "outer binding record is missing",
-    )?;
-    assert_eq!(outer_record.scope(), outer_binding_scope);
-    assert!(outer_record.reads().is_empty());
-    assert!(outer_record.writes().is_empty());
-    assert_eq!(
-        form.bindings()
-            .scope_parent(inner_binding_scope)
-            .map_err(|error| std::io::Error::other(error.to_string()))?,
-        Some(outer.body_scope)
-    );
-    assert!(form
-        .scope_metadata()
-        .get(&outer.body_scope)
-        .is_some_and(|metadata| metadata.declarations.iter().any(|declaration| {
-            matches!(declaration, HirDeclaration::Special { names } if names.len() == 1 && names.first() == Some(&symbol))
-        })));
-
-    let assignment = item(inner.body, 0, "inner SETQ assignment is missing")?;
-    let assignment_node = node(form, assignment, "inner SETQ node is missing")?;
-    assert!(matches!(
-        &assignment_node.kind,
-        NodeKind::Assignment {
-            target: VariableTarget::Lexical(binding),
-            ..
-        } if *binding == inner_binding
-    ));
-    let inner_read = item(inner.body, 1, "inner lexical read is missing")?;
-    let inner_read_node = node(form, inner_read, "inner lexical read node is missing")?;
-    assert!(matches!(
-        &inner_read_node.kind,
-        NodeKind::VariableReference {
-            target: VariableTarget::Lexical(binding),
-        } if *binding == inner_binding
-    ));
-    let outer_read = item(outer.body, 1, "outer special read is missing")?;
-    let outer_read_node = node(form, outer_read, "outer special read node is missing")?;
-    assert_eq!(outer_read_node.scope, outer.body_scope);
-    assert!(matches!(
-        &outer_read_node.kind,
-        NodeKind::VariableReference {
-            target: VariableTarget::Special(target),
-        } if *target == symbol
-    ));
-    let inner_record = required(
-        form.bindings().binding(inner_binding),
-        "inner binding record is missing",
-    )?;
-    assert_eq!(inner_record.scope(), inner_binding_scope);
-    assert_eq!(inner_record.reads(), &[inner_read]);
-    assert_eq!(inner_record.writes(), &[assignment]);
-    Ok(())
-}
-
 #[test]
 fn let_star_initializer_reads_the_previous_binding() -> TestResult<()> {
     let (id, mut builder, mut fixture) = context(64);
@@ -444,7 +361,7 @@ fn parallel_let_initializer_reads_outer_binding_and_setq_updates_inner_binding()
 }
 
 #[test]
-fn special_declaration_keeps_inner_let_binding_lexical() -> TestResult<()> {
+fn special_declaration_on_let_is_rejected() -> TestResult<()> {
     let (id, mut builder, mut fixture) = context(66);
     let x = fixture.user("X");
     let outer_binding = fixture.list(&[x, Word::fixnum(1)]);
@@ -458,12 +375,14 @@ fn special_declaration_keeps_inner_let_binding_lexical() -> TestResult<()> {
     let inner_let = fixture.form("LET", &[inner_bindings, setq, x]);
     let input = fixture.form("LET", &[outer_bindings, declaration, inner_let, x]);
     let expr = fixture.expand(input)?;
-    let form = build(
-        &mut builder,
-        id,
-        &expr,
-        "(let ((x 1))\n  (declare (special x))\n  (let ((x 2))\n    (setq x 3)\n    x)\n  x)\n",
-    )?;
-    assert_special_let_shadow(&form)?;
+    let (origins, origin) = source_origin(id, "special binding")?;
+    assert!(matches!(
+        builder.build_form(id, &expr, origins, origin),
+        Err(
+            ncl_compiler_front::hir_builder::HirBuildError::Unrepresentable(
+                ncl_compiler_front::hir_builder::UnsupportedHirForm::SpecialBinding
+            )
+        )
+    ));
     Ok(())
 }

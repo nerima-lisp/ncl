@@ -9,6 +9,32 @@ use ncl_hir::{CompilationUnitId, FormId};
 use super::common::{TestResult, fixture_text, source_origin};
 
 #[test]
+fn special_let_bindings_are_rejected_until_dynamic_binding_is_supported() -> TestResult<()> {
+    let name = SymbolRef::interned("COMMON-LISP-USER", "*X*");
+    for sequential in [false, true] {
+        let id = FormId::new(CompilationUnitId::new(216), 0);
+        let mut builder = HirBuilder::new(id.compilation_unit());
+        let expr = Expr::Let {
+            sequential,
+            bindings: vec![LetBinding {
+                name: name.clone(),
+                value: Some(Expr::Constant(Literal::Nil)),
+            }],
+            declarations: vec![Declaration::Special(vec![name.clone()])],
+            body: vec![Expr::Variable(name.clone())],
+        };
+        let (origins, origin) = source_origin(id, "special binding")?;
+        assert!(matches!(
+            builder.build_form(id, &expr, origins, origin),
+            Err(HirBuildError::Unrepresentable(
+                UnsupportedHirForm::SpecialBinding
+            ))
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn retained_local_macro_definitions_and_unknown_quality_fail_typed() -> TestResult<()> {
     let unit = CompilationUnitId::new(41);
     let mut builder = HirBuilder::new(unit);

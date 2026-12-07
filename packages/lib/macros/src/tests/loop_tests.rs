@@ -1572,3 +1572,36 @@ fn hash_iteration_rejects_duplicate_binding_at_expansion() -> Result<(), ObjectE
     ));
     Ok(())
 }
+
+#[test]
+fn hash_iteration_rejects_multiple_drivers_at_expansion() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let key = symbol(&mut ctx, &runtime, "KEY")?;
+    let value = symbol(&mut ctx, &runtime, "VALUE")?;
+    let table = symbol(&mut ctx, &runtime, "TABLE")?;
+    let ast = LoopAst {
+        name: None,
+        simple_body: None,
+        clauses: vec![
+            LoopClause::Hash(HashClause {
+                variable: key,
+                type_spec: None,
+                kind: HashIterationKind::Key,
+                table,
+                using: None,
+            }),
+            LoopClause::Hash(HashClause {
+                variable: value,
+                type_spec: None,
+                kind: HashIterationKind::Value,
+                table,
+                using: None,
+            }),
+        ],
+    };
+    assert!(matches!(
+        expand_loop_ast(&mut ctx, &runtime, &ast),
+        Err(ObjectError::TypeError)
+    ));
+    Ok(())
+}

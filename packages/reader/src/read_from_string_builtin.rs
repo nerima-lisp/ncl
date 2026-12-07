@@ -61,7 +61,7 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
                 convention: BuiltinConvention::Adapted,
             },
             read_from_string_builtin,
-            identity_arguments,
+            |args| Ok(args.as_slice().to_vec()),
         )
         .with_nested_evaluation(),
     )?;
@@ -434,8 +434,4 @@ const fn signal_reader_error(
         stream: Word::NIL,
     }));
     Err(ObjectError::TypeError)
-}
-
-fn identity_arguments(args: &BuiltinArgs<'_>) -> Result<Vec<Word>, ObjectError> {
-    Ok(args.as_slice().to_vec())
 }

@@ -125,6 +125,43 @@ fn form_builder_requires_a_source_origin_owned_by_the_form() -> Result<(), Box<d
 }
 
 #[test]
+fn setting_root_policy_preserves_existing_declarations() -> Result<(), Box<dyn Error>> {
+    let form = FormId::new(CompilationUnitId::new(220), 0);
+    let mut builder = builder(form)?;
+    assert_eq!(builder.form(), form);
+    let root = builder.root_scope();
+    let name = SymbolId::try_from_index(form.compilation_unit(), 0)?;
+    builder.register_symbol(name)?;
+    let declarations = vec![HirDeclaration::Special { names: vec![name] }];
+    builder.set_scope_metadata(
+        root,
+        ScopeMetadata {
+            declarations: declarations.clone(),
+            policy: OptimizationPolicy::default(),
+        },
+    )?;
+    let policy = OptimizationPolicy::default().with_safety(ncl_hir::OptimizationQuality::new(1)?);
+    builder.set_policy(policy);
+    let value = ValueId::try_from_index(form, 0)?;
+    builder.register_value(value)?;
+    builder.register_value(value)?;
+    let foreign = ValueId::try_from_index(FormId::new(form.compilation_unit(), 1), 0)?;
+    assert_eq!(
+        builder.register_value(foreign),
+        Err(FormError::ForeignValue(foreign))
+    );
+    let hir = builder.finish()?;
+    assert_eq!(hir.policy(), policy);
+    let metadata = hir
+        .scope_metadata()
+        .get(&root)
+        .ok_or("missing root metadata")?;
+    assert_eq!(metadata.policy, policy);
+    assert_eq!(metadata.declarations, declarations);
+    Ok(())
+}
+
+#[test]
 fn form_builder_rejects_foreign_and_missing_scope_node_and_origin_ids() -> Result<(), Box<dyn Error>>
 {
     let form = FormId::new(CompilationUnitId::new(24), 0);

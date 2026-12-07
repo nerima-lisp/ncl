@@ -7,6 +7,114 @@ use super::common::{
 };
 
 #[test]
+fn locally_retains_declaration_kinds_and_optimization_qualities() -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(181);
+    let name = fixture.user("ITEM");
+    let helper = fixture.user("HELPER");
+    let function_type = fixture.cl("FUNCTION");
+    let ftype_name = fixture.cl("FTYPE");
+    let ftype = fixture.list(&[ftype_name, function_type, helper]);
+    let notinline_name = fixture.cl("NOTINLINE");
+    let notinline = fixture.list(&[notinline_name, helper]);
+    let dynamic_name = fixture.cl("DYNAMIC-EXTENT");
+    let dynamic = fixture.list(&[dynamic_name, name]);
+    let ignore_name = fixture.cl("IGNORE");
+    let ignore = fixture.list(&[ignore_name, name]);
+    let ignorable_name = fixture.cl("IGNORABLE");
+    let ignorable = fixture.list(&[ignorable_name, name]);
+    let space_name = fixture.cl("SPACE");
+    let space = fixture.list(&[space_name, Word::fixnum(1)]);
+    let debug_name = fixture.cl("DEBUG");
+    let debug = fixture.list(&[debug_name, Word::fixnum(2)]);
+    let compilation_speed_name = fixture.cl("COMPILATION-SPEED");
+    let compilation_speed = fixture.list(&[compilation_speed_name, Word::fixnum(1)]);
+    let optimize_name = fixture.cl("OPTIMIZE");
+    let optimize = fixture.list(&[optimize_name, space, debug, compilation_speed]);
+    let declaration = fixture.form(
+        "DECLARE",
+        &[ftype, notinline, dynamic, ignore, ignorable, optimize],
+    );
+    let input = fixture.form("LOCALLY", &[declaration, Word::fixnum(7)]);
+    let (_, form) = expand_build(
+        &mut builder,
+        &mut fixture,
+        id,
+        input,
+        "(locally (declare ...) 7)",
+    )?;
+    let metadata = form
+        .scope_metadata()
+        .values()
+        .find(|metadata| metadata.declarations.len() == 6)
+        .ok_or("declaration scope missing")?;
+    assert!(
+        metadata
+            .declarations
+            .iter()
+            .any(|d| matches!(d, HirDeclaration::Ftype { .. }))
+    );
+    assert!(
+        metadata
+            .declarations
+            .iter()
+            .any(|d| matches!(d, HirDeclaration::Notinline { names } if names.len() == 1))
+    );
+    assert!(
+        metadata
+            .declarations
+            .iter()
+            .any(|d| matches!(d, HirDeclaration::DynamicExtent { names } if names.len() == 1))
+    );
+    assert!(
+        metadata
+            .declarations
+            .iter()
+            .any(|d| matches!(d, HirDeclaration::Ignore { names } if names.len() == 1))
+    );
+    assert!(
+        metadata
+            .declarations
+            .iter()
+            .any(|d| matches!(d, HirDeclaration::Ignorable { names } if names.len() == 1))
+    );
+    assert!(
+        metadata
+            .declarations
+            .iter()
+            .any(|d| matches!(d, HirDeclaration::Optimize { settings }
+        if settings.iter().any(|s| s.quality == HirQuality::CompilationSpeed && s.value == 1)))
+    );
+    assert_eq!(metadata.policy.space().value(), 1);
+    assert_eq!(metadata.policy.debug().value(), 2);
+    for declaration in &metadata.declarations {
+        let (names, expected) = match declaration {
+            HirDeclaration::Ftype {
+                name,
+                source_specifier,
+                ..
+            } => {
+                assert!(form.type_spec_constant(*source_specifier).is_some());
+                (std::slice::from_ref(name), "HELPER")
+            }
+            HirDeclaration::Notinline { names } => (names.as_slice(), "HELPER"),
+            HirDeclaration::DynamicExtent { names }
+            | HirDeclaration::Ignore { names }
+            | HirDeclaration::Ignorable { names } => (names.as_slice(), "ITEM"),
+            _ => continue,
+        };
+        assert_eq!(names.len(), 1);
+        assert_eq!(
+            names
+                .first()
+                .and_then(|id| builder.symbols().get(*id))
+                .map(|symbol| symbol.name()),
+            Some(expected)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn declarations_and_type_specifiers_retain_meaning_and_source_data() -> TestResult<()> {
     let (id, mut builder, mut fixture) = context(34);
     let integer = fixture.cl("INTEGER");

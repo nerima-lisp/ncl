@@ -38,10 +38,16 @@ include!("lib_helpers.rs");
 mod lib_dispatch_custom;
 mod lib_dispatch_custom_arguments;
 mod lib_dispatch_custom_cache;
+mod lib_dispatch_custom_groups;
 mod lib_dispatch_effective_methods;
 mod lib_dispatch_selection;
 mod lib_method_combination_eval;
 mod lib_method_combination_macro;
+mod lib_method_combination_registration;
+use lib_method_combination_registration::{
+    generic_method_registrations, initialize_no_applicable_method_generic_function,
+    register_method_combination_packages,
+};
 include!("lib_dispatch.rs");
 include!("lib_generic_registration.rs");
 include!("lib_find_method.rs");

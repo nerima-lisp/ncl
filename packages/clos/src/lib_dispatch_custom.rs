@@ -2,7 +2,7 @@ use super::{
     BuiltinFunctionCaller, COMMON_LISP, Local, METHOD_COMBINATION_DEFINITION_KEY_NAME,
     METHOD_COMBINATION_FUNCTION_KEY_NAME, MultipleValues, ObjectError, Runtime, Scope, Word,
     dispatch_list_to_handles, dispatch_push_handle, lib_dispatch_custom_arguments,
-    lib_dispatch_custom_cache, lib_dispatch_selection, lib_method_combination_eval,
+    lib_dispatch_custom_cache, lib_dispatch_custom_groups, lib_method_combination_eval,
     method_registry, symbol_function, symbol_plist_property,
 };
 
@@ -57,7 +57,7 @@ pub fn dispatch_custom_method_combination<'ctx>(
     let registry = method_registry(scope, runtime, dispatch.generic_name)?;
     let entries = dispatch_list_to_handles(scope, registry)?;
     let mut caller = BuiltinFunctionCaller;
-    let selection = lib_dispatch_selection::collect_custom_method_group_selection(
+    let selection = lib_dispatch_custom_groups::collect_custom_method_group_selection(
         scope,
         runtime,
         group_specs,

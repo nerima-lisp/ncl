@@ -494,7 +494,7 @@
         let arguments = scope.root_many(&[Local::from_word(Word::fixnum(7))]);
         let mut caller = BuiltinFunctionCaller;
         let mut values = MultipleValues::new();
-        let groups = super::super::lib_dispatch_selection::collect_custom_method_groups(
+        let groups = super::super::lib_dispatch_custom_groups::collect_custom_method_groups(
             scope,
             runtime,
             group_specs,
@@ -963,7 +963,7 @@
         let mut caller = BuiltinFunctionCaller;
         let mut values = MultipleValues::new();
         let selection =
-            super::super::lib_dispatch_selection::collect_custom_method_group_selection(
+            super::super::lib_dispatch_custom_groups::collect_custom_method_group_selection(
                 &mut scope,
                 &runtime,
                 specs,

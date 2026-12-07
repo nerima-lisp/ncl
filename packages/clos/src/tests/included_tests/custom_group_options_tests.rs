@@ -98,7 +98,7 @@ mod tests {
         let arguments = scope.root_many(&[Local::from_word(Word::fixnum(7))]);
         let mut caller = BuiltinFunctionCaller;
         let mut values = MultipleValues::new();
-        let selection = crate::lib_dispatch_selection::collect_custom_method_group_selection(
+        let selection = crate::lib_dispatch_custom_groups::collect_custom_method_group_selection(
             &mut scope,
             &runtime,
             group_specs,

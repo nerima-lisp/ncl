@@ -86,6 +86,7 @@ Macro expansion may replace source forms, but every generated node retains a
 link to the originating source form and expansion chain. Unsupported forms
 must produce a front-end diagnostic; they must not silently become an
 unoptimizable placeholder node.
+The HIR front-end rejects `MACROLET` and `SYMBOL-MACROLET` forms.
 
 ## Variables, functions, and control flow
 
@@ -189,6 +190,9 @@ The policy includes `SPEED`, `SAFETY`, `DEBUG`, and `SPACE`, each with its
 Common Lisp quality value. `SAFETY` uses the explicit FR-C08 matrix above and
 is never inferred from `SPEED`. `DEBUG`, `SPEED`, and `SPACE` remain separate
 quality settings.
+
+HIR defaults all four qualities to 3 so checks are not discarded without a declaration. When the front-end is wired to HIR, it must pass user declarations or an explicit global policy.
+The existing front-end treats `THE` as a type hint; HIR selects type checks according to `SAFETY`.
 
 Debug policy controls variable visibility, retained source paths, and frame
 state. It may change which metadata reaches machine code, but it must not

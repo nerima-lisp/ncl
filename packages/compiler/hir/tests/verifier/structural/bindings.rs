@@ -193,3 +193,44 @@ fn sequential_let_initializers_match_the_previous_binding_scope() -> Result<(), 
     );
     Ok(())
 }
+
+#[test]
+fn let_bindings_reject_wrong_initializer_and_binding_scopes() -> Result<(), Box<dyn Error>> {
+    for case in 0..3 {
+        let mut fixture = Fixture::new(70 + case)?;
+        let symbol = fixture.insert_symbols_through(0)?;
+        let child = fixture.bindings.push_scope(fixture.root)?;
+        let other = fixture.bindings.push_scope(fixture.root)?;
+        let binding = fixture.bindings.bind_variable(child, symbol)?;
+        let initializer_scope = if case == 0 { child } else { fixture.root };
+        let initializer =
+            fixture.add_node(initializer_scope, NodeKind::Literal(node::Literal::Nil))?;
+        let kind = if case == 2 {
+            node::LetKind::Sequential
+        } else {
+            node::LetKind::Parallel
+        };
+        let body_scope = if case == 2 { other } else { child };
+        let binding_scope = if case == 1 { other } else { child };
+        let root = fixture.root;
+        let let_node = add_let(
+            &mut fixture,
+            kind,
+            vec![node::LetBinding {
+                binding,
+                initializer: Some(initializer),
+            }],
+            vec![root],
+            vec![binding_scope],
+            body_scope,
+        )?;
+        let function = fixture.add_lambda(root)?;
+        let cfg = return_cfg(fixture.form, function)?;
+        assert_eq!(
+            fixture.verify(&cfg),
+            Err(VerifyError::InvalidBindingScopes(let_node)),
+            "case {case}"
+        );
+    }
+    Ok(())
+}

@@ -105,6 +105,57 @@ fn values_stops_after_an_exiting_operand() -> TestResult<()> {
 }
 
 #[test]
+fn multiple_value_prog1_stops_when_first_form_exits() -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(223);
+    let done = fixture.user("DONE");
+    let after = fixture.user("AFTER");
+    let exit = fixture.form("RETURN-FROM", &[done, Word::fixnum(1)]);
+    let later = fixture.list(&[after]);
+    let prog1 = fixture.form("MULTIPLE-VALUE-PROG1", &[exit, later]);
+    let input = fixture.form("BLOCK", &[done, prog1]);
+    let (_, form) = expand_build(&mut builder, &mut fixture, id, input, "exiting first form")?;
+    let lowered = ncl_hir::lower::lower(&form.verify(builder.symbols())?)?;
+    assert!(named_call_position(&lowered.entry, "COMMON-LISP-USER", "AFTER", true).is_none());
+    Ok(())
+}
+
+#[test]
+fn multiple_value_prog1_stops_when_later_form_exits() -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(224);
+    let done = fixture.user("DONE");
+    let after = fixture.user("AFTER");
+    let exit = fixture.form("RETURN-FROM", &[done, Word::fixnum(1)]);
+    let later = fixture.list(&[after]);
+    let prog1 = fixture.form("MULTIPLE-VALUE-PROG1", &[Word::fixnum(3), exit, later]);
+    let input = fixture.form("BLOCK", &[done, prog1]);
+    let (_, form) = expand_build(&mut builder, &mut fixture, id, input, "exiting later form")?;
+    let lowered = ncl_hir::lower::lower(&form.verify(builder.symbols())?)?;
+    assert!(named_call_position(&lowered.entry, "COMMON-LISP-USER", "AFTER", true).is_none());
+    Ok(())
+}
+
+#[test]
+fn multiple_value_call_stops_when_function_exits() -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(225);
+    let done = fixture.user("DONE");
+    let after = fixture.user("AFTER");
+    let exit = fixture.form("RETURN-FROM", &[done, Word::fixnum(1)]);
+    let later = fixture.list(&[after]);
+    let call = fixture.form("MULTIPLE-VALUE-CALL", &[exit, later]);
+    let input = fixture.form("BLOCK", &[done, call]);
+    let (_, form) = expand_build(
+        &mut builder,
+        &mut fixture,
+        id,
+        input,
+        "exiting multiple value function",
+    )?;
+    let lowered = ncl_hir::lower::lower(&form.verify(builder.symbols())?)?;
+    assert!(named_call_position(&lowered.entry, "COMMON-LISP-USER", "AFTER", true).is_none());
+    Ok(())
+}
+
+#[test]
 fn assignment_does_not_run_after_value_exits() -> TestResult<()> {
     let (id, mut builder, mut fixture) = context(221);
     let done = fixture.user("DONE");

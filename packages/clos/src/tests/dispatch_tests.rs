@@ -2208,3 +2208,11 @@
         let malformed = list(&mut context, &runtime, &[eql]);
         assert!(matches!(super::super::dispatch_eql_specializer(&context, malformed), Err(ncl_object::ObjectError::TypeError)));
     }
+
+
+    #[test]
+    fn method_combination_rejects_unknown_common_lisp_name() {
+        let (runtime, mut context) = setup();
+        let unknown = scope_intern(&runtime, &mut context, COMMON_LISP, "NCL-UNKNOWN-COMBINATION");
+        assert!(matches!(super::super::method_combination_kind(&context, unknown), Err(ncl_object::ObjectError::TypeError)));
+    }

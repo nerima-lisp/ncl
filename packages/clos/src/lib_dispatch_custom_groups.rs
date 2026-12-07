@@ -1,6 +1,6 @@
 use super::{
     COMMON_LISP, MultipleValues, ObjectError, Runtime, Scope, Word, dispatch_list_to_handles,
-    dispatch_method_match, dispatch_push_handle, lisp_equal_word,
+    dispatch_method_match, dispatch_push_handle, intern_names, lisp_equal_word,
 };
 
 pub struct CustomMethodGroupSelection<'ctx> {
@@ -234,9 +234,15 @@ fn is_group_option_keyword(
     ) {
         return Ok(false);
     }
-    let order = scope.intern(runtime, "KEYWORD", "ORDER")?;
-    let required = scope.intern(runtime, "KEYWORD", "REQUIRED")?;
-    let description = scope.intern(runtime, "KEYWORD", "DESCRIPTION")?;
+    let [order, required, description] = intern_names(
+        scope,
+        runtime,
+        [
+            ("KEYWORD", "ORDER"),
+            ("KEYWORD", "REQUIRED"),
+            ("KEYWORD", "DESCRIPTION"),
+        ],
+    )?;
     let symbol: ncl_object::Handle<'_, Word> =
         scope.root(ncl_object::Local::<Word>::from_word(symbol));
     Ok(scope.get(symbol).as_word() == scope.get(order).as_word()

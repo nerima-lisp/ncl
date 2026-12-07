@@ -55,11 +55,12 @@ fn defmethod_macro_expansion<'ctx>(
         .get(specializer_index)
         .ok_or(ObjectError::TypeError)?;
     let specializer_fields = macro_list_to_handles(scope, specializer_form)?;
-    let rest = scope.intern(runtime, COMMON_LISP, "&REST")?;
-    let optional = scope.intern(runtime, COMMON_LISP, "&OPTIONAL")?;
-    let key = scope.intern(runtime, COMMON_LISP, "&KEY")?;
-    let allow_other_keys = scope.intern(runtime, COMMON_LISP, "&ALLOW-OTHER-KEYS")?;
-    let aux = scope.intern(runtime, COMMON_LISP, "&AUX")?;
+    let [rest, optional, key, allow_other_keys, aux] = intern_names(
+        scope,
+        runtime,
+        [(COMMON_LISP, "&REST"), (COMMON_LISP, "&OPTIONAL"), (COMMON_LISP, "&KEY"),
+         (COMMON_LISP, "&ALLOW-OTHER-KEYS"), (COMMON_LISP, "&AUX")],
+    )?;
     let mut user_lambda = scope.root_many(&[]);
     let mut dispatch_specializers = scope.root_many(&[]);
     let mut lambda_list_started = false;

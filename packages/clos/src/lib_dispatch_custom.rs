@@ -1,7 +1,7 @@
 use super::{
     BuiltinFunctionCaller, COMMON_LISP, Local, METHOD_COMBINATION_DEFINITION_KEY_NAME,
     METHOD_COMBINATION_FUNCTION_KEY_NAME, MultipleValues, ObjectError, Runtime, Scope, Word,
-    dispatch_list_to_handles, dispatch_push_handle, lib_dispatch_custom_arguments,
+    dispatch_list_to_handles, dispatch_push_handle, intern_names, lib_dispatch_custom_arguments,
     lib_dispatch_custom_cache, lib_dispatch_custom_groups, lib_method_combination_eval,
     method_registry, symbol_function, symbol_plist_property,
 };
@@ -191,8 +191,11 @@ pub fn argument_optional_supplied_form<'ctx>(
     arguments: ncl_object::Handle<'ctx>,
     index: usize,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let not = scope.intern(runtime, COMMON_LISP, "NOT")?;
-    let null = scope.intern(runtime, COMMON_LISP, "NULL")?;
+    let [not, null] = intern_names(
+        scope,
+        runtime,
+        [(COMMON_LISP, "NOT"), (COMMON_LISP, "NULL")],
+    )?;
     let tail = argument_nthcdr_form(scope, runtime, arguments, index)?;
     let empty = make_form(scope, runtime, &[null, tail])?;
     make_form(scope, runtime, &[not, empty])

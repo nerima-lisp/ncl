@@ -1616,3 +1616,16 @@ fn untyped_with_without_initializer_binds_nil() -> Result<(), ObjectError> {
     assert_eq!(initial_binding(&mut ctx, expansion, variable)?, Word::NIL);
     Ok(())
 }
+
+#[test]
+fn mixed_compound_and_atomic_loop_body_is_not_simple() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let print = symbol(&mut ctx, &runtime, "PRINT")?;
+    let variable = symbol(&mut ctx, &runtime, "X")?;
+    let while_word = symbol(&mut ctx, &runtime, "WHILE")?;
+    let greater = symbol(&mut ctx, &runtime, ">")?;
+    let body = list(&mut ctx, &runtime, &[print, variable])?;
+    let condition = list(&mut ctx, &runtime, &[greater, variable, Word::fixnum(3)])?;
+    assert!(parse_loop(&mut ctx, &runtime, &[body, while_word, condition]).is_err());
+    Ok(())
+}

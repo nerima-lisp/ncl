@@ -157,7 +157,7 @@ fn required(input: &[Word], cursor: &mut usize) -> Result<Word> {
     reason = "the top-level LOOP parser is a single cursor-driven grammar state machine"
 )]
 pub fn parse_loop(ctx: &mut ThreadContext, runtime: &Runtime, input: &[Word]) -> Result<LoopAst> {
-    if input.first().is_some_and(|word| word.is_cons()) {
+    if !input.is_empty() && input.iter().all(|word| word.is_cons()) {
         return Ok(LoopAst {
             name: None,
             clauses: Vec::new(),

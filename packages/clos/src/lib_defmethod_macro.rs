@@ -164,7 +164,7 @@ fn defmethod_macro_expansion<'ctx>(
     )?;
     let initialization_base = initialization_base(scope, runtime, name, quoted_name)?;
     let progn = scope.intern(runtime, COMMON_LISP, "PROGN")?;
-    let generic_initialization = if is_defgeneric_method {
+    let generic_initialization = if is_defgeneric_method || initialization_base.is_some() {
         None
     } else {
         let generic_lambda_list = scope.make_list(runtime, &user_lambda)?;
@@ -206,17 +206,18 @@ fn defmethod_macro_expansion<'ctx>(
         let if_symbol = scope.intern(runtime, COMMON_LISP, "IF")?;
         let is_registered = make_form(scope, runtime, &[registered, quoted_name])?;
         let nil = scope.root(ncl_object::Local::from_word(Word::NIL));
-        let condition = make_form(scope, runtime, &[if_symbol, is_registered, nil, wrapper])?;
+        let setup = if let Some(base) = initialization_base {
+            make_form(scope, runtime, &[progn, base, wrapper])?
+        } else {
+            wrapper
+        };
+        let condition = make_form(scope, runtime, &[if_symbol, is_registered, nil, setup])?;
         Some(condition)
     };
     let mut result = scope.root_many(&[]);
     macro_push_handle(scope, &mut result, progn);
     if let Some(generic_initialization) = generic_initialization {
         macro_push_handle(scope, &mut result, generic_initialization);
-    }
-    if let Some(base) = initialization_base {
-        // check-added-lines: allow(index)
-        macro_push_handle(scope, &mut result, base);
     }
     if let Some(wrapper) = wrapper_form {
         macro_push_handle(scope, &mut result, wrapper);

@@ -1,0 +1,60 @@
+//! Integration tests for methods on initialization generic functions.
+
+use ncl_runtime::Runtime;
+use ncl_sys::Word;
+
+#[test]
+fn initialization_method_without_optional_parameters_keeps_base_behavior() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defparameter *ncl-initialized* nil)",
+        "(defclass ncl-init-no-keys () ((value :initform 17)))",
+        "(defmethod initialize-instance :after ((object ncl-init-no-keys))
+           (setq *ncl-initialized* t))",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let result = runtime
+        .eval(
+            "(let ((object (make-instance 'ncl-init-no-keys)))
+                 (and *ncl-initialized* (= (slot-value object 'value) 17)))",
+        )
+        .unwrap_or_else(|error| panic!("initialization method failed: {error}"));
+    assert_eq!(result, Word::TRUE);
+}
+
+#[test]
+fn initialization_methods_preserve_base_and_accumulate() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defparameter *ncl-init-after* nil)",
+        "(defparameter *ncl-init-before* nil)",
+        "(defparameter *ncl-shared-before* nil)",
+        "(defclass ncl-init-with-keys () ((value :initarg :value)))",
+        "(defmethod initialize-instance :after
+             ((object ncl-init-with-keys) &rest initargs &key &allow-other-keys)
+           (setq *ncl-init-after* t))",
+        "(defparameter *ncl-init-function* #'initialize-instance)",
+        "(defmethod initialize-instance :before
+             ((object ncl-init-with-keys) &rest initargs &key &allow-other-keys)
+           (setq *ncl-init-before* t))",
+        "(defmethod shared-initialize :before
+             ((object ncl-init-with-keys) slots &rest initargs &key &allow-other-keys)
+           (setq *ncl-shared-before* t))",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let result = runtime
+        .eval(
+            "(let ((object (make-instance 'ncl-init-with-keys :value 23)))
+                 (and (eq *ncl-init-function* #'initialize-instance)
+                      *ncl-init-after* *ncl-init-before* *ncl-shared-before*
+                      (= (slot-value object 'value) 23)))",
+        )
+        .unwrap_or_else(|error| panic!("initialization methods failed: {error}"));
+    assert_eq!(result, Word::TRUE);
+}

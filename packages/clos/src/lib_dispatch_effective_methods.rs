@@ -60,14 +60,18 @@ pub fn invoke_standard_effective_method<'ctx, C: ncl_object::FunctionCaller>(
         caller,
         values,
     )?;
-    let returned_values = scope.root_many(
-        &values
-            .as_slice()
-            .iter()
-            .copied()
-            .map(Local::<Word>::from_word)
-            .collect::<Vec<_>>(),
-    );
+    let returned_values = if values.is_explicit() {
+        scope.root_many(
+            &values
+                .as_slice()
+                .iter()
+                .copied()
+                .map(Local::<Word>::from_word)
+                .collect::<Vec<_>>(),
+        )
+    } else {
+        scope.root_many(&[Local::from_word(scope.get(result).as_word())])
+    };
     for function in after.iter().copied() {
         let nil = scope.root(Local::from_word(Word::NIL));
         call_method(

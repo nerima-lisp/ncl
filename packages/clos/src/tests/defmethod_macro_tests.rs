@@ -470,7 +470,9 @@ fn initialization_method_expansion_installs_the_base_generic() -> Result<(), Obj
     let expansion = defmethod_macro_expansion(&mut scope, &runtime, form, false)?;
     let expansion_word = scope.get(expansion).as_word();
     let forms = list_words(&mut scope, expansion_word)?;
-    let base_registration = list_words(&mut scope, forms[2])?;
+    let conditional = list_words(&mut scope, forms[1])?;
+    let setup = list_words(&mut scope, conditional[3])?;
+    let base_registration = list_words(&mut scope, setup[1])?;
     assert_eq!(
         symbol_name_string(scope.context(), base_registration[0])?,
         "%CLOS-ENSURE-INITIALIZATION-BASE"

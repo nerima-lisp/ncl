@@ -75,6 +75,35 @@ fn long_form_method_cache_tracks_methods_added_after_first_call() {
 }
 
 #[test]
+fn long_form_cache_refreshes_after_method_redefinition() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval(
+            r"
+            (progn
+              (define-method-combination ncl-redefined-cache ()
+                ((primary () :required t))
+                `(call-method ,(first primary)))
+              (defgeneric ncl-redefined-cache-test (value)
+                (:method-combination ncl-redefined-cache))
+              (defmethod ncl-redefined-cache-test ((value integer)) :old))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("cache setup failed: {error}"));
+    let old = runtime
+        .eval("(ncl-redefined-cache-test 1)")
+        .unwrap_or_else(|error| panic!("initial dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(old), ":OLD");
+    runtime
+        .eval("(defmethod ncl-redefined-cache-test ((value integer)) :new)")
+        .unwrap_or_else(|error| panic!("redefining method failed: {error}"));
+    let new = runtime
+        .eval("(ncl-redefined-cache-test 1)")
+        .unwrap_or_else(|error| panic!("redispatch failed: {error}"));
+    assert_eq!(runtime.format_result(new), ":NEW");
+}
+
+#[test]
 fn long_form_argument_lambda_list_maps_whole_optional_rest_and_key_values() {
     // CLHS 7.6.6.3: :ARGUMENTS binds forms for the generic function's arguments.
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));

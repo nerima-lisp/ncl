@@ -8,7 +8,7 @@ use ncl_object::{
 };
 
 use crate::reader::read_with_token_kind;
-use crate::readtable::{SyntaxKind, readtable_from_word, readtablep, syntax_kind};
+use crate::readtable::{SyntaxKind, readtablep, syntax_kind};
 use crate::token::intern_common_lisp;
 use crate::{
     CharSource, FloatFormat, ReadBase, ReadError, ReadEvaluation, ReadOptions, ReadSuppression,
@@ -302,11 +302,11 @@ fn dynamic_read_options(
     let readtable = live_special_value(ctx, runtime, "*READTABLE*")?;
     let package = live_special_value(ctx, runtime, "*PACKAGE*")?;
     let float_word = live_special_value(ctx, runtime, "*READ-DEFAULT-FLOAT-FORMAT*")?;
-    if !matches!(classify_object(ctx, package.get()), ObjectRef::Package(_)) {
+    let ObjectRef::Package(package_word) = classify_object(ctx, package.get()) else {
         pending_type_error(ctx, runtime, package.get(), "PACKAGE")?;
         return Err(ReadError::Object(ObjectError::TypeError));
-    }
-    let current_package = package_name(ctx, package.get())?;
+    };
+    let current_package = package_name(ctx, Package::from_word(package_word))?;
     let float_format = match float_format(ctx, float_word.get()) {
         Ok(format) => format,
         Err(ReadError::Object(ObjectError::TypeError)) => {
@@ -338,7 +338,8 @@ fn dynamic_read_options(
         pending_type_error(ctx, runtime, readtable.get(), "READTABLE")?;
         return Err(ReadError::Object(ObjectError::TypeError));
     }
-    let current_readtable = readtable_from_word(readtable.get())?;
+    let current_readtable =
+        crate::Readtable::from_object(ncl_readtables::Readtable::from_word(readtable.get()));
     options.set_readtable(current_readtable);
     options.set_read_base(read_base.dynamic());
     options.set_read_evaluation(ReadEvaluation::Dynamic);
@@ -405,11 +406,8 @@ fn live_special_value(
     HeapRootedWord::new(ctx, value).map_err(ReadError::from)
 }
 
-fn package_name(ctx: &ThreadContext, word: Word) -> Result<String, ReadError> {
-    let ObjectRef::Package(package) = classify_object(ctx, word) else {
-        return Err(ReadError::Object(ObjectError::TypeError));
-    };
-    let name = Package::from_word(package).name(ctx)?;
+fn package_name(ctx: &ThreadContext, package: Package) -> Result<String, ReadError> {
+    let name = package.name(ctx)?;
     (0..string_length(ctx, name)?)
         .map(|index| string_ref(ctx, name, index))
         .collect::<Result<String, _>>()

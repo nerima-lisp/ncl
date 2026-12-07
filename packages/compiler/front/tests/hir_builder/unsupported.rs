@@ -1,6 +1,9 @@
 use crate::forms::Fixture;
 use ncl_compiler_front::hir_builder::{HirBuildError, HirBuilder, UnsupportedHirForm};
-use ncl_compiler_front::{Declaration, Expr, Literal, OptimizeQuality, Quality};
+use ncl_compiler_front::{
+    Declaration, Expr, LetBinding, Literal, Operator, OptimizeQuality, Quality, SymbolRef,
+    TagbodyItem, TypeSpecifier,
+};
 use ncl_hir::{CompilationUnitId, FormId};
 
 use super::common::{TestResult, fixture_text, source_origin};
@@ -60,5 +63,166 @@ fn retained_local_macro_definitions_and_unknown_quality_fail_typed() -> TestResu
             UnsupportedHirForm::UnknownOptimizationQuality
         ))
     ));
+    Ok(())
+}
+
+#[test]
+fn nested_unknown_go_errors_propagate_through_enclosing_forms() -> TestResult<()> {
+    let tag = SymbolRef::interned("COMMON-LISP-USER", "MISSING");
+    let name = SymbolRef::interned("COMMON-LISP-USER", "X");
+    let invalid = Expr::Go { tag };
+    let nil = Expr::Constant(Literal::Nil);
+    let cases = [
+        (
+            "block",
+            Expr::Block {
+                name: name.clone(),
+                body: vec![invalid.clone()],
+            },
+        ),
+        (
+            "return",
+            Expr::Block {
+                name: name.clone(),
+                body: vec![Expr::ReturnFrom {
+                    name: name.clone(),
+                    value: Some(Box::new(invalid.clone())),
+                }],
+            },
+        ),
+        (
+            "tagbody",
+            Expr::Tagbody(vec![TagbodyItem::Form(invalid.clone())]),
+        ),
+        (
+            "catch-tag",
+            Expr::Catch {
+                tag: Box::new(invalid.clone()),
+                body: vec![],
+            },
+        ),
+        (
+            "catch-body",
+            Expr::Catch {
+                tag: Box::new(nil.clone()),
+                body: vec![invalid.clone()],
+            },
+        ),
+        (
+            "throw-value",
+            Expr::Throw {
+                tag: Box::new(nil.clone()),
+                value: Box::new(invalid.clone()),
+            },
+        ),
+        (
+            "cleanup",
+            Expr::UnwindProtect {
+                protected: Box::new(nil.clone()),
+                cleanup: vec![invalid.clone()],
+            },
+        ),
+        (
+            "let-init",
+            Expr::Let {
+                sequential: false,
+                bindings: vec![LetBinding {
+                    name: name.clone(),
+                    value: Some(invalid.clone()),
+                }],
+                declarations: vec![],
+                body: vec![],
+            },
+        ),
+        (
+            "let-body",
+            Expr::Let {
+                sequential: true,
+                bindings: vec![],
+                declarations: vec![],
+                body: vec![invalid.clone()],
+            },
+        ),
+        ("setq", Expr::Setq(vec![(name.clone(), invalid.clone())])),
+        (
+            "call",
+            Expr::Call {
+                operator: Operator::Name(name.clone()),
+                arguments: vec![invalid.clone()],
+            },
+        ),
+        (
+            "if-then",
+            Expr::If {
+                test: Box::new(nil.clone()),
+                then: Box::new(invalid.clone()),
+                otherwise: None,
+            },
+        ),
+        (
+            "if-else",
+            Expr::If {
+                test: Box::new(nil.clone()),
+                then: Box::new(nil.clone()),
+                otherwise: Some(Box::new(invalid.clone())),
+            },
+        ),
+        (
+            "mv-call",
+            Expr::MultipleValueCall {
+                function: Box::new(nil.clone()),
+                arguments: vec![invalid.clone()],
+            },
+        ),
+        (
+            "mv-prog1",
+            Expr::MultipleValueProg1 {
+                first: Box::new(nil.clone()),
+                forms: vec![invalid.clone()],
+            },
+        ),
+        (
+            "the",
+            Expr::The {
+                type_specifier: TypeSpecifier::new(Literal::T),
+                value: Box::new(invalid.clone()),
+            },
+        ),
+        (
+            "locally",
+            Expr::Locally {
+                declarations: vec![],
+                body: vec![invalid.clone()],
+            },
+        ),
+        (
+            "eval-when",
+            Expr::EvalWhen {
+                situations: vec![],
+                body: vec![invalid.clone()],
+            },
+        ),
+        (
+            "load-time-value",
+            Expr::LoadTimeValue {
+                form: Box::new(invalid),
+                read_only: true,
+            },
+        ),
+    ];
+    for (label, expr) in cases {
+        let id = FormId::new(CompilationUnitId::new(210), 0);
+        let mut builder = HirBuilder::new(id.compilation_unit());
+        let (origins, origin) = source_origin(id, label)?;
+        assert!(
+            matches!(
+                builder.build_form(id, &expr, origins, origin),
+                Err(HirBuildError::Unrepresentable(
+                    UnsupportedHirForm::UnknownTag
+                ))
+            ),
+            "{label} did not propagate the unknown tag"
+        );
+    }
     Ok(())
 }

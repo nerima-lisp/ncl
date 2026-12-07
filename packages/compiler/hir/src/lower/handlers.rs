@@ -22,7 +22,7 @@ impl FunctionLowerer<'_> {
             return Ok(tag);
         }
         let outer_handlers = self.active_handlers.clone();
-        let id = HandlerRegionId(node.index());
+        let id = self.next_handler_region(node)?;
         let region_start = self.handler_regions.len();
         let start = self.enter_handler(id);
         let first_body_block = self.created_blocks.len();
@@ -96,7 +96,7 @@ impl FunctionLowerer<'_> {
             return Ok(values);
         }
         let outer_handlers = self.active_handlers.clone();
-        let id = HandlerRegionId(node.index());
+        let id = self.next_handler_region(node)?;
         let region_start = self.handler_regions.len();
         let start = self.enter_handler(id);
         let first_body_block = self.created_blocks.len();
@@ -150,7 +150,7 @@ impl FunctionLowerer<'_> {
     ) -> Result<ValueId, LowerError> {
         let _ = self.cleanup_forms.insert(cleanup, cleanup_forms.to_vec());
         let outer_handlers = self.active_handlers.clone();
-        let id = HandlerRegionId(node.index());
+        let id = self.next_handler_region(node)?;
         let region_start = self.handler_regions.len();
         let start = self.enter_handler(id);
         let first_body_block = self.created_blocks.len();
@@ -319,6 +319,16 @@ impl FunctionLowerer<'_> {
         if !self.is_terminated() {
             self.terminate(IrTerminator::Throw { condition: thrown });
         }
+    }
+
+    fn next_handler_region(&mut self, node: NodeId) -> Result<HandlerRegionId, LowerError> {
+        let id =
+            u32::try_from(self.next_handler_region).map_err(|_| LowerError::Unrepresentable {
+                node,
+                operation: "too-many-handler-regions",
+            })?;
+        self.next_handler_region += 1;
+        Ok(HandlerRegionId(id))
     }
 
     fn enter_handler(&mut self, id: HandlerRegionId) -> super::EmitBlock {

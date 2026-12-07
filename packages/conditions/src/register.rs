@@ -469,3 +469,26 @@ fn install_hierarchy(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), O
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::condition_object_error;
+    use crate::ConditionError;
+    use ncl_object::ObjectError;
+
+    #[test]
+    fn condition_errors_preserve_object_error_and_map_system_failures() {
+        assert_eq!(
+            condition_object_error(ConditionError::Object(ObjectError::TypeError)),
+            ObjectError::TypeError
+        );
+        for error in [
+            ConditionError::Unhandled,
+            ConditionError::NotACondition,
+            ConditionError::RestartNotFound,
+            ConditionError::ChainCorrupt,
+        ] {
+            assert_eq!(condition_object_error(error), ObjectError::Layout);
+        }
+    }
+}

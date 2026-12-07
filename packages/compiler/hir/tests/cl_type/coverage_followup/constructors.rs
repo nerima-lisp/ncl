@@ -111,3 +111,49 @@ fn numeric_bound_flags_and_range_errors_are_observable() {
         Err(NumericRangeError::EmptyInterval)
     );
 }
+
+#[test]
+fn numeric_ranges_reject_mismatched_domains_and_nan_at_either_endpoint() {
+    let values = [
+        (NumericDomain::Integer, NumericValue::Integer(1)),
+        (
+            NumericDomain::SingleFloat,
+            NumericValue::SingleFloat(1.0_f32.to_bits()),
+        ),
+        (
+            NumericDomain::DoubleFloat,
+            NumericValue::DoubleFloat(1.0_f64.to_bits()),
+        ),
+    ];
+    for (expected, _) in values {
+        for (actual, value) in values {
+            if expected == actual {
+                continue;
+            }
+            let bound = Some(NumericBound::inclusive(value));
+            let error = Err(NumericRangeError::DomainMismatch { expected, actual });
+            assert_eq!(NumericRange::new(expected, bound, None), error);
+            assert_eq!(NumericRange::new(expected, None, bound), error);
+        }
+    }
+    for (domain, nan) in [
+        (
+            NumericDomain::SingleFloat,
+            NumericValue::SingleFloat(f32::NAN.to_bits()),
+        ),
+        (
+            NumericDomain::DoubleFloat,
+            NumericValue::DoubleFloat(f64::NAN.to_bits()),
+        ),
+    ] {
+        let bound = Some(NumericBound::inclusive(nan));
+        assert_eq!(
+            NumericRange::new(domain, bound, None),
+            Err(NumericRangeError::NaNBoundary)
+        );
+        assert_eq!(
+            NumericRange::new(domain, None, bound),
+            Err(NumericRangeError::NaNBoundary)
+        );
+    }
+}

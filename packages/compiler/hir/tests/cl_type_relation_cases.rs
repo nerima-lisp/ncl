@@ -61,6 +61,40 @@ fn member_atoms_are_not_subtypes_of_not_atom() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn zero_range_requires_both_signed_zero_members() -> Result<(), Box<dyn Error>> {
+    let mut arena = TypeArena::new(form(318))?;
+    for (domain, bound, positive, negative) in [
+        (
+            NumericDomain::SingleFloat,
+            NumericValue::SingleFloat(0.0_f32.to_bits()),
+            MemberValue::SingleFloat(0.0_f32.to_bits()),
+            MemberValue::SingleFloat((-0.0_f32).to_bits()),
+        ),
+        (
+            NumericDomain::DoubleFloat,
+            NumericValue::DoubleFloat(0.0_f64.to_bits()),
+            MemberValue::DoubleFloat(0.0_f64.to_bits()),
+            MemberValue::DoubleFloat((-0.0_f64).to_bits()),
+        ),
+    ] {
+        let range = arena.numeric_range(NumericRange::new(
+            domain,
+            Some(NumericBound::inclusive(bound)),
+            Some(NumericBound::inclusive(bound)),
+        )?)?;
+        let only_positive = arena.member(vec![positive])?;
+        let only_negative = arena.member(vec![negative])?;
+        let both = arena.member(vec![positive, negative])?;
+        assert_eq!(arena.subtype(only_positive, range)?, SubtypeRelation::Yes);
+        assert_eq!(arena.subtype(only_negative, range)?, SubtypeRelation::Yes);
+        assert_eq!(arena.subtype(range, only_positive)?, SubtypeRelation::No);
+        assert_eq!(arena.subtype(range, only_negative)?, SubtypeRelation::No);
+        assert_eq!(arena.subtype(range, both)?, SubtypeRelation::Yes);
+    }
+    Ok(())
+}
+
+#[test]
 fn unknown_member_and_array_relations_cannot_prove_complements() -> Result<(), Box<dyn Error>> {
     let mut arena = TypeArena::new(form(310))?;
     let member = arena.member(vec![MemberValue::Integer(5)])?;

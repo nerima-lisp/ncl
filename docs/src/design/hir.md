@@ -178,6 +178,7 @@ The implementation may intern normalized type nodes and memoize subtype,
 union, intersection, and range operations. Cache keys include the full type
 identity and any environment that affects user-defined type expansion.
 Unknown results must not be cached as definite yes or no.
+For a floating-point zero range to be a subtype of a member type, that member must contain both signed zeros.
 
 ## Declarations and optimization policy
 

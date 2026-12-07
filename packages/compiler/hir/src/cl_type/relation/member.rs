@@ -218,6 +218,27 @@ pub(super) fn range_to_member(range: NumericRange, values: &[MemberValue]) -> Su
     let Some(value) = range.singleton() else {
         return SubtypeRelation::Unknown;
     };
+    let signed_zeros = match value {
+        NumericValue::SingleFloat(bits) if bits & 0x7fff_ffff == 0 => Some([
+            MemberValue::SingleFloat(0),
+            MemberValue::SingleFloat(0x8000_0000),
+        ]),
+        NumericValue::DoubleFloat(bits) if bits & 0x7fff_ffff_ffff_ffff == 0 => Some([
+            MemberValue::DoubleFloat(0),
+            MemberValue::DoubleFloat(0x8000_0000_0000_0000),
+        ]),
+        _ => None, // check-added-lines: allow(wildcard) nonzero ranges use the ordinary singleton comparison.
+    };
+    if let Some(zeros) = signed_zeros {
+        return if zeros
+            .iter()
+            .all(|zero| values.iter().any(|value| value.eql(*zero)))
+        {
+            SubtypeRelation::Yes
+        } else {
+            SubtypeRelation::No
+        };
+    }
     let member = match value {
         NumericValue::Integer(value) => MemberValue::Integer(value),
         NumericValue::SingleFloat(value) => MemberValue::SingleFloat(value),

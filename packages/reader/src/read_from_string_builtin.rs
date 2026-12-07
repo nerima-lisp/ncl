@@ -125,10 +125,10 @@ fn read_from_string_rooted(
         && token
         && let Some(ch) = source.peek_char()
     {
-        let readtable = match readtable_from_word(readtable_root.get()) {
-            Ok(readtable) => readtable,
-            Err(error) => return signal_reader_error(ctx, &error),
-        };
+        // dynamic_read_options rejected NIL; this root is not replaced while reading.
+        let readtable = crate::Readtable::from_object(ncl_readtables::Readtable::from_word(
+            readtable_root.get(),
+        ));
         match syntax_kind(ctx, readtable, ch) {
             Ok(SyntaxKind::Whitespace) => {
                 source.read_char();

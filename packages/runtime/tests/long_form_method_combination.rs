@@ -200,6 +200,34 @@ fn long_form_arguments_bind_defaults_and_supplied_flags() {
 }
 
 #[test]
+fn long_form_optional_supplied_flag_avoids_user_keyword_collision() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval(
+            r"
+            (progn
+              (define-method-combination ncl-optional-key-collision ()
+                ((primary () :required t))
+                (:arguments value &optional (optional nil optional-p)
+                            &key ncl-dmc-optional-supplied-p-0)
+                `(list ,optional ,optional-p ,ncl-dmc-optional-supplied-p-0
+                       (call-method ,(first primary))))
+              (defgeneric ncl-optional-key-collision-test
+                  (value &optional optional &key ncl-dmc-optional-supplied-p-0)
+                (:method-combination ncl-optional-key-collision))
+              (defmethod ncl-optional-key-collision-test
+                  ((value integer) &optional optional &key ncl-dmc-optional-supplied-p-0)
+                :method))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("definitions failed: {error}"));
+    let result = runtime
+        .eval("(ncl-optional-key-collision-test 1 7 :ncl-dmc-optional-supplied-p-0 :value)")
+        .unwrap_or_else(|error| panic!("dispatch failed: {error}"));
+    assert_eq!(runtime.format_result(result), "(7 T :VALUE :METHOD)");
+}
+
+#[test]
 fn long_form_arguments_support_explicit_keyword_names_and_other_keys() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     runtime

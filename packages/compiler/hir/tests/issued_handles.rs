@@ -15,7 +15,7 @@ use std::error::Error;
 use ncl_hir::binding::{
     BindingError, BindingKind, BindingNamespace, BindingUseKind, LocalFunctionKind,
 };
-use ncl_hir::control::{IssuedTerminator, Terminator};
+use ncl_hir::control::{ControlError, IssuedTerminator, Terminator};
 use ncl_hir::{
     CompilationUnitId, FormError, FormId, HirFormBuilder, LambdaSignature, Literal, NodeKind,
     SourceFiles, SourceOrigins, SymbolId, SymbolTable,
@@ -220,6 +220,91 @@ fn issued_form_and_cfg_handles_build_a_verified_lambda() -> Result<(), Box<dyn E
     assert!(
         hir.verify(&SymbolTable::new(form.compilation_unit()))
             .is_ok()
+    );
+    Ok(())
+}
+
+#[test]
+fn issued_cfg_rejects_foreign_handles_and_terminated_blocks() -> Result<(), Box<dyn Error>> {
+    let id = form(2);
+    let mut builder = form_builder(id)?;
+    let root = builder.root_scope_handle();
+    let node = builder.alloc_node_issued(&root, NodeKind::Literal(Literal::True))?;
+    let function = builder.control_flow_mut().begin_function_issued(&node)?;
+    assert_eq!(function.id(), node.id());
+    let block = builder.control_flow_mut().create_block_issued(&function)?;
+
+    let mut peer = form_builder(id)?;
+    let peer_root = peer.root_scope_handle();
+    let peer_node = peer.alloc_node_issued(&peer_root, NodeKind::Literal(Literal::Nil))?;
+    let peer_function = peer.control_flow_mut().begin_function_issued(&peer_node)?;
+    let peer_block = peer
+        .control_flow_mut()
+        .create_block_issued(&peer_function)?;
+
+    assert_eq!(
+        builder
+            .control_flow_mut()
+            .begin_function_issued(&peer_node)
+            .err(),
+        Some(ControlError::ForeignFunction(peer_node.id()))
+    );
+    assert_eq!(
+        builder
+            .control_flow_mut()
+            .create_block_issued(&peer_function)
+            .err(),
+        Some(ControlError::ForeignFunction(peer_node.id()))
+    );
+    assert_eq!(
+        builder
+            .control_flow_mut()
+            .append_operation_issued(&peer_block, &node),
+        Err(ControlError::ForeignBlock(peer_block.id()))
+    );
+    assert_eq!(
+        builder
+            .control_flow_mut()
+            .append_operation_issued(&block, &peer_node),
+        Err(ControlError::ForeignNode(peer_node.id()))
+    );
+    assert_eq!(
+        builder
+            .control_flow_mut()
+            .set_terminator_issued(&peer_block, IssuedTerminator::Unreachable),
+        Err(ControlError::ForeignBlock(peer_block.id()))
+    );
+    assert_eq!(
+        builder.control_flow_mut().set_terminator_issued(
+            &block,
+            IssuedTerminator::Conditional {
+                condition: peer_node,
+                if_true: block.clone(),
+                if_false: block.clone()
+            }
+        ),
+        Err(ControlError::ForeignNode(peer_function.id()))
+    );
+    assert_eq!(
+        builder
+            .control_flow_mut()
+            .set_terminator_issued(&block, IssuedTerminator::Jump(peer_block.clone())),
+        Err(ControlError::ForeignBlock(peer_block.id()))
+    );
+    builder
+        .control_flow_mut()
+        .set_terminator_issued(&block, IssuedTerminator::Unreachable)?;
+    assert_eq!(
+        builder
+            .control_flow_mut()
+            .append_operation_issued(&block, &node),
+        Err(ControlError::BlockAlreadyTerminated(block.id()))
+    );
+    assert_eq!(
+        builder
+            .control_flow_mut()
+            .set_terminator_issued(&block, IssuedTerminator::Unreachable),
+        Err(ControlError::BlockAlreadyTerminated(block.id()))
     );
     Ok(())
 }

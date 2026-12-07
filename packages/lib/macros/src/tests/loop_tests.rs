@@ -1605,3 +1605,14 @@ fn hash_iteration_rejects_multiple_drivers_at_expansion() -> Result<(), ObjectEr
     ));
     Ok(())
 }
+
+#[test]
+fn untyped_with_without_initializer_binds_nil() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let with = symbol(&mut ctx, &runtime, "WITH")?;
+    let variable = symbol(&mut ctx, &runtime, "WITH-VARIABLE")?;
+    let ast = parse_loop(&mut ctx, &runtime, &[with, variable])?;
+    let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
+    assert_eq!(initial_binding(&mut ctx, expansion, variable)?, Word::NIL);
+    Ok(())
+}

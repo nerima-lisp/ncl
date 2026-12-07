@@ -58,3 +58,19 @@ fn initialization_methods_preserve_base_and_accumulate() {
         .unwrap_or_else(|error| panic!("initialization methods failed: {error}"));
     assert_eq!(result, Word::TRUE);
 }
+
+#[test]
+fn make_instance_returns_instance_when_around_method_returns_another_value() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defclass ncl-init-around () ((value :initform 17)))",
+        "(defmethod initialize-instance :around ((object ncl-init-around) &key) (call-next-method) :done)",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let result = runtime.eval("(let ((object (make-instance (quote ncl-init-around)))) (and (typep object (quote ncl-init-around)) (= (slot-value object (quote value)) 17)))")
+        .unwrap_or_else(|error| panic!("make-instance: {error}"));
+    assert_eq!(result, Word::TRUE);
+}

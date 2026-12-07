@@ -403,7 +403,9 @@ fn make_instance_builtin(
         FunctionDesignator::Function(initialize_function),
         FunctionArguments::new(&call_args),
         values,
-    )
+    )?;
+    values.clear();
+    Ok(scope.get(instance_handle).as_word())
 }
 
 fn initialize_instance_builtin(

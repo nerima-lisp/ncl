@@ -24,6 +24,11 @@ impl BuildContext<'_> {
         specifier: &Literal,
         source_constant: TypeSpecConstId,
     ) -> Result<TypeId, HirBuildError> {
+        match specifier {
+            Literal::T => return Ok(self.form.types_mut().any()),
+            Literal::Nil => return Ok(self.form.types_mut().empty()),
+            _ => {} // check-added-lines: allow(wildcard) all other specifiers are handled below.
+        }
         if let Literal::Symbol(symbol) = specifier {
             if symbol.is_common_lisp("T") {
                 return Ok(self.form.types_mut().any());

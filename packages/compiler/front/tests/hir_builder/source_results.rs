@@ -248,7 +248,6 @@ fn invalid_type_specifiers_propagate_through_recursive_conversions() -> TestResu
     let invalid = Literal::fixnum(9);
     let cases = [
         ("(the 9 7)", invalid.clone()),
-        ("(the nil 7)", Literal::Nil),
         (
             "(the (or integer 9) 7)",
             compound_type("OR", [literal_symbol("INTEGER"), invalid.clone()]),

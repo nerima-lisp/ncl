@@ -3,6 +3,61 @@ use ncl_object::Word;
 use super::common::{TestResult, context, expand_build};
 
 #[test]
+fn the_t_uses_any_type_from_front_literal() -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(233);
+    let input = fixture.form("THE", &[Word::TRUE, Word::fixnum(1)]);
+    let (expr, form) = expand_build(&mut builder, &mut fixture, id, input, "(the t 1)")?;
+    assert!(
+        matches!(&expr, ncl_compiler_front::Expr::The { type_specifier, .. }
+        if matches!(type_specifier.form(), ncl_compiler_front::Literal::T))
+    );
+    assert!(form.nodes().iter().any(|(_, node)| matches!(&node.kind,
+        ncl_hir::NodeKind::TypeAssertion { asserted_type, .. }
+            if form.types().get(*asserted_type).is_some_and(|ty| matches!(ty.kind(), ncl_hir::ClTypeKind::Any)))));
+    Ok(())
+}
+
+#[test]
+fn declaration_type_t_uses_any_type_from_front_literal() -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(234);
+    let x = fixture.user("X");
+    let binding = fixture.list(&[x, Word::fixnum(1)]);
+    let bindings = fixture.list(&[binding]);
+    let type_name = fixture.cl("TYPE");
+    let type_decl = fixture.list(&[type_name, Word::TRUE, x]);
+    let declaration = fixture.form("DECLARE", &[type_decl]);
+    let input = fixture.form("LET", &[bindings, declaration, x]);
+    let (_, form) = expand_build(
+        &mut builder,
+        &mut fixture,
+        id,
+        input,
+        "(let ((x 1)) (declare (type t x)) x)",
+    )?;
+    assert!(form.scope_metadata().values().flat_map(|scope| &scope.declarations).any(|decl|
+        matches!(decl, ncl_hir::HirDeclaration::Type { type_id, .. }
+            if form.types().get(*type_id).is_some_and(|ty| matches!(ty.kind(), ncl_hir::ClTypeKind::Any)))));
+    Ok(())
+}
+
+#[test]
+fn the_nil_uses_empty_type_from_front_literal() -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(235);
+    let f = fixture.user("F");
+    let call = fixture.list(&[f]);
+    let input = fixture.form("THE", &[Word::NIL, call]);
+    let (expr, form) = expand_build(&mut builder, &mut fixture, id, input, "(the nil (f))")?;
+    assert!(
+        matches!(&expr, ncl_compiler_front::Expr::The { type_specifier, .. }
+        if matches!(type_specifier.form(), ncl_compiler_front::Literal::Nil))
+    );
+    assert!(form.nodes().iter().any(|(_, node)| matches!(&node.kind,
+        ncl_hir::NodeKind::TypeAssertion { asserted_type, .. }
+            if form.types().get(*asserted_type).is_some_and(|ty| matches!(ty.kind(), ncl_hir::ClTypeKind::Empty)))));
+    Ok(())
+}
+
+#[test]
 fn optional_default_captures_outer_variable() -> TestResult<()> {
     default_captures_outer_variable("&OPTIONAL")
 }

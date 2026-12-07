@@ -19,6 +19,8 @@ impl EmitBlock {
 pub(super) struct MirEmitter {
     builder: FunctionBuilder,
     failure: Option<MirBuilderOperation>,
+    current: BlockId,
+    terminated: std::collections::HashSet<BlockId>,
 }
 
 impl MirEmitter {
@@ -33,6 +35,8 @@ impl MirEmitter {
             Self {
                 builder: FunctionBuilder::new(id, name, params, return_types),
                 failure: None,
+                current: entry.id(),
+                terminated: std::collections::HashSet::new(),
             },
             entry,
         )
@@ -43,18 +47,26 @@ impl MirEmitter {
     }
 
     pub(super) fn create_block(&mut self, params: Vec<(Ty, ValueId)>) -> EmitBlock {
-        EmitBlock {
+        let block = EmitBlock {
             id: self.builder.create_block(params),
-        }
+        };
+        self.current = block.id();
+        block
     }
 
     pub(super) fn position(&mut self, block: EmitBlock) {
         if self.builder.position_at(block.id()).is_err() {
             self.record_failure(MirBuilderOperation::Position);
+        } else {
+            self.current = block.id();
         }
     }
 
     pub(super) fn push(&mut self, kind: OpKind, ty: Ty) -> ValueId {
+        if self.terminated.contains(&self.current) {
+            self.record_failure(MirBuilderOperation::Push);
+            return self.builder.fresh_value();
+        }
         let Ok(values) = self.builder.push_op(kind, &[ty]) else {
             self.record_failure(MirBuilderOperation::Push);
             return self.builder.fresh_value();
@@ -68,12 +80,20 @@ impl MirEmitter {
     }
 
     pub(super) fn push_void(&mut self, kind: OpKind) {
+        if self.terminated.contains(&self.current) {
+            self.record_failure(MirBuilderOperation::Push);
+            return;
+        }
         if self.builder.push_op(kind, &[]).is_err() {
             self.record_failure(MirBuilderOperation::Push);
         }
     }
 
     pub(super) fn terminate(&mut self, terminator: Terminator) {
+        if !self.terminated.insert(self.current) {
+            self.record_failure(MirBuilderOperation::Terminate);
+            return;
+        }
         if self.builder.terminate(terminator).is_err() {
             self.record_failure(MirBuilderOperation::Terminate);
         }
@@ -98,5 +118,29 @@ impl MirEmitter {
         if self.failure.is_none() {
             self.failure = Some(failure);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emitter_rejects_operations_after_termination() {
+        let (mut emitter, _) = MirEmitter::new(FunctionId(0), "test", vec![], vec![]);
+        emitter.terminate(Terminator::Unreachable);
+        emitter.push_void(OpKind::Safepoint);
+        assert!(matches!(emitter.finish(), Err(MirBuilderOperation::Push)));
+    }
+
+    #[test]
+    fn emitter_rejects_a_second_terminator() {
+        let (mut emitter, _) = MirEmitter::new(FunctionId(0), "test", vec![], vec![]);
+        emitter.terminate(Terminator::Unreachable);
+        emitter.terminate(Terminator::Unreachable);
+        assert!(matches!(
+            emitter.finish(),
+            Err(MirBuilderOperation::Terminate)
+        ));
     }
 }

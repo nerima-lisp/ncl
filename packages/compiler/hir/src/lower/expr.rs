@@ -214,6 +214,9 @@ impl FunctionLowerer<'_> {
         value: crate::ids::NodeId,
     ) -> Result<ValueId, LowerError> {
         let value = self.node(value)?;
+        if self.is_terminated() {
+            return Ok(value);
+        }
         match target {
             VariableTarget::Lexical(binding) => {
                 let Some(location) = self.lexical_values.get(&binding).copied() else {
@@ -276,7 +279,7 @@ impl FunctionLowerer<'_> {
             }
         }
         let result = if self.is_terminated() {
-            self.word_constant(Constant::Nil)?
+            self.emitter.fresh_value()
         } else {
             self.sequence(body)?
         };
@@ -345,10 +348,17 @@ impl FunctionLowerer<'_> {
             CallTarget::Value(function) => (self.node(function)?, None),
             CallTarget::Local(binding) => (self.local_function_value(binding)?, None),
         };
-        let values = arguments
-            .iter()
-            .map(|argument| self.node(*argument))
-            .collect::<Result<Vec<_>, _>>()?;
+        if self.is_terminated() {
+            return Ok(closure);
+        }
+        let mut values = Vec::with_capacity(arguments.len());
+        for argument in arguments {
+            let value = self.node(*argument)?;
+            if self.is_terminated() {
+                return Ok(value);
+            }
+            values.push(value);
+        }
         let argc = self.argument_count(values.len())?;
         let mut call_args = Vec::with_capacity(values.len() + 1);
         call_args.push(argc);

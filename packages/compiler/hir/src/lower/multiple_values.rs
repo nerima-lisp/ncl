@@ -7,10 +7,14 @@ use super::{FunctionLowerer, LowerError};
 
 impl FunctionLowerer<'_> {
     pub(super) fn produce_values(&mut self, nodes: &[NodeId]) -> Result<ValueId, LowerError> {
-        let values = nodes
-            .iter()
-            .map(|node| self.node(*node))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut values = Vec::with_capacity(nodes.len());
+        for node in nodes {
+            let value = self.node(*node)?;
+            if self.is_terminated() {
+                return Ok(value);
+            }
+            values.push(value);
+        }
         self.push_none(OpKind::SetMultipleValues {
             values: values.clone(),
         });

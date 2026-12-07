@@ -6,6 +6,55 @@ use super::common::{TestResult, constant_for_value, context, expand_build, lower
 use super::control::{handler_region, named_call_position};
 
 #[test]
+fn call_does_not_execute_after_argument_exits() -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(217);
+    let done = fixture.user("DONE");
+    let f = fixture.user("F");
+    let exit = fixture.form("RETURN-FROM", &[done, Word::fixnum(1)]);
+    let call = fixture.list(&[f, exit]);
+    let input = fixture.form("BLOCK", &[done, call]);
+    let (_, form) = expand_build(
+        &mut builder,
+        &mut fixture,
+        id,
+        input,
+        "call with exiting argument",
+    )?;
+    let lowered = ncl_hir::lower::lower(&form.verify(builder.symbols())?)?;
+    assert!(named_call_position(&lowered.entry, "COMMON-LISP-USER", "F", true).is_none());
+    Ok(())
+}
+
+#[test]
+fn optional_default_throw_remains_a_throw_terminator() -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(218);
+    let x = fixture.user("X");
+    let tag = fixture.keyword("K");
+    let throw = fixture.form("THROW", &[tag, Word::fixnum(1)]);
+    let parameter = fixture.list(&[x, throw]);
+    let optional = fixture.cl("&OPTIONAL");
+    let parameters = fixture.list(&[optional, parameter]);
+    let lambda = fixture.form("LAMBDA", &[parameters, x]);
+    let input = fixture.form("FUNCTION", &[lambda]);
+    let (_, form) = expand_build(
+        &mut builder,
+        &mut fixture,
+        id,
+        input,
+        "optional default throw",
+    )?;
+    let lowered = ncl_hir::lower::lower(&form.verify(builder.symbols())?)?;
+    assert!(
+        lowered
+            .nested
+            .iter()
+            .flat_map(|function| &function.blocks)
+            .any(|block| matches!(block.terminator, MirTerminator::Throw { .. }))
+    );
+    Ok(())
+}
+
+#[test]
 fn cleanup_is_emitted_for_conditional_exit_and_normal_path() -> TestResult<()> {
     assert_conditional_cleanup_calls(false, 3)
 }

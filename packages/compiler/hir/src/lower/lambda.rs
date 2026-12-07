@@ -307,11 +307,13 @@ fn bind_optional(
         Some(node) => lowerer.node(node)?,
         None => lowerer.word_constant(Constant::Nil)?,
     };
-    let supplied = lowerer.word_constant(Constant::Nil)?;
-    lowerer.terminate(Terminator::Jump {
-        target: merge.id(),
-        args: vec![value, supplied],
-    });
+    if !lowerer.is_terminated() {
+        let supplied = lowerer.word_constant(Constant::Nil)?;
+        lowerer.terminate(Terminator::Jump {
+            target: merge.id(),
+            args: vec![value, supplied],
+        });
+    }
 
     lowerer.position(merge);
     lowerer.bind_lexical_value(optional.binding, value_result);
@@ -433,10 +435,12 @@ fn bind_keyword_default(
         Some(node) => lowerer.node(node)?,
         None => lowerer.word_constant(Constant::Nil)?,
     };
-    lowerer.terminate(Terminator::Jump {
-        target: merge.id(),
-        args: vec![value],
-    });
+    if !lowerer.is_terminated() {
+        lowerer.terminate(Terminator::Jump {
+            target: merge.id(),
+            args: vec![value],
+        });
+    }
     lowerer.position(merge);
     Ok(result_value)
 }

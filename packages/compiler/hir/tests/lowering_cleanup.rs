@@ -13,6 +13,160 @@ use ncl_ir::{Constant, HandlerKind, OpKind, Terminator as MirTerminator, ValueId
 
 type TestResult<T> = Result<T, Box<dyn Error>>;
 
+#[test]
+fn verifier_rejects_missing_and_duplicate_exit_cleanups() -> TestResult<()> {
+    for duplicated in [false, true] {
+        let (form_id, mut builder, mut symbols) = context(40, "cleanup stack")?;
+        let scope = builder.root_scope();
+        let name = intern_symbol(
+            form_id,
+            &mut builder,
+            &mut symbols,
+            "COMMON-LISP-USER",
+            "DONE",
+        )?;
+        let cleanup = CleanupId::try_from_index(form_id, 0)?;
+        let target = NodeId::try_from_index(form_id, builder.nodes_mut().len() + 2)?;
+        let cleanups = if duplicated {
+            vec![cleanup, cleanup]
+        } else {
+            vec![]
+        };
+        let exit = builder.alloc_node(
+            scope,
+            NodeKind::NonLocalExit {
+                target: ExitTarget::Block(target),
+                values: vec![],
+                cleanups,
+            },
+        )?;
+        let protected = builder.alloc_node(
+            scope,
+            NodeKind::UnwindProtect {
+                cleanup,
+                protected: exit,
+                cleanup_forms: vec![],
+            },
+        )?;
+        let block = builder.alloc_node(
+            scope,
+            NodeKind::Block {
+                name,
+                body: vec![protected],
+            },
+        )?;
+        assert_eq!(block, target);
+        builder.add_root(block)?;
+        let form = builder.finish()?;
+        assert!(
+            matches!(form.verify(&symbols), Err(ncl_hir::VerifyError::CleanupStackMismatch { node }) if node == exit),
+            "duplicated={duplicated}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn verifier_rejects_plain_return_from_crossing_cleanup() -> TestResult<()> {
+    let (form_id, mut builder, mut symbols) = context(41, "plain return across cleanup")?;
+    let scope = builder.root_scope();
+    let name = intern_symbol(
+        form_id,
+        &mut builder,
+        &mut symbols,
+        "COMMON-LISP-USER",
+        "DONE",
+    )?;
+    let cleanup = CleanupId::try_from_index(form_id, 0)?;
+    let target = NodeId::try_from_index(form_id, builder.nodes_mut().len() + 2)?;
+    let exit = builder.alloc_node(
+        scope,
+        NodeKind::ReturnFrom {
+            target,
+            value: None,
+        },
+    )?;
+    let protected = builder.alloc_node(
+        scope,
+        NodeKind::UnwindProtect {
+            cleanup,
+            protected: exit,
+            cleanup_forms: vec![],
+        },
+    )?;
+    let block = builder.alloc_node(
+        scope,
+        NodeKind::Block {
+            name,
+            body: vec![protected],
+        },
+    )?;
+    assert_eq!(block, target);
+    builder.add_root(block)?;
+    let form = builder.finish()?;
+    assert!(
+        matches!(form.verify(&symbols), Err(ncl_hir::VerifyError::CleanupStackMismatch { node }) if node == exit)
+    );
+    Ok(())
+}
+
+#[test]
+fn verifier_rejects_plain_go_crossing_cleanup() -> TestResult<()> {
+    let (form_id, mut builder, mut symbols) = context(42, "go across cleanup")?;
+    let scope = builder.root_scope();
+    let name = intern_symbol(
+        form_id,
+        &mut builder,
+        &mut symbols,
+        "COMMON-LISP-USER",
+        "DONE",
+    )?;
+    let tagbody = builder.alloc_node(
+        scope,
+        NodeKind::Tagbody {
+            tags: vec![],
+            forms: vec![],
+        },
+    )?;
+    builder.control_flow_mut().begin_function(tagbody)?;
+    let entry = builder.control_flow_mut().create_block(tagbody)?;
+    let target = builder.control_flow_mut().create_block(tagbody)?;
+    let exit = builder.alloc_node(scope, NodeKind::Go { target })?;
+    let cleanup = CleanupId::try_from_index(form_id, 0)?;
+    let region = builder.alloc_node(
+        scope,
+        NodeKind::UnwindProtect {
+            cleanup,
+            protected: exit,
+            cleanup_forms: vec![],
+        },
+    )?;
+    let node = builder
+        .nodes_mut()
+        .get_mut(tagbody)
+        .ok_or("missing tagbody")?;
+    let NodeKind::Tagbody { tags, forms } = &mut node.kind else {
+        return Err("invalid tagbody".into());
+    };
+    tags.push(ncl_hir::TagbodyTag {
+        name,
+        block: target,
+    });
+    forms.push(region);
+    builder
+        .control_flow_mut()
+        .set_terminator(entry, ncl_hir::Terminator::Return { values: vec![] })?;
+    builder
+        .control_flow_mut()
+        .set_terminator(target, ncl_hir::Terminator::Return { values: vec![] })?;
+    builder.add_root(tagbody)?;
+    let form = builder.finish()?;
+    assert!(
+        matches!(form.verify(&symbols), Err(ncl_hir::VerifyError::CleanupStackMismatch { node }) if node == exit)
+    );
+    Ok(())
+}
+
 fn context(form_index: u32, source: &str) -> TestResult<(FormId, HirFormBuilder, SymbolTable)> {
     let compilation_unit = CompilationUnitId::new(0);
     let form = FormId::new(compilation_unit, form_index);

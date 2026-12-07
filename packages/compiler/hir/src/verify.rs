@@ -133,6 +133,11 @@ pub enum VerifyError {
         /// The cleanup that is not active at the exit.
         cleanup: CleanupId,
     },
+    /// The exit's cleanup sequence does not match the regions it crosses.
+    CleanupStackMismatch {
+        /// The exit node.
+        node: NodeId,
+    },
     /// A lexical assignment is absent from its binding's write set.
     MissingBindingWrite {
         /// The binding being assigned.

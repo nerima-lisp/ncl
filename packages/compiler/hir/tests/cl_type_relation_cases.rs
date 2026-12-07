@@ -128,6 +128,28 @@ fn float_member_signed_zero_has_distinct_identity() -> Result<(), Box<dyn Error>
 }
 
 #[test]
+fn single_float_member_cannot_prove_long_float_disjointness() -> Result<(), Box<dyn Error>> {
+    let mut arena = TypeArena::new(form(315))?;
+    let value = arena.member(vec![MemberValue::SingleFloat(1.0_f32.to_bits())])?;
+    let long = arena.named(BuiltinType::LongFloat)?;
+    let not_long = arena.complement(long)?;
+    assert_eq!(arena.subtype(value, long)?, SubtypeRelation::Unknown);
+    assert_eq!(arena.subtype(value, not_long)?, SubtypeRelation::Unknown);
+    Ok(())
+}
+
+#[test]
+fn double_float_member_cannot_prove_short_float_disjointness() -> Result<(), Box<dyn Error>> {
+    let mut arena = TypeArena::new(form(316))?;
+    let value = arena.member(vec![MemberValue::DoubleFloat(1.0_f64.to_bits())])?;
+    let short = arena.named(BuiltinType::ShortFloat)?;
+    let not_short = arena.complement(short)?;
+    assert_eq!(arena.subtype(value, short)?, SubtypeRelation::Unknown);
+    assert_eq!(arena.subtype(value, not_short)?, SubtypeRelation::Unknown);
+    Ok(())
+}
+
+#[test]
 fn float_member_types_compare_eql_values_and_keep_formats_distinct() -> Result<(), Box<dyn Error>> {
     let mut arena = TypeArena::new(form(300))?;
     let positive_zero = arena.member(vec![MemberValue::SingleFloat(0.0_f32.to_bits())])?;

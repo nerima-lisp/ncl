@@ -158,8 +158,11 @@ fn member_value_to_named(value: MemberValue, name: BuiltinType) -> SubtypeRelati
         {
             SubtypeRelation::Unknown
         }
-        MemberValue::SingleFloat(_) if name == BuiltinType::ShortFloat => SubtypeRelation::Unknown,
-        MemberValue::DoubleFloat(_) if name == BuiltinType::LongFloat => SubtypeRelation::Unknown,
+        MemberValue::SingleFloat(_) | MemberValue::DoubleFloat(_)
+            if matches!(name, BuiltinType::ShortFloat | BuiltinType::LongFloat) =>
+        {
+            SubtypeRelation::Unknown
+        }
         MemberValue::OpaqueObject { .. } => SubtypeRelation::Unknown,
         MemberValue::Nil
         | MemberValue::True

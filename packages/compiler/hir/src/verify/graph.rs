@@ -25,11 +25,21 @@ struct Edge {
     kind: EdgeKind,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Context {
-    cleanups: Vec<CleanupId>,
+    cleanups: Vec<Vec<CleanupId>>,
     tagbodies: HashSet<NodeId>,
     nonlocal_tagbodies: HashSet<NodeId>,
+}
+
+impl Default for Context {
+    fn default() -> Self {
+        Self {
+            cleanups: vec![Vec::new()],
+            tagbodies: HashSet::new(),
+            nonlocal_tagbodies: HashSet::new(),
+        }
+    }
 }
 
 struct CfgExit {
@@ -343,7 +353,9 @@ impl Verifier<'_> {
                 match kind {
                     EdgeKind::Preserve => {}
                     EdgeKind::Protected(cleanup) => {
-                        outgoing.cleanups.push(*cleanup);
+                        for stack in &mut outgoing.cleanups {
+                            stack.push(*cleanup);
+                        }
                     }
                     EdgeKind::FunctionBody => {
                         // A closure exit can use the cleanup while running inside its dynamic extent.
@@ -421,7 +433,11 @@ impl Verifier<'_> {
         target_contexts: &HashMap<NodeId, Context>,
     ) -> Result<(), VerifyError> {
         for cleanup in cleanups {
-            if !context.cleanups.contains(cleanup) {
+            if context
+                .cleanups
+                .iter()
+                .any(|stack| !stack.contains(cleanup))
+            {
                 return Err(VerifyError::CleanupNotEnclosingExit {
                     node,
                     cleanup: *cleanup,
@@ -433,25 +449,27 @@ impl Verifier<'_> {
             ExitTarget::Tag(block) => self.tag_blocks.get(&block).copied(),
             ExitTarget::Dynamic(_) | ExitTarget::Function(_) => None,
         };
-        let target_depth =
-            target_node
-                .and_then(|id| target_contexts.get(&id))
-                .map_or(0, |target| {
-                    context
+        let target_context = target_node.and_then(|id| target_contexts.get(&id));
+        let matches_target = |stack: &[CleanupId], target: &[CleanupId]| {
+            stack.starts_with(target)
+                && stack
+                    .iter()
+                    .skip(target.len())
+                    .rev()
+                    .copied()
+                    .eq(cleanups.iter().copied())
+        };
+        if context.cleanups.iter().any(|stack| {
+            target_context.map_or_else(
+                || !matches_target(stack, &[]),
+                |target| {
+                    !target
                         .cleanups
                         .iter()
-                        .zip(&target.cleanups)
-                        .take_while(|(left, right)| left == right)
-                        .count()
-                });
-        if !context
-            .cleanups
-            .iter()
-            .skip(target_depth)
-            .rev()
-            .copied()
-            .eq(cleanups.iter().copied())
-        {
+                        .any(|prefix| matches_target(stack, prefix))
+                },
+            )
+        }) {
             return Err(VerifyError::CleanupStackMismatch { node });
         }
         if let ExitTarget::Tag(block) = target {
@@ -470,13 +488,11 @@ impl Verifier<'_> {
 
 fn merge_context(target: &mut Option<Context>, incoming: Context) {
     if let Some(target) = target {
-        let common = target
-            .cleanups
-            .iter()
-            .zip(&incoming.cleanups)
-            .take_while(|(left, right)| left == right)
-            .count();
-        target.cleanups.truncate(common);
+        for stack in incoming.cleanups {
+            if !target.cleanups.contains(&stack) {
+                target.cleanups.push(stack);
+            }
+        }
         target
             .tagbodies
             .retain(|id| incoming.tagbodies.contains(id));

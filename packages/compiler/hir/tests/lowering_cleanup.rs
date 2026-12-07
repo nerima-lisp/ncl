@@ -7,11 +7,71 @@ use std::error::Error;
 
 use ncl_hir::{
     CallTarget, CleanupId, CompilationUnitId, ExitTarget, FormId, HirFormBuilder, Literal, NodeId,
-    NodeKind, NumberLiteral, SourceFiles, SourceOrigins, SymbolId, SymbolTable,
+    NodeKind, NumberLiteral, SourceFiles, SourceOrigins, SymbolId, SymbolTable, VariableTarget,
 };
 use ncl_ir::{Constant, HandlerKind, OpKind, Terminator as MirTerminator, ValueId};
 
 type TestResult<T> = Result<T, Box<dyn Error>>;
+
+#[test]
+fn verifier_rejects_shared_exit_with_mismatched_cleanup_contexts() -> TestResult<()> {
+    let (form_id, mut builder, mut symbols) = context(43, "shared exit cleanup")?;
+    let scope = builder.root_scope();
+    let name = intern_symbol(
+        form_id,
+        &mut builder,
+        &mut symbols,
+        "COMMON-LISP-USER",
+        "DONE",
+    )?;
+    let cleanup = CleanupId::try_from_index(form_id, 0)?;
+    let target = NodeId::try_from_index(form_id, builder.nodes_mut().len() + 4)?;
+    let condition = intern_symbol(form_id, &mut builder, &mut symbols, "COMMON-LISP-USER", "C")?;
+    let test = builder.alloc_node(
+        scope,
+        NodeKind::VariableReference {
+            target: VariableTarget::Global(condition),
+        },
+    )?;
+    let exit = builder.alloc_node(
+        scope,
+        NodeKind::NonLocalExit {
+            target: ExitTarget::Block(target),
+            values: vec![],
+            cleanups: vec![],
+        },
+    )?;
+    let protected = builder.alloc_node(
+        scope,
+        NodeKind::UnwindProtect {
+            cleanup,
+            protected: exit,
+            cleanup_forms: vec![],
+        },
+    )?;
+    let branch = builder.alloc_node(
+        scope,
+        NodeKind::If {
+            test,
+            then_branch: exit,
+            else_branch: Some(protected),
+        },
+    )?;
+    let block = builder.alloc_node(
+        scope,
+        NodeKind::Block {
+            name,
+            body: vec![branch],
+        },
+    )?;
+    assert_eq!(block, target);
+    builder.add_root(block)?;
+    let form = builder.finish()?;
+    assert!(
+        matches!(form.verify(&symbols), Err(ncl_hir::VerifyError::CleanupStackMismatch { node }) if node == exit)
+    );
+    Ok(())
+}
 
 #[test]
 fn verifier_rejects_missing_exit_cleanup() -> TestResult<()> {

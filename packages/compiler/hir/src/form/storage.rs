@@ -287,7 +287,6 @@ impl HirForm {
                         .filter_map(|parameter| parameter.default),
                 )
             {
-                roots.push(default);
                 function_default_edges.push((owner, default));
             }
         }

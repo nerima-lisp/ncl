@@ -1,6 +1,28 @@
 use super::*;
 use ncl_hir::{HirForm, NodeId, Terminator};
 
+#[test]
+fn lambda_default_nonlocal_go_inherits_enclosing_cleanup_context() -> TestResult<()> {
+    let (id, mut builder, _) = context(219);
+    let out = user_symbol("OUT");
+    let mut lambda_list = LambdaList::new();
+    lambda_list.optional.push(OptionalParam {
+        name: ParamName::Symbol(user_symbol("X")),
+        default: Some(Expr::Go { tag: out.clone() }),
+        supplied_p: None,
+    });
+    let lambda = LambdaExpr { lambda_list, declarations: vec![], docstring: None, body: vec![nil()] };
+    let protected = Expr::Call { operator: Operator::Lambda(Box::new(lambda)), arguments: vec![] };
+    let expr = Expr::Tagbody(vec![
+        TagbodyItem::Form(Expr::UnwindProtect { protected: Box::new(protected), cleanup: vec![nil()] }),
+        TagbodyItem::Tag(out),
+    ]);
+    let form = build(&mut builder, id, &expr, "lambda default nonlocal go")?;
+    assert!(form.nodes().iter().any(|(_, node)| matches!(&node.kind, NodeKind::NonLocalExit { cleanups, .. } if cleanups.len() == 1)));
+    form.verify(builder.symbols())?;
+    Ok(())
+}
+
 fn tagbody_entry_terminator(form: &HirForm, tagbody: NodeId) -> TestResult<&Terminator> {
     let function = form
         .control_flow()

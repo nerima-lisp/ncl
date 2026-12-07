@@ -283,9 +283,6 @@ fn expand_method_form<'ctx>(
             && symbol_name_string(scope.context(), operator).is_ok_and(|name| name == "MAKE-METHOD")
     });
     if is_make_method {
-        if fields.len() != 2 {
-            return Err(ObjectError::TypeError);
-        }
         return expand_make_method_form(scope, runtime, method);
     }
     let function = *fields.as_slice().get(2).ok_or(ObjectError::TypeError)?;

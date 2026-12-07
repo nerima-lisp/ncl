@@ -45,6 +45,16 @@ fn array_relation_respects_unbounded_elements_and_axis_shapes() -> Result<(), Bo
         dimensions: ArrayDimensions::Axes(vec![None]),
         simple: false,
     })?;
+    let simple_axis = arena.array(ArrayType {
+        element_type: Some(integer),
+        dimensions: ArrayDimensions::Axes(vec![Some(4)]),
+        simple: true,
+    })?;
+    let different_axis = arena.array(ArrayType {
+        element_type: Some(integer),
+        dimensions: ArrayDimensions::Axes(vec![Some(5)]),
+        simple: false,
+    })?;
 
     // CLHS array type specifiers constrain element type, rank, and dimensions.
     // CLHS HyperSpec Body/t_array
@@ -78,6 +88,38 @@ fn array_relation_respects_unbounded_elements_and_axis_shapes() -> Result<(), Bo
     );
     assert_eq!(
         arena.subtype(axes_two, unconstrained_axis)?,
+        SubtypeRelation::No
+    );
+    assert_eq!(
+        arena.subtype(untyped_rank_one, typed_rank_one)?,
+        SubtypeRelation::No
+    );
+    assert_eq!(
+        arena.subtype(any_dimensions, typed_rank_one)?,
+        SubtypeRelation::No
+    );
+    assert_eq!(
+        arena.subtype(typed_rank_one, unconstrained_axis)?,
+        SubtypeRelation::Yes
+    );
+    assert_eq!(
+        arena.subtype(constrained_axis, unconstrained_axis)?,
+        SubtypeRelation::Yes
+    );
+    assert_eq!(
+        arena.subtype(unconstrained_axis, constrained_axis)?,
+        SubtypeRelation::No
+    );
+    assert_eq!(
+        arena.subtype(constrained_axis, different_axis)?,
+        SubtypeRelation::No
+    );
+    assert_eq!(
+        arena.subtype(simple_axis, constrained_axis)?,
+        SubtypeRelation::Yes
+    );
+    assert_eq!(
+        arena.subtype(constrained_axis, simple_axis)?,
         SubtypeRelation::No
     );
     Ok(())

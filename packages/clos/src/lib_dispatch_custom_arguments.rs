@@ -239,7 +239,7 @@ pub fn method_combination_argument_lambda_list<'ctx>(
     let mut index = 0;
     while let Some(&field) = fields.as_slice().get(index) {
         let word = scope.get(field).as_word();
-        if append_whole_or_rest_clause(scope, &fields, &mut index, &mut argument_list)? {
+        if append_whole_or_rest_clause(scope, &fields, field, &mut index, &mut argument_list)? {
             continue;
         }
         if append_aux_or_allow_clause(scope, field, &mut index, &mut argument_list) {
@@ -317,13 +317,10 @@ pub fn method_combination_argument_lambda_list<'ctx>(
 fn append_whole_or_rest_clause<'ctx>(
     scope: &mut Scope<'ctx>,
     fields: &ncl_object::HandleVec<'ctx>,
+    field: ncl_object::Handle<'ctx>,
     index: &mut usize,
     arguments: &mut MethodCombinationArgumentList<'ctx>,
 ) -> Result<bool, ObjectError> {
-    let field = *fields
-        .as_slice()
-        .get(*index)
-        .ok_or(ObjectError::TypeError)?;
     let word = scope.get(field).as_word();
     if word == scope.get(arguments.whole_name).as_word() {
         if *index != 0 {

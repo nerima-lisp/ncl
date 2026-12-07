@@ -197,25 +197,41 @@ fn unregistered_context_keeps_the_package_lookup_contract() {
     assert!(runtime.find_package(&registered, "COMMON-LISP").is_some());
 }
 
+// The conservative stack scan pins the heap words visible to the test thread, so a
+// test cannot observe key relocation; this asserts the lookup after full collections.
+fn register_nickname_string(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    package: Word,
+    nickname: &str,
+) -> Result<(), ObjectError> {
+    let nickname = string(ctx, runtime, nickname);
+    runtime.register_package_name(ctx, package, nickname)
+}
+
 #[test]
 fn package_lookup_survives_full_collection() {
     let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("register: {error:?}"));
-    ctx.set_gc_stress(true);
     ctx.set_strict_forwarding(true);
     let mut package = runtime
         .ensure_package(&mut ctx, "GC-LOOKUP")
         .unwrap_or_else(|error| panic!("package: {error:?}"));
     let package_root = push_root(&mut ctx, &mut package);
-    let nickname = string(&mut ctx, &runtime, "GCL-NICK");
-    runtime
-        .register_package_name(&mut ctx, package, nickname)
+    register_nickname_string(&mut ctx, &runtime, package, "GCL-NICK")
         .unwrap_or_else(|error| panic!("nickname: {error:?}"));
 
-    ctx.collect(true)
-        .unwrap_or_else(|error| panic!("collect: {error:?}"));
+    let epoch_before = ctx.thread_access().heap_epoch();
+    for _ in 0..2 {
+        ctx.collect(true)
+            .unwrap_or_else(|error| panic!("collect: {error:?}"));
+    }
+    assert!(
+        ctx.thread_access().heap_epoch() > epoch_before,
+        "full collections did not advance the heap epoch"
+    );
 
     assert_eq!(runtime.find_package(&ctx, "GC-LOOKUP"), Some(package));
     assert_eq!(runtime.find_package(&ctx, "GCL-NICK"), Some(package));

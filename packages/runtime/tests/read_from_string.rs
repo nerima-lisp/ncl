@@ -97,7 +97,7 @@ fn read_from_string_uses_live_read_base_and_exact_keyword_names() {
 }
 
 #[test]
-fn read_from_string_keeps_eof_value_and_readtable_live_during_gc() {
+fn read_from_string_keeps_values_live_during_gc() {
     let mut runtime =
         Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
     runtime.set_gc_stress(true);
@@ -109,6 +109,14 @@ fn read_from_string_keeps_eof_value_and_readtable_live_during_gc() {
             "(let ((value (list 42)) (table (copy-readtable)))\n                 (let ((*readtable* table))\n                   (multiple-value-list (read-from-string \"\" nil value))))",
         ),
         "((42) 0)"
+    );
+
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(let ((index 4611686018427387904)) (handler-case (read-from-string \"12\" nil nil :start index) (type-error (condition) (= (type-error-datum condition) index))))",
+        ),
+        "T"
     );
 
     runtime.set_gc_stress(false);

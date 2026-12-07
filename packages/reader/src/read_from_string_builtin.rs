@@ -83,10 +83,7 @@ fn read_from_string_builtin(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let arguments = (0..args.len())
-        .map(|index| args.get(index).ok_or(ObjectError::Layout))
-        .collect::<Result<Vec<_>, _>>()?;
-    with_heap_rooted_slice(ctx, &arguments, |ctx, arguments| {
+    with_heap_rooted_slice(ctx, args.as_slice(), |ctx, arguments| {
         read_from_string_rooted(ctx, runtime, arguments, values)
     })
 }
@@ -273,9 +270,9 @@ fn pending_index_type_error(
     length: usize,
 ) -> Result<(), ObjectError> {
     let length = i64::try_from(length).map_err(|_| ObjectError::Layout)?;
-    with_heap_rooted_slice(ctx, &[datum, Word::fixnum(length)], |ctx, arguments| {
-        let datum = arguments.first().ok_or(ObjectError::Layout)?.get();
-        let upper_bound = arguments.get(1).ok_or(ObjectError::Layout)?.get();
+    let mut datum = datum;
+    with_root(ctx, &mut datum, |ctx, datum| {
+        let upper_bound = Word::fixnum(length);
         let mut common_lisp = runtime
             .find_package(ctx, "COMMON-LISP")
             .ok_or(ObjectError::PackageConflict)?;
@@ -291,7 +288,7 @@ fn pending_index_type_error(
                         with_root(ctx, &mut expected, |ctx, expected| {
                             ctx.set_pending_lisp_error(LispError::Condition(
                                 ConditionErrorData::TypeError {
-                                    datum,
+                                    datum: datum.get(),
                                     expected_type: expected.get(),
                                 },
                             ));
@@ -440,7 +437,5 @@ const fn signal_reader_error(
 }
 
 fn identity_arguments(args: &BuiltinArgs<'_>) -> Result<Vec<Word>, ObjectError> {
-    (0..args.len())
-        .map(|index| args.get(index).ok_or(ObjectError::Layout))
-        .collect()
+    Ok(args.as_slice().to_vec())
 }

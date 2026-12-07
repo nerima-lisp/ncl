@@ -23,6 +23,10 @@ impl FunctionLowerer<'_> {
         let captures = definitions
             .iter()
             .map(|definition| {
+                let signature = self
+                    .form
+                    .lambda_signature_for_local_function(definition.binding)
+                    .map_or_else(|| required_signature(&definition.parameters), Clone::clone);
                 (
                     definition.binding,
                     definition,
@@ -30,12 +34,14 @@ impl FunctionLowerer<'_> {
                         self.verified,
                         definition.definition_scope,
                         definition.body_scope,
+                        &signature,
                     ),
+                    signature,
                 )
             })
             .collect::<Vec<_>>();
         if kind == LocalFunctionKind::Labels {
-            for (binding, _, _) in &captures {
+            for (binding, _, _, _) in &captures {
                 let nil = self.word_constant(Constant::Nil)?;
                 let cell = self.push_one(OpKind::MakeValueCell { value: nil }, Ty::Word);
                 let _ = self.local_functions.insert(*binding, cell);
@@ -44,11 +50,7 @@ impl FunctionLowerer<'_> {
         }
 
         let mut installed = Vec::with_capacity(definitions.len());
-        for (binding, definition, captures) in captures {
-            let signature = self
-                .form
-                .lambda_signature_for_local_function(binding)
-                .map_or_else(|| required_signature(&definition.parameters), Clone::clone);
+        for (binding, definition, captures, signature) in captures {
             let function = self.lower_local_function(node, definition, &signature, &captures)?;
             if kind == LocalFunctionKind::Labels {
                 let cell = self

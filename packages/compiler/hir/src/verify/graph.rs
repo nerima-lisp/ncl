@@ -29,6 +29,12 @@ struct Edge {
     kind: EdgeKind,
 }
 
+pub(crate) fn evaluation_children(id: NodeId, node: &crate::node::Node) -> Vec<NodeId> {
+    let mut edges = Vec::new();
+    Verifier::node_edges(id, node, &mut edges);
+    edges.into_iter().map(|edge| edge.target).collect()
+}
+
 struct CfgExit {
     owner: NodeId,
     source: Option<NodeId>,

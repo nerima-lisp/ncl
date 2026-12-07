@@ -7,7 +7,10 @@ use crate::ids::{BindingId, NodeId};
 use super::{FunctionLowerer, LowerError};
 #[path = "lambda/arity.rs"]
 mod arity;
+#[path = "lambda/defaults.rs"]
+mod defaults;
 pub(super) use arity::{LambdaArity, lambda_arity};
+use defaults::default_subtrees;
 
 pub(super) fn required_signature(parameters: &[BindingId]) -> LambdaSignature {
     LambdaSignature {
@@ -33,7 +36,7 @@ impl FunctionLowerer<'_> {
             .lambda_signature_for_lambda(node)
             .map_or_else(|| required_signature(parameters), Clone::clone);
         let definition_scope = self.verified.node(node).scope;
-        let captures = capture_bindings(self.verified, definition_scope, body_scope);
+        let captures = capture_bindings(self.verified, definition_scope, body_scope, &signature);
         let arity = lambda_arity(node, &signature, captures.len())?;
         let id = self.pool.allocate()?;
         let params = lambda_params(&signature, &arity);
@@ -70,7 +73,9 @@ pub(super) fn capture_bindings(
     verified: Verified<'_>,
     definition_scope: ScopeId,
     body_scope: ScopeId,
+    signature: &LambdaSignature,
 ) -> Vec<CaptureBinding> {
+    let default_nodes = default_subtrees(verified, signature);
     let mut captures = Vec::new();
     for binding in verified.form().bindings().iter() {
         let outer = scope_is_ancestor(verified, binding.scope(), definition_scope);
@@ -80,7 +85,9 @@ pub(super) fn capture_bindings(
         let mut used = false;
         for node_id in binding.reads().iter().chain(binding.writes()) {
             let node = verified.node(*node_id);
-            if scope_is_ancestor(verified, body_scope, node.scope) {
+            if scope_is_ancestor(verified, body_scope, node.scope)
+                || default_nodes.contains(node_id)
+            {
                 used = true;
                 break;
             }

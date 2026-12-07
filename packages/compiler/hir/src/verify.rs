@@ -21,6 +21,7 @@ mod control;
 mod facts;
 #[path = "verify/graph.rs"]
 mod graph;
+pub(crate) use graph::evaluation_children;
 #[path = "verify/references.rs"]
 mod references;
 #[path = "verify/structure.rs"]

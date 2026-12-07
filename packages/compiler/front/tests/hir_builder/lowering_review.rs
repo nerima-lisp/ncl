@@ -3,6 +3,82 @@ use ncl_object::Word;
 use super::common::{TestResult, context, expand_build};
 
 #[test]
+fn optional_default_captures_outer_variable() -> TestResult<()> {
+    default_captures_outer_variable("&OPTIONAL")
+}
+
+#[test]
+fn key_default_captures_outer_variable() -> TestResult<()> {
+    default_captures_outer_variable("&KEY")
+}
+
+#[test]
+fn aux_default_captures_outer_variable() -> TestResult<()> {
+    default_captures_outer_variable("&AUX")
+}
+
+#[test]
+fn local_function_default_captures_outer_variable() -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(232);
+    let y = fixture.user("Y");
+    let x = fixture.user("X");
+    let f = fixture.user("F");
+    let optional = fixture.cl("&OPTIONAL");
+    let parameter = fixture.list(&[x, y]);
+    let parameters = fixture.list(&[optional, parameter]);
+    let definition = fixture.list(&[f, parameters, x]);
+    let definitions = fixture.list(&[definition]);
+    let function = fixture.form("FUNCTION", &[f]);
+    let local = fixture.form("FLET", &[definitions, function]);
+    let binding = fixture.list(&[y, Word::fixnum(1)]);
+    let bindings = fixture.list(&[binding]);
+    let input = fixture.form("LET", &[bindings, local]);
+    let (_, form) = expand_build(
+        &mut builder,
+        &mut fixture,
+        id,
+        input,
+        "local function default",
+    )?;
+    let lowered = ncl_hir::lower::lower(&form.verify(builder.symbols())?)?;
+    for function in &lowered.nested {
+        ncl_ir::verify(function).map_err(|errors| format!("invalid nested MIR: {errors:?}"))?;
+    }
+    assert!(lowered.entry.blocks.iter().flat_map(|block| &block.ops).any(|op|
+        matches!(&op.kind, ncl_ir::OpKind::MakeClosure { captures, .. } if captures.len() == 1)));
+    Ok(())
+}
+
+fn default_captures_outer_variable(marker: &str) -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(231);
+    let y = fixture.user("Y");
+    let x = fixture.user("X");
+    let optional = fixture.cl(marker);
+    let parameter = fixture.list(&[x, y]);
+    let parameters = fixture.list(&[optional, parameter]);
+    let lambda = fixture.form("LAMBDA", &[parameters, x]);
+    let function = fixture.form("FUNCTION", &[lambda]);
+    let binding = fixture.list(&[y, Word::fixnum(1)]);
+    let bindings = fixture.list(&[binding]);
+    let input = fixture.form("LET", &[bindings, function]);
+    let (_, form) = expand_build(
+        &mut builder,
+        &mut fixture,
+        id,
+        input,
+        "default captures outer variable",
+    )?;
+    let lowered = ncl_hir::lower::lower(&form.verify(builder.symbols())?)?;
+    ncl_ir::verify(&lowered.entry).map_err(|errors| format!("invalid MIR: {errors:?}"))?;
+    for function in &lowered.nested {
+        ncl_ir::verify(function).map_err(|errors| format!("invalid nested MIR: {errors:?}"))?;
+    }
+    assert!(lowered.entry.blocks.iter().flat_map(|block| &block.ops).any(|op|
+        matches!(&op.kind, ncl_ir::OpKind::MakeClosure { captures, .. } if captures.len() == 1)));
+    Ok(())
+}
+
+#[test]
 fn cleanup_catch_has_unique_handler_regions() -> TestResult<()> {
     cleanup_handler_regions("catch", false)
 }

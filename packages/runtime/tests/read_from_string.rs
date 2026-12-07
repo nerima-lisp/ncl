@@ -337,3 +337,16 @@ fn read_from_string_rejects_bignum_indices() {
         assert_eq!(eval_printed(&mut runtime, &source), ":TYPE", "{source}");
     }
 }
+
+#[test]
+fn read_from_string_uses_long_float_default() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(let ((*read-default-float-format* (quote long-float))) (typep (read-from-string \"1.0\") (quote double-float)))",
+        ),
+        "T"
+    );
+}

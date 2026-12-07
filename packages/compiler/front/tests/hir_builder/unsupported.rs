@@ -118,7 +118,7 @@ fn nested_unknown_go_errors_propagate_through_enclosing_forms() -> TestResult<()
         (
             "cleanup",
             Expr::UnwindProtect {
-                protected: Box::new(nil.clone()),
+                protected: Box::new(nil),
                 cleanup: vec![invalid.clone()],
             },
         ),
@@ -147,10 +147,21 @@ fn nested_unknown_go_errors_propagate_through_enclosing_forms() -> TestResult<()
         (
             "call",
             Expr::Call {
-                operator: Operator::Name(name.clone()),
-                arguments: vec![invalid.clone()],
+                operator: Operator::Name(name),
+                arguments: vec![invalid],
             },
         ),
+    ];
+    assert_unknown_tag_errors(cases)
+}
+
+#[test]
+fn nested_unknown_go_errors_propagate_through_value_forms() -> TestResult<()> {
+    let invalid = Expr::Go {
+        tag: SymbolRef::interned("COMMON-LISP-USER", "MISSING"),
+    };
+    let nil = Expr::Constant(Literal::Nil);
+    let cases = [
         (
             "if-then",
             Expr::If {
@@ -177,7 +188,7 @@ fn nested_unknown_go_errors_propagate_through_enclosing_forms() -> TestResult<()
         (
             "mv-prog1",
             Expr::MultipleValueProg1 {
-                first: Box::new(nil.clone()),
+                first: Box::new(nil),
                 forms: vec![invalid.clone()],
             },
         ),
@@ -210,6 +221,12 @@ fn nested_unknown_go_errors_propagate_through_enclosing_forms() -> TestResult<()
             },
         ),
     ];
+    assert_unknown_tag_errors(cases)
+}
+
+fn assert_unknown_tag_errors(
+    cases: impl IntoIterator<Item = (&'static str, Expr)>,
+) -> TestResult<()> {
     for (label, expr) in cases {
         let id = FormId::new(CompilationUnitId::new(210), 0);
         let mut builder = HirBuilder::new(id.compilation_unit());
@@ -297,7 +314,7 @@ fn invalid_symbol_identity_is_rejected_in_binding_and_control_positions() -> Tes
             "type",
             Expr::The {
                 type_specifier: TypeSpecifier::new(Literal::Symbol(invalid.clone())),
-                value: Box::new(nil.clone()),
+                value: Box::new(nil),
             },
         ),
         (
@@ -315,6 +332,12 @@ fn invalid_symbol_identity_is_rejected_in_binding_and_control_positions() -> Tes
             },
         ),
     ];
+    assert_invalid_symbol_errors(cases)
+}
+
+fn assert_invalid_symbol_errors(
+    cases: impl IntoIterator<Item = (&'static str, Expr)>,
+) -> TestResult<()> {
     for (label, expr) in cases {
         let id = FormId::new(CompilationUnitId::new(211), 0);
         let mut builder = HirBuilder::new(id.compilation_unit());

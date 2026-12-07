@@ -443,7 +443,7 @@ fn issued_cfg_preserves_conditional_edges_and_exit_targets() -> Result<(), Box<d
     assert_eq!(
         form.control_flow()
             .block(entry.id())
-            .map(|block| block.terminator()),
+            .map(ncl_hir::BasicBlock::terminator),
         Some(&Terminator::Conditional {
             condition: value.id(),
             if_true: yes.id(),
@@ -458,7 +458,7 @@ fn issued_cfg_preserves_conditional_edges_and_exit_targets() -> Result<(), Box<d
         assert_eq!(
             form.control_flow()
                 .block(block.id())
-                .map(|block| block.terminator()),
+                .map(ncl_hir::BasicBlock::terminator),
             Some(&Terminator::NonLocalExit {
                 target,
                 values: vec![value.id()],
@@ -469,7 +469,7 @@ fn issued_cfg_preserves_conditional_edges_and_exit_targets() -> Result<(), Box<d
     assert_eq!(
         form.control_flow()
             .block(yes.id())
-            .map(|block| block.terminator()),
+            .map(ncl_hir::BasicBlock::terminator),
         Some(&Terminator::NonLocalExit {
             target: ExitTarget::Function(function.id()),
             values: vec![value.id()],
@@ -479,7 +479,7 @@ fn issued_cfg_preserves_conditional_edges_and_exit_targets() -> Result<(), Box<d
     assert_eq!(
         form.control_flow()
             .block(no.id())
-            .map(|block| block.terminator()),
+            .map(ncl_hir::BasicBlock::terminator),
         Some(&Terminator::Return {
             values: vec![value.id()]
         })

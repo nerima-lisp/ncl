@@ -86,6 +86,15 @@ fn locally_retains_declaration_kinds_and_optimization_qualities() -> TestResult<
     );
     assert_eq!(metadata.policy.space().value(), 1);
     assert_eq!(metadata.policy.debug().value(), 2);
+    assert_declaration_names(metadata, &form, &builder);
+    Ok(())
+}
+
+fn assert_declaration_names(
+    metadata: &ncl_hir::ScopeMetadata,
+    form: &ncl_hir::HirForm,
+    builder: &ncl_compiler_front::hir_builder::HirBuilder,
+) {
     for declaration in &metadata.declarations {
         let (names, expected) = match declaration {
             HirDeclaration::Ftype {
@@ -107,11 +116,10 @@ fn locally_retains_declaration_kinds_and_optimization_qualities() -> TestResult<
             names
                 .first()
                 .and_then(|id| builder.symbols().get(*id))
-                .map(|symbol| symbol.name()),
+                .map(ncl_hir::symbols::HirSymbol::name),
             Some(expected)
         );
     }
-    Ok(())
 }
 
 #[test]

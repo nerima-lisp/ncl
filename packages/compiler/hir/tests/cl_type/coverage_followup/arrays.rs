@@ -58,69 +58,25 @@ fn array_relation_respects_unbounded_elements_and_axis_shapes() -> Result<(), Bo
 
     // CLHS array type specifiers constrain element type, rank, and dimensions.
     // CLHS HyperSpec Body/t_array
-    assert_eq!(
-        arena.subtype(typed_rank_one, untyped_rank_one)?,
-        SubtypeRelation::Yes
-    );
-    assert_eq!(
-        arena.subtype(typed_rank_one, any_dimensions)?,
-        SubtypeRelation::Yes
-    );
-    assert_eq!(
-        arena.subtype(typed_rank_one, typed_rank_one)?,
-        SubtypeRelation::Yes
-    );
-    assert_eq!(
-        arena.subtype(typed_rank_one, number_rank_one)?,
-        SubtypeRelation::Yes
-    );
-    assert_eq!(
-        arena.subtype(typed_rank_one, typed_rank_two)?,
-        SubtypeRelation::No
-    );
-    assert_eq!(
-        arena.subtype(axes_two, typed_rank_one)?,
-        SubtypeRelation::No
-    );
-    assert_eq!(
-        arena.subtype(typed_rank_one, constrained_axis)?,
-        SubtypeRelation::No
-    );
-    assert_eq!(
-        arena.subtype(axes_two, unconstrained_axis)?,
-        SubtypeRelation::No
-    );
-    assert_eq!(
-        arena.subtype(untyped_rank_one, typed_rank_one)?,
-        SubtypeRelation::No
-    );
-    assert_eq!(
-        arena.subtype(any_dimensions, typed_rank_one)?,
-        SubtypeRelation::No
-    );
-    assert_eq!(
-        arena.subtype(typed_rank_one, unconstrained_axis)?,
-        SubtypeRelation::Yes
-    );
-    assert_eq!(
-        arena.subtype(constrained_axis, unconstrained_axis)?,
-        SubtypeRelation::Yes
-    );
-    assert_eq!(
-        arena.subtype(unconstrained_axis, constrained_axis)?,
-        SubtypeRelation::No
-    );
-    assert_eq!(
-        arena.subtype(constrained_axis, different_axis)?,
-        SubtypeRelation::No
-    );
-    assert_eq!(
-        arena.subtype(simple_axis, constrained_axis)?,
-        SubtypeRelation::Yes
-    );
-    assert_eq!(
-        arena.subtype(constrained_axis, simple_axis)?,
-        SubtypeRelation::No
-    );
+    for (sub, sup, expected) in [
+        (typed_rank_one, untyped_rank_one, SubtypeRelation::Yes),
+        (typed_rank_one, any_dimensions, SubtypeRelation::Yes),
+        (typed_rank_one, typed_rank_one, SubtypeRelation::Yes),
+        (typed_rank_one, number_rank_one, SubtypeRelation::Yes),
+        (typed_rank_one, typed_rank_two, SubtypeRelation::No),
+        (axes_two, typed_rank_one, SubtypeRelation::No),
+        (typed_rank_one, constrained_axis, SubtypeRelation::No),
+        (axes_two, unconstrained_axis, SubtypeRelation::No),
+        (untyped_rank_one, typed_rank_one, SubtypeRelation::No),
+        (any_dimensions, typed_rank_one, SubtypeRelation::No),
+        (typed_rank_one, unconstrained_axis, SubtypeRelation::Yes),
+        (constrained_axis, unconstrained_axis, SubtypeRelation::Yes),
+        (unconstrained_axis, constrained_axis, SubtypeRelation::No),
+        (constrained_axis, different_axis, SubtypeRelation::No),
+        (simple_axis, constrained_axis, SubtypeRelation::Yes),
+        (constrained_axis, simple_axis, SubtypeRelation::No),
+    ] {
+        assert_eq!(arena.subtype(sub, sup)?, expected, "{sub:?} <: {sup:?}");
+    }
     Ok(())
 }

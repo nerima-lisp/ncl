@@ -91,3 +91,13 @@ fn initialization_primary_calls_base_for_initargs_and_initforms() {
         .unwrap_or_else(|error| panic!("primary initialization: {error}"));
     assert_eq!(result, Word::TRUE);
 }
+
+#[test]
+fn reinitialize_instance_updates_only_supplied_slots() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime.eval("(defclass ncl-reinit-probe () ((supplied :initarg :supplied) (defaulted :initform 17)))")
+        .unwrap_or_else(|error| panic!("class: {error}"));
+    let result = runtime.eval("(let ((object (make-instance (quote ncl-reinit-probe) :supplied 23))) (reinitialize-instance object :supplied 42) (and (= (slot-value object (quote supplied)) 42) (= (slot-value object (quote defaulted)) 17)))")
+        .unwrap_or_else(|error| panic!("reinitialization: {error}"));
+    assert_eq!(result, Word::TRUE);
+}

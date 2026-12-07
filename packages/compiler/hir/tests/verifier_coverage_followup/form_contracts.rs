@@ -32,6 +32,118 @@ fn value_producers_reject_foreign_and_duplicate_identities() -> Result<(), Box<d
 }
 
 #[test]
+fn verifier_rejects_lambda_metadata_invalidated_by_node_mutation() -> Result<(), Box<dyn Error>> {
+    let form = FormId::new(CompilationUnitId::new(210), 0);
+    let mut builder = form_builder(form)?;
+    let root = builder.root_scope();
+    let lambda = builder.alloc_node(
+        root,
+        NodeKind::Lambda {
+            parameters: Vec::new(),
+            body_scope: root,
+            body: Vec::new(),
+        },
+    )?;
+    builder.set_lambda_signature_for_lambda(lambda, empty_lambda_signature())?;
+    builder
+        .nodes_mut()
+        .get_mut(lambda)
+        .ok_or("missing lambda")?
+        .kind = NodeKind::Literal(Literal::Nil);
+    let hir = builder.finish()?;
+    assert!(
+        matches!(hir.verify(&symbol_table(form, &[])?), Err(VerifyError::InvalidNode(id)) if id == lambda)
+    );
+    Ok(())
+}
+
+#[test]
+fn verifier_rejects_default_moved_out_of_its_initializer_scope() -> Result<(), Box<dyn Error>> {
+    let form = FormId::new(CompilationUnitId::new(211), 0);
+    let mut builder = form_builder(form)?;
+    let root = builder.root_scope();
+    let child = builder.bindings_mut().push_scope(root)?;
+    let name = SymbolId::try_from_index(form.compilation_unit(), 0)?;
+    builder.register_symbol(name)?;
+    let binding = builder.bindings_mut().bind_variable(child, name)?;
+    let default = builder.alloc_node(root, NodeKind::Literal(Literal::True))?;
+    let lambda = builder.alloc_node(
+        root,
+        NodeKind::Lambda {
+            parameters: vec![binding],
+            body_scope: child,
+            body: Vec::new(),
+        },
+    )?;
+    builder.set_lambda_signature_for_lambda(
+        lambda,
+        LambdaSignature {
+            optional: vec![LambdaOptional {
+                binding,
+                default: Some(default),
+                initializer_scope: root,
+                supplied_p: None,
+            }],
+            ..empty_lambda_signature()
+        },
+    )?;
+    builder
+        .nodes_mut()
+        .get_mut(default)
+        .ok_or("missing default")?
+        .scope = child;
+    let hir = builder.finish()?;
+    assert!(
+        matches!(hir.verify(&symbol_table(form, &["ARG"])?), Err(VerifyError::InvalidScope(scope)) if scope == root)
+    );
+    Ok(())
+}
+
+#[test]
+fn verifier_rejects_orphaned_local_function_signature() -> Result<(), Box<dyn Error>> {
+    let form = FormId::new(CompilationUnitId::new(212), 0);
+    let mut builder = form_builder(form)?;
+    let root = builder.root_scope();
+    let name = SymbolId::try_from_index(form.compilation_unit(), 0)?;
+    builder.register_symbol(name)?;
+    let group =
+        builder
+            .bindings_mut()
+            .bind_local_functions(root, LocalFunctionKind::Flet, &[name])?;
+    let definition = group
+        .definitions
+        .first()
+        .copied()
+        .ok_or("missing function definition")?;
+    let node = builder.alloc_node(
+        root,
+        NodeKind::LocalFunctions {
+            kind: LocalFunctionKind::Flet,
+            body_scope: group.body_scope,
+            definitions: vec![LocalFunctionDefinition {
+                binding: definition.binding,
+                definition_scope: definition.definition_scope,
+                parameters: Vec::new(),
+                body_scope: root,
+                body: Vec::new(),
+            }],
+            body: Vec::new(),
+        },
+    )?;
+    builder
+        .set_lambda_signature_for_local_function(definition.binding, empty_lambda_signature())?;
+    builder
+        .nodes_mut()
+        .get_mut(node)
+        .ok_or("missing function node")?
+        .kind = NodeKind::Literal(Literal::Nil);
+    let hir = builder.finish()?;
+    assert!(matches!(hir.verify(&symbol_table(form, &["FUNCTION"])?),
+        Err(VerifyError::InvalidBinding(binding)) if binding == definition.binding));
+    Ok(())
+}
+
+#[test]
 fn type_specifier_arrays_preserve_nested_symbol_identity() -> Result<(), Box<dyn Error>> {
     let form = FormId::new(CompilationUnitId::new(100), 0);
     let array_element = SymbolId::try_from_index(form.compilation_unit(), 0)?;

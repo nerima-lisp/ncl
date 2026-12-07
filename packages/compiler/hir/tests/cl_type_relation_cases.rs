@@ -69,6 +69,40 @@ fn unproved_range_and_universal_union_relations_are_unknown() -> Result<(), Box<
 }
 
 #[test]
+fn distinct_opaque_members_have_unknown_identity() -> Result<(), Box<dyn Error>> {
+    let mut arena = TypeArena::new(form(313))?;
+    let left = arena.member(vec![MemberValue::OpaqueObject {
+        owner: CompilationUnitId::new(0),
+        index: 1,
+    }])?;
+    let right = arena.member(vec![MemberValue::OpaqueObject {
+        owner: CompilationUnitId::new(0),
+        index: 2,
+    }])?;
+    assert_eq!(arena.subtype(left, right)?, SubtypeRelation::Unknown);
+    assert_eq!(arena.subtype(right, left)?, SubtypeRelation::Unknown);
+    Ok(())
+}
+
+#[test]
+fn character_members_do_not_prove_character_subcategories() -> Result<(), Box<dyn Error>> {
+    let mut arena = TypeArena::new(form(314))?;
+    let character = arena.member(vec![MemberValue::Character('A')])?;
+    for name in [
+        BuiltinType::BaseChar,
+        BuiltinType::StandardChar,
+        BuiltinType::ExtendedChar,
+    ] {
+        let category = arena.named(name)?;
+        assert_eq!(
+            arena.subtype(character, category)?,
+            SubtypeRelation::Unknown
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn float_member_signed_zero_has_distinct_identity() -> Result<(), Box<dyn Error>> {
     let mut arena = TypeArena::new(form(312))?;
     for (positive, negative) in [

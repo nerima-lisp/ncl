@@ -105,6 +105,42 @@ fn values_stops_after_an_exiting_operand() -> TestResult<()> {
 }
 
 #[test]
+fn assignment_does_not_run_after_value_exits() -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(221);
+    let done = fixture.user("DONE");
+    let x = fixture.user("X");
+    let exit = fixture.form("RETURN-FROM", &[done, Word::fixnum(1)]);
+    let assign = fixture.form("SETQ", &[x, exit]);
+    let input = fixture.form("BLOCK", &[done, assign]);
+    let (_, form) = expand_build(&mut builder, &mut fixture, id, input, "exiting assignment")?;
+    let lowered = ncl_hir::lower::lower(&form.verify(builder.symbols())?)?;
+    assert!(
+        lowered
+            .entry
+            .blocks
+            .iter()
+            .flat_map(|block| &block.ops)
+            .all(|op| !matches!(op.kind, OpKind::StoreField { .. }))
+    );
+    Ok(())
+}
+
+#[test]
+fn funcall_does_not_evaluate_arguments_after_function_exits() -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(222);
+    let done = fixture.user("DONE");
+    let after = fixture.user("AFTER");
+    let exit = fixture.form("RETURN-FROM", &[done, Word::fixnum(1)]);
+    let later = fixture.list(&[after]);
+    let call = fixture.form("FUNCALL", &[exit, later]);
+    let input = fixture.form("BLOCK", &[done, call]);
+    let (_, form) = expand_build(&mut builder, &mut fixture, id, input, "exiting function")?;
+    let lowered = ncl_hir::lower::lower(&form.verify(builder.symbols())?)?;
+    assert!(named_call_position(&lowered.entry, "COMMON-LISP-USER", "AFTER", true).is_none());
+    Ok(())
+}
+
+#[test]
 fn cleanup_is_emitted_for_conditional_exit_and_normal_path() -> TestResult<()> {
     assert_conditional_cleanup_calls(false, 3)
 }

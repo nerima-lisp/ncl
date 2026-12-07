@@ -109,3 +109,62 @@ fn member_values_reach_float_union_and_named_relation_cases() -> Result<(), Box<
     );
     Ok(())
 }
+
+#[test]
+fn mixed_members_are_checked_against_each_union_alternative() -> Result<(), Box<dyn Error>> {
+    let mut arena = TypeArena::new(form(213))?;
+    let character = named(&mut arena, BuiltinType::Character)?;
+    let single = arena.numeric_range(NumericRange::new(
+        NumericDomain::SingleFloat,
+        Some(NumericBound::inclusive(NumericValue::SingleFloat(
+            0.0_f32.to_bits(),
+        ))),
+        Some(NumericBound::inclusive(NumericValue::SingleFloat(
+            1.0_f32.to_bits(),
+        ))),
+    )?)?;
+    let double = arena.numeric_range(NumericRange::new(
+        NumericDomain::DoubleFloat,
+        Some(NumericBound::inclusive(NumericValue::DoubleFloat(
+            0.0_f64.to_bits(),
+        ))),
+        Some(NumericBound::inclusive(NumericValue::DoubleFloat(
+            1.0_f64.to_bits(),
+        ))),
+    )?)?;
+    let single_or_character = arena.union([single, character])?;
+    let double_or_character = arena.union([double, character])?;
+    let inside_single = arena.member(vec![
+        MemberValue::SingleFloat(0.5_f32.to_bits()),
+        MemberValue::Character('x'),
+    ])?;
+    let outside_single = arena.member(vec![
+        MemberValue::SingleFloat(2.0_f32.to_bits()),
+        MemberValue::Character('x'),
+    ])?;
+    let inside_double = arena.member(vec![
+        MemberValue::DoubleFloat(0.5_f64.to_bits()),
+        MemberValue::Character('x'),
+    ])?;
+    let outside_double = arena.member(vec![
+        MemberValue::DoubleFloat(2.0_f64.to_bits()),
+        MemberValue::Character('x'),
+    ])?;
+    assert_eq!(
+        arena.subtype(inside_single, single_or_character)?,
+        SubtypeRelation::Yes
+    );
+    assert_eq!(
+        arena.subtype(outside_single, single_or_character)?,
+        SubtypeRelation::No
+    );
+    assert_eq!(
+        arena.subtype(inside_double, double_or_character)?,
+        SubtypeRelation::Yes
+    );
+    assert_eq!(
+        arena.subtype(outside_double, double_or_character)?,
+        SubtypeRelation::No
+    );
+    Ok(())
+}

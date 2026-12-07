@@ -35,6 +35,38 @@ fn empty_tagbody_returns_nil_and_block_returns_its_body_value() -> TestResult<()
 }
 
 #[test]
+fn return_from_let_initializers_skips_later_initializers_and_body() -> TestResult<()> {
+    for operator in ["LET", "LET*"] {
+        let (id, mut builder, mut fixture) = context(190);
+        let done = fixture.user("DONE");
+        let x = fixture.user("X");
+        let y = fixture.user("Y");
+        let exit = fixture.form("RETURN-FROM", &[done, Word::fixnum(11)]);
+        let first = fixture.list(&[x, exit]);
+        let second = fixture.list(&[y, Word::fixnum(22)]);
+        let bindings = fixture.list(&[first, second]);
+        let inner = fixture.form(operator, &[bindings, Word::fixnum(33)]);
+        let input = fixture.form("BLOCK", &[done, inner]);
+        let (_, form) = expand_build(&mut builder, &mut fixture, id, input, operator)?;
+        let lowered = ncl_hir::lower::lower(&form.verify(builder.symbols())?)?;
+        super::common::verify_ir(&lowered.entry, operator)?;
+        assert!(
+            lowered.entry.constants.contains(&Constant::Fixnum(11)),
+            "{operator}"
+        );
+        assert!(
+            !lowered.entry.constants.contains(&Constant::Fixnum(22)),
+            "{operator}"
+        );
+        assert!(
+            !lowered.entry.constants.contains(&Constant::Fixnum(33)),
+            "{operator}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn empty_catch_and_progv_bodies_and_valueless_return_from_produce_nil() -> TestResult<()> {
     let (id, mut builder, mut fixture) = context(117);
     let done = fixture.user("DONE");

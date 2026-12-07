@@ -226,3 +226,108 @@ fn nested_unknown_go_errors_propagate_through_enclosing_forms() -> TestResult<()
     }
     Ok(())
 }
+
+#[test]
+fn invalid_symbol_identity_is_rejected_in_binding_and_control_positions() -> TestResult<()> {
+    let invalid = SymbolRef {
+        package: None,
+        name: "BAD".to_owned(),
+        uninterned: None,
+    };
+    let nil = Expr::Constant(Literal::Nil);
+    let cases = [
+        ("variable", Expr::Variable(invalid.clone())),
+        (
+            "block",
+            Expr::Block {
+                name: invalid.clone(),
+                body: vec![],
+            },
+        ),
+        (
+            "return-from",
+            Expr::ReturnFrom {
+                name: invalid.clone(),
+                value: None,
+            },
+        ),
+        (
+            "tag",
+            Expr::Tagbody(vec![TagbodyItem::Tag(invalid.clone())]),
+        ),
+        (
+            "go",
+            Expr::Go {
+                tag: invalid.clone(),
+            },
+        ),
+        (
+            "let",
+            Expr::Let {
+                sequential: false,
+                bindings: vec![LetBinding {
+                    name: invalid.clone(),
+                    value: None,
+                }],
+                declarations: vec![],
+                body: vec![],
+            },
+        ),
+        (
+            "let-star",
+            Expr::Let {
+                sequential: true,
+                bindings: vec![LetBinding {
+                    name: invalid.clone(),
+                    value: None,
+                }],
+                declarations: vec![],
+                body: vec![],
+            },
+        ),
+        ("setq", Expr::Setq(vec![(invalid.clone(), nil.clone())])),
+        (
+            "call",
+            Expr::Call {
+                operator: Operator::Name(invalid.clone()),
+                arguments: vec![],
+            },
+        ),
+        (
+            "type",
+            Expr::The {
+                type_specifier: TypeSpecifier::new(Literal::Symbol(invalid.clone())),
+                value: Box::new(nil.clone()),
+            },
+        ),
+        (
+            "special",
+            Expr::Locally {
+                declarations: vec![Declaration::Special(vec![invalid.clone()])],
+                body: vec![],
+            },
+        ),
+        (
+            "inline",
+            Expr::Locally {
+                declarations: vec![Declaration::Inline(vec![invalid])],
+                body: vec![],
+            },
+        ),
+    ];
+    for (label, expr) in cases {
+        let id = FormId::new(CompilationUnitId::new(211), 0);
+        let mut builder = HirBuilder::new(id.compilation_unit());
+        let (origins, origin) = source_origin(id, label)?;
+        assert!(
+            matches!(
+                builder.build_form(id, &expr, origins, origin),
+                Err(HirBuildError::Symbol(
+                    ncl_hir::SymbolError::InvalidIdentityShape
+                ))
+            ),
+            "{label} accepted an invalid symbol identity"
+        );
+    }
+    Ok(())
+}

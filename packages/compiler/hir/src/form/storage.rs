@@ -246,7 +246,7 @@ impl HirForm {
         }
         self.verify_metadata()?;
         let symbol_ids = symbols.ids();
-        let mut roots = self.roots.clone();
+        let roots = self.roots.clone();
         let mut function_default_edges = Vec::new();
         for (key, signature) in &self.metadata.lambda_signatures {
             let owner = match key {

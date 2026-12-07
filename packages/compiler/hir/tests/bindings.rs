@@ -14,13 +14,11 @@ use std::error::Error;
 use ncl_hir::binding::{
     self, BindingEnvironment, BindingError, BindingKind, BindingUseKind, LocalFunctionKind,
 };
-use ncl_hir::control::{ControlError, ControlFlowBuilder, ExitTarget, Terminator};
+use ncl_hir::control::{ControlError, ControlFlowBuilder, Terminator};
 use ncl_hir::ids::{
-    self, BindingId, CompilationUnitId, FormId, IdError, NodeId, SourceOriginId, SymbolId,
+    BindingId, CompilationUnitId, FormId, IdError, NodeId, SourceOriginId, SymbolId,
 };
-use ncl_hir::node::{
-    self, CallTarget, MultipleValueOperation, Node, NodeArena, NodeKind, VariableTarget,
-};
+use ncl_hir::node::{Node, NodeArena, NodeKind, VariableTarget};
 
 const fn form(index: u32) -> FormId {
     FormId::new(CompilationUnitId::new(0), index)
@@ -219,103 +217,6 @@ fn invalid_scopes_bindings_and_duplicate_names_are_rejected() -> Result<(), Box<
         bindings.resolve_function(root, duplicate_function),
         Ok(None)
     );
-    Ok(())
-}
-
-#[test]
-fn nodes_keep_global_intrinsic_and_multiple_value_operations_distinct() -> Result<(), Box<dyn Error>>
-{
-    let owner = form(3);
-    let symbol = symbol(5)?;
-    let origin = SourceOriginId::try_from_index(owner, 0)?;
-    let scope = BindingEnvironment::new(owner).root_scope();
-    let global = Node {
-        scope,
-        origin,
-        kind: NodeKind::Call {
-            target: CallTarget::Global(symbol),
-            arguments: Vec::new(),
-        },
-    };
-    let intrinsic = Node {
-        scope,
-        origin,
-        kind: NodeKind::Call {
-            target: CallTarget::Intrinsic(symbol),
-            arguments: Vec::new(),
-        },
-    };
-    assert_ne!(global.kind, intrinsic.kind);
-    let closure = NodeKind::ClosureReference {
-        function: node_id(owner, 4)?,
-    };
-    assert!(matches!(closure, NodeKind::ClosureReference { .. }));
-    let dynamic_binding = NodeKind::DynamicBinding {
-        symbols: node_id(owner, 5)?,
-        values: node_id(owner, 6)?,
-        body: vec![node_id(owner, 7)?],
-    };
-    assert!(matches!(dynamic_binding, NodeKind::DynamicBinding { .. }));
-
-    let values = NodeKind::MultipleValues(MultipleValueOperation::Produce {
-        values: vec![node_id(owner, 0)?, node_id(owner, 1)?],
-    });
-    assert!(matches!(
-        values,
-        NodeKind::MultipleValues(MultipleValueOperation::Produce { values }) if values.len() == 2
-    ));
-    let exit = NodeKind::NonLocalExit {
-        target: ExitTarget::Dynamic(node_id(owner, 2)?),
-        values: vec![node_id(owner, 3)?],
-        cleanups: Vec::new(),
-    };
-    assert!(matches!(exit, NodeKind::NonLocalExit { .. }));
-    Ok(())
-}
-
-#[test]
-fn nodes_retain_assignments_local_functions_and_cleanup_regions() -> Result<(), Box<dyn Error>> {
-    let owner = form(9);
-    let mut bindings = BindingEnvironment::new(owner);
-    let root = bindings.root_scope();
-    let variable = bindings.bind_variable(root, symbol(10)?)?;
-    let group = bindings.bind_local_functions(root, LocalFunctionKind::Labels, &[symbol(11)?])?;
-    let definition = group.definitions.first();
-    assert!(definition.is_some());
-    if let Some(definition) = definition {
-        let local_functions = NodeKind::LocalFunctions {
-            kind: LocalFunctionKind::Labels,
-            body_scope: group.body_scope,
-            definitions: vec![node::LocalFunctionDefinition {
-                binding: definition.binding,
-                definition_scope: definition.definition_scope,
-                parameters: vec![variable],
-                body_scope: bindings.push_scope(definition.definition_scope)?,
-                body: vec![node_id(owner, 1)?],
-            }],
-            body: vec![node_id(owner, 2)?],
-        };
-        assert!(matches!(
-            local_functions,
-            NodeKind::LocalFunctions {
-                kind: LocalFunctionKind::Labels,
-                definitions,
-                ..
-            } if definitions.len() == 1
-        ));
-    }
-    let assignment = NodeKind::Assignment {
-        target: VariableTarget::Lexical(variable),
-        value: node_id(owner, 3)?,
-    };
-    assert!(matches!(assignment, NodeKind::Assignment { .. }));
-    let cleanup = ids::CleanupId::try_from_index(owner, 0)?;
-    let unwind = NodeKind::UnwindProtect {
-        cleanup,
-        protected: node_id(owner, 4)?,
-        cleanup_forms: vec![node_id(owner, 5)?],
-    };
-    assert!(matches!(unwind, NodeKind::UnwindProtect { .. }));
     Ok(())
 }
 

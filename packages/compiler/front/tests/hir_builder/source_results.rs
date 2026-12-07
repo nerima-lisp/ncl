@@ -5,8 +5,7 @@ use ncl_compiler_front::{
     OptimizeQuality, OptionalParam, ParamName, Quality, SymbolRef, TagbodyItem, TypeSpecifier,
 };
 use ncl_hir::{
-    ClTypeKind, ExitTarget, FormId, HirDeclaration, MemberValue, NodeKind,
-    OptimizationQualityError, VariableTarget,
+    ClTypeKind, ExitTarget, FormId, MemberValue, NodeKind, OptimizationQualityError,
 };
 use ncl_object::Word;
 

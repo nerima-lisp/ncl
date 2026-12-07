@@ -74,3 +74,20 @@ fn make_instance_returns_instance_when_around_method_returns_another_value() {
         .unwrap_or_else(|error| panic!("make-instance: {error}"));
     assert_eq!(result, Word::TRUE);
 }
+
+#[test]
+fn initialization_primary_calls_base_for_initargs_and_initforms() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defparameter *ncl-primary-initialized* nil)",
+        "(defclass ncl-init-primary () ((supplied :initarg :supplied) (defaulted :initform 17)))",
+        "(defmethod initialize-instance ((object ncl-init-primary) &key) (call-next-method) (setq *ncl-primary-initialized* t) object)",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let result = runtime.eval("(let ((object (make-instance (quote ncl-init-primary) :supplied 23))) (and *ncl-primary-initialized* (= (slot-value object (quote supplied)) 23) (= (slot-value object (quote defaulted)) 17)))")
+        .unwrap_or_else(|error| panic!("primary initialization: {error}"));
+    assert_eq!(result, Word::TRUE);
+}

@@ -1,4 +1,4 @@
-//! Integration tests for LOOP quantifiers.
+//! Integration tests for LOOP clauses.
 
 use ncl_runtime::Runtime;
 use ncl_sys::Word;
@@ -15,4 +15,13 @@ fn loop_always_and_never_stop_on_their_decisive_values() {
         )
         .unwrap_or_else(|error| panic!("LOOP quantifier evaluation failed: {error}"));
     assert_eq!(result, Word::TRUE);
+}
+
+#[test]
+fn loop_on_applies_the_by_function_to_each_tail() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime
+        .eval("(loop for tail on (quote (1 2 3 4)) by (function cddr) collect (car tail))")
+        .unwrap_or_else(|error| panic!("LOOP ON BY: {error}"));
+    assert_eq!(runtime.format_result(result), "(1 3)");
 }

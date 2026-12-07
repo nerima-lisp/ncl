@@ -23,6 +23,44 @@ const fn form(index: u32) -> FormId {
 }
 
 #[test]
+fn member_atoms_are_not_subtypes_of_not_atom() -> Result<(), Box<dyn Error>> {
+    let mut arena = TypeArena::new(form(317))?;
+    let symbol = ncl_hir::SymbolId::try_from_index(CompilationUnitId::new(0), 0)?;
+    let atom = arena.named(BuiltinType::Atom)?;
+    let not_atom = arena.complement(atom)?;
+    for value in [
+        MemberValue::Nil,
+        MemberValue::True,
+        MemberValue::Integer(5),
+        MemberValue::SingleFloat(1.0_f32.to_bits()),
+        MemberValue::DoubleFloat(1.0_f64.to_bits()),
+        MemberValue::Symbol(symbol),
+        MemberValue::Character('a'),
+    ] {
+        let member = arena.member(vec![value])?;
+        assert_eq!(
+            arena.subtype(member, atom)?,
+            SubtypeRelation::Yes,
+            "{value:?}"
+        );
+        assert_eq!(
+            arena.subtype(member, not_atom)?,
+            SubtypeRelation::No,
+            "{value:?}"
+        );
+    }
+    for (name, expected) in [
+        (BuiltinType::Cons, SubtypeRelation::No),
+        (BuiltinType::Array, SubtypeRelation::Yes),
+        (BuiltinType::Function, SubtypeRelation::Yes),
+    ] {
+        let ty = arena.named(name)?;
+        assert_eq!(arena.subtype(ty, atom)?, expected, "{name:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn unknown_member_and_array_relations_cannot_prove_complements() -> Result<(), Box<dyn Error>> {
     let mut arena = TypeArena::new(form(310))?;
     let member = arena.member(vec![MemberValue::Integer(5)])?;

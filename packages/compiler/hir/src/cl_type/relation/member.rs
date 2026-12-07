@@ -132,7 +132,7 @@ fn member_value_to_named(value: MemberValue, name: BuiltinType) -> SubtypeRelati
         MemberValue::Integer(_) if matches!(name, Integer | Rational | Real | Number | Atom) => {
             SubtypeRelation::Yes
         }
-        MemberValue::Character(_) if name == Character => SubtypeRelation::Yes,
+        MemberValue::Character(_) if matches!(name, Character | Atom) => SubtypeRelation::Yes,
         MemberValue::SingleFloat(_)
             if matches!(name, SingleFloat | Float | Real | Number | Atom) =>
         {

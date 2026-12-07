@@ -2,7 +2,7 @@ use ncl_compiler_front::{Expr, Literal, NumberLiteral, SymbolRef, TypeSpecifier}
 use ncl_hir::cl_type::NumericValue;
 use ncl_hir::{BuiltinType, ClTypeKind, HirForm, NodeKind, OpaqueOperand, SubtypeRelation, TypeId};
 
-use super::common::{TestResult, build, context};
+use super::common::{TestResult, build, context, source_origin};
 
 fn symbol(name: &str) -> Literal {
     Literal::Symbol(SymbolRef::interned("COMMON-LISP", name))
@@ -52,6 +52,26 @@ fn at<T>(items: &[T], index: usize) -> TestResult<&T> {
     items
         .get(index)
         .ok_or_else(|| std::io::Error::other("expected type result is missing").into())
+}
+
+#[test]
+fn compound_type_specifiers_reject_invalid_nested_type_operands() -> TestResult<()> {
+    use ncl_compiler_front::hir_builder::{HirBuildError, UnsupportedHirForm};
+    for operator in ["OR", "AND", "NOT", "CONS"] {
+        let (id, mut builder, _) = context(200);
+        let expr = the(compound(operator, [Literal::fixnum(7)]));
+        let (origins, origin) = source_origin(id, "invalid nested type")?;
+        assert!(
+            matches!(
+                builder.build_form(id, &expr, origins, origin),
+                Err(HirBuildError::Unrepresentable(
+                    UnsupportedHirForm::TypeSpecifier
+                ))
+            ),
+            "{operator} accepted a numeric type operand"
+        );
+    }
+    Ok(())
 }
 
 #[test]

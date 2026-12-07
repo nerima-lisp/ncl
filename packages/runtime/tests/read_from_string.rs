@@ -340,6 +340,16 @@ fn read_from_string_rejects_empty_package_name() {
 }
 
 #[test]
+fn read_from_string_reports_deleted_packages() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    assert!(matches!(
+        runtime.eval("(let ((p (make-package \"GONE\"))) (delete-package p) (let ((*package* p)) (read-from-string \"1\")))"),
+        Err(ncl_runtime::RuntimeError::Object(ncl_object::ObjectError::TypeError))
+    ));
+}
+
+#[test]
 fn read_from_string_reads_unquote_splicing() {
     let mut runtime =
         Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));

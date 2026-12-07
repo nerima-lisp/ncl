@@ -5,8 +5,29 @@
 use ncl_object::{Package, Runtime, ThreadContext, Word, car, cdr};
 use ncl_packages::RuntimePackageOperations;
 use ncl_reader::{
-    CharSource, ReadOptions, StringSource, read, read_delimited_list, read_preserving_whitespace,
+    CharSource, ReadError, ReadOptions, StringSource, read, read_delimited_list,
+    read_preserving_whitespace,
 };
+
+#[test]
+fn quoted_and_dotted_forms_propagate_reader_errors() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    let options = ReadOptions::standard(&mut ctx, &runtime).unwrap();
+    for (input, expected) in [
+        ("'", ReadError::UnexpectedEof),
+        ("'#z", ReadError::UndefinedDispatchMacro('z')),
+        ("(a . #z)", ReadError::UndefinedDispatchMacro('z')),
+    ] {
+        let mut source = StringSource::new(input);
+        assert_eq!(
+            read(&mut ctx, &runtime, &mut source, &options),
+            Err(expected),
+            "{input}"
+        );
+    }
+}
 
 #[test]
 fn preserving_whitespace_leaves_the_delimiter_after_a_token() {
@@ -42,6 +63,23 @@ fn delimited_list_consumes_its_closing_parenthesis() {
 }
 
 #[test]
+fn delimited_list_rejects_a_nil_readtable_without_consuming_input() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    let mut options = ReadOptions::standard(&mut ctx, &runtime).unwrap();
+    options.set_readtable(ncl_reader::Readtable::from_object(
+        ncl_readtables::Readtable::from_word(Word::NIL),
+    ));
+    let mut source = StringSource::new("1)");
+    assert_eq!(
+        read_delimited_list(&mut ctx, &runtime, &mut source, &options),
+        Err(ReadError::Object(ncl_object::ObjectError::TypeError))
+    );
+    assert_eq!(source.peek_char(), Some('1'));
+}
+
+#[test]
 fn registration_restores_the_standard_package() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
@@ -55,6 +93,101 @@ fn registration_restores_the_standard_package() {
     assert_eq!(runtime.find_package(&ctx, "COMMON-LISP"), None);
     ncl_reader::register(&runtime).unwrap();
     assert!(runtime.find_package(&ctx, "COMMON-LISP").is_some());
+}
+
+#[test]
+fn read_from_string_reports_a_deleted_common_lisp_package() {
+    use ncl_object::{FunctionObject, HeapRootedWord, ObjectError, make_string};
+
+    for case in ["input", "type", "index"] {
+        let runtime = Runtime::new().unwrap();
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime).unwrap();
+        ncl_reader::register(&runtime).unwrap();
+        let function = runtime
+            .function(&mut ctx, "COMMON-LISP", "READ-FROM-STRING")
+            .unwrap();
+        let function = HeapRootedWord::new(&ctx, function).unwrap();
+        let input = make_string(&mut ctx, &runtime, &['1']).unwrap();
+        let input = HeapRootedWord::new(&ctx, input).unwrap();
+        let keyword = runtime.find_package(&ctx, "KEYWORD").unwrap();
+        let start = Package::from_word(keyword)
+            .intern(&mut ctx, &runtime, "START")
+            .unwrap()
+            .0;
+        let start = HeapRootedWord::new(&ctx, start).unwrap();
+        let package = runtime.find_package(&ctx, "COMMON-LISP").unwrap();
+        assert!(
+            runtime
+                .delete_package(&mut ctx, Package::from_word(package))
+                .unwrap()
+        );
+
+        let arguments = if case == "input" {
+            vec![input.get()]
+        } else if case == "type" {
+            vec![Word::fixnum(1)]
+        } else {
+            vec![
+                input.get(),
+                Word::NIL,
+                Word::NIL,
+                start.get(),
+                Word::fixnum(-1),
+            ]
+        };
+        assert_eq!(
+            runtime.call_builtin(
+                &mut ctx,
+                FunctionObject::try_from(function.get()).unwrap(),
+                &arguments
+            ),
+            Err(ObjectError::TypeError),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn read_from_string_rejects_keyword_arguments_when_keyword_package_is_deleted() {
+    use ncl_object::{FunctionObject, HeapRootedWord, ObjectError, make_string};
+
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    ncl_reader::register(&runtime).unwrap();
+    let function = runtime
+        .function(&mut ctx, "COMMON-LISP", "READ-FROM-STRING")
+        .unwrap();
+    let function = HeapRootedWord::new(&ctx, function).unwrap();
+    let input = make_string(&mut ctx, &runtime, &['1']).unwrap();
+    let input = HeapRootedWord::new(&ctx, input).unwrap();
+    let package = runtime.find_package(&ctx, "KEYWORD").unwrap();
+    let start = Package::from_word(package)
+        .intern(&mut ctx, &runtime, "START")
+        .unwrap()
+        .0;
+    let start = HeapRootedWord::new(&ctx, start).unwrap();
+    assert!(
+        runtime
+            .delete_package(&mut ctx, Package::from_word(package))
+            .unwrap()
+    );
+    let arguments = [
+        input.get(),
+        Word::NIL,
+        Word::NIL,
+        start.get(),
+        Word::fixnum(0),
+    ];
+    assert_eq!(
+        runtime.call_builtin(
+            &mut ctx,
+            FunctionObject::try_from(function.get()).unwrap(),
+            &arguments
+        ),
+        Err(ObjectError::PackageConflict)
+    );
 }
 
 #[test]

@@ -49,23 +49,24 @@ const KEYS: &[Parameter] = &[
 ];
 
 pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
-    runtime.register_builtin(
-        ctx,
-        BuiltinIdentifier::new(
-            BuiltinPackage::CommonLisp,
-            BuiltinName::new("READ-FROM-STRING"),
-        ),
-        BuiltinImplementation::adapted(
-            Builtin {
-                lambda_list: LambdaList::new(REQUIRED, OPTIONAL, Some(REST), KEYS, false),
-                convention: BuiltinConvention::Adapted,
-            },
-            read_from_string_builtin,
-            |args| Ok(args.as_slice().to_vec()),
+    runtime
+        .register_builtin(
+            ctx,
+            BuiltinIdentifier::new(
+                BuiltinPackage::CommonLisp,
+                BuiltinName::new("READ-FROM-STRING"),
+            ),
+            BuiltinImplementation::adapted(
+                Builtin {
+                    lambda_list: LambdaList::new(REQUIRED, OPTIONAL, Some(REST), KEYS, false),
+                    convention: BuiltinConvention::Adapted,
+                },
+                read_from_string_builtin,
+                |args| Ok(args.as_slice().to_vec()),
+            )
+            .with_nested_evaluation(),
         )
-        .with_nested_evaluation(),
-    )?;
-    Ok(())
+        .map(|_| ())
 }
 
 #[derive(Clone, Copy)]

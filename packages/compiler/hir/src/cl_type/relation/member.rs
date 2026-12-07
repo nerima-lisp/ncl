@@ -119,7 +119,7 @@ pub(super) fn member_to_named(values: &[MemberValue], name: BuiltinType) -> Subt
             .map(|value| member_value_to_named(*value, name)),
     )
 }
-fn member_value_to_named(value: MemberValue, name: BuiltinType) -> SubtypeRelation {
+const fn member_value_to_named(value: MemberValue, name: BuiltinType) -> SubtypeRelation {
     use BuiltinType::{
         Atom, Boolean, Character, DoubleFloat, Float, Integer, Keyword, List, Null, Number,
         Rational, Real, Sequence, SingleFloat, Symbol,
@@ -219,11 +219,11 @@ pub(super) fn range_to_member(range: NumericRange, values: &[MemberValue]) -> Su
         return SubtypeRelation::Unknown;
     };
     let signed_zeros = match value {
-        NumericValue::SingleFloat(bits) if bits & 0x7fff_ffff == 0 => Some([
+        NumericValue::SingleFloat(0 | 0x8000_0000) => Some([
             MemberValue::SingleFloat(0),
             MemberValue::SingleFloat(0x8000_0000),
         ]),
-        NumericValue::DoubleFloat(bits) if bits & 0x7fff_ffff_ffff_ffff == 0 => Some([
+        NumericValue::DoubleFloat(0 | 0x8000_0000_0000_0000) => Some([
             MemberValue::DoubleFloat(0),
             MemberValue::DoubleFloat(0x8000_0000_0000_0000),
         ]),

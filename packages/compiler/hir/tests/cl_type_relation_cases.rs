@@ -258,8 +258,7 @@ fn float_member_types_compare_eql_values_and_keep_formats_distinct() -> Result<(
 }
 
 #[test]
-fn finite_numeric_members_have_unknown_structural_relations() -> Result<(), Box<dyn Error>>
-{
+fn finite_numeric_members_have_unknown_structural_relations() -> Result<(), Box<dyn Error>> {
     let mut arena = TypeArena::new(form(301))?;
     let integer = arena.named(BuiltinType::Integer)?;
     let any = arena.any();

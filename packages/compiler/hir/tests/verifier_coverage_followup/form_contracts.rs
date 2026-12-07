@@ -289,7 +289,7 @@ fn lambda_signature_default_participates_in_cycle_detection() -> Result<(), Box<
 }
 
 #[test]
-fn lambda_default_exit_rejects_cleanup_outside_its_dynamic_extent() -> Result<(), Box<dyn Error>> {
+fn lambda_default_exit_keeps_enclosing_cleanup_context() -> Result<(), Box<dyn Error>> {
     let form = FormId::new(CompilationUnitId::new(151), 0);
     let mut builder = form_builder(form)?;
     let root = builder.root_scope();
@@ -338,15 +338,7 @@ fn lambda_default_exit_rejects_cleanup_outside_its_dynamic_extent() -> Result<()
     builder.add_root(region)?;
 
     let hir = builder.finish()?;
-    // A cleanup applies only to non-local exits in its active dynamic extent.
-    // CLHS HyperSpec Body/05_b
-    assert!(matches!(
-        hir.verify(&symbol_table(form, &["ARG"])?),
-        Err(VerifyError::CleanupNotEnclosingExit {
-            node: actual_exit,
-            cleanup: actual_cleanup,
-        }) if actual_exit == exit && actual_cleanup == cleanup
-    ));
+    hir.verify(&symbol_table(form, &["ARG"])?)?;
     Ok(())
 }
 

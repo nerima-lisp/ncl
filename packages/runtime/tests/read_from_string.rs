@@ -192,6 +192,14 @@ fn read_from_string_checks_arguments_and_keyword_options() {
             ":PROGRAM",
         ),
         (
+            "(handler-case (read-from-string \"12\" nil nil 42 1) (program-error () :program))",
+            ":PROGRAM",
+        ),
+        (
+            "(handler-case (read-from-string \"12\" nil nil (quote other) 1) (program-error () :program))",
+            ":PROGRAM",
+        ),
+        (
             "(read-from-string \"12\" nil nil :unknown 1 :allow-other-keys t)",
             "12",
         ),

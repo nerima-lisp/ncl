@@ -68,3 +68,42 @@ fn empty_current_package_is_rejected() {
         Err(ncl_reader::ReadError::InvalidSymbolToken(name)) if name.is_empty()
     ));
 }
+
+#[test]
+fn read_from_string_builtin_rejects_invalid_live_reader_options() {
+    use ncl_object::{FunctionObject, ObjectError, make_string, set_symbol_value};
+
+    for (name, value) in [
+        ("*READ-BASE*", Word::NIL),
+        ("*READ-BASE*", Word::fixnum(-1)),
+        ("*READTABLE*", Word::NIL),
+        ("*PACKAGE*", Word::NIL),
+        ("*READ-DEFAULT-FLOAT-FORMAT*", Word::NIL),
+        ("*READ-DEFAULT-FLOAT-FORMAT*", Word::TRUE),
+    ] {
+        let runtime = Runtime::new().unwrap();
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime).unwrap();
+        ncl_reader::register(&runtime).unwrap();
+        let common_lisp = runtime.find_package(&ctx, "COMMON-LISP").unwrap();
+        let user = runtime.find_package(&ctx, "COMMON-LISP-USER").unwrap();
+        let package = Package::from_word(common_lisp);
+        let (current_package, _) = package.intern(&mut ctx, &runtime, "*PACKAGE*").unwrap();
+        set_symbol_value(&mut ctx, current_package, user).unwrap();
+        let (special, _) = package.intern(&mut ctx, &runtime, name).unwrap();
+        set_symbol_value(&mut ctx, special, value).unwrap();
+        let input = make_string(&mut ctx, &runtime, &['1']).unwrap();
+        let function = runtime
+            .function(&mut ctx, "COMMON-LISP", "READ-FROM-STRING")
+            .unwrap();
+        assert_eq!(
+            runtime.call_builtin(
+                &mut ctx,
+                FunctionObject::try_from(function).unwrap(),
+                &[input]
+            ),
+            Err(ObjectError::TypeError),
+            "{name}={value:?}"
+        );
+    }
+}

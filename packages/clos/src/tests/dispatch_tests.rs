@@ -2216,3 +2216,10 @@
         let unknown = scope_intern(&runtime, &mut context, COMMON_LISP, "NCL-UNKNOWN-COMBINATION");
         assert!(matches!(super::super::method_combination_kind(&context, unknown), Err(ncl_object::ObjectError::TypeError)));
     }
+
+
+    #[test]
+    fn method_combination_rejects_non_symbol_name() {
+        let (_runtime, context) = setup();
+        assert!(matches!(super::super::method_combination_kind(&context, Word::fixnum(17)), Err(ncl_object::ObjectError::TypeError)));
+    }

@@ -136,6 +136,41 @@ fn long_form_argument_lambda_list_maps_whole_optional_rest_and_key_values() {
 }
 
 #[test]
+fn long_form_arguments_bind_defaults_and_supplied_flags() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval(
+            r"
+            (progn
+              (define-method-combination ncl-long-argument-defaults ()
+                ((primary () :required t))
+                (:arguments value &optional (optional 11 optional-p)
+                            &key (marker 13 marker-p))
+                `(list ,optional ,optional-p ,marker ,marker-p :method))
+              (defgeneric ncl-long-argument-defaults-test
+                  (value &optional optional &key marker)
+                (:method-combination ncl-long-argument-defaults))
+              (defmethod ncl-long-argument-defaults-test
+                  ((value integer) &optional optional &key marker)
+                :method))
+            ",
+        )
+        .unwrap_or_else(|error| panic!("long-form argument definitions failed: {error}"));
+    let supplied = runtime
+        .eval("(ncl-long-argument-defaults-test 5 7 :marker 9)")
+        .unwrap_or_else(|error| panic!("supplied arguments failed: {error}"));
+    assert_eq!(runtime.format_result(supplied), "(7 T 9 T :METHOD)");
+    let no_key = runtime
+        .eval("(ncl-long-argument-defaults-test 5 7)")
+        .unwrap_or_else(|error| panic!("omitted key failed: {error}"));
+    assert_eq!(runtime.format_result(no_key), "(7 T 13 NIL :METHOD)");
+    let omitted = runtime
+        .eval("(ncl-long-argument-defaults-test 5)")
+        .unwrap_or_else(|error| panic!("omitted arguments failed: {error}"));
+    assert_eq!(runtime.format_result(omitted), "(NIL NIL 13 NIL :METHOD)");
+}
+
+#[test]
 fn long_form_qualifier_groups_honor_order_and_generic_function_binding() {
     // CLHS 7.6.6.3: group patterns classify methods, and :ORDER controls group order.
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));

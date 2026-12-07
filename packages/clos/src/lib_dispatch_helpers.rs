@@ -408,10 +408,10 @@ fn key_argument<'ctx>(
     let first_word = scope.get(first).as_word();
     let (variable, keyword_name) = if first_word.is_cons() {
         let fields = dispatch_list_to_handles(scope, first)?;
-        (
-            *fields.as_slice().get(1).ok_or(ObjectError::TypeError)?,
-            *fields.as_slice().first().ok_or(ObjectError::TypeError)?,
-        )
+        let [keyword_name, variable, ..] = fields.as_slice() else {
+            return Err(ObjectError::TypeError);
+        };
+        (*variable, *keyword_name)
     } else {
         (first, first)
     };

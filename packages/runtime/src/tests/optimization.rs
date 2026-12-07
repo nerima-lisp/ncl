@@ -124,3 +124,18 @@ fn invalid_ir_is_rejected_before_optimization_without_mutating_module() {
                 && message.contains("UndefinedValue(ValueId(99))")
     ));
 }
+
+#[test]
+fn caller_pass_runner_removing_entry_returns_an_error() {
+    let mut runtime =
+        Runtime::with_options_and_pass_runner(RuntimeOptions::default(), |passes, module| {
+            let report = passes.run(module)?;
+            module.functions.clear();
+            Ok(report)
+        })
+        .unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime.eval("42");
+    assert!(
+        matches!(result, Err(RuntimeError::Native(message)) if message == "optimization removed entry function")
+    );
+}

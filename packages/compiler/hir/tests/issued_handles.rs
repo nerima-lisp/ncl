@@ -308,3 +308,59 @@ fn issued_cfg_rejects_foreign_handles_and_terminated_blocks() -> Result<(), Box<
     );
     Ok(())
 }
+
+#[test]
+fn issued_local_functions_obey_scope_and_reject_duplicate_names() -> Result<(), Box<dyn Error>> {
+    let id = form(3);
+    let mut builder = form_builder(id)?;
+    let root = builder.root_scope_handle();
+    let name = SymbolId::try_from_index(id.compilation_unit(), 0)?;
+    let flet = builder.bindings_mut().bind_local_functions_issued(
+        &root,
+        LocalFunctionKind::Flet,
+        &[name],
+    )?;
+    let flet_definition = flet.definitions().first().ok_or("missing flet")?;
+    assert_eq!(flet_definition.symbol(), name);
+    assert_eq!(flet_definition.definition_scope().id(), root.id());
+    assert_eq!(
+        builder
+            .bindings_mut()
+            .resolve_function_issued(flet_definition.definition_scope(), name,)?
+            .map(|binding| binding.id()),
+        None
+    );
+    assert_eq!(
+        builder
+            .bindings_mut()
+            .resolve_function_issued(flet.body_scope(), name,)?
+            .map(|binding| binding.id()),
+        Some(flet_definition.binding().id())
+    );
+
+    let labels = builder.bindings_mut().bind_local_functions_issued(
+        &root,
+        LocalFunctionKind::Labels,
+        &[name],
+    )?;
+    let definition = labels.definitions().first().ok_or("missing labels")?;
+    assert_eq!(definition.definition_scope().id(), labels.body_scope().id());
+    assert_eq!(
+        builder
+            .bindings_mut()
+            .resolve_function_issued(definition.definition_scope(), name,)?
+            .map(|binding| binding.id()),
+        Some(definition.binding().id())
+    );
+    assert_ne!(definition.binding().id(), flet_definition.binding().id());
+
+    assert!(matches!(builder.bindings_mut().bind_local_functions_issued(
+        &root, LocalFunctionKind::Labels, &[name, name],
+    ), Err(BindingError::DuplicateName { scope, symbol, namespace: BindingNamespace::Function })
+        if scope == root.id() && symbol == name));
+    assert_eq!(
+        builder.bindings_mut().scope_handle(root.id())?.id(),
+        root.id()
+    );
+    Ok(())
+}

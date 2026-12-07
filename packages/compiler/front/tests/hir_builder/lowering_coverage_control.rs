@@ -6,6 +6,43 @@ use super::common::{TestResult, constant_for_value, context, expand_build, lower
 use super::control::{handler_region, named_call_position};
 
 #[test]
+fn cleanup_is_emitted_for_conditional_exit_and_normal_path() -> TestResult<()> {
+    assert_conditional_cleanup_calls(false, 3)
+}
+
+#[test]
+fn cleanup_is_emitted_for_both_conditional_exits_and_normal_path() -> TestResult<()> {
+    assert_conditional_cleanup_calls(true, 4)
+}
+
+fn assert_conditional_cleanup_calls(two_exits: bool, expected: usize) -> TestResult<()> {
+    let (id, mut builder, mut fixture) = context(215);
+    let done = fixture.user("DONE");
+    let c = fixture.user("C");
+    let d = fixture.user("D");
+    let exit = fixture.form("RETURN-FROM", &[done, Word::fixnum(1)]);
+    let otherwise = if two_exits {
+        let second_exit = fixture.form("RETURN-FROM", &[done, Word::fixnum(2)]);
+        fixture.form("IF", &[d, second_exit, Word::fixnum(5)])
+    } else {
+        Word::fixnum(5)
+    };
+    let protected = fixture.form("IF", &[c, exit, otherwise]);
+    let cleanup_name = fixture.user("CLEANUP");
+    let cleanup = fixture.list(&[cleanup_name]);
+    let unwind = fixture.form("UNWIND-PROTECT", &[protected, cleanup]);
+    let input = fixture.form("BLOCK", &[done, unwind]);
+    let (_, form) = expand_build(&mut builder, &mut fixture, id, input, "conditional cleanup")?;
+    let lowered = ncl_hir::lower::lower(&form.verify(builder.symbols())?)?;
+    let count = lowered.entry.blocks.iter().flat_map(|block| &block.ops).filter(|op| {
+        matches!(&op.kind, OpKind::CallClosure { named_symbol: Some(symbol), .. }
+            if matches!(constant_for_value(&lowered.entry, *symbol), Some(Constant::Symbol { name, .. }) if name == "CLEANUP"))
+    }).count();
+    assert_eq!(count, expected);
+    Ok(())
+}
+
+#[test]
 fn empty_tagbody_returns_nil_and_block_returns_its_body_value() -> TestResult<()> {
     let (id, mut builder, mut fixture) = context(116);
     let empty_tagbody = fixture.form("TAGBODY", &[]);

@@ -162,12 +162,7 @@ impl FunctionLowerer<'_> {
             self.position(body_end);
             self.leave_handler(id);
             let saved = self.capture_multiple_values(value)?;
-            for form in cleanup_forms {
-                if self.is_terminated() {
-                    break;
-                }
-                let _ = self.node(*form)?;
-            }
+            self.emit_cleanup_forms(cleanup_forms)?;
             if self.is_terminated() {
                 None
             } else {
@@ -187,15 +182,8 @@ impl FunctionLowerer<'_> {
         };
         let handler = self.create_block(Vec::new());
         self.push_none(OpKind::LeaveHandler { region: id });
-        let normal_values = std::mem::take(&mut self.values);
-        let normal_node_blocks = std::mem::take(&mut self.node_blocks);
         let handler_result = (|| {
-            for form in cleanup_forms {
-                if self.is_terminated() {
-                    break;
-                }
-                let _ = self.node(*form)?;
-            }
+            self.emit_cleanup_forms(cleanup_forms)?;
             if !self.is_terminated() {
                 self.push_none(OpKind::LeaveHandler { region: id });
                 let nil = self.word_constant(Constant::Nil)?;
@@ -203,8 +191,6 @@ impl FunctionLowerer<'_> {
             }
             Ok(())
         })();
-        self.values = normal_values;
-        self.node_blocks = normal_node_blocks;
         handler_result?;
         self.handler_regions.push(HandlerRegion {
             id,
@@ -294,12 +280,29 @@ impl FunctionLowerer<'_> {
             let Some(forms) = self.cleanup_forms.get(cleanup).cloned() else {
                 return Self::unsupported(node, "non-local-exit-cleanup-not-in-active-scope");
             };
-            let _ = self.sequence(&forms)?;
+            self.emit_cleanup_forms(&forms)?;
             if self.is_terminated() {
                 break;
             }
         }
         Ok(())
+    }
+
+    fn emit_cleanup_forms(&mut self, forms: &[NodeId]) -> Result<(), LowerError> {
+        let values = std::mem::take(&mut self.values);
+        let node_blocks = std::mem::take(&mut self.node_blocks);
+        let result = (|| {
+            for form in forms {
+                if self.is_terminated() {
+                    break;
+                }
+                let _ = self.node(*form)?;
+            }
+            Ok(())
+        })();
+        self.values = values;
+        self.node_blocks = node_blocks;
+        result
     }
 
     pub(super) fn emit_throw(&mut self, _node: NodeId, tag: ValueId, value: ValueId) {

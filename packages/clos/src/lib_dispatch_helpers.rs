@@ -245,11 +245,7 @@ fn split_arguments_lambda_list<'ctx>(
     let mut rest_parameter = None;
     let mut mode = ArgumentLambdaListMode::Required;
     let mut has_key = false;
-    while index < lambda_list.len() {
-        let parameter = *lambda_list
-            .as_slice()
-            .get(index)
-            .ok_or(ObjectError::TypeError)?;
+    while let Some(&parameter) = lambda_list.as_slice().get(index) {
         let word = scope.get(parameter).as_word();
         if word == scope.get(optional).as_word() {
             mode = ArgumentLambdaListMode::Optional;

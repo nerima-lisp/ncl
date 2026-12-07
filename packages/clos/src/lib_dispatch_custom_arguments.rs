@@ -237,8 +237,7 @@ pub fn method_combination_argument_lambda_list<'ctx>(
         optional_supplied_parameters: scope.root_many(&[]),
     };
     let mut index = 0;
-    while index < fields.len() {
-        let field = *fields.as_slice().get(index).ok_or(ObjectError::TypeError)?;
+    while let Some(&field) = fields.as_slice().get(index) {
         let word = scope.get(field).as_word();
         if append_whole_or_rest_clause(scope, &fields, &mut index, &mut argument_list)? {
             continue;

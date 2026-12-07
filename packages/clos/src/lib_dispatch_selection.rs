@@ -179,15 +179,12 @@ pub fn collect_custom_method_group_selection<'ctx, C: ncl_object::FunctionCaller
             .ok_or(ObjectError::Layout)?;
         let method = dispatch_list_to_handles(scope, entry)?;
         let qualifiers = *method.as_slice().get(4).ok_or(ObjectError::TypeError)?;
-        for (group_index, patterns) in group_patterns.iter().enumerate() {
+        for (patterns, matched_methods) in group_patterns.iter().zip(matched_groups.iter_mut()) {
             if !custom_qualifier_match(scope, runtime, patterns, qualifiers, caller, values)? {
                 continue;
             }
             *assigned.get_mut(entry_index).ok_or(ObjectError::Layout)? = true;
-            matched_groups
-                .get_mut(group_index)
-                .ok_or(ObjectError::Layout)?
-                .push((specificity.clone(), entry));
+            matched_methods.push((specificity.clone(), entry));
             break;
         }
     }

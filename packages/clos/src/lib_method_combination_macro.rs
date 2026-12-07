@@ -354,11 +354,7 @@ fn parse_method_group_options<'ctx>(
     };
     let mut option_index = 1;
     let mut options_started = false;
-    while option_index < fields.len() {
-        let key = *fields
-            .as_slice()
-            .get(option_index)
-            .ok_or(ObjectError::TypeError)?;
+    while let Some(&key) = fields.as_slice().get(option_index) {
         let key_word = scope.get(key).as_word();
         let is_option = [order_keyword, required_keyword, description_keyword]
             .iter()

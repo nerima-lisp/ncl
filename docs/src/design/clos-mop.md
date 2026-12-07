@@ -20,7 +20,19 @@ primary-method list as the `call-next-method` continuation, and
 separate continuation containing the remaining around methods and the core
 combination.
 
-The runtime dispatcher recomputes method matches on every call.
+The runtime dispatcher recomputes method matches on every call. For long-form
+method combinations, it caches the resulting effective method on the generic
+function name symbol. The cache compares the builder, options, generic function,
+ordered method groups, and unmatched methods. A key with no matching entry
+produces a new one. Entries are scanned linearly and are neither removed nor
+bounded, so old methods and effective functions remain reachable.
+
+On a cache miss, compilation of the effective method expands ordinary method
+references in `call-method` forms by interning a fresh
+`NCL::%CLOS-METHOD-FUNCTION-n` symbol and storing the
+method function in its function cell. These symbols are not removed and can
+also accumulate.
+
 `packages/clos/src/domain_behavior.rs` contains a separate
 `GenericFunction` model that caches applicable method IDs. Its key contains
 typed arguments (`ClassId` or `EqlValueId`) and that model's own generic-function

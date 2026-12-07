@@ -374,6 +374,10 @@ fn long_form_arguments_support_explicit_keyword_names_and_other_keys() {
 #[test]
 fn long_form_rejects_malformed_group_options() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let valid = "(define-method-combination ncl-valid-options () ((primary () :required t :order :most-specific-first)) :valid)";
+    runtime
+        .eval(valid)
+        .unwrap_or_else(|error| panic!("valid method combination definition failed: {error}"));
     for form in [
         "(define-method-combination ncl-bad-required () ((primary () :required t :required nil)) nil)",
         "(define-method-combination ncl-missing-order () ((primary () :order)) nil)",

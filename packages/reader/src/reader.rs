@@ -49,6 +49,7 @@ impl ReadBase {
             })
         }
     }
+
     /// Read the runtime's live `*READ-BASE*` value for each token.
     #[must_use]
     pub const fn dynamic(self) -> Self {
@@ -57,11 +58,13 @@ impl ReadBase {
             ..self
         }
     }
+
     /// Return the numeric radix for the object-layer parser boundary.
     #[must_use]
     pub const fn value(self) -> u32 {
         self.value
     }
+
     /// Whether the radix comes from the runtime's live `*READ-BASE*` value.
     #[must_use]
     pub const fn is_dynamic(self) -> bool {
@@ -260,6 +263,7 @@ pub fn read(
 ) -> Result<Option<Word>, ReadError> {
     read_with_token_kind(ctx, runtime, source, opts).map(|(form, _)| form)
 }
+
 pub fn read_with_token_kind(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -281,6 +285,7 @@ pub fn read_with_token_kind(
         },
     )
 }
+
 /// Read the next form, preserving any trailing whitespace.
 ///
 /// This reader never consumes trailing whitespace, so the behavior is the same
@@ -340,6 +345,7 @@ pub fn read_form(
 ) -> Result<Option<Word>, ReadError> {
     read_form_with_token_kind(ctx, runtime, source, opts, rt, labels).map(|(form, _)| form)
 }
+
 fn read_form_with_token_kind(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

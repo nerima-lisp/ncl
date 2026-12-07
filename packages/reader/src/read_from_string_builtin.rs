@@ -4,11 +4,11 @@ use ncl_object::{
     BuiltinPackage, HeapRootedWord, LambdaList, LispError, MultipleValues, ObjectError, ObjectRef,
     Package, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word, bignum_limbs,
     bignum_sign, classify_object, make_cons, string_length, string_ref, symbol_name,
-    symbol_package, symbol_value, with_heap_rooted_slice, with_root,
+    symbol_package, symbol_value, with_heap_rooted_slice,
 };
 
 use crate::reader::read_with_token_kind;
-use crate::readtable::{SyntaxKind, readtable_from_word, syntax_kind};
+use crate::readtable::{SyntaxKind, readtable_from_word, readtablep, syntax_kind};
 use crate::token::intern_common_lisp;
 use crate::{
     CharSource, FloatFormat, ReadBase, ReadError, ReadEvaluation, ReadOptions, ReadSuppression,
@@ -270,35 +270,8 @@ fn pending_index_type_error(
     length: usize,
 ) -> Result<(), ObjectError> {
     let length = i64::try_from(length).map_err(|_| ObjectError::Layout)?;
-    let mut datum = datum;
-    with_root(ctx, &mut datum, |ctx, datum| {
-        let upper_bound = Word::fixnum(length);
-        let mut common_lisp = runtime
-            .find_package(ctx, "COMMON-LISP")
-            .ok_or(ObjectError::PackageConflict)?;
-        with_root(ctx, &mut common_lisp, |ctx, common_lisp| {
-            let (mut integer, _) =
-                Package::from_word(common_lisp.get()).intern(ctx, runtime, "INTEGER")?;
-            with_root(ctx, &mut integer, |ctx, integer| {
-                let mut upper = make_cons(ctx, runtime, upper_bound, Word::NIL)?;
-                with_root(ctx, &mut upper, |ctx, upper| {
-                    let mut lower = make_cons(ctx, runtime, Word::fixnum(0), upper.get())?;
-                    with_root(ctx, &mut lower, |ctx, lower| {
-                        let mut expected = make_cons(ctx, runtime, integer.get(), lower.get())?;
-                        with_root(ctx, &mut expected, |ctx, expected| {
-                            ctx.set_pending_lisp_error(LispError::Condition(
-                                ConditionErrorData::TypeError {
-                                    datum: datum.get(),
-                                    expected_type: expected.get(),
-                                },
-                            ));
-                            Ok(())
-                        })
-                    })
-                })
-            })
-        })
-    })
+    pending_integer_range_type_error(ctx, runtime, datum, Word::fixnum(0), Word::fixnum(length))
+        .or_else(|error| signal_reader_error(ctx, &error).map(|_| ()))
 }
 
 fn keyword_name(
@@ -329,19 +302,42 @@ fn dynamic_read_options(
     let readtable = live_special_value(ctx, runtime, "*READTABLE*")?;
     let package = live_special_value(ctx, runtime, "*PACKAGE*")?;
     let float_word = live_special_value(ctx, runtime, "*READ-DEFAULT-FLOAT-FORMAT*")?;
+    if !matches!(classify_object(ctx, package.get()), ObjectRef::Package(_)) {
+        pending_type_error(ctx, runtime, package.get(), "PACKAGE")?;
+        return Err(ReadError::Object(ObjectError::TypeError));
+    }
     let current_package = package_name(ctx, package.get())?;
-    let float_format = float_format(ctx, float_word.get())?;
+    let float_format = match float_format(ctx, float_word.get()) {
+        Ok(format) => format,
+        Err(ReadError::Object(ObjectError::TypeError)) => {
+            pending_float_type_error(ctx, runtime, float_word.get())?;
+            return Err(ReadError::Object(ObjectError::TypeError));
+        }
+        Err(error) => return Err(error),
+    };
     let read_base_word = live_special_value(ctx, runtime, "*READ-BASE*")?;
-    let ObjectRef::Fixnum(read_base_value) = classify_object(ctx, read_base_word.get()) else {
-        return Err(ReadError::Object(ObjectError::TypeError));
+    let read_base = if let ObjectRef::Fixnum(value) = classify_object(ctx, read_base_word.get()) {
+        u32::try_from(value)
+            .ok()
+            .and_then(|value| ReadBase::new(value).ok())
+    } else {
+        None
     };
-    let Ok(read_base_value) = u32::try_from(read_base_value) else {
-        return Err(ReadError::Object(ObjectError::TypeError));
-    };
-    let Ok(read_base) = ReadBase::new(read_base_value) else {
+    let Some(read_base) = read_base else {
+        pending_integer_range_type_error(
+            ctx,
+            runtime,
+            read_base_word.get(),
+            Word::fixnum(2),
+            Word::fixnum(36),
+        )?;
         return Err(ReadError::Object(ObjectError::TypeError));
     };
     let mut options = ReadOptions::standard(ctx, runtime)?;
+    if !readtablep(ctx, readtable.get()) {
+        pending_type_error(ctx, runtime, readtable.get(), "READTABLE")?;
+        return Err(ReadError::Object(ObjectError::TypeError));
+    }
     let current_readtable = readtable_from_word(readtable.get())?;
     options.set_readtable(current_readtable);
     options.set_read_base(read_base.dynamic());
@@ -350,6 +346,52 @@ fn dynamic_read_options(
     options.set_default_float_format(float_format);
     options.set_current_package(current_package)?;
     Ok((options, readtable))
+}
+
+fn pending_integer_range_type_error(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    datum: Word,
+    lower: Word,
+    upper: Word,
+) -> Result<(), ReadError> {
+    let datum = HeapRootedWord::new(ctx, datum)?;
+    let symbol = intern_common_lisp(ctx, runtime, "INTEGER")?;
+    let symbol = HeapRootedWord::new(ctx, symbol)?;
+    let tail = make_cons(ctx, runtime, upper, Word::NIL)?;
+    let tail = HeapRootedWord::new(ctx, tail)?;
+    let next = make_cons(ctx, runtime, lower, tail.get())?;
+    tail.set(next);
+    let expected = make_cons(ctx, runtime, symbol.get(), tail.get())?;
+    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
+        datum: datum.get(),
+        expected_type: expected,
+    }));
+    Ok(())
+}
+
+fn pending_float_type_error(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    datum: Word,
+) -> Result<(), ReadError> {
+    let datum = HeapRootedWord::new(ctx, datum)?;
+    let list = HeapRootedWord::new(ctx, Word::NIL)?;
+    for name in [
+        "LONG-FLOAT",
+        "DOUBLE-FLOAT",
+        "SINGLE-FLOAT",
+        "SHORT-FLOAT",
+        "MEMBER",
+    ] {
+        let symbol = intern_common_lisp(ctx, runtime, name)?;
+        list.set(make_cons(ctx, runtime, symbol, list.get())?);
+    }
+    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
+        datum: datum.get(),
+        expected_type: list.get(),
+    }));
+    Ok(())
 }
 
 fn live_special_value(
@@ -397,23 +439,14 @@ fn pending_type_error(
     datum: Word,
     expected_name: &str,
 ) -> Result<(), ObjectError> {
-    let mut datum = datum;
-    with_root(ctx, &mut datum, |ctx, datum| {
-        let mut common_lisp = runtime
-            .find_package(ctx, "COMMON-LISP")
-            .ok_or(ObjectError::PackageConflict)?;
-        with_root(ctx, &mut common_lisp, |ctx, common_lisp| {
-            let (mut expected, _) =
-                Package::from_word(common_lisp.get()).intern(ctx, runtime, expected_name)?;
-            with_root(ctx, &mut expected, |ctx, expected| {
-                ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
-                    datum: datum.get(),
-                    expected_type: expected.get(),
-                }));
-                Ok(())
-            })
-        })
-    })
+    let datum = HeapRootedWord::new(ctx, datum)?;
+    let expected = intern_common_lisp(ctx, runtime, expected_name)
+        .or_else(|error| signal_reader_error(ctx, &error))?;
+    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
+        datum: datum.get(),
+        expected_type: expected,
+    }));
+    Ok(())
 }
 
 const fn signal_end_of_file(ctx: &mut ThreadContext) -> Result<Word, ObjectError> {
@@ -427,6 +460,9 @@ const fn signal_reader_error(
     ctx: &mut ThreadContext,
     error: &ReadError,
 ) -> Result<Word, ObjectError> {
+    if matches!(error, ReadError::UnexpectedEof) {
+        return signal_end_of_file(ctx);
+    }
     if let ReadError::Object(error) = error {
         return Err(*error);
     }

@@ -251,8 +251,8 @@ fn read_from_string_observes_dynamic_reader_options_and_errors() {
             "T",
         ),
         (
-            "(handler-case (read-from-string \"(\") (reader-error () :reader))",
-            ":READER",
+            "(handler-case (read-from-string \"(\") (end-of-file () :eof))",
+            ":EOF",
         ),
         (
             "(let ((*read-suppress* t)) (read-from-string \"123\"))",
@@ -280,37 +280,63 @@ fn read_from_string_reports_incomplete_reader_macros() {
     let mut runtime =
         Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
     for source in [
-        "(handler-case (read-from-string \"'\") (reader-error () :reader))",
-        "(handler-case (read-from-string \"'(\") (reader-error () :reader))",
-        "(handler-case (read-from-string \"#|c|#)\") (reader-error () :reader))",
-        "(handler-case (read-from-string \"\\\"abc\\\\\") (reader-error () :reader))",
+        "(handler-case (read-from-string \"(a\") (end-of-file () :eof))",
+        "(handler-case (read-from-string \"(a\" nil) (end-of-file () :eof))",
+        "(handler-case (read-from-string \"'\") (end-of-file () :eof))",
+        "(handler-case (read-from-string \"'(\" nil) (end-of-file () :eof))",
+        "(handler-case (read-from-string \"\\\"abc\\\\\") (end-of-file () :eof))",
     ] {
-        assert_eq!(eval_printed(&mut runtime, source), ":READER", "{source}");
+        assert_eq!(eval_printed(&mut runtime, source), ":EOF", "{source}");
     }
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(handler-case (read-from-string \"#|c|#)\") (reader-error () :reader))"
+        ),
+        ":READER"
+    );
 }
 
 #[test]
 fn read_from_string_rejects_invalid_dynamic_reader_options() {
+    for (binding, datum, expected) in [
+        ("(*package* nil)", "nil", "package"),
+        ("(*readtable* nil)", "nil", "readtable"),
+        ("(*read-base* nil)", "nil", "(integer 2 36)"),
+        ("(*read-base* 1)", "1", "(integer 2 36)"),
+        ("(*read-base* 37)", "37", "(integer 2 36)"),
+        ("(*read-base* -1)", "-1", "(integer 2 36)"),
+        (
+            "(*read-default-float-format* nil)",
+            "nil",
+            "(member short-float single-float double-float long-float)",
+        ),
+        (
+            "(*read-default-float-format* (quote invalid))",
+            "invalid",
+            "(member short-float single-float double-float long-float)",
+        ),
+    ] {
+        let mut runtime =
+            Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+        let source = format!(
+            "(handler-case (let ({binding}) (read-from-string \"1.0\")) (type-error (c) (and (equal (type-error-datum c) (quote {datum})) (equal (type-error-expected-type c) (quote {expected})))))"
+        );
+        assert_eq!(eval_printed(&mut runtime, &source), "T", "{source}");
+    }
+}
+
+#[test]
+fn read_from_string_rejects_empty_package_name() {
     let mut runtime =
         Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
-    for source in [
-        "(let ((*package* nil)) (read-from-string \"10\"))",
-        "(let ((*readtable* nil)) (read-from-string \"10\"))",
-        "(let ((*read-base* nil)) (read-from-string \"10\"))",
-        "(let ((*read-base* -1)) (read-from-string \"10\"))",
-        "(let ((*read-default-float-format* nil)) (read-from-string \"1.0\"))",
-        "(let ((*read-default-float-format* (quote invalid))) (read-from-string \"1.0\"))",
-    ] {
-        assert!(
-            matches!(
-                runtime.eval(source),
-                Err(ncl_runtime::RuntimeError::Object(
-                    ncl_object::ObjectError::TypeError
-                ))
-            ),
-            "{source}"
-        );
-    }
+    assert_eq!(
+        eval_printed(
+            &mut runtime,
+            "(handler-case (let ((*package* (make-package \"\"))) (read-from-string \"1\")) (reader-error () :reader))"
+        ),
+        ":READER"
+    );
 }
 
 #[test]

@@ -1549,3 +1549,26 @@ fn package_iteration_expansion_propagates_heap_capacity_failures() -> Result<(),
     );
     Ok(())
 }
+
+#[test]
+fn hash_iteration_rejects_duplicate_binding_at_expansion() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let key = symbol(&mut ctx, &runtime, "KEY")?;
+    let table = symbol(&mut ctx, &runtime, "TABLE")?;
+    let ast = LoopAst {
+        name: None,
+        simple_body: None,
+        clauses: vec![LoopClause::Hash(HashClause {
+            variable: key,
+            type_spec: None,
+            kind: HashIterationKind::Key,
+            table,
+            using: Some((HashIterationKind::Value, key)),
+        })],
+    };
+    assert!(matches!(
+        expand_loop_ast(&mut ctx, &runtime, &ast),
+        Err(ObjectError::TypeError)
+    ));
+    Ok(())
+}

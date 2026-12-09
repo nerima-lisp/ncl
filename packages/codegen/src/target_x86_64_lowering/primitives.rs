@@ -305,7 +305,7 @@ pub(super) fn lower_checked_car_cdr(
         .source_origin
         .map_or(-1, |location| i64::from(location.0));
     let expected_type_index = abi
-        .constant_word_named(ConstantName::new("type-error-expected:LIST"))
+        .constant_word_named(ConstantName::new(crate::TYPE_ERROR_EXPECTED_LIST))
         .and_then(|index| u32::try_from(index).ok())
         .map(ncl_ir::ConstantIndex)
         .ok_or_else(|| {

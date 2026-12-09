@@ -34,13 +34,43 @@ pub struct NativeCompilation {
     frame_size: u32,
     function_name: String,
     safepoint_maps: Vec<ncl_codegen::SafepointMap>,
-    pub(crate) type_error_list_constant: bool,
 }
 
-pub fn type_error_list_constant() -> ncl_ir::Constant {
-    ncl_ir::Constant::Symbol {
-        package: "COMMON-LISP".to_owned(),
-        name: "LIST".to_owned(),
+pub fn prepare_type_error_constants(
+    module: &mut ncl_opt::Module,
+) -> Result<Vec<Option<i64>>, RuntimeError> {
+    module.functions.sort_by_key(|function| function.id);
+    module
+        .functions
+        .iter_mut()
+        .map(prepare_type_error_constant)
+        .collect()
+}
+
+fn prepare_type_error_constant(
+    function: &mut ncl_ir::Function,
+) -> Result<Option<i64>, RuntimeError> {
+    let needs_constant = function.blocks.iter().any(|block| {
+        block.ops.iter().any(|op| {
+            matches!(
+                &op.kind,
+                ncl_ir::OpKind::Prim {
+                    op: ncl_ir::Prim::Car | ncl_ir::Prim::Cdr,
+                    ..
+                }
+            )
+        })
+    });
+    if needs_constant {
+        let index = i64::try_from(function.constants.len())
+            .map_err(|_| RuntimeError::Native("LIST type constant index is too large".into()))?;
+        function.constants.push(ncl_ir::Constant::Symbol {
+            package: "COMMON-LISP".to_owned(),
+            name: "LIST".to_owned(),
+        });
+        Ok(Some(index))
+    } else {
+        Ok(None)
     }
 }
 
@@ -219,28 +249,8 @@ impl crate::Runtime {
     pub(crate) fn compile_native(
         &self,
         function: &ncl_ir::Function,
+        type_error_list_constant_index: Option<i64>,
     ) -> Result<NativeCompilation, RuntimeError> {
-        let needs_type_error_list_constant = function.blocks.iter().any(|block| {
-            block.ops.iter().any(|op| {
-                matches!(
-                    &op.kind,
-                    ncl_ir::OpKind::Prim {
-                        op: ncl_ir::Prim::Car | ncl_ir::Prim::Cdr,
-                        ..
-                    }
-                )
-            })
-        });
-        let mut codegen_function = function.clone();
-        let type_error_list_constant_index = if needs_type_error_list_constant {
-            let index = i64::try_from(codegen_function.constants.len()).map_err(|_| {
-                RuntimeError::Native("LIST type constant index is too large".into())
-            })?;
-            codegen_function.constants.push(type_error_list_constant());
-            Some(index)
-        } else {
-            None
-        };
         let compiled = {
             let functions = self
                 .evaluator
@@ -257,14 +267,11 @@ impl crate::Runtime {
                 };
                 #[cfg(target_arch = "aarch64")]
                 let result = ncl_codegen::compile_function_aarch64_preserving_multiple_values(
-                    &codegen_function,
-                    &abi,
+                    function, &abi,
                 );
                 #[cfg(not(target_arch = "aarch64"))]
-                let result = ncl_codegen::compile_function_x86_64_preserving_multiple_values(
-                    &codegen_function,
-                    &abi,
-                );
+                let result =
+                    ncl_codegen::compile_function_x86_64_preserving_multiple_values(function, &abi);
                 result
             };
             drop(functions);
@@ -281,7 +288,6 @@ impl crate::Runtime {
             frame_size: compiled.frame_size,
             function_name: function.name.clone(),
             safepoint_maps: compiled.safepoint_maps,
-            type_error_list_constant: needs_type_error_list_constant,
         })
     }
 

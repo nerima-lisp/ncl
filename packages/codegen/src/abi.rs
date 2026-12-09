@@ -1,5 +1,8 @@
 //! Stable physical register and runtime callback contracts.
 
+/// Runtime constant name for the expected type of a checked cons access.
+pub const TYPE_ERROR_EXPECTED_LIST: &str = "type-error-expected:LIST";
+
 /// Register identifiers frozen by the native calling convention.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[repr(u16)]

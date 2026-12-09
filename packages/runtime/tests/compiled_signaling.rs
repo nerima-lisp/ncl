@@ -103,6 +103,19 @@ fn compiled_car_type_error_preserves_the_expected_type() {
 }
 
 #[test]
+fn nested_compiled_cons_access_preserves_existing_constants_and_expected_type() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    assert_eq!(
+        eval_compiled_zero_arg(
+            &mut runtime,
+            "(lambda () (flet ((probe () (handler-case (cdr 1) \
+                 (type-error (c) (list :marker (type-error-expected-type c)))))) (probe)))",
+        ),
+        "(:MARKER LIST)",
+    );
+}
+
+#[test]
 fn compiled_safe_funcall_arity_error_is_a_catchable_program_error() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
 

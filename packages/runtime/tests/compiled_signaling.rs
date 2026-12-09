@@ -37,6 +37,15 @@ fn compiled_car_of_nil_returns_nil() {
 }
 
 #[test]
+fn compiled_local_cons_accessors_shadow_primitives() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for name in ["car", "cdr"] {
+        let lambda = format!("(lambda () (flet (({name} (x) x)) ({name} 5)))");
+        assert_eq!(eval_compiled_zero_arg(&mut runtime, &lambda), "5", "{name}");
+    }
+}
+
+#[test]
 fn compiled_handler_case_preserves_the_normal_value() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
 

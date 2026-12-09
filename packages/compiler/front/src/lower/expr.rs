@@ -240,8 +240,9 @@ impl Context<'_> {
                 || (values.len() == 1
                     && (name.is_common_lisp("1+") || name.is_common_lisp("1-"))
                     && f.env().lookup_function(name).is_none())
-                || (name.is_common_lisp("CAR") && values.len() == 1)
-                || (name.is_common_lisp("CDR") && values.len() == 1)
+                || ((name.is_common_lisp("CAR") || name.is_common_lisp("CDR"))
+                    && values.len() == 1
+                    && f.env().lookup_function(name).is_none())
                 || (name.name == "CONS" && values.len() == 2))
         {
             f.safepoint()?;

@@ -7,6 +7,10 @@ use crate::machine_verify::SafepointSite;
 use ncl_asm_aarch64::{Assembler, Cond, Inst, MemOperand, Reg, RegOrSp, Shift};
 use ncl_ir::{DebugLocationId, Prim, ValueId};
 
+#[cfg(all(test, target_arch = "aarch64"))]
+#[path = "checked_car_cdr_guard_tests.rs"]
+mod guard_tests;
+
 fn move_immediate(
     assembler: &mut Assembler,
     register: Reg,
@@ -140,7 +144,7 @@ fn emit_cons_tag_guard(
     // Character immediates share the cons lowtag, so combine both predicates before branching.
     emit(
         assembler,
-        Inst::LsrImm {
+        Inst::AsrImm {
             rd: Reg(17),
             rn: Reg(16),
             amount: 32,

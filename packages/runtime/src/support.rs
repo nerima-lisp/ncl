@@ -159,7 +159,7 @@ impl RuntimeAbi for NativeAbi<'_> {
     }
 
     fn constant_word_named(&self, name: ncl_codegen::ConstantName<'_>) -> Option<i64> {
-        if name.as_str() == "type-error-expected:LIST" {
+        if name.as_str() == ncl_codegen::TYPE_ERROR_EXPECTED_LIST {
             return self.type_error_list_constant_index;
         }
         let id = name

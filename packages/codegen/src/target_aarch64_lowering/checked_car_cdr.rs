@@ -220,7 +220,7 @@ fn emit_type_error_signal(
         .runtime_address(RuntimeFunction::SignalTypeError)
         .map_err(|error| CodegenError::Unsupported(error.to_string()))?; // check-added-lines: allow(unsupported) report a missing signal entry in the runtime ABI
     let expected_type_index = abi
-        .constant_word_named(ConstantName::new("type-error-expected:LIST"))
+        .constant_word_named(ConstantName::new(crate::TYPE_ERROR_EXPECTED_LIST))
         .and_then(|index| u32::try_from(index).ok())
         .map(ncl_ir::ConstantIndex)
         .ok_or_else(|| {

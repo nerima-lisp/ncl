@@ -33,7 +33,8 @@ mod tests_x86_64_golden;
 
 pub use abi::{
     Aarch64Abi, AbiError, BuiltinAddressProvider, BuiltinAddressTable, ConstantName, ContextField,
-    RegisterId, RuntimeAbi, RuntimeFunction, X86_64Abi, common_lisp_builtin,
+    RegisterId, RuntimeAbi, RuntimeFunction, TYPE_ERROR_EXPECTED_LIST, X86_64Abi,
+    common_lisp_builtin,
 };
 pub use frame::{FRAME_HEADER_WORDS, FrameLayout};
 pub use lowering::compile_function;

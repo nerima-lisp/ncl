@@ -200,14 +200,15 @@ impl Runtime {
             None => &mut default_runner,
         };
         optimization::verify_and_optimize(&mut module, options, pass_runner)?;
-        module.functions.sort_by_key(|function| function.id);
+        let constant_indices = evaluator::prepare_type_error_constants(&mut module)?;
         let (entry, nested_functions) = module.functions.split_first().ok_or_else(|| {
             RuntimeError::Native("optimization removed entry function".to_owned())
         })?;
-        let entry_native = self.compile_native(entry)?;
+        let entry_native =
+            self.compile_native(entry, constant_indices.first().copied().flatten())?;
         let mut compiled = Vec::with_capacity(nested_functions.len());
-        for function in nested_functions {
-            compiled.push((function, self.compile_native(function)?));
+        for (function, &index) in nested_functions.iter().zip(constant_indices.iter().skip(1)) {
+            compiled.push((function, self.compile_native(function, index)?));
         }
         let mut pending_functions = BTreeMap::new();
         pending_functions.insert(

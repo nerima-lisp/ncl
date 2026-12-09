@@ -26,6 +26,18 @@ fn compiled_car_type_error_is_caught_with_its_datum() {
 }
 
 #[test]
+fn compiled_indirect_car_signals_type_error() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    assert_eq!(
+        eval_compiled_zero_arg(
+            &mut runtime,
+            "(lambda () (handler-case (funcall #'car 5) (type-error (c) (type-error-datum c))))",
+        ),
+        "5",
+    );
+}
+
+#[test]
 fn compiled_car_of_nil_returns_nil() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
 

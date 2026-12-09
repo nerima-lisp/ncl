@@ -253,26 +253,21 @@ impl Context<'_> {
             } else {
                 None
             };
-            let result = if let Some(primitive) = primitive {
-                f.one(
-                    OpKind::Prim {
-                        op: primitive,
-                        args: values,
-                        condition: None,
-                    },
-                    Ty::Word,
-                )?
+            let kind = if let Some(primitive) = primitive {
+                OpKind::Prim {
+                    op: primitive,
+                    args: values,
+                    condition: None,
+                }
             } else {
-                f.one(
-                    OpKind::Builtin {
-                        name: name.name.clone(),
-                        args: values,
-                        specialization: None,
-                        specialization_disabled: self.specialization_disabled(),
-                    },
-                    Ty::Word,
-                )?
+                OpKind::Builtin {
+                    name: name.name.clone(),
+                    args: values,
+                    specialization: None,
+                    specialization_disabled: self.specialization_disabled(),
+                }
             };
+            let result = f.one(kind, Ty::Word)?;
             return self.apply_function_hint(f, operator, result);
         }
         let (callee, closure, named_symbol) = match operator {

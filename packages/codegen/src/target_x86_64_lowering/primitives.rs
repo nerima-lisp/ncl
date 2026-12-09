@@ -185,12 +185,6 @@ pub(super) fn lower_prim(
             emit(assembler, Inst::CmpRR(FUNCTION_OBJECT, ENTRY))?;
             materialise_boolean(assembler, Cond::Le)?;
         }
-        Prim::Car | Prim::Cdr => {
-            // check-added-lines: allow(unsupported) keep unchecked CAR/CDR lowering unreachable
-            return Err(CodegenError::Unsupported(
-                "CAR and CDR require checked primitive lowering".into(),
-            ));
-        }
         Prim::Svref | Prim::Aref => {
             return lower_simple_vector_reference(assembler, args, result, slots);
         }
@@ -212,7 +206,12 @@ pub(super) fn lower_prim(
         Prim::Aset => {
             return lower_simple_vector_set(assembler, *first, args, result, slots, abi);
         }
-        Prim::FixnumDiv | Prim::Typep | Prim::CharacterPredicate(_) | Prim::StructureSlot(_) => {
+        Prim::Car
+        | Prim::Cdr
+        | Prim::FixnumDiv
+        | Prim::Typep
+        | Prim::CharacterPredicate(_)
+        | Prim::StructureSlot(_) => {
             // check-added-lines: allow(unsupported) existing codegen error variant
             return Err(CodegenError::Unsupported(format!(
                 "primitive is not available: {prim:?}"
@@ -265,7 +264,7 @@ pub(super) fn lower_checked_car_cdr(
         Inst::BinRI(
             BinOp::And,
             RETURN_VALUE,
-            i32::try_from(ncl_sys::LOWTAG_MASK).map_err(|_| CodegenError::FrameOverflow)?,
+            (1_i32 << ncl_sys::LOWTAG_BITS) - 1,
         ),
     )?;
     emit(assembler, Inst::BinRI(BinOp::Xor, RETURN_VALUE, 1))?;
@@ -316,18 +315,7 @@ pub(super) fn lower_checked_car_cdr(
             .runtime_address(RuntimeFunction::SignalTypeError)
             .map_err(|error| CodegenError::Unsupported(error.to_string()))?; // check-added-lines: allow(unsupported) report a missing signal entry in the runtime ABI
         emit(assembler, Inst::MovRR(ARGUMENT_COUNT, THREAD_CONTEXT))?;
-        let datum_register = ARGUMENT_REGISTERS
-            .first()
-            .copied()
-            .ok_or(CodegenError::FrameOverflow)?;
-        let expected_register = ARGUMENT_REGISTERS
-            .get(1)
-            .copied()
-            .ok_or(CodegenError::FrameOverflow)?;
-        let origin_register = ARGUMENT_REGISTERS
-            .get(2)
-            .copied()
-            .ok_or(CodegenError::FrameOverflow)?;
+        let [datum_register, expected_register, origin_register, _] = ARGUMENT_REGISTERS;
         load_slot(assembler, slots, *datum, datum_register)?;
         load_heap_constant(assembler, expected_type_index)?;
         emit(assembler, Inst::MovRR(expected_register, FUNCTION_OBJECT))?;

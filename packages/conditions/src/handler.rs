@@ -181,7 +181,6 @@ pub fn warn(ctx: &mut ThreadContext, condition: Word) -> Result<(), ConditionErr
 pub fn cerror(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    _continue_control: Word,
     continue_args: Word,
     condition: Word,
 ) -> Result<(), ConditionError> {

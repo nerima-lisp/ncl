@@ -268,7 +268,7 @@ fn cerror_signals_with_a_continue_restart() {
     let chain = push_handler(&mut ctx, &runtime, error_class, Word::NIL).unwrap();
     let condition = make_condition(&mut ctx, &runtime, error_class, &[]).unwrap();
 
-    cerror(&mut ctx, &runtime, Word::NIL, Word::NIL, condition).unwrap();
+    cerror(&mut ctx, &runtime, Word::NIL, condition).unwrap();
 
     pop_handler(&mut ctx, &runtime, chain);
 }
@@ -406,10 +406,7 @@ fn cerror_continue_restart_resumes_after_the_handler() {
     .unwrap();
     let condition_token = push_root(&mut ctx, &mut condition);
     ctx.set_condition_handler_invoker(invoke_continue_restart_from_condition);
-    assert_eq!(
-        cerror(&mut ctx, &runtime, Word::fixnum(42), Word::NIL, condition),
-        Ok(())
-    );
+    assert_eq!(cerror(&mut ctx, &runtime, Word::NIL, condition), Ok(()));
     assert_eq!(ctx.values().len(), 1);
     assert!(!ctx.take_non_local_exit());
     pop_handler(&mut ctx, &runtime, chain);

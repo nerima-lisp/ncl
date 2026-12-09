@@ -347,21 +347,15 @@ fn cerror_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let initial = HeapRootedWords::new(ctx, &[args.required(0)?, args.required(1)?])?;
+    let _ = args.required(0)?;
+    let datum = HeapRootedWord::new(ctx, args.required(1)?)?;
     let format_arguments = rest_arguments(ctx, args, 2)?;
-    let datum = initial.get(1).ok_or(ObjectError::Layout)?;
     let condition =
         condition_argument(ctx, runtime, datum.get(), "SIMPLE-ERROR", &format_arguments)?;
     let condition = HeapRootedWord::new(ctx, condition)?;
     let continue_args = argument_list(ctx, runtime, &format_arguments)?;
     let continue_args = HeapRootedWord::new(ctx, continue_args)?;
-    match crate::cerror(
-        ctx,
-        runtime,
-        initial.get(0).ok_or(ObjectError::Layout)?.get(),
-        continue_args.get(),
-        condition.get(),
-    ) {
+    match crate::cerror(ctx, runtime, continue_args.get(), condition.get()) {
         Ok(()) => Ok(Word::NIL),
         Err(crate::ConditionError::Unhandled) => {
             let message =

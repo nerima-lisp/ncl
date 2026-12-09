@@ -16,7 +16,14 @@ pub enum NativeCondition {
 }
 
 pub const fn native_failure(error: NativeError) -> RuntimeError {
-    let condition = match error {
+    RuntimeError::NativeFailure {
+        error,
+        condition: native_condition(error),
+    }
+}
+
+const fn native_condition(error: NativeError) -> NativeCondition {
+    match error {
         NativeError::TypeMismatch {
             operation: NativeOperation::Car,
             value,
@@ -47,8 +54,7 @@ pub const fn native_failure(error: NativeError) -> RuntimeError {
         }
         NativeError::Invalid { .. } => NativeCondition::Object(ObjectError::Layout),
         NativeError::TypeMismatch { .. } => NativeCondition::Object(ObjectError::TypeError),
-    };
-    RuntimeError::NativeFailure { error, condition }
+    }
 }
 
 pub fn signal_pending_native_error(
@@ -56,10 +62,7 @@ pub fn signal_pending_native_error(
     object: &ObjectRuntime,
     error: NativeError,
 ) -> Option<Result<(), ObjectError>> {
-    let RuntimeError::NativeFailure { condition, .. } = native_failure(error) else {
-        return None;
-    };
-    match condition {
+    match native_condition(error) {
         NativeCondition::Lisp(error) => Some(crate::signal::signal_lisp_error(ctx, object, error)),
         NativeCondition::Object(_) => None,
     }

@@ -145,6 +145,11 @@ mod tests {
             );
             assert_contains(
                 &compiled.code,
+                &encode([Inst::BinRI(BinOp::And, Reg::Rax, 7)]),
+                "CAR/CDR must test the cons lowtag",
+            );
+            assert_contains(
+                &compiled.code,
                 &encode([Inst::MovRI(
                     Reg::R10,
                     ncl_asm_x86_64::Imm::I32(nil_immediate()),

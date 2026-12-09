@@ -19,7 +19,7 @@ pub fn make_condition(ctx, runtime, class, slots: &[Word]) -> Result<Word, Condi
 pub fn signal(ctx, condition) -> Result<(), ConditionError>
 pub fn error(ctx, condition) -> Result<(), ConditionError>
 pub fn warn(ctx, condition) -> Result<(), ConditionError>
-pub fn cerror(ctx, runtime, continue_control, continue_args, condition) -> Result<(), ConditionError>
+pub fn cerror(ctx, runtime, continue_args, condition) -> Result<(), ConditionError>
 
 pub struct HandlerChain(Word);
 pub fn push_handler(ctx, runtime, class, handler) -> Result<HandlerChain, ConditionError>

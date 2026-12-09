@@ -347,7 +347,6 @@ fn cerror_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let _ = args.required(0)?;
     let datum = HeapRootedWord::new(ctx, args.required(1)?)?;
     let format_arguments = rest_arguments(ctx, args, 2)?;
     let condition =

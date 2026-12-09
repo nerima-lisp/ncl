@@ -105,10 +105,7 @@ impl Heap {
 
     pub(crate) fn collect_with_gate(&self, thread: &mut Thread, full: bool) {
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-        if !thread.has_native_frame_snapshot() {
-            // Precise frame roots are scanned separately; a conservative scan would pin those slots.
-            thread.publish_snapshot();
-        }
+        thread.publish_snapshot();
         {
             let _stop_world = self
                 .stop_world

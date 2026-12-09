@@ -223,6 +223,60 @@ fn native_frame_capture_reads_registered_layout_and_writes_back() {
 }
 
 #[test]
+fn native_safepoint_preserves_caller_stack_reference() {
+    #[inline(never)]
+    fn capture_and_collect(thread: &mut Thread, pc: usize) {
+        let mut frame = [Word::NIL; 8];
+        let fp = std::ptr::from_mut(&mut frame[3]) as usize;
+        thread.capture_native_frame(fp, pc);
+        assert!(thread.has_native_frame_snapshot());
+        thread.heap_collect(false);
+        std::hint::black_box(frame);
+    }
+
+    let heap = crate::Heap::new(crate::HeapConfig::default());
+    let mut thread = Thread::new();
+    assert!(crate::register_thread(&heap, &mut thread).is_ok());
+    let mut code = alloc_code(16).unwrap_or_else(|error| panic!("allocate code: {error:?}"));
+    assert!(publish_code(&mut code).is_ok());
+    assert!(
+        heap.register_code(
+            &code,
+            CodeObjectMetadata {
+                entry_offset: 0,
+                size: code.len(),
+                frame_words: 5,
+                function_name: "caller-stack-test".to_string(),
+                source_locations: Vec::new(),
+                constant_slots: Vec::new(),
+                safepoint_map: map_for_frame(),
+                debug_table: Vec::new(),
+            }
+        )
+        .is_ok()
+    );
+    let mut root = heap
+        .alloc(&mut thread, crate::TypeTag { widetag: 8 }, 1)
+        .unwrap_or_else(|error| panic!("allocate object: {error:?}"));
+    let marker = Word::fixnum(123);
+    // SAFETY: the freshly allocated object has one writable payload word.
+    unsafe { (root.address() as *mut u64).add(1).write(marker.bits()) };
+    let root_token = thread.push_root(&mut root);
+    let caller_copy = std::hint::black_box(root);
+    std::hint::black_box(&caller_copy);
+    capture_and_collect(&mut thread, code.address());
+    let caller_copy = std::hint::black_box(caller_copy);
+    assert_eq!(caller_copy, root);
+    let words = caller_copy.address() as *const u64;
+    // SAFETY: the live root keeps both object words allocated through collection.
+    let (header, payload) = unsafe { (words.read(), words.add(1).read()) };
+    assert_eq!(header & (1 << 10), 0);
+    assert_eq!(payload, marker.bits());
+    assert!(thread.pop_root(root_token));
+    crate::unregister_thread(&thread);
+}
+
+#[test]
 fn native_frame_registry_scan_and_failed_capture_are_observable() {
     let Ok(mut code) = alloc_code(16) else { return };
     assert!(publish_code(&mut code).is_ok());

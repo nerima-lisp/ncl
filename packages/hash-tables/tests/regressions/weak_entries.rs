@@ -103,7 +103,7 @@ pub fn collect_at_precise_safepoint(ctx: &mut ThreadContext) {
 }
 
 #[test]
-fn weak_key_entry_is_removed_when_key_dies() {
+fn weak_key_entry_survives_when_key_remains_on_caller_stack() {
     let (runtime, mut ctx) = setup();
     let mut table_word = HashTable::new(&mut ctx, &runtime, HashTest::Eq, Weakness::Key)
         .unwrap_or_else(|error| panic!("table allocation failed: {error:?}"))
@@ -119,11 +119,15 @@ fn weak_key_entry_is_removed_when_key_dies() {
     assert_eq!(HashTable::from_word(table_word).count(&ctx), Ok(1));
     assert!(ncl_object::pop_root(&mut ctx, value_token));
     assert!(ncl_object::pop_root(&mut ctx, key_token));
-    // A generated safepoint keeps stale Rust stack words outside the precise root map.
     collect_at_precise_safepoint(&mut ctx);
-    assert_eq!(HashTable::from_word(table_word).count(&ctx), Ok(0));
+    assert_eq!(HashTable::from_word(table_word).count(&ctx), Ok(1));
     assert_ne!(std::hint::black_box(key).bits(), Word::NIL.bits());
     assert!(ncl_object::pop_root(&mut ctx, table_token));
+}
+
+#[test]
+fn weak_key_entry_is_removed_when_key_dies() {
+    weak_entry_helpers::weak_entry_after_gc(Weakness::Key, false, false, 0, Word::NIL, true);
 }
 
 #[test]

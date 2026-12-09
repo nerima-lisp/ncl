@@ -395,8 +395,6 @@ impl Thread {
                 .map(Word::from_bits)
                 .collect();
         }
-        self.stack_bounds = None;
-        self.callee_saved = [0; 16];
         self.frame_chain[1] = Word::from_bits(return_pc as u64);
         self.frame_address = Some(frame_fp);
         self.frame_snapshot_failed = false;

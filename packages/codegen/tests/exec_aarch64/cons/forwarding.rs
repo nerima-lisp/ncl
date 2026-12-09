@@ -158,7 +158,7 @@ fn forwards_function_object_from_generated_frame_map_simulation() {
 }
 
 #[test]
-fn forwards_function_object_from_real_frame_after_safepoint_collection() {
+fn preserves_function_object_from_real_frame_after_safepoint_collection() {
     let _guard = TEST_SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
     let runtime = ncl_object::Runtime::new().expect("runtime");
     let mut object_context = ncl_object::ThreadContext::new();
@@ -237,7 +237,7 @@ fn forwards_function_object_from_real_frame_after_safepoint_collection() {
     assert!(SAFEPOINT_SLOW_CALLS.load(Ordering::SeqCst) > slow_before);
     let after = function.bits();
     assert_eq!(result, (after, 1));
-    assert_ne!(old, after);
+    assert_eq!(old, after);
     // Frame word 2 holds the function object; word 4 holds the live local.
     assert_eq!(FRAME_WORD_BEFORE.load(Ordering::SeqCst), old);
     assert_eq!(FRAME_WORD_AFTER.load(Ordering::SeqCst), after);
@@ -254,7 +254,7 @@ fn forwards_function_object_from_real_frame_after_safepoint_collection() {
 }
 
 #[test]
-fn named_call_uses_function_object_forwarded_at_its_safepoint() {
+fn named_call_uses_function_object_preserved_at_its_safepoint() {
     let _guard = TEST_SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
     let (identity_code, identity_entry) = build_function_object_return_code();
     let named_call = compile_named_call();
@@ -284,12 +284,12 @@ fn named_call_uses_function_object_forwarded_at_its_safepoint() {
         .last_written_frame_word(named_call.function_cell_frame_slot)
         .expect("written-back callee spill");
     assert!(SAFEPOINT_SLOW_CALLS.load(Ordering::SeqCst) > execution.slow_calls_before);
-    assert_ne!(execution.initial_function_cell, forwarded_function);
-    assert_ne!(execution.initial_function_cell, function_cell);
+    assert_eq!(execution.initial_function_cell, forwarded_function);
+    assert_eq!(execution.initial_function_cell, function_cell);
     assert_eq!(function_cell, forwarded_function);
     assert_eq!(forwarded_callee, forwarded_function);
     assert_eq!(result, (forwarded_function.bits(), 1));
-    assert_ne!(result.0, execution.initial_function_cell.bits());
+    assert_eq!(result.0, execution.initial_function_cell.bits());
     assert_eq!(UNDEFINED_FUNCTION_CALLS.load(Ordering::SeqCst), 0);
 }
 

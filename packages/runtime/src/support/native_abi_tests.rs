@@ -280,6 +280,47 @@ fn returning_handler_handles_native_car_type_error() -> Result<(), Box<dyn std::
 
 #[test]
 #[cfg(target_arch = "x86_64")]
+fn compiled_entry_returns_after_native_car_handler() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::Runtime;
+    use ncl_object::{HeapRootedWord, Word};
+    use ncl_sys::{CodeObjectMetadata, SafepointMap};
+
+    let mut runtime = Runtime::new()?;
+    let handler = runtime.eval("(lambda (condition) (declare (ignore condition)) nil)")?;
+    let handler = HeapRootedWord::new(&runtime.context, handler)?;
+    let class = ncl_conditions::ConditionIdentifier::TypeError
+        .class(&mut runtime.context, &runtime.object)
+        .ok_or("TYPE-ERROR class is missing")?;
+    let chain =
+        ncl_conditions::push_handler(&mut runtime.context, &runtime.object, class, handler.get())?;
+    let (native, function) = native_entry(
+        &mut runtime.context,
+        &runtime.object,
+        ncl_sys::native_car as *const () as usize,
+        Word::fixnum(7),
+    )?;
+    let metadata = CodeObjectMetadata {
+        entry_offset: 0,
+        size: native.as_slice().len(),
+        frame_words: 0,
+        function_name: "native-car-handled".to_owned(),
+        source_locations: Vec::new(),
+        constant_slots: Vec::new(),
+        safepoint_map: SafepointMap::default(),
+        debug_table: Vec::new(),
+    };
+    let (value, _) = runtime.with_evaluator_access(|runtime| {
+        runtime.invoke_compiled(&native, &metadata, function.get())
+    })?;
+    ncl_conditions::pop_handler(&mut runtime.context, &runtime.object, chain);
+    assert_eq!(value, Word::NIL);
+    assert!(!runtime.context.take_non_local_exit());
+    assert!(!runtime.context.thread_access().runtime_error_pending());
+    Ok(())
+}
+
+#[test]
+#[cfg(target_arch = "x86_64")]
 fn compiled_entry_converts_native_car_error_to_control_error()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::{Runtime, RuntimeError};

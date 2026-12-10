@@ -37,17 +37,19 @@ pub fn signal_type_error(
     datum: Word,
     expected_type: Word,
 ) -> Result<Word, ObjectError> {
-    let condition = ncl_object::with_roots(ctx, &[datum, expected_type], |ctx, roots| {
-        let datum = **roots.first().ok_or(ObjectError::Layout)?;
-        let expected_type = **roots.get(1).ok_or(ObjectError::Layout)?;
-        condition_from_lisp_error(
-            ctx,
-            runtime,
-            LispError::Condition(ConditionErrorData::TypeError {
-                datum,
-                expected_type,
-            }),
-        )
+    let mut datum = datum;
+    let mut expected_type = expected_type;
+    let condition = ncl_object::with_root(ctx, &mut datum, |ctx, datum| {
+        ncl_object::with_root(ctx, &mut expected_type, |ctx, expected_type| {
+            condition_from_lisp_error(
+                ctx,
+                runtime,
+                LispError::Condition(ConditionErrorData::TypeError {
+                    datum: *datum,
+                    expected_type: *expected_type,
+                }),
+            )
+        })
     })?;
     signal_condition(ctx, condition)?;
     Ok(Word::NIL)

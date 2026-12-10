@@ -32,6 +32,8 @@ pub struct Heap {
     state: Mutex<State>,
     strict_forwarding: AtomicBool,
     #[cfg(feature = "test-support")]
+    conservative_scan_for_test: AtomicBool,
+    #[cfg(feature = "test-support")]
     registered_root_slots_live_and_forwarded_for_test: AtomicBool,
     slow_path_gate: Mutex<()>,
     slow_path_generation: Mutex<u64>,
@@ -71,6 +73,8 @@ impl Heap {
             }),
             strict_forwarding: AtomicBool::new(false),
             #[cfg(feature = "test-support")]
+            conservative_scan_for_test: AtomicBool::new(true),
+            #[cfg(feature = "test-support")]
             registered_root_slots_live_and_forwarded_for_test: AtomicBool::new(false),
             slow_path_gate: Mutex::new(()),
             slow_path_generation: Mutex::new(0),
@@ -104,6 +108,17 @@ impl Heap {
     #[must_use]
     pub fn gc_epoch(&self) -> u64 {
         self.lock_state().gc_epoch
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(crate) fn set_conservative_scan_for_test(&self, enabled: bool) {
+        self.conservative_scan_for_test
+            .store(enabled, Ordering::Relaxed);
+    }
+
+    #[cfg(feature = "test-support")]
+    pub(crate) fn conservative_scan_enabled(&self) -> bool {
+        self.conservative_scan_for_test.load(Ordering::Relaxed)
     }
 
     #[cfg(feature = "test-support")]

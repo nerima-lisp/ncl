@@ -194,6 +194,23 @@ impl<'a> ThreadAccess<'a> {
         self.thread.request_poll();
     }
 
+    /// Disable the conservative stack scan for a regression that needs the
+    /// collect to relocate a word whose address remains in a caller frame.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn set_conservative_scan_for_test(&self, enabled: bool) {
+        if let Some(heap) = self.thread.heap() {
+            heap.set_conservative_scan_for_test(enabled);
+        }
+    }
+
+    /// Capture a generated native frame for precise relocation.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn capture_native_frame(&mut self, frame_fp: usize, return_pc: usize) {
+        self.thread.capture_native_frame(frame_fp, return_pc);
+    }
+
     /// Enter a foreign or native section.
     pub fn enter_native(&mut self) {
         crate::enter_native(self.thread);

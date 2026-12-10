@@ -247,7 +247,13 @@ impl Thread {
                     .map(|slot| std::ptr::from_ref(slot).addr()),
             );
         }
-        if let Some((bounds_start, end)) = self.stack_bounds {
+        #[cfg(feature = "test-support")]
+        let scan_stack = self
+            .heap()
+            .is_none_or(crate::heap::Heap::conservative_scan_enabled);
+        #[cfg(not(feature = "test-support"))]
+        let scan_stack = true;
+        if scan_stack && let Some((bounds_start, end)) = self.stack_bounds {
             #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
             let start = self.stack_scan_start.filter(|&stack_pointer| {
                 gc_state::valid_stack_interval((bounds_start, end), stack_pointer)

@@ -33,35 +33,22 @@ fn list_type_constant_uses_the_function_constant_index() -> Result<(), ncl_objec
     Ok(())
 }
 
-#[test]
 #[cfg(target_arch = "x86_64")]
-fn native_cons_heap_exhaustion_is_returned_by_function_caller()
--> Result<(), Box<dyn std::error::Error>> {
-    use crate::RuntimeFunctionCaller;
+fn native_entry(
+    context: &mut ncl_object::ThreadContext,
+    object: &ncl_object::Runtime,
+    address: usize,
+    argument: ncl_object::Word,
+) -> Result<(ncl_sys::CodePtr, ncl_object::HeapRootedWord), Box<dyn std::error::Error>> {
     use ncl_asm_x86_64::{Assembler, Imm, Inst, Reg};
-    use ncl_object::{
-        FunctionArguments, FunctionCaller, FunctionObject, HeapRootedWord, MultipleValues,
-        ObjectError, ThreadContext, Word, make_closure, make_code_object, make_cons,
-        typed::FunctionDesignator,
-    };
-    use ncl_sys::{HeapConfig, StorageCondition};
-
-    let object = ncl_object::Runtime::with_config(HeapConfig {
-        dynamic_space_size: 128 * 1024,
-        bytes_considered_between_gcs: 128 * 1024,
-    })?;
-    let mut context = ThreadContext::new();
-    context.register(&object)?;
+    use ncl_object::{HeapRootedWord, Word, make_closure, make_code_object};
     let mut assembler = Assembler::new();
     for instruction in [
         Inst::Push(Reg::Rbp),
         Inst::MovRR(Reg::Rdi, Reg::R15),
-        Inst::MovRI(Reg::Rsi, Imm::I32(1)),
+        Inst::MovRI(Reg::Rsi, Imm::I32(i32::try_from(argument.bits())?)),
         Inst::MovRI(Reg::Rdx, Imm::I32(1)),
-        Inst::MovRI(
-            Reg::R11,
-            Imm::I64(i64::try_from(ncl_sys::native_cons as *const () as usize)?),
-        ),
+        Inst::MovRI(Reg::R11, Imm::I64(i64::try_from(address)?)),
         Inst::CallReg(Reg::R11),
         Inst::MovRI(Reg::Rdx, Imm::I32(1)),
         Inst::Pop(Reg::Rbp),
@@ -75,8 +62,8 @@ fn native_cons_heap_exhaustion_is_returned_by_function_caller()
     ncl_sys::write_code(&mut native, 0, bytes).map_err(|error| format!("write code: {error:?}"))?;
     ncl_sys::publish_code(&mut native).map_err(|error| format!("publish code: {error:?}"))?;
     let code = make_code_object(
-        &mut context,
-        &object,
+        context,
+        object,
         0,
         bytes.len(),
         Word::NIL,
@@ -84,15 +71,41 @@ fn native_cons_heap_exhaustion_is_returned_by_function_caller()
         Word::NIL,
     )?;
     let closure = make_closure(
-        &mut context,
-        &object,
+        context,
+        object,
         native.address(),
         Word::NIL,
         Word::NIL,
         code,
         &[],
     )?;
-    let function = HeapRootedWord::new(&context, closure.as_word())?;
+    let function = HeapRootedWord::new(context, closure.as_word())?;
+    Ok((native, function))
+}
+
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn native_cons_heap_exhaustion_is_returned_by_function_caller()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::RuntimeFunctionCaller;
+    use ncl_object::{
+        FunctionArguments, FunctionCaller, FunctionObject, HeapRootedWord, MultipleValues,
+        ObjectError, ThreadContext, Word, make_cons, typed::FunctionDesignator,
+    };
+    use ncl_sys::{HeapConfig, StorageCondition};
+
+    let object = ncl_object::Runtime::with_config(HeapConfig {
+        dynamic_space_size: 128 * 1024,
+        bytes_considered_between_gcs: 128 * 1024,
+    })?;
+    let mut context = ThreadContext::new();
+    context.register(&object)?;
+    let (_native, function) = native_entry(
+        &mut context,
+        &object,
+        ncl_sys::native_cons as *const () as usize,
+        Word::NIL,
+    )?;
     let live = HeapRootedWord::new(&context, Word::NIL)?;
     loop {
         match make_cons(&mut context, &object, Word::NIL, live.get()) {
@@ -115,5 +128,146 @@ fn native_cons_heap_exhaustion_is_returned_by_function_caller()
     assert_eq!(result, Err(ObjectError::Layout));
     assert!(values.is_empty());
     assert_eq!(context.take_pending_condition(), None);
+    Ok(())
+}
+
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn native_car_type_error_propagates_non_local_exit() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::{Runtime, RuntimeFunctionCaller};
+    use ncl_object::{
+        FunctionArguments, FunctionCaller, FunctionObject, MultipleValues, ObjectError, Word,
+        typed::FunctionDesignator,
+    };
+    let mut runtime = Runtime::new()?;
+    let (_native, function) = native_entry(
+        &mut runtime.context,
+        &runtime.object,
+        ncl_sys::native_car as *const () as usize,
+        Word::fixnum(7),
+    )?;
+    let function = FunctionObject::try_from(function.get())?;
+    let mut values = MultipleValues::new();
+    values.set(&[Word::fixnum(42)]);
+    let result = RuntimeFunctionCaller.call_function(
+        &mut runtime.context,
+        &runtime.object,
+        FunctionDesignator::Function(function),
+        FunctionArguments::new(&[]),
+        &mut values,
+    );
+    assert_eq!(result, Err(ObjectError::NonLocalExit));
+    assert!(runtime.context.take_non_local_exit());
+    assert_eq!(
+        runtime.context.take_pending(),
+        Some(ObjectError::Unsupported)
+    );
+    assert!(!runtime.context.thread_access().runtime_error_pending());
+    Ok(())
+}
+
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn native_add_type_error_propagates_non_local_exit() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::{Runtime, RuntimeFunctionCaller};
+    use ncl_object::{
+        FunctionArguments, FunctionCaller, FunctionObject, MultipleValues, ObjectError, Word,
+        typed::FunctionDesignator,
+    };
+    let mut runtime = Runtime::new()?;
+    let (_native, function) = native_entry(
+        &mut runtime.context,
+        &runtime.object,
+        ncl_sys::native_add as *const () as usize,
+        Word::NIL,
+    )?;
+    let function = FunctionObject::try_from(function.get())?;
+    let mut values = MultipleValues::new();
+    let result = RuntimeFunctionCaller.call_function(
+        &mut runtime.context,
+        &runtime.object,
+        FunctionDesignator::Function(function),
+        FunctionArguments::new(&[]),
+        &mut values,
+    );
+    assert_eq!(result, Err(ObjectError::NonLocalExit));
+    assert!(runtime.context.take_non_local_exit());
+    assert_eq!(
+        runtime.context.take_pending(),
+        Some(ObjectError::Unsupported)
+    );
+    assert!(!runtime.context.thread_access().runtime_error_pending());
+    Ok(())
+}
+
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn native_car_type_error_reports_missing_condition_converter()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::RuntimeFunctionCaller;
+    use ncl_object::{
+        FunctionArguments, FunctionCaller, FunctionObject, MultipleValues, ObjectError,
+        ThreadContext, Word, typed::FunctionDesignator,
+    };
+    let object = ncl_object::Runtime::new()?;
+    let mut context = ThreadContext::new();
+    context.register(&object)?;
+    let (_native, function) = native_entry(
+        &mut context,
+        &object,
+        ncl_sys::native_car as *const () as usize,
+        Word::fixnum(7),
+    )?;
+    let function = FunctionObject::try_from(function.get())?;
+    let mut values = MultipleValues::new();
+    values.set(&[Word::fixnum(42)]);
+    let result = RuntimeFunctionCaller.call_function(
+        &mut context,
+        &object,
+        FunctionDesignator::Function(function),
+        FunctionArguments::new(&[]),
+        &mut values,
+    );
+    assert_eq!(result, Err(ObjectError::Layout));
+    assert!(values.is_empty());
+    assert!(!context.take_non_local_exit());
+    assert!(!context.thread_access().runtime_error_pending());
+    Ok(())
+}
+
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn compiled_entry_converts_native_car_error_to_control_error()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::{Runtime, RuntimeError};
+    use ncl_object::{ObjectError, Word};
+    use ncl_sys::{CodeObjectMetadata, SafepointMap};
+
+    let mut runtime = Runtime::new()?;
+    let (native, function) = native_entry(
+        &mut runtime.context,
+        &runtime.object,
+        ncl_sys::native_car as *const () as usize,
+        Word::fixnum(7),
+    )?;
+    let metadata = CodeObjectMetadata {
+        entry_offset: 0,
+        size: native.as_slice().len(),
+        frame_words: 0,
+        function_name: "native-car-error".to_owned(),
+        source_locations: Vec::new(),
+        constant_slots: Vec::new(),
+        safepoint_map: SafepointMap::default(),
+        debug_table: Vec::new(),
+    };
+    assert!(matches!(
+        runtime.invoke_compiled(&native, &metadata, function.get()),
+        Err(RuntimeError::Object(ObjectError::ControlError))
+    ));
+    assert_eq!(
+        runtime.context.take_pending(),
+        Some(ObjectError::Unsupported)
+    );
+    assert!(!runtime.context.thread_access().runtime_error_pending());
     Ok(())
 }

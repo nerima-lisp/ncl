@@ -1,28 +1,9 @@
 use super::constants::constant_table_entry;
 use super::{CallCheckContext, emit, load_value, primitives, store_value};
 use crate::machine_verify::SafepointSite;
-use crate::{Allocation, CodegenError, ConstantName, RuntimeAbi};
+use crate::{Allocation, CodegenError, RuntimeAbi};
 use ncl_asm_aarch64::{Assembler, Cond, Inst, MemOperand, Reg, RegOrSp, Shift};
 use ncl_ir::{Compare, Function, Op, OpKind, Prim, ValueId};
-
-fn constant_word(constant: &ncl_ir::Constant, abi: &dyn RuntimeAbi) -> Result<u64, CodegenError> {
-    match constant {
-        ncl_ir::Constant::Fixnum(value) => Ok(ncl_sys::Word::fixnum(*value).bits()),
-        ncl_ir::Constant::Character(value) => Ok(ncl_sys::Word::character(*value).bits()),
-        ncl_ir::Constant::Nil => Ok(ncl_sys::Word::NIL.bits()),
-        ncl_ir::Constant::Unbound => Ok(ncl_sys::Word::UNBOUND.bits()),
-        ncl_ir::Constant::T => Ok(ncl_sys::Word::TRUE.bits()),
-        ncl_ir::Constant::FunctionEntry(function) => abi
-            .constant_word_named(ConstantName::new(&format!("function-entry:{}", function.0)))
-            .map(i64::cast_unsigned)
-            .ok_or_else(|| {
-                CodegenError::Unsupported("function entry constant is unavailable".into())
-            }),
-        _ => Err(CodegenError::Unsupported(
-            "constant requires a runtime table".into(),
-        )),
-    }
-}
 
 pub(super) fn lower_write_barrier_call(
     assembler: &mut Assembler,
@@ -149,26 +130,12 @@ pub fn lower_op(
     match &op.kind {
         OpKind::Const { result: constant } => {
             let value = constant_table_entry(&function.constants, *constant)?;
-            if matches!(
-                value,
-                ncl_ir::Constant::Symbol { .. }
-                    | ncl_ir::Constant::UninternedSymbol { .. }
-                    | ncl_ir::Constant::Object(_)
-                    | ncl_ir::Constant::LiteralObject { .. }
-                    | ncl_ir::Constant::StringBytes(_)
-                    | ncl_ir::Constant::Structure { .. }
-                    | ncl_ir::Constant::Bignum { .. }
-                    | ncl_ir::Constant::Ratio { .. }
-                    | ncl_ir::Constant::Complex { .. }
-                    | ncl_ir::Constant::SingleFloat(_)
-                    | ncl_ir::Constant::DoubleFloat(_)
-                    | ncl_ir::Constant::FunctionEntry(_)
-            ) {
-                load_heap_constant(assembler, *constant)?;
-            } else {
-                for instruction in ncl_asm_aarch64::mov_imm64(Reg(16), constant_word(value, abi)?) {
+            if let Some(word) = crate::immediate_constant_word(value) {
+                for instruction in ncl_asm_aarch64::mov_imm64(Reg(16), word) {
                     emit(assembler, instruction)?;
                 }
+            } else {
+                load_heap_constant(assembler, *constant)?;
             }
             if let Some(result) = result {
                 store_value(assembler, allocation, result, Reg(16))?;

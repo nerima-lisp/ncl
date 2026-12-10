@@ -142,66 +142,52 @@ fn emit_cons_tag_guard(
     slow: ncl_asm_aarch64::Label,
 ) -> Result<(), CodegenError> {
     // Character immediates share the cons lowtag, so combine both predicates before branching.
-    emit(
-        assembler,
+    for instruction in [
         Inst::AsrImm {
             rd: Reg(17),
             rn: Reg(16),
             amount: 32,
         },
-    )?;
-    // Subtracting one makes a zero upper word negative for the combined sign check.
-    emit(
-        assembler,
+        // Subtracting one makes a zero upper word negative for the combined sign check.
         Inst::SubImm {
             rd: RegOrSp::Reg(Reg(17)),
             rn: RegOrSp::Reg(Reg(17)),
             imm: 1,
             shift: false,
         },
-    )?;
-    emit(
-        assembler,
         Inst::AndImm {
             rd: Reg(15),
             rn: Reg(16),
             imm: ncl_sys::LOWTAG_MASK,
         },
-    )?;
-    emit(
-        assembler,
         Inst::EorImm {
             rd: Reg(15),
             rn: Reg(15),
             imm: 1,
         },
-    )?;
-    emit(
-        assembler,
         Inst::Neg {
             rd: Reg(15),
             rn: Reg(15),
             shift: Shift::Lsl(0),
         },
-    )?;
-    emit(
-        assembler,
         Inst::Orr {
             rd: Reg(17),
             rn: Reg(17),
             rm: Reg(15),
             shift: Shift::Lsl(0),
         },
-    )?;
-    emit(
-        assembler,
         Inst::Cmp {
             rn: Reg(17),
             rm: Reg(31),
             shift: Shift::Lsl(0),
         },
-    )?;
-    branch(assembler, Cond::Mi, slow)?;
+        Inst::BCond {
+            cond: Cond::Mi,
+            label: slow,
+        },
+    ] {
+        emit(assembler, instruction)?;
+    }
     Ok(())
 }
 

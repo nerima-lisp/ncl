@@ -250,28 +250,28 @@ pub(super) fn lower_checked_car_cdr(
     let done = assembler.new_label();
 
     load_slot(assembler, slots, *datum, FUNCTION_OBJECT)?;
-    emit(assembler, Inst::CmpRI(FUNCTION_OBJECT, 1))?;
-    emit(assembler, Inst::Jcc(Cond::E, nil))?;
-
-    // Character immediates share the cons lowtag, so combine both predicates before branching.
-    emit(assembler, Inst::MovRR(ENTRY, FUNCTION_OBJECT))?;
-    emit(assembler, Inst::ShiftImm(Shift::Shr, ENTRY, 32))?;
-    emit(assembler, Inst::Movsx(ENTRY, ENTRY, 32))?;
-    emit(assembler, Inst::Lea(ENTRY, Mem::base(ENTRY, -1)))?;
-    emit(assembler, Inst::MovRR(RETURN_VALUE, FUNCTION_OBJECT))?;
-    emit(
-        assembler,
+    for instruction in [
+        Inst::CmpRI(FUNCTION_OBJECT, 1),
+        Inst::Jcc(Cond::E, nil),
+        // Character immediates share the cons lowtag; combine both predicates before branching.
+        Inst::MovRR(ENTRY, FUNCTION_OBJECT),
+        Inst::ShiftImm(Shift::Shr, ENTRY, 32),
+        Inst::Movsx(ENTRY, ENTRY, 32),
+        Inst::Lea(ENTRY, Mem::base(ENTRY, -1)),
+        Inst::MovRR(RETURN_VALUE, FUNCTION_OBJECT),
         Inst::BinRI(
             BinOp::And,
             RETURN_VALUE,
             (1_i32 << ncl_sys::LOWTAG_BITS) - 1,
         ),
-    )?;
-    emit(assembler, Inst::BinRI(BinOp::Xor, RETURN_VALUE, 1))?;
-    emit(assembler, Inst::Neg(RETURN_VALUE))?;
-    emit(assembler, Inst::BinRR(BinOp::Or, ENTRY, RETURN_VALUE))?;
-    emit(assembler, Inst::CmpRI(ENTRY, 0))?;
-    emit(assembler, Inst::Jcc(Cond::L, slow))?;
+        Inst::BinRI(BinOp::Xor, RETURN_VALUE, 1),
+        Inst::Neg(RETURN_VALUE),
+        Inst::BinRR(BinOp::Or, ENTRY, RETURN_VALUE),
+        Inst::CmpRI(ENTRY, 0),
+        Inst::Jcc(Cond::L, slow),
+    ] {
+        emit(assembler, instruction)?;
+    }
 
     untag_function_object(assembler)?;
     let offset = if matches!(operation.prim, Prim::Cdr) {

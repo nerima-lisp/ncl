@@ -5,46 +5,10 @@ use super::{
 };
 use crate::isa_x86_64::THREAD_CONTEXT;
 use crate::machine_verify::SafepointSite;
-use crate::{CodegenError, ConstantName, RuntimeAbi, RuntimeFunction};
+use crate::{CodegenError, RuntimeAbi, RuntimeFunction};
 use ncl_asm_x86_64::{Assembler, BinOp, Cond, Inst, Label, Mem};
 use ncl_ir::{BlockId, BlockParam, Compare, Function, Op, OpKind, Prim, ValueId};
 use std::collections::HashMap;
-
-fn constant_word(constant: &ncl_ir::Constant, abi: &dyn RuntimeAbi) -> Result<i64, CodegenError> {
-    match constant {
-        ncl_ir::Constant::Fixnum(value) => Ok(i64::from_ne_bytes(
-            ncl_sys::Word::fixnum(*value).bits().to_ne_bytes(),
-        )),
-        ncl_ir::Constant::Character(value) => Ok(i64::from_ne_bytes(
-            ncl_sys::Word::character(*value).bits().to_ne_bytes(),
-        )),
-        ncl_ir::Constant::Nil => Ok(i64::from_ne_bytes(ncl_sys::Word::NIL.bits().to_ne_bytes())),
-        ncl_ir::Constant::Unbound => Ok(i64::from_ne_bytes(
-            ncl_sys::Word::UNBOUND.bits().to_ne_bytes(),
-        )),
-        ncl_ir::Constant::T => Ok(i64::from_ne_bytes(ncl_sys::Word::TRUE.bits().to_ne_bytes())),
-        ncl_ir::Constant::FunctionEntry(function) => abi
-            .constant_word_named(ConstantName::new(&format!("function-entry:{}", function.0)))
-            .ok_or_else(|| {
-                CodegenError::Unsupported("function entry constant is unavailable".into())
-                // check-added-lines: allow(unsupported) existing codegen error variant
-            }),
-        ncl_ir::Constant::SingleFloat(_)
-        | ncl_ir::Constant::DoubleFloat(_)
-        | ncl_ir::Constant::Symbol { .. }
-        | ncl_ir::Constant::UninternedSymbol { .. }
-        | ncl_ir::Constant::Object(_) // check-added-lines: allow(unsupported) explicit unsupported constant
-        | ncl_ir::Constant::LiteralObject { .. }
-        | ncl_ir::Constant::StringBytes(_)
-        | ncl_ir::Constant::Bignum { .. }
-        | ncl_ir::Constant::Ratio { .. }
-        | ncl_ir::Constant::Complex { .. }
-        | ncl_ir::Constant::Structure { .. } => Err(CodegenError::Unsupported( // check-added-lines: allow(unsupported) runtime-table constants are loaded through code objects
-            // check-added-lines: allow(unsupported) existing codegen error variant
-            "constant requires a runtime table".into(),
-        )),
-    }
-}
 
 const fn compare_condition(op: Compare) -> Cond {
     match op {
@@ -110,24 +74,14 @@ pub fn lower_op(
                 .constants
                 .get(constant.0 as usize)
                 .ok_or_else(|| CodegenError::Unsupported("constant index out of range".into()))?;
-            if matches!(
-                value,
-                ncl_ir::Constant::Symbol { .. }
-                    | ncl_ir::Constant::UninternedSymbol { .. }
-                    | ncl_ir::Constant::Object(_)
-                    | ncl_ir::Constant::LiteralObject { .. }
-                    | ncl_ir::Constant::StringBytes(_)
-                    | ncl_ir::Constant::Structure { .. }
-                    | ncl_ir::Constant::Bignum { .. }
-                    | ncl_ir::Constant::Ratio { .. }
-                    | ncl_ir::Constant::Complex { .. }
-                    | ncl_ir::Constant::SingleFloat(_)
-                    | ncl_ir::Constant::DoubleFloat(_)
-                    | ncl_ir::Constant::FunctionEntry(_)
-            ) {
-                load_heap_constant(assembler, *constant)?;
+            if let Some(word) = crate::immediate_constant_word(value) {
+                load_immediate(
+                    assembler,
+                    FUNCTION_OBJECT,
+                    i64::from_ne_bytes(word.to_ne_bytes()),
+                )?;
             } else {
-                load_immediate(assembler, FUNCTION_OBJECT, constant_word(value, abi)?)?;
+                load_heap_constant(assembler, *constant)?;
             }
             if let Some(result) = result {
                 store_slot(assembler, slots, result, FUNCTION_OBJECT)?;

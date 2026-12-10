@@ -55,6 +55,28 @@ pub use target_x86_64::{
 };
 pub use templates::TemplateKind;
 
+pub(crate) const fn immediate_constant_word(constant: &ncl_ir::Constant) -> Option<u64> {
+    match constant {
+        ncl_ir::Constant::Fixnum(value) => Some(ncl_sys::Word::fixnum(*value).bits()),
+        ncl_ir::Constant::Character(value) => Some(ncl_sys::Word::character(*value).bits()),
+        ncl_ir::Constant::Nil => Some(ncl_sys::Word::NIL.bits()),
+        ncl_ir::Constant::Unbound => Some(ncl_sys::Word::UNBOUND.bits()),
+        ncl_ir::Constant::T => Some(ncl_sys::Word::TRUE.bits()),
+        ncl_ir::Constant::SingleFloat(_)
+        | ncl_ir::Constant::DoubleFloat(_)
+        | ncl_ir::Constant::Symbol { .. }
+        | ncl_ir::Constant::UninternedSymbol { .. }
+        | ncl_ir::Constant::Object(_)
+        | ncl_ir::Constant::LiteralObject { .. }
+        | ncl_ir::Constant::StringBytes(_)
+        | ncl_ir::Constant::Structure { .. }
+        | ncl_ir::Constant::FunctionEntry(_)
+        | ncl_ir::Constant::Bignum { .. }
+        | ncl_ir::Constant::Ratio { .. }
+        | ncl_ir::Constant::Complex { .. } => None,
+    }
+}
+
 pub(crate) fn checked_u32(value: usize) -> Result<u32, CodegenError> {
     u32::try_from(value).map_err(|_| CodegenError::FrameOverflow)
 }
@@ -138,5 +160,128 @@ impl std::error::Error for CodegenError {}
 impl From<MachineVerificationError> for CodegenError {
     fn from(error: MachineVerificationError) -> Self {
         Self::MachineVerification(error)
+    }
+}
+
+#[cfg(test)]
+mod codegen_contract_tests {
+    use super::{CodegenError, MachineVerificationError};
+
+    #[test]
+    fn immediate_constants_are_distinguished_from_code_object_constants() {
+        use ncl_ir::{Constant, FunctionId};
+        use ncl_sys::Word;
+        for (constant, expected) in [
+            (Constant::Fixnum(-7), Word::fixnum(-7).bits()),
+            (Constant::Character(65), Word::character(65).bits()),
+            (Constant::Nil, Word::NIL.bits()),
+            (Constant::Unbound, Word::UNBOUND.bits()),
+            (Constant::T, Word::TRUE.bits()),
+        ] {
+            assert_eq!(super::immediate_constant_word(&constant), Some(expected));
+        }
+        assert_eq!(
+            super::immediate_constant_word(&Constant::FunctionEntry(FunctionId(7))),
+            None
+        );
+        assert_eq!(
+            super::immediate_constant_word(&Constant::StringBytes(vec![65])),
+            None
+        );
+    }
+
+    #[test]
+    fn abi_errors_and_context_field_names_are_stable() {
+        use super::{AbiError, ContextField, RuntimeFunction};
+        let fields = [
+            (ContextField::TlabBump, "tlab_bump"),
+            (ContextField::TlabLimit, "tlab_limit"),
+            (ContextField::SafepointRequest, "safepoint_request"),
+            (ContextField::Pending, "pending"),
+            (ContextField::MultipleValueCount, "mv_count"),
+            (ContextField::MultipleValueArea, "mv_area"),
+            (ContextField::Handler, "handler"),
+            (ContextField::Cleanup, "cleanup"),
+            (ContextField::Catch, "catch"),
+            (ContextField::RuntimeErrorFlags, "runtime_error_flags"),
+        ];
+        for (field, expected) in fields {
+            assert_eq!(field.identifier(), expected);
+        }
+        assert_eq!(
+            AbiError::UnsupportedContextField(ContextField::Handler).to_string(),
+            "context offset is unavailable: Handler",
+        );
+        assert_eq!(
+            AbiError::UnsupportedRuntimeFunction(RuntimeFunction::SignalTypeError).to_string(),
+            "runtime address is unavailable: SignalTypeError",
+        );
+        let id = ncl_object::BuiltinIdentifier::new(
+            ncl_object::BuiltinPackage::CommonLisp,
+            ncl_object::BuiltinName::new("CAR"),
+        );
+        assert_eq!(
+            AbiError::MissingBuiltin(id).to_string(),
+            "builtin address is unavailable: COMMON-LISP::CAR"
+        );
+    }
+
+    #[test]
+    fn codegen_errors_describe_their_cause() {
+        let cases = [
+            (
+                CodegenError::EmptyFunction,
+                "function has no blocks".to_owned(),
+            ),
+            (
+                CodegenError::UnknownBlock(ncl_ir::BlockId(3)),
+                format!("unknown block {}", ncl_ir::BlockId(3)),
+            ),
+            (
+                CodegenError::UnknownValue(ncl_ir::ValueId(4)),
+                format!("unknown value {}", ncl_ir::ValueId(4)),
+            ),
+            (
+                CodegenError::Encode("bad instruction".into()),
+                "encoding failed: bad instruction".to_owned(),
+            ),
+            (
+                CodegenError::Abi("missing entry".into()),
+                "runtime ABI error: missing entry".to_owned(),
+            ),
+            (
+                CodegenError::FrameOverflow,
+                "frame layout overflowed".to_owned(),
+            ),
+            (
+                CodegenError::MachineVerification(MachineVerificationError::IntervalMismatch),
+                "machine verification failed: IntervalMismatch".to_owned(),
+            ),
+            (
+                CodegenError::InvalidConstantIndex {
+                    index: 7,
+                    length: 2,
+                },
+                "constant index 7 is out of range for table of length 2".to_owned(),
+            ),
+            (
+                CodegenError::MultipleValueAreaOverflow {
+                    count: 5,
+                    capacity: 4,
+                },
+                "multiple-value area holds 4 words, function returns 5".to_owned(),
+            ),
+            (
+                CodegenError::NonLocalExitUnsupported,
+                "non-local exits are unsupported on x86-64".to_owned(),
+            ),
+            (
+                CodegenError::Unsupported("bad primitive".into()),
+                "unsupported operation: bad primitive".to_owned(),
+            ),
+        ];
+        for (error, expected) in cases {
+            assert_eq!(error.to_string(), expected);
+        }
     }
 }

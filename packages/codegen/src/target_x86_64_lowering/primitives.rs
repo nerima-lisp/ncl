@@ -9,13 +9,14 @@ use crate::{CodegenError, ConstantName, RuntimeAbi, RuntimeFunction};
 use ncl_asm_x86_64::{Assembler, BinOp, Cond, Inst, Mem, Scale, Shift};
 use ncl_ir::{DebugLocationId, Prim, ValueId};
 
-fn simple_vector_data_offset() -> Result<i32, CodegenError> {
-    ncl_object::simple_vector_offset::DATA
-        .checked_add(1)
-        .and_then(|slot| slot.checked_mul(std::mem::size_of::<ncl_sys::Word>()))
-        .and_then(|offset| i32::try_from(offset).ok())
-        .ok_or(CodegenError::FrameOverflow)
-}
+const SIMPLE_VECTOR_DATA_OFFSET: i32 = 16;
+const SIMPLE_VECTOR_DATA_SLOT: i32 = 1;
+const FIXNUM_SHIFT: u8 = 1;
+const _: () = assert!(
+    (ncl_object::simple_vector_offset::DATA + 1) * std::mem::size_of::<ncl_sys::Word>() == 16
+);
+const _: () = assert!(ncl_object::simple_vector_offset::DATA == 1);
+const _: () = assert!(ncl_sys::FIXNUM_TAG_BITS == 1);
 
 fn emit_sequence(
     assembler: &mut Assembler,
@@ -42,18 +43,8 @@ fn lower_indexed_write_barrier(
             emit_sequence(
                 assembler,
                 [
-                    Inst::ShiftImm(
-                        Shift::Sar,
-                        RETURN_VALUE,
-                        u8::try_from(ncl_sys::FIXNUM_TAG_BITS)
-                            .map_err(|_| CodegenError::FrameOverflow)?,
-                    ),
-                    Inst::BinRI(
-                        BinOp::Add,
-                        RETURN_VALUE,
-                        i32::try_from(ncl_object::simple_vector_offset::DATA)
-                            .map_err(|_| CodegenError::FrameOverflow)?,
-                    ),
+                    Inst::ShiftImm(Shift::Sar, RETURN_VALUE, FIXNUM_SHIFT),
+                    Inst::BinRI(BinOp::Add, RETURN_VALUE, SIMPLE_VECTOR_DATA_SLOT),
                 ],
             )
         })
@@ -93,7 +84,7 @@ fn lower_simple_vector_reference(
                     FUNCTION_OBJECT,
                     ENTRY,
                     Scale::Four,
-                    simple_vector_data_offset()?,
+                    SIMPLE_VECTOR_DATA_OFFSET,
                 ),
             ),
         ],
@@ -136,7 +127,7 @@ fn lower_simple_vector_set(
                             FUNCTION_OBJECT,
                             ENTRY,
                             Scale::Four,
-                            simple_vector_data_offset()?,
+                            SIMPLE_VECTOR_DATA_OFFSET,
                         ),
                         RETURN_VALUE,
                     ),

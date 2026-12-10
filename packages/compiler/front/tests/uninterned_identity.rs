@@ -13,10 +13,14 @@
 //! Every needed word is precisely rooted, so the scan is not what keeps them
 //! alive.
 
-use ncl_compiler_front::{Expr, FormExpander, FrontError, MacroCaller, MacroRegistry, SymbolRef};
+use ncl_arrays::{ArrayOptions, make_array};
+use ncl_compiler_front::{
+    Expr, FormExpander, FrontError, MacroCaller, MacroRegistry, SymbolRef, form::UninternedTable,
+};
 use ncl_object::{
-    Package, Runtime, ThreadContext, Word, car, make_cons, make_string, make_symbol, pop_heap_root,
-    push_heap_root, set_symbol_macro,
+    ArrayElementType, Package, Runtime, ThreadContext, Word, car, make_cons,
+    make_specialized_array, make_string, make_symbol, pop_heap_root, push_heap_root,
+    set_symbol_macro,
 };
 use ncl_sys::{CodeObjectMetadata, SafepointMap, alloc_code, publish_code};
 
@@ -178,4 +182,70 @@ fn a_collection_during_macroexpansion_keeps_one_uninterned_identity() {
     assert!(pop_heap_root(&runtime, last_root));
     assert!(pop_heap_root(&runtime, form_root));
     assert!(pop_heap_root(&runtime, symbol_root));
+}
+
+#[test]
+fn arrays_keep_one_identity_across_a_collection() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("context: {error:?}"));
+    ctx.thread_access().set_conservative_scan_for_test(false);
+
+    let mut table = UninternedTable::new(&mut ctx);
+    let mut array = Box::new(
+        make_array(
+            &mut ctx,
+            &runtime,
+            &[2],
+            ArrayOptions {
+                element_type: ArrayElementType::T,
+                initial_element: Word::NIL,
+                adjustable: false,
+                fill_pointer: None,
+                displaced_to: None,
+                displaced_index_offset: 0,
+            },
+        )
+        .unwrap_or_else(|error| panic!("array allocation: {error:?}")),
+    );
+    let mut specialized = Box::new(
+        make_specialized_array(
+            &mut ctx,
+            &runtime,
+            ArrayElementType::Fixnum,
+            &[Word::fixnum(1)],
+        )
+        .unwrap_or_else(|error| panic!("specialized array allocation: {error:?}")),
+    );
+    let array_root = push_heap_root(&runtime, &mut array);
+    let specialized_root = push_heap_root(&runtime, &mut specialized);
+
+    let array_identity = table
+        .array_identity(&mut ctx, *array)
+        .unwrap_or_else(|error| panic!("array identity: {error:?}"));
+    let specialized_identity = table
+        .specialized_array_identity(&mut ctx, *specialized)
+        .unwrap_or_else(|error| panic!("specialized array identity: {error:?}"));
+
+    collect_at_safepoint(&mut ctx);
+
+    assert_eq!(
+        table
+            .array_identity(&mut ctx, *array)
+            .unwrap_or_else(|error| panic!("repeated array identity: {error:?}")),
+        array_identity,
+        "an array must keep one identity across a collection"
+    );
+    assert_eq!(
+        table
+            .specialized_array_identity(&mut ctx, *specialized)
+            .unwrap_or_else(|error| panic!("repeated specialized array identity: {error:?}")),
+        specialized_identity,
+        "a specialized array must keep one identity across a collection"
+    );
+
+    drop(table);
+    assert!(pop_heap_root(&runtime, specialized_root));
+    assert!(pop_heap_root(&runtime, array_root));
 }

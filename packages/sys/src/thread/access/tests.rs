@@ -20,3 +20,10 @@ fn thread_access_invokes_with_the_explicit_function_object() -> Result<(), CodeE
     assert_eq!(returned_function, function_object);
     Ok(())
 }
+
+#[cfg(feature = "test-support")]
+#[test]
+fn disabling_the_conservative_scan_without_a_heap_does_nothing() {
+    let mut thread = Thread::new();
+    ThreadAccess::new(&mut thread).set_conservative_scan_for_test(false);
+}

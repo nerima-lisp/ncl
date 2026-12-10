@@ -271,3 +271,61 @@ fn compiled_entry_converts_native_car_error_to_control_error()
     assert!(!runtime.context.thread_access().runtime_error_pending());
     Ok(())
 }
+
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn compiled_entry_reports_native_cons_heap_exhaustion() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::{Runtime, RuntimeError};
+    use ncl_object::{HeapRootedWord, ObjectError, Word, make_cons, make_string};
+    use ncl_sys::{CodeObjectMetadata, NativeError, SafepointMap, StorageCondition};
+
+    let mut runtime = Runtime::new()?;
+    let (native, function) = native_entry(
+        &mut runtime.context,
+        &runtime.object,
+        ncl_sys::native_cons as *const () as usize,
+        Word::NIL,
+    )?;
+    let metadata = CodeObjectMetadata {
+        entry_offset: 0,
+        size: native.as_slice().len(),
+        frame_words: 0,
+        function_name: "native-cons-exhaustion".to_owned(),
+        source_locations: Vec::new(),
+        constant_slots: Vec::new(),
+        safepoint_map: SafepointMap::default(),
+        debug_table: Vec::new(),
+    };
+    let mut strings = Vec::new();
+    for size in [131_072, 8_192, 512, 32] {
+        let contents = vec!['x'; size];
+        loop {
+            match make_string(&mut runtime.context, &runtime.object, &contents) {
+                Ok(string) => strings.push(HeapRootedWord::new(&runtime.context, string)?),
+                Err(ObjectError::Storage(StorageCondition::CapacityExceeded)) => break,
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+    let live = HeapRootedWord::new(&runtime.context, Word::NIL)?;
+    loop {
+        match make_cons(&mut runtime.context, &runtime.object, Word::NIL, live.get()) {
+            Ok(cons) => live.set(cons),
+            Err(ObjectError::Storage(StorageCondition::CapacityExceeded)) => break,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    assert!(matches!(
+        runtime.invoke_compiled(&native, &metadata, function.get()),
+        Err(RuntimeError::NativeFailure {
+            error: NativeError::Allocation {
+                condition: StorageCondition::CapacityExceeded,
+                ..
+            },
+            ..
+        })
+    ));
+    assert!(!runtime.context.thread_access().runtime_error_pending());
+    drop(strings);
+    Ok(())
+}

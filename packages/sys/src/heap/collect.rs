@@ -256,6 +256,9 @@ impl super::Heap {
             && state.objects[index].words.first().copied() == Some(u64::from(HASH_TABLE_WIDETAG))
     }
     fn hash_table_weakness(state: &super::State, index: usize) -> Option<Weakness> {
+        if !Self::is_hash_table(state, index) {
+            return None;
+        }
         match Word::from_bits(
             state.objects[index]
                 .words

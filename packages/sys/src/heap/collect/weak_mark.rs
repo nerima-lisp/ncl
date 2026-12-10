@@ -18,10 +18,7 @@ impl WeakMarkContext<'_> {
                 if !self.live.insert(index) {
                     continue;
                 }
-                if super::super::Heap::is_hash_table(self.state, index)
-                    && let Some(weakness) =
-                        super::super::Heap::hash_table_weakness(self.state, index)
-                {
+                if let Some(weakness) = super::super::Heap::hash_table_weakness(self.state, index) {
                     self.mark_table(index, weakness);
                     continue;
                 }

@@ -237,6 +237,49 @@ fn native_car_type_error_reports_missing_condition_converter()
 
 #[test]
 #[cfg(target_arch = "x86_64")]
+fn returning_handler_handles_native_car_type_error() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::{Runtime, RuntimeFunctionCaller};
+    use ncl_object::{
+        FunctionArguments, FunctionCaller, FunctionObject, HeapRootedWord, MultipleValues, Word,
+        typed::FunctionDesignator,
+    };
+
+    let mut runtime = Runtime::new()?;
+    let handler = runtime.eval("(lambda (condition) (declare (ignore condition)) nil)")?;
+    let handler = HeapRootedWord::new(&runtime.context, handler)?;
+    let class = ncl_conditions::ConditionIdentifier::TypeError
+        .class(&mut runtime.context, &runtime.object)
+        .ok_or("TYPE-ERROR class is missing")?;
+    let chain =
+        ncl_conditions::push_handler(&mut runtime.context, &runtime.object, class, handler.get())?;
+    let (_native, function) = native_entry(
+        &mut runtime.context,
+        &runtime.object,
+        ncl_sys::native_car as *const () as usize,
+        Word::fixnum(7),
+    )?;
+    let function = FunctionObject::try_from(function.get())?;
+    let mut values = MultipleValues::new();
+    values.set(&[Word::fixnum(42)]);
+    let result = runtime.with_evaluator_access(|runtime| {
+        Ok(RuntimeFunctionCaller.call_function(
+            &mut runtime.context,
+            &runtime.object,
+            FunctionDesignator::Function(function),
+            FunctionArguments::new(&[]),
+            &mut values,
+        ))
+    })?;
+    ncl_conditions::pop_handler(&mut runtime.context, &runtime.object, chain);
+    assert_eq!(result, Ok(Word::NIL));
+    assert!(values.is_empty());
+    assert!(!runtime.context.take_non_local_exit());
+    assert!(!runtime.context.thread_access().runtime_error_pending());
+    Ok(())
+}
+
+#[test]
+#[cfg(target_arch = "x86_64")]
 fn compiled_entry_converts_native_car_error_to_control_error()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::{Runtime, RuntimeError};

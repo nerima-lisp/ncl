@@ -74,6 +74,7 @@ dependencies = [
  "ncl-object",
  "ncl-ownership",
  "ncl-reader",
+ "ncl-sys",
  "ncl-types",
 ]
 

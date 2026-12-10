@@ -1,19 +1,17 @@
 //! Reading `ncl-object` values as AST data.
 //!
 //! The reader produces `Word` values and the AST stores none, so these helpers
-//! walk a form and convert it to [`Literal`] and [`SymbolRef`] values. They
-//! never allocate, which keeps the `Word` identities they observe stable for
-//! the duration of one conversion.
+//! walk a form and convert it to [`Literal`] and [`SymbolRef`] values.
 
 use std::collections::HashMap;
 
 use ncl_arrays::{array_element_type, array_row_major_ref};
 use ncl_object::{
-    Bignum, Complex, DoubleFloat, Instance, ObjectRef, Package, Ratio, Runtime, ThreadContext,
-    Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr, classify, classify_object,
-    complex_imag, complex_real, double_value, instance_class, ratio_denominator, ratio_numerator,
-    simple_vector_length, simple_vector_ref, slot_ref, specialized_array_element_type,
-    string_length, string_ref, symbol_name, symbol_package,
+    Bignum, Complex, DoubleFloat, HeapRootedWord, Instance, ObjectError, ObjectRef, Package, Ratio,
+    Runtime, ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr, classify,
+    classify_object, complex_imag, complex_real, double_value, instance_class, ratio_denominator,
+    ratio_numerator, simple_vector_length, simple_vector_ref, slot_ref,
+    specialized_array_element_type, string_length, string_ref, symbol_name, symbol_package,
 };
 
 use crate::error::FrontError;
@@ -23,54 +21,118 @@ use crate::symbols::SymbolRef;
 /// Assigns expansion-local identities to symbols and arrays.
 ///
 /// An uninterned symbol has no home package, so two of them with the same name
-/// are distinct objects. The table keys on the symbol's raw `Word` bits, which
-/// are stable while a form is converted because the conversion allocates
-/// nothing.
+/// are distinct objects. Macroexpansion can collect while a form is converted,
+/// so each keyed object is also registered as a root and the lookup maps are
+/// rebuilt from the roots' current values after a collection. The maps are
+/// rebuilt the same way as [`ncl_object::hash_table`]'s epoch check.
 #[derive(Debug, Default)]
 pub struct UninternedTable {
-    identities: HashMap<Word, u32>,
-    arrays: HashMap<Word, u32>, // check-added-lines: allow(word-table) Conversion does not allocate, so observed Words stay stable.
-    specialized_arrays: HashMap<Word, u32>, // check-added-lines: allow(word-table) Conversion does not allocate, so observed Words stay stable.
+    epoch: u64,
+    identities: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
+    arrays: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
+    specialized_arrays: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
+    identity_roots: Vec<RootedIdentity>,
+    array_roots: Vec<RootedIdentity>,
+    specialized_array_roots: Vec<RootedIdentity>,
     next: u32,
 }
 
+#[derive(Debug)]
+struct RootedIdentity {
+    identity: u32,
+    word: HeapRootedWord,
+}
+
 impl UninternedTable {
-    /// Create an empty table.
+    /// Create an empty table that follows `ctx`'s collection epoch.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(ctx: &mut ThreadContext) -> Self {
+        Self {
+            epoch: ctx.thread_access().heap_epoch(),
+            ..Self::default()
+        }
     }
 
     /// Return the identity of `symbol`, assigning one on first sight.
-    pub fn identity(&mut self, symbol: Word) -> u32 {
+    ///
+    /// # Errors
+    /// Returns an object-layer error when the symbol cannot be rooted.
+    pub fn identity(&mut self, ctx: &mut ThreadContext, symbol: Word) -> Result<u32, ObjectError> {
+        self.refresh(ctx);
         if let Some(identity) = self.identities.get(&symbol) {
-            return *identity;
+            return Ok(*identity);
         }
-        let identity = self.next;
-        self.next = self.next.wrapping_add(1);
+        let identity = Self::take_identity(&mut self.next);
+        let word = HeapRootedWord::new(ctx, symbol)?;
+        self.identity_roots.push(RootedIdentity { identity, word });
         self.identities.insert(symbol, identity);
-        identity
+        Ok(identity)
     }
 
     /// Assign an expansion-local identity to a general array.
-    pub fn array_identity(&mut self, array: Word) -> u32 {
+    ///
+    /// # Errors
+    /// Returns an object-layer error when the array cannot be rooted.
+    pub fn array_identity(
+        &mut self,
+        ctx: &mut ThreadContext,
+        array: Word,
+    ) -> Result<u32, ObjectError> {
+        self.refresh(ctx);
         if let Some(identity) = self.arrays.get(&array) {
-            return *identity;
+            return Ok(*identity);
         }
-        let identity = self.next;
-        self.next = self.next.wrapping_add(1);
+        let identity = Self::take_identity(&mut self.next);
+        let word = HeapRootedWord::new(ctx, array)?;
+        self.array_roots.push(RootedIdentity { identity, word });
         self.arrays.insert(array, identity);
-        identity
+        Ok(identity)
     }
 
     /// Assign an expansion-local identity to a specialized array.
-    pub fn specialized_array_identity(&mut self, array: Word) -> u32 {
+    ///
+    /// # Errors
+    /// Returns an object-layer error when the array cannot be rooted.
+    pub fn specialized_array_identity(
+        &mut self,
+        ctx: &mut ThreadContext,
+        array: Word,
+    ) -> Result<u32, ObjectError> {
+        self.refresh(ctx);
         if let Some(identity) = self.specialized_arrays.get(&array) {
-            return *identity;
+            return Ok(*identity);
         }
-        let identity = self.next;
-        self.next = self.next.wrapping_add(1);
+        let identity = Self::take_identity(&mut self.next);
+        let word = HeapRootedWord::new(ctx, array)?;
+        self.specialized_array_roots
+            .push(RootedIdentity { identity, word });
         self.specialized_arrays.insert(array, identity);
+        Ok(identity)
+    }
+
+    /// Rebuild the lookup maps from the rooted keys after a collection.
+    fn refresh(&mut self, ctx: &mut ThreadContext) {
+        let epoch = ctx.thread_access().heap_epoch();
+        if self.epoch == epoch {
+            return;
+        }
+        self.epoch = epoch;
+        Self::rebuild(&mut self.identities, &self.identity_roots);
+        Self::rebuild(&mut self.arrays, &self.array_roots);
+        Self::rebuild(&mut self.specialized_arrays, &self.specialized_array_roots);
+    }
+
+    // check-added-lines: allow(word-table) The caller passes a map rebuilt from rooted keys.
+    fn rebuild(lookup: &mut HashMap<Word, u32>, roots: &[RootedIdentity]) {
+        lookup.clear();
+        for rooted in roots {
+            lookup.insert(rooted.word.get(), rooted.identity);
+        }
+    }
+
+    const fn take_identity(next: &mut u32) -> u32 {
+        let identity = *next;
+        *next = next.wrapping_add(1);
         identity
     }
 }
@@ -128,7 +190,7 @@ pub fn list(ctx: &mut ThreadContext, word: Word) -> Result<Vec<Word>, FrontError
 ///
 /// Returns [`FrontError::Object`] when the word is not a symbol.
 pub fn symbol_ref(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
     table: &mut UninternedTable,
     word: Word,
 ) -> Result<SymbolRef, FrontError> {
@@ -138,7 +200,7 @@ pub fn symbol_ref(
     let name = word_string(ctx, symbol_name(ctx, word)?)?;
     let package = symbol_package(ctx, word)?;
     if package == Word::NIL {
-        let identity = table.identity(word);
+        let identity = table.identity(ctx, word)?;
         return Ok(SymbolRef::uninterned(name, identity));
     }
     let package = word_string(ctx, Package::from_word(package).name(ctx)?)?;
@@ -253,7 +315,7 @@ fn word_characters(ctx: &ThreadContext, word: Word) -> Result<Vec<char>, FrontEr
 
 /// Convert a symbol word, folding `nil` and `t` into their literals.
 fn symbol_literal(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
     table: &mut UninternedTable,
     symbol: Word,
 ) -> Result<Literal, FrontError> {
@@ -310,7 +372,7 @@ fn array_literal(
 ) -> Result<Literal, FrontError> {
     let dimensions = array_dimensions(ctx, word)?;
     let element_type = array_element_type(ctx, word)?;
-    let identity = table.array_identity(word);
+    let identity = table.array_identity(ctx, word)?;
     let total = dimensions
         .iter()
         .try_fold(1_usize, |size, dimension| size.checked_mul(*dimension))
@@ -344,7 +406,7 @@ fn specialized_array_literal(
     // The object layer represents specialized arrays as rank-one arrays.
     // check-added-lines: allow(index) this object-layer invariant supplies dimensions[0].
     let length = dimensions[0];
-    let identity = table.specialized_array_identity(word);
+    let identity = table.specialized_array_identity(ctx, word)?;
     let mut elements = Vec::with_capacity(length);
     for index in 0..length {
         elements.push(literal(

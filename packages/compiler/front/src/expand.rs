@@ -78,13 +78,14 @@ impl<'a> FormExpander<'a> {
         runtime: &'a Runtime,
         registry: &'a MacroRegistry,
     ) -> Self {
+        let uninterned = UninternedTable::new(ctx);
         Self {
             ctx,
             runtime,
             caller: None,
             registry,
             env: LexicalEnv::new(),
-            uninterned: UninternedTable::new(),
+            uninterned,
         }
     }
 

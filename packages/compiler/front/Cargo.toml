@@ -17,6 +17,7 @@ ncl-clos = { path = "../../clos" }
 
 [dev-dependencies]
 ncl-ownership = { path = "../../ownership" }
+ncl-sys = { path = "../../sys", features = ["test-support"] }
 
 [lints]
 workspace = true

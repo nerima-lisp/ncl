@@ -283,20 +283,7 @@ mod tests {
         }
 
         fn field_offset(&self, field: ContextField) -> Result<i32, AbiError> {
-            let layout = ncl_sys::thread_layout();
-            let offset = match field {
-                ContextField::TlabBump => layout.tlab_bump,
-                ContextField::TlabLimit => layout.tlab_limit,
-                ContextField::SafepointRequest => layout.safepoint_request,
-                ContextField::Pending => layout.pending,
-                ContextField::MultipleValueCount => layout.mv_count,
-                ContextField::MultipleValueArea => layout.mv,
-                ContextField::Handler => layout.handler,
-                ContextField::Cleanup => layout.cleanup,
-                ContextField::Catch => layout.catch,
-                ContextField::RuntimeErrorFlags => layout.runtime_error_flags,
-            };
-            i32::try_from(offset).map_err(|_| AbiError::UnsupportedContextField(field))
+            crate::tests_aarch64::Aarch64FixtureAbi::default().field_offset(field)
         }
 
         fn runtime_address(&self, function: RuntimeFunction) -> Result<u64, AbiError> {

@@ -28,7 +28,7 @@ fn decoded_text(bytes: [u8; 4], label: &str) -> String {
 }
 
 #[derive(Default)]
-struct Aarch64FixtureAbi {
+pub struct Aarch64FixtureAbi {
     missing_write_barrier: bool,
 }
 

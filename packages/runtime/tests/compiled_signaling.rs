@@ -160,3 +160,20 @@ fn compiled_cerror_continue_restart_resumes_the_call() {
         ":CONTINUED",
     );
 }
+
+#[test]
+fn compiled_type_error_preserves_heap_datum_under_gc_stress() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval("(defun sig-gc-probe (x) (handler-case (car x) (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))")
+        .unwrap_or_else(|error| panic!("compile probe: {error}"));
+    runtime
+        .eval("(compile 'sig-gc-probe)")
+        .unwrap_or_else(|error| panic!("compile probe: {error}"));
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+    let value = runtime
+        .eval("(sig-gc-probe \"datum\")")
+        .unwrap_or_else(|error| panic!("compiled type-error: {error}"));
+    assert_eq!(runtime.format_result(value), "(\"datum\" LIST)");
+}

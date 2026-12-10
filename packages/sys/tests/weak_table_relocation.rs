@@ -66,6 +66,10 @@ fn a_non_table_object_does_not_hide_its_word_twelve_from_relocation() {
     let heap = Heap::new(HeapConfig::default());
     let mut thread = ncl_sys::Thread::new();
     register_thread(&heap, &mut thread).unwrap_or_else(|error| panic!("register: {error:?}"));
+    // Relocation is the subject; the conservative stack scan would pin the
+    // fixture words that live in this test's frames.
+    #[cfg(feature = "test-support")]
+    ncl_sys::ThreadAccess::new(&mut thread).set_conservative_scan_for_test(false);
 
     register_layout(
         &heap,

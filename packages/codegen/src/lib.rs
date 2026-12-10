@@ -60,6 +60,7 @@ pub(crate) const fn immediate_constant_word(constant: &ncl_ir::Constant) -> Opti
         ncl_ir::Constant::Fixnum(value) => Some(ncl_sys::Word::fixnum(*value).bits()),
         ncl_ir::Constant::Character(value) => Some(ncl_sys::Word::character(*value).bits()),
         ncl_ir::Constant::Nil => Some(ncl_sys::Word::NIL.bits()),
+        // check-added-lines: allow(unbound) IR explicitly represents this immediate sentinel.
         ncl_ir::Constant::Unbound => Some(ncl_sys::Word::UNBOUND.bits()),
         ncl_ir::Constant::T => Some(ncl_sys::Word::TRUE.bits()),
         ncl_ir::Constant::SingleFloat(_)

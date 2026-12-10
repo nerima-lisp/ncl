@@ -283,9 +283,6 @@ pub(super) fn lower_checked_car_cdr(
         assembler,
         Inst::MovRM(FUNCTION_OBJECT, Mem::base(FUNCTION_OBJECT, offset)),
     )?;
-    if let Some(result) = operation.result {
-        store_slot(assembler, slots, result, FUNCTION_OBJECT)?;
-    }
     emit(assembler, Inst::Jmp(done))?;
 
     assembler.bind(nil);
@@ -294,9 +291,6 @@ pub(super) fn lower_checked_car_cdr(
         FUNCTION_OBJECT,
         i64::from_ne_bytes(ncl_sys::Word::NIL.bits().to_ne_bytes()),
     )?;
-    if let Some(result) = operation.result {
-        store_slot(assembler, slots, result, FUNCTION_OBJECT)?;
-    }
     emit(assembler, Inst::Jmp(done))?;
 
     assembler.bind(slow);
@@ -323,10 +317,11 @@ pub(super) fn lower_checked_car_cdr(
         load_immediate(assembler, ENTRY, address.cast_signed())?;
         emit_call(assembler)
     })?;
-    if let Some(result) = operation.result {
-        store_slot(assembler, slots, result, RETURN_VALUE)?;
-    }
+    emit(assembler, Inst::MovRR(FUNCTION_OBJECT, RETURN_VALUE))?;
     assembler.bind(done);
+    if let Some(result) = operation.result {
+        store_slot(assembler, slots, result, FUNCTION_OBJECT)?;
+    }
     Ok(checked.site())
 }
 

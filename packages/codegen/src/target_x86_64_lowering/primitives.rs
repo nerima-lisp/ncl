@@ -12,10 +12,13 @@ use ncl_ir::{DebugLocationId, Prim, ValueId};
 const SIMPLE_VECTOR_DATA_OFFSET: i32 = 16;
 const SIMPLE_VECTOR_DATA_SLOT: i32 = 1;
 const FIXNUM_SHIFT: u8 = 1;
+// check-added-lines: allow(panic) compile-time layout invariant, not a runtime panic.
 const _: () = assert!(
     (ncl_object::simple_vector_offset::DATA + 1) * std::mem::size_of::<ncl_sys::Word>() == 16
 );
+// check-added-lines: allow(panic) compile-time layout invariant, not a runtime panic.
 const _: () = assert!(ncl_object::simple_vector_offset::DATA == 1);
+// check-added-lines: allow(panic) compile-time tag invariant, not a runtime panic.
 const _: () = assert!(ncl_sys::FIXNUM_TAG_BITS == 1);
 
 fn emit_sequence(

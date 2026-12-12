@@ -3,7 +3,7 @@
 
 use ncl_object::{FunctionCaller, ObjectError, Runtime, ThreadContext, Word};
 
-use super::{SelectionOptions, bounds, call_one, scope_roots};
+use super::{SelectionOptions, bounds, call_one, fixed_roots, scope_roots};
 
 /// Indices matching a one-argument predicate applied to the (optionally
 /// keyed) elements of `values`, honouring `:key`, `:start`, `:end`,
@@ -26,7 +26,7 @@ pub fn matching_indices_if<C: FunctionCaller>(
 ) -> Result<Vec<usize>, ObjectError> {
     scope_roots(ctx, values, |ctx, roots| {
         let option_roots = [predicate, options.key.unwrap_or(Word::NIL)];
-        scope_roots(ctx, &option_roots, |ctx, option_roots| {
+        fixed_roots(ctx, &option_roots, |ctx, option_roots| {
             let (start, end) = bounds(options, values.len())?;
             let mut indices = (start..end).collect::<Vec<_>>();
             if options.from_end {
@@ -35,13 +35,13 @@ pub fn matching_indices_if<C: FunctionCaller>(
             let mut found = Vec::new();
             for index in indices {
                 let item = *roots.get(index).ok_or(ObjectError::Layout)?;
-                let key = *option_roots.get(1).ok_or(ObjectError::Layout)?;
+                let [_, key] = *option_roots;
                 let keyed = if key == Word::NIL {
                     item
                 } else {
                     call_one(caller, ctx, runtime, key, item)?
                 };
-                let predicate = *option_roots.first().ok_or(ObjectError::Layout)?;
+                let [predicate, _] = *option_roots;
                 let truth = call_one(caller, ctx, runtime, predicate, keyed)? != Word::NIL;
                 let matched = if negate { !truth } else { truth };
                 if matched {

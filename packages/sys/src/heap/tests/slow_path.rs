@@ -4,6 +4,29 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 #[test]
+fn poisoned_slow_path_gate_remains_usable() {
+    let heap = Heap::new(HeapConfig::default());
+    let poison = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _guard = heap
+            .slow_path_gate
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        panic!("poison gate");
+    }));
+    assert!(poison.is_err());
+    let mut thread = Thread::new();
+    assert_eq!(heap.register_thread(&mut thread), Ok(()));
+    thread.state = crate::SafepointState::Parked;
+    thread.safepoint_request = 1;
+    drop(heap.acquire_slow_path_gate(&mut thread));
+    assert_eq!(thread.state, crate::SafepointState::PollRequested);
+    thread.state = crate::SafepointState::Running;
+    thread.safepoint_request = 0;
+    assert!(heap.alloc_cons(&mut thread, Word::NIL, Word::NIL).is_ok());
+    heap.unregister_thread(&thread);
+}
+
+#[test]
 fn heap_lookup_rejects_immediate_with_live_object_address() {
     let heap = Heap::new(HeapConfig::default());
     let mut thread = Thread::new();

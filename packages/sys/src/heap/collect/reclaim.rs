@@ -87,7 +87,9 @@ pub(super) fn reclaim_empty_pages(
         *page_reclaimable = true;
     }
 
-    for group in 0..group_count {
+    let mut decommitted = vec![false; group_count];
+    let mut decommit_error = None;
+    for (group, was_decommitted) in decommitted.iter_mut().enumerate() {
         let Some(pages) = state
             .page_range
             .as_ref()
@@ -95,45 +97,32 @@ pub(super) fn reclaim_empty_pages(
         else {
             continue;
         };
-        let group_pages = pages.collect::<Vec<_>>();
-        let whole_group_reclaimable = group_pages
+        let whole_group_reclaimable = reclaimable
             .iter()
-            .try_fold(true, |whole, page| {
-                reclaimable
-                    .get(*page)
-                    .map(|page_reclaimable| whole && *page_reclaimable)
-            })
-            .ok_or(PageError::PageOutOfBounds)?;
+            .skip(pages.start)
+            .take(pages.len())
+            .all(|page_reclaimable| *page_reclaimable);
         if whole_group_reclaimable {
-            decommit_group(
+            if let Err(error) = decommit_group(
                 state
                     .page_range
                     .as_mut()
                     .ok_or(PageError::PageOutOfBounds)?,
                 group,
-            )?;
-            for object in &mut state.objects {
-                if object.alive || object.words.is_empty() {
-                    continue;
-                }
-                let Some(offset) = object.start.checked_sub(base) else {
-                    continue;
-                };
-                if group_pages.contains(&(offset / LOGICAL_PAGE_SIZE)) {
-                    object.words.retire();
-                }
+            ) {
+                decommit_error = Some(error);
+                break;
             }
+            *was_decommitted = true;
         }
-        for page_index in group_pages {
-            let is_reclaimable = reclaimable
-                .get(page_index)
-                .copied()
-                .ok_or(PageError::PageOutOfBounds)?;
-            if is_reclaimable {
-                let metadata = state
-                    .pages
-                    .get_mut(page_index)
-                    .ok_or(PageError::PageOutOfBounds)?;
+        for (metadata, is_reclaimable) in state
+            .pages
+            .iter_mut()
+            .zip(&reclaimable)
+            .skip(pages.start)
+            .take(pages.len())
+        {
+            if *is_reclaimable {
                 metadata.kind = None;
                 metadata.generation = 0;
                 metadata.pinned = false;
@@ -148,6 +137,39 @@ pub(super) fn reclaim_empty_pages(
                         .is_some_and(|object| object.forwarded_to.is_some())
                 });
             }
+        }
+    }
+    retire_decommitted_objects(state, base, &decommitted)?;
+    decommit_error.map_or(Ok(()), Err)
+}
+
+fn retire_decommitted_objects(
+    state: &mut super::super::State,
+    base: usize,
+    decommitted: &[bool],
+) -> Result<(), PageError> {
+    let range = state
+        .page_range
+        .as_ref()
+        .ok_or(PageError::PageOutOfBounds)?;
+    for object in &mut state.objects {
+        if object.alive || object.words.is_empty() {
+            continue;
+        }
+        let Some(page) = object
+            .start
+            .checked_sub(base)
+            .map(|offset| offset / LOGICAL_PAGE_SIZE)
+        else {
+            continue;
+        };
+        if range
+            .group_for_page(page)
+            .and_then(|group| decommitted.get(group))
+            .copied()
+            .unwrap_or(false)
+        {
+            object.words.retire();
         }
     }
     Ok(())

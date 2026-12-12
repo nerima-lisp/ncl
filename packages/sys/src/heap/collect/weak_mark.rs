@@ -66,6 +66,7 @@ impl WeakMarkContext<'_> {
                     .copied()
                     .map(Word::from_bits)
                     .and_then(|value| super::super::Heap::find(self.state, value))
+                && !self.live.contains(&next)
             {
                 self.stack.push(next);
             }
@@ -79,7 +80,9 @@ impl WeakMarkContext<'_> {
             return;
         };
         self.weak_kv.insert(kv, weakness);
-        self.stack.push(kv);
+        if !self.live.contains(&kv) {
+            self.stack.push(kv);
+        }
         let marker = words.get(HASH_TABLE_MARKER).copied().map(Word::from_bits);
         let high_water = words
             .get(HASH_TABLE_HIGH_WATER)
@@ -127,7 +130,9 @@ impl WeakMarkContext<'_> {
     }
 
     fn mark_value(&mut self, value: Word) {
-        if let Some(index) = super::super::Heap::find(self.state, value) {
+        if let Some(index) = super::super::Heap::find(self.state, value)
+            && !self.live.contains(&index)
+        {
             self.stack.push(index);
         }
     }

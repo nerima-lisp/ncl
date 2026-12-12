@@ -153,6 +153,7 @@ impl super::Heap {
             moved.insert(old_address, new_address);
             metadata.object_starts.push((offset, new_index));
             state.objects.push(copy);
+            state.forwarding_sources.push(index);
             live.insert(new_index);
         }
         moved

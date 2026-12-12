@@ -39,6 +39,7 @@ fn generalized_places_survive_gc_stress_and_strict_forwarding() {
     cases.push(var_symbol);
 
     ctx.set_gc_stress(true);
+    let mut moved_objects = 0;
     ncl_object::with_roots(&mut ctx, &cases, |ctx, roots| {
         for place_root in roots {
             let value = Word::fixnum(42);
@@ -47,6 +48,7 @@ fn generalized_places_survive_gc_stress_and_strict_forwarding() {
             let root = ncl_object::push_root(ctx, &mut expanded);
             ctx.collect(true)
                 .unwrap_or_else(super::test_operation_failure);
+            moved_objects += ctx.thread_access().moved_objects_last_gc_for_test();
             // Conservative aliases may be pinned; verify each registered slot after collection.
             // check-added-lines: allow(panic) test-only assertion
             assert!(
@@ -65,6 +67,7 @@ fn generalized_places_survive_gc_stress_and_strict_forwarding() {
         Ok(())
     })
     .unwrap_or_else(super::test_operation_failure);
+    assert!(moved_objects > 0);
 }
 
 #[test]

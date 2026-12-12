@@ -112,15 +112,15 @@ fn sequence_callbacks_run_through_gc_stress_paths() {
     ctx.set_strict_forwarding(true);
     let mut car = runtime
         .function(&mut ctx, "COMMON-LISP", "CAR")
-        .expect("CAR should be registered");
+        .unwrap_or_else(|| panic!("CAR should be registered"));
     let car_root = ncl_object::push_root(&mut ctx, &mut car);
     let mut cons = runtime
         .function(&mut ctx, "COMMON-LISP", "CONS")
-        .expect("CONS should be registered");
+        .unwrap_or_else(|| panic!("CONS should be registered"));
     let cons_root = ncl_object::push_root(&mut ctx, &mut cons);
     let mut list = runtime
         .function(&mut ctx, "COMMON-LISP", "LIST")
-        .expect("LIST should be registered");
+        .unwrap_or_else(|| panic!("LIST should be registered"));
     let list_root = ncl_object::push_root(&mut ctx, &mut list);
     let mut test_keyword = test_keyword;
     let test_keyword_root = ncl_object::push_root(&mut ctx, &mut test_keyword);

@@ -284,6 +284,16 @@ impl<'a> ThreadAccess<'a> {
             .is_some_and(crate::heap::Heap::registered_root_slots_are_live_and_forwarded_for_test)
     }
 
+    /// Return the number of objects moved by the most recent collection.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn moved_objects_last_gc_for_test(&self) -> usize {
+        self.thread
+            .heap()
+            .map_or(0, crate::heap::Heap::moved_objects_last_gc_for_test)
+    }
+
     /// Invoke published native code using the architecture entry convention.
     ///
     /// `argc` is the total argument count, and `arguments` carries the first

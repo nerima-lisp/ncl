@@ -201,78 +201,56 @@ impl Heap {
         }
 
         loop {
-            if kind == PageKind::Large || bytes >= LARGE_OBJECT {
+            let error = if kind == PageKind::Large || bytes >= LARGE_OBJECT {
                 match self.allocate_large_once(thread, words, bytes, tag) {
                     Ok(value) => return Ok(value),
-                    Err(StorageCondition::CapacityExceeded) if !minor_collected => {
-                        self.collect_for_allocation(thread, false)?;
-                        minor_collected = true;
-                        continue;
-                    }
-                    Err(StorageCondition::CapacityExceeded) if !full_collected => {
-                        self.collect_for_allocation(thread, true)?;
-                        full_collected = true;
-                        continue;
-                    }
-                    Err(error) => return Err(error),
+                    Err(error) => error,
                 }
-            }
-            // The gate prevents another allocation-triggered collection while a native
-            // thread with a stable Safe snapshot consumes its TLAB.
-            match self.allocate_fast(thread, kind, tag, words, true) {
-                Ok(TlabAttempt::Allocated(value)) => return Ok(value),
-                Ok(TlabAttempt::LogFull) => {
-                    let log_recycled = {
-                        let _state = self.lock_state();
-                        if self.pending_page_error.load(Ordering::Acquire)
-                            || thread.reconciled_allocation_count()
-                                != thread.pending_allocation_count()
-                        {
-                            false
-                        } else {
-                            // Keep the state lock until reset so another flush cannot mark the
-                            // old published count reconciled after this log wraps to zero.
-                            thread.reset_allocation_log();
-                            true
+            } else {
+                // The gate prevents another allocation-triggered collection while a native
+                // thread with a stable Safe snapshot consumes its TLAB.
+                match self.allocate_fast(thread, kind, tag, words, true) {
+                    Ok(TlabAttempt::Allocated(value)) => return Ok(value),
+                    Ok(TlabAttempt::LogFull) => {
+                        let log_recycled = {
+                            let _state = self.lock_state();
+                            if self.pending_page_error.load(Ordering::Acquire)
+                                || thread.reconciled_allocation_count()
+                                    != thread.pending_allocation_count()
+                            {
+                                false
+                            } else {
+                                // Keep the state lock until reset so another flush cannot mark the
+                                // old published count reconciled after this log wraps to zero.
+                                thread.reset_allocation_log();
+                                true
+                            }
+                        };
+                        if log_recycled {
+                            continue;
                         }
-                    };
-                    if log_recycled {
-                        continue;
+                        StorageCondition::CapacityExceeded
                     }
-                    if !minor_collected {
-                        self.collect_for_allocation(thread, false)?;
-                        minor_collected = true;
-                        continue;
-                    }
-                    if !full_collected {
-                        self.collect_for_allocation(thread, true)?;
-                        full_collected = true;
-                        continue;
-                    }
-                    return Err(StorageCondition::CapacityExceeded);
+                    Ok(TlabAttempt::NeedsRefill) => match self.refill_tlab(thread, kind) {
+                        Ok(()) => continue,
+                        Err(error) => error,
+                    },
+                    Err(error) => error,
                 }
-                Ok(TlabAttempt::NeedsRefill) => match self.refill_tlab(thread, kind) {
-                    Ok(()) => (),
-                    Err(StorageCondition::CapacityExceeded) if !minor_collected => {
-                        self.collect_for_allocation(thread, false)?;
-                        minor_collected = true;
-                    }
-                    Err(StorageCondition::CapacityExceeded) if !full_collected => {
-                        self.collect_for_allocation(thread, true)?;
-                        full_collected = true;
-                    }
-                    Err(error) => return Err(error),
-                },
-                Err(StorageCondition::CapacityExceeded) if !minor_collected => {
-                    self.collect_for_allocation(thread, false)?;
-                    minor_collected = true;
-                }
-                Err(StorageCondition::CapacityExceeded) if !full_collected => {
-                    self.collect_for_allocation(thread, true)?;
-                    full_collected = true;
-                }
-                Err(error) => return Err(error),
+            };
+            if error != StorageCondition::CapacityExceeded {
+                return Err(error);
             }
+            let full = if !minor_collected {
+                false
+            } else if !full_collected {
+                true
+            } else {
+                return Err(error);
+            };
+            self.collect_for_allocation(thread, full)?;
+            minor_collected |= !full;
+            full_collected |= full;
         }
     }
 
@@ -374,5 +352,49 @@ impl Heap {
             // SAFETY: callers hold the stop-the-world phase until every debt is reset.
             unsafe { (*thread).bytes_cons = 0 };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Heap, Ordering, StorageCondition, Thread};
+    use crate::heap::{HeapConfig, PageError};
+
+    #[test]
+    fn allocation_collection_reports_pending_page_failure_once() {
+        let heap = Heap::new(HeapConfig::default());
+        let mut thread = Thread::new();
+        assert_eq!(heap.register_thread(&mut thread), Ok(()));
+        let gate = heap.acquire_slow_path_gate(&mut thread);
+        heap.lock_state().pending_page_error = Some(PageError::AdviceFailed);
+        heap.pending_page_error.store(true, Ordering::Release);
+
+        assert_eq!(
+            heap.collect_for_allocation(&mut thread, false),
+            Err(StorageCondition::PageOperationFailed)
+        );
+        assert_eq!(heap.take_pending_page_error(), None);
+        assert_eq!(heap.collect_for_allocation(&mut thread, false), Ok(()));
+        drop(gate);
+        heap.unregister_thread(&thread);
+    }
+
+    #[test]
+    fn reservation_overflow_is_reported_on_allocation() {
+        let heap = Heap::new(HeapConfig {
+            dynamic_space_size: usize::MAX,
+            ..HeapConfig::default()
+        });
+        assert_eq!(
+            heap.lock_state().page_error,
+            Some(PageError::AddressSpaceOverflow)
+        );
+        let mut thread = Thread::new();
+        assert_eq!(heap.register_thread(&mut thread), Ok(()));
+        assert_eq!(
+            heap.alloc_cons(&mut thread, crate::Word::NIL, crate::Word::NIL),
+            Err(StorageCondition::PageOperationFailed)
+        );
+        heap.unregister_thread(&thread);
     }
 }

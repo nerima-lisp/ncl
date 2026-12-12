@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
 
-pub(crate) const MIN_OBJECTS_BEFORE_COMPACTION: usize = 1_024;
+pub const MIN_OBJECTS_BEFORE_COMPACTION: usize = 1_024;
 
 #[derive(Debug)]
 pub struct HeapWords {
@@ -101,6 +101,7 @@ pub struct State {
     pub(crate) used: usize,
     pub(crate) gc_epoch: u64,
     pub(crate) objects: Vec<Object>,
+    pub(crate) forwarding_sources: Vec<usize>,
     pub(crate) compact_at_object_count: usize,
     pub(crate) page_range: Option<PageRange>,
     pub(crate) page_error: Option<PageError>,
@@ -126,6 +127,15 @@ impl State {
     }
 
     pub(crate) fn retire_page_forwardings(&mut self, page: usize) {
+        if !self.pages.get(page).is_some_and(|metadata| {
+            metadata.object_starts.iter().any(|&(_, index)| {
+                self.objects
+                    .get(index)
+                    .is_some_and(|object| !object.alive && object.forwarded_to.is_some())
+            })
+        }) {
+            return;
+        }
         let Some(base) = self
             .page_range
             .as_ref()
@@ -136,7 +146,7 @@ impl State {
         let Some(end) = base.checked_add(LOGICAL_PAGE_SIZE) else {
             return;
         };
-        for index in 0..self.objects.len() {
+        for &index in &self.forwarding_sources {
             let rewrite = {
                 let Some(source) = self.objects.get(index) else {
                     continue;
@@ -176,12 +186,19 @@ impl State {
                 }
             }
         }
-        for object in &mut self.objects {
-            if Self::is_forwarder_on_page(object, base, end) {
+        for &index in &self.forwarding_sources {
+            if let Some(object) = self.objects.get_mut(index)
+                && Self::is_forwarder_on_page(object, base, end)
+            {
                 object.forwarded_to = None;
                 object.words.retire();
             }
         }
+        self.forwarding_sources.retain(|&index| {
+            self.objects
+                .get(index)
+                .is_some_and(|object| object.forwarded_to.is_some())
+        });
     }
 
     const fn is_forwarder_on_page(object: &Object, base: usize, end: usize) -> bool {
@@ -205,7 +222,10 @@ impl State {
                     .page_range
                     .as_ref()
                     .ok_or(PageError::InvalidAllocationRecord)?;
-                let page_base = range.page_address(page).ok_or(PageError::PageOutOfBounds)?;
+                let page_pointer = range
+                    .page_words_pointer(page)
+                    .ok_or(PageError::PageOutOfBounds)?;
+                let page_base = page_pointer.as_ptr().addr();
                 let offset = address
                     .checked_sub(page_base)
                     .ok_or(PageError::InvalidAllocationRecord)?;
@@ -220,9 +240,6 @@ impl State {
                 if words == 0 || !offset.is_multiple_of(word_size) {
                     return Err(PageError::InvalidAllocationRecord);
                 }
-                let page_pointer = range
-                    .page_words_pointer(page)
-                    .ok_or(PageError::PageOutOfBounds)?;
                 // SAFETY: the mutator committed this page before publishing the record;
                 // the checked, word-aligned extent fits within its logical page.
                 let pointer =
@@ -237,7 +254,8 @@ impl State {
                 let generation = page_metadata.generation;
                 self.used = self.used.saturating_add(bytes);
                 let widetag = if kind == PageKind::HeaderObject {
-                    managed.first().copied().unwrap_or_default() as u8
+                    let [widetag, ..] = managed.first().copied().unwrap_or_default().to_le_bytes();
+                    widetag
                 } else {
                     0
                 };
@@ -270,11 +288,8 @@ impl State {
             .try_reserve_exact(self.objects.len())
             .map_err(|_| PageError::MetadataAllocationFailed)?;
         old_to_new.resize(self.objects.len(), DROPPED);
-        for (index, object) in self.objects.iter().enumerate() {
+        for (index, (object, mapping)) in self.objects.iter().zip(&mut old_to_new).enumerate() {
             if object.alive || Self::live_forwarding_target(&self.objects, index).is_some() {
-                let mapping = old_to_new
-                    .get_mut(index)
-                    .ok_or(PageError::PageOutOfBounds)?;
                 *mapping = RETAINED;
             }
         }
@@ -291,9 +306,7 @@ impl State {
         for mapping in &mut old_to_new {
             if *mapping == RETAINED {
                 *mapping = compacted_count;
-                compacted_count = compacted_count
-                    .checked_add(1)
-                    .ok_or(PageError::AddressSpaceOverflow)?;
+                compacted_count += 1;
             }
         }
 
@@ -329,6 +342,12 @@ impl State {
             compacted.push(object);
         }
         self.objects = compacted;
+        self.forwarding_sources = self
+            .objects
+            .iter()
+            .enumerate()
+            .filter_map(|(index, object)| object.forwarded_to.map(|_| index))
+            .collect();
         self.compact_at_object_count = self
             .objects
             .len()

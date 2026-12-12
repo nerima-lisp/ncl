@@ -20,16 +20,17 @@ fn call_with_gc_stress(
     name: &str,
     args: &[Word],
 ) -> Word {
-    ctx.set_gc_stress(false);
-    let function = runtime
-        .function(ctx, "COMMON-LISP", name)
-        .and_then(|word| FunctionObject::try_from(word).ok())
-        .unwrap_or_else(|| panic!("missing builtin {name}"));
-    ctx.set_gc_stress(true);
-    ctx.set_strict_forwarding(true);
-    runtime
-        .call_builtin(ctx, function, args)
-        .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
+    ncl_object::with_rooted_slice(ctx, args, |ctx, args| {
+        ctx.set_gc_stress(false);
+        let function = runtime
+            .function(ctx, "COMMON-LISP", name)
+            .and_then(|word| FunctionObject::try_from(word).ok())
+            .unwrap_or_else(|| panic!("missing builtin {name}"));
+        ctx.set_gc_stress(true);
+        ctx.set_strict_forwarding(true);
+        runtime.call_builtin(ctx, function, args)
+    })
+    .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
 }
 
 fn call_result(
@@ -80,25 +81,29 @@ fn assert_case_result(
     end: Word,
     range: &[Word],
 ) {
-    let mut scope = ncl_object::Scope::new(ctx);
-    scope.context_mut().set_gc_stress(false);
-    let input = scope
-        .make_string(runtime, source)
-        .unwrap_or_else(|error| panic!("input string: {error:?}"));
-    scope
-        .collect(false)
-        .unwrap_or_else(|error| panic!("collect input: {error:?}"));
-    let mut args = Vec::with_capacity(range.len() + 1);
-    args.push(scope.get(input).as_word());
-    args.extend_from_slice(range);
-    scope.context_mut().set_gc_stress(true);
-    let result = call_with_gc_stress(runtime, scope.context_mut(), name, &args);
-    let result = scope.root::<Word>(ncl_object::Local::from_word(result));
-    assert_eq!(
-        string_value(scope.context(), scope.get(result).as_word()),
-        expected,
-        "{name} {start:?} {end:?}"
-    );
+    ncl_object::with_rooted_slice(ctx, range, |ctx, range| {
+        let mut scope = ncl_object::Scope::new(ctx);
+        scope.context_mut().set_gc_stress(false);
+        let input = scope
+            .make_string(runtime, source)
+            .unwrap_or_else(|error| panic!("input string: {error:?}"));
+        scope
+            .collect(false)
+            .unwrap_or_else(|error| panic!("collect input: {error:?}"));
+        let mut args = Vec::with_capacity(range.len() + 1);
+        args.push(scope.get(input).as_word());
+        args.extend_from_slice(range);
+        scope.context_mut().set_gc_stress(true);
+        let result = call_with_gc_stress(runtime, scope.context_mut(), name, &args);
+        let result = scope.root::<Word>(ncl_object::Local::from_word(result));
+        assert_eq!(
+            string_value(scope.context(), scope.get(result).as_word()),
+            expected,
+            "{name} {start:?} {end:?}"
+        );
+        Ok(())
+    })
+    .unwrap_or_else(|error| panic!("root range: {error:?}"));
 }
 #[test]
 fn generated_unicode_categories_cover_scalar_boundaries() {

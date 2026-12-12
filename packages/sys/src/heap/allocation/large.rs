@@ -49,10 +49,12 @@ impl Heap {
         *header = u64::from(tag.widetag);
         let address = word_pointer.as_ptr().addr();
         state.used = state.used.saturating_add(bytes);
-        let Some(first_page) = state.pages.get_mut(start_page) else {
-            return Err(StorageCondition::CapacityExceeded);
-        };
-        first_page.object_starts.push((0, index));
+        state
+            .pages
+            .get_mut(start_page)
+            .ok_or(StorageCondition::CapacityExceeded)?
+            .object_starts
+            .push((0, index));
         state.objects.push(Object {
             words: managed,
             start: address,
@@ -77,8 +79,11 @@ impl Heap {
         bytes: usize,
     ) -> Result<(usize, usize), StorageCondition> {
         if state.page_range.is_none() {
-            let _ = state.page_error;
-            return Err(StorageCondition::CapacityExceeded);
+            return Err(if state.page_error.is_some() {
+                StorageCondition::PageOperationFailed
+            } else {
+                StorageCondition::CapacityExceeded
+            });
         }
         if state
             .page_range
@@ -91,12 +96,7 @@ impl Heap {
         let Some(start_page) = find_free_page_run(&state.pages, page_count) else {
             return Err(StorageCondition::CapacityExceeded);
         };
-        let end_page = start_page
-            .checked_add(page_count)
-            .ok_or(StorageCondition::CapacityExceeded)?;
-        if state.pages.get(start_page..end_page).is_none() {
-            return Err(StorageCondition::CapacityExceeded);
-        }
+        let end_page = start_page + page_count;
         if self
             .available_bytes
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |available| {
@@ -112,18 +112,13 @@ impl Heap {
         }
         for page in start_page..end_page {
             state.retire_page_forwardings(page);
-            let result = state
+            let range = state
                 .page_range
                 .as_mut()
-                .ok_or(StorageCondition::CapacityExceeded)?
+                .ok_or(StorageCondition::CapacityExceeded)?;
+            let result = range
                 .commit_page(page)
-                .and_then(|()| {
-                    state
-                        .page_range
-                        .as_mut()
-                        .ok_or(crate::heap::pages::PageError::PageOutOfBounds)?
-                        .clear_page(page)
-                });
+                .and_then(|()| range.clear_page(page));
             if result.is_err() {
                 self.available_bytes.fetch_add(bytes, Ordering::Release);
                 return Err(StorageCondition::CapacityExceeded);

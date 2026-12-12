@@ -22,6 +22,8 @@ pub(super) fn record_root_slot_status(
     roots_before_collection: &[(*mut Word, Word)],
 ) {
     let slots_were_forwarded = roots_match_moved_map(moved, roots_before_collection);
+    heap.moved_objects_last_gc_for_test
+        .store(moved.len(), std::sync::atomic::Ordering::Relaxed);
     let slots_are_live = all_root_slots_live(state, root_slots);
     heap.registered_root_slots_live_and_forwarded_for_test
         .store(

@@ -2,6 +2,12 @@ use crate::os::declarations;
 use core::ffi::c_int;
 use core::ptr::NonNull;
 
+#[cfg(test)]
+#[path = "pages/tests/failure.rs"]
+mod failure_tests;
+#[path = "pages/vm.rs"]
+mod vm;
+
 pub const LOGICAL_PAGE_SIZE: usize = 32 * 1024;
 
 const PROT_NONE: c_int = 0;
@@ -60,8 +66,7 @@ impl PageRange {
         if capacity == 0 {
             return Err(PageError::ZeroCapacity);
         }
-        let max_capacity =
-            usize::try_from(isize::MAX).map_err(|_| PageError::AddressSpaceOverflow)?;
+        let max_capacity = isize::MAX.unsigned_abs();
         if capacity > max_capacity {
             return Err(PageError::AddressSpaceOverflow);
         }
@@ -78,15 +83,8 @@ impl PageRange {
 
         let group_size = checked_lcm(LOGICAL_PAGE_SIZE, host_page_size)
             .ok_or(PageError::AddressSpaceOverflow)?;
-        if !capacity.is_multiple_of(group_size) {
-            return Err(PageError::InvalidAlignment);
-        }
-        let group_count = capacity
-            .checked_div(group_size)
-            .ok_or(PageError::AddressSpaceOverflow)?;
-        let pages_per_group = group_size
-            .checked_div(LOGICAL_PAGE_SIZE)
-            .ok_or(PageError::AddressSpaceOverflow)?;
+        let group_count = capacity / group_size;
+        let pages_per_group = group_size / LOGICAL_PAGE_SIZE;
 
         let mut committed_groups = Vec::new();
         committed_groups
@@ -110,18 +108,15 @@ impl PageRange {
 
         // SAFETY: null requests an OS-selected address; capacity is positive and aligned,
         // and the flags request a private anonymous mapping with no access permissions.
-        let raw =
-            unsafe { declarations::mmap(core::ptr::null_mut(), capacity, PROT_NONE, flags, -1, 0) };
+        let raw = unsafe { vm::map(capacity, flags) };
         if raw.addr() == usize::MAX {
             return Err(PageError::MappingFailed);
         }
-        if raw.is_null() {
+        let Some(base) = NonNull::new(raw.cast::<u8>()) else {
             // SAFETY: a null result is not usable by Rust, but mmap may have mapped address zero.
             let _ = unsafe { declarations::munmap(raw, capacity) };
             return Err(PageError::MappingFailed);
-        }
-
-        let base = NonNull::new(raw.cast::<u8>()).ok_or(PageError::MappingFailed)?;
+        };
         Ok(Self {
             base,
             capacity,
@@ -154,12 +149,12 @@ impl PageRange {
     }
 
     /// Return the logical-page range covered by a commit group.
-    pub(crate) fn pages_in_group(&self, group: usize) -> Option<core::ops::Range<usize>> {
+    pub(crate) const fn pages_in_group(&self, group: usize) -> Option<core::ops::Range<usize>> {
         if group >= self.group_count() {
             return None;
         }
-        let start = group.checked_mul(self.pages_per_group)?;
-        let end = start.checked_add(self.pages_per_group)?;
+        let start = group * self.pages_per_group;
+        let end = start + self.pages_per_group;
         Some(start..end)
     }
 
@@ -180,11 +175,11 @@ impl PageRange {
     }
 
     /// Return a pointer to a logical page without accessing it.
-    pub(crate) fn page_pointer(&self, page: usize) -> Option<NonNull<u8>> {
+    pub(crate) const fn page_pointer(&self, page: usize) -> Option<NonNull<u8>> {
         if page >= self.page_count() {
             return None;
         }
-        let offset = page.checked_mul(LOGICAL_PAGE_SIZE)?;
+        let offset = page * LOGICAL_PAGE_SIZE;
         // SAFETY: the checked offset is inside the mapping returned by mmap.
         NonNull::new(unsafe { self.base.as_ptr().add(offset) })
     }
@@ -194,7 +189,7 @@ impl PageRange {
         if page >= self.page_count() {
             return None;
         }
-        let offset = page.checked_mul(LOGICAL_PAGE_SIZE)?;
+        let offset = page * LOGICAL_PAGE_SIZE;
         let address = self.base.as_ptr().addr().checked_add(offset)?;
         NonNull::new(core::ptr::with_exposed_provenance_mut::<u64>(address))
     }
@@ -211,65 +206,48 @@ impl PageRange {
             .group_for_page(page)
             .ok_or(PageError::PageOutOfBounds)?;
         let address = self.group_pointer(group)?;
-        let group_bytes = self
-            .pages_per_group
-            .checked_mul(LOGICAL_PAGE_SIZE)
-            .ok_or(PageError::AddressSpaceOverflow)?;
+        let group_bytes = self.pages_per_group * LOGICAL_PAGE_SIZE;
+        let committed = self
+            .committed_groups
+            .get_mut(group)
+            .ok_or(PageError::GroupOutOfBounds)?;
 
         #[cfg(target_os = "macos")]
-        if self
+        let reusable = self
             .reusable_groups
-            .get(group)
-            .copied()
-            .ok_or(PageError::GroupOutOfBounds)?
-        {
+            .get_mut(group)
+            .ok_or(PageError::GroupOutOfBounds)?;
+        #[cfg(target_os = "macos")]
+        if *reusable {
             // SAFETY: address and group_bytes identify an aligned range previously advised
             // MADV_FREE_REUSABLE while still owned by this mapping.
-            let result = unsafe {
-                declarations::madvise(address.as_ptr().cast(), group_bytes, MADV_FREE_REUSE)
-            };
+            let result =
+                unsafe { vm::advise(address.as_ptr().cast(), group_bytes, MADV_FREE_REUSE) };
             if result != 0 {
                 return Err(PageError::AdviceFailed);
             }
-            *self
-                .reusable_groups
-                .get_mut(group)
-                .ok_or(PageError::GroupOutOfBounds)? = false;
-            if self
-                .committed_groups
-                .get(group)
-                .copied()
-                .ok_or(PageError::GroupOutOfBounds)?
-            {
+            *reusable = false;
+            if *committed {
                 // SAFETY: a failed decommit may have left this group accessible after it was
                 // marked reusable; reclaim ownership before clearing the still-mapped pages.
                 unsafe { core::ptr::write_bytes(address.as_ptr(), 0, group_bytes) };
                 return Ok(());
             }
         }
-        if self
-            .committed_groups
-            .get(group)
-            .copied()
-            .ok_or(PageError::GroupOutOfBounds)?
-        {
+        if *committed {
             return Ok(());
         }
 
         // SAFETY: the checked range is inside this reserved mapping and aligned to host pages.
-        let result = unsafe {
-            declarations::mprotect(address.as_ptr().cast(), group_bytes, PROT_READ | PROT_WRITE)
-        };
+        let result =
+            unsafe { vm::protect(address.as_ptr().cast(), group_bytes, PROT_READ | PROT_WRITE) };
         if result != 0 {
             return Err(PageError::ProtectionFailed);
         }
 
         // SAFETY: mprotect made the entire group writable, and the checked range lies in it.
         unsafe { core::ptr::write_bytes(address.as_ptr(), 0, group_bytes) };
-        *self
-            .committed_groups
-            .get_mut(group)
-            .ok_or(PageError::GroupOutOfBounds)? = true;
+        *committed = true;
         Ok(())
     }
 
@@ -308,53 +286,47 @@ impl PageRange {
             return Ok(());
         }
         let address = self.group_pointer(group)?;
-        let group_bytes = pages
-            .len()
-            .checked_mul(LOGICAL_PAGE_SIZE)
-            .ok_or(PageError::AddressSpaceOverflow)?;
+        let group_bytes = pages.len() * LOGICAL_PAGE_SIZE;
+        let committed = self
+            .committed_groups
+            .get_mut(group)
+            .ok_or(PageError::GroupOutOfBounds)?;
+        #[cfg(target_os = "macos")]
+        let reusable = self
+            .reusable_groups
+            .get_mut(group)
+            .ok_or(PageError::GroupOutOfBounds)?;
 
         #[cfg(target_os = "linux")]
         let advice = MADV_DONTNEED;
         #[cfg(target_os = "macos")]
         let advice = MADV_FREE_REUSABLE;
         // SAFETY: address and group_bytes identify the writable, page-aligned part of this mapping.
-        let result = unsafe { declarations::madvise(address.as_ptr().cast(), group_bytes, advice) };
+        let result = unsafe { vm::advise(address.as_ptr().cast(), group_bytes, advice) };
         if result != 0 {
             return Err(PageError::AdviceFailed);
         }
 
         #[cfg(target_os = "macos")]
         {
-            *self
-                .reusable_groups
-                .get_mut(group)
-                .ok_or(PageError::GroupOutOfBounds)? = true;
+            *reusable = true;
         }
 
         // SAFETY: the checked group belongs to this live mapping and is host-page aligned.
-        let result =
-            unsafe { declarations::mprotect(address.as_ptr().cast(), group_bytes, PROT_NONE) };
+        let result = unsafe { vm::protect(address.as_ptr().cast(), group_bytes, PROT_NONE) };
         if result != 0 {
             #[cfg(target_os = "macos")]
             {
                 // SAFETY: cancel MADV_FREE_REUSABLE while the mapping remains accessible.
-                if unsafe {
-                    declarations::madvise(address.as_ptr().cast(), group_bytes, MADV_FREE_REUSE)
-                } == 0
+                if unsafe { vm::advise(address.as_ptr().cast(), group_bytes, MADV_FREE_REUSE) } == 0
                 {
-                    *self
-                        .reusable_groups
-                        .get_mut(group)
-                        .ok_or(PageError::GroupOutOfBounds)? = false;
+                    *reusable = false;
                 }
             }
             return Err(PageError::ProtectionFailed);
         }
 
-        *self
-            .committed_groups
-            .get_mut(group)
-            .ok_or(PageError::GroupOutOfBounds)? = false;
+        *committed = false;
         Ok(())
     }
 
@@ -362,11 +334,8 @@ impl PageRange {
         if group >= self.group_count() {
             return Err(PageError::GroupOutOfBounds);
         }
-        let offset = group
-            .checked_mul(self.pages_per_group)
-            .and_then(|start| start.checked_mul(LOGICAL_PAGE_SIZE))
-            .ok_or(PageError::AddressSpaceOverflow)?;
-        // SAFETY: group bounds and checked multiplication keep the pointer in the mapping.
+        let offset = group * self.pages_per_group * LOGICAL_PAGE_SIZE;
+        // SAFETY: group bounds keep the offset within the reserved mapping.
         NonNull::new(unsafe { self.base.as_ptr().add(offset) })
             .ok_or(PageError::AddressSpaceOverflow)
     }
@@ -442,6 +411,26 @@ mod tests {
         assert_eq!(range.group_for_page(range.pages_per_group()), Some(1));
         assert_eq!(range.group_for_page(range.page_count()), None);
         assert_eq!(range.pages_in_group(2), None);
+    }
+
+    #[test]
+    fn invalid_pages_and_groups_return_errors() {
+        let mut range = test_ok(
+            PageRange::reserve(two_group_capacity()),
+            "aligned mapping reserves",
+        );
+        let outside = range.page_count();
+        assert_eq!(range.page_address(outside), None);
+        assert_eq!(range.page_pointer(outside), None);
+        assert_eq!(range.page_words_pointer(outside), None);
+        assert_eq!(range.commit_page(outside), Err(PageError::PageOutOfBounds));
+        assert_eq!(range.clear_page(outside), Err(PageError::PageOutOfBounds));
+        assert_eq!(range.clear_page(0), Err(PageError::PageNotCommitted));
+        assert_eq!(
+            range.decommit_group(range.group_count()),
+            Err(PageError::GroupOutOfBounds)
+        );
+        assert_eq!(range.decommit_group(0), Ok(()));
     }
 
     #[test]

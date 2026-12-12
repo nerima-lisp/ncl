@@ -46,6 +46,8 @@ pub struct Heap {
     conservative_scan_for_test: AtomicBool,
     #[cfg(feature = "test-support")]
     registered_root_slots_live_and_forwarded_for_test: AtomicBool,
+    #[cfg(feature = "test-support")]
+    moved_objects_last_gc_for_test: AtomicUsize,
     slow_path_gate: Mutex<()>,
     slow_path_generation: Mutex<u64>,
     slow_path_ready: Condvar,
@@ -55,7 +57,7 @@ pub struct Heap {
 impl Default for HeapConfig {
     fn default() -> Self {
         Self {
-            dynamic_space_size: 512 * 1024 * 1024,
+            dynamic_space_size: 64 * 1024 * 1024,
             bytes_considered_between_gcs: 4 * 1024 * 1024,
         }
     }
@@ -67,15 +69,18 @@ impl Heap {
         let reserve_size = config
             .dynamic_space_size
             .checked_add(pages::LOGICAL_PAGE_SIZE - 1)
-            .map_or(0, |size| {
-                size / pages::LOGICAL_PAGE_SIZE * pages::LOGICAL_PAGE_SIZE
-            })
-            .max(if config.dynamic_space_size < pages::LOGICAL_PAGE_SIZE {
-                2 * pages::LOGICAL_PAGE_SIZE
-            } else {
-                pages::LOGICAL_PAGE_SIZE
+            .map(|size| size / pages::LOGICAL_PAGE_SIZE * pages::LOGICAL_PAGE_SIZE)
+            .map(|size| {
+                size.max(if config.dynamic_space_size < pages::LOGICAL_PAGE_SIZE {
+                    2 * pages::LOGICAL_PAGE_SIZE
+                } else {
+                    pages::LOGICAL_PAGE_SIZE
+                })
             });
-        let (page_range, page_error, mut pages) = match pages::PageRange::reserve(reserve_size) {
+        let (page_range, page_error, mut pages) = match reserve_size
+            .ok_or(pages::PageError::AddressSpaceOverflow)
+            .and_then(pages::PageRange::reserve)
+        {
             Ok(range) => {
                 let mut metadata = Vec::new();
                 if metadata.try_reserve_exact(range.page_count()).is_err() {
@@ -101,6 +106,7 @@ impl Heap {
                 used: 0,
                 gc_epoch: 0,
                 objects: Vec::new(),
+                forwarding_sources: Vec::new(),
                 compact_at_object_count: MIN_OBJECTS_BEFORE_COMPACTION,
                 page_range,
                 page_error,
@@ -123,6 +129,8 @@ impl Heap {
             conservative_scan_for_test: AtomicBool::new(true),
             #[cfg(feature = "test-support")]
             registered_root_slots_live_and_forwarded_for_test: AtomicBool::new(false),
+            #[cfg(feature = "test-support")]
+            moved_objects_last_gc_for_test: AtomicUsize::new(0),
             slow_path_gate: Mutex::new(()),
             slow_path_generation: Mutex::new(0),
             slow_path_ready: Condvar::new(),
@@ -182,10 +190,15 @@ impl Heap {
         self.registered_root_slots_live_and_forwarded_for_test
             .load(Ordering::Relaxed)
     }
+    #[cfg(feature = "test-support")]
+    pub(crate) fn moved_objects_last_gc_for_test(&self) -> usize {
+        self.moved_objects_last_gc_for_test.load(Ordering::Relaxed)
+    }
     /// Reject forwarded from-space words passed through mutator accessors.
     pub fn set_strict_forwarding(&self, on: bool) {
         self.strict_forwarding.store(on, Ordering::Relaxed);
     }
+    #[cfg(test)]
     pub(crate) fn is_forwarding_violation(&self, object: Word) -> bool {
         if !self.strict_forwarding.load(Ordering::Relaxed) {
             return false;

@@ -3,7 +3,7 @@ mod assoc;
 pub use assoc::{assoc, member, rassoc};
 #[path = "order_sets_extra.rs"]
 mod extra;
-pub use extra::{adjoin, intersection, set_difference, set_exclusive_or, subsetp};
+pub use extra::{adjoin, intersection, set_difference, set_exclusive_or, subsetp, union};
 use ncl_object::typed::FunctionDesignator;
 use ncl_object::{
     BuiltinFunctionCaller, FunctionArguments, FunctionCaller, Handle, HandleVec, Local,
@@ -410,7 +410,7 @@ pub(super) fn set_operation(
             ncl_object::with_rooted_slice(ctx, &result, |ctx, rooted_result| {
                 let mut result_len = 0;
                 for &(candidate_row, candidate_index) in &candidates {
-                    let mut in_left = candidate_row == 0;
+                    let (mut in_left, mut in_right) = (candidate_row == 0, candidate_row == 1);
                     if candidate_row == 1 {
                         for left_index in 0..row_len(row_ranges, 0)? {
                             let candidate = row_value(row_roots, row_ranges, 0, left_index)?;
@@ -428,7 +428,6 @@ pub(super) fn set_operation(
                             }
                         }
                     }
-                    let mut in_right = candidate_row == 1;
                     if candidate_row == 0 {
                         for right_index in 0..row_len(row_ranges, 1)? {
                             let value =
@@ -448,10 +447,8 @@ pub(super) fn set_operation(
                     }
                     let include = if difference {
                         in_left && !in_right
-                    } else if exclusive {
-                        in_left != in_right
                     } else {
-                        true
+                        !exclusive || in_left != in_right
                     };
                     let mut duplicate = false;
                     for index in 0..result_len {
@@ -494,13 +491,4 @@ pub(super) fn set_operation(
             })
         })
     })
-}
-pub fn union(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    first: Word,
-    second: Word,
-    opts: Options,
-) -> Result<Word, ObjectError> {
-    set_operation(ctx, runtime, first, second, opts, false, false)
 }

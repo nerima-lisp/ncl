@@ -4,6 +4,16 @@ use super::{
 };
 use ncl_object::{ObjectError, Runtime, ThreadContext, Word};
 
+pub fn union(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    first: Word,
+    second: Word,
+    opts: Options,
+) -> Result<Word, ObjectError> {
+    set_operation(ctx, runtime, first, second, opts, false, false)
+}
+
 pub fn intersection(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

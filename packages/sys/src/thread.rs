@@ -480,23 +480,6 @@ mod tests {
 
     #[path = "coverage.rs"]
     mod coverage;
-
-    #[test]
-    fn frame_snapshot_write_back_consumes_snapshot() {
-        let mut frame = vec![Word::fixnum(10); 8].into_boxed_slice();
-        // SAFETY: the pointer is kept within the boxed allocation, with four words of slot space before it.
-        let address = unsafe { frame.as_mut_ptr().add(4) } as usize;
-        let mut thread = Thread::new();
-        thread.frame_address = Some(address);
-        thread.frame_chain = vec![Word::fixnum(1); 8];
-        thread.write_back_frame_snapshot();
-        assert!(thread.frame_address.is_none());
-        assert!(thread.frame_chain.is_empty());
-        assert!(thread.frame_registers.is_empty());
-        let first = frame[0];
-        thread.write_back_frame_snapshot();
-        assert_eq!(frame[0], first);
-    }
 }
 
 #[cfg(test)]

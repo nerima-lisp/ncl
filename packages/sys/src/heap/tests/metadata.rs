@@ -1,5 +1,34 @@
 use super::*;
 
+#[test]
+fn invalid_allocation_records_are_rejected_before_access() {
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    assert_eq!(heap.register_thread(&mut thread), Ok(()));
+    let base = {
+        let state = heap.lock_state();
+        state
+            .page_range
+            .as_ref()
+            .unwrap_or_else(|| panic!("reserved pages"))
+            .base_address()
+    };
+    for (address, words, expected) in [
+        (usize::MAX, 1, PageError::PageOutOfBounds),
+        (base + 1, 1, PageError::InvalidAllocationRecord),
+        (
+            base + LOGICAL_PAGE_SIZE - 8,
+            2,
+            PageError::InvalidAllocationRecord,
+        ),
+    ] {
+        assert!(thread.record_tlab_allocation(address, words, PageKind::Cons));
+        assert_eq!(heap.lock_state().flush_pending_allocations(), Err(expected));
+        thread.reset_allocation_log();
+    }
+    heap.unregister_thread(&thread);
+}
+
 fn assert_object_start_metadata_is_consistent(heap: &Heap) {
     let state = heap.lock_state();
     for (page_index, page) in state.pages.iter().enumerate() {
@@ -107,8 +136,8 @@ fn full_collection_compacts_metadata_at_geometric_thresholds() {
 }
 
 #[test]
-fn default_heap_capacity_is_512_mib() {
-    assert_eq!(HeapConfig::default().dynamic_space_size, 512 * 1024 * 1024);
+fn default_heap_capacity_is_64_mib() {
+    assert_eq!(HeapConfig::default().dynamic_space_size, 64 * 1024 * 1024);
 }
 
 #[test]
@@ -177,6 +206,51 @@ fn collection_rewrites_heap_owned_precise_root_slot() {
     assert_eq!(h.lock_state().objects.len(), 2);
     assert!(h.pop_root(token));
     h.unregister_thread(&t);
+}
+
+#[test]
+fn forwarding_index_tracks_compaction_and_page_retirement() {
+    let heap = Heap::new(HeapConfig {
+        dynamic_space_size: 8 * crate::heap::pages::LOGICAL_PAGE_SIZE,
+        ..HeapConfig::default()
+    });
+    let mut thread = Thread::new();
+    assert_eq!(heap.register_thread(&mut thread), Ok(()));
+    let Ok(mut root) = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL) else {
+        panic!("cons allocation failed");
+    };
+    let token = heap.push_root(&mut root);
+    assert_eq!(heap.collect(true), Ok(()));
+    assert_eq!(heap.collect(true), Ok(()));
+    let mut state = heap.lock_state();
+    assert_eq!(state.compact_objects(), Ok(()));
+    let expected: Vec<_> = state
+        .objects
+        .iter()
+        .enumerate()
+        .filter_map(|(index, object)| object.forwarded_to.map(|_| index))
+        .collect();
+    assert!(!expected.is_empty());
+    assert_eq!(state.forwarding_sources, expected);
+    let first = expected.first().copied().unwrap_or(usize::MAX);
+    let page = state
+        .objects
+        .get(first)
+        .and_then(|object| state.page_index(object.start));
+    assert!(page.is_some());
+    if let Some(page) = page {
+        state.retire_page_forwardings(page);
+    }
+    let remaining: Vec<_> = state
+        .objects
+        .iter()
+        .enumerate()
+        .filter_map(|(index, object)| object.forwarded_to.map(|_| index))
+        .collect();
+    assert_eq!(state.forwarding_sources, remaining);
+    drop(state);
+    assert!(heap.pop_root(token));
+    heap.unregister_thread(&thread);
 }
 
 #[test]
@@ -324,13 +398,16 @@ fn retired_function_forwarders_remain_strictly_detectable() {
     let state = heap.lock_state();
     let stale_index = state
         .object_index_at(stale_function.address())
-        .expect("stale function metadata was removed");
-    let stale = state
+        .unwrap_or_else(|| panic!("stale function metadata was removed"));
+    let forwarder = state
         .objects
         .get(stale_index)
-        .expect("stale function index is valid");
-    assert!(stale.forwarded_to.is_some());
-    assert!(stale.words.is_empty(), "forwarder storage was not retired");
+        .unwrap_or_else(|| panic!("stale function index is invalid"));
+    assert!(forwarder.forwarded_to.is_some());
+    assert!(
+        forwarder.words.is_empty(),
+        "forwarder storage was not retired"
+    );
     drop(state);
 
     heap.set_strict_forwarding(true);
@@ -530,6 +607,7 @@ fn full_collection_reclaims_old_cycle() {
         let state = h.lock_state();
         assert_eq!(state.used, 0);
         assert!(state.objects.iter().all(|object| !object.alive));
+        drop(state);
     }
 }
 

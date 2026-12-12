@@ -116,3 +116,46 @@ impl Thread {
         self.pending_allocation_count.store(0, Ordering::Release);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{PageKind, TLAB_ALLOCATION_RECORD_CAPACITY, Thread, TlabAllocationRecord};
+
+    #[test]
+    fn allocation_log_rejects_invalid_and_excess_records() {
+        let mut thread = Thread::new();
+        assert!(!thread.record_tlab_allocation(8, 1, PageKind::Cons));
+        assert!(thread.initialize_allocation_log());
+        assert!(!thread.record_tlab_allocation(8, 0, PageKind::Cons));
+        assert_eq!(thread.pending_allocation_count(), 0);
+        for index in 0..TLAB_ALLOCATION_RECORD_CAPACITY {
+            assert!(thread.record_tlab_allocation(index * 16, 2, PageKind::Cons));
+        }
+        assert!(!thread.record_tlab_allocation(8, 1, PageKind::Cons));
+        assert_eq!(
+            thread.pending_allocation_count(),
+            TLAB_ALLOCATION_RECORD_CAPACITY
+        );
+        assert_eq!(
+            thread.pending_allocation(TLAB_ALLOCATION_RECORD_CAPACITY),
+            None
+        );
+        assert_eq!(thread.pending_allocation(0), Some((0, 2, PageKind::Cons)));
+    }
+
+    #[test]
+    fn allocation_records_validate_size_and_kind() {
+        let record = TlabAllocationRecord::new();
+        assert!(record.load().is_none());
+        assert!(!record.store(8, 0, PageKind::Cons));
+        assert!(!record.store(8, usize::MAX, PageKind::Cons));
+        for kind in [PageKind::Large, PageKind::Code, PageKind::Static] {
+            assert!(!record.store(8, 1, kind));
+        }
+        assert!(record.load().is_none());
+        assert!(record.store(16, 2, PageKind::Cons));
+        assert_eq!(record.load(), Some((16, 2, PageKind::Cons)));
+        assert!(record.store(24, 3, PageKind::HeaderObject));
+        assert_eq!(record.load(), Some((24, 3, PageKind::HeaderObject)));
+    }
+}

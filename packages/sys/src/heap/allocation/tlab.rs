@@ -118,8 +118,11 @@ impl Heap {
             return Err(StorageCondition::PageOperationFailed);
         }
         if state.page_range.is_none() {
-            let _ = state.page_error;
-            return Err(StorageCondition::CapacityExceeded);
+            return Err(if state.page_error.is_some() {
+                StorageCondition::PageOperationFailed
+            } else {
+                StorageCondition::CapacityExceeded
+            });
         }
         if state
             .page_range
@@ -175,14 +178,12 @@ impl Heap {
             .commit_page(page)
             .and_then(|()| range.clear_page(page))
             .map_err(|_| StorageCondition::CapacityExceeded)?;
-        let base = range
-            .page_address(page)
-            .ok_or(StorageCondition::CapacityExceeded)?;
-        let limit = base
-            .checked_add(LOGICAL_PAGE_SIZE)
-            .ok_or(StorageCondition::CapacityExceeded)?;
         let pointer = range
             .page_pointer(page)
+            .ok_or(StorageCondition::CapacityExceeded)?;
+        let base = pointer.as_ptr().addr();
+        let limit = base
+            .checked_add(LOGICAL_PAGE_SIZE)
             .ok_or(StorageCondition::CapacityExceeded)?;
         let metadata = state
             .pages

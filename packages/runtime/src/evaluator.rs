@@ -36,9 +36,7 @@ pub struct NativeCompilation {
     safepoint_maps: Vec<ncl_codegen::SafepointMap>,
 }
 
-pub fn prepare_type_error_constants(
-    module: &mut ncl_opt::Module,
-) -> Result<Vec<Option<i64>>, RuntimeError> {
+pub fn prepare_type_error_constants(module: &mut ncl_opt::Module) -> Vec<Option<i64>> {
     module.functions.sort_by_key(|function| function.id);
     module
         .functions
@@ -47,9 +45,7 @@ pub fn prepare_type_error_constants(
         .collect()
 }
 
-fn prepare_type_error_constant(
-    function: &mut ncl_ir::Function,
-) -> Result<Option<i64>, RuntimeError> {
+fn prepare_type_error_constant(function: &mut ncl_ir::Function) -> Option<i64> {
     let needs_constant = function.blocks.iter().any(|block| {
         block.ops.iter().any(|op| {
             matches!(
@@ -62,15 +58,17 @@ fn prepare_type_error_constant(
         })
     });
     if needs_constant {
-        let index = i64::try_from(function.constants.len())
-            .map_err(|_| RuntimeError::Native("LIST type constant index is too large".into()))?;
+        #[cfg(target_pointer_width = "64")]
+        let index = i64::from_ne_bytes(function.constants.len().to_ne_bytes());
+        #[cfg(target_pointer_width = "32")]
+        let index = i64::from(u32::from_ne_bytes(function.constants.len().to_ne_bytes()));
         function.constants.push(ncl_ir::Constant::Symbol {
             package: "COMMON-LISP".to_owned(),
             name: "LIST".to_owned(),
         });
-        Ok(Some(index))
+        Some(index)
     } else {
-        Ok(None)
+        None
     }
 }
 

@@ -200,7 +200,7 @@ impl Runtime {
             None => &mut default_runner,
         };
         optimization::verify_and_optimize(&mut module, options, pass_runner)?;
-        let constant_indices = evaluator::prepare_type_error_constants(&mut module)?;
+        let constant_indices = evaluator::prepare_type_error_constants(&mut module);
         let (entry, nested_functions) = module.functions.split_first().ok_or_else(|| {
             RuntimeError::Native("optimization removed entry function".to_owned())
         })?;

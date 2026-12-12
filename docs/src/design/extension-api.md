@@ -12,18 +12,15 @@ The public extension packages are `NCL-THREADS`, `NCL-FFI`, `NCL-MOP`,
 `ncl-clos`, `ncl-lib-streams`, `ncl-object`, `ncl-image`, `ncl-lib-strings`,
 `ncl-os`, `ncl-compiler-front`, and `ncl-sys`.
 
-The `NCL-` packages provide NCL-specific extensions. SBCL-compatible packages
-and contrib packages are tracked separately in the restored SBCL surface
-tables. The ASDF and UIOP package names remain `ASDF/INTERFACE` and
-`UIOP/DRIVER`.
+The `NCL-` packages provide NCL-specific extensions. SBCL-compatible packages and
+contrib packages are tracked separately in the restored SBCL surface tables.
 
 ## Ownership tables
 
 Each owning crate stores a seven-column TSV at `packages/<crate>/ownership.tsv`:
 `package`, `symbol`, `kind`, `crate`, `phase`, `direct-expansion`, and `notes`.
-The `crate` column is retained so a row is self-describing. COMMON-LISP has
-978 rows; ASDF/INTERFACE has 230 rows; UIOP/DRIVER has 427 rows. The SBCL
-surface tables in `conformance/sbcl/symbols/` record `package`, `symbol`,
+The `crate` column is retained so each row is self-describing. COMMON-LISP has 978 rows.
+The SBCL surface tables in `conformance/sbcl/symbols/` record `package`, `symbol`,
 `present`, `external`, `kind`, and `lambda-list` for SBCL packages and contribs.
 Every SB-prefixed ownership row must match a surface row's package, symbol,
 and kind. The COMMON-LISP symbol set in the SBCL surface table must match the
@@ -67,12 +64,10 @@ point. It calls registrations in dependency order:
 16. `ncl-ffi`
 17. `ncl-image`
 18. `ncl-os`
-19. `ncl-uiop`
-20. `ncl-asdf`
-21. `ncl-profiler`
-22. `ncl-coverage`
-23. `ncl-debug`
-24. `ncl-disasm`
+19. `ncl-profiler`
+20. `ncl-coverage`
+21. `ncl-debug`
+22. `ncl-disasm`
 
 Crates without a landed registration implementation contribute no call until
 their lane lands. No extension crate calls another crate's registration
@@ -82,9 +77,6 @@ function directly.
 
 ```text
 ncl-os -> ncl-object, ncl-sys, ncl-conditions, ncl-lib-streams
-ncl-uiop -> ncl-object, ncl-conditions, ncl-lib-streams, ncl-lib-pathnames,
-           ncl-lib-strings, ncl-os
-ncl-asdf -> ncl-object, ncl-conditions, ncl-clos, ncl-uiop
 ncl-profiler -> ncl-object, ncl-sys, ncl-threads, ncl-conditions
 ncl-coverage -> ncl-object, ncl-compiler-front
 ncl-debug -> ncl-object, ncl-sys, ncl-conditions, ncl-codegen, ncl-lib-streams

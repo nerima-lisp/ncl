@@ -20,9 +20,8 @@ separate from the roadmap's P0-P6 delivery phases and compiler phases.
 `direct-expansion` is `yes` only for primitives covered by the
 compiler-pipeline contract.
 
-The package column may contain `COMMON-LISP`, `ASDF/INTERFACE`,
-`UIOP/DRIVER`, one of the ten frozen NCL extension packages, or a package in
-the restored SBCL surface tables:
+The package column may contain `COMMON-LISP`, one of the ten frozen NCL extension
+packages, or a package in the restored SBCL surface tables:
 
 ```text
 NCL-THREADS  NCL-FFI      NCL-MOP       NCL-GRAY      NCL-GC
@@ -56,9 +55,9 @@ and `:linux`; the checker validates the recorded metadata but does not
 independently inspect the host platform. Any failed contrib status fails the
 check.
 
-The ASDF and UIOP surfaces are retained under `ASDF/INTERFACE` and
-`UIOP/DRIVER`; NCL extensions are checked for valid shape and package names
-without imposing a fixed symbol list.
+ASDF and UIOP ownership rows are absent until upstream implementation is integrated.
+NCL extension rows are checked for valid shape and package names without requiring
+a fixed symbol list.
 
 The machine-checkable gate is:
 

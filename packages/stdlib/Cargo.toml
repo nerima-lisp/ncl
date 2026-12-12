@@ -28,8 +28,6 @@ ncl-threads = { path = "../threads" }
 ncl-ffi = { path = "../ffi" }
 ncl-image = { path = "../image" }
 ncl-os = { path = "../os" }
-ncl-uiop = { path = "../uiop" }
-ncl-asdf = { path = "../asdf" }
 ncl-profiler = { path = "../profiler" }
 ncl-coverage = { path = "../coverage" }
 ncl-debug = { path = "../debug" }

@@ -27,8 +27,6 @@ pub const REGISTRATION_ORDER: &[&str] = &[
     "ncl-ffi",
     "ncl-image",
     "ncl-os",
-    "ncl-uiop",
-    "ncl-asdf",
     "ncl-profiler",
     "ncl-coverage",
     "ncl-debug",

@@ -20,12 +20,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from conformance_scoreboard import SOURCES, checkout_source
+from conformance_scoreboard import SBCL_BASELINE_VERSION, SOURCES, checkout_source
 
 
 RESULT_STATUSES = {"passed", "failed", "error", "timeout", "harness_error", "unexecuted"}
 PROTOCOL = "ANSI-TEST-SCOREBOARD"
-SBCL_VERSION = "2.6.10"
+SBCL_VERSION = SBCL_BASELINE_VERSION.removeprefix("SBCL ")
 POLICIES = {
     "safety-3": "(declaim (optimize (safety 3)))",
     "speed-3-safety-1": "(declaim (optimize (speed 3) (safety 1)))",
@@ -322,11 +322,21 @@ def _run_test_batch(
     tests: Sequence[tuple[str, str]],
     timeout: float,
     policy: str,
+    attempts: int,
+    retry_failures_only: bool,
 ) -> list[dict[str, Any]]:
-    return [
-        _run_test(command, source, name, chapter, timeout, policy)
-        for name, chapter in tests
-    ]
+    rows = []
+    for name, chapter in tests:
+        results = [_run_test(command, source, name, chapter, timeout, policy)]
+        if not retry_failures_only or results[0]["status"] != "passed":
+            results.extend(
+                _run_test(command, source, name, chapter, timeout, policy)
+                for _ in range(attempts - 1)
+            )
+        row = dict(next((result for result in results if result["status"] != "passed"), results[0]))
+        row["attempts"] = results
+        rows.append(row)
+    return rows
 
 
 def _run_test_rows(
@@ -336,6 +346,8 @@ def _run_test_rows(
     timeout: float,
     jobs: int,
     policy: str = "safety-3",
+    attempts: int = 1,
+    retry_failures_only: bool = False,
 ) -> list[dict[str, Any]]:
     _policy_declaim(policy)
     if jobs < 1:
@@ -353,7 +365,10 @@ def _run_test_rows(
             batches.append(tests[index::worker_count])
         with ThreadPoolExecutor(max_workers=worker_count) as executor:
             futures = [
-                executor.submit(_run_test_batch, command, worker_source, batch, timeout, policy)
+                executor.submit(
+                    _run_test_batch, command, worker_source, batch, timeout, policy,
+                    attempts, retry_failures_only,
+                )
                 for worker_source, batch in zip(worker_sources, batches)
             ]
             rows = [row for future in futures for row in future.result()]
@@ -393,7 +408,9 @@ def measure_baseline(
             for name, filename in sources.items()
             if _in_shard(name, shard_index, shard_count)
         ]
-    tests = _run_test_rows(command, source, test_chapters, timeout, jobs, policy)
+    tests = _run_test_rows(command, source, test_chapters, timeout, jobs, policy, attempts=3)
+    if any(attempt["status"] == "harness_error" for row in tests for attempt in row["attempts"]):
+        raise RuntimeError("SBCL test harness failed")
     tests.sort(key=lambda row: (row["chapter"], row["name"]))
     report = _measurement(
         "sbcl", command, source, tests,
@@ -510,6 +527,8 @@ def _runtime_version(command: Sequence[str]) -> str:
     except (OSError, subprocess.SubprocessError):
         return "unknown"
     first_line = next((line.strip() for line in (result.stdout + result.stderr).splitlines() if line.strip()), "")
+    if first_line == f"SBCL {SBCL_VERSION}.roswell":
+        first_line = f"SBCL {SBCL_VERSION}"
     return first_line[:120] if result.returncode == 0 and first_line else "unknown"
 
 
@@ -645,7 +664,10 @@ def measure_tests(
         name: chapter for name, chapter in expected_tests.items()
         if _in_shard(name, shard_index, shard_count)
     }
-    tests = _run_test_rows(command, source, list(selected.items()), timeout, jobs, policy)
+    tests = _run_test_rows(
+        command, source, list(selected.items()), timeout, jobs, policy,
+        attempts=3 if implementation == "ncl" else 1, retry_failures_only=True,
+    )
     result = _measurement(
         implementation, command, source, tests, len(selected), "", "", policy,
         source_revision=source_revision,

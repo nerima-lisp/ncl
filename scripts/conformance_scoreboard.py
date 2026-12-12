@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import csv
 import dataclasses
 import json
 import math
@@ -22,6 +23,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import tomllib
 from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -36,7 +38,9 @@ CL_BENCH_STAGES = frozenset({"load", "register", "execute", "finish"})
 CL_BENCH_STATUSES = frozenset({"passed", "failed", "disabled", "timeout"})
 CL_BENCH_CHECKPOINT_ENV = "NCL_CL_BENCH_CHECKPOINT"
 ANSI_POLICIES = ("safety-3", "speed-3-safety-1")
-SBCL_BASELINE_VERSION = "SBCL 2.6.10"
+SBCL_BASELINE_VERSION = "SBCL " + tomllib.loads(
+    (Path(__file__).resolve().parents[1] / "conformance/sbcl-pin.toml").read_text(encoding="utf-8")
+)["version"]
 
 _QUOTED_PATH_PATTERNS = tuple(
     re.compile(
@@ -602,12 +606,23 @@ def _policy_deltas(
     }
 
 
+def load_ansi_exclusions(path: Path) -> dict[str, tuple[str, str]]:
+    exclusions = {}
+    with path.open(encoding="utf-8", newline="") as stream:
+        for row in csv.reader(stream, delimiter="\t"):
+            if len(row) != 3 or any(not field.strip() for field in row) or row[0] in exclusions:
+                raise ValueError("ANSI exclusions require unique test names, sections, and reasons")
+            exclusions[row[0]] = (row[1], row[2])
+    return exclusions
+
+
 def _ansi_scoreboard(
     reports: Mapping[str, Mapping[str, Any]],
     previous: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     if set(reports) != set(ANSI_POLICIES):
         raise ValueError(f"ANSI reports must include exactly: {', '.join(ANSI_POLICIES)}")
+    exclusions = load_ansi_exclusions(Path(__file__).resolve().parents[1] / "conformance/ansi-exclusions.tsv")
     shared_fields = ("measured_on", "platform", "source_commit", "runtime_version", "baseline_runtime_version")
     shared_identity: dict[str, Any] | None = None
     policies: dict[str, Any] = {}
@@ -637,16 +652,31 @@ def _ansi_scoreboard(
         test_by_name = _test_map(tests)
         if len(test_by_name) != int(comparison.get("expected", -1)):
             raise ValueError(f"{policy} ANSI report test count does not match its comparison")
+        from ansi_test_inclusion import compare_results
+
+        excluded_tests = [row for row in tests if row["name"] in exclusions]
+        tests = [row for row in tests if row["name"] not in exclusions]
+        comparison = compare_results(
+            {row["name"]: row["chapter"] for row in tests},
+            {row["name"]: row for row in tests},
+        )
+        counts = Counter(row["status"] for row in tests)
         sbcl_pass_ncl_fail = [dict(row) for row in comparison["t_ansi"]]
         policy_result: dict[str, Any] = {
+            "exclusion_count": len(excluded_tests),
+            "excluded_tests": [
+                {"name": row["name"], "section": exclusions[row["name"]][0],
+                 "reason": exclusions[row["name"]][1]}
+                for row in excluded_tests
+            ],
             "status": "failed" if comparison.get("t_ansi_count", len(sbcl_pass_ncl_fail)) else "passed",
-            "passed": int(report.get("passed", comparison.get("passed", 0))),
-            "failed": int(report.get("failed", 0)),
-            "error": int(report.get("error", 0)),
-            "timeout": int(report.get("timeout", 0)),
-            "harness_error": int(report.get("harness_error", 0)),
-            "unexecuted": int(report.get("unexecuted", 0)),
-            "failure_reasons": report.get("failure_summary", comparison.get("failure_summary", [])),
+            "passed": counts["passed"],
+            "failed": counts["failed"],
+            "error": counts["error"],
+            "timeout": counts["timeout"],
+            "harness_error": counts["harness_error"],
+            "unexecuted": counts["unexecuted"],
+            "failure_reasons": comparison["failure_summary"],
             "sbcl_pass_ncl_fail": sbcl_pass_ncl_fail,
             "tests": tests,
             "comparison": comparison,

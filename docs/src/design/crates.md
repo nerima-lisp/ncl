@@ -110,7 +110,7 @@ The allowed dependency column lists normal direct dependencies. A crate may add 
 | ncl-lib-pathnames | pathname model and file-system functions | ncl-object, ncl-clos, ncl-types, ncl-conditions, ncl-lib-strings, ncl-sys, ncl-hash-tables, ncl-packages |
 | ncl-lib-format | FORMAT parser, directives, stream output and registration | ncl-object, ncl-types, ncl-conditions, ncl-lib-streams, ncl-lib-strings, ncl-printer, ncl-packages |
 | ncl-lib-macros | CLHS macro and function expansion functions | ncl-object, ncl-types, ncl-reader, ncl-conditions, ncl-lib-sequences |
-| ncl-stdlib | composition root for registration order | ncl-object, ncl-sys, ncl-compiler-front, ncl-types, ncl-reader, ncl-printer, ncl-conditions, ncl-clos, ncl-lib-numbers, ncl-lib-sequences, ncl-lib-strings, ncl-lib-arrays, ncl-lib-hash-tables, ncl-lib-streams, ncl-lib-pathnames, ncl-lib-packages, ncl-lib-format, ncl-lib-macros, ncl-environment, ncl-threads, ncl-ffi, ncl-image, ncl-disasm, ncl-os, ncl-uiop, ncl-asdf, ncl-profiler, ncl-coverage, ncl-debug |
+| ncl-stdlib | composition root for registration order | ncl-object, ncl-sys, ncl-compiler-front, ncl-types, ncl-reader, ncl-printer, ncl-conditions, ncl-clos, ncl-lib-numbers, ncl-lib-sequences, ncl-lib-strings, ncl-lib-arrays, ncl-lib-hash-tables, ncl-lib-streams, ncl-lib-pathnames, ncl-lib-packages, ncl-lib-format, ncl-lib-macros, ncl-environment, ncl-threads, ncl-ffi, ncl-image, ncl-disasm, ncl-os, ncl-profiler, ncl-coverage, ncl-debug |
 | ncl-runtime | evaluation, compilation orchestration, loading, literal materialization, and the type-check failure signaling entry point (API name set by conditions.md) | ncl-compiler-front, ncl-opt, ncl-ir, ncl-codegen, ncl-conditions, ncl-stdlib, ncl-image, ncl-objfile, ncl-threads, ncl-ffi, ncl-object, ncl-types, ncl-lib-pathnames, ncl-printer, ncl-reader, ncl-sys, ncl-asm-aarch64, ncl-asm-x86-64, ncl-arrays, ncl-packages, ncl-readtables |
 | ncl-image | image serialization and restoration | ncl-object, ncl-objfile, ncl-sys, ncl-hash-tables, ncl-packages, ncl-streams, ncl-readtables |
 | ncl-threads | Lisp thread API | ncl-object, ncl-sys, ncl-conditions, ncl-ownership |
@@ -121,8 +121,6 @@ The allowed dependency column lists normal direct dependencies. A crate may add 
 | ncl-environment | environment variables, command-line arguments and process environment | ncl-object, ncl-sys, ncl-conditions |
 | ncl-introspection | inspection of functions, code metadata and runtime state | ncl-object, ncl-codegen, ncl-sys, ncl-conditions |
 | ncl-os | OS-facing Lisp functions | ncl-object, ncl-sys, ncl-conditions, ncl-lib-streams; recreate for L2-ch19/20 and extend in L4-3 |
-| ncl-uiop | UIOP pathname, stream and process functions | ncl-object, ncl-conditions, ncl-lib-streams, ncl-lib-pathnames, ncl-lib-strings, ncl-os; recreate for L4-4 |
-| ncl-asdf | ASDF systems, components and operations | ncl-object, ncl-conditions, ncl-clos, ncl-uiop; recreate for L4-4 |
 | ncl-debug | debugger and SLIME/SLY integration | ncl-object, ncl-sys, ncl-conditions, ncl-codegen, ncl-lib-streams, ncl-introspection; recreate for L4-5 |
 | ncl-profiler | runtime profiling | ncl-object, ncl-sys, ncl-threads, ncl-conditions; recreate for L4-6 |
 | ncl-coverage | coverage collection and reporting | ncl-object, ncl-compiler-front; recreate for L4-6 |
@@ -146,7 +144,7 @@ The checker does not build or traverse a dependency graph, so it does not check 
 ## Differences from the prior freeze
 
 This target contract adds five feature model crates: `ncl-arrays`, `ncl-hash-tables`, `ncl-packages`, `ncl-streams`, and `ncl-readtables`. It splits the combined array and hash-table registration adapter, keeps `ncl-object` as a kernel, and adds `ncl-hir` for Lisp-semantic HIR and its compilation-unit index. It also assigns the signal-recovery trampoline to `ncl-sys` and a type-check-failure signaling entry point to `ncl-runtime`; `docs/src/design/conditions.md` chooses that entry point's API name.
-D-07 removes placeholder crates from the workspace until an owning lane needs them. Keep their crate names when they return: ncl-asdf, ncl-uiop, ncl-os, ncl-debug, ncl-profiler, ncl-coverage, and ncl-conformance. Their target rows above assign names and expected edges. L0-6 restores ncl-conformance; L2-ch19/20 restores ncl-os, which L4-3 extends; L4-4 restores ncl-uiop and ncl-asdf; L4-5 restores ncl-debug; L4-6 restores ncl-profiler and ncl-coverage. ncl-environment is the new crate for L2-ch24/25. ncl-introspection is the new crate for L4-5.
+D-07 removes placeholder crates until their owning lane needs them. Keep ncl-os, ncl-debug, ncl-profiler, ncl-coverage, and ncl-conformance available for their planned lanes. L0-6 restores ncl-conformance; L2-ch19/20 restores ncl-os, which L4-3 extends; L4-5 restores ncl-debug; L4-6 restores ncl-profiler and ncl-coverage. N7-D05 uses upstream ASDF Lisp source instead of restoring Rust ASDF and UIOP crates. ncl-environment is new for L2-ch24/25; ncl-introspection is new for L4-5.
 
 ## Migration order
 

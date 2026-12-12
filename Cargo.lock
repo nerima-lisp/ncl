@@ -19,16 +19,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ncl-asdf"
-version = "0.1.1"
-dependencies = [
- "ncl-clos",
- "ncl-conditions",
- "ncl-object",
- "ncl-uiop",
-]
-
-[[package]]
 name = "ncl-asm-aarch64"
 version = "0.1.1"
 
@@ -396,7 +386,6 @@ dependencies = [
 name = "ncl-stdlib"
 version = "0.1.1"
 dependencies = [
- "ncl-asdf",
  "ncl-clos",
  "ncl-compiler-front",
  "ncl-conditions",
@@ -423,7 +412,6 @@ dependencies = [
  "ncl-sys",
  "ncl-threads",
  "ncl-types",
- "ncl-uiop",
 ]
 
 [[package]]
@@ -453,16 +441,4 @@ version = "0.1.1"
 dependencies = [
  "ncl-object",
  "ncl-ownership",
-]
-
-[[package]]
-name = "ncl-uiop"
-version = "0.1.1"
-dependencies = [
- "ncl-conditions",
- "ncl-lib-pathnames",
- "ncl-lib-streams",
- "ncl-lib-strings",
- "ncl-object",
- "ncl-os",
 ]

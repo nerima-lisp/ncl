@@ -55,8 +55,10 @@ def write_ownership_row(root: Path, row: dict[str, str]) -> None:
                     writer.writerows(rows)
                 return
 
-    path = root / "packages" / "asdf" / "ownership.tsv"
-    contents = path.read_text()
+    path = root / "packages" / "test-fixtures" / "ownership.tsv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    contents = "\t".join(checker.HEADER) + "\n"
+    path.write_text(contents, encoding="utf-8")
     with path.open("a") as stream:
         if contents and not contents.endswith("\n"):
             stream.write("\n")
@@ -297,13 +299,13 @@ class OwnershipCheckTests(unittest.TestCase):
         )
 
     def test_duplicate_ownership_rows_still_fail(self):
-        source = PROJECT_ROOT / "packages" / "asdf" / "ownership.tsv"
+        source = sorted((PROJECT_ROOT / "packages").glob("**/ownership.tsv"))[0]
         with source.open(newline="") as stream:
             first = next(csv.DictReader(stream, delimiter="\t"))
 
         with tempfile.TemporaryDirectory() as directory:
             root = copy_gate_inputs(Path(directory))
-            duplicate_path = root / "packages" / "asdf" / "ownership.tsv"
+            duplicate_path = root / "packages" / source.relative_to(PROJECT_ROOT / "packages")
             with duplicate_path.open("a") as stream:
                 if not duplicate_path.read_text().endswith("\n"):
                     stream.write("\n")

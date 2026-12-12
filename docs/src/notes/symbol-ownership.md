@@ -10,8 +10,6 @@ conflict. The checker is the source of truth for coverage and field validity.
 The retained public surface has three fixed groups:
 
 - `COMMON-LISP`, with exactly 978 symbols, each owned once.
-- `ASDF/INTERFACE` and `UIOP/DRIVER`, which retain the ASDF and UIOP public
-  surfaces.
 - The ten NCL extension packages: `NCL-THREADS`, `NCL-FFI`, `NCL-MOP`,
   `NCL-GRAY`, `NCL-GC`, `NCL-IMAGE`, `NCL-UNICODE`, `NCL-OS`, `NCL-EXT`,
   and `NCL-SYS`.

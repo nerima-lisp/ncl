@@ -1,14 +1,12 @@
 from	to	kind	target
 ncl	ncl-runtime	normal	
+ncl	ncl-sys	normal	
 ncl-arrays	ncl-object	normal	
-ncl-asdf	ncl-clos	normal	
-ncl-asdf	ncl-conditions	normal	
-ncl-asdf	ncl-object	normal	
-ncl-asdf	ncl-uiop	normal	
 ncl-clos	ncl-conditions	normal	
 ncl-clos	ncl-lib-numbers	normal	
 ncl-clos	ncl-lib-streams	normal	
 ncl-clos	ncl-object	normal	
+ncl-clos	ncl-packages	normal	
 ncl-clos	ncl-types	normal	
 ncl-codegen	ncl-asm-aarch64	normal	
 ncl-codegen	ncl-asm-x86-64	normal	
@@ -168,7 +166,6 @@ ncl-stdlib	ncl-lib-pathnames	normal
 ncl-stdlib	ncl-lib-sequences	normal	
 ncl-stdlib	ncl-lib-streams	normal	
 ncl-stdlib	ncl-lib-strings	normal	
-ncl-stdlib	ncl-asdf	normal	
 ncl-stdlib	ncl-coverage	normal	
 ncl-stdlib	ncl-debug	normal	
 ncl-stdlib	ncl-object	normal	
@@ -179,7 +176,6 @@ ncl-stdlib	ncl-reader	normal
 ncl-stdlib	ncl-sys	normal	
 ncl-stdlib	ncl-threads	normal	
 ncl-stdlib	ncl-types	normal	
-ncl-stdlib	ncl-uiop	normal	
 ncl-streams	ncl-object	normal	
 ncl-streams	ncl-sys	normal	
 ncl-threads	ncl-conditions	normal	
@@ -187,9 +183,3 @@ ncl-threads	ncl-object	normal
 ncl-threads	ncl-ownership	normal	
 ncl-threads	ncl-sys	normal	
 ncl-types	ncl-object	normal	
-ncl-uiop	ncl-conditions	normal	
-ncl-uiop	ncl-lib-pathnames	normal	
-ncl-uiop	ncl-lib-streams	normal	
-ncl-uiop	ncl-lib-strings	normal	
-ncl-uiop	ncl-object	normal	
-ncl-uiop	ncl-os	normal	

@@ -164,38 +164,41 @@ pub(super) fn lower_prim(
         load_slot(assembler, slots, *second, ENTRY)?;
     }
     match prim {
-        Prim::FixnumAdd => emit(assembler, Inst::BinRR(BinOp::Add, FUNCTION_OBJECT, ENTRY))?,
-        Prim::FixnumSub => emit(assembler, Inst::BinRR(BinOp::Sub, FUNCTION_OBJECT, ENTRY))?,
-        Prim::FixnumMul => emit(assembler, Inst::ImulRR(FUNCTION_OBJECT, ENTRY))?,
-        Prim::FixnumEq | Prim::Eq | Prim::Eql => {
-            emit(assembler, Inst::CmpRR(FUNCTION_OBJECT, ENTRY))?;
-            materialise_boolean(assembler, Cond::E)?;
-        }
-        Prim::FixnumLt => {
-            emit(assembler, Inst::CmpRR(FUNCTION_OBJECT, ENTRY))?;
-            materialise_boolean(assembler, Cond::L)?;
-        }
-        Prim::FixnumLe => {
-            emit(assembler, Inst::CmpRR(FUNCTION_OBJECT, ENTRY))?;
-            materialise_boolean(assembler, Cond::Le)?;
+        Prim::FixnumAdd => emit(assembler, Inst::BinRR(BinOp::Add, FUNCTION_OBJECT, ENTRY)),
+        Prim::FixnumSub => emit(assembler, Inst::BinRR(BinOp::Sub, FUNCTION_OBJECT, ENTRY)),
+        Prim::FixnumMul => emit(assembler, Inst::ImulRR(FUNCTION_OBJECT, ENTRY)),
+        Prim::FixnumEq | Prim::Eq | Prim::Eql | Prim::FixnumLt | Prim::FixnumLe => {
+            let condition = if matches!(prim, Prim::FixnumLt) {
+                Cond::L
+            } else if matches!(prim, Prim::FixnumLe) {
+                Cond::Le
+            } else {
+                Cond::E
+            };
+            emit(assembler, Inst::CmpRR(FUNCTION_OBJECT, ENTRY))
+                .and_then(|()| materialise_boolean(assembler, condition))
         }
         Prim::Svref | Prim::Aref => {
             return lower_simple_vector_reference(assembler, args, result, slots);
         }
         Prim::Rplaca | Prim::Rplacd => {
-            untag_function_object(assembler)?;
             let offset = if matches!(prim, Prim::Rplacd) { 8 } else { 0 };
-            emit(
-                assembler,
-                Inst::MovMR(Mem::base(FUNCTION_OBJECT, offset), ENTRY),
-            )?;
-            lower_write_barrier(
-                assembler,
-                *first,
-                i64::from(u8::from(matches!(prim, Prim::Rplacd))),
-                slots,
-                abi,
-            )?;
+            untag_function_object(assembler)
+                .and_then(|()| {
+                    emit(
+                        assembler,
+                        Inst::MovMR(Mem::base(FUNCTION_OBJECT, offset), ENTRY),
+                    )
+                })
+                .and_then(|()| {
+                    lower_write_barrier(
+                        assembler,
+                        *first,
+                        i64::from(u8::from(matches!(prim, Prim::Rplacd))),
+                        slots,
+                        abi,
+                    )
+                })
         }
         Prim::Aset => {
             return lower_simple_vector_set(assembler, *first, args, result, slots, abi);
@@ -211,7 +214,7 @@ pub(super) fn lower_prim(
                 "primitive is not available: {prim:?}"
             )));
         }
-    }
+    }?;
     if let Some(result) = result {
         store_slot(assembler, slots, result, FUNCTION_OBJECT)?;
     }
@@ -244,28 +247,29 @@ pub(super) fn lower_checked_car_cdr(
     let done = assembler.new_label();
 
     load_slot(assembler, slots, *datum, FUNCTION_OBJECT)?;
-    for instruction in [
-        Inst::CmpRI(FUNCTION_OBJECT, 1),
-        Inst::Jcc(Cond::E, nil),
-        // Character immediates share the cons lowtag; combine both predicates before branching.
-        Inst::MovRR(ENTRY, FUNCTION_OBJECT),
-        Inst::ShiftImm(Shift::Shr, ENTRY, 32),
-        Inst::Movsx(ENTRY, ENTRY, 32),
-        Inst::Lea(ENTRY, Mem::base(ENTRY, -1)),
-        Inst::MovRR(RETURN_VALUE, FUNCTION_OBJECT),
-        Inst::BinRI(
-            BinOp::And,
-            RETURN_VALUE,
-            (1_i32 << ncl_sys::LOWTAG_BITS) - 1,
-        ),
-        Inst::BinRI(BinOp::Xor, RETURN_VALUE, 1),
-        Inst::Neg(RETURN_VALUE),
-        Inst::BinRR(BinOp::Or, ENTRY, RETURN_VALUE),
-        Inst::CmpRI(ENTRY, 0),
-        Inst::Jcc(Cond::L, slow),
-    ] {
-        emit(assembler, instruction)?;
-    }
+    emit_sequence(
+        assembler,
+        [
+            Inst::CmpRI(FUNCTION_OBJECT, 1),
+            Inst::Jcc(Cond::E, nil),
+            // Character immediates share the cons lowtag; combine both predicates before branching.
+            Inst::MovRR(ENTRY, FUNCTION_OBJECT),
+            Inst::ShiftImm(Shift::Shr, ENTRY, 32),
+            Inst::Movsx(ENTRY, ENTRY, 32),
+            Inst::Lea(ENTRY, Mem::base(ENTRY, -1)),
+            Inst::MovRR(RETURN_VALUE, FUNCTION_OBJECT),
+            Inst::BinRI(
+                BinOp::And,
+                RETURN_VALUE,
+                (1_i32 << ncl_sys::LOWTAG_BITS) - 1,
+            ),
+            Inst::BinRI(BinOp::Xor, RETURN_VALUE, 1),
+            Inst::Neg(RETURN_VALUE),
+            Inst::BinRR(BinOp::Or, ENTRY, RETURN_VALUE),
+            Inst::CmpRI(ENTRY, 0),
+            Inst::Jcc(Cond::L, slow),
+        ],
+    )?;
 
     untag_function_object(assembler)?;
     let offset = if matches!(operation.prim, Prim::Cdr) {
@@ -273,19 +277,21 @@ pub(super) fn lower_checked_car_cdr(
     } else {
         0
     };
-    emit(
+    emit_sequence(
         assembler,
-        Inst::MovRM(FUNCTION_OBJECT, Mem::base(FUNCTION_OBJECT, offset)),
+        [
+            Inst::MovRM(FUNCTION_OBJECT, Mem::base(FUNCTION_OBJECT, offset)),
+            Inst::Jmp(done),
+        ],
     )?;
-    emit(assembler, Inst::Jmp(done))?;
 
     assembler.bind(nil);
     load_immediate(
         assembler,
         FUNCTION_OBJECT,
         i64::from_ne_bytes(ncl_sys::Word::NIL.bits().to_ne_bytes()),
-    )?;
-    emit(assembler, Inst::Jmp(done))?;
+    )
+    .and_then(|()| emit(assembler, Inst::Jmp(done)))?;
 
     assembler.bind(slow);
     let source_origin = operation
@@ -302,14 +308,14 @@ pub(super) fn lower_checked_car_cdr(
         let address = abi
             .runtime_address(RuntimeFunction::SignalTypeError)
             .map_err(|error| CodegenError::Unsupported(error.to_string()))?; // check-added-lines: allow(unsupported) report a missing signal entry in the runtime ABI
-        emit(assembler, Inst::MovRR(ARGUMENT_COUNT, THREAD_CONTEXT))?;
         let [datum_register, expected_register, origin_register, _] = ARGUMENT_REGISTERS;
-        load_slot(assembler, slots, *datum, datum_register)?;
-        load_heap_constant(assembler, expected_type_index)?;
-        emit(assembler, Inst::MovRR(expected_register, FUNCTION_OBJECT))?;
-        load_immediate(assembler, origin_register, source_origin)?;
-        load_immediate(assembler, ENTRY, address.cast_signed())?;
-        emit_call(assembler)
+        emit(assembler, Inst::MovRR(ARGUMENT_COUNT, THREAD_CONTEXT))
+            .and_then(|()| load_slot(assembler, slots, *datum, datum_register))
+            .and_then(|()| load_heap_constant(assembler, expected_type_index))
+            .and_then(|()| emit(assembler, Inst::MovRR(expected_register, FUNCTION_OBJECT)))
+            .and_then(|()| load_immediate(assembler, origin_register, source_origin))
+            .and_then(|()| load_immediate(assembler, ENTRY, address.cast_signed()))
+            .and_then(|()| emit_call(assembler))
     })?;
     emit(assembler, Inst::MovRR(FUNCTION_OBJECT, RETURN_VALUE))?;
     assembler.bind(done);

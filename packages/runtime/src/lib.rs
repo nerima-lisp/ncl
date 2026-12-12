@@ -211,26 +211,24 @@ impl Runtime {
             compiled.push((function, self.compile_native(function, index)?));
         }
         let mut pending_functions = BTreeMap::new();
+        let entry_address = entry_native.entry_address()?;
         pending_functions.insert(
             entry.id.0,
             PublishedFunction {
-                entry: entry_native.entry_address()?,
+                entry: entry_address,
             },
         );
+        let mut nested_addresses = Vec::with_capacity(compiled.len());
         for (function, native) in &compiled {
-            pending_functions.insert(
-                function.id.0,
-                PublishedFunction {
-                    entry: native.entry_address()?,
-                },
-            );
+            let address = native.entry_address()?;
+            pending_functions.insert(function.id.0, PublishedFunction { entry: address });
+            nested_addresses.push(address);
         }
         let mut uninterned_symbols = HashMap::new();
         let mut literal_objects = HashMap::new();
         let mut pending_entry_codes = Vec::with_capacity(module.functions.len());
         let mut function_roots = Vec::with_capacity(module.functions.len());
-        for (function, native) in &compiled {
-            let entry = native.entry_address()?;
+        for ((function, native), &entry) in compiled.iter().zip(&nested_addresses) {
             let (function_object, entry_code) = self.make_function_object(
                 function,
                 native,
@@ -250,7 +248,6 @@ impl Runtime {
         )?;
         let entry_function_word = entry_function.get();
         function_roots.push(entry_function);
-        let entry_address = entry_native.entry_address()?;
         let mut published_entry = (entry, entry_native.into_metadata()?);
         let mut published = compiled
             .into_iter()
@@ -318,17 +315,15 @@ impl Runtime {
         );
         let pending_errors = native_context.context.take_pending_runtime_errors();
         let native_runtime_error = match pending_errors.native {
-            Some(error) => {
-                match native_error::signal_pending_native_error(
-                    native_context.context,
-                    native_context.object,
-                    error,
-                ) {
-                    Some(Ok(())) => None,
-                    Some(Err(error)) => Some(error.into()),
-                    None => Some(native_failure(error)),
-                }
-            }
+            Some(error) => native_error::signal_pending_native_error(
+                native_context.context,
+                native_context.object,
+                error,
+            )
+            .map_or_else(
+                || Some(native_failure(error)),
+                |result| result.err().map(Into::into),
+            ),
             None => None,
         };
         let _ = ncl_sys::replace_native_context(thread, previous);

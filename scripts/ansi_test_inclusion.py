@@ -379,7 +379,7 @@ def _run_test_rows(
 def measure_baseline(
     command: Sequence[str], source: Path, timeout: float, jobs: int = 1,
     shard_index: int | None = None, shard_count: int | None = None,
-    policy: str = "safety-3", *, source_revision: str,
+    policy: str = "safety-3", *, source_revision: str, inventory_timeout: float = 900.0,
 ) -> dict[str, Any]:
     _policy_declaim(policy)
     _validate_shard(shard_index, shard_count)
@@ -387,7 +387,7 @@ def measure_baseline(
         inventory_source = Path(directory) / "ansi-test"
         _copy_suite_tree(source, inventory_source)
         process_status, stdout, stderr, returncode = _run_process(
-            command, inventory_source, _baseline_runner(policy), timeout=timeout,
+            command, inventory_source, _baseline_runner(policy), timeout=inventory_timeout,
         )
         if process_status != "process" or returncode != 0:
             raise RuntimeError(_diagnostic(stderr, stdout) or process_status)
@@ -942,7 +942,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         sub.add_argument("--source-revision", required=True, help="revision of the checked-out NCL source")
         sub.add_argument("--command", required=True, help="interpreter command prefix, for example 'sbcl --script'")
         sub.add_argument("--cache-dir", type=Path, default=Path(".cache/conformance"))
-        sub.add_argument("--timeout", type=float, default=900.0, help="process timeout in seconds")
+        sub.add_argument("--timeout", type=float, default=900.0, help="per-test timeout in seconds")
+        sub.add_argument("--source-timeout", type=float, default=900.0, help="source acquisition and inventory timeout in seconds")
         sub.add_argument("--jobs", type=int, default=1, help="maximum concurrent per-test processes")
         sub.add_argument("--shard-index", type=int, help="zero-based deterministic shard index")
         sub.add_argument("--shard-count", type=int, help="total number of deterministic shards")
@@ -978,7 +979,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     try:
         command = _parse_command(args.command)
-        source = _load_source(args.cache_dir, args.timeout)
+        source = _load_source(args.cache_dir, args.source_timeout)
         if args.action == "baseline":
             version = _runtime_version(command)
             if version != f"SBCL {SBCL_VERSION}":
@@ -986,7 +987,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             report = measure_baseline(
                 command, source, args.timeout, args.jobs,
                 args.shard_index, args.shard_count, args.policy,
-                source_revision=args.source_revision,
+                source_revision=args.source_revision, inventory_timeout=args.source_timeout,
             )
             prefix = args.output_prefix or Path(
                 f"conformance/baselines/ansi-test-sbcl-{SBCL_VERSION}-{args.policy}-{_platform_slug(report['platform'])}"

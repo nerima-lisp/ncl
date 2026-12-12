@@ -39,10 +39,67 @@ class GateMeasurementTests(unittest.TestCase):
                 self.assertEqual(runner.call_count, 1 if statuses[0] == "passed" else 3)
                 self.assertEqual(result[0]["status"], statuses[0])
 
+    def test_baseline_runs_each_test_three_times(self):
+        calls = {"A": 0, "B": 0}
+
+        def run_test(command, source, name, chapter, timeout, policy):
+            calls[name] += 1
+            status = "failed" if name == "A" and calls[name] == 2 else "passed"
+            return {"name": name, "chapter": chapter, "status": status}
+
+        inventory = {
+            "sources": {"A": "a", "B": "b"}, "disabled": set(),
+            "begun": {"inventoried"}, "done": {"inventoried"}, "results": {},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(ansi, "_run_process", return_value=("process", "", "", 0)) as process, \
+                 patch.object(ansi, "_parse_records", return_value=inventory), \
+                 patch.object(ansi, "_chapter_for_source", return_value="c"), \
+                 patch.object(ansi, "_run_test", side_effect=run_test), \
+                 patch.object(ansi, "_runtime_version", return_value="test"):
+                report = ansi.measure_baseline(
+                    ["sbcl"], Path(directory), 60, source_revision="revision",
+                )
+        results = {row["name"]: row["status"] for row in report["tests"]}
+        self.assertNotEqual(results["A"], "passed")
+        self.assertEqual(results["B"], "passed")
+        self.assertEqual(calls, {"A": 3, "B": 3})
+        self.assertEqual(process.call_args.kwargs["timeout"], 900.0)
+
+    def test_source_timeout_is_independent_of_test_timeout(self):
+        args = [
+            "baseline", "--policy", "safety-3", "--source-revision", "revision",
+            "--command", "sbcl", "--timeout", "60", "--source-timeout", "123",
+        ]
+        with patch.object(ansi, "_load_source", side_effect=ValueError("stop")) as load, \
+             patch("sys.stderr"):
+            with self.assertRaises(SystemExit):
+                ansi.main(args)
+        self.assertEqual(load.call_args.args[1], 123)
+
+    def test_measure_ncl_retries_only_failed_tests(self):
+        calls = {"A": 0, "B": 0}
+
+        def run_test(command, source, name, chapter, timeout, policy):
+            calls[name] += 1
+            status = "failed" if name == "A" and calls[name] == 1 else "passed"
+            return {"name": name, "chapter": chapter, "status": status}
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(ansi, "_run_test", side_effect=run_test), \
+                 patch.object(ansi, "_runtime_version", return_value="test"):
+                report = ansi.measure_tests(
+                    ["ncl"], Path(directory), {"A": "c", "B": "c"}, 60,
+                    "ncl", source_revision="revision",
+                )
+        self.assertEqual(calls, {"A": 3, "B": 1})
+        self.assertEqual({row["name"]: row["status"] for row in report["tests"]},
+                         {"A": "failed", "B": "passed"})
+
     def test_scoreboard_excludes_named_test_from_denominator(self):
         tests = [
-            {"name": "A", "chapter": "c", "status": "failed"},
-            {"name": "B", "chapter": "c", "status": "passed"},
+            {"name": "A", "chapter": "c", "status": "passed"},
+            {"name": "B", "chapter": "c", "status": "failed"},
         ]
         comparison = ansi.compare_results(
             {"A": "c", "B": "c"}, {row["name"]: row for row in tests}
@@ -61,7 +118,8 @@ class GateMeasurementTests(unittest.TestCase):
         for item in result["policies"].values():
             self.assertEqual(item["exclusion_count"], 1)
             self.assertEqual(item["comparison"]["expected"], 1)
-            self.assertEqual(item["comparison"]["t_ansi_count"], 0)
+            self.assertEqual(item["passed"], 0)
+            self.assertEqual(item["comparison"]["t_ansi_count"], 1)
             self.assertEqual(item["excluded_tests"][0]["name"], "A")
 
     def test_exclusions_validate_fields_and_duplicates(self):

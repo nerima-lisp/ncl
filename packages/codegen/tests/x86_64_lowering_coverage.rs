@@ -70,6 +70,39 @@ fn assert_call_safepoint(
 }
 
 #[test]
+fn x86_64_rejects_an_unsupported_unary_primitive() {
+    let mut builder = FunctionBuilder::new(
+        ncl_ir::FunctionId(899),
+        "unsupported-character-predicate",
+        vec![Param {
+            name: "value".into(),
+            ty: Ty::Word,
+        }],
+        vec![Ty::Bool],
+    );
+    let result = builder
+        .push_op(
+            OpKind::Prim {
+                op: Prim::CharacterPredicate("alpha-char-p".into()),
+                args: vec![ValueId(0)],
+                condition: None,
+            },
+            &[Ty::Bool],
+        )
+        .expect("primitive")[0];
+    builder
+        .terminate(Terminator::Return {
+            values: vec![result],
+        })
+        .expect("return");
+    assert!(matches!(
+        compile_function_x86_64(&builder.finish(), &X86_64FixtureAbi),
+        Err(CodegenError::Unsupported(message))
+            if message == "primitive is not available: CharacterPredicate(\"alpha-char-p\")"
+    ));
+}
+
+#[test]
 fn fixed_template_array_references_use_simple_vector_indices() {
     for (index, prim) in [Prim::Aref, Prim::Svref].into_iter().enumerate() {
         let mut builder = FunctionBuilder::new(

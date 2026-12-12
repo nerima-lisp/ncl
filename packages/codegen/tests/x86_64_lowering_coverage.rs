@@ -176,6 +176,11 @@ fn fixed_template_array_set_uses_indexed_simple_vector_slots() {
         .terminate(Terminator::Return { values: Vec::new() })
         .expect("return");
     let function = builder.finish();
+    assert!(matches!(
+        compile_function_x86_64(&function, &X86_64FixtureAbi),
+        Err(CodegenError::Unsupported(message))
+            if message == AbiError::UnsupportedRuntimeFunction(RuntimeFunction::WriteBarrier).to_string()
+    ));
     let compiled = compile_function(&function, &LoweringCoverageAbi)
         .expect("fixed-template array set compiles");
     assert_contains(
@@ -379,6 +384,13 @@ fn x86_64_cons_primitives_use_their_field_offsets() {
             .expect("cons primitive return");
 
         let function = builder.finish();
+        if !is_load {
+            assert!(matches!(
+                compile_function_x86_64(&function, &X86_64FixtureAbi),
+                Err(CodegenError::Unsupported(message))
+                    if message == AbiError::UnsupportedRuntimeFunction(RuntimeFunction::WriteBarrier).to_string()
+            ));
+        }
         let allocation = allocate(&function, AllocationTarget::X86_64);
         let compiled = compile_function_x86_64(&function, &WriteBarrierFixtureAbi)
             .expect("cons primitive lowers");

@@ -139,3 +139,50 @@ fn caller_pass_runner_removing_entry_returns_an_error() {
         matches!(result, Err(RuntimeError::Native(message)) if message == "optimization removed entry function")
     );
 }
+
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn caller_pass_runner_reports_unsupported_verified_primitive() {
+    let mut builder = FunctionBuilder::new(
+        FunctionId(7),
+        "unsupported-fixnum-division",
+        vec![
+            Param {
+                name: "left".into(),
+                ty: Ty::I64,
+            },
+            Param {
+                name: "right".into(),
+                ty: Ty::I64,
+            },
+        ],
+        vec![Ty::I64],
+    );
+    let result = builder
+        .push_op(
+            OpKind::Prim {
+                op: ncl_ir::Prim::FixnumDiv,
+                args: vec![ValueId(0), ValueId(1)],
+                condition: None,
+            },
+            &[Ty::I64],
+        )
+        .unwrap_or_else(|error| panic!("division operation: {error}"))[0];
+    builder
+        .terminate(Terminator::Return {
+            values: vec![result],
+        })
+        .unwrap_or_else(|error| panic!("division return: {error}"));
+    let function = builder.finish();
+    let mut runtime =
+        Runtime::with_options_and_pass_runner(RuntimeOptions::default(), move |passes, module| {
+            let report = passes.run(module)?;
+            module.functions[0] = function.clone();
+            Ok(report)
+        })
+        .unwrap_or_else(|error| panic!("runtime: {error}"));
+    assert!(matches!(
+        runtime.eval("42"),
+        Err(RuntimeError::Native(message)) if message.contains("primitive is not available: FixnumDiv")
+    ));
+}

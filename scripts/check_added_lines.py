@@ -17,6 +17,12 @@ TODO = re.compile(r"\b(?:todo|unimplemented)!\s*\(")
 UNBOUND = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*::UNBOUND\b")
 UNSUPPORTED = re.compile(r"\bUnsupported\b")
 WORD_TABLE = re.compile(r"\b(?:HashMap|BTreeMap|HashSet)\s*<[^\n>]*\bWord\b")
+WORD_PUB_FN_POLICY = "warn"
+PUB_FN_START = re.compile(
+    r"\bpub(?:\s*\([^)]*\))?\s+"
+    r"(?:(?:async|unsafe|const|extern(?:\s+\"[^\"]+\")?)\s+)*"
+    r"fn\s+[A-Za-z_][A-Za-z0-9_]*"
+)
 ALLOW = re.compile(r"check-added-lines:\s*allow\(([^)]+)\)(.*)$")
 TEST_MODULE_NAME = re.compile(r"(?:^tests\.rs$|^tests_|_test\.rs$|_tests\.rs$)")
 MODULE_TOKEN = re.compile(r"\bmod\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*(?P<delimiter>[;{])")
@@ -555,6 +561,105 @@ def violations(lines: list[tuple[Path, int, str]]) -> list[str]:
             failures.append(f"{location}: [unsafe] unsafe outside packages/sys")
     return failures
 
+def _is_raw_word_parameter(parameter: str) -> bool:
+    if ":" not in parameter:
+        return False
+    type_name = re.sub(r"\s+", " ", parameter.split(":", 1)[1].strip())
+    return bool(re.fullmatch(
+        r"(?:(?:&(?:'[A-Za-z_][A-Za-z0-9_]*\s*)?(?:mut\s*)?)|(?:\*(?:const|mut)\s*))?(?:[A-Za-z_][A-Za-z0-9_]*::)*Word",
+        type_name,
+    ))
+
+
+def _function_parameter_opening(source: str, start: int) -> Optional[int]:
+    angle_depth = 0
+    for index in range(start, len(source)):
+        if source[index] == "<":
+            angle_depth += 1
+        elif source[index] == ">" and angle_depth:
+            angle_depth -= 1
+        elif source[index] == "(" and angle_depth == 0:
+            return index
+        elif source[index] in "{;" and angle_depth == 0:
+            return None
+    return None
+
+
+def pub_word_function_count(source: str) -> int:
+    masked = _mask_macro_syntax(_mask_rust_comments_and_strings(source))
+    count = 0
+    for match in PUB_FN_START.finditer(masked):
+        opening = _function_parameter_opening(masked, match.end())
+        if opening is None:
+            continue
+        depth, closing = 0, None
+        for index in range(opening, len(masked)):
+            if masked[index] == "(":
+                depth += 1
+            elif masked[index] == ")":
+                depth -= 1
+                if depth == 0:
+                    closing = index
+                    break
+        if closing is None:
+            continue
+        parameters = masked[opening + 1:closing]
+        parts, start, depth = [], 0, 0
+        for index, character in enumerate(parameters):
+            if character in "(<[{":
+                depth += 1
+            elif character in ")>]}" and depth:
+                depth -= 1
+            elif character == "," and depth == 0:
+                parts.append(parameters[start:index])
+                start = index + 1
+        parts.append(parameters[start:])
+        if any(_is_raw_word_parameter(part) for part in parts):
+            count += 1
+    return count
+
+
+def _changed_rust_paths(diff: str) -> list[tuple[str, str]]:
+    paths = []
+    for line in diff.splitlines():
+        if line.startswith("diff --git a/"):
+            match = re.match(r"diff --git a/(.*?) b/(.*)$", line)
+            if match and match.group(2).endswith(".rs"):
+                paths.append((match.group(1), match.group(2)))
+    return paths
+
+
+def _base_source(revision: str, path: str) -> str:
+    if (ROOT / ".jj").exists():
+        result = subprocess.run(
+            ["jj", "--no-pager", "--color=never", "file", "show", "--revision", revision, path],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        if result.returncode:
+            if "No such path:" in result.stderr:
+                return ""
+            raise RuntimeError(result.stderr.strip())
+        return result.stdout
+    result = subprocess.run(
+        ["git", "show", f"{revision}:{path}"], cwd=ROOT, capture_output=True, text=True,
+    )
+    if result.returncode:
+        if "does not exist in" in result.stderr:
+            return ""
+        raise RuntimeError(result.stderr.strip())
+    return result.stdout
+
+
+def word_pub_fn_change(diff: str, revision: str) -> tuple[int, int, int]:
+    paths = _changed_rust_paths(diff)
+    baseline = sum(pub_word_function_count(_base_source(revision, old)) for old, _ in paths)
+    current = sum(
+        pub_word_function_count((ROOT / new).read_text(encoding="utf-8"))
+        for _, new in paths if (ROOT / new).is_file()
+    )
+    return baseline, current, current - baseline
+
+
 def check_added_lines(diff: str) -> list[str]:
     failures = violations(added_lines(diff))
     for path, number, text in added_lines(diff):
@@ -569,19 +674,39 @@ def check_added_lines(diff: str) -> list[str]:
                     failures.append(f"{location}: [dependency] external dependency {name}")
     return failures
 
-def main() -> int:
+def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", nargs="?"); parser.add_argument("--base", dest="base_option")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.base and args.base_option: parser.error("base revision was supplied twice")
+    revision = args.base_option or args.base
     try:
-        entries = added(args.base_option or args.base)
-    except (OSError, subprocess.CalledProcessError) as error:
+        if (ROOT / ".jj").exists():
+            revision = revision or "main@origin"
+            if revision == "origin/main":
+                revision = "main@origin"
+        elif not revision:
+            revision = subprocess.run(
+                ["git", "merge-base", "FETCH_HEAD", "HEAD"], cwd=ROOT,
+                check=True, capture_output=True, text=True,
+            ).stdout.strip()
+        diff = diff_text(revision)
+        entries = added_rust_lines(diff)
+        baseline, current, change = word_pub_fn_change(diff, revision)
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"error: unable to read diff: {getattr(error, 'stderr', '') or error}", file=sys.stderr); return 2
-    lines = []
-    lines.extend(entries)
-    failures = violations(lines)
-    print(f"Rust added lines checked: {len(lines)}")
+    failures = violations(entries)
+    warnings = []
+    if change > 0:
+        message = f"raw Word pub fn count increased by {change} ({baseline} -> {current})"
+        if WORD_PUB_FN_POLICY == "fail-on-increase":
+            failures.append(f"[word-pub-fn] {message}")
+        else:
+            warnings.append(message)
+    print(f"Rust added lines checked: {len(entries)}")
+    print(f"Raw Word pub fn count: {current} (base {baseline})")
+    for warning in warnings:
+        print(f"warning: {warning}")
     if failures:
         print("violations:\n" + "\n".join(f"- {failure}" for failure in failures)); return 1
     print("violations: none"); return 0

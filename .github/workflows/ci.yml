@@ -80,6 +80,9 @@ jobs:
         if: matrix.name == 'x86-64 Linux'
       - run: python3 conformance/ownership/check.py
         if: matrix.name == 'x86-64 Linux'
+      - name: Run Python script tests
+        if: matrix.name == 'x86-64 Linux'
+        run: cd scripts/tests && python3 -m unittest
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.98.0

@@ -83,6 +83,23 @@ ansi-test GitLab project before falling back to matching GitHub mirrors. Each
 checkout is verified against its exact commit before use. The license files
 remain in the cache checkout.
 
+## Classifying undefined functions
+
+Use `scripts/ownership_classify.py` to map scoreboard failures with an
+undefined-function error to the crate that owns the symbol. The script reads
+`ansi-test.policies.*.sbcl_pass_ncl_fail` and
+`cl-bench.benchmarks.*.condition` rows, then combines the
+`packages/**/ownership.tsv` tables:
+
+```sh
+python3 scripts/ownership_classify.py conformance/scoreboard/<scoreboard>.json
+```
+
+The tab-separated output lists the suite, policy, test, chapter, function, and
+crate.
+It marks symbols with no owner as `unowned` and symbols assigned to several
+crates as `ambiguous:<crate-list>`; review those rows before assigning a lane.
+
 ## Paired optimization baseline
 
 Build the release binary, then run the paired baseline to measure NCL and SBCL

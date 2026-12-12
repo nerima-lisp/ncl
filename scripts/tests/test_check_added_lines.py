@@ -398,6 +398,56 @@ let _ = values[0];
         self.assertEqual(checker.check_added_lines(diff), [])
         self.assertEqual(checker.added_rust_lines(make_diff("README.md", "values[0];")), [])
 
+    def test_counts_only_public_functions_with_raw_word_parameters(self):
+        source = """pub fn raw(
+    value: &Word,
+    fallback: Option<Word>,
+) -> Word {}
+pub fn wrapped(value: Option<Word>) {}
+pub fn generic<F: Fn(Word)>(value: Word) {}
+fn private(value: Word) {}
+pub fn quoted(value: u32) -> &'static str { "pub fn fake(value: Word)" }
+"""
+        self.assertEqual(checker.pub_word_function_count(source), 2)
+
+    def test_raw_word_function_warning_keeps_exit_zero(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+
+        diff = make_diff("packages/object/src/value.rs", "pub fn new(value: Word) {}")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "packages/object/src/value.rs"
+            source.parent.mkdir(parents=True)
+            source.write_text("pub fn new(value: Word) {}\n", encoding="utf-8")
+            previous_root = checker.ROOT
+            checker.ROOT = root
+            output = StringIO()
+            try:
+                with patch.object(checker, "diff_text", return_value=diff), patch.object(
+                    checker, "_base_source", return_value=""
+                ), redirect_stdout(output):
+                    result = checker.main(["--base", "main@origin"])
+            finally:
+                checker.ROOT = previous_root
+        self.assertEqual(result, 0)
+        self.assertIn("warning: raw Word pub fn count increased by 1 (0 -> 1)", output.getvalue())
+
+    def test_raw_word_function_policy_can_fail_on_increase(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+
+        diff = make_diff("packages/object/src/value.rs", "pub fn new(value: Word) {}")
+        output = StringIO()
+        with patch.object(checker, "diff_text", return_value=diff), patch.object(
+            checker, "word_pub_fn_change", return_value=(0, 1, 1)
+        ), patch.object(checker, "WORD_PUB_FN_POLICY", "fail-on-increase"), redirect_stdout(output):
+            result = checker.main(["--base", "main@origin"])
+        self.assertEqual(result, 1)
+        self.assertIn("[word-pub-fn]", output.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

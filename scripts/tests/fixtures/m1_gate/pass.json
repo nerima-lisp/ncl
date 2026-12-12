@@ -1,0 +1,758 @@
+{
+  "scoreboards": [
+    {
+      "run": {
+        "id": 123,
+        "commit_sha": "fixture"
+      },
+      "ansi-test": {
+        "platform": "Linux x86_64",
+        "sbcl_version": "SBCL 2.6.10",
+        "policies": {
+          "safety-3": {
+            "sbcl_pass_ncl_fail": [],
+            "harness_error": 0,
+            "passed": 1,
+            "exclusion_count": 0
+          },
+          "speed-3-safety-1": {
+            "sbcl_pass_ncl_fail": [],
+            "harness_error": 0,
+            "passed": 1,
+            "exclusion_count": 0
+          }
+        }
+      },
+      "cl-bench": {
+        "benchmarks": {
+          "1D-ARRAYS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "2D-ARRAYS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "3D-ARRAYS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "ACKERMANN": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BENCH-STRINGS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BIGNUM/ELEM-100-1000": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BIGNUM/ELEM-1000-100": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BIGNUM/ELEM-10000-1": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BIGNUM/PARI-100-10": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BIGNUM/PARI-200-5": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BITVECTORS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BOEHM-GC": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BOYER": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BROWSE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/complex-methods": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/defclass": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/defmethod": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/instantiate": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/method+after": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/methodcalls": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/simple-instantiate": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "COMPILER": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CRC40": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CTAK": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "DDERIV": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "DEFLATE-FILE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "DERIV": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "DESTRUCTIVE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "DIV2-TEST-1": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "DIV2-TEST-2": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "EQL-SPECIALIZED-FIB": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FACTORIAL": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FFT": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FIB": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FIB-RATIO": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FPRINT/PRETTY": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FPRINT/UGLY": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FRPOLY/BIGNUM": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FRPOLY/FIXNUM": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FRPOLY/FLOAT": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "HASH-INTEGERS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "HASH-STRINGS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "LOAD-FASL": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "MANDELBROT/COMPLEX": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "MANDELBROT/DFLOAT": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "MRG32K3A": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "PI-ATAN": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "PI-DECIMAL/BIG": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "PI-DECIMAL/SMALL": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "PI-RATIOS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "PUZZLE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "RICHARDS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "SEARCH-SEQUENCE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "SLURP-LINES": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "STAK": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "STRING-CONCAT": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "SUM-PERMUTATIONS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "TAK": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "TAKL": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "TRAVERSE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "TRIANGLE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "TRTAK": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "WALK-LIST/MESS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "WALK-LIST/SEQ": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "fill-strings/adjustable": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          }
+        }
+      }
+    },
+    {
+      "run": {
+        "id": 123,
+        "commit_sha": "fixture"
+      },
+      "ansi-test": {
+        "platform": "macOS arm64",
+        "sbcl_version": "SBCL 2.6.10",
+        "policies": {
+          "safety-3": {
+            "sbcl_pass_ncl_fail": [],
+            "harness_error": 0,
+            "passed": 1,
+            "exclusion_count": 0
+          },
+          "speed-3-safety-1": {
+            "sbcl_pass_ncl_fail": [],
+            "harness_error": 0,
+            "passed": 1,
+            "exclusion_count": 0
+          }
+        }
+      },
+      "cl-bench": {
+        "benchmarks": {
+          "1D-ARRAYS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "2D-ARRAYS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "3D-ARRAYS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "ACKERMANN": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BENCH-STRINGS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BIGNUM/ELEM-100-1000": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BIGNUM/ELEM-1000-100": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BIGNUM/ELEM-10000-1": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BIGNUM/PARI-100-10": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BIGNUM/PARI-200-5": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BITVECTORS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BOEHM-GC": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BOYER": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "BROWSE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/complex-methods": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/defclass": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/defmethod": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/instantiate": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/method+after": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/methodcalls": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CLOS/simple-instantiate": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "COMPILER": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CRC40": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "CTAK": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "DDERIV": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "DEFLATE-FILE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "DERIV": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "DESTRUCTIVE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "DIV2-TEST-1": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "DIV2-TEST-2": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "EQL-SPECIALIZED-FIB": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FACTORIAL": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FFT": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FIB": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FIB-RATIO": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FPRINT/PRETTY": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FPRINT/UGLY": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FRPOLY/BIGNUM": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FRPOLY/FIXNUM": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "FRPOLY/FLOAT": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "HASH-INTEGERS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "HASH-STRINGS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "LOAD-FASL": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "MANDELBROT/COMPLEX": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "MANDELBROT/DFLOAT": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "MRG32K3A": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "PI-ATAN": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "PI-DECIMAL/BIG": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "PI-DECIMAL/SMALL": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "PI-RATIOS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "PUZZLE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "RICHARDS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "SEARCH-SEQUENCE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "SLURP-LINES": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "STAK": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "STRING-CONCAT": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "SUM-PERMUTATIONS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "TAK": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "TAKL": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "TRAVERSE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "TRIANGLE": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "TRTAK": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "WALK-LIST/MESS": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "WALK-LIST/SEQ": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          },
+          "fill-strings/adjustable": {
+            "status": "passed",
+            "applied_timeout_seconds": 20,
+            "sbcl_median_seconds": null
+          }
+        }
+      }
+    }
+  ],
+  "libraries": {
+    "commit": "fixture",
+    "run_id": 456,
+    "libraries": {
+      "cffi": {
+        "status": "passed"
+      },
+      "bordeaux-threads": {
+        "status": "passed"
+      },
+      "closer-mop": {
+        "status": "passed"
+      },
+      "trivial-features": {
+        "status": "passed"
+      },
+      "trivial-garbage": {
+        "status": "passed"
+      },
+      "trivial-gray-streams": {
+        "status": "passed"
+      },
+      "trivial-backtrace": {
+        "status": "passed"
+      },
+      "alexandria": {
+        "status": "passed"
+      },
+      "cl-ppcre": {
+        "status": "passed"
+      },
+      "babel": {
+        "status": "passed"
+      },
+      "usocket": {
+        "status": "passed"
+      },
+      "flexi-streams": {
+        "status": "passed"
+      },
+      "static-vectors": {
+        "status": "passed"
+      },
+      "cl-fad": {
+        "status": "passed"
+      }
+    }
+  }
+}

@@ -1,0 +1,254 @@
+{
+  "run": {
+    "commit_date": "2026-12-07",
+    "commit_sha": "7aad51dbeca654d60fdf8f558644237afe96cc22",
+    "measured_on": "2026-12-07"
+  },
+  "ansi-test": {
+    "platform": "Linux x86_64",
+    "policies": {
+      "safety-3": {
+        "harness_error": 21735,
+        "passed": 0,
+        "sbcl_pass_ncl_fail": [
+          {
+            "chapter": "arrays",
+            "diagnostic": "ncl: object error: TypeError",
+            "error_kind": "TypeError",
+            "exit_code": 1,
+            "failure_class": "runner-initialization",
+            "message": "runner stopped before BEGIN during load:gclload1.lsp: ncl: object error: TypeError",
+            "name": "ADJUST-ARRAY.1",
+            "process_exit_status": 1,
+            "reason": "runner stopped before BEGIN during load:gclload1.lsp: ncl: object error: TypeError",
+            "startup_phase": "load:gclload1.lsp",
+            "status": "harness_error",
+            "termination": "exit"
+          }
+        ]
+      },
+      "speed-3-safety-1": {
+        "harness_error": 21733,
+        "passed": 0,
+        "sbcl_pass_ncl_fail": [
+          {
+            "chapter": "arrays",
+            "diagnostic": "ncl: object error: TypeError",
+            "error_kind": "TypeError",
+            "exit_code": 1,
+            "failure_class": "runner-initialization",
+            "message": "runner stopped before BEGIN during load:gclload1.lsp: ncl: object error: TypeError",
+            "name": "ADJUST-ARRAY.1",
+            "process_exit_status": 1,
+            "reason": "runner stopped before BEGIN during load:gclload1.lsp: ncl: object error: TypeError",
+            "startup_phase": "load:gclload1.lsp",
+            "status": "harness_error",
+            "termination": "exit"
+          }
+        ]
+      }
+    },
+    "sbcl_version": "SBCL 2.6.10",
+    "source_commit": "ca06bd919661af162c67407c9d994e881870bdb3",
+    "status": "failed"
+  },
+  "cl-bench": {
+    "benchmarks": {
+      "1D-ARRAYS": {
+        "status": "failed"
+      },
+      "2D-ARRAYS": {
+        "status": "failed"
+      },
+      "3D-ARRAYS": {
+        "status": "failed"
+      },
+      "ACKERMANN": {
+        "status": "timeout"
+      },
+      "BENCH-STRINGS": {
+        "status": "timeout"
+      },
+      "BIGNUM/ELEM-100-1000": {
+        "status": "failed"
+      },
+      "BIGNUM/ELEM-1000-100": {
+        "status": "failed"
+      },
+      "BIGNUM/ELEM-10000-1": {
+        "status": "failed"
+      },
+      "BIGNUM/PARI-100-10": {
+        "status": "failed"
+      },
+      "BIGNUM/PARI-200-5": {
+        "status": "failed"
+      },
+      "BITVECTORS": {
+        "status": "timeout"
+      },
+      "BOEHM-GC": {
+        "status": "timeout"
+      },
+      "BOYER": {
+        "status": "failed"
+      },
+      "BROWSE": {
+        "status": "timeout"
+      },
+      "CLOS/complex-methods": {
+        "status": "failed"
+      },
+      "CLOS/defclass": {
+        "status": "failed"
+      },
+      "CLOS/defmethod": {
+        "status": "timeout"
+      },
+      "CLOS/instantiate": {
+        "status": "failed"
+      },
+      "CLOS/method+after": {
+        "status": "failed"
+      },
+      "CLOS/methodcalls": {
+        "status": "failed"
+      },
+      "CLOS/simple-instantiate": {
+        "status": "timeout"
+      },
+      "COMPILER": {
+        "status": "timeout"
+      },
+      "CRC40": {
+        "status": "timeout"
+      },
+      "CTAK": {
+        "status": "timeout"
+      },
+      "DDERIV": {
+        "status": "timeout"
+      },
+      "DEFLATE-FILE": {
+        "status": "failed"
+      },
+      "DERIV": {
+        "status": "timeout"
+      },
+      "DESTRUCTIVE": {
+        "status": "timeout"
+      },
+      "DIV2-TEST-1": {
+        "status": "timeout"
+      },
+      "DIV2-TEST-2": {
+        "status": "timeout"
+      },
+      "EQL-SPECIALIZED-FIB": {
+        "status": "timeout"
+      },
+      "FACTORIAL": {
+        "status": "timeout"
+      },
+      "FFT": {
+        "status": "failed"
+      },
+      "FIB": {
+        "status": "passed"
+      },
+      "FIB-RATIO": {
+        "status": "timeout"
+      },
+      "FPRINT/PRETTY": {
+        "status": "failed"
+      },
+      "FPRINT/UGLY": {
+        "status": "timeout"
+      },
+      "FRPOLY/BIGNUM": {
+        "status": "failed"
+      },
+      "FRPOLY/FIXNUM": {
+        "status": "failed"
+      },
+      "FRPOLY/FLOAT": {
+        "status": "failed"
+      },
+      "HASH-INTEGERS": {
+        "status": "timeout"
+      },
+      "HASH-STRINGS": {
+        "status": "timeout"
+      },
+      "LOAD-FASL": {
+        "status": "timeout"
+      },
+      "MANDELBROT/COMPLEX": {
+        "status": "timeout"
+      },
+      "MANDELBROT/DFLOAT": {
+        "status": "timeout"
+      },
+      "MRG32K3A": {
+        "status": "timeout"
+      },
+      "PI-ATAN": {
+        "status": "failed"
+      },
+      "PI-DECIMAL/BIG": {
+        "status": "failed"
+      },
+      "PI-DECIMAL/SMALL": {
+        "status": "failed"
+      },
+      "PI-RATIOS": {
+        "status": "failed"
+      },
+      "PUZZLE": {
+        "status": "failed"
+      },
+      "RICHARDS": {
+        "status": "failed"
+      },
+      "SEARCH-SEQUENCE": {
+        "status": "failed"
+      },
+      "SLURP-LINES": {
+        "status": "passed"
+      },
+      "STAK": {
+        "status": "failed"
+      },
+      "STRING-CONCAT": {
+        "status": "failed"
+      },
+      "SUM-PERMUTATIONS": {
+        "status": "timeout"
+      },
+      "TAK": {
+        "status": "timeout"
+      },
+      "TAKL": {
+        "status": "timeout"
+      },
+      "TRAVERSE": {
+        "status": "failed"
+      },
+      "TRIANGLE": {
+        "status": "failed"
+      },
+      "TRTAK": {
+        "status": "timeout"
+      },
+      "WALK-LIST/MESS": {
+        "status": "timeout"
+      },
+      "WALK-LIST/SEQ": {
+        "status": "timeout"
+      },
+      "fill-strings/adjustable": {
+        "status": "failed"
+      }
+    }
+  }
+}

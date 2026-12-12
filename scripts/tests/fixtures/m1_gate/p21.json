@@ -1,0 +1,4 @@
+{
+  "sbcl_one_failure": {"attempts": ["passed", "failed", "passed"], "included": false},
+  "ncl_one_failure": {"attempts": ["failed", "passed", "passed"], "status": "failed"}
+}

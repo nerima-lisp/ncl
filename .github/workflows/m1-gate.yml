@@ -1,0 +1,57 @@
+name: M1 gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      scoreboard_run:
+        description: Scoreboard workflow run ID
+        required: true
+      libraries_run:
+        description: Library results workflow run ID
+        required: true
+      commit:
+        description: Commit to evaluate
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  m1-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.commit }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download inputs and evaluate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCOREBOARD_RUN: ${{ inputs.scoreboard_run }}
+          LIBRARIES_RUN: ${{ inputs.libraries_run }}
+          COMMIT: ${{ inputs.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SCOREBOARD_RUN" =~ ^[0-9]+$ && "$LIBRARIES_RUN" =~ ^[0-9]+$ ]]
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          linux_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SCOREBOARD_RUN/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "conformance-scoreboard-linux") | .id')
+          macos_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SCOREBOARD_RUN/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "conformance-scoreboard-macos") | .id')
+          [[ "$linux_id" =~ ^[0-9]+$ && "$macos_id" =~ ^[0-9]+$ ]]
+          gh run download "$SCOREBOARD_RUN" --name conformance-scoreboard-linux --dir "$RUNNER_TEMP/linux"
+          gh run download "$SCOREBOARD_RUN" --name conformance-scoreboard-macos --dir "$RUNNER_TEMP/macos"
+          gh run download "$LIBRARIES_RUN" --name conformance-libraries --dir "$RUNNER_TEMP/libraries"
+          mapfile -t linux < <(find "$RUNNER_TEMP/linux" -path '*/scoreboard/*.json' -name "*-$COMMIT.json")
+          mapfile -t macos < <(find "$RUNNER_TEMP/macos" -path '*/scoreboard/*.json' -name "*-$COMMIT.json")
+          [[ ${#linux[@]} == 1 && ${#macos[@]} == 1 ]]
+          python3 scripts/gates/m1_gate.py --scoreboard "${linux[0]}" --scoreboard "${macos[0]}" --scoreboard-run-id "$SCOREBOARD_RUN" --scoreboard-run-id "$SCOREBOARD_RUN" --scoreboard-artifact-id "$linux_id" --scoreboard-artifact-id "$macos_id" --libraries "$RUNNER_TEMP/libraries/results.json" --nightly-commit "$COMMIT" --record "$RUNNER_TEMP/m1-gate.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-gate-result
+          path: ${{ runner.temp }}/m1-gate.json
+          if-no-files-found: warn

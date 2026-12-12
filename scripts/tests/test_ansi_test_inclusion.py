@@ -127,5 +127,85 @@ class AnsiRunnerTests(unittest.TestCase):
                 self.assertEqual(row["signal_number"], 11)
 
 
+class CompareSelectionTests(unittest.TestCase):
+    def test_chapters_match_awk_and_stale_checks(self):
+        import contextlib
+        import io
+        import json
+        import subprocess
+        from datetime import date
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline = root / "baseline.txt"
+            baseline.write_text("A.1\nB.1\nC.1\nD.1\n", encoding="utf-8")
+            tsv = baseline.with_suffix(".tsv")
+            tsv.write_text("name\tchapter\nA.1\tsequences\nB.1\tarrays\nC.1\tsequences\nD.1\tsequences-extra\n", encoding="utf-8")
+            metadata = baseline.with_suffix(".md")
+            fields = {
+                "Measured": "2000-01-01", "Platform": "other platform",
+                "SBCL": inclusion.SBCL_VERSION, "Policy": "safety-3",
+                "ansi-test commit": inclusion.SOURCES["ansi-test"]["commit"],
+            }
+            def write_metadata():
+                metadata.write_text("".join(f"- {key}: {value}\n" for key, value in fields.items()), encoding="utf-8")
+            write_metadata()
+            args = ["compare", "--policy", "safety-3", "--source-revision", "fixture",
+                    "--command", sys.executable, "--baseline", str(baseline)]
+            def run(*extra):
+                output, error = io.StringIO(), io.StringIO()
+                with patch.object(inclusion, "_load_source", return_value=root), patch.object(
+                    inclusion, "_run_test_rows", side_effect=lambda command, source, tests, *a, **kw: [
+                        {"name": name, "chapter": chapter, "status": "passed"} for name, chapter in tests
+                    ]
+                ), contextlib.redirect_stdout(output), contextlib.redirect_stderr(error):
+                    try:
+                        status = inclusion.main([*args, *extra])
+                    except SystemExit as exc:
+                        status = exc.code
+                return status, output.getvalue(), error.getvalue()
+
+            status, _, error = run()
+            self.assertNotEqual(status, 0)
+            self.assertIn("same day", error)
+            status, output, error = run("--allow-stale-baseline", "--chapter", "sequences")
+            self.assertEqual(status, 0)
+            report = json.loads(output)
+            awk = subprocess.run(["awk", "-F\t", "-v", "cs= sequences ",
+                                  'NR>1 && index(cs," "$2" ") {print $1}', str(tsv)],
+                                 capture_output=True, text=True, check=True)
+            self.assertEqual({row["name"] for row in report["tests"]}, set(awk.stdout.splitlines()))
+            self.assertEqual(len(report["tests"]), 2)
+            self.assertFalse(report["release_evidence"])
+            self.assertEqual(report["skipped_baseline_checks"], ["measured_on", "platform"])
+            self.assertIn("not release evidence", error)
+            status, output, _ = run("--allow-stale-baseline", "--chapter", "arrays sequences", "--chapter", "sequences-extra")
+            self.assertEqual(status, 0)
+            self.assertEqual(len(json.loads(output)["tests"]), 4)
+            for field in ("SBCL", "Policy", "ansi-test commit"):
+                original = fields[field]
+                fields[field] = "incorrect"
+                write_metadata()
+                status, _, _ = run("--allow-stale-baseline")
+                self.assertNotEqual(status, 0, field)
+                fields[field] = original
+            fields["Measured"] = date.today().isoformat()
+            write_metadata()
+            status, _, error = run()
+            self.assertNotEqual(status, 0)
+            self.assertIn("same platform", error)
+            status, output, _ = run("--allow-stale-baseline", "--format", "markdown")
+            self.assertEqual(status, 0)
+            self.assertIn(
+                "- Development measurement; not release evidence (skipped checks: measured_on, platform).",
+                output,
+            )
+            fields["Platform"] = inclusion._platform_name()
+            write_metadata()
+            status, output, _ = run()
+            self.assertEqual(status, 0)
+            self.assertNotIn("release_evidence", json.loads(output))
+
+
 if __name__ == "__main__":
     unittest.main()

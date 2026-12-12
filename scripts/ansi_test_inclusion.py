@@ -772,12 +772,14 @@ def _read_metadata(path: Path) -> dict[str, str]:
     return fields
 
 
-def validate_same_day_baseline(baseline_path: Path, measurement: Mapping[str, Any]) -> None:
+def validate_same_day_baseline(
+    baseline_path: Path, measurement: Mapping[str, Any], *, allow_stale: bool = False,
+) -> None:
     _, metadata_path = _metadata_paths(baseline_path)
     metadata = _read_metadata(metadata_path)
-    if metadata.get("measured_on") != measurement["measured_on"]:
+    if not allow_stale and metadata.get("measured_on") != measurement["measured_on"]:
         raise ValueError("SBCL baseline and NCL measurement must be from the same day")
-    if metadata.get("platform") != measurement["platform"]:
+    if not allow_stale and metadata.get("platform") != measurement["platform"]:
         raise ValueError("SBCL baseline and NCL measurement must use the same platform")
     if metadata.get("sbcl_version") != SBCL_VERSION:
         raise ValueError(f"SBCL baseline metadata must pin version {SBCL_VERSION}")
@@ -798,6 +800,8 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"- ansi-test commit: `{report['source_commit']}`",
         f"- Measurement status: {report['status']}",
     ])
+    if report.get("release_evidence") is False:
+        lines.append("- Development measurement; not release evidence (skipped checks: measured_on, platform).")
     if comparison is None:
         lines.extend(["", f"ANSI inclusion comparison: unmeasured because no same-day SBCL {SBCL_VERSION} baseline was supplied."])
         return "\n".join(lines) + "\n"
@@ -953,6 +957,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if action == "compare":
             sub.add_argument("--baseline", type=Path, required=True, help="SBCL pass-name .txt file")
             sub.add_argument("--test", help="run one named test from the SBCL passing baseline")
+            sub.add_argument("--chapter", action="append", help="select chapters, separated by spaces")
+            sub.add_argument("--allow-stale-baseline", action="store_true", help="use a development baseline")
         if action != "baseline":
             sub.add_argument("--format", choices=("json", "markdown"), default="json")
             sub.add_argument("--output", type=Path)
@@ -1007,12 +1013,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             "measured_on": date.today().isoformat(),
             "platform": _platform_name(),
             "policy": args.policy,
-        })
+        }, allow_stale=args.allow_stale_baseline)
+        if args.chapter:
+            chapters = {chapter for value in args.chapter for chapter in value.split()}
+            expected = {name: chapter for name, chapter in expected.items() if chapter in chapters}
         report = measure_tests(
             command, source, expected, args.timeout, "ncl", getattr(args, "test", None), args.jobs,
             args.shard_index, args.shard_count, args.policy,
             source_revision=args.source_revision,
         )
+        if args.allow_stale_baseline:
+            report["release_evidence"] = False
+            report["skipped_baseline_checks"] = ["measured_on", "platform"]
+            print("Development measurement; not release evidence (skipped checks: measured_on, platform).", file=sys.stderr)
         observed = {test["name"]: test for test in report["tests"]}
         comparison_baseline = {name: expected[name] for name in observed}
         report["comparison"] = compare_results(comparison_baseline, observed)

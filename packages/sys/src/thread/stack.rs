@@ -1,13 +1,14 @@
 #[cfg(target_os = "linux")]
 use std::ptr;
 
-// Conservative scanning compares arbitrary stack bits as candidates and never dereferences them.
-// The assembly load avoids asserting that redzones contain initialized Rust values.
-pub(super) unsafe fn read_own_stack_word(pointer: *const u64) -> u64 {
+// Conservative scanning compares arbitrary bits as candidates without dereferencing them.
+// ASan reports poisoned stack words; TSan builds check other threads for races instead.
+#[cfg(ncl_asan)]
+pub(super) unsafe fn read_stack_word(pointer: *const u64) -> u64 {
     #[cfg(target_arch = "x86_64")]
     let value: u64;
     #[cfg(target_arch = "x86_64")]
-    // SAFETY: the caller supplies an aligned address within the current stack.
+    // SAFETY: the caller supplies an aligned word within a stack in this process.
     unsafe {
         core::arch::asm!(
             "mov {value}, [{pointer}]",
@@ -19,7 +20,7 @@ pub(super) unsafe fn read_own_stack_word(pointer: *const u64) -> u64 {
     #[cfg(target_arch = "aarch64")]
     let value: u64;
     #[cfg(target_arch = "aarch64")]
-    // SAFETY: the caller supplies an aligned address within the current stack.
+    // SAFETY: the caller supplies an aligned word within a stack in this process.
     unsafe {
         core::arch::asm!(
             "ldr {value}, [{pointer}]",
@@ -29,7 +30,7 @@ pub(super) unsafe fn read_own_stack_word(pointer: *const u64) -> u64 {
         );
     }
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-    // SAFETY: the caller supplies an aligned address within the current stack.
+    // SAFETY: the caller supplies an aligned word within a stack in this process.
     let value = unsafe { pointer.read() };
     value
 }
@@ -131,7 +132,10 @@ impl super::Thread {
         self.publish_stack_interval_with_stack_pointer(stack_pointer);
     }
 
-    fn publish_stack_interval_with_stack_pointer(&mut self, stack_pointer: Option<usize>) {
+    pub(crate) fn publish_stack_interval_with_stack_pointer(
+        &mut self,
+        stack_pointer: Option<usize>,
+    ) {
         self.stack_bounds = current_stack_bounds();
         self.stack_scan_start =
             self.stack_bounds

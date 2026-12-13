@@ -12,6 +12,7 @@ test-support = []
 
 [lints]
 [lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(ncl_asan)'] }
 unsafe_code = "allow"
 unsafe_op_in_unsafe_fn = "deny"
 missing_debug_implementations = "warn"

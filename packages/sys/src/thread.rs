@@ -268,9 +268,12 @@ impl Thread {
                         let pointer = std::ptr::with_exposed_provenance::<u64>(address);
                         // SAFETY: the address is word-aligned within the published stack interval.
                         values.push(Word::from_bits(unsafe {
-                            if self.safepoint_state() == SafepointState::Collecting {
-                                stack::read_own_stack_word(pointer)
-                            } else {
+                            #[cfg(ncl_asan)]
+                            {
+                                stack::read_stack_word(pointer)
+                            }
+                            #[cfg(not(ncl_asan))]
+                            {
                                 pointer.read()
                             }
                         }));

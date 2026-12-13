@@ -160,7 +160,7 @@ jobs:
     timeout-minutes: 60
     env:
       RUSTUP_TOOLCHAIN: nightly-2026-10-29
-      RUSTFLAGS: -Zsanitizer=address
+      RUSTFLAGS: -Zsanitizer=address --cfg ncl_asan
       RUSTDOCFLAGS: -Zsanitizer=address
       ASAN_OPTIONS: detect_leaks=1
     steps:

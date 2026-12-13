@@ -65,7 +65,7 @@ impl Heap {
             }
             let epoch = stop_world.epoch;
             thread.safepoint_epoch = epoch;
-            thread.publish_snapshot_with_stack_pointer(stack_pointer);
+            thread.publish_stack_interval_with_stack_pointer(stack_pointer);
             thread.callee_saved = callee_saved;
             thread.state = SafepointState::Published;
             stop_world.parked.insert(pointer);

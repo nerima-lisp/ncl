@@ -87,13 +87,13 @@ jobs:
           curl --fail --location --retry 3 --output "$archive" "$url"
           printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
           tar -xjf "$archive" -C "$RUNNER_TEMP"
-          if [ "$PLATFORM" = linux ]; then arch=x86-64-linux; else arch=arm64-darwin; fi
+          arch=x86-64-linux
           sbcl_dir="$RUNNER_TEMP/sbcl-$version-$arch"
           sbcl_prefix="$RUNNER_TEMP/sbcl"
           (cd "$sbcl_dir" && sh ./install.sh --prefix="$sbcl_prefix")
           sbcl_bin="$sbcl_prefix/bin/sbcl"
           case "$("$sbcl_bin" --version)" in
-            "SBCL $version"|"SBCL $version.roswell") ;;
+            "SBCL $version") ;;
             *) exit 1 ;;
           esac
           printf 'SBCL_BIN=%s\n' "$sbcl_bin" >> "$GITHUB_ENV"

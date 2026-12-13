@@ -172,8 +172,30 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: nightly-asan
+      - name: Locate AddressSanitizer symbolizer
+        shell: bash
+        run: |
+          symbolizer="$(command -v llvm-symbolizer || true)"
+          if [[ -z "$symbolizer" ]]; then
+            for candidate in /usr/bin/llvm-symbolizer-* /usr/lib/llvm-*/bin/llvm-symbolizer; do
+              if [[ -x "$candidate" ]]; then
+                symbolizer="$candidate"
+                break
+              fi
+            done
+          fi
+          if [[ -z "$symbolizer" ]]; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+            symbolizer="$(command -v llvm-symbolizer)"
+          fi
+          "$symbolizer" --version
+          echo "ASAN_SYMBOLIZER_PATH=$symbolizer" >> "$GITHUB_ENV"
       - name: Run ncl-sys tests under AddressSanitizer
         run: cargo test --locked -Zbuild-std --target x86_64-unknown-linux-gnu -p ncl-sys --lib -- --nocapture
+      - name: Identify failing AddressSanitizer test
+        if: failure()
+        run: cargo test --locked -Zbuild-std --target x86_64-unknown-linux-gnu -p ncl-sys --lib -- --nocapture --test-threads=1
 
   thread-sanitizer:
     name: ThreadSanitizer (concurrent GC)

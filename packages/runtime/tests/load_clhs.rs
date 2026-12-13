@@ -240,7 +240,10 @@ fn r5_load_print_output_failure_returns_object_type_error() {
         lisp_string(&source)
     );
     match runtime.eval(&form) {
-        Err(ncl_runtime::RuntimeError::Object(ncl_object::ObjectError::TypeError)) => {}
+        Err(ncl_runtime::RuntimeError::PendingCondition {
+            report: Some(report),
+            ..
+        }) if report.contains(" is not of type ") => {}
         Err(error) => panic!("LOAD :PRINT returned the wrong error: {error}"),
         Ok(_) => panic!("LOAD :PRINT succeeded with an input stream as output"),
     }
@@ -879,7 +882,7 @@ fn load_signals_type_error_for_invalid_dynamic_reader_values() {
         assert!(
             matches!(
                 &error,
-                ncl_runtime::RuntimeError::Object(ncl_object::ObjectError::TypeError)
+                ncl_runtime::RuntimeError::PendingCondition { report: Some(report), .. } if report.contains(" is not of type ")
             ),
             "LOAD {name} dynamic value returned the wrong error: {error:?}"
         );
@@ -906,7 +909,10 @@ fn load_signals_type_error_for_nil_dynamic_float_format() {
     );
 
     match runtime.eval(&form) {
-        Err(ncl_runtime::RuntimeError::Object(ncl_object::ObjectError::TypeError)) => {}
+        Err(ncl_runtime::RuntimeError::PendingCondition {
+            report: Some(report),
+            ..
+        }) if report.contains(" is not of type ") => {}
         Err(error) => panic!("LOAD NIL float format returned the wrong error: {error:?}"),
         Ok(value) => panic!(
             "LOAD accepted NIL *READ-DEFAULT-FLOAT-FORMAT*: {}",

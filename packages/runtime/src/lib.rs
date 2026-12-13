@@ -94,6 +94,17 @@ impl Runtime {
             vec![builtin_trampoline, undefined_function_stub],
             undefined_function_stub_address,
         );
+        let storage_condition = ncl_conditions::condition_from_lisp_error(
+            &mut context,
+            &object,
+            ncl_object::LispError::Object(ObjectError::Storage(
+                ncl_sys::StorageCondition::CapacityExceeded,
+            )),
+        )?;
+        evaluator.set_storage_condition(ncl_object::HeapRootedWord::new(
+            &context,
+            storage_condition,
+        )?);
         #[cfg(test)]
         let entry_codes = evaluator.clone();
         Ok(Self {
@@ -320,16 +331,26 @@ impl Runtime {
                 native_context.object,
                 error,
             )
-            .map_or_else(
-                || Some(native_failure(error)),
-                |result| result.err().map(Into::into),
-            ),
+            .err()
+            .map(Into::into),
             None => None,
         };
         let _ = ncl_sys::replace_native_context(thread, previous);
         let ((value, value_count), _) = (result, native_context);
         if let Some(error) = native_runtime_error {
             return Err(error);
+        }
+        if previous.is_none()
+            && pending_errors.native.is_some()
+            && let Some(error) = context.take_pending()
+        {
+            let mut pending = self.evaluator.pending_undefined_function_condition_mut();
+            let _ = context.take_non_local_exit();
+            return Err(native_error::pending_object_error(
+                context,
+                error,
+                &mut pending,
+            )?);
         }
         if let Some(error) = pending_errors.lisp
             && let Some(converter) = self.object.lisp_error_converter()
@@ -348,8 +369,11 @@ impl Runtime {
         if let Some(error) = pending_errors.object {
             let mapped_error = {
                 let mut pending = self.evaluator.pending_undefined_function_condition_mut();
-                native_error::pending_object_error(context, &self.object, error, &mut pending)?
+                native_error::pending_object_error(context, error, &mut pending)?
             };
+            if previous.is_none() {
+                let _ = context.take_non_local_exit();
+            }
             return Err(mapped_error);
         }
         if context.take_non_local_exit() {

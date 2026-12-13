@@ -45,14 +45,14 @@ const ERROR_CASES: &[ErrorCase] = &[
     ErrorCase {
         name: "ecase-no-match-signals",
         source: "(ecase 5 (1 'a) (2 'b))",
-        stderr: "Unsupported",
+        stderr: "The value 5 is not of type ",
         exit_code: 1,
     },
     // B7: CCASE gets the same treatment as ECASE.
     ErrorCase {
         name: "ccase-no-match-signals",
         source: "(ccase 5 (1 'a) (2 'b))",
-        stderr: "Unsupported",
+        stderr: "The value 5 is not of type ",
         exit_code: 1,
     },
     // B2: a shape mismatch signals instead of binding garbage (was

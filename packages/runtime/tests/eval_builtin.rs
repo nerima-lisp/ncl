@@ -1,6 +1,5 @@
 //! Integration tests for EVAL, COMPILE, and reader-control builtins.
 
-use ncl_object::ObjectError;
 use ncl_runtime::Runtime;
 use ncl_sys::Word;
 
@@ -132,15 +131,15 @@ fn compile_builtin_accepts_function_objects_and_rejects_other_objects() {
     );
     assert!(matches!(
         eval_error(&mut runtime, "(compile nil '#())"),
-        ncl_runtime::RuntimeError::Object(ObjectError::TypeError)
+        ncl_runtime::RuntimeError::PendingCondition { report: Some(ref report), .. } if report.contains(" is not of type ")
     ));
     assert!(matches!(
         eval_error(&mut runtime, "(compile nil 42)"),
-        ncl_runtime::RuntimeError::Object(ObjectError::TypeError)
+        ncl_runtime::RuntimeError::PendingCondition { report: Some(ref report), .. } if report.contains(" is not of type ")
     ));
     assert!(matches!(
         eval_error(&mut runtime, "(compile nil '(lambda (x . y) x))"),
-        ncl_runtime::RuntimeError::Object(ObjectError::Layout)
+        ncl_runtime::RuntimeError::PendingCondition { report: Some(ref report), .. } if report == "ERROR condition"
     ));
 }
 
@@ -165,7 +164,7 @@ fn compile_builtin_rejects_a_non_function_name() {
     let mut runtime = new_runtime();
     assert!(matches!(
         eval_error(&mut runtime, "(compile 42 #'identity)"),
-        ncl_runtime::RuntimeError::Object(ObjectError::TypeError)
+        ncl_runtime::RuntimeError::PendingCondition { report: Some(ref report), .. } if report.contains(" is not of type ")
     ));
 }
 

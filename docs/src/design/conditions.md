@@ -48,6 +48,20 @@ These mappings follow the CLHS condition type pages and the condition/error sect
 
 `NCL-EXT:INVALID-FASL` is assigned to `ncl-conditions` (`packages/conditions/ownership.tsv:72`) and registered in `NCL-EXT` (`packages/conditions/src/symbols/ncl_ext.rs:74-77`). Its direct superclass is `COMMON-LISP:ERROR` (`packages/conditions/src/hierarchy.rs:60`). The required `REASON` slot is initialized by `:reason`, has type `KEYWORD`, and contains the stable keyword paired with the typed `FaslRejectReason` variant in `docs/src/design/fasl.md:144-163`; do not derive it from a display string. Keep the optional byte offset and other parser details in a separate typed diagnostic payload.
 
+### Object-layer error categories
+
+When an object-layer failure reaches a Lisp signaling boundary, its available data determines the condition. A typed `LispError` takes precedence when it supplies a datum, expected type, or cell name.
+
+| Object-layer result | Condition |
+| --- | --- |
+| `TypeError` | `TYPE-ERROR`, with `NIL` datum and expected type when the originating operation did not retain them. |
+| `Storage(_)`, including `CapacityExceeded` and `InvalidSize` | `STORAGE-CONDITION`. The runtime roots an instance at initialization for capacity failures. |
+| `Layout`, `ForwardingViolation`, `RootStackCorrupted`, `Unsupported` | `ERROR`; these categories do not identify a more specific standard condition. |
+| `Unbound`, `UndefinedFunction` | `ERROR` when the name required by the specific condition is unavailable. |
+| `PackageConflict` | `PACKAGE-ERROR`. |
+| `ControlError` | `CONTROL-ERROR`. |
+| `NonLocalExit` | Control-transfer sentinel; propagate the pending exit rather than signal a condition. |
+
 ### Common type-error signal entry
 
 All type-check failures, including compiled `(car 1)` and future HIR checkgen failures, use one runtime entry:

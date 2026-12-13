@@ -108,11 +108,7 @@ fn call_native(
         return propagate_non_local_exit(ctx, values);
     }
     if let Some(error) = pending_errors.native {
-        let Some(signaled) = crate::native_error::signal_pending_native_error(ctx, runtime, error)
-        else {
-            values.clear();
-            return Err(ObjectError::Layout);
-        };
+        let signaled = crate::native_error::signal_pending_native_error(ctx, runtime, error);
         if let Err(error) = signaled {
             values.clear();
             return Err(error);
@@ -287,8 +283,7 @@ mod pending_native_error_tests {
     }
 
     #[test]
-    fn native_call_returns_object_error_without_signaling_type_error()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn native_call_signals_object_error_as_condition() -> Result<(), Box<dyn std::error::Error>> {
         let mut runtime = Runtime::new()?;
         let function =
             register_pending_builtin(&mut runtime, PENDING_OBJECT_ERROR_ID, pending_object_error)?;
@@ -302,10 +297,10 @@ mod pending_native_error_tests {
             &mut values,
         );
 
-        assert_eq!(result, Err(ObjectError::Layout));
+        assert_eq!(result, Err(ObjectError::NonLocalExit));
         assert!(values.is_empty());
-        assert_eq!(runtime.context.take_pending_condition(), None);
-        assert!(!runtime.context.take_non_local_exit());
+        assert!(runtime.context.take_pending_condition().is_some());
+        assert!(runtime.context.take_non_local_exit());
         Ok(())
     }
 }

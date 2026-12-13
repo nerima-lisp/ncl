@@ -83,14 +83,8 @@ pub(super) fn dispatch_with_context(
             *target = Word::from_bits(source);
         }
         let mut root_tokens = [None; 4];
-        let Some(arguments) = arguments.get_mut(..count) else {
-            context.set_pending(ncl_object::ObjectError::Layout);
-            return error_result();
-        };
-        let Some(root_tokens) = root_tokens.get_mut(..count) else {
-            context.set_pending(ncl_object::ObjectError::Layout);
-            return error_result();
-        };
+        let (arguments, _) = arguments.split_at_mut(count);
+        let (root_tokens, _) = root_tokens.split_at_mut(count);
         call_with_heap_rooted_arguments(
             context,
             object,
@@ -116,13 +110,49 @@ pub(super) fn dispatch_with_context(
     };
     match result {
         Ok(value) => publish_result(context, value, &values),
-        Err(ncl_object::ObjectError::NonLocalExit) => {
+        Err(error) => signal_builtin_error(context, object, error),
+    }
+}
+
+pub(super) fn signal_builtin_error(
+    context: &mut ThreadContext,
+    object: &ObjectRuntime,
+    error: ncl_object::ObjectError,
+) -> NativeCallResult {
+    match error {
+        ncl_object::ObjectError::NonLocalExit => {
             record_boundary_error(context, ncl_object::ObjectError::NonLocalExit);
             error_result()
         }
-        Err(error) => {
+        error => {
             if let Some(condition) = context.take_pending_condition() {
                 return signal_condition_error(context, condition, error);
+            }
+            if matches!(
+                error,
+                ncl_object::ObjectError::Storage(ncl_sys::StorageCondition::CapacityExceeded)
+            ) && let Some(condition) = crate::signal::reserved_storage_condition(context)
+            {
+                return signal_condition_error(context, condition, error);
+            }
+            if let Some(converter) = object.lisp_error_converter() {
+                match converter(context, object, ncl_object::LispError::Object(error)) {
+                    Ok(condition) => return signal_condition_error(context, condition, error),
+                    Err(conversion_error) => {
+                        if matches!(
+                            conversion_error,
+                            ncl_object::ObjectError::Storage(
+                                ncl_sys::StorageCondition::CapacityExceeded
+                            )
+                        ) && let Some(condition) =
+                            crate::signal::reserved_storage_condition(context)
+                        {
+                            return signal_condition_error(context, condition, conversion_error);
+                        }
+                        record_boundary_error(context, conversion_error);
+                        return error_result();
+                    }
+                }
             }
             record_boundary_error(context, error);
             error_result()
@@ -143,7 +173,7 @@ pub(super) fn signal_condition_error(
         }
         Err(ncl_conditions::ConditionError::Unhandled) => {
             context.set_pending_condition(condition);
-            record_boundary_error(context, original_error);
+            record_boundary_error(context, ncl_object::ObjectError::TypeError);
             error_result()
         }
         Err(condition_error) => {
@@ -163,9 +193,7 @@ fn copy_extended_arguments(
     rest: u64,
     count: usize,
 ) -> Result<Vec<Word>, ncl_object::ObjectError> {
-    let rest_count = count
-        .checked_sub(registers.len())
-        .ok_or(ncl_object::ObjectError::Layout)?;
+    let rest_count = count.saturating_sub(registers.len());
     let rest_words = ncl_sys::copy_native_words(rest, rest_count)
         .map_err(|_| ncl_object::ObjectError::Layout)?;
     let mut arguments = Vec::with_capacity(count);

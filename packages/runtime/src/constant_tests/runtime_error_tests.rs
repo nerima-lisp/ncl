@@ -26,10 +26,7 @@ fn new_runtime_error_variants_keep_their_display() -> Result<(), String> {
         report: None,
     };
     // check-added-lines: allow(panic) test-only assertions
-    assert_eq!(
-        pending_without_report.to_string(),
-        "pending SIMPLE-ERROR condition"
-    );
+    assert_eq!(pending_without_report.to_string(), "pending condition");
     drop(pending_without_report);
 
     let undefined = RuntimeError::UndefinedFunction {

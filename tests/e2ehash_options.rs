@@ -30,7 +30,11 @@ fn assert_type_error(source: &str) {
         Some(1),
         "{source} should fail with a type error (stderr: {stderr})"
     );
-    assert_eq!(stderr.trim(), "ncl: object error: TypeError", "{source}");
+    assert_eq!(
+        stderr.trim(),
+        "ncl: native error: The value #<OBJECT> is not of type #<OBJECT>.",
+        "{source}"
+    );
 }
 
 #[test]

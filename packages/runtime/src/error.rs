@@ -28,7 +28,7 @@ pub enum RuntimeError {
     Code(CodeError),
     /// Invalid native safepoint-map metadata.
     SafepointMap(SafepointMapError),
-    /// A SIMPLE-ERROR condition preserved across a nested runtime invocation.
+    /// An unhandled condition preserved across a runtime invocation.
     PendingCondition {
         /// The original condition object, kept alive until it is signaled.
         condition: HeapRootedWord,
@@ -61,7 +61,7 @@ impl std::fmt::Display for RuntimeError {
             Self::SafepointMap(error) => write!(f, "safepoint map error: {error}"),
             Self::PendingCondition { report, .. } => match report {
                 Some(report) => write!(f, "native error: {report}"),
-                None => write!(f, "pending SIMPLE-ERROR condition"),
+                None => write!(f, "pending condition"),
             },
             Self::UndefinedFunction { name } => {
                 write!(f, "undefined function UNDEFINED-FUNCTION: {name}")

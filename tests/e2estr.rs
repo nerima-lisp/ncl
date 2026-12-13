@@ -443,7 +443,7 @@ fn string_builtins_return_typed_conditions_for_invalid_arguments_and_ranges() {
             "{builtin}: {source} unexpectedly succeeded"
         );
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("object error: TypeError"),
+            String::from_utf8_lossy(&output.stderr).contains(" is not of type "),
             "{builtin}: {source} did not report TypeError: {}",
             String::from_utf8_lossy(&output.stderr)
         );

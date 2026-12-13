@@ -168,12 +168,12 @@ fn unsupported_compiled_clos_cases_remain_explicit_xfails() {
         XFail {
             name: "call-next-method-outside-method",
             source: "(call-next-method)",
-            stderr: "UNDEFINED-FUNCTION",
+            stderr: "The function CALL-NEXT-METHOD is undefined.",
         },
         XFail {
             name: "unknown-generic",
             source: "(clos-unknown-generic 1)",
-            stderr: "UNDEFINED-FUNCTION",
+            stderr: "The function CLOS-UNKNOWN-GENERIC is undefined.",
         },
     ];
     for case in cases {
@@ -370,26 +370,30 @@ fn compiled_clos_class_of_and_empty_class_definition_are_observable() {
 #[test]
 fn compiled_clos_invalid_slot_and_initargs_report_errors() {
     let cases = [
-        ("slot-value-non-instance", "(slot-value nil 0)", "TypeError"),
+        (
+            "slot-value-non-instance",
+            "(slot-value nil 0)",
+            " is not of type INSTANCE",
+        ),
         (
             "slot-value-unknown-name",
             "(slot-value (make-instance 'standard-object) 'missing-slot)",
-            "TypeError",
+            " is not of type ",
         ),
         (
             "make-instance-odd-initargs",
             "(make-instance 'standard-object :unexpected)",
-            "TypeError",
+            " is not of type ",
         ),
         (
             "mop-slot-definition-type",
             "(ncl-mop:slot-definition-name 0)",
-            "TypeError",
+            " is not of type ",
         ),
         (
             "mop-class-type",
             "(ncl-mop:class-direct-superclasses 0)",
-            "TypeError",
+            " is not of type ",
         ),
     ];
     for (name, source, error) in cases {

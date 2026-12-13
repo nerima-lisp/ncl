@@ -34,7 +34,7 @@ fn list_type_constant_uses_the_function_constant_index() -> Result<(), ncl_objec
 }
 
 #[cfg(target_arch = "x86_64")]
-fn native_entry(
+pub(super) fn native_entry(
     context: &mut ncl_object::ThreadContext,
     object: &ncl_object::Runtime,
     address: usize,
@@ -125,7 +125,12 @@ fn native_cons_heap_exhaustion_is_returned_by_function_caller()
         FunctionArguments::new(&[]),
         &mut values,
     );
-    assert_eq!(result, Err(ObjectError::Layout));
+    assert_eq!(
+        result,
+        Err(ObjectError::Storage(
+            ncl_sys::StorageCondition::CapacityExceeded
+        ))
+    );
     assert!(values.is_empty());
     assert_eq!(context.take_pending_condition(), None);
     Ok(())
@@ -158,9 +163,14 @@ fn native_car_type_error_propagates_non_local_exit() -> Result<(), Box<dyn std::
     );
     assert_eq!(result, Err(ObjectError::NonLocalExit));
     assert!(runtime.context.take_non_local_exit());
-    assert_eq!(
-        runtime.context.take_pending(),
-        Some(ObjectError::Unsupported)
+    assert_eq!(runtime.context.take_pending(), Some(ObjectError::TypeError));
+    let condition = runtime
+        .context
+        .take_pending_condition()
+        .ok_or("missing condition")?;
+    assert!(
+        ncl_conditions::condition_report(&runtime.context, condition)
+            .is_some_and(|report| report.contains(" is not of type "))
     );
     assert!(!runtime.context.thread_access().runtime_error_pending());
     Ok(())
@@ -192,9 +202,14 @@ fn native_add_type_error_propagates_non_local_exit() -> Result<(), Box<dyn std::
     );
     assert_eq!(result, Err(ObjectError::NonLocalExit));
     assert!(runtime.context.take_non_local_exit());
-    assert_eq!(
-        runtime.context.take_pending(),
-        Some(ObjectError::Unsupported)
+    assert_eq!(runtime.context.take_pending(), Some(ObjectError::TypeError));
+    let condition = runtime
+        .context
+        .take_pending_condition()
+        .ok_or("missing condition")?;
+    assert!(
+        ncl_conditions::condition_report(&runtime.context, condition)
+            .is_some_and(|report| report.contains(" is not of type "))
     );
     assert!(!runtime.context.thread_access().runtime_error_pending());
     Ok(())
@@ -321,10 +336,53 @@ fn compiled_entry_returns_after_native_car_handler() -> Result<(), Box<dyn std::
 
 #[test]
 #[cfg(target_arch = "x86_64")]
-fn compiled_entry_converts_native_car_error_to_control_error()
+fn compiled_entry_propagates_native_error_conversion_failure()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::{Runtime, RuntimeError};
-    use ncl_object::{ObjectError, Word};
+    use ncl_object::{LispError, ObjectError, ThreadContext, Word};
+    use ncl_sys::{CodeObjectMetadata, SafepointMap};
+
+    fn reject_conversion(
+        _context: &mut ThreadContext,
+        _runtime: &ncl_object::Runtime,
+        _error: LispError,
+    ) -> Result<Word, ObjectError> {
+        Err(ObjectError::Layout)
+    }
+
+    let mut runtime = Runtime::new()?;
+    let (native, function) = native_entry(
+        &mut runtime.context,
+        &runtime.object,
+        ncl_sys::native_car as *const () as usize,
+        Word::fixnum(7),
+    )?;
+    let metadata = CodeObjectMetadata {
+        entry_offset: 0,
+        size: native.as_slice().len(),
+        frame_words: 0,
+        function_name: "native-car-conversion-error".to_owned(),
+        source_locations: Vec::new(),
+        constant_slots: Vec::new(),
+        safepoint_map: SafepointMap::default(),
+        debug_table: Vec::new(),
+    };
+    runtime
+        .object
+        .register_lisp_error_converter(reject_conversion);
+    assert!(matches!(
+        runtime.invoke_compiled(&native, &metadata, function.get()),
+        Err(RuntimeError::Object(ObjectError::Layout))
+    ));
+    Ok(())
+}
+
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn compiled_entry_preserves_unhandled_native_car_condition()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::{Runtime, RuntimeError};
+    use ncl_object::Word;
     use ncl_sys::{CodeObjectMetadata, SafepointMap};
 
     let mut runtime = Runtime::new()?;
@@ -346,12 +404,10 @@ fn compiled_entry_converts_native_car_error_to_control_error()
     };
     assert!(matches!(
         runtime.invoke_compiled(&native, &metadata, function.get()),
-        Err(RuntimeError::Object(ObjectError::ControlError))
+        Err(RuntimeError::PendingCondition { report: Some(report), .. })
+            if report.contains(" is not of type ")
     ));
-    assert_eq!(
-        runtime.context.take_pending(),
-        Some(ObjectError::Unsupported)
-    );
+    assert_eq!(runtime.context.take_pending(), None);
     assert!(!runtime.context.thread_access().runtime_error_pending());
     Ok(())
 }
@@ -361,7 +417,7 @@ fn compiled_entry_converts_native_car_error_to_control_error()
 fn compiled_entry_reports_native_cons_heap_exhaustion() -> Result<(), Box<dyn std::error::Error>> {
     use crate::{Runtime, RuntimeError};
     use ncl_object::{HeapRootedWord, ObjectError, Word, make_cons, make_string};
-    use ncl_sys::{CodeObjectMetadata, NativeError, SafepointMap, StorageCondition};
+    use ncl_sys::{CodeObjectMetadata, SafepointMap, StorageCondition};
 
     let mut runtime = Runtime::new()?;
     let (native, function) = native_entry(
@@ -401,13 +457,8 @@ fn compiled_entry_reports_native_cons_heap_exhaustion() -> Result<(), Box<dyn st
     }
     assert!(matches!(
         runtime.invoke_compiled(&native, &metadata, function.get()),
-        Err(RuntimeError::NativeFailure {
-            error: NativeError::Allocation {
-                condition: StorageCondition::CapacityExceeded,
-                ..
-            },
-            ..
-        })
+        Err(RuntimeError::PendingCondition { condition, .. })
+            if Some(condition.get()) == runtime.evaluator.storage_condition()
     ));
     assert!(!runtime.context.thread_access().runtime_error_pending());
     drop(strings);

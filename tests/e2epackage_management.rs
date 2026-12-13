@@ -78,17 +78,32 @@ fn delete_package_clears_the_retained_objects_name_and_unregisters_nicknames() {
 
 #[test]
 fn package_management_rejects_invalid_designators_and_nicknames() {
-    for source in [
-        "(delete-package 1)",
-        "(rename-package 1 \"OO35-INVALID-NEW\")",
-        "(rename-package (make-package \"OO35-MISSING-NAME\" :use nil))",
-        "(rename-package (make-package \"OO35-INVALID-NAME\" :use nil) 1)",
-        "(rename-package (make-package \"OO35-INVALID-LIST\" :use nil) \"OO35-NEW\" 1)",
-        "(rename-package (make-package \"OO35-INVALID-NICKNAME\" :use nil) \"OO35-NEW\" '(1))",
+    for (source, expected) in [
+        ("(delete-package 1)", " is not of type "),
+        (
+            "(rename-package 1 \"OO35-INVALID-NEW\")",
+            " is not of type ",
+        ),
+        (
+            "(rename-package (make-package \"OO35-MISSING-NAME\" :use nil))",
+            "PROGRAM-ERROR condition",
+        ),
+        (
+            "(rename-package (make-package \"OO35-INVALID-NAME\" :use nil) 1)",
+            " is not of type ",
+        ),
+        (
+            "(rename-package (make-package \"OO35-INVALID-LIST\" :use nil) \"OO35-NEW\" 1)",
+            " is not of type ",
+        ),
+        (
+            "(rename-package (make-package \"OO35-INVALID-NICKNAME\" :use nil) \"OO35-NEW\" '(1))",
+            " is not of type ",
+        ),
     ] {
         let (success, actual) = eval(source);
         assert!(
-            !success && actual.contains("TypeError"),
+            !success && actual.contains(expected),
             "{source} did not reject the invalid argument (success={success}, output={actual})"
         );
     }

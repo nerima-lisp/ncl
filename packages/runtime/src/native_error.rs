@@ -61,10 +61,17 @@ pub fn signal_pending_native_error(
     ctx: &mut ThreadContext,
     object: &ObjectRuntime,
     error: NativeError,
-) -> Option<Result<(), ObjectError>> {
+) -> Result<(), ObjectError> {
     match native_condition(error) {
-        NativeCondition::Lisp(error) => Some(crate::signal::signal_lisp_error(ctx, object, error)),
-        NativeCondition::Object(_) => None,
+        NativeCondition::Lisp(error) => crate::signal::signal_lisp_error(ctx, object, error),
+        NativeCondition::Object(ObjectError::Storage(StorageCondition::CapacityExceeded)) => {
+            crate::signal::reserved_storage_condition(ctx)
+                .ok_or(ObjectError::Storage(StorageCondition::CapacityExceeded))
+                .and_then(|condition| crate::signal::signal_rooted_condition(ctx, condition))
+        }
+        NativeCondition::Object(error) => {
+            crate::signal::signal_lisp_error(ctx, object, LispError::Object(error))
+        }
     }
 }
 
@@ -127,7 +134,6 @@ pub fn runtime_error_to_object_error(
 /// Map an unhandled object error to its user-facing runtime error.
 pub fn pending_object_error(
     context: &mut ThreadContext,
-    object: &ObjectRuntime,
     error: ObjectError,
     pending_undefined_function_condition: &mut Option<HeapRootedWord>,
 ) -> Result<RuntimeError, ObjectError> {
@@ -161,12 +167,8 @@ pub fn pending_object_error(
                 return Err(error);
             }
         };
-        let simple_error = ncl_conditions::ConditionIdentifier::SimpleError.class(context, object);
-        if ncl_conditions::condition_class_of(context, condition.get()).ok() == simple_error {
-            let report = ncl_conditions::condition_report(context, condition.get());
-            return Ok(RuntimeError::PendingCondition { condition, report });
-        }
-        context.set_pending_condition(condition.get());
+        let report = ncl_conditions::condition_report(context, condition.get());
+        return Ok(RuntimeError::PendingCondition { condition, report });
     }
     Ok(error.into())
 }
@@ -194,10 +196,7 @@ mod tests {
     use ncl_object::{LispError, ObjectError, ObjectType};
     use ncl_sys::{NativeError, NativeOperation, OverflowSemantics, Word};
 
-    use super::{
-        NativeCondition, native_failure, pending_object_error, signal_native_load_error,
-        signal_pending_native_error,
-    };
+    use super::{NativeCondition, native_failure, pending_object_error, signal_native_load_error};
     use crate::{Runtime, RuntimeError};
 
     #[test]
@@ -278,7 +277,6 @@ mod tests {
         let mut pending_undefined_function_condition = None;
         let runtime_error = pending_object_error(
             ctx,
-            object,
             ObjectError::TypeError,
             &mut pending_undefined_function_condition,
         )
@@ -311,80 +309,12 @@ mod tests {
         let mut pending_undefined_function_condition = None;
         let error = pending_object_error(
             &mut runtime.context,
-            &runtime.object,
             ObjectError::Layout,
             &mut pending_undefined_function_condition,
         )?;
 
         assert!(matches!(error, RuntimeError::Object(ObjectError::Layout)));
         assert_eq!(runtime.context.take_pending_condition(), Some(condition));
-        Ok(())
-    }
-
-    #[test]
-    fn non_simple_type_conditions_remain_pending() -> Result<(), Box<dyn std::error::Error>> {
-        let mut runtime = Runtime::new()?;
-        let condition = ncl_conditions::condition_from_lisp_error(
-            &mut runtime.context,
-            &runtime.object,
-            LispError::ProgramError(ncl_object::ProgramError::UnknownKeyword),
-        )?;
-        runtime.context.set_pending_condition(condition);
-
-        let mut pending_undefined_function_condition = None;
-        let error = pending_object_error(
-            &mut runtime.context,
-            &runtime.object,
-            ObjectError::TypeError,
-            &mut pending_undefined_function_condition,
-        )?;
-
-        assert!(matches!(
-            error,
-            RuntimeError::Object(ObjectError::TypeError)
-        ));
-        assert_eq!(runtime.context.take_pending_condition(), Some(condition));
-        Ok(())
-    }
-
-    #[test]
-    fn pending_native_type_error_records_an_unhandled_exit()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mut runtime = Runtime::new()?;
-        let error = NativeError::TypeMismatch {
-            operation: NativeOperation::Car,
-            operand: 0,
-            value: Word::fixnum(7),
-        };
-
-        assert!(matches!(
-            signal_pending_native_error(&mut runtime.context, &runtime.object, error),
-            Some(Ok(()))
-        ));
-        assert!(runtime.context.take_non_local_exit());
-        assert_eq!(
-            runtime.context.take_pending(),
-            Some(ObjectError::Unsupported)
-        );
-        assert_eq!(runtime.context.take_pending_condition(), None);
-        Ok(())
-    }
-
-    #[test]
-    fn pending_native_object_error_does_not_signal_a_lisp_condition()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mut runtime = Runtime::new()?;
-        let error = NativeError::Allocation {
-            operation: NativeOperation::Cons,
-            condition: ncl_sys::StorageCondition::CapacityExceeded,
-        };
-
-        assert!(
-            signal_pending_native_error(&mut runtime.context, &runtime.object, error).is_none()
-        );
-        assert_eq!(runtime.context.take_pending(), None);
-        assert_eq!(runtime.context.take_pending_condition(), None);
-        assert!(!runtime.context.take_non_local_exit());
         Ok(())
     }
 

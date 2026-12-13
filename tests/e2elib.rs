@@ -128,7 +128,7 @@ fn gensym_counter_rejects_negative_and_noninteger_values() {
     ] {
         let (success, actual) = eval(source);
         assert!(
-            !success && actual.contains("TypeError"),
+            !success && actual.contains(" is not of type "),
             "{source} did not reject the invalid counter (success={success}, output={actual})"
         );
     }
@@ -153,7 +153,7 @@ fn gensym_rejects_arguments_outside_strings_and_nonnegative_integers() {
     ] {
         let (success, actual) = eval(source);
         assert!(
-            !success && actual.contains("TypeError"),
+            !success && actual.contains(" is not of type "),
             "{source} did not signal a type error (success={success}, output={actual})"
         );
     }
@@ -180,7 +180,7 @@ fn find_package_rejects_non_designator_values() {
     for source in ["(find-package 1)", "(find-package '(foo))"] {
         let (success, actual) = eval(source);
         assert!(
-            !success && actual.contains("TypeError"),
+            !success && actual.contains(" is not of type "),
             "{source} did not reject the invalid name (success={success}, output={actual})"
         );
     }
@@ -241,7 +241,7 @@ fn find_symbol_and_intern_reject_non_string_designator_names() {
     ] {
         let (success, actual) = eval(source);
         assert!(
-            !success && actual.contains("TypeError"),
+            !success && actual.contains(" is not of type "),
             "{source} did not reject the invalid name (success={success}, output={actual})"
         );
     }

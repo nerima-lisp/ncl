@@ -83,6 +83,13 @@ const fn error_result() -> NativeCallResult {
         count: 0,
     }
 }
+pub fn signal_builtin_error(
+    context: &mut ThreadContext,
+    object: &ObjectRuntime,
+    error: ncl_object::ObjectError,
+) -> u64 {
+    dispatch_impl::signal_builtin_error(context, object, error).value
+}
 extern "C" fn make_rest_list_native(
     thread_ptr: *mut Thread,
     a0: u64,
@@ -159,10 +166,7 @@ extern "C" fn make_rest_list_native(
                 }
                 match result {
                     Ok(value) => value.bits(),
-                    Err(error) => {
-                        record_boundary_error(context, error);
-                        Word::NIL.bits()
-                    }
+                    Err(error) => signal_builtin_error(context, object, error),
                 }
             })();
             let arguments_popped = unregister_heap_roots(object, argument_tokens.into_iter().rev());
@@ -260,10 +264,7 @@ fn call_keyword_builtin(thread_ptr: *mut Thread, name: &str, words: &[u64]) -> u
                 }
                 match result {
                     Ok(value) => value.bits(),
-                    Err(error) => {
-                        record_boundary_error(context, error);
-                        Word::NIL.bits()
-                    }
+                    Err(error) => signal_builtin_error(context, object, error),
                 }
             })();
             let arguments_popped = unregister_heap_roots(object, argument_tokens.into_iter().rev());
@@ -465,3 +466,7 @@ pub fn install(
 #[cfg(test)]
 #[path = "builtin_trampoline_test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "builtin_trampoline_boundary_tests.rs"]
+mod boundary_tests;

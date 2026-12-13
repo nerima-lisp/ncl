@@ -54,40 +54,34 @@ impl Default for ObjectStartBitmap {
 }
 
 impl ObjectStartBitmap {
-    fn insert(&mut self, word_offset: ObjectWordIndex) -> bool {
+    fn insert(&mut self, word_offset: ObjectWordIndex) {
+        // `ObjectWordIndex` is below `OBJECT_WORDS_PER_PAGE`, so the iterators
+        // below always reach the bitmap word and its rank prefixes.
         let bitmap_word = word_offset.0 / BITS_PER_BITMAP_WORD;
         let bit = 1_u64 << (word_offset.0 % BITS_PER_BITMAP_WORD);
-        let Some(bits) = self.bits.get_mut(bitmap_word) else {
-            debug_assert!(
-                bitmap_word < self.bits.len(),
-                "object word index exceeds bitmap bounds"
-            );
-            return false;
-        };
-        if *bits & bit != 0 {
-            return true;
+        if self
+            .bits
+            .get(bitmap_word)
+            .is_some_and(|bits| bits & bit != 0)
+        {
+            return;
         }
         let group = bitmap_word / RANK_WORDS;
         let group_end = ((group + 1) * RANK_WORDS).min(BITMAP_WORDS);
-        let Some(word_prefixes) = self.word_prefixes.get_mut(bitmap_word + 1..group_end) else {
-            debug_assert!(
-                bitmap_word < group_end && group_end <= self.word_prefixes.len(),
-                "object word index exceeds rank word prefix bounds"
-            );
-            return false;
-        };
-        let Some(group_prefixes) = self.group_prefixes.get_mut(group + 1..RANK_GROUPS) else {
-            debug_assert!(group < self.group_prefixes.len());
-            return false;
-        };
-        *bits |= bit;
-        for prefix in word_prefixes {
+        for bits in self.bits.iter_mut().skip(bitmap_word).take(1) {
+            *bits |= bit;
+        }
+        for prefix in self
+            .word_prefixes
+            .iter_mut()
+            .take(group_end)
+            .skip(bitmap_word + 1)
+        {
             *prefix += 1;
         }
-        for prefix in group_prefixes {
+        for prefix in self.group_prefixes.iter_mut().skip(group + 1) {
             *prefix += 1;
         }
-        true
     }
 
     fn rank_of(&self, byte_offset: usize) -> Option<usize> {
@@ -124,13 +118,9 @@ impl PageMetadata {
         let Some(word_offset) = ObjectWordIndex::from_byte_offset(offset) else {
             return;
         };
-        if !self
-            .object_start_bitmap
+        self.object_start_bitmap
             .get_or_insert_with(Box::default)
-            .insert(word_offset)
-        {
-            return;
-        }
+            .insert(word_offset);
         let offset = word_offset.byte_offset();
         match self
             .object_starts
@@ -162,9 +152,7 @@ impl PageMetadata {
                 );
                 return;
             };
-            if !bitmap.insert(word_offset) {
-                return;
-            }
+            bitmap.insert(word_offset);
         }
         self.object_start_bitmap = Some(bitmap);
     }

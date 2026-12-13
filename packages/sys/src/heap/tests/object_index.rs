@@ -89,3 +89,34 @@ fn large_object_extent_pages_do_not_add_interior_object_starts() {
     drop(state);
     heap.unregister_thread(&thread);
 }
+
+#[test]
+fn rebuild_skips_dead_unforwarded_and_out_of_range_objects() {
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    assert_eq!(heap.register_thread(&mut thread), Ok(()));
+    let live = heap
+        .alloc_large(&mut thread, TypeTag { widetag: 13 }, 4096)
+        .unwrap_or(Word::NIL);
+    let dead = heap
+        .alloc_large(&mut thread, TypeTag { widetag: 13 }, 4096)
+        .unwrap_or(Word::NIL);
+    let mut state = heap.lock_state();
+    let (Some(live_index), Some(dead_index)) = (
+        state.object_index_at(live.address()),
+        state.object_index_at(dead.address()),
+    ) else {
+        panic!("large objects should be indexed");
+    };
+    state.objects[dead_index].alive = false;
+    let stray = state.objects[live_index].start;
+    state.objects[live_index].start = 0;
+    state.rebuild_object_starts();
+    assert_eq!(state.object_index_at(dead.address()), None);
+    assert_eq!(state.object_index_at(live.address()), None);
+    state.objects[live_index].start = stray;
+    state.rebuild_object_starts();
+    assert_eq!(state.object_index_at(live.address()), Some(live_index));
+    drop(state);
+    heap.unregister_thread(&thread);
+}

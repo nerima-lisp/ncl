@@ -293,7 +293,7 @@ fn checked_fixnum_nonnumeric_operand_preserves_type_condition() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         String::from_utf8_lossy(&output.stderr).trim_end(),
-        "ncl: object error: TypeError"
+        "ncl: native error: The value #<OBJECT> is not of type #<OBJECT>."
     );
     assert!(output.stdout.is_empty());
 }

@@ -242,18 +242,22 @@ pub fn condition_from_lisp_error(
         LispError::Object(ObjectError::Storage(_)) => {
             (ConditionIdentifier::StorageCondition, Vec::new())
         }
+        LispError::Object(ObjectError::ControlError) => {
+            (ConditionIdentifier::ControlError, Vec::new())
+        }
+        LispError::Object(ObjectError::PackageConflict) => {
+            (ConditionIdentifier::PackageError, Vec::new())
+        }
         LispError::Condition(error) => return condition_from_data(ctx, runtime, error),
         LispError::Object(
             ObjectError::Layout
             | ObjectError::ForwardingViolation
             | ObjectError::Unbound
             | ObjectError::UndefinedFunction
-            | ObjectError::NonLocalExit
             | ObjectError::RootStackCorrupted
             // check-added-lines: allow(unsupported) existing error category is mapped, not stubbed
             | ObjectError::Unsupported
-            | ObjectError::PackageConflict
-            | ObjectError::ControlError,
+            | ObjectError::NonLocalExit,
         ) => (ConditionIdentifier::Error, Vec::new()),
     };
     make_typed_condition(ctx, runtime, identifier, &slots)

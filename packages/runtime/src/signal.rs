@@ -64,6 +64,11 @@ pub fn signal_lisp_error(
     signal_condition(ctx, condition)
 }
 
+pub fn reserved_storage_condition(ctx: &ThreadContext) -> Option<Word> {
+    ctx.evaluator_access::<crate::evaluator::EvaluatorAccess>()
+        .and_then(|access| access.evaluator.storage_condition())
+}
+
 fn condition_from_lisp_error(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -77,8 +82,20 @@ fn condition_from_lisp_error(
 
 fn signal_condition(ctx: &mut ThreadContext, condition: Word) -> Result<(), ObjectError> {
     let condition = HeapRootedWord::new(ctx, condition)?;
-    match ncl_conditions::error(ctx, condition.get()) {
-        Ok(()) | Err(ncl_conditions::ConditionError::Unhandled) => Ok(()),
+    signal_rooted_condition(ctx, condition.get())
+}
+
+pub fn signal_rooted_condition(
+    ctx: &mut ThreadContext,
+    condition: Word,
+) -> Result<(), ObjectError> {
+    match ncl_conditions::error(ctx, condition) {
+        Ok(()) => Ok(()),
+        Err(ncl_conditions::ConditionError::Unhandled) => {
+            ctx.set_pending_condition(condition);
+            ctx.set_pending(ObjectError::TypeError);
+            Ok(())
+        }
         Err(ncl_conditions::ConditionError::Object(error)) => Err(error),
         Err(_) => Err(ObjectError::Layout),
     }

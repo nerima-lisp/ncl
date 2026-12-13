@@ -331,7 +331,8 @@ fn throw_to_a_mismatched_tag_reports_a_control_error() {
     let result = output(ncl().args(["--eval", "(catch 'k (throw 'j 1))"]));
     assert!(!result.status.success());
     assert!(
-        String::from_utf8_lossy(&result.stderr).contains("ControlError"),
+        String::from_utf8_lossy(&result.stderr)
+            .contains("ncl: native error: CONTROL-ERROR condition"),
         "{result:?}"
     );
 }
@@ -344,7 +345,8 @@ fn mismatched_inner_catch_does_not_leave_a_stale_outer_frame() {
     ]));
     assert!(!result.status.success());
     assert!(
-        String::from_utf8_lossy(&result.stderr).contains("ControlError"),
+        String::from_utf8_lossy(&result.stderr)
+            .contains("ncl: native error: CONTROL-ERROR condition"),
         "{result:?}"
     );
 }

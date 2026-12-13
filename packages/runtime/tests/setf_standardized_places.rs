@@ -322,9 +322,7 @@ fn fdefinition_place_rejects_a_non_symbol_name() {
     assert!(
         matches!(
             result,
-            Err(ncl_runtime::RuntimeError::Object(
-                ncl_object::ObjectError::TypeError
-            ))
+            Err(ncl_runtime::RuntimeError::PendingCondition { ref report, .. }) if report.as_deref().is_some_and(|text| text.contains(" is not of type "))
         ),
         "expected TypeError for a non-symbol function name, got {result:?}"
     );

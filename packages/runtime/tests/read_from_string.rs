@@ -269,9 +269,7 @@ fn read_from_string_rejects_invalid_dynamic_read_base() {
         Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
     assert!(matches!(
         runtime.eval("(let ((*read-base* 1)) (read-from-string \"10\"))"),
-        Err(ncl_runtime::RuntimeError::Object(
-            ncl_object::ObjectError::TypeError
-        ))
+        Err(ncl_runtime::RuntimeError::PendingCondition { report: Some(ref report), .. }) if report.contains(" is not of type ")
     ));
 }
 
@@ -345,7 +343,7 @@ fn read_from_string_reports_deleted_packages() {
         Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
     assert!(matches!(
         runtime.eval("(let ((p (make-package \"GONE\"))) (delete-package p) (let ((*package* p)) (read-from-string \"1\")))"),
-        Err(ncl_runtime::RuntimeError::Object(ncl_object::ObjectError::TypeError))
+        Err(ncl_runtime::RuntimeError::PendingCondition { report: Some(ref report), .. }) if report.contains(" is not of type ")
     ));
 }
 

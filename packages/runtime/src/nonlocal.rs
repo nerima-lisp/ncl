@@ -27,16 +27,18 @@ use ncl_sys::Thread;
 
 use crate::support::NativeInvocation;
 
-/// Run `body` with the `ThreadContext` reached through the installed native
-/// callback context, returning `Word::NIL` if no context is installed (which
-/// should not happen for code compiled through this crate).
+/// Run `body` with the runtime and thread reached through the installed native
+/// callback context.
 #[expect(
     clippy::option_if_let_else,
     reason = "The match avoids the unwrap_or_else form rejected by the added-lines gate."
 )]
-fn with_context(thread: NonNull<Thread>, body: impl FnOnce(&mut ThreadContext) -> Word) -> Word {
+fn with_context(
+    thread: NonNull<Thread>,
+    body: impl FnOnce(&mut ThreadContext, &ObjectRuntime) -> Word,
+) -> Word {
     match ncl_sys::with_native_context(thread, |invocation: &mut NativeInvocation<'_>| {
-        body(invocation.context)
+        body(invocation.context, invocation.object)
     }) {
         Some(value) => value,
         None => std::process::abort(),
@@ -51,10 +53,9 @@ pub extern "C" fn native_enter_catch(
     _depth: u64,
     tag: Word,
 ) -> Word {
-    with_context(thread, |ctx| {
+    with_context(thread, |ctx, object| {
         if let Err(error) = ctx.enter_catch(tag) {
-            ctx.set_pending(error);
-            ctx.set_non_local_exit(true);
+            crate::builtin_trampoline::signal_builtin_error(ctx, object, error);
         }
         Word::NIL
     })
@@ -63,10 +64,9 @@ pub extern "C" fn native_enter_catch(
 /// Leave the innermost `catch` frame. See [`ThreadContext::leave_catch`].
 ///
 pub extern "C" fn native_leave_catch(thread: NonNull<Thread>, _region: u64) -> Word {
-    with_context(thread, |ctx| {
+    with_context(thread, |ctx, object| {
         if let Err(error) = ctx.leave_catch() {
-            ctx.set_pending(error);
-            ctx.set_non_local_exit(true);
+            crate::builtin_trampoline::signal_builtin_error(ctx, object, error);
         }
         Word::NIL
     })
@@ -80,7 +80,7 @@ pub extern "C" fn native_enter_unwind_protect(
     region: u64,
     _cleanup_block: u64,
 ) -> Word {
-    with_context(thread, |ctx| {
+    with_context(thread, |ctx, _object| {
         ctx.enter_unwind_protect(region);
         Word::NIL
     })
@@ -90,10 +90,9 @@ pub extern "C" fn native_enter_unwind_protect(
 /// [`ThreadContext::leave_unwind_protect`].
 ///
 pub extern "C" fn native_leave_unwind_protect(thread: NonNull<Thread>, region: u64) -> Word {
-    with_context(thread, |ctx| {
+    with_context(thread, |ctx, object| {
         if let Err(error) = ctx.leave_unwind_protect(region) {
-            ctx.set_pending(error);
-            ctx.set_non_local_exit(true);
+            crate::builtin_trampoline::signal_builtin_error(ctx, object, error);
         }
         Word::NIL
     })
@@ -101,9 +100,7 @@ pub extern "C" fn native_leave_unwind_protect(thread: NonNull<Thread>, region: u
 
 /// Establish a `progv` frame. See [`ThreadContext::enter_progv`].
 ///
-/// A malformed binding list records a pending [`ObjectError`] (surfaced at
-/// the Rust/native boundary through [`ThreadContext::take_pending`]) rather
-/// than panicking.
+/// A malformed binding list signals a condition.
 ///
 pub extern "C" fn native_enter_progv(
     thread: NonNull<Thread>,
@@ -111,9 +108,9 @@ pub extern "C" fn native_enter_progv(
     symbols: Word,
     values: Word,
 ) -> Word {
-    with_context(thread, |ctx| {
+    with_context(thread, |ctx, object| {
         if let Err(error) = ctx.enter_progv(symbols, values) {
-            ctx.set_pending(error);
+            crate::builtin_trampoline::signal_builtin_error(ctx, object, error);
         }
         Word::NIL
     })
@@ -122,9 +119,9 @@ pub extern "C" fn native_enter_progv(
 /// Leave the innermost `progv` frame. See [`ThreadContext::leave_progv`].
 ///
 pub extern "C" fn native_leave_progv(thread: NonNull<Thread>, _region: u64) -> Word {
-    with_context(thread, |ctx| {
+    with_context(thread, |ctx, object| {
         if let Err(error) = ctx.leave_progv() {
-            ctx.set_pending(error);
+            crate::builtin_trampoline::signal_builtin_error(ctx, object, error);
         }
         Word::NIL
     })
@@ -133,18 +130,12 @@ pub extern "C" fn native_leave_progv(thread: NonNull<Thread>, _region: u64) -> W
 /// Native-ABI entry for `COMMON-LISP::throw`, dispatched by
 /// `OpKind::Builtin`. See [`ThreadContext::throw`].
 ///
-/// An escaping tag (no enclosing `catch` currently established it) records a
-/// pending [`ObjectError::ControlError`], surfaced once compiled code
-/// finishes unwinding and control reaches the Rust/native boundary (see
-/// [`ThreadContext::take_pending`]). `thread.pending` is also set in this
-/// case so generated code keeps propagating (running any `unwind-protect`
-/// cleanups it passes through) instead of continuing to execute as though
-/// the `throw` had returned a value.
+/// An escaping tag (no enclosing `catch` currently established it) signals a
+/// `CONTROL-ERROR` condition.
 pub extern "C" fn native_throw(thread: NonNull<Thread>, tag: Word, value: Word) -> Word {
-    with_context(thread, |ctx| {
+    with_context(thread, |ctx, object| {
         if let Err(error) = ctx.throw(tag, value) {
-            ctx.set_pending(error);
-            ctx.set_non_local_exit(true);
+            crate::builtin_trampoline::signal_builtin_error(ctx, object, error);
         }
         Word::NIL
     })

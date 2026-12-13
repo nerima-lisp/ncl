@@ -198,9 +198,8 @@ fn make_array_rejects_an_undefined_element_type() {
         assert!(
             matches!(
                 result,
-                Err(ncl_runtime::RuntimeError::Object(
-                    ncl_object::ObjectError::TypeError
-                ))
+                Err(ncl_runtime::RuntimeError::PendingCondition { ref report, .. })
+                    if report.as_deref().is_some_and(|text| text.contains(" is not of type "))
             ),
             "MAKE-ARRAY should signal a type error, compile={compile}: {result:?}"
         );

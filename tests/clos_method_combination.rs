@@ -271,22 +271,25 @@ fn malformed_long_form_method_combinations_are_rejected() {
         (
             "group without a variable",
             "(define-method-combination no-group nil (()))",
+            "TypeError",
         ),
         (
             "non-symbol combination name",
             "(defgeneric invalid-combination (value) (:method-combination \"not-a-combination\"))",
+            "PROGRAM-ERROR condition",
         ),
         (
             "undefined custom combination",
             "(defgeneric unknown-combination (value) (:method-combination unknown-combination))",
+            "PROGRAM-ERROR condition",
         ),
     ];
 
-    for (name, source) in cases {
+    for (name, source, expected) in cases {
         let output = run_eval(source);
         assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("TypeError"),
+            String::from_utf8_lossy(&output.stderr).contains(expected),
             "{name}: {output:?}"
         );
     }
@@ -326,7 +329,7 @@ fn method_qualifiers_rejects_values_that_are_not_methods() {
         let output = run_eval(source);
         assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("TypeError"),
+            String::from_utf8_lossy(&output.stderr).contains(" is not of type "),
             "{name}: {output:?}"
         );
     }

@@ -201,7 +201,7 @@ fn escaping_throw_runs_cleanup_and_restores_progv_bindings() {
                  (setq *r2-cleanup-value* *r2-progv-value*)))",
     );
     assert!(
-        matches!(result, Err(RuntimeError::Object(ObjectError::ControlError))),
+        matches!(result, Err(RuntimeError::PendingCondition { .. })),
         "unexpected result: {result:?}"
     );
     let _ = runtime.context.take_non_local_exit();

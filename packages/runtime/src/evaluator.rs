@@ -102,6 +102,7 @@ struct EvaluatorLocalState {
     entry_codes: RefCell<BTreeMap<usize, HeapRootedWord>>,
     rooted_functions: RefCell<Vec<HeapRootedWord>>,
     pending_undefined_function_condition: RefCell<Option<HeapRootedWord>>,
+    storage_condition: RefCell<Option<HeapRootedWord>>,
 }
 
 #[derive(Clone)]
@@ -130,8 +131,21 @@ impl EvaluatorService {
                 entry_codes: RefCell::new(BTreeMap::new()),
                 rooted_functions: RefCell::new(Vec::new()),
                 pending_undefined_function_condition: RefCell::new(None),
+                storage_condition: RefCell::new(None),
             }),
         }
+    }
+
+    pub(crate) fn set_storage_condition(&self, condition: HeapRootedWord) {
+        *self.local.storage_condition.borrow_mut() = Some(condition);
+    }
+
+    pub(crate) fn storage_condition(&self) -> Option<Word> {
+        self.local
+            .storage_condition
+            .borrow()
+            .as_ref()
+            .map(HeapRootedWord::get)
     }
 
     pub(crate) fn pending_undefined_function_condition(&self) -> Option<Word> {

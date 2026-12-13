@@ -25,7 +25,7 @@ use ncl_object::{
 use ncl_sys::{Thread, with_native_context};
 
 use crate::RuntimeError;
-use crate::builtin_trampoline::{record_boundary_error, unregister_heap_roots};
+use crate::builtin_trampoline::{signal_builtin_error, unregister_heap_roots};
 use crate::support::NativeInvocation;
 
 /// Call the generic Common Lisp `name` builtin with two rooted arguments,
@@ -59,10 +59,7 @@ fn call_generic_binary(thread: NonNull<Thread>, name: &str, left: Word, right: W
             };
             match object.call_builtin_from_generated_code(context, function, &arguments) {
                 Ok(value) => value.bits(),
-                Err(error) => {
-                    record_boundary_error(context, error);
-                    Word::NIL.bits()
-                }
+                Err(error) => signal_builtin_error(context, object, error),
             }
         })();
         let arguments_popped = unregister_heap_roots(object, argument_tokens.into_iter().rev());

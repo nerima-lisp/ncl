@@ -173,6 +173,10 @@ impl RuntimeAbi for NativeAbi<'_> {
 }
 
 #[cfg(test)]
+#[path = "support/builtin_error_tests.rs"]
+mod builtin_error_tests;
+
+#[cfg(test)]
 #[path = "support/native_abi_tests.rs"]
 mod native_abi_tests;
 

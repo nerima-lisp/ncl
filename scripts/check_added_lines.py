@@ -644,7 +644,7 @@ def _base_source(revision: str, path: str) -> str:
         ["git", "show", f"{revision}:{path}"], cwd=ROOT, capture_output=True, text=True,
     )
     if result.returncode:
-        if "does not exist in" in result.stderr:
+        if "does not exist in" in result.stderr or "exists on disk, but not in" in result.stderr:
             return ""
         raise RuntimeError(result.stderr.strip())
     return result.stdout

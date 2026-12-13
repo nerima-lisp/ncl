@@ -1,4 +1,5 @@
 import importlib.util
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -27,6 +28,25 @@ def make_diff(path, added):
 
 
 class CheckAddedLinesTests(unittest.TestCase):
+    def test_base_source_for_untracked_path_and_missing_path(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(
+                ["git", "-C", str(root), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                 "commit", "-q", "--allow-empty", "-m", "base"],
+                check=True,
+            )
+            (root / "present.rs").write_text("pub fn new() {}\n", encoding="utf-8")
+            with patch.object(checker, "ROOT", root):
+                for path in ("present.rs", "absent.rs"):
+                    with self.subTest(path=path):
+                        self.assertEqual(checker._base_source("HEAD", path), "")
+                with self.assertRaises(RuntimeError):
+                    checker._base_source("not-a-revision", "absent.rs")
+
     def test_detects_each_rule(self):
         diff = make_diff(
             "packages/object/src/value.rs",

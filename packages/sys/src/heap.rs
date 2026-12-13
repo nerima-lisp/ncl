@@ -463,26 +463,6 @@ impl Heap {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    pub(crate) fn flush_pending_allocations(&self, state: &mut State) {
-        if let Err(error) = state.flush_pending_allocations() {
-            self.remember_page_error(state, error);
-        }
-    }
-    pub(crate) fn flush_pending_allocation_for(&self, state: &mut State, address: usize) -> bool {
-        match state.flush_pending_allocation_for(address) {
-            Ok(found) => found,
-            Err(error) => {
-                self.remember_page_error(state, error);
-                false
-            }
-        }
-    }
-    fn remember_page_error(&self, state: &mut State, error: pages::PageError) {
-        if state.pending_page_error.is_none() {
-            state.pending_page_error = Some(error);
-        }
-        self.pending_page_error.store(true, Ordering::Release);
-    }
     pub(crate) fn take_pending_page_error(&self) -> Option<pages::PageError> {
         let mut state = self.lock_state();
         let error = state.pending_page_error.take();

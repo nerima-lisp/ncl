@@ -357,11 +357,13 @@ fn assert_long_form_type_error(runtime: &Runtime, context: &mut ThreadContext, f
     assert!(matches!(result, Err(ObjectError::TypeError)));
 }
 
+const HEAP_PRESSURE_ROOTS: usize = 1_024;
+
 fn expand_long_form_with_heap_pressure(released_cells: usize) -> Result<(), ObjectError> {
     let (runtime, mut context) = setup()?;
     let mut scope = Scope::new(&mut context);
     let form = long_form_definition(&mut scope, &runtime, "CAPACITY-PROBE", Word::NIL, &[])?;
-    let mut roots = vec![Word::NIL; 1_024];
+    let mut roots = vec![Word::NIL; HEAP_PRESSURE_ROOTS];
     roots[0] = scope.get(form).as_word();
     drop(scope);
 
@@ -385,8 +387,8 @@ fn expand_long_form_with_heap_pressure(released_cells: usize) -> Result<(), Obje
             }
         }
 
-        let first_released_root = next_root.saturating_sub(released_cells).max(1);
-        roots[first_released_root..next_root].fill(Word::NIL);
+        let end = 1 + released_cells.min(next_root - 1);
+        roots[1..end].fill(Word::NIL);
         context.collect(true)?;
 
         let args = BuiltinArgs::new(&roots[..1]);
@@ -405,7 +407,7 @@ fn expand_long_form_with_heap_pressure(released_cells: usize) -> Result<(), Obje
 fn long_form_definition_propagates_scope_intern_capacity_error() -> Result<(), ObjectError> {
     let mut saw_capacity_error = false;
     let mut succeeded = false;
-    for released_cells in 0..=32 {
+    for released_cells in 0..HEAP_PRESSURE_ROOTS {
         match expand_long_form_with_heap_pressure(released_cells) {
             Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
                 saw_capacity_error = true;

@@ -1,6 +1,39 @@
 #[cfg(target_os = "linux")]
 use std::ptr;
 
+// Conservative scanning compares arbitrary stack bits as candidates and never dereferences them.
+// The assembly load avoids asserting that redzones contain initialized Rust values.
+pub(super) unsafe fn read_own_stack_word(pointer: *const u64) -> u64 {
+    #[cfg(target_arch = "x86_64")]
+    let value: u64;
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: the caller supplies an aligned address within the current stack.
+    unsafe {
+        core::arch::asm!(
+            "mov {value}, [{pointer}]",
+            value = out(reg) value,
+            pointer = in(reg) pointer,
+            options(nostack, readonly, preserves_flags)
+        );
+    }
+    #[cfg(target_arch = "aarch64")]
+    let value: u64;
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: the caller supplies an aligned address within the current stack.
+    unsafe {
+        core::arch::asm!(
+            "ldr {value}, [{pointer}]",
+            value = out(reg) value,
+            pointer = in(reg) pointer,
+            options(nostack, readonly, preserves_flags)
+        );
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    // SAFETY: the caller supplies an aligned address within the current stack.
+    let value = unsafe { pointer.read() };
+    value
+}
+
 #[cfg(target_os = "macos")]
 pub(super) fn current_stack_bounds() -> Option<(usize, usize)> {
     // SAFETY: pthread_self identifies the calling thread and both APIs return its live stack extent.

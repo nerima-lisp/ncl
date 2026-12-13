@@ -265,12 +265,15 @@ impl Thread {
                 let mut address = start.next_multiple_of(8);
                 while address.checked_add(8).is_some_and(|next| next <= end) {
                     if !precise_root_addresses.contains(&address) {
-                        // SAFETY: the collector reads only a published, stopped stack interval at word alignment.
-                        values.push(unsafe {
-                            Word::from_bits(
-                                std::ptr::with_exposed_provenance::<u64>(address).read(),
-                            )
-                        });
+                        let pointer = std::ptr::with_exposed_provenance::<u64>(address);
+                        // SAFETY: the address is word-aligned within the published stack interval.
+                        values.push(Word::from_bits(unsafe {
+                            if self.safepoint_state() == SafepointState::Collecting {
+                                stack::read_own_stack_word(pointer)
+                            } else {
+                                pointer.read()
+                            }
+                        }));
                     }
                     address += 8;
                 }

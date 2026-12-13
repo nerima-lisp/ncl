@@ -37,6 +37,21 @@ impl Heap {
     }
 
     pub(crate) fn poll_thread(&self, thread: &mut Thread) {
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        let stack_pointer = Some(crate::thread::stack::current_stack_pointer());
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        let stack_pointer = None;
+        let callee_saved = crate::snapshot_callee_saved();
+        self.poll_thread_park(thread, stack_pointer, callee_saved);
+    }
+
+    #[inline(never)]
+    fn poll_thread_park(
+        &self,
+        thread: &mut Thread,
+        stack_pointer: Option<usize>,
+        callee_saved: [u64; 16],
+    ) {
         let pointer = std::ptr::from_mut(thread).expose_provenance();
         let mut stop_world = self
             .stop_world
@@ -50,7 +65,8 @@ impl Heap {
             }
             let epoch = stop_world.epoch;
             thread.safepoint_epoch = epoch;
-            thread.publish_snapshot();
+            thread.publish_snapshot_with_stack_pointer(stack_pointer);
+            thread.callee_saved = callee_saved;
             thread.state = SafepointState::Published;
             stop_world.parked.insert(pointer);
             self.stop_world_ready.notify_all();

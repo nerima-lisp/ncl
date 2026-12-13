@@ -147,6 +147,11 @@ impl core::ops::Deref for RootSlot<'_> {
 }
 
 #[cfg(target_arch = "aarch64")]
+#[expect(
+    clippy::inline_always,
+    reason = "Capture registers in the stack frame being scanned."
+)]
+#[inline(always)]
 fn snapshot_callee_saved() -> [u64; 16] {
     let mut values = [0_u64; 16];
     // SAFETY: the output array is valid for sixteen u64 stores and the assembly only reads callee-saved registers.
@@ -157,6 +162,11 @@ fn snapshot_callee_saved() -> [u64; 16] {
 }
 #[cfg(not(target_arch = "aarch64"))]
 #[cfg(target_arch = "x86_64")]
+#[expect(
+    clippy::inline_always,
+    reason = "Capture registers in the stack frame being scanned."
+)]
+#[inline(always)]
 fn snapshot_callee_saved() -> [u64; 16] {
     let mut values = [0_u64; 16];
     // SAFETY: the pointer addresses sixteen writable u64 slots, and the assembly only

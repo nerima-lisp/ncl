@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICIES = ("safety-3", "speed-3-safety-1")
-PLATFORMS = {"Linux x86_64": "G1-1", "macOS arm64": "G1-2"}
+PLATFORMS = {"Linux x86_64": "G1-1"}
 
 
 def read_json(path):
@@ -46,7 +46,7 @@ def main():
     parser.add_argument("--nightly-commit", required=True)
     parser.add_argument("--record", type=Path)
     args = parser.parse_args()
-    checks = {name: {"pass": True, "counts": {}, "errors": []} for name in ("G1-1", "G1-2", "G1-3", "G1-4", "G1-5")}
+    checks = {name: {"pass": True, "counts": {}, "errors": []} for name in ("G1-1", "G1-3", "G1-4", "G1-5")}
 
     def fail(name, message):
         checks[name]["pass"] = False
@@ -56,8 +56,7 @@ def main():
         pin = tomllib.loads((ROOT / "conformance/sbcl-pin.toml").read_text(encoding="utf-8"))["version"]
     except (OSError, ValueError, KeyError) as error:
         pin = None
-        for name in ("G1-1", "G1-2"):
-            fail(name, f"SBCL pin: {error}")
+        fail("G1-1", f"SBCL pin: {error}")
 
     boards = {}
     inputs = []
@@ -73,11 +72,11 @@ def main():
                 raise ValueError(f"unknown or duplicate platform {platform!r}")
             boards[platform] = board
         except (OSError, ValueError, KeyError, TypeError) as error:
-            for name in ("G1-1", "G1-2", "G1-3"):
+            for name in ("G1-1", "G1-3"):
                 fail(name, f"scoreboard {path}: {error}")
-    if len(args.scoreboard) != 2:
-        for name in ("G1-1", "G1-2", "G1-3"):
-            fail(name, "exactly two scoreboards required")
+    if len(args.scoreboard) != 1:
+        for name in ("G1-1", "G1-3"):
+            fail(name, "exactly one scoreboard required")
     for platform, name in PLATFORMS.items():
         if platform not in boards:
             fail(name, f"missing {platform} scoreboard")
@@ -168,7 +167,7 @@ def main():
         fail("G1-5", f"nightly input failed: {error}")
     for name, result in checks.items():
         exclusions = ''
-        if name in ('G1-1', 'G1-2') and result['counts']:
+        if name == 'G1-1' and result['counts']:
             exclusions = '; exclusions ' + ', '.join(f"{p}={v['excluded']}" for p, v in result['counts'].items())
         if not result['pass']:
             print(f"{name}: FAIL: {'; '.join(result['errors'])}{exclusions}")

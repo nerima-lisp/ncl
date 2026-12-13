@@ -1,4 +1,5 @@
-use super::{Heap, LARGE_OBJECT, PageKind, StorageCondition, TypeTag};
+use super::pages::PageError;
+use super::{Heap, LARGE_OBJECT, PageKind, State, StorageCondition, TypeTag};
 use crate::{Thread, Word};
 use std::sync::atomic::Ordering;
 use std::sync::{MutexGuard, TryLockError};
@@ -391,6 +392,29 @@ impl Heap {
             // SAFETY: callers hold the stop-the-world phase until every debt is reset.
             unsafe { (*thread).bytes_cons = 0 };
         }
+    }
+}
+
+impl Heap {
+    pub(crate) fn flush_pending_allocations(&self, state: &mut State) {
+        if let Err(error) = state.flush_pending_allocations() {
+            self.remember_page_error(state, error);
+        }
+    }
+    pub(crate) fn flush_pending_allocation_for(&self, state: &mut State, address: usize) -> bool {
+        match state.flush_pending_allocation_for(address) {
+            Ok(found) => found,
+            Err(error) => {
+                self.remember_page_error(state, error);
+                false
+            }
+        }
+    }
+    pub(super) fn remember_page_error(&self, state: &mut State, error: PageError) {
+        if state.pending_page_error.is_none() {
+            state.pending_page_error = Some(error);
+        }
+        self.pending_page_error.store(true, Ordering::Release);
     }
 }
 

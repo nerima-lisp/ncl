@@ -78,7 +78,7 @@ fn live_weak_value_tracks_relocated_referent() -> Result<(), String> {
     assert_eq!(state.flush_pending_allocations(), Ok(()));
     let referent_page = state
         .page_index(old_referent_address)
-        .ok_or_else(|| "referent should have a page".to_owned())?;
+        .ok_or("referent should have a page")?;
     let weak_index = Heap::find(&state, weak).unwrap_or(usize::MAX);
     let referent_index = Heap::find(&state, referent).unwrap_or(usize::MAX);
     let mut live = HashSet::from([weak_index, referent_index]);
@@ -86,7 +86,7 @@ fn live_weak_value_tracks_relocated_referent() -> Result<(), String> {
     let new_referent_address = moved
         .get(&old_referent_address)
         .copied()
-        .ok_or_else(|| "live referent should have moved".to_owned())?;
+        .ok_or("live referent should have moved")?;
     let weak_index = Heap::find(&state, weak).unwrap_or(usize::MAX);
     let finish = Heap::finish_collection(
         &mut state,

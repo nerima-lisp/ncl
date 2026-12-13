@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn runtime_function_caller_preserves_unset_and_explicit_empty_results() {
-    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut runtime = Runtime::new().expect_ok("runtime");
     let function = register_empty_values_builtin(&mut runtime);
     let mut caller = RuntimeFunctionCaller;
     let mut values = MultipleValues::new();
@@ -37,7 +37,7 @@ fn runtime_function_caller_preserves_unset_and_explicit_empty_results() {
 
 #[test]
 fn successful_registered_builtin_clears_reused_values_buffer() {
-    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut runtime = Runtime::new().expect_ok("runtime");
     let function = register_builtin(&mut runtime);
     let arguments = [Word::fixnum(2), Word::fixnum(3)];
     let mut caller = RuntimeFunctionCaller;
@@ -60,7 +60,7 @@ fn successful_registered_builtin_clears_reused_values_buffer() {
 #[test]
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 fn calls_a_published_simple_fun_through_the_native_abi() {
-    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut runtime = Runtime::new().expect_ok("runtime");
     #[cfg(target_arch = "x86_64")]
     let machine_code = [
         0xb8, 0x54, 0, 0, 0, // mov eax, (42 << 1)
@@ -85,7 +85,7 @@ fn calls_a_published_simple_fun_through_the_native_abi() {
         Word::NIL,
         Word::NIL,
     )
-    .unwrap_or_else(|error| panic!("code object: {error:?}"));
+    .expect_ok("code object");
     let closure = make_closure(
         &mut runtime.context,
         &runtime.object,
@@ -95,9 +95,9 @@ fn calls_a_published_simple_fun_through_the_native_abi() {
         code,
         &[],
     )
-    .unwrap_or_else(|error| panic!("closure: {error:?}"));
-    let function = ncl_object::FunctionObject::try_from(closure.as_word())
-        .unwrap_or_else(|error| panic!("function object: {error:?}"));
+    .expect_ok("closure");
+    let function =
+        ncl_object::FunctionObject::try_from(closure.as_word()).expect_ok("function object");
     let mut caller = RuntimeFunctionCaller;
     let mut values = MultipleValues::new();
 
@@ -114,8 +114,18 @@ fn calls_a_published_simple_fun_through_the_native_abi() {
     assert_eq!(values.as_slice(), &[Word::fixnum(42)]);
 }
 
+trait ExpectOk<T> {
+    fn expect_ok(self, what: &str) -> T;
+}
+
+impl<T, E: std::fmt::Debug> ExpectOk<T> for Result<T, E> {
+    fn expect_ok(self, what: &str) -> T {
+        self.unwrap_or_else(|error| panic!("{what}: {error:?}"))
+    }
+}
+
 fn expect_ok<T, E: std::fmt::Debug>(result: Result<T, E>, what: &str) -> T {
-    result.unwrap_or_else(|error| panic!("{what}: {error:?}"))
+    result.expect_ok(what)
 }
 
 fn collect_after_registering_stale_macro(runtime: &std::sync::Arc<ncl_object::Runtime>) -> u64 {
@@ -253,38 +263,38 @@ fn macro_call_rejects_a_forwarded_function_under_strict_forwarding() {
 
 #[test]
 fn macro_function_call_roots_rest_arguments_through_collection() {
-    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut runtime = Runtime::new().expect_ok("runtime");
     runtime
         .eval(
             "(defun ncl-runtime-rest-argument-test \
                 (first second third fourth fifth) \
                 (progn (cons 0 nil) fifth))",
         )
-        .unwrap_or_else(|error| panic!("compiled function: {error:?}"));
+        .expect_ok("compiled function");
     let fifth = ncl_object::make_cons(
         &mut runtime.context,
         &runtime.object,
         Word::fixnum(42),
         Word::NIL,
     )
-    .unwrap_or_else(|error| panic!("fifth argument: {error:?}"));
-    let fifth = ncl_object::HeapRootedWord::new(&runtime.context, fifth)
-        .unwrap_or_else(|error| panic!("root fifth argument: {error:?}"));
+    .expect_ok("fifth argument");
+    let fifth =
+        ncl_object::HeapRootedWord::new(&runtime.context, fifth).expect_ok("root fifth argument");
     let package = runtime
         .object
         .find_package(&runtime.context, "COMMON-LISP-USER")
-        .unwrap_or_else(|| panic!("missing user package"));
+        .ok_or("missing user package")
+        .expect_ok("user package");
     let (symbol, _) = ncl_object::Package::from_word(package)
         .intern(
             &mut runtime.context,
             &runtime.object,
             "NCL-RUNTIME-REST-ARGUMENT-TEST",
         )
-        .unwrap_or_else(|error| panic!("intern function name: {error:?}"));
-    let function_word = ncl_object::symbol_function(&runtime.context, symbol)
-        .unwrap_or_else(|error| panic!("function cell: {error:?}"));
-    let function = FunctionObject::try_from(function_word)
-        .unwrap_or_else(|error| panic!("function object: {error:?}"));
+        .expect_ok("intern function name");
+    let function_word =
+        ncl_object::symbol_function(&runtime.context, symbol).expect_ok("function cell");
+    let function = FunctionObject::try_from(function_word).expect_ok("function object");
     runtime.context.set_gc_stress(true);
     runtime.context.set_strict_forwarding(true);
 
@@ -302,7 +312,7 @@ fn macro_function_call_roots_rest_arguments_through_collection() {
         &arguments,
         &runtime.entry_codes,
     )
-    .unwrap_or_else(|error| panic!("macro function call: {error:?}"));
+    .expect_ok("macro function call");
 
     assert_eq!(
         ncl_object::car(&runtime.context, result),
@@ -326,7 +336,7 @@ fn stale_macro_target(
 #[test]
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 fn native_call_reports_pending_non_local_exit_after_preserving_values() {
-    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut runtime = Runtime::new().expect_ok("runtime");
     #[cfg(target_arch = "x86_64")]
     let machine_code = [
         0xb8, 0x54, 0, 0, 0, // mov eax, (42 << 1)
@@ -351,7 +361,7 @@ fn native_call_reports_pending_non_local_exit_after_preserving_values() {
         Word::NIL,
         Word::NIL,
     )
-    .unwrap_or_else(|error| panic!("code object: {error:?}"));
+    .expect_ok("code object");
     let closure = make_closure(
         &mut runtime.context,
         &runtime.object,
@@ -361,15 +371,15 @@ fn native_call_reports_pending_non_local_exit_after_preserving_values() {
         code,
         &[],
     )
-    .unwrap_or_else(|error| panic!("closure: {error:?}"));
-    let function = ncl_object::FunctionObject::try_from(closure.as_word())
-        .unwrap_or_else(|error| panic!("function object: {error:?}"));
+    .expect_ok("closure");
+    let function =
+        ncl_object::FunctionObject::try_from(closure.as_word()).expect_ok("function object");
     let mut caller = RuntimeFunctionCaller;
     let mut values = MultipleValues::new();
     runtime
         .context
         .set_multiple_value_area(&[Word::fixnum(42)])
-        .unwrap_or_else(|error| panic!("multiple value area: {error:?}"));
+        .expect_ok("multiple value area");
     runtime.context.set_non_local_exit(true);
 
     assert_eq!(

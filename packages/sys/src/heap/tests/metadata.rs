@@ -657,3 +657,68 @@ fn large_objects_start_in_old_generation() {
     assert!(!object.words.is_empty());
     drop(state);
 }
+
+fn record_invalid_pending_allocation(heap: &Heap, thread: &mut Thread) -> usize {
+    assert_eq!(heap.register_thread(thread), Ok(()));
+    let base = heap
+        .lock_state()
+        .page_range
+        .as_ref()
+        .map_or(0, PageRange::base_address);
+    assert!(thread.record_tlab_allocation(base + 1, 1, PageKind::Cons));
+    base + 1
+}
+
+#[test]
+fn invalid_pending_record_is_remembered_and_blocks_large_allocation() {
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    let address = record_invalid_pending_allocation(&heap, &mut thread);
+    {
+        let mut state = heap.lock_state();
+        assert!(!heap.flush_pending_allocation_for(&mut state, address));
+        assert_eq!(
+            state.pending_page_error,
+            Some(PageError::InvalidAllocationRecord)
+        );
+    }
+    assert_eq!(
+        heap.alloc_large(&mut thread, TypeTag { widetag: 13 }, 4096),
+        Err(StorageCondition::PageOperationFailed)
+    );
+    thread.reset_allocation_log();
+    heap.unregister_thread(&thread);
+}
+
+#[test]
+fn flushing_invalid_pending_records_remembers_the_first_page_error() {
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    record_invalid_pending_allocation(&heap, &mut thread);
+    {
+        let mut state = heap.lock_state();
+        heap.flush_pending_allocations(&mut state);
+        assert_eq!(
+            state.pending_page_error,
+            Some(PageError::InvalidAllocationRecord)
+        );
+    }
+    thread.reset_allocation_log();
+    assert_eq!(
+        heap.take_pending_page_error(),
+        Some(PageError::InvalidAllocationRecord)
+    );
+    heap.unregister_thread(&thread);
+}
+
+#[test]
+fn unregistering_a_thread_remembers_invalid_pending_records() {
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    record_invalid_pending_allocation(&heap, &mut thread);
+    heap.unregister_thread(&thread);
+    assert_eq!(
+        heap.take_pending_page_error(),
+        Some(PageError::InvalidAllocationRecord)
+    );
+}

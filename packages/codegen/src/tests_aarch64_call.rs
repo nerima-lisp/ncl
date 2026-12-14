@@ -94,6 +94,53 @@ fn aarch64_call_with_five_arguments_reserves_and_roots_rest_area() {
 }
 
 #[test]
+fn aarch64_call_with_many_arguments_encodes() {
+    let mut builder = FunctionBuilder::new(
+        ncl_ir::FunctionId(36),
+        "aarch64-many-argument-call",
+        vec![
+            ncl_ir::Param {
+                name: "callee".into(),
+                ty: Ty::Word,
+            },
+            ncl_ir::Param {
+                name: "argc".into(),
+                ty: Ty::Word,
+            },
+            ncl_ir::Param {
+                name: "argument".into(),
+                ty: Ty::Word,
+            },
+        ],
+        vec![Ty::Word],
+    );
+    let mut args = vec![ncl_ir::ValueId(1)];
+    args.extend(std::iter::repeat_n(ncl_ir::ValueId(2), 50));
+    let result = builder
+        .push_op(
+            OpKind::Call {
+                function: ncl_ir::ValueId(0),
+                args,
+            },
+            &[Ty::Word],
+        )
+        .expect("call lowers")
+        .first()
+        .copied()
+        .expect("call produces a value");
+    builder
+        .terminate(Terminator::Return {
+            values: vec![result],
+        })
+        .expect("return lowers");
+    let function = builder.finish();
+    compile_function_aarch64(&function, &Aarch64FixtureAbi::default())
+        .expect("50-argument AArch64 call compiles");
+    crate::compile_function_x86_64(&function, &crate::tests_x86_64_fixture::X86_64FixtureAbi)
+        .expect("50-argument x86-64 call compiles");
+}
+
+#[test]
 fn aarch64_closure_call_acquire_loads_function_entry() {
     let mut builder = FunctionBuilder::new(
         ncl_ir::FunctionId(34),

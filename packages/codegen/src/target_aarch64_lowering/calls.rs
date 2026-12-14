@@ -3,6 +3,10 @@ use crate::{Allocation, CodegenError, RuntimeAbi, RuntimeFunction};
 use ncl_asm_aarch64::{Assembler, Inst, MemOperand, Reg, RegOrSp};
 use ncl_ir::ValueId;
 
+#[cfg(test)]
+#[path = "calls_tests.rs"]
+mod tests;
+
 #[expect(
     clippy::similar_names,
     reason = "The similarly named values represent distinct roles in the same instruction or call lowering, so their paired names prevent mixing those roles."
@@ -49,9 +53,10 @@ pub(crate) fn lower_call(
             assembler,
             Inst::Str {
                 rt: Reg(16),
-                mem: MemOperand::Unscaled {
+                mem: MemOperand::Unsigned {
                     base: RegOrSp::Reg(Reg(5)),
-                    offset: i16::try_from(
+                    scale: 8,
+                    offset: u16::try_from(
                         extra_count
                             .checked_mul(8)
                             .ok_or(CodegenError::FrameOverflow)?,
@@ -75,9 +80,10 @@ pub(crate) fn lower_call(
                 assembler,
                 Inst::Str {
                     rt: Reg(16),
-                    mem: MemOperand::Unscaled {
+                    mem: MemOperand::Unsigned {
                         base: RegOrSp::Reg(Reg(5)),
-                        offset: i16::try_from((index - 4).saturating_mul(8))
+                        scale: 8,
+                        offset: u16::try_from((index - 4).saturating_mul(8))
                             .map_err(|_| CodegenError::FrameOverflow)?,
                     },
                 },
@@ -89,9 +95,10 @@ pub(crate) fn lower_call(
             assembler,
             Inst::Ldr {
                 rt: Reg(16),
-                mem: MemOperand::Unscaled {
+                mem: MemOperand::Unsigned {
                     base: RegOrSp::Reg(Reg(5)),
-                    offset: i16::try_from(
+                    scale: 8,
+                    offset: u16::try_from(
                         extra_count
                             .checked_mul(8)
                             .ok_or(CodegenError::FrameOverflow)?,

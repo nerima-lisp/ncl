@@ -99,6 +99,15 @@ fn find_class_optional_arguments_and_missing_class() {
 }
 
 #[test]
+fn find_class_signals_for_missing_uninterned_name() {
+    let (runtime, mut ctx) = setup();
+    let find = function(&runtime, &mut ctx, "FIND-CLASS");
+    let name = ncl_object::make_string(&mut ctx, &runtime, &['X']).unwrap();
+    let symbol = ncl_object::make_symbol(&mut ctx, &runtime, name).unwrap();
+    assert!(runtime.call_builtin(&mut ctx, find, &[symbol]).is_err());
+}
+
+#[test]
 fn typep_accepts_optional_environment() {
     let (runtime, mut ctx) = setup();
     let typep = function(&runtime, &mut ctx, "TYPEP");

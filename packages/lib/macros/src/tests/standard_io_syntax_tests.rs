@@ -387,3 +387,63 @@ fn standard_io_syntax_propagates_heap_capacity_boundaries() {
     standard_io_expansion(None, 31)
         .expect("the fully pre-interned expansion must succeed on a fresh heap");
 }
+
+#[test]
+fn define_setf_expander_propagates_heap_capacity_failures() -> Result<(), ObjectError> {
+    let mut failures = 0;
+    for (preinterned, released_cells) in [
+        (0, 0),
+        (1, 0),
+        (1, 3),
+        (1, 6),
+        (2, 0),
+        (2, 3),
+        (2, 6),
+        (2, 12),
+        (3, 0),
+        (3, 3),
+        (3, 6),
+        (3, 12),
+        (3, 24),
+        (3, 48),
+        (3, 96),
+    ] {
+        let runtime = Runtime::with_config(ncl_sys::HeapConfig {
+            dynamic_space_size: 64 * 1024 * 1024,
+            ..ncl_sys::HeapConfig::default()
+        })?;
+        register(&runtime)?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        let operator = symbol(&mut ctx, &runtime, "DEFINE-SETF-EXPANDER")?;
+        let name = symbol(&mut ctx, &runtime, "CAPACITY-PLACE")?;
+        let form = list(&mut ctx, &runtime, &[operator, name, Word::NIL])?;
+        let names = ["DECLARE", "BLOCK", "FUNCTION"]
+            .into_iter()
+            .take(preinterned)
+            .map(|name| symbol(&mut ctx, &runtime, name))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut roots = vec![Word::NIL; 16_384];
+        roots[0] = form;
+        roots[1..][..names.len()].copy_from_slice(&names);
+        let result = ncl_object::with_rooted_slice(&mut ctx, &roots, |ctx, roots| {
+            standard_io_reserve_heap_cells(ctx, &runtime, roots, 1 + names.len(), released_cells)?;
+            let args = [roots[0]];
+            let callback =
+                callback_for("DEFINE-SETF-EXPANDER").ok_or(ObjectError::UndefinedFunction)?;
+            callback(
+                ctx,
+                &runtime,
+                &ncl_object::BuiltinArgs::new(&args),
+                &mut ncl_object::MultipleValues::new(),
+            )
+        });
+        match result {
+            Err(ObjectError::Storage(_)) => failures += 1,
+            Ok(_) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    assert!(failures > 0, "at least one exhausted heap must fail");
+    Ok(())
+}

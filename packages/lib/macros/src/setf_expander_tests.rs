@@ -153,6 +153,24 @@ fn defsetf_cons_property_is_not_a_function_expander() -> Result<(), ObjectError>
 }
 
 #[test]
+fn property_lookup_errors_propagate_from_both_place_paths() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    crate::register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let invalid_operator = Word::fixnum(7);
+    assert!(matches!(
+        defsetf::defined_expander_place(&mut ctx, &runtime, Word::NIL, invalid_operator),
+        Err(ObjectError::TypeError)
+    ));
+    assert!(matches!(
+        defsetf::defsetf_place(&mut ctx, &runtime, invalid_operator, &[]),
+        Err(ObjectError::TypeError)
+    ));
+    Ok(())
+}
+
+#[test]
 fn defined_expander_rejects_non_list_components() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     crate::register(&runtime)?;

@@ -308,12 +308,20 @@ fn define_setf_expander_rejects_malformed_definitions() -> Result<(), ObjectErro
     let operator = symbol(&mut ctx, &runtime, "DEFINE-SETF-EXPANDER")?;
     let other = symbol(&mut ctx, &runtime, "OTHER")?;
     let name = symbol(&mut ctx, &runtime, "PLACE")?;
+    let dotted = ncl_object::make_cons(&mut ctx, &runtime, operator, Word::fixnum(1))?;
+    assert!(matches!(
+        call(&runtime, &mut ctx, "DEFINE-SETF-EXPANDER", dotted),
+        Err(ObjectError::TypeError)
+    ));
+    let whole = symbol(&mut ctx, &runtime, "&WHOLE")?;
+    let invalid_lambda = list(&mut ctx, &runtime, &[whole])?;
     for words in [
         vec![],
         vec![other, name, Word::NIL],
         vec![operator],
         vec![operator, name],
         vec![operator, Word::fixnum(2), Word::NIL],
+        vec![operator, name, invalid_lambda],
     ] {
         let form = list(&mut ctx, &runtime, &words)?;
         let result = call(&runtime, &mut ctx, "DEFINE-SETF-EXPANDER", form);

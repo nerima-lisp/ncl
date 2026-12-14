@@ -22,6 +22,19 @@ fn expansion_list<'scope>(
         .collect())
 }
 
+fn definition_property<'scope>(
+    scope: &mut Scope<'scope>,
+    runtime: &Runtime,
+    operator: Handle<'scope>,
+) -> Result<Word, ObjectError> {
+    let property = scope.intern(runtime, "NCL", "DEFINITION")?;
+    crate::definition_support::get_property(
+        scope.context(),
+        scope.get(operator).as_word(),
+        scope.get(property).as_word(),
+    )
+}
+
 pub(super) fn defined_expander_place(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -31,12 +44,7 @@ pub(super) fn defined_expander_place(
     let mut scope = Scope::new(ctx);
     let place = scope.root(Local::<Word>::from_word(place));
     let operator = scope.root(Local::<Word>::from_word(operator));
-    let property = scope.intern(runtime, "NCL", "DEFINITION")?;
-    let function = crate::definition_support::get_property(
-        scope.context(),
-        scope.get(operator).as_word(),
-        scope.get(property).as_word(),
-    )?;
+    let function = definition_property(&mut scope, runtime, operator)?;
     if function == Word::NIL || function.is_cons() {
         return Ok(None);
     }
@@ -80,12 +88,7 @@ pub(super) fn defsetf_place(
             .map(Local::<Word>::from_word)
             .collect::<Vec<_>>(),
     );
-    let property = scope.intern(runtime, "NCL", "DEFINITION")?;
-    let property_value = crate::definition_support::get_property(
-        scope.context(),
-        scope.get(operator).as_word(),
-        scope.get(property).as_word(),
-    )?;
+    let property_value = definition_property(&mut scope, runtime, operator)?;
     if property_value == Word::NIL {
         return Ok(None);
     }

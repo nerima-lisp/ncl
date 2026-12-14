@@ -25,3 +25,124 @@ fn loop_on_applies_the_by_function_to_each_tail() {
         .unwrap_or_else(|error| panic!("LOOP ON BY: {error}"));
     assert_eq!(runtime.format_result(result), "(1 3)");
 }
+
+#[test]
+fn loop_parallel_sequence_and_counter() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime
+        .eval("(let ((x '(a b c))) (loop for e in x and i from 0 count (not (eq e (nth i x)))))")
+        .unwrap_or_else(|error| panic!("parallel LOOP: {error}"));
+    assert_eq!(runtime.format_result(result), "0");
+}
+
+#[test]
+fn loop_hash_driver_honors_while() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime
+        .eval("(let ((h (make-hash-table))) (setf (gethash 'a h) 1) (loop for k being the hash-keys of h while nil collect k))")
+        .unwrap_or_else(|error| panic!("hash iteration: {error}"));
+    assert_eq!(runtime.format_result(result), "NIL");
+}
+
+#[test]
+fn loop_parallel_iterations_preserve_values_and_stop() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (form, expected) in [
+        (
+            "(loop for x of-type fixnum in '(1 2) and y of-type fixnum from 0 below 2 collect (list x y))",
+            "((1 0) (2 1))",
+        ),
+        (
+            "(loop for x of-type fixnum across #(3 4) and y of-type fixnum = 8 repeat 2 collect (list x y))",
+            "((3 8) (4 8))",
+        ),
+        (
+            "(loop for x in nil and y in '(1) finally (return y))",
+            "NIL",
+        ),
+        (
+            "(loop for z in '(1 2) for x = 0 then z and y from 0 repeat 2 collect (list z x))",
+            "((1 0) (2 2))",
+        ),
+        (
+            "(let ((n 0)) (loop for a from 0 and b from 0 for c from 0 below 1 for x from 0 below (incf n) and y from 0 collect x) n)",
+            "1",
+        ),
+        (
+            "(loop for x in '(1 2) and y from 0 for z = nil then x repeat 2 collect (list x z))",
+            "((1 NIL) (2 2))",
+        ),
+        (
+            "(loop for x across #(1 2) and y from 0 for z = nil then x repeat 2 collect (list x z))",
+            "((1 NIL) (2 2))",
+        ),
+        (
+            "(loop for x on '(1 2) and y from 0 for z = nil then (car x) repeat 2 collect (list (car x) z))",
+            "((1 NIL) (2 2))",
+        ),
+        (
+            "(loop for x in '(1) and y from 0 for z = 0 then (error \"unexpected step\") collect x)",
+            "(1)",
+        ),
+        (
+            "(let ((n 0)) (loop repeat 1 for x from 0 below (incf n) and y from 0 collect x) n)",
+            "1",
+        ),
+        (
+            "(loop for x in '(1 2) and y from 0 while x collect x)",
+            "(1 2)",
+        ),
+        (
+            "(loop for x in '(1 2) and y from 0 until (= x 2) collect x)",
+            "(1)",
+        ),
+        (
+            "(loop for x = 1 then y and y = 2 then x repeat 3 collect (list x y))",
+            "((1 2) (2 1) (1 2))",
+        ),
+        (
+            "(let ((x 8) (y 9)) (loop for x = y and y = x repeat 1 collect (list x y)))",
+            "((9 8))",
+        ),
+        (
+            "(let ((a 100)) (loop for a = 5 for x = a and y = a repeat 1 collect (list x y)))",
+            "((5 5))",
+        ),
+        (
+            "(loop as a in '(4 5 6) and b from 0 below 2 collect (list a b))",
+            "((4 0) (5 1))",
+        ),
+        (
+            "(loop for a across #(1 2 3) and b on '(4 5) collect (list a (car b)))",
+            "((1 4) (2 5))",
+        ),
+        (
+            "(loop with x = 1 and y = 2 repeat 1 collect (list x y))",
+            "((1 2))",
+        ),
+        (
+            "(loop for x = 1 then 2 for y = 0 then x repeat 2 collect y)",
+            "(0 2)",
+        ),
+    ] {
+        let result = runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+        assert_eq!(runtime.format_result(result), expected, "{form}");
+    }
+}
+
+#[test]
+fn loop_parallel_rejects_incomplete_clauses_and_hash_iteration() {
+    for form in [
+        "(loop and x from 0 collect x)",
+        "(loop for x and y from 0 collect y)",
+        "(loop for x from 0 and)",
+        "(loop for x from 0 and for)",
+        "(loop for x from 0 and y being the hash-keys of (make-hash-table) collect x)",
+        "(loop for x being the hash-keys of (make-hash-table) and y from 0 collect y)",
+    ] {
+        let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+        assert!(runtime.eval(form).is_err(), "{form}");
+    }
+}

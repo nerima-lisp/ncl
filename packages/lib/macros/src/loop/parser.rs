@@ -202,79 +202,111 @@ pub fn parse_loop(ctx: &mut ThreadContext, runtime: &Runtime, input: &[Word]) ->
                 cursor += 1;
             }
         } else if keyword == "FOR" || keyword == "AS" {
-            let variable = input.get(cursor).copied().ok_or(ObjectError::TypeError)?;
-            let next = input
-                .get(cursor + 1)
-                .copied()
-                .ok_or(ObjectError::TypeError)?;
-            let mut clause_cursor = cursor + 1;
-            let parsed_type_spec = parse_optional_type_spec(ctx, input, &mut clause_cursor)?;
-            let (type_spec, clause_word, clause_index) = if is_for_clause(ctx, next) {
-                (None, next, cursor + 1)
-            } else if let Some(clause_word) = input
-                .get(clause_cursor)
-                .copied()
-                .filter(|word| is_for_clause(ctx, *word))
-            {
-                (parsed_type_spec, clause_word, clause_cursor)
-            } else {
-                (None, next, cursor + 1)
-            };
-            match word_name(ctx, clause_word)?.as_str() {
-                "IN" => {
-                    cursor = clause_index + 1;
-                    clauses.push(iteration::parse_sequence_for(
-                        ctx,
-                        input,
-                        &mut cursor,
-                        variable,
-                        type_spec,
-                        false,
-                    )?);
+            let group_start = clauses.len();
+            loop {
+                let variable = input.get(cursor).copied().ok_or(ObjectError::TypeError)?;
+                let next = input
+                    .get(cursor + 1)
+                    .copied()
+                    .ok_or(ObjectError::TypeError)?;
+                let mut clause_cursor = cursor + 1;
+                let parsed_type_spec = parse_optional_type_spec(ctx, input, &mut clause_cursor)?;
+                let (type_spec, clause_word, clause_index) = if is_for_clause(ctx, next) {
+                    (None, next, cursor + 1)
+                } else if let Some(clause_word) = input
+                    .get(clause_cursor)
+                    .copied()
+                    .filter(|word| is_for_clause(ctx, *word))
+                {
+                    (parsed_type_spec, clause_word, clause_cursor)
+                } else {
+                    (None, next, cursor + 1)
+                };
+                match word_name(ctx, clause_word)?.as_str() {
+                    "IN" => {
+                        cursor = clause_index + 1;
+                        clauses.push(iteration::parse_sequence_for(
+                            ctx,
+                            input,
+                            &mut cursor,
+                            variable,
+                            type_spec,
+                            false,
+                        )?);
+                    }
+                    "ON" => {
+                        cursor = clause_index + 1;
+                        clauses.push(iteration::parse_sequence_for(
+                            ctx,
+                            input,
+                            &mut cursor,
+                            variable,
+                            type_spec,
+                            true,
+                        )?);
+                    }
+                    "ACROSS" => {
+                        cursor = clause_index + 1;
+                        clauses.push(LoopClause::Across {
+                            variable,
+                            type_spec,
+                            vector: required(input, &mut cursor)?,
+                        });
+                        symbol_name(ctx, variable)?;
+                    }
+                    "BEING" => {
+                        cursor = clause_index + 1;
+                        clauses.push(iteration::parse_being_for(
+                            ctx,
+                            runtime,
+                            input,
+                            &mut cursor,
+                            variable,
+                            type_spec,
+                        )?);
+                    }
+                    "=" | "FROM" | "UPFROM" | "DOWNFROM" | "BY" | "THEN" | "TO" | "UPTO"
+                    | "BELOW" | "DOWNTO" | "ABOVE" => {
+                        cursor = clause_index;
+                        clauses.push(iteration::parse_for(
+                            ctx,
+                            input,
+                            &mut cursor,
+                            variable,
+                            type_spec,
+                        )?);
+                    }
+                    other => return Err(unsupported_clause(ctx, runtime, &format!("FOR {other}"))),
                 }
-                "ON" => {
-                    cursor = clause_index + 1;
-                    clauses.push(iteration::parse_sequence_for(
-                        ctx,
-                        input,
-                        &mut cursor,
-                        variable,
-                        type_spec,
-                        true,
-                    )?);
+                if !input
+                    .get(cursor)
+                    .is_some_and(|word| word_name(ctx, *word).is_ok_and(|name| name == "AND"))
+                {
+                    break;
                 }
-                "ACROSS" => {
-                    cursor = clause_index + 1;
-                    clauses.push(LoopClause::Across {
-                        variable,
-                        type_spec,
-                        vector: required(input, &mut cursor)?,
-                    });
-                    symbol_name(ctx, variable)?;
+                cursor += 1;
+                if input.get(cursor).is_some_and(|word| {
+                    word_name(ctx, *word).is_ok_and(|name| name == "FOR" || name == "AS")
+                }) {
+                    cursor += 1;
                 }
-                "BEING" => {
-                    cursor = clause_index + 1;
-                    clauses.push(iteration::parse_being_for(
+                if clauses.len() == group_start + 1 {
+                    clauses.insert(group_start, LoopClause::ParallelStart);
+                }
+            }
+            if matches!(clauses.get(group_start), Some(LoopClause::ParallelStart)) {
+                if clauses
+                    .iter()
+                    .skip(group_start + 1)
+                    .any(|clause| matches!(clause, LoopClause::Hash(_) | LoopClause::Package(_)))
+                {
+                    return Err(unsupported_clause(
                         ctx,
                         runtime,
-                        input,
-                        &mut cursor,
-                        variable,
-                        type_spec,
-                    )?);
+                        "AND with hash or package iteration",
+                    ));
                 }
-                "=" | "FROM" | "UPFROM" | "DOWNFROM" | "BY" | "THEN" | "TO" | "UPTO" | "BELOW"
-                | "DOWNTO" | "ABOVE" => {
-                    cursor = clause_index;
-                    clauses.push(iteration::parse_for(
-                        ctx,
-                        input,
-                        &mut cursor,
-                        variable,
-                        type_spec,
-                    )?);
-                }
-                other => return Err(unsupported_clause(ctx, runtime, &format!("FOR {other}"))),
+                clauses.push(LoopClause::ParallelEnd);
             }
         } else if keyword == "REPEAT" {
             clauses.push(LoopClause::Repeat(required(input, &mut cursor)?));

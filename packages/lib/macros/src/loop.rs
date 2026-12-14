@@ -90,6 +90,8 @@ pub enum ConditionalKind {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoopClause {
+    ParallelStart,
+    ParallelEnd,
     With {
         variable: Word,
         type_spec: Option<Word>,
@@ -153,6 +155,7 @@ mod callback;
 mod clause;
 mod conditional;
 mod expansion;
+mod finish;
 mod hash;
 mod held;
 mod holding;

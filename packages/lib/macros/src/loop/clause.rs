@@ -5,6 +5,8 @@ use super::{
 
 #[derive(Clone, Debug)]
 pub(super) enum HeldLoopClause {
+    ParallelStart,
+    ParallelEnd,
     With {
         variable: usize,
         type_spec: Option<usize>,

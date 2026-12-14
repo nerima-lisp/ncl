@@ -1,15 +1,10 @@
 use super::clause::HeldLoopClause;
 use super::conditional::{bind_for_variable, expand_selectable_clause, find_it_word};
-use super::hash::wrap_hash_iteration;
-use super::held::{
-    expand_body, form, held_form, held_fresh_symbol, held_get, held_list, held_symbol,
-};
+use super::finish::{Finish, expand_simple_loop, finish};
+use super::held::{held_form, held_fresh_symbol, held_list, held_symbol};
 use super::holding::hold_clauses;
 use super::typed::{type_declaration, typed_numeric_placeholder, typed_placeholder};
-use super::{
-    AccumulatorKind, LimitDirection, LoopAst, ObjectError, Result, Runtime, StepDirection,
-    ThreadContext, Word,
-};
+use super::{LoopAst, ObjectError, Result, Runtime, ThreadContext, Word};
 
 /// Expand a parsed LOOP AST into portable CL primitive forms.
 #[expect(
@@ -44,7 +39,14 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
     let start = held_fresh_symbol(ctx, runtime, &mut held)?;
     let mut bindings = Vec::new();
     let mut updates = Vec::new();
+    let mut update_forms = Vec::new();
+    let mut parallel = false;
+    let ordered_tests = clauses
+        .iter()
+        .any(|clause| matches!(clause, HeldLoopClause::ParallelStart));
+    let mut parallel_prelude = Vec::new();
     let mut initial_settings = Vec::new();
+    let mut scope_boundaries = Vec::new();
     let mut tests = Vec::new();
     let mut body = Vec::new();
     let mut type_declarations = Vec::new();
@@ -52,6 +54,7 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
     let mut finally: Vec<usize> = Vec::new();
     let nil = held.len();
     held.push(Word::NIL);
+    let mut parallel_first = nil;
     let mut result = nil;
     let mut result_kind = None;
     let mut initialized_accumulators = Vec::new();
@@ -59,7 +62,48 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
     let mut has_iteration_driver = false;
 
     for clause in &clauses {
+        let test_start = tests.len();
+        let body_start = body.len();
         match *clause {
+            HeldLoopClause::ParallelStart => {
+                scope_boundaries.push((
+                    bindings.len(),
+                    initial_settings.len(),
+                    type_declarations.len(),
+                ));
+                if !updates.is_empty() {
+                    update_forms.push(held_form(ctx, runtime, &mut held, "SETQ", &updates)?);
+                    updates.clear();
+                }
+                parallel = true;
+                let first = held_fresh_symbol(ctx, runtime, &mut held)?;
+                let truth = held_symbol(ctx, runtime, &mut held, "T")?;
+                bindings.push(held_list(ctx, runtime, &mut held, &[first, truth])?);
+                parallel_first = first;
+            }
+            HeldLoopClause::ParallelEnd => {
+                if !updates.is_empty() {
+                    update_forms.push(held_form(ctx, runtime, &mut held, "PSETQ", &updates)?);
+                    updates.clear();
+                }
+                let (initial, subsequent) = super::finish::parallel_prelude(
+                    ctx,
+                    runtime,
+                    &mut held,
+                    parallel_first,
+                    nil,
+                    &parallel_prelude,
+                )?;
+                body.push(initial);
+                update_forms.push(subsequent);
+                parallel_prelude.clear();
+                parallel = false;
+                scope_boundaries.push((
+                    bindings.len(),
+                    initial_settings.len(),
+                    type_declarations.len(),
+                ));
+            }
             HeldLoopClause::With {
                 variable,
                 type_spec,
@@ -103,46 +147,15 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                         ctx, runtime, &mut held, type_spec, variable,
                     )?);
                 }
-                let step = if spec_step.is_some() {
-                    spec_step.ok_or(ObjectError::TypeError)?
-                } else {
-                    let step = held.len();
-                    held.push(Word::fixnum(
-                        if matches!(direction, Some(StepDirection::DownFrom)) {
-                            -1
-                        } else {
-                            1
-                        },
-                    ));
-                    step
-                };
-                let down = matches!(direction, Some(StepDirection::DownFrom))
-                    || matches!(
-                        limit.map(|(kind, _)| kind),
-                        Some(LimitDirection::DownTo | LimitDirection::Above)
-                    );
-                let operator = if down { "-" } else { "+" };
-                let update = held_form(ctx, runtime, &mut held, operator, &[variable, step])?;
+                let (update, test) = super::finish::arithmetic_step(
+                    ctx,
+                    runtime,
+                    &mut held,
+                    (variable, spec_step, direction, limit),
+                )?;
                 updates.extend([variable, update]);
-                if let Some((limit_direction, limit)) = limit {
-                    let operator = if down {
-                        if matches!(limit_direction, LimitDirection::Above) {
-                            "<="
-                        } else {
-                            "<"
-                        }
-                    } else if matches!(limit_direction, LimitDirection::Below) {
-                        ">="
-                    } else {
-                        ">"
-                    };
-                    tests.push(held_form(
-                        ctx,
-                        runtime,
-                        &mut held,
-                        operator,
-                        &[variable, limit],
-                    )?);
+                if let Some(test) = test {
+                    tests.push(test);
                 }
             }
             HeldLoopClause::Hash {
@@ -231,6 +244,14 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                 then,
             } => {
                 has_iteration_driver = true;
+                let next = then.unwrap_or(init);
+                let init = if parallel {
+                    let temporary = held_fresh_symbol(ctx, runtime, &mut held)?;
+                    bindings.push(held_list(ctx, runtime, &mut held, &[temporary, init])?);
+                    temporary
+                } else {
+                    init
+                };
                 let initial_value = if let Some(type_spec) = type_spec {
                     typed_placeholder(ctx, runtime, &mut held, type_spec)?
                 } else {
@@ -254,7 +275,7 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                     "SETQ",
                     &[variable, init],
                 )?);
-                updates.extend([variable, then.unwrap_or(init)]);
+                updates.extend([variable, next]);
             }
             HeldLoopClause::In {
                 variable,
@@ -410,79 +431,65 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                 )?;
             }
         }
+        if ordered_tests && !matches!(clause, HeldLoopClause::ParallelStart) {
+            let prelude = super::finish::ordered_prelude(
+                ctx,
+                runtime,
+                &mut held,
+                &mut tests,
+                &mut body,
+                (test_start, body_start, end),
+            )?;
+            if parallel {
+                parallel_prelude.extend(prelude);
+            } else if matches!(
+                clause,
+                HeldLoopClause::For { .. }
+                    | HeldLoopClause::EqualsThen { .. }
+                    | HeldLoopClause::In { .. }
+                    | HeldLoopClause::Across { .. }
+                    | HeldLoopClause::Package { .. }
+                    | HeldLoopClause::Repeat(_)
+            ) {
+                let first = held_fresh_symbol(ctx, runtime, &mut held)?;
+                let truth = held_symbol(ctx, runtime, &mut held, "T")?;
+                bindings.push(held_list(ctx, runtime, &mut held, &[first, truth])?);
+                if !updates.is_empty() {
+                    update_forms.push(held_form(ctx, runtime, &mut held, "SETQ", &updates)?);
+                    updates.clear();
+                }
+                let (initial, subsequent) =
+                    super::finish::parallel_prelude(ctx, runtime, &mut held, first, nil, &prelude)?;
+                body.push(initial);
+                update_forms.push(subsequent);
+            } else {
+                body.extend(prelude);
+            }
+        }
     }
-    let body = expand_body(ctx, runtime, &mut held, &body, end)?;
-    let loop_body = if hash_iteration.is_some() && !has_iteration_driver {
-        let mut tagbody = vec![start];
-        if !tests.is_empty() {
-            let test = held_form(ctx, runtime, &mut held, "OR", &tests)?;
-            let go_end = held_form(ctx, runtime, &mut held, "GO", &[end])?;
-            tagbody.push(held_form(ctx, runtime, &mut held, "WHEN", &[test, go_end])?);
-        }
-        tagbody.extend(body);
-        tagbody.push(end);
-        held_form(ctx, runtime, &mut held, "TAGBODY", &tagbody)?
-    } else {
-        let stop = if tests.is_empty() {
-            let index = held.len();
-            held.push(Word::NIL);
-            index
-        } else {
-            let test = held_form(ctx, runtime, &mut held, "OR", &tests)?;
-            let go_end = held_form(ctx, runtime, &mut held, "GO", &[end])?;
-            held_form(ctx, runtime, &mut held, "WHEN", &[test, go_end])?
-        };
-        let mut tagbody = vec![start, stop];
-        tagbody.extend(body);
-        if !updates.is_empty() {
-            tagbody.push(held_form(ctx, runtime, &mut held, "SETQ", &updates)?);
-        }
-        tagbody.push(held_form(ctx, runtime, &mut held, "GO", &[start])?);
-        tagbody.push(end);
-        held_form(ctx, runtime, &mut held, "TAGBODY", &tagbody)?
-    };
-    let loop_body = if let Some(iteration) = hash_iteration {
-        wrap_hash_iteration(ctx, runtime, &mut held, iteration, loop_body)?
-    } else {
-        loop_body
-    };
-    let value = if matches!(result_kind, Some(AccumulatorKind::Collect)) {
-        held_form(ctx, runtime, &mut held, "NREVERSE", &[result])?
-    } else {
-        result
-    };
-    let mut block_body = initial_settings;
-    block_body.extend(initially);
-    block_body.push(loop_body);
-    block_body.extend(finally);
-    block_body.push(value);
-    let block_progn = held_form(ctx, runtime, &mut held, "PROGN", &block_body)?;
-    let block = held_form(
+    finish(
         ctx,
         runtime,
-        &mut held,
-        "BLOCK",
-        &[name.unwrap_or(nil), block_progn],
-    )?;
-    let binding_list = held_list(ctx, runtime, &mut held, &bindings)?;
-    let mut let_body = vec![binding_list];
-    let_body.extend(type_declarations);
-    let_body.push(block);
-    let expansion = held_form(ctx, runtime, &mut held, "LET", &let_body)?;
-    held_get(&held, expansion)
-}
-
-fn expand_simple_loop(ctx: &mut ThreadContext, runtime: &Runtime, body: &[Word]) -> Result {
-    ncl_object::with_roots(ctx, body, |ctx, rooted_body| {
-        let mut start = super::fresh_symbol(ctx, runtime)?;
-        ncl_object::with_root(ctx, &mut start, |ctx, start| {
-            let go = form(ctx, runtime, "GO", &[*start])?;
-            let mut tagbody = Vec::with_capacity(rooted_body.len() + 2);
-            tagbody.push(*start);
-            tagbody.extend(rooted_body.iter().map(|word| **word));
-            tagbody.push(go);
-            let tagbody = form(ctx, runtime, "TAGBODY", &tagbody)?;
-            form(ctx, runtime, "BLOCK", &[Word::NIL, tagbody])
-        })
-    })
+        held,
+        Finish {
+            name,
+            scope_boundaries,
+            bindings,
+            updates,
+            update_forms,
+            initial_settings,
+            tests,
+            body,
+            type_declarations,
+            initially,
+            finally,
+            nil,
+            result,
+            result_kind,
+            hash_iteration,
+            has_iteration_driver,
+            start,
+            end,
+        },
+    )
 }

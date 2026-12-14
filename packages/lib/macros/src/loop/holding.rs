@@ -24,6 +24,8 @@ fn hold_clause(
     clause: &LoopClause,
 ) -> Result<HeldLoopClause> {
     Ok(match *clause {
+        LoopClause::ParallelStart => HeldLoopClause::ParallelStart,
+        LoopClause::ParallelEnd => HeldLoopClause::ParallelEnd,
         LoopClause::With {
             variable,
             type_spec,

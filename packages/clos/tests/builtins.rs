@@ -58,6 +58,67 @@ fn registration_replaces_type_class_placeholders_with_class_objects() {
 }
 
 #[test]
+fn find_class_optional_arguments_and_missing_class() {
+    let (runtime, mut ctx) = setup();
+    let find = function(&runtime, &mut ctx, "FIND-CLASS");
+    let symbol = intern(&runtime, &mut ctx, "COMMON-LISP", "SYMBOL");
+    let missing = intern(&runtime, &mut ctx, "COMMON-LISP", "NO-SUCH-CLASS-FOR-TEST");
+    let expected = runtime.class(&mut ctx, "SYMBOL").unwrap();
+    for args in [
+        &[symbol][..],
+        &[symbol, Word::NIL],
+        &[symbol, Word::NIL, Word::NIL],
+    ] {
+        assert_eq!(runtime.call_builtin(&mut ctx, find, args), Ok(expected));
+    }
+    assert_eq!(
+        runtime.call_builtin(&mut ctx, find, &[missing, Word::NIL]),
+        Ok(Word::NIL)
+    );
+    assert_eq!(
+        runtime.call_builtin(&mut ctx, find, &[missing, Word::NIL, Word::NIL]),
+        Ok(Word::NIL)
+    );
+    assert!(runtime.call_builtin(&mut ctx, find, &[missing]).is_err());
+    assert!(
+        runtime
+            .call_builtin(&mut ctx, find, &[missing, Word::TRUE])
+            .is_err()
+    );
+    assert!(
+        runtime
+            .call_builtin(&mut ctx, find, &[Word::fixnum(7), Word::NIL])
+            .is_err()
+    );
+    assert!(runtime.call_builtin(&mut ctx, find, &[]).is_err());
+    assert!(
+        runtime
+            .call_builtin(&mut ctx, find, &[symbol, Word::NIL, Word::NIL, Word::NIL])
+            .is_err()
+    );
+}
+
+#[test]
+fn typep_accepts_optional_environment() {
+    let (runtime, mut ctx) = setup();
+    let typep = function(&runtime, &mut ctx, "TYPEP");
+    let integer = intern(&runtime, &mut ctx, "COMMON-LISP", "INTEGER");
+    assert_eq!(
+        runtime.call_builtin(&mut ctx, typep, &[Word::fixnum(7), integer, Word::NIL]),
+        Ok(Word::TRUE)
+    );
+    assert!(
+        runtime
+            .call_builtin(
+                &mut ctx,
+                typep,
+                &[Word::fixnum(7), integer, Word::NIL, Word::NIL]
+            )
+            .is_err()
+    );
+}
+
+#[test]
 fn class_of_and_class_name_are_bound_builtins() {
     let (runtime, mut ctx) = setup();
     let class_of = function(&runtime, &mut ctx, "CLASS-OF");

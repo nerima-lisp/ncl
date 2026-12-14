@@ -28,7 +28,7 @@ fn direct_registration(
     }
 }
 
-const DIRECT_BUILTINS: [DirectBuiltin; 24] = [
+const DIRECT_BUILTINS: [DirectBuiltin; 22] = [
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("CLASS-NAME"),
@@ -40,12 +40,6 @@ const DIRECT_BUILTINS: [DirectBuiltin; 24] = [
         name: BuiltinName::new("CLASS-OF"),
         arity: BuiltinArity::One,
         callback: class_of_builtin,
-    },
-    DirectBuiltin {
-        package: BuiltinPackage::CommonLisp,
-        name: BuiltinName::new("FIND-CLASS"),
-        arity: BuiltinArity::One,
-        callback: find_class_builtin,
     },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
@@ -76,12 +70,6 @@ const DIRECT_BUILTINS: [DirectBuiltin; 24] = [
         name: BuiltinName::new("SLOT-VALUE-SET"),
         arity: BuiltinArity::Three,
         callback: slot_set_builtin,
-    },
-    DirectBuiltin {
-        package: BuiltinPackage::CommonLisp,
-        name: BuiltinName::new("TYPEP"),
-        arity: BuiltinArity::Two,
-        callback: typep_builtin,
     },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
@@ -175,6 +163,13 @@ const DIRECT_BUILTINS: [DirectBuiltin; 24] = [
     },
 ];
 
+const ENVIRONMENT: ncl_object::Parameter = ncl_object::Parameter {
+    name: BuiltinName::new("ENVIRONMENT"),
+    ty: ncl_object::ParameterType::Any,
+};
+const FIND_CLASS_OPTIONAL: &[ncl_object::Parameter] = &[ERRORP_ARGUMENT, ENVIRONMENT];
+const TYPEP_OPTIONAL: &[ncl_object::Parameter] = &[ENVIRONMENT];
+
 fn builtin_manifest() -> Vec<Registration> {
     let mut registrations = DIRECT_BUILTINS
         .iter()
@@ -211,6 +206,22 @@ fn builtin_manifest() -> Vec<Registration> {
     registrations.extend(lib_method_combination_eval::registrations());
     registrations.extend(generic_method_registrations());
     registrations.extend(macro_registrations());
+    for (name, required, optional, callback) in [
+        ("FIND-CLASS", ARGS_1, FIND_CLASS_OPTIONAL, find_class_builtin as ncl_object::RustBuiltin),
+        ("TYPEP", ARGS_2, TYPEP_OPTIONAL, typep_builtin as ncl_object::RustBuiltin),
+    ] {
+        registrations.push(Registration {
+            identifier: BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
+            implementation: BuiltinImplementation::adapted(
+                Builtin {
+                    lambda_list: LambdaList::with_optional(required, optional),
+                    convention: ncl_object::BuiltinConvention::Adapted,
+                },
+                callback,
+                |args| Ok(args.as_slice().to_vec()),
+            ),
+        });
+    }
     registrations.push(Registration {
         identifier: BuiltinIdentifier::new(
             BuiltinPackage::CommonLisp,

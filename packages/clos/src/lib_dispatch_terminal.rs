@@ -43,16 +43,23 @@ fn class_designator(
     runtime: &Runtime,
     value: Word,
 ) -> Result<Word, ObjectError> {
+    lookup_class_designator(ctx, runtime, value)?.ok_or(ObjectError::TypeError)
+}
+
+fn lookup_class_designator(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    value: Word,
+) -> Result<Option<Word>, ObjectError> {
     if value == Word::TRUE || value == Word::NIL {
         let name = if value == Word::TRUE { "T" } else { "NULL" };
-        return runtime
+        return Ok(runtime
             .class(ctx, name)
-            .filter(|class| !is_class_placeholder(*class))
-            .ok_or(ObjectError::TypeError);
+            .filter(|class| !is_class_placeholder(*class)));
     }
     if matches!(classify_object(ctx, value), ObjectRef::SimpleVector(_)) {
         return if is_class_metaobject(ctx, runtime, value)? {
-            Ok(value)
+            Ok(Some(value))
         } else {
             Err(ObjectError::TypeError)
         };
@@ -63,13 +70,12 @@ fn class_designator(
         let package = Package::from_word(ncl_object::symbol_package(ctx, value)?).name(ctx)?;
         let package_name = string_word_to_string(ctx, package)?;
         let package_qualified_name = format!("{package_name}::{name}");
-        return qualified_name
+        return Ok(qualified_name
             .as_deref()
             .and_then(|qualified| runtime.class(ctx, qualified))
             .or_else(|| runtime.class(ctx, &package_qualified_name))
             .or_else(|| runtime.class(ctx, &name))
-            .filter(|class| !is_class_placeholder(*class)) // check-added-lines: allow(unbound) sentinel check
-            .ok_or(ObjectError::TypeError);
+            .filter(|class| !is_class_placeholder(*class))); // check-added-lines: allow(unbound) sentinel check
     }
     Err(ObjectError::TypeError)
 }
@@ -102,7 +108,11 @@ fn find_class_builtin(
         });
         return Err(ObjectError::TypeError);
     }
-    class_designator(ctx, runtime, name)
+    match lookup_class_designator(ctx, runtime, name)? {
+        Some(class) => Ok(class),
+        None if args.get(1).unwrap_or(Word::TRUE) == Word::NIL => Ok(Word::NIL),
+        None => Err(ObjectError::TypeError),
+    }
 }
 
 #[cfg(test)]

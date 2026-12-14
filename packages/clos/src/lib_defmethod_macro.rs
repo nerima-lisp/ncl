@@ -246,8 +246,12 @@ fn initialization_base<'ctx>(
     let name_word = scope.get(name).as_word();
     let initialize_instance = scope.intern(runtime, COMMON_LISP, "INITIALIZE-INSTANCE")?;
     let shared_initialize = scope.intern(runtime, COMMON_LISP, "SHARED-INITIALIZE")?;
+    let make_instance = scope.intern(runtime, COMMON_LISP, "MAKE-INSTANCE")?;
+    let reinitialize_instance = scope.intern(runtime, COMMON_LISP, "REINITIALIZE-INSTANCE")?;
     if name_word != scope.get(initialize_instance).as_word()
         && name_word != scope.get(shared_initialize).as_word()
+        && name_word != scope.get(make_instance).as_word()
+        && name_word != scope.get(reinitialize_instance).as_word()
     {
         return Ok(None);
     }

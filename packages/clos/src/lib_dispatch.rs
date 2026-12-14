@@ -11,8 +11,14 @@ fn clos_ensure_initialization_base_builtin(
     let name_word = scope.get(name).as_word();
     let initialize_name = scope.intern(runtime, COMMON_LISP, "INITIALIZE-INSTANCE")?;
     let shared_name = scope.intern(runtime, COMMON_LISP, "SHARED-INITIALIZE")?;
+    let make_name = scope.intern(runtime, COMMON_LISP, "MAKE-INSTANCE")?;
+    let reinitialize_name = scope.intern(runtime, COMMON_LISP, "REINITIALIZE-INSTANCE")?;
     let is_shared_initialize = name_word == scope.get(shared_name).as_word();
-    if name_word != scope.get(initialize_name).as_word() && !is_shared_initialize {
+    if name_word != scope.get(initialize_name).as_word()
+        && !is_shared_initialize
+        && name_word != scope.get(make_name).as_word()
+        && name_word != scope.get(reinitialize_name).as_word()
+    {
         return Ok(name_word);
     }
     if has_method_registry(&mut scope, runtime, name)? {

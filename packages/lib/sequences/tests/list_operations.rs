@@ -26,6 +26,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "NCONC",
         "NREVERSE",
         "REMOVE",
+        "REST",
         "SEARCH",
         "SUBSEQ",
         "SUBLIS",
@@ -2050,6 +2051,29 @@ fn endp_accepts_nil_and_cons_and_rejects_an_atom() {
     );
     assert_eq!(
         call_result(&runtime, &mut ctx, &functions, "ENDP", &[Word::fixnum(1)]),
+        Err(ObjectError::TypeError)
+    );
+}
+
+#[test]
+fn rest_returns_the_tail_of_a_list_and_rejects_an_atom() {
+    let (runtime, mut ctx, functions) = setup();
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "REST", &[Word::NIL]),
+        Word::NIL
+    );
+
+    let tail = Word::fixnum(2);
+    let cons = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(1), tail],
+    );
+    assert_eq!(call(&runtime, &mut ctx, &functions, "REST", &[cons]), tail);
+    assert_eq!(
+        call_result(&runtime, &mut ctx, &functions, "REST", &[Word::fixnum(1)]),
         Err(ObjectError::TypeError)
     );
 }

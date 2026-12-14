@@ -16,6 +16,7 @@ mod function_call;
 mod functions;
 mod iteration;
 mod r#loop;
+mod macroexpand;
 mod owned_macros;
 mod packaging;
 mod place;
@@ -395,6 +396,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     )?;
     functions::register(runtime, &mut ctx)?;
     function_call::register(&mut ctx, runtime)?;
+    macroexpand::register(&mut ctx, runtime)?;
     let variable = Package::from_word(runtime.ensure_package(&mut ctx, CL)?)
         .intern(&mut ctx, runtime, "*MACROEXPAND-HOOK*")?
         .0;

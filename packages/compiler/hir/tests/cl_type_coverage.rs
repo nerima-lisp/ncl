@@ -29,7 +29,7 @@ fn empty_and_singleton_types_reuse_their_canonical_identities() -> Result<(), Bo
     let any = arena.any();
 
     // HIR represents the empty type and canonicalizes OR/AND forms.
-    // docs/src/design/hir.md:122-126
+    // docs/src/design/hir.org
     // CLHS 4.2.3 defines OR and AND type specifiers.
     // CLHS HyperSpec Body/04_bc
     assert_eq!(arena.len(), 2);

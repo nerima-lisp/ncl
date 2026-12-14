@@ -287,7 +287,7 @@ fn completed_control_flow_exposes_dominators_for_reachable_and_unreachable_block
         assert_eq!(flow.entry(), entry);
         assert_eq!(flow.blocks(), &[entry, if_true, if_false, unreachable]);
     }
-    // The HIR CFG contract defines dominance for data-flow analysis (docs/src/design/hir.md).
+    // The HIR CFG contract defines dominance for data-flow analysis (docs/src/design/hir.org).
     let Some(dominators) = graph.dominators(function) else {
         return Err("missing dominator sets".into());
     };

@@ -268,7 +268,7 @@ fn format_rejects_invalid_controls_and_destinations() {
     );
 }
 
-#[test] // NCL FORMAT error policy from conditions.md
+#[test] // NCL FORMAT error policy from conditions.org
 fn format_signals_simple_error_for_parse_and_argument_failures() {
     let (runtime, mut ctx, format) = setup();
     let malformed = string(&runtime, &mut ctx, "~z");

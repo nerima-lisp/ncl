@@ -1,7 +1,7 @@
 //! The Phase 1 symbols the ownership table assigns to this crate.
 //!
 //! Generated from `conformance/ownership/symbols.tsv` by the command recorded
-//! in `packages/compiler/front/README.md`; regenerate only when that table
+//! in `packages/compiler/front/README.org`; regenerate only when that table
 //! changes.
 
 /// One kind recorded for an owned symbol.

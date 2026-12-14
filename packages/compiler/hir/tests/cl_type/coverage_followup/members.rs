@@ -84,7 +84,7 @@ fn member_values_reach_float_union_and_named_relation_cases() -> Result<(), Box<
         SubtypeRelation::No
     );
     // The HIR contract preserves uncertainty where finite EQL facts cannot prove inclusion.
-    // docs/src/design/hir.md
+    // docs/src/design/hir.org
     assert_eq!(
         arena.subtype(integer, integer_member)?,
         SubtypeRelation::Unknown

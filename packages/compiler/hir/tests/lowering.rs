@@ -65,7 +65,7 @@ fn check_type_lowers_a_dominating_producer_and_runtime_failure_path() -> Result<
 
     let form = builder.finish()?;
     let symbols = SymbolTable::new(compilation_unit);
-    // HIR's SSA contract requires dominance, not same-block placement (docs/src/design/hir.md).
+    // HIR's SSA contract requires dominance, not same-block placement (docs/src/design/hir.org).
     let lowered = ncl_hir::lower::lower(&form.verify(&symbols)?)?;
     assert!(lowered.entry.blocks.iter().any(|block| {
         block.ops.iter().any(|operation| {
@@ -229,7 +229,7 @@ fn check_type_rejects_a_value_missing_from_one_join_predecessor() -> Result<(), 
 
     let form = builder.finish()?;
     let symbols = SymbolTable::new(compilation_unit);
-    // Only the left predecessor defines this value, so it cannot reach the join (docs/src/design/hir.md).
+    // Only the left predecessor defines this value, so it cannot reach the join (docs/src/design/hir.org).
     assert!(matches!(
         form.verify(&symbols),
         Err(ncl_hir::verify::VerifyError::InvalidValueProducer {

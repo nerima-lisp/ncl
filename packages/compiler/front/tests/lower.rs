@@ -1,4 +1,4 @@
-//! One test per lowering rule in `compiler-pipeline.md` ("front end の lowering
+//! One test per lowering rule in `compiler-pipeline.org` ("front end の lowering
 //! 規則"), each asserting that every generated function passes `ncl_ir::verify`.
 #![expect(
     clippy::expect_used,

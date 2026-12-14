@@ -1,0 +1,17 @@
+#+TITLE: Recipes
+* Evaluate an expression
+#+begin_src sh
+nix develop --command cargo run -- --eval '(+ 1 2)'
+#+end_src
+
+The command prints =3=.
+
+* Define and call a function
+#+begin_src sh
+nix develop --command cargo run -- --eval \
+  '(progn (defun square (x) (* x x)) (square 12))'
+#+end_src
+
+The command prints =144=. The same forms can be entered in the interactive REPL. Use =--load file.lisp= to evaluate a file, =--script file.lisp= to run it without printing its final value, and =--compile-file file.lisp= to write compiled output.
+
+The [[file:../reference/api.org][API reference]] documents the current command-line surface. The [[file:../project/wave-plan.org][wave plan]] records work still in progress.

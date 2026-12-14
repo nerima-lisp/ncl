@@ -1,0 +1,26 @@
+#+TITLE: Core concepts
+* Workspace layers
+NCL is one Cargo workspace. Its crates are grouped by responsibility:
+
+| Layer              | Crates                                                                                                                                                                                  | Responsibility                                                                                                                        |
+|--------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------------------------------------------------------------------------------------------------|
+| Unsafe platform    | =ncl-sys=                                                                                                                                                              | OS declarations: pages, threads, dynamic loading, and code-space permissions. The only crate allowed to use unsafe code.              |
+| Typed object       | =ncl-object=, =ncl-types=                                                                                                                                  | =Word=, tags, accessors, allocation, =Runtime=, =ThreadContext=, and type specifiers. |
+| Language front end | =ncl-reader=, =ncl-printer=, =ncl-conditions=, =ncl-clos=, =ncl-compiler-front=                                              | Reading and printing, conditions, classes, macro expansion, and lowering to IR.                                                       |
+| Machine backend    | =ncl-ir=, =ncl-codegen=, =ncl-asm-x86-64=, =ncl-asm-aarch64=, =ncl-objfile=                                              | IR descriptors, register allocation, instruction encoding, and native object output.                                                  |
+| Library            | =ncl-lib-*=                                                                                                                                                              | Standard library builtins: numbers, sequences, strings, hash arrays, streams, pathnames, packages, format, and macros.                |
+| Integration        | =ncl-threads=, =ncl-ffi=, =ncl-image=, =ncl-runtime=, =ncl-conformance=, and the root =ncl= bin | Threads, foreign calls, image save and load, evaluation and compilation, the conformance runner, and the command-line interface.      |
+
+* From source to native code
+The dependency edges already follow the target pipeline. Source flows from the reader into the compiler front end, which expands macros and lowers forms to IR. Codegen turns IR into machine code through the two assemblers, and objfile writes the native object. =ncl-runtime= sequences compilation, loading, and execution, and the =ncl= bin is its command-line interface.
+
+There is no interpreter and no stack-bytecode VM. The interpreter, VM, and syntax crates ended at commit =d9bbb4ec= and were removed.
+
+External crates are zero, in dependencies and dev-dependencies alike, and unsafe code is confined to =ncl-sys=. Every other crate compiles with =unsafe_code = "forbid"=.
+
+* Forms and values
+The design targets the usual Common Lisp surface. The reader produces forms with source spans. Values include numbers, strings, characters, symbols, lists, vectors, arrays, hash tables, functions, structures, and stream values. =NIL= is the false and empty-list value, and =T= is the true constant. Operations may return multiple values.
+
+The reader-to-native path is connected. =ncl --eval= evaluates source text, and the CLI tests cover recursive calls, loading, compilation, and the REPL. The full ANSI surface and later optimization phases remain in progress.
+
+See the [[file:../reference/compatibility.org][compatibility reference]] for how compatibility claims are defined and the [[file:../project/roadmap.org][roadmap]] for the plan.

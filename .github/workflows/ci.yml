@@ -209,7 +209,7 @@ jobs:
           toolchain: 1.98.0
       - uses: Swatinem/rust-cache@v2
       - run: RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --all-features --no-deps
-      - run: nix develop --command mkdocs build --strict --config-file docs/mkdocs.yml
+      - run: nix build .#docs
 
   nix-default:
     name: Nix check (default, x86-64 Linux)

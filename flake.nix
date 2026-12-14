@@ -4,6 +4,15 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     rust-overlay.url = "github:oxalica/rust-overlay";
+    cl-nix-forge = {
+      url = "github:nerima-lisp/cl-nix-forge/v0.8.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.orgsite.follows = "orgsite";
+    };
+    orgsite = {
+      url = "github:nerima-lisp/orgsite/v0.1.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -11,6 +20,8 @@
       self,
       nixpkgs,
       rust-overlay,
+      cl-nix-forge,
+      orgsite,
       ...
     }:
     let
@@ -30,13 +41,13 @@
             };
             rust = pkgs.rust-bin.stable."1.98.0".default;
           in
-          f { inherit pkgs rust; }
+          f { inherit pkgs rust system; }
         );
     in
     {
       formatter = forAllSystems ({ pkgs, ... }: pkgs.nixfmt);
       packages = forAllSystems (
-        { pkgs, rust }:
+        { pkgs, rust, system }:
         {
           default =
             let
@@ -60,9 +71,23 @@
               meta.mainProgram = "ncl";
             };
         }
+        # orgsite does not publish an aarch64-linux package.
+        // pkgs.lib.optionalAttrs (builtins.hasAttr system orgsite.packages) {
+          docs = cl-nix-forge.lib.${system}.mkOrgsiteDocs {
+            root = ./docs;
+            orgsite = orgsite.packages.${system}.default;
+            pname = "ncl-docs";
+            version = "0.1.0";
+            meta = {
+              description = "Documentation for NCL";
+              homepage = "https://github.com/nerima-lisp/ncl";
+              license = pkgs.lib.licenses.mit;
+            };
+          };
+        }
       );
       apps = forAllSystems (
-        { pkgs, rust }:
+        { pkgs, rust, system }:
         {
           rust-coverage = {
             type = "app";
@@ -87,18 +112,9 @@
         }
       );
       devShells = forAllSystems (
-        { pkgs, rust }:
+        { pkgs, rust, system }:
         {
           default =
-            let
-              docs = pkgs.python313.withPackages (
-                pythonPackages: with pythonPackages; [
-                  mkdocs
-                  mkdocs-material
-                  pymdown-extensions
-                ]
-              );
-            in
             assert rust.version == "1.98.0";
             pkgs.mkShell {
               packages = with pkgs; [
@@ -109,8 +125,7 @@
                 cargo-llvm-cov
                 llvmPackages_20.llvm
                 libiconv
-                docs
-              ];
+              ] ++ pkgs.lib.optional (builtins.hasAttr system orgsite.packages) orgsite.packages.${system}.default;
               shellHook = ''
                 export CARGO_TERM_COLOR=always
                 export RUST_BACKTRACE=1
@@ -125,7 +140,7 @@
         }
       );
       checks = forAllSystems (
-        { pkgs, rust }:
+        { pkgs, rust, system }:
         {
           default =
             let
@@ -165,6 +180,9 @@
                 mkdir -p "$out"
               '';
             };
+        }
+        // pkgs.lib.optionalAttrs (builtins.hasAttr system orgsite.packages) {
+          docs = self.packages.${system}.docs;
         }
       );
     };

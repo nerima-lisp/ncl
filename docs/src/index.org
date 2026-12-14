@@ -1,0 +1,8 @@
+#+TITLE: NCL
+NCL is a Rust-native Common Lisp implementation. The 1.0 target includes ANSI Common Lisp, SBCL public APIs and contribs, and NCL-specific extensions. The release comparisons use the latest SBCL measured on the same day.
+
+The previous interpreter, VM, and syntax crates were removed. The workspace now connects the reader-to-native pipeline, and =ncl --eval= can evaluate source forms.
+
+Start with [[file:getting-started.org][Getting started]], then use the [[file:reference/api.org][API reference]] for the language and CLI surface. [[file:guide/core-concepts.org][Core concepts]] explains the workspace layers. [[file:reference/compatibility.org][Compatibility]] describes the target. The [[file:project/wave-plan.org][wave plan]] lays out the release gates and lanes.
+
+The documentation is built from this directory with the configuration in =docs/orgsite.org=.

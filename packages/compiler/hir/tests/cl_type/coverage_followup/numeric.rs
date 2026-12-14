@@ -49,7 +49,7 @@ fn numeric_ranges_cover_named_formats_and_order_both_interval_directions()
     // CLHS HyperSpec Body/t_intege
     // CLHS HyperSpec Body/t_float
     // CLHS HyperSpec Body/t_complex
-    // docs/src/design/hir.md: unresolved relations remain Unknown.
+    // docs/src/design/hir.org: unresolved relations remain Unknown.
     assert_eq!(arena.subtype(integer, full_integer)?, SubtypeRelation::Yes);
     assert_eq!(
         arena.subtype(integer, bounded_integer)?,

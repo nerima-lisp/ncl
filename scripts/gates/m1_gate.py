@@ -24,8 +24,8 @@ def read_json(path):
 
 
 def library_names():
-    text = (ROOT / "conformance/libraries/README.md").read_text(encoding="utf-8")
-    names = set(re.findall(r"^\| ([a-z][a-z0-9-]*) \| `[^`]+` \|", text, re.MULTILINE))
+    text = (ROOT / "conformance/libraries/README.org").read_text(encoding="utf-8")
+    names = set(re.findall(r"^\| ([a-z][a-z0-9-]*)\s+\| =[^=]+=\s+\|", text, re.MULTILINE))
     directories = {p.name for p in (ROOT / "conformance/libraries").iterdir() if p.is_dir()}
     names |= directories
     if len(names) != 14:
@@ -114,8 +114,8 @@ def main():
                 raise ValueError("benchmarks must be an object")
             cases = {key: value for key, value in cases.items() if key != "WALK-LIST/MESS"}
             checks["G1-3"]["counts"][platform] = {"total": len(cases), "passed": sum(isinstance(v, dict) and v.get("status") == "passed" for v in cases.values())}
-            inventory = (ROOT / "conformance/baselines/cl-bench-sbcl-2.6.0.md").read_text(encoding="utf-8")
-            expected = set(re.findall(r"^\| ([^|]+?) \| [0-9]", inventory, re.MULTILINE))
+            inventory = (ROOT / "conformance/baselines/cl-bench-sbcl-2.6.0.org").read_text(encoding="utf-8")
+            expected = set(re.findall(r"^\| ([^|]+?)\s+\| [0-9]", inventory, re.MULTILINE))
             if len(expected) != 64 or set(cases) != expected:
                 fail("G1-3", f"{platform}: benchmark names missing={sorted(expected - cases.keys())}, extra={sorted(cases.keys() - expected)}")
             for case, row in cases.items():

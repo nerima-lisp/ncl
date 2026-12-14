@@ -205,7 +205,7 @@ fn execute_situation_lowers_the_eval_when_body_value() -> TestResult<()> {
 fn unsupported_hir_operations_fail_closed_with_their_operation_identity() -> TestResult<()> {
     // HIR keeps these operations distinct until a transform can preserve their meaning.
     // Rejecting them avoids replacing their identity with a guessed MIR call.
-    // docs/src/design/hir.md:63-78
+    // docs/src/design/hir.org
     assert_unrepresentable(
         3,
         "(car 5)",

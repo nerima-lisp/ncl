@@ -1,0 +1,44 @@
+#+TITLE: Getting started
+* Requirements
+NCL builds with the stable Rust toolchain at version 1.98.0. The repository pins that version, with =rustfmt= and =clippy=, in =rust-toolchain.toml=. Alternatively run =nix develop= from the repository root; the development shell provides Rust 1.98.0, clippy, rustfmt, cargo-llvm-cov, and orgsite on supported systems.
+
+* Current CLI state
+Evaluate a form with =--eval=:
+
+#+begin_src sh
+nix develop --command cargo run -- --eval '(+ 1 2)'
+#+end_src
+
+The command prints =3=. A recursive Lisp function prints =75025=:
+
+#+begin_src sh
+nix develop --command cargo run -- --eval \
+  '(progn (defun fib (n) (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2))))) (fib 25))'
+#+end_src
+
+The binary also provides an interactive REPL and the =--load=, =--script=, and =--compile-file= file modes.
+
+* Development gates
+From the repository root, run =nix develop= once to enter the development shell. Run the following commands from that shell:
+
+#+begin_src sh
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+python3 scripts/check_standards.py
+nix build .#docs
+#+end_src
+
+For local lane work, run =cargo test -p <crate>= for each changed crate. If a test under =tests/= changes, run =cargo test -p ncl --test <name>=. CI runs the locked workspace tests with all features and targets in debug and release:
+
+#+begin_src sh
+cargo test --locked --workspace --all-features --all-targets
+cargo test --locked --workspace --all-features --all-targets --release
+#+end_src
+
+Coverage uses LLVM instrumentation through the flake app:
+
+#+begin_src sh
+nix run path:.#rust-coverage -- --summary-only
+#+end_src
+
+The workspace-wide 95.0% region coverage goal is reported by CI. Add =--fail-under-regions 95.0= when you want this local command to fail below the goal.

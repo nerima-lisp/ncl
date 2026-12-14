@@ -281,7 +281,7 @@ fn finite_numeric_members_have_unknown_structural_relations() -> Result<(), Box<
 
     // CLHS defines these object type families; an opaque member's structure is not modeled by HIR.
     // CLHS HyperSpec Body/04_bc
-    // docs/src/design/hir.md:132-136
+    // docs/src/design/hir.org
     for structural_type in [cons, array, function] {
         assert_eq!(
             arena.subtype(integer_member, structural_type)?,
@@ -338,7 +338,7 @@ fn integer_ranges_leave_unclassified_character_relations_unknown() -> Result<(),
     // CLHS distinguishes numeric and character type specifiers. The HIR lattice
     // preserves an unknown relation when no rule proves either direction.
     // CLHS HyperSpec Body/04_bc
-    // docs/src/design/hir.md:132-136
+    // docs/src/design/hir.org
     assert_eq!(
         arena.subtype(integer_range, character)?,
         SubtypeRelation::Unknown

@@ -14,7 +14,7 @@ fn intersection_targets_combine_yes_no_and_unknown_relations() -> Result<(), Box
     // CLHS AND intersects type sets; the HIR lattice preserves unresolved class facts.
     // CLHS HyperSpec Body/t_and
     // CLHS HyperSpec Body/t_char
-    // docs/src/design/hir.md
+    // docs/src/design/hir.org
     assert_eq!(
         arena.subtype(integer, excludes_integer)?,
         SubtypeRelation::No
@@ -44,7 +44,7 @@ fn subtype_cache_union_and_double_complement_paths_preserve_contract() -> Result
     // CLHS defines OR and NOT set semantics; unresolved HIR facts stay Unknown by contract.
     // CLHS HyperSpec Body/t_or
     // CLHS HyperSpec Body/t_not
-    // docs/src/design/hir.md
+    // docs/src/design/hir.org
     assert_eq!(
         arena.subtype(integer_cons, number_cons)?,
         SubtypeRelation::Yes

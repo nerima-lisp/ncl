@@ -15,7 +15,7 @@
 //!
 //! # Lowering rules
 //!
-//! These implement "front end の lowering 規則" of `compiler-pipeline.md`:
+//! These implement "front end の lowering 規則" of `compiler-pipeline.org`:
 //!
 //! - A lexical variable that a lambda captures and that some form assigns is
 //!   boxed in a one-word cell (`Alloc { words: 1 }`) the closures capture by

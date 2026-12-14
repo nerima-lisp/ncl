@@ -161,7 +161,7 @@ fn numeric_ranges_keep_open_and_closed_bounds_and_three_way_results() -> Result<
     assert_eq!(arena.subtype(inner_id, integer)?, SubtypeRelation::Yes);
     assert_eq!(arena.subtype(inner_id, float)?, SubtypeRelation::No);
     assert_eq!(arena.subtype(integer, inner_id)?, SubtypeRelation::No);
-    // Opaque membership cannot prove a numeric relation in HIR's three-valued lattice (docs/src/design/hir.md).
+    // Opaque membership cannot prove a numeric relation in HIR's three-valued lattice (docs/src/design/hir.org).
     let opaque_member = arena.member(vec![MemberValue::OpaqueObject {
         owner: CompilationUnitId::new(0),
         index: 0,
@@ -309,7 +309,7 @@ fn complement_relations_do_not_infer_disjointness_from_partial_overlap()
     // CLHS defines NOT and MEMBER type specifiers. Unresolved cases stay Unknown by the HIR
     // lattice contract.
     // CLHS HyperSpec Body/04_bc
-    // docs/src/design/hir.md
+    // docs/src/design/hir.org
     assert_eq!(
         arena.subtype(mixed_member, not_number)?,
         SubtypeRelation::No
@@ -472,13 +472,13 @@ fn compound_types_and_opaque_specifiers_retain_structure() -> Result<(), Box<dyn
 fn invalid_type_and_symbol_owners_are_rejected() -> Result<(), Box<dyn Error>> {
     let mut arena = TypeArena::new(form(5))?;
     let foreign_type = TypeId::try_from_index(form(6), 0)?;
-    // Form-local IDs from another owner cannot address this arena (docs/src/design/hir.md).
+    // Form-local IDs from another owner cannot address this arena (docs/src/design/hir.org).
     assert_eq!(
         arena.complement(foreign_type),
         Err(ClTypeError::UnknownType(foreign_type))
     );
     // Foreign symbols and type constants retain their compilation-unit owners
-    // (docs/src/design/hir.md).
+    // (docs/src/design/hir.org).
     let foreign_symbol = SymbolId::try_from_index(CompilationUnitId::new(8), 0)?;
     assert_eq!(
         arena.class(foreign_symbol),

@@ -63,13 +63,6 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME does not match Cargo version $version"
             exit 1
           fi
-          if [[ "$GITHUB_EVENT_NAME" == push ]] && ! awk -v version="$version" '
-            $0 == "## [" version "]" || index($0, "## [" version "] - ") == 1 { found = 1 }
-            END { exit !found }
-          ' CHANGELOG.md; then
-            echo "::error::CHANGELOG.md has no section for $version"
-            exit 1
-          fi
       - name: Build, test, and smoke test
         env:
           RELEASE_TARGET: ${{ matrix.target }}
@@ -135,8 +128,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Verify release assets and prepare notes
-        id: release
+      - name: Verify release assets
         shell: bash
         run: |
           set -euo pipefail
@@ -161,17 +153,8 @@ jobs:
             fi
           done
           (cd dist && shasum -a 256 -c ./*.sha256)
-          notes_file="$RUNNER_TEMP/release-notes.md"
-          awk -v version="$version" '
-            !found && ($0 == "## [" version "]" || index($0, "## [" version "] - ") == 1) { found = 1; next }
-            found && /^## \[/ { exit }
-            found { print }
-          ' CHANGELOG.md > "$notes_file"
-          if ! grep -Eq '[^[:space:]]' "$notes_file"; then
-            echo "::error::CHANGELOG.md has no non-empty release notes for $version"
-            exit 1
-          fi
-          echo "notes_file=$notes_file" >> "$GITHUB_OUTPUT"
+      # R-REL-002 and R-REL-006: keep the release hidden until a maintainer
+      # writes its canonical notes and publishes it.
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -181,4 +164,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* \
             --verify-tag \
             --title "$GITHUB_REF_NAME" \
-            --notes-file "${{ steps.release.outputs.notes_file }}"
+            --draft

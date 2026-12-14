@@ -46,7 +46,7 @@ fn loop_header_dominates_its_body_and_exit() -> Result<(), Box<dyn Error>> {
     builder.add_root(tagbody)?;
 
     let form = builder.finish()?;
-    // The HIR CFG contract requires dominance and loop analysis (docs/src/design/hir.md).
+    // The HIR CFG contract requires dominance and loop analysis (docs/src/design/hir.org).
     let Some(dominators) = form.control_flow().dominators(tagbody) else {
         return Err("missing dominator sets".into());
     };

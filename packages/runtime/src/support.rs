@@ -267,7 +267,7 @@ impl MacroCaller for RuntimeMacroCaller {
             let result = runtime.call_builtin(invocation.context, function, &[form]);
             let _ = replace_native_context(thread, previous);
             return result.map_err(|error| {
-                let detail = pending_simple_error_message(ctx, runtime, || error.to_string());
+                let detail = pending_condition_message(ctx, || error.to_string());
                 expansion(name, &detail)
             });
         }
@@ -283,7 +283,7 @@ impl MacroCaller for RuntimeMacroCaller {
         // non-deterministically under GC pressure.
         let result = call_macro_function(ctx, runtime, function, &[form], &self.evaluator);
         result.map_err(|error| {
-            let detail = pending_simple_error_message(ctx, runtime, || error.to_string());
+            let detail = pending_condition_message(ctx, || error.to_string());
             expansion(name, &detail)
         })
     }
@@ -393,22 +393,13 @@ fn expansion(name: &ncl_compiler_front::SymbolRef, detail: &str) -> ncl_compiler
     }
 }
 
-fn pending_simple_error_message(
-    ctx: &mut ThreadContext,
-    runtime: &ObjectRuntime,
-    fallback: impl FnOnce() -> String,
-) -> String {
+fn pending_condition_message(ctx: &mut ThreadContext, fallback: impl FnOnce() -> String) -> String {
     let Some(condition) = ctx.take_pending_condition() else {
         return fallback();
     };
-    let simple_error = ncl_conditions::ConditionIdentifier::SimpleError.class(ctx, runtime);
-    if ncl_conditions::condition_class_of(ctx, condition).ok() == simple_error
-        && let Some(report) = ncl_conditions::condition_report(ctx, condition)
-    {
-        return report;
-    }
+    let report = ncl_conditions::condition_report(ctx, condition);
     ctx.set_pending_condition(condition);
-    fallback()
+    report.unwrap_or_else(fallback)
 }
 
 pub extern "C" fn native_make_closure(

@@ -171,7 +171,12 @@ fn call_named(
             .find_package(ctx, &package_name)
             .ok_or(ObjectError::Layout)?;
         let (symbol, _) = Package::from_word(package).intern(ctx, runtime, &function_name)?;
-        let function = FunctionObject::try_from(symbol_function(ctx, symbol)?)?;
+        let function_word = symbol_function(ctx, symbol)?;
+        let function = FunctionObject::try_from(function_word).map_err(|_| {
+            let error = ncl_object::CellError::UndefinedFunction { name: symbol };
+            let error = crate::NativeCondition::Lisp(ncl_object::LispError::CellError(error));
+            crate::native_error::signal_native_failure(ctx, runtime, error)
+        })?;
         let arguments = argument_indexes
             .iter()
             .map(|index| {

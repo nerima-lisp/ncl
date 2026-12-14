@@ -297,6 +297,7 @@ fn signal_error_condition(
         Ok(()) => Ok(Word::NIL),
         // check-added-lines: allow(unsupported) report unhandled condition
         Err(ObjectError::Unsupported) => {
+            ctx.set_pending_condition(condition.get());
             // check-added-lines: allow(unsupported) report unhandled condition
             // check-added-lines: allow(unsupported) report unhandled condition
             if let Some(message) = report.or_else(|| string_text(ctx, value.get())) {

@@ -63,6 +63,17 @@ fn defstruct_name_or_nil(
     }
 }
 
+fn defstruct_conc_name(
+    scope: &ncl_object::Scope<'_>,
+    value: Word,
+) -> Result<Option<String>, ObjectError> {
+    if matches!(classify_object(scope.context(), value), ObjectRef::String(_)) {
+        string_word_to_string(scope.context(), value).map(Some)
+    } else {
+        defstruct_name_or_nil(scope, value)
+    }
+}
+
 fn defstruct_boa_parameter(
     scope: &mut ncl_object::Scope<'_>,
     value: Word,

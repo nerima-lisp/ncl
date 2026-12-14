@@ -30,8 +30,14 @@ fn defstruct_macro_builtin(
         for option in header.as_slice().iter().copied().skip(1) {
             let fields = macro_list_to_handles(&mut scope, option)?;
             let key = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
-            let value = *fields.as_slice().get(1).ok_or(ObjectError::TypeError)?;
             let key_name = symbol_name_string(scope.context(), scope.get(key).as_word())?;
+            let value = match fields.as_slice().get(1).copied() {
+                Some(value) => value,
+                None if key_name == ":CONC-NAME" || key_name == "CONC-NAME" => {
+                    scope.root(ncl_object::Local::from_word(Word::NIL))
+                }
+                None => return Err(ObjectError::TypeError),
+            };
             if key_name == ":INCLUDE" || key_name == "INCLUDE" {
                 include = scope.root(ncl_object::Local::from_word(scope.get(value).as_word()));
                 let include_word = scope.get(include).as_word();
@@ -79,7 +85,7 @@ fn defstruct_macro_builtin(
                 };
             } else if key_name == ":CONC-NAME" || key_name == "CONC-NAME" {
                 let value_word = scope.get(value).as_word();
-                conc_name = defstruct_name_or_nil(&scope, value_word)?;
+                conc_name = defstruct_conc_name(&scope, value_word)?;
                 conc_name_specified = true;
             } else if key_name == ":CONSTRUCTOR" || key_name == "CONSTRUCTOR" {
                 let value_word = scope.get(value).as_word();
@@ -153,7 +159,7 @@ fn defstruct_macro_builtin(
         match option_name.as_str() {
             ":CONC-NAME" | "CONC-NAME" => {
                 let value_word = scope.get(value).as_word();
-                conc_name = defstruct_name_or_nil(&scope, value_word)?;
+                conc_name = defstruct_conc_name(&scope, value_word)?;
             }
             ":CONSTRUCTOR" | "CONSTRUCTOR" => {
                 let value_word = scope.get(value).as_word();

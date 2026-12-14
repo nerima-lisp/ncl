@@ -19,6 +19,49 @@ fn slot_value_setf_definition_names_the_registered_writer() -> Result<(), Object
     Ok(())
 }
 
+#[test]
+fn defstruct_conc_name_accepts_string_symbol_and_omitted_value() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
+    let name = scope.intern(&runtime, "NCL", "CONC-TEST")?;
+    let key = scope.intern(&runtime, "KEYWORD", "CONC-NAME")?;
+    let slot = scope.intern(&runtime, "NCL", "FIELD")?;
+    let prefix = scope.make_string(&runtime, &['W', 'A', '-'])?;
+    let symbol_prefix = scope.intern(&runtime, "NCL", "PREFIX-")?;
+    for value in [
+        Some(scope.get(prefix).as_word()),
+        Some(scope.get(symbol_prefix).as_word()),
+        Some(Word::NIL),
+        None,
+        Some(Word::fixnum(3)),
+    ] {
+        let mut option_words = vec![scope.get(key).as_word()];
+        option_words.extend(value);
+        let option = list(&mut scope, &runtime, &option_words)?;
+        let header_words = [scope.get(name).as_word(), scope.get(option).as_word()];
+        let header = list(&mut scope, &runtime, &header_words)?;
+        let form_words = [
+            scope.get(defstruct).as_word(),
+            scope.get(header).as_word(),
+            scope.get(slot).as_word(),
+        ];
+        let form = list(&mut scope, &runtime, &form_words)?;
+        let arguments = [scope.get(form).as_word()];
+        let result = defstruct_macro_builtin(
+            scope.context_mut(),
+            &runtime,
+            &BuiltinArgs::new(&arguments),
+            &mut MultipleValues::new(),
+        );
+        assert_eq!(result.is_ok(), value != Some(Word::fixnum(3)));
+    }
+    Ok(())
+}
+
 fn list<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,

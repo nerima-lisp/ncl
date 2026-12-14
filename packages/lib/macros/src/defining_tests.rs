@@ -295,6 +295,16 @@ fn define_setf_expander_accepts_its_own_operator() -> Result<(), ObjectError> {
 #[test]
 fn define_setf_expander_rejects_malformed_definitions() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
+    let callback = callback_for("DEFINE-SETF-EXPANDER").ok_or(ObjectError::UndefinedFunction)?;
+    let mut values = ncl_object::MultipleValues::new();
+    assert!(matches!(
+        callback(&runtime, &mut ctx, &[], &mut values),
+        Err(ObjectError::TypeError)
+    ));
+    assert!(matches!(
+        call(&runtime, &mut ctx, "DEFINE-SETF-EXPANDER", Word::fixnum(7)),
+        Err(ObjectError::TypeError)
+    ));
     let operator = symbol(&mut ctx, &runtime, "DEFINE-SETF-EXPANDER")?;
     let other = symbol(&mut ctx, &runtime, "OTHER")?;
     let name = symbol(&mut ctx, &runtime, "PLACE")?;

@@ -386,9 +386,10 @@ fn multiple_value_bind_rejects_missing_value_and_non_symbol_variables() -> Resul
     let variables = list(&mut ctx, &runtime, &[Word::fixnum(7)])?;
     let missing = list(&mut ctx, &runtime, &[operator])?;
     let invalid = list(&mut ctx, &runtime, &[operator, variables, Word::NIL])?;
+    let improper = list(&mut ctx, &runtime, &[operator, Word::fixnum(7), Word::NIL])?;
     let callback =
         crate::callback_for("MULTIPLE-VALUE-BIND").ok_or(ObjectError::UndefinedFunction)?;
-    for form in [missing, invalid] {
+    for form in [missing, invalid, improper] {
         let words = [form];
         let args = ncl_object::BuiltinArgs::new(&words);
         assert!(matches!(

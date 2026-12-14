@@ -8,6 +8,7 @@
 use ncl_compiler_front::{owned_symbol_count, register};
 use ncl_object::{
     Package, Runtime, ThreadContext, symbol_is_constant, symbol_is_macro, symbol_is_special,
+    symbol_value,
 };
 
 /// Look up a symbol word by package and name.
@@ -42,6 +43,31 @@ fn registration_covers_the_owned_symbols() {
     assert!(symbol_is_constant(&ctx, limit).unwrap());
     let verbose = find(&runtime, &mut ctx, "NCL-EXT", "*COMPILE-PROGRESS*");
     assert!(symbol_is_special(&ctx, verbose).unwrap());
+}
+
+#[test]
+fn limits_are_initialized() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    register(&runtime).unwrap();
+    for (name, expected) in [
+        ("CALL-ARGUMENTS-LIMIT", 2000),
+        ("LAMBDA-PARAMETERS-LIMIT", 256),
+        ("MULTIPLE-VALUES-LIMIT", 20),
+    ] {
+        let limit = find(&runtime, &mut ctx, "COMMON-LISP", name);
+        assert!(symbol_is_constant(&ctx, limit).unwrap());
+        assert_eq!(
+            symbol_value(&ctx, limit).unwrap().as_fixnum(),
+            Some(expected)
+        );
+        register(&runtime).unwrap();
+        assert_eq!(
+            symbol_value(&ctx, limit).unwrap().as_fixnum(),
+            Some(expected)
+        );
+    }
 }
 
 #[test]

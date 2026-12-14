@@ -9,7 +9,7 @@
 
 use ncl_object::{
     ObjectError, Package, Runtime, ThreadContext, Word, set_symbol_constant, set_symbol_macro,
-    set_symbol_special,
+    set_symbol_special, set_symbol_value,
 };
 
 use crate::owned_symbols::{OWNED_SYMBOLS, OwnedSymbol, SymbolKind};
@@ -57,7 +57,22 @@ fn apply_kinds(
 ) -> Result<(), ObjectError> {
     for kind in owned.kinds {
         match kind {
-            SymbolKind::Constant => set_symbol_constant(ctx, symbol, true)?,
+            SymbolKind::Constant => {
+                let value = if owned.name == "CALL-ARGUMENTS-LIMIT" {
+                    Some(2000)
+                } else if owned.name == "LAMBDA-PARAMETERS-LIMIT" {
+                    Some(256)
+                } else if owned.name == "MULTIPLE-VALUES-LIMIT" {
+                    Some(20)
+                } else {
+                    None
+                };
+                value
+                    .map_or(Ok(()), |value| {
+                        set_symbol_value(ctx, symbol, Word::fixnum(value))
+                    })
+                    .and_then(|()| set_symbol_constant(ctx, symbol, true))?;
+            }
             SymbolKind::Variable => set_symbol_special(ctx, symbol, true)?,
             SymbolKind::Macro => set_symbol_macro(ctx, symbol, true)?,
             SymbolKind::Function

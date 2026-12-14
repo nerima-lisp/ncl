@@ -1,0 +1,139 @@
+use super::*;
+use ncl_object::{
+    Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
+    BuiltinName, BuiltinPackage, LambdaList, MultipleValues, Runtime, ThreadContext, Word,
+};
+
+const PLACE_PARAMETER: ncl_object::Parameter = ncl_object::Parameter {
+    name: BuiltinName::new("PLACE"),
+    ty: ncl_object::ParameterType::Any,
+};
+
+fn five_values(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let place = args.required(0)?;
+    let parts = elements(ctx, place)?;
+    let target = *parts.get(1).ok_or(ObjectError::TypeError)?;
+    let temporary = symbol(ctx, runtime, "TEMPORARY")?;
+    let store = symbol(ctx, runtime, "STORE")?;
+    let temporaries = list(ctx, runtime, &[temporary])?;
+    let forms = list(ctx, runtime, &[target])?;
+    let stores = list(ctx, runtime, &[store])?;
+    values.set(&[temporaries, forms, stores, store, temporary]);
+    Ok(temporaries)
+}
+
+fn four_values(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let primary = five_values(ctx, runtime, args, values)?;
+    let first_four = values
+        .as_slice()
+        .iter()
+        .take(4)
+        .copied()
+        .collect::<Vec<_>>();
+    values.set(&first_four);
+    Ok(primary)
+}
+
+fn install(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    operator: Word,
+    callback: ncl_object::RustBuiltin,
+) -> Result<(), ObjectError> {
+    let function = runtime.register_builtin(
+        ctx,
+        BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("PLACE-EXPANDER")),
+        BuiltinImplementation::direct(
+            Builtin {
+                lambda_list: LambdaList::fixed(&[PLACE_PARAMETER]),
+                convention: BuiltinConvention::Direct(Arity::exact(1)),
+            },
+            callback,
+        ),
+    )?;
+    set_definition(ctx, runtime, operator, function.as_word())
+}
+
+fn set_definition(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    operator: Word,
+    value: Word,
+) -> Result<(), ObjectError> {
+    let property = {
+        let mut scope = ncl_object::Scope::new(ctx);
+        let property = scope.intern(runtime, "NCL", "DEFINITION")?;
+        scope.get(property).as_word()
+    };
+    let setter = runtime
+        .function(ctx, "NCL-EXT", "GET-SET")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    runtime.call_builtin(
+        ctx,
+        ncl_object::FunctionObject::try_from(setter)?,
+        &[operator, property, value],
+    )?;
+    Ok(())
+}
+
+#[test]
+fn defined_expander_passes_all_five_values_through_place() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    crate::register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let operator = symbol(&mut ctx, &runtime, "CUSTOM-PLACE")?;
+    let target = symbol(&mut ctx, &runtime, "TARGET")?;
+    let temporary = symbol(&mut ctx, &runtime, "TEMPORARY")?;
+    let store = symbol(&mut ctx, &runtime, "STORE")?;
+    install(&mut ctx, &runtime, operator, five_values)?;
+    let input = list(&mut ctx, &runtime, &[operator, target])?;
+    let expansion = place(&mut ctx, &runtime, PlaceRegistry::new(&runtime), input)?;
+    assert_eq!(expansion.temporary_variables, vec![temporary]);
+    assert_eq!(expansion.value_forms, vec![target]);
+    assert_eq!(expansion.store_variables, vec![store]);
+    assert_eq!(expansion.store_form, store);
+    assert_eq!(expansion.access_form, temporary);
+    Ok(())
+}
+
+#[test]
+fn defsetf_cons_property_is_not_a_function_expander() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    crate::register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let operator = symbol(&mut ctx, &runtime, "DEFSETF-PLACE")?;
+    let property = list(&mut ctx, &runtime, &[Word::fixnum(1)])?;
+    set_definition(&mut ctx, &runtime, operator, property)?;
+    let input = list(&mut ctx, &runtime, &[operator])?;
+    assert!(defsetf::defined_expander_place(&mut ctx, &runtime, input, operator)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn defined_expander_rejects_four_values() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    crate::register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let operator = symbol(&mut ctx, &runtime, "SHORT-PLACE")?;
+    let target = symbol(&mut ctx, &runtime, "TARGET")?;
+    install(&mut ctx, &runtime, operator, four_values)?;
+    let input = list(&mut ctx, &runtime, &[operator, target])?;
+    assert!(matches!(
+        place(&mut ctx, &runtime, PlaceRegistry::new(&runtime), input),
+        Err(ObjectError::TypeError)
+    ));
+    Ok(())
+}

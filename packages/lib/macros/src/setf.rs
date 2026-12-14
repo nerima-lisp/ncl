@@ -10,6 +10,9 @@ use ncl_object::{
 };
 #[path = "setf_defsetf.rs"]
 mod defsetf;
+#[cfg(test)]
+#[path = "setf_expander_tests.rs"]
+mod expander_tests;
 use defsetf::defsetf_place;
 #[path = "setf_ops.rs"]
 mod ops;

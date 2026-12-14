@@ -208,10 +208,12 @@ fn scalar_or_structure_constant(
             let index = array_constant_index(f, literal, *identity)?;
             Ok(Constant::Object(index))
         }
-        Literal::Pathname(_) => {
-            // check-added-lines: allow(unsupported) unsupported literal families remain explicit
-            Err(LowerError::Unsupported {
-                form: "quoted structure",
+        Literal::Pathname(namestring) => {
+            let bytes = namestring.iter().collect::<String>().into_bytes();
+            let namestring = f.add_constant(Constant::StringBytes(bytes));
+            Ok(Constant::Structure {
+                kind: StructureKind::Pathname,
+                elements: vec![namestring],
             })
         }
     }

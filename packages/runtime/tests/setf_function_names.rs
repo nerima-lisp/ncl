@@ -1,0 +1,37 @@
+//! Integration coverage for SETF function names.
+
+use ncl_runtime::Runtime;
+
+#[test]
+fn setf_function_names_share_a_binding_separate_from_the_symbol_function() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (source, expected) in [
+        ("(progn (defun cmp2-f (x) (+ x 1)) t)", "T"),
+        (
+            "(progn (defun (setf cmp2-f) (value object) (list value object)) t)",
+            "T",
+        ),
+        ("(fboundp '(setf cmp2-f))", "T"),
+        ("(funcall #'(setf cmp2-f) 2 3)", "(2 3)"),
+        ("(funcall (fdefinition '(setf cmp2-f)) 4 5)", "(4 5)"),
+        ("(funcall #'cmp2-f 8)", "9"),
+        ("(progn (setf (fdefinition '(setf cmp2-f)) #'list) t)", "T"),
+        ("(funcall #'(setf cmp2-f) 6 7)", "(6 7)"),
+        ("(progn (fmakunbound '(setf cmp2-f)) t)", "T"),
+        ("(fboundp '(setf cmp2-f))", "NIL"),
+        ("(funcall #'cmp2-f 8)", "9"),
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(runtime.format_result(value), expected, "{source}");
+    }
+}
+
+#[test]
+fn standard_setf_car_is_fbound_and_updates_a_cons() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let value = runtime.eval("(list (fboundp '(setf car)) (let ((cell (list 1))) (list (funcall #'(setf car) 2 cell) cell)))")
+        .unwrap_or_else(|error| panic!("SETF CAR: {error}"));
+    assert_eq!(runtime.format_result(value), "(T (2 (2)))");
+}

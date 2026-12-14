@@ -4,7 +4,7 @@
 
 use ncl_object::{HeapRootedWord, Word, car};
 
-use crate::ast::{Expr, FunctionDesignator};
+use crate::ast::{Expr, FunctionDesignator, Operator};
 use crate::error::FrontError;
 use crate::expand::FormExpander;
 use crate::literal::Literal;
@@ -53,6 +53,20 @@ fn function_form(
         if expander.is_named(head.get(), "LAMBDA")? {
             let lambda = expander.expand_lambda(argument.get())?;
             return Ok(Expr::Function(FunctionDesignator::Lambda(Box::new(lambda))));
+        }
+        let datum = expander.datum(argument.get())?;
+        if let Some(parts) = datum.list_elements()
+            && let [Literal::Symbol(operator), name] = parts.as_slice()
+            && operator.is_named("COMMON-LISP", "SETF")
+            && matches!(name, Literal::Symbol(_) | Literal::Nil | Literal::T)
+        {
+            return Ok(Expr::Call {
+                operator: Operator::Name(crate::symbols::SymbolRef::interned(
+                    "COMMON-LISP",
+                    "FDEFINITION",
+                )),
+                arguments: vec![Expr::Constant(datum)],
+            });
         }
         return Err(FrontError::MalformedForm {
             operator: kind.symbol(),

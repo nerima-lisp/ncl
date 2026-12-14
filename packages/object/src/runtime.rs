@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 pub struct Runtime {
     pub(crate) heap: Arc<Heap>,
     functions: Mutex<Option<RootedTable>>,
+    setf_functions: Mutex<Option<RootedTable>>,
     pub(crate) packages: Mutex<Option<RootedTable>>,
     pub(crate) classes: Mutex<Option<RootedTable>>,
     pub(crate) features: Mutex<Vec<String>>,
@@ -84,6 +85,7 @@ impl Runtime {
         let runtime = Self {
             heap: Arc::new(Heap::new(config)),
             functions: Mutex::new(None),
+            setf_functions: Mutex::new(None),
             packages: Mutex::new(None),
             classes: Mutex::new(None),
             features: Mutex::new(Vec::new()),
@@ -114,6 +116,16 @@ impl Runtime {
                 _token: token,
             });
         }
+        let table = HashTable::new(&mut context, &runtime, HashTest::Eq, Weakness::None)?.as_word();
+        let mut slot = Box::new(table);
+        let token = ncl_sys::push_heap_root(&runtime.heap, &mut slot);
+        *runtime
+            .setf_functions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(RootedTable {
+            slot,
+            _token: token,
+        });
         context.ensure_standard_packages(&runtime)?;
         runtime.register_keyword_builtins(&mut context)?;
         Ok(runtime)
@@ -458,6 +470,48 @@ impl Runtime {
         let key = make_string(ctx, self, &key.chars().collect::<Vec<_>>()).ok()?;
         let table = Self::table(&self.functions).ok()?;
         HashTable::from_word(table).get(ctx, key).ok().flatten()
+    }
+
+    /// Look up a global SETF function by its base symbol.
+    ///
+    /// # Errors
+    /// Returns an object error if the table or symbol is invalid.
+    pub fn setf_function(
+        &self,
+        ctx: &mut ThreadContext,
+        symbol: Word,
+    ) -> Result<Option<Word>, ObjectError> {
+        crate::symbol_name(ctx, symbol)?;
+        HashTable::from_word(Self::table(&self.setf_functions)?).get(ctx, symbol)
+    }
+
+    /// Install a global SETF function under its base symbol.
+    ///
+    /// # Errors
+    /// Returns an object error if the table or symbol is invalid.
+    pub fn set_setf_function(
+        &self,
+        ctx: &mut ThreadContext,
+        symbol: Word,
+        function: Word,
+    ) -> Result<(), ObjectError> {
+        crate::symbol_name(ctx, symbol)?;
+        HashTable::from_word(Self::table(&self.setf_functions)?).insert(ctx, self, symbol, function)
+    }
+
+    /// Remove a global SETF function under its base symbol.
+    ///
+    /// # Errors
+    /// Returns an object error if the table or symbol is invalid.
+    pub fn remove_setf_function(
+        &self,
+        ctx: &mut ThreadContext,
+        symbol: Word,
+    ) -> Result<(), ObjectError> {
+        crate::symbol_name(ctx, symbol)?;
+        HashTable::from_word(Self::table(&self.setf_functions)?)
+            .remove(ctx, self, symbol)
+            .map(|_| ())
     }
     pub(crate) fn table(registry: &Mutex<Option<RootedTable>>) -> Result<Word, ObjectError> {
         registry

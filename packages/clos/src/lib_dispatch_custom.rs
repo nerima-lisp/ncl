@@ -38,6 +38,9 @@ pub fn dispatch_custom_method_combination<'ctx>(
     else {
         return Ok(None);
     };
+    if scope.get(helper_name).as_word() == Word::NIL {
+        return Ok(None);
+    }
     let definition_key = scope.intern(runtime, "NCL", METHOD_COMBINATION_DEFINITION_KEY_NAME)?;
     let definition = symbol_plist_property(scope, dispatch.combination_name, definition_key)?
         .ok_or(ObjectError::TypeError)?;

@@ -1,8 +1,8 @@
 use super::{
     BuiltinArgs, COMMON_LISP, Local, METHOD_COMBINATION_DEFINITION_KEY_NAME,
-    METHOD_COMBINATION_FUNCTION_KEY_NAME, MultipleValues, ObjectError, ObjectRef, Runtime, Scope,
-    ThreadContext, Word, gensym, intern_names, macro_list_to_handles, macro_push_handle, make_form,
-    quoted, symbol_name_string,
+    METHOD_COMBINATION_FUNCTION_KEY_NAME, MultipleValues, ObjectError, ObjectRef, Runtime,
+    SHORT_METHOD_COMBINATION_KEY_NAME, Scope, ThreadContext, Word, gensym, intern_names,
+    macro_list_to_handles, macro_push_handle, make_form, quoted, symbol_name_string,
 };
 
 static METHOD_COMBINATION_FUNCTION_COUNTER: std::sync::atomic::AtomicUsize =
@@ -48,6 +48,10 @@ pub fn define_method_combination_macro_builtin(
     let parts = macro_list_to_handles(&mut scope, form)?;
     let name = *parts.as_slice().get(1).ok_or(ObjectError::TypeError)?;
     let _ = symbol_name_string(scope.context(), scope.get(name).as_word())?;
+    if is_short_method_combination(&scope, &parts) {
+        let expansion = short_form_method_combination(&mut scope, runtime, name, form, &parts)?;
+        return Ok(scope.get(expansion).as_word());
+    }
     let lambda_list = *parts.as_slice().get(2).ok_or(ObjectError::TypeError)?;
     macro_list_to_handles(&mut scope, lambda_list)?;
     let group_specs = *parts.as_slice().get(3).ok_or(ObjectError::TypeError)?;
@@ -136,6 +140,113 @@ pub fn define_method_combination_macro_builtin(
         helper,
     )?;
     Ok(scope.get(expansion).as_word())
+}
+
+fn is_short_method_combination<'ctx>(
+    scope: &Scope<'ctx>,
+    parts: &ncl_object::HandleVec<'ctx>,
+) -> bool {
+    parts.as_slice().get(2).is_none_or(|part| {
+        let word = scope.get(*part).as_word();
+        word != Word::NIL && !word.is_cons()
+    })
+}
+
+fn short_form_method_combination<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+    form: ncl_object::Handle<'ctx>,
+    parts: &ncl_object::HandleVec<'ctx>,
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let [operator_key, identity_key, documentation_key] = intern_names(
+        scope,
+        runtime,
+        [
+            ("KEYWORD", "OPERATOR"),
+            ("KEYWORD", "IDENTITY-WITH-ONE-ARGUMENT"),
+            ("KEYWORD", "DOCUMENTATION"),
+        ],
+    )?;
+    let mut operator = name;
+    let mut identity = scope.root(Local::from_word(Word::NIL));
+    let options = parts.as_slice().get(2..).unwrap_or_default();
+    for pair in options.chunks(2) {
+        let [key, value] = pair else {
+            return Err(ObjectError::TypeError);
+        };
+        let key = scope.get(*key).as_word();
+        if key == scope.get(operator_key).as_word() {
+            if !matches!(
+                ncl_object::classify_object(scope.context(), scope.get(*value).as_word()),
+                ObjectRef::Symbol(_)
+            ) {
+                return Err(ObjectError::TypeError);
+            }
+            operator = *value;
+        } else if key == scope.get(identity_key).as_word() {
+            identity = *value;
+        } else if key == scope.get(documentation_key).as_word() {
+            if !matches!(
+                ncl_object::classify_object(scope.context(), scope.get(*value).as_word()),
+                ObjectRef::String(_)
+            ) {
+                return Err(ObjectError::TypeError);
+            }
+        } else {
+            return Err(ObjectError::TypeError);
+        }
+    }
+    let descriptor = make_form(scope, runtime, &[operator, identity])?;
+    let definition = property_assignment(
+        scope,
+        runtime,
+        name,
+        METHOD_COMBINATION_DEFINITION_KEY_NAME,
+        form,
+    )?;
+    let short = property_assignment(
+        scope,
+        runtime,
+        name,
+        SHORT_METHOD_COMBINATION_KEY_NAME,
+        descriptor,
+    )?;
+    let nil = scope.root(Local::from_word(Word::NIL));
+    let clear_helper = property_assignment(
+        scope,
+        runtime,
+        name,
+        METHOD_COMBINATION_FUNCTION_KEY_NAME,
+        nil,
+    )?;
+    let progn = scope.intern(runtime, COMMON_LISP, "PROGN")?;
+    let name = quoted(scope, runtime, name)?;
+    make_form(
+        scope,
+        runtime,
+        &[progn, definition, short, clear_helper, name],
+    )
+}
+
+fn property_assignment<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+    key: &str,
+    value: ncl_object::Handle<'ctx>,
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let [setf, get] = intern_names(
+        scope,
+        runtime,
+        [(COMMON_LISP, "SETF"), (COMMON_LISP, "GET")],
+    )?;
+    let name = quoted(scope, runtime, name)?;
+    let key = scope.intern(runtime, "NCL", key)?;
+    let key = quoted(scope, runtime, key)?;
+    let place = make_form(scope, runtime, &[get, name, key])?;
+    let value = quoted(scope, runtime, value)?;
+    make_form(scope, runtime, &[setf, place, value])
 }
 
 fn long_form_method_combination_clauses<'ctx>(

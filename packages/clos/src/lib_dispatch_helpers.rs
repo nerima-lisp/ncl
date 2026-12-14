@@ -10,6 +10,35 @@ enum MethodCombination {
     Nconc,
     Or,
     Progn,
+    CustomShort,
+}
+
+fn short_combination_descriptor<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+) -> Result<Option<ncl_object::Handle<'ctx>>, ObjectError> {
+    let helper_key = scope.intern(runtime, "NCL", METHOD_COMBINATION_FUNCTION_KEY_NAME)?;
+    if symbol_plist_property(scope, name, helper_key)?
+        .is_some_and(|value| scope.get(value).as_word() != Word::NIL)
+    {
+        return Ok(None);
+    }
+    let key = scope.intern(runtime, "NCL", SHORT_METHOD_COMBINATION_KEY_NAME)?;
+    Ok(symbol_plist_property(scope, name, key)?
+        .filter(|value| scope.get(*value).as_word() != Word::NIL))
+}
+
+fn dispatch_combination_kind<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+) -> Result<MethodCombination, ObjectError> {
+    if short_combination_descriptor(scope, runtime, name)?.is_some() {
+        Ok(MethodCombination::CustomShort)
+    } else {
+        method_combination_kind(scope.context(), scope.get(name).as_word())
+    }
 }
 
 fn method_combination_kind(
@@ -143,4 +172,3 @@ fn dispatch_eql_specializer(
     }
     Ok(None)
 }
-

@@ -1429,6 +1429,34 @@
     }
 
     #[test]
+    fn custom_short_operator_respects_single_argument_identity() {
+        let _lock = TRACE_TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (identity, expected, events) in [
+            (Word::NIL, Word::fixnum(17), vec![1, 2]),
+            (Word::TRUE, Word::fixnum(2), vec![1]),
+        ] {
+            let (runtime, mut context) = setup();
+            let generic = prepare_short_generic(&runtime, &mut context, "+", "MOST-SPECIFIC-FIRST");
+            let combination = scope_intern(&runtime, &mut context, "NCL", "CUSTOM-SHORT");
+            let operator = scope_intern(&runtime, &mut context, "NCL-TEST", "TRACE-STANDARD-PRIMARY");
+            let descriptor = list(&mut context, &runtime, &[operator, identity]);
+            let mut scope = ncl_object::Scope::new(&mut context);
+            let combination_handle = scope.root(Local::from_word(combination));
+            let descriptor_handle = scope.root(Local::from_word(descriptor));
+            let key = scope.intern(&runtime, "NCL", super::super::SHORT_METHOD_COMBINATION_KEY_NAME).expect("short key");
+            super::super::set_symbol_plist_property(&mut scope, &runtime, combination_handle, key, descriptor_handle).expect("short descriptor");
+            drop(scope);
+            set_test_method_combination_designator(&runtime, &mut context, generic, combination, "MOST-SPECIFIC-FIRST").expect("combination");
+            let class = class_symbol(&runtime, &mut context, "INTEGER");
+            add_test_method(&runtime, &mut context, generic, class, &[combination], "TRACE-SPECIFIC-TWO").expect("primary");
+            reset_method_log();
+            let (result, _) = dispatch_with_values(&runtime, &mut context, generic).expect("dispatch");
+            assert_eq!(result, expected);
+            assert_eq!(method_log(), events);
+        }
+    }
+
+    #[test]
     fn short_operators_combine_primary_returns_and_keep_order() {
         let _lock = TRACE_TEST_LOCK
             .lock()

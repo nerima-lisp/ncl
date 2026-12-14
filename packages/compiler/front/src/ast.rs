@@ -199,6 +199,8 @@ pub enum Expr {
 pub enum Operator {
     /// A symbol naming a function.
     Name(SymbolRef),
+    /// A global function, unaffected by lexical function bindings.
+    GlobalName(SymbolRef),
     /// A lambda expression, as in `((lambda (x) x) 1)`.
     Lambda(Box<LambdaExpr>),
 }

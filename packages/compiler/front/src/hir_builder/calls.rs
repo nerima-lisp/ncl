@@ -46,6 +46,13 @@ impl BuildContext<'_> {
                     (target, arguments, binding)
                 }
             }
+            Operator::GlobalName(name) => {
+                let arguments = arguments
+                    .iter()
+                    .map(|argument| self.lower_expr(argument, scope))
+                    .collect::<Result<Vec<_>, _>>()?;
+                (CallTarget::Global(self.intern(name)?), arguments, None)
+            }
             Operator::Lambda(lambda) => {
                 let function = self.lower_lambda(scope, lambda)?;
                 let arguments = arguments

@@ -60,6 +60,13 @@ pub enum Literal {
     String(Vec<char>),
     /// A pathname namestring.
     Pathname(Vec<char>),
+    /// A pathname with its source identity for shared quoted objects.
+    SharedPathname {
+        /// The source object's identity within this expansion.
+        identity: u32,
+        /// The pathname namestring.
+        namestring: Vec<char>,
+    },
     /// A cons cell.
     Cons(Box<Self>, Box<Self>),
     /// A simple vector.

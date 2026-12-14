@@ -13,6 +13,10 @@ fn setf_function_names_share_a_binding_separate_from_the_symbol_function() {
         ),
         ("(fboundp '(setf cmp2-f))", "T"),
         ("(funcall #'(setf cmp2-f) 2 3)", "(2 3)"),
+        (
+            "(flet ((fdefinition (x) (declare (ignore x)) (lambda (&rest args) :wrong))) (funcall #'(setf cmp2-f) 2 3))",
+            "(2 3)",
+        ),
         ("(funcall (fdefinition '(setf cmp2-f)) 4 5)", "(4 5)"),
         ("(funcall #'cmp2-f 8)", "9"),
         ("(progn (setf (fdefinition '(setf cmp2-f)) #'list) t)", "T"),

@@ -36,6 +36,7 @@ impl BuildContext<'_> {
             Literal::Character(value) => HirLiteral::Character(*value),
             Literal::String(value) => HirLiteral::String(value.clone()),
             Literal::Pathname(value) => HirLiteral::Pathname(value.clone()),
+            Literal::SharedPathname { namestring, .. } => HirLiteral::Pathname(namestring.clone()),
             Literal::Cons(car, cdr) => {
                 HirLiteral::Cons(Box::new(self.literal(car)?), Box::new(self.literal(cdr)?))
             }

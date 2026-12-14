@@ -380,6 +380,31 @@ fn registered_incf_adapter_preserves_the_place_and_delta() -> Result<(), ObjectE
 }
 
 #[test]
+fn multiple_value_bind_rejects_missing_value_and_non_symbol_variables() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let operator = symbol(&mut ctx, &runtime, "MULTIPLE-VALUE-BIND")?;
+    let variables = list(&mut ctx, &runtime, &[Word::fixnum(7)])?;
+    let missing = list(&mut ctx, &runtime, &[operator])?;
+    let invalid = list(&mut ctx, &runtime, &[operator, variables, Word::NIL])?;
+    let callback =
+        crate::callback_for("MULTIPLE-VALUE-BIND").ok_or(ObjectError::UndefinedFunction)?;
+    for form in [missing, invalid] {
+        let words = [form];
+        let args = ncl_object::BuiltinArgs::new(&words);
+        assert!(matches!(
+            callback(
+                &mut ctx,
+                &runtime,
+                &args,
+                &mut ncl_object::MultipleValues::new()
+            ),
+            Err(ObjectError::TypeError)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn macro_adapters_reject_missing_and_empty_forms() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     for input in [&[][..], &[Word::NIL][..]] {

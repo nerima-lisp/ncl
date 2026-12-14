@@ -79,6 +79,29 @@ fn setf_function_name_has_a_symbol_block_name() -> Result<(), ObjectError> {
 }
 
 #[test]
+fn defun_rejects_malformed_compound_names() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let defun = symbol(&mut ctx, &runtime, "DEFUN")?;
+    let setf = symbol(&mut ctx, &runtime, "SETF")?;
+    let other = symbol(&mut ctx, &runtime, "OTHER")?;
+    let name = symbol(&mut ctx, &runtime, "NAME")?;
+    for parts in [
+        vec![setf],
+        vec![setf, name, name],
+        vec![other, name],
+        vec![setf, Word::fixnum(7)],
+    ] {
+        let bad_name = list(&mut ctx, &runtime, &parts)?;
+        let form = list(&mut ctx, &runtime, &[defun, bad_name, Word::NIL])?;
+        assert!(matches!(
+            call(&runtime, &mut ctx, "DEFUN", form),
+            Err(ObjectError::TypeError)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn function_definitions_allow_an_empty_body() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     let name = symbol(&mut ctx, &runtime, "F")?;

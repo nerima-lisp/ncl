@@ -44,6 +44,37 @@ fn four_values(
     Ok(primary)
 }
 
+fn invalid_list_value(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let primary = five_values(ctx, runtime, args, values)?;
+    let place = args.required(0)?;
+    let parts = elements(ctx, place)?;
+    let index = parts
+        .get(1)
+        .and_then(|word| word.as_fixnum())
+        .ok_or(ObjectError::TypeError)?;
+    let mut returned = values.as_slice().to_vec();
+    let slot = returned
+        .get_mut(usize::try_from(index).map_err(|_| ObjectError::TypeError)?)
+        .ok_or(ObjectError::TypeError)?;
+    *slot = Word::fixnum(42);
+    values.set(&returned);
+    Ok(primary)
+}
+
+fn failing_expander(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    _args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    Err(ObjectError::TypeError)
+}
+
 fn install(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -118,6 +149,40 @@ fn defsetf_cons_property_is_not_a_function_expander() -> Result<(), ObjectError>
     set_definition(&mut ctx, &runtime, operator, property)?;
     let input = list(&mut ctx, &runtime, &[operator])?;
     assert!(defsetf::defined_expander_place(&mut ctx, &runtime, input, operator)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn defined_expander_rejects_non_list_components() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    crate::register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let operator = symbol(&mut ctx, &runtime, "INVALID-PLACE")?;
+    install(&mut ctx, &runtime, operator, invalid_list_value)?;
+    for index in 0..3 {
+        let input = list(&mut ctx, &runtime, &[operator, Word::fixnum(index)])?;
+        assert!(matches!(
+            place(&mut ctx, &runtime, PlaceRegistry::new(&runtime), input),
+            Err(ObjectError::TypeError)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn defined_expander_propagates_callback_failure() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    crate::register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let operator = symbol(&mut ctx, &runtime, "FAILING-PLACE")?;
+    install(&mut ctx, &runtime, operator, failing_expander)?;
+    let input = list(&mut ctx, &runtime, &[operator])?;
+    assert!(matches!(
+        place(&mut ctx, &runtime, PlaceRegistry::new(&runtime), input),
+        Err(ObjectError::TypeError)
+    ));
     Ok(())
 }
 

@@ -1,0 +1,93 @@
+use crate::{Runtime, RuntimeError};
+use ncl_conditions::{ConditionIdentifier, condition_class_of};
+
+fn check_condition(
+    source: &str,
+    expected: ConditionIdentifier,
+    message: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let error = runtime
+        .eval(source)
+        .err()
+        .ok_or("macro expansion must fail")?;
+    let RuntimeError::PendingCondition { condition, report } = error else {
+        return Err(format!("expected a preserved condition: {error}").into());
+    };
+    let expected = expected
+        .class(&mut runtime.context, &runtime.object)
+        .ok_or("expected condition class is missing")?;
+    assert_eq!(
+        condition_class_of(&runtime.context, condition.get()).ok(),
+        Some(expected),
+        "report: {report:?}"
+    );
+    assert!(
+        report.as_deref().is_some_and(|text| text.contains(message)),
+        "{report:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn macro_expansion_preserves_undefined_function() -> Result<(), Box<dyn std::error::Error>> {
+    check_condition(
+        "(defmacro w1-missing () (w1-nonexistent-function)) (w1-missing)",
+        ConditionIdentifier::UndefinedFunction,
+        "The function W1-NONEXISTENT-FUNCTION is undefined.",
+    )
+}
+
+#[test]
+fn macro_expansion_preserves_type_error() -> Result<(), Box<dyn std::error::Error>> {
+    check_condition(
+        "(defmacro w1-type () (car 7)) (w1-type)",
+        ConditionIdentifier::TypeError,
+        "7",
+    )
+}
+
+#[test]
+fn macro_expansion_preserves_user_error() -> Result<(), Box<dyn std::error::Error>> {
+    check_condition(
+        "(defmacro w1-error () (error \"macro failure\")) (w1-error)",
+        ConditionIdentifier::SimpleError,
+        "macro failure",
+    )
+}
+
+#[test]
+fn local_macro_expansion_preserves_undefined_function() -> Result<(), Box<dyn std::error::Error>> {
+    check_condition(
+        "(macrolet ((w1-local () (w1-nonexistent-function))) (w1-local))",
+        ConditionIdentifier::UndefinedFunction,
+        "The function W1-NONEXISTENT-FUNCTION is undefined.",
+    )
+}
+
+#[test]
+fn local_macro_expansion_preserves_user_error() -> Result<(), Box<dyn std::error::Error>> {
+    check_condition(
+        "(macrolet ((w1-local () (error \"local failure\"))) (w1-local))",
+        ConditionIdentifier::SimpleError,
+        "local failure",
+    )
+}
+
+#[test]
+fn local_macro_expansion_preserves_type_error() -> Result<(), Box<dyn std::error::Error>> {
+    check_condition(
+        "(macrolet ((w1-local () (car 7))) (w1-local))",
+        ConditionIdentifier::TypeError,
+        "7",
+    )
+}
+
+#[test]
+fn local_macro_failure_does_not_poison_next_evaluation() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    assert!(runtime.eval("(macrolet ((m () (w1-absent))) (m))").is_err());
+    let value = runtime.eval("42")?;
+    assert_eq!(runtime.format_result(value), "42");
+    Ok(())
+}

@@ -192,12 +192,29 @@ impl Runtime {
     fn clear_pending_undefined_function_condition(&self) {
         self.evaluator.clear_pending_undefined_function_condition();
     }
-    fn compile_form_with_values(&mut self, form: Word) -> Result<(Word, Vec<Word>), RuntimeError> {
+    fn expand_form(&mut self, form: Word) -> Result<ncl_compiler_front::ast::Expr, RuntimeError> {
         let registry = MacroRegistry::new();
         let mut caller = RuntimeMacroCaller::new(self.evaluator.clone());
         let mut expander = FormExpander::new(&mut self.context, &self.object, &registry);
         expander.set_caller(&mut caller);
-        let expr = expander.expand(form)?;
+        expander.expand(form).map_err(|error| {
+            if matches!(error, ncl_compiler_front::FrontError::MacroExpansion { .. }) {
+                let mut pending = self.evaluator.pending_undefined_function_condition_mut();
+                match native_error::pending_object_error(
+                    &mut self.context,
+                    ObjectError::TypeError,
+                    &mut pending,
+                ) {
+                    Ok(error @ RuntimeError::PendingCondition { .. }) => return error,
+                    Err(error) => return error.into(),
+                    _ => {}
+                }
+            }
+            error.into()
+        })
+    }
+    fn compile_form_with_values(&mut self, form: Word) -> Result<(Word, Vec<Word>), RuntimeError> {
+        let expr = self.expand_form(form)?;
         let lowered = lower_toplevel_for_eval(&expr)?;
         let mut module = ncl_opt::Module {
             functions: std::iter::once(lowered.entry)
@@ -427,3 +444,6 @@ mod condition_conversion_tests;
 mod tests_runtime;
 #[cfg(test)]
 mod tests_uninterned_symbols;
+
+#[cfg(test)]
+mod macro_condition_tests;

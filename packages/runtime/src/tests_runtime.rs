@@ -472,11 +472,10 @@ fn assert_macro_expansion_detail<T: std::fmt::Debug>(
     result: &Result<T, RuntimeError>,
     expected: &str,
 ) {
-    let debug = format!("{result:?}");
-    assert!(
-        debug.contains("MacroExpansion {") && debug.contains(&format!("detail: {expected:?}")),
-        "expected macro expansion detail {expected:?}, got {debug}"
-    );
+    let Err(RuntimeError::PendingCondition { report, .. }) = result else {
+        panic!("expected a preserved condition");
+    };
+    assert_eq!(report.as_deref(), Some(expected));
 }
 
 #[test]
@@ -499,7 +498,10 @@ fn macro_expansion_preserves_simple_error_report() {
 )]
 fn macro_expansion_uses_fallback_when_no_condition_is_pending() {
     let mut runtime = Runtime::new().expect("runtime initialization");
-    assert_macro_expansion_detail(&runtime.eval("(loop for index from)"), "TypeError");
+    let result = runtime.eval("(loop for index from)");
+    assert!(
+        matches!(result, Err(RuntimeError::Front(ncl_compiler_front::FrontError::MacroExpansion { detail, .. })) if detail == "TypeError")
+    );
 }
 
 #[test]
@@ -545,9 +547,6 @@ fn compiled_macro_expansion_restores_non_simple_condition() {
     let source = format!(
         "(defmacro ncl-r6-b5-missing-load () (load \"{escaped_path}\"))\n(ncl-r6-b5-missing-load)"
     );
-    assert_macro_expansion_detail(&runtime.eval(&source), "TypeError");
-    assert!(
-        runtime.context.take_pending_condition().is_some(),
-        "non-SimpleError conditions must remain pending after macro expansion fails"
-    );
+    let result = runtime.eval(&source);
+    assert!(matches!(result, Err(RuntimeError::PendingCondition { .. })));
 }

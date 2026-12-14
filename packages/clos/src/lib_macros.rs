@@ -61,7 +61,12 @@ fn defclass_macro_builtin(
     let mut slot_specs = Vec::new();
     let mut accessors = Vec::new();
     for slot_form in slot_forms.iter().copied() {
-        let fields = macro_list_to_handles(&mut scope, slot_form)?;
+        let slot_word = scope.get(slot_form).as_word();
+        let fields = if matches!(classify_object(scope.context(), slot_word), ObjectRef::Symbol(_)) {
+            scope.root_many(&[ncl_object::Local::from_word(slot_word)])
+        } else {
+            macro_list_to_handles(&mut scope, slot_form)?
+        };
         let slot_name = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
         let mut initarg = scope.root(ncl_object::Local::from_word(Word::NIL));
         let mut initform = scope.root(ncl_object::Local::from_word(Word::UNBOUND)); // check-added-lines: allow(unbound) sentinel check
@@ -359,6 +364,7 @@ fn defgeneric_method_forms<'ctx>(
     options: &[ncl_object::Handle<'ctx>],
 ) -> Result<Option<ncl_object::HandleVec<'ctx>>, ObjectError> {
     let method_keyword = scope.intern(runtime, "KEYWORD", "METHOD")?;
+    let declare = scope.intern(runtime, COMMON_LISP, "DECLARE")?;
     let standard_options = [
         "ARGUMENT-PRECEDENCE-ORDER",
         "DECLARE",
@@ -400,7 +406,8 @@ fn defgeneric_method_forms<'ctx>(
             for expanded_form in expansion_forms.iter().copied().skip(1) {
                 macro_push_handle(scope, &mut method_forms, expanded_form);
             }
-        } else if !standard_options
+        } else if option_word != scope.get(declare).as_word()
+            && !standard_options
             .iter()
             .any(|option| scope.get(*option).as_word() == option_word)
         {

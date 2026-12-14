@@ -212,8 +212,7 @@ fn invoke_core<'ctx, C: ncl_object::FunctionCaller>(
         method_word,
         4,
     )?));
-    let combination_kind =
-        method_combination_kind(scope.context(), scope.get(combination).as_word())?;
+    let combination_kind = dispatch_combination_kind(scope, runtime, combination)?;
     let before = dispatch_list_to_handles(scope, before)?;
     let primary = dispatch_list_to_handles(scope, primary)?;
     let after = dispatch_list_to_handles(scope, after)?;
@@ -240,6 +239,18 @@ fn invoke_core<'ctx, C: ncl_object::FunctionCaller>(
         MethodCombination::Max => lib_dispatch_effective_methods::ShortMethodCombination::Max,
         MethodCombination::Min => lib_dispatch_effective_methods::ShortMethodCombination::Min,
         MethodCombination::Nconc => lib_dispatch_effective_methods::ShortMethodCombination::Nconc,
+        MethodCombination::CustomShort => {
+            return lib_dispatch_effective_methods::invoke_custom_short_effective_method(
+                scope,
+                runtime,
+                combination,
+                &primary,
+                arguments,
+                argument_list,
+                caller,
+                values,
+            );
+        }
     };
     lib_dispatch_effective_methods::invoke_short_effective_method(
         scope,
@@ -404,8 +415,7 @@ fn clos_dispatch_builtin(
     )? {
         return Ok(scope.get(result).as_word());
     }
-    let combination_kind =
-        method_combination_kind(scope.context(), scope.get(combination).as_word())?;
+    let combination_kind = dispatch_combination_kind(&mut scope, runtime, combination)?;
     let most_specific_first = scope.intern(runtime, "KEYWORD", "MOST-SPECIFIC-FIRST")?;
     let most_specific_last = scope.intern(runtime, "KEYWORD", "MOST-SPECIFIC-LAST")?;
     if combination_kind != MethodCombination::Standard
@@ -426,7 +436,9 @@ fn clos_dispatch_builtin(
         &entries,
     )?;
     if groups.primary.is_empty() {
-        return invoke_without_primary_method(&mut scope, runtime, name, &arguments, &groups, values);
+        return invoke_without_primary_method(
+            &mut scope, runtime, name, &arguments, &groups, values,
+        );
     }
     let before = scope.root_many(
         &groups

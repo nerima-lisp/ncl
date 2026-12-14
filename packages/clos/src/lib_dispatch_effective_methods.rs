@@ -1,6 +1,7 @@
 use super::{
-    Local, MultipleValues, ObjectError, Runtime, Scope, Word, call_method, dispatch_push_handle,
-    symbol_function, tail_handles,
+    Local, MultipleValues, ObjectError, Runtime, Scope, Word, call_method,
+    dispatch_list_to_handles, dispatch_push_handle, short_combination_descriptor, symbol_function,
+    tail_handles,
 };
 
 #[derive(Clone, Copy)]
@@ -14,6 +15,51 @@ pub enum ShortMethodCombination {
     Max,
     Min,
     Nconc,
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "The custom operator needs the selected methods and active call state."
+)]
+pub fn invoke_custom_short_effective_method<'ctx, C: ncl_object::FunctionCaller>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    combination: ncl_object::Handle<'ctx>,
+    primary: &ncl_object::HandleVec<'ctx>,
+    arguments: &ncl_object::HandleVec<'ctx>,
+    argument_list: ncl_object::Handle<'ctx>,
+    caller: &mut C,
+    values: &mut MultipleValues,
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let descriptor =
+        short_combination_descriptor(scope, runtime, combination)?.ok_or(ObjectError::TypeError)?;
+    let descriptor = dispatch_list_to_handles(scope, descriptor)?;
+    let [operator, identity] = descriptor.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    let identity = scope.get(*identity).as_word() != Word::NIL;
+    let operator = *operator;
+    let nil = scope.root(Local::from_word(Word::NIL));
+    let mut results = scope.root_many(&[]);
+    for function in primary.iter().copied() {
+        let result = call_method(
+            scope,
+            runtime,
+            function,
+            arguments,
+            argument_list,
+            nil,
+            caller,
+            values,
+        )?;
+        dispatch_push_handle(scope, &mut results, result);
+    }
+    if identity && results.len() == 1 {
+        return Ok(results.as_slice()[0]);
+    }
+    let function = symbol_function(scope.context(), scope.get(operator).as_word())?;
+    let function = scope.root(Local::from_word(function));
+    scope.call_function(runtime, function, &results, caller, values)
 }
 
 #[expect(

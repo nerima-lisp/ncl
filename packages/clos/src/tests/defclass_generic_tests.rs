@@ -93,6 +93,53 @@ fn creation_and_reinitialization_keep_builtin_base_methods() -> Result<(), Objec
     Ok(())
 }
 
+#[test]
+fn short_method_combination_validates_options() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let define = scope.intern(&runtime, COMMON_LISP, "DEFINE-METHOD-COMBINATION")?;
+    let name = scope.intern(&runtime, "NCL", "TIMES")?;
+    let operator_key = scope.intern(&runtime, "KEYWORD", "OPERATOR")?;
+    let identity_key = scope.intern(&runtime, "KEYWORD", "IDENTITY-WITH-ONE-ARGUMENT")?;
+    let documentation_key = scope.intern(&runtime, "KEYWORD", "DOCUMENTATION")?;
+    let unknown_key = scope.intern(&runtime, "KEYWORD", "UNKNOWN")?;
+    let operator = scope.intern(&runtime, COMMON_LISP, "*")?;
+    let documentation = scope.make_string(&runtime, &['x'])?;
+    let define = scope.get(define).as_word();
+    let name = scope.get(name).as_word();
+    let operator_key = scope.get(operator_key).as_word();
+    let identity_key = scope.get(identity_key).as_word();
+    let documentation_key = scope.get(documentation_key).as_word();
+    let unknown_key = scope.get(unknown_key).as_word();
+    let operator = scope.get(operator).as_word();
+    let documentation = scope.get(documentation).as_word();
+    for (options, valid) in [
+        (vec![], true),
+        (vec![operator_key, operator, identity_key, Word::TRUE], true),
+        (vec![documentation_key, documentation], true),
+        (vec![documentation_key, Word::fixnum(1)], false),
+        (vec![operator_key, Word::fixnum(1)], false),
+        (vec![unknown_key, Word::NIL], false),
+        (vec![operator_key], false),
+    ] {
+        let mut words = vec![define, name];
+        words.extend(options);
+        let form = list(&mut scope, &runtime, &words)?;
+        let arguments = [scope.get(form).as_word()];
+        let result = define_method_combination_macro_builtin(
+            scope.context_mut(),
+            &runtime,
+            &BuiltinArgs::new(&arguments),
+            &mut MultipleValues::new(),
+        );
+        assert_eq!(result.is_ok(), valid);
+    }
+    Ok(())
+}
+
 fn list<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,

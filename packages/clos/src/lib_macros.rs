@@ -62,7 +62,10 @@ fn defclass_macro_builtin(
     let mut accessors = Vec::new();
     for slot_form in slot_forms.iter().copied() {
         let slot_word = scope.get(slot_form).as_word();
-        let fields = if matches!(classify_object(scope.context(), slot_word), ObjectRef::Symbol(_)) {
+        let fields = if matches!(
+            classify_object(scope.context(), slot_word),
+            ObjectRef::Symbol(_)
+        ) {
             scope.root_many(&[ncl_object::Local::from_word(slot_word)])
         } else {
             macro_list_to_handles(&mut scope, slot_form)?
@@ -194,6 +197,8 @@ fn defgeneric_method_combination<'ctx>(
         };
         let is_standard = normalized == "STANDARD" && canonical_builtin;
         let is_builtin = is_standard || canonical_builtin;
+        let is_custom_short =
+            short_combination_descriptor(scope, runtime, combination_name)?.is_some();
         if !is_builtin && !has_custom_definition {
             return Err(ObjectError::TypeError);
         }
@@ -203,7 +208,7 @@ fn defgeneric_method_combination<'ctx>(
                 return Err(ObjectError::TypeError);
             }
             most_specific_first
-        } else if is_builtin {
+        } else if is_builtin || is_custom_short {
             if fields.len() > 3 {
                 return Err(ObjectError::TypeError);
             }
@@ -265,15 +270,14 @@ fn defgeneric_macro_builtin(
     }
 
     let options = parts.iter().skip(3).copied().collect::<Vec<_>>();
-    let Ok(method_combination) = defgeneric_method_combination(&mut scope, runtime, &options) else {
+    let Ok(method_combination) = defgeneric_method_combination(&mut scope, runtime, &options)
+    else {
         return defgeneric_error_expansion(&mut scope, runtime, name);
     };
     let (progn, quoted_name, ensure_generic) =
         defgeneric_setup(&mut scope, runtime, name, generic_lambda_list)?;
 
-    let Some(method_forms) =
-        defgeneric_method_forms(&mut scope, runtime, name, &options)?
-    else {
+    let Some(method_forms) = defgeneric_method_forms(&mut scope, runtime, name, &options)? else {
         return defgeneric_error_expansion(&mut scope, runtime, name);
     };
 
@@ -408,8 +412,8 @@ fn defgeneric_method_forms<'ctx>(
             }
         } else if option_word != scope.get(declare).as_word()
             && !standard_options
-            .iter()
-            .any(|option| scope.get(*option).as_word() == option_word)
+                .iter()
+                .any(|option| scope.get(*option).as_word() == option_word)
         {
             return Ok(None);
         }

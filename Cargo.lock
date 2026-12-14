@@ -342,6 +342,7 @@ dependencies = [
 name = "ncl-reader"
 version = "0.1.1"
 dependencies = [
+ "ncl-arrays",
  "ncl-lib-packages",
  "ncl-lib-pathnames",
  "ncl-object",

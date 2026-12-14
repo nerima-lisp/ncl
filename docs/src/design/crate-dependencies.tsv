@@ -123,6 +123,7 @@ ncl-profiler	ncl-conditions	normal
 ncl-profiler	ncl-object	normal	
 ncl-profiler	ncl-sys	normal	
 ncl-profiler	ncl-threads	normal	
+ncl-reader	ncl-arrays	normal	
 ncl-reader	ncl-lib-pathnames	normal	
 ncl-reader	ncl-object	normal	
 ncl-reader	ncl-packages	normal	

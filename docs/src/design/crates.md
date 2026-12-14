@@ -97,7 +97,7 @@ The allowed dependency column lists normal direct dependencies. A crate may add 
 | ncl-objfile | object-file and FASL byte encoding | none |
 | ncl-types | type specifiers, predicates and type errors | ncl-object |
 | ncl-conditions | Lisp conditions, handlers, restarts and cleanup | ncl-object, ncl-ownership |
-| ncl-reader | tokenization, reader, syntax dispatch and input forms | ncl-object, ncl-lib-pathnames, ncl-packages, ncl-readtables |
+| ncl-reader | tokenization, reader, syntax dispatch and input forms | ncl-object, ncl-lib-pathnames, ncl-packages, ncl-readtables, ncl-arrays |
 | ncl-printer | readable and pretty printing | ncl-object, ncl-conditions, ncl-arrays, ncl-packages |
 | ncl-clos | classes, slots, generic functions, MOP and defstruct integration | ncl-object, ncl-types, ncl-conditions, ncl-lib-numbers, ncl-lib-streams |
 | ncl-lib-numbers | CLHS numeric functions and numeric builtin registration | ncl-object, ncl-types, ncl-conditions, ncl-sys |

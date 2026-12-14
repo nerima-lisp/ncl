@@ -1,6 +1,135 @@
 use super::*;
 
 #[test]
+fn reads_array_literals_with_rank_and_shape() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    for (input, dimensions) in [
+        ("#0A42", vec![]),
+        ("#1A(1 2 3)", vec![3]),
+        ("#2A((1 2) (3 4))", vec![2, 2]),
+        ("#3A(((1) (2)) ((3) (4)))", vec![2, 2, 1]),
+    ] {
+        let array = read_one(&runtime, &mut ctx, input);
+        assert_eq!(
+            ncl_object::array_dimensions(&ctx, array).unwrap(),
+            dimensions,
+            "{input}"
+        );
+    }
+    for input in ["#2A((1 2) (3 4))", "#2a(#(1 2) #(3 4))"] {
+        let array = read_one(&runtime, &mut ctx, input);
+        for (index, expected) in [1, 2, 3, 4].into_iter().enumerate() {
+            assert_eq!(
+                ncl_arrays::array_row_major_ref(&ctx, array, index).unwrap(),
+                Word::fixnum(expected)
+            );
+        }
+    }
+    for input in ["#2a(#*01 #*10)", "#2a(\"ab\" \"cd\")"] {
+        let array = read_one(&runtime, &mut ctx, input);
+        assert_eq!(ncl_object::array_dimensions(&ctx, array).unwrap(), [2, 2]);
+    }
+    let empty = read_one(&runtime, &mut ctx, "#2a(() ())");
+    assert_eq!(ncl_object::array_dimensions(&ctx, empty).unwrap(), [2, 0]);
+    let array = read_one(&runtime, &mut ctx, "#0A(1 2)");
+    let item = ncl_arrays::array_row_major_ref(&ctx, array, 0).unwrap();
+    assert_eq!(car(&ctx, item).unwrap(), Word::fixnum(1));
+    let opts = standard(&runtime, &mut ctx);
+    for input in ["#A(1 2)", "#1A#0A42", "#1A(1 . 2)"] {
+        assert!(
+            matches!(
+                read_from_string(&mut ctx, &runtime, input, &opts),
+                Err(ncl_reader::ReadError::ArraySyntax)
+            ),
+            "{input}"
+        );
+    }
+    assert!(matches!(
+        read_from_string(&mut ctx, &runtime, "#1A", &opts),
+        Err(ncl_reader::ReadError::UnexpectedEof)
+    ));
+    assert!(matches!(
+        read_from_string(&mut ctx, &runtime, "#999999999999999999999999A()", &opts),
+        Err(ncl_reader::ReadError::NumberOutOfRange)
+    ));
+    for input in ["#2A((1 2) (3))", "#2A((1 2) 3)", "#2A((1 . 2))", "#8A()"] {
+        assert!(
+            read_from_string(&mut ctx, &runtime, input, &opts).is_err(),
+            "{input}"
+        );
+    }
+    let mut suppressed = standard(&runtime, &mut ctx);
+    suppressed.set_read_suppression(ncl_reader::ReadSuppression::Discard);
+    assert_eq!(
+        read_from_string(&mut ctx, &runtime, "#2a((1) (2 3))", &suppressed).unwrap(),
+        Some(Word::NIL)
+    );
+    for input in ["#A(1 2)", "#999999999999999999999999A()"] {
+        assert_eq!(
+            read_from_string(&mut ctx, &runtime, input, &suppressed).unwrap(),
+            Some(Word::NIL),
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn rejects_incomplete_dispatch_literals() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    let opts = standard(&runtime, &mut ctx);
+    for input in ["#:", "#1=", "#P", "#|"] {
+        assert!(
+            matches!(
+                read_from_string(&mut ctx, &runtime, input, &opts),
+                Err(ncl_reader::ReadError::UnexpectedEof)
+            ),
+            "{input}"
+        );
+    }
+    for input in ["#S", "#S()", "#S(42)"] {
+        assert!(
+            matches!(
+                read_from_string(&mut ctx, &runtime, input, &opts),
+                Err(ncl_reader::ReadError::StructureSyntax)
+            ),
+            "{input}"
+        );
+    }
+    assert!(matches!(
+        read_from_string(&mut ctx, &runtime, "#P42", &opts),
+        Err(ncl_reader::ReadError::PathnameSyntax)
+    ));
+    assert!(matches!(
+        read_from_string(&mut ctx, &runtime, "#\\", &opts),
+        Err(ncl_reader::ReadError::InvalidCharacter)
+    ));
+    assert!(matches!(
+        read_from_string(&mut ctx, &runtime, "#\\Imaginary", &opts),
+        Err(ncl_reader::ReadError::UnknownCharacterName(_))
+    ));
+    assert!(matches!(
+        read_from_string(&mut ctx, &runtime, "#1R1", &opts),
+        Err(ncl_reader::ReadError::InvalidBase(1))
+    ));
+    assert!(matches!(
+        read_from_string(&mut ctx, &runtime, "#3Q", &opts),
+        Err(ncl_reader::ReadError::InvalidNumber(_))
+    ));
+    assert!(matches!(
+        read_from_string(&mut ctx, &runtime, "#1#", &opts),
+        Err(ncl_reader::ReadError::InvalidNumber(_))
+    ));
+    assert!(matches!(
+        read_from_string(&mut ctx, &runtime, "#+", &opts),
+        Err(ncl_reader::ReadError::InvalidFeatureExpression)
+    ));
+}
+
+#[test]
 fn reads_common_lisp_nil_as_the_empty_list() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();

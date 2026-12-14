@@ -18,8 +18,12 @@ use crate::form::{elements, list, symbol};
 mod deftype;
 mod deftype_lambda_list;
 mod macro_definition;
+mod setf_expander;
 use deftype::deftype;
-use macro_definition::{finish_function_definition, macro_function_definition};
+use macro_definition::{
+    finish_function_definition, macro_function_definition, macro_function_lambda,
+};
+use setf_expander::define_setf_expander;
 
 const DEFINITION_PROPERTY: &str = "NCL::DEFINITION";
 const DEFTYPE_PROPERTY: &str = "NCL::DEFTYPE-EXPANDER";
@@ -152,6 +156,7 @@ fn function_definition(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     name: &HeapRootedWord,
+    block_name: &HeapRootedWord,
     accessor: &str,
     lambda_list: &HeapRootedWord,
     body: &[HeapRootedWord],
@@ -164,7 +169,7 @@ fn function_definition(
         ncl_object::with_root(ctx, &mut block_symbol, |ctx, block_symbol| {
             let mut block_elements = Vec::with_capacity(block_body.len() + 2);
             block_elements.push(block_symbol.get());
-            block_elements.push(name.get());
+            block_elements.push(block_name.get());
             block_elements.extend(block_body.iter().map(HeapRootedWord::get));
             let mut block = list(ctx, runtime, &block_elements)?;
             ncl_object::with_root(ctx, &mut block, |ctx, block| {
@@ -248,11 +253,30 @@ fn defun(
             return Err(ObjectError::TypeError);
         }
         let name = parts.get(1).ok_or(ObjectError::TypeError)?;
-        ensure_symbol(ctx, name.get())?;
+        let block_name = if name.get().is_cons() {
+            let names = form_elements(ctx, name.get())?;
+            let names = HeapRootedWords::new(ctx, &names)?;
+            let setf = symbol(ctx, runtime, "SETF")?;
+            if names.len() != 2 || names.first().ok_or(ObjectError::TypeError)?.get() != setf {
+                return Err(ObjectError::TypeError);
+            }
+            ensure_symbol(ctx, names.get(1).ok_or(ObjectError::TypeError)?.get())?
+        } else {
+            ensure_symbol(ctx, name.get())?
+        };
+        let block_name = HeapRootedWord::new(ctx, block_name)?;
         let lambda_list = parts.get(2).ok_or(ObjectError::TypeError)?;
         ensure_list(ctx, lambda_list.get())?;
         let body = parts.as_slice().get(3..).ok_or(ObjectError::TypeError)?;
-        function_definition(ctx, runtime, name, "FDEFINITION", lambda_list, body)
+        function_definition(
+            ctx,
+            runtime,
+            name,
+            &block_name,
+            "FDEFINITION",
+            lambda_list,
+            body,
+        )
     })
 }
 
@@ -423,15 +447,6 @@ fn defsetf(
             })
         })
     })
-}
-
-fn define_setf_expander(
-    runtime: &Runtime,
-    ctx: &mut ThreadContext,
-    args: &[Word],
-    values: &mut ncl_object::MultipleValues,
-) -> Result<Word, ObjectError> {
-    defsetf(runtime, ctx, args, values)
 }
 
 macro_rules! adapters {

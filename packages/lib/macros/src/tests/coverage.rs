@@ -410,10 +410,10 @@ fn get_setf_expansion_builtin_returns_all_five_expansion_values() -> Result<(), 
             .function(&mut ctx, "COMMON-LISP", "GET-SETF-EXPANSION")
             .ok_or(ObjectError::TypeError)?,
     )?;
-    let access = runtime.call_builtin(&mut ctx, function, &[place])?;
+    let primary = runtime.call_builtin(&mut ctx, function, &[place])?;
     let values = ctx.values().to_vec();
     assert_eq!(values.len(), 5);
-    assert_eq!(access, values[4]);
+    assert_eq!(primary, values[0]);
 
     let temporaries = elements(&mut ctx, values[0])?;
     let value_forms = elements(&mut ctx, values[1])?;

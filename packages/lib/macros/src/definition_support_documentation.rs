@@ -14,7 +14,12 @@ fn defsetf_documentation(
         ncl_object::with_root(ctx, &mut property, |ctx, property| {
             let definition = get_property(ctx, *name, *property)?;
             ncl_object::with_root(ctx, &mut definition.clone(), |ctx, definition| {
-                if *definition == Word::NIL {
+                if *definition == Word::NIL
+                    || matches!(
+                        classify_object(ctx, *definition),
+                        ObjectRef::Function(_) | ObjectRef::Closure(_)
+                    )
+                {
                     return Ok(Word::NIL);
                 }
                 let parts = elements(ctx, *definition)?;

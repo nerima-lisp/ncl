@@ -117,6 +117,15 @@ fn setf_documentation_reads_short_and_long_definition_forms() -> Result<(), Obje
         call_documentation(&mut ctx, &runtime, &[name, setf_kind])?,
         Word::NIL
     );
+    crate::register(&runtime)?;
+    let expander = runtime
+        .function(&mut ctx, "COMMON-LISP", "GET-SETF-EXPANSION")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    super::super::set_property(&mut ctx, &runtime, name, definition_key, expander)?;
+    assert_eq!(
+        call_documentation(&mut ctx, &runtime, &[name, setf_kind])?,
+        Word::NIL
+    );
     let no_doc_definition = list(&mut ctx, &runtime, &[setf_name])?;
     super::super::set_property(&mut ctx, &runtime, name, definition_key, no_doc_definition)?;
     assert_eq!(

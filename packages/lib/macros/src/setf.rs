@@ -194,7 +194,14 @@ fn place(
                     .skip(1)
                     .map(HeapRootedWord::get)
                     .collect::<Vec<_>>();
-                let expansion = if let Some(expander) = expander {
+                let expansion = if let Some(expansion) = defsetf::defined_expander_place(
+                    ctx,
+                    runtime,
+                    rooted_place.first().ok_or(ObjectError::TypeError)?.get(),
+                    operator,
+                )? {
+                    expansion
+                } else if let Some(expander) = expander {
                     expander(ctx, runtime, &arguments)?
                 } else if let Some(expansion) = defsetf_place(ctx, runtime, operator, &arguments)? {
                     expansion

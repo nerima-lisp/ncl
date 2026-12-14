@@ -55,9 +55,10 @@ pub(super) fn expand(
         .iter()
         .map(|handle| scope.get(*handle).as_word())
         .collect::<Vec<_>>();
-    let body = super::progn(scope.context_mut(), runtime, &body_values)?;
     let lambda = scope.get(lambda_handle).as_word();
-    let lambda_form = super::form(scope.context_mut(), runtime, "LAMBDA", &[lambda, body])?;
+    let mut lambda_body = vec![lambda];
+    lambda_body.extend(body_values);
+    let lambda_form = super::form(scope.context_mut(), runtime, "LAMBDA", &lambda_body)?;
     let value = scope.get(value_handle).as_word();
     super::form(
         scope.context_mut(),
@@ -65,4 +66,26 @@ pub(super) fn expand(
         "MULTIPLE-VALUE-CALL",
         &[lambda_form, value],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn declaration_stays_in_lambda_body() -> Result<()> {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        let variable = symbol(&mut ctx, &runtime, "X")?;
+        let variables = list(&mut ctx, &runtime, &[variable])?;
+        let declare = symbol(&mut ctx, &runtime, "DECLARE")?;
+        let declaration = list(&mut ctx, &runtime, &[declare])?;
+        let values = HeapRootedWords::new(&ctx, &[variables, Word::NIL, declaration, variable])?;
+        let expansion = expand(&mut ctx, &runtime, values.as_slice())?;
+        let call = elements(&mut ctx, expansion)?;
+        let lambda = elements(&mut ctx, call[1])?;
+        assert_eq!(&lambda[2..], &[declaration, variable]);
+        Ok(())
+    }
 }

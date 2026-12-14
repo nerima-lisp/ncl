@@ -225,7 +225,7 @@ fn get_setf_expansion_callback(
     let [temporary, value_forms, store, store_form, access_form] =
         setf_support::get_setf_expansion_values(ctx, runtime, place_word)?;
     values.set(&[temporary, value_forms, store, store_form, access_form]);
-    Ok(access_form)
+    Ok(temporary)
 }
 fn get_setf_adapter(
     ctx: &mut ThreadContext,

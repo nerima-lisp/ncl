@@ -57,6 +57,28 @@ fn function_definitions_preserve_lambda_body() -> Result<(), ObjectError> {
 }
 
 #[test]
+fn setf_function_name_has_a_symbol_block_name() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let setf = symbol(&mut ctx, &runtime, "SETF")?;
+    let name = symbol(&mut ctx, &runtime, "ACCESSOR")?;
+    let function_name = list(&mut ctx, &runtime, &[setf, name])?;
+    let operator = symbol(&mut ctx, &runtime, "DEFUN")?;
+    let form = list(
+        &mut ctx,
+        &runtime,
+        &[operator, function_name, Word::NIL, name],
+    )?;
+    let expanded = call(&runtime, &mut ctx, "DEFUN", form)?;
+    let parts = elements(&mut ctx, expanded)?;
+    let operation = elements(&mut ctx, parts[1])?;
+    let function = elements(&mut ctx, operation[2])?;
+    let lambda = elements(&mut ctx, function[1])?;
+    let block = elements(&mut ctx, lambda[2])?;
+    assert_eq!(block[1], name);
+    Ok(())
+}
+
+#[test]
 fn function_definitions_allow_an_empty_body() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     let name = symbol(&mut ctx, &runtime, "F")?;
@@ -230,6 +252,20 @@ fn macro_and_setf_definitions_target_runtime_places() -> Result<(), ObjectError>
     let setf_operation = elements(&mut ctx, setf_parts[1])?;
     let get_place = elements(&mut ctx, setf_operation[1])?;
     assert_eq!(get_place[0], symbol(&mut ctx, &runtime, "GET")?);
+    Ok(())
+}
+
+#[test]
+fn define_setf_expander_accepts_its_own_operator() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let operator = symbol(&mut ctx, &runtime, "DEFINE-SETF-EXPANDER")?;
+    let name = symbol(&mut ctx, &runtime, "ACCESSOR")?;
+    let argument = symbol(&mut ctx, &runtime, "ARGUMENT")?;
+    let parameters = list(&mut ctx, &runtime, &[argument])?;
+    let form = list(&mut ctx, &runtime, &[operator, name, parameters, argument])?;
+    let expansion = call(&runtime, &mut ctx, "DEFINE-SETF-EXPANDER", form)?;
+    let parts = elements(&mut ctx, expansion)?;
+    assert_eq!(parts[0], symbol(&mut ctx, &runtime, "PROGN")?);
     Ok(())
 }
 

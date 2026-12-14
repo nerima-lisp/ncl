@@ -9,6 +9,75 @@ use ncl_object::{
 mod eval;
 pub(super) use eval::eval_macro_form;
 
+fn expansion_list<'scope>(
+    scope: &mut Scope<'scope>,
+    values: &HandleVec<'scope, Word>,
+    index: usize,
+) -> Result<Vec<Word>, ObjectError> {
+    let handle = *values.as_slice().get(index).ok_or(ObjectError::TypeError)?;
+    let word = scope.get(handle).as_word();
+    let handles = scope.list_to_handle_vec(Local::<Word>::from_word(word))?;
+    Ok(handles
+        .as_slice()
+        .iter()
+        .map(|item| scope.get(*item).as_word())
+        .collect())
+}
+
+pub(super) fn defined_expander_place(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    place: Word,
+    operator: Word,
+) -> Result<Option<SetfExpansion>, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let roots = scope.root_many(&[
+        Local::<Word>::from_word(place),
+        Local::<Word>::from_word(operator),
+    ]);
+    let [place, operator] = roots.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    let property = scope.intern(runtime, "NCL", "DEFINITION")?;
+    let function = crate::definition_support::get_property(
+        scope.context(),
+        scope.get(*operator).as_word(),
+        scope.get(property).as_word(),
+    )?;
+    if function == Word::NIL || function.is_cons() {
+        return Ok(None);
+    }
+    let function = scope.root(Local::<Word>::from_word(function));
+    let arguments = scope.root_many(&[Local::<Word>::from_word(scope.get(*place).as_word())]);
+    let mut values = ncl_object::MultipleValues::new();
+    let mut caller = ncl_object::BuiltinFunctionCaller;
+    scope.call_function(runtime, function, &arguments, &mut caller, &mut values)?;
+    let words = values.as_slice();
+    if words.len() != 5 {
+        return Err(ObjectError::TypeError);
+    }
+    let values = scope.root_many(
+        &words
+            .iter()
+            .copied()
+            .map(Local::<Word>::from_word)
+            .collect::<Vec<_>>(),
+    );
+    let temporary_variables = expansion_list(&mut scope, &values, 0)?;
+    let value_forms = expansion_list(&mut scope, &values, 1)?;
+    let store_variables = expansion_list(&mut scope, &values, 2)?;
+    let [_, _, _, store_form, access_form] = values.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    Ok(Some(SetfExpansion {
+        temporary_variables,
+        value_forms,
+        store_variables,
+        store_form: scope.get(*store_form).as_word(),
+        access_form: scope.get(*access_form).as_word(),
+    }))
+}
+
 pub(super) fn defsetf_place(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

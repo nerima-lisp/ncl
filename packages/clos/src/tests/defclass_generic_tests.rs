@@ -1,5 +1,24 @@
 use super::*;
 
+#[test]
+fn slot_value_setf_definition_names_the_registered_writer() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let reader = scope.intern(&runtime, COMMON_LISP, "SLOT-VALUE")?;
+    let writer = scope.intern(&runtime, COMMON_LISP, "SLOT-VALUE-SET")?;
+    let key = scope.intern(&runtime, "NCL", "DEFINITION")?;
+    let definition =
+        symbol_plist_property(&mut scope, reader, key)?.ok_or(ObjectError::TypeError)?;
+    let definition_word = scope.get(definition).as_word();
+    let values = scope.list_to_handle_vec(Local::<Word>::from_word(definition_word))?;
+    assert_eq!(values.as_slice().len(), 1);
+    assert_eq!(scope.get(values.as_slice()[0]), scope.get(writer));
+    Ok(())
+}
+
 fn list<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,

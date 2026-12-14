@@ -18,10 +18,10 @@ pub(super) fn define_setf_expander(
         .map(HeapRootedWord::get)
         .collect::<Vec<_>>();
     ensure_form_operator(ctx, runtime, &words, "DEFINE-SETF-EXPANDER")?;
-    let name = parts.get(1).ok_or(ObjectError::TypeError)?;
+    let [_, name, lambda_list, body @ ..] = parts.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
     ensure_symbol(ctx, name.get())?;
-    let lambda_list = parts.get(2).ok_or(ObjectError::TypeError)?;
-    let body = parts.as_slice().get(3..).ok_or(ObjectError::TypeError)?;
     let prefix = lambda_body_prefix(ctx, runtime, body)?;
     let (prefix, forms) = body.split_at(prefix.len());
     let block_symbol = symbol(ctx, runtime, "BLOCK")?;

@@ -11,10 +11,8 @@ pub(super) use eval::eval_macro_form;
 
 fn expansion_list<'scope>(
     scope: &mut Scope<'scope>,
-    values: &HandleVec<'scope, Word>,
-    index: usize,
+    handle: Handle<'scope, Word>,
 ) -> Result<Vec<Word>, ObjectError> {
-    let handle = *values.as_slice().get(index).ok_or(ObjectError::TypeError)?;
     let word = scope.get(handle).as_word();
     let handles = scope.list_to_handle_vec(Local::<Word>::from_word(word))?;
     Ok(handles
@@ -31,50 +29,39 @@ pub(super) fn defined_expander_place(
     operator: Word,
 ) -> Result<Option<SetfExpansion>, ObjectError> {
     let mut scope = Scope::new(ctx);
-    let roots = scope.root_many(&[
-        Local::<Word>::from_word(place),
-        Local::<Word>::from_word(operator),
-    ]);
-    let [place, operator] = roots.as_slice() else {
-        return Err(ObjectError::TypeError);
-    };
+    let place = scope.root(Local::<Word>::from_word(place));
+    let operator = scope.root(Local::<Word>::from_word(operator));
     let property = scope.intern(runtime, "NCL", "DEFINITION")?;
     let function = crate::definition_support::get_property(
         scope.context(),
-        scope.get(*operator).as_word(),
+        scope.get(operator).as_word(),
         scope.get(property).as_word(),
     )?;
     if function == Word::NIL || function.is_cons() {
         return Ok(None);
     }
     let function = scope.root(Local::<Word>::from_word(function));
-    let arguments = scope.root_many(&[Local::<Word>::from_word(scope.get(*place).as_word())]);
+    let arguments = scope.root_many(&[Local::<Word>::from_word(scope.get(place).as_word())]);
     let mut values = ncl_object::MultipleValues::new();
     let mut caller = ncl_object::BuiltinFunctionCaller;
     scope.call_function(runtime, function, &arguments, &mut caller, &mut values)?;
-    let words = values.as_slice();
-    if words.len() != 5 {
-        return Err(ObjectError::TypeError);
-    }
-    let values = scope.root_many(
-        &words
-            .iter()
-            .copied()
-            .map(Local::<Word>::from_word)
-            .collect::<Vec<_>>(),
-    );
-    let temporary_variables = expansion_list(&mut scope, &values, 0)?;
-    let value_forms = expansion_list(&mut scope, &values, 1)?;
-    let store_variables = expansion_list(&mut scope, &values, 2)?;
-    let [_, _, _, store_form, access_form] = values.as_slice() else {
+    let [temporaries, forms, stores, store_form, access_form] = values.as_slice() else {
         return Err(ObjectError::TypeError);
     };
+    let temporaries = scope.root(Local::<Word>::from_word(*temporaries));
+    let forms = scope.root(Local::<Word>::from_word(*forms));
+    let stores = scope.root(Local::<Word>::from_word(*stores));
+    let store_form = scope.root(Local::<Word>::from_word(*store_form));
+    let access_form = scope.root(Local::<Word>::from_word(*access_form));
+    let temporary_variables = expansion_list(&mut scope, temporaries)?;
+    let value_forms = expansion_list(&mut scope, forms)?;
+    let store_variables = expansion_list(&mut scope, stores)?;
     Ok(Some(SetfExpansion {
         temporary_variables,
         value_forms,
         store_variables,
-        store_form: scope.get(*store_form).as_word(),
-        access_form: scope.get(*access_form).as_word(),
+        store_form: scope.get(store_form).as_word(),
+        access_form: scope.get(access_form).as_word(),
     }))
 }
 

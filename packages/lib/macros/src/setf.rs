@@ -171,11 +171,9 @@ fn place(
     if !place_word.is_cons() {
         return Err(ObjectError::TypeError);
     }
-    ncl_object::with_heap_rooted_slice(ctx, &[place_word], |ctx, rooted_place| {
-        let parts = elements(
-            ctx,
-            rooted_place[0].get(), // check-added-lines: allow(index) the rooted slice contains the single place form above.
-        )?;
+    let mut rooted_place = place_word;
+    ncl_object::with_root(ctx, &mut rooted_place, |ctx, rooted_place| {
+        let parts = elements(ctx, rooted_place.get())?;
         ncl_object::with_heap_rooted_slice(ctx, &parts, |ctx, parts| {
             let mut the = symbol(ctx, runtime, "THE")?;
             ncl_object::with_root(ctx, &mut the, |ctx, the| {
@@ -197,12 +195,9 @@ fn place(
                     .skip(1)
                     .map(HeapRootedWord::get)
                     .collect::<Vec<_>>();
-                let expansion = if let Some(expansion) = defsetf::defined_expander_place(
-                    ctx,
-                    runtime,
-                    rooted_place.first().ok_or(ObjectError::TypeError)?.get(),
-                    operator,
-                )? {
+                let expansion = if let Some(expansion) =
+                    defsetf::defined_expander_place(ctx, runtime, rooted_place.get(), operator)?
+                {
                     expansion
                 } else if let Some(expander) = expander {
                     expander(ctx, runtime, &arguments)?

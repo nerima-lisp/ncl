@@ -187,6 +187,33 @@ fn defined_expander_propagates_callback_failure() -> Result<(), ObjectError> {
 }
 
 #[test]
+fn malformed_defsetf_definitions_are_rejected() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    crate::register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let operator = symbol(&mut ctx, &runtime, "BAD-DEFSETF")?;
+    let updater = symbol(&mut ctx, &runtime, "UPDATER")?;
+    let place_parameter = symbol(&mut ctx, &runtime, "PLACE-PARAMETER")?;
+    let places = list(&mut ctx, &runtime, &[place_parameter])?;
+    let bad_stores = list(&mut ctx, &runtime, &[Word::fixnum(1)])?;
+    for definition in [
+        vec![updater, Word::fixnum(1)],
+        vec![updater, updater, updater],
+        vec![places, Word::NIL, Word::NIL],
+        vec![places, bad_stores, Word::NIL],
+    ] {
+        let property = list(&mut ctx, &runtime, &definition)?;
+        set_definition(&mut ctx, &runtime, operator, property)?;
+        assert!(matches!(
+            defsetf::defsetf_place(&mut ctx, &runtime, operator, &[Word::fixnum(1)]),
+            Err(ObjectError::TypeError)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn defined_expander_rejects_four_values() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     crate::register(&runtime)?;

@@ -252,22 +252,25 @@ fn defun(
         if parts.first().ok_or(ObjectError::TypeError)?.get() != operator.get() {
             return Err(ObjectError::TypeError);
         }
-        let name = parts.get(1).ok_or(ObjectError::TypeError)?;
+        let [_, name, lambda_list, body @ ..] = parts.as_slice() else {
+            return Err(ObjectError::TypeError);
+        };
         let block_name = if name.get().is_cons() {
             let names = form_elements(ctx, name.get())?;
             let names = HeapRootedWords::new(ctx, &names)?;
             let setf = symbol(ctx, runtime, "SETF")?;
-            if names.len() != 2 || names.first().ok_or(ObjectError::TypeError)?.get() != setf {
+            let [operator, base_name] = names.as_slice() else {
+                return Err(ObjectError::TypeError);
+            };
+            if operator.get() != setf {
                 return Err(ObjectError::TypeError);
             }
-            ensure_symbol(ctx, names.get(1).ok_or(ObjectError::TypeError)?.get())?
+            ensure_symbol(ctx, base_name.get())?
         } else {
             ensure_symbol(ctx, name.get())?
         };
         let block_name = HeapRootedWord::new(ctx, block_name)?;
-        let lambda_list = parts.get(2).ok_or(ObjectError::TypeError)?;
         ensure_list(ctx, lambda_list.get())?;
-        let body = parts.as_slice().get(3..).ok_or(ObjectError::TypeError)?;
         function_definition(
             ctx,
             runtime,

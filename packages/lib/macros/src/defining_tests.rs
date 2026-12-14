@@ -293,6 +293,29 @@ fn define_setf_expander_accepts_its_own_operator() -> Result<(), ObjectError> {
 }
 
 #[test]
+fn define_setf_expander_rejects_malformed_definitions() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let operator = symbol(&mut ctx, &runtime, "DEFINE-SETF-EXPANDER")?;
+    let other = symbol(&mut ctx, &runtime, "OTHER")?;
+    let name = symbol(&mut ctx, &runtime, "PLACE")?;
+    for words in [
+        vec![],
+        vec![other, name, Word::NIL],
+        vec![operator],
+        vec![operator, name],
+        vec![operator, Word::fixnum(2), Word::NIL],
+    ] {
+        let form = list(&mut ctx, &runtime, &words)?;
+        let result = call(&runtime, &mut ctx, "DEFINE-SETF-EXPANDER", form);
+        assert!(
+            matches!(result, Err(ObjectError::TypeError)),
+            "{words:?}: {result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn callback_registry_covers_requested_definers() {
     for name in [
         "DEFUN",

@@ -1,9 +1,11 @@
 //! Dispatch macro character (`#`) handling.
 
+mod array;
 mod read_eval;
 
 use std::path::Path;
 
+use array::read_array;
 use ncl_object::{
     ArrayElementType, HeapRootedWord, HeapRootedWords, Local, ObjectRef, Runtime, Scope,
     ThreadContext, Word, car, cdr, classify_object, make_complex, make_cons, make_simple_vector,
@@ -62,12 +64,29 @@ pub fn read_sharp(
         'x' | 'X' => read_radix(ctx, runtime, source, 16).map(Some),
         'd' | 'D' => read_radix(ctx, runtime, source, 10).map(Some),
         'c' | 'C' => read_complex(ctx, runtime, source, opts, rt, labels).map(Some),
-        'a' | 'A' => Err(ReadError::ArraySyntax),
+        'a' | 'A' => {
+            if crate::reader::is_read_suppressed(ctx, runtime, opts)? {
+                read_array(ctx, runtime, source, opts, rt, labels, 0).map(Some)
+            } else {
+                Err(ReadError::ArraySyntax)
+            }
+        }
         's' | 'S' => read_structure(ctx, runtime, source, opts, rt, labels).map(Some),
         'p' | 'P' => read_pathname(ctx, runtime, source, opts, rt, labels).map(Some),
         '0'..='9' => {
             source.unread_char(sub);
-            let number = read_label_number(source)?;
+            let number = match read_label_number(source) {
+                Ok(number) => number,
+                Err(error) => {
+                    if matches!(source.peek_char(), Some('a' | 'A'))
+                        && crate::reader::is_read_suppressed(ctx, runtime, opts)?
+                    {
+                        source.read_char();
+                        return read_array(ctx, runtime, source, opts, rt, labels, 0).map(Some);
+                    }
+                    return Err(error);
+                }
+            };
             match source.peek_char() {
                 Some('=') => {
                     source.read_char();
@@ -82,6 +101,10 @@ pub fn read_sharp(
                     let base = u32::try_from(number)
                         .map_err(|_| ReadError::InvalidNumber("radix out of range".to_owned()))?;
                     read_radix(ctx, runtime, source, base).map(Some)
+                }
+                Some('a' | 'A') => {
+                    source.read_char();
+                    read_array(ctx, runtime, source, opts, rt, labels, number).map(Some)
                 }
                 _ => Err(ReadError::InvalidNumber(
                     "expected '=', '#', or 'r' after a radix or label number".to_owned(),

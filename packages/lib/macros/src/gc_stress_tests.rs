@@ -230,7 +230,11 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
     case!("DECF", "DECF", [x, one]);
     case!("DECLAIM", "DECLAIM", [declaim_declarations]);
     case!("DEFCONSTANT", "DEFCONSTANT", [x, one]);
-    case!("DEFINE-COMPILER-MACRO", "DEFMACRO", [x, nil, t]);
+    case!(
+        "DEFINE-COMPILER-MACRO",
+        "DEFINE-COMPILER-MACRO",
+        [x, nil, t]
+    );
     case!("DEFINE-SETF-EXPANDER", "DEFINE-SETF-EXPANDER", [x, nil, t]);
     case!("DEFINE-SYMBOL-MACRO", "DEFINE-SYMBOL-MACRO", [x, one]);
     case!("DEFMACRO", "DEFMACRO", [x, nil, t]);

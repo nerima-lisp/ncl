@@ -86,6 +86,46 @@ fn strip_leading_whole(
     Ok((Some(whole_variable), pattern))
 }
 
+fn strip_environment(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut Vec<Word>,
+    pattern: usize,
+) -> Result<(Option<Word>, Word)> {
+    let (result, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
+        let marker = symbol(ctx, runtime, "&ENVIRONMENT")?;
+        let mut current = roots.get(pattern).ok_or(ObjectError::TypeError)?.get();
+        let mut pieces = Vec::new();
+        let mut environment = None;
+        while current.is_cons() {
+            let item = car(ctx, current)?;
+            current = cdr(ctx, current)?;
+            if item == marker {
+                if environment.is_some() || !current.is_cons() {
+                    return Err(ObjectError::TypeError);
+                }
+                environment = Some(ncl_object::HeapRootedWord::new(ctx, car(ctx, current)?)?);
+                current = cdr(ctx, current)?;
+            } else {
+                pieces.push(ncl_object::HeapRootedWord::new(ctx, item)?);
+            }
+        }
+        let tail = ncl_object::HeapRootedWord::new(ctx, current)?;
+        for piece in pieces.iter().rev() {
+            tail.set(ncl_object::make_cons(
+                ctx,
+                runtime,
+                piece.get(),
+                tail.get(),
+            )?);
+        }
+        let result = (environment.map(|value| value.get()), tail.get());
+        Ok((result, roots.iter().map(|root| **root).collect()))
+    })?;
+    *held = refreshed;
+    Ok(result)
+}
+
 /// Build a macro function's `(lambda (whole) body...)`, where `body` first
 /// destructures `(cdr whole)` against `lambda_list` (see
 /// [`crate::destructuring`]) and, if the pattern led with `&whole var`,
@@ -113,7 +153,14 @@ pub(super) fn macro_function_definition(
     lambda_list: Word,
     body: &[Word],
 ) -> Result {
-    let lambda = macro_function_lambda(ctx, runtime, name, lambda_list, body)?;
+    let lambda = macro_function_lambda_impl(
+        ctx,
+        runtime,
+        name,
+        lambda_list,
+        body,
+        accessor == "COMPILER-MACRO-FUNCTION",
+    )?;
     finish_function_definition(ctx, runtime, name, accessor, lambda)
 }
 
@@ -125,6 +172,17 @@ pub(super) fn macro_function_lambda(
     lambda_list: Word,
     body: &[Word],
 ) -> Result {
+    macro_function_lambda_impl(ctx, runtime, name, lambda_list, body, false)
+}
+
+fn macro_function_lambda_impl(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: Word,
+    lambda_list: Word,
+    body: &[Word],
+    compiler_macro: bool,
+) -> Result {
     let (whole_variable, pattern) = strip_leading_whole(ctx, runtime, lambda_list)?;
     let mut held = vec![name, pattern, whole_variable.unwrap_or(Word::NIL)];
     held.extend_from_slice(body);
@@ -132,8 +190,28 @@ pub(super) fn macro_function_lambda(
     let whole_variable_index = 2;
     let body_start = 3;
     let whole_form = held_fresh(ctx, runtime, &mut held)?;
+    let (environment, pattern_index) = if compiler_macro {
+        let (environment, pattern) = strip_environment(ctx, runtime, &mut held, pattern_index)?;
+        let pattern_index = held_push(&mut held, pattern);
+        (
+            environment.map(|value| held_push(&mut held, value)),
+            pattern_index,
+        )
+    } else {
+        (None, pattern_index)
+    };
     let cdr_call = held_call(ctx, runtime, &mut held, "CDR", &[whole_form])?;
-    let value_form = held_get(&held, cdr_call)?;
+    let value_index = if compiler_macro {
+        let car = held_call(ctx, runtime, &mut held, "CAR", &[whole_form])?;
+        let funcall = crate::destructuring::held_symbol(ctx, runtime, &mut held, "FUNCALL")?;
+        let quoted = held_call(ctx, runtime, &mut held, "QUOTE", &[funcall])?;
+        let is_funcall = held_call(ctx, runtime, &mut held, "EQ", &[car, quoted])?;
+        let cddr = held_call(ctx, runtime, &mut held, "CDDR", &[whole_form])?;
+        held_call(ctx, runtime, &mut held, "IF", &[is_funcall, cddr, cdr_call])?
+    } else {
+        cdr_call
+    };
+    let value_form = held_get(&held, value_index)?;
     let pattern_word = held_get(&held, pattern_index)?;
     let body_words = (body_start..body_start + body.len())
         .map(|index| held_get(&held, index))
@@ -154,7 +232,15 @@ pub(super) fn macro_function_lambda(
     } else {
         destructured_index
     };
-    let params = held_raw_list(ctx, runtime, &mut held, &[whole_form])?;
+    let params = if compiler_macro {
+        let environment = match environment {
+            Some(index) => index,
+            None => held_fresh(ctx, runtime, &mut held)?,
+        };
+        held_raw_list(ctx, runtime, &mut held, &[whole_form, environment])?
+    } else {
+        held_raw_list(ctx, runtime, &mut held, &[whole_form])?
+    };
     let lambda = held_call(ctx, runtime, &mut held, "LAMBDA", &[params, inner_body])?;
     held_get(&held, lambda)
 }

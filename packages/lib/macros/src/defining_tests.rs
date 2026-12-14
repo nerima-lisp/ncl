@@ -266,6 +266,17 @@ fn macro_and_setf_definitions_target_runtime_places() -> Result<(), ObjectError>
         symbol(&mut ctx, &runtime, "MACRO-FUNCTION")?
     );
 
+    let compiler_macro = symbol(&mut ctx, &runtime, "DEFINE-COMPILER-MACRO")?;
+    let compiler_form = list(&mut ctx, &runtime, &[compiler_macro, name, Word::NIL, body])?;
+    let compiler_expansion = call(&runtime, &mut ctx, "DEFINE-COMPILER-MACRO", compiler_form)?;
+    let compiler_parts = elements(&mut ctx, compiler_expansion)?;
+    let compiler_setf = elements(&mut ctx, compiler_parts[1])?;
+    let compiler_place = elements(&mut ctx, compiler_setf[1])?;
+    assert_eq!(
+        compiler_place[0],
+        symbol(&mut ctx, &runtime, "COMPILER-MACRO-FUNCTION")?
+    );
+
     let defsetf = symbol(&mut ctx, &runtime, "DEFSETF")?;
     let accessor = symbol(&mut ctx, &runtime, "ACCESSOR")?;
     let updater = symbol(&mut ctx, &runtime, "UPDATER")?;
@@ -275,6 +286,82 @@ fn macro_and_setf_definitions_target_runtime_places() -> Result<(), ObjectError>
     let setf_operation = elements(&mut ctx, setf_parts[1])?;
     let get_place = elements(&mut ctx, setf_operation[1])?;
     assert_eq!(get_place[0], symbol(&mut ctx, &runtime, "GET")?);
+    Ok(())
+}
+
+#[test]
+fn compiler_macro_lambda_accepts_whole_environment_and_optional_arguments()
+-> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let name = symbol(&mut ctx, &runtime, "COMPILER-TEST")?;
+    let operator = symbol(&mut ctx, &runtime, "DEFINE-COMPILER-MACRO")?;
+    let whole = symbol(&mut ctx, &runtime, "&WHOLE")?;
+    let form_name = symbol(&mut ctx, &runtime, "FORM")?;
+    let optional = symbol(&mut ctx, &runtime, "&OPTIONAL")?;
+    let environment = symbol(&mut ctx, &runtime, "&ENVIRONMENT")?;
+    let env_name = symbol(&mut ctx, &runtime, "ENV")?;
+    let argument = symbol(&mut ctx, &runtime, "ARG")?;
+    let pattern = list(
+        &mut ctx,
+        &runtime,
+        &[whole, form_name, optional, argument, environment, env_name],
+    )?;
+    let form = list(&mut ctx, &runtime, &[operator, name, pattern, form_name])?;
+    let expansion = call(&runtime, &mut ctx, "DEFINE-COMPILER-MACRO", form)?;
+    let prog = elements(&mut ctx, expansion)?;
+    let setf = elements(&mut ctx, prog[1])?;
+    let function = elements(&mut ctx, setf[2])?;
+    let lambda = elements(&mut ctx, function[1])?;
+    let parameters = elements(&mut ctx, lambda[1])?;
+    assert_eq!(parameters.len(), 2);
+    assert_eq!(parameters[1], env_name);
+    Ok(())
+}
+
+#[test]
+fn compiler_macro_accepts_and_validates_setf_names() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    assert_eq!(
+        define_compiler_macro(
+            &runtime,
+            &mut ctx,
+            &[],
+            &mut ncl_object::MultipleValues::new()
+        ),
+        Err(ObjectError::TypeError)
+    );
+    let operator = symbol(&mut ctx, &runtime, "DEFINE-COMPILER-MACRO")?;
+    let setf = symbol(&mut ctx, &runtime, "SETF")?;
+    let name = symbol(&mut ctx, &runtime, "ACCESSOR")?;
+    let wrong_form_operator = symbol(&mut ctx, &runtime, "DEFMACRO")?;
+    let wrong_form = list(&mut ctx, &runtime, &[wrong_form_operator, name, Word::NIL])?;
+    assert_eq!(
+        call(&runtime, &mut ctx, "DEFINE-COMPILER-MACRO", wrong_form),
+        Err(ObjectError::TypeError)
+    );
+    let missing_name = list(&mut ctx, &runtime, &[operator])?;
+    assert_eq!(
+        call(&runtime, &mut ctx, "DEFINE-COMPILER-MACRO", missing_name),
+        Err(ObjectError::TypeError)
+    );
+    let missing_lambda = list(&mut ctx, &runtime, &[operator, name])?;
+    assert_eq!(
+        call(&runtime, &mut ctx, "DEFINE-COMPILER-MACRO", missing_lambda),
+        Err(ObjectError::TypeError)
+    );
+    let valid = list(&mut ctx, &runtime, &[setf, name])?;
+    let form = list(&mut ctx, &runtime, &[operator, valid, Word::NIL])?;
+    assert!(call(&runtime, &mut ctx, "DEFINE-COMPILER-MACRO", form).is_ok());
+    let wrong_operator = list(&mut ctx, &runtime, &[name, name])?;
+    let missing = list(&mut ctx, &runtime, &[setf])?;
+    let non_symbol = list(&mut ctx, &runtime, &[setf, Word::fixnum(1)])?;
+    for bad in [wrong_operator, missing, non_symbol, Word::fixnum(3)] {
+        let form = list(&mut ctx, &runtime, &[operator, bad, Word::NIL])?;
+        assert_eq!(
+            call(&runtime, &mut ctx, "DEFINE-COMPILER-MACRO", form),
+            Err(ObjectError::TypeError)
+        );
+    }
     Ok(())
 }
 

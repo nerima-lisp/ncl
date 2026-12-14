@@ -105,6 +105,70 @@ fn set_macro_function_builtin(
     Ok(function)
 }
 
+fn compiler_macro_key(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    mut name: Word,
+) -> Result<(Word, Word), ObjectError> {
+    ncl_object::with_root(ctx, &mut name, |ctx, name| {
+        if name.is_cons() {
+            let setf = symbol(ctx, runtime, "SETF")?;
+            let parts = crate::elements(ctx, *name)?;
+            let [operator, actual] = parts.as_slice() else {
+                return Err(ObjectError::TypeError);
+            };
+            if *operator != setf {
+                return Err(ObjectError::TypeError);
+            }
+            let mut actual = checked_symbol(ctx, *actual)?;
+            ncl_object::with_root(ctx, &mut actual, |ctx, actual| {
+                let property = symbol(ctx, runtime, "NCL::SETF-COMPILER-MACRO")?;
+                Ok((*actual, property))
+            })
+        } else {
+            checked_symbol(ctx, *name)?;
+            let property = symbol(ctx, runtime, "NCL::COMPILER-MACRO")?;
+            Ok((*name, property))
+        }
+    })
+}
+
+fn compiler_macro_function_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut ncl_object::MultipleValues,
+) -> Result<Word, ObjectError> {
+    let (name, property) = compiler_macro_key(ctx, runtime, args.required(0)?)?;
+    get_property(ctx, name, property)
+}
+
+fn set_compiler_macro_function_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut ncl_object::MultipleValues,
+) -> Result<Word, ObjectError> {
+    let mut name = args.required(0)?;
+    let mut value = args.required(1)?;
+    ncl_object::with_root(ctx, &mut name, |ctx, name| {
+        ncl_object::with_root(ctx, &mut value, |ctx, value| {
+            let (name, property) = compiler_macro_key(ctx, runtime, name.get())?;
+            if value.get() != Word::NIL {
+                checked_function(value.get())?;
+            }
+            let words = [name, property, value.get()];
+            set_get_builtin(
+                ctx,
+                runtime,
+                &BuiltinArgs::new(&words),
+                &mut ncl_object::MultipleValues::new(),
+            )?;
+            Ok(value.get())
+        })
+    })
+}
+
 fn plist_property(
     ctx: &ThreadContext,
     mut plist: Word,
@@ -337,6 +401,21 @@ fn macro_function_place(
     )
 }
 
+fn compiler_macro_function_place(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &[Word],
+) -> Result<ncl_object::SetfExpansion, ObjectError> {
+    definition_place(
+        ctx,
+        runtime,
+        args,
+        "COMPILER-MACRO-FUNCTION",
+        "NCL-EXT::COMPILER-MACRO-FUNCTION-SET",
+        true,
+    )
+}
+
 fn get_place(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -380,6 +459,68 @@ fn get_place(
     })
 }
 
+const BUILTINS: &[(BuiltinPackage, &str, ncl_object::RustBuiltin, LambdaList)] = &[
+    (
+        CL,
+        "FDEFINITION",
+        fdefinition_builtin,
+        LambdaList::fixed(&[SYMBOL]),
+    ),
+    (
+        BuiltinPackage::NclExt,
+        "FDEFINITION-SET",
+        set_fdefinition_builtin,
+        LambdaList::fixed(&[SYMBOL, VALUE]),
+    ),
+    (
+        CL,
+        "MACRO-FUNCTION",
+        macro_function_builtin,
+        LambdaList::fixed(&[SYMBOL]),
+    ),
+    (
+        BuiltinPackage::NclExt,
+        "MACRO-FUNCTION-SET",
+        set_macro_function_builtin,
+        LambdaList::fixed(&[SYMBOL, VALUE]),
+    ),
+    (
+        CL,
+        "COMPILER-MACRO-FUNCTION",
+        compiler_macro_function_builtin,
+        LambdaList::with_optional(&[SYMBOL], &[VALUE]),
+    ),
+    (
+        BuiltinPackage::NclExt,
+        "COMPILER-MACRO-FUNCTION-SET",
+        set_compiler_macro_function_builtin,
+        LambdaList::fixed(&[SYMBOL, VALUE]),
+    ),
+    (
+        BuiltinPackage::NclExt,
+        "DOCUMENTATION-SET",
+        documentation::set_documentation_builtin,
+        LambdaList::fixed(&[SYMBOL, DOCUMENTATION_TYPE, VALUE]),
+    ),
+    (
+        CL,
+        "GET",
+        get_builtin,
+        LambdaList::fixed(&[SYMBOL, PROPERTY]),
+    ),
+    (
+        CL,
+        "DOCUMENTATION",
+        documentation::documentation_builtin,
+        LambdaList::fixed(&[SYMBOL, DOCUMENTATION_TYPE]),
+    ),
+    (
+        BuiltinPackage::NclExt,
+        "GET-SET",
+        set_get_builtin,
+        LambdaList::fixed(&[SYMBOL, PROPERTY, VALUE]),
+    ),
+];
 pub fn register_runtime_support(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -393,6 +534,10 @@ pub fn register_runtime_support(
             "MACRO-FUNCTION",
             macro_function_place as ncl_object::PlaceExpander,
         ),
+        (
+            "COMPILER-MACRO-FUNCTION",
+            compiler_macro_function_place as ncl_object::PlaceExpander,
+        ),
         ("GET", get_place as ncl_object::PlaceExpander),
     ] {
         let mut symbol = symbol(ctx, runtime, name)?;
@@ -400,66 +545,20 @@ pub fn register_runtime_support(
             runtime.register_place_expander(ctx, *symbol, place)
         })?;
     }
-    let builtins: &[(BuiltinPackage, &str, ncl_object::RustBuiltin, LambdaList)] = &[
-        (
-            CL,
-            "FDEFINITION",
-            fdefinition_builtin,
-            LambdaList::fixed(&[SYMBOL]),
-        ),
-        (
-            BuiltinPackage::NclExt,
-            "FDEFINITION-SET",
-            set_fdefinition_builtin,
-            LambdaList::fixed(&[SYMBOL, VALUE]),
-        ),
-        (
-            CL,
-            "MACRO-FUNCTION",
-            macro_function_builtin,
-            LambdaList::fixed(&[SYMBOL]),
-        ),
-        (
-            BuiltinPackage::NclExt,
-            "MACRO-FUNCTION-SET",
-            set_macro_function_builtin,
-            LambdaList::fixed(&[SYMBOL, VALUE]),
-        ),
-        (
-            BuiltinPackage::NclExt,
-            "DOCUMENTATION-SET",
-            documentation::set_documentation_builtin,
-            LambdaList::fixed(&[SYMBOL, DOCUMENTATION_TYPE, VALUE]),
-        ),
-        (
-            CL,
-            "GET",
-            get_builtin,
-            LambdaList::fixed(&[SYMBOL, PROPERTY]),
-        ),
-        (
-            CL,
-            "DOCUMENTATION",
-            documentation::documentation_builtin,
-            LambdaList::fixed(&[SYMBOL, DOCUMENTATION_TYPE]),
-        ),
-        (
-            BuiltinPackage::NclExt,
-            "GET-SET",
-            set_get_builtin,
-            LambdaList::fixed(&[SYMBOL, PROPERTY, VALUE]),
-        ),
-    ];
-    for (package, builtin_name, callback, params) in builtins {
+    for (package, builtin_name, callback, params) in BUILTINS {
         runtime.register_builtin(
             ctx,
             BuiltinIdentifier::new(*package, BuiltinName::new(builtin_name)),
             BuiltinImplementation::direct(
                 Builtin {
                     lambda_list: *params,
-                    convention: BuiltinConvention::Direct(Arity::exact(
-                        u8::try_from(params.required.len()).map_err(|_| ObjectError::Layout)?,
-                    )),
+                    convention: if params.is_direct() {
+                        BuiltinConvention::Direct(Arity::exact(
+                            u8::try_from(params.required.len()).map_err(|_| ObjectError::Layout)?,
+                        ))
+                    } else {
+                        BuiltinConvention::Adapted
+                    },
                 },
                 *callback,
             ),

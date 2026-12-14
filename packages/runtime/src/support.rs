@@ -250,11 +250,11 @@ impl MacroCaller for RuntimeMacroCaller {
         } else {
             form_root.get()
         };
-        let function = FunctionObject::try_from(function_root.get())
-            .map_err(|error| expansion(name, &error.to_string()))?;
+        let report_error = |error: ObjectError| expansion(name, &error.to_string());
+        let function = FunctionObject::try_from(function_root.get()).map_err(&report_error)?;
         if runtime.builtin_descriptor(ctx, function).is_some() {
             let code = function_code(ctx, Function::from_word(function.as_word()))
-                .map_err(|error| expansion(name, &error.to_string()))?;
+                .map_err(&report_error)?;
             let thread = ctx.thread_access().as_non_null();
             let mut invocation = NativeInvocation {
                 object: runtime,

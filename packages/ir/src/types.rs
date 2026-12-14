@@ -139,6 +139,8 @@ pub enum ArrayElementType {
 pub enum StructureKind {
     Cons,
     SimpleVector,
+    /// A pathname constructed from one namestring constant.
+    Pathname,
     SpecializedArray {
         element_type: SpecializedArrayElementType,
     },

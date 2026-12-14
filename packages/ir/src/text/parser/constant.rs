@@ -28,6 +28,7 @@ pub(super) fn constant_read(r: &mut Reader<'_>) -> Result<Constant, ParseError> 
             let kind = match r.u()? {
                 0 => StructureKind::Cons,
                 1 => StructureKind::SimpleVector,
+                4 => StructureKind::Pathname,
                 2 => {
                     let element_type = match r.u()? {
                         0 => SpecializedArrayElementType::Bit,

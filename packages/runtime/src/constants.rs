@@ -118,6 +118,16 @@ fn resolve_structure_constant(
             make_cons(ctx, runtime, *car, *cdr)
         }
         ncl_ir::StructureKind::SimpleVector => make_simple_vector(ctx, runtime, &values),
+        ncl_ir::StructureKind::Pathname => {
+            let [namestring] = values.as_slice() else {
+                return Err(ObjectError::Layout);
+            };
+            let length = ncl_object::string_length(ctx, *namestring)?;
+            let text = (0..length)
+                .map(|index| ncl_object::string_ref(ctx, *namestring, index))
+                .collect::<Result<String, _>>()?;
+            ncl_lib_pathnames::from_host_path(ctx, runtime, std::path::Path::new(&text))
+        }
         ncl_ir::StructureKind::SpecializedArray { element_type } => {
             let element_type = runtime_specialized_array_element_type(*element_type);
             make_specialized_array(ctx, runtime, element_type, &values)

@@ -271,8 +271,12 @@ impl Context<'_> {
             return self.apply_function_hint(f, operator, result);
         }
         let (callee, closure, named_symbol) = match operator {
-            Operator::Name(name) => {
-                if let Some(entry) = f.env().lookup_function(name) {
+            Operator::Name(name) | Operator::GlobalName(name) => {
+                if let Some(entry) = f
+                    .env()
+                    .lookup_function(name)
+                    .filter(|_| matches!(operator, Operator::Name(_)))
+                {
                     (entry.callee, true, None)
                 } else {
                     let symbol = f.symbol(name)?;

@@ -35,6 +35,10 @@ pub(super) fn lower_literal(
             f.word_constant(Constant::StringBytes(bytes))
         }
         Literal::Pathname(namestring) => lower_pathname(f, namestring),
+        Literal::SharedPathname { .. } => {
+            let descriptor = scalar_or_structure_constant(f, literal)?;
+            f.word_constant(descriptor)
+        }
         Literal::Number(number) => lower_number(f, number),
         Literal::Cons(_, _) | Literal::Vector(_) => {
             let descriptor = structure_constant(f, literal)?;
@@ -117,7 +121,8 @@ fn structure_constant(f: &mut FunctionLowerer, literal: &Literal) -> Result<Cons
         | Literal::Number(_)
         | Literal::Character(_)
         | Literal::String(_)
-        | Literal::Pathname(_) => {
+        | Literal::Pathname(_)
+        | Literal::SharedPathname { .. } => {
             // check-added-lines: allow(unsupported) unsupported literal families remain explicit
             return Err(LowerError::Unsupported {
                 form: "quoted structure",
@@ -215,6 +220,27 @@ fn scalar_or_structure_constant(
                 kind: StructureKind::Pathname,
                 elements: vec![namestring],
             })
+        }
+        Literal::SharedPathname {
+            identity,
+            namestring,
+        } => {
+            if let Some(index) = f.literal_constant(*identity) {
+                return Ok(Constant::Object(index));
+            }
+            let namestring = f.add_constant(Constant::StringBytes(
+                namestring.iter().collect::<String>().into_bytes(),
+            ));
+            let descriptor = f.add_constant(Constant::Structure {
+                kind: StructureKind::Pathname,
+                elements: vec![namestring],
+            });
+            let index = f.add_constant(Constant::LiteralObject {
+                identity: *identity,
+                value: descriptor,
+            });
+            f.remember_literal_constant(*identity, index);
+            Ok(Constant::Object(index))
         }
     }
 }

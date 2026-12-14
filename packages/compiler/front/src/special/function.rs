@@ -61,7 +61,7 @@ fn function_form(
             && matches!(name, Literal::Symbol(_) | Literal::Nil | Literal::T)
         {
             return Ok(Expr::Call {
-                operator: Operator::Name(crate::symbols::SymbolRef::interned(
+                operator: Operator::GlobalName(crate::symbols::SymbolRef::interned(
                     "COMMON-LISP",
                     "FDEFINITION",
                 )),

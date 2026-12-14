@@ -31,9 +31,11 @@ pub struct UninternedTable {
     identities: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
     arrays: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
     specialized_arrays: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
+    pathnames: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
     identity_roots: Vec<RootedIdentity>,
     array_roots: Vec<RootedIdentity>,
     specialized_array_roots: Vec<RootedIdentity>,
+    pathname_roots: Vec<RootedIdentity>,
     next: u32,
 }
 
@@ -120,6 +122,7 @@ impl UninternedTable {
         Self::rebuild(&mut self.identities, &self.identity_roots);
         Self::rebuild(&mut self.arrays, &self.array_roots);
         Self::rebuild(&mut self.specialized_arrays, &self.specialized_array_roots);
+        Self::rebuild(&mut self.pathnames, &self.pathname_roots);
     }
 
     // check-added-lines: allow(word-table) The caller passes a map rebuilt from rooted keys.
@@ -235,7 +238,7 @@ pub fn literal(
         ObjectRef::SimpleVector(_) => vector_literal(ctx, runtime, table, word),
         ObjectRef::SpecializedArray(array) => specialized_array_literal(ctx, runtime, table, array),
         ObjectRef::Array(_) => array_literal(ctx, runtime, table, word),
-        ObjectRef::Instance(_) => pathname_literal(ctx, runtime, word),
+        ObjectRef::Instance(_) => pathname_literal(ctx, runtime, table, word),
         ObjectRef::Bignum(_)
         | ObjectRef::Ratio(_)
         | ObjectRef::DoubleFloat(_)
@@ -247,6 +250,7 @@ pub fn literal(
 fn pathname_literal(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
+    table: &mut UninternedTable,
     word: Word,
 ) -> Result<Literal, FrontError> {
     let Some(class) = runtime.class(ctx, "PATHNAME") else {
@@ -257,7 +261,24 @@ fn pathname_literal(
         return Err(FrontError::UnsupportedLiteral);
     }
     let namestring = slot_ref(ctx, instance, 0)?;
-    Ok(Literal::Pathname(word_characters(ctx, namestring)?))
+    let namestring = word_characters(ctx, namestring)?;
+    table.refresh(ctx);
+    let identity = if let Some(identity) = table.pathnames.get(&word) {
+        *identity
+    } else {
+        let identity = UninternedTable::take_identity(&mut table.next);
+        let rooted = HeapRootedWord::new(ctx, word)?;
+        table.pathname_roots.push(RootedIdentity {
+            identity,
+            word: rooted,
+        });
+        table.pathnames.insert(word, identity);
+        identity
+    };
+    Ok(Literal::SharedPathname {
+        identity,
+        namestring,
+    })
 }
 
 /// Convert a number word into a [`NumberLiteral`].

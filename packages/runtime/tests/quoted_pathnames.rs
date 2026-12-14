@@ -16,6 +16,14 @@ fn quoted_pathnames_resolve_once_inside_lists_and_vectors() {
         ("(eq (cmp2-quoted) (cmp2-quoted))", "T"),
         ("(progn (defun cmp2-vector () '#(#p\"bar\")) t)", "T"),
         ("(equal (namestring (aref (cmp2-vector) 0)) \"bar\")", "T"),
+        (
+            "(let ((v '#(#1=#p\"foo\" #1#))) (eq (aref v 0) (aref v 1)))",
+            "T",
+        ),
+        (
+            "(let ((x '#1=#p\"foo\") (v '#(#1#))) (eq x (aref v 0)))",
+            "T",
+        ),
     ] {
         let value = runtime
             .eval(source)

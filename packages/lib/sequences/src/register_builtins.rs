@@ -28,6 +28,8 @@ use ncl_object::{
 
 #[path = "register_builtins_last_butlast.rs"]
 mod last_butlast;
+#[path = "register_make_list.rs"]
+mod make_list;
 
 const LIST_PARAMETERS: &[Parameter] = &[LIST];
 
@@ -346,12 +348,20 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         lambda_list: LambdaList::with_rest(&[], REST),
         convention: BuiltinConvention::Adapted,
     };
-    for (name, function) in [
-        ("LIST", list_builtin as ncl_object::RustBuiltin),
-        ("APPEND", append_builtin),
-        ("NCONC", nconc_builtin),
+    for (name, function, descriptor) in [
+        ("LIST", list_builtin as ncl_object::RustBuiltin, rest),
+        ("APPEND", append_builtin, rest),
+        ("NCONC", nconc_builtin, rest),
+        (
+            "MAKE-LIST",
+            make_list::make_list,
+            Builtin {
+                lambda_list: LambdaList::with_rest(&[make_list::SIZE], REST),
+                convention: BuiltinConvention::Adapted,
+            },
+        ),
     ] {
-        register_adapted(runtime, &mut ctx, name, rest, function)?;
+        register_adapted(runtime, &mut ctx, name, descriptor, function)?;
     }
     register_adapted(
         runtime,

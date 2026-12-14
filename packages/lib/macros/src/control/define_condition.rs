@@ -80,6 +80,19 @@ fn string_of(ctx: &ThreadContext, word: Word) -> std::result::Result<String, Obj
     Ok(text)
 }
 
+fn report_designator<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    value: Handle<'ctx>,
+) -> std::result::Result<Handle<'ctx>, ObjectError> {
+    let report = scope.get(value).as_word();
+    if report.is_cons() || ncl_object::symbol_name(scope.context(), report).is_ok() {
+        form(scope, runtime, "FUNCTION", &[value])
+    } else {
+        Ok(value)
+    }
+}
+
 /// Expand `(define-condition name (parent*) (slot-spec*) option*)`.
 pub(super) fn expand(
     ctx: &mut ThreadContext,
@@ -176,7 +189,7 @@ pub(super) fn expand(
         if symbol_named(scope.context(), head_word, "REPORT")
             && let Some(value) = parts_slice.get(1).copied()
         {
-            report_form = value;
+            report_form = report_designator(&mut scope, runtime, value)?;
         }
     }
 

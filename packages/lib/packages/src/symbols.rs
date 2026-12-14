@@ -79,10 +79,16 @@ fn boundp(
 
 fn fboundp(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    if args.required(0)?.is_cons() {
+        let (name, _) = ncl_object::function_name_base(ctx, runtime, args.required(0)?)?;
+        return Ok(predicates::bool_word(
+            runtime.setf_function(ctx, name)?.is_some(),
+        ));
+    }
     Ok(predicates::bool_word(
         symbol_function(ctx, symbol_arg(ctx, args)?)? != Word::UNBOUND,
     ))
@@ -131,10 +137,18 @@ fn cell_set(
 
 fn fmakunbound(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    if args.required(0)?.is_cons() {
+        let mut name = args.required(0)?;
+        return ncl_object::with_root(ctx, &mut name, |ctx, name| {
+            let (base, _) = ncl_object::function_name_base(ctx, runtime, *name)?;
+            runtime.remove_setf_function(ctx, base)?;
+            Ok(*name)
+        });
+    }
     cell_set(
         ctx,
         args,

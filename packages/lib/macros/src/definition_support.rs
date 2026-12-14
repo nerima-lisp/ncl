@@ -52,14 +52,31 @@ fn checked_function(value: Word) -> Result<Word, ObjectError> {
         .map_err(|_| ObjectError::TypeError)
 }
 
+fn setf_car_builtin(
+    ctx: &mut ThreadContext,
+    _: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut ncl_object::MultipleValues,
+) -> Result<Word, ObjectError> {
+    let value = args.required(0)?;
+    rplaca(ctx, args.required(1)?, value)?;
+    Ok(value)
+}
+
 fn fdefinition_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let name = checked_symbol(ctx, args.required(0)?)?;
-    let function = symbol_function(ctx, name)?;
+    let (name, is_setf) = ncl_object::function_name_base(ctx, runtime, args.required(0)?)?;
+    let function = if is_setf {
+        runtime
+            .setf_function(ctx, name)?
+            .ok_or(ObjectError::Unbound)?
+    } else {
+        symbol_function(ctx, name)?
+    };
     FunctionObject::try_from(function)
         .map(Word::from)
         .map_err(|_| ObjectError::Unbound)
@@ -67,15 +84,24 @@ fn fdefinition_builtin(
 
 fn set_fdefinition_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let name = checked_symbol(ctx, args.required(0)?)?;
-    let function = checked_function(args.required(1)?)?;
-    ctx.write_object_slot(name, ncl_object::symbol_offset::FUNCTION, function)?;
-    set_symbol_macro(ctx, name, false)?;
-    Ok(function)
+    let mut name = args.required(0)?;
+    let mut function = checked_function(args.required(1)?)?;
+    ncl_object::with_root(ctx, &mut name, |ctx, name| {
+        ncl_object::with_root(ctx, &mut function, |ctx, function| {
+            let (name, is_setf) = ncl_object::function_name_base(ctx, runtime, *name)?;
+            if is_setf {
+                runtime.set_setf_function(ctx, name, *function)?;
+            } else {
+                ctx.write_object_slot(name, ncl_object::symbol_offset::FUNCTION, *function)?;
+                set_symbol_macro(ctx, name, false)?;
+            }
+            Ok(*function)
+        })
+    })
 }
 
 fn macro_function_builtin(
@@ -461,6 +487,12 @@ fn get_place(
 
 const BUILTINS: &[(BuiltinPackage, &str, ncl_object::RustBuiltin, LambdaList)] = &[
     (
+        BuiltinPackage::NclExt,
+        "SETF-CAR-FUNCTION",
+        setf_car_builtin,
+        LambdaList::fixed(&[VALUE, SYMBOL]),
+    ),
+    (
         CL,
         "FDEFINITION",
         fdefinition_builtin,
@@ -564,6 +596,13 @@ pub fn register_runtime_support(
             ),
         )?;
     }
+    let mut function = runtime
+        .function(ctx, "NCL-EXT", "SETF-CAR-FUNCTION")
+        .ok_or(ObjectError::Layout)?;
+    ncl_object::with_root(ctx, &mut function, |ctx, function| {
+        let car = symbol(ctx, runtime, "CAR")?;
+        runtime.set_setf_function(ctx, car, *function)
+    })?;
     Ok(())
 }
 

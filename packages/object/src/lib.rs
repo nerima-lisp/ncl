@@ -15,6 +15,7 @@ mod context;
 mod control_extensions;
 mod function;
 mod function_call;
+mod function_names;
 pub(crate) mod gc;
 pub mod hash_table;
 mod instance;
@@ -64,6 +65,7 @@ pub use function::{
 };
 pub use function::{function_code, function_lambda_list};
 pub use function_call::{BuiltinFunctionCaller, FunctionArguments, FunctionCaller};
+pub use function_names::function_name_base;
 pub use gc::register;
 pub use instance::{Instance, instance_class, make_instance, slot_ref, slot_set};
 pub use layout::{

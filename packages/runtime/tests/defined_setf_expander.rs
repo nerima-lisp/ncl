@@ -48,3 +48,76 @@ fn defsetf_cons_definition_keeps_using_the_legacy_place_path() {
         .unwrap_or_else(|error| panic!("update defsetf place: {error}"));
     assert_eq!(runtime.format_result(result), "(7 8 (8))");
 }
+
+fn define_place(runtime: &mut Runtime, forms: &str) {
+    let definition = format!(
+        "(define-setf-expander w1-place (object) \
+         (values '(w1-temp) {forms} '(w1-store) \
+                 '(progn (rplaca w1-temp w1-store) w1-store) '(car w1-temp)))"
+    );
+    runtime
+        .eval(&definition)
+        .unwrap_or_else(|error| panic!("define expander: {error}"));
+}
+
+#[test]
+fn defined_expander_updates_setf_and_incf_in_successive_evaluations() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    define_place(&mut runtime, "(list object)");
+    for (form, expected) in [
+        (
+            "(let ((x (list 1))) (list (setf (w1-place x) 7) (car x)))",
+            "(7 7)",
+        ),
+        (
+            "(let ((x (list 1))) (list (incf (w1-place x) 3) (car x)))",
+            "(4 4)",
+        ),
+        (
+            "(let ((x (list 2))) (list (setf (w1-place x) 9) (car x)))",
+            "(9 9)",
+        ),
+    ] {
+        let result = runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+        assert_eq!(runtime.format_result(result), expected, "{form}");
+    }
+}
+
+#[test]
+fn defined_expander_nested_closure_survives_gc_stress() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    define_place(&mut runtime, "(mapcar (lambda (x) x) (list object))");
+    runtime.set_gc_stress(true);
+    let result = runtime
+        .eval("(let ((x (list 1))) (list (setf (w1-place x) 7) (car x)))")
+        .unwrap_or_else(|error| panic!("nested closure: {error}"));
+    assert_eq!(runtime.format_result(result), "(7 7)");
+}
+
+#[test]
+fn defined_expander_error_returns_err() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval("(define-setf-expander w1-broken (object) (error \"expander-marker\"))")
+        .unwrap_or_else(|error| panic!("define expander: {error}"));
+    assert!(
+        runtime
+            .eval("(let ((x (list 1))) (setf (w1-broken x) 7))")
+            .is_err()
+    );
+}
+
+#[test]
+fn defined_expander_catches_its_own_throw() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    define_place(
+        &mut runtime,
+        "(catch 'w1-tag (throw 'w1-tag (list object)))",
+    );
+    let result = runtime
+        .eval("(let ((x (list 1))) (list (setf (w1-place x) 7) (car x)))")
+        .unwrap_or_else(|error| panic!("caught throw: {error}"));
+    assert_eq!(runtime.format_result(result), "(7 7)");
+}

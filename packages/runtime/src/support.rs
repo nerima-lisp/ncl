@@ -253,12 +253,23 @@ impl MacroCaller for RuntimeMacroCaller {
         let function = FunctionObject::try_from(function_root.get())
             .map_err(|error| expansion(name, &error.to_string()))?;
         if runtime.builtin_descriptor(ctx, function).is_some() {
-            return runtime
-                .call_builtin(ctx, function, &[form])
-                .map_err(|error| {
-                    let detail = pending_simple_error_message(ctx, runtime, || error.to_string());
-                    expansion(name, &detail)
-                });
+            let code = function_code(ctx, Function::from_word(function.as_word()))
+                .map_err(|error| expansion(name, &error.to_string()))?;
+            let thread = ctx.thread_access().as_non_null();
+            let mut invocation = NativeInvocation {
+                object: runtime,
+                context: ctx,
+                code,
+                entry_codes: &self.evaluator,
+            };
+            let previous =
+                replace_native_context(thread, Some(NonNull::from(&mut invocation).cast()));
+            let result = runtime.call_builtin(invocation.context, function, &[form]);
+            let _ = replace_native_context(thread, previous);
+            return result.map_err(|error| {
+                let detail = pending_simple_error_message(ctx, runtime, || error.to_string());
+                expansion(name, &detail)
+            });
         }
         // A compiled macro function takes exactly one argument: the whole
         // call form. `defmacro` (see `ncl-lib-macros::defining`) compiles

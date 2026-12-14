@@ -1,0 +1,100 @@
+use super::*;
+
+fn list<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    words: &[Word],
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let roots = scope.root_many(
+        &words
+            .iter()
+            .copied()
+            .map(Local::from_word)
+            .collect::<Vec<_>>(),
+    );
+    scope.make_list(runtime, &roots)
+}
+
+#[test]
+fn defclass_accepts_bare_and_list_slot_specifiers() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let defclass = scope.intern(&runtime, COMMON_LISP, "DEFCLASS")?;
+    let name = scope.intern(&runtime, "NCL", "BARE-SLOTS-TEST")?;
+    let first = scope.intern(&runtime, "NCL", "FIRST-SLOT")?;
+    let second = scope.intern(&runtime, "NCL", "SECOND-SLOT")?;
+    let second_word = scope.get(second).as_word();
+    let second_list = list(&mut scope, &runtime, &[second_word])?;
+    let slot_words = [scope.get(first).as_word(), scope.get(second_list).as_word()];
+    let slots = list(&mut scope, &runtime, &slot_words)?;
+    let form_words = [
+        scope.get(defclass).as_word(),
+        scope.get(name).as_word(),
+        Word::NIL,
+        scope.get(slots).as_word(),
+    ];
+    let form = list(&mut scope, &runtime, &form_words)?;
+    let form_word = scope.get(form).as_word();
+    drop(scope);
+    let input = [form_word];
+    let result = defclass_macro_builtin(
+        &mut ctx,
+        &runtime,
+        &BuiltinArgs::new(&input),
+        &mut MultipleValues::new(),
+    )?;
+    assert_eq!(result, Word::NIL);
+    let class = runtime
+        .class(&mut ctx, "BARE-SLOTS-TEST")
+        .ok_or(ObjectError::Layout)?;
+    let slots = simple_vector_ref(&ctx, class, CLASS_SLOTS)?;
+    assert_eq!(simple_vector_length(&ctx, slots)?, 2);
+    Ok(())
+}
+
+#[test]
+fn defgeneric_accepts_declare_option() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let defgeneric = scope.intern(&runtime, COMMON_LISP, "DEFGENERIC")?;
+    let name = scope.intern(&runtime, "NCL", "DECLARED-GENERIC-TEST")?;
+    let arg = scope.intern(&runtime, "NCL", "ARG")?;
+    let declare = scope.intern(&runtime, COMMON_LISP, "DECLARE")?;
+    let optimize = scope.intern(&runtime, COMMON_LISP, "OPTIMIZE")?;
+    let safety = scope.intern(&runtime, COMMON_LISP, "SAFETY")?;
+    let quality_words = [scope.get(safety).as_word(), Word::fixnum(3)];
+    let quality = list(&mut scope, &runtime, &quality_words)?;
+    let optimization_words = [scope.get(optimize).as_word(), scope.get(quality).as_word()];
+    let optimization = list(&mut scope, &runtime, &optimization_words)?;
+    let declaration_words = [
+        scope.get(declare).as_word(),
+        scope.get(optimization).as_word(),
+    ];
+    let declaration = list(&mut scope, &runtime, &declaration_words)?;
+    let arg_word = scope.get(arg).as_word();
+    let args = list(&mut scope, &runtime, &[arg_word])?;
+    let form_words = [
+        scope.get(defgeneric).as_word(),
+        scope.get(name).as_word(),
+        scope.get(args).as_word(),
+        scope.get(declaration).as_word(),
+    ];
+    let form = list(&mut scope, &runtime, &form_words)?;
+    let form_word = scope.get(form).as_word();
+    drop(scope);
+    let input = [form_word];
+    let result = defgeneric_macro_builtin(
+        &mut ctx,
+        &runtime,
+        &BuiltinArgs::new(&input),
+        &mut MultipleValues::new(),
+    )?;
+    assert_eq!(symbol_name_string(&ctx, car(&ctx, result)?)?, "PROGN");
+    Ok(())
+}

@@ -83,6 +83,7 @@ typed!(list_p_builtin, domain::list::list_p, (value: Word));
 typed!(endp_builtin, domain::list::end_p, (value: Word));
 typed!(car_builtin, domain::list::car, (value: List));
 typed!(cdr_builtin, domain::list::cdr, (value: List));
+typed!(rest_builtin, domain::list::cdr, (value: List));
 typed!(cons_builtin, domain::list::cons, (car: Word, cdr: Word));
 typed!(equal_builtin, domain::equality::equal_predicate, (left: Word, right: Word));
 typed!(equalp_builtin, domain::equality::equalp_predicate, (left: Word, right: Word));

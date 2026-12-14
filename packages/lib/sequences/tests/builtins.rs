@@ -87,6 +87,7 @@ fn registered_builtins_survive_gc_stress_and_strict_forwarding() {
         "ENDP",
         "CAR",
         "CDR",
+        "REST",
         "CONS",
         "RPLACA",
         "RPLACD",

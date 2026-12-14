@@ -25,7 +25,7 @@ fn function_designator(ctx: &ThreadContext, word: Word) -> Result<FunctionDesign
     FunctionDesignator::try_from_word(ctx, word).map_err(|_| ObjectError::TypeError)
 }
 
-fn call_designator(
+pub fn call_designator(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     designator: Word,

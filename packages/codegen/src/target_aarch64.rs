@@ -153,18 +153,23 @@ fn compile_function_aarch64_with_multiple_values(
                 },
             )?;
         } else {
-            for instruction in ncl_asm_aarch64::mov_imm64(Reg(16), u64::from(body_bytes)) {
+            for instruction in ncl_asm_aarch64::mov_imm64(Reg(16), u64::from(body_bytes))
+                .into_iter()
+                .chain([
+                    Inst::Sub {
+                        rd: RegOrSp::Reg(Reg(16)),
+                        rn: RegOrSp::Reg(Reg(29)),
+                        rm: Reg(16),
+                        shift: ncl_asm_aarch64::Shift::Lsl(0),
+                    },
+                    Inst::Mov {
+                        rd: RegOrSp::Sp,
+                        rn: RegOrSp::Reg(Reg(16)),
+                    },
+                ])
+            {
                 emit(&mut assembler, instruction)?;
             }
-            emit(
-                &mut assembler,
-                Inst::Sub {
-                    rd: RegOrSp::Sp,
-                    rn: RegOrSp::Sp,
-                    rm: Reg(16),
-                    shift: ncl_asm_aarch64::Shift::Lsl(0),
-                },
-            )?;
         }
     }
     if let Some(base) = allocation.incoming_args_base {
@@ -387,18 +392,11 @@ fn compile_function_aarch64_with_multiple_values(
                             },
                         )?;
                     } else {
-                        for instruction in
-                            ncl_asm_aarch64::mov_imm64(Reg(16), u64::from(body_bytes))
-                        {
-                            emit(&mut assembler, instruction)?;
-                        }
                         emit(
                             &mut assembler,
-                            Inst::Add {
+                            Inst::Mov {
                                 rd: RegOrSp::Sp,
-                                rn: RegOrSp::Sp,
-                                rm: Reg(16),
-                                shift: ncl_asm_aarch64::Shift::Lsl(0),
+                                rn: RegOrSp::Reg(Reg(29)),
                             },
                         )?;
                     }
@@ -431,18 +429,11 @@ fn compile_function_aarch64_with_multiple_values(
                             },
                         )?;
                     } else {
-                        for instruction in
-                            ncl_asm_aarch64::mov_imm64(Reg(16), u64::from(body_bytes))
-                        {
-                            emit(&mut assembler, instruction)?;
-                        }
                         emit(
                             &mut assembler,
-                            Inst::Add {
+                            Inst::Mov {
                                 rd: RegOrSp::Sp,
-                                rn: RegOrSp::Sp,
-                                rm: Reg(16),
-                                shift: ncl_asm_aarch64::Shift::Lsl(0),
+                                rn: RegOrSp::Reg(Reg(29)),
                             },
                         )?;
                     }

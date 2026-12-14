@@ -140,16 +140,11 @@ pub(super) fn emit_epilogue(
                 },
             )?;
         } else {
-            for instruction in ncl_asm_aarch64::mov_imm64(Reg(16), u64::from(body_bytes)) {
-                emit(assembler, instruction)?;
-            }
             emit(
                 assembler,
-                Inst::Add {
+                Inst::Mov {
                     rd: RegOrSp::Sp,
-                    rn: RegOrSp::Sp,
-                    rm: Reg(16),
-                    shift: ncl_asm_aarch64::Shift::Lsl(0),
+                    rn: RegOrSp::Reg(Reg(29)),
                 },
             )?;
         }

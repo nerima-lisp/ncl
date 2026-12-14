@@ -480,6 +480,16 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             registration.implementation,
         )?;
     }
+    {
+        let mut scope = Scope::new(&mut ctx);
+        let reader = scope.intern(runtime, COMMON_LISP, "SLOT-VALUE")?;
+        let writer = scope.intern(runtime, COMMON_LISP, "SLOT-VALUE-SET")?;
+        let key = scope.intern(runtime, "NCL", "DEFINITION")?;
+        let writer_word = scope.get(writer).as_word();
+        let writers = scope.root_many(&[Local::<Word>::from_word(writer_word)]);
+        let definition = scope.make_list(runtime, &writers)?;
+        set_symbol_plist_property(&mut scope, runtime, reader, key, definition)?;
+    }
     initialize_no_applicable_method_generic_function(&mut ctx, runtime)?;
     Ok(())
 }

@@ -141,6 +141,98 @@ fn aarch64_call_with_many_arguments_encodes() {
 }
 
 #[test]
+fn large_frame_stack_adjustment_covers_all_return_forms() {
+    use ncl_asm_aarch64::{Inst, Reg, RegOrSp, Shift};
+
+    for kind in 0..3 {
+        let mut builder = FunctionBuilder::new(
+            ncl_ir::FunctionId(37),
+            "large-frame-exits",
+            Vec::new(),
+            vec![Ty::Word],
+        );
+        let mut values = Vec::new();
+        for _ in 0..520 {
+            let constant = builder.add_constant(Constant::Nil);
+            values.push(
+                builder
+                    .push_op(OpKind::Const { result: constant }, &[Ty::Word])
+                    .expect("constant")[0],
+            );
+        }
+        builder.push_op(OpKind::Safepoint, &[]).expect("safepoint");
+        for value in &values {
+            builder
+                .push_op(
+                    OpKind::SetMultipleValues {
+                        values: vec![*value],
+                    },
+                    &[],
+                )
+                .expect("live value");
+        }
+        let terminator = match kind {
+            0 => Terminator::Return {
+                values: vec![values[0]],
+            },
+            1 => Terminator::CallReturn {
+                function: values[0],
+                args: vec![values[1]],
+            },
+            _ => Terminator::TailCall {
+                function: values[0],
+                args: vec![values[1]],
+            },
+        };
+        builder.terminate(terminator).expect("terminator");
+        let compiled = compile_function_aarch64(&builder.finish(), &Aarch64FixtureAbi::default())
+            .expect("large frame compiles");
+        assert!(compiled.frame_size > 4096);
+        let prologue = encode_aarch64([
+            Inst::Sub {
+                rd: RegOrSp::Reg(Reg(16)),
+                rn: RegOrSp::Reg(Reg(29)),
+                rm: Reg(16),
+                shift: Shift::Lsl(0),
+            },
+            Inst::Mov {
+                rd: RegOrSp::Sp,
+                rn: RegOrSp::Reg(Reg(16)),
+            },
+        ]);
+        assert_code_contains_aarch64(&compiled.code, &prologue, "large frame adjusts SP");
+        let branch = if kind == 2 {
+            Inst::Br { rn: Reg(17) }
+        } else {
+            Inst::Ret { rn: Reg(30) }
+        };
+        let epilogue = encode_aarch64([
+            Inst::Mov {
+                rd: RegOrSp::Sp,
+                rn: RegOrSp::Reg(Reg(29)),
+            },
+            Inst::Ldp {
+                rt: Reg(29),
+                rt2: Reg(30),
+                mem: ncl_asm_aarch64::MemOperand::PostIndex {
+                    base: RegOrSp::Sp,
+                    offset: 32,
+                },
+            },
+            branch,
+        ]);
+        if kind == 0 {
+            assert_code_contains_aarch64(&compiled.code, &epilogue, "large return restores SP");
+        } else {
+            assert!(
+                compiled.code.ends_with(&epilogue),
+                "large call exit restores SP"
+            );
+        }
+    }
+}
+
+#[test]
 fn aarch64_closure_call_acquire_loads_function_entry() {
     let mut builder = FunctionBuilder::new(
         ncl_ir::FunctionId(34),

@@ -492,5 +492,7 @@ mod basic;
 #[path = "exec_aarch64/arrays.rs"]
 mod arrays;
 
+#[path = "exec_aarch64/large_frame.rs"]
+mod large_frame;
 #[path = "exec_aarch64/tail.rs"]
 mod tail;

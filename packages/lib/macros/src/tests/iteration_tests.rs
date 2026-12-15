@@ -279,6 +279,7 @@ fn iteration_macro_input_errors_and_optional_results_are_covered() -> Result<(),
         "DO-SYMBOLS",
         "DO-EXTERNAL-SYMBOLS",
         "DO-ALL-SYMBOLS",
+        "WITH-PACKAGE-ITERATOR",
     ] {
         assert_eq!(
             expand(&mut ctx, &runtime, name, Word::NIL),
@@ -357,5 +358,77 @@ fn do_symbols_macros_expand_with_declarations_and_blocks() -> Result<(), ObjectE
             "{name}"
         );
     }
+    Ok(())
+}
+
+/// `with-package-iterator` binds the iterator state in a `let` and exposes
+/// `name` as a local function over it; see `iteration_package_iterator.rs`.
+#[test]
+fn with_package_iterator_expands_to_a_let_over_a_local_function() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let operator = symbol(&mut ctx, &runtime, "WITH-PACKAGE-ITERATOR")?;
+    let next = symbol(&mut ctx, &runtime, "NEXT")?;
+    let packages = symbol(&mut ctx, &runtime, "PACKAGES")?;
+    let internal = symbol(&mut ctx, &runtime, "INTERNAL")?;
+    let external = symbol(&mut ctx, &runtime, "EXTERNAL")?;
+    let spec = list(&mut ctx, &runtime, &[next, packages, internal, external])?;
+    let call = list(&mut ctx, &runtime, &[next])?;
+    let input = list(&mut ctx, &runtime, &[operator, spec, call, call])?;
+    let expansion = expand(&mut ctx, &runtime, "WITH-PACKAGE-ITERATOR", input)?;
+
+    let parts = elements(&mut ctx, expansion)?;
+    assert_eq!(parts[0], symbol(&mut ctx, &runtime, "LET")?);
+    let bindings = elements(&mut ctx, parts[1])?;
+    assert_eq!(bindings.len(), 1);
+    let binding = elements(&mut ctx, bindings[0])?;
+    let state_call = elements(&mut ctx, binding[1])?;
+    assert_eq!(
+        state_call[0],
+        symbol(&mut ctx, &runtime, "NCL-EXT::%PACKAGE-ITERATOR-STATE")?
+    );
+    assert_eq!(state_call[1], packages);
+    let quoted_types = elements(&mut ctx, state_call[2])?;
+    assert_eq!(quoted_types[0], symbol(&mut ctx, &runtime, "QUOTE")?);
+    assert_eq!(
+        elements(&mut ctx, quoted_types[1])?,
+        vec![internal, external]
+    );
+
+    let flet = elements(&mut ctx, parts[2])?;
+    assert_eq!(flet[0], symbol(&mut ctx, &runtime, "FLET")?);
+    assert_eq!(&flet[2..], &[call, call]);
+    let definitions = elements(&mut ctx, flet[1])?;
+    let definition = elements(&mut ctx, definitions[0])?;
+    assert_eq!(definition[0], next);
+    assert_eq!(definition[1], Word::NIL);
+    let next_call = elements(&mut ctx, definition[2])?;
+    assert_eq!(
+        next_call[0],
+        symbol(&mut ctx, &runtime, "NCL-EXT::%PACKAGE-ITERATOR-NEXT")?
+    );
+    assert_eq!(next_call[1], binding[0]);
+
+    let no_types = list(&mut ctx, &runtime, &[next, packages])?;
+    let input = list(&mut ctx, &runtime, &[operator, no_types])?;
+    assert!(expand(&mut ctx, &runtime, "WITH-PACKAGE-ITERATOR", input).is_ok());
+
+    for malformed in [
+        list(&mut ctx, &runtime, &[next])?,
+        list(&mut ctx, &runtime, &[Word::fixnum(1), packages])?,
+    ] {
+        let input = list(&mut ctx, &runtime, &[operator, malformed])?;
+        assert_eq!(
+            expand(&mut ctx, &runtime, "WITH-PACKAGE-ITERATOR", input),
+            Err(ObjectError::TypeError)
+        );
+    }
+    let no_spec = list(&mut ctx, &runtime, &[operator])?;
+    assert_eq!(
+        expand(&mut ctx, &runtime, "WITH-PACKAGE-ITERATOR", no_spec),
+        Err(ObjectError::TypeError)
+    );
     Ok(())
 }

@@ -337,6 +337,7 @@ fn callback_for(name: &str) -> Option<ncl_object::RustBuiltin> {
         "DO-ALL-SYMBOLS" => Some(iteration::expand_do_all_symbols_adapter),
         "DO-EXTERNAL-SYMBOLS" => Some(iteration::expand_do_external_symbols_adapter),
         "DO-SYMBOLS" => Some(iteration::expand_do_symbols_adapter),
+        "WITH-PACKAGE-ITERATOR" => Some(iteration::expand_with_package_iterator_adapter),
         "DOLIST" => Some(iteration::expand_dolist_adapter),
         "DOTIMES" => Some(iteration::expand_dotimes_adapter),
         "LOOP" => Some(r#loop::expand_loop_callback),

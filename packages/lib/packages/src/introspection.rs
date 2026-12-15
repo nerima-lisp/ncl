@@ -4,6 +4,7 @@
 mod package_management;
 
 mod designators;
+mod package_iterator;
 mod register;
 pub use designators::{package_designator, string_designator_text, string_designator_word};
 pub use register::register;

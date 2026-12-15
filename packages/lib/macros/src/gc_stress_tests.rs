@@ -260,6 +260,11 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
         [do_symbols_spec]
     );
     case!("DO-ALL-SYMBOLS", "DO-ALL-SYMBOLS", [do_symbols_spec]);
+    case!(
+        "WITH-PACKAGE-ITERATOR",
+        "WITH-PACKAGE-ITERATOR",
+        [do_symbols_spec, x]
+    );
     case!("ECASE", "ECASE", [x, clause]);
     case!("ETYPECASE", "ETYPECASE", [x, type_clause]);
     case!("IN-PACKAGE", "IN-PACKAGE", [x]);

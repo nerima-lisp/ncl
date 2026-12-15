@@ -1,9 +1,9 @@
 use super::{
     NAME, ONE_FIND_PACKAGE_NAME, ONE_NAME, ONE_OBJECT, ONE_PACKAGE, ONE_SYMBOLS, export,
     find_all_symbols, find_package, find_symbol, import, intern, list_all_packages, list_items,
-    package_arg, package_error_package, package_management, package_name, package_nicknames,
-    package_shadowing_symbols, package_use_list, package_used_by_list, packagep, shadow, unexport,
-    unintern, unuse_package, use_package, with_rooted_words,
+    package_arg, package_error_package, package_iterator, package_management, package_name,
+    package_nicknames, package_shadowing_symbols, package_use_list, package_used_by_list, packagep,
+    shadow, unexport, unintern, unuse_package, use_package, with_rooted_words,
 };
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
@@ -20,6 +20,20 @@ const ITERATION_PACKAGE: Parameter = Parameter {
     name: BuiltinName::new("PACKAGE"),
     ty: ParameterType::Any,
 };
+const ITERATOR_PACKAGES: Parameter = Parameter {
+    name: BuiltinName::new("PACKAGES"),
+    ty: ParameterType::Any,
+};
+const ITERATOR_TYPES: Parameter = Parameter {
+    name: BuiltinName::new("TYPES"),
+    ty: ParameterType::Any,
+};
+const ITERATOR_STATE: Parameter = Parameter {
+    name: BuiltinName::new("STATE"),
+    ty: ParameterType::Any,
+};
+const PACKAGE_ITERATOR_STATE_PARAMETERS: &[Parameter] = &[ITERATOR_PACKAGES, ITERATOR_TYPES];
+const PACKAGE_ITERATOR_NEXT_PARAMETERS: &[Parameter] = &[ITERATOR_STATE];
 const PACKAGE_ITERATION_PARAMETERS: &[Parameter] = &[ITERATION_MODE, ITERATION_PACKAGE];
 
 fn string_word_equals(
@@ -68,10 +82,59 @@ fn all_package_iteration_symbols(
 }
 
 #[derive(Clone, Copy)]
-enum PackageIterationMode {
+pub(super) enum PackageIterationMode {
     Accessible,
     Present,
     External,
+}
+
+pub(super) fn collect_package_symbols(
+    ctx: &mut ThreadContext,
+    package: Package,
+    mode: PackageIterationMode,
+) -> Result<Vec<Word>, ObjectError> {
+    let mut symbols = Vec::new();
+    let mut local = Vec::new();
+    let use_list = if matches!(&mode, PackageIterationMode::Accessible) {
+        package.use_list(ctx)?
+    } else {
+        Word::NIL
+    };
+    package.for_each_symbol(ctx, |symbol| local.push(symbol))?;
+
+    match mode {
+        PackageIterationMode::External => {
+            for symbol in local.iter().copied() {
+                let name = symbol_name(ctx, symbol)?;
+                if let Some((_, FindStatus::External)) = package.find_symbol(ctx, name)? {
+                    symbols.push(symbol);
+                }
+            }
+        }
+        PackageIterationMode::Present => symbols.extend(local),
+        PackageIterationMode::Accessible => {
+            symbols.extend(local);
+            for used in list_items(ctx, use_list)? {
+                let used = Package::from_word(used);
+                let mut candidates = Vec::new();
+                used.for_each_symbol(ctx, |symbol| candidates.push(symbol))?;
+                for candidate in candidates {
+                    let name = symbol_name(ctx, candidate)?;
+                    let Some((_, FindStatus::External)) = used.find_symbol(ctx, name)? else {
+                        continue;
+                    };
+                    let Some((visible, FindStatus::Inherited)) = package.find_symbol(ctx, name)?
+                    else {
+                        continue;
+                    };
+                    if visible == candidate {
+                        symbols.push(candidate);
+                    }
+                }
+            }
+        }
+    }
+    Ok(symbols)
 }
 
 fn package_iteration_symbols_for(
@@ -83,49 +146,8 @@ fn package_iteration_symbols_for(
     let mut package_root = [package.as_word()];
     with_rooted_words(ctx, &mut package_root, |ctx, package_root| {
         let package = Package::from_word(package_root[0]); // check-added-lines: allow(index) package_root has one slot.
-        let mut symbols = Vec::new();
-        let mut local = Vec::new();
-        let use_list = if matches!(&mode, PackageIterationMode::Accessible) {
-            package.use_list(ctx)?
-        } else {
-            Word::NIL
-        };
-        package.for_each_symbol(ctx, |symbol| local.push(symbol))?;
-
-        match mode {
-            PackageIterationMode::External => {
-                for symbol in local.iter().copied() {
-                    let name = symbol_name(ctx, symbol)?;
-                    if let Some((_, FindStatus::External)) = package.find_symbol(ctx, name)? {
-                        symbols.push(symbol);
-                    }
-                }
-            }
-            PackageIterationMode::Present => symbols.extend(local),
-            PackageIterationMode::Accessible => {
-                symbols.extend(local);
-                for used in list_items(ctx, use_list)? {
-                    let used = Package::from_word(used);
-                    let mut candidates = Vec::new();
-                    used.for_each_symbol(ctx, |symbol| candidates.push(symbol))?;
-                    for candidate in candidates {
-                        let name = symbol_name(ctx, candidate)?;
-                        let Some((_, FindStatus::External)) = used.find_symbol(ctx, name)? else {
-                            continue;
-                        };
-                        let Some((visible, FindStatus::Inherited)) =
-                            package.find_symbol(ctx, name)?
-                        else {
-                            continue;
-                        };
-                        if visible == candidate {
-                            symbols.push(candidate);
-                        }
-                    }
-                }
-            }
-        }
-        // Lookups above do not allocate Lisp objects; root the collected symbols before consing.
+        // Lookups do not allocate Lisp objects; root the collected symbols before consing.
+        let symbols = collect_package_symbols(ctx, package, mode)?;
         symbol_list(ctx, runtime, symbols)
     })
 }
@@ -265,6 +287,32 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
                         convention: BuiltinConvention::Adapted,
                     },
                     package_iteration_symbols,
+                ),
+            ),
+            (
+                BuiltinIdentifier::new(
+                    BuiltinPackage::NclExt,
+                    BuiltinName::new("%PACKAGE-ITERATOR-STATE"),
+                ),
+                BuiltinImplementation::direct(
+                    Builtin {
+                        lambda_list: LambdaList::fixed(PACKAGE_ITERATOR_STATE_PARAMETERS),
+                        convention: BuiltinConvention::Adapted,
+                    },
+                    package_iterator::package_iterator_state,
+                ),
+            ),
+            (
+                BuiltinIdentifier::new(
+                    BuiltinPackage::NclExt,
+                    BuiltinName::new("%PACKAGE-ITERATOR-NEXT"),
+                ),
+                BuiltinImplementation::direct(
+                    Builtin {
+                        lambda_list: LambdaList::fixed(PACKAGE_ITERATOR_NEXT_PARAMETERS),
+                        convention: BuiltinConvention::Adapted,
+                    },
+                    package_iterator::package_iterator_next,
                 ),
             ),
             (

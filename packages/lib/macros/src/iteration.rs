@@ -11,6 +11,8 @@ use ncl_object::{
 
 type Result<T = Word> = std::result::Result<T, ObjectError>;
 
+#[path = "iteration_package_iterator.rs"]
+mod package_iterator;
 #[path = "iteration_symbols.rs"]
 mod symbols;
 
@@ -317,6 +319,14 @@ fn expand_do_all_symbols(ctx: &mut ThreadContext, runtime: &Runtime, values: &[W
     symbols::expand_do_all_symbols(ctx, runtime, values)
 }
 
+fn expand_with_package_iterator(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    values: &[Word],
+) -> Result {
+    package_iterator::expand_with_package_iterator(ctx, runtime, values)
+}
+
 fn args(ctx: &mut ThreadContext, form_word: Word) -> Result<Vec<Word>> {
     let mut values = elements(ctx, form_word)?;
     if values.is_empty() {
@@ -346,7 +356,8 @@ callbacks! {
     expand_dotimes, expand_dotimes_adapter, dotimes;
     do_symbols, expand_do_symbols_adapter, expand_do_symbols;
     do_external_symbols, expand_do_external_symbols_adapter, expand_do_external_symbols;
-    do_all_symbols, expand_do_all_symbols_adapter, expand_do_all_symbols
+    do_all_symbols, expand_do_all_symbols_adapter, expand_do_all_symbols;
+    with_package_iterator, expand_with_package_iterator_adapter, expand_with_package_iterator
 }
 
 #[cfg(test)]

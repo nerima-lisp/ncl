@@ -41,3 +41,39 @@ fn defpackage_imports_and_interns_symbols_through_the_cli() {
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "T");
 }
+
+fn eval_defpackage(source: &str) -> String {
+    let output = ncl()
+        .args(["--eval", source])
+        .output()
+        .unwrap_or_else(|error| panic!("ncl failed to start: {error}"));
+    assert!(
+        output.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+#[test]
+fn defpackage_shadowing_import_resolves_a_conflict_between_used_packages() {
+    // DS1 and DS2 each export their own A; `:use` of both conflicts unless the
+    // `:shadowing-import-from` clause runs first.
+    assert_eq!(
+        eval_defpackage(
+            "(progn (defpackage \"NCL-DEFPKG4-DS1\" (:export \"A\")) (defpackage \"NCL-DEFPKG4-DS2\" (:export \"A\")) (defpackage \"NCL-DEFPKG4-DS3\" (:use \"NCL-DEFPKG4-DS1\" \"NCL-DEFPKG4-DS2\") (:shadowing-import-from \"NCL-DEFPKG4-DS1\" \"A\")) (list (eq (find-symbol \"A\" \"NCL-DEFPKG4-DS3\") (find-symbol \"A\" \"NCL-DEFPKG4-DS1\")) (not (eq (find-symbol \"A\" \"NCL-DEFPKG4-DS3\") (find-symbol \"A\" \"NCL-DEFPKG4-DS2\"))) (length (package-shadowing-symbols \"NCL-DEFPKG4-DS3\"))))"
+        ),
+        "(T T 1)"
+    );
+}
+
+#[test]
+fn defpackage_shadow_hides_a_name_exported_by_a_used_package() {
+    assert_eq!(
+        eval_defpackage(
+            "(progn (defpackage \"NCL-DEFPKG4-SH1\" (:export \"B\")) (defpackage \"NCL-DEFPKG4-SH2\" (:use \"NCL-DEFPKG4-SH1\") (:shadow \"B\")) (multiple-value-bind (symbol status) (find-symbol \"B\" \"NCL-DEFPKG4-SH2\") (list (not (eq symbol (find-symbol \"B\" \"NCL-DEFPKG4-SH1\"))) status)))"
+        ),
+        "(T :INTERNAL)"
+    );
+}

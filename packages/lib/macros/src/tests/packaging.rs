@@ -148,7 +148,61 @@ fn defpackage_expands_clhs_package_clauses() -> Result<()> {
         .iter()
         .map(|statement| head(&mut ctx, *statement))
         .collect::<Result<Vec<_>>>()?;
-    let expected = ["OR", "INTERN", "IMPORT", "SHADOWING-IMPORT", "FIND-PACKAGE"];
+    let expected = ["OR", "SHADOWING-IMPORT", "INTERN", "IMPORT", "FIND-PACKAGE"];
+    assert_eq!(statement_heads.len(), expected.len());
+    for (actual, expected) in statement_heads.iter().zip(expected) {
+        assert_eq!(*actual, symbol(&mut ctx, &runtime, expected)?);
+    }
+    Ok(())
+}
+
+/// CLHS DEFPACKAGE applies `:shadow` and `:shadowing-import-from` before
+/// `:use`; the reverse order makes `:use` of two packages that export the same
+/// name signal a conflict the shadowing options were meant to resolve.
+#[test]
+fn defpackage_applies_shadowing_options_before_use_whatever_the_clause_order() -> Result<()> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+
+    let defpackage = symbol(&mut ctx, &runtime, "DEFPACKAGE")?;
+    let name = symbol(&mut ctx, &runtime, "ORDERED")?;
+    let clause = |ctx: &mut ThreadContext, head: &str, args: &[&str]| -> Result<Word> {
+        let mut values = vec![symbol(ctx, &runtime, head)?];
+        for arg in args {
+            values.push(symbol(ctx, &runtime, arg)?);
+        }
+        list(ctx, &runtime, &values)
+    };
+    let clauses = [
+        clause(&mut ctx, "EXPORT", &["EXPORTED"])?,
+        clause(&mut ctx, "IMPORT-FROM", &["SOURCE", "IMPORTED"])?,
+        clause(&mut ctx, "INTERN", &["LOCAL"])?,
+        clause(&mut ctx, "USE", &["FIRST", "SECOND"])?,
+        clause(&mut ctx, "SHADOWING-IMPORT-FROM", &["FIRST", "CONFLICT"])?,
+        clause(&mut ctx, "SHADOW", &["SHADOWED"])?,
+    ];
+    let mut values = vec![defpackage, name];
+    values.extend(clauses);
+    let form = list(&mut ctx, &runtime, &values)?;
+
+    let expansion = expand(&mut ctx, &runtime, defpackage_adapter, form)?;
+    let elements = crate::form::elements(&mut ctx, expansion)?;
+    let statement_heads = elements[1..]
+        .iter()
+        .map(|statement| head(&mut ctx, *statement))
+        .collect::<Result<Vec<_>>>()?;
+    let expected = [
+        "OR",
+        "SHADOW",
+        "SHADOWING-IMPORT",
+        "USE-PACKAGE",
+        "USE-PACKAGE",
+        "INTERN",
+        "IMPORT",
+        "EXPORT",
+        "FIND-PACKAGE",
+    ];
     assert_eq!(statement_heads.len(), expected.len());
     for (actual, expected) in statement_heads.iter().zip(expected) {
         assert_eq!(*actual, symbol(&mut ctx, &runtime, expected)?);

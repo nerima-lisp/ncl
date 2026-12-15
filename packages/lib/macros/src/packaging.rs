@@ -195,7 +195,9 @@ fn designator_text(ctx: &ThreadContext, word: Word) -> Result<String> {
 /// `(DEFPACKAGE name options...)`.
 ///
 /// Expands to a `PROGN` that creates the package (if it does not already
-/// exist), applies the package options, and returns the package.
+/// exist), applies the package options, and returns the package. Options apply
+/// in the order of CLHS `DEFPACKAGE`: `:shadow` and `:shadowing-import-from`
+/// first, so that `:use` finds no name conflict with them.
 #[expect(
     clippy::too_many_lines,
     reason = "expands each DEFPACKAGE clause in order"
@@ -284,18 +286,6 @@ pub(crate) fn defpackage(
             &[find_existing, make_call],
         )?];
 
-        for use_index in use_indexes {
-            let use_designator = held_designator_string(ctx, runtime, &mut held, use_index)?;
-            let find_used = held_form(ctx, runtime, &mut held, "FIND-PACKAGE", &[use_designator])?;
-            statements.push(held_form(
-                ctx,
-                runtime,
-                &mut held,
-                "USE-PACKAGE",
-                &[find_used, find_existing],
-            )?);
-        }
-
         if !shadow_indexes.is_empty() {
             let shadow_names = shadow_indexes
                 .iter()
@@ -308,6 +298,41 @@ pub(crate) fn defpackage(
                 &mut held,
                 "SHADOW",
                 &[shadow_data, find_existing],
+            )?);
+        }
+
+        for (source_package, names) in shadowing_import_from_clauses {
+            let source_package = held_quote(ctx, runtime, &mut held, source_package)?;
+            let mut imported = Vec::with_capacity(names.len());
+            for name in names {
+                let quoted_name = held_quote(ctx, runtime, &mut held, name)?;
+                imported.push(held_form(
+                    ctx,
+                    runtime,
+                    &mut held,
+                    "FIND-SYMBOL",
+                    &[quoted_name, source_package],
+                )?);
+            }
+            let imported = held_form(ctx, runtime, &mut held, "LIST", &imported)?;
+            statements.push(held_form(
+                ctx,
+                runtime,
+                &mut held,
+                "SHADOWING-IMPORT",
+                &[imported, name_designator],
+            )?);
+        }
+
+        for use_index in use_indexes {
+            let use_designator = held_designator_string(ctx, runtime, &mut held, use_index)?;
+            let find_used = held_form(ctx, runtime, &mut held, "FIND-PACKAGE", &[use_designator])?;
+            statements.push(held_form(
+                ctx,
+                runtime,
+                &mut held,
+                "USE-PACKAGE",
+                &[find_used, find_existing],
             )?);
         }
 
@@ -341,29 +366,6 @@ pub(crate) fn defpackage(
                 runtime,
                 &mut held,
                 "IMPORT",
-                &[imported, name_designator],
-            )?);
-        }
-
-        for (source_package, names) in shadowing_import_from_clauses {
-            let source_package = held_quote(ctx, runtime, &mut held, source_package)?;
-            let mut imported = Vec::with_capacity(names.len());
-            for name in names {
-                let quoted_name = held_quote(ctx, runtime, &mut held, name)?;
-                imported.push(held_form(
-                    ctx,
-                    runtime,
-                    &mut held,
-                    "FIND-SYMBOL",
-                    &[quoted_name, source_package],
-                )?);
-            }
-            let imported = held_form(ctx, runtime, &mut held, "LIST", &imported)?;
-            statements.push(held_form(
-                ctx,
-                runtime,
-                &mut held,
-                "SHADOWING-IMPORT",
                 &[imported, name_designator],
             )?);
         }

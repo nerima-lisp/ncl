@@ -9,8 +9,14 @@ mod dispatch_region_tests;
 #[path = "dispatch_error_tests.rs"]
 mod dispatch_error_tests;
 
+#[path = "dispatch_specializer_mismatch_tests.rs"]
+mod dispatch_specializer_mismatch_tests;
+
 #[path = "dispatch_descriptor_tests.rs"]
 mod dispatch_descriptor_tests;
+
+#[path = "dispatch_malformed_plist_tests.rs"]
+mod dispatch_malformed_plist_tests;
 
 #[path = "dispatch_capacity_tests.rs"]
 mod dispatch_capacity_tests;
@@ -26,6 +32,9 @@ mod long_arguments_capacity_tests;
 
 #[path = "long_groups_capacity_tests.rs"]
 mod long_groups_capacity_tests;
+
+#[path = "method_combination_package_lock_tests.rs"]
+mod method_combination_package_lock_tests;
 
 fn check_capacity_recovery(
     ctx: &mut ThreadContext,

@@ -69,3 +69,19 @@ fn compiler_macro_helpers_propagate_unregistered_context_errors() -> Result<()> 
     assert!(macro_function_lambda(&mut ctx, &runtime, Word::NIL, Word::NIL, &[]).is_err());
     Ok(())
 }
+
+#[test]
+fn compiler_macro_without_environment_gets_two_parameters() -> Result<()> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let name = symbol(&mut ctx, &runtime, "NO-ENVIRONMENT")?;
+    let lambda = macro_function_lambda_impl(&mut ctx, &runtime, name, Word::NIL, &[], true)?;
+    assert_eq!(car(&ctx, lambda)?, symbol(&mut ctx, &runtime, "LAMBDA")?);
+    let parameters = car(&ctx, cdr(&ctx, lambda)?)?;
+    assert_ne!(car(&ctx, parameters)?, Word::NIL);
+    let rest = cdr(&ctx, parameters)?;
+    assert_ne!(car(&ctx, rest)?, Word::NIL);
+    assert_eq!(cdr(&ctx, rest)?, Word::NIL);
+    Ok(())
+}

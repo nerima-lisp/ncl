@@ -34,3 +34,71 @@ fn compatibility_registration_rejects_an_unregistered_context() -> Result<(), Ob
     assert!(super::register_gc_compat(&mut ctx, &runtime).is_err());
     Ok(())
 }
+
+#[test]
+fn registration_rejects_missing_gc_counter_symbols() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    assert_eq!(
+        super::register_gc_sb_ext_symbols(&mut ctx, &runtime),
+        Err(ObjectError::Layout)
+    );
+    assert!(runtime.find_package(&ctx, "NCL-GC").is_some());
+    Ok(())
+}
+
+#[test]
+fn registration_propagates_locked_gc_package_error() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let package = runtime.ensure_package(&mut ctx, "NCL-GC")?;
+    super::Package::from_word(package).set_locked(&mut ctx, true)?;
+    assert_eq!(
+        super::register_gc_sb_ext_symbols(&mut ctx, &runtime),
+        Err(ObjectError::TypeError)
+    );
+    assert!(matches!(
+        ctx.take_pending_runtime_errors().lisp,
+        Some(ncl_object::LispError::PackageError(
+            ncl_object::PackageError::Locked
+        ))
+    ));
+    Ok(())
+}
+
+#[test]
+fn registration_reports_missing_second_counter_after_exporting_first() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let package = super::Package::from_word(runtime.ensure_package(&mut ctx, "NCL-GC")?);
+    let (first, _) = package.intern(&mut ctx, &runtime, "BYTES-CONSED-SINCE-GC")?;
+    assert_eq!(
+        super::register_gc_sb_ext_symbols(&mut ctx, &runtime),
+        Err(ObjectError::Layout)
+    );
+    let name = ncl_object::symbol_name(&ctx, first)?;
+    assert_eq!(
+        package.find_symbol(&mut ctx, name)?,
+        Some((first, ncl_object::FindStatus::External))
+    );
+    Ok(())
+}
+
+#[test]
+fn registration_rejects_missing_gc_compatibility_symbol() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let package = super::Package::from_word(runtime.ensure_package(&mut ctx, "NCL-GC")?);
+    for name in ["BYTES-CONSED-SINCE-GC", "GC-COUNT"] {
+        package.intern(&mut ctx, &runtime, name)?;
+    }
+    assert_eq!(
+        super::register_gc_sb_ext_symbols(&mut ctx, &runtime),
+        Err(ObjectError::Unsupported)
+    );
+    Ok(())
+}

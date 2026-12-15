@@ -64,3 +64,61 @@ fn make_symbol_builtin_creates_uninterned_symbol_and_checks_designator() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn copy_symbol_preserves_cells_only_when_requested() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let name = make_string(&mut ctx, &runtime, &['C', 'O', 'P', 'Y'])?;
+    let source = make_symbol(&mut ctx, &runtime, name)?;
+    let value_pair = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(19), Word::NIL)?;
+    let plist = ncl_object::make_cons(&mut ctx, &runtime, Word::TRUE, value_pair)?;
+    let function_word = runtime
+        .function(&mut ctx, "COMMON-LISP", "COPY-SYMBOL")
+        .ok_or(ObjectError::Layout)?;
+    for (slot, value) in [
+        (ncl_object::symbol_offset::VALUE, Word::fixnum(17)),
+        (ncl_object::symbol_offset::FUNCTION, function_word),
+        (ncl_object::symbol_offset::PLIST, plist),
+    ] {
+        ctx.write_object_slot(source, slot, value)?;
+    }
+    let function = FunctionObject::try_from(
+        runtime
+            .function(&mut ctx, "COMMON-LISP", "COPY-SYMBOL")
+            .ok_or(ObjectError::Layout)?,
+    )?;
+    let copied = runtime.call_builtin(&mut ctx, function, &[source, Word::TRUE])?;
+    assert_ne!(copied, source);
+    assert_eq!(symbol_name(&ctx, copied)?, name);
+    assert_eq!(symbol_value(&ctx, copied)?, Word::fixnum(17));
+    assert_eq!(ncl_object::symbol_function(&ctx, copied)?, function_word);
+    assert_eq!(ncl_object::symbol_plist(&ctx, copied)?, plist);
+    let empty = runtime.call_builtin(&mut ctx, function, &[source])?;
+    assert_eq!(symbol_value(&ctx, empty)?, Word::UNBOUND);
+    assert_eq!(ncl_object::symbol_function(&ctx, empty)?, Word::UNBOUND);
+    assert_eq!(ncl_object::symbol_plist(&ctx, empty)?, Word::NIL);
+    assert_eq!(
+        runtime.call_builtin(&mut ctx, function, &[Word::fixnum(1)]),
+        Err(ObjectError::TypeError)
+    );
+    Ok(())
+}
+
+#[test]
+fn text_accepts_character_designators_and_rejects_integers() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    assert_eq!(
+        super::text(&ctx, Word::character(u32::from('λ')))?.as_str(),
+        "λ"
+    );
+    assert_eq!(
+        super::text(&ctx, Word::fixnum(7)),
+        Err(ObjectError::TypeError)
+    );
+    Ok(())
+}

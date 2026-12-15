@@ -467,3 +467,26 @@ fn compiled_entry_reports_native_cons_heap_exhaustion() -> Result<(), Box<dyn st
     drop(strings);
     Ok(())
 }
+
+#[test]
+fn native_abi_reports_control_context_offsets() -> Result<(), Box<dyn std::error::Error>> {
+    use ncl_codegen::ContextField;
+    let object = ncl_object::Runtime::new()?;
+    let functions = BTreeMap::new();
+    let abi = NativeAbi {
+        object: &object,
+        functions: &functions,
+        undefined_function_stub: 0,
+        type_error_list_constant_index: None,
+    };
+    let layout = ncl_sys::thread_layout();
+    for (field, expected) in [
+        (ContextField::Handler, layout.handler),
+        (ContextField::Cleanup, layout.cleanup),
+        (ContextField::Catch, layout.catch),
+        (ContextField::RuntimeErrorFlags, layout.runtime_error_flags),
+    ] {
+        assert_eq!(abi.field_offset(field)?, i32::try_from(expected)?);
+    }
+    Ok(())
+}

@@ -5,7 +5,7 @@ use super::*;
 fn compiler_macro_expansion_propagates_heap_exhaustion() -> Result<(), ObjectError> {
     let mut failures = 0;
     for released in [
-        0, 3, 6, 9, 12, 16, 24, 32, 48, 64, 80, 96, 128, 160, 192, 256,
+        0, 3, 6, 9, 12, 16, 24, 32, 48, 64, 80, 96, 128, 160, 192, 256, 4096, 8192,
     ] {
         let runtime = Runtime::with_config(ncl_sys::HeapConfig {
             dynamic_space_size: 64 * 1024 * 1024,

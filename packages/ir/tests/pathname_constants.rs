@@ -22,3 +22,24 @@ fn pathname_constant_round_trips_in_ir_text() {
     };
     assert_eq!(parse(&function.to_string()), Ok(function));
 }
+
+#[test]
+fn text_rejects_invalid_array_element_type() {
+    let text = "fn @bad ir3 { 0,bad,0,0,1,b,3,9,0,1,0,0,0,5,0,0,0,0, }\n";
+    assert_eq!(
+        parse(text),
+        Err(ncl_ir::ParseError("bad array element type".into()))
+    );
+}
+
+#[test]
+fn text_rejects_non_numeric_array_descriptor_fields() {
+    for payload in [
+        "0,bad,0,0,1,b,3,q,",
+        "0,bad,0,0,1,b,3,0,q,",
+        "0,bad,0,0,1,b,3,0,1,q,",
+    ] {
+        let text = format!("fn @bad ir3 {{ {payload} }}\n");
+        assert_eq!(parse(&text), Err(ncl_ir::ParseError("bad integer".into())));
+    }
+}

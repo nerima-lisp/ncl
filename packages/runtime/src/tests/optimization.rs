@@ -186,3 +186,43 @@ fn caller_pass_runner_reports_unsupported_verified_primitive() {
         Err(RuntimeError::Native(message)) if message.contains("primitive is not available: FixnumDiv")
     ));
 }
+
+#[test]
+fn caller_pass_runner_invalid_constant_fails_before_execution()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime =
+        Runtime::with_options_and_pass_runner(RuntimeOptions::default(), |passes, module| {
+            let report = passes.run(module)?;
+            if let Some(entry) = module.functions.first_mut() {
+                entry
+                    .constants
+                    .push(ncl_ir::Constant::StringBytes(vec![0xff]));
+            }
+            Ok(report)
+        })?;
+    assert!(matches!(
+        runtime.eval("42"),
+        Err(RuntimeError::Object(ncl_object::ObjectError::Layout))
+    ));
+    Ok(())
+}
+
+#[test]
+fn caller_pass_runner_invalid_nested_constant_fails_before_execution()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime =
+        Runtime::with_options_and_pass_runner(RuntimeOptions::default(), |passes, module| {
+            let report = passes.run(module)?;
+            if let Some(nested) = module.functions.get_mut(1) {
+                nested
+                    .constants
+                    .push(ncl_ir::Constant::StringBytes(vec![0xff]));
+            }
+            Ok(report)
+        })?;
+    assert!(matches!(
+        runtime.eval("(function (lambda () 42))"),
+        Err(RuntimeError::Object(ncl_object::ObjectError::Layout))
+    ));
+    Ok(())
+}

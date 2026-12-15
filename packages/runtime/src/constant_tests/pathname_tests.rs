@@ -31,3 +31,23 @@ fn pathname_constant_rejects_missing_and_non_string_namestrings() -> Result<(), 
     }
     Ok(())
 }
+
+#[test]
+fn literal_object_rejects_an_unresolved_reference() -> Result<(), String> {
+    let mut runtime = Runtime::new().map_err(|error| format!("runtime: {error:?}"))?;
+    let mut function = constant_alias_function();
+    function.constants = vec![Constant::LiteralObject {
+        identity: 7,
+        value: ConstantIndex(0),
+    }];
+    let mut literals = HashMap::new();
+    let result = runtime.make_constants(
+        &function,
+        &BTreeMap::new(),
+        &mut HashMap::new(),
+        &mut literals,
+    );
+    assert!(result.is_err());
+    assert!(literals.is_empty());
+    Ok(())
+}

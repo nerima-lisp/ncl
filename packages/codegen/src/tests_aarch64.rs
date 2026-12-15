@@ -71,7 +71,8 @@ impl RuntimeAbi for Aarch64FixtureAbi {
             | RuntimeFunction::WriteBarrier
             | RuntimeFunction::LeaveCatch
             | RuntimeFunction::LeaveUnwindProtect
-            | RuntimeFunction::LeaveProgv => Ok(0x1000),
+            | RuntimeFunction::LeaveProgv
+            | RuntimeFunction::UndefinedFunction => Ok(0x1000),
             _ => Err(crate::AbiError::UnsupportedRuntimeFunction(function)),
         }
     }

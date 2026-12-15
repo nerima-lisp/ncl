@@ -139,24 +139,7 @@ fn large_spills_reach_binary_operations_without_clobbering_left_operand() {
 
 #[test]
 fn named_call_preserves_symbol_while_loading_spilled_closure() {
-    struct Abi;
-    impl crate::RuntimeAbi for Abi {
-        fn builtin_address(
-            &self,
-            id: ncl_object::BuiltinIdentifier,
-        ) -> Result<u64, crate::AbiError> {
-            Err(crate::AbiError::MissingBuiltin(id))
-        }
-        fn field_offset(&self, field: crate::ContextField) -> Result<i32, crate::AbiError> {
-            crate::RuntimeAbi::field_offset(
-                &crate::tests_aarch64::Aarch64FixtureAbi::default(),
-                field,
-            )
-        }
-        fn runtime_address(&self, _: crate::RuntimeFunction) -> Result<u64, crate::AbiError> {
-            Ok(0x1000)
-        }
-    }
+    let abi = crate::tests_aarch64::Aarch64FixtureAbi::default();
     let allocation = spilled(&[511, 512]);
     let mut actual = Assembler::new();
     super::calls::lower_closure_call(
@@ -165,7 +148,7 @@ fn named_call_preserves_symbol_while_loading_spilled_closure() {
         &[ValueId(0)],
         &allocation,
         Some(ValueId(0)),
-        &Abi,
+        &abi,
     )
     .unwrap();
     let mut expected = Assembler::new();

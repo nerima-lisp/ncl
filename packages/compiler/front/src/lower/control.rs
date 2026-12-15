@@ -480,8 +480,10 @@ impl Context<'_> {
         if !normal_path {
             f.terminate(Terminator::Throw { condition: value })?;
         }
-        for (name, value) in live.into_iter().zip(exit_params) {
-            f.env().rebind_variable(&name, Slot::Cell(value));
+        if normal_path {
+            for (name, value) in live.into_iter().zip(exit_params) {
+                f.env().rebind_variable(&name, Slot::Cell(value));
+            }
         }
         f.env().pop();
         Ok(value)

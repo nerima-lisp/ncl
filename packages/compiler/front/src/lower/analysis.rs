@@ -39,3 +39,32 @@ pub(super) fn mentions_exit(forms: &[Expr], name: &SymbolRef) -> bool {
 pub(super) fn lambda_mentions_exit(lambda: &crate::ast::LambdaExpr, name: &SymbolRef) -> bool {
     returns::lambda_forms(lambda).any(|form| mentions_exit(std::slice::from_ref(form), name))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::body_requires_escaping_go;
+    use crate::ast::{Expr, LambdaExpr, TagbodyItem};
+    use crate::lambda_list::LambdaList;
+    use crate::symbols::SymbolRef;
+
+    #[test]
+    fn nested_tagbody_shadows_outer_go_target() {
+        let target = SymbolRef::interned("COMMON-LISP-USER", "START");
+        let other = SymbolRef::interned("COMMON-LISP-USER", "OTHER");
+        let nested = Expr::Lambda(Box::new(LambdaExpr {
+            lambda_list: LambdaList::new(),
+            declarations: Vec::new(),
+            docstring: None,
+            body: vec![Expr::Go {
+                tag: target.clone(),
+            }],
+        }));
+        let shadowed = Expr::Tagbody(vec![
+            TagbodyItem::Tag(target.clone()),
+            TagbodyItem::Form(nested.clone()),
+        ]);
+        let unshadowed = Expr::Tagbody(vec![TagbodyItem::Tag(other), TagbodyItem::Form(nested)]);
+        assert!(!body_requires_escaping_go(&[shadowed], &target));
+        assert!(body_requires_escaping_go(&[unshadowed], &target));
+    }
+}

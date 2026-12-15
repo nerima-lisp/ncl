@@ -71,26 +71,6 @@ impl DeadCodeElimination {
                 }
             }
         }
-        let metadata_values = function
-            .handler_regions
-            .iter()
-            .flat_map(|region| region.catch_tag.iter().chain(region.binding_targets.iter()))
-            .copied()
-            .collect::<HashSet<_>>();
-        if function.blocks.iter().any(|block| {
-            !reachable.contains(&block.id)
-                && (block
-                    .params
-                    .iter()
-                    .any(|param| metadata_values.contains(&param.value))
-                    || block.ops.iter().any(|op| {
-                        op.results
-                            .iter()
-                            .any(|(value, _)| metadata_values.contains(value))
-                    }))
-        }) {
-            reachable.extend(function.blocks.iter().map(|block| block.id));
-        }
         reachable
     }
 

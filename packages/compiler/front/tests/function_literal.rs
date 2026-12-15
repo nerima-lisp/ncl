@@ -75,6 +75,83 @@ fn function_literals_require_a_matching_unshadowed_global_binding() {
 }
 
 #[test]
+fn function_literals_reject_invalid_names_and_malformed_symbols() {
+    let mut f = Fixture::new();
+    let code = make_code_object(
+        &mut f.ctx,
+        &f.runtime,
+        0,
+        0,
+        Word::NIL,
+        Word::NIL,
+        Word::NIL,
+    )
+    .unwrap();
+    let invalid_name = make_closure(
+        &mut f.ctx,
+        &f.runtime,
+        1,
+        Word::fixnum(42),
+        Word::NIL,
+        code,
+        &[],
+    )
+    .unwrap()
+    .as_word();
+    assert!(matches!(
+        f.expand(invalid_name),
+        Err(FrontError::UnsupportedLiteral)
+    ));
+    let malformed_symbol =
+        ncl_object::make_symbol(&mut f.ctx, &f.runtime, Word::fixnum(7)).unwrap();
+    let malformed_function = make_closure(
+        &mut f.ctx,
+        &f.runtime,
+        1,
+        malformed_symbol,
+        Word::NIL,
+        code,
+        &[],
+    )
+    .unwrap()
+    .as_word();
+    f.ctx
+        .write_object_slot(
+            malformed_symbol,
+            symbol_offset::FUNCTION,
+            malformed_function,
+        )
+        .unwrap();
+    assert!(matches!(
+        f.expand(malformed_function),
+        Err(FrontError::Object(_))
+    ));
+}
+
+#[test]
+fn simple_function_literals_resolve_by_name() {
+    let mut f = Fixture::new();
+    let name = f.user("SIMPLE-FUNCTION-LITERAL");
+    let code = make_code_object(
+        &mut f.ctx,
+        &f.runtime,
+        0,
+        0,
+        Word::NIL,
+        Word::NIL,
+        Word::NIL,
+    )
+    .unwrap();
+    let function = ncl_object::make_simple_fun(&mut f.ctx, &f.runtime, 1, name, Word::NIL, code)
+        .unwrap()
+        .as_word();
+    f.ctx
+        .write_object_slot(name, symbol_offset::FUNCTION, function)
+        .unwrap();
+    assert!(matches!(f.expand(function), Ok(Expr::Function(_))));
+}
+
+#[test]
 fn uninterned_function_names_are_rejected() {
     let mut f = Fixture::new();
     let text = f.string("UNINTERNED-FUNCTION");

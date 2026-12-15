@@ -159,6 +159,17 @@ fn function_definition_builtin_sets_and_gets_function_objects() -> Result<(), Ob
         .function(&mut ctx, "COMMON-LISP", "GET")
         .ok_or(ObjectError::Layout)?;
 
+    let invalid_words = [Word::fixnum(1), function];
+    assert_eq!(
+        set_fdefinition_builtin(
+            &mut ctx,
+            &runtime,
+            &BuiltinArgs::new(&invalid_words),
+            &mut ncl_object::MultipleValues::new(),
+        ),
+        Err(ObjectError::TypeError)
+    );
+
     let words = [name, function];
     let args = BuiltinArgs::new(&words);
     assert_eq!(

@@ -110,6 +110,10 @@ fn nested_foreign_type_literal_is_rejected_without_consuming_a_constant_id()
         builder.add_type_spec_constant(nested_literal),
         Err(FormError::ForeignSymbol(foreign_symbol))
     );
+    assert_eq!(
+        builder.add_type_spec_constant(Literal::GlobalFunction(foreign_symbol)),
+        Err(FormError::ForeignSymbol(foreign_symbol))
+    );
     let constant = builder.add_type_spec_constant(Literal::True)?;
     assert_eq!(constant, TypeSpecConstId::try_from_index(form, 0)?);
 

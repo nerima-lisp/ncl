@@ -238,9 +238,9 @@ pub fn literal(
         ObjectRef::SimpleVector(_) => vector_literal(ctx, runtime, table, word),
         ObjectRef::SpecializedArray(array) => specialized_array_literal(ctx, runtime, table, array),
         ObjectRef::Array(_) => array_literal(ctx, runtime, table, word),
-        ObjectRef::Function(_) | ObjectRef::Closure(_) => Ok(Literal::GlobalFunction(
-            global_function_name(ctx, table, word)?,
-        )),
+        ObjectRef::Function(_) | ObjectRef::Closure(_) => {
+            global_function_name(ctx, table, word).map(Literal::GlobalFunction)
+        }
         ObjectRef::Instance(_) => pathname_literal(ctx, runtime, table, word),
         ObjectRef::Bignum(_)
         | ObjectRef::Ratio(_)
@@ -260,18 +260,25 @@ pub(crate) fn global_function_name(
     {
         return Err(FrontError::UnsupportedLiteral);
     }
-    let name = ncl_object::function_name(ctx, Function::from_word(word))?;
-    if name == Word::NIL || !matches!(classify_form(ctx, name), ObjectRef::Symbol(_)) {
-        return Err(FrontError::UnsupportedLiteral);
-    }
-    if ncl_object::symbol_function(ctx, name)? != word {
-        return Err(FrontError::UnsupportedLiteral);
-    }
-    let name = symbol_ref(ctx, table, name)?;
-    if name.is_uninterned() {
-        return Err(FrontError::UnsupportedLiteral);
-    }
-    Ok(name)
+    ncl_object::function_name(ctx, Function::from_word(word))
+        .map_err(FrontError::from)
+        .and_then(|name| {
+            if name == Word::NIL || !matches!(classify_form(ctx, name), ObjectRef::Symbol(_)) {
+                return Err(FrontError::UnsupportedLiteral);
+            }
+            ncl_object::symbol_function(ctx, name)
+                .map_err(FrontError::from)
+                .and_then(|function| {
+                    if function != word {
+                        return Err(FrontError::UnsupportedLiteral);
+                    }
+                    let name = symbol_ref(ctx, table, name)?;
+                    if name.is_uninterned() {
+                        return Err(FrontError::UnsupportedLiteral);
+                    }
+                    Ok(name)
+                })
+        })
 }
 
 fn pathname_literal(

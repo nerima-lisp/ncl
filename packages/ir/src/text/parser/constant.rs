@@ -105,3 +105,20 @@ pub(super) fn constant_read(r: &mut Reader<'_>) -> Result<Constant, ParseError> 
         _ => return Err(ParseError("bad constant".into())), // check-added-lines: allow(wildcard) Unknown constant tags are invalid.
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_global_function_structure() {
+        let mut reader = Reader::new("b,5,1,0,", 3);
+        assert_eq!(
+            constant_read(&mut reader),
+            Ok(Constant::Structure {
+                kind: StructureKind::GlobalFunction,
+                elements: vec![ConstantIndex(0)],
+            })
+        );
+    }
+}

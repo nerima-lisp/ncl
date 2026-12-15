@@ -352,14 +352,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ("LIST", list_builtin as ncl_object::RustBuiltin, rest),
         ("APPEND", append_builtin, rest),
         ("NCONC", nconc_builtin, rest),
-        (
-            "MAKE-LIST",
-            make_list::make_list,
-            Builtin {
-                lambda_list: LambdaList::with_rest(&[make_list::SIZE], REST),
-                convention: BuiltinConvention::Adapted,
-            },
-        ),
+        ("MAKE-LIST", make_list::make_list, make_list::DESCRIPTOR),
     ] {
         register_adapted(runtime, &mut ctx, name, descriptor, function)?;
     }

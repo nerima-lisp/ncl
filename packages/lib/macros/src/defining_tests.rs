@@ -319,6 +319,24 @@ fn compiler_macro_lambda_accepts_whole_environment_and_optional_arguments()
 }
 
 #[test]
+fn compiler_macro_rejects_missing_or_repeated_environment() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let name = symbol(&mut ctx, &runtime, "COMPILER-ENV-TEST")?;
+    let operator = symbol(&mut ctx, &runtime, "DEFINE-COMPILER-MACRO")?;
+    let marker = symbol(&mut ctx, &runtime, "&ENVIRONMENT")?;
+    let env = symbol(&mut ctx, &runtime, "ENV")?;
+    for items in [&[marker][..], &[marker, env, marker, env][..]] {
+        let pattern = list(&mut ctx, &runtime, items)?;
+        let form = list(&mut ctx, &runtime, &[operator, name, pattern, Word::NIL])?;
+        assert_eq!(
+            call(&runtime, &mut ctx, "DEFINE-COMPILER-MACRO", form),
+            Err(ObjectError::TypeError)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn compiler_macro_accepts_and_validates_setf_names() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     assert_eq!(

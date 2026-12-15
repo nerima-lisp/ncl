@@ -12,6 +12,9 @@ use crate::{
     ObjectError, PlaceExpander, ThreadContext, Word, make_string, with_root,
 };
 use ncl_sys::{Heap, HeapConfig, RootToken, StorageCondition};
+mod registry;
+mod setf_functions;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -470,56 +473,6 @@ impl Runtime {
         let key = make_string(ctx, self, &key.chars().collect::<Vec<_>>()).ok()?;
         let table = Self::table(&self.functions).ok()?;
         HashTable::from_word(table).get(ctx, key).ok().flatten()
-    }
-
-    /// Look up a global SETF function by its base symbol.
-    ///
-    /// # Errors
-    /// Returns an object error if the table or symbol is invalid.
-    pub fn setf_function(
-        &self,
-        ctx: &mut ThreadContext,
-        symbol: Word,
-    ) -> Result<Option<Word>, ObjectError> {
-        crate::symbol_name(ctx, symbol)?;
-        HashTable::from_word(Self::table(&self.setf_functions)?).get(ctx, symbol)
-    }
-
-    /// Install a global SETF function under its base symbol.
-    ///
-    /// # Errors
-    /// Returns an object error if the table or symbol is invalid.
-    pub fn set_setf_function(
-        &self,
-        ctx: &mut ThreadContext,
-        symbol: Word,
-        function: Word,
-    ) -> Result<(), ObjectError> {
-        crate::symbol_name(ctx, symbol)?;
-        HashTable::from_word(Self::table(&self.setf_functions)?).insert(ctx, self, symbol, function)
-    }
-
-    /// Remove a global SETF function under its base symbol.
-    ///
-    /// # Errors
-    /// Returns an object error if the table or symbol is invalid.
-    pub fn remove_setf_function(
-        &self,
-        ctx: &mut ThreadContext,
-        symbol: Word,
-    ) -> Result<(), ObjectError> {
-        crate::symbol_name(ctx, symbol)?;
-        HashTable::from_word(Self::table(&self.setf_functions)?)
-            .remove(ctx, self, symbol)
-            .map(|_| ())
-    }
-    pub(crate) fn table(registry: &Mutex<Option<RootedTable>>) -> Result<Word, ObjectError> {
-        registry
-            .lock()
-            .map_err(|_| ObjectError::Storage(StorageCondition::ThreadNotRegistered))?
-            .as_ref()
-            .map(|root| *root.slot)
-            .ok_or(ObjectError::Layout)
     }
 
     /// Install the higher-layer converter for typed builtin failures.

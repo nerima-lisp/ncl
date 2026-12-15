@@ -422,6 +422,28 @@ fn macro_adapters_reject_missing_and_empty_forms() -> Result<(), ObjectError> {
 }
 
 #[test]
+fn compiler_macro_adapter_handles_valid_and_invalid_definitions() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let callback =
+        crate::callback_for("DEFINE-COMPILER-MACRO").ok_or(ObjectError::UndefinedFunction)?;
+    assert!(crate::callback_for("NO-SUCH-MACRO").is_none());
+    let operator = symbol(&mut ctx, &runtime, "DEFINE-COMPILER-MACRO")?;
+    let name = symbol(&mut ctx, &runtime, "COVERED-COMPILER-MACRO")?;
+    let form = list(&mut ctx, &runtime, &[operator, name, Word::NIL, Word::NIL])?;
+    for (input, expected_success) in [(form, true), (Word::NIL, false)] {
+        let words = [input];
+        let result = callback(
+            &mut ctx,
+            &runtime,
+            &ncl_object::BuiltinArgs::new(&words),
+            &mut ncl_object::MultipleValues::new(),
+        );
+        assert_eq!(result.is_ok(), expected_success);
+    }
+    Ok(())
+}
+
+#[test]
 fn get_setf_expansion_builtin_returns_all_five_expansion_values() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     crate::register(&runtime)?;

@@ -2,6 +2,7 @@ use super::Runtime;
 use crate::RuntimeError;
 
 mod function_entries_tests;
+mod pathname_tests;
 mod runtime_error_tests;
 use std::collections::{BTreeMap, HashMap};
 
@@ -16,37 +17,6 @@ use ncl_object::{
 };
 use ncl_sys::{CodeError, SafepointMapError};
 
-#[test]
-fn pathname_constant_rejects_missing_and_non_string_namestrings() -> Result<(), String> {
-    let mut runtime = Runtime::new().map_err(|error| format!("runtime: {error:?}"))?;
-    for constants in [
-        vec![Constant::Structure {
-            kind: StructureKind::Pathname,
-            elements: Vec::new(),
-        }],
-        vec![
-            Constant::Fixnum(1),
-            Constant::Structure {
-                kind: StructureKind::Pathname,
-                elements: vec![ConstantIndex(0)],
-            },
-        ],
-    ] {
-        let mut function = constant_alias_function();
-        function.constants = constants;
-        assert!(
-            runtime
-                .make_constants(
-                    &function,
-                    &BTreeMap::new(),
-                    &mut HashMap::new(),
-                    &mut HashMap::new()
-                )
-                .is_err()
-        );
-    }
-    Ok(())
-}
 #[test]
 fn constant_object_aliases_survive_gc_stress_and_strict_forwarding() -> Result<(), String> {
     let mut runtime = Runtime::new().map_err(|error| format!("runtime: {error:?}"))?;

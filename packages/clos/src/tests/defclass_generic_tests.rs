@@ -363,3 +363,127 @@ fn generic_and_combination_reject_malformed_options() -> Result<(), ObjectError>
     ));
     Ok(())
 }
+
+#[test]
+fn defstruct_nested_include_applies_slot_override() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
+    let parent = scope.intern(&runtime, "NCL", "INCLUDE-PARENT")?;
+    let child = scope.intern(&runtime, "NCL", "INCLUDE-CHILD")?;
+    let slot = scope.intern(&runtime, "NCL", "INCLUDE-SLOT")?;
+    let include = scope.intern(&runtime, "KEYWORD", "INCLUDE")?;
+    let parent_words = [
+        scope.get(defstruct).as_word(),
+        scope.get(parent).as_word(),
+        scope.get(slot).as_word(),
+    ];
+    let parent_form = list(&mut scope, &runtime, &parent_words)?;
+    let parent_args = [scope.get(parent_form).as_word()];
+    defstruct_macro_builtin(
+        scope.context_mut(),
+        &runtime,
+        &BuiltinArgs::new(&parent_args),
+        &mut MultipleValues::new(),
+    )?;
+    let override_words = [scope.get(slot).as_word(), Word::fixnum(7)];
+    let override_form = list(&mut scope, &runtime, &override_words)?;
+    let include_words = [
+        scope.get(parent).as_word(),
+        scope.get(override_form).as_word(),
+    ];
+    let include_value = list(&mut scope, &runtime, &include_words)?;
+    let option_words = [
+        scope.get(include).as_word(),
+        scope.get(include_value).as_word(),
+    ];
+    let option = list(&mut scope, &runtime, &option_words)?;
+    let header_words = [scope.get(child).as_word(), scope.get(option).as_word()];
+    let header = list(&mut scope, &runtime, &header_words)?;
+    let form_words = [scope.get(defstruct).as_word(), scope.get(header).as_word()];
+    let form = list(&mut scope, &runtime, &form_words)?;
+    let arguments = [scope.get(form).as_word()];
+    defstruct_macro_builtin(
+        scope.context_mut(),
+        &runtime,
+        &BuiltinArgs::new(&arguments),
+        &mut MultipleValues::new(),
+    )?;
+    let class = runtime
+        .class(scope.context_mut(), "INCLUDE-CHILD")
+        .ok_or(ObjectError::Layout)?;
+    let slots = ncl_object::simple_vector_ref(scope.context(), class, CLASS_EFFECTIVE_SLOTS)?;
+    let descriptor = ncl_object::simple_vector_ref(scope.context(), slots, 0)?;
+    assert_eq!(
+        ncl_object::simple_vector_ref(scope.context(), descriptor, 1)?,
+        Word::fixnum(7)
+    );
+    Ok(())
+}
+
+#[test]
+fn generic_rejects_improper_option_list() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let name = scope.intern(&runtime, "NCL", "IMPROPER-OPTIONS")?;
+    let option_key = scope.intern(&runtime, "KEYWORD", "METHOD")?;
+    let tail = scope.root(Local::from_word(Word::fixnum(1)));
+    let option = scope.make_cons(&runtime, option_key, tail)?;
+    assert!(defgeneric_method_forms(&mut scope, &runtime, name, &[option])?.is_none());
+    Ok(())
+}
+
+#[path = "coverage_capacity_tests.rs"]
+mod coverage_capacity_tests;
+
+#[test]
+fn long_method_combination_rejects_invalid_groups_and_clauses() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let define = scope.intern(&runtime, COMMON_LISP, "DEFINE-METHOD-COMBINATION")?;
+    let name = scope.intern(&runtime, "NCL", "BAD-GROUPS")?;
+    let argument_key = scope.intern(&runtime, "KEYWORD", "ARGUMENTS")?;
+    let tail = scope.root(Local::from_word(Word::fixnum(1)));
+    let improper_group = scope.make_cons(&runtime, name, tail)?;
+    let improper_clause = scope.make_cons(&runtime, argument_key, tail)?;
+    let empty_group = list(&mut scope, &runtime, &[Word::NIL])?;
+    let group_word = scope.get(improper_group).as_word();
+    let bad_groups = list(&mut scope, &runtime, &[group_word])?;
+    for (groups, clause) in [
+        (Some(empty_group), None),
+        (Some(bad_groups), None),
+        (None, Some(improper_clause)),
+    ] {
+        let group_word = groups.map_or(Word::NIL, |value| scope.get(value).as_word());
+        let mut words = vec![
+            scope.get(define).as_word(),
+            scope.get(name).as_word(),
+            Word::NIL,
+            group_word,
+        ];
+        if let Some(clause) = clause {
+            words.push(scope.get(clause).as_word());
+        }
+        let form = list(&mut scope, &runtime, &words)?;
+        let input = [scope.get(form).as_word()];
+        assert!(matches!(
+            define_method_combination_macro_builtin(
+                scope.context_mut(),
+                &runtime,
+                &BuiltinArgs::new(&input),
+                &mut MultipleValues::new(),
+            ),
+            Err(ObjectError::TypeError)
+        ));
+    }
+    Ok(())
+}

@@ -16,6 +16,14 @@ pub(super) fn emit(assembler: &mut Assembler, instruction: Inst) -> Result<(), C
         .map_err(|error| CodegenError::Encode(error.to_string()))
 }
 
+#[cfg(test)]
+#[expect(
+    clippy::unwrap_used,
+    reason = "Spill tests assert valid lowering fixtures and instructions."
+)]
+#[path = "tests_aarch64_spill.rs"]
+mod spill_tests;
+
 #[path = "target_aarch64_lowering/offsets.rs"]
 mod offsets;
 pub(super) use offsets::{spill_offset, spill_slot_offset};
@@ -52,12 +60,7 @@ pub(super) fn load_value(
                     },
                 )?;
             } else {
-                let offset_register = if register == Reg(17) {
-                    Reg(16)
-                } else {
-                    Reg(17)
-                };
-                for instruction in ncl_asm_aarch64::mov_imm64(offset_register, u64::from(offset)) {
+                for instruction in ncl_asm_aarch64::mov_imm64(register, u64::from(offset)) {
                     emit(assembler, instruction)?;
                 }
                 emit(
@@ -65,7 +68,7 @@ pub(super) fn load_value(
                     Inst::Sub {
                         rd: RegOrSp::Reg(register),
                         rn: RegOrSp::Reg(Reg(29)),
-                        rm: offset_register,
+                        rm: register,
                         shift: ncl_asm_aarch64::Shift::Lsl(0),
                     },
                 )?;

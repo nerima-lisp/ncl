@@ -45,12 +45,12 @@ fn aarch64_encode_instruction(instruction: &ncl_asm_aarch64::Inst) -> [u8; 4] {
 }
 
 fn aarch64_spill_load_bytes(offset: u64, register: ncl_asm_aarch64::Reg) -> Vec<u8> {
-    let mut instructions = ncl_asm_aarch64::mov_imm64(ncl_asm_aarch64::Reg(17), offset);
+    let mut instructions = ncl_asm_aarch64::mov_imm64(register, offset);
     instructions.extend([
         ncl_asm_aarch64::Inst::Sub {
             rd: ncl_asm_aarch64::RegOrSp::Reg(register),
             rn: ncl_asm_aarch64::RegOrSp::Reg(ncl_asm_aarch64::Reg(29)),
-            rm: ncl_asm_aarch64::Reg(17),
+            rm: register,
             shift: ncl_asm_aarch64::Shift::Lsl(0),
         },
         ncl_asm_aarch64::Inst::Ldr {

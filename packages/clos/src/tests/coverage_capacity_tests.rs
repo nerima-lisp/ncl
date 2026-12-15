@@ -1,5 +1,32 @@
 use super::*;
 
+#[path = "coverage_capacity_more_tests.rs"]
+mod coverage_capacity_more_tests;
+
+#[path = "dispatch_region_tests.rs"]
+mod dispatch_region_tests;
+
+#[path = "dispatch_error_tests.rs"]
+mod dispatch_error_tests;
+
+#[path = "dispatch_descriptor_tests.rs"]
+mod dispatch_descriptor_tests;
+
+#[path = "dispatch_capacity_tests.rs"]
+mod dispatch_capacity_tests;
+
+#[path = "dispatch_initialization_capacity_tests.rs"]
+mod dispatch_initialization_capacity_tests;
+
+#[path = "generic_capacity_tests.rs"]
+mod generic_capacity_tests;
+
+#[path = "long_arguments_capacity_tests.rs"]
+mod long_arguments_capacity_tests;
+
+#[path = "long_groups_capacity_tests.rs"]
+mod long_groups_capacity_tests;
+
 fn check_capacity_recovery(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

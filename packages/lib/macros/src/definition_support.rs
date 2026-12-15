@@ -100,11 +100,19 @@ fn set_fdefinition_builtin(
                 runtime.set_setf_function(ctx, name, *function)?;
             } else {
                 let object = ncl_object::Function::from_word(*function);
-                if ncl_object::function_name(ctx, object)? == Word::NIL {
-                    ncl_object::set_function_name(ctx, object, name)?;
-                }
-                ctx.write_object_slot(name, ncl_object::symbol_offset::FUNCTION, *function)?;
-                set_symbol_macro(ctx, name, false)?;
+                return ncl_object::function_name(ctx, object)
+                    .and_then(|current| {
+                        if current == Word::NIL {
+                            ncl_object::set_function_name(ctx, object, name)
+                        } else {
+                            Ok(())
+                        }
+                    })
+                    .and_then(|()| {
+                        ctx.write_object_slot(name, ncl_object::symbol_offset::FUNCTION, *function)
+                    })
+                    .and_then(|()| set_symbol_macro(ctx, name, false))
+                    .map(|()| *function);
             }
             Ok(*function)
         })

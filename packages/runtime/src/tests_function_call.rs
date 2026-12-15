@@ -203,20 +203,6 @@ fn native_builtin_trampoline_publishes_values_within_the_abi_limit() {
 }
 
 #[test]
-fn defun_stores_its_name_on_the_function() {
-    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
-    let name = runtime
-        .eval("(defun literal-name-test () 42)")
-        .unwrap_or_else(|error| panic!("defun: {error:?}"));
-    let function = symbol_function(&runtime.context, name)
-        .unwrap_or_else(|error| panic!("function cell: {error:?}"));
-    assert_eq!(
-        ncl_object::function_name(&runtime.context, Function::from_word(function)),
-        Ok(name)
-    );
-}
-
-#[test]
 fn closure_entries_survive_gc_stress_and_strict_forwarding() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
     runtime.context.set_gc_stress(true);
@@ -225,6 +211,16 @@ fn closure_entries_survive_gc_stress_and_strict_forwarding() {
         .eval("(funcall (let ((y 5)) (lambda (x) (+ x y))) 10)")
         .unwrap_or_else(|error| panic!("closure evaluation: {error:?}"));
     assert_eq!(runtime.format_result(value), "15");
+    assert!(
+        runtime
+            .eval("(defun literal-name-test () 42)")
+            .is_ok_and(|name| {
+                symbol_function(&runtime.context, name).is_ok_and(|function| {
+                    ncl_object::function_name(&runtime.context, Function::from_word(function))
+                        == Ok(name)
+                })
+            })
+    );
 }
 
 #[test]

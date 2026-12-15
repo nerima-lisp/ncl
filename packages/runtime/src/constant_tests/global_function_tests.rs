@@ -52,6 +52,16 @@ fn function_constant_rejects_bad_arity_and_unbound_cells() -> Result<(), String>
         ),
         (
             vec![
+                Constant::Fixnum(42),
+                Constant::Structure {
+                    kind: StructureKind::GlobalFunction,
+                    elements: vec![ConstantIndex(0)],
+                },
+            ],
+            ncl_object::ObjectError::TypeError,
+        ),
+        (
+            vec![
                 Constant::Symbol {
                     package: "COMMON-LISP-USER".into(),
                     name: "UNBOUND-LITERAL-FUNCTION".into(),

@@ -199,13 +199,13 @@ fn scalar_or_structure_constant(
         Literal::Nil => Ok(Constant::Nil),
         Literal::T => Ok(Constant::T),
         Literal::Symbol(symbol) => super::symbol_constant(symbol),
-        Literal::GlobalFunction(symbol) => {
-            let symbol = f.add_constant(super::symbol_constant(symbol)?);
-            Ok(Constant::Structure {
+        Literal::GlobalFunction(symbol) => super::symbol_constant(symbol).map(|constant| {
+            let symbol = f.add_constant(constant);
+            Constant::Structure {
                 kind: StructureKind::GlobalFunction,
                 elements: vec![symbol],
-            })
-        }
+            }
+        }),
         Literal::Character(character) => Ok(Constant::Character(*character)),
         Literal::String(characters) => {
             let mut bytes = Vec::new();

@@ -77,3 +77,12 @@ fn global_function_constant_round_trips_in_ir_text() {
     };
     assert_eq!(parse(&function.to_string()), Ok(function));
 }
+
+#[test]
+fn global_function_constant_rejects_an_out_of_range_element_index() {
+    let text = "fn @bad ir3 { 0,bad,0,0,1,b,5,1,100000000, }\n";
+    assert_eq!(
+        parse(text),
+        Err(ncl_ir::ParseError("integer out of range".into()))
+    );
+}

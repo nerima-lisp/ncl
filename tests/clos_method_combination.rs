@@ -456,3 +456,52 @@ fn predicate_group_accepts_equal_specializers_with_distinct_qualifiers() {
         "predicate group should return a method result, got {result:?}"
     );
 }
+
+fn assert_eval_prints(source: &str, expected: &str) {
+    let output = run_eval(source);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+}
+
+#[test]
+fn short_form_definition_accepts_order_option_through_defgeneric() {
+    // CLHS 7.6.6.4: a short-form combination takes :most-specific-first or :most-specific-last.
+    let source = r"
+        (progn
+          (define-method-combination collect :operator list)
+          (defgeneric collect-probe (value)
+            (:method-combination collect :most-specific-last))
+          (defmethod collect-probe collect ((value integer)) 1)
+          (defmethod collect-probe collect ((value number)) 2)
+          (collect-probe 5))
+    ";
+    assert_eval_prints(source, "(2 1)");
+}
+
+#[test]
+fn short_form_redefinition_replaces_and_is_replaced_by_long_form() {
+    // CLHS 7.6.6.4: redefining a combination name replaces the previous definition.
+    let source = r"
+        (progn
+          (defvar *short*) (defvar *long*) (defvar *again*)
+          (define-method-combination swap :operator +)
+          (defgeneric swap-short (value) (:method-combination swap))
+          (defmethod swap-short swap ((value integer)) 3)
+          (defmethod swap-short swap ((value number)) 4)
+          (setq *short* (swap-short 5))
+          (define-method-combination swap nil ((primary ()))
+            `(+ 100 ,@(mapcar (lambda (method) `(call-method ,method)) primary)))
+          (defgeneric swap-long (value) (:method-combination swap))
+          (defmethod swap-long ((value integer)) 3)
+          (defmethod swap-long ((value number)) 4)
+          (setq *long* (swap-long 5))
+          (define-method-combination swap :operator *)
+          (defgeneric swap-again (value) (:method-combination swap))
+          (defmethod swap-again swap ((value integer)) 3)
+          (defmethod swap-again swap ((value number)) 4)
+          (setq *again* (swap-again 5))
+          (list *short* *long* *again*))
+    ";
+    assert_eval_prints(source, "(7 107 12)");
+}

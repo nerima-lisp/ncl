@@ -172,3 +172,51 @@ fn dispatch_eql_specializer(
     }
     Ok(None)
 }
+
+fn is_initialization_base_name<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+) -> Result<bool, ObjectError> {
+    let name_word = scope.get(name).as_word();
+    for base in [
+        "INITIALIZE-INSTANCE",
+        "SHARED-INITIALIZE",
+        "MAKE-INSTANCE",
+        "REINITIALIZE-INSTANCE",
+    ] {
+        let symbol = scope.intern(runtime, COMMON_LISP, base)?;
+        if name_word == scope.get(symbol).as_word() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn initialization_specializers<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    is_shared_initialize: bool,
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let variable = scope.intern(runtime, "NCL", "INSTANCE")?;
+    let class = scope.intern(runtime, COMMON_LISP, "T")?;
+    let specializer = {
+        let mut values = scope.root_many(&[]);
+        dispatch_push_handle(scope, &mut values, variable);
+        dispatch_push_handle(scope, &mut values, class);
+        scope.make_list(runtime, &values)?
+    };
+    let mut values = scope.root_many(&[]);
+    dispatch_push_handle(scope, &mut values, specializer);
+    if is_shared_initialize {
+        let slot_names = scope.intern(runtime, "NCL", "SLOT-NAMES")?;
+        let slot_names_specializer = {
+            let mut fields = scope.root_many(&[]);
+            dispatch_push_handle(scope, &mut fields, slot_names);
+            dispatch_push_handle(scope, &mut fields, class);
+            scope.make_list(runtime, &fields)?
+        };
+        dispatch_push_handle(scope, &mut values, slot_names_specializer);
+    }
+    scope.make_list(runtime, &values)
+}

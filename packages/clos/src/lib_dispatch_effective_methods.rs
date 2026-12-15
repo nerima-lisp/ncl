@@ -54,8 +54,10 @@ pub fn invoke_custom_short_effective_method<'ctx, C: ncl_object::FunctionCaller>
         )?;
         dispatch_push_handle(scope, &mut results, result);
     }
-    if identity && results.len() == 1 {
-        return Ok(results.as_slice()[0]);
+    if let [only] = results.as_slice()
+        && identity
+    {
+        return Ok(*only);
     }
     let function = symbol_function(scope.context(), scope.get(operator).as_word())?;
     let function = scope.root(Local::from_word(function));

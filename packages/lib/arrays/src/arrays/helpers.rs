@@ -64,6 +64,8 @@ pub(super) fn array_shape(ctx: &ThreadContext, value: Word) -> Result<Vec<usize>
     }
 }
 
+/// Read a list or rank-one array as initial contents. Fill pointers limit the length.
+/// Simple vectors and strings are accepted as rank-one arrays.
 fn sequence_elements(ctx: &ThreadContext, value: Word) -> Result<Vec<Word>, ObjectError> {
     match ncl_object::classify_object(ctx, value) {
         ObjectRef::SimpleVector(vector) => (0..simple_vector_length(ctx, vector)?)
@@ -73,20 +75,26 @@ fn sequence_elements(ctx: &ThreadContext, value: Word) -> Result<Vec<Word>, Obje
             .map(|index| string_ref(ctx, string, index).map(|c| Word::character(u32::from(c))))
             .collect(),
         ObjectRef::Array(_) | ObjectRef::SpecializedArray(_) => {
-            let dimensions = array_dimensions(ctx, value)?;
-            let [capacity] = dimensions.as_slice() else {
-                return Err(ObjectError::TypeError);
-            };
-            let length = if matches!(ncl_object::classify_object(ctx, value), ObjectRef::Array(_))
-                && array_has_fill_pointer_p(ctx, value)?
-            {
-                fill_pointer(ctx, value)?
-            } else {
-                *capacity
-            };
-            (0..length)
-                .map(|index| array_row_major_ref(ctx, value, index))
-                .collect()
+            let may_have_fill_pointer =
+                matches!(ncl_object::classify_object(ctx, value), ObjectRef::Array(_));
+            array_dimensions(ctx, value)
+                .and_then(|dimensions| match dimensions.as_slice() {
+                    [capacity] if may_have_fill_pointer => array_has_fill_pointer_p(ctx, value)
+                        .and_then(|has| {
+                            if has {
+                                fill_pointer(ctx, value)
+                            } else {
+                                Ok(*capacity)
+                            }
+                        }),
+                    [capacity] => Ok(*capacity),
+                    _ => Err(ObjectError::TypeError),
+                })
+                .and_then(|length| {
+                    (0..length)
+                        .map(|index| array_row_major_ref(ctx, value, index))
+                        .collect()
+                })
         }
         ObjectRef::Cons(_) => list_values(ctx, value),
         _ if value == Word::NIL => Ok(Vec::new()),

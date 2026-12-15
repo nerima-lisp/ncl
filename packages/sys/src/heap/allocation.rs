@@ -160,6 +160,8 @@ impl Heap {
         {
             match self.allocate_fast(thread, kind, tag, words, false) {
                 Ok(TlabAttempt::Allocated(value)) => {
+                    #[cfg(feature = "test-support")]
+                    self.record_successful_allocation_for_test();
                     return Ok(CoordinatedAllocation { value, _gate: None });
                 }
                 Ok(TlabAttempt::NeedsRefill | TlabAttempt::LogFull)
@@ -185,6 +187,8 @@ impl Heap {
             return Err(StorageCondition::PageOperationFailed);
         }
         let value = allocation?;
+        #[cfg(feature = "test-support")]
+        self.record_successful_allocation_for_test();
         Ok(CoordinatedAllocation {
             value,
             _gate: Some(gate),
@@ -202,7 +206,24 @@ impl Heap {
         if thread.heap != Some(self) {
             return Err(StorageCondition::ThreadNotRegistered);
         }
+        #[cfg(feature = "test-support")]
+        if self
+            .fail_allocation_after_for_test
+            .compare_exchange(0, usize::MAX, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+        {
+            return Err(StorageCondition::CapacityExceeded);
+        }
         words.checked_mul(8).ok_or(StorageCondition::InvalidSize)
+    }
+
+    #[cfg(feature = "test-support")]
+    fn record_successful_allocation_for_test(&self) {
+        let _ = self.fail_allocation_after_for_test.fetch_update(
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+            |remaining| (remaining != 0 && remaining != usize::MAX).then(|| remaining - 1),
+        );
     }
 
     fn allocate_after_gate(

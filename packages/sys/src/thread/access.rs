@@ -204,6 +204,21 @@ impl<'a> ThreadAccess<'a> {
         }
     }
 
+    /// Inject a one-shot allocation failure in the registered test heap.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn set_fail_allocation_after_for_test(
+        &self,
+        count: usize,
+    ) -> Result<(), crate::StorageCondition> {
+        let heap = self
+            .thread
+            .heap()
+            .ok_or(crate::StorageCondition::ThreadNotRegistered)?;
+        heap.set_fail_allocation_after_for_test(count);
+        Ok(())
+    }
+
     /// Capture a generated native frame for precise relocation.
     #[cfg(feature = "test-support")]
     #[doc(hidden)]

@@ -49,6 +49,8 @@ pub struct Heap {
     registered_root_slots_live_and_forwarded_for_test: AtomicBool,
     #[cfg(feature = "test-support")]
     moved_objects_last_gc_for_test: AtomicUsize,
+    #[cfg(feature = "test-support")]
+    fail_allocation_after_for_test: AtomicUsize,
     slow_path_gate: Mutex<()>,
     slow_path_generation: Mutex<u64>,
     slow_path_ready: Condvar,
@@ -132,6 +134,8 @@ impl Heap {
             registered_root_slots_live_and_forwarded_for_test: AtomicBool::new(false),
             #[cfg(feature = "test-support")]
             moved_objects_last_gc_for_test: AtomicUsize::new(0),
+            #[cfg(feature = "test-support")]
+            fail_allocation_after_for_test: AtomicUsize::new(usize::MAX),
             slow_path_gate: Mutex::new(()),
             slow_path_generation: Mutex::new(0),
             slow_path_ready: Condvar::new(),
@@ -164,6 +168,14 @@ impl Heap {
     #[must_use]
     pub fn gc_epoch(&self) -> u64 {
         self.lock_state().gc_epoch
+    }
+
+    /// Fail one allocation after the given number of successful allocations on an exclusive test heap.
+    /// Set `count` to `usize::MAX` to disable the injection.
+    #[cfg(feature = "test-support")]
+    pub fn set_fail_allocation_after_for_test(&self, count: usize) {
+        self.fail_allocation_after_for_test
+            .store(count, Ordering::Relaxed);
     }
 
     #[cfg(feature = "test-support")]

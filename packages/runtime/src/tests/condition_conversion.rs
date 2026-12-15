@@ -34,6 +34,43 @@ fn successful_condition_conversion_reports_and_clears_pending_object_error() {
     assert_eq!(runtime.format_result(value), "42");
 }
 
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+fn native_entry_code(address: usize) -> Result<ncl_sys::CodePtr, Box<dyn std::error::Error>> {
+    #[cfg(target_arch = "aarch64")]
+    let bytes = {
+        use ncl_asm_aarch64::{Assembler, Inst, Reg, RegOrSp};
+        let mut assembler = Assembler::new();
+        assembler.emit(&Inst::Mov {
+            rd: RegOrSp::Reg(Reg(0)),
+            rn: RegOrSp::Reg(Reg(21)),
+        })?;
+        for instruction in ncl_asm_aarch64::mov_imm64(Reg(9), u64::try_from(address)?) {
+            assembler.emit(&instruction)?;
+        }
+        assembler.emit(&Inst::Br { rn: Reg(9) })?;
+        assembler.finish()?.bytes
+    };
+    #[cfg(target_arch = "x86_64")]
+    let bytes = {
+        use ncl_asm_x86_64::{Assembler, Imm, Inst, Reg};
+        let mut assembler = Assembler::new();
+        for instruction in [
+            Inst::MovRR(Reg::Rdi, Reg::R15),
+            Inst::MovRI(Reg::R11, Imm::I64(i64::try_from(address)?)),
+            Inst::JmpReg(Reg::R11),
+        ] {
+            assembler.emit(&instruction)?;
+        }
+        assembler.bytes().to_vec()
+    };
+    let mut native =
+        ncl_sys::alloc_code(bytes.len()).map_err(|error| format!("alloc code: {error:?}"))?;
+    ncl_sys::write_code(&mut native, 0, &bytes)
+        .map_err(|error| format!("write code: {error:?}"))?;
+    ncl_sys::publish_code(&mut native).map_err(|error| format!("publish code: {error:?}"))?;
+    Ok(native)
+}
+
 #[test]
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 fn compiled_entry_propagates_converter_failure() -> Result<(), Box<dyn std::error::Error>> {
@@ -62,45 +99,35 @@ fn compiled_entry_propagates_converter_failure() -> Result<(), Box<dyn std::erro
             Ok(Word::NIL)
         }
     }
-    let address = record_error as *const () as usize;
-    #[cfg(target_arch = "aarch64")]
-    let bytes = {
-        use ncl_asm_aarch64::{Assembler, Inst, Reg, RegOrSp};
-        let mut assembler = Assembler::new();
-        assembler.emit(&Inst::Mov {
-            rd: RegOrSp::Reg(Reg(0)),
-            rn: RegOrSp::Reg(Reg(21)),
-        })?;
-        for instruction in ncl_asm_aarch64::mov_imm64(Reg(9), u64::try_from(address)?) {
-            assembler.emit(&instruction)?;
+    fn convert_with_native_error(
+        context: &mut ThreadContext,
+        _: &ObjectRuntime,
+        error: LispError,
+    ) -> Result<Word, ObjectError> {
+        if !matches!(error, LispError::EndOfFile) {
+            return Err(ObjectError::Layout);
         }
-        assembler.emit(&Inst::Br { rn: Reg(9) })?;
-        assembler.finish()?.bytes
-    };
-    #[cfg(target_arch = "x86_64")]
-    let bytes = {
-        use ncl_asm_x86_64::{Assembler, Imm, Inst, Reg};
-        let mut assembler = Assembler::new();
-        for instruction in [
-            Inst::MovRR(Reg::Rdi, Reg::R15),
-            Inst::MovRI(Reg::R11, Imm::I64(i64::try_from(address)?)),
-            Inst::JmpReg(Reg::R11),
-        ] {
-            assembler.emit(&instruction)?;
-        }
-        assembler.bytes().to_vec()
-    };
+        let native = native_entry_code(ncl_sys::native_car as *const () as usize)
+            .map_err(|_| ObjectError::Layout)?;
+        let thread = context.thread_access().as_non_null();
+        let _ = ncl_sys::invoke_entry_with_function(
+            &native,
+            0,
+            thread.as_ptr(),
+            0,
+            0,
+            [Word::fixnum(1).bits(), 0, 0, 0],
+            0,
+        );
+        Ok(Word::NIL)
+    }
+    let native = native_entry_code(record_error as *const () as usize)?;
     let mut runtime = Runtime::new()?;
-    let mut native =
-        ncl_sys::alloc_code(bytes.len()).map_err(|error| format!("alloc code: {error:?}"))?;
-    ncl_sys::write_code(&mut native, 0, &bytes)
-        .map_err(|error| format!("write code: {error:?}"))?;
-    ncl_sys::publish_code(&mut native).map_err(|error| format!("publish code: {error:?}"))?;
     let code = ncl_object::make_code_object(
         &mut runtime.context,
         &runtime.object,
         0,
-        bytes.len(),
+        native.as_slice().len(),
         Word::NIL,
         Word::NIL,
         Word::NIL,
@@ -117,7 +144,7 @@ fn compiled_entry_propagates_converter_failure() -> Result<(), Box<dyn std::erro
     let function = ncl_object::HeapRootedWord::new(&runtime.context, function.as_word())?;
     let metadata = CodeObjectMetadata {
         entry_offset: 0,
-        size: bytes.len(),
+        size: native.as_slice().len(),
         frame_words: 0,
         function_name: "condition-converter-error".to_owned(),
         source_locations: Vec::new(),
@@ -131,6 +158,17 @@ fn compiled_entry_propagates_converter_failure() -> Result<(), Box<dyn std::erro
     assert!(matches!(
         runtime.invoke_compiled(&native, &metadata, function.get()),
         Err(RuntimeError::Object(ObjectError::Layout))
+    ));
+    assert!(!runtime.context.thread_access().runtime_error_pending());
+    runtime
+        .object
+        .register_lisp_error_converter(convert_with_native_error);
+    assert!(matches!(
+        runtime.invoke_compiled(&native, &metadata, function.get()),
+        Err(RuntimeError::NativeFailure {
+            error: ncl_sys::NativeError::TypeMismatch { .. },
+            ..
+        })
     ));
     assert!(!runtime.context.thread_access().runtime_error_pending());
     Ok(())

@@ -76,3 +76,20 @@ fn pathname_literals_preserve_names_and_shared_identity() {
         2
     );
 }
+
+#[test]
+fn direct_pathname_calls_the_pathname_function_with_its_namestring() {
+    let expr = Expr::Constant(Literal::Pathname("λ/file".chars().collect()));
+    let lowered =
+        lower_toplevel(&expr).unwrap_or_else(|error| panic!("lowering failed: {error:?}"));
+    assert!(verify(&lowered.entry).is_ok());
+    assert!(lowered.entry.constants.iter().any(
+        |constant| matches!(constant, Constant::StringBytes(bytes) if bytes == "λ/file".as_bytes())
+    ));
+    assert!(lowered.entry.constants.iter().any(|constant| matches!(
+        constant, Constant::Symbol { package, name } if package == "COMMON-LISP" && name == "PATHNAME"
+    )));
+    assert!(lowered.entry.blocks.iter().flat_map(|block| &block.ops).any(
+        |op| matches!(&op.kind, ncl_ir::OpKind::CallClosure { named_symbol: Some(_), args, .. } if args.len() == 2)
+    ));
+}

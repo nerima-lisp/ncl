@@ -305,6 +305,121 @@ fn assert_nested_initial_contents(
     Ok(())
 }
 
+#[test]
+fn initial_contents_specialized_and_fill_pointer() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let key = intern_keyword(&runtime, &mut ctx, "INITIAL-CONTENTS")?;
+    for (element_type, values) in [
+        (ArrayElementType::Bit, [Word::fixnum(1), Word::fixnum(0)]),
+        (ArrayElementType::Fixnum, [Word::fixnum(5), Word::fixnum(6)]),
+        (
+            ArrayElementType::Character,
+            [Word::character(65), Word::character(66)],
+        ),
+    ] {
+        let source = make_specialized_array(&mut ctx, &runtime, element_type, &values)?;
+        let result = call(
+            &runtime,
+            &mut ctx,
+            "MAKE-ARRAY",
+            &[Word::fixnum(2), key, source],
+        )?;
+        for (index, value) in values.into_iter().enumerate() {
+            assert_eq!(array_row_major_ref(&ctx, result, index)?, value);
+        }
+        assert_eq!(
+            call(
+                &runtime,
+                &mut ctx,
+                "MAKE-ARRAY",
+                &[Word::fixnum(1), key, source]
+            ),
+            Err(ObjectError::TypeError)
+        );
+    }
+    let source = make_array(
+        &mut ctx,
+        &runtime,
+        &[3],
+        ArrayOptions {
+            element_type: ArrayElementType::Bit,
+            initial_element: Word::fixnum(1),
+            adjustable: false,
+            fill_pointer: Some(2),
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )?;
+    let result = call(
+        &runtime,
+        &mut ctx,
+        "MAKE-ARRAY",
+        &[Word::fixnum(2), key, source],
+    )?;
+    assert_eq!(array_row_major_ref(&ctx, result, 1)?, Word::fixnum(1));
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "MAKE-ARRAY",
+            &[Word::fixnum(3), key, source]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    let rank_two = make_array(
+        &mut ctx,
+        &runtime,
+        &[1, 2],
+        ArrayOptions {
+            element_type: ArrayElementType::T,
+            initial_element: Word::NIL,
+            adjustable: false,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )?;
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "MAKE-ARRAY",
+            &[Word::fixnum(2), key, rank_two]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    Ok(())
+}
+
+#[test]
+fn initial_contents_nested_specialized_rows() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let key = intern_keyword(&runtime, &mut ctx, "INITIAL-CONTENTS")?;
+    let row1 = make_specialized_array(
+        &mut ctx,
+        &runtime,
+        ArrayElementType::Bit,
+        &[Word::fixnum(1), Word::fixnum(1)],
+    )?;
+    let row2 = make_specialized_array(
+        &mut ctx,
+        &runtime,
+        ArrayElementType::Bit,
+        &[Word::fixnum(0), Word::fixnum(1)],
+    )?;
+    let contents = make_simple_vector(&mut ctx, &runtime, &[row1, row2])?;
+    let tail = make_cons(&mut ctx, &runtime, Word::fixnum(2), Word::NIL)?;
+    let dims = make_cons(&mut ctx, &runtime, Word::fixnum(2), tail)?;
+    let result = call(&runtime, &mut ctx, "MAKE-ARRAY", &[dims, key, contents])?;
+    for (index, value) in [1, 1, 0, 1].into_iter().enumerate() {
+        assert_eq!(
+            array_row_major_ref(&ctx, result, index)?,
+            Word::fixnum(value)
+        );
+    }
+    Ok(())
+}
+
 fn assert_initial_contents_sequences(
     runtime: &Runtime,
     ctx: &mut ThreadContext,

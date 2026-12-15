@@ -372,6 +372,9 @@ fn read_form_with_token_kind(
                     return apply_suppress(ctx, runtime, Some(word), opts)
                         .map(|form| (form, false));
                 }
+                // A form-less macro such as `#|...|#` leaves a closing paren to the caller,
+                // even when whitespace or `;` comments sit between the two.
+                skip_whitespace(ctx, source, opts, rt)?;
                 if source.peek_char() == Some(')') {
                     return Ok((None, false));
                 }

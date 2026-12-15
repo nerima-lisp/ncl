@@ -422,3 +422,57 @@ fn undefined_dispatch_is_an_error() {
         ncl_reader::ReadError::UndefinedDispatchMacro('q')
     ));
 }
+
+#[test]
+fn form_less_macros_before_a_closing_paren_leave_it_to_the_list() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    for (input, expected) in [
+        ("(car #|x|#)", vec!["CAR"]),
+        ("(car #| :inherited |# )", vec!["CAR"]),
+        ("(car #|x|#\n)", vec!["CAR"]),
+        ("(car #|x|# \t\n )", vec!["CAR"]),
+        ("(car #|a|# #|b|#  #|c|# )", vec!["CAR"]),
+        ("(car #|a|##|b|#)", vec!["CAR"]),
+        ("(car #| a #| nested |# b |# )", vec!["CAR"]),
+        ("(car #|x|# ; line comment\n )", vec!["CAR"]),
+        ("(car #|x|# cdr )", vec!["CAR", "CDR"]),
+        ("(#|x|# car )", vec!["CAR"]),
+        ("(#|x|# )", vec![]),
+        ("(car #+nil skipped )", vec!["CAR"]),
+        ("(car #-(and) skipped )", vec!["CAR"]),
+    ] {
+        assert_eq!(read_names(&runtime, &mut ctx, input), expected, "{input:?}");
+    }
+}
+
+#[test]
+fn form_less_macros_at_the_end_of_input_keep_their_end_of_input_meaning() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    let opts = standard(&runtime, &mut ctx);
+
+    for input in ["(car #|x|#", "(car #|x|# ", "(car #|x|# ; trailing"] {
+        let error = read_from_string(&mut ctx, &runtime, input, &opts).unwrap_err();
+        assert!(
+            matches!(error, ncl_reader::ReadError::UnexpectedEof),
+            "{input:?}"
+        );
+    }
+    for input in ["#|x|#", "#|x|# ", "#|a|# #|b|#\n"] {
+        assert_eq!(
+            read_from_string(&mut ctx, &runtime, input, &opts).unwrap(),
+            None,
+            "{input:?}"
+        );
+    }
+    assert_eq!(
+        classify(read_one(&runtime, &mut ctx, "#|x|# #|y|# 42")),
+        classify(Word::fixnum(42))
+    );
+
+    let error = read_from_string(&mut ctx, &runtime, "(item . #|ignored|# )", &opts).unwrap_err();
+    assert!(matches!(error, ncl_reader::ReadError::DotWithoutCdr));
+}

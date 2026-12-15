@@ -471,3 +471,6 @@ fn condition_message_fallback_preserves_an_unreportable_condition()
     );
     Ok(())
 }
+
+#[path = "macro_call_tests.rs"]
+mod macro_call_tests;

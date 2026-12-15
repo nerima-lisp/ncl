@@ -226,3 +226,24 @@ fn caller_pass_runner_invalid_nested_constant_fails_before_execution()
     ));
     Ok(())
 }
+
+#[test]
+fn caller_pass_runner_rejects_unresolved_nested_literal() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut runtime =
+        Runtime::with_options_and_pass_runner(RuntimeOptions::default(), |passes, module| {
+            let report = passes.run(module)?;
+            if let Some(nested) = module.functions.get_mut(1) {
+                nested.constants.push(ncl_ir::Constant::LiteralObject {
+                    identity: 91,
+                    value: ncl_ir::ConstantIndex(u32::MAX),
+                });
+            }
+            Ok(report)
+        })?;
+    assert!(matches!(
+        runtime.eval("(function (lambda () 42))"),
+        Err(RuntimeError::Object(ncl_object::ObjectError::Layout))
+    ));
+    Ok(())
+}

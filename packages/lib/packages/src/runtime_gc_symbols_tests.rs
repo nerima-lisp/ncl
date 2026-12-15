@@ -102,3 +102,27 @@ fn registration_rejects_missing_gc_compatibility_symbol() -> Result<(), ObjectEr
     );
     Ok(())
 }
+
+#[test]
+fn registration_reports_locked_compatibility_target() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let source = super::Package::from_word(runtime.ensure_package(&mut ctx, "NCL-GC")?);
+    for name in ["BYTES-CONSED-SINCE-GC", "GC-COUNT", "*AFTER-GC-HOOKS*"] {
+        source.intern(&mut ctx, &runtime, name)?;
+    }
+    let target = super::Package::from_word(runtime.ensure_package(&mut ctx, "SB-EXT")?);
+    target.set_locked(&mut ctx, true)?;
+    assert_eq!(
+        super::register_gc_sb_ext_symbols(&mut ctx, &runtime),
+        Err(ObjectError::TypeError)
+    );
+    assert!(matches!(
+        ctx.take_pending_runtime_errors().lisp,
+        Some(ncl_object::LispError::PackageError(
+            ncl_object::PackageError::Locked
+        ))
+    ));
+    Ok(())
+}

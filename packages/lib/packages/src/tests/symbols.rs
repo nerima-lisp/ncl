@@ -122,3 +122,15 @@ fn text_accepts_character_designators_and_rejects_integers() -> Result<(), Objec
     );
     Ok(())
 }
+
+#[test]
+fn text_resolves_symbol_and_string_designators() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let name = make_string(&mut ctx, &runtime, &['λ', 'x'])?;
+    let symbol = make_symbol(&mut ctx, &runtime, name)?;
+    assert_eq!(super::text(&ctx, name)?, "λx");
+    assert_eq!(super::text(&ctx, symbol)?, "λx");
+    Ok(())
+}

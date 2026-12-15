@@ -51,3 +51,35 @@ fn literal_object_rejects_an_unresolved_reference() -> Result<(), String> {
     assert!(literals.is_empty());
     Ok(())
 }
+
+#[test]
+fn pathname_constant_rejects_extra_and_unresolved_elements() -> Result<(), String> {
+    let mut runtime = Runtime::new().map_err(|error| format!("runtime: {error:?}"))?;
+    for constants in [
+        vec![Constant::Structure {
+            kind: StructureKind::Pathname,
+            elements: vec![ConstantIndex(0)],
+        }],
+        vec![
+            Constant::StringBytes(b"a".to_vec()),
+            Constant::Structure {
+                kind: StructureKind::Pathname,
+                elements: vec![ConstantIndex(0), ConstantIndex(0)],
+            },
+        ],
+    ] {
+        let mut function = constant_alias_function();
+        function.constants = constants;
+        let result = runtime.make_constants(
+            &function,
+            &BTreeMap::new(),
+            &mut HashMap::new(),
+            &mut HashMap::new(),
+        );
+        assert!(matches!(
+            result,
+            Err(RuntimeError::Object(ncl_object::ObjectError::Layout))
+        ));
+    }
+    Ok(())
+}

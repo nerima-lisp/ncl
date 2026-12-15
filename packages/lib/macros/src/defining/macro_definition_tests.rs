@@ -85,3 +85,72 @@ fn compiler_macro_without_environment_gets_two_parameters() -> Result<()> {
     assert_eq!(cdr(&ctx, rest)?, Word::NIL);
     Ok(())
 }
+
+#[test]
+fn leading_whole_requires_a_variable_and_preserves_the_remaining_pattern() -> Result<()> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let whole = symbol(&mut ctx, &runtime, "&WHOLE")?;
+    let variable = symbol(&mut ctx, &runtime, "WHOLE-VARIABLE")?;
+    let argument = symbol(&mut ctx, &runtime, "ARGUMENT")?;
+    let missing = list(&mut ctx, &runtime, &[whole])?;
+    assert_eq!(
+        strip_leading_whole(&mut ctx, &runtime, missing),
+        Err(ObjectError::TypeError)
+    );
+    let pattern = list(&mut ctx, &runtime, &[whole, variable, argument])?;
+    let (captured, remaining) = strip_leading_whole(&mut ctx, &runtime, pattern)?;
+    assert_eq!(captured, Some(variable));
+    assert_eq!(car(&ctx, remaining)?, argument);
+    assert_eq!(cdr(&ctx, remaining)?, Word::NIL);
+    assert_eq!(
+        strip_leading_whole(&mut ctx, &runtime, Word::NIL)?,
+        (None, Word::NIL)
+    );
+    Ok(())
+}
+
+#[test]
+fn malformed_macro_pattern_propagates_destructuring_error() -> Result<()> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let name = symbol(&mut ctx, &runtime, "BAD-PATTERN")?;
+    let aux = symbol(&mut ctx, &runtime, "&AUX")?;
+    let pattern = list(&mut ctx, &runtime, &[aux])?;
+    for compiler_macro in [false, true] {
+        assert_eq!(
+            macro_function_lambda_impl(&mut ctx, &runtime, name, pattern, &[], compiler_macro),
+            Err(ObjectError::TypeError)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn function_definition_propagates_locked_accessor_package() -> Result<()> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let _ = symbol(&mut ctx, &runtime, "FUNCTION")?;
+    let package = runtime.ensure_package(&mut ctx, "LOCKED-ACCESSOR")?;
+    ncl_object::Package::from_word(package).set_locked(&mut ctx, true)?;
+    assert_eq!(
+        finish_function_definition(
+            &mut ctx,
+            &runtime,
+            Word::NIL,
+            "LOCKED-ACCESSOR::ACCESSOR",
+            Word::NIL
+        ),
+        Err(ObjectError::TypeError)
+    );
+    assert!(matches!(
+        ctx.take_pending_runtime_errors().lisp,
+        Some(ncl_object::LispError::PackageError(
+            ncl_object::PackageError::Locked
+        ))
+    ));
+    Ok(())
+}

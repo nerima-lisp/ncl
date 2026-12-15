@@ -54,7 +54,7 @@ impl Printer<'_> {
     /// Detect the `'` and `#'` reader abbreviations.
     fn abbreviation(&self, list: Word) -> Result<Option<&'static str>, PrintError> {
         let head = car(self.ctx, list)?;
-        if !matches!(classify_object(self.ctx, head), ObjectRef::Symbol(_)) {
+        if head == Word::NIL || !matches!(classify_object(self.ctx, head), ObjectRef::Symbol(_)) {
             return Ok(None);
         }
         let tail = cdr(self.ctx, list)?;

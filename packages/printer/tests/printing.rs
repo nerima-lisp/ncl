@@ -238,6 +238,25 @@ fn prints_cons_forms() {
 }
 
 #[test]
+fn prints_lists_with_nil_elements() {
+    let (runtime, mut ctx) = context();
+    let options = PrintOptions::new();
+    let nil = Word::NIL;
+    let one = Word::fixnum(1);
+    for (values, expected) in [
+        (vec![], "NIL"),
+        (vec![nil], "(NIL)"),
+        (vec![nil, one], "(NIL 1)"),
+        (vec![nil, nil], "(NIL NIL)"),
+        (vec![one, nil], "(1 NIL)"),
+        (vec![nil, one, nil], "(NIL 1 NIL)"),
+    ] {
+        let value = list(&runtime, &mut ctx, &values);
+        assert_eq!(print(&runtime, &mut ctx, value, &options), expected);
+    }
+}
+
+#[test]
 fn prints_quote_abbreviations() {
     let (runtime, mut ctx) = context();
     let options = PrintOptions::new();

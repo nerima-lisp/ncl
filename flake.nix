@@ -27,7 +27,6 @@
     let
       systems = [
         "aarch64-darwin"
-        "aarch64-linux"
         "x86_64-linux"
       ];
       forAllSystems =
@@ -70,9 +69,6 @@
               meta.description = "A Rust-native Common Lisp runtime";
               meta.mainProgram = "ncl";
             };
-        }
-        # orgsite does not publish an aarch64-linux package.
-        // pkgs.lib.optionalAttrs (builtins.hasAttr system orgsite.packages) {
           docs = cl-nix-forge.lib.${system}.mkOrgsiteDocs {
             root = ./docs;
             orgsite = orgsite.packages.${system}.default;
@@ -125,7 +121,8 @@
                 cargo-llvm-cov
                 llvmPackages_20.llvm
                 libiconv
-              ] ++ pkgs.lib.optional (builtins.hasAttr system orgsite.packages) orgsite.packages.${system}.default;
+                orgsite.packages.${system}.default
+              ];
               shellHook = ''
                 export CARGO_TERM_COLOR=always
                 export RUST_BACKTRACE=1

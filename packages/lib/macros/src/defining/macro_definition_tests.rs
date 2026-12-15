@@ -157,3 +157,115 @@ fn function_definition_propagates_locked_accessor_package() -> Result<()> {
     ));
     Ok(())
 }
+
+fn sweep_allocation_failures(compiler_macro: bool) -> Result<()> {
+    let runtime = Runtime::with_config(ncl_sys::HeapConfig {
+        dynamic_space_size: 2 * 1024 * 1024,
+        ..ncl_sys::HeapConfig::default()
+    })?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let name = symbol(&mut ctx, &runtime, "SWEEP-MACRO")?;
+    let whole = symbol(&mut ctx, &runtime, "&WHOLE")?;
+    let variable = symbol(&mut ctx, &runtime, "SWEEP-WHOLE")?;
+    let pattern = list(&mut ctx, &runtime, &[whole, variable])?;
+    let mut initial = vec![Word::NIL; 32_768];
+    *initial.first_mut().ok_or(ObjectError::Layout)? = name;
+    *initial.get_mut(1).ok_or(ObjectError::Layout)? = pattern;
+    ncl_object::with_rooted_slice(&mut ctx, &initial, |ctx, roots| {
+        let attempt = |ctx: &mut ThreadContext, roots: &[Word]| -> Result {
+            let name = *roots.first().ok_or(ObjectError::Layout)?;
+            if compiler_macro {
+                macro_function_lambda_impl(
+                    ctx,
+                    &runtime,
+                    name,
+                    *roots.get(1).ok_or(ObjectError::Layout)?,
+                    &[],
+                    true,
+                )
+            } else {
+                finish_function_definition(ctx, &runtime, name, "MACRO-FUNCTION", Word::NIL)
+            }
+        };
+        assert!(attempt(ctx, roots)?.is_cons());
+        ctx.collect(true)?;
+        let mut next = 2;
+        let mut reserve = None;
+        for size in [65_536, 4_096, 256] {
+            let start = next;
+            loop {
+                match ncl_object::allocate(ctx, &runtime, 0x7f, size) {
+                    Ok(value) => {
+                        *roots.get_mut(next).ok_or(ObjectError::Layout)? = value;
+                        next += 1;
+                    }
+                    Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
+                        break;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            if size == 65_536 && next > start {
+                let large = next.checked_sub(1).ok_or(ObjectError::Layout)?;
+                *roots.get_mut(large).ok_or(ObjectError::Layout)? = Word::NIL;
+                ctx.collect(true)?;
+            }
+            if size == 4_096 && next > start {
+                reserve = Some((start, next));
+            }
+        }
+        let (start, end) = reserve.ok_or(ObjectError::Layout)?;
+        let reserve_count = if compiler_macro { 3 } else { 1 };
+        if end - start < reserve_count {
+            return Err(ObjectError::Layout);
+        }
+        for slot in roots
+            .get_mut(end - reserve_count..end)
+            .ok_or(ObjectError::Layout)?
+        {
+            *slot = Word::NIL;
+        }
+        ctx.collect(true)?;
+        let cells_start = next;
+        loop {
+            match ncl_object::allocate(ctx, &runtime, 0x7f, 0) {
+                Ok(value) => {
+                    *roots.get_mut(next).ok_or(ObjectError::Layout)? = value;
+                    next += 1;
+                }
+                Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => break,
+                Err(error) => return Err(error),
+            }
+        }
+        let mut failures = 0;
+        for released in 0..=(next - cells_start) {
+            if released > 0 {
+                *roots.get_mut(next - released).ok_or(ObjectError::Layout)? = Word::NIL;
+                ctx.collect(true)?;
+            }
+            match attempt(ctx, roots) {
+                Ok(value) => {
+                    assert!(value.is_cons());
+                    assert!(failures > 0);
+                    return Ok(());
+                }
+                Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
+                    failures += 1;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Err(ObjectError::Layout)
+    })
+}
+
+#[test]
+fn function_definition_recovers_at_each_capacity_boundary() -> Result<()> {
+    sweep_allocation_failures(false)
+}
+
+#[test]
+fn compiler_macro_recovers_at_each_capacity_boundary() -> Result<()> {
+    sweep_allocation_failures(true)
+}

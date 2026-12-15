@@ -146,3 +146,23 @@ fn compatibility_registration_reports_locked_user_package() -> Result<(), Object
     ));
     Ok(())
 }
+
+#[test]
+fn compatibility_registration_reports_locked_builtin_package() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let package = runtime.ensure_package(&mut ctx, "NCL-EXT")?;
+    super::Package::from_word(package).set_locked(&mut ctx, true)?;
+    assert_eq!(
+        super::register_gc_compat(&mut ctx, &runtime),
+        Err(ObjectError::TypeError)
+    );
+    assert!(matches!(
+        ctx.take_pending_runtime_errors().lisp,
+        Some(ncl_object::LispError::PackageError(
+            ncl_object::PackageError::Locked
+        ))
+    ));
+    Ok(())
+}

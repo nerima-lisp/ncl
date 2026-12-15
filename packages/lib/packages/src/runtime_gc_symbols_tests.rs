@@ -26,3 +26,11 @@ fn compatibility_callback_collects_exactly_once_and_propagates_errors() -> Resul
     );
     Ok(())
 }
+
+#[test]
+fn compatibility_registration_rejects_an_unregistered_context() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    assert!(super::register_gc_compat(&mut ctx, &runtime).is_err());
+    Ok(())
+}

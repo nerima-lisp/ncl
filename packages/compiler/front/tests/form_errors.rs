@@ -119,3 +119,22 @@ fn malformed_lambda_expressions_report_their_error() {
         Err(FrontError::WrongNumberOfForms { found: 0, .. })
     ));
 }
+
+#[test]
+fn pathname_instance_rejects_a_non_string_namestring() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("context: {error:?}"));
+    let class = Word::fixnum(9);
+    runtime
+        .define_class(&mut ctx, "PATHNAME", class)
+        .unwrap_or_else(|error| panic!("class: {error:?}"));
+    let instance = make_instance(&mut ctx, &runtime, class, &[Word::fixnum(7)])
+        .unwrap_or_else(|error| panic!("instance: {error:?}"));
+    let mut table = UninternedTable::new(&mut ctx);
+    assert!(matches!(
+        literal(&mut ctx, &runtime, &mut table, instance.as_word()),
+        Err(FrontError::Object(_))
+    ));
+}

@@ -175,6 +175,7 @@
                 "--workspace"
                 "--locked"
               ];
+              nativeCheckInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.getconf ];
               doCheck = true;
               installPhase = ''
                 mkdir -p "$out"

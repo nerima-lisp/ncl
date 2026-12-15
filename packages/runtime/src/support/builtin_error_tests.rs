@@ -449,3 +449,25 @@ fn native_load_error_without_registered_context_is_reported()
     assert!(context.take_pending_lisp_error().is_none());
     Ok(())
 }
+
+#[test]
+fn condition_message_fallback_preserves_an_unreportable_condition()
+-> Result<(), Box<dyn std::error::Error>> {
+    let object = ncl_object::Runtime::new()?;
+    let mut context = ncl_object::ThreadContext::new();
+    context.register(&object)?;
+    let malformed =
+        ncl_object::make_instance(&mut context, &object, ncl_object::Word::fixnum(7), &[])?
+            .as_word();
+    context.set_pending_condition(malformed);
+    assert_eq!(
+        super::pending_condition_message(&mut context, || "fallback".to_owned()),
+        "fallback"
+    );
+    assert_eq!(context.take_pending_condition(), Some(malformed));
+    assert_eq!(
+        super::pending_condition_message(&mut context, || "no condition".to_owned()),
+        "no condition"
+    );
+    Ok(())
+}

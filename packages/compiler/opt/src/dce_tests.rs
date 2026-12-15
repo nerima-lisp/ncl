@@ -69,6 +69,51 @@ fn preserves_potentially_trapping_primitive_without_users() {
 }
 
 #[test]
+fn preserves_unreachable_handler_binding_definitions() {
+    let mut builder =
+        FunctionBuilder::new(FunctionId(4), "unreachable-binding", Vec::new(), Vec::new());
+    let entry = BlockId(0);
+    let region = HandlerRegionId(0);
+    builder
+        .push_op(OpKind::EnterHandler { region }, &[])
+        .fixture();
+    builder
+        .push_op(OpKind::LeaveHandler { region }, &[])
+        .fixture();
+    builder
+        .terminate(Terminator::Return { values: Vec::new() })
+        .fixture();
+    let dead = builder.create_block(vec![(Ty::Word, ValueId(100)), (Ty::Word, ValueId(101))]);
+    builder
+        .terminate(Terminator::Return { values: Vec::new() })
+        .fixture();
+    let handler = builder.create_block(Vec::new());
+    builder
+        .terminate(Terminator::Return { values: Vec::new() })
+        .fixture();
+    builder.add_handler_region(HandlerRegion {
+        id: region,
+        kind: HandlerKind::Progv,
+        protected: vec![entry],
+        handler,
+        cleanup: None,
+        catch_tag: None,
+        binding_targets: vec![ValueId(100), ValueId(101)],
+        depth: 0,
+        parent: None,
+    });
+    let mut function = builder.finish();
+    assert!(ncl_ir::verify(&function).is_ok());
+    assert!(
+        DeadCodeElimination
+            .run(&mut function, &Module::default())
+            .is_ok()
+    );
+    assert!(ncl_ir::verify(&function).is_ok());
+    assert!(function.blocks.iter().any(|block| block.id == dead));
+}
+
+#[test]
 fn preserves_values_used_by_handler_region_metadata() {
     let mut builder = FunctionBuilder::new(
         FunctionId(3),

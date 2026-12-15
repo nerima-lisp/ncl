@@ -271,9 +271,13 @@ impl Context<'_> {
             f.terminate(Terminator::Throw { condition: value })?;
         }
         for ((name, previous_slot), value) in live.iter().zip(exit_values) {
-            let slot = match previous_slot {
-                Slot::Value(_) => Slot::Value(value),
-                Slot::Cell(_) => Slot::Cell(value),
+            let slot = if normal_path {
+                match previous_slot {
+                    Slot::Value(_) => Slot::Value(value),
+                    Slot::Cell(_) => Slot::Cell(value),
+                }
+            } else {
+                *previous_slot
             };
             f.env().rebind_variable(name, slot);
         }

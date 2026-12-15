@@ -117,6 +117,15 @@ const CASES: &[Case] = &[
 ];
 
 #[test]
+fn loop_with_multiple_value_bind_returns_through_handler() {
+    assert_ncl_eval_cases(&[CliEvalCase::new(
+        "loop-multiple-value-bind-return",
+        "(let ((r 0) (n 0)) (loop (multiple-value-bind (m s) (values (< (incf n) 3) 1) (unless m (return r)) (incf r))))",
+        "2",
+    )]);
+}
+
+#[test]
 fn control_flow_and_loop_regressions_hold_through_the_cli() {
     assert_eq!(CASES.len(), 19);
     let batch = CASES

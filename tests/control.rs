@@ -143,6 +143,24 @@ fn go_from_multiple_value_bind_reaches_outer_tagbody() {
 }
 
 #[test]
+fn escaping_tagbody_preserves_captured_cells_after_return() {
+    assert_ncl_eval_cases(&[CliEvalCase::new(
+        "escaping-tagbody-one-cell",
+        "(let ((x 0)) (block b (tagbody start (incf x) (funcall (lambda () (when (> x 2) (return-from b nil)) (when (< x 10) (go start)))) (go start))) x)",
+        "3",
+    )]);
+}
+
+#[test]
+fn escaping_tagbody_preserves_two_captured_cells_after_return() {
+    assert_ncl_eval_cases(&[CliEvalCase::new(
+        "escaping-tagbody-two-cells",
+        "(let ((x 0) (y 0)) (block b (tagbody start (incf x) (incf y 2) (funcall (lambda () (when (> x 2) (return-from b (list x y))) (go start))) (go start))) (list x y))",
+        "(3 6)",
+    )]);
+}
+
+#[test]
 fn loop_with_multiple_value_bind_returns_through_handler() {
     assert_ncl_eval_cases(&[
         CliEvalCase::new(

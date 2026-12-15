@@ -1,41 +1,17 @@
 use crate::ast::{Expr, FunctionDesignator, Operator, TagbodyItem};
 use crate::symbols::SymbolRef;
 
-fn lambda_contains_go(lambda: &crate::ast::LambdaExpr, name: &SymbolRef) -> bool {
-    lambda
-        .lambda_list
-        .optional
-        .iter()
-        .filter_map(|param| param.default.as_ref())
-        .chain(
-            lambda
-                .lambda_list
-                .keys
-                .iter()
-                .filter_map(|param| param.default.as_ref()),
-        )
-        .chain(
-            lambda
-                .lambda_list
-                .aux
-                .iter()
-                .filter_map(|param| param.default.as_ref()),
-        )
-        .chain(lambda.body.iter())
-        .any(|form| contains_go(form, name))
-}
-
 pub(super) fn contains_go(expr: &Expr, name: &SymbolRef) -> bool {
     match expr {
         Expr::Go { tag } => tag == name,
         Expr::Lambda(lambda) | Expr::Function(FunctionDesignator::Lambda(lambda)) => {
-            lambda_contains_go(lambda, name)
+            super::returns::lambda_forms(lambda).any(|form| contains_go(form, name))
         }
         Expr::Call {
             operator,
             arguments,
         } => {
-            matches!(operator, Operator::Lambda(lambda) if lambda_contains_go(lambda, name))
+            matches!(operator, Operator::Lambda(lambda) if super::returns::lambda_forms(lambda).any(|form| contains_go(form, name)))
                 || arguments.iter().any(|form| contains_go(form, name))
         }
         Expr::Progn(forms)
@@ -94,10 +70,9 @@ pub(super) fn contains_go(expr: &Expr, name: &SymbolRef) -> bool {
         | Expr::Labels {
             definitions, body, ..
         } => {
-            definitions
-                .iter()
-                .any(|definition| lambda_contains_go(&definition.lambda, name))
-                || body.iter().any(|form| contains_go(form, name))
+            definitions.iter().any(|definition| {
+                super::returns::lambda_forms(&definition.lambda).any(|form| contains_go(form, name))
+            }) || body.iter().any(|form| contains_go(form, name))
         }
         Expr::ReturnFrom { value, .. } => {
             value.as_deref().is_some_and(|form| contains_go(form, name))
@@ -121,13 +96,13 @@ pub(super) fn contains_go(expr: &Expr, name: &SymbolRef) -> bool {
 pub(super) fn nested_go(expr: &Expr, name: &SymbolRef) -> bool {
     match expr {
         Expr::Lambda(lambda) | Expr::Function(FunctionDesignator::Lambda(lambda)) => {
-            lambda_contains_go(lambda, name)
+            super::returns::lambda_forms(lambda).any(|form| contains_go(form, name))
         }
         Expr::Call {
             operator,
             arguments,
         } => {
-            matches!(operator, Operator::Lambda(lambda) if lambda_contains_go(lambda, name))
+            matches!(operator, Operator::Lambda(lambda) if super::returns::lambda_forms(lambda).any(|form| contains_go(form, name)))
                 || arguments.iter().any(|form| nested_go(form, name))
         }
         Expr::Flet {
@@ -136,10 +111,9 @@ pub(super) fn nested_go(expr: &Expr, name: &SymbolRef) -> bool {
         | Expr::Labels {
             definitions, body, ..
         } => {
-            definitions
-                .iter()
-                .any(|definition| lambda_contains_go(&definition.lambda, name))
-                || body.iter().any(|form| nested_go(form, name))
+            definitions.iter().any(|definition| {
+                super::returns::lambda_forms(&definition.lambda).any(|form| contains_go(form, name))
+            }) || body.iter().any(|form| nested_go(form, name))
         }
         Expr::Progn(forms)
         | Expr::Locally { body: forms, .. }

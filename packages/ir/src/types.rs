@@ -141,6 +141,8 @@ pub enum StructureKind {
     SimpleVector,
     /// A pathname constructed from one namestring constant.
     Pathname,
+    /// The function cell of one interned symbol constant.
+    GlobalFunction,
     SpecializedArray {
         element_type: SpecializedArrayElementType,
     },

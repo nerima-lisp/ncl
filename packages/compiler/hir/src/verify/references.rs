@@ -137,7 +137,7 @@ impl Verifier<'_> {
     }
     pub(super) fn literal(&self, value: &Literal) -> Result<(), VerifyError> {
         match value {
-            Literal::Symbol(symbol) => self.symbol(*symbol)?,
+            Literal::Symbol(symbol) | Literal::GlobalFunction(symbol) => self.symbol(*symbol)?,
             Literal::Cons(car, cdr) => {
                 self.literal(car)?;
                 self.literal(cdr)?;

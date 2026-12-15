@@ -210,7 +210,9 @@ impl BuilderValidation for HirFormBuilder {
 
     fn register_literal_symbols(&mut self, literal: &Literal) -> Result<(), FormError> {
         match literal {
-            Literal::Symbol(symbol) => self.register_symbol(*symbol),
+            Literal::Symbol(symbol) | Literal::GlobalFunction(symbol) => {
+                self.register_symbol(*symbol)
+            }
             Literal::Cons(car, cdr) => {
                 self.register_literal_symbols(car)?;
                 self.register_literal_symbols(cdr)

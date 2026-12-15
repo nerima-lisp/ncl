@@ -117,12 +117,45 @@ const CASES: &[Case] = &[
 ];
 
 #[test]
+fn go_from_multiple_value_bind_reaches_outer_tagbody() {
+    assert_ncl_eval_cases(&[
+        CliEvalCase::new(
+            "go-through-multiple-value-bind",
+            "(let ((x 0)) (tagbody start (multiple-value-bind (a) (values 1) (incf x) (if (< x 2) (go start)))) x)",
+            "2",
+        ),
+        CliEvalCase::new(
+            "go-shadowed-tag",
+            "(let ((x 0)) (tagbody start (funcall (lambda () (tagbody (go start) start (incf x))))) x)",
+            "1",
+        ),
+        CliEvalCase::new(
+            "go-lambda-default",
+            "(let ((x 0)) (tagbody start (incf x) (when (< x 2) (funcall (lambda (&optional (a (go start))) a)))) x)",
+            "2",
+        ),
+        CliEvalCase::new(
+            "go-unwind-protect",
+            "(let ((x 0) (y 0)) (tagbody start (incf x) (multiple-value-bind (a) (values 1) (when (< x 2) (unwind-protect (go start) (incf y))))) (list x y))",
+            "(2 1)",
+        ),
+    ]);
+}
+
+#[test]
 fn loop_with_multiple_value_bind_returns_through_handler() {
-    assert_ncl_eval_cases(&[CliEvalCase::new(
-        "loop-multiple-value-bind-return",
-        "(let ((r 0) (n 0)) (loop (multiple-value-bind (m s) (values (< (incf n) 3) 1) (unless m (return r)) (incf r))))",
-        "2",
-    )]);
+    assert_ncl_eval_cases(&[
+        CliEvalCase::new(
+            "loop-multiple-value-bind-return",
+            "(let ((r 0) (n 0)) (loop (multiple-value-bind (m s) (values (< (incf n) 3) 1) (unless m (return r)) (incf r))))",
+            "2",
+        ),
+        CliEvalCase::new(
+            "function-loop-multiple-value-bind-return",
+            "(funcall (lambda (n) (let ((r 0)) (loop (multiple-value-bind (m s) (values (< (incf n) 3) 1) (unless m (return r)) (incf r))))) 0)",
+            "2",
+        ),
+    ]);
 }
 
 #[test]

@@ -188,7 +188,7 @@ fn caller_pass_runner_reports_unsupported_verified_primitive() {
 }
 
 #[test]
-fn caller_pass_runner_invalid_constant_fails_before_execution()
+fn caller_pass_runner_invalid_constant_returns_layout_error()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime =
         Runtime::with_options_and_pass_runner(RuntimeOptions::default(), |passes, module| {

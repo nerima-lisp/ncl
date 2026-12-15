@@ -47,7 +47,10 @@ fn literal_object_rejects_an_unresolved_reference() -> Result<(), String> {
         &mut HashMap::new(),
         &mut literals,
     );
-    assert!(result.is_err());
+    assert!(matches!(
+        result,
+        Err(RuntimeError::Object(ncl_object::ObjectError::Layout))
+    ));
     assert!(literals.is_empty());
     Ok(())
 }

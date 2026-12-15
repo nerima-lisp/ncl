@@ -271,41 +271,8 @@ fn dispatch_rejects_malformed_eql_and_missing_arguments() -> Result<(), ObjectEr
     Ok(())
 }
 
-#[test]
-fn defstruct_header_predicate_and_copier_options() -> Result<(), ObjectError> {
-    let runtime = Runtime::new()?;
-    let mut ctx = ThreadContext::new();
-    ctx.register(&runtime)?;
-    register(&runtime)?;
-    let mut scope = Scope::new(&mut ctx);
-    let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
-    let name = scope.intern(&runtime, "NCL", "OPTIONS-TEST")?;
-    let predicate = scope.intern(&runtime, "KEYWORD", "PREDICATE")?;
-    let copier = scope.intern(&runtime, "KEYWORD", "COPIER")?;
-    let custom = scope.intern(&runtime, "NCL", "CUSTOM")?;
-    for value in [Word::NIL, scope.get(custom).as_word()] {
-        let predicate_words = [scope.get(predicate).as_word(), value];
-        let predicate_option = list(&mut scope, &runtime, &predicate_words)?;
-        let copier_words = [scope.get(copier).as_word(), value];
-        let copier_option = list(&mut scope, &runtime, &copier_words)?;
-        let header_words = [
-            scope.get(name).as_word(),
-            scope.get(predicate_option).as_word(),
-            scope.get(copier_option).as_word(),
-        ];
-        let header = list(&mut scope, &runtime, &header_words)?;
-        let form_words = [scope.get(defstruct).as_word(), scope.get(header).as_word()];
-        let form = list(&mut scope, &runtime, &form_words)?;
-        let arguments = [scope.get(form).as_word()];
-        defstruct_macro_builtin(
-            scope.context_mut(),
-            &runtime,
-            &BuiltinArgs::new(&arguments),
-            &mut MultipleValues::new(),
-        )?;
-    }
-    Ok(())
-}
+#[path = "defstruct_option_tests.rs"]
+mod defstruct_option_tests;
 
 #[test]
 fn class_definition_helpers_preserve_superclasses_and_kind() {

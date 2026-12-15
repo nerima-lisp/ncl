@@ -79,9 +79,12 @@ fn compiler_macro_without_environment_gets_two_parameters() -> Result<()> {
     let lambda = macro_function_lambda_impl(&mut ctx, &runtime, name, Word::NIL, &[], true)?;
     assert_eq!(car(&ctx, lambda)?, symbol(&mut ctx, &runtime, "LAMBDA")?);
     let parameters = car(&ctx, cdr(&ctx, lambda)?)?;
-    assert_ne!(car(&ctx, parameters)?, Word::NIL);
+    let whole = car(&ctx, parameters)?;
     let rest = cdr(&ctx, parameters)?;
-    assert_ne!(car(&ctx, rest)?, Word::NIL);
+    let environment = car(&ctx, rest)?;
+    assert_eq!(ncl_object::symbol_package(&ctx, whole)?, Word::NIL);
+    assert_eq!(ncl_object::symbol_package(&ctx, environment)?, Word::NIL);
+    assert_ne!(whole, environment);
     assert_eq!(cdr(&ctx, rest)?, Word::NIL);
     Ok(())
 }

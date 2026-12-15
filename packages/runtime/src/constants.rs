@@ -118,6 +118,19 @@ fn resolve_structure_constant(
             make_cons(ctx, runtime, *car, *cdr)
         }
         ncl_ir::StructureKind::SimpleVector => make_simple_vector(ctx, runtime, &values),
+        ncl_ir::StructureKind::GlobalFunction => {
+            let [name] = values.as_slice() else {
+                return Err(ObjectError::Layout);
+            };
+            let function = ncl_object::symbol_function(ctx, *name)?;
+            if !matches!(
+                ncl_object::classify_object(ctx, function),
+                ncl_object::ObjectRef::Function(_) | ncl_object::ObjectRef::Closure(_)
+            ) {
+                return Err(ObjectError::Unbound);
+            }
+            Ok(function)
+        }
         ncl_ir::StructureKind::Pathname => {
             let [namestring] = values.as_slice() else {
                 return Err(ObjectError::Layout);

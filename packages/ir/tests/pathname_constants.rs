@@ -52,3 +52,28 @@ fn pathname_constant_rejects_an_out_of_range_element_index() {
         Err(ncl_ir::ParseError("integer out of range".into()))
     );
 }
+
+#[test]
+fn global_function_constant_round_trips_in_ir_text() {
+    let function = Function {
+        id: FunctionId(1),
+        name: "global-function".into(),
+        params: Vec::new(),
+        return_types: Vec::new(),
+        blocks: Vec::new(),
+        locals: Vec::new(),
+        constants: vec![
+            Constant::Symbol {
+                package: "COMMON-LISP".into(),
+                name: "CAR".into(),
+            },
+            Constant::Structure {
+                kind: StructureKind::GlobalFunction,
+                elements: vec![ConstantIndex(0)],
+            },
+        ],
+        handler_regions: Vec::new(),
+        debug: Vec::new(),
+    };
+    assert_eq!(parse(&function.to_string()), Ok(function));
+}

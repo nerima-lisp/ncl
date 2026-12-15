@@ -99,6 +99,10 @@ fn set_fdefinition_builtin(
             if is_setf {
                 runtime.set_setf_function(ctx, name, *function)?;
             } else {
+                let object = ncl_object::Function::from_word(*function);
+                if ncl_object::function_name(ctx, object)? == Word::NIL {
+                    ncl_object::set_function_name(ctx, object, name)?;
+                }
                 ctx.write_object_slot(name, ncl_object::symbol_offset::FUNCTION, *function)?;
                 set_symbol_macro(ctx, name, false)?;
             }

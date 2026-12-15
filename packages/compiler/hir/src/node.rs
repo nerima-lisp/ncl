@@ -264,6 +264,8 @@ pub enum Literal {
     True,
     /// A symbol reference.
     Symbol(SymbolId),
+    /// A global function resolved through its interned name.
+    GlobalFunction(SymbolId),
     /// A numeric datum.
     Number(NumberLiteral),
     /// A Unicode scalar value stored as its code point.

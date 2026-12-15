@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn heap_constant_offsets_encode_across_scaled_load_boundary()
 -> Result<(), Box<dyn std::error::Error>> {
-    for index in [0_u32, 4093, 4094, 4095, 8189] {
+    for index in [0_u32, 4093, 4094, 4095, 8189, 8190, 100_000] {
         let mut assembler = Assembler::new();
         load_heap_constant(&mut assembler, ncl_ir::ConstantIndex(index))?;
         let bytes = assembler.finish()?.bytes;
@@ -27,4 +27,14 @@ fn heap_constant_offsets_encode_across_scaled_load_boundary()
         assert_eq!(high + low, (index + 2) * 8);
     }
     Ok(())
+}
+
+#[test]
+fn heap_constant_index_beyond_the_adjust_range_is_rejected() {
+    let mut assembler = Assembler::new();
+    let result = load_heap_constant(&mut assembler, ncl_ir::ConstantIndex(2_100_000));
+    assert!(
+        matches!(result, Err(CodegenError::FrameOverflow)),
+        "{result:?}"
+    );
 }

@@ -31,7 +31,11 @@ pub(super) fn load_heap_constant(
         .checked_add(1)
         .and_then(|base| base.checked_add(usize::try_from(index.0).ok()?))
         .and_then(|value| value.checked_mul(8))
-        .and_then(|value| u16::try_from(value).ok())
+        .and_then(|value| u32::try_from(value).ok())
+        .ok_or(CodegenError::FrameOverflow)?;
+    let adjust_imm = u16::try_from(element_offset / 4096)
+        .ok()
+        .filter(|imm| *imm < 4096)
         .ok_or(CodegenError::FrameOverflow)?;
     emit(
         assembler,
@@ -92,14 +96,15 @@ pub(super) fn load_heap_constant(
     let adjust = (element_offset >= 32_768).then_some(Inst::AddImm {
         rd: RegOrSp::Reg(Reg(16)),
         rn: RegOrSp::Reg(Reg(16)),
-        imm: element_offset / 4096,
+        imm: adjust_imm,
         shift: true,
     });
-    let offset = if adjust.is_some() {
+    let offset = u16::try_from(if adjust.is_some() {
         element_offset % 4096
     } else {
         element_offset
-    };
+    })
+    .map_err(|_| CodegenError::FrameOverflow)?;
     adjust
         .into_iter()
         .chain([Inst::Ldr {

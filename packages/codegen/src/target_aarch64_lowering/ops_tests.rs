@@ -32,9 +32,11 @@ fn heap_constant_offsets_encode_across_scaled_load_boundary()
 #[test]
 fn heap_constant_index_beyond_the_adjust_range_is_rejected() {
     let mut assembler = Assembler::new();
-    let result = load_heap_constant(&mut assembler, ncl_ir::ConstantIndex(2_100_000));
-    assert!(
-        matches!(result, Err(CodegenError::FrameOverflow)),
-        "{result:?}"
-    );
+    for index in [2_100_000_u32, 40_000_000, u32::MAX] {
+        let result = load_heap_constant(&mut assembler, ncl_ir::ConstantIndex(index));
+        assert!(
+            matches!(result, Err(CodegenError::FrameOverflow)),
+            "{index}: {result:?}"
+        );
+    }
 }

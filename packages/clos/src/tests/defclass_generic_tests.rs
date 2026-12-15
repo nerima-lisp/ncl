@@ -238,3 +238,128 @@ fn defgeneric_accepts_declare_option() -> Result<(), ObjectError> {
     assert_eq!(symbol_name_string(&ctx, car(&ctx, result)?)?, "PROGN");
     Ok(())
 }
+
+#[test]
+fn dispatch_rejects_malformed_eql_and_missing_arguments() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let eql = scope.intern(&runtime, COMMON_LISP, "EQL")?;
+    let eql_word = scope.get(eql).as_word();
+    let malformed = list(&mut scope, &runtime, &[eql_word])?;
+    let malformed_word = scope.get(malformed).as_word();
+    assert!(matches!(
+        dispatch_eql_specializer(scope.context(), malformed_word),
+        Err(ObjectError::TypeError)
+    ));
+    let other = scope.intern(&runtime, "NCL", "OTHER")?;
+    let other_word = scope.get(other).as_word();
+    let other_form = list(&mut scope, &runtime, &[other_word])?;
+    let other_form_word = scope.get(other_form).as_word();
+    assert!(dispatch_eql_specializer(scope.context(), other_form_word)?.is_none());
+    let variable = scope.intern(&runtime, "NCL", "X")?;
+    let variable_word = scope.get(variable).as_word();
+    let spec = list(&mut scope, &runtime, &[variable_word, Word::TRUE])?;
+    let spec_word = scope.get(spec).as_word();
+    let specs = list(&mut scope, &runtime, &[spec_word])?;
+    let specializers_word = scope.get(specs).as_word();
+    assert!(
+        dispatch_method_match(scope.context_mut(), &runtime, specializers_word, &[])?.is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn defstruct_header_predicate_and_copier_options() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
+    let name = scope.intern(&runtime, "NCL", "OPTIONS-TEST")?;
+    let predicate = scope.intern(&runtime, "KEYWORD", "PREDICATE")?;
+    let copier = scope.intern(&runtime, "KEYWORD", "COPIER")?;
+    let custom = scope.intern(&runtime, "NCL", "CUSTOM")?;
+    for value in [Word::NIL, scope.get(custom).as_word()] {
+        let predicate_words = [scope.get(predicate).as_word(), value];
+        let predicate_option = list(&mut scope, &runtime, &predicate_words)?;
+        let copier_words = [scope.get(copier).as_word(), value];
+        let copier_option = list(&mut scope, &runtime, &copier_words)?;
+        let header_words = [
+            scope.get(name).as_word(),
+            scope.get(predicate_option).as_word(),
+            scope.get(copier_option).as_word(),
+        ];
+        let header = list(&mut scope, &runtime, &header_words)?;
+        let form_words = [scope.get(defstruct).as_word(), scope.get(header).as_word()];
+        let form = list(&mut scope, &runtime, &form_words)?;
+        let arguments = [scope.get(form).as_word()];
+        defstruct_macro_builtin(
+            scope.context_mut(),
+            &runtime,
+            &BuiltinArgs::new(&arguments),
+            &mut MultipleValues::new(),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn class_definition_helpers_preserve_superclasses_and_kind() {
+    let builtin = class("CHILD", Some("PARENT"));
+    assert_eq!(builtin.name.as_str(), "CHILD");
+    assert_eq!(builtin.superclass.map(BuiltinName::as_str), Some("PARENT"));
+    assert!(builtin.secondary_superclass.is_none());
+    assert_eq!(builtin.kind.word(), Word::fixnum(0));
+    let root = class("ROOT", None);
+    assert!(root.superclass.is_none());
+    let multiple = class_with_superclasses("CHILD", "LEFT", "RIGHT");
+    assert_eq!(multiple.superclass.map(BuiltinName::as_str), Some("LEFT"));
+    assert_eq!(
+        multiple.secondary_superclass.map(BuiltinName::as_str),
+        Some("RIGHT")
+    );
+    let standard = standard_class("STANDARD", Some("ROOT"));
+    assert_eq!(standard.superclass.map(BuiltinName::as_str), Some("ROOT"));
+    assert_eq!(standard.kind.word(), Word::NIL);
+    assert!(standard_class("ROOT", None).superclass.is_none());
+}
+
+#[test]
+fn generic_and_combination_reject_malformed_options() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let name = scope.intern(&runtime, "NCL", "BAD-OPTIONS")?;
+    let invalid = scope.root(Local::from_word(Word::fixnum(1)));
+    assert!(defgeneric_method_forms(&mut scope, &runtime, name, &[invalid])?.is_none());
+
+    let define = scope.intern(&runtime, COMMON_LISP, "DEFINE-METHOD-COMBINATION")?;
+    let key = scope.intern(&runtime, "KEYWORD", "GENERIC-FUNCTION")?;
+    let key_word = scope.get(key).as_word();
+    let clause = list(&mut scope, &runtime, &[key_word])?;
+    let words = [
+        scope.get(define).as_word(),
+        scope.get(name).as_word(),
+        Word::NIL,
+        Word::NIL,
+        scope.get(clause).as_word(),
+    ];
+    let form = list(&mut scope, &runtime, &words)?;
+    let arguments = [scope.get(form).as_word()];
+    assert!(matches!(
+        define_method_combination_macro_builtin(
+            scope.context_mut(),
+            &runtime,
+            &BuiltinArgs::new(&arguments),
+            &mut MultipleValues::new(),
+        ),
+        Err(ObjectError::TypeError)
+    ));
+    Ok(())
+}

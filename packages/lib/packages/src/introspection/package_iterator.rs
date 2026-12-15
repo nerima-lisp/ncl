@@ -4,7 +4,8 @@
 //! local iterator macro into `%PACKAGE-ITERATOR-NEXT` calls on that box.
 
 use ncl_object::{
-    BuiltinArgs, FindStatus, MultipleValues, ObjectError, Runtime, ThreadContext, Word, symbol_name,
+    BuiltinArgs, FindStatus, LispError, MultipleValues, ObjectError, ProgramError, Runtime,
+    ThreadContext, Word, symbol_name,
 };
 
 use super::register::{PackageIterationMode, collect_package_symbols};
@@ -12,12 +13,17 @@ use super::{
     list_items, package_designator, status_word, string_designator_text, with_rooted_words,
 };
 
-fn accessibility(ctx: &ThreadContext, word: Word) -> Result<FindStatus, ObjectError> {
+const fn program_error(ctx: &mut ThreadContext) -> ObjectError {
+    ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
+    ObjectError::TypeError
+}
+
+fn accessibility(ctx: &mut ThreadContext, word: Word) -> Result<FindStatus, ObjectError> {
     match string_designator_text(ctx, word)?.as_str() {
         "INTERNAL" => Ok(FindStatus::Internal),
         "EXTERNAL" => Ok(FindStatus::External),
         "INHERITED" => Ok(FindStatus::Inherited),
-        _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) only the three CLHS accessibility keywords are valid
+        _ => Err(program_error(ctx)), // check-added-lines: allow(wildcard) only the three CLHS accessibility keywords are valid
     }
 }
 
@@ -34,7 +40,7 @@ pub(super) fn package_iterator_state(
         .map(|word| accessibility(ctx, word))
         .collect::<Result<Vec<_>, _>>()?;
     if wanted.is_empty() {
-        return Err(ObjectError::TypeError);
+        return Err(program_error(ctx));
     }
     let designators = args.required(0)?;
     let packages = if designators.is_cons() || designators == Word::NIL {

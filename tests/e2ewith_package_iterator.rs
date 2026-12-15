@@ -52,13 +52,13 @@ fn nested_iterators_keep_independent_state() {
 }
 
 #[test]
-fn invalid_symbol_types_signal_an_error() {
+fn invalid_symbol_types_signal_a_program_error() {
     for types in ["", ":bogus"] {
         assert_eq!(
             eval(&format!(
-                "{SETUP}(handler-case (with-package-iterator (next \"WPI-A\" {types}) (next)) (error () :error)))"
+                "{SETUP}(handler-case (with-package-iterator (next \"WPI-A\" {types}) (next)) (program-error () :program-error)))"
             )),
-            ":ERROR"
+            ":PROGRAM-ERROR"
         );
     }
 }

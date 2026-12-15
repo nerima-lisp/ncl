@@ -52,6 +52,8 @@ pub enum Literal {
     T,
     /// A symbol.
     Symbol(SymbolRef),
+    /// A global function resolved through its interned name.
+    GlobalFunction(SymbolRef),
     /// A number.
     Number(NumberLiteral),
     /// A character, as a Unicode scalar value.

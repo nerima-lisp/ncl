@@ -379,7 +379,9 @@ impl HirForm {
 
     pub(super) fn verify_literal(&self, literal: &Literal) -> Result<(), VerifyError> {
         match literal {
-            Literal::Symbol(symbol) => self.verify_symbol(*symbol),
+            Literal::Symbol(symbol) | Literal::GlobalFunction(symbol) => {
+                self.verify_symbol(*symbol)
+            }
             Literal::Cons(car, cdr) => {
                 self.verify_literal(car)?;
                 self.verify_literal(cdr)

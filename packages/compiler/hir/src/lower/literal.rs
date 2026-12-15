@@ -25,6 +25,14 @@ impl FunctionLowerer<'_> {
             Literal::Nil => Constant::Nil,
             Literal::True => Constant::T,
             Literal::Symbol(symbol) => self.symbol_constant(*symbol),
+            Literal::GlobalFunction(symbol) => {
+                let constant = self.symbol_constant(*symbol);
+                let symbol = self.add_constant(constant)?;
+                Constant::Structure {
+                    kind: StructureKind::GlobalFunction,
+                    elements: vec![symbol],
+                }
+            }
             Literal::Number(number) => self.number_constant(number)?,
             Literal::Character(character) => Constant::Character(*character),
             Literal::String(characters) => Constant::StringBytes(encode_utf8(characters)),

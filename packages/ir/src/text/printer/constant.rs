@@ -90,6 +90,7 @@ fn structure_kind(w: &mut Writer, kind: &crate::StructureKind) {
         crate::StructureKind::Cons => w.u(0),
         crate::StructureKind::SimpleVector => w.u(1),
         crate::StructureKind::Pathname => w.u(4),
+        crate::StructureKind::GlobalFunction => w.u(5),
         crate::StructureKind::SpecializedArray { element_type } => {
             w.u(2);
             w.u(match element_type {

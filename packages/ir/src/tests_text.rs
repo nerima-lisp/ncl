@@ -1315,7 +1315,7 @@ fn text_rejects_malformed_identity_and_constant_fields() {
         ),
         (
             "structure constant kind",
-            "0,bad,0,0,1,b,5,0,1,0,0,0,5,0,0,0,0,",
+            "0,bad,0,0,1,b,6,0,1,0,0,0,5,0,0,0,0,",
             "bad structure kind",
         ),
     ]);

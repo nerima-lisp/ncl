@@ -22,8 +22,8 @@ inputs:
     default: ""
   cachix-auth-token:
     description: >-
-      Cachix auth token (pass secrets.CACHIX_AUTH_TOKEN). When empty — or on
-      pull_request events — the cache is configured pull-only so untrusted runs
+      Cachix auth token (pass secrets.CACHIX_AUTH_TOKEN). When empty, or on
+      pull_request events, the cache is configured pull-only so untrusted runs
       can never push.
     required: false
     default: ""

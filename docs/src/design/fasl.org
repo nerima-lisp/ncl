@@ -17,7 +17,24 @@ The current implementation does not satisfy this contract:
 * Versioned wire format
 The proposed native format uses semantic FASL version 1 inside =ncl-objfile= container schema version 3. Runtime =LOAD= accepts this native format and rejects legacy container versions 1 and 2 that encode source payloads; ordinary Lisp source remains loadable through the source-file path. Keep the container-schema version distinct from the semantic FASL format version.
 
-The fixed 128-byte little-endian header has these fields: | Offset | Field | Encoding | Contract | | ---: | --- | --- | --- | | 0 | magic | 8 bytes | Exactly =NCLFASL\0=. | | 8 | container version | =u16= | Exactly 3 for the v1 native container. | | 10 | architecture | =u8= | Existing =ncl-objfile= architecture tag: x86-64 or AArch64. | | 11 | pointer width | =u8= | 8 bytes. | | 12 | endianness | =u8= | 1 means little-endian. | | 13 | header size | =u8= | Exactly 128. | | 14 | reserved | =u16= | Zero. | | 16 | semantic FASL version | =u32= | Exactly 1. | | 20 | runtime ABI version | =u32= | Exact runtime code/object ABI revision. | | 24 | compiler identity | 32 bytes | SHA-256 of the semantic version, reproducible build identity, and code-generation ABI revision. | | 56 | policy fingerprint | 32 bytes | SHA-256 of the canonical policy records in metadata. | | 88 | feature fingerprint | 32 bytes | SHA-256 of the canonical required-feature records in metadata. | | 120 | section count | =u32= | Exactly 8. | | 124 | directory offset | =u32= | Exactly 128. |
+The fixed 128-byte little-endian header has these fields:
+
+| Offset | Field                 | Encoding | Contract                                                                                        |
+|--------+-----------------------+----------+-------------------------------------------------------------------------------------------------|
+| 0      | magic                 | 8 bytes  | Exactly =NCLFASL\0=.                                                                            |
+| 8      | container version     | =u16=    | Exactly 3 for the v1 native container.                                                          |
+| 10     | architecture          | =u8=     | Existing =ncl-objfile= architecture tag: x86-64 or AArch64.                                     |
+| 11     | pointer width         | =u8=     | 8 bytes.                                                                                        |
+| 12     | endianness            | =u8=     | 1 means little-endian.                                                                          |
+| 13     | header size           | =u8=     | Exactly 128.                                                                                    |
+| 14     | reserved              | =u16=    | Zero.                                                                                           |
+| 16     | semantic FASL version | =u32=    | Exactly 1.                                                                                      |
+| 20     | runtime ABI version   | =u32=    | Exact runtime code/object ABI revision.                                                         |
+| 24     | compiler identity     | 32 bytes | SHA-256 of the semantic version, reproducible build identity, and code-generation ABI revision. |
+| 56     | policy fingerprint    | 32 bytes | SHA-256 of the canonical policy records in metadata.                                            |
+| 88     | feature fingerprint   | 32 bytes | SHA-256 of the canonical required-feature records in metadata.                                  |
+| 120    | section count         | =u32=    | Exactly 8.                                                                                      |
+| 124    | directory offset      | =u32=    | Exactly 128.                                                                                    |
 
 The directory occupies bytes 128 through 319 and contains eight 24-byte entries in ascending section-ID order: metadata, symbols, constants, code, relocations, stack maps, debug records, and top-level records. Each entry stores a =u16= section ID, zero =u16= flags, =u32= alignment, =u64= file offset, and =u64= byte length. Alignment is fixed by section ID: metadata 4, symbols 4, constants 8, code 16, relocations 4, stack maps 4, debug records 4, and top-level records 4 bytes. Starting with cursor 320, each entry's offset is exactly =align_up(cursor, alignment)=; the cursor then becomes =offset + byte_length=, including for zero-length sections. Padding between the cursor and aligned offset is zero, and the file ends exactly at the final cursor, including any alignment padding required by the final entry, with no other trailing bytes. This fixes empty-section offsets as well as non-empty offsets. No host pointer or process address is serialized. Each 24-byte directory entry has this exact layout:
 

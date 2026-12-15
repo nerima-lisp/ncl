@@ -37,11 +37,11 @@
   - [[file:src/design/lockfile.org][Project manifest and lockfile]]
   - [[file:src/design/lsp.org][Language Server Protocol]]
   - [[file:src/design/dap.org][Debug Adapter Protocol]]
+  - [[file:src/design/clos-mop.org][CLOS and MOP dispatch]]
+  - [[file:src/design/defstruct.org][DEFSTRUCT]]
 - Project
   - [[file:src/project/development.org][Development]]
   - [[file:src/project/roadmap.org][Roadmap]]
   - [[file:src/project/wave-plan.org][Wave plan]]
   - [[file:src/project/retained-requirements.org][Retained requirements]]
   - [[file:src/project/decisions.org][Decisions]]
-- [[file:src/design/clos-mop.org][Clos Mop]]
-- [[file:src/design/defstruct.org][Defstruct]]

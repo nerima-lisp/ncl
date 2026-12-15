@@ -355,11 +355,17 @@ fn read_form_with_token_kind(
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
 ) -> Result<(Option<Word>, bool), ReadError> {
+    let mut after_formless_macro = false;
     loop {
         skip_whitespace(ctx, source, opts, rt)?;
         let Some(c) = source.peek_char() else {
             return Ok((None, false));
         };
+        // A form-less macro such as `#|...|#` leaves a closing paren to the caller,
+        // even when whitespace or `;` comments sit between the two.
+        if after_formless_macro && c == ')' {
+            return Ok((None, false));
+        }
         let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, c)?;
         match kind {
             SyntaxKind::Constituent | SyntaxKind::SingleEscape | SyntaxKind::MultipleEscape => {
@@ -372,12 +378,7 @@ fn read_form_with_token_kind(
                     return apply_suppress(ctx, runtime, Some(word), opts)
                         .map(|form| (form, false));
                 }
-                // A form-less macro such as `#|...|#` leaves a closing paren to the caller,
-                // even when whitespace or `;` comments sit between the two.
-                skip_whitespace(ctx, source, opts, rt)?;
-                if source.peek_char() == Some(')') {
-                    return Ok((None, false));
-                }
+                after_formless_macro = true;
             }
             SyntaxKind::CustomMacro(_) | SyntaxKind::Invalid => {
                 return Err(ReadError::UninvocableMacroFunction(c));

@@ -1,4 +1,6 @@
-use ncl_arrays::{ArrayElementType, array_dimensions};
+use ncl_arrays::{
+    ArrayElementType, array_dimensions, array_has_fill_pointer_p, array_row_major_ref, fill_pointer,
+};
 use ncl_object::package::Package;
 use ncl_object::{
     ObjectError, ObjectRef, Runtime, ThreadContext, Word, car, cdr, simple_vector_length,
@@ -62,9 +64,6 @@ pub(super) fn array_shape(ctx: &ThreadContext, value: Word) -> Result<Vec<usize>
     }
 }
 
-/// Read one level of a `:initial-contents` nested structure as a flat
-/// sequence of elements. Lists, simple vectors, and strings are accepted,
-/// matching the sequence types CLHS permits at each level of nesting.
 fn sequence_elements(ctx: &ThreadContext, value: Word) -> Result<Vec<Word>, ObjectError> {
     match ncl_object::classify_object(ctx, value) {
         ObjectRef::SimpleVector(vector) => (0..simple_vector_length(ctx, vector)?)
@@ -73,6 +72,22 @@ fn sequence_elements(ctx: &ThreadContext, value: Word) -> Result<Vec<Word>, Obje
         ObjectRef::String(string) => (0..string_length(ctx, string)?)
             .map(|index| string_ref(ctx, string, index).map(|c| Word::character(u32::from(c))))
             .collect(),
+        ObjectRef::Array(_) | ObjectRef::SpecializedArray(_) => {
+            let dimensions = array_dimensions(ctx, value)?;
+            let [capacity] = dimensions.as_slice() else {
+                return Err(ObjectError::TypeError);
+            };
+            let length = if matches!(ncl_object::classify_object(ctx, value), ObjectRef::Array(_))
+                && array_has_fill_pointer_p(ctx, value)?
+            {
+                fill_pointer(ctx, value)?
+            } else {
+                *capacity
+            };
+            (0..length)
+                .map(|index| array_row_major_ref(ctx, value, index))
+                .collect()
+        }
         ObjectRef::Cons(_) => list_values(ctx, value),
         _ if value == Word::NIL => Ok(Vec::new()),
         _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) non-sequence contents are rejected.

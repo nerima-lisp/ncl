@@ -28,6 +28,25 @@ fn pathname_literals_preserve_names_and_shared_identity() {
         lower_toplevel(&expr).unwrap_or_else(|error| panic!("lowering failed: {error:?}"));
     assert!(verify(&lowered.entry).is_ok());
     let constants = &lowered.entry.constants;
+    let elements = constants
+        .iter()
+        .find_map(|constant| match constant {
+            Constant::Structure {
+                kind: StructureKind::SimpleVector,
+                elements,
+            } => Some(elements),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("vector descriptor missing"));
+    let [_, first, second] = elements.as_slice() else {
+        panic!("expected three vector elements");
+    };
+    let resolve = |index: &ncl_ir::ConstantIndex| {
+        constants.get(usize::try_from(index.0).unwrap_or_else(|error| panic!("index: {error}")))
+    };
+    assert!(matches!((resolve(first), resolve(second)),
+        (Some(Constant::Object(left)), Some(Constant::Object(right))) if left == right
+    ));
     assert!(constants.iter().any(
         |constant| matches!(constant, Constant::StringBytes(bytes) if bytes == "λ/file".as_bytes())
     ));

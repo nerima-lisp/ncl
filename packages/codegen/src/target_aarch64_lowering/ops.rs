@@ -89,17 +89,28 @@ pub(super) fn load_heap_constant(
             imm: !ncl_sys::LOWTAG_MASK,
         },
     )?;
-    emit(
-        assembler,
-        Inst::Ldr {
+    let adjust = (element_offset >= 32_768).then_some(Inst::AddImm {
+        rd: RegOrSp::Reg(Reg(16)),
+        rn: RegOrSp::Reg(Reg(16)),
+        imm: element_offset / 4096,
+        shift: true,
+    });
+    let offset = if adjust.is_some() {
+        element_offset % 4096
+    } else {
+        element_offset
+    };
+    adjust
+        .into_iter()
+        .chain([Inst::Ldr {
             rt: Reg(16),
             mem: MemOperand::Unsigned {
                 base: RegOrSp::Reg(Reg(16)),
-                offset: element_offset,
+                offset,
                 scale: 8,
             },
-        },
-    )
+        }])
+        .try_for_each(|instruction| emit(assembler, instruction))
 }
 
 const fn compare_condition(op: Compare) -> Cond {
@@ -425,3 +436,7 @@ pub fn lower_op(
     }
     Ok(call_pc)
 }
+
+#[cfg(test)]
+#[path = "ops_tests.rs"]
+mod tests;

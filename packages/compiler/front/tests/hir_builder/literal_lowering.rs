@@ -344,6 +344,7 @@ fn quoted_global_function_lowers_through_both_compilers() -> TestResult<()> {
     let form = build(&mut builder, id, &expr, "quoted global function")?;
     let (hir, baseline) = lower_both_and_verify(&builder, &form, &expr)?;
     for function in [&hir.entry, &baseline.entry] {
+        assert_eq!(ncl_ir::parse(&function.to_string()), Ok(function.clone()));
         assert!(function.constants.iter().any(|constant| matches!(
             constant,
             Constant::Structure { kind: StructureKind::GlobalFunction, elements }

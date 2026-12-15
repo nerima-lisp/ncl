@@ -39,3 +39,16 @@ fn standard_setf_car_is_fbound_and_updates_a_cons() {
         .unwrap_or_else(|error| panic!("SETF CAR: {error}"));
     assert_eq!(runtime.format_result(value), "(T (2 (2)))");
 }
+
+#[test]
+fn malformed_setf_function_names_are_rejected() {
+    for source in [
+        "(fboundp '(setf))",
+        "(fboundp '(setf car cdr))",
+        "(fmakunbound '(setf))",
+        "(fmakunbound '(setf car cdr))",
+    ] {
+        let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+        assert!(runtime.eval(source).is_err(), "{source}");
+    }
+}

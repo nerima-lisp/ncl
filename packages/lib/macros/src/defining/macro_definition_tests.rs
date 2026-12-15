@@ -31,6 +31,18 @@ fn compiler_macro_environment_validation_and_dotted_tail() -> Result<()> {
         strip_environment(&mut ctx, &runtime, &mut vec![], 0),
         Err(ObjectError::TypeError)
     );
+    let pattern_with_environment = list(
+        &mut ctx,
+        &runtime,
+        &[argument, marker, environment, argument],
+    )?;
+    let (captured, remaining) =
+        strip_environment(&mut ctx, &runtime, &mut vec![pattern_with_environment], 0)?;
+    assert_eq!(captured, Some(environment));
+    assert_eq!(car(&ctx, remaining)?, argument);
+    let rest = cdr(&ctx, remaining)?;
+    assert_eq!(car(&ctx, rest)?, argument);
+    assert_eq!(cdr(&ctx, rest)?, Word::NIL);
     let valid_tail = ncl_object::make_cons(&mut ctx, &runtime, argument, environment)?;
     let (captured, pattern) = strip_environment(&mut ctx, &runtime, &mut vec![valid_tail], 0)?;
     assert_eq!(captured, None);

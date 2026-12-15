@@ -27,6 +27,7 @@ mod hir_builder {
     mod lowering_paths;
     mod lowering_review;
     mod multiple_values;
+    mod pathname_and_global;
     mod source_results;
     mod types;
     mod unsupported;

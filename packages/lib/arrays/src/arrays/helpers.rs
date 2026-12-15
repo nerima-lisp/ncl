@@ -88,7 +88,7 @@ fn sequence_elements(ctx: &ThreadContext, value: Word) -> Result<Vec<Word>, Obje
                             }
                         }),
                     [capacity] => Ok(*capacity),
-                    _ => Err(ObjectError::TypeError),
+                    [] | [_, _, ..] => Err(ObjectError::TypeError),
                 })
                 .and_then(|length| {
                     (0..length)

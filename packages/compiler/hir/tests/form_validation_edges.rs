@@ -130,6 +130,23 @@ fn nested_foreign_type_literal_is_rejected_without_consuming_a_constant_id()
 }
 
 #[test]
+fn global_function_type_literal_verifies_its_symbol() -> Result<(), Box<dyn Error>> {
+    let unit = CompilationUnitId::new(64);
+    let form = FormId::new(unit, 1);
+    let mut symbols = SymbolTable::new(unit);
+    let name = symbols.intern(form, Some("COMMON-LISP"), "CAR", None)?;
+    let mut builder = builder(form)?;
+    let constant = builder.add_type_spec_constant(Literal::GlobalFunction(name))?;
+    let hir = builder.finish()?;
+    assert_eq!(
+        hir.type_spec_constant(constant),
+        Some(&Literal::GlobalFunction(name))
+    );
+    assert!(hir.verify(&symbols).is_ok());
+    Ok(())
+}
+
+#[test]
 fn unknown_declaration_verification_rejects_an_uninterned_nested_symbol()
 -> Result<(), Box<dyn Error>> {
     let unit = CompilationUnitId::new(66);

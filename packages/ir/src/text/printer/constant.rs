@@ -127,3 +127,21 @@ fn structure_kind(w: &mut Writer, kind: &crate::StructureKind) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prints_global_function_structure() {
+        let mut writer = Writer::default();
+        constant(
+            &mut writer,
+            &Constant::Structure {
+                kind: crate::StructureKind::GlobalFunction,
+                elements: vec![crate::ConstantIndex(0)],
+            },
+        );
+        assert_eq!(writer.0, "b,5,1,0,");
+    }
+}

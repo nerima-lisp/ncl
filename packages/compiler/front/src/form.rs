@@ -7,10 +7,10 @@ use std::collections::HashMap;
 
 use ncl_arrays::{array_element_type, array_row_major_ref};
 use ncl_object::{
-    Bignum, Complex, DoubleFloat, HeapRootedWord, Instance, ObjectError, ObjectRef, Package, Ratio,
-    Runtime, ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr, classify,
-    classify_object, complex_imag, complex_real, double_value, instance_class, ratio_denominator,
-    ratio_numerator, simple_vector_length, simple_vector_ref, slot_ref,
+    Bignum, Complex, DoubleFloat, Function, HeapRootedWord, Instance, ObjectError, ObjectRef,
+    Package, Ratio, Runtime, ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car,
+    cdr, classify, classify_object, complex_imag, complex_real, double_value, instance_class,
+    ratio_denominator, ratio_numerator, simple_vector_length, simple_vector_ref, slot_ref,
     specialized_array_element_type, string_length, string_ref, symbol_name, symbol_package,
 };
 
@@ -238,6 +238,9 @@ pub fn literal(
         ObjectRef::SimpleVector(_) => vector_literal(ctx, runtime, table, word),
         ObjectRef::SpecializedArray(array) => specialized_array_literal(ctx, runtime, table, array),
         ObjectRef::Array(_) => array_literal(ctx, runtime, table, word),
+        ObjectRef::Function(_) | ObjectRef::Closure(_) => Ok(Literal::GlobalFunction(
+            global_function_name(ctx, table, word)?,
+        )),
         ObjectRef::Instance(_) => pathname_literal(ctx, runtime, table, word),
         ObjectRef::Bignum(_)
         | ObjectRef::Ratio(_)
@@ -245,6 +248,30 @@ pub fn literal(
         | ObjectRef::Complex(_) => Ok(Literal::Number(number_literal(ctx, word)?)),
         _ => Err(FrontError::UnsupportedLiteral),
     }
+}
+
+pub(crate) fn global_function_name(
+    ctx: &mut ThreadContext,
+    table: &mut UninternedTable,
+    word: Word,
+) -> Result<SymbolRef, FrontError> {
+    if matches!(classify_form(ctx, word), ObjectRef::Closure(_))
+        && ncl_object::closure_ref(ctx, Function::from_word(word), 0).is_ok()
+    {
+        return Err(FrontError::UnsupportedLiteral);
+    }
+    let name = ncl_object::function_name(ctx, Function::from_word(word))?;
+    if name == Word::NIL || !matches!(classify_form(ctx, name), ObjectRef::Symbol(_)) {
+        return Err(FrontError::UnsupportedLiteral);
+    }
+    if ncl_object::symbol_function(ctx, name)? != word {
+        return Err(FrontError::UnsupportedLiteral);
+    }
+    let name = symbol_ref(ctx, table, name)?;
+    if name.is_uninterned() {
+        return Err(FrontError::UnsupportedLiteral);
+    }
+    Ok(name)
 }
 
 fn pathname_literal(

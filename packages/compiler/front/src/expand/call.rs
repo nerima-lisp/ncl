@@ -7,7 +7,7 @@ use ncl_object::{
     HeapRootedWord, ObjectRef, Package, Runtime, ThreadContext, Word, car, symbol_is_macro,
 };
 
-use crate::ast::{Expr, LocalMacro, Operator};
+use crate::ast::{Expr, FunctionDesignator, LocalMacro, Operator};
 use crate::error::FrontError;
 use crate::expand::{FormExpander, SYMBOL_MACRO_LIMIT};
 use crate::form::classify_form;
@@ -35,11 +35,20 @@ impl<'a> FormExpander<'a> {
         match classify_form(self.ctx, form) {
             ObjectRef::Symbol(_) => self.expand_symbol(form),
             ObjectRef::Cons(_) => self.expand_cons(form),
+            ObjectRef::Function(_) | ObjectRef::Closure(_) => self.expand_function_literal(form),
             _ => {
                 let datum = self.datum(form)?;
                 Ok(Step::Done(Expr::Constant(datum)))
             }
         }
+    }
+
+    fn expand_function_literal(&mut self, form: Word) -> Result<Step, FrontError> {
+        let name = crate::form::global_function_name(self.ctx, &mut self.uninterned, form)?;
+        if self.env.lookup_function(&name) {
+            return Err(FrontError::UnsupportedLiteral);
+        }
+        Ok(Step::Done(Expr::Function(FunctionDesignator::Name(name))))
     }
 
     /// Expand a symbol in value position.

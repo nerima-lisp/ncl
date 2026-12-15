@@ -13,6 +13,7 @@ impl BuildContext<'_> {
             Literal::Symbol(symbol) if symbol.is_common_lisp("NIL") => HirLiteral::Nil,
             Literal::Symbol(symbol) if symbol.is_common_lisp("T") => HirLiteral::True,
             Literal::Symbol(symbol) => HirLiteral::Symbol(self.intern(symbol)?),
+            Literal::GlobalFunction(symbol) => HirLiteral::GlobalFunction(self.intern(symbol)?),
             Literal::Number(number) => HirLiteral::Number(match number {
                 NumberLiteral::Fixnum(value) => HirNumber::Fixnum(*value),
                 NumberLiteral::Bignum { negative, limbs } => HirNumber::Bignum {

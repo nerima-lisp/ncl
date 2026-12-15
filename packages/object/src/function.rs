@@ -154,6 +154,19 @@ pub fn set_function_entry(
 pub fn function_name(ctx: &ThreadContext, object: Function) -> Result<Word, ObjectError> {
     get_function(ctx, object.into(), function_offset::NAME)
 }
+/// Set a function name.
+///
+/// # Errors
+/// Returns an error when the object is not a function or the write fails.
+pub fn set_function_name(
+    ctx: &mut ThreadContext,
+    object: Function,
+    name: Word,
+) -> Result<(), ObjectError> {
+    get_function(ctx, object.into(), function_offset::NAME)?;
+    put(ctx, object.into(), function_offset::NAME, name)
+}
+
 /// Read a closure capture.
 ///
 /// # Errors

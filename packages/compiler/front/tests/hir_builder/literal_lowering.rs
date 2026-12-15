@@ -330,3 +330,25 @@ fn opaque_type_specifier_storage_retains_nested_array_literals() -> TestResult<(
     assert_eq!(constant_at(&hir.entry, second), Some(&Constant::T));
     Ok(())
 }
+
+#[test]
+fn quoted_global_function_lowers_through_both_compilers() -> TestResult<()> {
+    let (id, mut builder, _fixture) = context(160);
+    let expr = Expr::Constant(FrontLiteral::Cons(
+        Box::new(FrontLiteral::GlobalFunction(SymbolRef::interned(
+            "COMMON-LISP",
+            "CAR",
+        ))),
+        Box::new(FrontLiteral::Nil),
+    ));
+    let form = build(&mut builder, id, &expr, "quoted global function")?;
+    let (hir, baseline) = lower_both_and_verify(&builder, &form, &expr)?;
+    for function in [&hir.entry, &baseline.entry] {
+        assert!(function.constants.iter().any(|constant| matches!(
+            constant,
+            Constant::Structure { kind: StructureKind::GlobalFunction, elements }
+                if matches!(elements.as_slice(), [index] if matches!(constant_at(function, *index), Some(Constant::Symbol { package, name }) if package == "COMMON-LISP" && name == "CAR"))
+        )));
+    }
+    Ok(())
+}

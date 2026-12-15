@@ -339,3 +339,26 @@ fn definition_and_get_places_bind_their_arguments_once() -> Result<(), ObjectErr
 
 #[path = "definition_support_documentation_tests.rs"]
 mod documentation_tests;
+
+#[test]
+fn function_definition_names_unnamed_objects_without_overwriting_names() -> Result<(), ObjectError>
+{
+    let (runtime, mut ctx) = fixture()?;
+    let first = symbol(&mut ctx, &runtime, "LITERAL-FIRST")?;
+    let second = symbol(&mut ctx, &runtime, "LITERAL-SECOND")?;
+    let code =
+        ncl_object::make_code_object(&mut ctx, &runtime, 0, 0, Word::NIL, Word::NIL, Word::NIL)?;
+    let function =
+        ncl_object::make_closure(&mut ctx, &runtime, 1, Word::NIL, Word::NIL, code, &[])?;
+    for (name, expected) in [(first, first), (second, first)] {
+        let words = [name, function.as_word()];
+        set_fdefinition_builtin(
+            &mut ctx,
+            &runtime,
+            &BuiltinArgs::new(&words),
+            &mut ncl_object::MultipleValues::new(),
+        )?;
+        assert_eq!(ncl_object::function_name(&ctx, function)?, expected);
+    }
+    Ok(())
+}

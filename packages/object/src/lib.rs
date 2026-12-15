@@ -61,7 +61,7 @@ pub use cons::{rplaca, rplacd};
 pub use context::ThreadContext;
 pub use function::{
     Function, closure_ref, function_entry, function_name, make_closure, make_simple_fun,
-    make_value_cell,
+    make_value_cell, set_function_name,
 };
 pub use function::{function_code, function_lambda_list};
 pub use function_call::{BuiltinFunctionCaller, FunctionArguments, FunctionCaller};

@@ -35,7 +35,7 @@ pub(super) fn lower_literal(
             f.word_constant(Constant::StringBytes(bytes))
         }
         Literal::Pathname(namestring) => lower_pathname(f, namestring),
-        Literal::SharedPathname { .. } => {
+        Literal::GlobalFunction(_) | Literal::SharedPathname { .. } => {
             let descriptor = scalar_or_structure_constant(f, literal)?;
             f.word_constant(descriptor)
         }
@@ -118,6 +118,7 @@ fn structure_constant(f: &mut FunctionLowerer, literal: &Literal) -> Result<Cons
         Literal::Nil
         | Literal::T
         | Literal::Symbol(_)
+        | Literal::GlobalFunction(_)
         | Literal::Number(_)
         | Literal::Character(_)
         | Literal::String(_)
@@ -198,6 +199,13 @@ fn scalar_or_structure_constant(
         Literal::Nil => Ok(Constant::Nil),
         Literal::T => Ok(Constant::T),
         Literal::Symbol(symbol) => super::symbol_constant(symbol),
+        Literal::GlobalFunction(symbol) => {
+            let symbol = f.add_constant(super::symbol_constant(symbol)?);
+            Ok(Constant::Structure {
+                kind: StructureKind::GlobalFunction,
+                elements: vec![symbol],
+            })
+        }
         Literal::Character(character) => Ok(Constant::Character(*character)),
         Literal::String(characters) => {
             let mut bytes = Vec::new();

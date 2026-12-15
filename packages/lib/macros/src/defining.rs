@@ -15,9 +15,11 @@ use ncl_types::lambda_body::{LambdaBodyElement, LambdaBodyPrefix, split_lambda_b
 
 use crate::form::{elements, list, symbol};
 
+mod defmacro_like;
 mod deftype;
 mod deftype_lambda_list;
 mod macro_definition;
+use defmacro_like::defmacro_like;
 mod setf_expander;
 use deftype::deftype;
 use macro_definition::{
@@ -290,57 +292,6 @@ fn defmacro(
     values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
     defmacro_like(runtime, ctx, args, values, "MACRO-FUNCTION")
-}
-
-fn defmacro_like(
-    runtime: &Runtime,
-    ctx: &mut ThreadContext,
-    args: &[Word],
-    _values: &mut ncl_object::MultipleValues,
-    accessor: &str,
-) -> Result<Word, ObjectError> {
-    let parts = form_elements(ctx, required(args, 0)?)?;
-    ncl_object::with_roots(ctx, &parts, |ctx, parts| {
-        let words = parts.iter().map(|value| **value).collect::<Vec<_>>();
-        ensure_form_operator(
-            ctx,
-            runtime,
-            &words,
-            if accessor == "MACRO-FUNCTION" {
-                "DEFMACRO"
-            } else {
-                "DEFINE-COMPILER-MACRO"
-            },
-        )?;
-        let name_root = parts.get(1).ok_or(ObjectError::TypeError)?;
-        let name = name_root.get();
-        if accessor == "COMPILER-MACRO-FUNCTION" && name.is_cons() {
-            let names = form_elements(ctx, name)?;
-            let names = HeapRootedWords::new(ctx, &names)?;
-            let setf = symbol(ctx, runtime, "SETF")?;
-            let [operator, base] = names.as_slice() else {
-                return Err(ObjectError::TypeError);
-            };
-            if operator.get() != setf {
-                return Err(ObjectError::TypeError);
-            }
-            ensure_symbol(ctx, base.get())?;
-        } else {
-            ensure_symbol(ctx, name)?;
-        }
-        // Unlike an ordinary lambda list (`ensure_list`, used by `defun`), a
-        // macro lambda list may end in a dotted tail (an implicit `&rest`),
-        // so it is not required to be a proper list here.
-        let name = name_root.get();
-        let lambda_list = parts.get(2).ok_or(ObjectError::TypeError)?.get();
-        let body = parts
-            .get(3..)
-            .ok_or(ObjectError::TypeError)?
-            .iter()
-            .map(|root| root.get())
-            .collect::<Vec<_>>();
-        macro_function_definition(ctx, runtime, name, accessor, lambda_list, &body)
-    })
 }
 
 fn variable_definition(

@@ -244,3 +244,7 @@ fn macro_function_lambda_impl(
     let lambda = held_call(ctx, runtime, &mut held, "LAMBDA", &[params, inner_body])?;
     held_get(&held, lambda)
 }
+
+#[cfg(test)]
+#[path = "macro_definition_tests.rs"]
+mod tests;

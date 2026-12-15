@@ -1,13 +1,17 @@
 use ncl_object::{
-    BuiltinArgs, BuiltinName, Local, MultipleValues, ObjectError, Parameter, ParameterType,
-    Runtime, Scope, ThreadContext, Word,
+    Builtin, BuiltinArgs, BuiltinConvention, BuiltinName, LambdaList, Local, MultipleValues,
+    ObjectError, Parameter, ParameterType, Runtime, Scope, ThreadContext, Word,
 };
 
 use super::super::nonnegative_count;
 
-pub(super) const SIZE: Parameter = Parameter {
+const SIZE: Parameter = Parameter {
     name: BuiltinName::new("SIZE"),
     ty: ParameterType::Integer,
+};
+pub(super) const DESCRIPTOR: Builtin = Builtin {
+    lambda_list: LambdaList::with_rest(&[SIZE], super::super::REST),
+    convention: BuiltinConvention::Adapted,
 };
 
 fn name_is(ctx: &ThreadContext, name: Word, expected: &str) -> bool {

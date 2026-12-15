@@ -226,7 +226,7 @@ fn standard_io_fill_until_capacity(
     }
 }
 
-fn standard_io_reserve_heap_cells(
+pub(super) fn standard_io_reserve_heap_cells(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     roots: &mut [Word],

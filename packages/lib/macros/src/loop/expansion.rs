@@ -1,7 +1,7 @@
 use super::clause::HeldLoopClause;
 use super::conditional::{bind_for_variable, expand_selectable_clause, find_it_word};
 use super::finish::{Finish, expand_simple_loop, finish};
-use super::held::{held_form, held_fresh_symbol, held_list, held_symbol};
+use super::held::{held_form, held_fresh_symbol, held_get, held_list, held_symbol};
 use super::holding::hold_clauses;
 use super::typed::{type_declaration, typed_numeric_placeholder, typed_placeholder};
 use super::{LoopAst, ObjectError, Result, Runtime, ThreadContext, Word};
@@ -45,6 +45,7 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
         .iter()
         .any(|clause| matches!(clause, HeldLoopClause::ParallelStart));
     let mut parallel_prelude = Vec::new();
+    let mut parallel_assignments = Vec::new();
     let mut initial_settings = Vec::new();
     let mut scope_boundaries = Vec::new();
     let mut tests = Vec::new();
@@ -65,6 +66,13 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
         let test_start = tests.len();
         let body_start = body.len();
         match *clause {
+            HeldLoopClause::WithEnd => {
+                scope_boundaries.push((
+                    bindings.len(),
+                    initial_settings.len(),
+                    type_declarations.len(),
+                ));
+            }
             HeldLoopClause::ParallelStart => {
                 scope_boundaries.push((
                     bindings.len(),
@@ -86,6 +94,7 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                     update_forms.push(held_form(ctx, runtime, &mut held, "PSETQ", &updates)?);
                     updates.clear();
                 }
+                update_forms.append(&mut parallel_assignments);
                 let (initial, subsequent) = super::finish::parallel_prelude(
                     ctx,
                     runtime,
@@ -110,19 +119,13 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                 has_init,
                 init,
             } => {
-                let init = if has_init {
-                    init
-                } else if let Some(type_spec) = type_spec {
-                    typed_placeholder(ctx, runtime, &mut held, type_spec)?
-                } else {
-                    init
-                };
-                bindings.push(held_list(ctx, runtime, &mut held, &[variable, init])?);
-                if let Some(type_spec) = type_spec {
-                    type_declarations.push(type_declaration(
-                        ctx, runtime, &mut held, type_spec, variable,
-                    )?);
-                }
+                super::finish::expand_with_pattern(
+                    ctx,
+                    runtime,
+                    &mut held,
+                    (variable, type_spec, init, nil, has_init),
+                    (&mut bindings, &mut initial_settings, &mut type_declarations),
+                )?;
             }
             HeldLoopClause::For {
                 variable,
@@ -185,57 +188,19 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                 package,
             } => {
                 has_iteration_driver = true;
-                let package = if let Some(package) = package {
-                    package
-                } else {
-                    held_symbol(ctx, runtime, &mut held, "COMMON-LISP::*PACKAGE*")?
-                };
-                let mode = held_symbol(
+                super::finish::expand_package(
                     ctx,
                     runtime,
                     &mut held,
-                    match kind {
-                        super::PackageIterationKind::Symbols => "KEYWORD::SYMBOLS",
-                        super::PackageIterationKind::PresentSymbols => "KEYWORD::PRESENT",
-                        super::PackageIterationKind::ExternalSymbols => "KEYWORD::EXTERNAL",
+                    (variable, type_spec, kind, package, nil),
+                    super::finish::PackageState {
+                        bindings: &mut bindings,
+                        tests: &mut tests,
+                        initial_settings: &mut initial_settings,
+                        updates: &mut updates,
+                        declarations: &mut type_declarations,
                     },
                 )?;
-                let sequence = held_form(
-                    ctx,
-                    runtime,
-                    &mut held,
-                    "NCL-EXT::%PACKAGE-ITERATION-SYMBOLS",
-                    &[mode, package],
-                )?;
-                let cursor = held_fresh_symbol(ctx, runtime, &mut held)?;
-                let initial_value = if let Some(type_spec) = type_spec {
-                    typed_placeholder(ctx, runtime, &mut held, type_spec)?
-                } else {
-                    nil
-                };
-                bindings.push(held_list(ctx, runtime, &mut held, &[cursor, sequence])?);
-                tests.push(held_form(ctx, runtime, &mut held, "ENDP", &[cursor])?);
-                let current = held_form(ctx, runtime, &mut held, "CAR", &[cursor])?;
-                bindings.push(held_list(
-                    ctx,
-                    runtime,
-                    &mut held,
-                    &[variable, initial_value],
-                )?);
-                initial_settings.push(held_form(
-                    ctx,
-                    runtime,
-                    &mut held,
-                    "SETQ",
-                    &[variable, current],
-                )?);
-                let next = held_form(ctx, runtime, &mut held, "CDR", &[cursor])?;
-                updates.extend([cursor, next, variable, current]);
-                if let Some(type_spec) = type_spec {
-                    type_declarations.push(type_declaration(
-                        ctx, runtime, &mut held, type_spec, variable,
-                    )?);
-                }
             }
             HeldLoopClause::EqualsThen {
                 variable,
@@ -252,6 +217,23 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                 } else {
                     init
                 };
+                if held_get(&held, variable)?.is_cons() || held_get(&held, variable)? == Word::NIL {
+                    super::conditional::expand_equals_pattern(
+                        ctx,
+                        runtime,
+                        &mut held,
+                        (variable, type_spec, init, next, nil, parallel),
+                        super::conditional::EqualsPatternState {
+                            bindings: &mut bindings,
+                            initial_settings: &mut initial_settings,
+                            updates: &mut updates,
+                            update_forms: &mut update_forms,
+                            parallel_assignments: &mut parallel_assignments,
+                            declarations: &mut type_declarations,
+                        },
+                    )?;
+                    continue;
+                }
                 let initial_value = if let Some(type_spec) = type_spec {
                     typed_placeholder(ctx, runtime, &mut held, type_spec)?
                 } else {
@@ -285,13 +267,15 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                 by,
             } => {
                 has_iteration_driver = true;
-                if let Some(type_spec) = type_spec {
+                let destructuring =
+                    held_get(&held, variable)?.is_cons() || held_get(&held, variable)? == Word::NIL;
+                if let Some(type_spec) = type_spec.filter(|_| !destructuring) {
                     type_declarations.push(type_declaration(
                         ctx, runtime, &mut held, type_spec, variable,
                     )?);
                 }
                 let cursor = held_fresh_symbol(ctx, runtime, &mut held)?;
-                let initial_value = if let Some(type_spec) = type_spec {
+                let initial_value = if let Some(type_spec) = type_spec.filter(|_| !destructuring) {
                     typed_placeholder(ctx, runtime, &mut held, type_spec)?
                 } else {
                     nil
@@ -310,8 +294,10 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                     variable,
                     current,
                     initial_value,
+                    type_spec,
                     &mut bindings,
                     &mut body,
+                    &mut type_declarations,
                 )?;
                 let next = if let Some(by) = by {
                     held_form(ctx, runtime, &mut held, "FUNCALL", &[by, cursor])?

@@ -92,6 +92,7 @@ pub enum ConditionalKind {
 pub enum LoopClause {
     ParallelStart,
     ParallelEnd,
+    WithEnd,
     With {
         variable: Word,
         type_spec: Option<Word>,

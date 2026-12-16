@@ -5,6 +5,7 @@
 use super::accumulator::expand_accumulator;
 use super::clause::HeldLoopClause;
 use super::held::{held_form, held_fresh_symbol, held_get, held_list, held_symbol};
+use super::typed::{type_declaration, typed_placeholder};
 use super::{
     AccumulatorKind, ConditionalKind, ObjectError, Result, Runtime, ThreadContext, Word,
     string_length, string_ref, symbol_name,
@@ -66,8 +67,10 @@ fn destructure(
     pattern: Word,
     source: usize,
     nil_index: usize,
+    type_spec: Option<usize>,
     bindings: &mut Vec<usize>,
     body: &mut Vec<usize>,
+    declarations: &mut Vec<usize>,
 ) -> Result<()> {
     if pattern == Word::NIL {
         return Ok(());
@@ -82,6 +85,20 @@ fn destructure(
         held.push(ncl_object::car(ctx, pattern)?);
         let rest_pattern_index = held.len();
         held.push(ncl_object::cdr(ctx, pattern)?);
+        let (first_type, rest_type) = if let Some(spec) = type_spec {
+            let word = held_get(held, spec)?;
+            if word.is_cons() {
+                let first = held.len();
+                held.push(ncl_object::car(ctx, word)?);
+                let rest = held.len();
+                held.push(ncl_object::cdr(ctx, word)?);
+                (Some(first), Some(rest))
+            } else {
+                (type_spec, type_spec)
+            }
+        } else {
+            (None, None)
+        };
         let first_source = held_form(ctx, runtime, held, "CAR", &[source])?;
         let first_pattern = held_get(held, first_pattern_index)?;
         destructure(
@@ -91,8 +108,10 @@ fn destructure(
             first_pattern,
             first_source,
             nil_index,
+            first_type,
             bindings,
             body,
+            declarations,
         )?;
         let rest_pattern = held_get(held, rest_pattern_index)?;
         if rest_pattern != Word::NIL {
@@ -105,8 +124,10 @@ fn destructure(
                 rest_pattern,
                 rest_source,
                 nil_index,
+                rest_type,
                 bindings,
                 body,
+                declarations,
             )?;
         }
         return Ok(());
@@ -114,7 +135,13 @@ fn destructure(
     symbol_name(ctx, pattern)?;
     let pattern_index = held.len();
     held.push(pattern);
-    bindings.push(held_list(ctx, runtime, held, &[pattern_index, nil_index])?);
+    let initial = if let Some(spec) = type_spec {
+        declarations.push(type_declaration(ctx, runtime, held, spec, pattern_index)?);
+        typed_placeholder(ctx, runtime, held, spec)?
+    } else {
+        nil_index
+    };
+    bindings.push(held_list(ctx, runtime, held, &[pattern_index, initial])?);
     body.push(held_form(
         ctx,
         runtime,
@@ -138,11 +165,15 @@ pub(super) fn bind_for_variable(
     variable: usize,
     current: usize,
     nil_index: usize,
+    type_spec: Option<usize>,
     bindings: &mut Vec<usize>,
     body: &mut Vec<usize>,
+    declarations: &mut Vec<usize>,
 ) -> Result<()> {
     let variable_word = held_get(held, variable)?;
-    if variable_word.is_cons() {
+    if variable_word == Word::NIL {
+        Ok(())
+    } else if variable_word.is_cons() {
         destructure(
             ctx,
             runtime,
@@ -150,8 +181,10 @@ pub(super) fn bind_for_variable(
             variable_word,
             current,
             nil_index,
+            type_spec,
             bindings,
             body,
+            declarations,
         )
     } else {
         symbol_name(ctx, variable_word)?;
@@ -159,6 +192,63 @@ pub(super) fn bind_for_variable(
         body.push(held_form(ctx, runtime, held, "SETQ", &[variable, current])?);
         Ok(())
     }
+}
+
+pub(super) struct EqualsPatternState<'a> {
+    pub bindings: &'a mut Vec<usize>,
+    pub initial_settings: &'a mut Vec<usize>,
+    pub updates: &'a mut Vec<usize>,
+    pub update_forms: &'a mut Vec<usize>,
+    pub parallel_assignments: &'a mut Vec<usize>,
+    pub declarations: &'a mut Vec<usize>,
+}
+
+pub(super) fn expand_equals_pattern(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut Vec<Word>,
+    (variable, type_spec, init, next, nil, parallel): (
+        usize,
+        Option<usize>,
+        usize,
+        usize,
+        usize,
+        bool,
+    ),
+    state: EqualsPatternState<'_>,
+) -> Result<()> {
+    let value = held_fresh_symbol(ctx, runtime, held)?;
+    state
+        .bindings
+        .push(held_list(ctx, runtime, held, &[value, nil])?);
+    state
+        .initial_settings
+        .push(held_form(ctx, runtime, held, "SETQ", &[value, init])?);
+    let mut assignments = Vec::new();
+    bind_for_variable(
+        ctx,
+        runtime,
+        held,
+        variable,
+        value,
+        nil,
+        type_spec,
+        state.bindings,
+        &mut assignments,
+        state.declarations,
+    )?;
+    state.initial_settings.extend(assignments.iter().copied());
+    state.updates.extend([value, next]);
+    if parallel {
+        state.parallel_assignments.extend(assignments);
+    } else {
+        state
+            .update_forms
+            .push(held_form(ctx, runtime, held, "SETQ", state.updates)?);
+        state.updates.clear();
+        state.update_forms.extend(assignments);
+    }
+    Ok(())
 }
 
 /// Expand one of the clause kinds allowed inside a `when`/`unless`/`if`

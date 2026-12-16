@@ -26,6 +26,7 @@ fn hold_clause(
     Ok(match *clause {
         LoopClause::ParallelStart => HeldLoopClause::ParallelStart,
         LoopClause::ParallelEnd => HeldLoopClause::ParallelEnd,
+        LoopClause::WithEnd => HeldLoopClause::WithEnd,
         LoopClause::With {
             variable,
             type_spec,
@@ -119,7 +120,6 @@ fn hold_clause(
             init,
             then,
         } => {
-            symbol_name(ctx, variable)?;
             let variable_index = held.len();
             held.push(variable);
             let type_spec = type_spec.map(|type_spec| hold_type_spec(held, type_spec));

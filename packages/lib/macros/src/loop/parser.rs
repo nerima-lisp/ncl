@@ -174,9 +174,10 @@ pub fn parse_loop(ctx: &mut ThreadContext, runtime: &Runtime, input: &[Word]) ->
             symbol_name(ctx, named)?;
             name = Some(named);
         } else if keyword == "WITH" {
+            let mut needs_scope = false;
             loop {
                 let variable = required(input, &mut cursor)?;
-                symbol_name(ctx, variable)?;
+                needs_scope |= variable.is_cons() || variable == Word::NIL;
                 let type_spec = parse_optional_type_spec(ctx, input, &mut cursor)?;
                 let has_init = input
                     .get(cursor)
@@ -200,6 +201,13 @@ pub fn parse_loop(ctx: &mut ThreadContext, runtime: &Runtime, input: &[Word]) ->
                     break;
                 }
                 cursor += 1;
+            }
+            if needs_scope
+                || input
+                    .get(cursor)
+                    .is_some_and(|word| word_name(ctx, *word).is_ok_and(|name| name == "WITH"))
+            {
+                clauses.push(LoopClause::WithEnd);
             }
         } else if keyword == "FOR" || keyword == "AS" {
             let group_start = clauses.len();

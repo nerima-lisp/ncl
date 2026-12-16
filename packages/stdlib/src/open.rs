@@ -39,9 +39,9 @@ fn open(
     pass_arguments(args).and_then(|arguments| {
         with_rooted_slice(ctx, &arguments, |ctx, roots| {
             roots
-                .first_mut()
-                .ok_or(ObjectError::TypeError)
-                .and_then(|first| {
+                .iter_mut()
+                .take(1)
+                .try_for_each(|first| {
                     if matches!(classify_object(ctx, *first), ObjectRef::Instance(_)) {
                         ncl_lib_pathnames::namestring_builtin(
                             ctx,

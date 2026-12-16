@@ -1,9 +1,85 @@
+use super::conditional::bind_for_variable;
 use super::hash::wrap_hash_iteration;
-use super::held::{expand_body, form, held_form, held_get, held_list};
-use super::{
-    AccumulatorKind, HashIterationKind, LimitDirection, Result, Runtime, StepDirection,
-    ThreadContext, Word,
+use super::held::{
+    expand_body, form, held_form, held_fresh_symbol, held_get, held_list, held_symbol,
 };
+use super::typed::{type_declaration, typed_placeholder};
+use super::{
+    AccumulatorKind, HashIterationKind, LimitDirection, PackageIterationKind, Result, Runtime,
+    StepDirection, ThreadContext, Word,
+};
+
+pub(super) struct PackageState<'a> {
+    pub bindings: &'a mut Vec<usize>,
+    pub tests: &'a mut Vec<usize>,
+    pub initial_settings: &'a mut Vec<usize>,
+    pub updates: &'a mut Vec<usize>,
+    pub declarations: &'a mut Vec<usize>,
+}
+
+pub(super) fn expand_package(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut Vec<Word>,
+    (variable, type_spec, kind, package, nil): (
+        usize,
+        Option<usize>,
+        PackageIterationKind,
+        Option<usize>,
+        usize,
+    ),
+    state: PackageState<'_>,
+) -> Result<()> {
+    let package = if let Some(package) = package {
+        package
+    } else {
+        held_symbol(ctx, runtime, held, "COMMON-LISP::*PACKAGE*")?
+    };
+    let mode = held_symbol(
+        ctx,
+        runtime,
+        held,
+        match kind {
+            PackageIterationKind::Symbols => "KEYWORD::SYMBOLS",
+            PackageIterationKind::PresentSymbols => "KEYWORD::PRESENT",
+            PackageIterationKind::ExternalSymbols => "KEYWORD::EXTERNAL",
+        },
+    )?;
+    let sequence = held_form(
+        ctx,
+        runtime,
+        held,
+        "NCL-EXT::%PACKAGE-ITERATION-SYMBOLS",
+        &[mode, package],
+    )?;
+    let cursor = held_fresh_symbol(ctx, runtime, held)?;
+    let initial_value = if let Some(type_spec) = type_spec {
+        typed_placeholder(ctx, runtime, held, type_spec)?
+    } else {
+        nil
+    };
+    state
+        .bindings
+        .push(held_list(ctx, runtime, held, &[cursor, sequence])?);
+    state
+        .tests
+        .push(held_form(ctx, runtime, held, "ENDP", &[cursor])?);
+    let current = held_form(ctx, runtime, held, "CAR", &[cursor])?;
+    state
+        .bindings
+        .push(held_list(ctx, runtime, held, &[variable, initial_value])?);
+    state
+        .initial_settings
+        .push(held_form(ctx, runtime, held, "SETQ", &[variable, current])?);
+    let next = held_form(ctx, runtime, held, "CDR", &[cursor])?;
+    state.updates.extend([cursor, next, variable, current]);
+    if let Some(type_spec) = type_spec {
+        state
+            .declarations
+            .push(type_declaration(ctx, runtime, held, type_spec, variable)?);
+    }
+    Ok(())
+}
 
 type ArithmeticSpec = (
     usize,
@@ -11,6 +87,49 @@ type ArithmeticSpec = (
     Option<StepDirection>,
     Option<(LimitDirection, usize)>,
 );
+
+pub(super) fn expand_with_pattern(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut Vec<Word>,
+    (variable, type_spec, init, nil, has_init): (usize, Option<usize>, usize, usize, bool),
+    (bindings, settings, declarations): (&mut Vec<usize>, &mut Vec<usize>, &mut Vec<usize>),
+) -> Result<()> {
+    let variable_word = held_get(held, variable)?;
+    if !variable_word.is_cons() && variable_word != Word::NIL {
+        let initial = if has_init {
+            init
+        } else if let Some(spec) = type_spec {
+            typed_placeholder(ctx, runtime, held, spec)?
+        } else {
+            init
+        };
+        bindings.push(held_list(ctx, runtime, held, &[variable, initial])?);
+        if let Some(spec) = type_spec {
+            declarations.push(type_declaration(ctx, runtime, held, spec, variable)?);
+        }
+        return Ok(());
+    }
+    let value = held_fresh_symbol(ctx, runtime, held)?;
+    bindings.push(held_list(ctx, runtime, held, &[value, init])?);
+    let mut assignments = Vec::new();
+    bind_for_variable(
+        ctx,
+        runtime,
+        held,
+        variable,
+        value,
+        nil,
+        type_spec,
+        bindings,
+        &mut assignments,
+        declarations,
+    )?;
+    if has_init {
+        settings.extend(assignments);
+    }
+    Ok(())
+}
 
 pub(super) fn arithmetic_step(
     ctx: &mut ThreadContext,

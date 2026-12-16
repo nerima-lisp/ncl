@@ -7,6 +7,7 @@ use super::{
 pub(super) enum HeldLoopClause {
     ParallelStart,
     ParallelEnd,
+    WithEnd,
     With {
         variable: usize,
         type_spec: Option<usize>,

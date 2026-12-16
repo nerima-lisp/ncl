@@ -16,7 +16,6 @@ pub(super) fn parse_for(
     variable: Word,
     type_spec: Option<Word>,
 ) -> Result<LoopClause> {
-    symbol_name(ctx, variable)?;
     let mut init = Word::NIL;
     let mut has_init = false;
     let mut equals_then = false;
@@ -114,6 +113,7 @@ pub(super) fn parse_for(
             then,
         })
     } else {
+        symbol_name(ctx, variable)?;
         // ANSI CL: when no from-type preposition (`=`/`from`/`upfrom`/`downfrom`)
         // is present, the index starts at 0.
         if !has_init {
@@ -139,9 +139,6 @@ pub(super) fn parse_sequence_for(
     type_spec: Option<Word>,
     on: bool,
 ) -> Result<LoopClause> {
-    if type_spec.is_some() {
-        symbol_name(ctx, variable)?;
-    }
     let sequence = required(input, cursor)?;
     let by = if input
         .get(*cursor)

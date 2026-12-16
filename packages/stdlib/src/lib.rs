@@ -1,5 +1,7 @@
 //! Standard-library registration ordering.
 
+mod open;
+
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, LambdaList, MultipleValues, ObjectError, Parameter, ParameterType,
@@ -67,6 +69,7 @@ pub fn register_all(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Ob
     ncl_lib_macros::register(runtime)?;
     ncl_lib_streams::register_with_context(runtime, ctx)?;
     ncl_lib_pathnames::register(ctx, runtime)?;
+    open::register(ctx, runtime)?;
     ncl_lib_packages::register_with_gc_sb_ext_symbols(ctx, runtime)?;
     ncl_lib_format::register(runtime)?;
     ncl_threads::register(runtime)?;

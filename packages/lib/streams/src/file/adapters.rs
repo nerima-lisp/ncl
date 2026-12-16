@@ -20,6 +20,10 @@ struct OpenFileSpec<'a> {
     exists: bool,
 }
 
+/// Open a file using a string namestring and the supplied stream options.
+///
+/// # Errors
+/// Returns an error when the arguments or file operation are invalid.
 pub fn open_adapter(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

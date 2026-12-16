@@ -19,10 +19,10 @@ use filesystem::{
 };
 use pathname::{
     compile_file_pathname_builtin, make_pathname_builtin, merge_pathnames_builtin,
-    namestring_builtin, pathname_builtin, pathname_name_builtin, pathname_type_builtin,
-    pathname_version_builtin, pathnamep_builtin, with_trailing_separator,
+    pathname_builtin, pathname_name_builtin, pathname_type_builtin, pathname_version_builtin,
+    pathnamep_builtin, with_trailing_separator,
 };
-pub use pathname::{from_host_path, resolve_pathname};
+pub use pathname::{from_host_path, namestring_builtin, resolve_pathname};
 
 const ONE_PATH: &[Parameter] = &[Parameter {
     name: BuiltinName::new("PATHSPEC"),

@@ -12,6 +12,7 @@ mod adapters;
 mod core;
 mod io;
 
+pub use adapters::open_adapter;
 pub(crate) use adapters::*;
 pub(crate) use core::*;
 pub(crate) use io::*;

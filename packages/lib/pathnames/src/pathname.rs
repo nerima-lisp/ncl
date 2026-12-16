@@ -395,6 +395,10 @@ pub fn pathname_version_builtin(
     pathname_version_from_designator(ctx, runtime, args.required(0)?)
 }
 
+/// Convert a pathname designator to its namestring.
+///
+/// # Errors
+/// Returns an error when the designator is invalid or allocation fails.
 pub fn namestring_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

@@ -47,6 +47,7 @@ fn registration_marks_owned_macros_and_installs_function_cells() {
 }
 
 mod compiler_macro_capacity_tests;
+mod constantly_failure_tests;
 mod gc_stress_tests;
 mod iteration_tests;
 mod loop_tests;

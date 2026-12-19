@@ -109,7 +109,7 @@ impl Runtime {
         )?);
         #[cfg(test)]
         let entry_codes = evaluator.clone();
-        let mut runtime = Self {
+        let runtime = Self {
             options: RuntimeOptions {
                 opt_diagnostics: false,
                 ..options
@@ -121,17 +121,16 @@ impl Runtime {
             entry_codes,
             object,
         };
-        let function = runtime.eval(include_str!("../../lib/macros/lisp/functions.lisp"))?;
-        runtime.object.define_function(
-            &mut runtime.context,
-            "COMMON-LISP",
-            "CONSTANTLY",
-            function,
-        )?;
-        runtime.context.set_values(&[]);
-        let _ = runtime.context.set_multiple_value_area(&[]);
-        runtime.options = options;
-        Ok(runtime)
+        runtime.install_standard_functions(options)
+    }
+    fn install_standard_functions(mut self, options: RuntimeOptions) -> Result<Self, RuntimeError> {
+        let function = self.eval(include_str!("../../lib/macros/lisp/functions.lisp"))?;
+        self.object
+            .define_function(&mut self.context, "COMMON-LISP", "CONSTANTLY", function)?;
+        self.context.set_values(&[]);
+        let _ = self.context.set_multiple_value_area(&[]);
+        self.options = options;
+        Ok(self)
     }
     /// Enables or disables collection before each allocation.
     pub const fn set_gc_stress(&mut self, on: bool) {

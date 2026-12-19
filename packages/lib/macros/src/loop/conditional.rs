@@ -215,7 +215,7 @@ pub(super) fn expand_equals_pattern(
         usize,
         bool,
     ),
-    state: EqualsPatternState<'_>,
+    state: &mut EqualsPatternState<'_>,
 ) -> Result<()> {
     let value = held_fresh_symbol(ctx, runtime, held)?;
     state

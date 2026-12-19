@@ -50,6 +50,7 @@ mod compiler_macro_capacity_tests;
 mod constantly_failure_tests;
 mod gc_stress_tests;
 mod iteration_tests;
+mod loop_failure_tests;
 mod loop_tests;
 mod standard_io_syntax_tests;
 mod string_stream_tests;

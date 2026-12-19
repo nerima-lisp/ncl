@@ -85,3 +85,16 @@ fn loop_destructuring_bindings() {
         assert_eq!(runtime.format_result(value), expected, "{form}");
     }
 }
+
+#[test]
+fn loop_rejects_malformed_destructuring_clauses() {
+    for form in [
+        "(loop for (x . 17) = nil collect x)",
+        "(loop for (x (y . 17)) = nil collect x)",
+        "(loop for (x y) =)",
+        "(loop for (x y) = nil then)",
+    ] {
+        let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+        assert!(runtime.eval(form).is_err(), "{form}");
+    }
+}

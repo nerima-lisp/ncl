@@ -1,0 +1,109 @@
+use super::r#loop::*;
+use super::*;
+
+#[derive(Clone, Copy)]
+enum ExpansionCase {
+    Destructuring,
+    ParallelDestructuring,
+    TypedDestructuring,
+    Package,
+    TypedPackage,
+}
+
+fn sweep_expansion_failure(case: ExpansionCase) -> Result<(), ObjectError> {
+    for count in 0..512 {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        let for_word = symbol(&mut ctx, &runtime, "FOR")?;
+        let first = symbol(&mut ctx, &runtime, "X")?;
+        let second = symbol(&mut ctx, &runtime, "Y")?;
+        let pattern = list(&mut ctx, &runtime, &[first, second])?;
+        let equals = symbol(&mut ctx, &runtime, "=")?;
+        let then = symbol(&mut ctx, &runtime, "THEN")?;
+        let and = symbol(&mut ctx, &runtime, "AND")?;
+        let being = symbol(&mut ctx, &runtime, "BEING")?;
+        let each = symbol(&mut ctx, &runtime, "EACH")?;
+        let symbol_word = symbol(&mut ctx, &runtime, "SYMBOL")?;
+        let in_word = symbol(&mut ctx, &runtime, "IN")?;
+        let package = symbol(&mut ctx, &runtime, "COMMON-LISP")?;
+        let of_type = symbol(&mut ctx, &runtime, "OF-TYPE")?;
+        let input = match case {
+            ExpansionCase::Package => {
+                vec![for_word, first, being, each, symbol_word, in_word, package]
+            }
+            ExpansionCase::TypedPackage => vec![
+                for_word,
+                first,
+                of_type,
+                symbol_word,
+                being,
+                each,
+                symbol_word,
+                in_word,
+                package,
+            ],
+            ExpansionCase::ParallelDestructuring => vec![
+                for_word,
+                pattern,
+                equals,
+                Word::NIL,
+                then,
+                Word::NIL,
+                and,
+                first,
+                equals,
+                Word::NIL,
+            ],
+            ExpansionCase::TypedDestructuring => vec![
+                for_word,
+                pattern,
+                of_type,
+                symbol_word,
+                equals,
+                Word::NIL,
+                then,
+                Word::NIL,
+            ],
+            ExpansionCase::Destructuring => {
+                vec![for_word, pattern, equals, Word::NIL, then, Word::NIL]
+            }
+        };
+        let success = ncl_object::with_rooted_slice(&mut ctx, &input, |ctx, roots| {
+            let ast = parse_loop(ctx, &runtime, roots)?;
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(count)?;
+            let result = expand_loop_ast(ctx, &runtime, &ast);
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(usize::MAX)?;
+            match result {
+                Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
+                    Ok(false)
+                }
+                Ok(expansion) => {
+                    assert!(expansion.is_cons());
+                    Ok(true)
+                }
+                Err(error) => Err(error),
+            }
+        })?;
+        if success {
+            assert!(count > 0);
+            return Ok(());
+        }
+    }
+    Err(ObjectError::Layout)
+}
+
+#[test]
+fn destructuring_expansion_propagates_allocation_failures() -> Result<(), ObjectError> {
+    sweep_expansion_failure(ExpansionCase::Destructuring)?;
+    sweep_expansion_failure(ExpansionCase::ParallelDestructuring)?;
+    sweep_expansion_failure(ExpansionCase::TypedDestructuring)
+}
+
+#[test]
+fn package_expansion_propagates_allocation_failures() -> Result<(), ObjectError> {
+    sweep_expansion_failure(ExpansionCase::Package)?;
+    sweep_expansion_failure(ExpansionCase::TypedPackage)
+}

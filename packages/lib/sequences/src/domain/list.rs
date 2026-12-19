@@ -471,7 +471,7 @@ fn sequence_nreverse(
 ) -> Result<Word, ObjectError> {
     match value {
         Sequence::List(list) => {
-            proper_list(ctx, list_word(list)).map_err(|_| ObjectError::TypeError)?;
+            proper_list(ctx, list_word(list)).map_err(list_revappend::list_error)?;
             let mut previous = Word::NIL;
             let mut cursor = list_word(list);
             while cursor.is_cons() {

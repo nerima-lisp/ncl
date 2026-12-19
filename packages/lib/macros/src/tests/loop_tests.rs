@@ -146,6 +146,7 @@ fn expands_clhs_typed_with_and_for_variables() -> Result<(), ObjectError> {
                 has_init: true,
                 init,
             },
+            LoopClause::WithEnd,
             LoopClause::For(ForClause {
                 variable: parsed_for,
                 type_spec: Some(for_type),
@@ -160,11 +161,13 @@ fn expands_clhs_typed_with_and_for_variables() -> Result<(), ObjectError> {
     ));
 
     let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
-    let let_form = elements(&mut ctx, expansion)?;
+    let block = elements(&mut ctx, expansion)?;
+    let with_scope = elements(&mut ctx, block[2])?;
+    let for_scope = elements(&mut ctx, with_scope[3])?;
     let declare = symbol(&mut ctx, &runtime, "DECLARE")?;
     let type_operator = symbol(&mut ctx, &runtime, "TYPE")?;
-    for (index, variable) in [(2, with_variable), (3, for_variable)] {
-        let declaration = elements(&mut ctx, let_form[index])?;
+    for (scope, variable) in [(&with_scope, with_variable), (&for_scope, for_variable)] {
+        let declaration = elements(&mut ctx, scope[2])?;
         assert_eq!(declaration[0], declare);
         assert_eq!(
             elements(&mut ctx, declaration[1])?,

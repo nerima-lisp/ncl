@@ -98,3 +98,42 @@ fn loop_rejects_malformed_destructuring_clauses() {
         assert!(runtime.eval(form).is_err(), "{form}");
     }
 }
+
+#[test]
+fn with_initializers_follow_preceding_for_clauses() {
+    let cases = [
+        (
+            "(let ((x 100)) (loop for x = 1 with (a b) = (list x 2) repeat 1 collect (list x a b)))",
+            "((1 1 2))",
+        ),
+        (
+            "(let ((x 100)) (loop for x = 1 with y = x repeat 1 collect (list x y)))",
+            "((1 1))",
+        ),
+        (
+            "(loop for x = 1 with (a b) = (list x 2) repeat 1 collect (list a b))",
+            "((1 2))",
+        ),
+        (
+            "(let ((a 100)) (loop for (a b) = '(1 2) with (c d) = (list a b) repeat 1 collect (list a b c d)))",
+            "((1 2 1 2))",
+        ),
+        (
+            "(let ((a 100)) (loop for (a b) = '(1 2) with c = a repeat 1 collect (list a b c)))",
+            "((1 2 1))",
+        ),
+        (
+            "(let ((a 9)) (loop for x = 1 with (a b) = (list x 2) and c = a repeat 1 collect (list a b c)))",
+            "((1 2 9))",
+        ),
+        ("(loop with x = 3 for y from x repeat 1 collect y)", "(3)"),
+        ("(loop for x from 3 with y = x repeat 1 collect y)", "(3)"),
+    ];
+    for (form, expected) in cases {
+        let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+        let value = runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+        assert_eq!(runtime.format_result(value), expected, "{form}");
+    }
+}

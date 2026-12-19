@@ -52,10 +52,9 @@ pub(super) fn find_it_word(ctx: &ThreadContext, word: Word) -> Result<Option<Wor
     })
 }
 
-/// Destructure `pattern` (a `d-var-spec`: a symbol, `nil`, or a proper list
-/// of `d-var-spec`s) against the already-bound value held at `source`,
-/// pushing one `(leaf nil)` binding per leaf symbol into `bindings` and one
-/// `(setq leaf accessor)` form per leaf into `body`, in left-to-right order.
+/// Destructure a `d-var-spec` tree against the already-bound value at `source`.
+/// Each leaf binding uses nil or a type placeholder as its initial value, and
+/// its assignment is appended to `body` in left-to-right order.
 #[expect(
     clippy::too_many_arguments,
     reason = "destructuring lowers one pattern while threading its binding and body output state"

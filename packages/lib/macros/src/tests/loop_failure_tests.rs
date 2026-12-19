@@ -6,6 +6,8 @@ enum ExpansionCase {
     Destructuring,
     ParallelDestructuring,
     TypedDestructuring,
+    WithDestructuring,
+    TypedWithDestructuring,
     Package,
     TypedPackage,
 }
@@ -16,6 +18,7 @@ fn sweep_expansion_failure(case: ExpansionCase) -> Result<(), ObjectError> {
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)?;
         let for_word = symbol(&mut ctx, &runtime, "FOR")?;
+        let with_word = symbol(&mut ctx, &runtime, "WITH")?;
         let first = symbol(&mut ctx, &runtime, "X")?;
         let second = symbol(&mut ctx, &runtime, "Y")?;
         let pattern = list(&mut ctx, &runtime, &[first, second])?;
@@ -29,6 +32,10 @@ fn sweep_expansion_failure(case: ExpansionCase) -> Result<(), ObjectError> {
         let package = symbol(&mut ctx, &runtime, "COMMON-LISP")?;
         let of_type = symbol(&mut ctx, &runtime, "OF-TYPE")?;
         let input = match case {
+            ExpansionCase::WithDestructuring => vec![with_word, pattern, equals, Word::NIL],
+            ExpansionCase::TypedWithDestructuring => {
+                vec![with_word, pattern, of_type, symbol_word, equals, Word::NIL]
+            }
             ExpansionCase::Package => {
                 vec![for_word, first, being, each, symbol_word, in_word, package]
             }
@@ -106,4 +113,10 @@ fn destructuring_expansion_propagates_allocation_failures() -> Result<(), Object
 fn package_expansion_propagates_allocation_failures() -> Result<(), ObjectError> {
     sweep_expansion_failure(ExpansionCase::Package)?;
     sweep_expansion_failure(ExpansionCase::TypedPackage)
+}
+
+#[test]
+fn with_destructuring_expansion_propagates_allocation_failures() -> Result<(), ObjectError> {
+    sweep_expansion_failure(ExpansionCase::WithDestructuring)?;
+    sweep_expansion_failure(ExpansionCase::TypedWithDestructuring)
 }

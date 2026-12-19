@@ -174,6 +174,9 @@ pub fn parse_loop(ctx: &mut ThreadContext, runtime: &Runtime, input: &[Word]) ->
             symbol_name(ctx, named)?;
             name = Some(named);
         } else if keyword == "WITH" {
+            if !clauses.is_empty() && !matches!(clauses.last(), Some(LoopClause::WithEnd)) {
+                clauses.push(LoopClause::WithEnd);
+            }
             let mut needs_scope = false;
             loop {
                 let variable = required(input, &mut cursor)?;
@@ -203,9 +206,10 @@ pub fn parse_loop(ctx: &mut ThreadContext, runtime: &Runtime, input: &[Word]) ->
                 cursor += 1;
             }
             if needs_scope
-                || input
-                    .get(cursor)
-                    .is_some_and(|word| word_name(ctx, *word).is_ok_and(|name| name == "WITH"))
+                || input.get(cursor).is_some_and(|word| {
+                    word_name(ctx, *word)
+                        .is_ok_and(|name| matches!(name.as_str(), "WITH" | "FOR" | "AS"))
+                })
             {
                 clauses.push(LoopClause::WithEnd);
             }

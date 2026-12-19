@@ -27,6 +27,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "NCONC",
         "NTHCDR",
         "NREVERSE",
+        "NRECONC",
         "REMOVE",
         "REST",
         "REVAPPEND",
@@ -356,6 +357,62 @@ fn revappend_preserves_heap_elements_and_tail_during_gc() {
     assert!(ncl_object::pop_root(&mut ctx, list_root));
     assert!(ncl_object::pop_root(&mut ctx, tail_root));
     assert!(ncl_object::pop_root(&mut ctx, element_root));
+}
+
+#[test]
+fn nreconc_reuses_reversed_conses_and_attaches_the_tail() {
+    let (runtime, mut ctx, functions) = setup();
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "NRECONC",
+            &[Word::NIL, Word::fixnum(99)]
+        ),
+        Word::fixnum(99)
+    );
+    for length in 1..=4 {
+        let values: Vec<_> = (0..length).map(Word::fixnum).collect();
+        let mut list = call(&runtime, &mut ctx, &functions, "LIST", &values);
+        let root = ncl_object::push_root(&mut ctx, &mut list);
+        let mut nodes = Vec::new();
+        let mut cursor = list;
+        while cursor.is_cons() {
+            nodes.push(cursor);
+            cursor = ncl_object::cdr(&ctx, cursor).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+        }
+        let mut result = call(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "NRECONC",
+            &[list, Word::fixnum(42)],
+        );
+        for &node in nodes.iter().rev() {
+            assert_eq!(result, node);
+            result = ncl_object::cdr(&ctx, result).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+        }
+        assert_eq!(result, Word::fixnum(42));
+        assert!(ncl_object::pop_root(&mut ctx, root));
+    }
+    let dotted = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(1), Word::fixnum(2)],
+    );
+    assert!(matches!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "NRECONC",
+            &[dotted, Word::NIL]
+        ),
+        Err(ObjectError::TypeError)
+    ));
 }
 
 fn assert_list(ctx: &ThreadContext, list: Word, expected: &[Word]) {

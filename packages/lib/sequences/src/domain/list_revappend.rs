@@ -13,3 +13,13 @@ pub fn revappend(
     let tail = scope.get(tail).as_word();
     super::nconc(scope.context_mut(), runtime, &[reversed, tail])
 }
+
+pub fn nreconc(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    list: List,
+    tail: Word,
+) -> Result<Word, LispError> {
+    let reversed = super::nreverse(ctx, runtime, Sequence::List(list))?;
+    super::nconc(ctx, runtime, &[reversed, tail])
+}

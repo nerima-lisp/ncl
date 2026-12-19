@@ -9,7 +9,7 @@ mod last_butlast;
 pub use last_butlast::{butlast, last};
 #[path = "list_revappend.rs"]
 mod list_revappend;
-pub use list_revappend::revappend;
+pub use list_revappend::{nreconc, revappend};
 
 fn make_cons_rooted(
     ctx: &mut ThreadContext,

@@ -101,6 +101,33 @@ fn not_equal_predicate(
     compare_fixnums(args, values, |left, right| left != right)
 }
 
+fn false_predicate(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    compare_fixnums(args, values, |_, _| false)
+}
+
+fn first_is_two_predicate(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    compare_fixnums(args, values, |left, _| left == 2)
+}
+
+fn first_is_three_predicate(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    compare_fixnums(args, values, |left, _| left == 3)
+}
+
 fn register_predicate(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
@@ -688,6 +715,242 @@ fn tree_equal_handles_deep_finite_trees() -> TestResult {
     );
     assert!(ncl_object::pop_root(&mut ctx, right_root));
     assert!(ncl_object::pop_root(&mut ctx, left_root));
+    Ok(())
+}
+
+#[test]
+fn destructive_set_operations_reuse_cons_cells() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    for (name, expected) in [
+        ("NINTERSECTION", vec![2]),
+        ("NSET-DIFFERENCE", vec![1, 3]),
+        ("NUNION", vec![1, 2, 3, 4]),
+        ("NSET-EXCLUSIVE-OR", vec![1, 3, 4]),
+    ] {
+        let mut roots = Vec::new();
+        let mut left = list(
+            &mut ctx,
+            &runtime,
+            &[Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)],
+        )?;
+        roots.push(ncl_object::push_root(&mut ctx, &mut left));
+        let mut left_second = ncl_object::cdr(&ctx, left)?;
+        roots.push(ncl_object::push_root(&mut ctx, &mut left_second));
+        let mut left_third = ncl_object::cdr(&ctx, left_second)?;
+        roots.push(ncl_object::push_root(&mut ctx, &mut left_third));
+        let mut right = list(&mut ctx, &runtime, &[Word::fixnum(2), Word::fixnum(4)])?;
+        roots.push(ncl_object::push_root(&mut ctx, &mut right));
+        let mut right_second = ncl_object::cdr(&ctx, right)?;
+        roots.push(ncl_object::push_root(&mut ctx, &mut right_second));
+        let result = call(&runtime, &mut ctx, name, &[left, right])?;
+        assert_number_set(&ctx, result, &expected)?;
+        let mut cursor = result;
+        while cursor != Word::NIL {
+            assert!([left, left_second, left_third, right, right_second].contains(&cursor));
+            cursor = ncl_object::cdr(&ctx, cursor)?;
+        }
+        if name == "NINTERSECTION" || name == "NSET-DIFFERENCE" {
+            assert_list(&ctx, right, &[Word::fixnum(2), Word::fixnum(4)])?;
+        }
+        while let Some(root) = roots.pop() {
+            assert!(ncl_object::pop_root(&mut ctx, root));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn destructive_set_options_preserve_argument_order_and_errors() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let mut roots = Vec::new();
+    let mut less = register_predicate(&runtime, &mut ctx, LESS_IDENTIFIER, less_predicate)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut less));
+    let mut test = keyword(&mut ctx, &runtime, "TEST")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut test));
+    let mut test_not = keyword(&mut ctx, &runtime, "TEST-NOT")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut test_not));
+    let mut key = keyword(&mut ctx, &runtime, "KEY")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut key));
+    let mut car = car_function(&mut ctx, &runtime)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut car));
+    let mut unknown = keyword(&mut ctx, &runtime, "UNKNOWN")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut unknown));
+    let mut allow = keyword(&mut ctx, &runtime, "ALLOW-OTHER-KEYS")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut allow));
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "NUNION",
+            &[Word::NIL, Word::NIL, unknown, Word::TRUE]
+        )
+        .is_err()
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "NUNION",
+            &[Word::NIL, Word::NIL, unknown, Word::TRUE, allow, Word::TRUE]
+        )?,
+        Word::NIL
+    );
+    assert!(call(&runtime, &mut ctx, "NUNION", &[Word::NIL, Word::NIL, key]).is_err());
+    let mut first = list(
+        &mut ctx,
+        &runtime,
+        &[Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)],
+    )?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut first));
+    let mut second = list(&mut ctx, &runtime, &[Word::fixnum(2)])?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut second));
+    let result = call(
+        &runtime,
+        &mut ctx,
+        "NSET-DIFFERENCE",
+        &[first, second, test, less],
+    )?;
+    assert_number_set(&ctx, result, &[2, 3])?;
+    let mut other = list(
+        &mut ctx,
+        &runtime,
+        &[Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)],
+    )?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut other));
+    let result = call(
+        &runtime,
+        &mut ctx,
+        "NINTERSECTION",
+        &[other, second, test_not, less],
+    )?;
+    assert_number_set(&ctx, result, &[2, 3])?;
+    let mut record_a = record(&mut ctx, &runtime, 1, 10)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut record_a));
+    let mut record_b = record(&mut ctx, &runtime, 2, 20)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut record_b));
+    let mut record_c = record(&mut ctx, &runtime, 2, 30)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut record_c));
+    let mut records = list(&mut ctx, &runtime, &[record_a, record_b])?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut records));
+    let mut candidates = list(&mut ctx, &runtime, &[record_c])?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut candidates));
+    let result = call(
+        &runtime,
+        &mut ctx,
+        "NINTERSECTION",
+        &[records, candidates, key, car],
+    )?;
+    assert_list(&ctx, result, &[record_b])?;
+    let mut invalid = list(&mut ctx, &runtime, &[record_c])?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut invalid));
+    let mut unchanged = list(&mut ctx, &runtime, &[Word::fixnum(1), Word::fixnum(2)])?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut unchanged));
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "NINTERSECTION",
+            &[unchanged, invalid, test, less]
+        )
+        .is_err()
+    );
+    assert_list(&ctx, unchanged, &[Word::fixnum(1), Word::fixnum(2)])?;
+    while let Some(root) = roots.pop() {
+        assert!(ncl_object::pop_root(&mut ctx, root));
+    }
+    Ok(())
+}
+
+#[test]
+fn destructive_set_operations_handle_shared_input_cells() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let mut roots = Vec::new();
+    let mut test = keyword(&mut ctx, &runtime, "TEST")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut test));
+    let mut first_is_two = register_predicate(
+        &runtime,
+        &mut ctx,
+        BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("FIRST-IS-TWO")),
+        first_is_two_predicate,
+    )?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut first_is_two));
+    let mut never = register_predicate(
+        &runtime,
+        &mut ctx,
+        BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("ALWAYS-FALSE")),
+        false_predicate,
+    )?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut never));
+    let mut first = list(
+        &mut ctx,
+        &runtime,
+        &[Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)],
+    )?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut first));
+    let mut second = ncl_object::cdr(&ctx, first)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut second));
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let result = call(
+        &runtime,
+        &mut ctx,
+        "NINTERSECTION",
+        &[first, second, test, first_is_two],
+    )?;
+    assert_number_set(&ctx, result, &[2])?;
+    assert_list(&ctx, second, &[Word::fixnum(2), Word::fixnum(3)])?;
+    ctx.set_gc_stress(false);
+    ctx.set_strict_forwarding(false);
+    let mut first_is_three = register_predicate(
+        &runtime,
+        &mut ctx,
+        BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("FIRST-IS-THREE")),
+        first_is_three_predicate,
+    )?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut first_is_three));
+    let mut other = list(
+        &mut ctx,
+        &runtime,
+        &[Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)],
+    )?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut other));
+    let mut other_tail = ncl_object::cdr(&ctx, other)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut other_tail));
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let result = call(
+        &runtime,
+        &mut ctx,
+        "NSET-DIFFERENCE",
+        &[other, other_tail, test, first_is_three],
+    )?;
+    assert_number_set(&ctx, result, &[1, 2])?;
+    assert_list(&ctx, other_tail, &[Word::fixnum(2), Word::fixnum(3)])?;
+    ctx.set_gc_stress(false);
+    ctx.set_strict_forwarding(false);
+    for name in ["NUNION", "NSET-EXCLUSIVE-OR"] {
+        let mut shared = list(&mut ctx, &runtime, &[Word::fixnum(1), Word::fixnum(2)])?;
+        let root = ncl_object::push_root(&mut ctx, &mut shared);
+        ctx.set_gc_stress(true);
+        ctx.set_strict_forwarding(true);
+        let result = call(&runtime, &mut ctx, name, &[shared, shared, test, never])?;
+        assert_number_set(&ctx, result, &[1, 1, 2, 2])?;
+        ctx.set_gc_stress(false);
+        ctx.set_strict_forwarding(false);
+        assert!(ncl_object::pop_root(&mut ctx, root));
+    }
+    while let Some(root) = roots.pop() {
+        assert!(ncl_object::pop_root(&mut ctx, root));
+    }
     Ok(())
 }
 

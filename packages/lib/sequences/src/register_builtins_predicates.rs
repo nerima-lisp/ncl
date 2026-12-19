@@ -10,16 +10,30 @@ fn bad_keywords(ctx: &mut ThreadContext) -> ObjectError {
     ObjectError::TypeError
 }
 
-fn parse_key(
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OptionsMode {
+    Key,
+    Test,
+}
+
+#[derive(Default)]
+struct Options {
+    key: Option<Word>,
+    test: Option<Word>,
+    test_not: Option<Word>,
+}
+
+fn parse_options(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     pairs: &[Word],
-) -> Result<Word, ObjectError> {
+    mode: OptionsMode,
+) -> Result<Options, ObjectError> {
     if !pairs.len().is_multiple_of(2) {
         return Err(bad_keywords(ctx));
     }
     let keyword_package = runtime.find_package(ctx, "KEYWORD");
-    let mut key = None;
+    let mut options = Options::default();
     let mut allow_other = None;
     let mut unknown = false;
     for [name, value] in pairs.as_chunks::<2>().0 {
@@ -31,18 +45,29 @@ fn parse_key(
         let name = (0..ncl_object::string_length(ctx, name)?)
             .map(|i| ncl_object::string_ref(ctx, name, i))
             .collect::<Result<String, _>>()?;
-        if keyword_package == Some(symbol_package) && name == "KEY" {
-            key.get_or_insert(*value);
+        if keyword_package == Some(symbol_package) && name == "KEY" && mode == OptionsMode::Key {
+            options.key.get_or_insert(*value);
+        } else if keyword_package == Some(symbol_package)
+            && name == "TEST"
+            && mode == OptionsMode::Test
+        {
+            options.test.get_or_insert(*value);
+        } else if keyword_package == Some(symbol_package)
+            && name == "TEST-NOT"
+            && mode == OptionsMode::Test
+        {
+            options.test_not.get_or_insert(*value);
         } else if keyword_package == Some(symbol_package) && name == "ALLOW-OTHER-KEYS" {
             allow_other.get_or_insert(*value != Word::NIL);
         } else {
             unknown = true;
         }
     }
-    if unknown && allow_other != Some(true) {
+    if unknown && allow_other != Some(true) || options.test.is_some() && options.test_not.is_some()
+    {
         return Err(bad_keywords(ctx));
     }
-    Ok(key.unwrap_or(Word::NIL))
+    Ok(options)
 }
 
 #[derive(Clone, Copy)]
@@ -75,7 +100,9 @@ fn search(
     let [predicate, list, pairs @ ..] = words.as_slice() else {
         return Err(ObjectError::TypeError);
     };
-    let key_fn = parse_key(scope.context_mut(), runtime, pairs)?;
+    let key_fn = parse_options(scope.context_mut(), runtime, pairs, OptionsMode::Key)?
+        .key
+        .unwrap_or(Word::NIL);
     let predicate = scope.root::<Word>(Local::from_word(*predicate));
     let cursor = scope.root::<Word>(Local::from_word(*list));
     let key_fn = scope.root::<Word>(Local::from_word(key_fn));
@@ -118,6 +145,81 @@ fn search(
     Ok(Word::NIL)
 }
 
+fn tree_equal(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let locals = args
+        .as_slice()
+        .iter()
+        .copied()
+        .map(Local::from_word)
+        .collect::<Vec<_>>();
+    let roots = scope.root_many::<Word>(&locals);
+    let words = roots
+        .iter()
+        .map(|handle| scope.get(*handle).as_word())
+        .collect::<Vec<_>>();
+    let [left, right, pairs @ ..] = words.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    let options = parse_options(scope.context_mut(), runtime, pairs, OptionsMode::Test)?;
+    let left = scope.root::<Word>(Local::from_word(*left));
+    let right = scope.root::<Word>(Local::from_word(*right));
+    let test = options
+        .test
+        .map(|word| scope.root::<Word>(Local::from_word(word)));
+    let test_not = options
+        .test_not
+        .map(|word| scope.root::<Word>(Local::from_word(word)));
+    let mut pending = vec![(left, right)];
+    let mut equal = true;
+    while let Some((left, right)) = pending.pop() {
+        let left_word = scope.get(left).as_word();
+        let right_word = scope.get(right).as_word();
+        if left_word.is_cons() && right_word.is_cons() {
+            let left_car = scope.car(left)?.as_word();
+            let left_cdr = scope.cdr(left)?.as_word();
+            let right_car = scope.car(right)?.as_word();
+            let right_cdr = scope.cdr(right)?.as_word();
+            let left_car = scope.root::<Word>(Local::from_word(left_car));
+            let left_cdr = scope.root::<Word>(Local::from_word(left_cdr));
+            let right_car = scope.root::<Word>(Local::from_word(right_car));
+            let right_cdr = scope.root::<Word>(Local::from_word(right_cdr));
+            pending.push((left_cdr, right_cdr));
+            pending.push((left_car, right_car));
+        } else if left_word.is_cons() || right_word.is_cons() {
+            equal = false;
+            break;
+        } else {
+            let matched = if let Some(test) = test {
+                let test = scope.get(test).as_word();
+                call_predicate(scope.context_mut(), runtime, test, &[left_word, right_word])?
+                    != Word::NIL
+            } else if let Some(test_not) = test_not {
+                let test_not = scope.get(test_not).as_word();
+                call_predicate(
+                    scope.context_mut(),
+                    runtime,
+                    test_not,
+                    &[left_word, right_word],
+                )? == Word::NIL
+            } else {
+                ncl_lib_numbers::eql_words(scope.context(), left_word, right_word)
+            };
+            if !matched {
+                equal = false;
+                break;
+            }
+        }
+    }
+    values.clear();
+    Ok(if equal { Word::TRUE } else { Word::NIL })
+}
+
 macro_rules! entry {
     ($name:ident, $kind:expr, $negate:expr) => {
         fn $name(
@@ -153,12 +255,54 @@ pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(),
     ] {
         register_adapted(runtime, ctx, name, descriptor, function)?;
     }
-    Ok(())
+    register_adapted(
+        runtime,
+        ctx,
+        "TREE-EQUAL",
+        Builtin {
+            lambda_list: LambdaList::with_rest(&[OBJECT, OBJECT], REST),
+            convention: BuiltinConvention::Adapted,
+        },
+        tree_equal,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tree_equal_clears_values_and_propagates_storage_errors() {
+        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let mut registered = ThreadContext::new();
+        registered
+            .register(&runtime)
+            .unwrap_or_else(|error| panic!("register: {error:?}"));
+        let mut values = MultipleValues::new();
+        values.set(&[Word::fixnum(1), Word::fixnum(2)]);
+        assert_eq!(
+            tree_equal(
+                &mut registered,
+                &runtime,
+                &BuiltinArgs::new(&[Word::fixnum(1), Word::fixnum(1)]),
+                &mut values
+            ),
+            Ok(Word::TRUE)
+        );
+        assert!(!values.is_explicit());
+        let list = ncl_object::make_cons(&mut registered, &runtime, Word::NIL, Word::NIL)
+            .unwrap_or_else(|error| panic!("cons: {error:?}"));
+        let mut unregistered = ThreadContext::new();
+        assert!(matches!(
+            tree_equal(
+                &mut unregistered,
+                &runtime,
+                &BuiltinArgs::new(&[list, list]),
+                &mut values
+            ),
+            Err(ObjectError::Storage(_))
+        ));
+    }
 
     #[test]
     fn search_clears_multiple_values_for_empty_list() {

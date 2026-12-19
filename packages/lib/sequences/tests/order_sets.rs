@@ -215,6 +215,25 @@ fn allocating_identity(
     })
 }
 
+fn allocating_less(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let left = args
+        .required(0)?
+        .as_fixnum()
+        .ok_or(ObjectError::TypeError)?;
+    let right = args
+        .required(1)?
+        .as_fixnum()
+        .ok_or(ObjectError::TypeError)?;
+    ncl_object::make_cons(ctx, runtime, Word::NIL, Word::NIL)?;
+    values.clear();
+    Ok(if left < right { Word::TRUE } else { Word::NIL })
+}
+
 fn allocating_identity_function(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -498,6 +517,177 @@ fn predicate_list_searches_parse_key_and_keyword_controls() -> TestResult {
     while let Some(root) = roots.pop() {
         assert!(ncl_object::pop_root(&mut ctx, root));
     }
+    Ok(())
+}
+
+#[test]
+fn tree_equal_compares_structure_and_atomic_leaves() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let mut roots = Vec::new();
+    let mut left = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::fixnum(3))?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut left));
+    let mut same = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::fixnum(3))?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut same));
+    let mut greater = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(2), Word::fixnum(4))?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut greater));
+    let mut less = register_predicate(&runtime, &mut ctx, LESS_IDENTIFIER, less_predicate)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut less));
+    let mut test = keyword(&mut ctx, &runtime, "TEST")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut test));
+    assert_eq!(
+        call(&runtime, &mut ctx, "TREE-EQUAL", &[left, same])?,
+        Word::TRUE
+    );
+    assert_eq!(
+        call(&runtime, &mut ctx, "TREE-EQUAL", &[left, greater])?,
+        Word::NIL
+    );
+    assert_eq!(
+        call(&runtime, &mut ctx, "TREE-EQUAL", &[left, Word::fixnum(1)])?,
+        Word::NIL
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "TREE-EQUAL",
+            &[left, greater, test, less]
+        )?,
+        Word::TRUE
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "TREE-EQUAL",
+            &[greater, left, test, less]
+        )?,
+        Word::NIL
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "TREE-EQUAL",
+            &[left, greater, test, less, test, Word::NIL]
+        )?,
+        Word::TRUE
+    );
+    let mut test_not = keyword(&mut ctx, &runtime, "TEST-NOT")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut test_not));
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "TREE-EQUAL",
+            &[greater, left, test_not, less]
+        )?,
+        Word::TRUE
+    );
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "TREE-EQUAL",
+            &[left, same, test, less, test_not, less]
+        )
+        .is_err()
+    );
+    let mut unknown = keyword(&mut ctx, &runtime, "UNKNOWN")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut unknown));
+    let mut allow = keyword(&mut ctx, &runtime, "ALLOW-OTHER-KEYS")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut allow));
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "TREE-EQUAL",
+            &[left, same, unknown, Word::TRUE]
+        )
+        .is_err()
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "TREE-EQUAL",
+            &[left, same, unknown, Word::TRUE, allow, Word::TRUE]
+        )?,
+        Word::TRUE
+    );
+    while let Some(root) = roots.pop() {
+        assert!(ncl_object::pop_root(&mut ctx, root));
+    }
+    Ok(())
+}
+
+#[test]
+fn tree_equal_roots_pending_branches_during_callback_gc() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let mut roots = Vec::new();
+    let mut left_tail =
+        ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(3), Word::fixnum(4))?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut left_tail));
+    let mut right_tail =
+        ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(5), Word::fixnum(6))?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut right_tail));
+    let mut left = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(1), left_tail)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut left));
+    let mut right = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(2), right_tail)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut right));
+    let mut test = keyword(&mut ctx, &runtime, "TEST")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut test));
+    let identifier = BuiltinIdentifier::new(
+        BuiltinPackage::NclTest,
+        BuiltinName::new("TREE-ALLOCATING-LESS"),
+    );
+    let mut function = register_predicate(&runtime, &mut ctx, identifier, allocating_less)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut function));
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "TREE-EQUAL",
+            &[left, right, test, function]
+        )?,
+        Word::TRUE
+    );
+    ctx.set_gc_stress(false);
+    ctx.set_strict_forwarding(false);
+    while let Some(root) = roots.pop() {
+        assert!(ncl_object::pop_root(&mut ctx, root));
+    }
+    Ok(())
+}
+
+#[test]
+fn tree_equal_handles_deep_finite_trees() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let mut left = Word::NIL;
+    let left_root = ncl_object::push_root(&mut ctx, &mut left);
+    let mut right = Word::NIL;
+    let right_root = ncl_object::push_root(&mut ctx, &mut right);
+    for _ in 0..100 {
+        left = ncl_object::make_cons(&mut ctx, &runtime, left, Word::NIL)?;
+        right = ncl_object::make_cons(&mut ctx, &runtime, right, Word::NIL)?;
+    }
+    assert_eq!(
+        call(&runtime, &mut ctx, "TREE-EQUAL", &[left, right])?,
+        Word::TRUE
+    );
+    assert!(ncl_object::pop_root(&mut ctx, right_root));
+    assert!(ncl_object::pop_root(&mut ctx, left_root));
     Ok(())
 }
 

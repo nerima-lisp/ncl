@@ -33,6 +33,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "NTHCDR",
         "NREVERSE",
         "NRECONC",
+        "PAIRLIS",
         "REMOVE",
         "RASSOC",
         "REST",
@@ -92,6 +93,146 @@ fn call(
 ) -> Word {
     call_result(runtime, ctx, functions, name, args)
         .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
+}
+
+#[test]
+fn pairlis_constructs_pairs_and_shares_the_existing_alist() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut keys = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LIST",
+        &[Word::fixnum(1), Word::fixnum(2)],
+    );
+    let keys_root = ncl_object::push_root(&mut ctx, &mut keys);
+    let mut data = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LIST",
+        &[Word::fixnum(3), Word::fixnum(4)],
+    );
+    let data_root = ncl_object::push_root(&mut ctx, &mut data);
+    let existing_pair = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(9), Word::fixnum(10)],
+    );
+    let mut existing = call(&runtime, &mut ctx, &functions, "LIST", &[existing_pair]);
+    let existing_root = ncl_object::push_root(&mut ctx, &mut existing);
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let result = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "PAIRLIS",
+        &[keys, data, existing],
+    );
+    let first = ncl_object::car(&ctx, result).unwrap_or_else(|error| panic!("car: {error:?}"));
+    let rest = ncl_object::cdr(&ctx, result).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+    let second = ncl_object::car(&ctx, rest).unwrap_or_else(|error| panic!("car: {error:?}"));
+    let pairs = [
+        (ncl_object::car(&ctx, first), ncl_object::cdr(&ctx, first)),
+        (ncl_object::car(&ctx, second), ncl_object::cdr(&ctx, second)),
+    ];
+    assert!(
+        pairs
+            == [
+                (Ok(Word::fixnum(1)), Ok(Word::fixnum(3))),
+                (Ok(Word::fixnum(2)), Ok(Word::fixnum(4)))
+            ]
+            || pairs
+                == [
+                    (Ok(Word::fixnum(2)), Ok(Word::fixnum(4))),
+                    (Ok(Word::fixnum(1)), Ok(Word::fixnum(3)))
+                ]
+    );
+    assert_eq!(ncl_object::cdr(&ctx, rest), Ok(existing));
+    assert_list(&ctx, keys, &[Word::fixnum(1), Word::fixnum(2)]);
+    assert_list(&ctx, data, &[Word::fixnum(3), Word::fixnum(4)]);
+    let existing_pair =
+        ncl_object::car(&ctx, existing).unwrap_or_else(|error| panic!("car: {error:?}"));
+    assert_eq!(ncl_object::car(&ctx, existing_pair), Ok(Word::fixnum(9)));
+    assert_eq!(ncl_object::cdr(&ctx, existing_pair), Ok(Word::fixnum(10)));
+    assert_eq!(ncl_object::cdr(&ctx, existing), Ok(Word::NIL));
+    ctx.set_gc_stress(false);
+    ctx.set_strict_forwarding(false);
+    assert!(ncl_object::pop_root(&mut ctx, existing_root));
+    assert!(ncl_object::pop_root(&mut ctx, data_root));
+    assert!(ncl_object::pop_root(&mut ctx, keys_root));
+}
+
+#[test]
+fn pairlis_handles_empty_inputs_and_rejects_bad_lists() {
+    let (runtime, mut ctx, functions) = setup();
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "PAIRLIS",
+            &[Word::NIL, Word::NIL]
+        ),
+        Word::NIL
+    );
+    let dotted = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(1), Word::fixnum(2)],
+    );
+    assert_eq!(
+        call_result(&runtime, &mut ctx, &functions, "PAIRLIS", &[dotted, dotted]),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "PAIRLIS",
+            &[Word::fixnum(1), Word::NIL]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "PAIRLIS",
+            &[Word::NIL, Word::NIL, Word::fixnum(7)]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    let mut single = call(&runtime, &mut ctx, &functions, "LIST", &[Word::fixnum(1)]);
+    let single_root = ncl_object::push_root(&mut ctx, &mut single);
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "PAIRLIS",
+            &[single, Word::NIL]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "PAIRLIS",
+            &[Word::NIL, single]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    assert!(ncl_object::pop_root(&mut ctx, single_root));
 }
 
 #[test]

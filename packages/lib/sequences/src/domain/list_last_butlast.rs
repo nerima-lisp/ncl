@@ -31,8 +31,12 @@ pub fn butlast(
     list: Word,
     count: usize,
 ) -> Result<Word, LispError> {
-    super::proper_list(ctx, list)?;
-
+    if list != Word::NIL && !list.is_cons() {
+        return Err(LispError::TypeError {
+            datum: list,
+            expected: ncl_object::ObjectType::Cons,
+        });
+    }
     let mut suffix = list;
     for _ in 0..count {
         if !suffix.is_cons() {

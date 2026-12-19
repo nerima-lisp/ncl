@@ -1,4 +1,4 @@
-use crate::Runtime;
+use crate::{OptimizationMode, Runtime, RuntimeOptions};
 use ncl_object::HeapRootedWord;
 
 #[test]
@@ -14,5 +14,13 @@ fn constantly_registry_matches_function_cell() -> Result<(), Box<dyn std::error:
             .function(&mut runtime.context, "COMMON-LISP", "CONSTANTLY"),
         Some(function.get())
     );
+    Ok(())
+}
+
+#[test]
+fn startup_restores_requested_options() -> Result<(), Box<dyn std::error::Error>> {
+    let options = RuntimeOptions::new(OptimizationMode::Off, true);
+    let runtime = Runtime::with_options(options)?;
+    assert_eq!(runtime.options, options);
     Ok(())
 }

@@ -110,7 +110,10 @@ impl Runtime {
         #[cfg(test)]
         let entry_codes = evaluator.clone();
         let mut runtime = Self {
-            options,
+            options: RuntimeOptions {
+                opt_diagnostics: false,
+                ..options
+            },
             pass_runner: None,
             context,
             evaluator,
@@ -127,6 +130,7 @@ impl Runtime {
         )?;
         runtime.context.set_values(&[]);
         let _ = runtime.context.set_multiple_value_area(&[]);
+        runtime.options = options;
         Ok(runtime)
     }
     /// Enables or disables collection before each allocation.

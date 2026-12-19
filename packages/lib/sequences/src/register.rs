@@ -209,6 +209,22 @@ fn butlast_builtin(
     let result = domain::list::butlast(ctx, runtime, list, count);
     finish(ctx, values, result)
 }
+
+fn nbutlast_builtin(
+    ctx: &mut ThreadContext,
+    _: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let list = args.required(0)?;
+    let count = args
+        .get(1)
+        .map(|word| nonnegative_count(ctx, word))
+        .transpose()?
+        .unwrap_or(1);
+    let result = domain::list::nbutlast(ctx, list, count);
+    finish(ctx, values, result)
+}
 fn sequence_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

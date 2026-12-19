@@ -6,7 +6,7 @@ use ncl_object::{
 
 #[path = "list_last_butlast.rs"]
 mod last_butlast;
-pub use last_butlast::{butlast, last};
+pub use last_butlast::{butlast, last, nbutlast};
 #[path = "list_revappend.rs"]
 mod list_revappend;
 pub use list_revappend::{nreconc, revappend};

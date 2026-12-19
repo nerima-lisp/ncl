@@ -28,6 +28,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "LDIFF",
         "BUTLAST",
         "MISMATCH",
+        "MEMBER",
         "NCONC",
         "NTHCDR",
         "NREVERSE",
@@ -91,6 +92,43 @@ fn call(
 ) -> Word {
     call_result(runtime, ctx, functions, name, args)
         .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
+}
+
+#[test]
+fn assoc_and_member_use_eql_for_distinct_equal_numbers() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut stored: Word = ncl_object::make_bignum_from_i128(&mut ctx, &runtime, 1_i128 << 70)
+        .unwrap_or_else(|error| panic!("bignum: {error:?}"))
+        .into();
+    let stored_root = ncl_object::push_root(&mut ctx, &mut stored);
+    let mut pair = call(&runtime, &mut ctx, &functions, "CONS", &[stored, stored]);
+    let pair_root = ncl_object::push_root(&mut ctx, &mut pair);
+    let mut alist = call(&runtime, &mut ctx, &functions, "LIST", &[pair]);
+    let alist_root = ncl_object::push_root(&mut ctx, &mut alist);
+    let mut list = call(&runtime, &mut ctx, &functions, "LIST", &[stored]);
+    let list_root = ncl_object::push_root(&mut ctx, &mut list);
+    let mut sought: Word = ncl_object::make_bignum_from_i128(&mut ctx, &runtime, 1_i128 << 70)
+        .unwrap_or_else(|error| panic!("bignum: {error:?}"))
+        .into();
+    let sought_root = ncl_object::push_root(&mut ctx, &mut sought);
+    assert_ne!(stored, sought);
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "ASSOC", &[sought, alist]),
+        pair
+    );
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "RASSOC", &[sought, alist]),
+        pair
+    );
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "MEMBER", &[sought, list]),
+        list
+    );
+    assert!(ncl_object::pop_root(&mut ctx, sought_root));
+    assert!(ncl_object::pop_root(&mut ctx, list_root));
+    assert!(ncl_object::pop_root(&mut ctx, alist_root));
+    assert!(ncl_object::pop_root(&mut ctx, pair_root));
+    assert!(ncl_object::pop_root(&mut ctx, stored_root));
 }
 
 #[test]

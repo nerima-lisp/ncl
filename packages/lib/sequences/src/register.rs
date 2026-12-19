@@ -97,6 +97,7 @@ typed!(equalp_builtin, domain::equality::equalp_predicate, (left: Word, right: W
 typed!(rplaca_builtin, domain::list::rplaca, (cons: Word, value: Word));
 typed!(rplacd_builtin, domain::list::rplacd, (cons: Word, value: Word));
 typed!(copy_list_builtin, domain::list::copy_list, (value: List));
+typed!(copy_alist_builtin, domain::list_copy_alist::copy_alist, (value: List));
 typed!(copy_tree_builtin, domain::list::copy_tree, (value: Word));
 typed!(nth_builtin, domain::list::nth, (index: Fixnum, value: List));
 typed!(nthcdr_builtin, domain::list::nthcdr, (index: Fixnum, value: List));

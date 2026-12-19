@@ -16,6 +16,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "CAR",
         "CONCATENATE",
         "CONS",
+        "COPY-ALIST",
         "ENDP",
         "EQUAL",
         "GETF",
@@ -87,6 +88,77 @@ fn call(
 ) -> Word {
     call_result(runtime, ctx, functions, name, args)
         .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
+}
+
+#[test]
+fn copy_alist_copies_spine_and_pairs_without_copying_their_contents() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut key = ncl_object::make_string(&mut ctx, &runtime, &['k'])
+        .unwrap_or_else(|error| panic!("string: {error:?}"));
+    let key_root = ncl_object::push_root(&mut ctx, &mut key);
+    let mut pair = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[key, Word::fixnum(2)],
+    );
+    let pair_root = ncl_object::push_root(&mut ctx, &mut pair);
+    let mut list = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LIST",
+        &[pair, Word::NIL, Word::fixnum(7)],
+    );
+    let list_root = ncl_object::push_root(&mut ctx, &mut list);
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let result = call(&runtime, &mut ctx, &functions, "COPY-ALIST", &[list]);
+    assert_ne!(result, list);
+    let copied_pair =
+        ncl_object::car(&ctx, result).unwrap_or_else(|error| panic!("car: {error:?}"));
+    assert_ne!(copied_pair, pair);
+    assert_eq!(ncl_object::car(&ctx, copied_pair), Ok(key));
+    assert_eq!(ncl_object::cdr(&ctx, copied_pair), Ok(Word::fixnum(2)));
+    assert_eq!(ncl_object::car(&ctx, list), Ok(pair));
+    let rest = ncl_object::cdr(&ctx, result).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+    assert_list(&ctx, rest, &[Word::NIL, Word::fixnum(7)]);
+    ctx.set_gc_stress(false);
+    ctx.set_strict_forwarding(false);
+    assert!(ncl_object::pop_root(&mut ctx, list_root));
+    assert!(ncl_object::pop_root(&mut ctx, pair_root));
+    assert!(ncl_object::pop_root(&mut ctx, key_root));
+}
+
+#[test]
+fn copy_alist_handles_nil_and_rejects_dotted_outer_lists() {
+    let (runtime, mut ctx, functions) = setup();
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "COPY-ALIST", &[Word::NIL]),
+        Word::NIL
+    );
+    let dotted = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::NIL, Word::fixnum(1)],
+    );
+    assert_eq!(
+        call_result(&runtime, &mut ctx, &functions, "COPY-ALIST", &[dotted]),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "COPY-ALIST",
+            &[Word::fixnum(1)]
+        ),
+        Err(ObjectError::TypeError)
+    );
 }
 
 #[test]

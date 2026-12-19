@@ -3,13 +3,19 @@ use super::{
     StepDirection,
 };
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum WithVariable {
+    Simple(usize),
+    Pattern(usize),
+}
+
 #[derive(Clone, Debug)]
 pub(super) enum HeldLoopClause {
     ParallelStart,
     ParallelEnd,
     WithEnd,
     With {
-        variable: usize,
+        variable: WithVariable,
         type_spec: Option<usize>,
         has_init: bool,
         init: usize,

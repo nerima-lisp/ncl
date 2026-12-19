@@ -120,3 +120,41 @@ fn with_destructuring_expansion_propagates_allocation_failures() -> Result<(), O
     sweep_expansion_failure(ExpansionCase::WithDestructuring)?;
     sweep_expansion_failure(ExpansionCase::TypedWithDestructuring)
 }
+
+#[test]
+fn destructuring_rejects_a_type_tree_from_another_heap() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let name = symbol(&mut ctx, &runtime, "X")?;
+    let pattern = list(&mut ctx, &runtime, &[name])?;
+
+    let foreign_runtime = Runtime::new()?;
+    let mut foreign_ctx = ThreadContext::new();
+    foreign_ctx.register(&foreign_runtime)?;
+    let foreign_type =
+        ncl_object::make_cons(&mut foreign_ctx, &foreign_runtime, Word::NIL, Word::NIL)?;
+    assert!(matches!(
+        ncl_object::car(&ctx, foreign_type),
+        Err(ObjectError::Storage(_))
+    ));
+    assert!(matches!(
+        ncl_object::cdr(&ctx, foreign_type),
+        Err(ObjectError::Storage(_))
+    ));
+    let ast = LoopAst {
+        name: None,
+        simple_body: None,
+        clauses: vec![LoopClause::EqualsThen {
+            variable: pattern,
+            type_spec: Some(foreign_type),
+            init: Word::NIL,
+            then: None,
+        }],
+    };
+    assert!(matches!(
+        expand_loop_ast(&mut ctx, &runtime, &ast),
+        Err(ObjectError::Storage(_))
+    ));
+    Ok(())
+}

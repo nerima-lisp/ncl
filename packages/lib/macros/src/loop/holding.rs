@@ -2,7 +2,7 @@
 //! `Word` payload onto a `held` vector so the rest of expansion only deals in
 //! GC-safe indices.
 
-use super::clause::HeldLoopClause;
+use super::clause::{HeldLoopClause, WithVariable};
 use super::{LoopClause, Result, ThreadContext, Word, symbol_name};
 
 fn hold_type_spec(held: &mut Vec<Word>, type_spec: Word) -> usize {
@@ -35,11 +35,16 @@ fn hold_clause(
         } => {
             let variable_index = held.len();
             held.push(variable);
+            let variable = if variable.is_cons() || variable == Word::NIL {
+                WithVariable::Pattern(variable_index)
+            } else {
+                WithVariable::Simple(variable_index)
+            };
             let type_spec = type_spec.map(|type_spec| hold_type_spec(held, type_spec));
             let init_index = held.len();
             held.push(init);
             HeldLoopClause::With {
-                variable: variable_index,
+                variable,
                 type_spec,
                 has_init,
                 init: init_index,

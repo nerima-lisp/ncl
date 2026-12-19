@@ -1,3 +1,4 @@
+use super::clause::WithVariable;
 use super::conditional::bind_for_variable;
 use super::hash::wrap_hash_iteration;
 use super::held::{
@@ -92,24 +93,26 @@ pub(super) fn expand_with_pattern(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     held: &mut Vec<Word>,
-    (variable, type_spec, init, nil, has_init): (usize, Option<usize>, usize, usize, bool),
+    (variable, type_spec, init, nil, has_init): (WithVariable, Option<usize>, usize, usize, bool),
     (bindings, settings, declarations): (&mut Vec<usize>, &mut Vec<usize>, &mut Vec<usize>),
 ) -> Result<()> {
-    let variable_word = held_get(held, variable)?;
-    if !variable_word.is_cons() && variable_word != Word::NIL {
-        let initial = if has_init {
-            init
-        } else if let Some(spec) = type_spec {
-            typed_placeholder(ctx, runtime, held, spec)?
-        } else {
-            init
-        };
-        bindings.push(held_list(ctx, runtime, held, &[variable, initial])?);
-        if let Some(spec) = type_spec {
-            declarations.push(type_declaration(ctx, runtime, held, spec, variable)?);
+    let variable = match variable {
+        WithVariable::Simple(variable) => {
+            let initial = if has_init {
+                init
+            } else if let Some(spec) = type_spec {
+                typed_placeholder(ctx, runtime, held, spec)?
+            } else {
+                init
+            };
+            bindings.push(held_list(ctx, runtime, held, &[variable, initial])?);
+            if let Some(spec) = type_spec {
+                declarations.push(type_declaration(ctx, runtime, held, spec, variable)?);
+            }
+            return Ok(());
         }
-        return Ok(());
-    }
+        WithVariable::Pattern(variable) => variable,
+    };
     let value = held_fresh_symbol(ctx, runtime, held)?;
     bindings.push(held_list(ctx, runtime, held, &[value, init])?);
     let mut assignments = Vec::new();

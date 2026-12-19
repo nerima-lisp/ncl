@@ -86,6 +86,7 @@ typed!(cons_p_builtin, domain::list::cons_p, (value: Word));
 typed!(list_p_builtin, domain::list::list_p, (value: Word));
 typed!(endp_builtin, domain::list::end_p, (value: Word));
 typed!(tailp_builtin, domain::list_tailp::tailp, (object: Word, list: Word));
+typed!(ldiff_builtin, domain::list_ldiff::ldiff, (list: List, object: Word));
 typed!(revappend_builtin, domain::list::revappend, (list: List, tail: Word));
 typed!(nreconc_builtin, domain::list::nreconc, (list: List, tail: Word));
 typed!(car_builtin, domain::list::car, (value: List));

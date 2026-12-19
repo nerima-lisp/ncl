@@ -24,6 +24,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "LIST-LENGTH",
         "LISTP",
         "LAST",
+        "LDIFF",
         "BUTLAST",
         "MISMATCH",
         "NCONC",
@@ -88,6 +89,125 @@ fn call(
 ) -> Word {
     call_result(runtime, ctx, functions, name, args)
         .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
+}
+
+#[test]
+fn ldiff_copies_prefixes_and_retains_unmatched_dotted_tail() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut tail = ncl_object::make_string(&mut ctx, &runtime, &['t'])
+        .unwrap_or_else(|error| panic!("string: {error:?}"));
+    let tail_root = ncl_object::push_root(&mut ctx, &mut tail);
+    let mut second = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(2), tail],
+    );
+    let second_root = ncl_object::push_root(&mut ctx, &mut second);
+    let mut list = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(1), second],
+    );
+    let list_root = ncl_object::push_root(&mut ctx, &mut list);
+    let prefix = call(&runtime, &mut ctx, &functions, "LDIFF", &[list, second]);
+    assert_list(&ctx, prefix, &[Word::fixnum(1)]);
+    assert_ne!(prefix, list);
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "LDIFF", &[list, list]),
+        Word::NIL
+    );
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let result = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LDIFF",
+        &[list, Word::fixnum(42)],
+    );
+    assert_ne!(result, list);
+    assert_eq!(ncl_object::car(&ctx, result), Ok(Word::fixnum(1)));
+    let result_second =
+        ncl_object::cdr(&ctx, result).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+    assert_ne!(result_second, second);
+    assert_eq!(ncl_object::car(&ctx, result_second), Ok(Word::fixnum(2)));
+    assert_eq!(ncl_object::cdr(&ctx, result_second), Ok(tail));
+    assert_eq!(ncl_object::cdr(&ctx, list), Ok(second));
+    assert_eq!(ncl_object::cdr(&ctx, second), Ok(tail));
+    ctx.set_gc_stress(false);
+    ctx.set_strict_forwarding(false);
+    assert!(ncl_object::pop_root(&mut ctx, list_root));
+    assert!(ncl_object::pop_root(&mut ctx, second_root));
+    assert!(ncl_object::pop_root(&mut ctx, tail_root));
+}
+
+#[test]
+fn ldiff_matches_atomic_tail_and_rejects_atomic_list() {
+    let (runtime, mut ctx, functions) = setup();
+    let list = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(1), Word::fixnum(42)],
+    );
+    let result = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LDIFF",
+        &[list, Word::fixnum(42)],
+    );
+    assert_list(&ctx, result, &[Word::fixnum(1)]);
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "LDIFF",
+            &[Word::NIL, Word::fixnum(42)]
+        ),
+        Word::NIL
+    );
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "LDIFF",
+            &[Word::fixnum(1), Word::fixnum(1)]
+        ),
+        Err(ObjectError::TypeError)
+    );
+}
+
+#[test]
+fn ldiff_matches_equal_bignum_tail() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut tail: Word = ncl_object::make_bignum_from_i128(&mut ctx, &runtime, 1_i128 << 70)
+        .unwrap_or_else(|error| panic!("bignum: {error:?}"))
+        .into();
+    let tail_root = ncl_object::push_root(&mut ctx, &mut tail);
+    let mut list = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(1), tail],
+    );
+    let list_root = ncl_object::push_root(&mut ctx, &mut list);
+    let equal_tail: Word = ncl_object::make_bignum_from_i128(&mut ctx, &runtime, 1_i128 << 70)
+        .unwrap_or_else(|error| panic!("bignum: {error:?}"))
+        .into();
+    assert_ne!(tail, equal_tail);
+    let result = call(&runtime, &mut ctx, &functions, "LDIFF", &[list, equal_tail]);
+    assert_list(&ctx, result, &[Word::fixnum(1)]);
+    assert!(ncl_object::pop_root(&mut ctx, list_root));
+    assert!(ncl_object::pop_root(&mut ctx, tail_root));
 }
 
 #[test]

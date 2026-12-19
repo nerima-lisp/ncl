@@ -57,6 +57,7 @@ pub mod filter;
 pub mod higher_order;
 pub mod list;
 pub mod list_copy_alist;
+pub mod list_ldiff;
 pub mod list_substitution;
 pub mod list_tailp;
 pub mod order_sets;

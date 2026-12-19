@@ -6,6 +6,8 @@ mod builtin_trampoline;
 mod compile;
 #[cfg(test)]
 mod constant_tests;
+#[cfg(test)]
+mod constantly_tests;
 mod constants;
 mod error;
 mod eval_builtins;
@@ -107,7 +109,7 @@ impl Runtime {
         )?);
         #[cfg(test)]
         let entry_codes = evaluator.clone();
-        Ok(Self {
+        let mut runtime = Self {
             options,
             pass_runner: None,
             context,
@@ -115,7 +117,17 @@ impl Runtime {
             #[cfg(test)]
             entry_codes,
             object,
-        })
+        };
+        let function = runtime.eval(include_str!("../../lib/macros/lisp/functions.lisp"))?;
+        runtime.object.define_function(
+            &mut runtime.context,
+            "COMMON-LISP",
+            "CONSTANTLY",
+            function,
+        )?;
+        runtime.context.set_values(&[]);
+        let _ = runtime.context.set_multiple_value_area(&[]);
+        Ok(runtime)
     }
     /// Enables or disables collection before each allocation.
     pub const fn set_gc_stress(&mut self, on: bool) {

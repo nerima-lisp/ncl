@@ -108,6 +108,8 @@ fn proclaim_builtin(
 }
 
 pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
+    ncl_object::Package::from_word(package).intern(ctx, runtime, "CONSTANTLY")?;
     let direct = |function| {
         BuiltinImplementation::direct(
             Builtin {

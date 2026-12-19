@@ -13,6 +13,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
     let functions = [
         "ACONS",
         "APPEND",
+        "ASSOC",
         "CAR",
         "CONCATENATE",
         "CONS",
@@ -32,6 +33,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "NREVERSE",
         "NRECONC",
         "REMOVE",
+        "RASSOC",
         "REST",
         "REVAPPEND",
         "SEARCH",
@@ -89,6 +91,74 @@ fn call(
 ) -> Word {
     call_result(runtime, ctx, functions, name, args)
         .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
+}
+
+#[test]
+fn assoc_and_rassoc_skip_nil_entries() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut pair = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::NIL, Word::fixnum(2)],
+    );
+    let pair_root = ncl_object::push_root(&mut ctx, &mut pair);
+    let mut alist = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LIST",
+        &[Word::NIL, pair, Word::NIL],
+    );
+    let alist_root = ncl_object::push_root(&mut ctx, &mut alist);
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "ASSOC", &[Word::NIL, alist]),
+        pair
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "RASSOC",
+            &[Word::fixnum(2), alist]
+        ),
+        pair
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "ASSOC",
+            &[Word::fixnum(3), alist]
+        ),
+        Word::NIL
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "RASSOC",
+            &[Word::NIL, alist]
+        ),
+        Word::NIL
+    );
+    let invalid = call(&runtime, &mut ctx, &functions, "LIST", &[Word::fixnum(1)]);
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "ASSOC",
+            &[Word::NIL, invalid]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    assert!(ncl_object::pop_root(&mut ctx, alist_root));
+    assert!(ncl_object::pop_root(&mut ctx, pair_root));
 }
 
 #[test]

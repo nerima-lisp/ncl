@@ -2164,10 +2164,10 @@ fn last_and_butlast_handle_dotted_lists() {
         ),
         two
     );
-    assert!(matches!(
-        call_result(&runtime, &mut ctx, &functions, "BUTLAST", &[dotted]),
-        Err(ObjectError::TypeError)
-    ));
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "BUTLAST", &[dotted]),
+        Word::NIL
+    );
     assert!(matches!(
         call_result(
             &runtime,
@@ -2185,6 +2185,51 @@ fn last_and_butlast_handle_dotted_lists() {
 
     assert!(ncl_object::pop_root(&mut ctx, dotted_root));
     assert!(ncl_object::pop_root(&mut ctx, list_root));
+}
+
+#[test]
+fn butlast_copies_dotted_prefixes_for_each_count() {
+    let (runtime, mut ctx, functions) = setup();
+    for length in 1_usize..=4 {
+        let values: Vec<_> = (0..length)
+            .map(|value| {
+                Word::fixnum(
+                    i64::try_from(value).unwrap_or_else(|error| panic!("value: {error:?}")),
+                )
+            })
+            .collect();
+        for count in 0..=length + 1 {
+            let mut list = Word::fixnum(42);
+            let root = ncl_object::push_root(&mut ctx, &mut list);
+            for &value in values.iter().rev() {
+                list = call(&runtime, &mut ctx, &functions, "CONS", &[value, list]);
+            }
+            let count_word = Word::fixnum(
+                i64::try_from(count).unwrap_or_else(|error| panic!("count: {error:?}")),
+            );
+            let result = call(
+                &runtime,
+                &mut ctx,
+                &functions,
+                "BUTLAST",
+                &[list, count_word],
+            );
+            let expected: Vec<_> = values
+                .iter()
+                .copied()
+                .take(length.saturating_sub(count))
+                .collect();
+            assert_list(&ctx, result, &expected);
+            let mut cursor = list;
+            for &value in &values {
+                assert_eq!(ncl_object::car(&ctx, cursor), Ok(value));
+                cursor =
+                    ncl_object::cdr(&ctx, cursor).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+            }
+            assert_eq!(cursor, Word::fixnum(42));
+            assert!(ncl_object::pop_root(&mut ctx, root));
+        }
+    }
 }
 
 #[test]

@@ -1,4 +1,13 @@
-use ncl_object::{LispError, List, Local, Runtime, Scope, Sequence, ThreadContext, Word};
+use ncl_object::{
+    LispError, List, Local, ObjectError, Runtime, Scope, Sequence, ThreadContext, Word,
+};
+
+pub(super) fn list_error(error: LispError) -> ObjectError {
+    match error {
+        LispError::Object(error) => error,
+        _ => ObjectError::TypeError,
+    }
+}
 
 pub fn revappend(
     ctx: &mut ThreadContext,
@@ -22,4 +31,31 @@ pub fn nreconc(
 ) -> Result<Word, LispError> {
     let reversed = super::nreverse(ctx, runtime, Sequence::List(list))?;
     super::nconc(ctx, runtime, &[reversed, tail])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ncl_object::Cons;
+
+    #[test]
+    fn nreconc_preserves_storage_errors() {
+        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let mut registered = ThreadContext::new();
+        registered
+            .register(&runtime)
+            .unwrap_or_else(|error| panic!("register: {error:?}"));
+        let list = super::super::cons(&mut registered, &runtime, Word::NIL, Word::NIL)
+            .unwrap_or_else(|error| panic!("cons: {error:?}"));
+        let mut unregistered = ThreadContext::new();
+        assert!(matches!(
+            nreconc(
+                &mut unregistered,
+                &runtime,
+                List::Cons(Cons::from_word(list)),
+                Word::NIL
+            ),
+            Err(LispError::Object(ObjectError::Storage(_)))
+        ));
+    }
 }

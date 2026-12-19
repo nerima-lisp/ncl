@@ -1,5 +1,6 @@
 use super::{list_word, object_car, object_cdr, proper_list};
 use ncl_object::{Fixnum, LispError, List, Runtime, ThreadContext, Word};
+use std::collections::HashSet;
 
 fn nth_word(ctx: &ThreadContext, index: i64, mut cursor: Word) -> Result<Word, LispError> {
     if index < 0 {
@@ -59,6 +60,15 @@ pub fn list_length(
     runtime: &Runtime,
     value: List,
 ) -> Result<Word, LispError> {
+    let mut cursor = list_word(value);
+    let mut visited = HashSet::new();
+    while cursor != Word::NIL {
+        if !visited.insert(cursor) {
+            return Ok(Word::NIL);
+        }
+        cursor = object_cdr(ctx, cursor)?;
+    }
+    drop(visited);
     super::length(ctx, runtime, super::Sequence::List(value))
 }
 

@@ -19,6 +19,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "EQUAL",
         "GETF",
         "LIST",
+        "LIST-LENGTH",
         "LISTP",
         "LAST",
         "BUTLAST",
@@ -132,6 +133,46 @@ fn nthcdr_returns_the_reached_tail() {
             }
             assert!(ncl_object::pop_root(&mut ctx, root));
         }
+    }
+}
+
+#[test]
+fn list_length_detects_cycles_at_each_position() {
+    let (runtime, mut ctx, functions) = setup();
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "LIST-LENGTH", &[Word::NIL]),
+        Word::fixnum(0)
+    );
+    for length in 1..=5 {
+        let values: Vec<_> = (0..length).map(Word::fixnum).collect();
+        let mut list = call(&runtime, &mut ctx, &functions, "LIST", &values);
+        let root = ncl_object::push_root(&mut ctx, &mut list);
+        assert_eq!(
+            call(&runtime, &mut ctx, &functions, "LIST-LENGTH", &[list]),
+            Word::fixnum(length)
+        );
+        let mut nodes = Vec::new();
+        let mut cursor = list;
+        while cursor.is_cons() {
+            nodes.push(cursor);
+            cursor = ncl_object::cdr(&ctx, cursor).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+        }
+        let last = *nodes.last().unwrap_or_else(|| panic!("missing last cons"));
+        for &entry in &nodes {
+            ncl_object::rplacd(&mut ctx, last, entry)
+                .unwrap_or_else(|error| panic!("rplacd: {error:?}"));
+            assert_eq!(
+                call(&runtime, &mut ctx, &functions, "LIST-LENGTH", &[list]),
+                Word::NIL
+            );
+        }
+        ncl_object::rplacd(&mut ctx, last, Word::fixnum(42))
+            .unwrap_or_else(|error| panic!("rplacd: {error:?}"));
+        assert!(matches!(
+            call_result(&runtime, &mut ctx, &functions, "LIST-LENGTH", &[list]),
+            Err(ObjectError::TypeError)
+        ));
+        assert!(ncl_object::pop_root(&mut ctx, root));
     }
 }
 

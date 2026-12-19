@@ -1,4 +1,6 @@
 use super::super::{LIST, OBJECT, REST, register_adapted};
+#[path = "register_builtins_destructive_sets.rs"]
+mod destructive_sets;
 use crate::domain::order_sets::{call_predicate, key};
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, LambdaList, LispError, Local, MultipleValues,
@@ -264,7 +266,8 @@ pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(),
             convention: BuiltinConvention::Adapted,
         },
         tree_equal,
-    )
+    )?;
+    destructive_sets::register(runtime, ctx)
 }
 
 #[cfg(test)]

@@ -21,6 +21,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "ENDP",
         "EQUAL",
         "GETF",
+        "GET-PROPERTIES",
         "LIST",
         "LIST-LENGTH",
         "LISTP",
@@ -93,6 +94,93 @@ fn call(
 ) -> Word {
     call_result(runtime, ctx, functions, name, args)
         .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
+}
+
+#[test]
+fn get_properties_finds_first_matching_indicator_and_rejects_invalid_lists() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut plist = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LIST",
+        &[
+            Word::fixnum(1),
+            Word::fixnum(2),
+            Word::fixnum(3),
+            Word::fixnum(4),
+        ],
+    );
+    let plist_root = ncl_object::push_root(&mut ctx, &mut plist);
+    let mut indicators = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LIST",
+        &[Word::fixnum(3), Word::fixnum(1)],
+    );
+    let indicators_root = ncl_object::push_root(&mut ctx, &mut indicators);
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "GET-PROPERTIES",
+            &[plist, indicators]
+        ),
+        Word::fixnum(1)
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "GET-PROPERTIES",
+            &[plist, Word::NIL]
+        ),
+        Word::NIL
+    );
+    let mut dotted = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(9), Word::fixnum(10)],
+    );
+    let dotted_root = ncl_object::push_root(&mut ctx, &mut dotted);
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "GET-PROPERTIES",
+            &[plist, dotted]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "GET-PROPERTIES",
+            &[dotted, indicators]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    assert_list(
+        &ctx,
+        plist,
+        &[
+            Word::fixnum(1),
+            Word::fixnum(2),
+            Word::fixnum(3),
+            Word::fixnum(4),
+        ],
+    );
+    assert!(ncl_object::pop_root(&mut ctx, dotted_root));
+    assert!(ncl_object::pop_root(&mut ctx, indicators_root));
+    assert!(ncl_object::pop_root(&mut ctx, plist_root));
 }
 
 #[test]

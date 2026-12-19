@@ -215,15 +215,13 @@ fn allocating_identity(
     })
 }
 
-#[test]
-fn membership_preserves_search_item_across_key_gc() -> TestResult {
-    let runtime = Runtime::new()?;
-    let mut ctx = ThreadContext::new();
-    ctx.register(&runtime)?;
-    ncl_lib_sequences::register(&runtime)?;
-    let mut key_fn = runtime
+fn allocating_identity_function(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<Word, ObjectError> {
+    Ok(runtime
         .register_builtin(
-            &mut ctx,
+            ctx,
             BuiltinIdentifier::new(
                 BuiltinPackage::NclTest,
                 BuiltinName::new("ALLOCATING-IDENTITY"),
@@ -236,7 +234,16 @@ fn membership_preserves_search_item_across_key_gc() -> TestResult {
                 allocating_identity,
             ),
         )?
-        .as_word();
+        .as_word())
+}
+
+#[test]
+fn membership_preserves_search_item_across_key_gc() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let mut key_fn = allocating_identity_function(&mut ctx, &runtime)?;
     let function_root = ncl_object::push_root(&mut ctx, &mut key_fn);
     let mut key = keyword(&mut ctx, &runtime, "KEY")?;
     let key_root = ncl_object::push_root(&mut ctx, &mut key);
@@ -252,6 +259,40 @@ fn membership_preserves_search_item_across_key_gc() -> TestResult {
     ctx.set_gc_stress(false);
     ctx.set_strict_forwarding(false);
     for root in [list_root, target_root, key_root, function_root] {
+        assert!(ncl_object::pop_root(&mut ctx, root));
+    }
+    Ok(())
+}
+
+#[test]
+fn predicate_list_searches_keep_cursors_during_key_gc() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let mut roots = Vec::new();
+    let mut key_fn = allocating_identity_function(&mut ctx, &runtime)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut key_fn));
+    let mut key = keyword(&mut ctx, &runtime, "KEY")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut key));
+    let mut predicate = runtime
+        .function(&mut ctx, "COMMON-LISP", "LISTP")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut predicate));
+    let mut list = list(&mut ctx, &runtime, &[Word::fixnum(1), Word::NIL])?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut list));
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let result = call(
+        &runtime,
+        &mut ctx,
+        "MEMBER-IF",
+        &[predicate, list, key, key_fn],
+    )?;
+    assert_eq!(result, ncl_object::cdr(&ctx, list)?);
+    ctx.set_gc_stress(false);
+    ctx.set_strict_forwarding(false);
+    while let Some(root) = roots.pop() {
         assert!(ncl_object::pop_root(&mut ctx, root));
     }
     Ok(())
@@ -315,6 +356,145 @@ fn association_and_membership_key_only_sequence_elements() -> TestResult {
         ),
         Err(ObjectError::TypeError)
     ));
+    while let Some(root) = roots.pop() {
+        assert!(ncl_object::pop_root(&mut ctx, root));
+    }
+    Ok(())
+}
+
+#[test]
+fn predicate_list_searches_return_the_first_matching_entry() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let mut roots = Vec::new();
+    let mut predicate = runtime
+        .function(&mut ctx, "COMMON-LISP", "LISTP")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut predicate));
+    let mut first = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::NIL)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut first));
+    let mut second = ncl_object::make_cons(&mut ctx, &runtime, Word::NIL, Word::fixnum(2))?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut second));
+    let mut alist = list(&mut ctx, &runtime, &[Word::NIL, first, second])?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut alist));
+    let mut sequence = list(
+        &mut ctx,
+        &runtime,
+        &[Word::fixnum(1), Word::NIL, Word::fixnum(2)],
+    )?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut sequence));
+    assert_eq!(
+        call(&runtime, &mut ctx, "ASSOC-IF", &[predicate, alist])?,
+        second
+    );
+    assert_eq!(
+        call(&runtime, &mut ctx, "ASSOC-IF-NOT", &[predicate, alist])?,
+        first
+    );
+    assert_eq!(
+        call(&runtime, &mut ctx, "RASSOC-IF", &[predicate, alist])?,
+        first
+    );
+    assert_eq!(
+        call(&runtime, &mut ctx, "RASSOC-IF-NOT", &[predicate, alist])?,
+        second
+    );
+    assert_eq!(
+        call(&runtime, &mut ctx, "MEMBER-IF", &[predicate, sequence])?,
+        ncl_object::cdr(&ctx, sequence)?
+    );
+    assert_eq!(
+        call(&runtime, &mut ctx, "MEMBER-IF-NOT", &[predicate, sequence])?,
+        sequence
+    );
+    while let Some(root) = roots.pop() {
+        assert!(ncl_object::pop_root(&mut ctx, root));
+    }
+    Ok(())
+}
+
+#[test]
+fn predicate_list_searches_parse_key_and_keyword_controls() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let mut roots = Vec::new();
+    let mut predicate = runtime
+        .function(&mut ctx, "COMMON-LISP", "CONSP")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut predicate));
+    let mut car = car_function(&mut ctx, &runtime)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut car));
+    let mut key = keyword(&mut ctx, &runtime, "KEY")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut key));
+    let mut allow = keyword(&mut ctx, &runtime, "ALLOW-OTHER-KEYS")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut allow));
+    let mut unknown = keyword(&mut ctx, &runtime, "UNKNOWN")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut unknown));
+    let mut item = ncl_object::make_cons(&mut ctx, &runtime, Word::NIL, Word::fixnum(1))?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut item));
+    let mut sequence = list(&mut ctx, &runtime, &[item])?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut sequence));
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "MEMBER-IF",
+            &[predicate, sequence, key, car, key, Word::NIL]
+        )?,
+        Word::NIL
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "MEMBER-IF",
+            &[predicate, sequence, unknown, Word::TRUE, allow, Word::TRUE]
+        )?,
+        sequence
+    );
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "MEMBER-IF",
+            &[predicate, sequence, unknown, Word::TRUE]
+        )
+        .is_err()
+    );
+    assert!(call(&runtime, &mut ctx, "MEMBER-IF", &[predicate, sequence, key]).is_err());
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "MEMBER-IF",
+            &[predicate, sequence, Word::fixnum(1), Word::NIL]
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "MEMBER-IF",
+            &[predicate, Word::fixnum(1)]
+        )
+        .is_err()
+    );
+    let mut invalid = list(&mut ctx, &runtime, &[Word::fixnum(1)])?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut invalid));
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "MEMBER-IF",
+            &[predicate, invalid, key, car]
+        )
+        .is_err()
+    );
     while let Some(root) = roots.pop() {
         assert!(ncl_object::pop_root(&mut ctx, root));
     }

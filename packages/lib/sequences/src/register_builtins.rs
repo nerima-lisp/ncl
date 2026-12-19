@@ -18,8 +18,9 @@ use super::{
     list_length_builtin, list_p_builtin, list_star_builtin, mismatch_entry, nconc_builtin,
     ninth_builtin, nreverse_builtin, nth_builtin, nthcdr_builtin, position_entry,
     position_if_entry, position_if_not_entry, register_adapted, register_direct, rest_builtin,
-    reverse_builtin, rplaca_builtin, rplacd_builtin, search_entry, second_builtin, seventh_builtin,
-    sixth_builtin, subseq_builtin, tailp_builtin, tenth_builtin, third_builtin,
+    revappend_builtin, reverse_builtin, rplaca_builtin, rplacd_builtin, search_entry,
+    second_builtin, seventh_builtin, sixth_builtin, subseq_builtin, tailp_builtin, tenth_builtin,
+    third_builtin,
 };
 use ncl_object::{
     Builtin, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
@@ -32,6 +33,7 @@ mod last_butlast;
 mod make_list;
 
 const LIST_PARAMETERS: &[Parameter] = &[LIST];
+const LIST_AND_OBJECT: &[Parameter] = &[LIST, OBJECT];
 
 macro_rules! composed_list_accessor {
     ($name:ident, $($accessor:path),+ $(,)?) => {
@@ -287,6 +289,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ("LISTP", list_p_builtin, ONE_OBJECT),
         ("ENDP", endp_builtin, ONE_OBJECT),
         ("TAILP", tailp_builtin, TWO_OBJECTS),
+        ("REVAPPEND", revappend_builtin, LIST_AND_OBJECT),
         ("CAR", car_builtin, LIST_PARAMETERS),
         ("CDR", cdr_builtin, LIST_PARAMETERS),
         ("REST", rest_builtin, LIST_PARAMETERS),

@@ -29,6 +29,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "NREVERSE",
         "REMOVE",
         "REST",
+        "REVAPPEND",
         "SEARCH",
         "SUBSEQ",
         "TAILP",
@@ -268,6 +269,93 @@ fn tailp_compares_numeric_tails_with_eql() {
     );
     assert!(ncl_object::pop_root(&mut ctx, second_root));
     assert!(ncl_object::pop_root(&mut ctx, first_root));
+}
+
+#[test]
+fn revappend_copies_the_reversed_prefix_and_shares_the_tail() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut tail = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(9), Word::NIL],
+    );
+    let tail_root = ncl_object::push_root(&mut ctx, &mut tail);
+    for length in 0..=4 {
+        for tail_kind in 0..3 {
+            let values: Vec<_> = (0..length).map(Word::fixnum).collect();
+            let mut list = call(&runtime, &mut ctx, &functions, "LIST", &values);
+            let root = ncl_object::push_root(&mut ctx, &mut list);
+            let end = match tail_kind {
+                0 => Word::NIL,
+                1 => Word::fixnum(42),
+                _ => tail,
+            };
+            let mut result = call(&runtime, &mut ctx, &functions, "REVAPPEND", &[list, end]);
+            for &expected in values.iter().rev() {
+                assert_eq!(ncl_object::car(&ctx, result), Ok(expected));
+                result =
+                    ncl_object::cdr(&ctx, result).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+            }
+            assert_eq!(result, if tail_kind == 2 { tail } else { end });
+            assert_list(&ctx, list, &values);
+            assert!(ncl_object::pop_root(&mut ctx, root));
+        }
+    }
+    let dotted = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(1), Word::fixnum(2)],
+    );
+    assert!(matches!(
+        call_result(&runtime, &mut ctx, &functions, "REVAPPEND", &[dotted, tail]),
+        Err(ObjectError::TypeError)
+    ));
+    assert!(ncl_object::pop_root(&mut ctx, tail_root));
+}
+
+#[test]
+fn revappend_preserves_heap_elements_and_tail_during_gc() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut element = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(1), Word::NIL],
+    );
+    let element_root = ncl_object::push_root(&mut ctx, &mut element);
+    let mut tail = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(2), Word::NIL],
+    );
+    let tail_root = ncl_object::push_root(&mut ctx, &mut tail);
+    let mut list = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LIST",
+        &[element, Word::fixnum(3)],
+    );
+    let list_root = ncl_object::push_root(&mut ctx, &mut list);
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let result = call(&runtime, &mut ctx, &functions, "REVAPPEND", &[list, tail]);
+    assert_eq!(ncl_object::car(&ctx, result), Ok(Word::fixnum(3)));
+    let second = ncl_object::cdr(&ctx, result).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+    assert_eq!(ncl_object::car(&ctx, second), Ok(element));
+    assert_eq!(ncl_object::cdr(&ctx, second), Ok(tail));
+    ctx.set_gc_stress(false);
+    ctx.set_strict_forwarding(false);
+    assert!(ncl_object::pop_root(&mut ctx, list_root));
+    assert!(ncl_object::pop_root(&mut ctx, tail_root));
+    assert!(ncl_object::pop_root(&mut ctx, element_root));
 }
 
 fn assert_list(ctx: &ThreadContext, list: Word, expected: &[Word]) {

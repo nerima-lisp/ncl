@@ -31,6 +31,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "REST",
         "SEARCH",
         "SUBSEQ",
+        "TAILP",
         "SUBLIS",
         "NSUBLIS",
         "SUBST",
@@ -174,6 +175,99 @@ fn list_length_detects_cycles_at_each_position() {
         ));
         assert!(ncl_object::pop_root(&mut ctx, root));
     }
+}
+
+#[test]
+fn tailp_matches_each_reachable_tail_without_modifying_the_list() {
+    let (runtime, mut ctx, functions) = setup();
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "TAILP",
+            &[Word::NIL, Word::NIL]
+        ),
+        Word::TRUE
+    );
+    for tail in [Word::NIL, Word::fixnum(42)] {
+        for length in 1..=4 {
+            let mut list = tail;
+            let root = ncl_object::push_root(&mut ctx, &mut list);
+            for value in 0..length {
+                list = call(
+                    &runtime,
+                    &mut ctx,
+                    &functions,
+                    "CONS",
+                    &[Word::fixnum(value), list],
+                );
+            }
+            let mut cursor = list;
+            while cursor.is_cons() {
+                assert_eq!(
+                    call(&runtime, &mut ctx, &functions, "TAILP", &[cursor, list]),
+                    Word::TRUE
+                );
+                cursor =
+                    ncl_object::cdr(&ctx, cursor).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+            }
+            assert_eq!(
+                call(&runtime, &mut ctx, &functions, "TAILP", &[tail, list]),
+                Word::TRUE
+            );
+            assert_eq!(
+                call(
+                    &runtime,
+                    &mut ctx,
+                    &functions,
+                    "TAILP",
+                    &[Word::fixnum(99), list]
+                ),
+                Word::NIL
+            );
+            assert!(ncl_object::pop_root(&mut ctx, root));
+        }
+    }
+    let mut cycle = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LIST",
+        &[Word::fixnum(1), Word::fixnum(2)],
+    );
+    let root = ncl_object::push_root(&mut ctx, &mut cycle);
+    let last = ncl_object::cdr(&ctx, cycle).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+    ncl_object::rplacd(&mut ctx, last, cycle).unwrap_or_else(|error| panic!("rplacd: {error:?}"));
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "TAILP", &[last, cycle]),
+        Word::TRUE
+    );
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "TAILP", &[Word::NIL, cycle]),
+        Word::NIL
+    );
+    assert!(ncl_object::pop_root(&mut ctx, root));
+}
+
+#[test]
+fn tailp_compares_numeric_tails_with_eql() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut first: Word = ncl_object::make_bignum_from_i128(&mut ctx, &runtime, 1_i128 << 80)
+        .unwrap_or_else(|error| panic!("bignum: {error:?}"))
+        .into();
+    let first_root = ncl_object::push_root(&mut ctx, &mut first);
+    let mut second: Word = ncl_object::make_bignum_from_i128(&mut ctx, &runtime, 1_i128 << 80)
+        .unwrap_or_else(|error| panic!("bignum: {error:?}"))
+        .into();
+    let second_root = ncl_object::push_root(&mut ctx, &mut second);
+    let list = call(&runtime, &mut ctx, &functions, "CONS", &[Word::NIL, first]);
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "TAILP", &[second, list]),
+        Word::TRUE
+    );
+    assert!(ncl_object::pop_root(&mut ctx, second_root));
+    assert!(ncl_object::pop_root(&mut ctx, first_root));
 }
 
 fn assert_list(ctx: &ThreadContext, list: Word, expected: &[Word]) {

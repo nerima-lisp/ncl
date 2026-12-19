@@ -7,6 +7,9 @@ use ncl_object::{
 #[path = "list_last_butlast.rs"]
 mod last_butlast;
 pub use last_butlast::{butlast, last};
+#[path = "list_tailp.rs"]
+mod list_tailp;
+pub use list_tailp::tailp;
 
 fn make_cons_rooted(
     ctx: &mut ThreadContext,

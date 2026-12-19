@@ -172,3 +172,27 @@ fn destructuring_rejects_a_type_tree_from_another_heap() -> Result<(), ObjectErr
     ));
     Ok(())
 }
+
+#[test]
+fn destructuring_rejects_an_invalid_leaf_type() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let name = symbol(&mut ctx, &runtime, "X")?;
+    let pattern = list(&mut ctx, &runtime, &[name])?;
+    let ast = LoopAst {
+        name: None,
+        simple_body: None,
+        clauses: vec![LoopClause::EqualsThen {
+            variable: pattern,
+            type_spec: Some(Word::fixnum(42)),
+            init: Word::NIL,
+            then: None,
+        }],
+    };
+    assert!(matches!(
+        expand_loop_ast(&mut ctx, &runtime, &ast),
+        Err(ObjectError::TypeError)
+    ));
+    Ok(())
+}

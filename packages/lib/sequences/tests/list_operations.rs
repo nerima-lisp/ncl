@@ -2219,7 +2219,20 @@ fn butlast_copies_dotted_prefixes_for_each_count() {
                 .copied()
                 .take(length.saturating_sub(count))
                 .collect();
-            assert_list(&ctx, result, &expected);
+            let mut copied = result;
+            for &value in &expected {
+                assert_eq!(ncl_object::car(&ctx, copied), Ok(value));
+                copied =
+                    ncl_object::cdr(&ctx, copied).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+            }
+            assert_eq!(
+                copied,
+                if count == 0 {
+                    Word::fixnum(42)
+                } else {
+                    Word::NIL
+                }
+            );
             let mut cursor = list;
             for &value in &values {
                 assert_eq!(ncl_object::car(&ctx, cursor), Ok(value));
@@ -2230,6 +2243,39 @@ fn butlast_copies_dotted_prefixes_for_each_count() {
             assert!(ncl_object::pop_root(&mut ctx, root));
         }
     }
+}
+
+#[test]
+fn butlast_preserves_heap_dotted_tail_during_gc() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut tail = ncl_object::make_string(&mut ctx, &runtime, &['x'])
+        .unwrap_or_else(|error| panic!("string: {error:?}"));
+    let tail_root = ncl_object::push_root(&mut ctx, &mut tail);
+    let mut list = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(1), tail],
+    );
+    let list_root = ncl_object::push_root(&mut ctx, &mut list);
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let result = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "BUTLAST",
+        &[list, Word::fixnum(0)],
+    );
+    assert_ne!(result, list);
+    assert_eq!(ncl_object::car(&ctx, result), Ok(Word::fixnum(1)));
+    assert_eq!(ncl_object::cdr(&ctx, result), Ok(tail));
+    assert_eq!(ncl_object::cdr(&ctx, list), Ok(tail));
+    ctx.set_gc_stress(false);
+    ctx.set_strict_forwarding(false);
+    assert!(ncl_object::pop_root(&mut ctx, list_root));
+    assert!(ncl_object::pop_root(&mut ctx, tail_root));
 }
 
 #[test]

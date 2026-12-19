@@ -293,7 +293,7 @@ pub(super) fn matches(
                     == Word::NIL,
             )
         } else {
-            Ok(left == right)
+            Ok(ncl_lib_numbers::eql_words(scope.context(), left, right))
         }
     })
 }

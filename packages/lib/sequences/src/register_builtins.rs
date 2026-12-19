@@ -33,6 +33,8 @@ mod associations;
 mod last_butlast;
 #[path = "register_make_list.rs"]
 mod make_list;
+#[path = "register_builtins_predicates.rs"]
+mod predicates;
 
 const LIST_PARAMETERS: &[Parameter] = &[LIST];
 const LIST_AND_OBJECT: &[Parameter] = &[LIST, OBJECT];
@@ -415,6 +417,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     )?;
     last_butlast::register(runtime, &mut ctx)?;
     associations::register(runtime, &mut ctx)?;
+    predicates::register(runtime, &mut ctx)?;
     for (name, implementation) in [
         ("FILL", domain::filter::fill_implementation()),
         ("REPLACE", domain::filter::replace_implementation()),

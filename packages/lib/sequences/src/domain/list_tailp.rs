@@ -32,7 +32,7 @@ mod tests {
         registered
             .register(&runtime)
             .unwrap_or_else(|error| panic!("register: {error:?}"));
-        let list = super::super::cons(&mut registered, &runtime, Word::NIL, Word::NIL)
+        let list = super::super::list::cons(&mut registered, &runtime, Word::NIL, Word::NIL)
             .unwrap_or_else(|error| panic!("cons: {error:?}"));
         let unregistered = ThreadContext::new();
         assert!(tailp(&unregistered, &runtime, Word::fixnum(42), list).is_err());

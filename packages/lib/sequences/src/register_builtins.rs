@@ -19,7 +19,7 @@ use super::{
     ninth_builtin, nreverse_builtin, nth_builtin, nthcdr_builtin, position_entry,
     position_if_entry, position_if_not_entry, register_adapted, register_direct, rest_builtin,
     reverse_builtin, rplaca_builtin, rplacd_builtin, search_entry, second_builtin, seventh_builtin,
-    sixth_builtin, subseq_builtin, tenth_builtin, third_builtin,
+    sixth_builtin, subseq_builtin, tailp_builtin, tenth_builtin, third_builtin,
 };
 use ncl_object::{
     Builtin, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
@@ -286,6 +286,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ("CONSP", cons_p_builtin, ONE_OBJECT),
         ("LISTP", list_p_builtin, ONE_OBJECT),
         ("ENDP", endp_builtin, ONE_OBJECT),
+        ("TAILP", tailp_builtin, TWO_OBJECTS),
         ("CAR", car_builtin, LIST_PARAMETERS),
         ("CDR", cdr_builtin, LIST_PARAMETERS),
         ("REST", rest_builtin, LIST_PARAMETERS),

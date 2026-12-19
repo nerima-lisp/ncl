@@ -81,6 +81,7 @@ typed!(atom_builtin, domain::list::atom, (value: Word));
 typed!(cons_p_builtin, domain::list::cons_p, (value: Word));
 typed!(list_p_builtin, domain::list::list_p, (value: Word));
 typed!(endp_builtin, domain::list::end_p, (value: Word));
+typed!(tailp_builtin, domain::list::tailp, (object: Word, list: Word));
 typed!(car_builtin, domain::list::car, (value: List));
 typed!(cdr_builtin, domain::list::cdr, (value: List));
 typed!(rest_builtin, domain::list::cdr, (value: List));

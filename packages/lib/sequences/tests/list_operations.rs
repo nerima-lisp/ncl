@@ -11,6 +11,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         .unwrap_or_else(|error| panic!("context: {error:?}"));
     ncl_lib_sequences::register(&runtime).unwrap_or_else(|error| panic!("sequences: {error:?}"));
     let functions = [
+        "ACONS",
         "APPEND",
         "CAR",
         "CONCATENATE",
@@ -137,6 +138,57 @@ fn nthcdr_returns_the_reached_tail() {
             assert!(ncl_object::pop_root(&mut ctx, root));
         }
     }
+}
+
+#[test]
+fn acons_allocates_a_pair_and_shares_its_tail_during_gc() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut key = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(1), Word::NIL],
+    );
+    let key_root = ncl_object::push_root(&mut ctx, &mut key);
+    let mut value = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(2), Word::NIL],
+    );
+    let value_root = ncl_object::push_root(&mut ctx, &mut value);
+    let mut tail = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(3), Word::NIL],
+    );
+    let tail_root = ncl_object::push_root(&mut ctx, &mut tail);
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    for end_kind in 0..3 {
+        let end = match end_kind {
+            0 => Word::NIL,
+            1 => Word::fixnum(42),
+            _ => tail,
+        };
+        let result = call(&runtime, &mut ctx, &functions, "ACONS", &[key, value, end]);
+        let pair = ncl_object::car(&ctx, result).unwrap_or_else(|error| panic!("car: {error:?}"));
+        assert_eq!(ncl_object::car(&ctx, pair), Ok(key));
+        assert_eq!(ncl_object::cdr(&ctx, pair), Ok(value));
+        assert_eq!(
+            ncl_object::cdr(&ctx, result),
+            Ok(if end_kind == 2 { tail } else { end })
+        );
+    }
+    ctx.set_gc_stress(false);
+    ctx.set_strict_forwarding(false);
+    assert!(ncl_object::pop_root(&mut ctx, tail_root));
+    assert!(ncl_object::pop_root(&mut ctx, value_root));
+    assert!(ncl_object::pop_root(&mut ctx, key_root));
 }
 
 #[test]

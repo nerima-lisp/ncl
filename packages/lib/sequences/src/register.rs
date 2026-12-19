@@ -1,7 +1,11 @@
+#[path = "register_acons.rs"]
+mod register_acons;
 #[path = "register_builtins.rs"]
 mod register_builtins;
 #[path = "register_extra.rs"]
 mod register_extra;
+
+use register_acons::acons_builtin;
 
 pub use register_builtins::register;
 

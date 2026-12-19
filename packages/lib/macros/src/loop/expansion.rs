@@ -193,7 +193,7 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                     runtime,
                     &mut held,
                     (variable, type_spec, kind, package, nil),
-                    super::finish::PackageState {
+                    &mut super::finish::PackageState {
                         bindings: &mut bindings,
                         tests: &mut tests,
                         initial_settings: &mut initial_settings,
@@ -223,7 +223,7 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                         runtime,
                         &mut held,
                         (variable, type_spec, init, next, nil, parallel),
-                        super::conditional::EqualsPatternState {
+                        &mut super::conditional::EqualsPatternState {
                             bindings: &mut bindings,
                             initial_settings: &mut initial_settings,
                             updates: &mut updates,

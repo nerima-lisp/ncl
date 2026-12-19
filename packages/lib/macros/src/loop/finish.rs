@@ -28,7 +28,7 @@ pub(super) fn expand_package(
         Option<usize>,
         usize,
     ),
-    state: PackageState<'_>,
+    state: &mut PackageState<'_>,
 ) -> Result<()> {
     let package = if let Some(package) = package {
         package

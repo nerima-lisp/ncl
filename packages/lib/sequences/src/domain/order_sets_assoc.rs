@@ -1,5 +1,27 @@
 use super::{Options, matches, with_scope};
-use ncl_object::{Local, ObjectError, Runtime, ThreadContext, Word};
+use ncl_object::{HandleVec, Local, ObjectError, Runtime, Scope, ThreadContext, Word};
+
+fn matches_item<'scope>(
+    scope: &mut Scope<'scope>,
+    runtime: &Runtime,
+    handles: &HandleVec<'scope>,
+    value: Word,
+) -> Result<bool, ObjectError> {
+    let [item, _, key, test, test_not] = handles.as_slice() else {
+        return Err(ObjectError::Layout);
+    };
+    let key = scope.get(*key).as_word();
+    let value = super::key(scope.context_mut(), runtime, key, value)?;
+    let value = scope.root::<Word>(Local::from_word(value));
+    let item = scope.get(*item).as_word();
+    let value = scope.get(value).as_word();
+    let opts = Options {
+        key: Word::NIL,
+        test: scope.get(*test).as_word(),
+        test_not: scope.get(*test_not).as_word(),
+    };
+    matches(scope.context_mut(), runtime, item, value, opts)
+}
 
 fn assoc_like(
     ctx: &mut ThreadContext,
@@ -11,9 +33,6 @@ fn assoc_like(
 ) -> Result<Word, ObjectError> {
     let root_values = [item, alist, opts.key, opts.test, opts.test_not];
     with_scope(ctx, &root_values, |scope, handles| {
-        let item = scope
-            .get(*handles.iter().next().ok_or(ObjectError::Layout)?)
-            .as_word();
         let cursor = scope.root(Local::from_word(
             scope
                 .get(*handles.iter().nth(1).ok_or(ObjectError::Layout)?)
@@ -33,18 +52,7 @@ fn assoc_like(
                 } else {
                     scope.car(pair)?.as_word()
                 };
-                let options = Options {
-                    key: scope
-                        .get(*handles.iter().nth(2).ok_or(ObjectError::Layout)?)
-                        .as_word(),
-                    test: scope
-                        .get(*handles.iter().nth(3).ok_or(ObjectError::Layout)?)
-                        .as_word(),
-                    test_not: scope
-                        .get(*handles.iter().nth(4).ok_or(ObjectError::Layout)?)
-                        .as_word(),
-                };
-                if matches(scope.context_mut(), runtime, item, value, options)? {
+                if matches_item(scope, runtime, handles, value)? {
                     return Ok(scope.get(pair).as_word());
                 }
             }
@@ -84,9 +92,6 @@ pub fn member(
 ) -> Result<Word, ObjectError> {
     let root_values = [item, list, opts.key, opts.test, opts.test_not];
     with_scope(ctx, &root_values, |scope, handles| {
-        let item = scope
-            .get(*handles.iter().next().ok_or(ObjectError::Layout)?)
-            .as_word();
         let cursor = scope.root(Local::from_word(
             scope
                 .get(*handles.iter().nth(1).ok_or(ObjectError::Layout)?)
@@ -97,18 +102,7 @@ pub fn member(
                 return Err(ObjectError::TypeError);
             }
             let value = scope.car(cursor)?.as_word();
-            let options = Options {
-                key: scope
-                    .get(*handles.iter().nth(2).ok_or(ObjectError::Layout)?)
-                    .as_word(),
-                test: scope
-                    .get(*handles.iter().nth(3).ok_or(ObjectError::Layout)?)
-                    .as_word(),
-                test_not: scope
-                    .get(*handles.iter().nth(4).ok_or(ObjectError::Layout)?)
-                    .as_word(),
-            };
-            if matches(scope.context_mut(), runtime, item, value, options)? {
+            if matches_item(scope, runtime, handles, value)? {
                 return Ok(scope.get(cursor).as_word());
             }
             let next = scope.cdr(cursor)?.as_word();

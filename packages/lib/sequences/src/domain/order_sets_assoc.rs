@@ -24,27 +24,29 @@ fn assoc_like(
                 return Err(ObjectError::TypeError);
             }
             let pair = scope.root(Local::from_word(scope.car(cursor)?.as_word()));
-            if !scope.get(pair).as_word().is_cons() {
-                return Err(ObjectError::TypeError);
-            }
-            let value = if reverse {
-                scope.cdr(pair)?.as_word()
-            } else {
-                scope.car(pair)?.as_word()
-            };
-            let options = Options {
-                key: scope
-                    .get(*handles.iter().nth(2).ok_or(ObjectError::Layout)?)
-                    .as_word(),
-                test: scope
-                    .get(*handles.iter().nth(3).ok_or(ObjectError::Layout)?)
-                    .as_word(),
-                test_not: scope
-                    .get(*handles.iter().nth(4).ok_or(ObjectError::Layout)?)
-                    .as_word(),
-            };
-            if matches(scope.context_mut(), runtime, item, value, options)? {
-                return Ok(scope.get(pair).as_word());
+            if scope.get(pair).as_word() != Word::NIL {
+                if !scope.get(pair).as_word().is_cons() {
+                    return Err(ObjectError::TypeError);
+                }
+                let value = if reverse {
+                    scope.cdr(pair)?.as_word()
+                } else {
+                    scope.car(pair)?.as_word()
+                };
+                let options = Options {
+                    key: scope
+                        .get(*handles.iter().nth(2).ok_or(ObjectError::Layout)?)
+                        .as_word(),
+                    test: scope
+                        .get(*handles.iter().nth(3).ok_or(ObjectError::Layout)?)
+                        .as_word(),
+                    test_not: scope
+                        .get(*handles.iter().nth(4).ok_or(ObjectError::Layout)?)
+                        .as_word(),
+                };
+                if matches(scope.context_mut(), runtime, item, value, options)? {
+                    return Ok(scope.get(pair).as_word());
+                }
             }
             let next = scope.cdr(cursor)?.as_word();
             scope.set(cursor, Local::from_word(next));

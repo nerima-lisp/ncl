@@ -156,5 +156,19 @@ fn destructuring_rejects_a_type_tree_from_another_heap() -> Result<(), ObjectErr
         expand_loop_ast(&mut ctx, &runtime, &ast),
         Err(ObjectError::Storage(_))
     ));
+    let foreign_pattern_ast = LoopAst {
+        name: None,
+        simple_body: None,
+        clauses: vec![LoopClause::EqualsThen {
+            variable: foreign_type,
+            type_spec: None,
+            init: Word::NIL,
+            then: None,
+        }],
+    };
+    assert!(matches!(
+        expand_loop_ast(&mut ctx, &runtime, &foreign_pattern_ast),
+        Err(ObjectError::Storage(_))
+    ));
     Ok(())
 }

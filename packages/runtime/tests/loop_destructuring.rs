@@ -22,6 +22,7 @@ fn loop_destructuring_bindings() {
             "((1 2) (3 4))",
         ),
         ("(loop for (nil b) = '(1 2) repeat 1 collect b)", "(2)"),
+        ("(loop for nil = 1 repeat 1 collect 42)", "(42)"),
         (
             "(loop for (a b) = '(1 2) then (list b a) and x = 3 then a repeat 3 collect (list a b x))",
             "((1 2 3) (2 1 1) (1 2 2))",

@@ -31,6 +31,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "MISMATCH",
         "MEMBER",
         "NCONC",
+        "NBUTLAST",
         "NTHCDR",
         "NREVERSE",
         "NRECONC",
@@ -94,6 +95,113 @@ fn call(
 ) -> Word {
     call_result(runtime, ctx, functions, name, args)
         .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
+}
+
+#[test]
+fn nbutlast_cuts_only_the_retained_prefix() {
+    let (runtime, mut ctx, functions) = setup();
+    for length in 1_usize..=4 {
+        for count in 0..=length + 1 {
+            let values: Vec<_> = (0..length)
+                .map(|value| {
+                    Word::fixnum(
+                        i64::try_from(value).unwrap_or_else(|error| panic!("length: {error:?}")),
+                    )
+                })
+                .collect();
+            let mut list = Word::fixnum(42);
+            let root = ncl_object::push_root(&mut ctx, &mut list);
+            for &value in values.iter().rev() {
+                list = call(&runtime, &mut ctx, &functions, "CONS", &[value, list]);
+            }
+            let result = call(
+                &runtime,
+                &mut ctx,
+                &functions,
+                "NBUTLAST",
+                &[
+                    list,
+                    Word::fixnum(
+                        i64::try_from(count).unwrap_or_else(|error| panic!("count: {error:?}")),
+                    ),
+                ],
+            );
+            if count == 0 || count >= length {
+                assert_eq!(result, if count == 0 { list } else { Word::NIL });
+                let mut cursor = list;
+                for &value in &values {
+                    assert_eq!(ncl_object::car(&ctx, cursor), Ok(value));
+                    cursor = ncl_object::cdr(&ctx, cursor)
+                        .unwrap_or_else(|error| panic!("cdr: {error:?}"));
+                }
+                assert_eq!(cursor, Word::fixnum(42));
+            } else {
+                assert_eq!(result, list);
+                let expected = values
+                    .iter()
+                    .copied()
+                    .take(length - count)
+                    .collect::<Vec<_>>();
+                assert_list(&ctx, list, &expected);
+            }
+            assert!(ncl_object::pop_root(&mut ctx, root));
+        }
+    }
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "NBUTLAST", &[Word::NIL]),
+        Word::NIL
+    );
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "NBUTLAST",
+            &[Word::fixnum(1)]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            &functions,
+            "NBUTLAST",
+            &[Word::NIL, Word::fixnum(-1)]
+        ),
+        Err(ObjectError::TypeError)
+    );
+}
+
+#[test]
+fn nbutlast_defaults_to_one_and_handles_large_counts() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut list = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LIST",
+        &[Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)],
+    );
+    let list_root = ncl_object::push_root(&mut ctx, &mut list);
+    let mut second = ncl_object::cdr(&ctx, list).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+    let second_root = ncl_object::push_root(&mut ctx, &mut second);
+    let result = call(&runtime, &mut ctx, &functions, "NBUTLAST", &[list]);
+    assert_eq!(result, list);
+    assert_eq!(ncl_object::cdr(&ctx, list), Ok(second));
+    assert_list(&ctx, result, &[Word::fixnum(1), Word::fixnum(2)]);
+    let mut count: Word = ncl_object::make_bignum_from_i128(&mut ctx, &runtime, 1_i128 << 70)
+        .unwrap_or_else(|error| panic!("bignum: {error:?}"))
+        .into();
+    let count_root = ncl_object::push_root(&mut ctx, &mut count);
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "NBUTLAST", &[list, count]),
+        Word::NIL
+    );
+    assert_list(&ctx, list, &[Word::fixnum(1), Word::fixnum(2)]);
+    assert!(ncl_object::pop_root(&mut ctx, count_root));
+    assert!(ncl_object::pop_root(&mut ctx, second_root));
+    assert!(ncl_object::pop_root(&mut ctx, list_root));
 }
 
 #[test]

@@ -1,4 +1,6 @@
-use super::super::{LIST, Parameter, butlast_builtin, last_builtin, register_adapted};
+use super::super::{
+    LIST, Parameter, butlast_builtin, last_builtin, nbutlast_builtin, register_adapted,
+};
 use ncl_object::{
     Builtin, BuiltinConvention, BuiltinName, LambdaList, ObjectError, ParameterType, Runtime,
     ThreadContext,
@@ -29,5 +31,15 @@ pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(),
             convention: BuiltinConvention::Adapted,
         },
         butlast_builtin,
+    )?;
+    register_adapted(
+        runtime,
+        ctx,
+        "NBUTLAST",
+        Builtin {
+            lambda_list: LambdaList::with_optional(&[LIST], &[COUNT]),
+            convention: BuiltinConvention::Adapted,
+        },
+        nbutlast_builtin,
     )
 }

@@ -70,3 +70,50 @@ pub fn butlast(
     }
     super::super::list_from(ctx, runtime, &items).map_err(LispError::from)
 }
+
+pub fn nbutlast(ctx: &mut ThreadContext, list: Word, count: usize) -> Result<Word, LispError> {
+    if list != Word::NIL && !list.is_cons() {
+        return Err(LispError::TypeError {
+            datum: list,
+            expected: ncl_object::ObjectType::Cons,
+        });
+    }
+    if count == 0 {
+        return Ok(list);
+    }
+    let suffix = last(ctx, list, count)?;
+    if suffix == list {
+        return Ok(Word::NIL);
+    }
+    let mut cursor = list;
+    loop {
+        let next = object_cdr(ctx, cursor)?;
+        if next == suffix {
+            ncl_object::rplacd(ctx, cursor, Word::NIL)?;
+            return Ok(list);
+        }
+        cursor = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ncl_object::ObjectError;
+
+    #[test]
+    fn nbutlast_preserves_storage_errors() {
+        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let mut registered = ThreadContext::new();
+        registered
+            .register(&runtime)
+            .unwrap_or_else(|error| panic!("register: {error:?}"));
+        let list = ncl_object::make_cons(&mut registered, &runtime, Word::NIL, Word::NIL)
+            .unwrap_or_else(|error| panic!("cons: {error:?}"));
+        let mut unregistered = ThreadContext::new();
+        assert!(matches!(
+            nbutlast(&mut unregistered, list, 1),
+            Err(LispError::Object(ObjectError::Storage(_)))
+        ));
+    }
+}

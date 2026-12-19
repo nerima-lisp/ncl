@@ -24,6 +24,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "BUTLAST",
         "MISMATCH",
         "NCONC",
+        "NTHCDR",
         "NREVERSE",
         "REMOVE",
         "REST",
@@ -81,6 +82,57 @@ fn call(
 ) -> Word {
     call_result(runtime, ctx, functions, name, args)
         .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
+}
+
+#[test]
+fn nthcdr_returns_the_reached_tail() {
+    let (runtime, mut ctx, functions) = setup();
+    for length in 1..=4 {
+        for tail in [Word::NIL, Word::fixnum(42)] {
+            let mut list = tail;
+            let root = ncl_object::push_root(&mut ctx, &mut list);
+            for value in 0..length {
+                list = call(
+                    &runtime,
+                    &mut ctx,
+                    &functions,
+                    "CONS",
+                    &[Word::fixnum(value), list],
+                );
+            }
+            let mut expected = list;
+            for index in 0..=length {
+                assert_eq!(
+                    call_result(
+                        &runtime,
+                        &mut ctx,
+                        &functions,
+                        "NTHCDR",
+                        &[Word::fixnum(index), list]
+                    ),
+                    Ok(expected),
+                    "length={length} index={index} tail={tail:?}"
+                );
+                if index < length {
+                    expected = ncl_object::cdr(&ctx, expected)
+                        .unwrap_or_else(|error| panic!("cdr: {error:?}"));
+                }
+            }
+            let beyond = call_result(
+                &runtime,
+                &mut ctx,
+                &functions,
+                "NTHCDR",
+                &[Word::fixnum(length + 1), list],
+            );
+            if tail == Word::NIL {
+                assert_eq!(beyond, Ok(Word::NIL));
+            } else {
+                assert!(matches!(beyond, Err(ObjectError::TypeError)));
+            }
+            assert!(ncl_object::pop_root(&mut ctx, root));
+        }
+    }
 }
 
 fn assert_list(ctx: &ThreadContext, list: Word, expected: &[Word]) {

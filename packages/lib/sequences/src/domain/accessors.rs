@@ -51,7 +51,6 @@ pub fn nthcdr(
         }
         cursor = object_cdr(ctx, cursor)?;
     }
-    proper_list(ctx, cursor)?;
     Ok(cursor)
 }
 

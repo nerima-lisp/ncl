@@ -69,18 +69,15 @@ pub fn apply(
     kind: SetKind,
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
-    let values = [first, second, options.key, options.test, options.test_not].map(Local::from_word);
-    let roots = scope.root_many::<Word>(&values);
-    let [first, second, key, test, test_not] = roots.as_slice() else {
-        return Err(ObjectError::Layout);
-    };
+    let first = scope.root::<Word>(Local::from_word(first));
+    let second = scope.root::<Word>(Local::from_word(second));
     let options = RootedOptions {
-        key: *key,
-        test: *test,
-        test_not: *test_not,
+        key: scope.root::<Word>(Local::from_word(options.key)),
+        test: scope.root::<Word>(Local::from_word(options.test)),
+        test_not: scope.root::<Word>(Local::from_word(options.test_not)),
     };
-    let first = nodes(&mut scope, *first)?;
-    let second = nodes(&mut scope, *second)?;
+    let first = nodes(&mut scope, first)?;
+    let second = nodes(&mut scope, second)?;
     let mut selected = Vec::new();
     for item in &first {
         let found = matches_any(&mut scope, runtime, *item, &second, &options, false)?;

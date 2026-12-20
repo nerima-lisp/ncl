@@ -5,7 +5,18 @@ use ncl_object::{
 pub(super) fn list_error(error: LispError) -> ObjectError {
     match error {
         LispError::Object(error) => error,
-        _ => ObjectError::TypeError,
+        LispError::TypeError { .. }
+        | LispError::ProgramError(_)
+        | LispError::ArithmeticError(_)
+        | LispError::ControlError(_)
+        | LispError::CellError(_)
+        | LispError::PackageError(_)
+        | LispError::StreamError(_)
+        | LispError::EndOfFile
+        | LispError::FileError(_)
+        | LispError::Condition(_)
+        | LispError::FormatError(_)
+        | LispError::SimpleError { .. } => ObjectError::TypeError,
     }
 }
 

@@ -55,12 +55,15 @@ mod tests {
             .unwrap_or_else(|error| panic!("register: {error:?}"));
         let mut values = MultipleValues::new();
         values.set(&[Word::fixnum(1), Word::fixnum(2)]);
-        assert!(acons_builtin(
-            &mut ctx,
-            &runtime,
-            &BuiltinArgs::new(&[Word::NIL, Word::NIL, Word::NIL]),
-            &mut values,
-        ).is_ok());
+        assert!(
+            acons_builtin(
+                &mut ctx,
+                &runtime,
+                &BuiltinArgs::new(&[Word::NIL, Word::NIL, Word::NIL]),
+                &mut values,
+            )
+            .is_ok()
+        );
         assert!(!values.is_explicit());
         assert!(values.is_empty());
     }

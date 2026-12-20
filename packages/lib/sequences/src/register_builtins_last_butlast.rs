@@ -3,7 +3,7 @@ use super::super::{
 };
 use ncl_object::{
     Builtin, BuiltinConvention, BuiltinName, LambdaList, ObjectError, ParameterType, Runtime,
-    ThreadContext,
+    RustBuiltin, ThreadContext,
 };
 
 const COUNT: Parameter = Parameter {
@@ -12,34 +12,22 @@ const COUNT: Parameter = Parameter {
 };
 
 pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
-    register_adapted(
-        runtime,
-        ctx,
-        "LAST",
-        Builtin {
-            lambda_list: LambdaList::with_optional(&[LIST], &[COUNT]),
-            convention: BuiltinConvention::Adapted,
-        },
-        last_builtin,
-    )?;
-    register_adapted(
-        runtime,
-        ctx,
-        "BUTLAST",
-        Builtin {
-            lambda_list: LambdaList::with_optional(&[LIST], &[COUNT]),
-            convention: BuiltinConvention::Adapted,
-        },
-        butlast_builtin,
-    )?;
-    register_adapted(
-        runtime,
-        ctx,
-        "NBUTLAST",
-        Builtin {
-            lambda_list: LambdaList::with_optional(&[LIST], &[COUNT]),
-            convention: BuiltinConvention::Adapted,
-        },
-        nbutlast_builtin,
-    )
+    [
+        ("LAST", last_builtin as RustBuiltin),
+        ("BUTLAST", butlast_builtin),
+        ("NBUTLAST", nbutlast_builtin),
+    ]
+    .into_iter()
+    .try_for_each(|(name, function)| {
+        register_adapted(
+            runtime,
+            ctx,
+            name,
+            Builtin {
+                lambda_list: LambdaList::with_optional(&[LIST], &[COUNT]),
+                convention: BuiltinConvention::Adapted,
+            },
+            function,
+        )
+    })
 }

@@ -178,11 +178,11 @@ fn nonnegative_count(ctx: &ThreadContext, word: Word) -> Result<usize, ObjectErr
     Ok(usize::try_from(value).unwrap_or(usize::MAX))
 }
 
-fn last_builtin(
+fn list_count_entry(
     ctx: &mut ThreadContext,
-    _: &Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
+    operation: impl FnOnce(&mut ThreadContext, Word, usize) -> Result<Word, ncl_object::LispError>,
 ) -> Result<Word, ObjectError> {
     let list = args.required(0)?;
     let count = args
@@ -190,8 +190,19 @@ fn last_builtin(
         .map(|word| nonnegative_count(ctx, word))
         .transpose()?
         .unwrap_or(1);
-    let result = domain::list::last(ctx, list, count);
+    let result = operation(ctx, list, count);
     finish(ctx, values, result)
+}
+
+fn last_builtin(
+    ctx: &mut ThreadContext,
+    _: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    list_count_entry(ctx, args, values, |ctx, list, count| {
+        domain::list::last(ctx, list, count)
+    })
 }
 
 fn butlast_builtin(
@@ -200,14 +211,9 @@ fn butlast_builtin(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let list = args.required(0)?;
-    let count = args
-        .get(1)
-        .map(|word| nonnegative_count(ctx, word))
-        .transpose()?
-        .unwrap_or(1);
-    let result = domain::list::butlast(ctx, runtime, list, count);
-    finish(ctx, values, result)
+    list_count_entry(ctx, args, values, |ctx, list, count| {
+        domain::list::butlast(ctx, runtime, list, count)
+    })
 }
 
 fn nbutlast_builtin(
@@ -216,14 +222,7 @@ fn nbutlast_builtin(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let list = args.required(0)?;
-    let count = args
-        .get(1)
-        .map(|word| nonnegative_count(ctx, word))
-        .transpose()?
-        .unwrap_or(1);
-    let result = domain::list::nbutlast(ctx, list, count);
-    finish(ctx, values, result)
+    list_count_entry(ctx, args, values, domain::list::nbutlast)
 }
 fn sequence_builtin(
     ctx: &mut ThreadContext,

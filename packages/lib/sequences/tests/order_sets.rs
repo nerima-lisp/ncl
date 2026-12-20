@@ -1210,3 +1210,94 @@ fn registered_order_set_options_reject_incomplete_calls() -> TestResult {
     ));
     Ok(())
 }
+
+#[test]
+fn registered_set_operations_propagate_key_and_predicate_errors() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let less = register_predicate(&runtime, &mut ctx, LESS_IDENTIFIER, less_predicate)?;
+    let key_option = keyword(&mut ctx, &runtime, "KEY")?;
+    let test = keyword(&mut ctx, &runtime, "TEST")?;
+    let test_not = keyword(&mut ctx, &runtime, "TEST-NOT")?;
+    let key = car_function(&mut ctx, &runtime)?;
+
+    let numbers = list(&mut ctx, &runtime, &[Word::fixnum(1)])?;
+    let other_numbers = list(&mut ctx, &runtime, &[Word::fixnum(2)])?;
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "UNION",
+            &[numbers, other_numbers, key_option, key]
+        )
+        .is_err()
+    );
+
+    let pair = record(&mut ctx, &runtime, 1, 11)?;
+    let pairs = list(&mut ctx, &runtime, &[pair])?;
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "UNION",
+            &[pairs, other_numbers, key_option, key]
+        )
+        .is_err()
+    );
+
+    let more_pairs = list(&mut ctx, &runtime, &[pair])?;
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "UNION",
+            &[pairs, more_pairs, test, less]
+        )
+        .is_err()
+    );
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "UNION",
+            &[pairs, more_pairs, test_not, less]
+        )
+        .is_err()
+    );
+
+    assert!(call(&runtime, &mut ctx, "UNION", &[Word::fixnum(5), numbers]).is_err());
+    assert!(call(&runtime, &mut ctx, "UNION", &[numbers, Word::fixnum(5)]).is_err());
+    Ok(())
+}
+
+#[test]
+fn registered_sort_propagates_sequence_key_and_predicate_errors() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let less = register_predicate(&runtime, &mut ctx, LESS_IDENTIFIER, less_predicate)?;
+    let key_option = keyword(&mut ctx, &runtime, "KEY")?;
+    let key = car_function(&mut ctx, &runtime)?;
+
+    assert!(call(&runtime, &mut ctx, "SORT", &[Word::fixnum(5), less]).is_err());
+
+    let numbers = list(&mut ctx, &runtime, &[Word::fixnum(2), Word::fixnum(1)])?;
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "SORT",
+            &[numbers, less, key_option, key]
+        )
+        .is_err()
+    );
+
+    let first = record(&mut ctx, &runtime, 2, 10)?;
+    let second = record(&mut ctx, &runtime, 1, 20)?;
+    let pairs = list(&mut ctx, &runtime, &[first, second])?;
+    assert!(call(&runtime, &mut ctx, "SORT", &[pairs, less]).is_err());
+    Ok(())
+}

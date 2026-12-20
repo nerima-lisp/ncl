@@ -16,6 +16,10 @@ struct RootedOptions<'scope> {
     test_not: Handle<'scope>,
 }
 
+fn scope_car<'scope>(scope: &Scope<'scope>, cons: Handle<'scope>) -> Result<Word, ObjectError> {
+    scope.car(cons).map(Local::as_word)
+}
+
 fn nodes<'scope>(
     scope: &mut Scope<'scope>,
     mut cursor: Handle<'scope>,
@@ -41,19 +45,22 @@ fn matches_any<'scope>(
     reversed: bool,
 ) -> Result<bool, ObjectError> {
     for candidate in candidates {
-        let item = scope.car(item)?.as_word();
-        let candidate = scope.car(*candidate)?.as_word();
-        let (left, right) = if reversed {
-            (candidate, item)
-        } else {
-            (item, candidate)
-        };
-        let options = Options {
-            key: scope.get(options.key).as_word(),
-            test: scope.get(options.test).as_word(),
-            test_not: scope.get(options.test_not).as_word(),
-        };
-        if matches(scope.context_mut(), runtime, left, right, options)? {
+        let matched = scope_car(scope, item)
+            .and_then(|item| scope_car(scope, *candidate).map(|candidate| (item, candidate)))
+            .and_then(|(item, candidate)| {
+                let (left, right) = if reversed {
+                    (candidate, item)
+                } else {
+                    (item, candidate)
+                };
+                let options = Options {
+                    key: scope.get(options.key).as_word(),
+                    test: scope.get(options.test).as_word(),
+                    test_not: scope.get(options.test_not).as_word(),
+                };
+                matches(scope.context_mut(), runtime, left, right, options)
+            })?;
+        if matched {
             return Ok(true);
         }
     }
@@ -76,26 +83,24 @@ pub fn apply(
         test: scope.root::<Word>(Local::from_word(options.test)),
         test_not: scope.root::<Word>(Local::from_word(options.test_not)),
     };
-    let first = nodes(&mut scope, first)?;
-    let second = nodes(&mut scope, second)?;
+    let (first, second) = nodes(&mut scope, first)
+        .and_then(|first| nodes(&mut scope, second).map(|second| (first, second)))?;
+    let keep_found = matches!(kind, SetKind::Intersection);
+    let mut passes = vec![(&first, &second, false)];
+    if matches!(kind, SetKind::ExclusiveOr) {
+        passes.push((&second, &first, true));
+    }
     let mut selected = Vec::new();
-    for item in &first {
-        let found = matches_any(&mut scope, runtime, *item, &second, &options, false)?;
-        if match kind {
-            SetKind::Intersection => found,
-            SetKind::Difference | SetKind::Union | SetKind::ExclusiveOr => !found,
-        } {
-            selected.push(*item);
+    for (items, others, reversed) in passes {
+        for item in items {
+            let found = matches_any(&mut scope, runtime, *item, others, &options, reversed)?;
+            if found == keep_found {
+                selected.push(*item);
+            }
         }
     }
     if matches!(kind, SetKind::Union) {
         selected.extend(second.iter().copied());
-    } else if matches!(kind, SetKind::ExclusiveOr) {
-        for item in &second {
-            if !matches_any(&mut scope, runtime, *item, &first, &options, true)? {
-                selected.push(*item);
-            }
-        }
     }
     let preserve_second = matches!(kind, SetKind::Intersection | SetKind::Difference);
     let protected = if preserve_second {
@@ -117,13 +122,15 @@ pub fn apply(
     let nil = scope.root::<Word>(Local::from_word(Word::NIL));
     let mut result = Vec::with_capacity(selected.len());
     for (node, copy) in selected.iter().zip(copy_flags) {
-        if copy {
-            let value = scope.car(*node)?.as_word();
-            let value = scope.root::<Word>(Local::from_word(value));
-            result.push(scope.make_cons(runtime, value, nil)?);
+        let handle = if copy {
+            scope_car(&scope, *node).and_then(|value| {
+                let value = scope.root::<Word>(Local::from_word(value));
+                scope.make_cons(runtime, value, nil)
+            })?
         } else {
-            result.push(*node);
-        }
+            *node
+        };
+        result.push(handle);
     }
     let mut iter = result.iter().peekable();
     while let Some(node) = iter.next() {
@@ -141,27 +148,50 @@ pub fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{Must, check, check_eq, is_storage_error};
 
     #[test]
     fn destructive_sets_propagate_storage_errors() {
-        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let runtime = Runtime::new().must("runtime");
         let mut registered = ThreadContext::new();
-        registered
-            .register(&runtime)
-            .unwrap_or_else(|error| panic!("register: {error:?}"));
-        let list = ncl_object::make_cons(&mut registered, &runtime, Word::NIL, Word::NIL)
-            .unwrap_or_else(|error| panic!("cons: {error:?}"));
+        registered.register(&runtime).must("register");
+        let list =
+            ncl_object::make_cons(&mut registered, &runtime, Word::NIL, Word::NIL).must("cons");
         let mut unregistered = ThreadContext::new();
-        assert!(matches!(
-            apply(
-                &mut unregistered,
-                &runtime,
-                list,
-                Word::NIL,
-                Options::default(),
-                SetKind::Union
-            ),
-            Err(ObjectError::Storage(_))
-        ));
+        check(is_storage_error(&apply(
+            &mut unregistered,
+            &runtime,
+            list,
+            Word::NIL,
+            Options::default(),
+            SetKind::Union,
+        )));
+    }
+
+    #[test]
+    fn destructive_sets_propagate_key_errors_for_every_kind() {
+        let runtime = Runtime::new().must("runtime");
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime).must("register");
+        crate::register(&runtime).must("builtins");
+        let car = runtime.function(&mut ctx, "COMMON-LISP", "CAR").must("CAR");
+        let first = crate::domain::list_from(&mut ctx, &runtime, &[Word::fixnum(1)]).must("first");
+        for kind in [
+            SetKind::Intersection,
+            SetKind::Difference,
+            SetKind::Union,
+            SetKind::ExclusiveOr,
+        ] {
+            let second =
+                crate::domain::list_from(&mut ctx, &runtime, &[Word::fixnum(2)]).must("second");
+            let options = Options {
+                key: car,
+                ..Options::default()
+            };
+            check_eq(
+                apply(&mut ctx, &runtime, first, second, options, kind),
+                Err(ObjectError::TypeError),
+            );
+        }
     }
 }

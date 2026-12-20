@@ -38,13 +38,33 @@ pub fn list_from_scope<'ctx>(
     runtime: &Runtime,
     values: &[Word],
 ) -> Result<Handle<'ctx>, ObjectError> {
+    list_from_scope_with_tail(scope, runtime, values, Word::NIL)
+}
+
+pub fn list_from_with_tail(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    values: &[Word],
+    tail: Word,
+) -> Result<Word, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let result = list_from_scope_with_tail(&mut scope, runtime, values, tail)?;
+    Ok(scope.get(result).as_word())
+}
+
+fn list_from_scope_with_tail<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    values: &[Word],
+    tail: Word,
+) -> Result<Handle<'ctx>, ObjectError> {
     let locals = values
         .iter()
         .copied()
         .map(Local::from_word)
         .collect::<Vec<_>>();
     let handles = scope.root_many(&locals);
-    let mut result = scope.root(Local::from_word(Word::NIL));
+    let mut result = scope.root(Local::from_word(tail));
     for value in handles.iter().rev() {
         result = scope.make_cons(runtime, *value, result)?;
     }
@@ -63,3 +83,31 @@ pub mod list_substitution;
 pub mod list_tailp;
 pub mod order_sets;
 pub mod selection;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_from_with_tail_handles_empty_values_and_storage_errors() {
+        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let mut unregistered = ThreadContext::new();
+        assert_eq!(
+            list_from_with_tail(&mut unregistered, &runtime, &[], Word::fixnum(42)),
+            Ok(Word::fixnum(42))
+        );
+        assert_eq!(
+            list_from_with_tail(&mut unregistered, &runtime, &[], Word::NIL),
+            Ok(Word::NIL)
+        );
+        assert!(matches!(
+            list_from_with_tail(
+                &mut unregistered,
+                &runtime,
+                &[Word::fixnum(1)],
+                Word::fixnum(42)
+            ),
+            Err(ObjectError::Storage(_))
+        ));
+    }
+}

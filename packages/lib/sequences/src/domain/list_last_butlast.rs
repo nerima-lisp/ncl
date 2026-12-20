@@ -1,6 +1,4 @@
-use ncl_object::{
-    LispError, Local, Runtime, Scope, ThreadContext, Word, car as object_car, cdr as object_cdr,
-};
+use ncl_object::{LispError, Runtime, ThreadContext, Word, car as object_car, cdr as object_cdr};
 
 pub(super) fn last_cons(ctx: &ThreadContext, mut cursor: Word) -> Result<Option<Word>, LispError> {
     let mut last = None;
@@ -58,17 +56,8 @@ pub fn butlast(
         items.push(object_car(ctx, cursor)?);
         cursor = object_cdr(ctx, cursor)?;
     }
-    if count == 0 && suffix != Word::NIL {
-        let mut scope = Scope::new(ctx);
-        let tail = scope.root::<Word>(Local::from_word(suffix));
-        return super::super::list_from(scope.context_mut(), runtime, &items)
-            .map_err(LispError::from)
-            .and_then(|copy| {
-                let tail = scope.get(tail).as_word();
-                super::nconc(scope.context_mut(), runtime, &[copy, tail])
-            });
-    }
-    super::super::list_from(ctx, runtime, &items).map_err(LispError::from)
+    let tail = if count == 0 { suffix } else { Word::NIL };
+    super::super::list_from_with_tail(ctx, runtime, &items, tail).map_err(LispError::from)
 }
 
 pub fn nbutlast(ctx: &mut ThreadContext, list: Word, count: usize) -> Result<Word, LispError> {

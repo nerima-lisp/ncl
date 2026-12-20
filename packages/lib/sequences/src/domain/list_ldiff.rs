@@ -1,4 +1,4 @@
-use ncl_object::{LispError, List, Local, Runtime, Scope, ThreadContext, Word};
+use ncl_object::{LispError, List, Runtime, ThreadContext, Word};
 
 pub fn ldiff(
     ctx: &mut ThreadContext,
@@ -20,17 +20,7 @@ pub fn ldiff(
     } else {
         cursor
     };
-    if tail == Word::NIL {
-        return super::list_from(ctx, runtime, &items).map_err(LispError::from);
-    }
-    let mut scope = Scope::new(ctx);
-    let tail = scope.root::<Word>(Local::from_word(tail));
-    super::list_from(scope.context_mut(), runtime, &items)
-        .map_err(LispError::from)
-        .and_then(|copy| {
-            let tail = scope.get(tail).as_word();
-            super::list::nconc(scope.context_mut(), runtime, &[copy, tail])
-        })
+    super::list_from_with_tail(ctx, runtime, &items, tail).map_err(LispError::from)
 }
 
 #[cfg(test)]

@@ -257,13 +257,7 @@ pub fn copy_list(
         items.push(object_car(ctx, cursor)?);
         cursor = object_cdr(ctx, cursor)?;
     }
-    if cursor != Word::NIL {
-        return Err(LispError::TypeError {
-            datum: cursor,
-            expected: ncl_object::ObjectType::Cons,
-        });
-    }
-    super::list_from(ctx, runtime, &items).map_err(LispError::from)
+    super::list_from_with_tail(ctx, runtime, &items, cursor).map_err(LispError::from)
 }
 
 #[path = "list_copy_tree.rs"]

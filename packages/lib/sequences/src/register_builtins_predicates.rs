@@ -7,7 +7,7 @@ use ncl_object::{
     ObjectError, ObjectRef, ProgramError, Runtime, Scope, ThreadContext, Word, classify_object,
 };
 
-fn bad_keywords(ctx: &mut ThreadContext) -> ObjectError {
+const fn bad_keywords(ctx: &mut ThreadContext) -> ObjectError {
     ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
     ObjectError::TypeError
 }
@@ -183,16 +183,16 @@ fn tree_equal(
         let left_word = scope.get(left).as_word();
         let right_word = scope.get(right).as_word();
         if left_word.is_cons() && right_word.is_cons() {
-            let left_car = scope.car(left)?.as_word();
-            let left_cdr = scope.cdr(left)?.as_word();
-            let right_car = scope.car(right)?.as_word();
-            let right_cdr = scope.cdr(right)?.as_word();
-            let left_car = scope.root::<Word>(Local::from_word(left_car));
-            let left_cdr = scope.root::<Word>(Local::from_word(left_cdr));
-            let right_car = scope.root::<Word>(Local::from_word(right_car));
-            let right_cdr = scope.root::<Word>(Local::from_word(right_cdr));
-            pending.push((left_cdr, right_cdr));
-            pending.push((left_car, right_car));
+            let left_head = scope.car(left)?.as_word();
+            let left_tail = scope.cdr(left)?.as_word();
+            let right_head = scope.car(right)?.as_word();
+            let right_tail = scope.cdr(right)?.as_word();
+            let left_head = scope.root::<Word>(Local::from_word(left_head));
+            let left_tail = scope.root::<Word>(Local::from_word(left_tail));
+            let right_head = scope.root::<Word>(Local::from_word(right_head));
+            let right_tail = scope.root::<Word>(Local::from_word(right_tail));
+            pending.push((left_tail, right_tail));
+            pending.push((left_head, right_head));
         } else if left_word.is_cons() || right_word.is_cons() {
             equal = false;
             break;

@@ -802,11 +802,8 @@ fn destructive_set_options_preserve_argument_order_and_errors() -> TestResult {
         Word::NIL
     );
     assert!(call(&runtime, &mut ctx, "NUNION", &[Word::NIL, Word::NIL, key]).is_err());
-    let mut first = list(
-        &mut ctx,
-        &runtime,
-        &[Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)],
-    )?;
+    let numbers = [1, 2, 3].map(Word::fixnum);
+    let mut first = list(&mut ctx, &runtime, &numbers)?;
     roots.push(ncl_object::push_root(&mut ctx, &mut first));
     let mut second = list(&mut ctx, &runtime, &[Word::fixnum(2)])?;
     roots.push(ncl_object::push_root(&mut ctx, &mut second));
@@ -817,11 +814,7 @@ fn destructive_set_options_preserve_argument_order_and_errors() -> TestResult {
         &[first, second, test, less],
     )?;
     assert_number_set(&ctx, result, &[2, 3])?;
-    let mut other = list(
-        &mut ctx,
-        &runtime,
-        &[Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)],
-    )?;
+    let mut other = list(&mut ctx, &runtime, &numbers)?;
     roots.push(ncl_object::push_root(&mut ctx, &mut other));
     let result = call(
         &runtime,

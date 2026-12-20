@@ -2,7 +2,7 @@ use ncl_object::{
     LispError, List, Local, ObjectError, Runtime, Scope, Sequence, ThreadContext, Word,
 };
 
-pub(super) fn list_error(error: LispError) -> ObjectError {
+pub(super) const fn list_error(error: LispError) -> ObjectError {
     match error {
         LispError::Object(error) => error,
         LispError::TypeError { .. }

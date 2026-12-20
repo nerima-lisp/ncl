@@ -219,7 +219,7 @@ fn set_sequence_value(
         simple_vector_set(ctx, sequence, index, value)
     }
 }
-pub(crate) fn call_predicate(
+pub fn call_predicate(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     function: Word,
@@ -249,7 +249,7 @@ pub(crate) fn call_predicate(
         )
     })
 }
-pub(crate) fn key(
+pub fn key(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     key: Word,

@@ -26,45 +26,42 @@ pub(super) fn acons_builtin(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{Must, check, check_eq, is_storage_error};
 
     #[test]
     fn acons_rejects_wrong_arity_and_propagates_allocation_errors() {
-        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let runtime = Runtime::new().must("runtime");
         let mut ctx = ThreadContext::new();
         let mut values = MultipleValues::new();
-        assert!(matches!(
+        check_eq(
             acons_builtin(&mut ctx, &runtime, &BuiltinArgs::new(&[]), &mut values),
-            Err(ObjectError::TypeError)
-        ));
-        assert!(matches!(
-            acons_builtin(
-                &mut ctx,
-                &runtime,
-                &BuiltinArgs::new(&[Word::NIL, Word::NIL, Word::NIL]),
-                &mut values,
-            ),
-            Err(ObjectError::Storage(_))
-        ));
+            Err(ObjectError::TypeError),
+        );
+        check(is_storage_error(&acons_builtin(
+            &mut ctx,
+            &runtime,
+            &BuiltinArgs::new(&[Word::NIL, Word::NIL, Word::NIL]),
+            &mut values,
+        )));
     }
 
     #[test]
     fn acons_clears_previous_multiple_values() {
-        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let runtime = Runtime::new().must("runtime");
         let mut ctx = ThreadContext::new();
-        ctx.register(&runtime)
-            .unwrap_or_else(|error| panic!("register: {error:?}"));
+        ctx.register(&runtime).must("register");
         let mut values = MultipleValues::new();
         values.set(&[Word::fixnum(1), Word::fixnum(2)]);
-        assert!(
+        check(
             acons_builtin(
                 &mut ctx,
                 &runtime,
                 &BuiltinArgs::new(&[Word::NIL, Word::NIL, Word::NIL]),
                 &mut values,
             )
-            .is_ok()
+            .is_ok(),
         );
-        assert!(!values.is_explicit());
-        assert!(values.is_empty());
+        check(!values.is_explicit());
+        check(values.is_empty());
     }
 }

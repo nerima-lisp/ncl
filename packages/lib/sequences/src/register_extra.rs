@@ -396,23 +396,20 @@ pub(super) fn parse_order_set_options(
     runtime: &Runtime,
     args: &[Word],
 ) -> Result<(Vec<Word>, domain::order_sets::Options), ObjectError> {
-    let parsed = domain::selection::parse_options_with_minimum(
+    let (positional, options) = domain::selection::parse_options_with_minimum(
         ctx,
         runtime,
         args,
         2,
         domain::selection::SelectionOptionMode::Tree,
-    );
-    let (positional, options) = match parsed {
-        Ok(parsed) => parsed,
-        Err(ObjectError::TypeError) => {
+    )
+    .inspect_err(|error| {
+        let _pending = (*error == ObjectError::TypeError).then(|| {
             ctx.set_pending_lisp_error(ncl_object::LispError::ProgramError(
                 ncl_object::ProgramError::UnknownKeyword,
             ));
-            return Err(ObjectError::TypeError);
-        }
-        Err(error) => return Err(error),
-    };
+        });
+    })?;
     Ok((
         positional,
         domain::order_sets::Options {

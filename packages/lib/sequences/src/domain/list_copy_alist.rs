@@ -1,3 +1,4 @@
+use crate::domain::cell;
 use ncl_object::{LispError, List, Local, ObjectType, Runtime, Scope, ThreadContext, Word};
 
 pub fn copy_alist(
@@ -11,8 +12,9 @@ pub fn copy_alist(
     };
     let mut entries = Vec::new();
     while cursor.is_cons() {
-        entries.push(ncl_object::car(ctx, cursor)?);
-        cursor = ncl_object::cdr(ctx, cursor)?;
+        let (entry, next) = cell(ctx, cursor)?;
+        entries.push(entry);
+        cursor = next;
     }
     if cursor != Word::NIL {
         return Err(LispError::TypeError {
@@ -31,15 +33,15 @@ pub fn copy_alist(
     for entry in entries.iter().rev() {
         let word = scope.get(*entry).as_word();
         let copied = if word.is_cons() {
-            let car = ncl_object::car(scope.context(), word)?;
-            let cdr = ncl_object::cdr(scope.context(), word)?;
-            let car = scope.root::<Word>(Local::from_word(car));
-            let cdr = scope.root::<Word>(Local::from_word(cdr));
-            scope.make_cons(runtime, car, cdr)?
+            cell(scope.context(), word).and_then(|(car, cdr)| {
+                let car = scope.root::<Word>(Local::from_word(car));
+                let cdr = scope.root::<Word>(Local::from_word(cdr));
+                scope.make_cons(runtime, car, cdr)
+            })
         } else {
-            *entry
+            Ok(*entry)
         };
-        result = scope.make_cons(runtime, copied, result)?;
+        result = copied.and_then(|copied| scope.make_cons(runtime, copied, result))?;
     }
     Ok(scope.get(result).as_word())
 }
@@ -47,25 +49,21 @@ pub fn copy_alist(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ncl_object::{Cons, ObjectError};
+    use crate::test_support::{Must, check, is_storage_error};
+    use ncl_object::Cons;
 
     #[test]
     fn copy_alist_preserves_storage_errors() {
-        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let runtime = Runtime::new().must("runtime");
         let mut registered = ThreadContext::new();
-        registered
-            .register(&runtime)
-            .unwrap_or_else(|error| panic!("register: {error:?}"));
-        let list = super::super::list::cons(&mut registered, &runtime, Word::NIL, Word::NIL)
-            .unwrap_or_else(|error| panic!("cons: {error:?}"));
+        registered.register(&runtime).must("register");
+        let list =
+            super::super::list::cons(&mut registered, &runtime, Word::NIL, Word::NIL).must("cons");
         let mut unregistered = ThreadContext::new();
-        assert!(matches!(
-            copy_alist(
-                &mut unregistered,
-                &runtime,
-                List::Cons(Cons::from_word(list))
-            ),
-            Err(LispError::Object(ObjectError::Storage(_)))
-        ));
+        check(is_storage_error(&copy_alist(
+            &mut unregistered,
+            &runtime,
+            List::Cons(Cons::from_word(list)),
+        )));
     }
 }

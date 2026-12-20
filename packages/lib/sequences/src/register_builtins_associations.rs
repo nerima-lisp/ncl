@@ -3,9 +3,23 @@ use super::super::{
     getf_builtin, register_adapted, register_direct,
 };
 use ncl_object::{
-    Builtin, BuiltinArgs, BuiltinConvention, LambdaList, Local, MultipleValues, ObjectError,
-    Runtime, Scope, ThreadContext, Word,
+    Builtin, BuiltinArgs, BuiltinConvention, Handle, LambdaList, Local, MultipleValues,
+    ObjectError, Runtime, Scope, ThreadContext, Word,
 };
+
+fn cell(ctx: &ThreadContext, cons: Word) -> Result<(Word, Word), ObjectError> {
+    if !cons.is_cons() {
+        return Err(ObjectError::TypeError);
+    }
+    ncl_object::car(ctx, cons).and_then(|car| ncl_object::cdr(ctx, cons).map(|cdr| (car, cdr)))
+}
+
+fn scope_cell<'ctx>(scope: &Scope<'ctx>, cons: Handle<'ctx>) -> Result<(Word, Word), ObjectError> {
+    scope
+        .car(cons)
+        .map(Local::as_word)
+        .and_then(|car| scope.cdr(cons).map(|cdr| (car, cdr.as_word())))
+}
 
 fn get_properties(
     ctx: &mut ThreadContext,
@@ -16,27 +30,18 @@ fn get_properties(
     let mut plist = args.required(0)?;
     let indicators = args.required(1)?;
     while plist != Word::NIL {
-        if !plist.is_cons() {
-            return Err(ObjectError::TypeError);
-        }
-        let indicator = ncl_object::car(ctx, plist)?;
-        let value_cell = ncl_object::cdr(ctx, plist)?;
-        if !value_cell.is_cons() {
-            return Err(ObjectError::TypeError);
-        }
-        let value = ncl_object::car(ctx, value_cell)?;
+        let (indicator, value_cell) = cell(ctx, plist)?;
+        let (value, rest) = cell(ctx, value_cell)?;
         let mut cursor = indicators;
         while cursor != Word::NIL {
-            if !cursor.is_cons() {
-                return Err(ObjectError::TypeError);
-            }
-            if indicator == ncl_object::car(ctx, cursor)? {
+            let (candidate, next) = cell(ctx, cursor)?;
+            if indicator == candidate {
                 values.set(&[indicator, value, plist]);
                 return Ok(indicator);
             }
-            cursor = ncl_object::cdr(ctx, cursor)?;
+            cursor = next;
         }
-        plist = ncl_object::cdr(ctx, value_cell)?;
+        plist = rest;
     }
     values.set(&[Word::NIL, Word::NIL, Word::NIL]);
     Ok(Word::NIL)
@@ -68,15 +73,14 @@ fn pairlis(
         if !key_list.is_cons() || !data_list.is_cons() {
             return Err(ObjectError::TypeError);
         }
-        let key = scope.car(keys)?.as_word();
+        let ((key, next_keys), (datum, next_data)) =
+            scope_cell(&scope, keys).and_then(|k| scope_cell(&scope, data).map(|d| (k, d)))?;
         let key = scope.root::<Word>(Local::from_word(key));
-        let datum = scope.car(data)?.as_word();
         let datum = scope.root::<Word>(Local::from_word(datum));
-        let pair = scope.make_cons(runtime, key, datum)?;
-        result = scope.make_cons(runtime, pair, result)?;
-        let next_key = scope.cdr(keys)?.as_word();
-        scope.set(keys, Local::from_word(next_key));
-        let next_data = scope.cdr(data)?.as_word();
+        result = scope
+            .make_cons(runtime, key, datum)
+            .and_then(|pair| scope.make_cons(runtime, pair, result))?;
+        scope.set(keys, Local::from_word(next_keys));
         scope.set(data, Local::from_word(next_data));
     }
 }
@@ -88,54 +92,71 @@ pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(),
         "ACONS",
         direct_descriptor(&[OBJECT, OBJECT, OBJECT]),
         acons_builtin,
-    )?;
-    register_direct(
-        runtime,
-        ctx,
-        "COPY-ALIST",
-        direct_descriptor(&[LIST]),
-        copy_alist_builtin,
-    )?;
-    register_direct(
-        runtime,
-        ctx,
-        "GET-PROPERTIES",
-        direct_descriptor(&[LIST, LIST]),
-        get_properties,
-    )?;
-    register_adapted(
-        runtime,
-        ctx,
-        "GETF",
-        Builtin {
-            lambda_list: LambdaList::with_optional(TWO_OBJECTS, ONE_OBJECT),
-            convention: BuiltinConvention::Adapted,
-        },
-        getf_builtin,
-    )?;
-    register_adapted(
-        runtime,
-        ctx,
-        "PAIRLIS",
-        Builtin {
-            lambda_list: LambdaList::with_optional(&[LIST, LIST], &[LIST]),
-            convention: BuiltinConvention::Adapted,
-        },
-        pairlis,
     )
+    .and_then(|()| {
+        register_direct(
+            runtime,
+            ctx,
+            "COPY-ALIST",
+            direct_descriptor(&[LIST]),
+            copy_alist_builtin,
+        )
+    })
+    .and_then(|()| {
+        register_direct(
+            runtime,
+            ctx,
+            "GET-PROPERTIES",
+            direct_descriptor(&[LIST, LIST]),
+            get_properties,
+        )
+    })
+    .and_then(|()| {
+        register_adapted(
+            runtime,
+            ctx,
+            "GETF",
+            Builtin {
+                lambda_list: LambdaList::with_optional(TWO_OBJECTS, ONE_OBJECT),
+                convention: BuiltinConvention::Adapted,
+            },
+            getf_builtin,
+        )
+    })
+    .and_then(|()| {
+        register_adapted(
+            runtime,
+            ctx,
+            "PAIRLIS",
+            Builtin {
+                lambda_list: LambdaList::with_optional(&[LIST, LIST], &[LIST]),
+                convention: BuiltinConvention::Adapted,
+            },
+            pairlis,
+        )
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{Must, check, check_eq, is_storage_error};
+
+    fn registered() -> (Runtime, ThreadContext) {
+        let runtime = Runtime::new().must("runtime");
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime).must("register");
+        (runtime, ctx)
+    }
+
+    fn list(ctx: &mut ThreadContext, runtime: &Runtime, items: &[Word]) -> Word {
+        crate::domain::list_from(ctx, runtime, items).must("list")
+    }
 
     #[test]
     fn get_properties_returns_three_values_and_original_tail() {
-        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
-        let mut ctx = ThreadContext::new();
-        ctx.register(&runtime)
-            .unwrap_or_else(|error| panic!("register: {error:?}"));
-        let mut plist = crate::domain::list_from(
+        let (runtime, mut ctx) = registered();
+        let mut plist = list(
             &mut ctx,
             &runtime,
             &[
@@ -144,107 +165,140 @@ mod tests {
                 Word::fixnum(3),
                 Word::fixnum(4),
             ],
-        )
-        .unwrap_or_else(|error| panic!("plist: {error:?}"));
+        );
         let plist_root = ncl_object::push_root(&mut ctx, &mut plist);
-        let indicators = crate::domain::list_from(&mut ctx, &runtime, &[Word::fixnum(3)])
-            .unwrap_or_else(|error| panic!("indicators: {error:?}"));
-        let tail = ncl_object::cdr(&ctx, plist).unwrap_or_else(|error| panic!("cdr: {error:?}"));
-        let tail = ncl_object::cdr(&ctx, tail).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+        let indicators = list(&mut ctx, &runtime, &[Word::fixnum(3)]);
+        let tail = ncl_object::cdr(&ctx, plist).must("cdr");
+        let tail = ncl_object::cdr(&ctx, tail).must("cdr");
         let mut values = MultipleValues::new();
-        assert_eq!(
+        check_eq(
             get_properties(
                 &mut ctx,
                 &runtime,
                 &BuiltinArgs::new(&[plist, indicators]),
-                &mut values
+                &mut values,
             ),
-            Ok(Word::fixnum(3))
+            Ok(Word::fixnum(3)),
         );
-        assert!(values.is_explicit());
-        assert_eq!(values.as_slice(), &[Word::fixnum(3), Word::fixnum(4), tail]);
-        assert_eq!(
+        check(values.is_explicit());
+        check_eq(values.as_slice(), &[Word::fixnum(3), Word::fixnum(4), tail]);
+        check_eq(
             get_properties(
                 &mut ctx,
                 &runtime,
                 &BuiltinArgs::new(&[plist, Word::NIL]),
-                &mut values
+                &mut values,
             ),
-            Ok(Word::NIL)
+            Ok(Word::NIL),
         );
-        assert_eq!(values.as_slice(), &[Word::NIL, Word::NIL, Word::NIL]);
-        assert!(ncl_object::pop_root(&mut ctx, plist_root));
+        check_eq(values.as_slice(), &[Word::NIL, Word::NIL, Word::NIL]);
+        check(ncl_object::pop_root(&mut ctx, plist_root));
+    }
+
+    #[test]
+    fn get_properties_rejects_malformed_arguments() {
+        let (runtime, mut ctx) = registered();
+        let odd = list(&mut ctx, &runtime, &[Word::fixnum(1)]);
+        let mut values = MultipleValues::new();
+        let mut call = |args: &[Word]| {
+            get_properties(&mut ctx, &runtime, &BuiltinArgs::new(args), &mut values)
+        };
+        check_eq(call(&[]), Err(ObjectError::TypeError));
+        check_eq(call(&[Word::NIL]), Err(ObjectError::TypeError));
+        check_eq(
+            call(&[Word::fixnum(1), Word::NIL]),
+            Err(ObjectError::TypeError),
+        );
+        check_eq(call(&[odd, Word::NIL]), Err(ObjectError::TypeError));
+    }
+
+    #[test]
+    fn get_properties_rejects_improper_indicator_list() {
+        let (runtime, mut ctx) = registered();
+        let plist = list(&mut ctx, &runtime, &[Word::fixnum(1), Word::fixnum(2)]);
+        let mut values = MultipleValues::new();
+        check_eq(
+            get_properties(
+                &mut ctx,
+                &runtime,
+                &BuiltinArgs::new(&[plist, Word::fixnum(5)]),
+                &mut values,
+            ),
+            Err(ObjectError::TypeError),
+        );
     }
 
     #[test]
     fn get_properties_propagates_storage_errors() {
-        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
-        let mut registered = ThreadContext::new();
-        registered
-            .register(&runtime)
-            .unwrap_or_else(|error| panic!("register: {error:?}"));
-        let list = ncl_object::make_cons(&mut registered, &runtime, Word::NIL, Word::NIL)
-            .unwrap_or_else(|error| panic!("cons: {error:?}"));
+        let (runtime, mut registered) = registered();
+        let list =
+            ncl_object::make_cons(&mut registered, &runtime, Word::NIL, Word::NIL).must("cons");
         let mut unregistered = ThreadContext::new();
         let mut values = MultipleValues::new();
-        assert!(matches!(
-            get_properties(
-                &mut unregistered,
-                &runtime,
-                &BuiltinArgs::new(&[list, Word::NIL]),
-                &mut values
-            ),
-            Err(ObjectError::Storage(_))
-        ));
+        check(is_storage_error(&get_properties(
+            &mut unregistered,
+            &runtime,
+            &BuiltinArgs::new(&[list, Word::NIL]),
+            &mut values,
+        )));
     }
 
     #[test]
     fn pairlis_rejects_wrong_arity_and_preserves_storage_errors() {
-        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
-        let mut registered = ThreadContext::new();
-        registered
-            .register(&runtime)
-            .unwrap_or_else(|error| panic!("register: {error:?}"));
-        let list = ncl_object::make_cons(&mut registered, &runtime, Word::NIL, Word::NIL)
-            .unwrap_or_else(|error| panic!("cons: {error:?}"));
+        let (runtime, mut registered) = registered();
+        let list =
+            ncl_object::make_cons(&mut registered, &runtime, Word::NIL, Word::NIL).must("cons");
         let mut unregistered = ThreadContext::new();
         let mut values = MultipleValues::new();
-        assert!(matches!(
+        let mut call = |args: &[Word]| {
             pairlis(
                 &mut unregistered,
                 &runtime,
-                &BuiltinArgs::new(&[]),
-                &mut values
-            ),
-            Err(ObjectError::TypeError)
-        ));
-        assert!(matches!(
+                &BuiltinArgs::new(args),
+                &mut values,
+            )
+        };
+        check_eq(call(&[]), Err(ObjectError::TypeError));
+        check_eq(call(&[Word::NIL]), Err(ObjectError::TypeError));
+        check_eq(
+            call(&[Word::NIL, Word::NIL, Word::fixnum(1)]),
+            Err(ObjectError::TypeError),
+        );
+        check(is_storage_error(&call(&[list, list])));
+    }
+
+    #[test]
+    fn pairlis_rejects_unequal_lengths() {
+        let (runtime, mut ctx) = registered();
+        let one = list(&mut ctx, &runtime, &[Word::fixnum(1)]);
+        let mut values = MultipleValues::new();
+        check_eq(
             pairlis(
-                &mut unregistered,
+                &mut ctx,
                 &runtime,
-                &BuiltinArgs::new(&[list, list]),
-                &mut values
+                &BuiltinArgs::new(&[one, Word::NIL]),
+                &mut values,
             ),
-            Err(ObjectError::Storage(_))
-        ));
+            Err(ObjectError::TypeError),
+        );
     }
 
     #[test]
     fn pairlis_clears_previous_multiple_values() {
-        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let runtime = Runtime::new().must("runtime");
         let mut ctx = ThreadContext::new();
         let mut values = MultipleValues::new();
         values.set(&[Word::fixnum(1), Word::fixnum(2)]);
-        assert_eq!(
+        check_eq(
             pairlis(
                 &mut ctx,
                 &runtime,
                 &BuiltinArgs::new(&[Word::NIL, Word::NIL]),
-                &mut values
+                &mut values,
             ),
-            Ok(Word::NIL)
+            Ok(Word::NIL),
         );
-        assert!(!values.is_explicit());
-        assert!(values.is_empty());
+        check(!values.is_explicit());
+        check(values.is_empty());
     }
 }

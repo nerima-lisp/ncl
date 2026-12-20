@@ -24,17 +24,21 @@ pub fn tailp(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{Must, check, is_storage_error};
 
     #[test]
     fn tailp_propagates_unregistered_context_errors() {
-        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let runtime = Runtime::new().must("runtime");
         let mut registered = ThreadContext::new();
-        registered
-            .register(&runtime)
-            .unwrap_or_else(|error| panic!("register: {error:?}"));
-        let list = super::super::list::cons(&mut registered, &runtime, Word::NIL, Word::NIL)
-            .unwrap_or_else(|error| panic!("cons: {error:?}"));
+        registered.register(&runtime).must("register");
+        let list =
+            super::super::list::cons(&mut registered, &runtime, Word::NIL, Word::NIL).must("cons");
         let unregistered = ThreadContext::new();
-        assert!(tailp(&unregistered, &runtime, Word::fixnum(42), list).is_err());
+        check(is_storage_error(&tailp(
+            &unregistered,
+            &runtime,
+            Word::fixnum(42),
+            list,
+        )));
     }
 }

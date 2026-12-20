@@ -47,26 +47,21 @@ pub fn nreconc(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{Must, check, is_storage_error};
     use ncl_object::Cons;
 
     #[test]
     fn nreconc_preserves_storage_errors() {
-        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let runtime = Runtime::new().must("runtime");
         let mut registered = ThreadContext::new();
-        registered
-            .register(&runtime)
-            .unwrap_or_else(|error| panic!("register: {error:?}"));
-        let list = super::super::cons(&mut registered, &runtime, Word::NIL, Word::NIL)
-            .unwrap_or_else(|error| panic!("cons: {error:?}"));
+        registered.register(&runtime).must("register");
+        let list = super::super::cons(&mut registered, &runtime, Word::NIL, Word::NIL).must("cons");
         let mut unregistered = ThreadContext::new();
-        assert!(matches!(
-            nreconc(
-                &mut unregistered,
-                &runtime,
-                List::Cons(Cons::from_word(list)),
-                Word::NIL
-            ),
-            Err(LispError::Object(ObjectError::Storage(_)))
-        ));
+        check(is_storage_error(&nreconc(
+            &mut unregistered,
+            &runtime,
+            List::Cons(Cons::from_word(list)),
+            Word::NIL,
+        )));
     }
 }

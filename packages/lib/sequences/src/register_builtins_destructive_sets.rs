@@ -57,39 +57,55 @@ pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(),
         lambda_list: LambdaList::with_rest(&[LIST, LIST], REST),
         convention: BuiltinConvention::Adapted,
     };
-    for (name, function) in [
+    [
         ("NINTERSECTION", nintersection as ncl_object::RustBuiltin),
         ("NSET-DIFFERENCE", nset_difference),
         ("NUNION", nunion),
         ("NSET-EXCLUSIVE-OR", nset_exclusive_or),
-    ] {
-        register_adapted(runtime, ctx, name, descriptor, function)?;
-    }
-    Ok(())
+    ]
+    .into_iter()
+    .try_for_each(|(name, function)| register_adapted(runtime, ctx, name, descriptor, function))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{Must, check, check_eq};
 
     #[test]
     fn destructive_sets_clear_previous_multiple_values() {
-        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let runtime = Runtime::new().must("runtime");
         let mut ctx = ThreadContext::new();
-        ctx.register(&runtime)
-            .unwrap_or_else(|error| panic!("register: {error:?}"));
+        ctx.register(&runtime).must("register");
         let mut values = MultipleValues::new();
         values.set(&[Word::fixnum(1), Word::fixnum(2)]);
-        assert_eq!(
+        check_eq(
             nunion(
                 &mut ctx,
                 &runtime,
                 &BuiltinArgs::new(&[Word::NIL, Word::NIL]),
-                &mut values
+                &mut values,
             ),
-            Ok(Word::NIL)
+            Ok(Word::NIL),
         );
-        assert!(!values.is_explicit());
-        assert!(values.is_empty());
+        check(!values.is_explicit());
+        check(values.is_empty());
+    }
+
+    #[test]
+    fn destructive_sets_reject_malformed_arguments() {
+        let runtime = Runtime::new().must("runtime");
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime).must("register");
+        let mut values = MultipleValues::new();
+        check_eq(
+            nunion(
+                &mut ctx,
+                &runtime,
+                &BuiltinArgs::new(&[Word::NIL]),
+                &mut values,
+            ),
+            Err(ObjectError::TypeError),
+        );
     }
 }

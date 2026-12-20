@@ -29,8 +29,7 @@ pub fn list_from(
     values: &[Word],
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
-    let result = list_from_scope(&mut scope, runtime, values)?;
-    Ok(scope.get(result).as_word())
+    list_from_scope(&mut scope, runtime, values).map(|result| scope.get(result).as_word())
 }
 
 pub fn list_from_scope<'ctx>(
@@ -48,8 +47,8 @@ pub fn list_from_with_tail(
     tail: Word,
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
-    let result = list_from_scope_with_tail(&mut scope, runtime, values, tail)?;
-    Ok(scope.get(result).as_word())
+    list_from_scope_with_tail(&mut scope, runtime, values, tail)
+        .map(|result| scope.get(result).as_word())
 }
 
 fn list_from_scope_with_tail<'ctx>(
@@ -64,11 +63,14 @@ fn list_from_scope_with_tail<'ctx>(
         .map(Local::from_word)
         .collect::<Vec<_>>();
     let handles = scope.root_many(&locals);
-    let mut result = scope.root(Local::from_word(tail));
-    for value in handles.iter().rev() {
-        result = scope.make_cons(runtime, *value, result)?;
-    }
-    Ok(result)
+    let result = scope.root(Local::from_word(tail));
+    handles.iter().rev().try_fold(result, |result, value| {
+        scope.make_cons(runtime, *value, result)
+    })
+}
+
+pub fn cell(ctx: &ThreadContext, cons: Word) -> Result<(Word, Word), ObjectError> {
+    ncl_object::car(ctx, cons).and_then(|car| ncl_object::cdr(ctx, cons).map(|cdr| (car, cdr)))
 }
 
 pub mod copy_seq;
@@ -87,27 +89,36 @@ pub mod selection;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{Must, check, check_eq, is_storage_error};
 
     #[test]
     fn list_from_with_tail_handles_empty_values_and_storage_errors() {
-        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let runtime = Runtime::new().must("runtime");
         let mut unregistered = ThreadContext::new();
-        assert_eq!(
+        check_eq(
             list_from_with_tail(&mut unregistered, &runtime, &[], Word::fixnum(42)),
-            Ok(Word::fixnum(42))
+            Ok(Word::fixnum(42)),
         );
-        assert_eq!(
+        check_eq(
             list_from_with_tail(&mut unregistered, &runtime, &[], Word::NIL),
-            Ok(Word::NIL)
+            Ok(Word::NIL),
         );
-        assert!(matches!(
-            list_from_with_tail(
-                &mut unregistered,
-                &runtime,
-                &[Word::fixnum(1)],
-                Word::fixnum(42)
-            ),
-            Err(ObjectError::Storage(_))
-        ));
+        check(is_storage_error(&list_from_with_tail(
+            &mut unregistered,
+            &runtime,
+            &[Word::fixnum(1)],
+            Word::fixnum(42),
+        )));
+    }
+
+    #[test]
+    fn cell_reads_both_halves_and_rejects_atoms() {
+        let runtime = Runtime::new().must("runtime");
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime).must("register");
+        let cons = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::fixnum(2))
+            .must("cons");
+        check_eq(cell(&ctx, cons), Ok((Word::fixnum(1), Word::fixnum(2))));
+        check_eq(cell(&ctx, Word::fixnum(1)), Err(ObjectError::TypeError));
     }
 }

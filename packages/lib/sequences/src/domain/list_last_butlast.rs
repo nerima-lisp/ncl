@@ -105,4 +105,28 @@ mod tests {
             Err(LispError::Object(ObjectError::Storage(_)))
         ));
     }
+
+    #[test]
+    fn list_tail_operations_preserve_storage_errors() {
+        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let mut registered = ThreadContext::new();
+        registered
+            .register(&runtime)
+            .unwrap_or_else(|error| panic!("register: {error:?}"));
+        let list = ncl_object::make_cons(&mut registered, &runtime, Word::NIL, Word::NIL)
+            .unwrap_or_else(|error| panic!("cons: {error:?}"));
+        let mut unregistered = ThreadContext::new();
+        assert!(matches!(
+            last(&unregistered, list, 1),
+            Err(LispError::Object(ObjectError::Storage(_)))
+        ));
+        assert!(matches!(
+            butlast(&mut unregistered, &runtime, list, 1),
+            Err(LispError::Object(ObjectError::Storage(_)))
+        ));
+        assert!(matches!(
+            super::super::nconc(&mut unregistered, &runtime, &[list, Word::NIL]),
+            Err(LispError::Object(ObjectError::Storage(_)))
+        ));
+    }
 }

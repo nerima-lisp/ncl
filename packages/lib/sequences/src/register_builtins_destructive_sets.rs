@@ -1,12 +1,8 @@
-use super::super::super::{LIST, REST, register_adapted};
-use crate::domain::{
-    list_destructive_sets::{self, SetKind},
-    order_sets::Options,
-    selection::{SelectionOptionMode, parse_options_with_minimum},
-};
+use super::super::super::{LIST, REST, register_adapted, register_extra::parse_order_set_options};
+use crate::domain::list_destructive_sets::{self, SetKind};
 use ncl_object::{
-    Builtin, BuiltinArgs, BuiltinConvention, LambdaList, LispError, Local, MultipleValues,
-    ObjectError, ProgramError, Runtime, Scope, ThreadContext, Word,
+    Builtin, BuiltinArgs, BuiltinConvention, LambdaList, Local, MultipleValues, ObjectError,
+    Runtime, Scope, ThreadContext, Word,
 };
 
 fn entry(
@@ -28,30 +24,9 @@ fn entry(
         .iter()
         .map(|handle| scope.get(*handle).as_word())
         .collect::<Vec<_>>();
-    let parsed = parse_options_with_minimum(
-        scope.context_mut(),
-        runtime,
-        &words,
-        2,
-        SelectionOptionMode::Tree,
-    );
-    let (positional, options) = match parsed {
-        Ok(parsed) => parsed,
-        Err(ObjectError::TypeError) => {
-            scope
-                .context_mut()
-                .set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
-            return Err(ObjectError::TypeError);
-        }
-        Err(error) => return Err(error),
-    };
+    let (positional, options) = parse_order_set_options(scope.context_mut(), runtime, &words)?;
     let [first, second] = positional.as_slice() else {
         return Err(ObjectError::TypeError);
-    };
-    let options = Options {
-        key: options.selection.key.unwrap_or(Word::NIL),
-        test: options.selection.test.unwrap_or(Word::NIL),
-        test_not: options.selection.test_not.unwrap_or(Word::NIL),
     };
     let result =
         list_destructive_sets::apply(scope.context_mut(), runtime, *first, *second, options, kind)?;

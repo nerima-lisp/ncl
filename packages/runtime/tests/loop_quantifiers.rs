@@ -4,6 +4,15 @@ use ncl_runtime::Runtime;
 use ncl_sys::Word;
 
 #[test]
+fn loop_conditional_it_works_with_nested_it_in_input() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let result = runtime
+        .eval("(loop for x in '(it 2) when x collect it)")
+        .unwrap_or_else(|error| panic!("LOOP conditional IT: {error}"));
+    assert_eq!(runtime.format_result(result), "(COMMON-LISP-USER:IT 2)");
+}
+
+#[test]
 fn loop_always_and_never_stop_on_their_decisive_values() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     let result = runtime

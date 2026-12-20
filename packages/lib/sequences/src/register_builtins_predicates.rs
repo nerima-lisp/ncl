@@ -38,7 +38,7 @@ fn parse_options(
     let mut options = Options::default();
     let mut allow_other = None;
     let mut unknown = false;
-    for [name, value] in pairs.as_chunks::<2>().0 {
+    for (name, value) in pairs.iter().step_by(2).zip(pairs.iter().skip(1).step_by(2)) {
         let ObjectRef::Symbol(symbol) = classify_object(ctx, *name) else {
             return Err(bad_keywords(ctx));
         };

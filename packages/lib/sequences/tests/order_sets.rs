@@ -955,6 +955,63 @@ fn destructive_set_operations_handle_shared_input_cells() -> TestResult {
 }
 
 #[test]
+fn list_search_and_set_keywords_respect_position_and_first_occurrence() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let mut roots = Vec::new();
+    let mut key = keyword(&mut ctx, &runtime, "KEY")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut key));
+    let mut unknown = keyword(&mut ctx, &runtime, "UNKNOWN")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut unknown));
+    let mut allow = keyword(&mut ctx, &runtime, "ALLOW-OTHER-KEYS")?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut allow));
+    let mut car = car_function(&mut ctx, &runtime)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut car));
+    let mut pair = ncl_object::make_cons(&mut ctx, &runtime, key, Word::fixnum(2))?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut pair));
+    let mut alist = list(&mut ctx, &runtime, &[pair])?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut alist));
+    assert_eq!(call(&runtime, &mut ctx, "ASSOC", &[key, alist])?, pair);
+    let mut record = record(&mut ctx, &runtime, 1, 2)?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut record));
+    let mut list = list(&mut ctx, &runtime, &[record])?;
+    roots.push(ncl_object::push_root(&mut ctx, &mut list));
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "MEMBER",
+            &[Word::fixnum(1), list, key, car, key, Word::NIL]
+        )?,
+        list
+    );
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "MEMBER",
+            &[Word::fixnum(1), list, unknown, Word::TRUE]
+        )
+        .is_err()
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "MEMBER",
+            &[record, list, unknown, Word::TRUE, allow, Word::TRUE]
+        )?,
+        list
+    );
+    while let Some(root) = roots.pop() {
+        assert!(ncl_object::pop_root(&mut ctx, root));
+    }
+    Ok(())
+}
+
+#[test]
 fn registered_sort_writes_vectors_and_stable_sort_keeps_equal_keys_in_order() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();

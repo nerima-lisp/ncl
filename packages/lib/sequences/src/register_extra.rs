@@ -391,6 +391,37 @@ type OrderSetOperation = fn(
     Word,
     domain::order_sets::Options,
 ) -> Result<Word, ObjectError>;
+pub(super) fn parse_order_set_options(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &[Word],
+) -> Result<(Vec<Word>, domain::order_sets::Options), ObjectError> {
+    let parsed = domain::selection::parse_options_with_minimum(
+        ctx,
+        runtime,
+        args,
+        2,
+        domain::selection::SelectionOptionMode::Tree,
+    );
+    let (positional, options) = match parsed {
+        Ok(parsed) => parsed,
+        Err(ObjectError::TypeError) => {
+            ctx.set_pending_lisp_error(ncl_object::LispError::ProgramError(
+                ncl_object::ProgramError::UnknownKeyword,
+            ));
+            return Err(ObjectError::TypeError);
+        }
+        Err(error) => return Err(error),
+    };
+    Ok((
+        positional,
+        domain::order_sets::Options {
+            key: options.selection.key.unwrap_or(Word::NIL),
+            test: options.selection.test.unwrap_or(Word::NIL),
+            test_not: options.selection.test_not.unwrap_or(Word::NIL),
+        },
+    ))
+}
 pub(super) fn order_set_entry(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -401,7 +432,7 @@ pub(super) fn order_set_entry(
     let mut scope = Scope::new(ctx);
     let handles = root_args(&mut scope, args)?;
     let rooted = words(&scope, &handles);
-    let (positional, options) = domain::order_sets::parse_options(scope.context(), &rooted, 2)?;
+    let (positional, options) = parse_order_set_options(scope.context_mut(), runtime, &rooted)?;
     let first = *positional.first().ok_or(ObjectError::TypeError)?;
     let second = *positional.get(1).ok_or(ObjectError::TypeError)?;
     values.clear();

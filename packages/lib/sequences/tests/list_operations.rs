@@ -18,6 +18,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "CONCATENATE",
         "CONS",
         "COPY-ALIST",
+        "COPY-LIST",
         "ENDP",
         "EQUAL",
         "GETF",
@@ -95,6 +96,47 @@ fn call(
 ) -> Word {
     call_result(runtime, ctx, functions, name, args)
         .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
+}
+
+#[test]
+fn copy_list_copies_dotted_spine_and_shares_its_tail_during_gc() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut tail = ncl_object::make_string(&mut ctx, &runtime, &['t'])
+        .unwrap_or_else(|error| panic!("string: {error:?}"));
+    let tail_root = ncl_object::push_root(&mut ctx, &mut tail);
+    let mut second = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(2), tail],
+    );
+    let second_root = ncl_object::push_root(&mut ctx, &mut second);
+    let mut list = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "CONS",
+        &[Word::fixnum(1), second],
+    );
+    let list_root = ncl_object::push_root(&mut ctx, &mut list);
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let result = call(&runtime, &mut ctx, &functions, "COPY-LIST", &[list]);
+    assert_ne!(result, list);
+    assert_eq!(ncl_object::car(&ctx, result), Ok(Word::fixnum(1)));
+    let copied_second =
+        ncl_object::cdr(&ctx, result).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+    assert_ne!(copied_second, second);
+    assert_eq!(ncl_object::car(&ctx, copied_second), Ok(Word::fixnum(2)));
+    assert_eq!(ncl_object::cdr(&ctx, copied_second), Ok(tail));
+    assert_eq!(ncl_object::cdr(&ctx, list), Ok(second));
+    assert_eq!(ncl_object::cdr(&ctx, second), Ok(tail));
+    ctx.set_gc_stress(false);
+    ctx.set_strict_forwarding(false);
+    assert!(ncl_object::pop_root(&mut ctx, list_root));
+    assert!(ncl_object::pop_root(&mut ctx, second_root));
+    assert!(ncl_object::pop_root(&mut ctx, tail_root));
 }
 
 #[test]

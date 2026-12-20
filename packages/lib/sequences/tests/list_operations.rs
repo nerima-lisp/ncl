@@ -891,16 +891,16 @@ fn list_length_detects_cycles_at_each_position() {
             nodes.push(cursor);
             cursor = ncl_object::cdr(&ctx, cursor).unwrap_or_else(|error| panic!("cdr: {error:?}"));
         }
-        let last = *nodes.last().unwrap_or_else(|| panic!("missing last cons"));
+        let final_cons = *nodes.last().unwrap_or_else(|| panic!("missing last cons"));
         for &entry in &nodes {
-            ncl_object::rplacd(&mut ctx, last, entry)
+            ncl_object::rplacd(&mut ctx, final_cons, entry)
                 .unwrap_or_else(|error| panic!("rplacd: {error:?}"));
             assert_eq!(
                 call(&runtime, &mut ctx, &functions, "LIST-LENGTH", &[list]),
                 Word::NIL
             );
         }
-        ncl_object::rplacd(&mut ctx, last, Word::fixnum(42))
+        ncl_object::rplacd(&mut ctx, final_cons, Word::fixnum(42))
             .unwrap_or_else(|error| panic!("rplacd: {error:?}"));
         assert!(matches!(
             call_result(&runtime, &mut ctx, &functions, "LIST-LENGTH", &[list]),

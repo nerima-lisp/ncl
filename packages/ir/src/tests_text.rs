@@ -725,6 +725,7 @@ fn text_round_trips_extended_constant_descriptors() {
             },
             elements: Vec::new(),
         },
+        Constant::Package("COMMON-LISP".to_owned()),
     ]);
 
     let function = finish(
@@ -1312,6 +1313,11 @@ fn text_rejects_malformed_identity_and_constant_fields() {
             "constant tag",
             "0,bad,0,0,1,12,0,1,0,0,0,5,0,0,0,0,",
             "bad constant",
+        ),
+        (
+            "package name escape",
+            "0,bad,0,0,1,11,_zz,1,0,0,0,5,0,0,0,0,",
+            "bad escape",
         ),
         (
             "structure constant kind",

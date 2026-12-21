@@ -24,16 +24,17 @@ pub fn resolve_constant(
                 .map(|value| **value)
                 .ok_or(ObjectError::Layout)
         };
-        resolve_constant_value(
+        Ok(resolve_constant_value(
             ctx,
             runtime,
             constant,
             &resolved,
             uninterned_symbols,
             literal_objects,
-        )
+        ))
     })
-    .map_err(Into::into)
+    .map_err(RuntimeError::from)
+    .and_then(std::convert::identity)
 }
 
 fn resolve_constant_value(
@@ -43,8 +44,13 @@ fn resolve_constant_value(
     resolved: &impl Fn(&ncl_ir::ConstantIndex) -> Result<Word, ObjectError>,
     uninterned_symbols: &mut HashMap<u32, HeapRootedWord>,
     literal_objects: &mut HashMap<u32, HeapRootedWord>,
-) -> Result<Word, ObjectError> {
+) -> Result<Word, RuntimeError> {
     let value = match constant {
+        ncl_ir::Constant::Package(name) => {
+            return runtime
+                .find_package(ctx, name)
+                .ok_or_else(|| RuntimeError::Native(format!("package literal not found: {name}")));
+        }
         ncl_ir::Constant::Fixnum(value) => Word::fixnum(*value),
         ncl_ir::Constant::Character(value) => Word::character(*value),
         // `FunctionEntry` is resolved by `Runtime::make_constants` before it

@@ -158,7 +158,8 @@ impl Verifier<'_> {
             | Literal::Number(_)
             | Literal::Character(_)
             | Literal::String(_)
-            | Literal::Pathname(_) => {}
+            | Literal::Pathname(_)
+            | Literal::Package(_) => {}
         }
         Ok(())
     }

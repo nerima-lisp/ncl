@@ -252,6 +252,7 @@ const fn constant_type(constant: &Constant) -> Ty {
         Constant::SingleFloat(_) | Constant::DoubleFloat(_) => Ty::F64,
         Constant::Character(_)
         | Constant::Symbol { .. }
+        | Constant::Package(_)
         | Constant::UninternedSymbol { .. }
         | Constant::Object(_)
         | Constant::LiteralObject { .. }

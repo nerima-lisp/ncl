@@ -25,6 +25,7 @@ impl FunctionLowerer<'_> {
             Literal::Nil => Constant::Nil,
             Literal::True => Constant::T,
             Literal::Symbol(symbol) => self.symbol_constant(*symbol),
+            Literal::Package(name) => Constant::Package(name.clone()),
             Literal::GlobalFunction(symbol) => {
                 let constant = self.symbol_constant(*symbol);
                 return self
@@ -159,6 +160,7 @@ const fn literal_type(constant: &Constant) -> (Ty, Option<Convert>) {
         Constant::SingleFloat(_) | Constant::DoubleFloat(_) => (Ty::F64, Some(Convert::F64ToWord)),
         Constant::Character(_)
         | Constant::Symbol { .. }
+        | Constant::Package(_)
         | Constant::UninternedSymbol { .. }
         | Constant::Object(_)
         | Constant::LiteralObject { .. }

@@ -357,6 +357,7 @@ fn scalar_constant(constant: &Constant) -> ScalarType {
         | Constant::T
         | Constant::Character(_)
         | Constant::Symbol { .. }
+        | Constant::Package(_)
         | Constant::UninternedSymbol { .. }
         | Constant::StringBytes(_)
         | Constant::Structure { .. }

@@ -1,7 +1,19 @@
 use ncl_compiler_front::{Expr, Literal, Operator, SymbolRef};
 use ncl_hir::{CallTarget, Literal as HirLiteral, NodeKind};
 
-use super::common::{TestResult, build, context};
+use super::common::{TestResult, build, context, lower_both_and_verify};
+
+#[test]
+fn package_literal_is_preserved_by_both_lowering_paths() -> TestResult<()> {
+    let (id, mut builder, _fixture) = context(144);
+    let expr = Expr::Constant(Literal::Package("COMMON-LISP".into()));
+    let form = build(&mut builder, id, &expr, "quoted package")?;
+    let (hir, baseline) = lower_both_and_verify(&builder, &form, &expr)?;
+    let expected = ncl_ir::Constant::Package("COMMON-LISP".into());
+    assert!(hir.entry.constants.contains(&expected));
+    assert!(baseline.entry.constants.contains(&expected));
+    Ok(())
+}
 
 #[test]
 fn global_call_preserves_target_and_shared_pathname_argument() -> TestResult<()> {

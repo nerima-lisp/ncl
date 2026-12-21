@@ -1,8 +1,8 @@
 use super::Runtime;
 use crate::RuntimeError;
-
 mod function_entries_tests;
 mod global_function_tests;
+mod package_tests;
 mod pathname_tests;
 mod runtime_error_tests;
 use std::collections::{BTreeMap, HashMap};

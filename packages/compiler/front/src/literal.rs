@@ -52,6 +52,8 @@ pub enum Literal {
     T,
     /// A symbol.
     Symbol(SymbolRef),
+    /// A package resolved through its name.
+    Package(String),
     /// A global function resolved through its interned name.
     GlobalFunction(SymbolRef),
     /// A number.

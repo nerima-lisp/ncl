@@ -163,6 +163,8 @@ pub enum Constant {
         package: String,
         name: String,
     },
+    /// A package resolved by name when constants are installed.
+    Package(String),
     UninternedSymbol {
         identity: u32,
         name: String,

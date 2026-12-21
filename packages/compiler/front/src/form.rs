@@ -233,8 +233,18 @@ pub fn literal(
         ObjectRef::Fixnum(value) => Ok(Literal::fixnum(value)),
         ObjectRef::Character(value) => Ok(Literal::Character(value)),
         ObjectRef::Symbol(symbol) => symbol_literal(ctx, table, symbol),
+        ObjectRef::Package(package) => Package::from_word(package)
+            .name(ctx)
+            .map_err(FrontError::from)
+            .and_then(|name| {
+                if name == Word::NIL {
+                    Err(FrontError::DeletedPackageLiteral)
+                } else {
+                    word_string(ctx, name).map(Literal::Package)
+                }
+            }),
         ObjectRef::Cons(_) => cons_literal(ctx, runtime, table, word),
-        ObjectRef::String(_) => Ok(Literal::String(word_characters(ctx, word)?)),
+        ObjectRef::String(_) => word_characters(ctx, word).map(Literal::String),
         ObjectRef::SimpleVector(_) => vector_literal(ctx, runtime, table, word),
         ObjectRef::SpecializedArray(array) => specialized_array_literal(ctx, runtime, table, array),
         ObjectRef::Array(_) => array_literal(ctx, runtime, table, word),

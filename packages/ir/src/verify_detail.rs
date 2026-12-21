@@ -74,6 +74,7 @@ pub(super) fn check_op(
                     | crate::Constant::SingleFloat(_)
                     | crate::Constant::DoubleFloat(_)
                     | crate::Constant::Symbol { .. }
+                    | crate::Constant::Package(_)
                     | crate::Constant::UninternedSymbol { .. }
                     | crate::Constant::StringBytes(_)
                     | crate::Constant::Bignum { .. }
@@ -311,6 +312,7 @@ const fn constant_type(constant: &crate::Constant) -> Ty {
         crate::Constant::SingleFloat(_) | crate::Constant::DoubleFloat(_) => Ty::F64,
         crate::Constant::Character(_)
         | crate::Constant::Symbol { .. }
+        | crate::Constant::Package(_)
         | crate::Constant::UninternedSymbol { .. }
         | crate::Constant::Object(_)
         | crate::Constant::LiteralObject { .. }

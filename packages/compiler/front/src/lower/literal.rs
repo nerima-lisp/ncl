@@ -25,6 +25,7 @@ pub(super) fn lower_literal(
         Literal::Nil => f.word_constant(Constant::Nil),
         Literal::T => f.word_constant(Constant::T),
         Literal::Symbol(symbol) => f.symbol(symbol),
+        Literal::Package(name) => f.word_constant(Constant::Package(name.clone())),
         Literal::Character(character) => f.word_constant(Constant::Character(*character)),
         Literal::String(characters) => {
             let mut bytes = Vec::new();
@@ -118,6 +119,7 @@ fn structure_constant(f: &mut FunctionLowerer, literal: &Literal) -> Result<Cons
         Literal::Nil
         | Literal::T
         | Literal::Symbol(_)
+        | Literal::Package(_)
         | Literal::GlobalFunction(_)
         | Literal::Number(_)
         | Literal::Character(_)
@@ -199,6 +201,7 @@ fn scalar_or_structure_constant(
         Literal::Nil => Ok(Constant::Nil),
         Literal::T => Ok(Constant::T),
         Literal::Symbol(symbol) => super::symbol_constant(symbol),
+        Literal::Package(name) => Ok(Constant::Package(name.clone())),
         Literal::GlobalFunction(symbol) => super::symbol_constant(symbol).map(|constant| {
             let symbol = f.add_constant(constant);
             Constant::Structure {

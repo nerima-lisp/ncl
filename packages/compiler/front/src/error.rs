@@ -50,6 +50,8 @@ pub enum FrontError {
     },
     /// A quoted object cannot be represented by the frozen literal set.
     UnsupportedLiteral,
+    /// A deleted package has no name to represent as a literal.
+    DeletedPackageLiteral,
     /// A macro call failed.
     MacroExpansion {
         /// The macro name.
@@ -98,6 +100,7 @@ impl std::fmt::Display for FrontError {
             Self::UnsupportedLiteral => {
                 f.write_str("quoted object is not representable in the literal set")
             }
+            Self::DeletedPackageLiteral => f.write_str("deleted package cannot be a literal"),
             Self::MacroExpansion { name, detail } => {
                 write!(f, "macro expansion of {name} failed: {detail}")
             }

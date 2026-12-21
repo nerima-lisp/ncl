@@ -25,6 +25,10 @@ pub(super) fn constant(w: &mut Writer, c: &Constant) {
             w.s(package);
             w.s(name);
         }
+        Constant::Package(name) => {
+            w.u(17);
+            w.s(name);
+        }
         Constant::Object(i) => {
             w.u(5);
             w.u(i.0.into());

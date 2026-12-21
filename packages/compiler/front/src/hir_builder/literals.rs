@@ -13,6 +13,7 @@ impl BuildContext<'_> {
             Literal::Symbol(symbol) if symbol.is_common_lisp("NIL") => HirLiteral::Nil,
             Literal::Symbol(symbol) if symbol.is_common_lisp("T") => HirLiteral::True,
             Literal::Symbol(symbol) => HirLiteral::Symbol(self.intern(symbol)?),
+            Literal::Package(name) => HirLiteral::Package(name.clone()),
             Literal::GlobalFunction(symbol) => {
                 return self.intern(symbol).map(HirLiteral::GlobalFunction);
             }

@@ -11,6 +11,14 @@ use ncl_object::{
 };
 
 #[test]
+fn deleted_package_error_is_explicit() {
+    assert_eq!(
+        FrontError::DeletedPackageLiteral.to_string(),
+        "deleted package cannot be a literal"
+    );
+}
+
+#[test]
 fn an_unregistered_context_reports_root_failure() {
     let mut ctx = ThreadContext::new();
     let mut table = UninternedTable::new(&mut ctx);
@@ -29,14 +37,9 @@ fn unsupported_objects_are_rejected() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
         .unwrap_or_else(|error| panic!("context: {error:?}"));
-    let mut table = UninternedTable::new(&mut ctx);
     let package = runtime
         .find_package(&ctx, "COMMON-LISP")
         .unwrap_or_else(|| panic!("the common lisp package must exist"));
-    assert!(matches!(
-        literal(&mut ctx, &runtime, &mut table, package),
-        Err(FrontError::UnsupportedLiteral)
-    ));
     assert!(matches!(
         number_literal(&mut ctx, package),
         Err(FrontError::UnsupportedLiteral)
@@ -69,6 +72,28 @@ fn a_symbol_with_a_non_string_name_is_rejected() {
         .unwrap_or_else(|error| panic!("symbol: {error:?}"));
     assert!(matches!(
         literal(&mut ctx, &runtime, &mut table, symbol),
+        Err(FrontError::Object(_))
+    ));
+}
+
+#[test]
+fn a_package_with_a_non_string_name_is_rejected() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("context: {error:?}"));
+    let package = Package::new(&mut ctx, &runtime, "MALFORMED-PACKAGE")
+        .unwrap_or_else(|error| panic!("package: {error:?}"));
+    ncl_object::put(
+        &mut ctx,
+        package.as_word(),
+        ncl_object::package::NAME,
+        Word::fixnum(7),
+    )
+    .unwrap_or_else(|error| panic!("package name: {error:?}"));
+    let mut table = UninternedTable::new(&mut ctx);
+    assert!(matches!(
+        literal(&mut ctx, &runtime, &mut table, package.as_word()),
         Err(FrontError::Object(_))
     ));
 }

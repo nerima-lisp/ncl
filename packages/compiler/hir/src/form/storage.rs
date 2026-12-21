@@ -403,7 +403,8 @@ impl HirForm {
             | Literal::Number(_)
             | Literal::Character(_)
             | Literal::String(_)
-            | Literal::Pathname(_) => Ok(()),
+            | Literal::Pathname(_)
+            | Literal::Package(_) => Ok(()),
         }
     }
 }

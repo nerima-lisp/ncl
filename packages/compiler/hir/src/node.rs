@@ -264,6 +264,8 @@ pub enum Literal {
     True,
     /// A symbol reference.
     Symbol(SymbolId),
+    /// A package resolved through its name.
+    Package(String),
     /// A global function resolved through its interned name.
     GlobalFunction(SymbolId),
     /// A numeric datum.

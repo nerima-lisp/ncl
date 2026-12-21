@@ -14,6 +14,7 @@ pub(super) fn constant_read(r: &mut Reader<'_>) -> Result<Constant, ParseError> 
             package: r.s()?,
             name: r.s()?,
         },
+        17 => Constant::Package(r.s()?),
         5 => Constant::Object(ConstantIndex(u32(r.u()?)?)),
         16 => Constant::LiteralObject {
             identity: u32(r.u()?)?,

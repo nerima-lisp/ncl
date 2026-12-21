@@ -19,8 +19,53 @@ pub fn sequence_value(ctx: &ThreadContext, word: Word) -> Result<Sequence, Objec
         ObjectRef::SimpleVector(value) => {
             Ok(Sequence::Vector(ncl_object::SimpleVector::from_word(value)))
         }
+        ObjectRef::SpecializedArray(value) | ObjectRef::Array(value) => {
+            ncl_arrays::array_element_type(ctx, value).and_then(|element_type| {
+                if element_type != ncl_object::ArrayElementType::Bit {
+                    return Err(ObjectError::TypeError);
+                }
+                ncl_object::array_dimensions(ctx, value).and_then(|dimensions| {
+                    if dimensions.len() == 1 {
+                        Ok(Sequence::BitVector(value))
+                    } else {
+                        Err(ObjectError::TypeError)
+                    }
+                })
+            })
+        }
         _ => Err(ObjectError::TypeError),
     }
+}
+
+fn bit_values(ctx: &ThreadContext, word: Word) -> Result<Vec<Word>, ObjectError> {
+    ncl_object::array_dimensions(ctx, word)
+        .and_then(|dimensions| {
+            let dimension = || dimensions.first().copied().ok_or(ObjectError::TypeError);
+            if matches!(classify_object(ctx, word), ObjectRef::Array(_)) {
+                ncl_arrays::array_has_fill_pointer_p(ctx, word).and_then(|has_fill_pointer| {
+                    if has_fill_pointer {
+                        ncl_arrays::fill_pointer(ctx, word)
+                    } else {
+                        dimension()
+                    }
+                })
+            } else {
+                dimension()
+            }
+        })
+        .and_then(|length| {
+            (0..length)
+                .map(|index| ncl_arrays::array_row_major_ref(ctx, word, index))
+                .collect()
+        })
+}
+
+fn make_bits(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    values: &[Word],
+) -> Result<Word, ObjectError> {
+    ncl_object::make_specialized_array(ctx, runtime, ncl_object::ArrayElementType::Bit, values)
 }
 
 pub fn list_from(

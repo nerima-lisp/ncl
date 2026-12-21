@@ -1,7 +1,4 @@
-use super::{
-    List, ObjectError, ObjectRef, Runtime, Sequence, ThreadContext, Word, classify_object,
-    scope_rooted_slice,
-};
+use super::{ObjectError, Runtime, Sequence, ThreadContext, Word, scope_rooted_slice};
 use ncl_object::make_cons;
 
 #[expect(
@@ -23,19 +20,5 @@ pub fn list_from_values(
 }
 
 pub fn object_sequence(ctx: &ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
-    if word == Word::NIL {
-        return Ok(Sequence::List(List::Nil));
-    }
-    if word.is_cons() {
-        return Ok(Sequence::List(List::Cons(ncl_object::Cons::from_word(
-            word,
-        ))));
-    }
-    if let ObjectRef::String(value) = classify_object(ctx, word) {
-        Ok(Sequence::String(ncl_object::StringObject::from_word(value)))
-    } else if let ObjectRef::SimpleVector(value) = classify_object(ctx, word) {
-        Ok(Sequence::Vector(ncl_object::SimpleVector::from_word(value)))
-    } else {
-        Err(ObjectError::TypeError)
-    }
+    super::super::sequence_value(ctx, word)
 }

@@ -346,6 +346,7 @@ fn sequence_values(ctx: &ThreadContext, value: Sequence) -> Result<Vec<Word>, Ob
                 .map(|i| simple_vector_ref(ctx, word, i))
                 .collect()
         }
+        Sequence::BitVector(word) => super::bit_values(ctx, word),
     }
 }
 #[cfg(test)]
@@ -382,6 +383,10 @@ fn sequence_result_scope<'ctx>(
             .map(|value| character(*value))
             .collect::<Result<Vec<_>, _>>()
             .and_then(|chars| scope.make_string(runtime, &chars)),
+        Sequence::BitVector(_) => {
+            let result = super::make_bits(scope.context_mut(), runtime, values)?;
+            Ok(scope.root(Local::from_word(result)))
+        }
     }
 }
 
@@ -397,6 +402,7 @@ fn sequence_word(value: Sequence) -> Word {
         Sequence::List(list) => list_word(list),
         Sequence::String(string) => string.into(),
         Sequence::Vector(vector) => vector.into(),
+        Sequence::BitVector(word) => word,
     }
 }
 
@@ -476,7 +482,9 @@ fn sequence_nreverse(
             }
             Ok(previous)
         }
-        Sequence::String(_) | Sequence::Vector(_) => sequence_reverse(ctx, runtime, value),
+        Sequence::String(_) | Sequence::Vector(_) | Sequence::BitVector(_) => {
+            sequence_reverse(ctx, runtime, value)
+        }
     }
 }
 

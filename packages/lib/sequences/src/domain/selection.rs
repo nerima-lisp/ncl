@@ -7,8 +7,8 @@
 
 use ncl_object::{
     FunctionArguments, FunctionCaller, FunctionDesignator, List, MultipleValues, ObjectError,
-    ObjectRef, Runtime, Sequence, ThreadContext, Word, car, cdr, classify_object,
-    simple_vector_length, simple_vector_ref, string_length, string_ref,
+    Runtime, Sequence, ThreadContext, Word, car, cdr, simple_vector_length, simple_vector_ref,
+    string_length, string_ref,
 };
 #[path = "selection_options.rs"]
 mod selection_options;
@@ -87,6 +87,7 @@ pub fn sequence_values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Wo
                 values.push(Word::character(u32::from(string_ref(ctx, word, index)?)));
             }
         }
+        Sequence::BitVector(word) => values.extend(super::bit_values(ctx, word)?),
     }
     Ok(values)
 }

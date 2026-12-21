@@ -314,6 +314,200 @@ fn assert_list(
 }
 
 #[test]
+fn registered_map_into_accepts_bit_vector_sources_and_destinations() -> Result<(), ObjectError> {
+    let (runtime, mut ctx, functions) = setup()?;
+    let source = ncl_object::make_specialized_array(
+        &mut ctx,
+        &runtime,
+        ncl_object::ArrayElementType::Bit,
+        &[1, 0, 1].map(Word::fixnum),
+    )?;
+    ncl_object::with_roots(
+        &mut ctx,
+        &[source, functions.identity, functions.positive],
+        |ctx, roots| {
+            let source = roots.first().ok_or(ObjectError::Layout)?;
+            let identity = roots.get(1).ok_or(ObjectError::Layout)?;
+            let positive = roots.get(2).ok_or(ObjectError::Layout)?;
+            assert_eq!(
+                call(&runtime, ctx, "EVERY", &[positive.get(), source.get()])?,
+                Word::NIL
+            );
+            assert_eq!(
+                call(&runtime, ctx, "SOME", &[positive.get(), source.get()])?,
+                Word::fixnum(1)
+            );
+            let destination = ncl_object::make_specialized_array(
+                ctx,
+                &runtime,
+                ncl_object::ArrayElementType::Bit,
+                &[0, 0, 0].map(Word::fixnum),
+            )?;
+            ncl_object::with_roots(ctx, &[destination], |ctx, destinations| {
+                let destination = destinations.first().ok_or(ObjectError::Layout)?;
+                let mapped = call(
+                    &runtime,
+                    ctx,
+                    "MAP",
+                    &[destination.get(), identity.get(), source.get()],
+                )?;
+                assert_eq!(
+                    ncl_arrays::array_element_type(ctx, mapped)?,
+                    ncl_object::ArrayElementType::Bit
+                );
+                for (index, expected) in [1, 0, 1].into_iter().enumerate() {
+                    assert_eq!(
+                        ncl_object::specialized_array_ref(ctx, mapped, index)?,
+                        Word::fixnum(expected)
+                    );
+                }
+                assert_eq!(
+                    call(
+                        &runtime,
+                        ctx,
+                        "MAP-INTO",
+                        &[destination.get(), identity.get(), source.get()]
+                    )?,
+                    destination.get()
+                );
+                for (index, expected) in [1, 0, 1].into_iter().enumerate() {
+                    assert_eq!(
+                        ncl_object::specialized_array_ref(ctx, destination.get(), index)?,
+                        Word::fixnum(expected)
+                    );
+                }
+                Ok(())
+            })
+        },
+    )
+}
+
+#[test]
+fn registered_map_builds_vectors_and_propagates_callback_errors() -> Result<(), ObjectError> {
+    let (runtime, mut ctx, functions) = setup()?;
+    let source = ncl_object::make_simple_vector(&mut ctx, &runtime, &[1, 2].map(Word::fixnum))?;
+    ncl_object::with_roots(
+        &mut ctx,
+        &[source, functions.identity, functions.positive],
+        |ctx, roots| {
+            let source = roots[0].get();
+            let result = call(&runtime, ctx, "MAP", &[source, roots[1].get(), source])?;
+            assert_eq!(ncl_object::simple_vector_length(ctx, result)?, 2);
+            assert_eq!(
+                ncl_object::simple_vector_ref(ctx, result, 0)?,
+                Word::fixnum(1)
+            );
+            assert_eq!(
+                ncl_object::simple_vector_ref(ctx, result, 1)?,
+                Word::fixnum(2)
+            );
+            let text = ncl_object::make_string(ctx, &runtime, &['a'])?;
+            ncl_object::with_roots(ctx, &[text], |ctx, text_roots| {
+                assert_eq!(
+                    call(
+                        &runtime,
+                        ctx,
+                        "MAP",
+                        &[text_roots[0].get(), roots[1].get(), text_roots[0].get()]
+                    ),
+                    Err(ObjectError::TypeError)
+                );
+                assert_eq!(
+                    call(
+                        &runtime,
+                        ctx,
+                        "MAP",
+                        &[roots[0].get(), roots[2].get(), text_roots[0].get()]
+                    ),
+                    Err(ObjectError::TypeError)
+                );
+                Ok(())
+            })
+        },
+    )
+}
+
+#[test]
+fn registered_mapcan_rejects_non_list_intermediate_results() -> Result<(), ObjectError> {
+    let (runtime, mut ctx, functions) = setup()?;
+    let source = list(&mut ctx, &runtime, &[1, 2].map(Word::fixnum))?;
+    assert_eq!(
+        call(&runtime, &mut ctx, "MAPCAN", &[functions.identity, source]),
+        Err(ObjectError::TypeError)
+    );
+    Ok(())
+}
+
+#[test]
+fn bit_vector_map_into_rejects_invalid_callback_values() -> Result<(), ObjectError> {
+    let (runtime, mut ctx, functions) = setup()?;
+    let bits = ncl_object::make_specialized_array(
+        &mut ctx,
+        &runtime,
+        ncl_object::ArrayElementType::Bit,
+        &[0, 1].map(Word::fixnum),
+    )?;
+    ncl_object::with_roots(
+        &mut ctx,
+        &[bits, functions.identity, functions.positive],
+        |ctx, roots| {
+            let source = ncl_object::make_simple_vector(ctx, &runtime, &[2, 1].map(Word::fixnum))?;
+            assert_eq!(
+                call(
+                    &runtime,
+                    ctx,
+                    "MAP-INTO",
+                    &[roots[0].get(), roots[1].get(), source]
+                ),
+                Err(ObjectError::TypeError)
+            );
+            assert_eq!(
+                ncl_object::specialized_array_ref(ctx, roots[0].get(), 0)?,
+                Word::fixnum(0)
+            );
+            assert_eq!(
+                ncl_object::specialized_array_ref(ctx, roots[0].get(), 1)?,
+                Word::fixnum(1)
+            );
+            let text = ncl_object::make_string(ctx, &runtime, &['a'])?;
+            assert_eq!(
+                call(&runtime, ctx, "EVERY", &[roots[2].get(), text]),
+                Err(ObjectError::TypeError)
+            );
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn registered_mappers_and_predicates_reject_non_functions() -> Result<(), ObjectError> {
+    let (runtime, mut ctx, _) = setup()?;
+    let invalid = Word::fixnum(1);
+    for name in [
+        "MAPCAR", "MAPC", "MAPL", "MAPLIST", "MAPCAN", "MAPCON", "EVERY", "SOME",
+    ] {
+        assert_eq!(
+            call(&runtime, &mut ctx, name, &[invalid, Word::NIL]),
+            Err(ObjectError::TypeError)
+        );
+    }
+    assert_eq!(
+        call(&runtime, &mut ctx, "MAP", &[Word::NIL, invalid, Word::NIL]),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        call(
+            &runtime,
+            &mut ctx,
+            "MAP-INTO",
+            &[Word::NIL, invalid, Word::NIL]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    Ok(())
+}
+
+#[test]
 fn registered_map_into_handles_lists_vectors_strings_and_zero_sources() -> Result<(), ObjectError> {
     let (runtime, mut ctx, functions) = setup()?;
 
@@ -682,6 +876,19 @@ fn registered_mapping_functions_reject_circular_lists() -> Result<(), ObjectErro
             &mut ctx,
             "MAP",
             &[Word::NIL, functions.identity, circular],
+        ),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        call_result(&runtime, &mut ctx, "EVERY", &[functions.identity, circular]),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            "MAP-INTO",
+            &[circular, functions.identity, circular]
         ),
         Err(ObjectError::TypeError)
     );

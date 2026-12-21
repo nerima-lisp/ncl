@@ -22,6 +22,379 @@ const SELECTION_TEST_IDENTIFIER: BuiltinIdentifier = BuiltinIdentifier::new(
 );
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+#[test]
+fn remove_duplicates_preserves_vector_and_string_results() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let vector = ncl_object::make_simple_vector(&mut ctx, &runtime, &[1, 2, 1].map(Word::fixnum))?;
+    ncl_object::with_roots(&mut ctx, &[vector], |ctx, roots| {
+        let result = call(&runtime, ctx, "REMOVE-DUPLICATES", &[roots[0].get()])?;
+        assert_eq!(ncl_object::simple_vector_length(ctx, result)?, 2);
+        assert_eq!(
+            ncl_object::simple_vector_ref(ctx, result, 0)?,
+            Word::fixnum(2)
+        );
+        assert_eq!(
+            ncl_object::simple_vector_ref(ctx, result, 1)?,
+            Word::fixnum(1)
+        );
+        Ok(())
+    })?;
+    let string = ncl_object::make_string(&mut ctx, &runtime, &['a', 'b', 'a'])?;
+    ncl_object::with_roots(&mut ctx, &[string], |ctx, roots| {
+        let result = call(&runtime, ctx, "REMOVE-DUPLICATES", &[roots[0].get()])?;
+        assert_eq!(ncl_object::string_length(ctx, result)?, 2);
+        assert_eq!(ncl_object::string_ref(ctx, result, 0)?, 'b');
+        assert_eq!(ncl_object::string_ref(ctx, result, 1)?, 'a');
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[test]
+fn fill_and_replace_update_lists_and_strings() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let values = [1, 2, 3].map(Word::fixnum);
+    let target = list(&mut ctx, &runtime, &values)?;
+    ncl_object::with_roots(&mut ctx, &[target], |ctx, roots| {
+        let target = roots[0].get();
+        assert_eq!(
+            call(&runtime, ctx, "FILL", &[target, Word::fixnum(4)])?,
+            roots[0].get()
+        );
+        assert_list(ctx, roots[0].get(), &[4, 4, 4].map(Word::fixnum))?;
+        let source = ncl_object::make_simple_vector(ctx, &runtime, &[8, 9].map(Word::fixnum))?;
+        let target = roots[0].get();
+        assert_eq!(
+            call(&runtime, ctx, "REPLACE", &[target, source])?,
+            roots[0].get()
+        );
+        assert_list(ctx, roots[0].get(), &[8, 9, 4].map(Word::fixnum))?;
+        Ok(())
+    })?;
+    let target = ncl_object::make_string(&mut ctx, &runtime, &['a', 'b', 'c'])?;
+    ncl_object::with_roots(&mut ctx, &[target], |ctx, roots| {
+        let target = roots[0].get();
+        assert_eq!(
+            call(
+                &runtime,
+                ctx,
+                "FILL",
+                &[target, Word::character('x' as u32)]
+            )?,
+            roots[0].get()
+        );
+        assert_eq!(ncl_object::string_ref(ctx, roots[0].get(), 0)?, 'x');
+        assert_eq!(ncl_object::string_ref(ctx, roots[0].get(), 2)?, 'x');
+        let source = ncl_object::make_string(ctx, &runtime, &['y', 'z'])?;
+        let target = roots[0].get();
+        assert_eq!(
+            call(&runtime, ctx, "REPLACE", &[target, source])?,
+            roots[0].get()
+        );
+        assert_eq!(ncl_object::string_ref(ctx, roots[0].get(), 0)?, 'y');
+        assert_eq!(ncl_object::string_ref(ctx, roots[0].get(), 1)?, 'z');
+        assert_eq!(ncl_object::string_ref(ctx, roots[0].get(), 2)?, 'x');
+        assert!(call(&runtime, ctx, "FILL", &[roots[0].get(), Word::fixnum(4)]).is_err());
+        Ok(())
+    })?;
+    Ok(())
+}
+
+#[test]
+fn fill_vector_respects_start_and_end_and_rejects_bad_bounds() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let vector =
+        ncl_object::make_simple_vector(&mut ctx, &runtime, &[1, 2, 3, 4].map(Word::fixnum))?;
+    ncl_object::with_roots(&mut ctx, &[vector], |ctx, roots| {
+        let start = keyword(ctx, &runtime, "START")?;
+        ncl_object::with_roots(ctx, &[start], |ctx, starts| {
+            let end = keyword(ctx, &runtime, "END")?;
+            ncl_object::with_roots(ctx, &[end], |ctx, ends| {
+                assert_eq!(
+                    call(
+                        &runtime,
+                        ctx,
+                        "FILL",
+                        &[
+                            roots[0].get(),
+                            Word::fixnum(9),
+                            starts[0].get(),
+                            Word::fixnum(1),
+                            ends[0].get(),
+                            Word::fixnum(3)
+                        ]
+                    )?,
+                    roots[0].get()
+                );
+                for (index, expected) in [1, 9, 9, 4].into_iter().enumerate() {
+                    assert_eq!(
+                        ncl_object::simple_vector_ref(ctx, roots[0].get(), index)?,
+                        Word::fixnum(expected)
+                    );
+                }
+                assert_eq!(
+                    call(
+                        &runtime,
+                        ctx,
+                        "FILL",
+                        &[
+                            roots[0].get(),
+                            Word::fixnum(7),
+                            starts[0].get(),
+                            Word::fixnum(3),
+                            ends[0].get(),
+                            Word::fixnum(1)
+                        ]
+                    ),
+                    Err(ObjectError::TypeError)
+                );
+                assert_eq!(
+                    call(
+                        &runtime,
+                        ctx,
+                        "FILL",
+                        &[
+                            roots[0].get(),
+                            Word::fixnum(7),
+                            starts[0].get(),
+                            Word::fixnum(-1)
+                        ]
+                    ),
+                    Err(ObjectError::TypeError)
+                );
+                assert_eq!(
+                    call(
+                        &runtime,
+                        ctx,
+                        "FILL",
+                        &[
+                            roots[0].get(),
+                            Word::fixnum(7),
+                            ends[0].get(),
+                            Word::fixnum(5)
+                        ]
+                    ),
+                    Err(ObjectError::TypeError)
+                );
+                for (index, expected) in [1, 9, 9, 4].into_iter().enumerate() {
+                    assert_eq!(
+                        ncl_object::simple_vector_ref(ctx, roots[0].get(), index)?,
+                        Word::fixnum(expected)
+                    );
+                }
+                Ok(())
+            })
+        })
+    })?;
+    Ok(())
+}
+
+#[test]
+fn selection_operations_propagate_predicate_errors() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let predicate = runtime.register_builtin(
+        &mut ctx,
+        SELECTION_TEST_IDENTIFIER,
+        BuiltinImplementation::direct(
+            Builtin {
+                lambda_list: LambdaList::fixed(SELECTION_TEST_PARAMETERS),
+                convention: BuiltinConvention::Direct(Arity::exact(2)),
+            },
+            greater_predicate,
+        ),
+    )?;
+    ncl_object::with_roots(&mut ctx, &[predicate.as_word()], |ctx, predicates| {
+        let test = keyword(ctx, &runtime, "TEST")?;
+        ncl_object::with_roots(ctx, &[test], |ctx, tests| {
+            let test_not = keyword(ctx, &runtime, "TEST-NOT")?;
+            ncl_object::with_roots(ctx, &[test_not], |ctx, test_nots| {
+                let key = keyword(ctx, &runtime, "KEY")?;
+                ncl_object::with_roots(ctx, &[key], |ctx, keys| {
+                    let string = ncl_object::make_string(ctx, &runtime, &['a'])?;
+                    ncl_object::with_roots(ctx, &[string], |ctx, strings| {
+                        for name in ["FIND", "POSITION", "COUNT", "REMOVE"] {
+                            assert_eq!(
+                                call(
+                                    &runtime,
+                                    ctx,
+                                    name,
+                                    &[
+                                        Word::fixnum(1),
+                                        strings[0].get(),
+                                        tests[0].get(),
+                                        predicates[0].get()
+                                    ]
+                                ),
+                                Err(ObjectError::TypeError)
+                            );
+                        }
+                        assert_eq!(
+                            call(
+                                &runtime,
+                                ctx,
+                                "SUBSTITUTE",
+                                &[
+                                    Word::fixnum(2),
+                                    Word::fixnum(1),
+                                    strings[0].get(),
+                                    test_nots[0].get(),
+                                    predicates[0].get()
+                                ]
+                            ),
+                            Err(ObjectError::TypeError)
+                        );
+                        assert_eq!(
+                            call(
+                                &runtime,
+                                ctx,
+                                "COUNT",
+                                &[
+                                    Word::fixnum(1),
+                                    strings[0].get(),
+                                    keys[0].get(),
+                                    predicates[0].get()
+                                ]
+                            ),
+                            Err(ObjectError::TypeError)
+                        );
+                        Ok(())
+                    })
+                })
+            })
+        })
+    })?;
+    Ok(())
+}
+
+#[test]
+fn replace_and_fill_reject_malformed_sources_and_ranges() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let dotted = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::fixnum(2))?;
+    ncl_object::with_roots(&mut ctx, &[dotted], |ctx, lists| {
+        let vector = ncl_object::make_simple_vector(ctx, &runtime, &[3, 4].map(Word::fixnum))?;
+        ncl_object::with_roots(ctx, &[vector], |ctx, vectors| {
+            let start = keyword(ctx, &runtime, "START")?;
+            ncl_object::with_roots(ctx, &[start], |ctx, starts| {
+                let end = keyword(ctx, &runtime, "END")?;
+                ncl_object::with_roots(ctx, &[end], |ctx, ends| {
+                    assert_eq!(
+                        call(&runtime, ctx, "FILL", &[lists[0].get(), Word::fixnum(0)]),
+                        Err(ObjectError::TypeError)
+                    );
+                    assert_eq!(
+                        call(
+                            &runtime,
+                            ctx,
+                            "REPLACE",
+                            &[vectors[0].get(), lists[0].get()]
+                        ),
+                        Err(ObjectError::TypeError)
+                    );
+                    assert_eq!(
+                        call(
+                            &runtime,
+                            ctx,
+                            "REPLACE",
+                            &[lists[0].get(), vectors[0].get()]
+                        ),
+                        Err(ObjectError::TypeError)
+                    );
+                    assert_eq!(
+                        call(
+                            &runtime,
+                            ctx,
+                            "REPLACE",
+                            &[
+                                vectors[0].get(),
+                                vectors[0].get(),
+                                starts[0].get(),
+                                Word::fixnum(2),
+                                ends[0].get(),
+                                Word::fixnum(1)
+                            ]
+                        ),
+                        Err(ObjectError::TypeError)
+                    );
+                    assert_eq!(
+                        ncl_object::simple_vector_ref(ctx, vectors[0].get(), 0)?,
+                        Word::fixnum(3)
+                    );
+                    assert_eq!(
+                        ncl_object::simple_vector_ref(ctx, vectors[0].get(), 1)?,
+                        Word::fixnum(4)
+                    );
+                    Ok(())
+                })
+            })
+        })
+    })?;
+    Ok(())
+}
+
+#[test]
+fn selection_rejects_non_sequences_and_dotted_lists() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let dotted = ncl_object::make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::fixnum(2))?;
+    ncl_object::with_roots(&mut ctx, &[dotted], |ctx, roots| {
+        for use_list in [true, false] {
+            for name in ["FIND", "POSITION", "COUNT", "REMOVE"] {
+                let sequence = if use_list {
+                    roots[0].get()
+                } else {
+                    Word::fixnum(3)
+                };
+                assert_eq!(
+                    call(&runtime, ctx, name, &[Word::fixnum(1), sequence]),
+                    Err(ObjectError::TypeError)
+                );
+            }
+            let sequence = if use_list {
+                roots[0].get()
+            } else {
+                Word::fixnum(3)
+            };
+            assert_eq!(
+                call(
+                    &runtime,
+                    ctx,
+                    "SUBSTITUTE",
+                    &[Word::fixnum(2), Word::fixnum(1), sequence]
+                ),
+                Err(ObjectError::TypeError)
+            );
+            let sequence = if use_list {
+                roots[0].get()
+            } else {
+                Word::fixnum(3)
+            };
+            assert_eq!(
+                call(&runtime, ctx, "REMOVE-DUPLICATES", &[sequence]),
+                Err(ObjectError::TypeError)
+            );
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
 fn greater_predicate(
     _ctx: &mut ThreadContext,
     _runtime: &Runtime,

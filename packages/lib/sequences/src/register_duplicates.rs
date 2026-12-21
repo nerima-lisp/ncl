@@ -1,6 +1,6 @@
 use super::{
     BuiltinArgs, BuiltinFunctionCaller, MultipleValues, ObjectError, Runtime, Scope, Sequence,
-    ThreadContext, Word, domain, keep_result, root_args, words,
+    ThreadContext, Word, domain, keep_result, root_args, word_at, words,
 };
 use ncl_object::Local;
 
@@ -37,6 +37,12 @@ fn sequence_from_values(
             let result = scope.make_string(runtime, &characters)?;
             Ok(scope.get(result).as_word())
         }
+        Sequence::BitVector(_) => ncl_object::make_specialized_array(
+            ctx,
+            runtime,
+            ncl_object::ArrayElementType::Bit,
+            values,
+        ),
     }
 }
 
@@ -65,6 +71,8 @@ pub fn remove_duplicates_entry(
         &items,
         options,
     )?;
+    let sequence = word_at(&scope, &handles, 0)?;
+    let sequence_type = domain::selection::object_sequence(scope.context(), sequence)?;
     let result = sequence_from_values(scope.context_mut(), runtime, sequence_type, &mut result)?;
     values.clear();
     keep_result(&mut scope, Ok(result))

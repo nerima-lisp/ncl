@@ -73,6 +73,7 @@ fn values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Word>, ObjectEr
                 })
                 .collect()
         }
+        Sequence::BitVector(word) => super::bit_values(ctx, word),
     }
 }
 
@@ -117,16 +118,25 @@ fn rooted_nested<T>(
     })
 }
 
+#[derive(Clone, Copy)]
+enum ResultKind {
+    List,
+    Vector,
+    String,
+    BitVector,
+}
+
 fn sequence_result(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    result_type: Sequence,
+    result_type: ResultKind,
     values: &[Word],
 ) -> Result<Word, ObjectError> {
     scope_rooted_slice(ctx, values, |ctx, rooted_values| match result_type {
-        Sequence::List(_) => super::list_from(ctx, runtime, rooted_values),
-        Sequence::Vector(_) => make_simple_vector(ctx, runtime, rooted_values),
-        Sequence::String(_) => Err(ObjectError::TypeError),
+        ResultKind::List => super::list_from(ctx, runtime, rooted_values),
+        ResultKind::Vector => make_simple_vector(ctx, runtime, rooted_values),
+        ResultKind::String => Err(ObjectError::TypeError),
+        ResultKind::BitVector => super::make_bits(ctx, runtime, rooted_values),
     })
 }
 
@@ -161,6 +171,12 @@ pub fn map<C: FunctionCaller>(
     sequences: &[Sequence],
     caller: &mut C,
 ) -> Result<Word, ObjectError> {
+    let result_type = match result_type {
+        Sequence::List(_) => ResultKind::List,
+        Sequence::Vector(_) => ResultKind::Vector,
+        Sequence::String(_) => ResultKind::String,
+        Sequence::BitVector(_) => ResultKind::BitVector,
+    };
     let callback_word = function;
     let callback_roots = [callback_word];
     fixed_roots(ctx, &callback_roots, |ctx, rooted_callback| {
@@ -252,6 +268,13 @@ pub fn map_into<C: FunctionCaller>(
                                 .and_then(char::from_u32)
                                 .ok_or(ObjectError::TypeError)?;
                             ncl_object::string_set(ctx, word, index, character)?;
+                        }
+                    }
+                    Sequence::BitVector(word) => {
+                        for (index, value) in
+                            rooted_destination.iter().take(length).copied().enumerate()
+                        {
+                            ncl_arrays::array_row_major_set(ctx, word, index, value)?;
                         }
                     }
                 }

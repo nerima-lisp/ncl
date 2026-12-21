@@ -221,7 +221,8 @@ pub(super) fn map_entry(
         scope.context(),
         rooted.get(2..).ok_or(ObjectError::TypeError)?,
     )?;
-    let result_type = if destination == Word::NIL {
+    let discard_result = destination == Word::NIL;
+    let result_type = if discard_result {
         Sequence::List(ncl_object::List::Nil)
     } else {
         domain::selection::object_sequence(scope.context(), destination)?
@@ -236,7 +237,7 @@ pub(super) fn map_entry(
         &mut caller,
     );
     values.clear();
-    if destination == Word::NIL {
+    if discard_result {
         result?;
         return Ok(Word::NIL);
     }

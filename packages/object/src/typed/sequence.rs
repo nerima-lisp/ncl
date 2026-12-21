@@ -25,6 +25,7 @@ pub enum Sequence {
     List(List),
     String(StringObject),
     Vector(SimpleVector),
+    BitVector(Word),
 }
 /// A string designator view.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

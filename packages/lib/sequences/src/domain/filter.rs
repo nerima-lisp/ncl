@@ -33,23 +33,7 @@ fn list_word(list: ncl_object::List) -> Word {
 }
 
 fn sequence(ctx: &ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
-    if word == Word::NIL {
-        return Ok(Sequence::List(ncl_object::List::Nil));
-    }
-    if word.is_cons() {
-        return Ok(Sequence::List(ncl_object::List::Cons(
-            ncl_object::Cons::from_word(word),
-        )));
-    }
-    match ncl_object::classify_object(ctx, word) {
-        ObjectRef::SimpleVector(vector) => Ok(Sequence::Vector(
-            ncl_object::SimpleVector::from_word(vector),
-        )),
-        ObjectRef::String(string) => Ok(Sequence::String(ncl_object::StringObject::from_word(
-            string,
-        ))),
-        _ => Err(ObjectError::TypeError),
-    }
+    super::sequence_value(ctx, word)
 }
 
 fn values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Word>, ObjectError> {
@@ -78,6 +62,7 @@ fn values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Word>, ObjectEr
                 result.push(Word::character(u32::from(code)));
             }
         }
+        Sequence::BitVector(word) => result.extend(super::bit_values(ctx, word)?),
     }
     Ok(result)
 }
@@ -163,6 +148,7 @@ fn set_value(
         Sequence::String(string) => {
             ncl_object::string_set(ctx, string.into(), index, character(value)?)?;
         }
+        Sequence::BitVector(word) => ncl_arrays::array_row_major_set(ctx, word, index, value)?,
     }
     Ok(())
 }

@@ -4,7 +4,7 @@ use super::{
 };
 use ncl_object::Local;
 
-fn sequence_from_values(
+pub(super) fn sequence_from_values(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     sequence: Sequence,
@@ -23,20 +23,7 @@ fn sequence_from_values(
             let result = scope.make_simple_vector(runtime, &handles)?;
             Ok(scope.get(result).as_word())
         }
-        Sequence::String(_) => {
-            let characters = values
-                .iter()
-                .map(|value| {
-                    value
-                        .as_character()
-                        .and_then(char::from_u32)
-                        .ok_or(ObjectError::TypeError)
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let mut scope = Scope::new(ctx);
-            let result = scope.make_string(runtime, &characters)?;
-            Ok(scope.get(result).as_word())
-        }
+        Sequence::String(_) => domain::make_text(ctx, runtime, values),
         Sequence::BitVector(_) => ncl_object::make_specialized_array(
             ctx,
             runtime,

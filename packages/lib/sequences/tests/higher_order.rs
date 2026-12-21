@@ -139,6 +139,69 @@ fn setup() -> Result<(Runtime, ThreadContext, Functions), ObjectError> {
     Ok((runtime, ctx, functions))
 }
 
+#[test]
+fn reduce_validates_range_options() -> Result<(), ObjectError> {
+    let (runtime, mut ctx, functions) = setup()?;
+    let sequence = ncl_object::make_simple_vector(&mut ctx, &runtime, &[1, 2].map(Word::fixnum))?;
+    ncl_object::with_roots(&mut ctx, &[functions.sum, sequence], |ctx, roots| {
+        let package = runtime
+            .find_package(ctx, "KEYWORD")
+            .ok_or(ObjectError::Layout)?;
+        let (end, _) = ncl_object::Package::from_word(package).intern(ctx, &runtime, "END")?;
+        assert_eq!(
+            call(
+                &runtime,
+                ctx,
+                "REDUCE",
+                &[roots[0].get(), roots[1].get(), end, Word::NIL]
+            )?,
+            Word::fixnum(3)
+        );
+        for name in ["START", "END"] {
+            for value in [Word::fixnum(-1), Word::character('x' as u32)] {
+                let package = runtime
+                    .find_package(ctx, "KEYWORD")
+                    .ok_or(ObjectError::Layout)?;
+                let (key, _) =
+                    ncl_object::Package::from_word(package).intern(ctx, &runtime, name)?;
+                assert_eq!(
+                    call(
+                        &runtime,
+                        ctx,
+                        "REDUCE",
+                        &[roots[0].get(), roots[1].get(), key, value]
+                    ),
+                    Err(ObjectError::TypeError)
+                );
+            }
+        }
+        for name in ["START", "UNKNOWN"] {
+            let package = runtime
+                .find_package(ctx, "KEYWORD")
+                .ok_or(ObjectError::Layout)?;
+            let (key, _) = ncl_object::Package::from_word(package).intern(ctx, &runtime, name)?;
+            let mut args = vec![roots[0].get(), roots[1].get(), key];
+            if name == "UNKNOWN" {
+                args.push(Word::NIL);
+            }
+            assert_eq!(
+                call(&runtime, ctx, "REDUCE", &args),
+                Err(ObjectError::TypeError)
+            );
+        }
+        assert_eq!(
+            call(
+                &runtime,
+                ctx,
+                "REDUCE",
+                &[roots[0].get(), roots[1].get(), Word::fixnum(4), Word::NIL]
+            ),
+            Err(ObjectError::TypeError)
+        );
+        Ok(())
+    })
+}
+
 fn sum(
     _ctx: &mut ThreadContext,
     _runtime: &Runtime,
@@ -383,6 +446,130 @@ fn registered_map_into_accepts_bit_vector_sources_and_destinations() -> Result<(
 }
 
 #[test]
+fn map_uses_active_bit_vector_length() -> Result<(), ObjectError> {
+    let (runtime, mut ctx, functions) = setup()?;
+    let source = ncl_arrays::make_array(
+        &mut ctx,
+        &runtime,
+        &[4],
+        ncl_arrays::ArrayOptions {
+            element_type: ncl_object::ArrayElementType::Bit,
+            initial_element: Word::fixnum(1),
+            adjustable: true,
+            fill_pointer: Some(2),
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )?;
+    ncl_object::with_roots(&mut ctx, &[source, functions.identity], |ctx, roots| {
+        let mapped = call(
+            &runtime,
+            ctx,
+            "MAP",
+            &[roots[0].get(), roots[1].get(), roots[0].get()],
+        )?;
+        assert_eq!(ncl_object::array_dimensions(ctx, mapped)?, [2]);
+        assert_eq!(
+            ncl_object::specialized_array_ref(ctx, mapped, 0)?,
+            Word::fixnum(1)
+        );
+        assert_eq!(
+            ncl_object::specialized_array_ref(ctx, mapped, 1)?,
+            Word::fixnum(1)
+        );
+        let empty = ncl_object::make_specialized_array(
+            ctx,
+            &runtime,
+            ncl_object::ArrayElementType::Bit,
+            &[],
+        )?;
+        let mapped = call(&runtime, ctx, "MAP", &[empty, roots[1].get(), empty])?;
+        assert_eq!(ncl_object::array_dimensions(ctx, mapped)?, [0]);
+        Ok(())
+    })
+}
+
+#[test]
+fn selection_variants_preserve_bit_vector_results() -> Result<(), ObjectError> {
+    let (runtime, mut ctx, functions) = setup()?;
+    let source = ncl_object::make_specialized_array(
+        &mut ctx,
+        &runtime,
+        ncl_object::ArrayElementType::Bit,
+        &[1, 0, 1].map(Word::fixnum),
+    )?;
+    ncl_object::with_roots(&mut ctx, &[source, functions.positive], |ctx, roots| {
+        for (name, negate) in [
+            ("REMOVE-IF", false),
+            ("DELETE-IF", false),
+            ("REMOVE-IF-NOT", true),
+            ("DELETE-IF-NOT", true),
+        ] {
+            let result = call(&runtime, ctx, name, &[roots[1].get(), roots[0].get()])?;
+            let expected: &[i64] = if negate { &[1, 1] } else { &[0] };
+            assert_eq!(
+                ncl_arrays::array_element_type(ctx, result)?,
+                ncl_object::ArrayElementType::Bit
+            );
+            assert_eq!(ncl_object::array_dimensions(ctx, result)?, [expected.len()]);
+            for (index, bit) in expected.iter().enumerate() {
+                assert_eq!(
+                    ncl_object::specialized_array_ref(ctx, result, index)?,
+                    Word::fixnum(*bit)
+                );
+            }
+        }
+        for (name, negate) in [
+            ("SUBSTITUTE-IF", false),
+            ("NSUBSTITUTE-IF", false),
+            ("SUBSTITUTE-IF-NOT", true),
+            ("NSUBSTITUTE-IF-NOT", true),
+        ] {
+            let replacement = Word::fixnum(i64::from(negate));
+            let result = call(
+                &runtime,
+                ctx,
+                name,
+                &[replacement, roots[1].get(), roots[0].get()],
+            )?;
+            assert_eq!(
+                ncl_arrays::array_element_type(ctx, result)?,
+                ncl_object::ArrayElementType::Bit
+            );
+            assert_eq!(ncl_object::array_dimensions(ctx, result)?, [3]);
+            for index in 0..3 {
+                assert_eq!(
+                    ncl_object::specialized_array_ref(ctx, result, index)?,
+                    replacement
+                );
+            }
+        }
+        for name in ["REMOVE", "DELETE"] {
+            let result = call(&runtime, ctx, name, &[Word::fixnum(0), roots[0].get()])?;
+            assert_eq!(ncl_object::array_dimensions(ctx, result)?, [2]);
+            assert_eq!(
+                ncl_object::specialized_array_ref(ctx, result, 0)?,
+                Word::fixnum(1)
+            );
+        }
+        for name in ["SUBSTITUTE", "NSUBSTITUTE"] {
+            let result = call(
+                &runtime,
+                ctx,
+                name,
+                &[Word::fixnum(1), Word::fixnum(0), roots[0].get()],
+            )?;
+            assert_eq!(ncl_object::array_dimensions(ctx, result)?, [3]);
+            assert_eq!(
+                ncl_object::specialized_array_ref(ctx, result, 1)?,
+                Word::fixnum(1)
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn registered_map_builds_vectors_and_propagates_callback_errors() -> Result<(), ObjectError> {
     let (runtime, mut ctx, functions) = setup()?;
     let source = ncl_object::make_simple_vector(&mut ctx, &runtime, &[1, 2].map(Word::fixnum))?;
@@ -403,12 +590,20 @@ fn registered_map_builds_vectors_and_propagates_callback_errors() -> Result<(), 
             );
             let text = ncl_object::make_string(ctx, &runtime, &['a'])?;
             ncl_object::with_roots(ctx, &[text], |ctx, text_roots| {
+                let mapped = call(
+                    &runtime,
+                    ctx,
+                    "MAP",
+                    &[text_roots[0].get(), roots[1].get(), text_roots[0].get()],
+                )?;
+                assert_eq!(ncl_object::string_length(ctx, mapped)?, 1);
+                assert_eq!(ncl_object::string_ref(ctx, mapped, 0)?, 'a');
                 assert_eq!(
                     call(
                         &runtime,
                         ctx,
                         "MAP",
-                        &[text_roots[0].get(), roots[1].get(), text_roots[0].get()]
+                        &[text_roots[0].get(), roots[1].get(), roots[0].get()]
                     ),
                     Err(ObjectError::TypeError)
                 );

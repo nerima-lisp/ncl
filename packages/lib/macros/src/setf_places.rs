@@ -335,9 +335,9 @@ fn subseq_place(
                 let arguments = temporaries.iter().map(|value| **value).collect::<Vec<_>>();
                 let mut access_form = call_form(ctx, runtime, "SUBSEQ", &arguments)?;
                 ncl_object::with_root(ctx, &mut access_form, |ctx, access_form| {
-                    let mut start_key = symbol(ctx, runtime, "KEYWORD::START")?;
+                    let mut start_key = symbol(ctx, runtime, "KEYWORD::START1")?;
                     ncl_object::with_root(ctx, &mut start_key, |ctx, start_key| {
-                        let mut end_key = symbol(ctx, runtime, "KEYWORD::END")?;
+                        let mut end_key = symbol(ctx, runtime, "KEYWORD::END1")?;
                         ncl_object::with_root(ctx, &mut end_key, |ctx, end_key| {
                             let sequence = **temporaries.first().ok_or(ObjectError::TypeError)?;
                             let start = **temporaries.get(1).ok_or(ObjectError::TypeError)?;

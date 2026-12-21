@@ -309,28 +309,9 @@ pub fn count<C: FunctionCaller>(
     Ok(Word::fixnum(count))
 }
 
-pub fn remove<C: FunctionCaller>(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    caller: &mut C,
-    values: &mut [Word], // check-added-lines: allow(index) slice type
-    object: Word,
-    options: SelectionOptions,
-) -> Result<Vec<Word>, ObjectError> {
-    let indices = matching_indices(ctx, runtime, caller, values, object, options)?;
-    let removed = indices
-        .into_iter()
-        .collect::<std::collections::HashSet<_>>();
-    Ok(values
-        .iter()
-        .enumerate()
-        .filter_map(|(index, value)| (!removed.contains(&index)).then_some(*value))
-        .collect())
-}
-
 #[path = "selection_if.rs"]
 mod selection_if;
-pub use selection_if::{count_if, find_if, position_if, remove_if, substitute_if};
+pub use selection_if::{count_if, find_if, matching_indices_if, position_if};
 
 #[path = "selection_duplicates.rs"]
 mod selection_duplicates;

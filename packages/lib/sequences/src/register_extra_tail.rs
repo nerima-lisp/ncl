@@ -51,6 +51,101 @@ fn parse_reduce_options(
     }
     Ok(options)
 }
+#[derive(Clone, Copy)]
+enum SelectionMatcher {
+    Item,
+    Predicate { negate: bool },
+}
+
+fn selection_transform(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+    has_replacement: bool,
+    matcher: SelectionMatcher,
+) -> Result<Word, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let handles = root_args(&mut scope, args)?;
+    let rooted = words(&scope, &handles);
+    let offset = usize::from(has_replacement);
+    let (positional, options) = rooted
+        .get(offset..)
+        .ok_or(ObjectError::TypeError)
+        .and_then(|args| selection_parse(scope.context_mut(), runtime, args))?;
+    let [probe, sequence, ..] = positional.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    let sequence_type = domain::selection::object_sequence(scope.context(), *sequence)?;
+    let mut items = domain::selection::sequence_values(scope.context(), sequence_type)?;
+    let mut caller = BuiltinFunctionCaller;
+    let indices = match matcher {
+        SelectionMatcher::Item => domain::selection::matching_indices(
+            scope.context_mut(),
+            runtime,
+            &mut caller,
+            &mut items,
+            *probe,
+            options,
+        ),
+        SelectionMatcher::Predicate { negate } => domain::selection::matching_indices_if(
+            scope.context_mut(),
+            runtime,
+            &mut caller,
+            &mut items,
+            *probe,
+            options,
+            negate,
+        ),
+    }?;
+    let selected = indices
+        .into_iter()
+        .collect::<std::collections::HashSet<_>>();
+    let sequence = word_at(&scope, &handles, offset + 1)?;
+    let sequence_type = domain::selection::object_sequence(scope.context(), sequence)?;
+    let items = domain::selection::sequence_values(scope.context(), sequence_type)?;
+    let replacement = if has_replacement {
+        Some(word_at(&scope, &handles, 0)?)
+    } else {
+        None
+    };
+    let mut result = items
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, value)| {
+            if selected.contains(&index) {
+                replacement
+            } else {
+                Some(value)
+            }
+        })
+        .collect::<Vec<_>>();
+    values.clear();
+    let result = super::register_duplicates::sequence_from_values(
+        scope.context_mut(),
+        runtime,
+        sequence_type,
+        &mut result,
+    );
+    keep_result(&mut scope, result)
+}
+
+pub(super) fn selection_transform_entry(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+    replacement: Option<Word>,
+) -> Result<Word, ObjectError> {
+    selection_transform(
+        ctx,
+        runtime,
+        args,
+        values,
+        replacement.is_some(),
+        SelectionMatcher::Item,
+    )
+}
 pub fn reduce_entry(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -81,9 +176,6 @@ pub fn reduce_entry(
     keep_result(&mut scope, result)
 }
 
-/// Shared implementation for `REMOVE-IF`/`REMOVE-IF-NOT` (`has_replacement`
-/// false) and `SUBSTITUTE-IF`/`SUBSTITUTE-IF-NOT` (`has_replacement` true).
-/// `negate` selects the `-IF-NOT` sense.
 pub fn selection_transform_if_entry(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -92,49 +184,14 @@ pub fn selection_transform_if_entry(
     has_replacement: bool,
     negate: bool,
 ) -> Result<Word, ObjectError> {
-    let mut scope = Scope::new(ctx);
-    let handles = root_args(&mut scope, args)?;
-    let rooted = words(&scope, &handles);
-    let (positional, options) = if has_replacement {
-        selection_parse(
-            scope.context_mut(),
-            runtime,
-            rooted.get(1..).ok_or(ObjectError::TypeError)?,
-        )?
-    } else {
-        selection_parse(scope.context_mut(), runtime, &rooted)?
-    };
-    let predicate = *positional.first().ok_or(ObjectError::TypeError)?;
-    let sequence = *positional.get(1).ok_or(ObjectError::TypeError)?;
-    let sequence_type = domain::selection::object_sequence(scope.context(), sequence)?;
-    let mut items = domain::selection::sequence_values(scope.context_mut(), sequence_type)?;
-    let mut caller = BuiltinFunctionCaller;
-    let mut result = if has_replacement {
-        let replacement = word_at(&scope, &handles, 0)?;
-        domain::selection::substitute_if(
-            scope.context_mut(),
-            runtime,
-            &mut caller,
-            &mut items,
-            replacement,
-            predicate,
-            options,
-            negate,
-        )?
-    } else {
-        domain::selection::remove_if(
-            scope.context_mut(),
-            runtime,
-            &mut caller,
-            &mut items,
-            predicate,
-            options,
-            negate,
-        )?
-    };
-    values.clear();
-    let result = domain::selection::list_from_values(scope.context_mut(), runtime, &mut result);
-    keep_result(&mut scope, result)
+    selection_transform(
+        ctx,
+        runtime,
+        args,
+        values,
+        has_replacement,
+        SelectionMatcher::Predicate { negate },
+    )
 }
 pub fn remove_if_entry(
     ctx: &mut ThreadContext,

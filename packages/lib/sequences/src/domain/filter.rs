@@ -18,6 +18,12 @@ const ITEM: Parameter = parameter("item", ParameterType::Any);
 const START: Parameter = parameter("start", ParameterType::Fixnum);
 const END: Parameter = parameter("end", ParameterType::Fixnum);
 const RANGE_KEYS: &[Parameter] = &[START, END];
+const REPLACE_KEYS: &[Parameter] = &[
+    parameter("start1", ParameterType::Any),
+    parameter("end1", ParameterType::Any),
+    parameter("start2", ParameterType::Any),
+    parameter("end2", ParameterType::Any),
+];
 
 #[derive(Clone, Copy, Default)]
 struct Options {
@@ -165,15 +171,61 @@ fn fill_callback(ctx: &mut ThreadContext, args: &BuiltinArgs<'_>) -> Result<Word
 }
 
 fn replace_callback(ctx: &mut ThreadContext, args: &BuiltinArgs<'_>) -> Result<Word, ObjectError> {
-    let (positional, options) = parse_options(ctx, args.as_slice(), 2)?;
-    let destination = sequence(ctx, positional[0])?;
-    let source = values(ctx, sequence(ctx, positional[1])?)?;
+    let [destination_word, source_word, options @ ..] = args.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    let (mut start1, mut end1, mut start2, mut end2) = (None, None, None, None);
+    for pair in options.chunks(2) {
+        let [key, value] = pair else {
+            return Err(ObjectError::TypeError);
+        };
+        let name = keyword_name(ctx, *key)?;
+        let value = *value;
+        let Some((_, target)) = [
+            ("START1", &mut start1),
+            ("END1", &mut end1),
+            ("START2", &mut start2),
+            ("END2", &mut end2),
+        ]
+        .into_iter()
+        .find(|(key, _)| *key == name) else {
+            continue;
+        };
+        if target.is_some() {
+            continue;
+        }
+        let number = if name.starts_with("END") && value == Word::NIL {
+            None
+        } else {
+            Some(
+                usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
+                    .map_err(|_| ObjectError::TypeError)?,
+            )
+        };
+        *target = Some(number);
+    }
+    let destination_options = Options {
+        start: start1.flatten().unwrap_or(0),
+        end: end1.flatten(),
+    };
+    let source_options = Options {
+        start: start2.flatten().unwrap_or(0),
+        end: end2.flatten(),
+    };
+    let destination = sequence(ctx, *destination_word)?;
+    let source = sequence(ctx, *source_word).and_then(|source| values(ctx, source))?;
     let length = values(ctx, destination)?.len();
-    let (start, end) = bounds(options, length)?;
-    for (offset, value) in source.into_iter().take(end - start).enumerate() {
+    let (start, end) = bounds(destination_options, length)?;
+    let (source_start, source_end) = bounds(source_options, source.len())?;
+    for (offset, value) in source
+        .into_iter()
+        .skip(source_start)
+        .take((source_end - source_start).min(end - start))
+        .enumerate()
+    {
         set_value(ctx, destination, start + offset, value)?;
     }
-    Ok(positional[0])
+    Ok(*destination_word)
 }
 
 fn entry_callback(
@@ -237,7 +289,20 @@ pub fn fill_implementation() -> BuiltinImplementation {
 }
 
 pub fn replace_implementation() -> BuiltinImplementation {
-    BuiltinImplementation::adapted(descriptor(&[SEQ, SEQ]), replace_entry, pass)
+    BuiltinImplementation::adapted(
+        Builtin {
+            lambda_list: LambdaList::new(
+                &[SEQ, SEQ],
+                &[],
+                Some(parameter("options", ParameterType::Any)),
+                REPLACE_KEYS,
+                true,
+            ),
+            convention: BuiltinConvention::Adapted,
+        },
+        replace_entry,
+        pass,
+    )
 }
 
 #[cfg(test)]

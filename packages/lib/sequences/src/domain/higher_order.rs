@@ -135,7 +135,7 @@ fn sequence_result(
     scope_rooted_slice(ctx, values, |ctx, rooted_values| match result_type {
         ResultKind::List => super::list_from(ctx, runtime, rooted_values),
         ResultKind::Vector => make_simple_vector(ctx, runtime, rooted_values),
-        ResultKind::String => Err(ObjectError::TypeError),
+        ResultKind::String => super::make_text(ctx, runtime, rooted_values),
         ResultKind::BitVector => super::make_bits(ctx, runtime, rooted_values),
     })
 }

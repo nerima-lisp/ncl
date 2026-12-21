@@ -135,15 +135,8 @@ pub fn concatenate(
             )?;
             Ok(scope.get(result).as_word())
         }
-        "STRING" => {
-            let chars = values
-                .iter()
-                .map(|value| character(*value))
-                .collect::<Result<Vec<_>, _>>()?;
-            let mut scope = Scope::new(ctx);
-            let result = scope.make_string(runtime, &chars)?;
-            Ok(scope.get(result).as_word())
-        }
+        "STRING" => super::make_text(ctx, runtime, &values).map_err(LispError::from),
+        "BIT-VECTOR" => super::make_bits(ctx, runtime, &values).map_err(LispError::from),
         _ => Err(LispError::TypeError {
             datum: destination_type,
             expected: ncl_object::ObjectType::Symbol,

@@ -452,7 +452,7 @@ fn subseq_without_end_builds_a_start_only_replace_store() {
     assert_eq!(replace_parts[2], expansion.store_variables[0]);
     assert_eq!(
         replace_parts[3],
-        symbol(&mut ctx, &runtime, "KEYWORD::START").unwrap_or_else(super::test_operation_failure)
+        symbol(&mut ctx, &runtime, "KEYWORD::START1").unwrap_or_else(super::test_operation_failure)
     );
     assert_eq!(replace_parts[4], expansion.temporary_variables[1]);
 

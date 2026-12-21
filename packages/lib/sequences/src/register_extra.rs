@@ -60,78 +60,13 @@ fn keep_result<'scope>(
     Ok(scope.get(handle).as_word())
 }
 
-pub(super) fn selection_transform_entry(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    values: &mut MultipleValues,
-    replacement: Option<Word>,
-) -> Result<Word, ObjectError> {
-    let mut scope = Scope::new(ctx);
-    let handles = root_args(&mut scope, args)?;
-    if replacement.is_some() {
-        let rooted = words(&scope, &handles);
-        let (positional, options) = selection_parse(
-            scope.context_mut(),
-            runtime,
-            rooted.get(1..).ok_or(ObjectError::TypeError)?,
-        )?;
-        let object = *positional.first().ok_or(ObjectError::TypeError)?;
-        let sequence = *positional.get(1).ok_or(ObjectError::TypeError)?;
-        let sequence_type = domain::selection::object_sequence(scope.context(), sequence)?;
-        let mut items = domain::selection::sequence_values(scope.context_mut(), sequence_type)?;
-        let mut caller = BuiltinFunctionCaller;
-        let indices = domain::selection::matching_indices(
-            scope.context_mut(),
-            runtime,
-            &mut caller,
-            &mut items,
-            object,
-            options,
-        )?;
-        let replaced = indices
-            .into_iter()
-            .collect::<std::collections::HashSet<_>>();
-        let replacement = word_at(&scope, &handles, 0)?;
-        let mut result = Vec::with_capacity(items.len());
-        for (index, value) in items.iter().enumerate() {
-            result.push(if replaced.contains(&index) {
-                replacement
-            } else {
-                *value
-            });
-        }
-        values.clear();
-        let result = domain::selection::list_from_values(scope.context_mut(), runtime, &mut result);
-        return keep_result(&mut scope, result);
-    }
-    let rooted = words(&scope, &handles);
-    let (positional, options) = selection_parse(scope.context_mut(), runtime, &rooted)?;
-    let object = *positional.first().ok_or(ObjectError::TypeError)?;
-    let sequence = *positional.get(1).ok_or(ObjectError::TypeError)?;
-    let sequence_type = domain::selection::object_sequence(scope.context(), sequence)?;
-    let mut items = domain::selection::sequence_values(scope.context_mut(), sequence_type)?;
-    let mut caller = BuiltinFunctionCaller;
-    let result = domain::selection::remove(
-        scope.context_mut(),
-        runtime,
-        &mut caller,
-        &mut items,
-        object,
-        options,
-    )?;
-    values.clear();
-    let mut result = result;
-    let result = domain::selection::list_from_values(scope.context_mut(), runtime, &mut result);
-    keep_result(&mut scope, result)
-}
 pub(super) fn remove_entry(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    selection_transform_entry(ctx, runtime, args, values, None)
+    register_extra_tail::selection_transform_entry(ctx, runtime, args, values, None)
 }
 pub(super) fn substitute_entry(
     ctx: &mut ThreadContext,
@@ -140,7 +75,7 @@ pub(super) fn substitute_entry(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let replacement = args.required(0)?;
-    selection_transform_entry(ctx, runtime, args, values, Some(replacement))
+    register_extra_tail::selection_transform_entry(ctx, runtime, args, values, Some(replacement))
 }
 pub(super) fn hof_sequences(
     ctx: &ThreadContext,

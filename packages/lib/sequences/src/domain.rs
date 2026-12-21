@@ -68,6 +68,23 @@ fn make_bits(
     ncl_object::make_specialized_array(ctx, runtime, ncl_object::ArrayElementType::Bit, values)
 }
 
+pub fn make_text(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    values: &[Word],
+) -> Result<Word, ObjectError> {
+    let chars = values
+        .iter()
+        .map(|value| {
+            value
+                .as_character()
+                .and_then(char::from_u32)
+                .ok_or(ObjectError::TypeError)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    ncl_object::make_string(ctx, runtime, &chars)
+}
+
 pub fn list_from(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

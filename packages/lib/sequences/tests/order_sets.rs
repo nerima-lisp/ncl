@@ -1301,3 +1301,32 @@ fn registered_sort_propagates_sequence_key_and_predicate_errors() -> TestResult 
     assert!(call(&runtime, &mut ctx, "SORT", &[pairs, less]).is_err());
     Ok(())
 }
+
+#[test]
+fn pairlis_keeps_remaining_lists_across_allocation_gc() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let numbers = |first: i64| (first..first + 4).map(Word::fixnum).collect::<Vec<_>>();
+    let mut keys = list(&mut ctx, &runtime, &numbers(1))?;
+    let keys_root = ncl_object::push_root(&mut ctx, &mut keys);
+    let mut data = list(&mut ctx, &runtime, &numbers(11))?;
+    let data_root = ncl_object::push_root(&mut ctx, &mut data);
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let mut result = call(&runtime, &mut ctx, "PAIRLIS", &[keys, data])?;
+    ctx.set_gc_stress(false);
+    ctx.set_strict_forwarding(false);
+    for expected in (0..4).rev() {
+        let pair = ncl_object::car(&ctx, result)?;
+        assert_eq!(ncl_object::car(&ctx, pair)?, Word::fixnum(1 + expected));
+        assert_eq!(ncl_object::cdr(&ctx, pair)?, Word::fixnum(11 + expected));
+        result = ncl_object::cdr(&ctx, result)?;
+    }
+    assert_eq!(result, Word::NIL);
+    for root in [data_root, keys_root] {
+        assert!(ncl_object::pop_root(&mut ctx, root));
+    }
+    Ok(())
+}

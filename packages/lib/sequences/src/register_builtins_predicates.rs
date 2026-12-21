@@ -142,10 +142,10 @@ fn search(
                 Kind::Rassoc => scope_cell(&scope, entry).map(|(_, cdr)| cdr),
             };
             let key_fn = scope.get(key_fn).as_word();
-            let predicate = scope.get(predicate).as_word();
             let matched = candidate
                 .and_then(|candidate| key(scope.context_mut(), runtime, key_fn, candidate))
                 .and_then(|candidate| {
+                    let predicate = scope.get(predicate).as_word();
                     call_predicate(scope.context_mut(), runtime, predicate, &[candidate])
                 })?
                 != Word::NIL;

@@ -26,7 +26,7 @@ pub(super) fn acons_builtin(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{Must, check, check_eq, is_storage_error};
+    use crate::tests_support::{Must, check, check_eq, is_storage_error};
 
     #[test]
     fn acons_rejects_wrong_arity_and_propagates_allocation_errors() {

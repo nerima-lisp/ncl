@@ -70,7 +70,7 @@ pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{Must, check, check_eq};
+    use crate::tests_support::{Must, check, check_eq};
 
     #[test]
     fn destructive_sets_clear_previous_multiple_values() {

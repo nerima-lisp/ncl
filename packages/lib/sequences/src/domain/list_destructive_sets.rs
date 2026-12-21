@@ -148,7 +148,7 @@ pub fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{Must, check, check_eq, is_storage_error};
+    use crate::tests_support::{Must, check, check_eq, is_storage_error};
 
     #[test]
     fn destructive_sets_propagate_storage_errors() {

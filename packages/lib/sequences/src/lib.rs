@@ -3,6 +3,6 @@
 mod domain;
 mod register;
 #[cfg(test)]
-mod test_support;
+mod tests_support;
 
 pub use register::register;

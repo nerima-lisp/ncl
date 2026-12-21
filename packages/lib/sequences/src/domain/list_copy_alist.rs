@@ -49,7 +49,7 @@ pub fn copy_alist(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{Must, check, is_storage_error};
+    use crate::tests_support::{Must, check, is_storage_error};
     use ncl_object::Cons;
 
     #[test]

@@ -294,7 +294,7 @@ pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{Must, check, check_eq, is_storage_error};
+    use crate::tests_support::{Must, check, check_eq, is_storage_error};
 
     fn registered() -> (Runtime, ThreadContext) {
         let runtime = Runtime::new().must("runtime");

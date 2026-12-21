@@ -24,7 +24,7 @@ pub fn tailp(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{Must, check, is_storage_error};
+    use crate::tests_support::{Must, check, is_storage_error};
 
     #[test]
     fn tailp_propagates_unregistered_context_errors() {

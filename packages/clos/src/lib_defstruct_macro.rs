@@ -333,33 +333,25 @@ fn defstruct_macro_builtin(
             continue;
         };
         let constructor = scope.intern(runtime, &definition_package, &constructor_name)?;
+        let mut keyword_variables = scope.root_many(&[]);
         let lambda_form = if let Some(boa_lambda) = boa_lambda {
             boa_lambda
         } else {
             let mut lambda = scope.root_many(&[ncl_object::Local::from_word(
                 scope.get(key_marker).as_word(),
             )]);
-            for slot in effective_names.iter().copied() {
-                let slot_word = scope.get(slot).as_word();
+            for (index, slot) in effective_names.iter().copied().enumerate() {
                 let descriptor = ncl_object::simple_vector_ref(
                     scope.context(),
                     scope.get(effective).as_word(),
-                    effective_names
-                        .iter()
-                        .position(|name| scope.get(*name).as_word() == slot_word)
-                        .ok_or(ObjectError::Layout)?,
+                    index,
                 )?;
                 let initform = ncl_object::simple_vector_ref(scope.context(), descriptor, 1)?;
-                if initform == Word::NIL {
-                    lambda.push(&mut scope, ncl_object::Local::from_word(slot_word));
-                } else {
-                    let binding_values = scope.root_many(&[
-                        ncl_object::Local::from_word(slot_word),
-                        ncl_object::Local::from_word(initform),
-                    ]);
-                    let binding = scope.make_list(runtime, &binding_values)?;
-                    macro_push_handle(&mut scope, &mut lambda, binding);
-                }
+                let initform = scope.root(ncl_object::Local::from_word(initform));
+                let (variable, binding) =
+                    defstruct_keyword_binding(&mut scope, runtime, slot, initform)?;
+                macro_push_handle(&mut scope, &mut keyword_variables, variable);
+                macro_push_handle(&mut scope, &mut lambda, binding);
             }
             scope.make_list(runtime, &lambda)?
         };
@@ -373,11 +365,18 @@ fn defstruct_macro_builtin(
             ncl_object::Local::from_word(scope.get(make).as_word()),
             ncl_object::Local::from_word(layout_word),
         ]);
-        for slot in effective_names.iter().copied() {
+        for (index, slot) in effective_names.iter().copied().enumerate() {
             let slot_word = scope.get(slot).as_word();
             let slot_name = symbol_name_string(scope.context(), slot_word)?;
             let value = if boa_lambda.is_none() {
-                slot_word
+                scope
+                    .get(
+                        *keyword_variables
+                            .as_slice()
+                            .get(index)
+                            .ok_or(ObjectError::Layout)?,
+                    )
+                    .as_word()
             } else {
                 parameters
                     .iter()

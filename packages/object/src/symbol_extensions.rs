@@ -2,6 +2,23 @@ use crate::layout::{symbol_flag, symbol_offset, widetag};
 use crate::{CellError, LispError, ObjectError, ThreadContext, Word};
 use ncl_sys::{LowTag, StorageCondition};
 
+pub fn initialize_nil_metadata(
+    ctx: &mut ThreadContext,
+    runtime: &crate::Runtime,
+) -> Result<(), ObjectError> {
+    let name = crate::make_string(ctx, runtime, &['N', 'I', 'L'])?;
+    let name = crate::runtime::RootedWord::new(&runtime.heap, name);
+    let package = runtime
+        .find_package(ctx, "COMMON-LISP")
+        .ok_or(ObjectError::Layout)?;
+    let package = crate::runtime::RootedWord::new(&runtime.heap, package);
+    *runtime
+        .nil_metadata
+        .lock()
+        .map_err(|_| ObjectError::Layout)? = Some((name, package));
+    Ok(())
+}
+
 fn symbol_slot(ctx: &ThreadContext, symbol: Word, slot: usize) -> Result<Word, ObjectError> {
     validate_symbol(ctx, symbol)?;
     if symbol == Word::NIL {
@@ -128,6 +145,11 @@ pub fn set_symbol_plist(
 /// # Errors
 /// Returns a type or storage error when the word is not a symbol.
 pub fn symbol_name(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectError> {
+    if symbol == Word::NIL {
+        let metadata = ctx.nil_metadata.as_ref().ok_or(ObjectError::Layout)?;
+        let metadata = metadata.lock().map_err(|_| ObjectError::Layout)?;
+        return Ok(metadata.as_ref().ok_or(ObjectError::Layout)?.0.get());
+    }
     symbol_slot(ctx, symbol, symbol_offset::NAME)
 }
 
@@ -136,6 +158,11 @@ pub fn symbol_name(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectErro
 /// # Errors
 /// Returns a type or storage error when the word is not a symbol.
 pub fn symbol_package(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectError> {
+    if symbol == Word::NIL {
+        let metadata = ctx.nil_metadata.as_ref().ok_or(ObjectError::Layout)?;
+        let metadata = metadata.lock().map_err(|_| ObjectError::Layout)?;
+        return Ok(metadata.as_ref().ok_or(ObjectError::Layout)?.1.get());
+    }
     symbol_slot(ctx, symbol, symbol_offset::PACKAGE)
 }
 

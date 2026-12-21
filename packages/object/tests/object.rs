@@ -31,6 +31,49 @@ fn symbols_and_bindings() {
     ctx.bind(1, Word::fixnum(2));
     assert_eq!(ctx.unbind(1), Ok(Word::fixnum(2)));
 }
+
+#[test]
+fn nil_metadata_survives_collections_and_is_shared_by_contexts() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut first = ThreadContext::new();
+    assert_eq!(
+        symbol_name(&first, Word::NIL),
+        Err(ncl_object::ObjectError::Layout)
+    );
+    assert_eq!(
+        ncl_object::symbol_package(&first, Word::NIL),
+        Err(ncl_object::ObjectError::Layout)
+    );
+    assert!(first.register(&runtime).is_ok());
+    assert_eq!(
+        symbol_name(&first, Word::fixnum(1)),
+        Err(ncl_object::ObjectError::TypeError)
+    );
+    assert_eq!(
+        ncl_object::symbol_package(&first, Word::fixnum(1)),
+        Err(ncl_object::ObjectError::TypeError)
+    );
+    first.set_strict_forwarding(true);
+    for full in [false, true] {
+        assert!(first.collect(full).is_ok());
+        let name = symbol_name(&first, Word::NIL).unwrap_or(Word::NIL);
+        assert_eq!(string_ref(&first, name, 0), Ok('N'));
+        assert_eq!(string_ref(&first, name, 1), Ok('I'));
+        assert_eq!(string_ref(&first, name, 2), Ok('L'));
+        assert_eq!(
+            ncl_object::symbol_package(&first, Word::NIL),
+            runtime
+                .find_package(&first, "COMMON-LISP")
+                .ok_or(ncl_object::ObjectError::Layout),
+        );
+    }
+    let mut second = ThreadContext::new();
+    assert!(second.register(&runtime).is_ok());
+    assert_eq!(
+        symbol_name(&first, Word::NIL),
+        symbol_name(&second, Word::NIL)
+    );
+}
 #[test]
 fn builtin_metadata_expands() {
     builtin!(TEST_BUILTIN, 2);

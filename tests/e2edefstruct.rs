@@ -51,6 +51,26 @@ fn defstruct_constructor_accessors_predicate_copy_and_print() {
 }
 
 #[test]
+fn defstruct_nil_slot_is_a_keyword_initializable_slot() {
+    assert_eval(
+        "(progn (defstruct nil-slot nil) (let ((x (make-nil-slot :nil 42))) (list (nil-slot-nil x) (nil-slot-nil (make-nil-slot)))))",
+        "(42 NIL)",
+    );
+    assert_eval(
+        "(progn (defstruct parent-nil (nil 7) x) (defstruct (child-nil (:include parent-nil)) y) (let ((v (make-child-nil :nil 9 :x 3 :y 4))) (setf (child-nil-nil v) 12) (list (parent-nil-nil (make-parent-nil)) (parent-nil-nil v) (child-nil-x v) (child-nil-y v))))",
+        "(7 12 3 4)",
+    );
+}
+
+#[test]
+fn nil_has_a_symbol_name_and_home_package() {
+    assert_eval(
+        "(list (symbol-name nil) (string nil) (eq (symbol-package nil) (find-package :common-lisp)) (eq (symbol-name nil) (symbol-name nil)))",
+        "(\"NIL\" \"NIL\" T T)",
+    );
+}
+
+#[test]
 fn defstruct_typep_and_class_of_work() {
     assert_eval(
         "(progn (defstruct point x) (let ((p (make-point :x 3))) (list (point-x p) (typep p 'point) (class-name (class-of p)))))",

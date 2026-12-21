@@ -1,3 +1,17 @@
+fn defstruct_keyword_binding<'a>(
+    scope: &mut ncl_object::Scope<'a>,
+    runtime: &Runtime,
+    slot: ncl_object::Handle<'a, Word>,
+    initform: ncl_object::Handle<'a, Word>,
+) -> Result<(ncl_object::Handle<'a, Word>, ncl_object::Handle<'a, Word>), ObjectError> {
+    let slot_name = symbol_name_string(scope.context(), scope.get(slot).as_word())?;
+    let keyword = scope.intern(runtime, "KEYWORD", &slot_name)?;
+    let variable = gensym(scope, runtime)?;
+    let key_pair = make_form(scope, runtime, &[keyword, variable])?;
+    let binding = make_form(scope, runtime, &[key_pair, initform])?;
+    Ok((variable, binding))
+}
+
 fn defstruct_slot_spec<'a>(
     scope: &mut ncl_object::Scope<'a>,
     fields: &ncl_object::HandleVec<'a, Word>,
@@ -67,7 +81,10 @@ fn defstruct_conc_name(
     scope: &ncl_object::Scope<'_>,
     value: Word,
 ) -> Result<Option<String>, ObjectError> {
-    if matches!(classify_object(scope.context(), value), ObjectRef::String(_)) {
+    if matches!(
+        classify_object(scope.context(), value),
+        ObjectRef::String(_)
+    ) {
         string_word_to_string(scope.context(), value).map(Some)
     } else {
         defstruct_name_or_nil(scope, value)

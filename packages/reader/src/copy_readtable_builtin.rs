@@ -92,7 +92,7 @@ fn current_readtable(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word,
     })
 }
 
-fn type_error(
+pub fn type_error(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     mut datum: Word,

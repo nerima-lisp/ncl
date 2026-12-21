@@ -71,7 +71,6 @@ fn registration_survives_gc_and_does_not_install_unbound_builtins() {
         "READ",
         "READ-DELIMITED-LIST",
         "READ-PRESERVING-WHITESPACE",
-        "READTABLE-CASE",
         "READTABLEP",
         "SET-DISPATCH-MACRO-CHARACTER",
         "SET-MACRO-CHARACTER",
@@ -87,6 +86,11 @@ fn registration_survives_gc_and_does_not_install_unbound_builtins() {
     assert!(
         runtime
             .function(&mut ctx, "COMMON-LISP", "READ-FROM-STRING")
+            .is_some()
+    );
+    assert!(
+        runtime
+            .function(&mut ctx, "COMMON-LISP", "READTABLE-CASE")
             .is_some()
     );
     assert_eq!(runtime.class(&mut ctx, "READTABLE"), None);

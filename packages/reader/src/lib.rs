@@ -26,6 +26,7 @@ mod number;
 mod read_from_string_builtin;
 mod reader;
 mod readtable;
+mod readtable_case_builtin;
 pub(crate) mod token;
 
 use ncl_object::{ObjectError, Package, Runtime, ThreadContext, set_symbol_value, with_root};
@@ -119,8 +120,8 @@ fn set_common_lisp_variable_value(
 
 /// Intern every owned symbol and install metadata for implemented entries.
 ///
-/// `COPY-READTABLE` and `READ-FROM-STRING` are callable. Other reader
-/// functions and the `READTABLE` class remain interned until implemented.
+/// `COPY-READTABLE`, `READ-FROM-STRING`, and `READTABLE-CASE` are callable.
+/// Other reader functions and the `READTABLE` class remain interned until implemented.
 ///
 /// # Errors
 /// Returns an object-layer failure when a package or symbol cannot be created.
@@ -187,5 +188,6 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     })?;
     set_common_lisp_variable_value(&mut ctx, runtime, "*READ-SUPPRESS*", ncl_object::Word::NIL)?;
     copy_readtable_builtin::register(&mut ctx, runtime)?;
-    read_from_string_builtin::register(&mut ctx, runtime)
+    read_from_string_builtin::register(&mut ctx, runtime)?;
+    readtable_case_builtin::register(&mut ctx, runtime)
 }

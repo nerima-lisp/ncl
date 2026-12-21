@@ -434,6 +434,9 @@ fn aref_place(
 #[path = "setf_places_char.rs"]
 mod char_places;
 use char_places::{char_place, schar_place};
+#[path = "setf_places_readtable.rs"]
+mod readtable_place;
+use readtable_place::readtable_case_place;
 
 fn svref_place(
     ctx: &mut ThreadContext,
@@ -482,6 +485,7 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
         ("SVREF", svref_place as PlaceExpander),
         ("GETHASH", gethash_place as PlaceExpander),
         ("SBIT", sbit_place as PlaceExpander),
+        ("READTABLE-CASE", readtable_case_place as PlaceExpander),
     ] {
         let mut symbol = symbol(ctx, runtime, name)?;
         ncl_object::with_root(ctx, &mut symbol, |ctx, symbol| {

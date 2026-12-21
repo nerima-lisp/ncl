@@ -60,6 +60,26 @@ fn defstruct_nil_slot_is_a_keyword_initializable_slot() {
         "(progn (defstruct parent-nil (nil 7) x) (defstruct (child-nil (:include parent-nil)) y) (let ((v (make-child-nil :nil 9 :x 3 :y 4))) (setf (child-nil-nil v) 12) (list (parent-nil-nil (make-parent-nil)) (parent-nil-nil v) (child-nil-x v) (child-nil-y v))))",
         "(7 12 3 4)",
     );
+    assert_eval(
+        "(progn (defstruct constants nil t :key) (let ((v (make-constants :nil 1 :t 2 :key 3))) (list (constants-nil v) (constants-t v) (constants-key v))))",
+        "(1 2 3)",
+    );
+}
+
+#[test]
+fn defstruct_nil_slot_expansion_survives_gc_stress() {
+    let mut runtime = ncl_runtime::Runtime::new()
+        .unwrap_or_else(|error| panic!("runtime initialization failed: {error:?}"));
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+    runtime
+        .compile("(defstruct stress-nil (nil 7) (x 9))")
+        .unwrap_or_else(|error| panic!("definition failed: {error:?}"));
+    assert_eval_with_stress_on(
+        &mut runtime,
+        "(let ((v (make-stress-nil :nil 42))) (list (stress-nil-nil v) (stress-nil-x v)))",
+        "(42 9)",
+    );
 }
 
 #[test]

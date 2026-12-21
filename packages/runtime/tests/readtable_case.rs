@@ -61,3 +61,23 @@ fn compile_minimal_definition() {
     }
     result.unwrap_or_else(|e| panic!("{e}"));
 }
+
+#[test]
+fn setf_place_rejects_wrong_arity() {
+    check(
+        "(and (handler-case (progn (get-setf-expansion (quote (readtable-case))) nil) (type-error () t)) (handler-case (progn (get-setf-expansion (quote (readtable-case a b))) nil) (type-error () t)))",
+        "T",
+    );
+}
+
+#[test]
+fn setter_survives_gc_stress() {
+    let mut runtime = Runtime::new().unwrap_or_else(|e| panic!("{e}"));
+    runtime
+        .eval("(defparameter *readtable-case-gc-table* (copy-readtable))")
+        .unwrap_or_else(|e| panic!("{e}"));
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+    let result = runtime.eval("(progn (setf (readtable-case *readtable-case-gc-table*) :invert) (readtable-case *readtable-case-gc-table*))").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(runtime.format_result(result), ":INVERT");
+}

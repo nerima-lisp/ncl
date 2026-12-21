@@ -27,23 +27,18 @@ fn parse_slot<'ctx>(
     runtime: &Runtime,
     spec_word: Word,
 ) -> std::result::Result<Slot<'ctx>, ObjectError> {
-    let parts = scope.list_to_handle_vec(Local::from_word(spec_word))?;
-    let parts_slice = parts.as_slice();
-    if parts_slice.is_empty() {
-        // A bare slot-name symbol, e.g. `foo` rather than `(foo ...)`.
-        return Ok(Slot {
-            initarg: None,
-            initform: None,
-            reader: None,
-            accessor: None,
-        });
-    }
     let mut slot = Slot {
         initarg: None,
         initform: None,
         reader: None,
         accessor: None,
     };
+    if spec_word != Word::NIL && !spec_word.is_cons() {
+        ncl_object::symbol_name(scope.context(), spec_word)?;
+        return Ok(slot);
+    }
+    let parts = scope.list_to_handle_vec(Local::from_word(spec_word))?;
+    let parts_slice = parts.as_slice();
     let mut index = 1;
     while index + 1 < parts_slice.len() {
         let Some(key) = parts_slice.get(index).copied() else {

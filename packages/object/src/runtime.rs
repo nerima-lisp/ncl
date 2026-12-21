@@ -69,7 +69,6 @@ impl RootedWord {
             _token: token,
         }
     }
-
     pub(crate) fn get(&self) -> Word {
         *self.slot
     }
@@ -142,7 +141,6 @@ impl Runtime {
             .and_then(|()| runtime.register_keyword_builtins(&mut context))?;
         Ok(runtime)
     }
-
     /// Associate a structure layout with its rooted structure class.
     ///
     /// # Errors

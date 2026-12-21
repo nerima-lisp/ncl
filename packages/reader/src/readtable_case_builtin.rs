@@ -1,9 +1,11 @@
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
-    BuiltinPackage, LambdaList, MultipleValues, ObjectError, Package, Parameter, ParameterType,
-    Runtime, ThreadContext, Word, readtable_offset, with_heap_rooted_slice, with_root,
+    BuiltinPackage, HeapRootedWord, LambdaList, MultipleValues, ObjectError, Parameter,
+    ParameterType, Runtime, Scope, ThreadContext, Word, readtable_offset, with_heap_rooted_slice,
 };
 use ncl_readtables::Readtable;
+
+use crate::ReadtableCase;
 
 const TABLE: Parameter = Parameter {
     name: BuiltinName::new("READTABLE"),
@@ -17,15 +19,16 @@ const GETTER_ARGS: &[Parameter] = &[TABLE];
 const SETTER_ARGS: &[Parameter] = &[TABLE, VALUE];
 const GETTER: ncl_object::RustBuiltin = getter;
 const SETTER: ncl_object::RustBuiltin = setter;
-const MODES: [(&str, i64); 4] = [
-    ("UPCASE", 0),
-    ("DOWNCASE", 1),
-    ("PRESERVE", 2),
-    ("INVERT", 3),
+type Mode = (ReadtableCase, &'static str, i64);
+const MODES: [Mode; 4] = [
+    (ReadtableCase::Upcase, "UPCASE", 0),
+    (ReadtableCase::Downcase, "DOWNCASE", 1),
+    (ReadtableCase::Preserve, "PRESERVE", 2),
+    (ReadtableCase::Invert, "INVERT", 3),
 ];
 
 pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
-    for (package, name, parameters, function) in [
+    [
         (
             BuiltinPackage::CommonLisp,
             "READTABLE-CASE",
@@ -38,32 +41,31 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
             SETTER_ARGS,
             SETTER,
         ),
-    ] {
-        runtime.register_builtin(
-            ctx,
-            BuiltinIdentifier::new(package, BuiltinName::new(name)),
-            BuiltinImplementation::adapted(
-                Builtin {
-                    lambda_list: LambdaList::with_optional(parameters, &[]),
-                    convention: BuiltinConvention::Adapted,
-                },
-                function,
-                |args| Ok(args.as_slice().to_vec()),
-            ),
-        )?;
-    }
-    Ok(())
+    ]
+    .into_iter()
+    .try_for_each(|(package, name, parameters, function)| {
+        runtime
+            .register_builtin(
+                ctx,
+                BuiltinIdentifier::new(package, BuiltinName::new(name)),
+                BuiltinImplementation::adapted(
+                    Builtin {
+                        lambda_list: LambdaList::with_optional(parameters, &[]),
+                        convention: BuiltinConvention::Adapted,
+                    },
+                    function,
+                    |args| Ok(args.as_slice().to_vec()),
+                ),
+            )
+            .map(|_| ())
+    })
 }
 
 fn keyword(ctx: &mut ThreadContext, runtime: &Runtime, name: &str) -> Result<Word, ObjectError> {
-    let mut package = runtime
-        .find_package(ctx, "KEYWORD")
-        .ok_or(ObjectError::Layout)?;
-    with_root(ctx, &mut package, |ctx, package| {
-        Package::from_word(package.get())
-            .intern(ctx, runtime, name)
-            .map(|(word, _)| word)
-    })
+    let mut scope = Scope::new(ctx);
+    scope
+        .intern(runtime, "KEYWORD", name)
+        .map(|word| scope.get(word).as_word())
 }
 
 fn getter(
@@ -72,20 +74,43 @@ fn getter(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let table = args.required(0)?;
-    if !crate::readtablep(ctx, table) {
-        return crate::copy_readtable_builtin::type_error(ctx, runtime, table);
-    }
-    let mode = crate::Readtable::from_object(Readtable::from_word(table))
-        .case_mode(ctx)
-        .map_err(|_| ObjectError::Layout)?;
-    let name = match mode {
-        crate::ReadtableCase::Upcase => "UPCASE",
-        crate::ReadtableCase::Downcase => "DOWNCASE",
-        crate::ReadtableCase::Preserve => "PRESERVE",
-        crate::ReadtableCase::Invert => "INVERT",
-    };
-    keyword(ctx, runtime, name)
+    args.required(0).and_then(|table| {
+        if !crate::readtablep(ctx, table) {
+            return crate::copy_readtable_builtin::type_error(ctx, runtime, table);
+        }
+        crate::Readtable::from_object(Readtable::from_word(table))
+            .case_mode(ctx)
+            .map_err(|_| ObjectError::Layout)
+            .and_then(|case| {
+                MODES
+                    .iter()
+                    .find(|(mode, _, _)| *mode == case)
+                    .map(|(_, name, _)| *name)
+                    .ok_or(ObjectError::Layout)
+            })
+            .and_then(|name| keyword(ctx, runtime, name))
+    })
+}
+
+fn store_case(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    table: &HeapRootedWord,
+    value: &HeapRootedWord,
+    modes: &[Mode],
+) -> Result<Word, ObjectError> {
+    modes
+        .split_first()
+        .map_or(Err(ObjectError::TypeError), |((_, name, mode), rest)| {
+            keyword(ctx, runtime, name).and_then(|candidate| {
+                if candidate == value.get() {
+                    ctx.write_object_slot(table.get(), readtable_offset::CASE, Word::fixnum(*mode))
+                        .map(|()| value.get())
+                } else {
+                    store_case(ctx, runtime, table, value, rest)
+                }
+            })
+        })
 }
 
 fn setter(
@@ -94,19 +119,16 @@ fn setter(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    with_heap_rooted_slice(ctx, args.as_slice(), |ctx, args| {
-        let [table, value] = args else {
-            return Err(ObjectError::Layout);
-        };
-        if !crate::readtablep(ctx, table.get()) {
-            return crate::copy_readtable_builtin::type_error(ctx, runtime, table.get());
-        }
-        for (name, mode) in MODES {
-            if keyword(ctx, runtime, name)? == value.get() {
-                ctx.write_object_slot(table.get(), readtable_offset::CASE, Word::fixnum(mode))?;
-                return Ok(value.get());
-            }
-        }
-        Err(ObjectError::TypeError)
+    with_heap_rooted_slice(ctx, args.as_slice(), |ctx, arguments| {
+        arguments
+            .first()
+            .zip(arguments.get(1))
+            .ok_or(ObjectError::Layout)
+            .and_then(|(table, value)| {
+                if !crate::readtablep(ctx, table.get()) {
+                    return crate::copy_readtable_builtin::type_error(ctx, runtime, table.get());
+                }
+                store_case(ctx, runtime, table, value, &MODES)
+            })
     })
 }

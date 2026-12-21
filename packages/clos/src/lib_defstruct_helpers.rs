@@ -4,12 +4,15 @@ fn defstruct_keyword_binding<'a>(
     slot: ncl_object::Handle<'a, Word>,
     initform: ncl_object::Handle<'a, Word>,
 ) -> Result<(ncl_object::Handle<'a, Word>, ncl_object::Handle<'a, Word>), ObjectError> {
-    let slot_name = symbol_name_string(scope.context(), scope.get(slot).as_word())?;
-    let keyword = scope.intern(runtime, "KEYWORD", &slot_name)?;
-    let variable = gensym(scope, runtime)?;
-    let key_pair = make_form(scope, runtime, &[keyword, variable])?;
-    let binding = make_form(scope, runtime, &[key_pair, initform])?;
-    Ok((variable, binding))
+    symbol_name_string(scope.context(), scope.get(slot).as_word())
+        .and_then(|name| scope.intern(runtime, "KEYWORD", &name))
+        .and_then(|keyword| gensym(scope, runtime).map(|variable| (keyword, variable)))
+        .and_then(|(keyword, variable)| {
+            make_form(scope, runtime, &[keyword, variable]).map(|pair| (variable, pair))
+        })
+        .and_then(|(variable, pair)| {
+            make_form(scope, runtime, &[pair, initform]).map(|binding| (variable, binding))
+        })
 }
 
 fn defstruct_slot_spec<'a>(

@@ -6,17 +6,40 @@ pub fn initialize_nil_metadata(
     ctx: &mut ThreadContext,
     runtime: &crate::Runtime,
 ) -> Result<(), ObjectError> {
-    let name = crate::make_string(ctx, runtime, &['N', 'I', 'L'])?;
-    let name = crate::runtime::RootedWord::new(&runtime.heap, name);
-    let package = runtime
-        .find_package(ctx, "COMMON-LISP")
-        .ok_or(ObjectError::Layout)?;
-    let package = crate::runtime::RootedWord::new(&runtime.heap, package);
-    *runtime
-        .nil_metadata
-        .lock()
-        .map_err(|_| ObjectError::Layout)? = Some((name, package));
-    Ok(())
+    crate::make_string(ctx, runtime, &['N', 'I', 'L']).and_then(|name| {
+        let name = crate::runtime::RootedWord::new(&runtime.heap, name);
+        runtime
+            .find_package(ctx, "COMMON-LISP")
+            .ok_or(ObjectError::Layout)
+            .and_then(|package| {
+                let package = crate::runtime::RootedWord::new(&runtime.heap, package);
+                runtime
+                    .nil_metadata
+                    .lock()
+                    .map_err(|_| ObjectError::Layout)
+                    .map(|mut metadata| {
+                        *metadata = Some((name, package));
+                    })
+            })
+    })
+}
+
+fn nil_metadata(ctx: &ThreadContext, name: bool) -> Result<Word, ObjectError> {
+    ctx.nil_metadata
+        .as_ref()
+        .ok_or(ObjectError::Layout)
+        .and_then(|metadata| metadata.lock().map_err(|_| ObjectError::Layout))
+        .and_then(|metadata| {
+            metadata
+                .as_ref()
+                .map_or(Err(ObjectError::Layout), |(symbol_name, package)| {
+                    Ok(if name {
+                        symbol_name.get()
+                    } else {
+                        package.get()
+                    })
+                })
+        })
 }
 
 fn symbol_slot(ctx: &ThreadContext, symbol: Word, slot: usize) -> Result<Word, ObjectError> {
@@ -146,9 +169,7 @@ pub fn set_symbol_plist(
 /// Returns a type or storage error when the word is not a symbol.
 pub fn symbol_name(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectError> {
     if symbol == Word::NIL {
-        let metadata = ctx.nil_metadata.as_ref().ok_or(ObjectError::Layout)?;
-        let metadata = metadata.lock().map_err(|_| ObjectError::Layout)?;
-        return Ok(metadata.as_ref().ok_or(ObjectError::Layout)?.0.get());
+        return nil_metadata(ctx, true);
     }
     symbol_slot(ctx, symbol, symbol_offset::NAME)
 }
@@ -159,9 +180,7 @@ pub fn symbol_name(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectErro
 /// Returns a type or storage error when the word is not a symbol.
 pub fn symbol_package(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectError> {
     if symbol == Word::NIL {
-        let metadata = ctx.nil_metadata.as_ref().ok_or(ObjectError::Layout)?;
-        let metadata = metadata.lock().map_err(|_| ObjectError::Layout)?;
-        return Ok(metadata.as_ref().ok_or(ObjectError::Layout)?.1.get());
+        return nil_metadata(ctx, false);
     }
     symbol_slot(ctx, symbol, symbol_offset::PACKAGE)
 }

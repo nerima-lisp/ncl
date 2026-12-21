@@ -134,9 +134,12 @@ impl Runtime {
             slot,
             _token: token,
         });
-        context.ensure_standard_packages(&runtime)?;
-        crate::symbol_extensions::initialize_nil_metadata(&mut context, &runtime)?;
-        runtime.register_keyword_builtins(&mut context)?;
+        context
+            .ensure_standard_packages(&runtime)
+            .and_then(|()| {
+                crate::symbol_extensions::initialize_nil_metadata(&mut context, &runtime)
+            })
+            .and_then(|()| runtime.register_keyword_builtins(&mut context))?;
         Ok(runtime)
     }
 

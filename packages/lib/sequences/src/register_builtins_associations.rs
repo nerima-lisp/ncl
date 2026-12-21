@@ -77,11 +77,15 @@ fn pairlis(
             scope_cell(&scope, keys).and_then(|k| scope_cell(&scope, data).map(|d| (k, d)))?;
         let key = scope.root::<Word>(Local::from_word(key));
         let datum = scope.root::<Word>(Local::from_word(datum));
+        let next_keys = scope.root::<Word>(Local::from_word(next_keys));
+        let next_data = scope.root::<Word>(Local::from_word(next_data));
         result = scope
             .make_cons(runtime, key, datum)
             .and_then(|pair| scope.make_cons(runtime, pair, result))?;
-        scope.set(keys, Local::from_word(next_keys));
-        scope.set(data, Local::from_word(next_data));
+        let advanced = scope.get(next_keys).as_word();
+        scope.set(keys, Local::from_word(advanced));
+        let advanced = scope.get(next_data).as_word();
+        scope.set(data, Local::from_word(advanced));
     }
 }
 

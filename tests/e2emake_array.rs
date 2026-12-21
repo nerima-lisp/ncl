@@ -24,7 +24,7 @@ fn assert_type_error(source: &str) {
     );
     assert_eq!(
         stderr.trim(),
-        "ncl: native error: The value #<OBJECT> is not of type #<OBJECT>.",
+        "ncl: native error: The value NIL is not of type NIL.",
         "{source}"
     );
 }

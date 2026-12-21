@@ -452,7 +452,7 @@ fn read_macro_char(
         '\'' => read_quoted(ctx, runtime, source, opts, rt, labels, "QUOTE").map(Some),
         '`' => read_quoted(ctx, runtime, source, opts, rt, labels, "QUASIQUOTE").map(Some),
         ',' => {
-            if source.peek_char() == Some('@') {
+            if matches!(source.peek_char(), Some('@' | '.')) {
                 source.read_char();
                 read_quoted(ctx, runtime, source, opts, rt, labels, "UNQUOTE-SPLICING").map(Some)
             } else {

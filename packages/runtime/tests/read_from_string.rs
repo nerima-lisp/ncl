@@ -10,6 +10,23 @@ fn eval_printed(runtime: &mut Runtime, source: &str) -> String {
 }
 
 #[test]
+fn destructive_splice_reader_matches_backquote_behavior() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    for source in [
+        "(consp (read-from-string \"`(,.f)\"))",
+        "(let ((a (list 2 3))) (equal `(1 ,.a 4) (list 1 2 3 4)))",
+        "(let ((a (list 2 3))) (equalp `#(1 ,.a 4) #(1 2 3 4)))",
+        "(let ((a (list 2 3))) (equal `(1 ,. a 4) (list 1 2 3 4)))",
+        "(let ((*read-suppress* t)) (null (read-from-string \"`(,.f)\")))",
+        "(consp (read-from-string \"``(,,.a)\"))",
+        "(let ((a 2) (b (list 3 4))) (equal `(1 ,a ,@b) (list 1 2 3 4)))",
+    ] {
+        assert_eq!(eval_printed(&mut runtime, source), "T", "{source}");
+    }
+}
+
+#[test]
 fn read_from_string_returns_the_unread_character_position() {
     let mut runtime =
         Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));

@@ -7,16 +7,14 @@
 )]
 //! Tests for numeric helpers included directly from their source modules.
 
-#[path = "../src/complex.rs"]
-mod complex;
 #[path = "../src/constants.rs"]
 mod constants;
 #[path = "../src/rational_float.rs"]
 mod rational_float;
 
 use ncl_object::{
-    BuiltinArgs, MultipleValues, ObjectRef, Runtime, ThreadContext, Word, classify_object,
-    double_value, make_complex, make_double,
+    BuiltinArgs, FunctionObject, MultipleValues, ObjectRef, Runtime, ThreadContext, Word,
+    classify_object, double_value, make_complex, make_double,
 };
 
 fn setup() -> (Runtime, ThreadContext) {
@@ -105,24 +103,39 @@ fn binary64_allocations_survive_gc_stress_and_strict_forwarding() {
 #[test]
 fn complex_helpers_return_zero_imaginary_and_conjugate() {
     let (runtime, mut ctx) = setup();
-    let real = make_double(&mut ctx, &runtime, 2.0).unwrap().into();
-    let imag = make_double(&mut ctx, &runtime, 3.0).unwrap().into();
+    ncl_lib_numbers::register(&runtime).unwrap();
+    let mut real = make_double(&mut ctx, &runtime, 2.0).unwrap().into();
+    let real_root = ncl_object::push_root(&mut ctx, &mut real);
+    let mut imag = make_double(&mut ctx, &runtime, 3.0).unwrap().into();
+    let imag_root = ncl_object::push_root(&mut ctx, &mut imag);
     let complex = make_complex(&mut ctx, &runtime, real, imag).unwrap().into();
-    let result = call(complex::typed_conjugate, &runtime, &mut ctx, &[complex]);
+    let call_complex = |ctx: &mut ThreadContext, name: &str, args: &[Word]| {
+        let roots = ncl_object::HeapRootedWords::new(ctx, args).unwrap();
+        let function =
+            FunctionObject::try_from(runtime.function(ctx, "COMMON-LISP", name).unwrap()).unwrap();
+        let args = roots
+            .iter()
+            .map(ncl_object::HeapRootedWord::get)
+            .collect::<Vec<_>>();
+        runtime.call_builtin(ctx, function, &args).unwrap()
+    };
+    let result = call_complex(&mut ctx, "CONJUGATE", &[complex]);
     assert!(matches!(
         classify_object(&ctx, result),
         ObjectRef::Complex(_)
     ));
-    let imag_part = call(complex::typed_imagpart, &runtime, &mut ctx, &[result]);
+    let imag_part = call_complex(&mut ctx, "IMAGPART", &[result]);
     assert!(
         (double_value(&ctx, ncl_object::DoubleFloat::from_word(imag_part)).unwrap() + 3.0).abs()
             < 1e-15
     );
-    let zero = call(complex::typed_imagpart, &runtime, &mut ctx, &[real]);
+    let zero = call_complex(&mut ctx, "IMAGPART", &[real]);
     assert_eq!(
         double_value(&ctx, ncl_object::DoubleFloat::from_word(zero)).unwrap(),
         0.0
     );
+    assert!(ncl_object::pop_root(&mut ctx, imag_root));
+    assert!(ncl_object::pop_root(&mut ctx, real_root));
 }
 
 #[test]

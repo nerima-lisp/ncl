@@ -271,7 +271,6 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             ("ASINH", 1, true, transcendental::typed_asinh),
             ("ACOSH", 1, true, transcendental::typed_acosh),
             ("ATANH", 1, true, transcendental::typed_atanh),
-            ("COMPLEX", 2, true, complex::typed_complex),
             ("CONJUGATE", 1, true, complex::typed_conjugate),
             ("CIS", 1, true, complex::typed_cis),
             ("PHASE", 1, true, complex::typed_phase),
@@ -286,6 +285,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         &[
             ("LOG", transcendental::typed_log),
             ("ATAN", transcendental::typed_atan),
+            ("COMPLEX", complex::typed_complex),
         ],
     )?;
     install_optional_set(

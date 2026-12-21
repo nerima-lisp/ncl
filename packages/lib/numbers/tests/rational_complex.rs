@@ -24,9 +24,14 @@ fn call(
     name: &str,
     args: &[Word],
 ) -> Result<Word, ObjectError> {
+    let roots = ncl_object::HeapRootedWords::new(ctx, args)?;
     let function =
         FunctionObject::try_from(runtime.function(ctx, "COMMON-LISP", name).unwrap()).unwrap();
-    runtime.call_builtin(ctx, function, args)
+    let args = roots
+        .iter()
+        .map(ncl_object::HeapRootedWord::get)
+        .collect::<Vec<_>>();
+    runtime.call_builtin(ctx, function, &args)
 }
 
 fn assert_ratio(ctx: &ThreadContext, value: Word, numerator: i64, denominator: i64) {
@@ -110,9 +115,9 @@ fn complex_builtins_preserve_real_identity_and_conjugate_components() {
     assert_eq!(collapsed, real);
 
     let real_part = call(&runtime, &mut ctx, "REALPART", &[collapsed]).unwrap();
-    assert_eq!(double(&ctx, real_part).to_bits(), 3.0_f64.to_bits());
+    assert_eq!(real_part.as_fixnum(), Some(3));
     let imaginary_part = call(&runtime, &mut ctx, "IMAGPART", &[collapsed]).unwrap();
-    assert_eq!(double(&ctx, imaginary_part).to_bits(), 0.0_f64.to_bits());
+    assert_eq!(imaginary_part.as_fixnum(), Some(0));
 
     let mut real = make_double(&mut ctx, &runtime, 3.0).unwrap().into();
     let real_root = ncl_object::push_root(&mut ctx, &mut real);
@@ -136,4 +141,66 @@ fn complex_builtins_preserve_real_identity_and_conjugate_components() {
     assert!(ncl_object::pop_root(&mut ctx, complex_root));
     assert!(ncl_object::pop_root(&mut ctx, imaginary_root));
     assert!(ncl_object::pop_root(&mut ctx, real_root));
+}
+
+#[test]
+fn complex_ratio_components_survive_collection_during_construction() {
+    let (runtime, mut ctx) = setup();
+    let mut ratio = ncl_object::make_ratio(&mut ctx, &runtime, Word::fixnum(-1), Word::fixnum(2))
+        .unwrap()
+        .into();
+    let ratio_root = ncl_object::push_root(&mut ctx, &mut ratio);
+    let mut float = make_double(&mut ctx, &runtime, 1.0).unwrap().into();
+    let float_root = ncl_object::push_root(&mut ctx, &mut float);
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let mut exact = call(&runtime, &mut ctx, "COMPLEX", &[ratio, Word::fixnum(1)]).unwrap();
+    let exact_root = ncl_object::push_root(&mut ctx, &mut exact);
+    let mut mixed = call(&runtime, &mut ctx, "COMPLEX", &[ratio, float]).unwrap();
+    let mixed_root = ncl_object::push_root(&mut ctx, &mut mixed);
+    let exact_real = ncl_object::complex_real(&ctx, ncl_object::Complex::from_word(exact)).unwrap();
+    assert_ratio(&ctx, exact_real, -1, 2);
+    let mixed_real = ncl_object::complex_real(&ctx, ncl_object::Complex::from_word(mixed)).unwrap();
+    assert_eq!(double(&ctx, mixed_real).to_bits(), (-0.5_f64).to_bits());
+    assert!(ncl_object::pop_root(&mut ctx, mixed_root));
+    assert!(ncl_object::pop_root(&mut ctx, exact_root));
+    assert!(ncl_object::pop_root(&mut ctx, float_root));
+    assert!(ncl_object::pop_root(&mut ctx, ratio_root));
+}
+
+#[test]
+fn complex_consumers_reject_invalid_numeric_components() {
+    let (runtime, mut ctx) = setup();
+    let mut float = make_double(&mut ctx, &runtime, 1.0).unwrap().into();
+    let float_root = ncl_object::push_root(&mut ctx, &mut float);
+
+    for (numerator, denominator) in [
+        (Word::NIL, Word::fixnum(2)),
+        (Word::fixnum(1), Word::NIL),
+        (Word::fixnum(1), Word::fixnum(0)),
+    ] {
+        let mut ratio = ncl_object::make_ratio(&mut ctx, &runtime, numerator, denominator)
+            .unwrap()
+            .into();
+        let ratio_root = ncl_object::push_root(&mut ctx, &mut ratio);
+        assert!(call(&runtime, &mut ctx, "COMPLEX", &[ratio, float]).is_err());
+        assert!(call(&runtime, &mut ctx, "COMPLEX", &[float, ratio]).is_err());
+        if numerator == Word::NIL {
+            assert!(call(&runtime, &mut ctx, "COMPLEX", &[Word::fixnum(1), ratio]).is_err());
+        }
+        assert!(ncl_object::pop_root(&mut ctx, ratio_root));
+    }
+
+    for (real, imaginary) in [(Word::NIL, Word::fixnum(1)), (Word::fixnum(1), Word::NIL)] {
+        let mut complex = ncl_object::make_complex(&mut ctx, &runtime, real, imaginary)
+            .unwrap()
+            .into();
+        let complex_root = ncl_object::push_root(&mut ctx, &mut complex);
+        assert!(call(&runtime, &mut ctx, "PHASE", &[complex]).is_err());
+        if imaginary == Word::NIL {
+            assert!(call(&runtime, &mut ctx, "CONJUGATE", &[complex]).is_err());
+        }
+        assert!(ncl_object::pop_root(&mut ctx, complex_root));
+    }
+    assert!(ncl_object::pop_root(&mut ctx, float_root));
 }

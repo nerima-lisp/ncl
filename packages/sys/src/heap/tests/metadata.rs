@@ -136,6 +136,40 @@ fn full_collection_compacts_metadata_at_geometric_thresholds() {
 }
 
 #[test]
+fn minor_collections_keep_metadata_bounded_and_preserve_old_to_young_references() {
+    const THRESHOLD: usize = 1_024;
+
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    assert_eq!(heap.register_thread(&mut thread), Ok(()));
+    let mut old = heap
+        .alloc_cons(&mut thread, Word::NIL, Word::NIL)
+        .unwrap_or(Word::NIL);
+    let token = thread.push_root(&mut old);
+    assert_eq!(heap.collect(false), Ok(()));
+    assert_eq!(heap.collect(false), Ok(()));
+    let young = heap
+        .alloc_cons(&mut thread, Word::fixnum(42), Word::NIL)
+        .unwrap_or(Word::NIL);
+    assert!(heap.write_word_at(old, 0, young));
+    heap.barrier(old, 0);
+
+    for _ in 0..4 {
+        for _ in 0..THRESHOLD {
+            assert!(heap.alloc_cons(&mut thread, Word::NIL, Word::NIL).is_ok());
+        }
+        assert_eq!(heap.collect(false), Ok(()));
+        assert!(heap.lock_state().objects.len() < THRESHOLD);
+        assert_object_start_metadata_is_consistent(&heap);
+    }
+
+    let child = heap.read_word(old, 0).unwrap_or(Word::NIL);
+    assert_eq!(heap.read_word(child, 0), Some(Word::fixnum(42)));
+    assert!(thread.pop_root(token));
+    heap.unregister_thread(&thread);
+}
+
+#[test]
 fn default_heap_capacity_is_64_mib() {
     assert_eq!(HeapConfig::default().dynamic_space_size, 64 * 1024 * 1024);
 }

@@ -1,5 +1,7 @@
 //! Token reading: symbol and number tokens, escapes, and package prefixes.
 
+mod package_marker;
+
 use ncl_object::{
     ObjectError, ObjectRef, Package, Runtime, StringObject, ThreadContext, Word, classify_object,
     make_string, pop_root, push_root, string_length, string_ref, symbol_name, symbol_package,
@@ -13,6 +15,7 @@ use crate::reader::{
     ReadBase, ReadOptions, ReadSuppression, current_read_suppression, is_read_suppressed,
 };
 use crate::readtable::{ReadtableCase, SyntaxKind, readtable_from_word, syntax_kind};
+use package_marker::{Marker, TokenParts, split_marker};
 
 /// One character in a token and whether it was introduced by an escape.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -45,6 +48,7 @@ impl TokenChar {
 pub struct Token {
     characters: Vec<TokenChar>,
     ends_with_empty_multiple_escape: bool,
+    has_empty_multiple_escape: bool,
 }
 
 impl Token {
@@ -52,6 +56,7 @@ impl Token {
         chars: Vec<char>,
         escaped: Vec<bool>,
         ends_with_empty_multiple_escape: bool,
+        has_empty_multiple_escape: bool,
     ) -> Self {
         let characters = chars
             .into_iter()
@@ -61,6 +66,7 @@ impl Token {
         Self {
             characters,
             ends_with_empty_multiple_escape,
+            has_empty_multiple_escape,
         }
     }
 
@@ -72,7 +78,7 @@ impl Token {
 
     #[must_use]
     fn any_escaped(&self) -> bool {
-        self.characters.iter().any(|c| c.escaped)
+        self.has_empty_multiple_escape || self.characters.iter().any(|c| c.escaped)
     }
 
     /// Split this token into package and name components.
@@ -84,6 +90,10 @@ impl Token {
     #[must_use]
     /// Case-fold a token component without changing escaped characters.
     pub fn fold_name(&self, range: &std::ops::Range<usize>, case: ReadtableCase) -> String {
+        let case = match case {
+            ReadtableCase::Invert => self.invert_direction(),
+            ReadtableCase::Upcase | ReadtableCase::Downcase | ReadtableCase::Preserve => case,
+        };
         range
             .clone()
             .filter_map(|index| self.characters.get(index))
@@ -96,39 +106,24 @@ impl Token {
             })
             .collect()
     }
-}
 
-/// The kind of package marker in a token.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Marker {
-    None,
-    Keyword,
-    Named,
-    PackageObject,
-}
-
-/// The package and name ranges produced by [`Token::split`].
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct TokenParts {
-    marker: Marker,
-    package: std::ops::Range<usize>,
-    name: std::ops::Range<usize>,
-}
-
-impl TokenParts {
-    #[must_use]
-    const fn marker(&self) -> Marker {
-        self.marker
-    }
-
-    #[must_use]
-    const fn package(&self) -> &std::ops::Range<usize> {
-        &self.package
-    }
-
-    #[must_use]
-    const fn name(&self) -> &std::ops::Range<usize> {
-        &self.name
+    /// `:invert` changes case only when every unescaped cased character of the
+    /// whole token has the same case (CLHS 23.1.2).
+    fn invert_direction(&self) -> ReadtableCase {
+        let unescaped = || {
+            self.characters
+                .iter()
+                .filter(|c| !c.is_escaped())
+                .map(|c| c.character())
+        };
+        match (
+            unescaped().any(|c| c.is_ascii_uppercase()),
+            unescaped().any(|c| c.is_ascii_lowercase()),
+        ) {
+            (true, false) => ReadtableCase::Downcase,
+            (false, true) => ReadtableCase::Upcase,
+            (true, true) | (false, false) => ReadtableCase::Preserve,
+        }
     }
 }
 
@@ -147,6 +142,7 @@ pub fn read_token_chars(
     let mut chars: Vec<char> = Vec::new();
     let mut escaped: Vec<bool> = Vec::new();
     let mut empty_multiple_escape_position = None;
+    let mut has_empty_multiple_escape = false;
     while let Some(next) = source.peek_char() {
         let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, next)?;
         match kind {
@@ -171,6 +167,7 @@ pub fn read_token_chars(
                         Some('|') => {
                             if !had_escaped_character {
                                 empty_multiple_escape_position = Some(chars.len());
+                                has_empty_multiple_escape = true;
                             }
                             break;
                         }
@@ -197,6 +194,7 @@ pub fn read_token_chars(
         chars,
         escaped,
         ends_with_empty_multiple_escape,
+        has_empty_multiple_escape,
     )))
 }
 
@@ -223,6 +221,9 @@ pub fn read_token(
     } else {
         read_base.value()
     };
+    if !any_escaped && raw_chars.iter().all(|c| *c == '.') {
+        return Err(ReadError::InvalidSymbolToken(raw_chars.iter().collect()));
+    }
     if !any_escaped
         && let Some(number) =
             parse_number(ctx, runtime, &raw_chars, base, opts.default_float_format())?
@@ -270,102 +271,13 @@ fn current_read_base(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<u32, 
     Ok(base.value())
 }
 
-/// Split a raw token on its unescaped colon package marker.
-fn split_marker(
-    chars: &[TokenChar],
-    ends_with_empty_multiple_escape: bool,
-) -> Result<TokenParts, ReadError> {
-    let colons: Vec<usize> = chars
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| !c.is_escaped() && c.character() == ':')
-        .map(|(i, _)| i)
-        .collect();
-    let token: String = chars.iter().map(|c| c.character()).collect();
-    let length = chars.len();
-    match colons.as_slice() {
-        [] => Ok(TokenParts {
-            marker: Marker::None,
-            package: 0..0,
-            name: 0..length,
-        }),
-        [p] => {
-            if *p == 0 {
-                if length == 1 && !ends_with_empty_multiple_escape {
-                    return Err(ReadError::InvalidSymbolToken(token));
-                }
-                Ok(TokenParts {
-                    marker: Marker::Keyword,
-                    package: 0..0,
-                    name: 1..length,
-                })
-            } else if *p == length - 1 {
-                if ends_with_empty_multiple_escape {
-                    Ok(TokenParts {
-                        marker: Marker::Named,
-                        package: 0..*p,
-                        name: length..length,
-                    })
-                } else {
-                    Ok(TokenParts {
-                        marker: Marker::PackageObject,
-                        package: 0..*p,
-                        name: *p..*p,
-                    })
-                }
-            } else {
-                Ok(TokenParts {
-                    marker: Marker::Named,
-                    package: 0..*p,
-                    name: *p + 1..length,
-                })
-            }
-        }
-        [p1, p2] => {
-            if *p2 != *p1 + 1 || *p1 == 0 {
-                return Err(ReadError::InvalidSymbolToken(token));
-            }
-            if *p2 == length - 1 {
-                if ends_with_empty_multiple_escape {
-                    Ok(TokenParts {
-                        marker: Marker::Named,
-                        package: 0..*p1,
-                        name: length..length,
-                    })
-                } else {
-                    Ok(TokenParts {
-                        marker: Marker::PackageObject,
-                        package: 0..*p1,
-                        name: *p1..*p1,
-                    })
-                }
-            } else {
-                Ok(TokenParts {
-                    marker: Marker::Named,
-                    package: 0..*p1,
-                    name: *p2 + 1..length,
-                })
-            }
-        }
-        _ => Err(ReadError::InvalidSymbolToken(token)),
-    }
-}
-
 /// Case-fold a single constituent character.
 const fn fold_char(ch: char, case: ReadtableCase) -> char {
     match case {
         ReadtableCase::Upcase => ch.to_ascii_uppercase(),
         ReadtableCase::Downcase => ch.to_ascii_lowercase(),
-        ReadtableCase::Preserve => ch,
-        ReadtableCase::Invert => {
-            if ch.is_ascii_uppercase() {
-                ch.to_ascii_lowercase()
-            } else if ch.is_ascii_lowercase() {
-                ch.to_ascii_uppercase()
-            } else {
-                ch
-            }
-        }
+        // `Token::fold_name` resolves `:invert` to one of the other modes.
+        ReadtableCase::Preserve | ReadtableCase::Invert => ch,
     }
 }
 

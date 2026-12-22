@@ -2,16 +2,17 @@
 
 mod array;
 mod read_eval;
+mod vector;
 
 use std::path::Path;
 
 use array::read_array;
 use ncl_object::{
-    ArrayElementType, HeapRootedWord, HeapRootedWords, Local, ObjectRef, Runtime, Scope,
-    ThreadContext, Word, car, cdr, classify_object, make_complex, make_cons, make_simple_vector,
-    make_specialized_array, make_string, make_structure, make_symbol, simple_vector_length,
-    simple_vector_ref, string_length, string_ref, symbol_name,
+    HeapRootedWord, HeapRootedWords, Local, ObjectRef, Runtime, Scope, ThreadContext, Word, car,
+    cdr, classify_object, make_complex, make_cons, make_simple_vector, make_string, make_structure,
+    make_symbol, simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_name,
 };
+use vector::{read_bit_vector, read_vector, sized_length};
 
 use crate::error::ReadError;
 use crate::features::eval_feature_expr;
@@ -45,11 +46,8 @@ pub fn read_sharp(
             let cell = HeapRootedWord::new(ctx, cell)?;
             Ok(Some(make_cons(ctx, runtime, function.get(), cell.get())?))
         }
-        '(' => {
-            let list = read_list(ctx, runtime, source, opts, rt, labels)?;
-            Ok(Some(list_to_vector(ctx, runtime, list)?))
-        }
-        '*' => read_bit_vector(ctx, runtime, source).map(Some),
+        '(' => read_vector(ctx, runtime, source, opts, rt, labels, None).map(Some),
+        '*' => read_bit_vector(ctx, runtime, source, opts, rt, None).map(Some),
         ':' => read_uninterned(ctx, runtime, source, rt).map(Some),
         '.' => read_eval::read_eval_dispatch(ctx, runtime, source, opts, rt, labels).map(Some),
         '+' => read_feature_conditional(ctx, runtime, source, opts, rt, labels, true),
@@ -105,6 +103,16 @@ pub fn read_sharp(
                 Some('a' | 'A') => {
                     source.read_char();
                     read_array(ctx, runtime, source, opts, rt, labels, number).map(Some)
+                }
+                Some('(') => {
+                    source.read_char();
+                    let length = sized_length(number)?;
+                    read_vector(ctx, runtime, source, opts, rt, labels, Some(length)).map(Some)
+                }
+                Some('*') => {
+                    source.read_char();
+                    let length = sized_length(number)?;
+                    read_bit_vector(ctx, runtime, source, opts, rt, Some(length)).map(Some)
                 }
                 _ => Err(ReadError::InvalidNumber(
                     "expected '=', '#', or 'r' after a radix or label number".to_owned(),
@@ -230,51 +238,6 @@ fn symbol_text(ctx: &ThreadContext, symbol: Word) -> Result<String, ReadError> {
     Ok((0..length)
         .map(|index| string_ref(ctx, name, index))
         .collect::<Result<String, _>>()?)
-}
-
-/// Convert a proper list into a simple vector.
-fn list_to_vector(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    list: Word,
-) -> Result<Word, ReadError> {
-    let cursor = HeapRootedWord::new(ctx, list)?;
-    let mut elements = HeapRootedWords::default();
-    while cursor.get() != Word::NIL {
-        let element = car(ctx, cursor.get())?;
-        elements.push(ctx, element)?;
-        cursor.set(cdr(ctx, cursor.get())?);
-    }
-    let elements = elements.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
-    Ok(make_simple_vector(ctx, runtime, &elements)?)
-}
-
-/// Read a `#*` bit vector literal.
-fn read_bit_vector(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    source: &mut dyn CharSource,
-) -> Result<Word, ReadError> {
-    let mut bits: Vec<Word> = Vec::new();
-    while let Some(c) = source.peek_char() {
-        match c {
-            '0' => {
-                bits.push(Word::fixnum(0));
-                source.read_char();
-            }
-            '1' => {
-                bits.push(Word::fixnum(1));
-                source.read_char();
-            }
-            _ => break,
-        }
-    }
-    Ok(make_specialized_array(
-        ctx,
-        runtime,
-        ArrayElementType::Bit,
-        &bits,
-    )?)
 }
 
 /// Read a `#:` uninterned symbol literal.

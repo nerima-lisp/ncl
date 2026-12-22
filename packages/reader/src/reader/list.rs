@@ -2,6 +2,7 @@ use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, make_cons, rplacd
 
 use crate::error::ReadError;
 use crate::input::CharSource;
+use crate::readtable::{SyntaxKind, readtable_from_word, syntax_kind};
 use crate::token::intern_common_lisp;
 
 use super::{ReadOptions, ReaderLabels, read_form, skip_whitespace};
@@ -64,7 +65,7 @@ fn read_list_inner(
         if c == '.' {
             source.read_char();
             let follower = source.peek_char();
-            if follower.is_none_or(|n| n.is_whitespace() || n == ')') {
+            if ends_token(ctx, rt, follower)? {
                 if head.get() == Word::NIL {
                     return Err(ReadError::DotWithoutCdr);
                 }
@@ -73,10 +74,7 @@ fn read_list_inner(
                     return Err(ReadError::DotWithoutCdr);
                 };
                 rplacd(ctx, tail.get(), cdr)?;
-                skip_whitespace(ctx, source, opts, rt)?;
-                if source.read_char() != Some(')') {
-                    return Err(ReadError::UnmatchedRightParen);
-                }
+                close_after_cdr(ctx, runtime, source, opts, rt, labels)?;
                 break;
             }
             source.unread_char('.');
@@ -92,4 +90,46 @@ fn read_list_inner(
         tail.set(cell);
     }
     Ok(head.get())
+}
+
+/// Whether a `.` followed by `follower` is a token of its own.
+fn ends_token(
+    ctx: &ThreadContext,
+    rt: &HeapRootedWord,
+    follower: Option<char>,
+) -> Result<bool, ReadError> {
+    let Some(follower) = follower else {
+        return Ok(true);
+    };
+    let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, follower)?;
+    Ok(matches!(
+        kind,
+        SyntaxKind::Whitespace | SyntaxKind::TerminatingMacro
+    ))
+}
+
+/// Consume the `)` after a dotted cdr, allowing form-less macros before it.
+fn close_after_cdr(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn CharSource,
+    opts: &ReadOptions,
+    rt: &HeapRootedWord,
+    labels: &mut ReaderLabels,
+) -> Result<(), ReadError> {
+    loop {
+        skip_whitespace(ctx, source, opts, rt)?;
+        match source.peek_char() {
+            None => return Err(ReadError::UnexpectedEof),
+            Some(')') => {
+                source.read_char();
+                return Ok(());
+            }
+            Some(_) => {
+                if read_form(ctx, runtime, source, opts, rt, labels)?.is_some() {
+                    return Err(ReadError::UnmatchedRightParen);
+                }
+            }
+        }
+    }
 }

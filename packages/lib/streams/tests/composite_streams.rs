@@ -43,25 +43,21 @@ impl Lisp {
         *self.roots[index]
     }
 
-    fn try_call(&mut self, name: &str, args: &[Word]) -> Result<Word, ObjectError> {
+    /// Call with rooted arguments, read only after the function lookup has allocated.
+    fn try_apply(&mut self, name: &str, args: &[usize]) -> Result<Word, ObjectError> {
         let function = FunctionObject::try_from(
             self.runtime
                 .function(&mut self.ctx, "COMMON-LISP", name)
                 .unwrap(),
         )
         .unwrap();
-        self.runtime.call_builtin(&mut self.ctx, function, args)
-    }
-
-    fn call(&mut self, name: &str, args: &[Word]) -> Word {
-        self.try_call(name, args)
-            .unwrap_or_else(|error| panic!("{name}: {error:?}"))
-    }
-
-    /// Call with arguments taken from roots, so earlier allocations cannot stale them.
-    fn apply(&mut self, name: &str, args: &[usize]) -> Word {
         let args: Vec<_> = args.iter().map(|index| self.get(*index)).collect();
-        self.call(name, &args)
+        self.runtime.call_builtin(&mut self.ctx, function, &args)
+    }
+
+    fn apply(&mut self, name: &str, args: &[usize]) -> Word {
+        self.try_apply(name, args)
+            .unwrap_or_else(|error| panic!("{name}: {error:?}"))
     }
 
     fn make(&mut self, name: &str, args: &[usize]) -> usize {
@@ -97,7 +93,8 @@ impl Lisp {
 
     fn symbol(&mut self, package: &str, name: &str) -> usize {
         let package = self.runtime.ensure_package(&mut self.ctx, package).unwrap();
-        let (symbol, _) = Package::from_word(package)
+        let package = self.keep(package);
+        let (symbol, _) = Package::from_word(self.get(package))
             .intern(&mut self.ctx, &self.runtime, name)
             .unwrap();
         self.keep(symbol)
@@ -167,15 +164,18 @@ fn two_way_and_concatenated_route_input() {
     let two_way = lisp.make("MAKE-TWO-WAY-STREAM", &[joined, output]);
     assert_eq!(lisp.apply("LISTEN", &[two_way]), Word::TRUE);
     assert_eq!(lisp.apply("READ-CHAR", &[two_way]), character('a'));
-    let next = lisp.call("PEEK-CHAR", &[Word::NIL, lisp.get(two_way)]);
+    let nil = lisp.keep(Word::NIL);
+    let truth = lisp.keep(Word::TRUE);
+    let next = lisp.apply("PEEK-CHAR", &[nil, two_way]);
     assert_eq!(next, character('b'));
     assert_eq!(lisp.apply("READ-CHAR", &[two_way]), character('b'));
-    lisp.call("UNREAD-CHAR", &[character('b'), lisp.get(two_way)]);
+    let b = lisp.keep(character('b'));
+    lisp.apply("UNREAD-CHAR", &[b, two_way]);
     let line = lisp.apply("READ-LINE", &[two_way]);
     assert_eq!(lisp.text(line), "b");
     assert_eq!(lisp.apply("READ-CHAR", &[two_way]), character('c'));
     assert_eq!(lisp.apply("LISTEN", &[two_way]), Word::NIL);
-    let end = lisp.call("READ-CHAR", &[lisp.get(two_way), Word::NIL, Word::TRUE]);
+    let end = lisp.apply("READ-CHAR", &[two_way, nil, truth]);
     assert_eq!(end, Word::TRUE);
     assert_eq!(
         lisp.apply("CONCATENATED-STREAM-STREAMS", &[joined]),
@@ -202,11 +202,13 @@ fn echo_copies_each_character_once() {
     let input = lisp.input("  xy");
     let output = lisp.output();
     let echo = lisp.make("MAKE-ECHO-STREAM", &[input, output]);
-    let peeked = lisp.call("PEEK-CHAR", &[Word::TRUE, lisp.get(echo)]);
+    let truth = lisp.keep(Word::TRUE);
+    let peeked = lisp.apply("PEEK-CHAR", &[truth, echo]);
     assert_eq!(peeked, character('x'));
     assert_eq!(lisp.written(output), "  ");
     assert_eq!(lisp.apply("READ-CHAR", &[echo]), character('x'));
-    lisp.call("UNREAD-CHAR", &[character('x'), lisp.get(echo)]);
+    let x = lisp.keep(character('x'));
+    lisp.apply("UNREAD-CHAR", &[x, echo]);
     assert_eq!(lisp.apply("READ-CHAR", &[echo]), character('x'));
     assert_eq!(lisp.apply("READ-CHAR", &[echo]), character('y'));
     assert_eq!(lisp.written(output), "xy");
@@ -243,9 +245,8 @@ fn synonym_follows_the_current_symbol_value() {
     );
     let (name, value) = (lisp.get(symbol), lisp.get(synonym));
     set_symbol_value(&mut lisp.ctx, name, value).unwrap();
-    let args = [lisp.get(text), lisp.get(synonym)];
     assert_eq!(
-        lisp.try_call("WRITE-STRING", &args),
+        lisp.try_apply("WRITE-STRING", &[text, synonym]),
         Err(ObjectError::TypeError)
     );
 }
@@ -255,18 +256,18 @@ fn constructors_reject_wrong_arguments() {
     let mut lisp = Lisp::new();
     let input = lisp.input("a");
     let output = lisp.output();
-    let (input, output) = (lisp.get(input), lisp.get(output));
+    let one = lisp.keep(Word::fixnum(1));
     for (name, args) in [
         ("MAKE-BROADCAST-STREAM", vec![input]),
         ("MAKE-CONCATENATED-STREAM", vec![output]),
         ("MAKE-TWO-WAY-STREAM", vec![output, output]),
         ("MAKE-ECHO-STREAM", vec![input, input]),
-        ("MAKE-SYNONYM-STREAM", vec![Word::fixnum(1)]),
+        ("MAKE-SYNONYM-STREAM", vec![one]),
         ("BROADCAST-STREAM-STREAMS", vec![input]),
-        ("TWO-WAY-STREAM-INPUT-STREAM", vec![Word::fixnum(1)]),
-        ("LISTEN", vec![Word::fixnum(1)]),
+        ("TWO-WAY-STREAM-INPUT-STREAM", vec![one]),
+        ("LISTEN", vec![one]),
     ] {
-        assert!(lisp.try_call(name, &args).is_err(), "{name}");
+        assert!(lisp.try_apply(name, &args).is_err(), "{name}");
     }
 }
 
@@ -277,15 +278,9 @@ fn sequences_move_through_strings_vectors_lists_and_byte_arrays() {
     let text = lisp.string("hello");
     let start = lisp.symbol("KEYWORD", "START");
     let end = lisp.symbol("KEYWORD", "END");
-    let args = [
-        lisp.get(text),
-        lisp.get(output),
-        lisp.get(start),
-        Word::fixnum(1),
-        lisp.get(end),
-        Word::NIL,
-    ];
-    lisp.call("WRITE-SEQUENCE", &args);
+    let one = lisp.keep(Word::fixnum(1));
+    let nil = lisp.keep(Word::NIL);
+    lisp.apply("WRITE-SEQUENCE", &[text, output, start, one, end, nil]);
     assert_eq!(lisp.written(output), "ello");
 
     let input = lisp.input("abc");
@@ -337,10 +332,9 @@ fn sequences_accept_lists_and_reject_unsupported_values() {
         specialized_array_ref(&lisp.ctx, lisp.get(bits), 0),
         Ok(Word::fixnum(1))
     );
-    let args = [lisp.get(bits), lisp.get(output)];
-    assert!(lisp.try_call("WRITE-SEQUENCE", &args).is_err());
-    let args = [Word::fixnum(1), lisp.get(output)];
-    assert!(lisp.try_call("WRITE-SEQUENCE", &args).is_err());
+    assert!(lisp.try_apply("WRITE-SEQUENCE", &[bits, output]).is_err());
+    let one = lisp.keep(Word::fixnum(1));
+    assert!(lisp.try_apply("WRITE-SEQUENCE", &[one, output]).is_err());
 }
 
 #[test]
@@ -364,8 +358,10 @@ fn binary_files_keep_their_element_type() {
     );
     let vector = make_simple_vector(&mut lisp.ctx, &lisp.runtime, &[Word::NIL, Word::NIL]).unwrap();
     let vector = lisp.keep(vector);
-    let args = [lisp.get(vector), lisp.get(input)];
-    assert_eq!(lisp.call("READ-SEQUENCE", &args), Word::fixnum(2));
+    assert_eq!(
+        lisp.apply("READ-SEQUENCE", &[vector, input]),
+        Word::fixnum(2)
+    );
     assert_eq!(
         simple_vector_ref(&lisp.ctx, lisp.get(vector), 0),
         Ok(Word::fixnum(7))

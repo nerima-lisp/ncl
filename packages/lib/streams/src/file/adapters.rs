@@ -31,14 +31,19 @@ pub fn open_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    // Interning can collect, so this comes before any other argument is read.
+    let element_type = match crate::file::option(ctx, args, "ELEMENT-TYPE")? {
+        Some(word) if !is_default_keyword(ctx, word)? => Some(word),
+        Some(_) | None => None,
+    };
+    let element_type = match element_type {
+        Some(word) => word,
+        None => crate::character::character_type(ctx, runtime)?,
+    };
     let path = text(ctx, args.required(0)?)?;
     let path_word = args.required(0)?;
     let (direction_word, direction) = direction_word(ctx, args)?;
     let exists = fs::metadata(&path).is_ok();
-    let element_type = match crate::file::option(ctx, args, "ELEMENT-TYPE")? {
-        Some(word) if !is_default_keyword(ctx, word)? => word,
-        Some(_) | None => crate::character::character_type(ctx, runtime)?,
-    };
     let format = format_word(ctx, args)?;
     if direction.eq_ignore_ascii_case("INPUT") {
         return open_input_adapter(

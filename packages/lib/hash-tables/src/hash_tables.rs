@@ -4,8 +4,8 @@ use ncl_object::typed::FunctionDesignator;
 use ncl_object::{
     BuiltinArgs, BuiltinFunctionCaller, BuiltinName, Function, FunctionArguments, FunctionCaller,
     LambdaList, LispError, MultipleValues, ObjectError, ObjectRef, ObjectType, Package, Parameter,
-    ParameterType, Runtime, ThreadContext, Word, classify_object, function_name, pop_root,
-    push_root,
+    ParameterType, Runtime, RustBuiltin, ThreadContext, Word, classify_object, function_name,
+    pop_root, push_root,
 };
 
 use super::similarity::similarity_hash;
@@ -291,6 +291,12 @@ fn hash_table_p_builtin(
     )
 }
 
+fn fixnum_from(value: usize) -> Result<Word, ObjectError> {
+    Ok(Word::fixnum(
+        i64::try_from(value).map_err(|_| ObjectError::TypeError)?,
+    ))
+}
+
 fn hash_table_count_builtin(
     ctx: &mut ThreadContext,
     _: &Runtime,
@@ -298,9 +304,7 @@ fn hash_table_count_builtin(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let count = table(ctx, args.required(0)?)?.count(ctx)?;
-    Ok(Word::fixnum(
-        i64::try_from(count).map_err(|_| ObjectError::TypeError)?,
-    ))
+    fixnum_from(count)
 }
 
 fn hash_table_size_builtin(
@@ -310,9 +314,7 @@ fn hash_table_size_builtin(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let size = table(ctx, args.required(0)?)?.capacity(ctx)?;
-    Ok(Word::fixnum(
-        i64::try_from(size).map_err(|_| ObjectError::TypeError)?,
-    ))
+    fixnum_from(size)
 }
 
 fn hash_table_test_builtin(
@@ -349,101 +351,68 @@ fn sxhash_builtin(
 ) -> Result<Word, ObjectError> {
     let hash = similarity_hash(ctx, args.required(0)?)?;
     // Fixnums carry 63 signed bits, so the largest positive one has 62.
-    let mask = u64::try_from(i64::MAX >> 1).map_err(|_| ObjectError::Layout)?;
-    Ok(Word::fixnum((hash & mask).cast_signed()))
+    Ok(Word::fixnum((hash & (u64::MAX >> 2)).cast_signed()))
 }
 
 pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
-    register_one(
-        runtime,
-        ctx,
-        "MAKE-HASH-TABLE",
-        LambdaList::with_rest(&[], OPTIONS),
-        make_hash_table_builtin,
-    )?;
-    register_one(
-        runtime,
-        ctx,
-        "GETHASH",
-        LambdaList::with_optional(&[KEY, TABLE], &[VALUE]),
-        gethash_builtin,
-    )?;
+    let builtins: [(&str, LambdaList, RustBuiltin); 12] = [
+        (
+            "MAKE-HASH-TABLE",
+            LambdaList::with_rest(&[], OPTIONS),
+            make_hash_table_builtin,
+        ),
+        (
+            "GETHASH",
+            LambdaList::with_optional(&[KEY, TABLE], &[VALUE]),
+            gethash_builtin,
+        ),
+        ("REMHASH", LambdaList::fixed(&[KEY, TABLE]), remhash_builtin),
+        ("CLRHASH", LambdaList::fixed(&[TABLE]), clrhash_builtin),
+        (
+            "MAPHASH",
+            LambdaList::fixed(&[CALLBACK, TABLE]),
+            maphash_builtin,
+        ),
+        (
+            "HASH-TABLE-P",
+            LambdaList::fixed(&[OBJECT]),
+            hash_table_p_builtin,
+        ),
+        (
+            "HASH-TABLE-COUNT",
+            LambdaList::fixed(&[TABLE]),
+            hash_table_count_builtin,
+        ),
+        (
+            "HASH-TABLE-SIZE",
+            LambdaList::fixed(&[TABLE]),
+            hash_table_size_builtin,
+        ),
+        (
+            "HASH-TABLE-REHASH-SIZE",
+            LambdaList::fixed(&[TABLE]),
+            hash_table_rehash_size_builtin,
+        ),
+        (
+            "HASH-TABLE-REHASH-THRESHOLD",
+            LambdaList::fixed(&[TABLE]),
+            hash_table_rehash_threshold_builtin,
+        ),
+        (
+            "HASH-TABLE-TEST",
+            LambdaList::fixed(&[TABLE]),
+            hash_table_test_builtin,
+        ),
+        ("SXHASH", LambdaList::fixed(&[OBJECT]), sxhash_builtin),
+    ];
+    for (name, list, function) in builtins {
+        register_one(runtime, ctx, name, list, function)?;
+    }
     register_one_ncl(
         runtime,
         ctx,
         "GETHASH-SET",
         LambdaList::with_optional(&[KEY, TABLE, VALUE], &[VALUE]),
         gethash_set_builtin,
-    )?;
-    register_one(
-        runtime,
-        ctx,
-        "REMHASH",
-        LambdaList::fixed(&[KEY, TABLE]),
-        remhash_builtin,
-    )?;
-    register_one(
-        runtime,
-        ctx,
-        "CLRHASH",
-        LambdaList::fixed(&[TABLE]),
-        clrhash_builtin,
-    )?;
-    register_one(
-        runtime,
-        ctx,
-        "MAPHASH",
-        LambdaList::fixed(&[CALLBACK, TABLE]),
-        maphash_builtin,
-    )?;
-    register_one(
-        runtime,
-        ctx,
-        "HASH-TABLE-P",
-        LambdaList::fixed(&[OBJECT]),
-        hash_table_p_builtin,
-    )?;
-    register_one(
-        runtime,
-        ctx,
-        "HASH-TABLE-COUNT",
-        LambdaList::fixed(&[TABLE]),
-        hash_table_count_builtin,
-    )?;
-    register_one(
-        runtime,
-        ctx,
-        "HASH-TABLE-SIZE",
-        LambdaList::fixed(&[TABLE]),
-        hash_table_size_builtin,
-    )?;
-    register_one(
-        runtime,
-        ctx,
-        "HASH-TABLE-REHASH-SIZE",
-        LambdaList::fixed(&[TABLE]),
-        hash_table_rehash_size_builtin,
-    )?;
-    register_one(
-        runtime,
-        ctx,
-        "HASH-TABLE-REHASH-THRESHOLD",
-        LambdaList::fixed(&[TABLE]),
-        hash_table_rehash_threshold_builtin,
-    )?;
-    register_one(
-        runtime,
-        ctx,
-        "HASH-TABLE-TEST",
-        LambdaList::fixed(&[TABLE]),
-        hash_table_test_builtin,
-    )?;
-    register_one(
-        runtime,
-        ctx,
-        "SXHASH",
-        LambdaList::fixed(&[OBJECT]),
-        sxhash_builtin,
-    )?;
-    Ok(())
+    )
 }

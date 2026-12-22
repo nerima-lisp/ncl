@@ -293,7 +293,7 @@ fn checked_fixnum_nonnumeric_operand_preserves_type_condition() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         String::from_utf8_lossy(&output.stderr).trim_end(),
-        "ncl: native error: The value NIL is not of type NIL."
+        "ncl: native error: The value x is not of type NUMBER."
     );
     assert!(output.stdout.is_empty());
 }

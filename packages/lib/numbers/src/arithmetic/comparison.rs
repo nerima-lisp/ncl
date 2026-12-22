@@ -1,42 +1,40 @@
-use super::{
-    Integer, Number, ObjectError, Ordering, Runtime, ThreadContext, Word, args_numbers, bool_word,
-    number, word,
-};
+use super::number::{Number, args_numbers, bool_word, compare_real, number, numbers_equal, word};
+use super::{Integer, ObjectError, Ordering, Runtime, ThreadContext, Word};
 use ncl_object::{ObjectRef, classify_object};
 
 fn comparison(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
     args: &[Word],
     cmp: impl Fn(Ordering) -> bool,
 ) -> Result<Word, ObjectError> {
     let ns = args_numbers(ctx, args)?;
+    for (&word, value) in args.iter().zip(ns.iter()) {
+        if value.is_complex() {
+            return Err(super::number::type_error(ctx, runtime, word, "REAL"));
+        }
+    }
     for pair in ns.windows(2) {
         let [left, right] = pair else { continue };
-        if !cmp(compare_numbers(left, right)?) {
+        let Some(ordering) = compare_real(left, right)? else {
+            return Ok(Word::NIL);
+        };
+        if !cmp(ordering) {
             return Ok(Word::NIL);
         }
     }
     Ok(Word::TRUE)
 }
 
-fn compare_numbers(left: &Number, right: &Number) -> Result<Ordering, ObjectError> {
-    match (left, right) {
-        (Number::Integer(left), Number::Integer(right)) => Ok(left.cmp(right)),
-        (Number::BigInteger(left), Number::BigInteger(right)) => Ok(left.cmp(right)),
-        (Number::BigInteger(left), Number::Integer(right)) => {
-            Ok(left.cmp(&Integer::from_i128(*right)))
-        }
-        (Number::Integer(left), Number::BigInteger(right)) => {
-            Ok(Integer::from_i128(*left).cmp(right))
-        }
-        (left, right) => Ok(left
-            .to_f64()?
-            .partial_cmp(&right.to_f64()?)
-            .unwrap_or(Ordering::Equal)),
-    }
-}
 pub fn equal(ctx: &ThreadContext, _: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
-    comparison(ctx, args, |ordering| ordering == Ordering::Equal)
+    let ns = args_numbers(ctx, args)?;
+    for pair in ns.windows(2) {
+        let [left, right] = pair else { continue };
+        if !numbers_equal(left, right)? {
+            return Ok(Word::NIL);
+        }
+    }
+    Ok(Word::TRUE)
 }
 
 pub fn eq(_: &ThreadContext, _: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
@@ -49,7 +47,7 @@ pub fn eq(_: &ThreadContext, _: &Runtime, args: &[Word]) -> Result<Word, ObjectE
 fn eql_numbers(left: &Number, right: &Number) -> bool {
     match (left, right) {
         (Number::Integer(left), Number::Integer(right)) => left == right,
-        (Number::BigInteger(left), Number::BigInteger(right)) => left == right,
+        (Number::BigInteger(left), Number::BigInteger(right)) => left.cmp(right).is_eq(),
         (Number::BigInteger(left), Number::Integer(right)) => {
             left.cmp(&Integer::from_i128(*right)).is_eq()
         }
@@ -57,7 +55,7 @@ fn eql_numbers(left: &Number, right: &Number) -> bool {
             Integer::from_i128(*left).cmp(right).is_eq()
         }
         (Number::Ratio(left_n, left_d), Number::Ratio(right_n, right_d)) => {
-            left_n == right_n && left_d == right_d
+            left_n.cmp(right_n).is_eq() && left_d.cmp(right_d).is_eq()
         }
         (Number::Float(left), Number::Float(right)) => left.to_bits() == right.to_bits(),
         (Number::Complex(left_r, left_i), Number::Complex(right_r, right_i)) => {
@@ -99,46 +97,79 @@ pub fn eql(ctx: &ThreadContext, _: &Runtime, args: &[Word]) -> Result<Word, Obje
     };
     Ok(bool_word(eql_words(ctx, *left, *right)))
 }
+
 pub fn not_equal(ctx: &ThreadContext, _: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
     let ns = args_numbers(ctx, args)?;
     for (index, value) in ns.iter().enumerate() {
         for other in ns.iter().skip(index + 1) {
-            if compare_numbers(value, other)? == Ordering::Equal {
+            if numbers_equal(value, other)? {
                 return Ok(Word::NIL);
             }
         }
     }
     Ok(Word::TRUE)
 }
-pub fn less(ctx: &ThreadContext, _: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
-    comparison(ctx, args, |ordering| ordering == Ordering::Less)
+
+pub fn less(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &[Word],
+) -> Result<Word, ObjectError> {
+    comparison(ctx, runtime, args, |ordering| ordering == Ordering::Less)
 }
-pub fn greater(ctx: &ThreadContext, _: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
-    comparison(ctx, args, |ordering| ordering == Ordering::Greater)
+
+pub fn greater(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &[Word],
+) -> Result<Word, ObjectError> {
+    comparison(ctx, runtime, args, |ordering| ordering == Ordering::Greater)
 }
-pub fn less_equal(ctx: &ThreadContext, _: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
-    comparison(ctx, args, |ordering| ordering != Ordering::Greater)
+
+pub fn less_equal(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &[Word],
+) -> Result<Word, ObjectError> {
+    comparison(ctx, runtime, args, |ordering| ordering != Ordering::Greater)
 }
-pub fn greater_equal(ctx: &ThreadContext, _: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
-    comparison(ctx, args, |ordering| ordering != Ordering::Less)
+
+pub fn greater_equal(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &[Word],
+) -> Result<Word, ObjectError> {
+    comparison(ctx, runtime, args, |ordering| ordering != Ordering::Less)
 }
+
 pub fn max(ctx: &mut ThreadContext, runtime: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
     let ns = args_numbers(ctx, args)?;
+    for (&word, value) in args.iter().zip(ns.iter()) {
+        if value.is_complex() {
+            return Err(super::number::type_error(ctx, runtime, word, "REAL"));
+        }
+    }
     let mut values = ns.into_iter();
     let mut value = values.next().ok_or(ObjectError::TypeError)?;
     for next in values {
-        if compare_numbers(&next, &value)? == Ordering::Greater {
+        if compare_real(&next, &value)? == Some(Ordering::Greater) {
             value = next;
         }
     }
     word(ctx, runtime, value)
 }
+
 pub fn min(ctx: &mut ThreadContext, runtime: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
     let ns = args_numbers(ctx, args)?;
+    for (&word, value) in args.iter().zip(ns.iter()) {
+        if value.is_complex() {
+            return Err(super::number::type_error(ctx, runtime, word, "REAL"));
+        }
+    }
     let mut values = ns.into_iter();
     let mut value = values.next().ok_or(ObjectError::TypeError)?;
     for next in values {
-        if compare_numbers(&next, &value)? == Ordering::Less {
+        if compare_real(&next, &value)? == Some(Ordering::Less) {
             value = next;
         }
     }

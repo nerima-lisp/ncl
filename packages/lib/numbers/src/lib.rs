@@ -90,9 +90,10 @@ fn install(
             convention: BuiltinConvention::Direct(Arity::exact(arity)),
         }
     } else {
+        let required: &'static [Parameter] = if arity == 0 { &[] } else { ONE_PARAMETER };
         Builtin {
             lambda_list: LambdaList::with_rest(
-                &[],
+                required,
                 Parameter {
                     name: BuiltinName::new("NUMBER"),
                     ty: ParameterType::Number,
@@ -230,19 +231,19 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             ("REALP", 1, true, arithmetic::typed_realp),
             ("COMPLEXP", 1, true, arithmetic::typed_complexp),
             ("+", 0, false, arithmetic::typed_add),
-            ("-", 0, false, arithmetic::typed_sub),
+            ("-", 1, false, arithmetic::typed_sub),
             ("*", 0, false, arithmetic::typed_mul),
-            ("/", 0, false, arithmetic::typed_div),
-            ("=", 0, false, arithmetic::typed_equal),
+            ("/", 1, false, arithmetic::typed_div),
+            ("=", 1, false, arithmetic::typed_equal),
             ("EQ", 2, true, arithmetic::typed_eq),
             ("EQL", 2, true, arithmetic::typed_eql),
-            ("/=", 0, false, arithmetic::typed_not_equal),
-            ("<", 0, false, arithmetic::typed_less),
-            (">", 0, false, arithmetic::typed_greater),
-            ("<=", 0, false, arithmetic::typed_less_equal),
-            (">=", 0, false, arithmetic::typed_greater_equal),
-            ("MAX", 0, false, arithmetic::typed_max),
-            ("MIN", 0, false, arithmetic::typed_min),
+            ("/=", 1, false, arithmetic::typed_not_equal),
+            ("<", 1, false, arithmetic::typed_less),
+            (">", 1, false, arithmetic::typed_greater),
+            ("<=", 1, false, arithmetic::typed_less_equal),
+            (">=", 1, false, arithmetic::typed_greater_equal),
+            ("MAX", 1, false, arithmetic::typed_max),
+            ("MIN", 1, false, arithmetic::typed_min),
             ("1+", 1, true, arithmetic::typed_one_plus),
             ("1-", 1, true, arithmetic::typed_one_minus),
             ("ABS", 1, true, arithmetic::typed_abs),

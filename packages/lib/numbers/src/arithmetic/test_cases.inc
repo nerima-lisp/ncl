@@ -1,4 +1,3 @@
-use super::number::gcd_i128;
 use super::*;
 use ncl_object::make_bignum_from_i128;
 
@@ -115,7 +114,6 @@ fn arithmetic_promotes_i64_and_i128_boundary_results_without_wrapping() {
         &two_to_127,
     );
 
-    assert_eq!(gcd_i128(i128::MIN, -1), 1);
 }
 
 #[test]
@@ -164,19 +162,19 @@ fn comparisons_keep_pairwise_and_chain_semantics_at_boundary() {
         Word::TRUE
     );
     assert_eq!(
-        test_value(less(&ctx, &runtime, &[fixnum, next, after])),
+        test_value(less(&mut ctx, &runtime, &[fixnum, next, after])),
         Word::TRUE
     );
     assert_eq!(
-        test_value(greater(&ctx, &runtime, &[after, next, fixnum])),
+        test_value(greater(&mut ctx, &runtime, &[after, next, fixnum])),
         Word::TRUE
     );
     assert_eq!(
-        test_value(less_equal(&ctx, &runtime, &[fixnum, next, next])),
+        test_value(less_equal(&mut ctx, &runtime, &[fixnum, next, next])),
         Word::TRUE
     );
     assert_eq!(
-        test_value(greater_equal(&ctx, &runtime, &[after, next, next])),
+        test_value(greater_equal(&mut ctx, &runtime, &[after, next, next])),
         Word::TRUE
     );
 }

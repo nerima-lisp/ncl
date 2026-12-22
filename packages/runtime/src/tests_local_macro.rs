@@ -61,8 +61,15 @@ fn local_macro_call_survives_gc_stress_and_strict_forwarding() {
         .unwrap_or_else(|error| panic!("cons: {error:?}"));
 
     let entry_codes: BTreeMap<usize, (Box<Word>, ncl_sys::RootToken)> = BTreeMap::new();
-    let result = call_local_macro(&mut ctx, &runtime, &entry_codes, &definition, form)
-        .unwrap_or_else(|error| panic!("call_local_macro: {error:?}"));
+    let result = call_local_macro(
+        &mut ctx,
+        &runtime,
+        &entry_codes,
+        &definition,
+        form,
+        Word::NIL,
+    )
+    .unwrap_or_else(|error| panic!("call_local_macro: {error:?}"));
     assert_eq!(result, Word::fixnum(6));
 }
 

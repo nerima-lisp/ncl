@@ -10,6 +10,7 @@ mod declaim;
 mod defining;
 mod definition_support;
 pub(crate) mod destructuring;
+mod environment;
 mod file_stream;
 mod form;
 mod formatter;
@@ -38,8 +39,8 @@ pub use setf::{
 };
 
 use ncl_object::{
-    Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, LambdaList, ObjectError, Package, Parameter, ParameterType,
+    Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
+    BuiltinPackage, HeapRootedWord, LambdaList, ObjectError, Package, Parameter, ParameterType,
     Runtime, ThreadContext, Word, set_symbol_macro, set_symbol_special,
 };
 
@@ -59,6 +60,11 @@ const PLACE: Parameter = Parameter {
 };
 fn expansion_arg(args: &[Word]) -> Result<Word, ObjectError> {
     args.first().copied().ok_or(ObjectError::TypeError)
+}
+
+/// The environment object a builtin macro was called with, `NIL` when absent.
+fn environment_arg(ctx: &ThreadContext, args: &[Word]) -> Result<HeapRootedWord, ObjectError> {
+    HeapRootedWord::new(ctx, args.get(1).copied().unwrap_or(Word::NIL))
 }
 
 type LegacyBuiltin = fn(
@@ -107,22 +113,18 @@ fn setf_callback(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     args: &[Word],
-    _values: &mut ncl_object::MultipleValues,
+    values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let form = expansion_arg(args)?;
-    let arguments = macro_arguments(ctx, form)?;
-    expand_setf(ctx, runtime, &PlaceRegistry::new(runtime), &arguments)
+    call_macro(runtime, ctx, args, values, expand_setf)
 }
 
 fn psetf_callback(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     args: &[Word],
-    _values: &mut ncl_object::MultipleValues,
+    values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let form = expansion_arg(args)?;
-    let arguments = macro_arguments(ctx, form)?;
-    expand_psetf(ctx, runtime, &PlaceRegistry::new(runtime), &arguments)
+    call_macro(runtime, ctx, args, values, expand_psetf)
 }
 
 fn call_macro(
@@ -138,8 +140,10 @@ fn call_macro(
     ) -> Result<Word, ObjectError>,
 ) -> Result<Word, ObjectError> {
     let form = expansion_arg(args)?;
+    let environment = environment_arg(ctx, args)?;
     let arguments = macro_arguments(ctx, form)?;
-    expand(ctx, runtime, &PlaceRegistry::new(runtime), &arguments)
+    let places = PlaceRegistry::new(runtime).with_environment(&environment);
+    expand(ctx, runtime, &places, &arguments)
 }
 
 fn incf_callback(
@@ -162,27 +166,21 @@ fn push_callback(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     args: &[Word],
-    _values: &mut ncl_object::MultipleValues,
+    values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let form = expansion_arg(args)?;
-    let arguments = macro_arguments(ctx, form)?;
-    expand_push(
-        ctx,
-        runtime,
-        &PlaceRegistry::new(runtime),
-        &arguments,
-        false,
-    )
+    call_macro(runtime, ctx, args, values, |ctx, runtime, places, args| {
+        expand_push(ctx, runtime, places, args, false)
+    })
 }
 fn pushnew_callback(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     args: &[Word],
-    _values: &mut ncl_object::MultipleValues,
+    values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let form = expansion_arg(args)?;
-    let arguments = macro_arguments(ctx, form)?;
-    expand_push(ctx, runtime, &PlaceRegistry::new(runtime), &arguments, true)
+    call_macro(runtime, ctx, args, values, |ctx, runtime, places, args| {
+        expand_push(ctx, runtime, places, args, true)
+    })
 }
 fn pop_callback(
     runtime: &Runtime,
@@ -224,8 +222,9 @@ fn get_setf_expansion_callback(
     values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
     let place_word = expansion_arg(args)?;
+    let environment = environment_arg(ctx, args)?;
     let [temporary, value_forms, store, store_form, access_form] =
-        setf_support::get_setf_expansion_values(ctx, runtime, place_word)?;
+        setf_support::get_setf_expansion_values(ctx, runtime, place_word, &environment)?;
     values.set(&[temporary, value_forms, store, store_form, access_form]);
     Ok(temporary)
 }
@@ -391,12 +390,13 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             BuiltinPackage::CommonLisp,
             BuiltinName::new("GET-SETF-EXPANSION"),
         ),
-        BuiltinImplementation::direct(
+        BuiltinImplementation::adapted(
             Builtin {
-                lambda_list: LambdaList::fixed(&[PLACE]),
-                convention: BuiltinConvention::Direct(Arity::exact(1)),
+                lambda_list: LambdaList::with_optional(&[PLACE], &[ENVIRONMENT]),
+                convention: BuiltinConvention::Adapted,
             },
             get_setf_adapter,
+            |args| Ok(args.as_slice().to_vec()),
         ),
     )?;
     functions::register(runtime, &mut ctx)?;

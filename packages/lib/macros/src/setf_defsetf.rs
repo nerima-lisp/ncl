@@ -43,16 +43,21 @@ pub(super) fn defined_expander_place(
     runtime: &Runtime,
     place: Word,
     operator: Word,
+    environment: Word,
 ) -> Result<Option<SetfExpansion>, ObjectError> {
     let mut scope = Scope::new(ctx);
     let place = scope.root(Local::<Word>::from_word(place));
     let operator = scope.root(Local::<Word>::from_word(operator));
+    let environment = scope.root(Local::<Word>::from_word(environment));
     let function = definition_property(&mut scope, runtime, operator)?;
     if function == Word::NIL || function.is_cons() {
         return Ok(None);
     }
     let function = scope.root(Local::<Word>::from_word(function));
-    let arguments = scope.root_many(&[Local::<Word>::from_word(scope.get(place).as_word())]);
+    let arguments = scope.root_many(&[
+        Local::<Word>::from_word(scope.get(place).as_word()),
+        Local::<Word>::from_word(scope.get(environment).as_word()),
+    ]);
     let mut values = ncl_object::MultipleValues::new();
     let mut caller = ncl_object::BuiltinFunctionCaller;
     scope.call_function(runtime, function, &arguments, &mut caller, &mut values)?;

@@ -47,6 +47,16 @@ impl Context<'_> {
         self.next_region += 1;
         let token_name = Context::token(name, "BLOCK", region_id);
         let token = Self::fresh_token(f)?;
+        // The handler reads these after an unwind from anywhere in the body, so
+        // take the cells as they are defined before the protected region.
+        let assigned = capture::analyze(body).assigned_names();
+        let live = assigned
+            .iter()
+            .filter_map(|name| match f.env().lookup_variable(name) {
+                Some(Slot::Cell(value)) => Some((name, value)),
+                Some(Slot::Value(_)) | None => None,
+            })
+            .collect::<Vec<_>>();
         let start = self.enter(f, region_id)?;
         let first_new_block = self.blocks.len();
         f.env().push();
@@ -57,14 +67,6 @@ impl Context<'_> {
             capture: token_name,
         });
         let value = self.lower_body(f, body)?;
-        let assigned = capture::analyze(body).assigned_names();
-        let live = assigned
-            .iter()
-            .filter_map(|name| match f.env().lookup_variable(name) {
-                Some(Slot::Cell(value)) => Some((name, value)),
-                Some(Slot::Value(_)) | None => None,
-            })
-            .collect::<Vec<_>>();
         self.targets.pop();
         f.env().pop();
         let body_end = f.current_block();
@@ -149,6 +151,8 @@ impl Context<'_> {
         let caught = f.fresh_value();
         let handler = self.block(f, vec![(Ty::Word, caught)]);
         self.leave(f, region_id)?;
+        // `throw` hands over one value but leaves its own argument count behind.
+        self.publish_single_value(f)?;
         f.terminate(Terminator::Jump {
             target: exit,
             args: vec![caught],

@@ -11,7 +11,7 @@ use super::super::error::LowerError;
 use super::super::function::FunctionLowerer;
 use super::Context;
 use super::NonLocalTarget;
-use super::analysis::{body_has_nested_return, body_requires_escaping_go};
+use super::analysis::{body_has_nested_return, body_requires_escaping_go, mentions_exit};
 
 impl Context<'_> {
     pub(super) fn terminate_jump(
@@ -31,6 +31,10 @@ impl Context<'_> {
         name: &SymbolRef,
         body: &[Expr],
     ) -> Result<ValueId, LowerError> {
+        // Without an exit there is one way out, so no exit block is needed.
+        if !mentions_exit(body, name) {
+            return self.lower_body(f, body);
+        }
         if body_has_nested_return(body, name) {
             return self.lower_escaping_block(f, name, body);
         }
@@ -266,6 +270,7 @@ impl Context<'_> {
             Self::terminate_jump(f, exit, args)?;
         }
         f.position(exit)?;
+        self.publish_single_value(f)?;
         let value = f.nil()?;
         if !normal_path {
             f.terminate(Terminator::Throw { condition: value })?;
@@ -476,6 +481,7 @@ impl Context<'_> {
         }
         self.active.clone_from(&outer_active);
         f.position(exit)?;
+        self.publish_single_value(f)?;
         let value = f.nil()?;
         if !normal_path {
             f.terminate(Terminator::Throw { condition: value })?;

@@ -179,10 +179,12 @@ fn local_functions(
     let mut definitions = Vec::with_capacity(definition_forms.len());
     for definition in definition_forms.iter() {
         let (name, lambda) = local_function(expander, kind, definition.get())?;
-        if !recursive {
-            expander.env_mut().bind_function(name.clone());
-        }
         definitions.push(LocalFunction { name, lambda });
+    }
+    if !recursive {
+        for definition in &definitions {
+            expander.env_mut().bind_function(definition.name.clone());
+        }
     }
     let body = expander.expand_rooted_declared_body(body_forms)?;
     expander.apply_declarations(&body.declarations);

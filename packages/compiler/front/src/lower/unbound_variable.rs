@@ -1,4 +1,4 @@
-//! Signaling `UNBOUND-VARIABLE` for a global symbol's value cell.
+//! Signaling an error for a global symbol's empty value or function cell.
 
 use ncl_ir::{Compare, Constant, OpKind, Terminator, Ty, ValueId};
 
@@ -22,14 +22,35 @@ impl Context<'_> {
         f: &mut FunctionLowerer,
         symbol: ValueId,
     ) -> Result<ValueId, LowerError> {
-        let value_field =
-            u32::try_from(ncl_object::symbol_offset::VALUE).map_err(|_| LowerError::Ir {
-                detail: "symbol value offset does not fit u32".to_owned(),
-            })?;
+        let helper = SymbolRef::interned("NCL-EXT", "BOUND-SYMBOL-VALUE");
+        self.load_checked_cell(f, symbol, ncl_object::symbol_offset::VALUE, &helper)
+    }
+
+    /// Load a global symbol's function cell, signaling `UNDEFINED-FUNCTION`
+    /// through `FDEFINITION` when it is empty.
+    pub(super) fn load_function_cell(
+        &mut self,
+        f: &mut FunctionLowerer,
+        symbol: ValueId,
+    ) -> Result<ValueId, LowerError> {
+        let helper = SymbolRef::interned("COMMON-LISP", "FDEFINITION");
+        self.load_checked_cell(f, symbol, ncl_object::symbol_offset::FUNCTION, &helper)
+    }
+
+    fn load_checked_cell(
+        &mut self,
+        f: &mut FunctionLowerer,
+        symbol: ValueId,
+        offset: usize,
+        helper: &SymbolRef,
+    ) -> Result<ValueId, LowerError> {
+        let field = u32::try_from(offset).map_err(|_| LowerError::Ir {
+            detail: "symbol cell offset does not fit u32".to_owned(),
+        })?;
         let loaded = f.one(
             OpKind::LoadField {
                 object: symbol,
-                field: value_field,
+                field,
             },
             Ty::Word,
         )?;
@@ -61,7 +82,7 @@ impl Context<'_> {
             args: vec![loaded],
         })?;
         f.position(slow)?;
-        let helper = f.symbol(&SymbolRef::interned("NCL-EXT", "BOUND-SYMBOL-VALUE"))?;
+        let helper = f.symbol(helper)?;
         let function_field =
             u32::try_from(ncl_object::symbol_offset::FUNCTION).map_err(|_| LowerError::Ir {
                 detail: "function symbol offset does not fit u32".to_owned(),

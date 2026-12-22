@@ -109,9 +109,20 @@ impl Context<'_> {
         last.map_or_else(|| f.nil(), Ok)
     }
 
+    /// Lower a form that yields exactly one value.
+    pub(super) fn lower_single_value(
+        &mut self,
+        f: &mut FunctionLowerer,
+        form: &Expr,
+    ) -> Result<ValueId, LowerError> {
+        let value = self.lower_expr(f, form)?;
+        self.publish_single_value(f)?;
+        Ok(value)
+    }
+
     /// Reset the published value count to one.
     pub(super) fn publish_single_value(&self, f: &mut FunctionLowerer) -> Result<(), LowerError> {
-        if self.preserve_multiple_values {
+        if self.preserve_multiple_values && !f.is_terminated() {
             let nil = f.nil()?;
             f.none(OpKind::SetMultipleValues { values: vec![nil] })?;
         }
@@ -254,11 +265,15 @@ impl Context<'_> {
         if recursive {
             return self.lower_recursive_functions(f, definitions, body);
         }
-        for definition in definitions {
-            let closure = self.lower_lambda_value(f, &definition.lambda)?;
+        // A `flet` definition must not see its siblings.
+        let closures = definitions
+            .iter()
+            .map(|definition| self.lower_lambda_value(f, &definition.lambda))
+            .collect::<Result<Vec<_>, _>>()?;
+        for (definition, callee) in definitions.iter().zip(closures) {
             f.env().bind_function(FunctionEntry {
                 name: definition.name.clone(),
-                callee: closure,
+                callee,
             });
         }
         let value = self.lower_body(f, body)?;

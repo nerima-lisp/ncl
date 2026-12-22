@@ -101,7 +101,7 @@ impl Context<'_> {
                     .filter(|_| !f.is_terminated())
                     .map_or(Ok(value), |ty| Self::type_hint(f, value, ty))
             }
-            Expr::LoadTimeValue { form: value, .. } => self.lower_expr(f, value),
+            Expr::LoadTimeValue { form: value, .. } => self.lower_single_value(f, value),
             Expr::EvalWhen { situations, body } => {
                 if situations.iter().any(|situation| {
                     matches!(situation, EvalSituation::Execute | EvalSituation::Eval)
@@ -357,17 +357,7 @@ impl Context<'_> {
                     return Ok(entry.callee);
                 }
                 let symbol = f.symbol(name)?;
-                f.one(
-                    OpKind::LoadField {
-                        object: symbol,
-                        field: u32::try_from(ncl_object::symbol_offset::FUNCTION).map_err(
-                            |_| LowerError::Ir {
-                                detail: "function symbol offset does not fit u32".to_owned(),
-                            },
-                        )?,
-                    },
-                    Ty::Word,
-                )
+                self.load_function_cell(f, symbol)
             }
             FunctionDesignator::Lambda(lambda) => self.lower_lambda_value(f, lambda),
         }
@@ -491,6 +481,9 @@ impl Context<'_> {
                 break;
             }
             value = Some(self.lower_expr(f, form)?);
+        }
+        if value.is_none() {
+            self.publish_single_value(f)?;
         }
         value.map_or_else(|| f.nil(), Ok)
     }

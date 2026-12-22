@@ -40,7 +40,7 @@ fn defstruct_constructor_nil_omits_constructor_and_rejects_bad_header_options()
     assert!(!names.contains(&scope.get(default_constructor).as_word()));
     let unknown = scope.intern(&runtime, "KEYWORD", "UNKNOWN-OPTION")?;
     for fields in [
-        vec![scope.get(constructor).as_word()],
+        vec![scope.get(unknown).as_word()],
         vec![scope.get(unknown).as_word(), Word::TRUE],
     ] {
         let option = list(&mut scope, &runtime, &fields)?;

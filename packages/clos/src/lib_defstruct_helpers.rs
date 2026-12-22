@@ -84,10 +84,12 @@ fn defstruct_conc_name(
     scope: &ncl_object::Scope<'_>,
     value: Word,
 ) -> Result<Option<String>, ObjectError> {
-    if matches!(
-        classify_object(scope.context(), value),
-        ObjectRef::String(_)
-    ) {
+    let object = classify_object(scope.context(), value);
+    if let ObjectRef::Character(code) = object {
+        char::from_u32(code)
+            .map(|character| Some(character.to_string()))
+            .ok_or(ObjectError::TypeError)
+    } else if matches!(object, ObjectRef::String(_)) {
         string_word_to_string(scope.context(), value).map(Some)
     } else {
         defstruct_name_or_nil(scope, value)

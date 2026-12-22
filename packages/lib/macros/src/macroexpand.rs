@@ -22,7 +22,7 @@ const ENVIRONMENT: Parameter = Parameter {
     ty: ParameterType::Any,
 };
 
-fn expand_once(
+pub fn expand_once(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     form: Word,

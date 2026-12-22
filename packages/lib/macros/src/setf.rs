@@ -150,6 +150,16 @@ fn place(
     registry: PlaceRegistry,
     place_word: Word,
 ) -> Result<SetfExpansion, ObjectError> {
+    place_with_macro_limit(ctx, runtime, registry, place_word, 128)
+}
+
+fn place_with_macro_limit(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    registry: PlaceRegistry,
+    place_word: Word,
+    remaining: usize,
+) -> Result<SetfExpansion, ObjectError> {
     if !registry.belongs_to(runtime) {
         return Err(ObjectError::TypeError);
     }
@@ -182,11 +192,12 @@ fn place(
                     if parts.len() != 3 {
                         return Err(ObjectError::TypeError);
                     }
-                    return place(
+                    return place_with_macro_limit(
                         ctx,
                         runtime,
                         registry,
                         parts[2].get(), // check-added-lines: allow(index) the THE form passed the exact three-element check above.
+                        remaining,
                     );
                 }
                 let expander = registry.get(ctx, operator)?;
@@ -214,6 +225,19 @@ fn place(
                         crate::setf_places::standard_cons_place(ctx, runtime, operator, &arguments)?
                     {
                         expansion
+                    } else if ncl_object::symbol_is_macro(ctx, operator)? {
+                        let next_remaining =
+                            remaining.checked_sub(1).ok_or(ObjectError::TypeError)?;
+                        let result =
+                            crate::macroexpand::expand_once(ctx, runtime, rooted_place.get())?
+                                .ok_or(ObjectError::TypeError)?;
+                        return place_with_macro_limit(
+                            ctx,
+                            runtime,
+                            registry,
+                            result,
+                            next_remaining,
+                        );
                     } else {
                         defsetf::function_place(ctx, runtime, operator, &arguments)?
                     }

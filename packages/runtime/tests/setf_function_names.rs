@@ -3,6 +3,37 @@
 use ncl_runtime::Runtime;
 
 #[test]
+fn global_macro_places_expand_before_setf_functions() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (source, expected) in [
+        ("(progn (defmacro mp (x) `(car ,x)) t)", "T"),
+        (
+            "(progn (defun (setf mp) (v x) (declare (ignore v x)) :wrong) t)",
+            "T",
+        ),
+        ("(let ((c (list 1))) (list (setf (mp c) 2) c))", "(2 (2))"),
+        ("(progn (defmacro mp-no-setter (x) `(mp ,x)) t)", "T"),
+        (
+            "(let ((c (list 1))) (list (setf (mp-no-setter c) 3) c))",
+            "(3 (3))",
+        ),
+        (
+            "(multiple-value-bind (temps forms stores writer reader) (get-setf-expansion '(mp-no-setter c)) (declare (ignore temps stores)) (list forms (car (second writer)) (car reader)))",
+            "((COMMON-LISP-USER:C) RPLACA CAR)",
+        ),
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(runtime.format_result(value), expected, "{source}");
+    }
+    runtime
+        .eval("(defmacro mp-loop (x) `(mp-loop ,x))")
+        .unwrap_or_else(|error| panic!("macro definition: {error}"));
+    assert!(runtime.eval("(get-setf-expansion '(mp-loop c))").is_err());
+}
+
+#[test]
 fn setf_place_can_be_compiled_before_its_setter_is_defined() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     for (source, expected) in [

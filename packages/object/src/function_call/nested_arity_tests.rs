@@ -171,3 +171,28 @@ fn nested_callback_error_reports_converter_failure() -> Result<(), ObjectError> 
     );
     Ok(())
 }
+
+#[test]
+fn direct_callback_error_reports_converter_failure() -> Result<(), ObjectError> {
+    let (runtime, mut context, _) = nested(
+        Some(failing_converter),
+        LambdaList::fixed(ONE),
+        count_arguments,
+    )?;
+    let descriptor = Builtin {
+        lambda_list: LambdaList::fixed(ONE),
+        convention: BuiltinConvention::Direct(Arity::exact(1)),
+    };
+    let function = runtime.register_builtin(
+        &mut context,
+        BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("DIRECT")),
+        BuiltinImplementation::direct(descriptor, signal_end_of_file),
+    )?;
+    context.set_values(&[Word::TRUE]);
+    assert_eq!(
+        runtime.call_builtin(&mut context, function, &[Word::NIL]),
+        Err(ObjectError::Unsupported)
+    );
+    assert!(context.values().is_empty());
+    Ok(())
+}

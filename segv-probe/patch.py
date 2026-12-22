@@ -190,11 +190,67 @@ def regalloc():
 
     let mut intervals""")])
 
+def entry_guard():
+    edit('packages/codegen/src/target_x86_64.rs', [("""            emit(
+                assembler,
+                Inst::MovRM(ENTRY, Mem::base(REST_ARGUMENT, source_offset)),
+            )?;
+""", """            let supplied = if generated_lambda { index } else { index + 1 };
+            let absent = assembler.new_label();
+            emit(assembler, Inst::MovRI(ENTRY, Imm::I32(0)))?;
+            emit(
+                assembler,
+                Inst::CmpRI(ARGUMENT_COUNT, (supplied << 1).cast_signed()),
+            )?;
+            emit(assembler, Inst::Jcc(Cond::L, absent))?;
+            emit(
+                assembler,
+                Inst::MovRM(ENTRY, Mem::base(REST_ARGUMENT, source_offset)),
+            )?;
+            assembler.bind(absent);
+""")])
+    edit('packages/codegen/src/target_aarch64_support.rs', [("""            assembler
+                .emit(&Inst::Ldr {
+                    rt: Reg(16),
+""", """            let supplied = u64::try_from(register_index).map_err(|_| CodegenError::FrameOverflow)?;
+            let absent = assembler.new_label();
+            let guard = ncl_asm_aarch64::mov_imm64(Reg(17), supplied << 1)
+                .into_iter()
+                .chain(ncl_asm_aarch64::mov_imm64(Reg(16), 0))
+                .chain([
+                    Inst::Cmp {
+                        rn: Reg(0),
+                        rm: Reg(17),
+                        shift: ncl_asm_aarch64::Shift::Lsl(0),
+                    },
+                    Inst::BCond {
+                        cond: ncl_asm_aarch64::Cond::Lt,
+                        label: absent,
+                    },
+                ]);
+            for instruction in guard {
+                assembler
+                    .emit(&instruction)
+                    .map_err(|error| CodegenError::Encode(error.to_string()))?;
+            }
+            assembler
+                .emit(&Inst::Ldr {
+                    rt: Reg(16),
+"""), ("""            super::lowering::store_value(assembler, allocation, value, Reg(16))?;
+""", """            assembler
+                .bind(absent)
+                .map_err(|error| CodegenError::Encode(error.to_string()))?;
+            super::lowering::store_value(assembler, allocation, value, Reg(16))?;
+""")])
+
 steps = {
     'none': [],
     'fixA': [block_fix],
     'fixR': [regalloc],
     'fixAR': [block_fix, regalloc],
+    'fixP': [entry_guard],
+    'fixARP': [block_fix, regalloc, entry_guard],
+    'fixCP': [block_fix, region_fix, verifier, regalloc, entry_guard],
     'fixC': [block_fix, region_fix, verifier, regalloc],
 }
 for step in steps[variant]:

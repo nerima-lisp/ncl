@@ -17,16 +17,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: main-x86, runner: ubuntu-24.04, ref: main, variant: none, gdb: false, chapter: 'misc' }
-          - { label: main-arm, runner: ubuntu-24.04-arm, ref: main, variant: none, gdb: false, chapter: '' }
-          - { label: sys-x86, runner: ubuntu-24.04, ref: lane/w1-sys.q, variant: none, gdb: false, chapter: '' }
+          - { label: main-x86, runner: ubuntu-24.04, ref: main, variant: none, gdb: true, chapter: 'misc symbols' }
+          - { label: main-arm, runner: ubuntu-24.04-arm, ref: main, variant: none, gdb: true, chapter: '' }
           - { label: load-x86, runner: ubuntu-24.04, ref: lane/w1-load, variant: none, gdb: false, chapter: '' }
-          - { label: fixA-x86, runner: ubuntu-24.04, ref: main, variant: fixA, gdb: false, chapter: 'misc' }
-          - { label: fixR-x86, runner: ubuntu-24.04, ref: main, variant: fixR, gdb: false, chapter: '' }
-          - { label: fixAR-x86, runner: ubuntu-24.04, ref: main, variant: fixAR, gdb: false, chapter: 'misc symbols' }
-          - { label: fixAR-arm, runner: ubuntu-24.04-arm, ref: main, variant: fixAR, gdb: false, chapter: 'misc' }
-          - { label: fixC-x86, runner: ubuntu-24.04, ref: main, variant: fixC, gdb: false, chapter: 'misc symbols' }
-          - { label: fixC-arm, runner: ubuntu-24.04-arm, ref: main, variant: fixC, gdb: false, chapter: '' }
+          - { label: fixP-x86, runner: ubuntu-24.04, ref: main, variant: fixP, gdb: false, chapter: '' }
+          - { label: fixARP-x86, runner: ubuntu-24.04, ref: main, variant: fixARP, gdb: false, chapter: 'misc symbols' }
+          - { label: fixARP-arm, runner: ubuntu-24.04-arm, ref: main, variant: fixARP, gdb: false, chapter: 'misc' }
+          - { label: fixCP-x86, runner: ubuntu-24.04, ref: main, variant: fixCP, gdb: false, chapter: '' }
     env:
       CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
       CARGO_PROFILE_RELEASE_STRIP: none
@@ -90,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [fixAR, fixC]
+        variant: [fixARP, fixCP]
     steps:
       - uses: actions/checkout@v4
         with: { path: probe }

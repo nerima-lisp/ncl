@@ -1,0 +1,165 @@
+use super::*;
+
+#[derive(Clone, Copy)]
+enum Datum<'a> {
+    Symbol(&'a str),
+    Keyword(&'a str),
+    Text(&'a str),
+    Word(Word),
+    List(&'a [Datum<'a>]),
+}
+
+use Datum::{Keyword as K, List as L, Symbol as S, Text};
+
+fn build<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    datum: Datum<'_>,
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    match datum {
+        Datum::Symbol(name) => scope.intern(runtime, "NCL", name),
+        Datum::Keyword(name) => scope.intern(runtime, "KEYWORD", name),
+        Datum::Text(text) => scope.make_string(runtime, &text.chars().collect::<Vec<_>>()),
+        Datum::Word(word) => Ok(scope.root(Local::from_word(word))),
+        Datum::List(items) => {
+            let mut values = scope.root_many(&[]);
+            for item in items {
+                let handle = build(scope, runtime, *item)?;
+                push_helper_handle(scope, &mut values, handle);
+            }
+            scope.make_list(runtime, &values)
+        }
+    }
+}
+
+/// Expand `(defstruct . tail)` and return the names it `DEFUN`s.
+fn defined_functions(tail: &[Datum<'_>]) -> Result<Vec<String>, ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
+    let defstruct = scope.get(defstruct).as_word();
+    let parent_words = [Datum::Word(defstruct), S("BASE"), S("A"), S("B")];
+    let parent = build(&mut scope, &runtime, L(&parent_words))?;
+    let parent = [scope.get(parent).as_word()];
+    defstruct_macro_builtin(
+        scope.context_mut(),
+        &runtime,
+        &BuiltinArgs::new(&parent),
+        &mut MultipleValues::new(),
+    )?;
+    let mut items = vec![Datum::Word(defstruct)];
+    items.extend_from_slice(tail);
+    let form = build(&mut scope, &runtime, L(&items))?;
+    let input = [scope.get(form).as_word()];
+    let expansion = defstruct_macro_builtin(
+        scope.context_mut(),
+        &runtime,
+        &BuiltinArgs::new(&input),
+        &mut MultipleValues::new(),
+    )?;
+    let defun = scope.intern(&runtime, COMMON_LISP, "DEFUN")?;
+    let defun = scope.get(defun).as_word();
+    let mut names = Vec::new();
+    for form in form_elements(scope.context(), expansion)?
+        .into_iter()
+        .skip(1)
+    {
+        if !form.is_cons() {
+            continue;
+        }
+        let fields = form_elements(scope.context(), form)?;
+        if fields.first() == Some(&defun) {
+            let name = *fields.get(1).ok_or(ObjectError::Layout)?;
+            names.push(symbol_name_string(scope.context(), name)?);
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+fn sorted(names: &[&str]) -> Vec<String> {
+    let mut names = names.iter().map(ToString::to_string).collect::<Vec<_>>();
+    names.sort();
+    names
+}
+
+#[test]
+fn options_without_arguments_keep_their_defaults() -> Result<(), ObjectError> {
+    let expected = sorted(&["MAKE-S", "S-P", "COPY-S", "S-X"]);
+    for option in [
+        K("CONSTRUCTOR"),
+        L(&[K("CONSTRUCTOR")]),
+        K("PREDICATE"),
+        L(&[K("PREDICATE")]),
+        K("COPIER"),
+        L(&[K("COPIER")]),
+        L(&[K("PRINT-FUNCTION")]),
+    ] {
+        let header = [S("S"), option];
+        assert_eq!(defined_functions(&[L(&header), S("X")])?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn conc_name_accepts_every_designator() -> Result<(), ObjectError> {
+    let character = Datum::Word(Word::character(u32::from('Q')));
+    for (option, accessor) in [
+        (K("CONC-NAME"), "X"),
+        (L(&[K("CONC-NAME")]), "X"),
+        (L(&[K("CONC-NAME"), Datum::Word(Word::NIL)]), "X"),
+        (L(&[K("CONC-NAME"), character]), "QX"),
+        (L(&[K("CONC-NAME"), Text("W-")]), "W-X"),
+    ] {
+        let header = [S("S"), option];
+        let names = defined_functions(&[L(&header), S("X")])?;
+        assert_eq!(names, sorted(&["MAKE-S", "S-P", "COPY-S", accessor]));
+    }
+    Ok(())
+}
+
+#[test]
+fn documentation_string_is_not_a_slot() -> Result<(), ObjectError> {
+    assert_eq!(
+        defined_functions(&[S("S"), Text("documentation"), S("X")])?,
+        sorted(&["MAKE-S", "S-P", "COPY-S", "S-X"])
+    );
+    Ok(())
+}
+
+#[test]
+fn include_accepts_list_form_and_bare_slot_overrides() -> Result<(), ObjectError> {
+    let expected = sorted(&["MAKE-S", "S-P", "COPY-S", "S-A", "S-B"]);
+    let listed = [S("BASE"), L(&[S("A"), Datum::Word(Word::fixnum(1))])];
+    for include in [
+        L(&[K("INCLUDE"), L(&listed)]),
+        L(&[K("INCLUDE"), S("BASE"), S("B")]),
+    ] {
+        let header = [S("S"), include];
+        assert_eq!(defined_functions(&[L(&header)])?, expected);
+    }
+    let header = [S("S"), L(&[K("INCLUDE"), Datum::Word(Word::NIL)])];
+    assert_eq!(
+        defined_functions(&[L(&header)])?,
+        sorted(&["MAKE-S", "S-P", "COPY-S"])
+    );
+    Ok(())
+}
+
+#[test]
+fn malformed_options_are_rejected() {
+    for option in [
+        K("INCLUDE"),
+        L(&[]),
+        L(&[K("TYPE"), S("HASH-TABLE")]),
+        L(&[K("CONC-NAME"), Datum::Word(Word::fixnum(1))]),
+        L(&[K("CONSTRUCTOR"), Datum::Word(Word::fixnum(1))]),
+        L(&[K("PREDICATE"), Datum::Word(Word::fixnum(1))]),
+    ] {
+        let header = [S("S"), option];
+        assert!(defined_functions(&[L(&header)]).is_err());
+    }
+}

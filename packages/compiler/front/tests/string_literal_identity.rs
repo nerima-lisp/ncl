@@ -39,7 +39,7 @@ fn string_identities(expr: &Expr) -> Vec<u32> {
 
 #[test]
 fn a_labelled_string_lowers_to_one_shared_object() {
-    let expr = expand(r##"(common-lisp::progn #1="ab" #1#)"##);
+    let expr = expand(r#"(common-lisp::progn #1="ab" #1#)"#);
     let Expr::Progn(forms) = &expr else {
         panic!("expected progn, got {expr:?}");
     };
@@ -62,7 +62,7 @@ fn distinct_strings_with_equal_text_stay_distinct() {
 
 #[test]
 fn a_string_inside_quoted_structure_shares_its_identity() {
-    let identities = string_identities(&expand(r##"(common-lisp::progn '(#1="ab" . #1#) #1#)"##));
+    let identities = string_identities(&expand(r#"(common-lisp::progn '(#1="ab" . #1#) #1#)"#));
     assert_eq!(identities.len(), 1);
 }
 

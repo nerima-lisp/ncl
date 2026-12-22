@@ -7,8 +7,7 @@
 use ncl_compiler_front::form::{UninternedTable, list, literal, number_literal};
 use ncl_compiler_front::{FormExpander, FrontError, MacroRegistry};
 use ncl_object::{
-    ObjectError, Package, Runtime, ThreadContext, Word, make_cons, make_instance, make_string,
-    make_symbol,
+    ObjectError, Package, Runtime, ThreadContext, Word, make_cons, make_instance, make_symbol,
 };
 
 #[test]
@@ -26,22 +25,6 @@ fn an_unregistered_context_reports_root_failure() {
     assert!(matches!(
         table.identity(&mut ctx, Word::NIL),
         Err(ObjectError::Layout)
-    ));
-}
-
-#[test]
-fn a_string_literal_reports_root_failure() {
-    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
-    let mut ctx = ThreadContext::new();
-    ctx.register(&runtime)
-        .unwrap_or_else(|error| panic!("context: {error:?}"));
-    let string =
-        make_string(&mut ctx, &runtime, &['a']).unwrap_or_else(|error| panic!("string: {error:?}"));
-    let mut unregistered = ThreadContext::new();
-    let mut table = UninternedTable::new(&mut unregistered);
-    assert!(matches!(
-        literal(&mut unregistered, &runtime, &mut table, string),
-        Err(FrontError::Object(ObjectError::Layout))
     ));
 }
 

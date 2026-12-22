@@ -1,8 +1,10 @@
+use crate::argument_errors::type_error;
 use ncl_object::{
-    ObjectError, ObjectRef, Package, Runtime, ThreadContext, Word, classify_object, symbol_name,
+    LispError, ObjectError, ObjectRef, ObjectType, Package, PackageError, Runtime, ThreadContext,
+    Word, classify_object, symbol_name,
 };
 
-pub fn string_designator_text(ctx: &ThreadContext, word: Word) -> Result<String, ObjectError> {
+pub fn string_designator_text(ctx: &mut ThreadContext, word: Word) -> Result<String, ObjectError> {
     let object = classify_object(ctx, word);
     if let ObjectRef::String(_) = object {
         let length = ncl_object::string_length(ctx, word)?;
@@ -20,7 +22,7 @@ pub fn string_designator_text(ctx: &ThreadContext, word: Word) -> Result<String,
             .map(|character| character.to_string())
             .ok_or(ObjectError::TypeError)
     } else {
-        Err(ObjectError::TypeError)
+        Err(type_error(ctx, word, ObjectType::String))
     }
 }
 
@@ -38,12 +40,12 @@ pub fn string_designator_word(
         let character = char::from_u32(character).ok_or(ObjectError::TypeError)?;
         ncl_object::make_string(ctx, runtime, &[character])
     } else {
-        Err(ObjectError::TypeError)
+        Err(type_error(ctx, word, ObjectType::String))
     }
 }
 
 pub fn package_designator(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
     runtime: &Runtime,
     word: Word,
 ) -> Result<Package, ObjectError> {
@@ -51,8 +53,9 @@ pub fn package_designator(
         return Ok(Package::from_word(package));
     }
     let name = string_designator_text(ctx, word)?;
-    runtime
-        .find_package(ctx, &name)
-        .map(Package::from_word)
-        .ok_or(ObjectError::TypeError)
+    if let Some(package) = runtime.find_package(ctx, &name) {
+        return Ok(Package::from_word(package));
+    }
+    ctx.set_pending_lisp_error(LispError::PackageError(PackageError::NotFound));
+    Err(ObjectError::TypeError)
 }

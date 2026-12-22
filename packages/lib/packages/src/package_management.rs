@@ -2,9 +2,10 @@ use super::{
     list_items, package_arg, package_designator, string_designator_text, string_designator_word,
     with_rooted_words,
 };
+use crate::argument_errors::type_error;
 use ncl_object::{
-    BuiltinArgs, HeapRootedWord, MultipleValues, ObjectError, ObjectRef, Package, Parameter,
-    ParameterType, Runtime, ThreadContext, Word, classify_object,
+    BuiltinArgs, HeapRootedWord, LispError, MultipleValues, ObjectError, ObjectRef, ObjectType,
+    Package, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word, classify_object,
 };
 use ncl_packages::{PackageListOperations, RuntimePackageOperations};
 
@@ -21,6 +22,11 @@ pub(super) const NEW_NICKNAMES: Parameter = Parameter {
     ty: ParameterType::List,
 };
 pub(super) const RENAME_PACKAGE_PARAMETERS: &[Parameter] = &[super::PACKAGE, NEW_NAME];
+
+const fn program_error(ctx: &mut ThreadContext, error: ProgramError) -> ObjectError {
+    ctx.set_pending_lisp_error(LispError::ProgramError(error));
+    ObjectError::TypeError
+}
 
 pub(super) fn delete_package(
     ctx: &mut ThreadContext,
@@ -81,7 +87,7 @@ pub(super) fn shadowing_import(
         with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {
             for symbol in symbols.iter().copied() {
                 if !matches!(classify_object(ctx, symbol), ObjectRef::Symbol(_)) {
-                    return Err(ObjectError::TypeError);
+                    return Err(type_error(ctx, symbol, ObjectType::Symbol));
                 }
                 Package::from_word(package[0]).shadowing_import(ctx, runtime, symbol)?;
             }
@@ -106,7 +112,9 @@ pub(super) fn make_package(
         let mut index = 1;
         while index < args.len() {
             let key = args.get(index).ok_or(ObjectError::TypeError)?;
-            let value = args.get(index + 1).ok_or(ObjectError::TypeError)?;
+            let Some(value) = args.get(index + 1) else {
+                return Err(program_error(ctx, ProgramError::OddKeywordArguments));
+            };
             let key = string_designator_text(ctx, key)?;
             if key == "USE" {
                 let mut used_words = list_items(ctx, value)?;
@@ -121,11 +129,11 @@ pub(super) fn make_package(
                 if value != Word::NIL
                     && !matches!(classify_object(ctx, value), ObjectRef::String(_))
                 {
-                    return Err(ObjectError::TypeError);
+                    return Err(type_error(ctx, value, ObjectType::String));
                 }
                 package_data[1] = value; // check-added-lines: allow(index) package_data is the fixed two-slot array above.
             } else if key != "NICKNAMES" && key != "SIZE" {
-                return Err(ObjectError::TypeError);
+                return Err(program_error(ctx, ProgramError::UnknownKeyword));
             }
             index += 2;
         }

@@ -7,10 +7,12 @@ mod predicates;
 #[path = "symbol_registration.rs"]
 mod symbol_registration;
 
+use crate::argument_errors::type_error;
+use crate::introspection::string_designator_text;
 use ncl_object::{
     Arity, Bignum, Builtin, BuiltinArgs, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
-    BuiltinPackage, LambdaList, MultipleValues, ObjectError, ObjectRef, Package, Parameter,
-    ParameterType, Runtime, ThreadContext, Word, bignum_limbs, bignum_sign, car, cdr,
+    BuiltinPackage, LambdaList, MultipleValues, ObjectError, ObjectRef, ObjectType, Package,
+    Parameter, ParameterType, Runtime, ThreadContext, Word, bignum_limbs, bignum_sign, car, cdr,
     make_bignum_from_i128, make_bignum_from_limbs, make_string, make_symbol, set_symbol_special,
     set_symbol_value, symbol_function, symbol_name, symbol_package, symbol_plist, symbol_value,
 };
@@ -37,32 +39,15 @@ fn with_rooted_words<T>(
     }
 }
 
-fn symbol(ctx: &ThreadContext, word: Word) -> Result<Word, ObjectError> {
+fn symbol(ctx: &mut ThreadContext, word: Word) -> Result<Word, ObjectError> {
     if matches!(ncl_object::classify_object(ctx, word), ObjectRef::Symbol(_)) {
         Ok(word)
     } else {
-        Err(ObjectError::TypeError)
+        Err(type_error(ctx, word, ObjectType::Symbol))
     }
 }
 
-pub fn text(ctx: &ThreadContext, word: Word) -> Result<String, ObjectError> {
-    let word = match ncl_object::classify_object(ctx, word) {
-        ObjectRef::String(_) => word,
-        ObjectRef::Symbol(_) => symbol_name(ctx, word)?,
-        ObjectRef::Character(character) => {
-            return char::from_u32(character)
-                .map(|c| c.to_string())
-                .ok_or(ObjectError::Layout);
-        }
-        _ => return Err(ObjectError::TypeError),
-    };
-    let length = ncl_object::string_length(ctx, word)?;
-    (0..length)
-        .map(|index| ncl_object::string_ref(ctx, word, index))
-        .collect()
-}
-
-fn symbol_arg(ctx: &ThreadContext, args: &BuiltinArgs<'_>) -> Result<Word, ObjectError> {
+fn symbol_arg(ctx: &mut ThreadContext, args: &BuiltinArgs<'_>) -> Result<Word, ObjectError> {
     symbol(ctx, args.required(0)?)
 }
 
@@ -72,8 +57,9 @@ fn boundp(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    let symbol = symbol_arg(ctx, args)?;
     Ok(predicates::bool_word(
-        symbol_value(ctx, symbol_arg(ctx, args)?)? != Word::UNBOUND,
+        symbol_value(ctx, symbol)? != Word::UNBOUND, // check-added-lines: allow(unbound) unbound cell test
     ))
 }
 
@@ -89,8 +75,9 @@ fn fboundp(
             runtime.setf_function(ctx, name)?.is_some(),
         ));
     }
+    let symbol = symbol_arg(ctx, args)?;
     Ok(predicates::bool_word(
-        symbol_function(ctx, symbol_arg(ctx, args)?)? != Word::UNBOUND,
+        symbol_function(ctx, symbol)? != Word::UNBOUND, // check-added-lines: allow(unbound) unbound cell test
     ))
 }
 
@@ -186,7 +173,8 @@ fn symbol_function_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    symbol_function(ctx, symbol_arg(ctx, args)?)
+    let symbol = symbol_arg(ctx, args)?;
+    symbol_function(ctx, symbol)
 }
 
 fn symbol_name_builtin(
@@ -195,7 +183,8 @@ fn symbol_name_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    symbol_name(ctx, symbol_arg(ctx, args)?)
+    let symbol = symbol_arg(ctx, args)?;
+    symbol_name(ctx, symbol)
 }
 
 fn symbol_package_builtin(
@@ -204,7 +193,8 @@ fn symbol_package_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    symbol_package(ctx, symbol_arg(ctx, args)?)
+    let symbol = symbol_arg(ctx, args)?;
+    symbol_package(ctx, symbol)
 }
 
 fn symbol_plist_builtin(
@@ -213,7 +203,8 @@ fn symbol_plist_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    symbol_plist(ctx, symbol_arg(ctx, args)?)
+    let symbol = symbol_arg(ctx, args)?;
+    symbol_plist(ctx, symbol)
 }
 
 fn symbol_value_builtin(
@@ -282,17 +273,19 @@ fn gensym(
     let (prefix, suffix) = match args.get(0) {
         None => ("G".to_owned(), next_gensym_counter(ctx, runtime)?),
         Some(word) => match ncl_object::classify_object(ctx, word) {
-            ObjectRef::String(_) => (text(ctx, word)?, next_gensym_counter(ctx, runtime)?),
+            ObjectRef::String(_) => (
+                string_designator_text(ctx, word)?,
+                next_gensym_counter(ctx, runtime)?,
+            ),
             ObjectRef::Fixnum(value) if value >= 0 => ("G".to_owned(), value.to_string()),
             ObjectRef::Bignum(value) => {
                 let value = Bignum::from_word(value);
                 if bignum_sign(ctx, value)? {
-                    return Err(ObjectError::TypeError);
+                    return Err(type_error(ctx, word, ObjectType::String));
                 }
                 ("G".to_owned(), nonnegative_bignum_decimal(ctx, value)?)
             }
-            // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive.
-            _ => return Err(ObjectError::TypeError),
+            _ => return Err(type_error(ctx, word, ObjectType::String)), // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive.
         },
     };
     let name = make_string(
@@ -350,7 +343,7 @@ fn next_gensym_counter(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Str
         ObjectRef::Bignum(value) => {
             let value = Bignum::from_word(value);
             if bignum_sign(ctx, value)? {
-                return Err(ObjectError::TypeError);
+                return Err(type_error(ctx, counter, ObjectType::Fixnum));
             }
             let suffix = nonnegative_bignum_decimal(ctx, value)?;
             let mut limbs = bignum_limbs(ctx, value)?;
@@ -371,14 +364,17 @@ fn next_gensym_counter(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Str
                 make_bignum_from_limbs(ctx, runtime, false, &limbs)?.into(),
             )
         }
-        // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive.
-        _ => return Err(ObjectError::TypeError),
+        _ => return Err(type_error(ctx, counter, ObjectType::Fixnum)), // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive.
     };
     set_symbol_value(ctx, counter_symbol, next)?;
     Ok(suffix)
 }
 
-fn package_arg(ctx: &ThreadContext, runtime: &Runtime, word: Word) -> Result<Package, ObjectError> {
+fn package_arg(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    word: Word,
+) -> Result<Package, ObjectError> {
     super::introspection::package_designator(ctx, runtime, word)
 }
 
@@ -390,9 +386,9 @@ fn gentemp(
 ) -> Result<Word, ObjectError> {
     let prefix = if let Some(word) = args.get(0) {
         if !matches!(ncl_object::classify_object(ctx, word), ObjectRef::String(_)) {
-            return Err(ObjectError::TypeError);
+            return Err(type_error(ctx, word, ObjectType::String));
         }
-        text(ctx, word)?
+        string_designator_text(ctx, word)?
     } else {
         "T".to_owned()
     };

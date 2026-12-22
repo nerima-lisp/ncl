@@ -1,9 +1,10 @@
 use super::{
     BuiltinArgs, DATA, MultipleValues, ObjectError, ObjectRef, POSITION, Runtime, Stream,
-    StreamKind, ThreadContext, Word, car, classify_object, ensure_open, make_string, position,
-    set_position, simple_vector_length, simple_vector_ref, state_kind, stream_from_args,
-    stream_or_default, stream_state, string_length, string_ref,
+    StreamKind, ThreadContext, Unit, Word, car, classify_object, ensure_open, make_string,
+    next_unit, peek_unit, position, set_position, simple_vector_length, simple_vector_ref,
+    state_kind, stream_or_default, stream_state, string_length, string_ref, unread,
 };
+use ncl_object::with_root;
 
 pub fn string_output_at_line_start(
     ctx: &ThreadContext,
@@ -25,108 +26,135 @@ pub fn string_output_at_line_start(
     }
 }
 
-pub fn next_character(
-    ctx: &mut ThreadContext,
-    stream: Stream,
-) -> Result<Option<char>, ObjectError> {
-    let state = stream_state(ctx, stream)?;
-    ensure_open(ctx, state)?;
-    let kind = state_kind(ctx, state)?;
-    if kind == StreamKind::StringInput {
-        let pos = position(ctx, state, 1)?;
-        let string = simple_vector_ref(ctx, state, 2)?;
-        let length = string_length(ctx, string)?;
-        let end = if simple_vector_length(ctx, state)? > 3 {
-            position(ctx, state, 3)?
-        } else {
-            length
-        };
-        if pos >= end || pos >= length {
-            return Ok(None);
-        }
-        let character = string_ref(ctx, string, pos)?;
-        set_position(ctx, state, 1, pos.saturating_add(1))?;
-        return Ok(Some(character));
-    }
-    if matches!(
-        kind,
-        StreamKind::FileOutput
-            | StreamKind::StringOutput
-            | StreamKind::StandardOutput
-            | StreamKind::StandardError
-    ) {
-        return Err(ObjectError::TypeError);
-    }
-    if matches!(kind, StreamKind::StandardInput | StreamKind::StandardTwoWay) {
-        let mut input = std::io::stdin();
-        let mut byte = [0_u8; 1];
-        let count = std::io::Read::read(&mut input, &mut byte).map_err(|_| ObjectError::Layout)?;
-        if count == 0 {
-            return Ok(None);
-        }
-        let pos = position(ctx, state, POSITION)?;
-        set_position(ctx, state, POSITION, pos.saturating_add(1))?;
-        return byte
-            .first()
-            .copied()
-            .map(char::from)
-            .map(Some)
-            .ok_or(ObjectError::Layout);
-    }
-    if kind == StreamKind::FileIo {
-        let pos = position(ctx, state, POSITION)?;
-        let byte = crate::file::read_file_byte(ctx, state, pos)?;
-        if let Some(byte) = byte {
-            set_position(ctx, state, POSITION, pos.saturating_add(1))?;
-            return Ok(Some(char::from(byte)));
-        }
-        return Ok(None);
-    }
-    let data_offset = if kind == StreamKind::FileIo {
-        DATA + 1
-    } else {
-        DATA
-    };
-    let pos = position(ctx, state, POSITION)?;
-    let length = simple_vector_length(ctx, state)?.saturating_sub(data_offset);
-    if pos >= length {
-        return Ok(None);
-    }
-    let byte = simple_vector_ref(ctx, state, data_offset + pos)?
-        .as_fixnum()
-        .ok_or(ObjectError::Layout)?;
-    let character = char::from_u32(u32::try_from(byte).map_err(|_| ObjectError::Layout)?)
-        .ok_or(ObjectError::Layout)?;
-    set_position(ctx, state, POSITION, pos.saturating_add(1))?;
-    Ok(Some(character))
+/// The result of looking for the next unit of input.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Peeked {
+    Unit(Word),
+    Eof,
+    /// The stream cannot report input without consuming it.
+    Unavailable,
 }
 
-pub fn peek_character(
+fn leaf_character(ctx: &mut ThreadContext, stream: Stream) -> Result<Option<char>, ObjectError> {
+    let state = stream_state(ctx, stream)?;
+    ensure_open(ctx, state)?;
+    match state_kind(ctx, state)? {
+        StreamKind::StringInput => {
+            let pos = position(ctx, state, POSITION)?;
+            let string = simple_vector_ref(ctx, state, 2)?;
+            let length = string_length(ctx, string)?;
+            let end = if simple_vector_length(ctx, state)? > 3 {
+                position(ctx, state, 3)?
+            } else {
+                length
+            };
+            if pos >= end || pos >= length {
+                return Ok(None);
+            }
+            let character = string_ref(ctx, string, pos)?;
+            set_position(ctx, state, POSITION, pos.saturating_add(1))?;
+            Ok(Some(character))
+        }
+        StreamKind::StandardInput | StreamKind::StandardTwoWay => {
+            let mut byte = [0_u8; 1];
+            let count = std::io::Read::read(&mut std::io::stdin(), &mut byte)
+                .map_err(|_| ObjectError::Layout)?;
+            if count == 0 {
+                return Ok(None);
+            }
+            let pos = position(ctx, state, POSITION)?;
+            set_position(ctx, state, POSITION, pos.saturating_add(1))?;
+            Ok(byte.first().copied().map(char::from))
+        }
+        StreamKind::FileIo => {
+            let pos = position(ctx, state, POSITION)?;
+            let Some(byte) = crate::file::read_file_byte(ctx, state, pos)? else {
+                return Ok(None);
+            };
+            set_position(ctx, state, POSITION, pos.saturating_add(1))?;
+            Ok(Some(char::from(byte)))
+        }
+        StreamKind::Data => {
+            let pos = position(ctx, state, POSITION)?;
+            let length = simple_vector_length(ctx, state)?.saturating_sub(DATA);
+            if pos >= length {
+                return Ok(None);
+            }
+            let code = simple_vector_ref(ctx, state, DATA + pos)?
+                .as_fixnum()
+                .and_then(|code| u32::try_from(code).ok())
+                .and_then(char::from_u32)
+                .ok_or(ObjectError::Layout)?;
+            set_position(ctx, state, POSITION, pos.saturating_add(1))?;
+            Ok(Some(code))
+        }
+        StreamKind::FileOutput
+        | StreamKind::StringOutput
+        | StreamKind::StandardOutput
+        | StreamKind::StandardError
+        | StreamKind::Closed
+        | StreamKind::Broadcast
+        | StreamKind::TwoWay
+        | StreamKind::Echo
+        | StreamKind::Concatenated
+        | StreamKind::Synonym => Err(ObjectError::TypeError),
+    }
+}
+
+pub fn leaf_next(
     ctx: &mut ThreadContext,
     stream: Stream,
-) -> Result<Option<char>, ObjectError> {
+    unit: Unit,
+) -> Result<Peeked, ObjectError> {
+    if unit == Unit::Byte && state_kind(ctx, stream_state(ctx, stream)?)? == StreamKind::StringInput
+    {
+        return Err(ObjectError::TypeError);
+    }
+    Ok(
+        leaf_character(ctx, stream)?.map_or(Peeked::Eof, |character| {
+            Peeked::Unit(match unit {
+                Unit::Character => Word::character(u32::from(character)),
+                Unit::Byte => Word::fixnum(i64::from(u32::from(character))),
+            })
+        }),
+    )
+}
+
+pub fn leaf_peek(ctx: &mut ThreadContext, stream: Stream) -> Result<Peeked, ObjectError> {
     let state = stream_state(ctx, stream)?;
     if matches!(
         state_kind(ctx, state)?,
         StreamKind::StandardInput | StreamKind::StandardTwoWay
     ) {
-        return Err(ObjectError::TypeError);
+        return Ok(Peeked::Unavailable);
     }
-    let pos_index = if matches!(
-        state_kind(ctx, state)?,
-        StreamKind::StringInput
-            | StreamKind::StringOutput
-            | StreamKind::StandardInput
-            | StreamKind::StandardTwoWay
-    ) {
-        1
-    } else {
-        POSITION
-    };
-    let pos = position(ctx, state, pos_index)?;
-    let result = next_character(ctx, stream)?;
-    set_position(ctx, state, pos_index, pos)?;
+    let pos = position(ctx, state, POSITION)?;
+    let result = leaf_next(ctx, stream, Unit::Character)?;
+    set_position(ctx, state, POSITION, pos)?;
     Ok(result)
+}
+
+pub fn leaf_unread(ctx: &mut ThreadContext, stream: Stream) -> Result<(), ObjectError> {
+    let state = stream_state(ctx, stream)?;
+    match state_kind(ctx, state)? {
+        StreamKind::StringInput | StreamKind::Data | StreamKind::FileIo => {
+            let pos = position(ctx, state, POSITION)?;
+            let previous = pos.checked_sub(1).ok_or(ObjectError::TypeError)?;
+            set_position(ctx, state, POSITION, previous)
+        }
+        StreamKind::StandardInput
+        | StreamKind::StandardTwoWay
+        | StreamKind::StandardOutput
+        | StreamKind::StandardError
+        | StreamKind::StringOutput
+        | StreamKind::FileOutput
+        | StreamKind::Closed
+        | StreamKind::Broadcast
+        | StreamKind::TwoWay
+        | StreamKind::Echo
+        | StreamKind::Concatenated
+        | StreamKind::Synonym => Err(ObjectError::TypeError),
+    }
 }
 
 enum PeekMode {
@@ -156,40 +184,34 @@ const fn is_peek_whitespace(character: char) -> bool {
 
 fn peek_until(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     stream: Stream,
     peek_type: Word,
-) -> Result<Option<char>, ObjectError> {
-    let state = stream_state(ctx, stream)?;
-    let kind = state_kind(ctx, state)?;
+) -> Result<Option<Word>, ObjectError> {
     let mode = classify_peek_type(ctx, peek_type)?;
-    let position_index = if matches!(
-        kind,
-        StreamKind::StringInput
-            | StreamKind::StringOutput
-            | StreamKind::StandardInput
-            | StreamKind::StandardTwoWay
-    ) {
-        1
-    } else {
-        POSITION
-    };
-    let initial_position = position(ctx, state, position_index)?;
-    let mut before_character = initial_position;
-    loop {
-        let Some(character) = next_character(ctx, stream)? else {
-            return Ok(None);
-        };
-        let matches = match mode {
-            PeekMode::Next => true,
-            PeekMode::NonWhitespace => !is_peek_whitespace(character),
-            PeekMode::Character(target) => character == target,
-        };
-        if matches {
-            set_position(ctx, state, position_index, before_character)?;
-            return Ok(Some(character));
+    let mut word = stream.into();
+    with_root(ctx, &mut word, |ctx, word| {
+        loop {
+            let value = match peek_unit(ctx, Stream::from_word(*word))? {
+                Peeked::Unit(value) => value,
+                Peeked::Eof => return Ok(None),
+                Peeked::Unavailable => return Err(ObjectError::TypeError),
+            };
+            let character = value
+                .as_character()
+                .and_then(char::from_u32)
+                .ok_or(ObjectError::Layout)?;
+            let matches = match mode {
+                PeekMode::Next => true,
+                PeekMode::NonWhitespace => !is_peek_whitespace(character),
+                PeekMode::Character(target) => character == target,
+            };
+            if matches {
+                return Ok(Some(value));
+            }
+            next_unit(ctx, runtime, Stream::from_word(*word), Unit::Character)?;
         }
-        before_character = position(ctx, state, position_index)?;
-    }
+    })
 }
 
 pub fn read_char_adapter(
@@ -201,10 +223,8 @@ pub fn read_char_adapter(
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
     let eof_error_p = args.get(1).unwrap_or(Word::TRUE);
     let eof_value = args.get(2).unwrap_or(Word::NIL);
-    next_character(ctx, stream)?.map_or_else(
-        || eof_result(ctx, eof_error_p, eof_value),
-        |character| Ok(Word::character(u32::from(character))),
-    )
+    next_unit(ctx, runtime, stream, Unit::Character)?
+        .map_or_else(|| eof_result(ctx, eof_error_p, eof_value), Ok)
 }
 
 fn eof_result(
@@ -222,34 +242,12 @@ fn eof_result(
 
 pub fn unread_char_adapter(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let stream = stream_from_args(args, 1)?;
-    let state = stream_state(ctx, stream)?;
-    if matches!(
-        state_kind(ctx, state)?,
-        StreamKind::StandardInput | StreamKind::StandardTwoWay
-    ) {
-        return Err(ObjectError::TypeError);
-    }
-    let index = if matches!(
-        state_kind(ctx, state)?,
-        StreamKind::StringInput
-            | StreamKind::StringOutput
-            | StreamKind::StandardInput
-            | StreamKind::StandardTwoWay
-    ) {
-        1
-    } else {
-        POSITION
-    };
-    let pos = position(ctx, state, index)?;
-    if pos == 0 {
-        return Err(ObjectError::TypeError);
-    }
-    set_position(ctx, state, index, pos - 1)?;
+    let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-INPUT*")?;
+    unread(ctx, stream)?;
     args.required(0)
 }
 
@@ -263,18 +261,8 @@ pub fn peek_char_adapter(
     let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-INPUT*")?;
     let eof_error_p = args.get(2).unwrap_or(Word::TRUE);
     let eof_value = args.get(3).unwrap_or(Word::NIL);
-    let result = peek_until(ctx, stream, peek_type_value)?;
-    result.map_or_else(
-        || {
-            if eof_error_p == Word::NIL {
-                Ok(eof_value)
-            } else {
-                ctx.set_pending_lisp_error(ncl_object::LispError::EndOfFile);
-                Err(ObjectError::TypeError)
-            }
-        },
-        |character| Ok(Word::character(u32::from(character))),
-    )
+    peek_until(ctx, runtime, stream, peek_type_value)?
+        .map_or_else(|| eof_result(ctx, eof_error_p, eof_value), Ok)
 }
 
 pub fn read_line_adapter(
@@ -288,16 +276,25 @@ pub fn read_line_adapter(
     let eof_value = args.get(2).unwrap_or(Word::NIL);
     let mut characters = Vec::new();
     let mut ended = false;
-    while let Some(character) = next_character(ctx, stream)? {
-        if character == '\n' {
-            ended = true;
-            break;
+    let mut word = stream.into();
+    with_root(ctx, &mut word, |ctx, word| {
+        while let Some(value) = next_unit(ctx, runtime, Stream::from_word(*word), Unit::Character)?
+        {
+            let character = value
+                .as_character()
+                .and_then(char::from_u32)
+                .ok_or(ObjectError::Layout)?;
+            if character == '\n' {
+                ended = true;
+                break;
+            }
+            characters.push(character);
         }
-        characters.push(character);
-    }
+        Ok(())
+    })?;
     if characters.is_empty() && !ended {
         let value = eof_result(ctx, eof_error_p, eof_value)?;
-        values.set(&[value, Word::NIL]);
+        values.set(&[value, Word::TRUE]);
         return Ok(value);
     }
     let line = make_string(ctx, runtime, &characters)?;
@@ -314,38 +311,6 @@ pub fn read_byte_adapter(
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
     let eof_error_p = args.get(1).unwrap_or(Word::TRUE);
     let eof_value = args.get(2).unwrap_or(Word::NIL);
-    let state = stream_state(ctx, stream)?;
-    ensure_open(ctx, state)?;
-    let kind = state_kind(ctx, state)?;
-    if matches!(kind, StreamKind::StandardInput | StreamKind::StandardTwoWay) {
-        let mut input = std::io::stdin();
-        let mut byte = [0_u8; 1];
-        let count = std::io::Read::read(&mut input, &mut byte).map_err(|_| ObjectError::Layout)?;
-        return byte.first().copied().filter(|_| count != 0).map_or_else(
-            || eof_result(ctx, eof_error_p, eof_value),
-            |value| Ok(Word::fixnum(i64::from(value))),
-        );
-    }
-    if kind == StreamKind::FileIo {
-        let position = position(ctx, state, POSITION)?;
-        let byte = crate::file::read_file_byte(ctx, state, position)?;
-        if let Some(byte) = byte {
-            set_position(ctx, state, POSITION, position.saturating_add(1))?;
-            return Ok(Word::fixnum(i64::from(byte)));
-        }
-        return eof_result(ctx, eof_error_p, eof_value);
-    }
-    if kind != StreamKind::Data {
-        return Err(ObjectError::TypeError);
-    }
-    let position = position(ctx, state, POSITION)?;
-    let length = simple_vector_length(ctx, state)?.saturating_sub(DATA);
-    if position >= length {
-        return eof_result(ctx, eof_error_p, eof_value);
-    }
-    let byte = simple_vector_ref(ctx, state, DATA + position)?
-        .as_fixnum()
-        .ok_or(ObjectError::Layout)?;
-    set_position(ctx, state, POSITION, position.saturating_add(1))?;
-    Ok(Word::fixnum(byte))
+    next_unit(ctx, runtime, stream, Unit::Byte)?
+        .map_or_else(|| eof_result(ctx, eof_error_p, eof_value), Ok)
 }

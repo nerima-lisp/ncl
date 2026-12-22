@@ -3,10 +3,10 @@ use super::{
     ObjectError, ObjectRef, POSITION, Runtime, Stream, StreamKind, ThreadContext, Word,
     classify_object, direction_word, ensure_open, exists_policy, file_path, flush_file_stream,
     format_word, make_file_stream, missing_policy, simple_vector_ref, simple_vector_set,
-    state_kind, stream_element_type, stream_external_format, stream_from_args, stream_state,
-    symbol_text, text,
+    state_kind, stream_external_format, stream_from_args, stream_state, symbol_text, text,
 };
-use ncl_object::{make_simple_vector, simple_vector_length};
+use crate::character::{attribute_source, element_type_of, external_format_of};
+use ncl_object::{make_simple_vector, simple_vector_length, with_roots};
 use ncl_streams::{make_stream, stream_direction};
 use std::fs;
 use std::io::{IsTerminal, Read};
@@ -16,6 +16,7 @@ struct OpenFileSpec<'a> {
     path_word: Word,
     direction: Word,
     format: Word,
+    element_type: Word,
     path: &'a str,
     exists: bool,
 }
@@ -34,9 +35,25 @@ pub fn open_adapter(
     let path_word = args.required(0)?;
     let (direction_word, direction) = direction_word(ctx, args)?;
     let exists = fs::metadata(&path).is_ok();
+    let element_type = match crate::file::option(ctx, args, "ELEMENT-TYPE")? {
+        Some(word) if !is_default_keyword(ctx, word)? => word,
+        Some(_) | None => crate::character::character_type(ctx, runtime)?,
+    };
     let format = format_word(ctx, args)?;
     if direction.eq_ignore_ascii_case("INPUT") {
-        return open_input_adapter(ctx, runtime, args, direction_word, format, &path, exists);
+        return open_input_adapter(
+            ctx,
+            runtime,
+            args,
+            OpenFileSpec {
+                path_word,
+                direction: direction_word,
+                format,
+                element_type,
+                path: &path,
+                exists,
+            },
+        );
     }
     if direction.eq_ignore_ascii_case("OUTPUT") {
         return open_output_adapter(
@@ -47,6 +64,7 @@ pub fn open_adapter(
                 path_word,
                 direction: direction_word,
                 format,
+                element_type,
                 path: &path,
                 exists,
             },
@@ -61,6 +79,7 @@ pub fn open_adapter(
                 path_word,
                 direction: direction_word,
                 format,
+                element_type,
                 path: &path,
                 exists,
             },
@@ -69,15 +88,25 @@ pub fn open_adapter(
     Err(ObjectError::TypeError)
 }
 
+fn is_default_keyword(ctx: &ThreadContext, word: Word) -> Result<bool, ObjectError> {
+    Ok(matches!(classify_object(ctx, word), ObjectRef::Symbol(_))
+        && symbol_text(ctx, word)? == "DEFAULT")
+}
+
 fn open_input_adapter(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
-    direction: Word,
-    format: Word,
-    path: &str,
-    exists: bool,
+    spec: OpenFileSpec<'_>,
 ) -> Result<Word, ObjectError> {
+    let OpenFileSpec {
+        path_word: _,
+        direction,
+        format,
+        element_type,
+        path,
+        exists,
+    } = spec;
     let missing = missing_policy(ctx, args, MissingPolicy::Error)?;
     if !exists {
         match missing {
@@ -99,17 +128,22 @@ fn open_input_adapter(
         .chain(std::iter::once(Word::fixnum(0)))
         .chain(data.into_iter().map(|byte| Word::fixnum(i64::from(byte))))
         .collect::<Vec<_>>();
-    let state = make_simple_vector(ctx, runtime, &state_values)?;
-    Ok(make_stream(
-        ctx,
-        runtime,
-        direction,
-        Word::NIL,
-        format,
-        state,
-        if interactive { Word::TRUE } else { Word::NIL },
-    )?
-    .into())
+    with_roots(ctx, &[direction, element_type, format], |ctx, roots| {
+        let direction = roots.first().ok_or(ObjectError::Layout)?;
+        let element_type = roots.get(1).ok_or(ObjectError::Layout)?;
+        let format = roots.get(2).ok_or(ObjectError::Layout)?;
+        let state = make_simple_vector(ctx, runtime, &state_values)?;
+        Ok(make_stream(
+            ctx,
+            runtime,
+            **direction,
+            **element_type,
+            **format,
+            state,
+            if interactive { Word::TRUE } else { Word::NIL },
+        )?
+        .into())
+    })
 }
 
 fn open_output_adapter(
@@ -122,6 +156,7 @@ fn open_output_adapter(
         path_word,
         direction,
         format,
+        element_type,
         path,
         exists,
     } = spec;
@@ -160,6 +195,7 @@ fn open_output_adapter(
         FileStreamSpec {
             path: path_word,
             direction,
+            element_type,
             format,
             kind: StreamKind::FileOutput,
             position: usize::try_from(position).map_err(|_| ObjectError::Layout)?,
@@ -178,6 +214,7 @@ fn open_io_adapter(
         path_word,
         direction,
         format,
+        element_type,
         path,
         exists,
     } = spec;
@@ -204,6 +241,7 @@ fn open_io_adapter(
         FileStreamSpec {
             path: path_word,
             direction,
+            element_type,
             format,
             kind: StreamKind::FileIo,
             position: 0,
@@ -231,9 +269,18 @@ pub fn file_position_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let state = stream_state(ctx, Stream::from_word(args.required(0)?))?;
+    let Some(stream) = attribute_source(ctx, stream_from_args(args, 0)?)? else {
+        return Ok(Word::fixnum(0));
+    };
+    let state = stream_state(ctx, stream)?;
     ensure_open(ctx, state)?;
     let kind = state_kind(ctx, state)?;
+    if matches!(
+        kind,
+        StreamKind::TwoWay | StreamKind::Echo | StreamKind::Concatenated
+    ) {
+        return Ok(Word::NIL);
+    }
     if let Some(position) = args.get(1) {
         let position = usize::try_from(position.as_fixnum().ok_or(ObjectError::TypeError)?)
             .map_err(|_| ObjectError::TypeError)?;
@@ -259,7 +306,10 @@ pub fn file_length_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let state = stream_state(ctx, Stream::from_word(args.required(0)?))?;
+    let Some(stream) = attribute_source(ctx, stream_from_args(args, 0)?)? else {
+        return Ok(Word::fixnum(0));
+    };
+    let state = stream_state(ctx, stream)?;
     ensure_open(ctx, state)?;
     let kind = state_kind(ctx, state)?;
     let length = if kind == StreamKind::FileOutput || kind == StreamKind::FileIo {
@@ -284,10 +334,19 @@ pub fn file_string_length_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    if stream_external_format(ctx, Stream::from_word(args.required(0)?))? != Word::NIL {
+    let Some(stream) = attribute_source(ctx, stream_from_args(args, 0)?)? else {
+        return Ok(Word::fixnum(1));
+    };
+    if stream_external_format(ctx, stream)? != Word::NIL {
         return Err(ObjectError::TypeError);
     }
-    let length = text(ctx, args.required(1)?)?.len();
+    let length = if let Some(code) = args.required(1)?.as_character() {
+        char::from_u32(code)
+            .ok_or(ObjectError::TypeError)?
+            .len_utf8()
+    } else {
+        text(ctx, args.required(1)?)?.len()
+    };
     Ok(Word::fixnum(
         i64::try_from(length).map_err(|_| ObjectError::Layout)?,
     ))
@@ -316,7 +375,8 @@ pub fn stream_direction_matches(
     stream: Word,
     expected: &str,
 ) -> Result<bool, ObjectError> {
-    let direction = stream_direction(ctx, Stream::from_word(stream))?;
+    let stream = crate::character::resolve(ctx, Stream::from_word(stream))?;
+    let direction = stream_direction(ctx, stream)?;
     if direction == Word::NIL {
         return Ok(expected == "INPUT");
     }
@@ -374,7 +434,8 @@ pub fn interactive_stream_p_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let implementation = ncl_streams::stream_implementation(ctx, stream_from_args(args, 0)?)?;
+    let stream = crate::character::resolve(ctx, stream_from_args(args, 0)?)?;
+    let implementation = ncl_streams::stream_implementation(ctx, stream)?;
     Ok(if implementation == Word::TRUE {
         Word::TRUE
     } else {
@@ -384,18 +445,18 @@ pub fn interactive_stream_p_adapter(
 
 pub fn stream_element_type_adapter(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    stream_element_type(ctx, Stream::from_word(args.required(0)?))
+    element_type_of(ctx, runtime, stream_from_args(args, 0)?)
 }
 
 pub fn stream_external_format_adapter(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    stream_external_format(ctx, Stream::from_word(args.required(0)?))
+    external_format_of(ctx, runtime, stream_from_args(args, 0)?)
 }

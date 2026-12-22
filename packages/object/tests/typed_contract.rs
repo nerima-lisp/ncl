@@ -127,6 +127,7 @@ fn object_type_names_match_common_lisp_type_names() {
         (ObjectType::Complex, "complex"),
         (ObjectType::Package, "package"),
         (ObjectType::Readtable, "readtable"),
+        (ObjectType::Sequence, "sequence"),
         (ObjectType::Stream, "stream"),
         (ObjectType::Code, "code"),
     ];

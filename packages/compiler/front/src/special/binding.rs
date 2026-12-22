@@ -7,6 +7,7 @@ use crate::ast::{Expr, LetBinding, LocalFunction, LocalMacro, SymbolMacro};
 use crate::declaration::Declaration;
 use crate::error::FrontError;
 use crate::expand::{FormExpander, LambdaListKind};
+use crate::special::function::setf_base;
 use crate::special::{self, SpecialForm};
 use crate::symbols::SymbolRef;
 
@@ -291,6 +292,44 @@ fn symbol_macrolet(
     })
 }
 
+/// The names a local function definition introduces.
+struct LocalName {
+    /// The name the function is bound under.
+    function: SymbolRef,
+    /// The name of the implicit block around its body.
+    block: SymbolRef,
+}
+
+/// Read a local function name: a symbol or `(setf symbol)`.
+fn local_name(
+    expander: &mut FormExpander<'_>,
+    kind: SpecialForm,
+    name: Word,
+) -> Result<LocalName, FrontError> {
+    if matches!(
+        crate::form::classify_form(expander.ctx(), name),
+        ncl_object::ObjectRef::Symbol(_)
+    ) {
+        let function = expander.symbol(name)?;
+        return Ok(LocalName {
+            block: function.clone(),
+            function,
+        });
+    }
+    if name.is_cons()
+        && let Some(block) = setf_base(&expander.datum(name)?)
+    {
+        return Ok(LocalName {
+            function: expander.setf_name(&block),
+            block,
+        });
+    }
+    Err(FrontError::MalformedForm {
+        operator: kind.symbol(),
+        detail: "a local function name must be a symbol or (setf symbol)".to_owned(),
+    })
+}
+
 /// The name of a local function definition.
 fn definition_name(
     expander: &mut FormExpander<'_>,
@@ -304,16 +343,7 @@ fn definition_name(
             detail: "empty local function definition".to_owned(),
         });
     };
-    if !matches!(
-        crate::form::classify_form(expander.ctx(), name.get()),
-        ncl_object::ObjectRef::Symbol(_)
-    ) {
-        return Err(FrontError::MalformedForm {
-            operator: kind.symbol(),
-            detail: "a local function name must be a symbol".to_owned(),
-        });
-    }
-    expander.symbol(name.get())
+    Ok(local_name(expander, kind, name.get())?.function)
 }
 
 /// One local function definition: a name and a lambda body.
@@ -329,14 +359,18 @@ fn local_function(
             detail: "empty local function definition".to_owned(),
         });
     };
-    let name = expander.symbol(name.get())?;
+    let name = local_name(expander, kind, name.get())?;
     let Some((lambda_list_form, body_forms)) = rest.split_first() else {
         return Err(special::arity(kind, "a lambda list", 0));
     };
-    let lambda = expander.expand_rooted_lambda_body(
+    let mut lambda = expander.expand_rooted_lambda_body(
         lambda_list_form,
         body_forms,
         LambdaListKind::Ordinary,
     )?;
-    Ok((name, lambda))
+    lambda.body = vec![Expr::Block {
+        name: name.block,
+        body: lambda.body,
+    }];
+    Ok((name.function, lambda))
 }

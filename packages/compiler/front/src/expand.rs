@@ -382,6 +382,11 @@ impl<'a> FormExpander<'a> {
         form::symbol_ref(self.ctx, &mut self.uninterned, word)
     }
 
+    /// The symbol that stands for the local function `(setf base)`.
+    pub(crate) fn setf_name(&mut self, base: &SymbolRef) -> SymbolRef {
+        self.uninterned.setf_name(base)
+    }
+
     /// Collect the elements of a proper list.
     ///
     /// # Errors

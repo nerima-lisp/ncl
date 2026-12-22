@@ -3,14 +3,12 @@
 //! The reader produces `Word` values and the AST stores none, so these helpers
 //! walk a form and convert it to [`Literal`] and [`SymbolRef`] values.
 
-use std::collections::HashMap;
-
 use ncl_arrays::{array_element_type, array_row_major_ref};
 use ncl_object::{
-    Bignum, Complex, DoubleFloat, Function, HeapRootedWord, Instance, ObjectError, ObjectRef,
-    Package, Ratio, Runtime, ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car,
-    cdr, classify, classify_object, complex_imag, complex_real, double_value, instance_class,
-    ratio_denominator, ratio_numerator, simple_vector_length, simple_vector_ref, slot_ref,
+    Bignum, Complex, DoubleFloat, Function, Instance, ObjectRef, Package, Ratio, Runtime,
+    ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr, classify,
+    classify_object, complex_imag, complex_real, double_value, instance_class, ratio_denominator,
+    ratio_numerator, simple_vector_length, simple_vector_ref, slot_ref,
     specialized_array_element_type, string_length, string_ref, symbol_name, symbol_package,
 };
 
@@ -18,127 +16,9 @@ use crate::error::FrontError;
 use crate::literal::{Literal, NumberLiteral};
 use crate::symbols::SymbolRef;
 
-/// Assigns expansion-local identities to symbols and arrays.
-///
-/// An uninterned symbol has no home package, so two of them with the same name
-/// are distinct objects. Macroexpansion can collect while a form is converted,
-/// so each keyed object is also registered as a root and the lookup maps are
-/// rebuilt from the roots' current values after a collection. The maps are
-/// rebuilt the same way as [`ncl_object::hash_table`]'s epoch check.
-#[derive(Debug, Default)]
-pub struct UninternedTable {
-    epoch: u64,
-    identities: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
-    arrays: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
-    specialized_arrays: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
-    pathnames: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
-    identity_roots: Vec<RootedIdentity>,
-    array_roots: Vec<RootedIdentity>,
-    specialized_array_roots: Vec<RootedIdentity>,
-    pathname_roots: Vec<RootedIdentity>,
-    next: u32,
-}
+mod uninterned;
 
-#[derive(Debug)]
-struct RootedIdentity {
-    identity: u32,
-    word: HeapRootedWord,
-}
-
-impl UninternedTable {
-    /// Create an empty table that follows `ctx`'s collection epoch.
-    #[must_use]
-    pub fn new(ctx: &mut ThreadContext) -> Self {
-        Self {
-            epoch: ctx.thread_access().heap_epoch(),
-            ..Self::default()
-        }
-    }
-
-    /// Return the identity of `symbol`, assigning one on first sight.
-    ///
-    /// # Errors
-    /// Returns an object-layer error when the symbol cannot be rooted.
-    pub fn identity(&mut self, ctx: &mut ThreadContext, symbol: Word) -> Result<u32, ObjectError> {
-        self.refresh(ctx);
-        if let Some(identity) = self.identities.get(&symbol) {
-            return Ok(*identity);
-        }
-        let identity = Self::take_identity(&mut self.next);
-        let word = HeapRootedWord::new(ctx, symbol)?;
-        self.identity_roots.push(RootedIdentity { identity, word });
-        self.identities.insert(symbol, identity);
-        Ok(identity)
-    }
-
-    /// Assign an expansion-local identity to a general array.
-    ///
-    /// # Errors
-    /// Returns an object-layer error when the array cannot be rooted.
-    pub fn array_identity(
-        &mut self,
-        ctx: &mut ThreadContext,
-        array: Word,
-    ) -> Result<u32, ObjectError> {
-        self.refresh(ctx);
-        if let Some(identity) = self.arrays.get(&array) {
-            return Ok(*identity);
-        }
-        let identity = Self::take_identity(&mut self.next);
-        let word = HeapRootedWord::new(ctx, array)?;
-        self.array_roots.push(RootedIdentity { identity, word });
-        self.arrays.insert(array, identity);
-        Ok(identity)
-    }
-
-    /// Assign an expansion-local identity to a specialized array.
-    ///
-    /// # Errors
-    /// Returns an object-layer error when the array cannot be rooted.
-    pub fn specialized_array_identity(
-        &mut self,
-        ctx: &mut ThreadContext,
-        array: Word,
-    ) -> Result<u32, ObjectError> {
-        self.refresh(ctx);
-        if let Some(identity) = self.specialized_arrays.get(&array) {
-            return Ok(*identity);
-        }
-        let identity = Self::take_identity(&mut self.next);
-        let word = HeapRootedWord::new(ctx, array)?;
-        self.specialized_array_roots
-            .push(RootedIdentity { identity, word });
-        self.specialized_arrays.insert(array, identity);
-        Ok(identity)
-    }
-
-    /// Rebuild the lookup maps from the rooted keys after a collection.
-    fn refresh(&mut self, ctx: &mut ThreadContext) {
-        let epoch = ctx.thread_access().heap_epoch();
-        if self.epoch == epoch {
-            return;
-        }
-        self.epoch = epoch;
-        Self::rebuild(&mut self.identities, &self.identity_roots);
-        Self::rebuild(&mut self.arrays, &self.array_roots);
-        Self::rebuild(&mut self.specialized_arrays, &self.specialized_array_roots);
-        Self::rebuild(&mut self.pathnames, &self.pathname_roots);
-    }
-
-    // check-added-lines: allow(word-table) The caller passes a map rebuilt from rooted keys.
-    fn rebuild(lookup: &mut HashMap<Word, u32>, roots: &[RootedIdentity]) {
-        lookup.clear();
-        for rooted in roots {
-            lookup.insert(rooted.word.get(), rooted.identity);
-        }
-    }
-
-    const fn take_identity(next: &mut u32) -> u32 {
-        let identity = *next;
-        *next = next.wrapping_add(1);
-        identity
-    }
-}
+pub use uninterned::UninternedTable;
 
 /// Classify a word by its lowtag first, falling back to the widetag.
 ///
@@ -306,19 +186,7 @@ fn pathname_literal(
     }
     let namestring = slot_ref(ctx, instance, 0)?;
     let namestring = word_characters(ctx, namestring)?;
-    table.refresh(ctx);
-    let identity = if let Some(identity) = table.pathnames.get(&word) {
-        *identity
-    } else {
-        let identity = UninternedTable::take_identity(&mut table.next);
-        let rooted = HeapRootedWord::new(ctx, word)?;
-        table.pathname_roots.push(RootedIdentity {
-            identity,
-            word: rooted,
-        });
-        table.pathnames.insert(word, identity);
-        identity
-    };
+    let identity = table.pathname_identity(ctx, word)?;
     Ok(Literal::SharedPathname {
         identity,
         namestring,

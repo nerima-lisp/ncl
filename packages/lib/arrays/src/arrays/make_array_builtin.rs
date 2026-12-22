@@ -1,7 +1,7 @@
 use ncl_arrays::{ArrayElementType, ArrayOptions, array_row_major_set, make_array};
 use ncl_object::{
     Bignum, BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
-    bignum_limbs, bignum_sign, classify_object, with_rooted_slice,
+    bignum_limbs, bignum_sign, classify_object, make_string, with_rooted_slice,
 };
 
 use super::helpers::{dimension_values, flatten_initial_contents, list_values};
@@ -11,8 +11,10 @@ fn named_element_type(name: &str) -> Option<ArrayElementType> {
     match name.to_ascii_uppercase().as_str() {
         "NIL" | "T" => Some(ArrayElementType::T),
         "BIT" => Some(ArrayElementType::Bit),
-        "CHARACTER" => Some(ArrayElementType::Character),
-        "BASE-CHAR" => Some(ArrayElementType::BaseChar),
+        // NCL has one character repertoire, so every character type upgrades alike.
+        "CHARACTER" | "BASE-CHAR" | "STANDARD-CHAR" | "EXTENDED-CHAR" => {
+            Some(ArrayElementType::Character)
+        }
         "FIXNUM" => Some(ArrayElementType::Fixnum),
         "INTEGER" | "SIGNED-BYTE" => Some(ArrayElementType::Signed),
         "UNSIGNED-BYTE" => Some(ArrayElementType::Unsigned),
@@ -198,8 +200,10 @@ const fn array_element_type_from_specifier(
     match specifier {
         ncl_types::TypeSpecifier::Class(_) => Some(ArrayElementType::T),
         ncl_types::TypeSpecifier::Named(named) => Some(match named {
-            ncl_types::NamedType::Character => ArrayElementType::Character,
-            ncl_types::NamedType::BaseChar => ArrayElementType::BaseChar,
+            ncl_types::NamedType::Character
+            | ncl_types::NamedType::BaseChar
+            | ncl_types::NamedType::StandardChar
+            | ncl_types::NamedType::ExtendedChar => ArrayElementType::Character,
             ncl_types::NamedType::Fixnum => ArrayElementType::Fixnum,
             ncl_types::NamedType::Integer => ArrayElementType::Signed,
             ncl_types::NamedType::Float
@@ -259,6 +263,35 @@ pub(super) fn upgraded_array_element_type_builtin(
     let designator = args.required(0)?;
     let (element_type, _) = element_type_designator(ctx, runtime, designator)?;
     super::helpers::array_element_type_symbol(ctx, runtime, element_type)
+}
+
+fn character_value(value: Word) -> Result<char, ObjectError> {
+    value
+        .as_character()
+        .and_then(char::from_u32)
+        .ok_or(ObjectError::TypeError)
+}
+
+/// The characters of a simple character vector, which NCL represents as a string.
+fn string_characters(
+    ctx: &ThreadContext,
+    length: usize,
+    initial_element: Word,
+    initial_contents: Option<Word>,
+) -> Result<Vec<char>, ObjectError> {
+    if let Some(contents) = initial_contents {
+        return flatten_initial_contents(ctx, contents, &[length])?
+            .into_iter()
+            .map(character_value)
+            .collect();
+    }
+    let character = character_value(initial_element)?;
+    let mut characters = Vec::new();
+    characters
+        .try_reserve_exact(length)
+        .map_err(|_| ObjectError::Layout)?;
+    characters.resize(length, character);
+    Ok(characters)
 }
 
 pub(super) fn make_array_builtin(
@@ -332,6 +365,15 @@ pub(super) fn make_array_builtin(
                 initial_element
             }
         };
+    }
+    if let &[length] = dimensions.as_slice()
+        && element_type == ArrayElementType::Character
+        && !adjustable
+        && fill_pointer.is_none()
+        && displaced_to.is_none()
+    {
+        let characters = string_characters(ctx, length, initial_element, initial_contents)?;
+        return make_string(ctx, runtime, &characters);
     }
     let array_options = ArrayOptions {
         element_type,

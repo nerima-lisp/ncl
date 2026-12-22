@@ -737,3 +737,33 @@ fn non_simple_array_references_survive_minor_and_full_gc() {
     let value = array_row_major_ref(&ctx, rank_three_root, 0).unwrap_or(Word::NIL);
     assert_eq!(string_ref(&ctx, value, 0), Ok('x'));
 }
+
+#[test]
+fn writes_through_a_displacement_onto_a_string() {
+    let (runtime, mut context) = setup();
+    let string = make_string(&mut context, &runtime, &['a', 'b'])
+        .unwrap_or_else(|error| panic!("string: {error:?}"));
+    let view = make_array(
+        &mut context,
+        &runtime,
+        &[1],
+        ArrayOptions {
+            element_type: ArrayElementType::T,
+            initial_element: Word::NIL,
+            adjustable: false,
+            fill_pointer: None,
+            displaced_to: Some(string),
+            displaced_index_offset: 1,
+        },
+    )
+    .unwrap_or_else(|error| panic!("view: {error:?}"));
+    assert_eq!(
+        array_row_major_set(&mut context, view, 0, Word::character(u32::from('z'))),
+        Ok(())
+    );
+    assert_eq!(string_ref(&context, string, 1), Ok('z'));
+    assert_eq!(
+        array_row_major_set(&mut context, view, 0, Word::fixnum(1)),
+        Err(ObjectError::TypeError)
+    );
+}

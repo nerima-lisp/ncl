@@ -314,6 +314,19 @@ pub fn array_row_major_ref(
     read(ctx, object, slot, layout::widetag::NON_SIMPLE_ARRAY)
 }
 
+fn string_element_set(
+    ctx: &mut ThreadContext,
+    string: Word,
+    index: usize,
+    value: Word,
+) -> Result<(), ObjectError> {
+    let character = value
+        .as_character()
+        .and_then(char::from_u32)
+        .ok_or(ObjectError::TypeError)?;
+    string_set(ctx, string, index, character)
+}
+
 /// Write a row-major element to a general array.
 ///
 /// # Errors
@@ -332,13 +345,7 @@ pub fn array_row_major_set(
         Some(layout::widetag::SPECIALIZED_ARRAY) => {
             return specialized_array_set(ctx, object, index, value);
         }
-        Some(layout::widetag::STRING) => {
-            let character = value
-                .as_character()
-                .and_then(char::from_u32)
-                .ok_or(ObjectError::TypeError)?;
-            return string_set(ctx, object, index, character);
-        }
+        Some(layout::widetag::STRING) => return string_element_set(ctx, object, index, value),
         Some(layout::widetag::NON_SIMPLE_ARRAY) => {}
         _ => return Err(ObjectError::TypeError),
     }
@@ -377,6 +384,7 @@ pub fn array_row_major_set(
             Some(layout::widetag::SPECIALIZED_ARRAY) => {
                 specialized_array_set(ctx, displaced, target, value)
             }
+            Some(layout::widetag::STRING) => string_element_set(ctx, displaced, target, value),
             Some(layout::widetag::NON_SIMPLE_ARRAY) => {
                 array_row_major_set(ctx, displaced, target, value)
             }

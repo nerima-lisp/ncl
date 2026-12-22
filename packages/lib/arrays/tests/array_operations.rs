@@ -1907,8 +1907,13 @@ fn make_array_specialized_types_without_initial_element_are_constructible()
             "MAKE-ARRAY",
             &[Word::fixnum(1), element_type_key, element_type],
         )?;
+        let constructed = match classify_object(&ctx, array) {
+            ObjectRef::String(_) => matches!(type_name, "CHARACTER" | "BASE-CHAR"),
+            ObjectRef::Array(_) => !matches!(type_name, "CHARACTER" | "BASE-CHAR"),
+            _ => false,
+        };
         assert!(
-            matches!(classify_object(&ctx, array), ObjectRef::Array(_)),
+            constructed,
             "MAKE-ARRAY with omitted :INITIAL-ELEMENT should construct {type_name} array"
         );
     }
@@ -2460,5 +2465,152 @@ fn bit_operations_preserve_inputs_and_results_across_gc() -> Result<(), ObjectEr
     assert!(pop_root(&mut ctx, destination_token));
     assert!(pop_root(&mut ctx, right_token));
     assert!(pop_root(&mut ctx, left_token));
+    Ok(())
+}
+
+fn call_make_array(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    dimensions: Word,
+    options: &[(&str, Word)],
+) -> Result<Word, ObjectError> {
+    let mut args = vec![dimensions];
+    for &(name, value) in options {
+        args.push(intern_keyword(runtime, ctx, name)?);
+        args.push(value);
+    }
+    call(runtime, ctx, "MAKE-ARRAY", &args)
+}
+
+fn common_lisp_symbol(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    name: &str,
+) -> Result<Word, ObjectError> {
+    let package = runtime
+        .find_package(ctx, "COMMON-LISP")
+        .ok_or(ObjectError::PackageConflict)?;
+    Ok(ncl_object::Package::from_word(package)
+        .intern(ctx, runtime, name)?
+        .0)
+}
+
+fn string_contents(ctx: &ThreadContext, word: Word) -> Result<String, ObjectError> {
+    assert!(matches!(classify_object(ctx, word), ObjectRef::String(_)));
+    (0..ncl_object::string_length(ctx, word)?)
+        .map(|index| ncl_object::string_ref(ctx, word, index))
+        .collect()
+}
+
+#[test]
+fn simple_character_vectors_are_strings() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let character = common_lisp_symbol(&runtime, &mut ctx, "CHARACTER")?;
+    let z = Word::character('z' as u32);
+    for name in ["CHARACTER", "BASE-CHAR", "STANDARD-CHAR", "EXTENDED-CHAR"] {
+        let element_type = common_lisp_symbol(&runtime, &mut ctx, name)?;
+        let string = call_make_array(
+            &runtime,
+            &mut ctx,
+            Word::fixnum(2),
+            &[("ELEMENT-TYPE", element_type), ("INITIAL-ELEMENT", z)],
+        )?;
+        assert_eq!(string_contents(&ctx, string)?, "zz", "{name}");
+        assert_eq!(
+            call(&runtime, &mut ctx, "ARRAY-ELEMENT-TYPE", &[string])?,
+            character,
+            "{name}"
+        );
+    }
+    let contents = make_string(&mut ctx, &runtime, &['a', 'b'])?;
+    let copy = call_make_array(
+        &runtime,
+        &mut ctx,
+        Word::fixnum(2),
+        &[("ELEMENT-TYPE", character), ("INITIAL-CONTENTS", contents)],
+    )?;
+    assert_ne!(copy, contents);
+    assert_eq!(string_contents(&ctx, copy)?, "ab");
+    let empty = call_make_array(
+        &runtime,
+        &mut ctx,
+        Word::fixnum(0),
+        &[("ELEMENT-TYPE", character)],
+    )?;
+    assert_eq!(string_contents(&ctx, empty)?, "");
+    Ok(())
+}
+
+#[test]
+fn simple_character_vector_errors_are_reported() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let character = common_lisp_symbol(&runtime, &mut ctx, "CHARACTER")?;
+    let numbers = make_simple_vector(&mut ctx, &runtime, &[Word::fixnum(1)])?;
+    for (length, option, expected) in [
+        (
+            1,
+            ("INITIAL-ELEMENT", Word::fixnum(1)),
+            ObjectError::TypeError,
+        ),
+        (1, ("INITIAL-CONTENTS", numbers), ObjectError::TypeError),
+        (2, ("INITIAL-CONTENTS", numbers), ObjectError::TypeError),
+        (1 << 60, ("ADJUSTABLE", Word::NIL), ObjectError::Layout),
+    ] {
+        assert_eq!(
+            call_make_array(
+                &runtime,
+                &mut ctx,
+                Word::fixnum(length),
+                &[("ELEMENT-TYPE", character), option],
+            ),
+            Err(expected)
+        );
+    }
+    assert!(matches!(
+        call_make_array(
+            &runtime,
+            &mut ctx,
+            Word::fixnum(1 << 20),
+            &[("ELEMENT-TYPE", character)],
+        ),
+        Err(ObjectError::Storage(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn non_simple_character_arrays_stay_arrays_and_can_share_strings() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let character = common_lisp_symbol(&runtime, &mut ctx, "CHARACTER")?;
+    let string = make_string(&mut ctx, &runtime, &['a', 'b'])?;
+    let square = make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::NIL)?;
+    let square = make_cons(&mut ctx, &runtime, Word::fixnum(1), square)?;
+    for (dimensions, option) in [
+        (Word::fixnum(1), ("ADJUSTABLE", Word::TRUE)),
+        (Word::fixnum(1), ("FILL-POINTER", Word::fixnum(0))),
+        (Word::fixnum(1), ("DISPLACED-TO", string)),
+        (square, ("ADJUSTABLE", Word::NIL)),
+        (Word::NIL, ("ADJUSTABLE", Word::NIL)),
+    ] {
+        let array = call_make_array(
+            &runtime,
+            &mut ctx,
+            dimensions,
+            &[("ELEMENT-TYPE", character), option],
+        )?;
+        assert!(matches!(classify_object(&ctx, array), ObjectRef::Array(_)));
+    }
+    let shared = call_make_array(
+        &runtime,
+        &mut ctx,
+        Word::fixnum(1),
+        &[("DISPLACED-TO", string)],
+    )?;
+    array_row_major_set(&mut ctx, shared, 0, Word::character('q' as u32))?;
+    assert_eq!(string_contents(&ctx, string)?, "qb");
+    assert_eq!(
+        array_row_major_set(&mut ctx, shared, 0, Word::fixnum(1)),
+        Err(ObjectError::TypeError)
+    );
     Ok(())
 }

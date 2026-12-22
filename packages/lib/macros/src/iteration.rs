@@ -11,6 +11,8 @@ use ncl_object::{
 
 type Result<T = Word> = std::result::Result<T, ObjectError>;
 
+#[path = "iteration_hash_table_iterator.rs"]
+mod hash_table_iterator;
 #[path = "iteration_package_iterator.rs"]
 mod package_iterator;
 #[path = "iteration_symbols.rs"]
@@ -327,6 +329,14 @@ fn expand_with_package_iterator(
     package_iterator::expand_with_package_iterator(ctx, runtime, values)
 }
 
+fn expand_with_hash_table_iterator(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    values: &[Word],
+) -> Result {
+    hash_table_iterator::expand_with_hash_table_iterator(ctx, runtime, values)
+}
+
 fn args(ctx: &mut ThreadContext, form_word: Word) -> Result<Vec<Word>> {
     let mut values = elements(ctx, form_word)?;
     if values.is_empty() {
@@ -357,7 +367,8 @@ callbacks! {
     do_symbols, expand_do_symbols_adapter, expand_do_symbols;
     do_external_symbols, expand_do_external_symbols_adapter, expand_do_external_symbols;
     do_all_symbols, expand_do_all_symbols_adapter, expand_do_all_symbols;
-    with_package_iterator, expand_with_package_iterator_adapter, expand_with_package_iterator
+    with_package_iterator, expand_with_package_iterator_adapter, expand_with_package_iterator;
+    with_hash_table_iterator, expand_with_hash_table_iterator_adapter, expand_with_hash_table_iterator
 }
 
 #[cfg(test)]

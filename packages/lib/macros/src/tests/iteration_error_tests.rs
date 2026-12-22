@@ -38,3 +38,30 @@ fn iteration_macros_propagate_body_car_errors() -> Result<()> {
     ));
     Ok(())
 }
+
+#[test]
+fn hash_table_iterator_rejects_malformed_specifications() -> Result<()> {
+    let runtime = Runtime::new()?;
+    crate::register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let name = symbol(&mut ctx, &runtime, "NEXT")?;
+    let short = list(&mut ctx, &runtime, &[name])?;
+    let long = list(&mut ctx, &runtime, &[name, Word::NIL, Word::NIL])?;
+    let non_symbol = list(&mut ctx, &runtime, &[Word::fixnum(1), Word::NIL])?;
+
+    for input in [
+        vec![],
+        vec![Word::fixnum(1)],
+        vec![short],
+        vec![long],
+        vec![non_symbol],
+    ] {
+        assert_eq!(
+            expand_with_hash_table_iterator(&mut ctx, &runtime, &input),
+            Err(ObjectError::TypeError),
+            "{input:?}"
+        );
+    }
+    Ok(())
+}

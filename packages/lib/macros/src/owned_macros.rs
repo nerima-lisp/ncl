@@ -29,6 +29,7 @@ pub const MACROS: &[&str] = &[
     "DO-EXTERNAL-SYMBOLS",
     "DO-SYMBOLS",
     "WITH-PACKAGE-ITERATOR",
+    "WITH-HASH-TABLE-ITERATOR",
     "DOLIST",
     "DOTIMES",
     "ECASE",

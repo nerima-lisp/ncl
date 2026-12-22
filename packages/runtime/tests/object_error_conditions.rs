@@ -96,3 +96,37 @@ fn handler_bind_rejects_malformed_clauses_and_unknown_compound_specifiers()
     }
     Ok(())
 }
+
+#[test]
+fn handler_bind_evaluates_handler_expressions_in_clause_order()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let result = runtime.eval(
+        "(let ((log nil)) (handler-bind ((type-error (progn (push 1 log) (function identity))) (error (progn (push 2 log) (function identity)))) (reverse log)))",
+    )?;
+    assert_eq!(runtime.format_result(result), "(1 2)");
+    Ok(())
+}
+
+#[test]
+fn handler_bind_clause_body_signal_sees_outer_handler() -> Result<(), Box<dyn std::error::Error>> {
+    for (source, expected) in [
+        (
+            "(handler-case (handler-case (error \"x\") (simple-error () (error \"again\")) (error () :sibling)) (error () :outer))",
+            ":OUTER",
+        ),
+        (
+            "(handler-case (handler-case (warn \"a\") (warning () (warn \"b\") :done) (condition () :sibling)) (warning () :outer))",
+            ":OUTER",
+        ),
+        (
+            "(block done (handler-bind ((error (lambda (c) (return-from done :outer)))) (handler-bind ((error (lambda (c) (error \"again\"))) (error (lambda (c) (return-from done :sibling)))) (error \"x\"))))",
+            ":OUTER",
+        ),
+    ] {
+        let mut runtime = Runtime::new()?;
+        let result = runtime.eval(source)?;
+        assert_eq!(runtime.format_result(result), expected, "{source}");
+    }
+    Ok(())
+}

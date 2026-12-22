@@ -17,10 +17,12 @@
 
 mod builtin_slot_specs;
 mod class;
+mod condition_builtins;
 mod conversion;
 mod define_condition;
 mod error;
 mod handler;
+mod handler_builtins;
 mod hierarchy;
 pub(crate) mod records;
 mod register;
@@ -38,7 +40,8 @@ pub use class::{
 pub use conversion::condition_from_lisp_error;
 pub use error::ConditionError;
 pub use handler::{
-    HandlerChain, cerror, error, pop_handler, push_handler, signal, signal_matched, warn,
+    HandlerChain, cerror, error, pop_handler, push_handler, push_handler_group, signal,
+    signal_matched, warn,
 };
 pub use register::register;
 pub use report::condition_report;

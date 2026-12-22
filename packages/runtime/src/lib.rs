@@ -1,6 +1,5 @@
 //! Evaluation, compilation, loading, and registration orchestration.
-use std::collections::{BTreeMap, HashMap};
-use std::ptr::NonNull;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 mod builtin_trampoline;
 mod compile;
@@ -9,12 +8,16 @@ mod constant_tests;
 #[cfg(test)]
 mod constantly_tests;
 mod constants;
+mod direct;
+#[cfg(test)]
+mod direct_tests;
 mod error;
 mod eval_builtins;
 mod evaluator;
 mod evalwhen;
 mod file_environment;
 mod function_call;
+mod invoke;
 pub(crate) mod load;
 mod local_macro;
 #[cfg(test)]
@@ -34,20 +37,19 @@ pub use error::RuntimeError;
 use evaluator::EvaluatorService;
 pub use function_call::RuntimeFunctionCaller;
 pub use native_error::NativeCondition;
-use native_error::native_failure;
 use ncl_compiler_front::{FormExpander, MacroRegistry, lower_toplevel_for_eval};
-use ncl_object::{
-    Function, ObjectError, Runtime as ObjectRuntime, ThreadContext, Word, function_code,
-};
+use ncl_object::{ObjectError, Runtime as ObjectRuntime, ThreadContext, Word};
 use ncl_printer::{PrintOptions, StringSink, write};
-use ncl_sys::{CodeObjectMetadata, CodePtr, invoke_entry_with_function};
 pub use optimization::{OptimizationMode, RuntimeOptions};
-use support::{NativeInvocation, RuntimeMacroCaller};
+use support::RuntimeMacroCaller;
 /// A running NCL instance and its published native code.
 #[derive(Debug)]
 pub struct Runtime {
     options: RuntimeOptions,
     pub(crate) pass_runner: Option<optimization::StoredPassRunner>,
+    /// Calls made without compiling, so tests can tell which path ran.
+    #[cfg(test)]
+    direct_calls: usize,
     context: ThreadContext,
     evaluator: EvaluatorService,
 
@@ -115,6 +117,8 @@ impl Runtime {
                 ..options
             },
             pass_runner: None,
+            #[cfg(test)]
+            direct_calls: 0,
             context,
             evaluator,
             #[cfg(test)]
@@ -230,7 +234,14 @@ impl Runtime {
     }
     fn compile_form_with_values(&mut self, form: Word) -> Result<(Word, Vec<Word>), RuntimeError> {
         let expr = self.expand_form(form)?;
-        let lowered = lower_toplevel_for_eval(&expr)?;
+        self.compile_expr(&expr, &mut direct::SharedLiterals::default())
+    }
+    fn compile_expr(
+        &mut self,
+        expr: &ncl_compiler_front::ast::Expr,
+        literals: &mut direct::SharedLiterals,
+    ) -> Result<(Word, Vec<Word>), RuntimeError> {
+        let lowered = lower_toplevel_for_eval(expr)?;
         let mut module = ncl_opt::Module {
             functions: std::iter::once(lowered.entry)
                 .chain(lowered.nested)
@@ -267,8 +278,6 @@ impl Runtime {
             pending_functions.insert(function.id.0, PublishedFunction { entry: address });
             nested_addresses.push(address);
         }
-        let mut uninterned_symbols = HashMap::new();
-        let mut literal_objects = HashMap::new();
         let mut pending_entry_codes = Vec::with_capacity(module.functions.len());
         let mut function_roots = Vec::with_capacity(module.functions.len());
         for ((function, native), &entry) in compiled.iter().zip(&nested_addresses) {
@@ -276,8 +285,8 @@ impl Runtime {
                 function,
                 native,
                 &pending_functions,
-                &mut uninterned_symbols,
-                &mut literal_objects,
+                &mut literals.uninterned_symbols,
+                &mut literals.literal_objects,
             )?;
             function_roots.push(function_object);
             pending_entry_codes.push((entry, entry_code));
@@ -286,8 +295,8 @@ impl Runtime {
             entry,
             &entry_native,
             &pending_functions,
-            &mut uninterned_symbols,
-            &mut literal_objects,
+            &mut literals.uninterned_symbols,
+            &mut literals.literal_objects,
         )?;
         let entry_function_word = entry_function.get();
         function_roots.push(entry_function);
@@ -322,108 +331,6 @@ impl Runtime {
             self.evaluator.push_code(code);
         }
         result
-    }
-    fn invoke_compiled(
-        &mut self,
-        code: &CodePtr,
-        metadata: &CodeObjectMetadata,
-        function: Word,
-    ) -> Result<(Word, Vec<Word>), RuntimeError> {
-        let code_object = function_code(&self.context, Function::from_word(function))?;
-        let entry_codes = &self.evaluator;
-        let context = &mut self.context;
-        let thread = context.thread_access().as_non_null();
-        let mut native_context = NativeInvocation {
-            object: &self.object,
-            context,
-            code: code_object,
-            entry_codes,
-        };
-        let previous = ncl_sys::replace_native_context(
-            thread,
-            Some(NonNull::from(&mut native_context).cast()),
-        );
-        if previous.is_none() {
-            // Nested invocations must retain pending errors for their caller.
-            let _ = native_context.context.take_pending_runtime_errors();
-        }
-        let result = invoke_entry_with_function(
-            code,
-            metadata.entry_offset,
-            thread.as_ptr(),
-            function.bits(),
-            0,
-            [0; 4],
-            0,
-        );
-        let pending_errors = native_context.context.take_pending_runtime_errors();
-        let native_runtime_error = match pending_errors.native {
-            Some(error) => native_error::signal_pending_native_error(
-                native_context.context,
-                native_context.object,
-                error,
-            )
-            .err()
-            .map(Into::into),
-            None => None,
-        };
-        let _ = ncl_sys::replace_native_context(thread, previous);
-        let ((value, value_count), _) = (result, native_context);
-        if let Some(error) = native_runtime_error {
-            return Err(error);
-        }
-        if previous.is_none()
-            && pending_errors.native.is_some()
-            && let Some(error) = context.take_pending()
-        {
-            let mut pending = self.evaluator.pending_undefined_function_condition_mut();
-            let _ = context.take_non_local_exit();
-            return Err(native_error::pending_object_error(
-                context,
-                error,
-                &mut pending,
-            )?);
-        }
-        if let Some(error) = pending_errors.lisp
-            && let Some(converter) = self.object.lisp_error_converter()
-        {
-            let converted = converter(context, &self.object, error);
-            let converted_errors = context.take_pending_runtime_errors();
-            let condition = converted?;
-            context.set_pending_condition(condition);
-            if let Some(error) = converted_errors.native {
-                return Err(native_failure(error));
-            }
-            if let Some(error) = converted_errors.object {
-                return Err(error.into());
-            }
-        }
-        if let Some(error) = pending_errors.object {
-            let mapped_error = {
-                let mut pending = self.evaluator.pending_undefined_function_condition_mut();
-                native_error::pending_object_error(context, error, &mut pending)?
-            };
-            if previous.is_none() {
-                let _ = context.take_non_local_exit();
-            }
-            return Err(mapped_error);
-        }
-        if context.take_non_local_exit() {
-            // Nested evaluation can pass the exit to its compiled caller.
-            if previous.is_some() {
-                context.set_non_local_exit(true);
-                return Err(ObjectError::NonLocalExit.into());
-            }
-            return Err(ObjectError::ControlError.into());
-        }
-        let value_count = usize::try_from(value_count).map_err(|_| ObjectError::Layout)?;
-        let values = context
-            .thread_access()
-            .multiple_values()
-            .get(..value_count)
-            .ok_or(ObjectError::Layout)?
-            .to_vec();
-        Ok((Word::from_bits(value), values))
     }
     /// Format a result for the command-line frontend.
     pub fn format_result(&mut self, value: Word) -> String {

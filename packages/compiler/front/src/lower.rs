@@ -48,6 +48,7 @@ pub use error::LowerError;
 use ncl_ir::{Constant, Function};
 
 use crate::ast::Expr;
+use crate::literal::Literal;
 use crate::symbols::SymbolRef;
 
 pub(super) fn symbol_constant(symbol: &SymbolRef) -> Result<Constant, LowerError> {
@@ -73,6 +74,21 @@ pub struct Lowered {
     pub entry: Function,
     /// One function per lambda expression in the form, in lowering order.
     pub nested: Vec<Function>,
+}
+
+/// Lower one literal into a function whose last constant describes it.
+///
+/// The function has no body. It only carries the constant table that lets the
+/// runtime materialize a literal without compiling the form that contains it.
+///
+/// # Errors
+///
+/// Returns [`LowerError`] when the literal has no constant representation.
+pub fn lower_literal_constants(literal: &Literal) -> Result<Function, LowerError> {
+    let mut function = function::FunctionLowerer::entry("literal");
+    let descriptor = literal::scalar_or_structure_constant(&mut function, literal)?;
+    function.add_constant(descriptor);
+    Ok(function.into_function())
 }
 
 /// Lower one expanded form into an entry function and its nested functions.

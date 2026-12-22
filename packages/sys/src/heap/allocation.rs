@@ -1,5 +1,8 @@
 use super::pages::PageError;
-use super::{Heap, LARGE_OBJECT, PageKind, State, StorageCondition, TypeTag};
+use super::{
+    DEFAULT_COLLECTION_INTERVAL, Heap, LARGE_OBJECT, LOW_SPACE_COLLECTION_INTERVAL, PageKind,
+    State, StorageCondition, TypeTag,
+};
 use crate::{Thread, Word};
 use std::sync::atomic::Ordering;
 use std::sync::{MutexGuard, TryLockError};
@@ -153,10 +156,7 @@ impl Heap {
         let bytes = self.validate_allocation(thread, words)?;
         if !self.pending_page_error.load(Ordering::Acquire)
             && thread.native_state() == crate::NativeState::Lisp
-            && thread
-                .bytes_cons
-                .checked_add(bytes)
-                .is_some_and(|debt| debt <= self.config.bytes_considered_between_gcs)
+            && !self.collection_due(thread, bytes)
         {
             match self.allocate_fast(thread, kind, tag, words, false) {
                 Ok(TlabAttempt::Allocated(value)) => {
@@ -193,6 +193,29 @@ impl Heap {
             value,
             _gate: Some(gate),
         })
+    }
+
+    /// Whether this thread must collect before allocating `bytes`.
+    ///
+    /// The per-thread debt alone does not bound the heap, so near exhaustion the
+    /// volume allocated by all threads also triggers a collection. Intervals
+    /// above the default ask to collect less often and are left as configured.
+    fn collection_due(&self, thread: &Thread, bytes: usize) -> bool {
+        let interval = self.config.bytes_considered_between_gcs;
+        let over_debt = thread
+            .bytes_cons
+            .checked_add(bytes)
+            .is_none_or(|debt| debt > interval);
+        if over_debt || interval > DEFAULT_COLLECTION_INTERVAL {
+            return over_debt;
+        }
+        let available = self.available_bytes.load(Ordering::Acquire);
+        available < DEFAULT_COLLECTION_INTERVAL
+            && self
+                .available_bytes_after_collection
+                .load(Ordering::Acquire)
+                .saturating_sub(available)
+                > LOW_SPACE_COLLECTION_INTERVAL
     }
 
     fn validate_allocation(
@@ -237,11 +260,7 @@ impl Heap {
         let mut minor_collected = false;
         let mut full_collected = false;
 
-        if thread
-            .bytes_cons
-            .checked_add(bytes)
-            .is_none_or(|debt| debt > self.config.bytes_considered_between_gcs)
-        {
+        if self.collection_due(thread, bytes) {
             self.collect_for_allocation(thread, false)?;
             minor_collected = true;
         }

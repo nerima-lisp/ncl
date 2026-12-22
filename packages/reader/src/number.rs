@@ -26,8 +26,10 @@ pub fn digit_value(ch: char, base: u32) -> Option<u32> {
 /// The shape of a potential-number token and its split points.
 #[derive(Clone, Copy, Debug)]
 enum NumberShape {
-    /// `[sign] digit+ [.]`; `value` is the index of the first digit.
+    /// `[sign] digit+` in the read base.
     Integer,
+    /// `[sign] digit+ .`, decimal whatever the read base (CLHS 2.3.2.1.1).
+    DecimalInteger,
     /// `[sign] digit+ / [sign] digit+`.
     Ratio,
     /// A float with optional exponent; split points are byte-free char indices.
@@ -97,7 +99,7 @@ fn scan_number(token: &[char], base: u32) -> Option<NumberShape> {
 
     let mut has_exponent = false;
     if base == 10
-        && (digits_before > 0 || has_digits_after_dot)
+        && (digits_before > 0 || has_dot || has_sign)
         && let Some(marker) = token.get(index).copied()
         && matches!(
             marker,
@@ -118,8 +120,11 @@ fn scan_number(token: &[char], base: u32) -> Option<NumberShape> {
             exp_digits += 1;
             index += 1;
         }
-        // A marker without exponent digits belongs to a symbol name.
-        if exp_digits == 0 || index != n {
+        if exp_digits == 0 {
+            // A bare exponent marker after integer digits is also used in symbol names.
+            return (index == n && has_dot).then_some(NumberShape::Float);
+        }
+        if index != n {
             return None;
         }
     }
@@ -136,12 +141,21 @@ fn scan_number(token: &[char], base: u32) -> Option<NumberShape> {
     }
     if has_dot && !has_digits_after_dot {
         // A trailing dot is an integer: "123." reads as 123.
-        return (digits_before > 0).then_some(NumberShape::Integer);
+        return (digits_before > 0).then_some(NumberShape::DecimalInteger);
     }
     if digits_before == 0 {
         return None;
     }
     Some(NumberShape::Integer)
+}
+
+/// Integers and ratios use the read base; floats and dotted integers are decimal.
+fn number_shape(token: &[char], base: u32) -> Option<NumberShape> {
+    match scan_number(token, base) {
+        shape @ Some(NumberShape::Integer | NumberShape::Ratio) => shape,
+        Some(NumberShape::DecimalInteger | NumberShape::Float) | None => scan_number(token, 10)
+            .filter(|shape| matches!(shape, NumberShape::DecimalInteger | NumberShape::Float)),
+    }
 }
 
 /// Parse a potential-number token into a number object, or `None` when the
@@ -157,7 +171,7 @@ pub fn parse_number(
     base: u32,
     float_format: FloatFormat,
 ) -> Result<Option<Word>, ReadError> {
-    let Some(shape) = scan_number(token, base) else {
+    let Some(shape) = number_shape(token, base) else {
         return Ok(None);
     };
     match shape {
@@ -189,6 +203,10 @@ pub fn parse_number(
         }
         NumberShape::Integer => {
             let integer = parse_integer_chars(ctx, runtime, token, base)?;
+            Ok(Some(integer))
+        }
+        NumberShape::DecimalInteger => {
+            let integer = parse_integer_chars(ctx, runtime, token, 10)?;
             Ok(Some(integer))
         }
         NumberShape::Float => Ok(Some(parse_float(ctx, runtime, token, float_format)?)),

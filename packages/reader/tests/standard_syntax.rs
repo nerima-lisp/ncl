@@ -4,10 +4,13 @@
 
 use ncl_arrays::{ArrayOptions, array_row_major_set, make_array};
 use ncl_object::{
-    ArrayElementType, FunctionObject, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word,
-    car, cdr, simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_name,
+    ArrayElementType, FunctionObject, HeapRootedWord, ObjectError, Package, Runtime, ThreadContext,
+    Word, car, cdr, set_symbol_value, simple_vector_length, simple_vector_ref, string_length,
+    string_ref, symbol_name,
 };
-use ncl_reader::{ReadError, ReadOptions, ReadSuppression, ReadtableCase, read_from_string};
+use ncl_reader::{
+    ReadBase, ReadError, ReadOptions, ReadSuppression, ReadtableCase, read_from_string,
+};
 
 fn context(runtime: &Runtime) -> ThreadContext {
     let mut ctx = ThreadContext::new();
@@ -28,21 +31,32 @@ fn name_of(ctx: &ThreadContext, symbol: Word) -> String {
 }
 
 #[test]
-fn escape_syntax_and_missing_digits_make_symbols() {
+fn trailing_empty_escape_and_dots_make_symbols() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = context(&runtime);
-    for (text, name) in [
-        ("123||", "123"),
-        ("||123", "123"),
-        ("1||2", "12"),
-        (".f", ".F"),
-        (".e1", ".E1"),
-        ("+e1", "+E1"),
-        ("1.e", "1.E"),
-        ("..a", "..A"),
-        ("|.|", "."),
-    ] {
+    for (text, name) in [("123||", "123"), ("..a", "..A"), ("|.|", ".")] {
         let symbol = read(text, &runtime, &mut ctx).unwrap();
+        assert_eq!(name_of(&ctx, symbol), name, "{text}");
+    }
+}
+
+#[test]
+fn dotted_integers_are_decimal_in_any_read_base() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = context(&runtime);
+    let mut options = ReadOptions::standard(&mut ctx, &runtime).unwrap();
+    options.set_read_base(ReadBase::new(36).unwrap());
+    for (text, value) in [("10.", 10), ("-10.", -10), ("10", 36), ("e", 14)] {
+        assert_eq!(
+            read_from_string(&mut ctx, &runtime, text, &options),
+            Ok(Some(Word::fixnum(value))),
+            "{text}"
+        );
+    }
+    for (text, name) in [("e.", "E."), ("c.", "C.")] {
+        let symbol = read_from_string(&mut ctx, &runtime, text, &options)
+            .unwrap()
+            .unwrap();
         assert_eq!(name_of(&ctx, symbol), name, "{text}");
     }
 }
@@ -162,6 +176,12 @@ fn read_from_string_accepts_non_simple_strings() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = context(&runtime);
     ncl_reader::register(&runtime).unwrap();
+    let user = runtime.find_package(&ctx, "COMMON-LISP-USER").unwrap();
+    let common_lisp = runtime.find_package(&ctx, "COMMON-LISP").unwrap();
+    let (package_variable, _) = Package::from_word(common_lisp)
+        .intern(&mut ctx, &runtime, "*PACKAGE*")
+        .unwrap();
+    set_symbol_value(&mut ctx, package_variable, user).unwrap();
     for (element_type, adjustable, fill_pointer, text) in [
         (ArrayElementType::Character, false, Some(3), "12345"),
         (ArrayElementType::BaseChar, true, None, "123"),

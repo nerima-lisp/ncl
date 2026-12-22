@@ -457,3 +457,24 @@ fn synchronization_wrappers_wake_and_timeout() {
     let result = worker.join();
     assert_eq!(result.unwrap_or(0), 2);
 }
+
+#[test]
+fn default_config_defers_collection_across_eight_mebibytes_of_allocation() {
+    const CONSES_PER_MEBIBYTE: usize = 1024 * 1024 / 16;
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    assert_eq!(register_thread(&heap, &mut thread), Ok(()));
+
+    let allocate = |thread: &mut Thread, mebibytes: usize| {
+        (0..mebibytes * CONSES_PER_MEBIBYTE)
+            .all(|_| alloc_cons(thread, &heap, Word::NIL, Word::NIL).is_ok())
+    };
+
+    assert!(allocate(&mut thread, 8));
+    assert_eq!(heap_epoch(&thread), 0);
+
+    assert!(allocate(&mut thread, 12));
+    assert!(heap_epoch(&thread) > 0);
+
+    ncl_sys::unregister_thread(&thread);
+}

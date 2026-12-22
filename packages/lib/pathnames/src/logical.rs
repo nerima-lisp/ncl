@@ -63,6 +63,10 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     register_place_expander(ctx, runtime)
 }
 
+pub fn valid_logical_namestring(text: &str) -> bool {
+    logical_namestring::parse(text).is_some()
+}
+
 pub fn is_logical_pathname(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -150,7 +154,7 @@ fn logical_pathname_builtin(
     logical_pathname_from_namestring(ctx, runtime, pathspec)
 }
 
-fn logical_pathname_from_namestring(
+pub fn logical_pathname_from_namestring(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     namestring: Word,
@@ -217,7 +221,7 @@ fn keyword_version(
     Ok(Package::from_word(package).intern(ctx, runtime, name)?.0)
 }
 
-fn logical_host_registered(
+pub fn logical_host_registered(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     host: &str,

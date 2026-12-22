@@ -178,7 +178,10 @@ fn string_word(
     make_string(ctx, runtime, &value.chars().collect::<Vec<_>>())
 }
 
-fn current_default_word(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+pub fn current_default_word(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<Word, ObjectError> {
     let package = runtime
         .find_package(ctx, "COMMON-LISP")
         .ok_or(ObjectError::Layout)?;

@@ -21,12 +21,9 @@ on:
         required: true
         default: conformance-scoreboard-linux
         type: string
-  # TEMPORARY for verification on lane/w1-chapterci; removed in the final commit.
-  push:
-    branches: [lane/w1-chapterci]
 
 concurrency:
-  group: chapter-${{ inputs.ref || github.sha }}-${{ inputs.chapters || 'symbols' }}
+  group: chapter-${{ inputs.ref }}-${{ inputs.chapters }}
   cancel-in-progress: true
 
 permissions:
@@ -39,13 +36,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     env:
-      CHAPTERS: ${{ inputs.chapters || 'symbols' }}
-      SOURCE_RUN: ${{ inputs.source_run || '49302249579' }}
-      SOURCE_ARTIFACT: ${{ inputs.source_artifact || 'conformance-scoreboard-linux' }}
+      CHAPTERS: ${{ inputs.chapters }}
+      SOURCE_RUN: ${{ inputs.source_run }}
+      SOURCE_ARTIFACT: ${{ inputs.source_artifact }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ inputs.ref }}
       - name: Validate inputs
         run: |
           set -uo pipefail

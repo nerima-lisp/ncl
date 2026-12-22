@@ -85,10 +85,13 @@ pub fn write_string_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    let mut stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?.into();
+    let (start, end) = with_root(ctx, &mut stream, |ctx, _| {
+        let length = string_length(ctx, args.required(0)?)?;
+        bounds(ctx, runtime, args, 2, length)
+    })?;
     let string = args.required(0)?;
-    let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?;
-    let (start, end) = bounds(ctx, runtime, args, 2, string_length(ctx, string)?)?;
-    with_roots(ctx, &[string, stream.into()], |ctx, roots| {
+    with_roots(ctx, &[string, stream], |ctx, roots| {
         for index in start..end {
             let string = roots.first().ok_or(ObjectError::Layout)?;
             let stream = roots.get(1).ok_or(ObjectError::Layout)?;
@@ -105,10 +108,13 @@ pub fn write_line_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    let mut stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?.into();
+    let (start, end) = with_root(ctx, &mut stream, |ctx, _| {
+        let length = string_length(ctx, args.required(0)?)?;
+        bounds(ctx, runtime, args, 2, length)
+    })?;
     let string = args.required(0)?;
-    let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?;
-    let (start, end) = bounds(ctx, runtime, args, 2, string_length(ctx, string)?)?;
-    with_roots(ctx, &[string, stream.into()], |ctx, roots| {
+    with_roots(ctx, &[string, stream], |ctx, roots| {
         for index in start..end {
             let string = roots.first().ok_or(ObjectError::Layout)?;
             let stream = roots.get(1).ok_or(ObjectError::Layout)?;
@@ -159,9 +165,9 @@ pub fn make_string_input_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let string = args.required(0)?;
-    let length = string_length(ctx, string)?;
+    let length = string_length(ctx, args.required(0)?)?;
     let (start, end) = bounds(ctx, runtime, args, 1, length)?;
+    let string = args.required(0)?;
     with_root(ctx, &mut string.clone(), |ctx, string| {
         let mut element_type = character_type(ctx, runtime)?;
         with_root(ctx, &mut element_type, |ctx, element_type| {

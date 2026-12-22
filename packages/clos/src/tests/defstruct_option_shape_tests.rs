@@ -1,7 +1,7 @@
 use super::*;
 
 #[derive(Clone, Copy)]
-enum Datum<'a> {
+pub(super) enum Datum<'a> {
     Symbol(&'a str),
     Keyword(&'a str),
     Text(&'a str),
@@ -9,7 +9,8 @@ enum Datum<'a> {
     List(&'a [Datum<'a>]),
 }
 
-use Datum::{Keyword as K, List as L, Symbol as S, Text};
+use Datum::{Keyword as K, Text};
+pub(super) use Datum::{List as L, Symbol as S};
 
 fn build<'ctx>(
     scope: &mut Scope<'ctx>,
@@ -32,8 +33,12 @@ fn build<'ctx>(
     }
 }
 
-/// Expand `(defstruct . tail)` and return the names it `DEFUN`s.
-fn defined_functions(tail: &[Datum<'_>]) -> Result<Vec<String>, ObjectError> {
+/// Expand each `(defstruct . form)` of `before`, then `tail`, and return the
+/// names the last one `DEFUN`s.
+pub(super) fn defined_after(
+    before: &[&[Datum<'_>]],
+    tail: &[Datum<'_>],
+) -> Result<Vec<String>, ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
@@ -41,25 +46,19 @@ fn defined_functions(tail: &[Datum<'_>]) -> Result<Vec<String>, ObjectError> {
     let mut scope = Scope::new(&mut ctx);
     let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
     let defstruct = scope.get(defstruct).as_word();
-    let parent_words = [Datum::Word(defstruct), S("BASE"), S("A"), S("B")];
-    let parent = build(&mut scope, &runtime, L(&parent_words))?;
-    let parent = [scope.get(parent).as_word()];
-    defstruct_macro_builtin(
-        scope.context_mut(),
-        &runtime,
-        &BuiltinArgs::new(&parent),
-        &mut MultipleValues::new(),
-    )?;
-    let mut items = vec![Datum::Word(defstruct)];
-    items.extend_from_slice(tail);
-    let form = build(&mut scope, &runtime, L(&items))?;
-    let input = [scope.get(form).as_word()];
-    let expansion = defstruct_macro_builtin(
-        scope.context_mut(),
-        &runtime,
-        &BuiltinArgs::new(&input),
-        &mut MultipleValues::new(),
-    )?;
+    let mut expansion = Word::NIL;
+    for definition in before.iter().copied().chain([tail]) {
+        let mut items = vec![Datum::Word(defstruct)];
+        items.extend_from_slice(definition);
+        let form = build(&mut scope, &runtime, L(&items))?;
+        let input = [scope.get(form).as_word()];
+        expansion = defstruct_macro_builtin(
+            scope.context_mut(),
+            &runtime,
+            &BuiltinArgs::new(&input),
+            &mut MultipleValues::new(),
+        )?;
+    }
     let defun = scope.intern(&runtime, COMMON_LISP, "DEFUN")?;
     let defun = scope.get(defun).as_word();
     let mut names = Vec::new();
@@ -78,6 +77,11 @@ fn defined_functions(tail: &[Datum<'_>]) -> Result<Vec<String>, ObjectError> {
     }
     names.sort();
     Ok(names)
+}
+
+fn defined_functions(tail: &[Datum<'_>]) -> Result<Vec<String>, ObjectError> {
+    let parent = [S("BASE"), S("A"), S("B")];
+    defined_after(&[&parent], tail)
 }
 
 fn sorted(names: &[&str]) -> Vec<String> {
@@ -155,6 +159,7 @@ fn malformed_options_are_rejected() {
         K("INCLUDE"),
         L(&[]),
         L(&[K("TYPE"), S("HASH-TABLE")]),
+        L(&[K("TYPE"), L(&[S("ARRAY"), S("T")])]),
         L(&[K("CONC-NAME"), Datum::Word(Word::fixnum(1))]),
         L(&[K("CONSTRUCTOR"), Datum::Word(Word::fixnum(1))]),
         L(&[K("PREDICATE"), Datum::Word(Word::fixnum(1))]),

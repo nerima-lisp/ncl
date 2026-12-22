@@ -92,21 +92,21 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     ] {
         register_fixed(ctx, runtime, name, arity, callback)?;
     }
-    register_rest(
-        ctx,
-        runtime,
-        "MERGE-PATHNAMES",
-        ONE_PATH,
-        merge_pathnames_builtin,
-    )?;
-    register_rest(ctx, runtime, "MAKE-PATHNAME", &[], make_pathname_builtin)?;
-    register_rest(
-        ctx,
-        runtime,
-        "PARSE-NAMESTRING",
-        ONE_PATH,
-        parse_namestring::parse_namestring_builtin,
-    )?;
+    for (name, required, callback) in [
+        (
+            "MERGE-PATHNAMES",
+            ONE_PATH,
+            merge_pathnames_builtin as ncl_object::RustBuiltin,
+        ),
+        ("MAKE-PATHNAME", &[], make_pathname_builtin),
+        (
+            "PARSE-NAMESTRING",
+            ONE_PATH,
+            parse_namestring::parse_namestring_builtin,
+        ),
+    ] {
+        register_rest(ctx, runtime, name, required, callback)?;
+    }
     logical::register(ctx, runtime)?;
     Ok(())
 }

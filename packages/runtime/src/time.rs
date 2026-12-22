@@ -89,7 +89,7 @@ fn real_to_f64(ctx: &ThreadContext, word: Word) -> Result<Option<f64>, ObjectErr
             let magnitude = bignum_limbs(ctx, bignum)?
                 .iter()
                 .rev()
-                .fold(0.0, |total, limb| {
+                .fold(0.0_f64, |total, limb| {
                     total.mul_add(4_294_967_296.0, f64::from(*limb))
                 });
             Some(if bignum_sign(ctx, bignum)? {

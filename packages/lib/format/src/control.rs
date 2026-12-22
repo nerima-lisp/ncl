@@ -128,3 +128,7 @@ pub fn execute(
         ControlDirective::UpArrow => arguments::execute_up_arrow(directive, state),
     }
 }
+
+#[cfg(test)]
+#[path = "control/tests.rs"]
+mod tests;

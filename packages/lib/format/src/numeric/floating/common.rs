@@ -2,12 +2,13 @@ use ncl_object::{
     Bignum, DoubleFloat, ObjectRef, Ratio, Word, bignum_limbs, bignum_sign, classify_object,
     double_value, ratio_denominator, ratio_numerator,
 };
-use ncl_printer::{PrintOptions, StringSink, write};
+use ncl_printer::PrintOptions;
 
 use crate::executor::{
     ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter,
 };
 use crate::model::Directive;
+use crate::numeric::radix::radix_options;
 
 const MAX_PRECISION: usize = 10_000;
 
@@ -209,7 +210,11 @@ pub(super) fn free_float(
     value: f64,
 ) -> Result<String, FormatError> {
     let text = if matches!(classify_object(state.ctx, word), ObjectRef::DoubleFloat(_)) {
-        object_text(state, directive, word)?
+        let options = PrintOptions::new()
+            .with_escape(false)
+            .with_readably(false)
+            .with_radix(false);
+        FormatOutput::render(state, word, &options, directive)?
     } else {
         value.abs().to_string()
     };
@@ -218,21 +223,6 @@ pub(super) fn free_float(
         magnitude.push_str(".0");
     }
     Ok(magnitude)
-}
-
-fn object_text(
-    state: &mut ExecutionState<'_>,
-    directive: &Directive,
-    word: Word,
-) -> Result<String, FormatError> {
-    let options = PrintOptions::new()
-        .with_escape(false)
-        .with_readably(false)
-        .with_radix(false);
-    let mut sink = StringSink::new();
-    write(state.ctx, state.runtime, word, &mut sink, &options)
-        .map_err(|error| FormatError::at(directive, FormatErrorKind::Print(error)))?;
-    Ok(sink.into_string())
 }
 
 // F/E/$ fall through ~wD to ~A for non-numbers, so minimum-width padding follows the value.
@@ -244,11 +234,7 @@ pub(super) fn fallback(
     width: Option<usize>,
 ) -> Result<(), FormatError> {
     let width = width.unwrap_or(0);
-    let options = state
-        .print_options(false)
-        .with_radix(false)
-        .try_with_base(10)
-        .ok_or_else(|| invalid(directive))?;
+    let options = radix_options(state, directive, 10)?;
     if width == 0 {
         return output.print(state, word, &options, directive);
     }

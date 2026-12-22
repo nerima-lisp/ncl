@@ -63,10 +63,11 @@ impl super::Heap {
             full,
             decommit_group,
         );
-        self.available_bytes.store(
-            self.config.dynamic_space_size.saturating_sub(state.used),
-            std::sync::atomic::Ordering::Release,
-        );
+        let available = self.config.dynamic_space_size.saturating_sub(state.used);
+        self.available_bytes
+            .store(available, std::sync::atomic::Ordering::Release);
+        self.available_bytes_after_collection
+            .store(available, std::sync::atomic::Ordering::Release);
         #[cfg(feature = "test-support")]
         test_support::record_root_slot_status(
             self,

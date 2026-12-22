@@ -131,7 +131,10 @@ fn full_tlab_allocation_log_is_reconciled_and_reset_at_collection() {
     assert_eq!(thread.reconciled_allocation_count(), 1);
 
     let state = heap.lock_state();
-    assert!(state.objects.len() > capacity);
+    assert!(
+        state.objects.len() < capacity,
+        "dead records must be compacted after a minor collection"
+    );
     let index = Heap::find(&state, next).unwrap_or(usize::MAX);
     assert!(
         index < state.objects.len(),

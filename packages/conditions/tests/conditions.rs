@@ -39,6 +39,26 @@ const FAIL_PARAMETERS: &[Parameter] = &[Parameter {
     ty: ParameterType::Fixnum,
 }];
 
+/// A handler that transfers control instead of declining.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "The condition-handler callback ABI requires a Result return."
+)]
+fn transfer_during_handler(
+    _runtime: std::ptr::NonNull<()>,
+    ctx: &mut ThreadContext,
+    _handler: Word,
+    _arguments: &[Word],
+) -> Result<Word, ncl_object::ObjectError> {
+    ctx.set_non_local_exit(true);
+    Ok(Word::NIL)
+}
+
+fn handlers_transfer_control(ctx: &mut ThreadContext) {
+    ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
+    ctx.set_condition_handler_invoker(transfer_during_handler);
+}
+
 fn collect_during_handler(
     _runtime: std::ptr::NonNull<()>,
     ctx: &mut ThreadContext,
@@ -46,6 +66,7 @@ fn collect_during_handler(
     _arguments: &[Word],
 ) -> Result<Word, ncl_object::ObjectError> {
     ctx.collect(true)?;
+    ctx.set_non_local_exit(true);
     Ok(Word::NIL)
 }
 
@@ -121,6 +142,7 @@ fn builtin(runtime: &Runtime, ctx: &mut ThreadContext, name: &str) -> FunctionOb
 #[test]
 fn handler_chain_nests_and_unwinds() {
     let (runtime, mut ctx) = setup();
+    handlers_transfer_control(&mut ctx);
     let type_error = class(&runtime, &mut ctx, "TYPE-ERROR");
     let program_error = class(&runtime, &mut ctx, "PROGRAM-ERROR");
 
@@ -235,6 +257,7 @@ fn continue_restart_can_be_invoked() {
 #[test]
 fn signal_dispatch_is_type_specific() {
     let (runtime, mut ctx) = setup();
+    handlers_transfer_control(&mut ctx);
     let type_error = class(&runtime, &mut ctx, "TYPE-ERROR");
     let program_error = class(&runtime, &mut ctx, "PROGRAM-ERROR");
     let error_class = class(&runtime, &mut ctx, "ERROR");
@@ -284,6 +307,7 @@ fn unhandled_warning_is_muffled() {
 #[test]
 fn typed_condition_constructor_uses_identifier_hierarchy() {
     let (runtime, mut ctx) = setup();
+    handlers_transfer_control(&mut ctx);
     let record = make_typed_condition(
         &mut ctx,
         &runtime,
@@ -301,6 +325,7 @@ fn typed_condition_constructor_uses_identifier_hierarchy() {
 #[test]
 fn cerror_signals_with_a_continue_restart() {
     let (runtime, mut ctx) = setup();
+    handlers_transfer_control(&mut ctx);
     let error_class = class(&runtime, &mut ctx, "ERROR");
     let chain = push_handler(&mut ctx, &runtime, error_class, Word::NIL).unwrap();
     let condition = make_condition(&mut ctx, &runtime, error_class, &[]).unwrap();
@@ -356,8 +381,9 @@ fn condition_builtins_keep_string_report_values_and_ignore_condition_arguments()
     .unwrap();
     assert_eq!(
         runtime.call_builtin(&mut ctx, error, &[message, Word::fixnum(7)]),
-        Ok(Word::NIL)
+        Err(ncl_object::ObjectError::Unsupported)
     );
+    assert!(ctx.take_non_local_exit());
     pop_handler(&mut ctx, &runtime, chain);
     pop_root(&mut ctx, simple_error_token);
 
@@ -616,7 +642,7 @@ fn handler_invocation_survives_allocation_under_gc_stress() {
     let condition_token = push_root(&mut ctx, &mut condition);
 
     ctx.set_gc_stress(true);
-    signal(&mut ctx, condition).unwrap();
+    assert_eq!(signal(&mut ctx, condition), Err(ConditionError::Unhandled));
     ctx.set_gc_stress(false);
 
     assert_eq!(

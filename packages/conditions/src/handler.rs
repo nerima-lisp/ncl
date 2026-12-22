@@ -101,79 +101,87 @@ pub fn pop_handler(ctx: &mut ThreadContext, runtime: &Runtime, chain: HandlerCha
     }
 }
 
-/// Signal a condition, invoking the first matching handler for its class chain.
+/// Signal a condition, offering it to every applicable handler.
 ///
-/// An unhandled warning is muffled and returns `Ok`; any other unhandled
+/// Matching handlers run innermost first until one transfers control. An
+/// unhandled warning is muffled and returns `Ok`; any other unhandled
 /// condition returns [`ConditionError::Unhandled`].
 ///
 /// # Errors
 /// Returns an object-layer error when the condition or a record is malformed,
-/// or [`ConditionError::Unhandled`] when no handler matched and the condition
-/// is not a warning.
+/// or [`ConditionError::Unhandled`] when no handler transferred control and
+/// the condition is not a warning.
 pub fn signal(ctx: &mut ThreadContext, condition: Word) -> Result<(), ConditionError> {
-    if signal_matched(ctx, condition)? {
-        return Ok(());
-    }
+    // Classify before running handlers: a collection inside one may move
+    // `condition`.
     let class = condition_class_of(ctx, condition)?;
-    if class_named(ctx, class.as_word(), "WARNING")? {
+    let is_warning = class_named(ctx, class.as_word(), "WARNING")?;
+    if signal_matched(ctx, condition)? || is_warning {
         return Ok(());
     }
     Err(ConditionError::Unhandled)
 }
 
-/// Signal a condition, reporting whether a handler actually matched.
+/// Signal a condition, reporting whether a handler transferred control.
 ///
-/// Unlike [`signal`], this never muffles an unhandled warning on its own:
-/// `Ok(false)` means no handler matched, regardless of the condition's
-/// class. `WARN`'s caller uses this to tell "a handler ran" apart from "no
-/// handler matched, so the default report should print" for every
-/// condition, not just non-warnings.
+/// A handler that returns normally declines, and the search continues with the
+/// next applicable handler. Unlike [`signal`], this never muffles an unhandled
+/// warning on its own: `Ok(false)` means every applicable handler declined,
+/// regardless of the condition's class. `WARN`'s caller uses this to decide
+/// whether the default report should print.
 ///
 /// # Errors
 /// Returns an object-layer error when the condition or a record is
 /// malformed, or the failure of an invoked handler.
 pub fn signal_matched(ctx: &mut ThreadContext, condition: Word) -> Result<bool, ConditionError> {
-    let class = condition_class_of(ctx, condition)?;
-    let mut head = records::cluster_head(ctx);
-    while head != Word::NIL {
-        let record = records::ClusterRecord::from_word(ctx, head).map_err(ConditionError::from)?;
-        if let records::ClusterRecord::Handler(handler) = record {
-            let depth = handler.depth(ctx).map_err(ConditionError::from)?;
-            let handler_class = handler.class(ctx).map_err(ConditionError::from)?;
+    let class = condition_class_of(ctx, condition)?.as_word();
+    let class = HeapRootedWord::new(ctx, class)?;
+    let condition = HeapRootedWord::new(ctx, condition)?;
+    let record = HeapRootedWord::new(ctx, records::cluster_head(ctx))?;
+    while record.get() != Word::NIL {
+        let cluster = records::ClusterRecord::from_word(ctx, record.get())?;
+        if let records::ClusterRecord::Handler(handler) = cluster {
+            let depth = handler.depth(ctx)?;
+            let handler_class = handler.class(ctx)?;
             if !ctx.condition_handler_depth_disabled(depth)
-                && class_matches(ctx, class.as_word(), handler_class)?
+                && class_matches(ctx, class.get(), handler_class)?
             {
-                let cluster_head = records::cluster_head(ctx);
-                let cluster_head_depth = records::cluster_record_depth(ctx, cluster_head)
-                    .map_err(ConditionError::from)?;
-                ctx.disable_condition_handler_depth(depth, cluster_head_depth);
-                let result = ncl_object::with_roots(ctx, &[head, cluster_head], |ctx, roots| {
-                    let result = handler.function(ctx).and_then(|function| {
-                        ncl_object::with_roots(ctx, &[function, condition], |ctx, roots| {
-                            let function =
-                                **roots.first().ok_or(ncl_object::ObjectError::Layout)?;
-                            let condition =
-                                **roots.get(1).ok_or(ncl_object::ObjectError::Layout)?;
-                            ctx.invoke_condition_handler(function, &[condition])
-                                .map(|_value| ())
-                        })
-                    });
-                    records::set_cluster_head(
-                        ctx,
-                        **roots.get(1).ok_or(ncl_object::ObjectError::Layout)?,
-                    );
-                    result
-                });
-                ctx.restore_condition_handler_depth();
-                match result {
-                    Ok(()) | Err(ncl_object::ObjectError::NonLocalExit) => return Ok(true),
-                    Err(error) => return Err(ConditionError::from(error)),
+                let function = handler.function(ctx)?;
+                if transfers_control(ctx, depth, function, condition.get())? {
+                    return Ok(true);
                 }
             }
         }
-        head = records::record_previous(ctx, head)?;
+        record.set(records::record_previous(ctx, record.get())?);
     }
     Ok(false)
+}
+
+/// Run one handler and report whether it left a non-local exit pending instead
+/// of declining. The handler's group, and every newer one, stays hidden from
+/// signals raised while it runs.
+fn transfers_control(
+    ctx: &mut ThreadContext,
+    depth: i64,
+    function: Word,
+    condition: Word,
+) -> Result<bool, ConditionError> {
+    let head = HeapRootedWord::new(ctx, records::cluster_head(ctx))?;
+    let head_depth = records::cluster_record_depth(ctx, head.get())?;
+    ctx.disable_condition_handler_depth(depth, head_depth);
+    let result = ncl_object::with_roots(ctx, &[function, condition], |ctx, roots| {
+        let function = **roots.first().ok_or(ncl_object::ObjectError::Layout)?;
+        let condition = **roots.get(1).ok_or(ncl_object::ObjectError::Layout)?;
+        ctx.invoke_condition_handler(function, &[condition])
+    });
+    ctx.restore_condition_handler_depth();
+    records::set_cluster_head(ctx, head.get());
+    match result {
+        // A builtin restart invoked as a handler returns with the exit pending.
+        Ok(_) => Ok(ctx.is_unwinding()),
+        Err(ncl_object::ObjectError::NonLocalExit) => Ok(true),
+        Err(error) => Err(ConditionError::from(error)),
+    }
 }
 
 /// Signal an error condition, raising a non-local exit when unhandled.

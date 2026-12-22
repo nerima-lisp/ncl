@@ -3,9 +3,9 @@ use ncl_object::{ObjectRef, Runtime, StringObject, ThreadContext, Word, classify
 use crate::executor::{ControlFrame, ExecutionState, Flow, FormatError, execute_control};
 use crate::model::{Directive, DirectiveBody, FormatControl, TerminatorKind};
 
+use super::recursive::parse_control_argument;
 use super::{
-    FlowResult, Output, State, invalid_use, iteration_limit, list_elements, parse_control_argument,
-    with_rooted_words,
+    FlowResult, Output, State, invalid_use, iteration_limit, list_elements, with_rooted_words,
 };
 
 pub(super) fn execute(

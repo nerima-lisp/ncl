@@ -49,14 +49,14 @@ pub fn register(context: &mut ThreadContext, object: &ObjectRuntime) -> Result<(
         for name in LOAD_SPECIAL_VARIABLES {
             let (symbol, _) =
                 Package::from_word(common_lisp.get()).intern(context, object, name)?;
-            set_symbol_special(context, symbol, true)?;
-            set_symbol_value(context, symbol, Word::NIL)?;
+            set_symbol_special(context, symbol, true)
+                .and_then(|()| set_symbol_value(context, symbol, Word::NIL))?;
         }
         Ok(())
     })?;
-    host::register(context, object)?;
-    apropos::register(context, object)?;
-    compile_builtins::register(context, object)
+    host::register(context, object)
+        .and_then(|()| apropos::register(context, object))
+        .and_then(|()| compile_builtins::register(context, object))
 }
 
 pub fn enter_load(

@@ -74,15 +74,16 @@ fn get_universal_time(
 }
 
 /// `value` rounded to the nearest `f64`; both halves convert exactly.
-fn fixnum_to_f64(value: i64) -> Result<f64, ObjectError> {
-    let high = i32::try_from(value >> 32).map_err(|_| ObjectError::Layout)?;
-    let low = u32::try_from(value & i64::from(u32::MAX)).map_err(|_| ObjectError::Layout)?;
-    Ok(f64::from(high).mul_add(4_294_967_296.0, f64::from(low)))
+fn fixnum_to_f64(value: i64) -> f64 {
+    let [a, b, c, d, e, f, g, h] = value.to_le_bytes();
+    let low = u32::from_le_bytes([a, b, c, d]);
+    let high = i32::from_le_bytes([e, f, g, h]);
+    f64::from(high).mul_add(4_294_967_296.0, f64::from(low))
 }
 
 fn real_to_f64(ctx: &ThreadContext, word: Word) -> Result<Option<f64>, ObjectError> {
     Ok(match classify_object(ctx, word) {
-        ObjectRef::Fixnum(value) => Some(fixnum_to_f64(value)?),
+        ObjectRef::Fixnum(value) => Some(fixnum_to_f64(value)),
         ObjectRef::DoubleFloat(_) => Some(double_value(ctx, DoubleFloat::from_word(word))?),
         ObjectRef::Bignum(_) => {
             let bignum = Bignum::from_word(word);
@@ -116,7 +117,9 @@ fn sleep(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let seconds = args.required(0)?;
+    let &[seconds] = args.as_slice() else {
+        return Err(ObjectError::Layout);
+    };
     let Some(value) = real_to_f64(ctx, seconds)?.filter(|value| *value >= 0.0) else {
         return Err(type_error(
             ctx,
@@ -160,16 +163,8 @@ fn integer_argument(
 fn zone_seconds(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    zone: Option<Word>,
+    zone: Word,
 ) -> Result<i64, ObjectError> {
-    let Some(zone) = zone else {
-        crate::native_error::signal_native_load_error(
-            ctx,
-            runtime,
-            "the default time zone is not available; pass a time zone",
-        )?;
-        return Err(ObjectError::TypeError);
-    };
     let (numerator, denominator) = match classify_object(ctx, zone) {
         ObjectRef::Fixnum(hours) => (Some(hours), Some(1)),
         ObjectRef::Ratio(_) => {
@@ -202,14 +197,29 @@ fn zone_seconds(
         })
 }
 
+fn missing_time_zone(ctx: &mut ThreadContext, runtime: &Runtime) -> ObjectError {
+    crate::native_error::signal_native_load_error(
+        ctx,
+        runtime,
+        "the default time zone is not available; pass a time zone",
+    )
+    .err()
+    .unwrap_or(ObjectError::TypeError)
+}
+
 fn decode_universal_time(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let universal_time = integer_argument(ctx, runtime, args.required(0)?, 0, MAX_FIXNUM)?;
-    let zone = args.get(1);
+    let &[universal_time, ref options @ ..] = args.as_slice() else {
+        return Err(ObjectError::Layout);
+    };
+    let universal_time = integer_argument(ctx, runtime, universal_time, 0, MAX_FIXNUM)?;
+    let Some(&zone) = options.first() else {
+        return Err(missing_time_zone(ctx, runtime));
+    };
     let seconds_west = zone_seconds(ctx, runtime, zone)?;
     let decoded = calendar::decode(universal_time, seconds_west);
     let second = Word::fixnum(decoded.second);
@@ -223,7 +233,7 @@ fn decode_universal_time(
         Word::fixnum(decoded.day_of_week),
         // Daylight saving time never applies to an explicit zone.
         Word::NIL,
-        zone.ok_or(ObjectError::Layout)?,
+        zone,
     ]);
     Ok(second)
 }
@@ -234,21 +244,30 @@ fn encode_universal_time(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let second = integer_argument(ctx, runtime, args.required(0)?, 0, 59)?;
-    let minute = integer_argument(ctx, runtime, args.required(1)?, 0, 59)?;
-    let hour = integer_argument(ctx, runtime, args.required(2)?, 0, 23)?;
-    let month = integer_argument(ctx, runtime, args.required(4)?, 1, 12)?;
-    let year = integer_argument(ctx, runtime, args.required(5)?, 0, MAX_FIXNUM)?;
+    let &[
+        second,
+        minute,
+        hour,
+        date,
+        month,
+        year_word,
+        ref options @ ..,
+    ] = args.as_slice()
+    else {
+        return Err(ObjectError::Layout);
+    };
+    let second = integer_argument(ctx, runtime, second, 0, 59)?;
+    let minute = integer_argument(ctx, runtime, minute, 0, 59)?;
+    let hour = integer_argument(ctx, runtime, hour, 0, 23)?;
+    let month = integer_argument(ctx, runtime, month, 1, 12)?;
+    let year = integer_argument(ctx, runtime, year_word, 0, MAX_FIXNUM)?;
     let current_year = calendar::decode(current_universal_time(), 0).year;
     let year = calendar::full_year(year, current_year);
-    let date = integer_argument(
-        ctx,
-        runtime,
-        args.required(3)?,
-        1,
-        calendar::days_in_month(year, month),
-    )?;
-    let seconds_west = zone_seconds(ctx, runtime, args.get(6))?;
+    let date = integer_argument(ctx, runtime, date, 1, calendar::days_in_month(year, month))?;
+    let Some(&zone) = options.first() else {
+        return Err(missing_time_zone(ctx, runtime));
+    };
+    let seconds_west = zone_seconds(ctx, runtime, zone)?;
     let Some(universal_time) =
         calendar::encode(second, minute, hour, date, month, year, seconds_west)
             .filter(|time| (0..=MAX_FIXNUM).contains(time))
@@ -256,7 +275,7 @@ fn encode_universal_time(
         return Err(type_error(
             ctx,
             runtime,
-            args.required(5)?,
+            year_word,
             &[
                 TypeAtom::Symbol("INTEGER"),
                 TypeAtom::Integer(1900),
@@ -269,24 +288,26 @@ fn encode_universal_time(
     Ok(universal_time)
 }
 
-const fn parameter(name: &'static str) -> Parameter {
-    Parameter {
-        name: BuiltinName::new(name),
-        ty: ParameterType::Any,
-    }
+macro_rules! parameter {
+    ($name:literal) => {
+        Parameter {
+            name: BuiltinName::new($name),
+            ty: ParameterType::Any,
+        }
+    };
 }
 
-const SECONDS: &[Parameter] = &[parameter("SECONDS")];
-const UNIVERSAL_TIME: &[Parameter] = &[parameter("UNIVERSAL-TIME")];
+const SECONDS: &[Parameter] = &[parameter!("SECONDS")];
+const UNIVERSAL_TIME: &[Parameter] = &[parameter!("UNIVERSAL-TIME")];
 const CALENDAR_TIME: &[Parameter] = &[
-    parameter("SECOND"),
-    parameter("MINUTE"),
-    parameter("HOUR"),
-    parameter("DATE"),
-    parameter("MONTH"),
-    parameter("YEAR"),
+    parameter!("SECOND"),
+    parameter!("MINUTE"),
+    parameter!("HOUR"),
+    parameter!("DATE"),
+    parameter!("MONTH"),
+    parameter!("YEAR"),
 ];
-const TIME_ZONE: &[Parameter] = &[parameter("TIME-ZONE")];
+const TIME_ZONE: &[Parameter] = &[parameter!("TIME-ZONE")];
 
 pub fn register_builtins(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
     let identifier =
@@ -295,63 +316,63 @@ pub fn register_builtins(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(
         lambda_list: LambdaList::fixed(NO_PARAMETERS),
         convention: BuiltinConvention::Direct(Arity::exact(0)),
     };
-    for (name, function) in [
-        (
-            "GET-INTERNAL-REAL-TIME",
-            get_internal_time as ncl_object::RustBuiltin,
-        ),
+    let clocks: [(&str, ncl_object::RustBuiltin); 3] = [
+        ("GET-INTERNAL-REAL-TIME", get_internal_time),
         ("GET-INTERNAL-RUN-TIME", get_internal_time),
         ("GET-UNIVERSAL-TIME", get_universal_time),
-    ] {
-        runtime.register_builtin(
-            ctx,
-            identifier(name),
-            BuiltinImplementation::direct(nullary, function),
-        )?;
-    }
-    runtime.register_builtin(
-        ctx,
-        identifier("SLEEP"),
-        BuiltinImplementation::direct(
-            Builtin {
-                lambda_list: LambdaList::fixed(SECONDS),
-                convention: BuiltinConvention::Direct(Arity::exact(1)),
-            },
-            sleep,
-        ),
-    )?;
-    for (name, required, function) in [
+    ];
+    let clocks =
+        clocks.map(|(name, function)| (name, BuiltinImplementation::direct(nullary, function)));
+    let sleep = BuiltinImplementation::direct(
+        Builtin {
+            lambda_list: LambdaList::fixed(SECONDS),
+            convention: BuiltinConvention::Direct(Arity::exact(1)),
+        },
+        sleep,
+    );
+    let calendar_builtins: [(&str, &'static [Parameter], ncl_object::RustBuiltin); 2] = [
         (
             "DECODE-UNIVERSAL-TIME",
             UNIVERSAL_TIME,
-            decode_universal_time as ncl_object::RustBuiltin,
+            decode_universal_time,
         ),
         (
             "ENCODE-UNIVERSAL-TIME",
             CALENDAR_TIME,
             encode_universal_time,
         ),
-    ] {
-        runtime.register_builtin(
-            ctx,
-            identifier(name),
-            BuiltinImplementation::adapted(
-                Builtin {
-                    lambda_list: LambdaList::with_optional(required, TIME_ZONE),
-                    convention: BuiltinConvention::Adapted,
-                },
-                function,
-                |args| Ok(args.as_slice().to_vec()),
-            ),
-        )?;
-    }
+    ];
+    let calendar_builtins = calendar_builtins.map(|(name, required, function)| {
+        let implementation = BuiltinImplementation::adapted(
+            Builtin {
+                lambda_list: LambdaList::with_optional(required, TIME_ZONE),
+                convention: BuiltinConvention::Adapted,
+            },
+            function,
+            |args| Ok(args.as_slice().to_vec()),
+        );
+        (name, implementation)
+    });
+    clocks
+        .into_iter()
+        .chain([("SLEEP", sleep)])
+        .chain(calendar_builtins)
+        .try_for_each(|(name, implementation)| {
+            runtime
+                .register_builtin(ctx, identifier(name), implementation)
+                .map(drop)
+        })
+        .and_then(|()| define_time_units(ctx, runtime))
+}
 
+fn define_time_units(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
     let package = runtime
         .find_package(ctx, "COMMON-LISP")
         .ok_or(ObjectError::PackageConflict)?;
-    let (symbol, _) =
-        Package::from_word(package).intern(ctx, runtime, "INTERNAL-TIME-UNITS-PER-SECOND")?;
-    set_symbol_value(ctx, symbol, Word::fixnum(INTERNAL_TIME_UNITS_PER_SECOND))?;
-    set_symbol_constant(ctx, symbol, true)?;
-    Ok(())
+    Package::from_word(package)
+        .intern(ctx, runtime, "INTERNAL-TIME-UNITS-PER-SECOND")
+        .and_then(|(symbol, _)| {
+            set_symbol_value(ctx, symbol, Word::fixnum(INTERNAL_TIME_UNITS_PER_SECOND))
+                .and_then(|()| set_symbol_constant(ctx, symbol, true))
+        })
 }

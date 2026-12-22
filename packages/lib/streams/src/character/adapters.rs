@@ -1,12 +1,19 @@
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Package, Runtime, STRING_INPUT,
-    STRING_OUTPUT, Stream, StreamKind, ThreadContext, Word, car, cdr, classify_object,
-    make_simple_vector, make_stream, make_string, peek_character, simple_vector_ref,
-    simple_vector_set, state_kind, stream_from_args, stream_or_default, string_length,
-    string_output_at_line_start, string_ref, with_root, write_to_stream,
+    STRING_OUTPUT, Stream, StreamKind, ThreadContext, Word, car, cdr, classify_object, each_sink,
+    kind_of, make_simple_vector, make_stream, make_string, simple_vector_ref, simple_vector_set,
+    state_kind, stream_from_args, stream_or_default, string_length, string_output_at_line_start,
+    string_ref, with_root, write_character_to_leaf, write_to_stream,
 };
 use ncl_object::{symbol_package, with_roots};
 use ncl_streams::stream_state;
+
+pub fn character_type(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+    let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
+    Ok(Package::from_word(package)
+        .intern(ctx, runtime, "CHARACTER")?
+        .0)
+}
 
 fn keyword_name(ctx: &ThreadContext, runtime: &Runtime, word: Word) -> Result<String, ObjectError> {
     let ObjectRef::Symbol(symbol) = classify_object(ctx, word) else {
@@ -24,7 +31,7 @@ fn keyword_name(ctx: &ThreadContext, runtime: &Runtime, word: Word) -> Result<St
         .collect()
 }
 
-fn bounds(
+pub fn bounds(
     ctx: &ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
@@ -52,6 +59,11 @@ fn bounds(
     while index < args.len() {
         let name = keyword_name(ctx, runtime, args.get(index).ok_or(ObjectError::Layout)?)?;
         let value = args.get(index + 1).ok_or(ObjectError::TypeError)?;
+        if name == "END" && value == Word::NIL {
+            end = length;
+            index += 2;
+            continue;
+        }
         let number = usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
             .map_err(|_| ObjectError::TypeError)?;
         match name.as_str() {
@@ -127,17 +139,18 @@ pub fn fresh_line_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-OUTPUT*")?;
-    let at_line_start = if state_kind(ctx, stream_state(ctx, stream)?)? == StreamKind::StringOutput
-    {
-        string_output_at_line_start(ctx, stream)?
-    } else {
-        peek_character(ctx, stream)? == Some('\n')
-    };
-    if at_line_start {
-        return Ok(Word::NIL);
-    }
-    write_to_stream(ctx, runtime, stream, '\n')?;
-    Ok(Word::TRUE)
+    let mut wrote = false;
+    each_sink(ctx, runtime, stream, &mut |ctx, runtime, leaf| {
+        // The column of other sinks is not tracked, so they always receive a newline.
+        if kind_of(ctx, leaf)? == StreamKind::StringOutput
+            && string_output_at_line_start(ctx, leaf)?
+        {
+            return Ok(());
+        }
+        wrote = true;
+        write_character_to_leaf(ctx, runtime, leaf, '\n')
+    })?;
+    Ok(if wrote { Word::TRUE } else { Word::NIL })
 }
 
 pub fn make_string_input_adapter(
@@ -150,26 +163,29 @@ pub fn make_string_input_adapter(
     let length = string_length(ctx, string)?;
     let (start, end) = bounds(ctx, runtime, args, 1, length)?;
     with_root(ctx, &mut string.clone(), |ctx, string| {
-        let state = make_simple_vector(
-            ctx,
-            runtime,
-            &[
-                Word::fixnum(STRING_INPUT),
-                Word::fixnum(i64::try_from(start).map_err(|_| ObjectError::Layout)?),
-                *string,
-                Word::fixnum(i64::try_from(end).map_err(|_| ObjectError::Layout)?),
-            ],
-        )?;
-        Ok(make_stream(
-            ctx,
-            runtime,
-            Word::NIL,
-            Word::NIL,
-            Word::NIL,
-            state,
-            Word::NIL,
-        )?
-        .into())
+        let mut element_type = character_type(ctx, runtime)?;
+        with_root(ctx, &mut element_type, |ctx, element_type| {
+            let state = make_simple_vector(
+                ctx,
+                runtime,
+                &[
+                    Word::fixnum(STRING_INPUT),
+                    Word::fixnum(i64::try_from(start).map_err(|_| ObjectError::Layout)?),
+                    *string,
+                    Word::fixnum(i64::try_from(end).map_err(|_| ObjectError::Layout)?),
+                ],
+            )?;
+            Ok(make_stream(
+                ctx,
+                runtime,
+                Word::NIL,
+                *element_type,
+                Word::NIL,
+                state,
+                Word::NIL,
+            )?
+            .into())
+        })
     })
 }
 
@@ -182,21 +198,24 @@ pub fn make_string_output_adapter(
     let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
     let (mut direction, _) = Package::from_word(package).intern(ctx, runtime, "OUTPUT")?;
     with_root(ctx, &mut direction, |ctx, direction| {
-        let state = make_simple_vector(
-            ctx,
-            runtime,
-            &[Word::fixnum(STRING_OUTPUT), Word::fixnum(0), Word::NIL],
-        )?;
-        Ok(make_stream(
-            ctx,
-            runtime,
-            *direction,
-            Word::NIL,
-            Word::NIL,
-            state,
-            Word::NIL,
-        )?
-        .into())
+        let mut element_type = character_type(ctx, runtime)?;
+        with_root(ctx, &mut element_type, |ctx, element_type| {
+            let state = make_simple_vector(
+                ctx,
+                runtime,
+                &[Word::fixnum(STRING_OUTPUT), Word::fixnum(0), Word::NIL],
+            )?;
+            Ok(make_stream(
+                ctx,
+                runtime,
+                *direction,
+                *element_type,
+                Word::NIL,
+                state,
+                Word::NIL,
+            )?
+            .into())
+        })
     })
 }
 

@@ -32,9 +32,55 @@ pub const fn characterp(value: Word) -> Word {
     }
 }
 
-fn character(value: Word) -> Result<char, ObjectError> {
-    let value = typed_character(value).map_err(|_| ObjectError::TypeError)?;
-    char::from_u32(value.value()).ok_or(ObjectError::TypeError)
+const fn type_error(ctx: &mut ThreadContext, datum: Word, expected: ObjectType) -> ObjectError {
+    ctx.set_pending_lisp_error(LispError::TypeError { datum, expected });
+    ObjectError::TypeError
+}
+
+const fn program_error(ctx: &mut ThreadContext, error: ProgramError) -> ObjectError {
+    ctx.set_pending_lisp_error(LispError::ProgramError(error));
+    ObjectError::TypeError
+}
+
+fn character(ctx: &mut ThreadContext, value: Word) -> Result<char, ObjectError> {
+    value
+        .as_character()
+        .and_then(char::from_u32)
+        .ok_or_else(|| type_error(ctx, value, ObjectType::Character))
+}
+
+fn single(mut chars: impl Iterator<Item = char>) -> Option<char> {
+    let first = chars.next()?;
+    chars.next().is_none().then_some(first)
+}
+
+/// Simple case mapping: a character has a counterpart only when the pair round-trips.
+fn char_upcase(value: char) -> char {
+    single(value.to_uppercase())
+        .filter(|upper| upper.to_lowercase().eq([value]))
+        .unwrap_or(value)
+}
+
+fn char_downcase(value: char) -> char {
+    single(value.to_lowercase())
+        .filter(|lower| lower.to_uppercase().eq([value]))
+        .unwrap_or(value)
+}
+
+fn is_upper(value: char) -> bool {
+    char_downcase(value) != value
+}
+
+fn is_lower(value: char) -> bool {
+    char_upcase(value) != value
+}
+
+fn is_alphanumeric(value: char) -> bool {
+    value.is_alphabetic() || value.is_ascii_digit()
+}
+
+const fn boolean(value: bool) -> Word {
+    if value { Word::TRUE } else { Word::NIL }
 }
 
 fn typed_character(value: Word) -> Result<Character, LispError> {
@@ -70,23 +116,18 @@ fn characterp_builtin(
 }
 
 fn code_char_builtin(
-    _ctx: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let code = args
-        .required(0)?
+    let datum = args.required(0)?;
+    let code = datum
         .as_fixnum()
-        .ok_or(ObjectError::TypeError)?;
-    let code = u32::try_from(code).map_err(|_| ObjectError::TypeError)?;
-    char::from_u32(code)
-        .map(|character| Word::character(character as u32))
-        .ok_or(ObjectError::TypeError)
-}
-
-fn character_arg(value: Word) -> Result<char, ObjectError> {
-    character(value)
+        .and_then(|code| u32::try_from(code).ok())
+        .filter(|code| *code <= u32::from(char::MAX))
+        .ok_or_else(|| type_error(ctx, datum, ObjectType::Fixnum))?;
+    Ok(char::from_u32(code).map_or(Word::NIL, |value| Word::character(u32::from(value))))
 }
 
 fn builtin_words(args: &BuiltinArgs<'_>) -> Vec<Word> {
@@ -95,118 +136,93 @@ fn builtin_words(args: &BuiltinArgs<'_>) -> Vec<Word> {
         .collect()
 }
 
-fn char_predicate<F>(args: &[Word], predicate: F) -> Result<Word, ObjectError>
-where
-    F: Fn(char, char) -> bool,
-{
-    if args.len() < 2 {
-        return Err(ObjectError::TypeError);
-    }
-    let first = character_arg(args[0])?;
-    let mut previous = first;
-    for &arg in &args[1..] {
-        let current = character_arg(arg)?;
-        if !predicate(previous, current) {
-            return Ok(Word::NIL);
-        }
-        previous = current;
-    }
-    Ok(Word::TRUE)
+#[derive(Clone, Copy)]
+enum CharOrder {
+    /// Every adjacent pair must satisfy the predicate.
+    Chain,
+    /// Every pair must satisfy the predicate.
+    Pairwise,
 }
 
-fn char_compare_builtin<F>(args: &[Word], predicate: F) -> Result<Word, ObjectError>
-where
-    F: Fn(char, char) -> bool,
-{
-    char_predicate(args, predicate)
-}
-
-fn char_casefold(value: char) -> char {
-    value.to_lowercase().next().unwrap_or(value)
-}
-
-fn char_case_compare<F>(args: &[Word], predicate: F) -> Result<Word, ObjectError>
-where
-    F: Fn(char, char) -> bool,
-{
-    char_compare_builtin(args, |a, b| predicate(char_casefold(a), char_casefold(b)))
-}
-
-fn simple_char_builtin<F>(args: &[Word], map: F) -> Result<Word, ObjectError>
-where
-    F: Fn(char) -> char,
-{
-    Ok(Word::character(map(character_arg(args[0])?) as u32))
+fn char_compare(
+    ctx: &mut ThreadContext,
+    args: &BuiltinArgs<'_>,
+    order: CharOrder,
+    fold: bool,
+    predicate: fn(char, char) -> bool,
+) -> Result<Word, ObjectError> {
+    let chars = builtin_words(args)
+        .into_iter()
+        .map(|word| {
+            character(ctx, word).map(|value| if fold { char_downcase(value) } else { value })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(boolean(match order {
+        CharOrder::Chain => chars
+            .iter()
+            .zip(chars.iter().skip(1))
+            .all(|(&left, &right)| predicate(left, right)),
+        CharOrder::Pairwise => chars.iter().enumerate().all(|(index, &left)| {
+            chars
+                .iter()
+                .skip(index + 1)
+                .all(|&right| predicate(left, right))
+        }),
+    }))
 }
 
 fn alpha_char_p_builtin(
-    _ctx: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    Ok(if character_arg(args.required(0)?)?.is_alphabetic() {
-        Word::TRUE
-    } else {
-        Word::NIL
-    })
+    let value = character(ctx, args.required(0)?)?;
+    Ok(boolean(value.is_alphabetic()))
 }
 fn alphanumericp_builtin(
-    _ctx: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    Ok(if character_arg(args.required(0)?)?.is_alphanumeric() {
-        Word::TRUE
-    } else {
-        Word::NIL
-    })
+    let value = character(ctx, args.required(0)?)?;
+    Ok(boolean(is_alphanumeric(value)))
 }
 fn upper_case_p_builtin(
-    _ctx: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    Ok(if character_arg(args.required(0)?)?.is_uppercase() {
-        Word::TRUE
-    } else {
-        Word::NIL
-    })
+    let value = character(ctx, args.required(0)?)?;
+    Ok(boolean(is_upper(value)))
 }
 fn lower_case_p_builtin(
-    _ctx: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    Ok(if character_arg(args.required(0)?)?.is_lowercase() {
-        Word::TRUE
-    } else {
-        Word::NIL
-    })
+    let value = character(ctx, args.required(0)?)?;
+    Ok(boolean(is_lower(value)))
 }
 fn both_case_p_builtin(
-    _ctx: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let c = character_arg(args.required(0)?)?;
-    Ok(if c.is_uppercase() || c.is_lowercase() {
-        Word::TRUE
-    } else {
-        Word::NIL
-    })
+    let value = character(ctx, args.required(0)?)?;
+    Ok(boolean(is_upper(value) || is_lower(value)))
 }
 fn digit_char_p_builtin(
-    _ctx: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let c = character_arg(args.required(0)?)?;
+    let c = character(ctx, args.required(0)?)?;
     let radix = args
         .get(1)
         .map_or(Ok(10), |value| value.as_fixnum().ok_or(ObjectError::TypeError))?;
@@ -230,24 +246,22 @@ fn digit_char_p_builtin(
     })
 }
 fn char_upcase_builtin(
-    _ctx: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    simple_char_builtin(&builtin_words(args), |c| {
-        c.to_uppercase().next().unwrap_or(c)
-    })
+    let value = character(ctx, args.required(0)?)?;
+    Ok(Word::character(u32::from(char_upcase(value))))
 }
 fn char_downcase_builtin(
-    _ctx: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    simple_char_builtin(&builtin_words(args), |c| {
-        c.to_lowercase().next().unwrap_or(c)
-    })
+    let value = character(ctx, args.required(0)?)?;
+    Ok(Word::character(u32::from(char_downcase(value))))
 }
 fn char_int_builtin(
     ctx: &mut ThreadContext,
@@ -263,7 +277,7 @@ fn general_category_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let category =
-        general_category(character_arg(args.required(0)?)? as u32).ok_or(ObjectError::TypeError)?;
+    let value = character(ctx, args.required(0)?)?;
+    let category = general_category(u32::from(value)).ok_or(ObjectError::TypeError)?;
     ncl_object::make_string(ctx, runtime, &category.chars().collect::<Vec<_>>())
 }

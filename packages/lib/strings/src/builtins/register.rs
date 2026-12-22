@@ -44,7 +44,7 @@ const START: Parameter = Parameter {
 };
 const END: Parameter = Parameter {
     name: BuiltinName::new("END"),
-    ty: ParameterType::Fixnum,
+    ty: ParameterType::Any,
 };
 const STRING_COMPARE_KEYS: &[Parameter] = &[START1, END1, START2, END2];
 const STRING_CASE_KEYS: &[Parameter] = &[START, END];
@@ -61,13 +61,17 @@ const STRING_ARGS: &[Parameter] = &[STRING];
 const TRIM_ARGS: &[Parameter] = &[
     Parameter {
         name: BuiltinName::new("CHAR-BAG"),
-        ty: ParameterType::StringDesignator,
+        ty: ParameterType::Any,
     },
     STRING,
 ];
 const SIZE: Parameter = Parameter {
     name: BuiltinName::new("SIZE"),
     ty: ParameterType::Fixnum,
+};
+const ELEMENT_TYPE: Parameter = Parameter {
+    name: BuiltinName::new("ELEMENT-TYPE"),
+    ty: ParameterType::Any,
 };
 const INITIAL_ELEMENT: Parameter = Parameter {
     name: BuiltinName::new("INITIAL-ELEMENT"),
@@ -388,7 +392,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     );
     register!(
         "MAKE-STRING",
-        LambdaList::with_keys(&[SIZE], &[INITIAL_ELEMENT], false),
+        LambdaList::with_keys(&[SIZE], &[INITIAL_ELEMENT, ELEMENT_TYPE], false),
         make_string_builtin
     );
     register!(

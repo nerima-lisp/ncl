@@ -1,5 +1,5 @@
 fn string_compare_builtin(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
@@ -21,9 +21,7 @@ fn string_compare_builtin(
         StringComparison::NotGreater => ordering != std::cmp::Ordering::Greater,
         StringComparison::NotLess => ordering != std::cmp::Ordering::Less,
     };
-    if !result
-        || (ordering == std::cmp::Ordering::Equal && !matches!(comparison, StringComparison::Equal))
-    {
+    if !result {
         return Ok(Word::NIL);
     }
     if matches!(comparison, StringComparison::Equal) {
@@ -46,77 +44,25 @@ enum StringComparison {
 }
 
 fn string_compare_values(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
     args: &BuiltinArgs<'_>,
     fold: bool,
 ) -> Result<(Vec<char>, Vec<char>, usize), ObjectError> {
-    let left_value = args.required(0)?;
-    let right_value = args.required(1)?;
-    let left_chars = string_chars(ctx, left_value)?;
-    let right_chars = string_chars(ctx, right_value)?;
-    let mut left_start = 0;
-    let mut left_end = left_chars.len();
-    let mut right_start = 0;
-    let mut right_end = right_chars.len();
-    let mut index = 2;
-    while index < args.len() {
-        let name = keyword_name(ctx, args.required(index)?)?;
-        let value = args.required(index + 1)?;
-        let number = if value == Word::NIL {
-            match name.as_str() {
-                "END" | "END1" => left_chars.len(),
-                "END2" => right_chars.len(),
-                // check-added-lines: allow(wildcard) unknown end designators are rejected.
-                _ => return Err(ObjectError::TypeError),
-            }
-        } else {
-            usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
-                .map_err(|_| ObjectError::TypeError)?
-        };
-        if matches!(name.as_str(), "START" | "START1") {
-            left_start = number;
-        } else if matches!(name.as_str(), "END" | "END1") {
-            left_end = number;
-        } else if name == "START2" {
-            right_start = number;
-        } else if name == "END2" {
-            right_end = number;
-        } else {
-            return Err(ObjectError::TypeError);
+    let mut left = string_chars(ctx, args.required(0)?)?;
+    let mut right = string_chars(ctx, args.required(1)?)?;
+    let [start1, end1, start2, end2] =
+        keyword_values(ctx, args, 2, ["START1", "END1", "START2", "END2"])?;
+    let (left_start, left_end) = bounds(ctx, start1, end1, left.len())?;
+    let (right_start, right_end) = bounds(ctx, start2, end2, right.len())?;
+    left.truncate(left_end);
+    left.drain(..left_start);
+    right.truncate(right_end);
+    right.drain(..right_start);
+    if fold {
+        for value in left.iter_mut().chain(&mut right) {
+            *value = char_downcase(*value);
         }
-        index += 2;
     }
-    if left_start > left_end
-        || left_end > left_chars.len()
-        || right_start > right_end
-        || right_end > right_chars.len()
-    {
-        return Err(ObjectError::TypeError);
-    }
-    let left_range = left_chars
-        .get(left_start..left_end)
-        .ok_or(ObjectError::TypeError)?;
-    let right_range = right_chars
-        .get(right_start..right_end)
-        .ok_or(ObjectError::TypeError)?;
-    let left = if fold {
-        left_range
-            .iter()
-            .copied()
-            .flat_map(char::to_lowercase)
-            .collect()
-    } else {
-        left_range.to_vec()
-    };
-    let right = if fold {
-        right_range
-            .iter()
-            .copied()
-            .flat_map(char::to_lowercase)
-            .collect()
-    } else {
-        right_range.to_vec()
-    };
     Ok((left, right, left_start))
 }
 
@@ -242,26 +188,13 @@ fn string_case_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
-    upper: bool,
+    mapping: CaseMapping,
 ) -> Result<Word, ObjectError> {
-    let value = args.required(0)?;
-    let chars = string_chars(ctx, value)?;
-    let (start, end) = string_range(ctx, args, 1, chars.len(), &["START"], &["END"])?;
-    make_result_string(
-        ctx,
-        runtime,
-        chars.iter().enumerate().flat_map(|(index, &character)| {
-            if (start..end).contains(&index) {
-                if upper {
-                    character.to_uppercase().collect::<Vec<_>>()
-                } else {
-                    character.to_lowercase().collect::<Vec<_>>()
-                }
-            } else {
-                vec![character]
-            }
-        }),
-    )
+    let mut chars = string_chars(ctx, args.required(0)?)?;
+    let [start, end] = keyword_values(ctx, args, 1, ["START", "END"])?;
+    let (start, end) = bounds(ctx, start, end, chars.len())?;
+    map_case(chars.iter_mut().take(end).skip(start), mapping);
+    make_result_string(ctx, runtime, chars)
 }
 
 fn string_upcase_builtin(
@@ -270,7 +203,7 @@ fn string_upcase_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    string_case_builtin(ctx, runtime, args, true)
+    string_case_builtin(ctx, runtime, args, CaseMapping::Upcase)
 }
 fn string_downcase_builtin(
     ctx: &mut ThreadContext,
@@ -278,7 +211,7 @@ fn string_downcase_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    string_case_builtin(ctx, runtime, args, false)
+    string_case_builtin(ctx, runtime, args, CaseMapping::Downcase)
 }
 fn string_capitalize_builtin(
     ctx: &mut ThreadContext,
@@ -286,26 +219,7 @@ fn string_capitalize_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut start = true;
-    let chars = string_chars(ctx, args.required(0)?)?;
-    let (range_start, range_end) = string_range(ctx, args, 1, chars.len(), &["START"], &["END"])?;
-    make_result_string(
-        ctx,
-        runtime,
-        chars.iter().enumerate().flat_map(|(index, &character)| {
-            if (range_start..range_end).contains(&index) {
-                let mapped = if start {
-                    character.to_uppercase().collect::<Vec<_>>()
-                } else {
-                    character.to_lowercase().collect::<Vec<_>>()
-                };
-                start = !character.is_alphanumeric();
-                mapped
-            } else {
-                vec![character]
-            }
-        }),
-    )
+    string_case_builtin(ctx, runtime, args, CaseMapping::Capitalize)
 }
 
 fn make_string_builtin(
@@ -314,22 +228,40 @@ fn make_string_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let size = usize::try_from(
-        args.required(0)?
-            .as_fixnum()
-            .ok_or(ObjectError::TypeError)?,
-    )
-    .map_err(|_| ObjectError::TypeError)?;
-    let initial = if args.len() == 1 {
-        ' '
-    } else if args.len() == 3
-        && keyword_name(ctx, args.required(1)?).is_ok_and(|name| name == "INITIAL-ELEMENT")
-    {
-        character(args.required(2)?).map_err(|_| ObjectError::TypeError)?
-    } else {
-        return Err(ObjectError::TypeError);
-    };
+    let size = index_value(ctx, args.required(0)?)?;
+    let [initial, _element_type] =
+        keyword_values(ctx, args, 1, ["INITIAL-ELEMENT", "ELEMENT-TYPE"])?;
+    let initial = initial.map_or(Ok(' '), |value| character(ctx, value))?;
     make_result_string(ctx, runtime, std::iter::repeat_n(initial, size))
+}
+
+/// Read a `char-bag`, which is any sequence of characters.
+fn char_bag(ctx: &mut ThreadContext, bag: Word) -> Result<Vec<char>, ObjectError> {
+    let words = match ncl_object::classify_object(ctx, bag) {
+        ncl_object::ObjectRef::String(_) => return read_string(ctx, bag),
+        ncl_object::ObjectRef::SimpleVector(_) => (0..simple_vector_length(ctx, bag)?)
+            .map(|index| simple_vector_ref(ctx, bag, index))
+            .collect::<Result<Vec<_>, _>>()?,
+        ncl_object::ObjectRef::Cons(_) => {
+            let mut words = Vec::new();
+            let mut tail = bag;
+            while matches!(
+                ncl_object::classify_object(ctx, tail),
+                ncl_object::ObjectRef::Cons(_)
+            ) {
+                words.push(ncl_object::car(ctx, tail)?);
+                tail = ncl_object::cdr(ctx, tail)?;
+            }
+            if tail != Word::NIL {
+                return Err(type_error(ctx, tail, ObjectType::Cons));
+            }
+            words
+        }
+        _ if bag == Word::NIL => Vec::new(),
+        // check-added-lines: allow(wildcard) every other object is not a sequence.
+        _ => return Err(type_error(ctx, bag, ObjectType::Cons)),
+    };
+    words.into_iter().map(|word| character(ctx, word)).collect()
 }
 
 fn trim_builtin(
@@ -338,7 +270,7 @@ fn trim_builtin(
     args: &BuiltinArgs<'_>,
     side: u8,
 ) -> Result<Word, ObjectError> {
-    let bag = string_chars(ctx, args.required(0)?)?;
+    let bag = char_bag(ctx, args.required(0)?)?;
     let input = string_chars(ctx, args.required(1)?)?;
     let mut start = 0;
     let mut end = input.len();

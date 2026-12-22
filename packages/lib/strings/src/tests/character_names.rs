@@ -10,15 +10,15 @@ fn character_names_and_string_designators_cover_remaining_cases() {
     crate::register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
 
     for (character, name) in [
-        ('\0', "NULL"),
-        ('\u{7}', "BELL"),
-        ('\u{8}', "BACKSPACE"),
-        ('\t', "TAB"),
-        ('\n', "LINEFEED"),
-        ('\u{c}', "PAGE"),
-        ('\r', "RETURN"),
-        ('\u{1b}', "ESCAPE"),
-        ('\u{7f}', "RUBOUT"),
+        ('\0', "Nul"),
+        ('\u{7}', "Bel"),
+        ('\u{8}', "Backspace"),
+        ('\t', "Tab"),
+        ('\n', "Newline"),
+        ('\u{c}', "Page"),
+        ('\r', "Return"),
+        ('\u{1b}', "Esc"),
+        ('\u{7f}', "Rubout"),
     ] {
         let name_word = call(
             &runtime,

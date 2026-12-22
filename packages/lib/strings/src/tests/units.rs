@@ -1,6 +1,8 @@
 use crate::general_category;
 use ncl_object::{FunctionObject, Package, Runtime, ThreadContext, Word};
 
+#[path = "ansi_behavior.rs"]
+mod ansi_behavior;
 #[path = "character_names.rs"]
 mod character_names;
 
@@ -243,7 +245,7 @@ fn character_and_mutating_string_builtins_cover_boundaries() {
                     .unwrap_or_else(|error| panic!("string-ref: {error:?}"))
             })
             .collect::<String>(),
-        "SPACE"
+        "Space"
     );
     let name = ncl_object::make_string(&mut ctx, &runtime, &['t', 'a', 'b'])
         .unwrap_or_else(|error| panic!("string: {error:?}"));

@@ -5,8 +5,9 @@ fn char_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let string = string_designator(ctx, args.required(0)?)?;
+    let index = string_index(ctx, args)?;
     Ok(Word::character(
-        string_ref(ctx, string, string_index(args)?)? as u32,
+        u32::from(string_ref(ctx, string, index)?),
     ))
 }
 
@@ -26,22 +27,23 @@ fn char_set_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let string = args.required(0)?;
-    let index = string_index(args)?;
+    let index = string_index(ctx, args)?;
     let value = args.required(2)?;
-    string_set(ctx, string, index, character(value)?)?;
+    let element = character(ctx, value)?;
+    string_set(ctx, string, index, element)?;
     Ok(value)
 }
 
 fn named_character(name: &str) -> Option<char> {
     match name {
         "NULL" | "NUL" => Some('\0'),
-        "BELL" => Some('\u{7}'),
+        "BELL" | "BEL" => Some('\u{7}'),
         "BACKSPACE" => Some('\u{8}'),
         "TAB" => Some('\t'),
         "LINEFEED" | "NEWLINE" => Some('\n'),
         "PAGE" => Some('\u{c}'),
         "RETURN" => Some('\r'),
-        "ESCAPE" => Some('\u{1b}'),
+        "ESCAPE" | "ESC" => Some('\u{1b}'),
         "SPACE" => Some(' '),
         "RUBOUT" | "DELETE" => Some('\u{7f}'),
         _ => None,
@@ -54,18 +56,18 @@ fn char_name_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let value = character(args.required(0)?)?;
+    let value = character(ctx, args.required(0)?)?;
     let name = match value {
-        '\0' => Some("NULL"),
-        '\u{7}' => Some("BELL"),
-        '\u{8}' => Some("BACKSPACE"),
-        '\t' => Some("TAB"),
-        '\n' => Some("LINEFEED"),
-        '\u{c}' => Some("PAGE"),
-        '\r' => Some("RETURN"),
-        '\u{1b}' => Some("ESCAPE"),
-        ' ' => Some("SPACE"),
-        '\u{7f}' => Some("RUBOUT"),
+        '\0' => Some("Nul"),
+        '\u{7}' => Some("Bel"),
+        '\u{8}' => Some("Backspace"),
+        '\t' => Some("Tab"),
+        '\n' => Some("Newline"),
+        '\u{c}' => Some("Page"),
+        '\r' => Some("Return"),
+        '\u{1b}' => Some("Esc"),
+        ' ' => Some("Space"),
+        '\u{7f}' => Some("Rubout"),
         _ => None,
     };
     name.map_or(Ok(Word::NIL), |name| {
@@ -112,12 +114,12 @@ fn digit_char_builtin(
 }
 
 fn graphic_char_p_builtin(
-    _ctx: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let value = character(args.required(0)?)?;
+    let value = character(ctx, args.required(0)?)?;
     Ok(if !value.is_control() && value != '\u{7f}' {
         Word::TRUE
     } else {
@@ -126,12 +128,12 @@ fn graphic_char_p_builtin(
 }
 
 fn standard_char_p_builtin(
-    _ctx: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let value = character(args.required(0)?)?;
+    let value = character(ctx, args.required(0)?)?;
     Ok(if value == '\n' || (' '..='~').contains(&value) {
         Word::TRUE
     } else {
@@ -139,27 +141,52 @@ fn standard_char_p_builtin(
     })
 }
 
+#[derive(Clone, Copy)]
+enum CaseMapping {
+    Upcase,
+    Downcase,
+    Capitalize,
+}
+
+fn map_case<'a>(chars: impl Iterator<Item = &'a mut char>, mapping: CaseMapping) {
+    let mut word_start = true;
+    for value in chars {
+        let upper = match mapping {
+            CaseMapping::Upcase => true,
+            CaseMapping::Downcase => false,
+            CaseMapping::Capitalize => word_start,
+        };
+        word_start = !is_alphanumeric(*value);
+        *value = if upper {
+            char_upcase(*value)
+        } else {
+            char_downcase(*value)
+        };
+    }
+}
+
 fn nstring_case_builtin(
     ctx: &mut ThreadContext,
     args: &BuiltinArgs<'_>,
-    map: fn(char) -> char,
+    mapping: CaseMapping,
 ) -> Result<Word, ObjectError> {
+    let string = args.required(0)?;
+    if !matches!(
+        ncl_object::classify_object(ctx, string),
+        ncl_object::ObjectRef::String(_)
+    ) {
+        return Err(type_error(ctx, string, ObjectType::String));
+    }
     let mut scope = ncl_object::Scope::new(ctx);
-    let string_handle = scope.root::<Word>(ncl_object::Local::from_word(args.required(0)?));
+    let string_handle = scope.root::<Word>(ncl_object::Local::from_word(string));
+    let [start, end] = keyword_values(scope.context_mut(), args, 1, ["START", "END"])?;
     let string = scope.get(string_handle).as_word();
-    let length = string_length(scope.context(), string)?;
-    let (start, end) = string_range(
-        scope.context(),
-        args,
-        1,
-        length,
-        &["START"],
-        &["END"],
-    )?;
-    for index in start..end {
+    let mut chars = read_string(scope.context(), string)?;
+    let (start, end) = bounds(scope.context_mut(), start, end, chars.len())?;
+    map_case(chars.iter_mut().take(end).skip(start), mapping);
+    for (index, &value) in chars.iter().enumerate().take(end).skip(start) {
         let string = scope.get(string_handle).as_word();
-        let mapped = map(string_ref(scope.context(), string, index)?);
-        string_set(scope.context_mut(), string, index, mapped)?;
+        string_set(scope.context_mut(), string, index, value)?;
     }
     Ok(scope.get(string_handle).as_word())
 }
@@ -170,9 +197,7 @@ fn nstring_upcase_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    nstring_case_builtin(ctx, args, |value| {
-        value.to_uppercase().next().unwrap_or(value)
-    })
+    nstring_case_builtin(ctx, args, CaseMapping::Upcase)
 }
 
 fn nstring_downcase_builtin(
@@ -181,9 +206,7 @@ fn nstring_downcase_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    nstring_case_builtin(ctx, args, |value| {
-        value.to_lowercase().next().unwrap_or(value)
-    })
+    nstring_case_builtin(ctx, args, CaseMapping::Downcase)
 }
 
 fn nstring_capitalize_builtin(
@@ -192,31 +215,7 @@ fn nstring_capitalize_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut scope = ncl_object::Scope::new(ctx);
-    let string_handle = scope.root::<Word>(ncl_object::Local::from_word(args.required(0)?));
-    let string = scope.get(string_handle).as_word();
-    let length = string_length(scope.context(), string)?;
-    let mut start = true;
-    let (range_start, range_end) = string_range(
-        scope.context(),
-        args,
-        1,
-        length,
-        &["START"],
-        &["END"],
-    )?;
-    for index in range_start..range_end {
-        let string = scope.get(string_handle).as_word();
-        let value = string_ref(scope.context(), string, index)?;
-        let mapped = if start {
-            value.to_uppercase().next().unwrap_or(value)
-        } else {
-            value.to_lowercase().next().unwrap_or(value)
-        };
-        string_set(scope.context_mut(), string, index, mapped)?;
-        start = !value.is_alphanumeric();
-    }
-    Ok(scope.get(string_handle).as_word())
+    nstring_case_builtin(ctx, args, CaseMapping::Capitalize)
 }
 
 fn simple_string_p_builtin(
@@ -279,7 +278,7 @@ fn character_builtin(
     if chars.len() == 1 {
         Ok(Word::character(chars[0] as u32))
     } else {
-        Err(ObjectError::TypeError)
+        Err(type_error(ctx, value, ObjectType::Character))
     }
 }
 
@@ -295,8 +294,10 @@ fn string_builtin(
             Ok(string_designator(ctx, value)?)
         }
         ncl_object::ObjectRef::Character(_) => {
-            make_result_string(ctx, runtime, [character(value)?])
+            let value = character(ctx, value)?;
+            make_result_string(ctx, runtime, [value])
         }
-        _ => Err(ObjectError::TypeError),
+        // check-added-lines: allow(wildcard) every other object is not a string designator.
+        _ => Err(type_error(ctx, value, ObjectType::String)),
     }
 }

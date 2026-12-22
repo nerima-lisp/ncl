@@ -1,165 +1,130 @@
-fn char_equal_builtin(
-    _: &mut ThreadContext,
-    _: &Runtime,
-    a: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    char_compare_builtin(&builtin_words(a), |x, y| x == y)
-}
-fn char_not_equal_builtin(
-    _: &mut ThreadContext,
-    _: &Runtime,
-    a: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    char_compare_builtin(&builtin_words(a), |x, y| x != y)
-}
-fn char_less_builtin(
-    _: &mut ThreadContext,
-    _: &Runtime,
-    a: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    char_compare_builtin(&builtin_words(a), |x, y| x < y)
-}
-fn char_greater_builtin(
-    _: &mut ThreadContext,
-    _: &Runtime,
-    a: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    char_compare_builtin(&builtin_words(a), |x, y| x > y)
-}
-fn char_not_greater_builtin(
-    _: &mut ThreadContext,
-    _: &Runtime,
-    a: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    char_compare_builtin(&builtin_words(a), |x, y| x <= y)
-}
-fn char_not_less_builtin(
-    _: &mut ThreadContext,
-    _: &Runtime,
-    a: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    char_compare_builtin(&builtin_words(a), |x, y| x >= y)
-}
-fn char_equal_ci_builtin(
-    _: &mut ThreadContext,
-    _: &Runtime,
-    a: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    char_case_compare(&builtin_words(a), |x, y| x == y)
-}
-fn char_not_equal_ci_builtin(
-    _: &mut ThreadContext,
-    _: &Runtime,
-    a: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    char_case_compare(&builtin_words(a), |x, y| x != y)
-}
-fn char_less_ci_builtin(
-    _: &mut ThreadContext,
-    _: &Runtime,
-    a: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    char_case_compare(&builtin_words(a), |x, y| x < y)
-}
-fn char_greater_ci_builtin(
-    _: &mut ThreadContext,
-    _: &Runtime,
-    a: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    char_case_compare(&builtin_words(a), |x, y| x > y)
-}
-fn char_not_greater_ci_builtin(
-    _: &mut ThreadContext,
-    _: &Runtime,
-    a: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    char_case_compare(&builtin_words(a), |x, y| x <= y)
-}
-fn char_not_less_ci_builtin(
-    _: &mut ThreadContext,
-    _: &Runtime,
-    a: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    char_case_compare(&builtin_words(a), |x, y| x >= y)
+macro_rules! char_comparison {
+    ($name:ident, $order:ident, $fold:literal, $predicate:expr) => {
+        fn $name(
+            ctx: &mut ThreadContext,
+            _: &Runtime,
+            args: &BuiltinArgs<'_>,
+            _: &mut MultipleValues,
+        ) -> Result<Word, ObjectError> {
+            char_compare(ctx, args, CharOrder::$order, $fold, $predicate)
+        }
+    };
 }
 
-fn string_designator(ctx: &ThreadContext, value: Word) -> Result<Word, ObjectError> {
+char_comparison!(char_equal_builtin, Chain, false, |x, y| x == y);
+char_comparison!(char_not_equal_builtin, Pairwise, false, |x, y| x != y);
+char_comparison!(char_less_builtin, Chain, false, |x, y| x < y);
+char_comparison!(char_greater_builtin, Chain, false, |x, y| x > y);
+char_comparison!(char_not_greater_builtin, Chain, false, |x, y| x <= y);
+char_comparison!(char_not_less_builtin, Chain, false, |x, y| x >= y);
+char_comparison!(char_equal_ci_builtin, Chain, true, |x, y| x == y);
+char_comparison!(char_not_equal_ci_builtin, Pairwise, true, |x, y| x != y);
+char_comparison!(char_less_ci_builtin, Chain, true, |x, y| x < y);
+char_comparison!(char_greater_ci_builtin, Chain, true, |x, y| x > y);
+char_comparison!(char_not_greater_ci_builtin, Chain, true, |x, y| x <= y);
+char_comparison!(char_not_less_ci_builtin, Chain, true, |x, y| x >= y);
+
+fn string_designator(ctx: &mut ThreadContext, value: Word) -> Result<Word, ObjectError> {
     match ncl_object::classify_object(ctx, value) {
         ncl_object::ObjectRef::String(_) => Ok(value),
         ncl_object::ObjectRef::Symbol(_) => ncl_object::symbol_name(ctx, value),
-        _ => Err(ObjectError::TypeError),
+        // check-added-lines: allow(wildcard) every other object is not a string designator.
+        _ => Err(type_error(ctx, value, ObjectType::String)),
     }
 }
 
-fn string_chars(ctx: &ThreadContext, value: Word) -> Result<Vec<char>, ObjectError> {
-    if value.is_character() {
-        return Ok(vec![character(value)?]);
-    }
-    let string = string_designator(ctx, value)?;
+fn read_string(ctx: &ThreadContext, string: Word) -> Result<Vec<char>, ObjectError> {
     let length = ncl_object::string_length(ctx, string)?;
     (0..length)
         .map(|index| ncl_object::string_ref(ctx, string, index))
         .collect()
 }
 
-fn string_index(args: &BuiltinArgs<'_>) -> Result<usize, ObjectError> {
-    usize::try_from(
-        args.required(1)?
-            .as_fixnum()
-            .ok_or(ObjectError::TypeError)?,
-    )
-    .map_err(|_| ObjectError::TypeError)
+fn string_chars(ctx: &mut ThreadContext, value: Word) -> Result<Vec<char>, ObjectError> {
+    if value.is_character() {
+        return Ok(vec![character(ctx, value)?]);
+    }
+    let string = string_designator(ctx, value)?;
+    read_string(ctx, string)
 }
 
-fn keyword_name(ctx: &ThreadContext, value: Word) -> Result<String, ObjectError> {
+fn index_value(ctx: &mut ThreadContext, datum: Word) -> Result<usize, ObjectError> {
+    datum
+        .as_fixnum()
+        .and_then(|value| usize::try_from(value).ok())
+        .ok_or_else(|| type_error(ctx, datum, ObjectType::Fixnum))
+}
+
+fn string_index(ctx: &mut ThreadContext, args: &BuiltinArgs<'_>) -> Result<usize, ObjectError> {
+    index_value(ctx, args.required(1)?)
+}
+
+fn keyword_name(ctx: &mut ThreadContext, value: Word) -> Result<String, ObjectError> {
     let ncl_object::ObjectRef::Symbol(symbol) = ncl_object::classify_object(ctx, value) else {
-        return Err(ObjectError::TypeError);
+        return Err(program_error(ctx, ProgramError::UnknownKeyword));
     };
     let name = ncl_object::symbol_name(ctx, symbol)?;
-    (0..ncl_object::string_length(ctx, name)?)
-        .map(|index| ncl_object::string_ref(ctx, name, index))
-        .collect()
+    Ok(read_string(ctx, name)?.into_iter().collect())
 }
 
-fn string_range(
-    ctx: &ThreadContext,
+/// Collect the keyword arguments starting at `from`; the leftmost occurrence wins.
+fn keyword_values<const N: usize>(
+    ctx: &mut ThreadContext,
     args: &BuiltinArgs<'_>,
-    option_start: usize,
-    length: usize,
-    start_names: &[&str],
-    end_names: &[&str],
-) -> Result<(usize, usize), ObjectError> {
-    let mut start = 0;
-    let mut end = length;
-    let mut index = option_start;
-    while index < args.len() {
+    from: usize,
+    names: [&str; N],
+) -> Result<[Option<Word>; N], ObjectError> {
+    if !args.len().saturating_sub(from).is_multiple_of(2) {
+        return Err(program_error(ctx, ProgramError::OddKeywordArguments));
+    }
+    let mut found = [None; N];
+    let mut allow_other_keys = None;
+    let mut unknown = false;
+    for index in (from..args.len()).step_by(2) {
         let name = keyword_name(ctx, args.required(index)?)?;
         let value = args.required(index + 1)?;
-        let number = usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
-            .map_err(|_| ObjectError::TypeError)?;
-        if start_names.contains(&name.as_str()) {
-            start = number;
-        } else if end_names.contains(&name.as_str()) {
-            end = number;
+        if let Some(slot) = names.iter().position(|candidate| *candidate == name) {
+            if let Some(entry) = found.get_mut(slot) {
+                entry.get_or_insert(value);
+            }
+        } else if name == "ALLOW-OTHER-KEYS" {
+            allow_other_keys.get_or_insert(value);
         } else {
-            return Err(ObjectError::TypeError);
+            unknown = true;
         }
-        index += 2;
     }
-    if start > end || end > length {
-        return Err(ObjectError::TypeError);
+    if unknown && allow_other_keys.is_none_or(|value| value == Word::NIL) {
+        return Err(program_error(ctx, ProgramError::UnknownKeyword));
     }
-    Ok((start, end))
+    Ok(found)
+}
+
+/// Resolve a `:start`/`:end` pair against a sequence of `length` elements.
+fn bounds(
+    ctx: &mut ThreadContext,
+    start: Option<Word>,
+    end: Option<Word>,
+    length: usize,
+) -> Result<(usize, usize), ObjectError> {
+    let last = match end {
+        None | Some(Word::NIL) => length,
+        Some(datum) => {
+            let value = index_value(ctx, datum)?;
+            if value > length {
+                return Err(type_error(ctx, datum, ObjectType::Fixnum));
+            }
+            value
+        }
+    };
+    let first = match start {
+        None => 0,
+        Some(datum) => {
+            let value = index_value(ctx, datum)?;
+            if value > last {
+                return Err(type_error(ctx, datum, ObjectType::Fixnum));
+            }
+            value
+        }
+    };
+    Ok((first, last))
 }

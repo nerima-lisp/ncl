@@ -132,6 +132,9 @@ def verifier():
             let OpKind::EnterHandler { region } = op.kind else {
                 continue;
             };
+            if entry.is_none_or(|entry| !dominators.dominates(entry, block.id)) {
+                continue;
+            }
             for entered in function.handler_regions.iter().filter(|r| r.id == region) {
                 for value in entered.binding_targets.iter().chain(&entered.catch_tag) {
                     use_value(
@@ -150,6 +153,49 @@ def verifier():
     for region in &function.handler_regions {
 """)])
 
-steps = {'none': [], 'fixA': [block_fix], 'fixB': [block_fix, region_fix, verifier], 'verif': [verifier]}
+def regalloc():
+    edit('packages/codegen/src/regalloc.rs', [("""        &enter_positions,
+    );
+
+    let mut intervals""", """        &enter_positions,
+    );
+    let mut home = HashMap::new();
+    for (index, _) in function.params.iter().enumerate() {
+        if let (Ok(value), Some(entry)) = (u32::try_from(index), function.blocks.first()) {
+            home.insert(ValueId(value), entry.id);
+        }
+    }
+    for block in &function.blocks {
+        for param in &block.params {
+            home.insert(param.value, block.id);
+        }
+        for op in &block.ops {
+            for (value, _) in &op.results {
+                home.insert(*value, block.id);
+            }
+        }
+    }
+    for block in &function.blocks {
+        let mut operands = Vec::new();
+        for op in &block.ops {
+            operands_of_op(&op.kind, &mut operands);
+        }
+        operands_of_terminator(&block.terminator, &mut operands);
+        handler_values.extend(
+            operands
+                .into_iter()
+                .filter(|value| home.get(value) != Some(&block.id)),
+        );
+    }
+
+    let mut intervals""")])
+
+steps = {
+    'none': [],
+    'fixA': [block_fix],
+    'fixR': [regalloc],
+    'fixAR': [block_fix, regalloc],
+    'fixC': [block_fix, region_fix, verifier, regalloc],
+}
 for step in steps[variant]:
     step()

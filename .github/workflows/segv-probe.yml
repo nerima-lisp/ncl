@@ -17,14 +17,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: main-x86, runner: ubuntu-24.04, ref: main, variant: none, gdb: true, chapter: orig pkgfirst }
-          - { label: main-arm, runner: ubuntu-24.04-arm, ref: main, variant: none, gdb: true, chapter: '' }
-          - { label: sys-x86, runner: ubuntu-24.04, ref: lane/w1-sys.q, variant: none, gdb: true, chapter: '' }
-          - { label: load-x86, runner: ubuntu-24.04, ref: lane/w1-load, variant: none, gdb: true, chapter: '' }
-          - { label: verif-x86, runner: ubuntu-24.04, ref: main, variant: verif, gdb: false, chapter: '' }
-          - { label: fixA-x86, runner: ubuntu-24.04, ref: main, variant: fixA, gdb: false, chapter: orig }
-          - { label: fixB-x86, runner: ubuntu-24.04, ref: main, variant: fixB, gdb: false, chapter: orig pkgfirst }
-          - { label: fixB-arm, runner: ubuntu-24.04-arm, ref: main, variant: fixB, gdb: false, chapter: '' }
+          - { label: main-x86, runner: ubuntu-24.04, ref: main, variant: none, gdb: false, chapter: 'misc' }
+          - { label: main-arm, runner: ubuntu-24.04-arm, ref: main, variant: none, gdb: false, chapter: '' }
+          - { label: sys-x86, runner: ubuntu-24.04, ref: lane/w1-sys.q, variant: none, gdb: false, chapter: '' }
+          - { label: load-x86, runner: ubuntu-24.04, ref: lane/w1-load, variant: none, gdb: false, chapter: '' }
+          - { label: fixA-x86, runner: ubuntu-24.04, ref: main, variant: fixA, gdb: false, chapter: 'misc' }
+          - { label: fixR-x86, runner: ubuntu-24.04, ref: main, variant: fixR, gdb: false, chapter: '' }
+          - { label: fixAR-x86, runner: ubuntu-24.04, ref: main, variant: fixAR, gdb: false, chapter: 'misc symbols' }
+          - { label: fixAR-arm, runner: ubuntu-24.04-arm, ref: main, variant: fixAR, gdb: false, chapter: 'misc' }
+          - { label: fixC-x86, runner: ubuntu-24.04, ref: main, variant: fixC, gdb: false, chapter: 'misc symbols' }
+          - { label: fixC-arm, runner: ubuntu-24.04-arm, ref: main, variant: fixC, gdb: false, chapter: '' }
     env:
       CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
       CARGO_PROFILE_RELEASE_STRIP: none
@@ -64,14 +66,14 @@ jobs:
           run-id: 49302249579
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/source-artifact
-      - name: Symbols chapter
+      - name: Chapters
         if: matrix.chapter != ''
         run: |
           tsv="$(find "$RUNNER_TEMP/source-artifact" -type f -name 'ansi-test-sbcl-safety-3-linux.tsv' -print -quit)"
           test -n "$tsv"
-          for mode in ${{ matrix.chapter }}; do
-            echo "== $mode"
-            timeout 1200 bash probe/segv-probe/chapter.sh "$PWD/src/target/release/ncl" "$ANSI_ROOT" "$tsv" "$PWD/chapter" "$mode" | tee "chapter-$mode.txt"
+          for c in ${{ matrix.chapter }}; do
+            echo "== $c"
+            timeout 1200 bash probe/segv-probe/chapter.sh "$PWD/src/target/release/ncl" "$ANSI_ROOT" "$tsv" "$PWD/chapter" pkgfirst "$c" | tee "chapter-$c.txt"
           done
       - uses: actions/upload-artifact@v4
         if: always()
@@ -79,7 +81,7 @@ jobs:
           name: segv-${{ matrix.label }}
           path: |
             *.txt
-            chapter/*/symbols.json
+            chapter/*/all.json
             chapter/*/log?
   tests:
     name: tests-${{ matrix.variant }}
@@ -88,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [none, fixA, fixB]
+        variant: [fixAR, fixC]
     steps:
       - uses: actions/checkout@v4
         with: { path: probe }

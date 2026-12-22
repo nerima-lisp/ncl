@@ -284,11 +284,15 @@ fn make_hash_table_rejects_malformed_options() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
     let size = keyword(&runtime, &mut ctx, "SIZE")?;
     let threshold = keyword(&runtime, &mut ctx, "REHASH-THRESHOLD")?;
+    let test = keyword(&runtime, &mut ctx, "TEST")?;
+    let weakness = keyword(&runtime, &mut ctx, "WEAKNESS")?;
     let huge = make_bignum_from_i128(&mut ctx, &runtime, 1 << 90)?.into();
     for arguments in [
         [Word::fixnum(1), Word::fixnum(2)],
         [size, huge],
         [threshold, size],
+        [test, Word::fixnum(5)],
+        [weakness, Word::fixnum(5)],
     ] {
         assert!(call(&runtime, &mut ctx, "MAKE-HASH-TABLE", &arguments).is_err());
     }

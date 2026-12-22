@@ -69,17 +69,9 @@ impl ValueSlots {
         }
     }
 
-    pub(super) fn roots(
-        &self,
-        function: &Function,
-        position: u32,
-    ) -> Result<(Vec<u16>, Vec<u16>), CodegenError> {
-        let (registers, slots) = crate::machine_verify::root_locations_at(
-            function,
-            &self.allocation,
-            position,
-            self.spill_base,
-        );
+    pub(super) fn roots(&self, position: u32) -> Result<(Vec<u16>, Vec<u16>), CodegenError> {
+        let (registers, slots) =
+            crate::machine_verify::root_locations_at(&self.allocation, position, self.spill_base);
         let slots = slots
             .into_iter()
             .map(|slot| u16::try_from(slot).map_err(|_| CodegenError::FrameOverflow))

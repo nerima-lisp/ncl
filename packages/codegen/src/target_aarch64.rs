@@ -234,7 +234,6 @@ fn compile_function_aarch64_with_multiple_values(
                 add_map(
                     &mut maps,
                     site.end_offset,
-                    function,
                     frame,
                     &allocation,
                     position,
@@ -259,7 +258,6 @@ fn compile_function_aarch64_with_multiple_values(
                 add_map(
                     &mut maps,
                     site.end_offset,
-                    function,
                     frame,
                     &allocation,
                     position,
@@ -290,7 +288,6 @@ fn compile_function_aarch64_with_multiple_values(
                     add_map(
                         &mut maps,
                         site.end_offset,
-                        function,
                         frame,
                         &allocation,
                         position,
@@ -372,7 +369,6 @@ fn compile_function_aarch64_with_multiple_values(
                 add_map(
                     &mut maps,
                     call_site.end_offset,
-                    function,
                     frame,
                     &allocation,
                     position,

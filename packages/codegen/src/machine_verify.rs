@@ -2,6 +2,9 @@ use crate::{Allocation, AllocationTarget, CodegenError, FrameLayout, Location, a
 use ncl_ir::{Function, Ty, ValueId, VerifyError};
 use std::collections::{HashMap, HashSet};
 
+mod live_check;
+#[cfg(test)]
+pub use live_check::verify_live_values;
 mod machine_function;
 pub use machine_function::{verify_machine_function, verify_safepoint_map};
 
@@ -132,6 +135,7 @@ pub fn verify_allocation(
 ) -> Result<(), CodegenError> {
     verify_ir(function)?;
     verify_recomputed_allocation(function, target, allocation)?;
+    live_check::verify_live_values(function, allocation)?;
     let areas = frame_areas(function, target, allocation.spill_words)?;
     verify_frame_layout(
         target,
@@ -177,7 +181,9 @@ fn verify_recomputed_allocation(
     {
         return Err(MachineVerificationError::LocationMismatch);
     }
-    if expected.safepoint_registers != allocation.safepoint_registers {
+    if expected.safepoint_registers != allocation.safepoint_registers
+        || expected.safepoint_values != allocation.safepoint_values
+    {
         return Err(MachineVerificationError::SafepointMismatch);
     }
     Ok(())
@@ -326,7 +332,6 @@ fn verify_safepoint_maps(
     let locations = location_index(allocation);
     for position in safepoint_positions(function) {
         let (registers, roots) = root_locations_at_indexed(
-            function,
             allocation,
             |value| locations.get(&value).copied(),
             position,
@@ -388,13 +393,11 @@ fn valid_locations(allocation: &Allocation, target: AllocationTarget) -> bool {
 }
 
 pub fn root_locations_at(
-    function: &Function,
     allocation: &Allocation,
     position: u32,
     spill_base: u32,
 ) -> (Vec<u16>, Vec<u32>) {
     root_locations_at_indexed(
-        function,
         allocation,
         |value| allocation.location(value),
         position,
@@ -411,33 +414,25 @@ fn location_index(allocation: &Allocation) -> HashMap<ValueId, Location> {
 }
 
 fn root_locations_at_indexed(
-    function: &Function,
     allocation: &Allocation,
     location: impl Fn(ValueId) -> Option<Location>,
     position: u32,
     spill_base: u32,
 ) -> (Vec<u16>, Vec<u32>) {
-    let mut entry_roots = (0..function.params.len())
-        .filter_map(|index| u32::try_from(index).ok())
-        .map(ValueId)
+    let words = allocation
+        .intervals
+        .iter()
+        .filter(|interval| interval.ty == Ty::Word)
+        .map(|interval| interval.value)
         .collect::<HashSet<_>>();
-    entry_roots.extend(
-        function
-            .blocks
-            .iter()
-            .flat_map(|block| block.params.iter().map(|parameter| parameter.value)),
-    );
+    let live = allocation.safepoint_values.get(&position);
     let mut registers = Vec::new();
     let mut slots = Vec::new();
-    for interval in &allocation.intervals {
-        let at_definition = interval.start == position && entry_roots.contains(&interval.value);
-        if interval.ty != Ty::Word
-            || !(at_definition || interval.start < position)
-            || position > interval.end
-        {
+    for &value in live.into_iter().flatten() {
+        if !words.contains(&value) {
             continue;
         }
-        match location(interval.value) {
+        match location(value) {
             Some(Location::Register(register)) => registers.push(register),
             Some(Location::Spill(spill)) => {
                 if let Some(slot) = spill_base

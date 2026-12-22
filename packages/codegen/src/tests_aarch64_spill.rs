@@ -13,6 +13,7 @@ fn spilled(slots: &[u32]) -> Allocation {
             .collect(),
         spill_words: slots.iter().max().map_or(0, |slot| slot + 1),
         safepoint_registers: std::collections::BTreeMap::new(),
+        safepoint_values: std::collections::BTreeMap::new(),
         outgoing_base: 0,
         incoming_args_base: None,
     }

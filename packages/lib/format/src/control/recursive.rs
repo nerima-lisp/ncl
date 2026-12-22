@@ -59,24 +59,18 @@ fn execute_string_control(
     } else {
         let list = state.take_argument(directive)?;
         let arguments = list_elements(state.ctx, list, directive)?;
-        let previous_is_one = state.previous_is_one;
         let runtime = state.runtime;
         let frames = state.frames.clone();
-        let (flow, previous_is_one) =
-            with_rooted_words(state.ctx, &arguments, directive, |ctx, rooted| {
-                let mut nested = ExecutionState {
-                    arguments: rooted,
-                    index: 0,
-                    previous_is_one,
-                    frames,
-                    ctx,
-                    runtime,
-                };
-                let flow = execute_control(&mut nested, &parsed, output)?;
-                Ok((flow, nested.previous_is_one))
-            })?;
-        state.previous_is_one = previous_is_one;
-        flow
+        with_rooted_words(state.ctx, &arguments, directive, |ctx, rooted| {
+            let mut nested = ExecutionState {
+                arguments: rooted,
+                index: 0,
+                frames,
+                ctx,
+                runtime,
+            };
+            execute_control(&mut nested, &parsed, output)
+        })?
     };
     Ok(if flow == Flow::Escape {
         Flow::Continue

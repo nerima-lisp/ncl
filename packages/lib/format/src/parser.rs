@@ -167,7 +167,7 @@ impl Parser {
             ));
         }
         let signed = if sign < 0 { -value } else { value };
-        let value = i64::try_from(signed)
+        let value = i64::try_from(signed.max(i128::from(i64::MIN)))
             .map_err(|_| Self::error(directive_position, None, ParseErrorKind::InvalidParameter))?;
         Ok(Parameter::Integer(value))
     }

@@ -244,14 +244,15 @@ pub(super) fn fallback(
     width: Option<usize>,
 ) -> Result<(), FormatError> {
     let width = width.unwrap_or(0);
-    let options = PrintOptions::new()
-        .with_escape(false)
-        .with_readably(false)
-        .with_radix(false);
+    let options = state
+        .print_options(false)
+        .with_radix(false)
+        .try_with_base(10)
+        .ok_or_else(|| invalid(directive))?;
     if width == 0 {
         return output.print(state, word, &options, directive);
     }
-    let text = object_text(state, directive, word)?;
+    let text = FormatOutput::render(state, word, &options, directive)?;
     let spaces = repeated(' ', width.saturating_sub(text.chars().count()), directive)?;
     let mut padded = text;
     padded.push_str(&spaces);

@@ -68,7 +68,7 @@ fn integer(
     if parameters.len() > offset + 4 {
         return Err(invalid(directive));
     }
-    let width = integer_parameter(parameters, offset, directive)?.unwrap_or(0);
+    let width = minimum_width(parameters, offset, directive)?;
     let pad = character_parameter(parameters, offset + 1, ' ', directive)?;
     let comma = character_parameter(parameters, offset + 2, ',', directive)?;
     let interval = integer_parameter(parameters, offset + 3, directive)?.unwrap_or(3);
@@ -78,7 +78,7 @@ fn integer(
 
     let value = state.take_argument(directive)?;
     if !is_integer(state, value) {
-        return format_as_a(directive, state, output, value, width, pad);
+        return format_as_a(directive, state, output, value, base, width, pad);
     }
     let text = integer_text(state, directive, value, base)?;
     let grouped = if directive.colon {
@@ -94,13 +94,11 @@ fn format_as_a(
     state: &mut ExecutionState<'_>,
     output: &mut FormatOutput<'_>,
     value: Word,
+    base: u32,
     width: usize,
     pad: char,
 ) -> Result<(), FormatError> {
-    let options = PrintOptions::new()
-        .with_escape(false)
-        .with_readably(false)
-        .with_radix(false);
+    let options = radix_options(state, directive, base)?;
     if width == 0 {
         return output.print(state, value, &options, directive);
     }
@@ -151,13 +149,20 @@ fn integer_text(
     value: Word,
     base: u32,
 ) -> Result<String, FormatError> {
-    let options = PrintOptions::new()
-        .with_escape(false)
-        .with_readably(false)
+    let options = radix_options(state, directive, base)?;
+    Ok(render(state, directive, value, &options)?.to_ascii_uppercase())
+}
+
+fn radix_options(
+    state: &mut ExecutionState<'_>,
+    directive: &Directive,
+    base: u32,
+) -> Result<PrintOptions, FormatError> {
+    state
+        .print_options(false)
         .with_radix(false)
         .try_with_base(base)
-        .ok_or_else(|| invalid(directive))?;
-    Ok(render(state, directive, value, &options)?.to_ascii_uppercase())
+        .ok_or_else(|| invalid(directive))
 }
 
 fn render(
@@ -428,6 +433,20 @@ fn integer_parameter(
         Some(ResolvedParameter::Integer(value)) => usize::try_from(*value)
             .map(Some)
             .map_err(|_| invalid(directive)),
+        Some(ResolvedParameter::Character(_)) => Err(invalid(directive)),
+    }
+}
+
+fn minimum_width(
+    parameters: &[ResolvedParameter],
+    index: usize,
+    directive: &Directive,
+) -> Result<usize, FormatError> {
+    match parameters.get(index) {
+        None | Some(ResolvedParameter::Unsupplied) => Ok(0),
+        Some(ResolvedParameter::Integer(value)) => {
+            usize::try_from((*value).max(0)).map_err(|_| invalid(directive))
+        }
         Some(ResolvedParameter::Character(_)) => Err(invalid(directive)),
     }
 }

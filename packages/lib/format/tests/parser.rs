@@ -322,6 +322,7 @@ fn parses_signed_integer_parameters_and_reports_out_of_range_values() {
     for control in [
         "~9223372036854775808D",
         "~170141183460469231731687303715884105728D",
+        "~-170141183460469231731687303715884105728D",
     ] {
         let error = parse(control).expect_err("integer parameter must fit i64");
         assert_eq!(error.offset, 0, "control {control:?}");
@@ -332,6 +333,15 @@ fn parses_signed_integer_parameters_and_reports_out_of_range_values() {
             "control {control:?}"
         );
     }
+}
+
+#[test] // CLHS 22.3: a negative field width below i64 still means no minimum
+fn saturates_negative_integer_parameters() {
+    let control = parse("~-100000000000000000000A").expect("negative width");
+    assert_eq!(
+        directive(&control, 0).expect("directive").parameters,
+        vec![Parameter::Integer(i64::MIN)]
+    );
 }
 
 #[test] // CLHS 22.3, 22.3.5.4

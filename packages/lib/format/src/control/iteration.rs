@@ -48,7 +48,6 @@ fn list_iteration(
 ) -> FlowResult {
     let list = s.take_argument(d)?;
     let values = list_elements(s.ctx, list, d)?;
-    let previous_is_one = s.previous_is_one;
     let runtime = s.runtime;
     let mut frames = s.frames.clone();
     frames.push(ControlFrame::Iteration {
@@ -56,11 +55,10 @@ fn list_iteration(
         at_sign: false,
         last_sublist: false,
     });
-    let (flow, previous_is_one) = with_rooted_words(s.ctx, &values, d, |ctx, rooted| {
+    with_rooted_words(s.ctx, &values, d, |ctx, rooted| {
         let mut local = ExecutionState {
             arguments: rooted,
             index: 0,
-            previous_is_one,
             frames,
             ctx,
             runtime,
@@ -70,25 +68,23 @@ fn list_iteration(
             if limit.is_some_and(|max| repetitions >= max)
                 || (local.remaining() == 0 && !(force && repetitions == 0))
             {
-                break Ok((Flow::Continue, local.previous_is_one));
+                break Ok(Flow::Continue);
             }
             let index = local.index;
             repetitions += 1;
             match execute_control(&mut local, body, o)? {
                 Flow::Continue if local.remaining() == 0 => {
-                    break Ok((Flow::Continue, local.previous_is_one));
+                    break Ok(Flow::Continue);
                 }
                 Flow::Continue if local.index == index => break Err(invalid_use(d)),
                 Flow::Continue => {}
-                Flow::Escape => break Ok((Flow::Continue, local.previous_is_one)),
+                Flow::Escape => break Ok(Flow::Continue),
                 Flow::EscapeIterations => {
-                    break Ok((Flow::EscapeIterations, local.previous_is_one));
+                    break Ok(Flow::EscapeIterations);
                 }
             }
         }
-    })?;
-    s.previous_is_one = previous_is_one;
-    Ok(flow)
+    })
 }
 
 fn rest_iteration(
@@ -137,22 +133,19 @@ fn sublist_iteration(
 ) -> FlowResult {
     let list = s.take_argument(d)?;
     let sublists = list_elements(s.ctx, list, d)?;
-    let previous_is_one = s.previous_is_one;
     let runtime = s.runtime;
     let frames = s.frames.clone();
-    let (_, previous_is_one) = with_rooted_words(s.ctx, &sublists, d, |ctx, rooted| {
-        let mut previous_is_one = previous_is_one;
+    with_rooted_words(s.ctx, &sublists, d, |ctx, rooted| {
         for (index, sublist) in rooted.iter().copied().enumerate() {
             if limit.is_some_and(|max| index >= max) {
                 break;
             }
             let args = list_elements(ctx, sublist, d)?;
-            let (flow, next_previous_is_one) = sublist_body(
+            let flow = sublist_body(
                 ctx,
                 SublistRequest {
                     runtime,
                     arguments: &args,
-                    previous_is_one,
                     frames: &frames,
                     body,
                     directive: d,
@@ -161,18 +154,16 @@ fn sublist_iteration(
                 },
                 o,
             )?;
-            previous_is_one = next_previous_is_one;
             if flow == Flow::EscapeIterations {
                 break;
             }
         }
         if rooted.is_empty() && force && limit != Some(0) {
-            let (_, next_previous_is_one) = sublist_body(
+            sublist_body(
                 ctx,
                 SublistRequest {
                     runtime,
                     arguments: &[],
-                    previous_is_one,
                     frames: &frames,
                     body,
                     directive: d,
@@ -181,12 +172,9 @@ fn sublist_iteration(
                 },
                 o,
             )?;
-            previous_is_one = next_previous_is_one;
         }
-        Ok((Flow::Continue, previous_is_one))
-    })?;
-    s.previous_is_one = previous_is_one;
-    Ok(Flow::Continue)
+        Ok(Flow::Continue)
+    })
 }
 
 fn rest_sublist_iteration(
@@ -209,7 +197,6 @@ fn rest_sublist_iteration(
                     SublistRequest {
                         runtime: s.runtime,
                         arguments: &[],
-                        previous_is_one: s.previous_is_one,
                         frames: &s.frames,
                         body,
                         directive: d,
@@ -241,12 +228,11 @@ fn rest_sublist_body(
     args: &[Word],
     last_sublist: bool,
 ) -> FlowResult {
-    let (flow, previous_is_one) = sublist_body(
+    sublist_body(
         s.ctx,
         SublistRequest {
             runtime: s.runtime,
             arguments: args,
-            previous_is_one: s.previous_is_one,
             frames: &s.frames,
             body,
             directive: d,
@@ -254,16 +240,13 @@ fn rest_sublist_body(
             last_sublist,
         },
         o,
-    )?;
-    s.previous_is_one = previous_is_one;
-    Ok(flow)
+    )
 }
 
 #[derive(Clone, Copy)]
 struct SublistRequest<'a> {
     runtime: &'a Runtime,
     arguments: &'a [Word],
-    previous_is_one: Option<bool>,
     frames: &'a [ControlFrame],
     body: &'a FormatControl,
     directive: &'a Directive,
@@ -275,7 +258,7 @@ fn sublist_body(
     ctx: &mut ThreadContext,
     request: SublistRequest<'_>,
     output: &mut Output<'_>,
-) -> Result<(Flow, Option<bool>), FormatError> {
+) -> Result<Flow, FormatError> {
     let mut frames = request.frames.to_vec();
     frames.push(ControlFrame::Iteration {
         colon: true,
@@ -286,12 +269,10 @@ fn sublist_body(
         let mut local = ExecutionState {
             arguments: rooted,
             index: 0,
-            previous_is_one: request.previous_is_one,
             frames,
             ctx,
             runtime: request.runtime,
         };
-        let flow = execute_control(&mut local, request.body, output)?;
-        Ok((flow, local.previous_is_one))
+        execute_control(&mut local, request.body, output)
     })
 }

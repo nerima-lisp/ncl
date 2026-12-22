@@ -1,0 +1,98 @@
+//! FORMAT directives under non-default printer control variables and field widths.
+
+#![expect(
+    clippy::expect_used,
+    reason = "Test setup uses expect and unwrap to keep fixture failures local."
+)]
+
+use ncl_lib_format::{execute, parse};
+use ncl_object::{
+    Package, Runtime, ThreadContext, Word, make_cons, make_instance, make_string,
+    set_symbol_special, set_symbol_value,
+};
+use ncl_printer::StringSink;
+
+fn context() -> (Runtime, ThreadContext) {
+    let runtime = Runtime::new().expect("runtime");
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).expect("register context");
+    (runtime, ctx)
+}
+
+fn run(control: &str, arguments: &[Word], ctx: &mut ThreadContext, runtime: &Runtime) -> String {
+    let parsed = parse(control).expect("control");
+    let mut sink = StringSink::new();
+    execute(&parsed, arguments, ctx, runtime, &mut sink).expect("execute");
+    sink.into_string()
+}
+
+fn set_special(ctx: &mut ThreadContext, runtime: &Runtime, name: &str, value: Word) {
+    let package = runtime
+        .find_package(ctx, "COMMON-LISP")
+        .expect("COMMON-LISP package");
+    let (symbol, _) = Package::from_word(package)
+        .intern(ctx, runtime, name)
+        .expect("print special");
+    set_symbol_special(ctx, symbol, true).expect("mark print special");
+    set_symbol_value(ctx, symbol, value).expect("set print special");
+}
+
+#[test] // CLHS 22.3.4: ~A and ~S honour the printer control variables
+fn value_directives_use_the_current_print_base() {
+    let (runtime, mut ctx) = context();
+    set_special(&mut ctx, &runtime, "*PRINT-BASE*", Word::fixnum(2));
+    let five = Word::fixnum(5);
+    assert_eq!(run("~A ~S", &[five, five], &mut ctx, &runtime), "101 101");
+    assert_eq!(run("~D ~X", &[five, five], &mut ctx, &runtime), "5 5");
+}
+
+#[test] // CLHS 22.3.4.2: ~S does not force *print-readably*
+fn standard_directive_prints_unreadable_objects_by_default() {
+    let (runtime, mut ctx) = context();
+    let instance = make_instance(&mut ctx, &runtime, Word::NIL, &[])
+        .map(Into::into)
+        .expect("instance");
+    assert!(run("~S", &[instance], &mut ctx, &runtime).starts_with("#<"));
+}
+
+#[test] // CLHS 22.3.2: a non-integer prints in ~A format with decimal base
+fn integer_and_float_fallbacks_print_decimal() {
+    let (runtime, mut ctx) = context();
+    set_special(&mut ctx, &runtime, "*PRINT-BASE*", Word::fixnum(2));
+    let five = make_cons(&mut ctx, &runtime, Word::fixnum(5), Word::NIL).expect("cons");
+    assert_eq!(run("~X", &[five], &mut ctx, &runtime), "(5)");
+    let text = make_string(&mut ctx, &runtime, &['a']).expect("string");
+    assert_eq!(run("~3F|~F", &[text, text], &mut ctx, &runtime), "a  |a");
+}
+
+#[test] // CLHS 22.3.4: padding grows by colinc from the printed width
+fn field_width_steps_by_colinc_and_ignores_negative_widths() {
+    let (runtime, mut ctx) = context();
+    let value = make_string(&mut ctx, &runtime, &['N', 'I', 'L']).expect("string");
+    for (control, expected) in [
+        ("~4,3A|", "NIL   |"),
+        ("~7,3@A|", "      NIL|"),
+        ("~3,,-1A|", "NIL|"),
+        ("~2,,-1A|", "NIL|"),
+        ("~-100A|", "NIL|"),
+        ("~-100000000000000000000A|", "NIL|"),
+    ] {
+        assert_eq!(
+            run(control, &[value], &mut ctx, &runtime),
+            expected,
+            "{control}"
+        );
+    }
+    let number = Word::fixnum(1234);
+    assert_eq!(run("~-1D", &[number], &mut ctx, &runtime), "1234");
+}
+
+#[test] // CLHS 22.3.8.3: ~:P is ~:* followed by ~P
+fn colon_plural_keeps_the_argument_position() {
+    let (runtime, mut ctx) = context();
+    let one = Word::fixnum(1);
+    let two = Word::fixnum(2);
+    assert_eq!(run("~D~:P,~D~:P", &[one, two], &mut ctx, &runtime), "1,2s");
+    let list = make_cons(&mut ctx, &runtime, one, Word::NIL).expect("cons");
+    assert_eq!(run("~{~D~}~:P", &[list], &mut ctx, &runtime), "1s");
+}

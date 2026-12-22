@@ -17,6 +17,11 @@ pub enum StreamKind {
     StandardOutput,
     StandardError,
     StandardTwoWay,
+    Broadcast,
+    TwoWay,
+    Echo,
+    Concatenated,
+    Synonym,
 }
 
 impl StreamKind {
@@ -32,6 +37,11 @@ impl StreamKind {
             Self::StandardOutput => -7,
             Self::StandardError => -8,
             Self::StandardTwoWay => -9,
+            Self::Broadcast => -10,
+            Self::TwoWay => -11,
+            Self::Echo => -12,
+            Self::Concatenated => -13,
+            Self::Synonym => -14,
         }
     }
 }
@@ -72,6 +82,11 @@ pub fn state_kind(ctx: &ThreadContext, state: Word) -> Result<StreamKind, Object
         Some(value) if value == StreamKind::StandardOutput.code() => Ok(StreamKind::StandardOutput),
         Some(value) if value == StreamKind::StandardError.code() => Ok(StreamKind::StandardError),
         Some(value) if value == StreamKind::StandardTwoWay.code() => Ok(StreamKind::StandardTwoWay),
+        Some(value) if value == StreamKind::Broadcast.code() => Ok(StreamKind::Broadcast),
+        Some(value) if value == StreamKind::TwoWay.code() => Ok(StreamKind::TwoWay),
+        Some(value) if value == StreamKind::Echo.code() => Ok(StreamKind::Echo),
+        Some(value) if value == StreamKind::Concatenated.code() => Ok(StreamKind::Concatenated),
+        Some(value) if value == StreamKind::Synonym.code() => Ok(StreamKind::Synonym),
         Some(value) => invalid_stream_kind(value),
         None => Err(ObjectError::Layout),
     }

@@ -8,13 +8,17 @@ use ncl_object::{
 use ncl_streams::{Stream, make_stream, stream_state};
 
 mod adapters;
+mod composite;
 mod input;
 mod output;
+mod sequence;
 mod state;
 
 pub(crate) use adapters::*;
+pub(crate) use composite::*;
 pub(crate) use input::*;
 pub(crate) use output::*;
+pub(crate) use sequence::*;
 pub(crate) use state::*;
 
 /// The predefined Common Lisp class represented by a stream implementation.
@@ -43,7 +47,11 @@ pub fn stream_class(ctx: &ThreadContext, stream: Stream) -> Result<StreamClass, 
         | StreamKind::Closed
         | StreamKind::StandardInput
         | StreamKind::StandardOutput
-        | StreamKind::StandardError => StreamClass::Generic,
-        StreamKind::StandardTwoWay => StreamClass::TwoWay,
+        | StreamKind::StandardError
+        | StreamKind::Broadcast
+        | StreamKind::Echo
+        | StreamKind::Concatenated
+        | StreamKind::Synonym => StreamClass::Generic,
+        StreamKind::StandardTwoWay | StreamKind::TwoWay => StreamClass::TwoWay,
     })
 }

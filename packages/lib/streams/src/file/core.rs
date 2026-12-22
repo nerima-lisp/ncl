@@ -115,6 +115,7 @@ pub fn format_word(ctx: &ThreadContext, args: &BuiltinArgs<'_>) -> Result<Word, 
 pub struct FileStreamSpec {
     pub path: Word,
     pub direction: Word,
+    pub element_type: Word,
     pub format: Word,
     pub kind: StreamKind,
     pub position: usize,
@@ -129,6 +130,7 @@ pub fn make_file_stream(
     let FileStreamSpec {
         path,
         direction,
+        element_type,
         format,
         kind,
         position,
@@ -136,12 +138,13 @@ pub fn make_file_stream(
     } = spec;
     with_roots(
         ctx,
-        &[path, direction, format, implementation],
+        &[path, direction, format, implementation, element_type],
         |ctx, roots| {
             let path = roots.first().ok_or(ObjectError::Layout)?;
             let direction = roots.get(1).ok_or(ObjectError::Layout)?;
             let format = roots.get(2).ok_or(ObjectError::Layout)?;
             let implementation = roots.get(3).ok_or(ObjectError::Layout)?;
+            let element_type = roots.get(4).ok_or(ObjectError::Layout)?;
             let state = make_simple_vector(
                 ctx,
                 runtime,
@@ -155,7 +158,7 @@ pub fn make_file_stream(
                 ctx,
                 runtime,
                 **direction,
-                Word::NIL,
+                **element_type,
                 **format,
                 state,
                 **implementation,

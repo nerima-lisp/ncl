@@ -263,9 +263,8 @@ pub fn register_with_context(
         )?;
     }
     register_character_builtins(runtime, ctx)?;
-    register_extended_builtins(runtime, ctx)?;
     super::standard::register(runtime, ctx)?;
-    Ok(())
+    register_extended_builtins(runtime, ctx)
 }
 
 #[expect(

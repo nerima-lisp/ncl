@@ -138,6 +138,7 @@ impl Runtime {
         ] {
             self.eval(source)?;
         }
+        self.eval(include_str!("../../lib/streams/lisp/gray.lisp"))?;
         self.context.set_values(&[]);
         let _ = self.context.set_multiple_value_area(&[]);
         self.options = options;

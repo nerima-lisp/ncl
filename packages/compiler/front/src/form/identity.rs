@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 use ncl_object::{HeapRootedWord, ObjectError, ThreadContext, Word};
 
+use crate::symbols::SymbolRef;
+
 /// Assigns expansion-local identities to symbols and arrays.
 ///
 /// An uninterned symbol has no home package, so two of them with the same name
@@ -24,6 +26,7 @@ pub struct UninternedTable {
     specialized_array_roots: Vec<RootedIdentity>,
     pathname_roots: Vec<RootedIdentity>,
     string_roots: Vec<RootedIdentity>,
+    setf_names: HashMap<SymbolRef, u32>,
     next: u32,
 }
 
@@ -138,6 +141,19 @@ impl UninternedTable {
         self.string_roots.push(RootedIdentity { identity, word });
         self.strings.insert(string, identity);
         Ok(identity)
+    }
+
+    /// Return the symbol that stands for the local function `(setf base)`.
+    ///
+    /// The same `base` always yields the same symbol, so a definition and its
+    /// references meet in the lexical environment.
+    pub fn setf_name(&mut self, base: &SymbolRef) -> SymbolRef {
+        let next = &mut self.next;
+        let identity = *self
+            .setf_names
+            .entry(base.clone())
+            .or_insert_with(|| Self::take_identity(next));
+        SymbolRef::uninterned(format!("(SETF {base})"), identity)
     }
 
     /// Rebuild the lookup maps from the rooted keys after a collection.

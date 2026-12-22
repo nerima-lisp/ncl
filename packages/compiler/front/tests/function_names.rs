@@ -4,7 +4,7 @@
 mod forms;
 
 use forms::Fixture;
-use ncl_compiler_front::{Expr, FrontError, Literal, Operator, SymbolRef};
+use ncl_compiler_front::{Expr, FrontError, FunctionDesignator, Literal, Operator, SymbolRef};
 use ncl_object::Word;
 
 #[test]
@@ -59,5 +59,67 @@ fn malformed_compound_function_names_are_rejected() {
             fixture.expand(form),
             Err(FrontError::MalformedForm { .. })
         ));
+    }
+}
+
+#[test]
+fn local_setf_functions_shadow_the_global_one_inside_an_implicit_block() {
+    let mut fixture = Fixture::new();
+    let setf = fixture.cl("SETF");
+    let name = fixture.user("ACCESSOR");
+    let designator = fixture.list(&[setf, name]);
+    let definition = fixture.list(&[designator, Word::NIL, Word::fixnum(1)]);
+    let definitions = fixture.list(&[definition]);
+    let reference = fixture.form("FUNCTION", &[designator]);
+    for operator in ["FLET", "LABELS"] {
+        let form = fixture.form(operator, &[definitions, reference]);
+        let (definitions, body) = match fixture
+            .expand(form)
+            .unwrap_or_else(|error| panic!("expand: {error:?}"))
+        {
+            Expr::Flet {
+                definitions, body, ..
+            }
+            | Expr::Labels {
+                definitions, body, ..
+            } => (definitions, body),
+            other => panic!("expected local functions, got {other:?}"),
+        };
+        let [definition] = definitions.as_slice() else {
+            panic!("expected one definition");
+        };
+        assert!(definition.name.is_uninterned());
+        assert_eq!(
+            body,
+            vec![Expr::Function(FunctionDesignator::Name(
+                definition.name.clone()
+            ))]
+        );
+        assert!(matches!(
+            definition.lambda.body.as_slice(),
+            [Expr::Block { name, .. }]
+                if *name == SymbolRef::interned("COMMON-LISP-USER", "ACCESSOR")
+        ));
+    }
+}
+
+#[test]
+fn malformed_local_function_names_are_rejected() {
+    let mut fixture = Fixture::new();
+    let setf = fixture.cl("SETF");
+    let name = fixture.user("ACCESSOR");
+    let other = fixture.user("OTHER");
+    let not_setf = fixture.list(&[other, name]);
+    let short = fixture.list(&[setf]);
+    for designator in [Word::fixnum(7), not_setf, short] {
+        let definition = fixture.list(&[designator, Word::NIL]);
+        let definitions = fixture.list(&[definition]);
+        for operator in ["FLET", "LABELS"] {
+            let form = fixture.form(operator, &[definitions]);
+            assert!(matches!(
+                fixture.expand(form),
+                Err(FrontError::MalformedForm { .. })
+            ));
+        }
     }
 }

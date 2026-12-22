@@ -9,6 +9,7 @@ use crate::error::FrontError;
 use crate::expand::FormExpander;
 use crate::literal::Literal;
 use crate::special::{self, SpecialForm};
+use crate::symbols::SymbolRef;
 use crate::types::TypeSpecifier;
 
 /// Parse one of the function and value special operators.
@@ -55,16 +56,13 @@ fn function_form(
             return Ok(Expr::Function(FunctionDesignator::Lambda(Box::new(lambda))));
         }
         let datum = expander.datum(argument.get())?;
-        if let Some(parts) = datum.list_elements()
-            && let [Literal::Symbol(operator), name] = parts.as_slice()
-            && operator.is_named("COMMON-LISP", "SETF")
-            && matches!(name, Literal::Symbol(_) | Literal::Nil | Literal::T)
-        {
+        if let Some(base) = setf_base(&datum) {
+            let local = expander.setf_name(&base);
+            if expander.env().lookup_function(&local) {
+                return Ok(Expr::Function(FunctionDesignator::Name(local)));
+            }
             return Ok(Expr::Call {
-                operator: Operator::GlobalName(crate::symbols::SymbolRef::interned(
-                    "COMMON-LISP",
-                    "FDEFINITION",
-                )),
+                operator: Operator::GlobalName(SymbolRef::interned("COMMON-LISP", "FDEFINITION")),
                 arguments: vec![Expr::Constant(datum)],
             });
         }
@@ -75,6 +73,28 @@ fn function_form(
     }
     let name = expander.symbol(argument.get())?;
     Ok(Expr::Function(FunctionDesignator::Name(name)))
+}
+
+/// The `name` of a `(setf name)` function name.
+pub(super) fn setf_base(datum: &Literal) -> Option<SymbolRef> {
+    let parts = datum.list_elements()?;
+    let [Literal::Symbol(operator), name] = parts.as_slice() else {
+        return None;
+    };
+    if !operator.is_named("COMMON-LISP", "SETF") {
+        return None;
+    }
+    if let Literal::Symbol(name) = name {
+        return Some(name.clone());
+    }
+    let constant = if *name == Literal::Nil {
+        "NIL"
+    } else if *name == Literal::T {
+        "T"
+    } else {
+        return None;
+    };
+    Some(SymbolRef::interned("COMMON-LISP", constant))
 }
 
 /// `(quote datum)`.

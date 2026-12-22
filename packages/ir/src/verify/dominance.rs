@@ -9,9 +9,12 @@ mod dominance_tests;
 const ROW_WORD_BITS: usize = 64;
 
 /// Dominator sets of one function, stored as one bit row per block.
-pub(super) struct Dominators {
+#[derive(Debug)]
+pub struct Dominators {
     numbers: HashMap<BlockId, usize>,
+    ids: Vec<BlockId>,
     rows: Vec<Vec<u64>>,
+    reachable: Vec<bool>,
 }
 
 impl Dominators {
@@ -20,10 +23,8 @@ impl Dominators {
     /// `predecessors` may only name blocks of `function`. A reachable block
     /// ignores its unreachable predecessors, and a block without predecessors
     /// is dominated only by itself.
-    pub(super) fn compute(
-        function: &Function,
-        predecessors: &HashMap<BlockId, Vec<BlockId>>,
-    ) -> Self {
+    #[must_use]
+    pub fn compute(function: &Function, predecessors: &HashMap<BlockId, Vec<BlockId>>) -> Self {
         let mut numbers = HashMap::new();
         let mut ids = Vec::new();
         for block in &function.blocks {
@@ -43,12 +44,49 @@ impl Dominators {
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
-        let rows = solve(&incoming);
-        Self { numbers, rows }
+        let (rows, reachable) = solve(&incoming);
+        Self {
+            numbers,
+            ids,
+            rows,
+            reachable,
+        }
+    }
+
+    /// Lists, for each immediate dominator, the blocks it immediately dominates
+    /// in function block order. Blocks the entry does not reach are omitted.
+    #[must_use]
+    pub fn tree(&self) -> HashMap<BlockId, Vec<BlockId>> {
+        // The dominators of one block form a chain, so the immediate dominator
+        // is the one with exactly one dominator fewer than the block itself.
+        let depths = self
+            .rows
+            .iter()
+            .map(|row| row.iter().map(|word| word.count_ones()).sum::<u32>())
+            .collect::<Vec<_>>();
+        let mut tree = HashMap::<BlockId, Vec<BlockId>>::new();
+        for ((id, row), (depth, reachable)) in self
+            .ids
+            .iter()
+            .zip(&self.rows)
+            .zip(depths.iter().zip(&self.reachable))
+        {
+            if !reachable {
+                continue;
+            }
+            let parent = set_bits(row)
+                .find(|column| depths.get(*column).is_some_and(|other| other + 1 == *depth))
+                .and_then(|column| self.ids.get(column));
+            if let Some(parent) = parent {
+                tree.entry(*parent).or_default().push(*id);
+            }
+        }
+        tree
     }
 
     /// Reports whether every path from the entry to `block` passes `dominator`.
-    pub(super) fn dominates(&self, dominator: BlockId, block: BlockId) -> bool {
+    #[must_use]
+    pub fn dominates(&self, dominator: BlockId, block: BlockId) -> bool {
         let (Some(column), Some(row)) = (self.numbers.get(&dominator), self.numbers.get(&block))
         else {
             return false;
@@ -60,7 +98,20 @@ impl Dominators {
     }
 }
 
-fn solve(incoming: &[Vec<usize>]) -> Vec<Vec<u64>> {
+fn set_bits(row: &[u64]) -> impl Iterator<Item = usize> {
+    row.iter().enumerate().flat_map(|(index, word)| {
+        let mut rest = *word;
+        std::iter::from_fn(move || {
+            (rest != 0).then(|| {
+                let bit = rest.trailing_zeros() as usize;
+                rest &= rest - 1;
+                index * ROW_WORD_BITS + bit
+            })
+        })
+    })
+}
+
+fn solve(incoming: &[Vec<usize>]) -> (Vec<Vec<u64>>, Vec<bool>) {
     let (order, reachable) = reverse_postorder(incoming);
     let words = incoming.len().div_ceil(ROW_WORD_BITS);
     let mut rows = vec![vec![u64::MAX; words]; incoming.len()];
@@ -96,7 +147,7 @@ fn solve(incoming: &[Vec<usize>]) -> Vec<Vec<u64>> {
             }
         }
         if !changed {
-            return rows;
+            return (rows, reachable);
         }
     }
 }

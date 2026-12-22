@@ -413,3 +413,62 @@ fn store_invalidates_load_value() {
     );
     assert_ne!(first, second);
 }
+
+#[test]
+fn sibling_blocks_do_not_reuse_each_others_expressions() {
+    let mut builder = FunctionBuilder::new(
+        FunctionId(1),
+        "siblings",
+        vec![
+            Param {
+                name: "x".into(),
+                ty: Ty::I64,
+            },
+            Param {
+                name: "flag".into(),
+                ty: Ty::Bool,
+            },
+        ],
+        vec![Ty::I64],
+    );
+    let left = builder.create_block(Vec::new());
+    let right = builder.create_block(Vec::new());
+    builder.position_at(BlockId(0)).fixture();
+    builder
+        .terminate(Terminator::Branch {
+            condition: ValueId(1),
+            then_target: left,
+            then_args: Vec::new(),
+            else_target: right,
+            else_args: Vec::new(),
+        })
+        .fixture();
+    for block in [left, right] {
+        builder.position_at(block).fixture();
+        let sum = builder
+            .push_op(
+                OpKind::Prim {
+                    op: Prim::FixnumAdd,
+                    args: vec![ValueId(0), ValueId(0)],
+                    condition: None,
+                },
+                &[Ty::I64],
+            )
+            .fixture()[0];
+        builder
+            .terminate(Terminator::Return { values: vec![sum] })
+            .fixture();
+    }
+    let mut function = builder.finish();
+
+    let changed = GlobalValueNumbering
+        .run(&mut function, &Module::default())
+        .fixture();
+
+    assert!(!changed);
+    assert!(
+        function.blocks[1..]
+            .iter()
+            .all(|block| block.ops.len() == 1)
+    );
+}

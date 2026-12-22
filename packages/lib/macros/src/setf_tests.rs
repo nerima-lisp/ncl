@@ -6,6 +6,56 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 static PLACE_EXPANSIONS: AtomicUsize = AtomicUsize::new(0);
 static PLACE_TEST_LOCK: Mutex<()> = Mutex::new(());
 
+#[test]
+fn typed_setf_expansion_propagates_allocation_failures() -> Result<(), ObjectError> {
+    for parallel in [false, true] {
+        let mut failures = 0;
+        let mut completed = false;
+        for count in 0..256 {
+            let runtime = Runtime::new()?;
+            let mut ctx = ThreadContext::new();
+            ctx.register(&runtime)?;
+            let registry = PlaceRegistry::new(&runtime);
+            let the = symbol(&mut ctx, &runtime, "THE")?;
+            let ty = symbol(&mut ctx, &runtime, "FIXNUM")?;
+            let variable = symbol(&mut ctx, &runtime, "TEST-PLACE-VARIABLE")?;
+            let place = list(&mut ctx, &runtime, &[the, ty, variable])?;
+            let inputs = [place, Word::fixnum(4)];
+            let success = ncl_object::with_rooted_slice(&mut ctx, &inputs, |ctx, roots| {
+                ctx.thread_access()
+                    .set_fail_allocation_after_for_test(count)?;
+                let result = if parallel {
+                    expand_psetf(ctx, &runtime, &registry, roots)
+                } else {
+                    expand_setf(ctx, &runtime, &registry, roots)
+                };
+                ctx.thread_access()
+                    .set_fail_allocation_after_for_test(usize::MAX)?;
+                match result {
+                    Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
+                        Ok(false)
+                    }
+                    Ok(expansion) => {
+                        assert!(expansion.is_cons());
+                        Ok(true)
+                    }
+                    Err(error) => Err(error),
+                }
+            })?;
+            if success {
+                completed = true;
+                break;
+            }
+            failures += 1;
+        }
+        assert!(
+            completed && failures > 0,
+            "parallel={parallel}: {failures} failures"
+        );
+    }
+    Ok(())
+}
+
 fn place_expander(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

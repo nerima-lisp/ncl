@@ -1268,6 +1268,283 @@ fn verifier_rejects_literal_object_with_out_of_bounds_value() {
 }
 
 #[test]
+fn verifier_checks_each_composite_constant_reference() {
+    for first in [0, 2] {
+        for second in [0, 2] {
+            let a = ConstantIndex(first);
+            let b = ConstantIndex(second);
+            let cases = [
+                (Constant::Object(a), first == 0),
+                (
+                    Constant::LiteralObject {
+                        identity: 1,
+                        value: a,
+                    },
+                    first == 0,
+                ),
+                (
+                    Constant::Structure {
+                        kind: StructureKind::Cons,
+                        elements: vec![a, b],
+                    },
+                    first == 0 && second == 0,
+                ),
+                (
+                    Constant::Ratio {
+                        numerator: a,
+                        denominator: b,
+                    },
+                    first == 0 && second == 0,
+                ),
+                (
+                    Constant::Complex {
+                        real: a,
+                        imaginary: b,
+                    },
+                    first == 0 && second == 0,
+                ),
+            ];
+            for (constant, valid) in cases {
+                let function = finish(
+                    "constant-reference",
+                    Vec::new(),
+                    vec![Ty::Word],
+                    vec![Constant::Nil, constant],
+                    vec![block(
+                        0,
+                        vec![op(
+                            &[(0, Ty::Word)],
+                            OpKind::Const {
+                                result: ConstantIndex(1),
+                            },
+                        )],
+                        Terminator::Return {
+                            values: vec![ValueId(0)],
+                        },
+                    )],
+                    Vec::new(),
+                );
+                let result = verify(&function);
+                if valid {
+                    assert!(result.is_ok(), "{result:?}");
+                } else {
+                    verify_has(&function, &VerifyError::ConstantOutOfBounds(BlockId(0)));
+                }
+            }
+        }
+    }
+}
+
+fn address_alias_consumer_cases(alias: ValueId, word: ValueId) -> Vec<(OpKind, Vec<(u32, Ty)>)> {
+    vec![
+        (OpKind::Move { value: alias }, vec![(3, Ty::Word)]),
+        (
+            OpKind::LoadField {
+                object: alias,
+                field: 0,
+            },
+            vec![(3, Ty::Word)],
+        ),
+        (
+            OpKind::StoreField {
+                object: word,
+                field: 0,
+                value: alias,
+            },
+            vec![],
+        ),
+        (
+            OpKind::StoreField {
+                object: alias,
+                field: 0,
+                value: word,
+            },
+            vec![],
+        ),
+        (OpKind::MakeValueCell { value: alias }, vec![(3, Ty::Word)]),
+        (
+            OpKind::Call {
+                function: alias,
+                args: vec![word],
+            },
+            vec![(3, Ty::Word)],
+        ),
+        (
+            OpKind::CallIndirect {
+                callee: word,
+                args: vec![alias],
+            },
+            vec![(3, Ty::Word)],
+        ),
+        (
+            OpKind::MakeClosure {
+                entry: word,
+                captures: vec![alias],
+            },
+            vec![(3, Ty::Word)],
+        ),
+        (
+            OpKind::CallClosure {
+                closure: word,
+                args: vec![],
+                named_symbol: Some(alias),
+            },
+            vec![(3, Ty::Word)],
+        ),
+        (
+            OpKind::CallClosure {
+                closure: alias,
+                args: vec![word],
+                named_symbol: None,
+            },
+            vec![(3, Ty::Word)],
+        ),
+        (
+            OpKind::Prim {
+                op: Prim::Car,
+                args: vec![alias],
+                condition: None,
+            },
+            vec![(3, Ty::Word)],
+        ),
+        (
+            OpKind::SetMultipleValues {
+                values: vec![alias],
+            },
+            vec![],
+        ),
+    ]
+}
+
+#[test]
+fn address_alias_live_across_safepoint_is_detected_for_word_consumers() {
+    let alias = ValueId(2);
+    let word = ValueId(1);
+    let other_cases = [
+        (
+            OpKind::TypeHint {
+                value: alias,
+                ty: ScalarTypeHint::Fixnum,
+            },
+            vec![(3, Ty::Word)],
+        ),
+        (
+            OpKind::Builtin {
+                name: "IDENTITY".into(),
+                args: vec![alias],
+                specialization: None,
+                specialization_disabled: false,
+            },
+            vec![(3, Ty::Word)],
+        ),
+        (
+            OpKind::Compare {
+                op: Compare::Eq,
+                left: alias,
+                right: word,
+            },
+            vec![(3, Ty::Bool)],
+        ),
+        (
+            OpKind::Compare {
+                op: Compare::Eq,
+                left: word,
+                right: alias,
+            },
+            vec![(3, Ty::Bool)],
+        ),
+    ];
+    for (kind, results) in address_alias_consumer_cases(alias, word)
+        .into_iter()
+        .chain(other_cases)
+    {
+        let function = finish(
+            "address-alias-consumer",
+            vec![
+                Param {
+                    name: "address".into(),
+                    ty: Ty::Address,
+                },
+                Param {
+                    name: "word".into(),
+                    ty: Ty::Word,
+                },
+            ],
+            Vec::new(),
+            Vec::new(),
+            vec![block(
+                0,
+                vec![
+                    op(
+                        &[(2, Ty::Word)],
+                        OpKind::Convert {
+                            op: Convert::AddressToWord,
+                            value: ValueId(0),
+                        },
+                    ),
+                    op(&[], OpKind::Safepoint),
+                    op(&results, kind),
+                ],
+                Terminator::Return { values: Vec::new() },
+            )],
+            Vec::new(),
+        );
+        verify_has(
+            &function,
+            &VerifyError::AddressLiveAcross {
+                block: BlockId(0),
+                value: alias,
+                boundary: AddressLivenessBoundary::Safepoint,
+            },
+        );
+    }
+}
+
+#[test]
+fn verifier_reports_invalid_argument_and_primitive_inputs() {
+    let cases = [
+        (
+            OpKind::LoadArg { index: 1 },
+            VerifyError::TypeMismatch(BlockId(0)),
+        ),
+        (
+            OpKind::Prim {
+                op: Prim::Car,
+                args: vec![],
+                condition: None,
+            },
+            VerifyError::TypeMismatch(BlockId(0)),
+        ),
+        (
+            OpKind::Prim {
+                op: Prim::Car,
+                args: vec![ValueId(0)],
+                condition: Some(BlockId(9)),
+            },
+            VerifyError::MissingBlock(BlockId(9)),
+        ),
+    ];
+    for (kind, expected) in cases {
+        let function = finish(
+            "invalid-op-input",
+            vec![Param {
+                name: "word".into(),
+                ty: Ty::Word,
+            }],
+            Vec::new(),
+            Vec::new(),
+            vec![block(
+                0,
+                vec![op(&[(1, Ty::Word)], kind)],
+                Terminator::Return { values: Vec::new() },
+            )],
+            Vec::new(),
+        );
+        verify_has(&function, &expected);
+    }
+}
+
+#[test]
 fn verifier_reports_duplicate_block() {
     let function = finish(
         "duplicate-block",

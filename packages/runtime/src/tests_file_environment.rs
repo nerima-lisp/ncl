@@ -13,8 +13,7 @@ fn lisp_string(value: &Path) -> String {
 
 #[test]
 fn with_open_stream_preserves_values_and_closes_on_exit() {
-    let mut runtime =
-        Runtime::new().unwrap_or_else(|error| panic!("runtime setup failed: {error}"));
+    let mut runtime = test_value(Runtime::new());
     for source in [
         "(let ((s (make-string-output-stream)) (count 0)) \
            (and (equal (multiple-value-list \
@@ -27,9 +26,7 @@ fn with_open_stream_preserves_values_and_closes_on_exit() {
                                    (declare (ignore out)) (throw 'done :done))) :done) \
                 (not (open-stream-p s))))",
     ] {
-        let value = runtime
-            .eval(source)
-            .unwrap_or_else(|error| panic!("WITH-OPEN-STREAM failed: {error}"));
+        let value = test_value(runtime.eval(source));
         assert_eq!(runtime.format_result(value), "T");
     }
 }

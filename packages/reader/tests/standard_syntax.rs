@@ -2,18 +2,17 @@
 
 //! Standard syntax cases taken from ansi-test's reader chapter.
 
-use ncl_arrays::{ArrayOptions, make_array};
+use ncl_arrays::{ArrayOptions, array_row_major_set, make_array};
 use ncl_object::{
     ArrayElementType, FunctionObject, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word,
     car, cdr, simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_name,
 };
 use ncl_reader::{ReadError, ReadOptions, ReadSuppression, ReadtableCase, read_from_string};
 
-fn fresh() -> (Runtime, ThreadContext) {
-    let runtime = Runtime::new().unwrap();
+fn context(runtime: &Runtime) -> ThreadContext {
     let mut ctx = ThreadContext::new();
-    ctx.register(&runtime).unwrap();
-    (runtime, ctx)
+    ctx.register(runtime).unwrap();
+    ctx
 }
 
 fn read(text: &str, runtime: &Runtime, ctx: &mut ThreadContext) -> Result<Word, ReadError> {
@@ -30,7 +29,8 @@ fn name_of(ctx: &ThreadContext, symbol: Word) -> String {
 
 #[test]
 fn escape_syntax_and_missing_digits_make_symbols() {
-    let (runtime, mut ctx) = fresh();
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = context(&runtime);
     for (text, name) in [
         ("123||", "123"),
         ("||123", "123"),
@@ -49,7 +49,8 @@ fn escape_syntax_and_missing_digits_make_symbols() {
 
 #[test]
 fn dot_only_tokens_are_rejected_unless_suppressed() {
-    let (runtime, mut ctx) = fresh();
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = context(&runtime);
     for text in [".", "..", "...", "(a ..)", "(a ... b)"] {
         assert!(
             matches!(
@@ -70,7 +71,8 @@ fn dot_only_tokens_are_rejected_unless_suppressed() {
 
 #[test]
 fn comments_may_follow_a_dotted_cdr() {
-    let (runtime, mut ctx) = fresh();
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = context(&runtime);
     for text in [
         "(a . b #|x|#)",
         "(a . b #|x|# ; y\n )",
@@ -94,7 +96,8 @@ fn comments_may_follow_a_dotted_cdr() {
 
 #[test]
 fn sized_vectors_repeat_the_last_element() {
-    let (runtime, mut ctx) = fresh();
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = context(&runtime);
     for (text, length) in [("#3(1 2)", 3), ("#2(1 2)", 2), ("#0()", 0), ("#()", 0)] {
         let vector = read(text, &runtime, &mut ctx).unwrap();
         assert_eq!(simple_vector_length(&ctx, vector), Ok(length), "{text}");
@@ -108,7 +111,8 @@ fn sized_vectors_repeat_the_last_element() {
 
 #[test]
 fn malformed_vectors_are_rejected_unless_suppressed() {
-    let (runtime, mut ctx) = fresh();
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = context(&runtime);
     for text in [
         "#1(1 2)", "#2()", "#(1 . 2)", "#*012", "#2*101", "#2*", "#*\\1",
     ] {
@@ -129,7 +133,8 @@ fn malformed_vectors_are_rejected_unless_suppressed() {
 
 #[test]
 fn invert_case_looks_at_the_whole_token() {
-    let (runtime, mut ctx) = fresh();
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = context(&runtime);
     let options = ReadOptions::standard(&mut ctx, &runtime).unwrap();
     let table = options.readtable().object().as_word();
     ctx.write_object_slot(table, ncl_object::readtable_offset::CASE, Word::fixnum(3))
@@ -154,45 +159,74 @@ fn invert_case_looks_at_the_whole_token() {
 
 #[test]
 fn read_from_string_accepts_non_simple_strings() {
-    let (runtime, mut ctx) = fresh();
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = context(&runtime);
     ncl_reader::register(&runtime).unwrap();
-    let characters = |ctx: &mut ThreadContext, options: &mut ArrayOptions<'_>, text: &str| {
-        let contents = text
-            .chars()
-            .map(|c| Word::character(u32::from(c)))
-            .collect::<Vec<_>>();
-        options.initial_contents = Some(&contents);
-        make_array(ctx, &runtime, options).unwrap()
-    };
-    let mut filled = ArrayOptions::new(&[5]);
-    filled.element_type = ArrayElementType::Character;
-    filled.fill_pointer = Some(3);
-    let mut adjustable = ArrayOptions::new(&[3]);
-    adjustable.element_type = ArrayElementType::BaseChar;
-    adjustable.adjustable = true;
-    let mut plain = ArrayOptions::new(&[3]);
-    plain.element_type = ArrayElementType::Character;
-    let mut bits = ArrayOptions::new(&[3]);
-    bits.element_type = ArrayElementType::Bit;
-
-    for (label, options, text) in [
-        ("fill pointer", &mut filled, "12345"),
-        ("adjustable", &mut adjustable, "123"),
-        ("specialized", &mut plain, "123"),
+    for (element_type, adjustable, fill_pointer, text) in [
+        (ArrayElementType::Character, false, Some(3), "12345"),
+        (ArrayElementType::BaseChar, true, None, "123"),
+        (ArrayElementType::Character, false, None, "123"),
     ] {
-        let string = characters(&mut ctx, options, text);
+        let string = character_array(
+            &mut ctx,
+            &runtime,
+            element_type,
+            adjustable,
+            fill_pointer,
+            text,
+        );
         assert_eq!(
             call_read_from_string(&mut ctx, &runtime, string),
             Ok(Word::fixnum(123)),
-            "{label}"
+            "{element_type:?} {adjustable} {fill_pointer:?}"
         );
     }
-    bits.initial_element = Word::fixnum(0);
-    let not_a_string = make_array(&mut ctx, &runtime, &bits).unwrap();
+    let bits = make_array(
+        &mut ctx,
+        &runtime,
+        &[3],
+        ArrayOptions {
+            element_type: ArrayElementType::Bit,
+            initial_element: Word::fixnum(0),
+            adjustable: false,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )
+    .unwrap();
     assert_eq!(
-        call_read_from_string(&mut ctx, &runtime, not_a_string),
+        call_read_from_string(&mut ctx, &runtime, bits),
         Err(ObjectError::TypeError)
     );
+}
+
+fn character_array(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    element_type: ArrayElementType,
+    adjustable: bool,
+    fill_pointer: Option<usize>,
+    text: &str,
+) -> Word {
+    let array = make_array(
+        ctx,
+        runtime,
+        &[text.len()],
+        ArrayOptions {
+            element_type,
+            initial_element: Word::character(u32::from(' ')),
+            adjustable,
+            fill_pointer,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )
+    .unwrap();
+    for (index, character) in text.chars().enumerate() {
+        array_row_major_set(ctx, array, index, Word::character(u32::from(character))).unwrap();
+    }
+    array
 }
 
 fn call_read_from_string(

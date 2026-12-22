@@ -66,13 +66,31 @@ impl LambdaList {
     pub const fn min_arity(self) -> usize {
         self.required.len()
     }
+    /// `None` for `&rest` and `&key` lists: CLHS 3.4.1.4 allows repeated keyword
+    /// arguments, so neither has an upper bound.
     #[must_use]
     pub const fn max_arity(self) -> Option<usize> {
-        if self.rest.is_some() {
+        if self.rest.is_some() || self.has_keys() {
             None
         } else {
-            Some(self.required.len() + self.optional.len() + self.keys.len() * 2)
+            Some(self.required.len() + self.optional.len())
         }
+    }
+    /// Whether a call with `count` arguments matches the shape of this list.
+    /// Keyword names are checked by the builtin that parses them.
+    #[must_use]
+    pub const fn accepts(self, count: usize) -> bool {
+        let positional = self.required.len() + self.optional.len();
+        if count < self.min_arity() {
+            false
+        } else if self.rest.is_some() || count <= positional {
+            true
+        } else {
+            self.has_keys() && (count - positional).is_multiple_of(2)
+        }
+    }
+    const fn has_keys(self) -> bool {
+        !self.keys.is_empty() || self.allow_other_keys
     }
     #[must_use]
     pub const fn is_direct(self) -> bool {

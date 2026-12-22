@@ -306,9 +306,7 @@ impl Runtime {
         let implementation = implementation.ok_or(ObjectError::Unbound)?;
         values.clear();
         let lambda_list = implementation.descriptor.lambda_list;
-        if args.len() < lambda_list.min_arity()
-            || lambda_list.max_arity().is_some_and(|max| args.len() > max)
-        {
+        if !lambda_list.accepts(args.len()) {
             return Err(self.reject_argument_count(ctx, lambda_list));
         }
         if implementation.nested_evaluation {

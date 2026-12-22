@@ -226,16 +226,16 @@ fn make_hash_table_rejects_invalid_size_and_rehash_options() -> Result<(), Objec
     let unknown_test = keyword(&runtime, &mut ctx, "NOT-A-HASH-TEST")?;
     let unknown_weakness = keyword(&runtime, &mut ctx, "NOT-A-WEAKNESS")?;
 
-    assert_invalid_make_hash_table_option(&runtime, &mut ctx, &[size_key, Word::fixnum(0)]);
+    assert_invalid_make_hash_table_option(&runtime, &mut ctx, &[size_key, Word::fixnum(-1)]);
     assert_invalid_make_hash_table_option(&runtime, &mut ctx, &[rehash_size_key, Word::fixnum(0)]);
     let one = make_double(&mut ctx, &runtime, 1.0)?.as_word();
     assert_invalid_make_hash_table_option(&runtime, &mut ctx, &[rehash_size_key, one]);
-    let zero = make_double(&mut ctx, &runtime, 0.0)?.as_word();
-    assert_invalid_make_hash_table_option(&runtime, &mut ctx, &[threshold_key, zero]);
+    let negative = make_double(&mut ctx, &runtime, -0.5)?.as_word();
+    assert_invalid_make_hash_table_option(&runtime, &mut ctx, &[threshold_key, negative]);
     let above_one = make_double(&mut ctx, &runtime, 1.1)?.as_word();
     assert_invalid_make_hash_table_option(&runtime, &mut ctx, &[threshold_key, above_one]);
-    let zero_bignum = make_bignum_from_i128(&mut ctx, &runtime, 0)?;
-    assert_invalid_make_hash_table_option(&runtime, &mut ctx, &[size_key, zero_bignum.into()]);
+    let negative_bignum = make_bignum_from_i128(&mut ctx, &runtime, -(1_i128 << 70))?;
+    assert_invalid_make_hash_table_option(&runtime, &mut ctx, &[size_key, negative_bignum.into()]);
     assert_invalid_make_hash_table_option(&runtime, &mut ctx, &[size_key]);
     assert_invalid_make_hash_table_option(&runtime, &mut ctx, &[unknown_key, Word::NIL]);
     assert_invalid_make_hash_table_option(&runtime, &mut ctx, &[test_key, unknown_test]);

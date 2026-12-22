@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod hash_tables;
+mod similarity;
 
 use ncl_object::{
     Arity, Builtin, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,

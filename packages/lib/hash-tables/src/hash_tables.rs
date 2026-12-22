@@ -1,12 +1,14 @@
-use ncl_hash_tables::{HashTable, HashTest, Weakness, new_with_options, sxhash};
+use ncl_hash_tables::{HashTable, HashTest, Weakness, new_with_options};
 use ncl_object::package::{nil, truth};
 use ncl_object::typed::FunctionDesignator;
 use ncl_object::{
     BuiltinArgs, BuiltinFunctionCaller, BuiltinName, Function, FunctionArguments, FunctionCaller,
-    LambdaList, MultipleValues, ObjectError, ObjectRef, Package, Parameter, ParameterType, Runtime,
-    ThreadContext, Word, classify_object, function_name, pop_root, push_root,
+    LambdaList, LispError, MultipleValues, ObjectError, ObjectRef, ObjectType, Package, Parameter,
+    ParameterType, Runtime, ThreadContext, Word, classify_object, function_name, pop_root,
+    push_root,
 };
 
+use super::similarity::similarity_hash;
 use super::{register_one, register_one_ncl, symbol_text};
 
 const OBJECT: Parameter = Parameter {
@@ -34,11 +36,15 @@ const OPTIONS: Parameter = Parameter {
     ty: ParameterType::Any,
 };
 
-fn table(ctx: &ThreadContext, word: Word) -> Result<HashTable, ObjectError> {
-    match classify_object(ctx, word) {
-        ObjectRef::HashTable(word) => Ok(HashTable::from_word(word)),
-        _ => Err(ObjectError::TypeError),
+fn table(ctx: &mut ThreadContext, word: Word) -> Result<HashTable, ObjectError> {
+    if let ObjectRef::HashTable(word) = classify_object(ctx, word) {
+        return Ok(HashTable::from_word(word));
     }
+    ctx.set_pending_lisp_error(LispError::TypeError {
+        datum: word,
+        expected: ObjectType::HashTable,
+    });
+    Err(ObjectError::TypeError)
 }
 
 fn decode_test(ctx: &ThreadContext, word: Word) -> Result<HashTest, ObjectError> {
@@ -141,11 +147,11 @@ fn gethash_builtin(
     Ok(value)
 }
 
-/// `setf`-support: `(NCL-EXT::GETHASH-SET key table value)`.
+/// `setf`-support: `(NCL-EXT::GETHASH-SET key table [default] value)`.
 ///
 /// Inserts `value` under `key` and returns `value`, matching the argument
 /// order produced by the `GETHASH` setf-expander (place arguments followed
-/// by the new value).
+/// by the new value). The `GETHASH` default is evaluated but unused.
 fn gethash_set_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -154,7 +160,7 @@ fn gethash_set_builtin(
 ) -> Result<Word, ObjectError> {
     let key = args.required(0)?;
     let table = table(ctx, args.required(1)?)?;
-    let value = args.required(2)?;
+    let value = args.get(3).map_or_else(|| args.required(2), Ok)?;
     table.insert(ctx, runtime, key, value)?;
     Ok(value)
 }
@@ -336,13 +342,14 @@ fn hash_table_test_builtin(
 }
 
 fn sxhash_builtin(
-    _: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let hash = sxhash(args.required(0)?);
-    let mask = u64::try_from(i64::MAX).map_err(|_| ObjectError::Layout)?;
+    let hash = similarity_hash(ctx, args.required(0)?)?;
+    // Fixnums carry 63 signed bits, so the largest positive one has 62.
+    let mask = u64::try_from(i64::MAX >> 1).map_err(|_| ObjectError::Layout)?;
     Ok(Word::fixnum((hash & mask).cast_signed()))
 }
 
@@ -365,7 +372,7 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
         runtime,
         ctx,
         "GETHASH-SET",
-        LambdaList::fixed(&[KEY, TABLE, VALUE]),
+        LambdaList::with_optional(&[KEY, TABLE, VALUE], &[VALUE]),
         gethash_set_builtin,
     )?;
     register_one(

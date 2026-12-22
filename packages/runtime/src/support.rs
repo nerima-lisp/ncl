@@ -266,6 +266,11 @@ impl MacroCaller for RuntimeMacroCaller {
                 replace_native_context(thread, Some(NonNull::from(&mut invocation).cast()));
             let result = runtime.call_builtin(invocation.context, function, &[form]);
             let _ = replace_native_context(thread, previous);
+            let result = if previous.is_none() && ctx.take_non_local_exit() {
+                result.and(Err(ObjectError::ControlError))
+            } else {
+                result
+            };
             return result.map_err(|error| {
                 let detail = pending_condition_message(ctx, || error.to_string());
                 expansion(name, &detail)
@@ -360,6 +365,7 @@ pub fn call_macro_function(
                 rest,
             );
             let _restored_context = replace_native_context(thread, previous);
+            let escaped = previous.is_none() && ctx.take_non_local_exit();
             let pending_errors = ctx.take_pending_runtime_errors();
             if pending_errors.native.is_some() {
                 return Err(ObjectError::Layout);
@@ -380,6 +386,9 @@ pub fn call_macro_function(
             }
             if let Some(error) = pending_errors.object {
                 return Err(error);
+            }
+            if escaped {
+                return Err(ObjectError::ControlError);
             }
             Ok(Word::from_bits(result))
         })

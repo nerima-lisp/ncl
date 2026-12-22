@@ -8,17 +8,15 @@ const DECLINING_HANDLER: &str = "(lambda (condition) (declare (ignore condition)
 /// Transfers control to the `CONTINUE` restart installed around the call.
 const TRANSFERRING_HANDLER: &str = "#'continue";
 
+/// The runtime, the call result, and the caller's value buffer.
+type CarCall = (
+    crate::Runtime,
+    Result<ncl_object::Word, ncl_object::ObjectError>,
+    ncl_object::MultipleValues,
+);
+
 /// Call `(car 7)` through a native entry under a TYPE-ERROR handler.
-fn call_native_car_under_handler(
-    handler: &str,
-) -> Result<
-    (
-        crate::Runtime,
-        Result<ncl_object::Word, ncl_object::ObjectError>,
-        ncl_object::MultipleValues,
-    ),
-    Box<dyn std::error::Error>,
-> {
+fn call_native_car_under_handler(handler: &str) -> Result<CarCall, Box<dyn std::error::Error>> {
     use crate::{Runtime, RuntimeFunctionCaller};
     use ncl_object::{
         FunctionArguments, FunctionCaller, FunctionObject, HeapRootedWord, MultipleValues, Word,
@@ -77,7 +75,7 @@ fn declining_handler_leaves_native_car_type_error_unhandled()
 
     let (mut runtime, result, values) = call_native_car_under_handler(DECLINING_HANDLER)?;
     assert_eq!(result, Err(ObjectError::NonLocalExit));
-    assert!(values.is_empty());
+    assert_eq!(values.as_slice(), &[] as &[ncl_object::Word]);
     assert!(runtime.context.take_non_local_exit());
     assert_eq!(runtime.context.take_pending(), Some(ObjectError::TypeError));
     assert!(!runtime.context.thread_access().runtime_error_pending());
@@ -101,7 +99,7 @@ fn transferring_handler_handles_native_car_type_error() -> Result<(), Box<dyn st
 
     let (mut runtime, result, values) = call_native_car_under_handler(TRANSFERRING_HANDLER)?;
     assert_eq!(result, Err(ObjectError::NonLocalExit));
-    assert!(values.is_empty());
+    assert_eq!(values.as_slice(), &[] as &[ncl_object::Word]);
     assert!(runtime.context.take_non_local_exit());
     assert_eq!(runtime.context.take_pending(), None);
     assert_eq!(runtime.context.take_pending_condition(), None);
@@ -109,16 +107,16 @@ fn transferring_handler_handles_native_car_type_error() -> Result<(), Box<dyn st
     Ok(())
 }
 
+/// The runtime and the compiled invocation's primary value or failure.
+type CompiledCarCall = (
+    crate::Runtime,
+    Result<ncl_object::Word, crate::RuntimeError>,
+);
+
 /// Invoke `(car 7)` as a top-level compiled entry under a TYPE-ERROR handler.
 fn invoke_compiled_car_under_handler(
     handler: &str,
-) -> Result<
-    (
-        crate::Runtime,
-        Result<ncl_object::Word, crate::RuntimeError>,
-    ),
-    Box<dyn std::error::Error>,
-> {
+) -> Result<CompiledCarCall, Box<dyn std::error::Error>> {
     use crate::Runtime;
     use ncl_object::{HeapRootedWord, Word, make_string};
     use ncl_sys::{CodeObjectMetadata, SafepointMap};

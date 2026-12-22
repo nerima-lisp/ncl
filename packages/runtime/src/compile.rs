@@ -12,6 +12,15 @@ pub fn source(runtime: &mut Runtime, source: &str) -> Result<Word, RuntimeError>
 }
 
 pub fn file(runtime: &mut Runtime, path: &Path) -> Result<Word, RuntimeError> {
+    file_to(runtime, path, &path.with_extension("fasl"))
+}
+
+/// Compile the source file at `path`, writing the FASL to `output_path`.
+pub fn file_to(
+    runtime: &mut Runtime,
+    path: &Path,
+    output_path: &Path,
+) -> Result<Word, RuntimeError> {
     let bytes = std::fs::read(path).map_err(|error| RuntimeError::Io {
         path: path.display().to_string(),
         error,
@@ -40,8 +49,7 @@ pub fn file(runtime: &mut Runtime, path: &Path) -> Result<Word, RuntimeError> {
         },
     };
     let bytes = ncl_objfile::FaslWriter::write(&fasl)?;
-    let output_path = path.with_extension("fasl");
-    std::fs::write(&output_path, bytes).map_err(|error| RuntimeError::Io {
+    std::fs::write(output_path, bytes).map_err(|error| RuntimeError::Io {
         path: output_path.display().to_string(),
         error,
     })?;

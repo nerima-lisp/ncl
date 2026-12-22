@@ -1,12 +1,20 @@
+use std::path::PathBuf;
+
+use crate::load::{keyword_arguments, keyword_name, signal_file_failure};
 use crate::{Runtime, RuntimeError, compile, file_environment};
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
-    BuiltinPackage, FileError, LambdaList, LispError, MultipleValues, ObjectError, Parameter,
-    ParameterType, Runtime as ObjectRuntime, ThreadContext, Word, with_heap_rooted_slice,
+    BuiltinPackage, FileError, HeapRootedWord, LambdaList, LispError, MultipleValues, ObjectError,
+    Parameter, ParameterType, Runtime as ObjectRuntime, ThreadContext, Word,
+    with_heap_rooted_slice,
 };
 
-const PATHNAME_ARGUMENT: Parameter = Parameter {
-    name: BuiltinName::new("PATHNAME"),
+const INPUT_FILE: &[Parameter] = &[Parameter {
+    name: BuiltinName::new("INPUT-FILE"),
+    ty: ParameterType::Any,
+}];
+const OPTIONS: Parameter = Parameter {
+    name: BuiltinName::new("OPTIONS"),
     ty: ParameterType::Any,
 };
 
@@ -17,7 +25,7 @@ pub fn register(ctx: &mut ThreadContext, object: &ObjectRuntime) -> Result<(), O
             BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new("COMPILE-FILE")),
             BuiltinImplementation::adapted(
                 Builtin {
-                    lambda_list: LambdaList::fixed(&[PATHNAME_ARGUMENT]),
+                    lambda_list: LambdaList::with_rest(INPUT_FILE, OPTIONS),
                     convention: BuiltinConvention::Adapted,
                 },
                 compile_file_builtin,
@@ -28,13 +36,53 @@ pub fn register(ctx: &mut ThreadContext, object: &ObjectRuntime) -> Result<(), O
         .map(|_| ())
 }
 
+/// The FASL path `:OUTPUT-FILE` asks for, merged with the input pathname.
+fn output_file(
+    ctx: &mut ThreadContext,
+    object: &ObjectRuntime,
+    args: &BuiltinArgs<'_>,
+    input: &std::path::Path,
+) -> Result<PathBuf, ObjectError> {
+    // :VERBOSE and :PRINT only control messages that NCL never writes.
+    let [output, _verbose, _print, external_format] = keyword_arguments(
+        ctx,
+        object,
+        args,
+        ["OUTPUT-FILE", "VERBOSE", "PRINT", "EXTERNAL-FORMAT"],
+    )?;
+    if let Some(format) = external_format
+        && keyword_name(ctx, object, format)?.as_deref() != Some("DEFAULT")
+    {
+        crate::native_error::signal_native_load_error(
+            ctx,
+            object,
+            "unsupported source external format",
+        )?;
+        return Err(ObjectError::TypeError);
+    }
+    let default = input.with_extension("fasl");
+    let Some(designator) = output.filter(|word| *word != Word::NIL) else {
+        return Ok(default);
+    };
+    let requested = ncl_lib_pathnames::resolve_pathname(ctx, object, designator)?;
+    let mut merged = default.parent().map_or_else(PathBuf::new, PathBuf::from);
+    merged.push(&requested);
+    if requested.file_name().is_none() {
+        merged.push(default.file_name().ok_or(ObjectError::Layout)?);
+    } else if merged.extension().is_none() {
+        merged.set_extension("fasl");
+    }
+    Ok(merged)
+}
+
 fn compile_file_builtin(
     ctx: &mut ThreadContext,
     object: &ObjectRuntime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let path = ncl_lib_pathnames::resolve_pathname(ctx, object, args.required(0)?)?;
+    let designator = HeapRootedWord::new(ctx, args.required(0)?)?;
+    let path = ncl_lib_pathnames::resolve_pathname(ctx, object, designator.get())?;
     let pathname = match file_environment::absolute_path(&path) {
         Ok(pathname) => pathname,
         Err(RuntimeError::Io { error, .. }) => return Err(signal_io_error(ctx, &error)),
@@ -44,29 +92,34 @@ fn compile_file_builtin(
         Ok(truename) => truename,
         Err(error) => return Err(signal_io_error(ctx, &error)),
     };
-    let output_path = pathname.with_extension("fasl");
+    let output_path = output_file(ctx, object, args, &pathname)?;
     let Some(pointer) = ctx.evaluator_runtime() else {
         return Err(ObjectError::Layout);
     };
-    let compiled = ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
-        file_environment::enter_compile_file(runtime, &pathname, &truename)?;
-        let compiled = compile::file(runtime, &pathname);
-        let restored = runtime.context.leave_progv().map_err(RuntimeError::from);
-        let result = match (compiled, restored) {
-            (Err(error), _) | (Ok(_), Err(error)) => Err(error),
-            (Ok(value), Ok(())) => Ok(value),
+    ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
+        let compiled = file_environment::enter_compile_file(runtime, &pathname, &truename)
+            .and_then(|()| {
+                let compiled = compile::file_to(runtime, &pathname, &output_path);
+                let restored = runtime.context.leave_progv();
+                let value = compiled?;
+                restored?;
+                Ok(value)
+            });
+        let result = match compiled {
+            Ok(_) => Ok(()),
+            // Only the files COMPILE-FILE itself opens are reported as file errors.
+            Err(RuntimeError::Io { error, .. }) => Err(signal_io_error(ctx, &error)),
+            Err(error) => Err(signal_file_failure(
+                ctx,
+                object,
+                runtime,
+                &designator,
+                error,
+            )),
         };
         runtime.clear_pending_undefined_function_condition();
         result
-    });
-    match compiled {
-        Ok(_) => {}
-        Err(RuntimeError::Object(error)) => return Err(error),
-        Err(RuntimeError::Io { error, .. }) => {
-            return Err(signal_io_error(ctx, &error));
-        }
-        Err(_) => return Err(signal_file_error(ctx, FileError::InvalidPath)),
-    }
+    })?;
     let output_truename = match std::fs::canonicalize(&output_path) {
         Ok(path) => path,
         Err(error) => return Err(signal_io_error(ctx, &error)),

@@ -5,7 +5,7 @@ use ncl_object::{
     ThreadContext, Word, car, cdr, classify_object, make_string, symbol_name, with_root,
 };
 
-pub(super) fn print_loaded_value(runtime: &mut Runtime, value: Word) -> Result<(), RuntimeError> {
+pub(crate) fn print_loaded_value(runtime: &mut Runtime, value: Word) -> Result<(), RuntimeError> {
     let object = &runtime.object;
     let context = &mut runtime.context;
     let value = HeapRootedWord::new(context, value)?;

@@ -5,9 +5,17 @@ use ncl_object::{
 };
 use std::path::{Path, PathBuf};
 
+mod apropos;
 mod compile_builtins;
+mod host;
+pub mod signal;
 
-const LOAD_SPECIAL_VARIABLES: [&str; 2] = ["*LOAD-PRINT*", "*LOAD-VERBOSE*"];
+const LOAD_SPECIAL_VARIABLES: [&str; 4] = [
+    "*LOAD-PRINT*",
+    "*LOAD-VERBOSE*",
+    "*COMPILE-PRINT*",
+    "*COMPILE-VERBOSE*",
+];
 
 pub fn absolute_path(path: &Path) -> Result<PathBuf, RuntimeError> {
     if path.is_absolute() {
@@ -46,6 +54,8 @@ pub fn register(context: &mut ThreadContext, object: &ObjectRuntime) -> Result<(
         }
         Ok(())
     })?;
+    host::register(context, object)?;
+    apropos::register(context, object)?;
     compile_builtins::register(context, object)
 }
 
@@ -56,7 +66,19 @@ pub fn enter_load(
 ) -> Result<(), RuntimeError> {
     enter(
         runtime,
-        &[("*LOAD-PATHNAME*", pathname), ("*LOAD-TRUENAME*", truename)],
+        &[
+            ("*LOAD-PATHNAME*", Some(pathname)),
+            ("*LOAD-TRUENAME*", Some(truename)),
+        ],
+        &["*PACKAGE*", "*READTABLE*"],
+    )
+}
+
+/// Bind the load variables for a source that has no file.
+pub fn enter_stream_load(runtime: &mut Runtime) -> Result<(), RuntimeError> {
+    enter(
+        runtime,
+        &[("*LOAD-PATHNAME*", None), ("*LOAD-TRUENAME*", None)],
         &["*PACKAGE*", "*READTABLE*"],
     )
 }
@@ -69,8 +91,8 @@ pub fn enter_compile_file(
     enter(
         runtime,
         &[
-            ("*COMPILE-FILE-PATHNAME*", pathname),
-            ("*COMPILE-FILE-TRUENAME*", truename),
+            ("*COMPILE-FILE-PATHNAME*", Some(pathname)),
+            ("*COMPILE-FILE-TRUENAME*", Some(truename)),
         ],
         &["*PACKAGE*", "*READTABLE*"],
     )
@@ -78,7 +100,7 @@ pub fn enter_compile_file(
 
 fn enter(
     runtime: &mut Runtime,
-    path_bindings: &[(&str, &Path)],
+    path_bindings: &[(&str, Option<&Path>)],
     value_bindings: &[&str],
 ) -> Result<(), RuntimeError> {
     let object = &runtime.object;
@@ -98,7 +120,10 @@ fn enter(
                 let (symbol, _) =
                     Package::from_word(common_lisp.get()).intern(context, object, name)?;
                 *symbol_root = symbol;
-                *pathname_root = ncl_lib_pathnames::from_host_path(context, object, path)?;
+                *pathname_root = match path {
+                    Some(path) => ncl_lib_pathnames::from_host_path(context, object, path)?,
+                    None => Word::NIL,
+                };
             }
             for (name, pair) in value_bindings
                 .iter()

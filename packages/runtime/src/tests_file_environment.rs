@@ -6,6 +6,8 @@ use std::{
 
 #[path = "tests_declaim.rs"]
 mod tests_declaim;
+#[path = "file_environment/tests_environment.rs"]
+mod tests_environment;
 
 fn lisp_string(value: &Path) -> String {
     format!("{:?}", value.to_string_lossy())

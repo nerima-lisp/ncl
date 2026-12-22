@@ -41,7 +41,6 @@ const ARGUMENTS_PARAMETER: ncl_object::Parameter = ncl_object::Parameter {
     ty: ncl_object::ParameterType::Any,
 };
 const CHARACTER_REQUIRED: &[ncl_object::Parameter] = &[CHARACTER_PARAMETER];
-const CHARACTER_AND_STREAM: &[ncl_object::Parameter] = &[CHARACTER_PARAMETER, STREAM_PARAMETER];
 const OPEN_PARAMETERS: &[ncl_object::Parameter] = &[ncl_object::Parameter {
     name: ncl_object::BuiltinName::new("namestring"),
     ty: ncl_object::ParameterType::Any,

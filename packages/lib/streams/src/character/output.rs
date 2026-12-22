@@ -1,12 +1,12 @@
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, Stream, StreamKind,
-    ThreadContext, Word, classify_object, ensure_open, make_cons, pop_root, position, push_root,
-    set_position, simple_vector_length, simple_vector_ref, simple_vector_set, state_kind,
-    stream_or_default, stream_state,
+    ThreadContext, Word, classify_object, each_sink, ensure_open, make_cons, pop_root, position,
+    push_root, set_position, simple_vector_length, simple_vector_ref, simple_vector_set,
+    state_kind, stream_or_default, stream_state, write_byte_to_stream, write_to_stream,
 };
 use crate::{DATA, POSITION};
 
-pub fn write_to_stream(
+pub fn write_character_to_leaf(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     stream: Stream,
@@ -35,7 +35,12 @@ pub fn write_to_stream(
             std::io::Write::write_all(&mut output, encoded.as_bytes())
                 .map_err(|_| ObjectError::Layout)?;
         }
-        StreamKind::StandardInput => return Err(ObjectError::TypeError),
+        StreamKind::StandardInput
+        | StreamKind::Broadcast
+        | StreamKind::TwoWay
+        | StreamKind::Echo
+        | StreamKind::Concatenated
+        | StreamKind::Synonym => return Err(ObjectError::TypeError),
         StreamKind::StringOutput => {
             let mut state = state;
             let token = push_root(ctx, &mut state);
@@ -99,6 +104,15 @@ pub fn write_byte_adapter(
         .ok_or(ObjectError::TypeError)?;
     let byte = u8::try_from(byte).map_err(|_| ObjectError::TypeError)?;
     let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?;
+    write_byte_to_stream(ctx, runtime, stream, byte)?;
+    args.required(0)
+}
+
+pub fn write_byte_to_leaf(
+    ctx: &mut ThreadContext,
+    stream: Stream,
+    byte: u8,
+) -> Result<(), ObjectError> {
     let state = stream_state(ctx, stream)?;
     ensure_open(ctx, state)?;
     match state_kind(ctx, state)? {
@@ -117,9 +131,14 @@ pub fn write_byte_adapter(
         | StreamKind::StringInput
         | StreamKind::StringOutput
         | StreamKind::Data
-        | StreamKind::Closed => return Err(ObjectError::TypeError),
+        | StreamKind::Closed
+        | StreamKind::Broadcast
+        | StreamKind::TwoWay
+        | StreamKind::Echo
+        | StreamKind::Concatenated
+        | StreamKind::Synonym => return Err(ObjectError::TypeError),
     }
-    args.required(0)
+    Ok(())
 }
 
 pub fn finish_output_adapter(
@@ -129,21 +148,31 @@ pub fn finish_output_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-OUTPUT*")?;
+    each_sink(ctx, runtime, stream, &mut |ctx, _, leaf| {
+        finish_leaf(ctx, leaf)
+    })?;
+    Ok(Word::NIL)
+}
+
+fn finish_leaf(ctx: &mut ThreadContext, stream: Stream) -> Result<(), ObjectError> {
     let state = stream_state(ctx, stream)?;
-    ensure_open(ctx, state)?;
     match state_kind(ctx, state)? {
-        StreamKind::FileOutput | StreamKind::FileIo => crate::file::flush_file_stream(ctx, state)?,
+        StreamKind::FileOutput | StreamKind::FileIo => crate::file::flush_file_stream(ctx, state),
         StreamKind::StandardOutput | StreamKind::StandardTwoWay => {
-            std::io::Write::flush(&mut std::io::stdout()).map_err(|_| ObjectError::Layout)?;
+            std::io::Write::flush(&mut std::io::stdout()).map_err(|_| ObjectError::Layout)
         }
         StreamKind::StandardError => {
-            std::io::Write::flush(&mut std::io::stderr()).map_err(|_| ObjectError::Layout)?;
+            std::io::Write::flush(&mut std::io::stderr()).map_err(|_| ObjectError::Layout)
         }
         StreamKind::StandardInput
         | StreamKind::StringInput
         | StreamKind::StringOutput
-        | StreamKind::Data => {}
-        StreamKind::Closed => return Err(ObjectError::TypeError),
+        | StreamKind::Data => Ok(()),
+        StreamKind::Closed
+        | StreamKind::Broadcast
+        | StreamKind::TwoWay
+        | StreamKind::Echo
+        | StreamKind::Concatenated
+        | StreamKind::Synonym => Err(ObjectError::TypeError),
     }
-    Ok(Word::NIL)
 }

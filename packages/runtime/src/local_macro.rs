@@ -111,7 +111,7 @@ fn materialize(
             .find_package(ctx, name)
             .map(|word| held_push(held, word))
             .ok_or_else(|| unsupported(&format!("package literal not found: {name}"))),
-        Literal::String(characters) => {
+        Literal::String(characters) | Literal::SharedString { characters, .. } => {
             let characters = characters.clone();
             held_alloc(ctx, held, |ctx, _| make_string(ctx, runtime, &characters))
                 .map_err(object_error)

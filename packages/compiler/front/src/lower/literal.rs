@@ -36,7 +36,9 @@ pub(super) fn lower_literal(
             f.word_constant(Constant::StringBytes(bytes))
         }
         Literal::Pathname(namestring) => lower_pathname(f, namestring),
-        Literal::GlobalFunction(_) | Literal::SharedPathname { .. } => {
+        Literal::GlobalFunction(_)
+        | Literal::SharedPathname { .. }
+        | Literal::SharedString { .. } => {
             let descriptor = scalar_or_structure_constant(f, literal)?;
             f.word_constant(descriptor)
         }
@@ -124,6 +126,7 @@ fn structure_constant(f: &mut FunctionLowerer, literal: &Literal) -> Result<Cons
         | Literal::Number(_)
         | Literal::Character(_)
         | Literal::String(_)
+        | Literal::SharedString { .. }
         | Literal::Pathname(_)
         | Literal::SharedPathname { .. } => {
             // check-added-lines: allow(unsupported) unsupported literal families remain explicit
@@ -222,6 +225,23 @@ fn scalar_or_structure_constant(
         Literal::Cons(_, _) | Literal::Vector(_) => structure_constant(f, literal),
         Literal::Array { identity, .. } | Literal::SpecializedArray { identity, .. } => {
             let index = array_constant_index(f, literal, *identity)?;
+            Ok(Constant::Object(index))
+        }
+        Literal::SharedString {
+            identity,
+            characters,
+        } => {
+            if let Some(index) = f.literal_constant(*identity) {
+                return Ok(Constant::Object(index));
+            }
+            let descriptor = f.add_constant(Constant::StringBytes(
+                characters.iter().collect::<String>().into_bytes(),
+            ));
+            let index = f.add_constant(Constant::LiteralObject {
+                identity: *identity,
+                value: descriptor,
+            });
+            f.remember_literal_constant(*identity, index);
             Ok(Constant::Object(index))
         }
         Literal::Pathname(namestring) => {

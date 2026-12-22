@@ -12,16 +12,21 @@ use ncl_object::{
 use ncl_reader::{ReadOptions, Readtable, StringSource, read};
 use ncl_readtables::Readtable as ObjectReadtable;
 
+mod keywords;
+mod modules;
 mod read_options;
+mod stream;
 mod support;
 #[cfg(test)]
 #[path = "load/tests.rs"]
 mod tests;
 mod top_level;
 
+pub(crate) use keywords::keyword_arguments;
 pub use read_options::current_read_options;
 use read_options::{apply_current_read_flags, common_lisp_variable_value};
-use support::{host_architecture, in_package_name, print_loaded_value, write_standard_output};
+pub(crate) use support::print_loaded_value;
+use support::{host_architecture, in_package_name, write_standard_output};
 use top_level::eval_top_level;
 
 pub fn file(runtime: &mut Runtime, path: &Path) -> Result<Word, RuntimeError> {
@@ -168,14 +173,36 @@ fn load_with_runtime(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let ParsedLoadArguments {
-        pathname,
-        path,
-        if_missing,
-        options,
-    } = parse_load_arguments(ctx, object, args)?;
+    if let Some(stream) = stream::source(ctx, object, args.required(0)?)? {
+        let options = parse_load_options(ctx, object, args)?.1;
+        return stream::load(ctx, object, runtime, &stream, options, values);
+    }
+    let pathname = HeapRootedWord::new(ctx, args.required(0)?)?;
+    let path = ncl_lib_pathnames::resolve_pathname(ctx, object, pathname.get())?;
+    let (if_missing, options) = parse_load_options(ctx, object, args)?;
     let result = file_with_options(runtime, &path, options);
     finish_file_load(ctx, object, runtime, &pathname, if_missing, values, result)
+}
+
+/// Raise the condition for a file that `LOAD` or `COMPILE-FILE` could not process.
+pub fn signal_file_failure(
+    ctx: &mut ThreadContext,
+    object: &ObjectRuntime,
+    runtime: &Runtime,
+    pathname: &HeapRootedWord,
+    error: RuntimeError,
+) -> ObjectError {
+    let mut values = MultipleValues::new();
+    finish_file_load(
+        ctx,
+        object,
+        runtime,
+        pathname,
+        true,
+        &mut values,
+        Err(FileLoadError::Runtime(error)),
+    )
+    .map_or_else(|error| error, |_| ObjectError::Layout)
 }
 
 fn finish_file_load(
@@ -280,63 +307,41 @@ const fn condition_error_to_object_error(error: ncl_conditions::ConditionError) 
     }
 }
 
-struct ParsedLoadArguments {
-    pathname: HeapRootedWord,
-    path: PathBuf,
-    if_missing: bool,
-    options: FileLoadOptions,
-}
-
-fn parse_load_arguments(
+/// The `:IF-DOES-NOT-EXIST` flag and the options shared by file and stream loads.
+fn parse_load_options(
     ctx: &mut ThreadContext,
     object: &ObjectRuntime,
     args: &BuiltinArgs<'_>,
-) -> Result<ParsedLoadArguments, ObjectError> {
-    let pathname = HeapRootedWord::new(ctx, args.required(0)?)?;
-    let path = ncl_lib_pathnames::resolve_pathname(ctx, object, pathname.get())?;
-    let mut if_missing = true;
-    let mut print = None;
-    let mut verbose = None;
-    let mut external_format_supported = true;
-    for index in (1..args.len()).step_by(2) {
-        let keyword = args.get(index).ok_or(ObjectError::Layout)?;
-        let value = args.get(index + 1).ok_or(ObjectError::Layout)?;
-        let Some(name) = keyword_name(ctx, object, keyword)? else {
-            ctx.set_pending_lisp_error(LispError::ProgramError(
-                ncl_object::ProgramError::UnknownKeyword,
-            ));
-            return Err(ObjectError::TypeError);
-        };
-        match name.as_str() {
-            "VERBOSE" => verbose = Some(value != Word::NIL),
-            "PRINT" => print = Some(value != Word::NIL),
-            "IF-DOES-NOT-EXIST" => if_missing = value != Word::NIL,
-            "EXTERNAL-FORMAT" => {
-                external_format_supported =
-                    keyword_name(ctx, object, value)?.as_deref() == Some("DEFAULT");
-            }
-            _unknown_keyword => {
-                ctx.set_pending_lisp_error(LispError::ProgramError(
-                    ncl_object::ProgramError::UnknownKeyword,
-                ));
-                return Err(ObjectError::TypeError);
-            }
-        }
-    }
-    let print_results =
-        print.unwrap_or(common_lisp_variable_value(ctx, object, "*LOAD-PRINT*")? != Word::NIL);
-    let verbose =
-        verbose.unwrap_or(common_lisp_variable_value(ctx, object, "*LOAD-VERBOSE*")? != Word::NIL);
-    Ok(ParsedLoadArguments {
-        pathname,
-        path,
+) -> Result<(bool, FileLoadOptions), ObjectError> {
+    let [verbose, print, if_missing, external_format] = keyword_arguments(
+        ctx,
+        object,
+        args,
+        ["VERBOSE", "PRINT", "IF-DOES-NOT-EXIST", "EXTERNAL-FORMAT"],
+    )?;
+    let if_missing = if_missing != Some(Word::NIL);
+    let external_format_supported = match external_format {
+        Some(value) => keyword_name(ctx, object, value)?.as_deref() == Some("DEFAULT"),
+        None => true,
+    };
+    let verbose = verbose.map(|value| value != Word::NIL);
+    let print = print.map(|value| value != Word::NIL);
+    let print_results = match print {
+        Some(print) => print,
+        None => common_lisp_variable_value(ctx, object, "*LOAD-PRINT*")? != Word::NIL,
+    };
+    let verbose = match verbose {
+        Some(verbose) => verbose,
+        None => common_lisp_variable_value(ctx, object, "*LOAD-VERBOSE*")? != Word::NIL,
+    };
+    Ok((
         if_missing,
-        options: FileLoadOptions {
+        FileLoadOptions {
             print_results,
             verbose,
             external_format_supported,
         },
-    })
+    ))
 }
 
 pub fn keyword_name(
@@ -359,8 +364,8 @@ pub fn keyword_name(
 }
 
 const LOAD_PATH: &[Parameter] = &[Parameter {
-    name: BuiltinName::new("PATHNAME"),
-    ty: ParameterType::StringDesignator,
+    name: BuiltinName::new("FILESPEC"),
+    ty: ParameterType::Any,
 }];
 const LOAD_REST: Parameter = Parameter {
     name: BuiltinName::new("OPTIONS"),
@@ -384,7 +389,7 @@ pub fn register_builtin(
         )
         .with_nested_evaluation(),
     )?;
-    Ok(())
+    modules::register(ctx, object)
 }
 
 fn load_builtin(

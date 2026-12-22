@@ -18,12 +18,15 @@ use crate::form::{elements, list, symbol};
 mod defmacro_like;
 mod deftype;
 mod deftype_lambda_list;
+mod expander_lambda;
 mod macro_definition;
 use defmacro_like::defmacro_like;
+use expander_lambda::block_expander_lambda;
+pub(crate) use expander_lambda::local_macro_lambda;
 mod setf_expander;
 use deftype::deftype;
 use macro_definition::{
-    finish_function_definition, macro_function_definition, macro_function_lambda,
+    MacroParameters, finish_function_definition, macro_function_definition, macro_function_lambda,
 };
 use setf_expander::define_setf_expander;
 

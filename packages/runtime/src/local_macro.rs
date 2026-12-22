@@ -303,8 +303,7 @@ fn destructure(
         env.push((whole.clone(), 0));
     }
     if let Some(environment) = &lambda_list.environment {
-        let index = held_push(held, Word::NIL);
-        env.push((environment.clone(), index));
+        env.push((environment.clone(), 1));
     }
     let arguments = {
         let form = held_get(held, 0).map_err(object_error)?;
@@ -370,8 +369,10 @@ pub fn call_local_macro(
     entry_codes: &EntryCodes,
     definition: &LocalMacro,
     form: Word,
+    environment: Word,
 ) -> Result<Word, FrontError> {
-    let mut held: Held = vec![form];
+    // `held[0]` is the call form and `held[1]` the environment object.
+    let mut held: Held = vec![form, environment];
     let mut env: Vec<(SymbolRef, usize)> = Vec::new();
     destructure(
         ctx,

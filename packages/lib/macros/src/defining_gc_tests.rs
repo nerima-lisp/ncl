@@ -68,12 +68,13 @@ fn macro_lambda_keeps_its_whole_form_variable_across_destructuring() -> Result<(
         name.get(),
         lambda_list,
         &[argument.get()],
+        super::macro_definition::MacroParameters::FormAndEnvironment,
     )?;
     ctx.set_gc_stress(false);
 
     let lambda = elements(&mut ctx, lambda)?;
     let parameters = elements(&mut ctx, lambda[1])?;
-    assert_eq!(parameters.len(), 1);
+    assert_eq!(parameters.len(), 2);
     ncl_object::symbol_name(&ctx, parameters[0])?;
     assert!(mentions(&ctx, lambda[2], parameters[0])?);
     Ok(())

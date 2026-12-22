@@ -20,9 +20,11 @@ use crate::symbols::SymbolRef;
 
 mod call;
 mod declared_types;
+mod local_environment;
 mod parameters;
 
 use call::Step;
+pub(crate) use local_environment::LocalKind;
 
 /// How many times one form is re-expanded before the expander gives up.
 const MACROEXPANSION_LIMIT: usize = 256;
@@ -59,6 +61,8 @@ pub struct FormExpander<'a> {
     registry: &'a MacroRegistry,
     env: LexicalEnv,
     uninterned: UninternedTable,
+    /// The environment list after each local definition in scope.
+    local_definitions: Vec<HeapRootedWord>,
 }
 
 impl std::fmt::Debug for FormExpander<'_> {
@@ -86,6 +90,7 @@ impl<'a> FormExpander<'a> {
             registry,
             env: LexicalEnv::new(),
             uninterned,
+            local_definitions: Vec::new(),
         }
     }
 

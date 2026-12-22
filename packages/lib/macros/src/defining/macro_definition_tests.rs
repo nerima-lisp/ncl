@@ -66,7 +66,17 @@ fn compiler_macro_helpers_propagate_unregistered_context_errors() -> Result<()> 
         .is_err()
     );
     assert!(strip_environment(&mut ctx, &runtime, &mut vec![Word::NIL], 0).is_err());
-    assert!(macro_function_lambda(&mut ctx, &runtime, Word::NIL, Word::NIL, &[]).is_err());
+    assert!(
+        macro_function_lambda(
+            &mut ctx,
+            &runtime,
+            Word::NIL,
+            Word::NIL,
+            &[],
+            MacroParameters::Form
+        )
+        .is_err()
+    );
     Ok(())
 }
 
@@ -76,7 +86,14 @@ fn compiler_macro_without_environment_gets_two_parameters() -> Result<()> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     let name = symbol(&mut ctx, &runtime, "NO-ENVIRONMENT")?;
-    let lambda = macro_function_lambda_impl(&mut ctx, &runtime, name, Word::NIL, &[], true)?;
+    let lambda = macro_function_lambda_impl(
+        &mut ctx,
+        &runtime,
+        name,
+        Word::NIL,
+        &[],
+        MacroParameters::CompilerMacro,
+    )?;
     assert_eq!(car(&ctx, lambda)?, symbol(&mut ctx, &runtime, "LAMBDA")?);
     let parameters = car(&ctx, cdr(&ctx, lambda)?)?;
     let whole = car(&ctx, parameters)?;
@@ -122,9 +139,13 @@ fn malformed_macro_pattern_propagates_destructuring_error() -> Result<()> {
     let name = symbol(&mut ctx, &runtime, "BAD-PATTERN")?;
     let aux = symbol(&mut ctx, &runtime, "&AUX")?;
     let pattern = list(&mut ctx, &runtime, &[aux])?;
-    for compiler_macro in [false, true] {
+    for parameters in [
+        MacroParameters::Form,
+        MacroParameters::FormAndEnvironment,
+        MacroParameters::CompilerMacro,
+    ] {
         assert_eq!(
-            macro_function_lambda_impl(&mut ctx, &runtime, name, pattern, &[], compiler_macro),
+            macro_function_lambda_impl(&mut ctx, &runtime, name, pattern, &[], parameters),
             Err(ObjectError::TypeError)
         );
     }
@@ -183,7 +204,7 @@ fn injected_allocation_failure_is_one_shot_after_successes() -> Result<()> {
     Ok(())
 }
 
-fn sweep_injected_failure(compiler_macro: Option<bool>) -> Result<()> {
+fn sweep_injected_failure(parameters: Option<MacroParameters>) -> Result<()> {
     for count in 0..512 {
         let runtime = Runtime::new()?;
         let mut ctx = ThreadContext::new();
@@ -195,14 +216,14 @@ fn sweep_injected_failure(compiler_macro: Option<bool>) -> Result<()> {
         let success = ncl_object::with_roots(&mut ctx, &[name, pattern], |ctx, roots| {
             let attempt = |ctx: &mut ThreadContext| {
                 let name = roots.first().ok_or(ObjectError::Layout)?.get();
-                if let Some(compiler_macro) = compiler_macro {
+                if let Some(parameters) = parameters {
                     macro_function_lambda_impl(
                         ctx,
                         &runtime,
                         name,
                         roots.get(1).ok_or(ObjectError::Layout)?.get(),
                         &[],
-                        compiler_macro,
+                        parameters,
                     )
                 } else {
                     finish_function_definition(ctx, &runtime, name, "MACRO-FUNCTION", Word::NIL)
@@ -239,10 +260,10 @@ fn function_definition_propagates_each_injected_allocation_failure() -> Result<(
 
 #[test]
 fn compiler_macro_propagates_each_injected_allocation_failure() -> Result<()> {
-    sweep_injected_failure(Some(true))
+    sweep_injected_failure(Some(MacroParameters::CompilerMacro))
 }
 
 #[test]
 fn ordinary_macro_propagates_each_injected_allocation_failure() -> Result<()> {
-    sweep_injected_failure(Some(false))
+    sweep_injected_failure(Some(MacroParameters::FormAndEnvironment))
 }

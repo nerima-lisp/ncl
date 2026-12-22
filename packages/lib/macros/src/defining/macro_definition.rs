@@ -1,4 +1,5 @@
-//! Building a macro function's `(lambda (whole) ...)` body (CLHS 3.4.4).
+//! Building a macro function's `(lambda (whole environment) ...)` body
+//! (CLHS 3.4.4).
 
 use ncl_object::{ObjectError, Runtime, ThreadContext, Word, car, cdr};
 
@@ -126,14 +127,15 @@ fn strip_environment(
     Ok(result)
 }
 
-/// Build a macro function's `(lambda (whole) body...)`, where `body` first
+/// Build a macro function's `(lambda (whole environment) body...)`, where
+/// `body` first
 /// destructures `(cdr whole)` against `lambda_list` (see
 /// [`crate::destructuring`]) and, if the pattern led with `&whole var`,
 /// binds `var` to the entire call form (operator included) rather than just
 /// the arguments, matching CLHS 3.4.4.
 ///
-/// Calling the compiled function with the whole call form as its single
-/// argument (see `ncl-runtime`'s `RuntimeMacroCaller::call_macro`) replaces
+/// Calling the compiled function with the whole call form and the environment
+/// object (see `ncl-runtime`'s `RuntimeMacroCaller::call_macro`) replaces
 /// the previous convention of spreading each argument across registers,
 /// which also fixes a reported non-deterministic crash: the register/rest
 /// marshalling path in `call_macro_function` did not keep arguments beyond
@@ -159,7 +161,11 @@ pub(super) fn macro_function_definition(
         name,
         lambda_list,
         body,
-        accessor == "COMPILER-MACRO-FUNCTION",
+        if accessor == "COMPILER-MACRO-FUNCTION" {
+            MacroParameters::CompilerMacro
+        } else {
+            MacroParameters::FormAndEnvironment
+        },
     )?;
     finish_function_definition(ctx, runtime, name, accessor, lambda)
 }
@@ -171,8 +177,20 @@ pub(super) fn macro_function_lambda(
     name: Word,
     lambda_list: Word,
     body: &[Word],
+    parameters: MacroParameters,
 ) -> Result {
-    macro_function_lambda_impl(ctx, runtime, name, lambda_list, body, false)
+    macro_function_lambda_impl(ctx, runtime, name, lambda_list, body, parameters)
+}
+
+/// What a generated expander is called with.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum MacroParameters {
+    /// The whole form, as a `deftype` expander is.
+    Form,
+    /// The whole form and the environment object.
+    FormAndEnvironment,
+    /// As above, for a compiler macro, which also sees `funcall` forms.
+    CompilerMacro,
 }
 
 fn macro_function_lambda_impl(
@@ -181,8 +199,10 @@ fn macro_function_lambda_impl(
     name: Word,
     lambda_list: Word,
     body: &[Word],
-    compiler_macro: bool,
+    parameters: MacroParameters,
 ) -> Result {
+    let compiler_macro = parameters == MacroParameters::CompilerMacro;
+    let takes_environment = parameters != MacroParameters::Form;
     let mut held = vec![name, lambda_list];
     held.extend_from_slice(body);
     let body_start = 2;
@@ -192,7 +212,7 @@ fn macro_function_lambda_impl(
     let pattern_index = held_push(&mut held, pattern);
     let whole_variable_index = held_push(&mut held, whole_variable.unwrap_or(Word::NIL));
     let whole_form = held_fresh(ctx, runtime, &mut held)?;
-    let (environment, pattern_index) = if compiler_macro {
+    let (environment, pattern_index) = if takes_environment {
         let (environment, pattern) = strip_environment(ctx, runtime, &mut held, pattern_index)?;
         let pattern_index = held_push(&mut held, pattern);
         (
@@ -238,7 +258,7 @@ fn macro_function_lambda_impl(
     } else {
         destructured_index
     };
-    let params = if compiler_macro {
+    let params = if takes_environment {
         let environment = match environment {
             Some(index) => index,
             None => held_fresh(ctx, runtime, &mut held)?,

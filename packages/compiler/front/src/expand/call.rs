@@ -119,17 +119,27 @@ impl<'a> FormExpander<'a> {
         }
         if let Some(definition) = self.env.lookup_macro(&name) {
             let definition = definition.clone();
+            let environment = self.environment_object()?;
             let replacement = Self::call_local_macro(
                 &mut self.caller,
                 self.ctx,
                 self.runtime,
                 &definition,
                 form.get(),
+                environment,
             )?;
             return Ok(Step::Retry {
                 name,
                 form: replacement,
             });
+        }
+        // A local function hides the global macro and compiler macro of its name.
+        if self.env.lookup_function(&name) {
+            let arguments = self.expand_rooted_all(arguments)?;
+            return Ok(Step::Done(Expr::Call {
+                operator: Operator::Name(name),
+                arguments,
+            }));
         }
         let inherited_macro = if name.package_name() == Some("COMMON-LISP-USER") {
             let package = self
@@ -152,12 +162,14 @@ impl<'a> FormExpander<'a> {
         };
         if inherited_macro.is_some() || symbol_is_macro(self.ctx, head.get())? {
             let macro_name = inherited_macro.as_ref().unwrap_or(&name);
+            let environment = self.environment_object()?;
             let replacement = Self::call_global_macro(
                 &mut self.caller,
                 self.ctx,
                 self.runtime,
                 macro_name,
                 form.get(),
+                environment,
             )?;
             return Ok(Step::Retry {
                 name: macro_name.clone(),
@@ -208,6 +220,7 @@ impl<'a> FormExpander<'a> {
         runtime: &Runtime,
         name: &SymbolRef,
         form: Word,
+        environment: Word,
     ) -> Result<Word, FrontError> {
         caller.as_mut().map_or_else(
             || {
@@ -216,7 +229,7 @@ impl<'a> FormExpander<'a> {
                     detail: "no macro caller is installed".to_owned(),
                 })
             },
-            |caller| caller.call_macro(ctx, runtime, name, form),
+            |caller| caller.call_macro(ctx, runtime, name, form, environment),
         )
     }
 
@@ -227,6 +240,7 @@ impl<'a> FormExpander<'a> {
         runtime: &Runtime,
         definition: &LocalMacro,
         form: Word,
+        environment: Word,
     ) -> Result<Word, FrontError> {
         caller.as_mut().map_or_else(
             || {
@@ -235,7 +249,7 @@ impl<'a> FormExpander<'a> {
                     detail: "no macro caller is installed".to_owned(),
                 })
             },
-            |caller| caller.call_local_macro(ctx, runtime, definition, form),
+            |caller| caller.call_local_macro(ctx, runtime, definition, form, environment),
         )
     }
 }

@@ -3,6 +3,30 @@
 use ncl_runtime::Runtime;
 
 #[test]
+fn setf_place_can_be_compiled_before_its_setter_is_defined() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (source, expected) in [
+        (
+            "(progn (defun update-later (cell) (setf (later-accessor cell) 42)) t)",
+            "T",
+        ),
+        (
+            "(progn (defun (setf later-accessor) (value cell) (rplaca cell value) value) t)",
+            "T",
+        ),
+        (
+            "(let ((cell (list 1))) (list (update-later cell) cell))",
+            "(42 (42))",
+        ),
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(runtime.format_result(value), expected, "{source}");
+    }
+}
+
+#[test]
 fn setf_function_names_share_a_binding_separate_from_the_symbol_function() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     for (source, expected) in [

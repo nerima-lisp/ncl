@@ -331,6 +331,7 @@ fn callback_for(name: &str) -> Option<ncl_object::RustBuiltin> {
         "DEFINE-CONDITION" => Some(control::expand_define_condition_adapter),
         "WITH-INPUT-FROM-STRING" => Some(string_stream::expand_input_adapter),
         "WITH-OPEN-FILE" => Some(file_stream::expand_with_open_file_adapter),
+        "WITH-OPEN-STREAM" => Some(file_stream::expand_with_open_stream_adapter),
         "WITH-OUTPUT-TO-STRING" => Some(string_stream::expand_output_adapter),
         "WITH-STANDARD-IO-SYNTAX" => Some(with_standard_io_syntax_adapter),
         "DESTRUCTURING-BIND" => Some(iteration::expand_destructuring_bind_adapter),

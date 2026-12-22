@@ -208,3 +208,52 @@ pub fn expand_with_open_file_adapter(
     arguments.remove(0);
     expand(ctx, runtime, &arguments)
 }
+
+pub fn expand_with_open_stream_adapter(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result {
+    let form = args.required(0)?;
+    let arguments = elements(ctx, form)?;
+    ncl_object::with_roots(ctx, &arguments, |ctx, roots| {
+        let spec = elements(ctx, **roots.get(1).ok_or(ObjectError::TypeError)?)?;
+        let [variable_word, stream_word] = spec.as_slice() else {
+            return Err(ObjectError::TypeError);
+        };
+        if !matches!(classify_object(ctx, *variable_word), ObjectRef::Symbol(_)) {
+            return Err(ObjectError::TypeError);
+        }
+        let mut held = roots.iter().map(|root| **root).collect::<Vec<_>>();
+        let variable = held.len();
+        held.push(*variable_word);
+        let stream = held.len();
+        held.push(*stream_word);
+        let binding = held_list(ctx, runtime, &mut held, &[variable, stream])?;
+        let bindings = held_list(ctx, runtime, &mut held, &[binding])?;
+        let declare = held_named_symbol(ctx, runtime, &mut held, "DECLARE")?;
+        let mut body_start = 2;
+        let mut declarations = Vec::new();
+        while let Some(body_form) = roots.get(body_start).map(|root| **root) {
+            if !body_form.is_cons()
+                || ncl_object::car(ctx, body_form)?
+                    != held.get(declare).copied().ok_or(ObjectError::Layout)?
+            {
+                break;
+            }
+            declarations.push(body_start);
+            body_start += 1;
+        }
+        let body_indexes = (body_start..roots.len()).collect::<Vec<_>>();
+        let body = held_form(ctx, runtime, &mut held, "PROGN", &body_indexes)?;
+        let close = held_form(ctx, runtime, &mut held, "CLOSE", &[variable])?;
+        let unwind = held_form(ctx, runtime, &mut held, "UNWIND-PROTECT", &[body, close])?;
+        let let_symbol = held_named_symbol(ctx, runtime, &mut held, "LET")?;
+        let mut indexes = vec![let_symbol, bindings];
+        indexes.extend(declarations);
+        indexes.push(unwind);
+        let result = held_list(ctx, runtime, &mut held, &indexes)?;
+        held.get(result).copied().ok_or(ObjectError::Layout)
+    })
+}

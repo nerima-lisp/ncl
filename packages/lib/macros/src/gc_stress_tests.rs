@@ -337,6 +337,7 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
         [input_stream_spec, x]
     );
     case!("WITH-OPEN-FILE", "WITH-OPEN-FILE", [open_file_spec, x]);
+    case!("WITH-OPEN-STREAM", "WITH-OPEN-STREAM", [open_file_spec, x]);
     case!(
         "WITH-OUTPUT-TO-STRING",
         "WITH-OUTPUT-TO-STRING",

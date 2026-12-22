@@ -69,6 +69,7 @@ pub const MACROS: &[&str] = &[
     "WHEN",
     "WITH-INPUT-FROM-STRING",
     "WITH-OPEN-FILE",
+    "WITH-OPEN-STREAM",
     "WITH-OUTPUT-TO-STRING",
     "WITH-STANDARD-IO-SYNTAX",
 ];

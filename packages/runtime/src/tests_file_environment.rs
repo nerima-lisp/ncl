@@ -12,6 +12,29 @@ fn lisp_string(value: &Path) -> String {
 }
 
 #[test]
+fn with_open_stream_preserves_values_and_closes_on_exit() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime setup failed: {error}"));
+    for source in [
+        "(let ((s (make-string-output-stream)) (count 0)) \
+           (and (equal (multiple-value-list \
+                        (with-open-stream (out (progn (incf count) s)) \
+                          (declare (ignore out)) (values :a :b))) \
+                       '(:a :b)) \
+                (= count 1) (not (open-stream-p s))))",
+        "(let ((s (make-string-output-stream))) \
+           (and (eq (catch 'done (with-open-stream (out s) \
+                                   (declare (ignore out)) (throw 'done :done))) :done) \
+                (not (open-stream-p s))))",
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("WITH-OPEN-STREAM failed: {error}"));
+        assert_eq!(runtime.format_result(value), "T");
+    }
+}
+
+#[test]
 fn compile_file_expands_with_open_file_minimal_form() {
     let input = std::env::temp_dir().join(format!(
         "ncl-with-open-file-compile-{}.lisp",

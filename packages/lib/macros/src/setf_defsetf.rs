@@ -7,7 +7,10 @@ use ncl_object::{
 
 #[path = "setf_defsetf_eval.rs"]
 mod eval;
+#[path = "setf_function_place.rs"]
+mod function_place;
 pub(super) use eval::eval_macro_form;
+pub(super) use function_place::function_place;
 
 fn expansion_list<'scope>(
     scope: &mut Scope<'scope>,

@@ -210,8 +210,13 @@ fn place(
                         .skip(1)
                         .map(HeapRootedWord::get)
                         .collect::<Vec<_>>();
-                    crate::setf_places::standard_cons_place(ctx, runtime, operator, &arguments)?
-                        .ok_or(ObjectError::UndefinedFunction)?
+                    if let Some(expansion) =
+                        crate::setf_places::standard_cons_place(ctx, runtime, operator, &arguments)?
+                    {
+                        expansion
+                    } else {
+                        defsetf::function_place(ctx, runtime, operator, &arguments)?
+                    }
                 };
                 validate_expansion(&expansion)?;
                 Ok(expansion)

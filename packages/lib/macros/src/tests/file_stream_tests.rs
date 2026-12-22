@@ -110,3 +110,50 @@ fn with_open_file_rejects_malformed_specification() -> std::result::Result<(), O
     );
     Ok(())
 }
+
+#[test]
+fn with_open_stream_rejects_malformed_specifications() -> std::result::Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let name = symbol(&mut ctx, &runtime, "WITH-OPEN-STREAM")?;
+    let variable = symbol(&mut ctx, &runtime, "STREAM")?;
+    for spec in [
+        Word::NIL,
+        list(&mut ctx, &runtime, &[variable])?,
+        list(&mut ctx, &runtime, &[variable, Word::NIL, Word::NIL])?,
+        list(&mut ctx, &runtime, &[Word::fixnum(1), Word::NIL])?,
+    ] {
+        let form = list(&mut ctx, &runtime, &[name, spec])?;
+        assert_eq!(
+            expand(&mut ctx, &runtime, "WITH-OPEN-STREAM", form),
+            Err(ObjectError::TypeError)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn with_open_stream_expansion_survives_gc_stress() -> std::result::Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let name = symbol(&mut ctx, &runtime, "WITH-OPEN-STREAM")?;
+    let variable = symbol(&mut ctx, &runtime, "STREAM")?;
+    let spec = list(&mut ctx, &runtime, &[variable, Word::NIL])?;
+    let mut form = list(&mut ctx, &runtime, &[name, spec, variable])?;
+    let token = ncl_object::push_root(&mut ctx, &mut form);
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let expansion = expand(&mut ctx, &runtime, "WITH-OPEN-STREAM", form);
+    ctx.set_gc_stress(false);
+    assert!(ncl_object::pop_root(&mut ctx, token));
+    let expansion = expansion?;
+    assert_eq!(
+        elements(&mut ctx, expansion)?[0],
+        symbol(&mut ctx, &runtime, "LET")?
+    );
+    Ok(())
+}

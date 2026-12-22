@@ -223,9 +223,11 @@ fn accepts_logical_pathname_subclass_and_rejects_unrelated_instances() {
         Word::fixnum(0),
     ));
     let other = scope.root::<Word>(Local::from_word(other));
-    let logical = runtime
-        .class(scope.context_mut(), "LOGICAL-PATHNAME")
-        .unwrap();
+    let logical = checked(
+        runtime
+            .class(scope.context_mut(), "LOGICAL-PATHNAME")
+            .ok_or("missing logical pathname class"),
+    );
     let logical = scope.root::<Word>(Local::from_word(logical));
     let nil = scope.root::<Word>(Local::from_word(Word::NIL));
     let tail = checked(scope.make_cons(&runtime, logical, nil));

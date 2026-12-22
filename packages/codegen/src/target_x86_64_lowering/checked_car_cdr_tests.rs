@@ -210,6 +210,14 @@ mod tests {
             matches!((address_position, call_position), (Some(address), Some(call)) if address < call),
             "type-error signal must be called through its runtime address"
         );
+        assert_contains(
+            &compiled.code,
+            &encode([Inst::MovRR(
+                crate::target_x86_64::FUNCTION_OBJECT,
+                crate::target_x86_64::RETURN_VALUE,
+            )]),
+            "the value returned by the type-error signal must become the CAR/CDR result",
+        );
     }
 
     #[test]

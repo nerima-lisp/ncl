@@ -662,3 +662,57 @@ fn standard_char_strings_reject_other_initial_elements() {
     let base_char = symbol(&runtime, &mut ctx, "BASE-CHAR");
     assert!(make_typed_string(&runtime, &mut ctx, base_char, 'λ').is_ok());
 }
+
+expander!(expand_to_itself, "MY-CYCLE");
+
+#[test]
+fn comparisons_and_make_string_signal_typed_errors_for_bad_arguments() {
+    let (runtime, mut ctx) = fresh();
+    let mut input = string(&runtime, &mut ctx, "abc");
+    let _input = ncl_object::push_root(&mut ctx, &mut input);
+    let number = Word::fixnum(5);
+    let [start1, start2, initial, element_type] =
+        ["START1", "START2", "INITIAL-ELEMENT", "ELEMENT-TYPE"]
+            .map(|name| keyword(&mut ctx, &runtime, name));
+    let cycle = define_type(&runtime, &mut ctx, "MY-CYCLE", expand_to_itself);
+    let not = |datum, expected| LispError::TypeError { datum, expected };
+    for (name, args, expected) in [
+        (
+            "STRING=",
+            vec![number, input],
+            not(number, ObjectType::String),
+        ),
+        (
+            "STRING=",
+            vec![input, number],
+            not(number, ObjectType::String),
+        ),
+        (
+            "STRING=",
+            vec![input, input, start1],
+            LispError::ProgramError(ProgramError::OddKeywordArguments),
+        ),
+        (
+            "STRING=",
+            vec![input, input, start1, number],
+            not(number, ObjectType::Fixnum),
+        ),
+        (
+            "STRING=",
+            vec![input, input, start2, number],
+            not(number, ObjectType::Fixnum),
+        ),
+        (
+            "MAKE-STRING",
+            vec![number, initial, number],
+            not(number, ObjectType::Character),
+        ),
+        (
+            "MAKE-STRING",
+            vec![number, element_type, cycle],
+            not(cycle, ObjectType::Character),
+        ),
+    ] {
+        assert_eq!(failure(&runtime, &mut ctx, name, &args), expected, "{name}");
+    }
+}

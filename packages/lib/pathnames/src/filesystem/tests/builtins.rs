@@ -1,10 +1,10 @@
 use std::path::{Component, PathBuf};
 
 use super::super::{
-    delete_file_builtin, directory_builtin, file_write_date_builtin, pathname_directory_builtin,
-    truename_builtin,
+    delete_file_builtin, directory_builtin, file_write_date_builtin, truename_builtin,
 };
 use super::{TestDirectory, runtime_and_context};
+use crate::accessors::pathname_directory_builtin;
 use ncl_object::{
     BuiltinArgs, Local, MultipleValues, ObjectRef, Scope, ThreadContext, Word, classify_object,
     string_length, string_ref, symbol_name,

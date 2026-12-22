@@ -8,8 +8,8 @@ use crate::executor::{ExecutionState, Flow, FormatError, FormatErrorKind, execut
 use crate::model::Directive;
 
 use super::{
-    FlowResult, Output, State, invalid_use, list_elements, object_error, string_value,
-    with_rooted_words,
+    FlowResult, Output, State, invalid_use, list_elements, object_error, parse_control_argument,
+    string_value, with_rooted_words,
 };
 
 pub(super) fn execute(
@@ -45,15 +45,7 @@ fn execute_string_control(
     output: &mut Output<'_>,
     control_word: StringObject,
 ) -> FlowResult {
-    let control =
-        string_value(state.ctx, control_word).map_err(|error| object_error(directive, error))?;
-    let parsed = crate::parser::parse(&control).map_err(|error| {
-        FormatError::new(
-            error.offset,
-            error.directive,
-            FormatErrorKind::Parse(error.kind),
-        )
-    })?;
+    let parsed = parse_control_argument(state.ctx, control_word, directive)?;
     let flow = if directive.at_sign {
         execute_control(state, &parsed, output)?
     } else {

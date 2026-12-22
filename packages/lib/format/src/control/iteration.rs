@@ -1,10 +1,11 @@
-use ncl_object::{Runtime, ThreadContext, Word};
+use ncl_object::{ObjectRef, Runtime, StringObject, ThreadContext, Word, classify_object};
 
 use crate::executor::{ControlFrame, ExecutionState, Flow, FormatError, execute_control};
 use crate::model::{Directive, DirectiveBody, FormatControl, TerminatorKind};
 
 use super::{
-    FlowResult, Output, State, invalid_use, iteration_limit, list_elements, with_rooted_words,
+    FlowResult, Output, State, invalid_use, iteration_limit, list_elements, parse_control_argument,
+    with_rooted_words,
 };
 
 pub(super) fn execute(
@@ -30,12 +31,34 @@ pub(super) fn execute(
         return Err(invalid_use(directive));
     };
     let force_once = terminator.colon && limit != Some(0);
+    let supplied;
+    let body = if body.parts.is_empty() {
+        supplied = argument_body(directive, state)?;
+        &supplied
+    } else {
+        body
+    };
     match (directive.colon, directive.at_sign) {
         (false, false) => list_iteration(directive, state, output, body, limit, force_once),
         (false, true) => rest_iteration(directive, state, output, body, limit, force_once),
         (true, false) => sublist_iteration(directive, state, output, body, limit, force_once),
         (true, true) => rest_sublist_iteration(directive, state, output, body, limit, force_once),
     }
+}
+
+/// The control string an empty `~{~}` body takes from the arguments.
+fn argument_body(
+    directive: &Directive,
+    state: &mut State<'_>,
+) -> Result<FormatControl, FormatError> {
+    let word = state.take_argument(directive)?;
+    let ObjectRef::String(word) = classify_object(state.ctx, word) else {
+        return Err(FormatError::at(
+            directive,
+            crate::executor::FormatErrorKind::WrongArgumentType,
+        ));
+    };
+    parse_control_argument(state.ctx, StringObject::from_word(word), directive)
 }
 
 fn list_iteration(

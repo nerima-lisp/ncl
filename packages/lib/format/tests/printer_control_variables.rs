@@ -5,7 +5,7 @@
     reason = "Test setup uses expect and unwrap to keep fixture failures local."
 )]
 
-use ncl_lib_format::{execute, parse};
+use ncl_lib_format::{FormatErrorKind, execute, parse};
 use ncl_object::{
     Package, Runtime, ThreadContext, Word, make_cons, make_instance, make_string,
     set_symbol_special, set_symbol_value,
@@ -123,4 +123,22 @@ fn up_arrow_compares_only_the_supplied_parameters() {
             "{control}"
         );
     }
+}
+
+#[test] // CLHS 22.3.7.4: an empty body takes the control string from the arguments
+fn empty_iteration_body_uses_a_control_argument() {
+    let (runtime, mut ctx) = context();
+    let control = make_string(&mut ctx, &runtime, &['<', '~', 'A', '>']).expect("control");
+    let list = make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::NIL).expect("cons");
+    assert_eq!(run("~{~}", &[control, list], &mut ctx, &runtime), "<1>");
+
+    let parsed = parse("~{~}").expect("control");
+    let mut sink = StringSink::new();
+    let error = execute(&parsed, &[Word::NIL, list], &mut ctx, &runtime, &mut sink)
+        .expect_err("the control argument must be a string");
+    assert_eq!(error.kind, FormatErrorKind::WrongArgumentType);
+    let broken = make_string(&mut ctx, &runtime, &['~']).expect("control");
+    let error = execute(&parsed, &[broken, list], &mut ctx, &runtime, &mut sink)
+        .expect_err("the control argument must parse");
+    assert!(matches!(error.kind, FormatErrorKind::Parse(_)));
 }

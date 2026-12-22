@@ -12,7 +12,7 @@ use ncl_object::{
     make_cons, make_double, make_ratio, make_simple_vector, make_specialized_array, make_string,
     make_symbol, rplacd, set_symbol_special, set_symbol_value,
 };
-use ncl_printer::{PrintCase, PrintError, PrintOptions, StringSink, write};
+use ncl_printer::{CharSink, PrintCase, PrintError, PrintOptions, StringSink, write};
 
 fn print(
     runtime: &Runtime,
@@ -514,4 +514,36 @@ fn ratios_take_one_radix_prefix() {
         ),
         "#10r-3/4"
     );
+}
+
+/// A sink that accepts `remaining` characters and then refuses every write.
+struct LimitedSink {
+    remaining: usize,
+}
+
+impl CharSink for LimitedSink {
+    fn write_char(&mut self, _character: char) -> Result<(), PrintError> {
+        self.remaining = self
+            .remaining
+            .checked_sub(1)
+            .ok_or_else(|| PrintError::Sink("full".to_string()))?;
+        Ok(())
+    }
+}
+
+#[test]
+fn ratio_printing_reports_a_sink_failure_at_every_position() {
+    let (runtime, mut ctx) = context();
+    let ratio = make_ratio(&mut ctx, &runtime, Word::fixnum(-3), Word::fixnum(4)).unwrap();
+    for base in [10, 16] {
+        let options = PrintOptions::new().with_radix(true).with_base(base);
+        let length = print(&runtime, &mut ctx, ratio.as_word(), &options).len();
+        for remaining in 0..length {
+            let mut sink = LimitedSink { remaining };
+            assert_eq!(
+                write(&mut ctx, &runtime, ratio.as_word(), &mut sink, &options),
+                Err(PrintError::Sink("full".to_string()))
+            );
+        }
+    }
 }

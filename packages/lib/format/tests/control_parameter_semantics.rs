@@ -12,13 +12,13 @@ fn context() -> (Runtime, ThreadContext) {
 }
 
 #[test] // CLHS 22.3.9.2
-fn rejects_character_parameter_for_up_arrow() {
+fn rejects_an_ordering_of_characters_for_up_arrow() {
     let (runtime, mut ctx) = context();
-    let control = parse("~'x^").expect("control");
+    let control = parse("~'a,'b,'c^").expect("control");
     let mut sink = StringSink::new();
 
     let error = execute(&control, &[], &mut ctx, &runtime, &mut sink)
-        .expect_err("up-arrow parameters must be integer-valued");
+        .expect_err("three up-arrow parameters must be integers");
 
     assert_eq!(error.position, 0);
     assert_eq!(error.directive, Some('^'));

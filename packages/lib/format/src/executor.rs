@@ -28,7 +28,7 @@ pub enum FormatErrorKind {
     Print(PrintError),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub enum ResolvedParameter {
     Integer(i64),
     Character(char),

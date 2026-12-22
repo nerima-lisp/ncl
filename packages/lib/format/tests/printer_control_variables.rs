@@ -96,3 +96,31 @@ fn colon_plural_keeps_the_argument_position() {
     let list = make_cons(&mut ctx, &runtime, one, Word::NIL).expect("cons");
     assert_eq!(run("~{~D~}~:P", &[list], &mut ctx, &runtime), "1s");
 }
+
+#[test] // CLHS 22.3.9.2: omitted and NIL parameters do not count
+fn up_arrow_compares_only_the_supplied_parameters() {
+    let (runtime, mut ctx) = context();
+    let character = Word::character(u32::from('x'));
+    for (control, arguments, expected) in [
+        ("a~v^b", vec![Word::NIL], "a"),
+        ("a~v^b", vec![Word::NIL, Word::NIL], "ab"),
+        ("a~1,1,v^b", vec![Word::NIL], "a"),
+        ("a~'x^b", vec![], "ab"),
+        ("a~v,'x^b", vec![character], "a"),
+        ("a~1,2,3^b", vec![], "a"),
+        ("~:{~0:^~A~}|", vec![], "|"),
+    ] {
+        let mut arguments = arguments;
+        if control.starts_with("~:{") {
+            let one = make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::NIL).expect("cons");
+            let two = make_cons(&mut ctx, &runtime, one, Word::NIL).expect("cons");
+            let all = make_cons(&mut ctx, &runtime, one, two).expect("cons");
+            arguments.push(all);
+        }
+        assert_eq!(
+            run(control, &arguments, &mut ctx, &runtime),
+            expected,
+            "{control}"
+        );
+    }
+}

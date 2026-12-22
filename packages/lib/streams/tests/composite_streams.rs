@@ -16,7 +16,7 @@ mod stream_options;
 struct Lisp {
     runtime: Runtime,
     ctx: ThreadContext,
-    roots: Vec<Box<Word>>,
+    roots: Vec<&'static mut Word>,
 }
 
 impl Lisp {
@@ -36,8 +36,8 @@ impl Lisp {
 
     /// Root a value for the life of the test and return its root index.
     fn keep(&mut self, value: Word) -> usize {
-        let mut slot = Box::new(value);
-        let _token = push_root(&mut self.ctx, &mut slot);
+        let slot = Box::leak(Box::new(value));
+        let _token = push_root(&mut self.ctx, slot);
         self.roots.push(slot);
         self.roots.len() - 1
     }
@@ -315,12 +315,12 @@ fn sequences_accept_lists_and_reject_unsupported_values() {
     let output = lisp.output();
 
     let input = lisp.input("f");
-    let list = make_cons(&mut lisp.ctx, &lisp.runtime, Word::NIL, Word::NIL).unwrap();
-    let list = lisp.keep(list);
-    lisp.apply("READ-SEQUENCE", &[list, input]);
-    assert_eq!(car(&lisp.ctx, lisp.get(list)), Ok(character('f')));
-    assert_eq!(cdr(&lisp.ctx, lisp.get(list)), Ok(Word::NIL));
-    lisp.apply("WRITE-SEQUENCE", &[list, output]);
+    let cell = make_cons(&mut lisp.ctx, &lisp.runtime, Word::NIL, Word::NIL).unwrap();
+    let cell = lisp.keep(cell);
+    lisp.apply("READ-SEQUENCE", &[cell, input]);
+    assert_eq!(car(&lisp.ctx, lisp.get(cell)), Ok(character('f')));
+    assert_eq!(cdr(&lisp.ctx, lisp.get(cell)), Ok(Word::NIL));
+    lisp.apply("WRITE-SEQUENCE", &[cell, output]);
     assert_eq!(lisp.written(output), "f");
 
     let bits = make_specialized_array(

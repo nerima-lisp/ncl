@@ -196,3 +196,203 @@ fn trim_accepts_any_character_sequence_and_make_string_takes_an_element_type() {
     );
     assert_eq!(string_value(&ctx, made), "  ");
 }
+
+#[test]
+fn every_character_builtin_answers_for_a_cased_character() {
+    let (runtime, mut ctx) = fresh();
+    for (name, value, expected) in [
+        ("CHARACTERP", 'a', Word::TRUE),
+        ("ALPHA-CHAR-P", 'a', Word::TRUE),
+        ("ALPHA-CHAR-P", '1', Word::NIL),
+        ("UPPER-CASE-P", 'A', Word::TRUE),
+        ("UPPER-CASE-P", 'a', Word::NIL),
+        ("LOWER-CASE-P", 'a', Word::TRUE),
+        ("LOWER-CASE-P", 'A', Word::NIL),
+        ("CHAR-DOWNCASE", 'A', Word::character(u32::from('a'))),
+        ("CHAR-CODE", 'a', Word::fixnum(97)),
+        ("CHAR-INT", 'a', Word::fixnum(97)),
+        ("DIGIT-CHAR-P", '7', Word::fixnum(7)),
+        ("DIGIT-CHAR-P", 'a', Word::NIL),
+        ("DIGIT-CHAR-P", '?', Word::NIL),
+    ] {
+        assert_eq!(
+            call(&runtime, &mut ctx, name, &chars(&[value])),
+            expected,
+            "{name} {value}"
+        );
+    }
+    for value in ['a', 'A'] {
+        let args = [Word::character(u32::from(value)), Word::fixnum(16)];
+        assert_eq!(
+            call(&runtime, &mut ctx, "DIGIT-CHAR-P", &args),
+            Word::fixnum(10)
+        );
+    }
+    assert_eq!(
+        call(&runtime, &mut ctx, "CHARACTERP", &[Word::fixnum(1)]),
+        Word::NIL
+    );
+}
+
+#[test]
+fn every_character_comparison_orders_its_arguments() {
+    let (runtime, mut ctx) = fresh();
+    // Each row: the answers for (a b), (b a) and (a A).
+    for (name, expected) in [
+        ("CHAR=", [false, false, false]),
+        ("CHAR/=", [true, true, true]),
+        ("CHAR<", [true, false, false]),
+        ("CHAR>", [false, true, true]),
+        ("CHAR<=", [true, false, false]),
+        ("CHAR>=", [false, true, true]),
+        ("CHAR-EQUAL", [false, false, true]),
+        ("CHAR-NOT-EQUAL", [true, true, false]),
+        ("CHAR-LESSP", [true, false, false]),
+        ("CHAR-GREATERP", [false, true, false]),
+        ("CHAR-NOT-GREATERP", [true, false, true]),
+        ("CHAR-NOT-LESSP", [false, true, true]),
+    ] {
+        for (args, expected) in [['a', 'b'], ['b', 'a'], ['a', 'A']]
+            .into_iter()
+            .zip(expected)
+        {
+            assert_eq!(
+                call(&runtime, &mut ctx, name, &chars(&args)) != Word::NIL,
+                expected,
+                "{name} {args:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_string_comparison_returns_the_mismatch_index() {
+    let (runtime, mut ctx) = fresh();
+    let mut low = string(&runtime, &mut ctx, "xa");
+    let _low = ncl_object::push_root(&mut ctx, &mut low);
+    let mut high = string(&runtime, &mut ctx, "xB");
+    let _high = ncl_object::push_root(&mut ctx, &mut high);
+    let index = Some(1);
+    // Each row: the answers for ("xa" "xB") and ("xB" "xa").
+    for (name, expected) in [
+        ("STRING=", [None, None]),
+        ("STRING/=", [index, index]),
+        ("STRING<", [None, index]),
+        ("STRING>", [index, None]),
+        ("STRING<=", [None, index]),
+        ("STRING>=", [index, None]),
+        ("STRING-EQUAL", [None, None]),
+        ("STRING-NOT-EQUAL", [index, index]),
+        ("STRING-LESSP", [index, None]),
+        ("STRING-GREATERP", [None, index]),
+        ("STRING-NOT-GREATERP", [index, None]),
+        ("STRING-NOT-LESSP", [None, index]),
+    ] {
+        for (args, expected) in [[low, high], [high, low]].into_iter().zip(expected) {
+            assert_eq!(
+                call(&runtime, &mut ctx, name, &args),
+                expected.map_or(Word::NIL, Word::fixnum),
+                "{name}"
+            );
+        }
+    }
+    assert_eq!(call(&runtime, &mut ctx, "STRING=", &[low, low]), Word::TRUE);
+}
+
+#[test]
+fn string_case_and_trim_builtins_accept_designators() {
+    let (runtime, mut ctx) = fresh();
+    let mut symbol = keyword(&mut ctx, &runtime, "AB");
+    let _symbol = ncl_object::push_root(&mut ctx, &mut symbol);
+    let letter = Word::character(u32::from('q'));
+    for (name, input, expected) in [
+        ("STRING", symbol, "AB"),
+        ("STRING", letter, "q"),
+        ("STRING-DOWNCASE", symbol, "ab"),
+        ("STRING-CAPITALIZE", symbol, "Ab"),
+        ("STRING-UPCASE", letter, "Q"),
+    ] {
+        let result = call(&runtime, &mut ctx, name, &[input]);
+        assert_eq!(string_value(&ctx, result), expected, "{name}");
+    }
+    let mut bag = ncl_object::make_simple_vector(&mut ctx, &runtime, &chars(&['x']))
+        .unwrap_or_else(|error| panic!("vector: {error:?}"));
+    let _bag = ncl_object::push_root(&mut ctx, &mut bag);
+    let mut input = string(&runtime, &mut ctx, "xax");
+    let _input = ncl_object::push_root(&mut ctx, &mut input);
+    for (name, expected) in [
+        ("STRING-TRIM", "a"),
+        ("STRING-LEFT-TRIM", "ax"),
+        ("STRING-RIGHT-TRIM", "xa"),
+    ] {
+        let result = call(&runtime, &mut ctx, name, &[bag, input]);
+        assert_eq!(string_value(&ctx, result), expected, "{name}");
+    }
+    let untouched = call(&runtime, &mut ctx, "STRING-TRIM", &[Word::NIL, input]);
+    assert_eq!(string_value(&ctx, untouched), "xax");
+}
+
+#[test]
+fn designators_and_bounds_reject_other_objects_with_typed_errors() {
+    let (runtime, mut ctx) = fresh();
+    let mut input = string(&runtime, &mut ctx, "abc");
+    let _input = ncl_object::push_root(&mut ctx, &mut input);
+    let start = keyword(&mut ctx, &runtime, "START");
+    let number = Word::fixnum(5);
+    let not = |expected| LispError::TypeError {
+        datum: number,
+        expected,
+    };
+    for (name, args, expected) in [
+        ("STRING", vec![number], not(ObjectType::String)),
+        ("STRING-UPCASE", vec![number], not(ObjectType::String)),
+        ("NSTRING-UPCASE", vec![number], not(ObjectType::String)),
+        ("STRING-TRIM", vec![number, input], not(ObjectType::Cons)),
+        (
+            "STRING-UPCASE",
+            vec![input, start, number],
+            not(ObjectType::Fixnum),
+        ),
+        (
+            "STRING-UPCASE",
+            vec![input, number, number],
+            LispError::ProgramError(ProgramError::UnknownKeyword),
+        ),
+    ] {
+        assert_eq!(failure(&runtime, &mut ctx, name, &args), expected, "{name}");
+    }
+    let end = keyword(&mut ctx, &runtime, "END");
+    assert_eq!(
+        failure(
+            &runtime,
+            &mut ctx,
+            "STRING-UPCASE",
+            &[input, start, Word::fixnum(2), end, Word::fixnum(1)]
+        ),
+        LispError::TypeError {
+            datum: Word::fixnum(2),
+            expected: ObjectType::Fixnum
+        }
+    );
+    assert_eq!(
+        failure(&runtime, &mut ctx, "CHAR-INT", &[number]),
+        not(ObjectType::Character)
+    );
+    let letter = Word::character(u32::from('a'));
+    assert_eq!(
+        call_result(
+            &runtime,
+            &mut ctx,
+            "DIGIT-CHAR-P",
+            &[letter, Word::fixnum(99)]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    let mut dotted = ncl_object::make_cons(&mut ctx, &runtime, input, number)
+        .unwrap_or_else(|error| panic!("cons: {error:?}"));
+    let _dotted = ncl_object::push_root(&mut ctx, &mut dotted);
+    assert_eq!(
+        failure(&runtime, &mut ctx, "STRING-TRIM", &[dotted, input]),
+        not(ObjectType::Cons)
+    );
+}

@@ -256,7 +256,6 @@ fn compile_function_x86_64_with_multiple_values(
                 add_map(
                     &mut maps,
                     site.end_offset,
-                    function,
                     frame,
                     &value_slots,
                     position,
@@ -281,7 +280,6 @@ fn compile_function_x86_64_with_multiple_values(
                 add_map(
                     &mut maps,
                     site.end_offset,
-                    function,
                     frame,
                     &value_slots,
                     position,
@@ -307,7 +305,6 @@ fn compile_function_x86_64_with_multiple_values(
                     add_map(
                         &mut maps,
                         site.end_offset,
-                        function,
                         frame,
                         &value_slots,
                         position,
@@ -411,7 +408,6 @@ fn compile_function_x86_64_with_multiple_values(
                 add_map(
                     &mut maps,
                     call_site.end_offset,
-                    function,
                     frame,
                     &value_slots,
                     position,

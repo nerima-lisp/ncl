@@ -107,3 +107,35 @@ fn malformed_setf_function_names_are_rejected() {
         assert!(runtime.eval(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn undefined_function_names_signal_undefined_function_with_the_name() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (source, expected) in [
+        ("(progn (defstruct ro (x 1 :read-only t)) t)", "T"),
+        (
+            "(handler-case (setf (ro-x (make-ro)) 2) (undefined-function (c) (equal (cell-error-name c) '(setf ro-x))))",
+            "T",
+        ),
+        (
+            "(handler-case #'(setf no-setter) (undefined-function (c) (equal (cell-error-name c) '(setf no-setter))))",
+            "T",
+        ),
+        (
+            "(handler-case (fdefinition 'no-function) (undefined-function (c) (cell-error-name c)))",
+            "COMMON-LISP-USER:NO-FUNCTION",
+        ),
+        ("(progn (defun (setf ro-x) (v o) (list v (ro-x o))) t)", "T"),
+        ("(setf (ro-x (make-ro)) 2)", "(2 1)"),
+        (
+            "(progn (defsetf head (c) (v) `(progn (rplaca ,c ,v) ,v)) t)",
+            "T",
+        ),
+        ("(let ((c (list 1))) (list (setf (head c) 2) c))", "(2 (2))"),
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(runtime.format_result(value), expected, "{source}");
+    }
+}

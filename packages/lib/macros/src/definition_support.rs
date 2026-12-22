@@ -1,9 +1,9 @@
 //! Runtime support for definition-related accessors and generalized places.
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, FunctionObject, HandleVec, LambdaList, ObjectError, Runtime,
-    Scope, ThreadContext, Word, make_cons, rplaca, set_symbol_macro, symbol_function,
-    symbol_is_macro, symbol_name, symbol_plist,
+    BuiltinName, BuiltinPackage, CellError, FunctionObject, HandleVec, LambdaList, LispError,
+    ObjectError, Runtime, Scope, ThreadContext, Word, make_cons, rplaca, set_symbol_macro,
+    symbol_function, symbol_is_macro, symbol_name, symbol_plist,
 };
 
 use crate::form::{list, symbol};
@@ -74,15 +74,17 @@ fn fdefinition_builtin(
 ) -> Result<Word, ObjectError> {
     let (name, is_setf) = ncl_object::function_name_base(ctx, runtime, args.required(0)?)?;
     let function = if is_setf {
-        runtime
-            .setf_function(ctx, name)?
-            .ok_or(ObjectError::Unbound)?
+        runtime.setf_function(ctx, name)?
     } else {
-        symbol_function(ctx, name)?
+        Some(symbol_function(ctx, name)?)
     };
-    FunctionObject::try_from(function)
-        .map(Word::from)
-        .map_err(|_| ObjectError::Unbound)
+    let Some(function) = function.and_then(|word| FunctionObject::try_from(word).ok()) else {
+        ctx.set_pending_lisp_error(LispError::CellError(CellError::UndefinedFunction {
+            name: args.required(0)?,
+        }));
+        return Err(ObjectError::UndefinedFunction);
+    };
+    Ok(Word::from(function))
 }
 
 fn set_fdefinition_builtin(

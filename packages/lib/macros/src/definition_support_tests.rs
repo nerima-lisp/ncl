@@ -202,7 +202,7 @@ fn function_definition_builtin_sets_and_gets_function_objects() -> Result<(), Ob
             &args,
             &mut ncl_object::MultipleValues::new(),
         ),
-        Err(ObjectError::Unbound)
+        Err(ObjectError::UndefinedFunction)
     ));
     Ok(())
 }

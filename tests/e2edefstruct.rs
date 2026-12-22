@@ -134,7 +134,7 @@ fn defstruct_read_only_and_disabled_names_are_respected() {
 fn defstruct_read_only_does_not_define_a_setf_writer() {
     assert_error(
         "(progn (defstruct readonly (x 1 :read-only t)) (let ((p (make-readonly))) (setf (readonly-x p) 9)))",
-        "UndefinedFunction",
+        "The function (SETF READONLY-X) is undefined.",
     );
 }
 

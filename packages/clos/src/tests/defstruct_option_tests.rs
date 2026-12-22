@@ -9,6 +9,9 @@ mod defstruct_flat_option_tests;
 #[path = "defstruct_option_shape_tests.rs"]
 mod defstruct_option_shape_tests;
 
+#[path = "defstruct_typed_tests.rs"]
+mod defstruct_typed_tests;
+
 #[test]
 fn defstruct_header_predicate_and_copier_options() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;

@@ -221,19 +221,18 @@ pub fn read_char_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
-    let eof_error_p = args.get(1).unwrap_or(Word::TRUE);
-    let eof_value = args.get(2).unwrap_or(Word::NIL);
     next_unit(ctx, runtime, stream, Unit::Character)?
-        .map_or_else(|| eof_result(ctx, eof_error_p, eof_value), Ok)
+        .map_or_else(|| eof_from_args(ctx, args, 1), Ok)
 }
 
-fn eof_result(
+/// Apply `eof-error-p` and `eof-value`, read after input so that collection cannot stale them.
+fn eof_from_args(
     ctx: &mut ThreadContext,
-    eof_error_p: Word,
-    eof_value: Word,
+    args: &BuiltinArgs<'_>,
+    first: usize,
 ) -> Result<Word, ObjectError> {
-    if eof_error_p == Word::NIL {
-        Ok(eof_value)
+    if args.get(first).unwrap_or(Word::TRUE) == Word::NIL {
+        Ok(args.get(first + 1).unwrap_or(Word::NIL))
     } else {
         ctx.set_pending_lisp_error(ncl_object::LispError::EndOfFile);
         Err(ObjectError::TypeError)
@@ -259,10 +258,8 @@ pub fn peek_char_adapter(
 ) -> Result<Word, ObjectError> {
     let peek_type_value = args.get(0).unwrap_or(Word::NIL);
     let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-INPUT*")?;
-    let eof_error_p = args.get(2).unwrap_or(Word::TRUE);
-    let eof_value = args.get(3).unwrap_or(Word::NIL);
     peek_until(ctx, runtime, stream, peek_type_value)?
-        .map_or_else(|| eof_result(ctx, eof_error_p, eof_value), Ok)
+        .map_or_else(|| eof_from_args(ctx, args, 2), Ok)
 }
 
 pub fn read_line_adapter(
@@ -272,8 +269,6 @@ pub fn read_line_adapter(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
-    let eof_error_p = args.get(1).unwrap_or(Word::TRUE);
-    let eof_value = args.get(2).unwrap_or(Word::NIL);
     let mut characters = Vec::new();
     let mut ended = false;
     let mut word = stream.into();
@@ -293,7 +288,7 @@ pub fn read_line_adapter(
         Ok(())
     })?;
     if characters.is_empty() && !ended {
-        let value = eof_result(ctx, eof_error_p, eof_value)?;
+        let value = eof_from_args(ctx, args, 1)?;
         values.set(&[value, Word::TRUE]);
         return Ok(value);
     }
@@ -309,8 +304,5 @@ pub fn read_byte_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
-    let eof_error_p = args.get(1).unwrap_or(Word::TRUE);
-    let eof_value = args.get(2).unwrap_or(Word::NIL);
-    next_unit(ctx, runtime, stream, Unit::Byte)?
-        .map_or_else(|| eof_result(ctx, eof_error_p, eof_value), Ok)
+    next_unit(ctx, runtime, stream, Unit::Byte)?.map_or_else(|| eof_from_args(ctx, args, 1), Ok)
 }

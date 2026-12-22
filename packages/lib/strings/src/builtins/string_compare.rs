@@ -255,7 +255,10 @@ fn check_character_type(
     {
         let name = ncl_object::symbol_name(ctx, specifier)?;
         let name: String = read_string(ctx, name)?.into_iter().collect();
-        if ["CHARACTER", "BASE-CHAR", "STANDARD-CHAR", "EXTENDED-CHAR"].contains(&name.as_str()) {
+        if matches!(
+            name.as_str(),
+            "CHARACTER" | "BASE-CHAR" | "STANDARD-CHAR" | "EXTENDED-CHAR"
+        ) {
             return Ok(());
         }
     }

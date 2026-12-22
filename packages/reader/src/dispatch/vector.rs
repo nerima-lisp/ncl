@@ -8,7 +8,7 @@ use ncl_object::{
 use crate::error::ReadError;
 use crate::input::CharSource;
 use crate::reader::{ReadOptions, ReaderLabels, is_read_suppressed, read_list};
-use crate::token::read_token_chars;
+use crate::token::{Token, read_token_chars};
 
 pub(super) fn sized_length(number: i64) -> Result<usize, ReadError> {
     usize::try_from(number).map_err(|_| ReadError::NumberOutOfRange)
@@ -77,7 +77,7 @@ pub(super) fn read_bit_vector(
     }
     let mut bits = token
         .iter()
-        .flat_map(|token| token.characters())
+        .flat_map(Token::characters)
         .map(|c| {
             (!c.is_escaped())
                 .then(|| c.character().to_digit(2))

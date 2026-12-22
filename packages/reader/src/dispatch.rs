@@ -9,8 +9,8 @@ use std::path::Path;
 use array::read_array;
 use ncl_object::{
     HeapRootedWord, HeapRootedWords, Local, ObjectRef, Runtime, Scope, ThreadContext, Word, car,
-    cdr, classify_object, make_complex, make_cons, make_simple_vector, make_string, make_structure,
-    make_symbol, simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_name,
+    cdr, classify_object, make_complex, make_cons, make_string, make_structure, make_symbol,
+    simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_name,
 };
 use vector::{read_bit_vector, read_vector, sized_length};
 

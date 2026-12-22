@@ -71,14 +71,7 @@ fn non_negative_integer(ctx: &ThreadContext, word: Word) -> Result<u128, ObjectE
             if bignum_sign(ctx, object)? {
                 return Err(ObjectError::TypeError);
             }
-            let mut magnitude = 0_u128;
-            for limb in bignum_limbs(ctx, object)?.into_iter().rev() {
-                magnitude = magnitude
-                    .checked_shl(32)
-                    .and_then(|value| value.checked_add(u128::from(limb)))
-                    .ok_or(ObjectError::TypeError)?;
-            }
-            Ok(magnitude)
+            bignum_to_u128(ctx, object)
         }
         // check-added-lines: allow(wildcard) ObjectRef is non_exhaustive and unknown values are invalid.
         _ => Err(ObjectError::TypeError),

@@ -2,8 +2,8 @@ use super::call;
 use ncl_arrays::{ArrayOptions, make_array};
 use ncl_hash_tables::HashTable;
 use ncl_object::{
-    ArrayElementType, LispError, ObjectError, ObjectType, Package, Runtime, ThreadContext, Word,
-    make_bignum_from_i128, make_complex, make_cons, make_double, make_ratio,
+    ArrayElementType, FunctionObject, LispError, ObjectError, ObjectType, Package, Runtime,
+    ThreadContext, Word, make_bignum_from_i128, make_complex, make_cons, make_double, make_ratio,
     make_specialized_array, make_string, make_symbol, pop_root, push_root,
 };
 
@@ -235,22 +235,62 @@ const fn datum_of_a_hash_table_type_error(
     }
 }
 
+fn builtin(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    package: &str,
+    name: &str,
+) -> Result<FunctionObject, ObjectError> {
+    runtime
+        .function(ctx, package, name)
+        .and_then(|word| FunctionObject::try_from(word).ok())
+        .ok_or(ObjectError::UndefinedFunction)
+}
+
 #[test]
 fn a_non_table_argument_reports_its_datum_and_expected_type() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
     runtime.register_lisp_error_converter(datum_of_a_hash_table_type_error);
     let datum = Word::fixnum(5);
-    for name in [
-        "HASH-TABLE-SIZE",
-        "HASH-TABLE-TEST",
-        "HASH-TABLE-REHASH-SIZE",
-        "HASH-TABLE-REHASH-THRESHOLD",
+    let key = Word::fixnum(1);
+    let callback = runtime
+        .function(&mut ctx, "COMMON-LISP", "HASH-TABLE-P")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    for (package, name, arguments) in [
+        ("COMMON-LISP", "GETHASH", &[key, datum][..]),
+        ("NCL-EXT", "GETHASH-SET", &[key, datum, key]),
+        ("COMMON-LISP", "REMHASH", &[key, datum]),
+        ("COMMON-LISP", "CLRHASH", &[datum]),
+        ("COMMON-LISP", "MAPHASH", &[callback, datum]),
+        ("COMMON-LISP", "HASH-TABLE-COUNT", &[datum]),
+        ("COMMON-LISP", "HASH-TABLE-SIZE", &[datum]),
+        ("COMMON-LISP", "HASH-TABLE-TEST", &[datum]),
+        ("COMMON-LISP", "HASH-TABLE-REHASH-SIZE", &[datum]),
+        ("COMMON-LISP", "HASH-TABLE-REHASH-THRESHOLD", &[datum]),
     ] {
+        let function = builtin(&runtime, &mut ctx, package, name)?;
         assert_eq!(
-            call(&runtime, &mut ctx, name, &[datum]),
-            Err(ObjectError::TypeError)
+            runtime.call_builtin(&mut ctx, function, arguments),
+            Err(ObjectError::TypeError),
+            "{name}"
         );
         assert_eq!(ctx.take_pending_condition(), Some(datum), "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn make_hash_table_rejects_malformed_options() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let size = keyword(&runtime, &mut ctx, "SIZE")?;
+    let threshold = keyword(&runtime, &mut ctx, "REHASH-THRESHOLD")?;
+    let huge = make_bignum_from_i128(&mut ctx, &runtime, 1 << 90)?.into();
+    for arguments in [
+        [Word::fixnum(1), Word::fixnum(2)],
+        [size, huge],
+        [threshold, size],
+    ] {
+        assert!(call(&runtime, &mut ctx, "MAKE-HASH-TABLE", &arguments).is_err());
     }
     Ok(())
 }

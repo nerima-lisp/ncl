@@ -1,0 +1,1 @@
+(defvar *k* nil) (defun churn () (dotimes (j 6) (setq *k* nil) (dotimes (i 200000) (setq *k* (cons i nil))))) (defun f () (catch (list 1) (churn) 7)) (defun g () (let ((tg (list 1))) (catch tg (h tg)))) (defun h (x) (churn) (throw x 8)) (print (f)) (print (g)) (format t "~%SURVIVED~%")

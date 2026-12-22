@@ -1,0 +1,1 @@
+(defun f () (let ((i 0) (n 0)) (declare (special n)) (tagbody top (setq n (+ n 1)) (setq i (+ i 1)) (if (< n 5) (if (< i 3) (funcall #'(lambda () (go top)))))) (list i n))) (print (f)) (format t "~%SURVIVED~%")

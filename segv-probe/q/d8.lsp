@@ -1,0 +1,1 @@
+(defun f () (let ((a 1)) (unwind-protect 5 (setq a 2)) a)) (print (f))

@@ -1,0 +1,111 @@
+name: SEGV probe
+
+on:
+  push:
+    branches: [lane/w1-segv]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  probe:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: main-x86, runner: ubuntu-24.04, ref: main, variant: none, gdb: true, chapter: orig pkgfirst }
+          - { label: main-arm, runner: ubuntu-24.04-arm, ref: main, variant: none, gdb: true, chapter: '' }
+          - { label: sys-x86, runner: ubuntu-24.04, ref: lane/w1-sys.q, variant: none, gdb: true, chapter: '' }
+          - { label: load-x86, runner: ubuntu-24.04, ref: lane/w1-load, variant: none, gdb: true, chapter: '' }
+          - { label: verif-x86, runner: ubuntu-24.04, ref: main, variant: verif, gdb: false, chapter: '' }
+          - { label: fixA-x86, runner: ubuntu-24.04, ref: main, variant: fixA, gdb: false, chapter: orig }
+          - { label: fixB-x86, runner: ubuntu-24.04, ref: main, variant: fixB, gdb: false, chapter: orig pkgfirst }
+          - { label: fixB-arm, runner: ubuntu-24.04-arm, ref: main, variant: fixB, gdb: false, chapter: '' }
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+      CARGO_PROFILE_RELEASE_STRIP: none
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { path: src, ref: '${{ matrix.ref }}' }
+      - run: python3 probe/segv-probe/patch.py src ${{ matrix.variant }}
+      - uses: dtolnay/rust-toolchain@stable
+        with: { toolchain: 1.98.0 }
+      - name: Build
+        run: |
+          cd src
+          git log -1 --format='source %H'
+          git diff --stat
+          cargo build --locked --release
+      - name: Reduced forms
+        run: bash probe/segv-probe/probe.sh "$PWD/src/target/release/ncl" | tee forms.txt
+      - name: Fetch ansi-test at the pinned commit
+        if: matrix.gdb || matrix.chapter != ''
+        run: |
+          set -euo pipefail
+          cd src
+          root="$(python3 -c 'import sys; from pathlib import Path; sys.path.insert(0, "scripts"); from conformance_scoreboard import checkout_source; print(checkout_source("ansi-test", Path(sys.argv[1])))' "$RUNNER_TEMP/ncl-conformance")"
+          test -f "$root/gclload1.lsp"
+          echo "ANSI_ROOT=$root" >> "$GITHUB_ENV"
+      - name: Backtraces
+        if: matrix.gdb
+        run: |
+          command -v gdb || { sudo apt-get update -q && sudo apt-get install -y -q gdb; }
+          bash probe/segv-probe/gdb.sh "$PWD/src/target/release/ncl" "$ANSI_ROOT" | tee gdb.txt
+      - uses: actions/download-artifact@v4
+        if: matrix.chapter != ''
+        with:
+          name: conformance-scoreboard-linux
+          run-id: 49302249579
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/source-artifact
+      - name: Symbols chapter
+        if: matrix.chapter != ''
+        run: |
+          tsv="$(find "$RUNNER_TEMP/source-artifact" -type f -name 'ansi-test-sbcl-safety-3-linux.tsv' -print -quit)"
+          test -n "$tsv"
+          for mode in ${{ matrix.chapter }}; do
+            echo "== $mode"
+            timeout 1200 bash probe/segv-probe/chapter.sh "$PWD/src/target/release/ncl" "$ANSI_ROOT" "$tsv" "$PWD/chapter" "$mode" | tee "chapter-$mode.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: segv-${{ matrix.label }}
+          path: |
+            *.txt
+            chapter/*/symbols.json
+            chapter/*/log?
+  tests:
+    name: tests-${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [none, fixA, fixB]
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { path: src, ref: main }
+      - run: python3 probe/segv-probe/patch.py src ${{ matrix.variant }}
+      - uses: dtolnay/rust-toolchain@stable
+        with: { toolchain: 1.98.0 }
+      - name: Test
+        shell: bash
+        run: |
+          set +e
+          cd src
+          cargo test --locked --workspace --no-fail-fast > ../test.txt 2>&1
+          rc=$?
+          grep -E '^test result|FAILED|failed|panicked|^error' ../test.txt | tail -n 80
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'tests-${{ matrix.variant }}', path: test.txt }

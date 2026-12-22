@@ -1,0 +1,1 @@
+(defvar *k* nil) (defun churn () (dotimes (j 6) (setq *k* nil) (dotimes (i 200000) (setq *k* (cons i nil))))) (defun f () (let ((a nil)) (block b (funcall #'(lambda () (setf a (list 1)) (churn) (setf a (list 2)) (return-from b nil))) (return-from b 3)) a)) (print (f)) (format t "~%SURVIVED~%")

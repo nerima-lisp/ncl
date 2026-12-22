@@ -458,3 +458,55 @@ fn dispatch_table_survives_gc_stress() {
     let found = ncl_printer::pprint_dispatch(&mut ctx, Word::fixnum(9), copied).unwrap();
     assert_eq!(found, Word::fixnum(7));
 }
+
+#[test]
+fn print_level_applies_only_to_objects_with_components() {
+    let (runtime, mut ctx) = context();
+    let options = PrintOptions::new();
+    let inner = list(&runtime, &mut ctx, &[Word::fixnum(3)]);
+    let outer = list(&runtime, &mut ctx, &[Word::fixnum(1), inner]);
+    assert_eq!(
+        print(&runtime, &mut ctx, outer, &options.with_level(Some(1))),
+        "(1 #)"
+    );
+    assert_eq!(
+        print(
+            &runtime,
+            &mut ctx,
+            Word::fixnum(7),
+            &options.with_level(Some(0))
+        ),
+        "7"
+    );
+    assert_eq!(
+        print(&runtime, &mut ctx, outer, &options.with_level(Some(0))),
+        "#"
+    );
+}
+
+#[test]
+fn ratios_take_one_radix_prefix() {
+    let (runtime, mut ctx) = context();
+    let options = PrintOptions::new().with_radix(true);
+    let ratio = make_ratio(&mut ctx, &runtime, Word::fixnum(-3), Word::fixnum(4)).unwrap();
+    for (base, expected) in [(2, "#b-11/100"), (10, "#10r-3/4"), (16, "#x-3/4")] {
+        assert_eq!(
+            print(
+                &runtime,
+                &mut ctx,
+                ratio.as_word(),
+                &options.with_base(base)
+            ),
+            expected
+        );
+    }
+    assert_eq!(
+        print(
+            &runtime,
+            &mut ctx,
+            ratio.as_word(),
+            &options.with_level(Some(0))
+        ),
+        "#10r-3/4"
+    );
+}

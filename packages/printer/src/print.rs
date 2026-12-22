@@ -115,6 +115,7 @@ impl<'a> Printer<'a> {
         }
         if let Some(level) = self.options.level().map(crate::options::NonNegative::get)
             && self.depth >= level
+            && self.has_components(object)
         {
             return self.write_char('#');
         }
@@ -147,6 +148,19 @@ impl<'a> Printer<'a> {
             self.active.remove(&object.address());
         }
         result
+    }
+
+    /// Whether `*print-level*` applies to `object`. Atoms print at any depth.
+    fn has_components(&self, object: Word) -> bool {
+        object.is_cons()
+            || matches!(
+                classify_object(self.ctx, object),
+                ObjectRef::Cons(_)
+                    | ObjectRef::SimpleVector(_)
+                    | ObjectRef::SpecializedArray(_)
+                    | ObjectRef::Array(_)
+                    | ObjectRef::Structure(_)
+            )
     }
 
     /// Whether a list tail must be printed as a labelled or cyclic object

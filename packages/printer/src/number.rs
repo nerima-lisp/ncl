@@ -1,8 +1,8 @@
 //! Number printing.
 
 use ncl_object::{
-    Bignum, Complex, DoubleFloat, Ratio, bignum_limbs, bignum_sign, complex_imag, complex_real,
-    double_value, ratio_denominator, ratio_numerator,
+    Bignum, Complex, DoubleFloat, Ratio, Word, bignum_limbs, bignum_sign, complex_imag,
+    complex_real, double_value, ratio_denominator, ratio_numerator,
 };
 
 use crate::error::PrintError;
@@ -36,6 +36,21 @@ impl Printer<'_> {
     pub fn print_ratio(&mut self, number: Ratio) -> Result<(), PrintError> {
         let numerator = ratio_numerator(self.ctx, number)?;
         let denominator = ratio_denominator(self.ctx, number)?;
+        let options = self.options;
+        // A ratio takes one prefix for the whole number, `#10r` included,
+        // and never the trailing decimal point of a radix-10 integer.
+        if options.radix() && options.base().get() == 10 {
+            self.write_str("#10r")?;
+        } else {
+            self.write_str(&self.radix_prefix())?;
+        }
+        self.options = options.with_radix(false);
+        let result = self.print_ratio_parts(numerator, denominator);
+        self.options = options;
+        result
+    }
+
+    fn print_ratio_parts(&mut self, numerator: Word, denominator: Word) -> Result<(), PrintError> {
         self.print(numerator)?;
         self.write_char('/')?;
         self.print(denominator)

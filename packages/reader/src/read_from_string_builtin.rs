@@ -9,6 +9,7 @@ use ncl_object::{
 
 use crate::reader::read_with_token_kind;
 use crate::readtable::{SyntaxKind, readtablep, syntax_kind};
+use crate::string_argument::string_characters;
 use crate::token::intern_common_lisp;
 use crate::{
     CharSource, FloatFormat, ReadBase, ReadError, ReadEvaluation, ReadOptions, ReadSuppression,
@@ -96,15 +97,17 @@ fn read_from_string_rooted(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let input = arguments.first().ok_or(ObjectError::Layout)?.get();
-    if !matches!(classify_object(ctx, input), ObjectRef::String(_)) {
+    let Some(input) = string_characters(ctx, input)? else {
         pending_type_error(ctx, runtime, input, "STRING")?;
         return Err(ObjectError::TypeError);
-    }
-    let string_length = string_length(ctx, input)?;
-    let options = parse_arguments(ctx, runtime, arguments, string_length)?;
-    let text = (options.start..options.end)
-        .map(|index| string_ref(ctx, input, index))
-        .collect::<Result<String, _>>()?;
+    };
+    let length = input.chars().count();
+    let options = parse_arguments(ctx, runtime, arguments, length)?;
+    let text = input
+        .chars()
+        .take(options.end)
+        .skip(options.start)
+        .collect::<String>();
     let mut source = StringSource::new(&text);
     let (read_options, readtable_root) = match dynamic_read_options(ctx, runtime) {
         Ok(options) => options,

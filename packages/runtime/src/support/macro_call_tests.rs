@@ -75,7 +75,7 @@ fn macro_call_consumes_an_exit_only_without_a_compiled_caller()
         &[],
     )?;
     let function = FunctionObject::try_from(closure.as_word())?;
-    let mut call = |runtime: &mut crate::Runtime| {
+    let call = |runtime: &mut crate::Runtime| {
         super::super::call_macro_function(
             &mut runtime.context,
             &runtime.object,

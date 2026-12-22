@@ -12,7 +12,7 @@ mod dominance;
 mod fixnum;
 
 use crate::{BasicBlock, BlockId, Function, HandlerRegionId, Op, OpKind, Terminator, Ty, ValueId};
-use dominance::Dominators;
+pub use dominance::Dominators;
 pub use fixnum::proven_fixnum_values;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;

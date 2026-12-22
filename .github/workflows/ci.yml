@@ -28,21 +28,3 @@ jobs:
         env:
           REVIEW_LABEL: load-alone
         run: cargo test --locked --release -p ncl-sys --test review_capacity -- --ignored --nocapture
-      - name: Probe with compaction after minor collections
-        env:
-          REVIEW_LABEL: stacked
-        run: |
-          set -euo pipefail
-          sed -i 's/let compaction_result = if full {/let compaction_result = if true {/' packages/sys/src/heap/collect.rs
-          grep -n 'let compaction_result = if true {' packages/sys/src/heap/collect.rs
-          cargo test --locked --release -p ncl-sys --test review_capacity -- --ignored --nocapture
-      - name: Run the added regression test against the 4 MiB default
-        run: |
-          set -euo pipefail
-          sed -i 's/bytes_considered_between_gcs: 16 \* 1024 \* 1024,/bytes_considered_between_gcs: 4 * 1024 * 1024,/' packages/sys/src/heap.rs
-          grep -n 'bytes_considered_between_gcs: 4 \* 1024 \* 1024,' packages/sys/src/heap.rs
-          if cargo test --locked --release -p ncl-sys --test surface default_config_defers -- --nocapture; then
-            echo "BEFORE-CHANGE regression test PASSED"
-          else
-            echo "BEFORE-CHANGE regression test FAILED"
-          fi

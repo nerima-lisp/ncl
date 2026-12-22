@@ -118,12 +118,9 @@ fn run(label: &str, interval_mib: usize, threads: usize, dense_mib: usize, kept_
 #[ignore = "capacity probe, run by the probe workflow"]
 fn review_capacity() {
     let label = std::env::var("REVIEW_LABEL").unwrap_or_default();
-    for threads in [1, 2, 4] {
+    for threads in [5, 8] {
         for interval in [4, 16] {
-            run(&label, interval, threads, 0, 32_768);
+            run(&label, interval, threads, 0, 65_536);
         }
-    }
-    for interval in [4, 16] {
-        run(&label, interval, 1, 52, 32_768);
     }
 }

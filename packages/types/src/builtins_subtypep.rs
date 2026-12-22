@@ -20,6 +20,11 @@ fn subtypep_with_class_graph(
             return Ok((false, true));
         }
     }
+    // Only the class graph needs the operands taken apart; the set model
+    // decides every other compound form as a whole.
+    if !names_class(sub) && !names_class(sup) {
+        return subtypep(sub, sup);
+    }
     match (sub, sup) {
         (TypeSpecifier::Or(subs), sup) => {
             let mut all_reported_subtypes = true;
@@ -80,6 +85,18 @@ fn subtypep_with_class_graph(
             Ok((all_reported_subtypes, definite))
         }
         _ => subtypep(sub, sup), // check-added-lines: allow(wildcard) other forms use the general subtype relation
+    }
+}
+
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "Only the logical operators carry classes into the class graph."
+)]
+fn names_class(spec: &TypeSpecifier) -> bool {
+    match spec {
+        TypeSpecifier::Class(_) => true,
+        TypeSpecifier::Or(specs) | TypeSpecifier::And(specs) => specs.iter().any(names_class),
+        _ => false, // check-added-lines: allow(wildcard) other forms name no class operand
     }
 }
 

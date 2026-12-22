@@ -1,7 +1,8 @@
 //! Object-independent parser for type specifier forms.
 
 use crate::{
-    ArrayDimension, ArrayDimensions, IntegerBound, NamedType, TypeError, TypeSpecifier, Value,
+    ArrayDimension, ArrayDimensions, IntegerBound, NamedType, NumberKind, RealBound, TypeError,
+    TypeSpecifier, Value,
 };
 
 /// A runtime-independent type specifier form.
@@ -30,13 +31,28 @@ pub(crate) fn parse_type_form(form: TypeForm) -> Result<TypeSpecifier, TypeError
 }
 
 fn named_or_deftype(name: String) -> TypeSpecifier {
-    NamedType::from_name(&name).map_or_else(
-        || TypeSpecifier::Deftype {
-            name,
-            args: Vec::new(),
+    match name.as_str() {
+        "SIGNED-BYTE" => TypeSpecifier::Named(NamedType::Integer),
+        "UNSIGNED-BYTE" => integer_range(0, None),
+        "BIT" => integer_range(0, Some(1)),
+        _ => NamedType::from_name(&name).map_or_else(
+            || TypeSpecifier::Deftype {
+                name,
+                args: Vec::new(),
+            },
+            TypeSpecifier::Named,
+        ),
+    }
+}
+
+const fn integer_range(low: i64, high: Option<i64>) -> TypeSpecifier {
+    TypeSpecifier::IntegerRange {
+        low: IntegerBound::Inclusive(low),
+        high: match high {
+            Some(high) => IntegerBound::Inclusive(high),
+            None => IntegerBound::Unbounded,
         },
-        TypeSpecifier::Named,
-    )
+    }
 }
 
 fn parse_list(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
@@ -44,8 +60,34 @@ fn parse_list(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
         return Err(TypeError::InvalidForm);
     };
     let (_, tail) = items.split_first().ok_or(TypeError::InvalidForm)?;
+    // `(name)` means `name` for every atomic type, such as `(string)`.
+    if tail.is_empty()
+        && !matches!(
+            operator.as_str(),
+            "OR" | "AND" | "MEMBER" | "VALUES" | "FUNCTION"
+        )
+    {
+        let atomic = named_or_deftype(operator.clone());
+        if !matches!(atomic, TypeSpecifier::Deftype { .. }) {
+            return Ok(atomic);
+        }
+    }
     match operator.as_str() {
         "INTEGER" => parse_integer_range(tail),
+        "REAL" => parse_number_range(tail, NumberKind::Real),
+        "RATIONAL" => parse_number_range(tail, NumberKind::Rational),
+        "FLOAT" | "SHORT-FLOAT" | "SINGLE-FLOAT" | "DOUBLE-FLOAT" | "LONG-FLOAT" => {
+            parse_number_range(tail, NumberKind::Float)
+        }
+        "SIGNED-BYTE" | "UNSIGNED-BYTE" | "MOD" => parse_byte_range(operator, tail),
+        "STRING" | "SIMPLE-STRING" | "BASE-STRING" | "SIMPLE-BASE-STRING" => {
+            let element = TypeSpecifier::Named(NamedType::Character);
+            parse_sized_vector(tail, element, operator.starts_with("SIMPLE"))
+        }
+        "BIT-VECTOR" => parse_sized_vector(tail, integer_range(0, Some(1)), false),
+        "SIMPLE-BIT-VECTOR" => parse_sized_vector(tail, integer_range(0, Some(1)), true),
+        "SIMPLE-VECTOR" => parse_sized_vector(tail, TypeSpecifier::Named(NamedType::T), true),
+        "COMPLEX" if is_star(single(tail)?) => Ok(TypeSpecifier::Named(NamedType::Complex)),
         "OR" => parse_many(tail, TypeSpecifier::Or),
         "AND" => parse_many(tail, TypeSpecifier::And),
         "VALUES" => parse_many(tail, TypeSpecifier::Values),
@@ -63,6 +105,70 @@ fn parse_list(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
             args: parse_values(tail)?,
         }),
     }
+}
+
+fn parse_number_range(items: &[TypeForm], kind: NumberKind) -> Result<TypeSpecifier, TypeError> {
+    let (low, rest) = parse_real_bound(items)?;
+    let (high, rest) = parse_real_bound(rest)?;
+    expect_empty(rest)?;
+    Ok(TypeSpecifier::NumberRange { kind, low, high })
+}
+
+fn parse_real_bound(items: &[TypeForm]) -> Result<(RealBound, &[TypeForm]), TypeError> {
+    let Some((first, rest)) = items.split_first() else {
+        return Ok((RealBound::Unbounded, items));
+    };
+    let bound = match first {
+        _ if is_star(first) => RealBound::Unbounded,
+        TypeForm::Value(value) => RealBound::Inclusive(value.clone()),
+        TypeForm::List(values) => RealBound::Exclusive(as_value(single(values)?)?),
+        TypeForm::Symbol(_) | TypeForm::Class(_) => return Err(TypeError::InvalidForm),
+    };
+    Ok((bound, rest))
+}
+
+/// `(unsigned-byte s)`, `(signed-byte s)` and `(mod n)` as integer ranges.
+fn parse_byte_range(operator: &str, items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
+    let argument = single(items)?;
+    if is_star(argument) && operator != "MOD" {
+        return Ok(named_or_deftype(operator.to_owned()));
+    }
+    let size = as_integer(argument)
+        .filter(|size| *size > 0)
+        .ok_or(TypeError::InvalidForm)?;
+    let power = |exponent: i64| {
+        u32::try_from(exponent)
+            .ok()
+            .and_then(|exponent| 1_i64.checked_shl(exponent))
+            .filter(|power| *power > 0)
+    };
+    let range = match operator {
+        "MOD" => Some((0, size - 1)),
+        "SIGNED-BYTE" => power(size - 1).map(|half| (-half, half - 1)),
+        _ => power(size).map(|limit| (0, limit - 1)),
+    };
+    // A width beyond the bound representation stays undecided.
+    Ok(range.map_or_else(
+        || TypeSpecifier::Deftype {
+            name: operator.to_owned(),
+            args: vec![Value::Integer(size)],
+        },
+        |(low, high)| integer_range(low, Some(high)),
+    ))
+}
+
+/// `(string size)` and its relatives: a vector of a fixed element type.
+fn parse_sized_vector(
+    items: &[TypeForm],
+    element: TypeSpecifier,
+    simple: bool,
+) -> Result<TypeSpecifier, TypeError> {
+    let size = parse_array_dimension(single(items)?)?;
+    Ok(TypeSpecifier::Array {
+        element_type: Some(Box::new(element)),
+        dimensions: Some(ArrayDimensions::Ranks(vec![size])),
+        simple,
+    })
 }
 
 fn parse_integer_range(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
@@ -171,7 +277,14 @@ fn parse_function(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
 fn parse_optional(items: &[TypeForm]) -> Result<(&[TypeForm], TypeSpecifier), TypeError> {
     items.split_first().map_or_else(
         || Ok((items, TypeSpecifier::Named(NamedType::T))),
-        |(first, rest)| Ok((rest, parse_type_form(first.clone())?)),
+        |(first, rest)| {
+            let parsed = if is_star(first) {
+                TypeSpecifier::Named(NamedType::T)
+            } else {
+                parse_type_form(first.clone())?
+            };
+            Ok((rest, parsed))
+        },
     )
 }
 
@@ -180,7 +293,14 @@ fn parse_optional_element(
 ) -> Result<(&[TypeForm], Option<Box<TypeSpecifier>>), TypeError> {
     items.split_first().map_or_else(
         || Ok((items, None)),
-        |(first, rest)| Ok((rest, Some(Box::new(parse_type_form(first.clone())?)))),
+        |(first, rest)| {
+            let element = if is_star(first) {
+                None
+            } else {
+                Some(Box::new(parse_type_form(first.clone())?))
+            };
+            Ok((rest, element))
+        },
     )
 }
 

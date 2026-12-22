@@ -21,6 +21,15 @@ pub enum TypeSpecifier {
         /// Upper bound.
         high: IntegerBound,
     },
+    /// `(real low high)`, `(rational low high)` or `(float low high)`.
+    NumberRange {
+        /// Which numbers the range holds.
+        kind: NumberKind,
+        /// Lower bound.
+        low: RealBound,
+        /// Upper bound.
+        high: RealBound,
+    },
     /// `(or spec*)`.
     Or(Vec<Self>),
     /// `(and spec*)`.
@@ -99,6 +108,30 @@ pub enum IntegerBound {
     Exclusive(i64),
 }
 
+/// The numbers a [`TypeSpecifier::NumberRange`] is drawn from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum NumberKind {
+    /// `real`.
+    Real,
+    /// `rational`.
+    Rational,
+    /// `float` and its formats.
+    Float,
+}
+
+/// A boundary of a [`TypeSpecifier::NumberRange`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum RealBound {
+    /// `*`, with no finite boundary.
+    Unbounded,
+    /// An inclusive boundary.
+    Inclusive(Value),
+    /// An exclusive boundary, written `(n)`.
+    Exclusive(Value),
+}
+
 /// A single array dimension or vector length constraint.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -127,6 +160,10 @@ pub enum Value {
     String(String),
     /// A symbol name, normalized by the adapter.
     Symbol(String),
+    /// A keyword name.
+    Keyword(String),
+    /// The bit pattern of a double float.
+    Float(u64),
     /// An object whose identity is meaningful but whose domain shape is not
     /// modeled by this crate.
     Opaque(u64),
@@ -135,9 +172,9 @@ pub enum Value {
 /// Atomic standard type names.
 ///
 /// The variants cover the standard atomic type specifiers that this phase
-/// recognizes. Types with no distinct object representation
-/// (`short-float`, `single-float`, `long-float`, and the character and
-/// base-string families) parse but never match in [`typep`](crate::typep()).
+/// recognizes. There is one float representation and one character
+/// representation, so the float formats are equivalent to each other, and
+/// `base-char` is equivalent to `character`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum NamedType {

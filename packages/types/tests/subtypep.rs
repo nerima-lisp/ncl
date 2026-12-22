@@ -26,7 +26,7 @@ fn numeric_tower() {
         (Real, Number, (true, true)),
         (Integer, Number, (true, true)),
         (Integer, Float, (false, true)),
-        (Fixnum, Float, (false, false)),
+        (Fixnum, Float, (false, true)),
         (Real, Complex, (false, true)),
     ];
     for (sub, sup, expected) in cases {
@@ -70,7 +70,7 @@ fn integer_range_containment() {
     );
     assert_eq!(
         subtypep(&range(Some(0), Some(10)), &range(Some(5), Some(15))).unwrap(),
-        (false, false)
+        (false, true)
     );
     assert_eq!(
         subtypep(&range(Some(0), Some(10)), &named(NamedType::Integer)).unwrap(),

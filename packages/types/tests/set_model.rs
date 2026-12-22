@@ -1,0 +1,323 @@
+#![expect(clippy::unwrap_used, reason = "tests assert on type query results")]
+
+//! `subtypep` and `typep` on specifiers read from their written form.
+
+use ncl_object::{
+    ArrayElementType, Package, Runtime, ThreadContext, Word, make_cons, make_double, make_ratio,
+    make_simple_vector, make_specialized_array, make_string,
+};
+use ncl_types::{TypeSpecifier, parse_type_specifier, subtypep, typep};
+
+struct Lisp {
+    runtime: Runtime,
+    ctx: ThreadContext,
+}
+
+impl Lisp {
+    fn new() -> Self {
+        let runtime = Runtime::new().unwrap();
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime).unwrap();
+        Self { runtime, ctx }
+    }
+
+    fn symbol(&mut self, package: &str, name: &str) -> Word {
+        let package = self.runtime.find_package(&self.ctx, package).unwrap();
+        Package::from_word(package)
+            .intern(&mut self.ctx, &self.runtime, name)
+            .unwrap()
+            .0
+    }
+
+    fn atom(&mut self, text: &str) -> Word {
+        if text == "NIL" {
+            Word::NIL
+        } else if text == "T" {
+            Word::TRUE
+        } else if let Ok(integer) = text.parse::<i64>() {
+            Word::fixnum(integer)
+        } else if let Ok(float) = text.parse::<f64>() {
+            make_double(&mut self.ctx, &self.runtime, float)
+                .unwrap()
+                .into()
+        } else if let Some(name) = text.strip_prefix(':') {
+            self.symbol("KEYWORD", name)
+        } else if let Some(name) = text.strip_prefix("#\\") {
+            Word::character(u32::from(name.chars().next().unwrap()))
+        } else {
+            self.symbol("COMMON-LISP", text)
+        }
+    }
+
+    fn read(&mut self, tokens: &mut std::vec::IntoIter<String>) -> Word {
+        let token = tokens.next().unwrap();
+        if token != "(" {
+            return self.atom(&token);
+        }
+        let mut items = Vec::new();
+        while tokens.as_slice().first().unwrap() != ")" {
+            items.push(self.read(tokens));
+        }
+        tokens.next();
+        items.into_iter().rev().fold(Word::NIL, |tail, item| {
+            make_cons(&mut self.ctx, &self.runtime, item, tail).unwrap()
+        })
+    }
+
+    fn form(&mut self, text: &str) -> Word {
+        let tokens: Vec<String> = text
+            .replace('(', " ( ")
+            .replace(')', " ) ")
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect();
+        self.read(&mut tokens.into_iter())
+    }
+
+    fn spec(&mut self, text: &str) -> TypeSpecifier {
+        let form = self.form(text);
+        parse_type_specifier(&mut self.ctx, form).unwrap()
+    }
+
+    fn check(&mut self, object: Word, text: &str) -> bool {
+        let spec = self.spec(text);
+        typep(&mut self.ctx, object, &spec).unwrap()
+    }
+}
+
+const YES: (bool, bool) = (true, true);
+const NO: (bool, bool) = (false, true);
+const UNKNOWN: (bool, bool) = (false, false);
+
+#[test]
+fn subtypep_compares_types_as_sets() {
+    let mut lisp = Lisp::new();
+    let cases = [
+        ("STRING", "VECTOR", YES),
+        ("SIMPLE-STRING", "SIMPLE-ARRAY", YES),
+        ("SIMPLE-BASE-STRING", "SIMPLE-ARRAY", YES),
+        ("BASE-STRING", "STRING", YES),
+        ("STRING", "(VECTOR CHARACTER)", YES),
+        ("(VECTOR CHARACTER)", "STRING", YES),
+        ("(SIMPLE-STRING 3)", "(STRING 3)", YES),
+        ("(STRING 3)", "(SIMPLE-STRING 3)", NO),
+        ("(SIMPLE-ARRAY CHARACTER (*))", "SIMPLE-STRING", YES),
+        ("BIT-VECTOR", "STRING", NO),
+        ("(SIMPLE-BIT-VECTOR 2)", "(BIT-VECTOR *)", YES),
+        ("(SIMPLE-VECTOR 2)", "(VECTOR T 2)", YES),
+        ("(VECTOR BIT)", "BIT-VECTOR", YES),
+        ("(ARRAY T (2 3))", "(ARRAY T 2)", YES),
+        ("(ARRAY T 2)", "(ARRAY T (2 3))", NO),
+        ("(ARRAY T (2 *))", "(ARRAY T (* 3))", NO),
+        ("(ARRAY T 0)", "VECTOR", NO),
+        ("(ARRAY FIXNUM)", "(ARRAY T)", NO),
+        (
+            "(ARRAY (UNSIGNED-BYTE 8))",
+            "(ARRAY (UNSIGNED-BYTE 16))",
+            YES,
+        ),
+        ("(ARRAY (SIGNED-BYTE 8))", "ARRAY", YES),
+        ("(ARRAY FLOAT)", "(ARRAY DOUBLE-FLOAT)", YES),
+        ("(ARRAY NIL)", "(ARRAY T)", YES),
+        ("(ARRAY SOMETHING)", "ARRAY", YES),
+        ("(ARRAY SOMETHING)", "STRING", NO),
+        ("ARRAY", "(ARRAY SOMETHING)", UNKNOWN),
+        ("BASE-CHAR", "CHARACTER", YES),
+        ("CHARACTER", "BASE-CHAR", YES),
+        ("STANDARD-CHAR", "BASE-CHAR", YES),
+        ("CHARACTER", "STANDARD-CHAR", NO),
+        ("EXTENDED-CHAR", "NIL", YES),
+        ("(EQL #\\a)", "STANDARD-CHAR", YES),
+        ("CHARACTER", "STRING", NO),
+        ("UNSIGNED-BYTE", "(INTEGER 0 *)", YES),
+        ("(INTEGER 0 *)", "UNSIGNED-BYTE", YES),
+        ("SIGNED-BYTE", "INTEGER", YES),
+        ("BIT", "(MOD 2)", YES),
+        ("(UNSIGNED-BYTE 8)", "(SIGNED-BYTE 9)", YES),
+        ("(SIGNED-BYTE 8)", "(UNSIGNED-BYTE 8)", NO),
+        ("(UNSIGNED-BYTE *)", "UNSIGNED-BYTE", YES),
+        ("(UNSIGNED-BYTE 100)", "UNSIGNED-BYTE", UNKNOWN),
+        ("(INTEGER (0) (2))", "(EQL 1)", YES),
+        ("(INTEGER 0 2)", "(MEMBER 0 1 2)", YES),
+        (
+            "(AND (INTEGER 0 9) (NOT (INTEGER 3 9)))",
+            "(INTEGER 0 2)",
+            YES,
+        ),
+        ("FIXNUM", "BIGNUM", NO),
+        ("BIGNUM", "INTEGER", YES),
+        ("RATIONAL", "(OR INTEGER RATIO)", YES),
+        ("(RATIONAL 1 1)", "INTEGER", YES),
+        ("(RATIONAL 1 2)", "INTEGER", NO),
+        ("(REAL 0 1)", "(OR (RATIONAL 0 1) (FLOAT 0.0 1.0))", YES),
+        ("(FLOAT (1.0) 2.0)", "(FLOAT 1.0 *)", YES),
+        ("(FLOAT 1.0 2.0)", "(FLOAT (1.0) *)", NO),
+        ("(DOUBLE-FLOAT 0.5 1.5)", "(REAL 0 2)", YES),
+        ("(REAL 0.5 1.5)", "(REAL 1 2)", NO),
+        ("(INTEGER 1 3)", "(REAL 0.5 3.5)", YES),
+        ("(REAL * *)", "REAL", YES),
+        ("SHORT-FLOAT", "LONG-FLOAT", YES),
+        ("SINGLE-FLOAT", "DOUBLE-FLOAT", YES),
+        ("(EQL 1.5)", "(FLOAT 1.0 2.0)", YES),
+        ("(EQL :A)", "KEYWORD", YES),
+        ("(MEMBER CAR CDR)", "SYMBOL", YES),
+        ("(MEMBER CAR CDR)", "(MEMBER CAR)", NO),
+        ("(MEMBER CAR)", "(MEMBER CAR CDR)", YES),
+        ("SYMBOL", "(NOT (MEMBER CAR))", NO),
+        (
+            "(AND (NOT (MEMBER CAR)) (NOT (MEMBER CDR)))",
+            "(NOT (MEMBER CAR CDR))",
+            YES,
+        ),
+        ("BOOLEAN", "SYMBOL", YES),
+        ("BOOLEAN", "(MEMBER T NIL)", YES),
+        ("CONS", "LIST", YES),
+        ("(CONS INTEGER INTEGER)", "(CONS NUMBER T)", YES),
+        ("(CONS NUMBER T)", "(CONS INTEGER *)", NO),
+        ("(CONS INTEGER NIL)", "NIL", NO),
+        ("(CONS NIL T)", "NIL", YES),
+        ("(CONS (NOT CONS) T)", "(CONS ATOM T)", YES),
+        ("(CONS T T)", "(CONS ATOM T)", NO),
+        ("CONS", "(OR (CONS ATOM *) (CONS CONS *))", YES),
+        ("(NOT CONS)", "ATOM", YES),
+        ("LIST", "SEQUENCE", YES),
+        ("SEQUENCE", "(OR LIST VECTOR)", YES),
+        ("(NOT T)", "NIL", YES),
+        ("(NOT NIL)", "T", YES),
+        ("ATOM", "(NOT CONS)", YES),
+        (
+            "HASH-TABLE",
+            "(NOT (OR STREAM PACKAGE RANDOM-STATE RESTART STRUCTURE-OBJECT))",
+            YES,
+        ),
+        ("COMPILED-FUNCTION", "(FUNCTION)", YES),
+        ("(FUNCTION (INTEGER) T)", "FUNCTION", YES),
+        ("FUNCTION", "(FUNCTION (INTEGER) T)", UNKNOWN),
+        ("NUMBER", "(OR REAL COMPLEX)", YES),
+        ("(COMPLEX *)", "COMPLEX", YES),
+        ("SOMETHING", "T", YES),
+        ("NIL", "SOMETHING", YES),
+        ("(AND INTEGER (SATISFIES EVENP))", "NUMBER", YES),
+        ("(AND INTEGER (SATISFIES EVENP))", "STRING", UNKNOWN),
+        ("(OR STRING (SATISFIES EVENP))", "STRING", UNKNOWN),
+    ];
+    for (sub, sup, expected) in cases {
+        let (a, b) = (lisp.spec(sub), lisp.spec(sup));
+        if matches!(
+            a,
+            TypeSpecifier::Deftype { .. } | TypeSpecifier::Satisfies(_)
+        ) || matches!(
+            b,
+            TypeSpecifier::Deftype { .. } | TypeSpecifier::Satisfies(_)
+        ) {
+            assert!(subtypep(&a, &b).is_err(), "({sub}, {sup})");
+        } else {
+            assert_eq!(subtypep(&a, &b).unwrap(), expected, "({sub}, {sup})");
+        }
+    }
+}
+
+#[test]
+fn typep_follows_the_same_specifiers() {
+    let mut lisp = Lisp::new();
+    let five = Word::fixnum(5);
+    let half = make_ratio(
+        &mut lisp.ctx,
+        &lisp.runtime,
+        Word::fixnum(1),
+        Word::fixnum(2),
+    )
+    .unwrap()
+    .into();
+    let float = lisp.form("1.5");
+    let big = ncl_object::make_bignum_from_i128(&mut lisp.ctx, &lisp.runtime, 1_i128 << 70)
+        .unwrap()
+        .into();
+    let string = make_string(&mut lisp.ctx, &lisp.runtime, &['a', 'b', 'c']).unwrap();
+    let vector = make_simple_vector(&mut lisp.ctx, &lisp.runtime, &[five]).unwrap();
+    let bits =
+        make_specialized_array(&mut lisp.ctx, &lisp.runtime, ArrayElementType::Bit, 2).unwrap();
+    let keyword = lisp.form(":A");
+    let cases = [
+        (five, "UNSIGNED-BYTE", true),
+        (five, "(UNSIGNED-BYTE 2)", false),
+        (five, "(SIGNED-BYTE 8)", true),
+        (five, "(MOD 6)", true),
+        (five, "BIT", false),
+        (five, "(INTEGER)", true),
+        (five, "(REAL 0 5)", true),
+        (five, "(REAL 0 (5))", false),
+        (five, "(REAL 4.5 *)", true),
+        (five, "(FLOAT 0.0 *)", false),
+        (float, "(FLOAT (1.0) *)", true),
+        (float, "(FLOAT (1.5) *)", false),
+        (float, "(REAL 0 2)", true),
+        (float, "(RATIONAL 0 2)", false),
+        (float, "SINGLE-FLOAT", true),
+        (float, "(EQL 1.5)", true),
+        (half, "(REAL 0 1)", true),
+        (half, "(RATIONAL (0) (1))", true),
+        (half, "(REAL 1 *)", false),
+        (half, "(REAL * 0.25)", false),
+        (half, "(FLOAT 0.0 1.0)", false),
+        (big, "(REAL 0 *)", true),
+        (big, "(RATIONAL * 0)", false),
+        (string, "(STRING)", true),
+        (string, "(STRING 3)", true),
+        (string, "(STRING 2)", false),
+        (string, "(VECTOR CHARACTER)", true),
+        (string, "(VECTOR T)", false),
+        (string, "(ARRAY SOMETHING)", true),
+        (string, "SEQUENCE", true),
+        (vector, "(VECTOR FIXNUM)", false),
+        (vector, "(SIMPLE-VECTOR 1)", true),
+        (vector, "STRING", false),
+        (bits, "BIT-VECTOR", true),
+        (bits, "(SIMPLE-BIT-VECTOR 2)", true),
+        (bits, "(VECTOR BIT *)", true),
+        (keyword, "(EQL :A)", true),
+        (keyword, "(MEMBER A)", false),
+        (Word::TRUE, "SYMBOL", true),
+    ];
+    for (object, text, expected) in cases {
+        assert_eq!(lisp.check(object, text), expected, "{text}");
+    }
+}
+
+#[test]
+fn non_simple_arrays_are_typed_by_their_element_slot() {
+    let mut lisp = Lisp::new();
+    let array = ncl_object::allocate(
+        &mut lisp.ctx,
+        &lisp.runtime,
+        ncl_object::layout::widetag::NON_SIMPLE_ARRAY,
+        3,
+    )
+    .unwrap();
+    for (slot, value) in [
+        (ncl_object::layout::array_offset::ELEMENT_TYPE, 2),
+        (ncl_object::layout::array_offset::RANK, 1),
+        (ncl_object::layout::array_offset::DYNAMIC_BASE, 4),
+    ] {
+        ncl_object::put(&mut lisp.ctx, array, slot, Word::fixnum(value)).unwrap();
+    }
+    assert!(lisp.check(array, "(STRING 4)"));
+    assert!(!lisp.check(array, "SIMPLE-STRING"));
+    assert!(lisp.check(array, "(AND VECTOR (NOT SIMPLE-ARRAY))"));
+}
+
+#[test]
+fn malformed_range_and_width_forms_are_rejected() {
+    let mut lisp = Lisp::new();
+    for text in [
+        "(REAL 0 1 2)",
+        "(REAL FOO)",
+        "(MOD 0)",
+        "(MOD *)",
+        "(SIGNED-BYTE -1)",
+        "(STRING 1 2)",
+    ] {
+        let form = lisp.form(text);
+        assert!(parse_type_specifier(&mut lisp.ctx, form).is_err(), "{text}");
+    }
+}

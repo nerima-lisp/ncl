@@ -67,7 +67,7 @@ pub struct ThreadContext {
     pub(crate) catch: Option<usize>,
     condition_handler_head: Box<Cell<Word>>,
     condition_handler_root: Option<RootToken>,
-    condition_handler_disabled_depths: Vec<i64>,
+    condition_handler_disabled_depths: Vec<(i64, i64)>,
     condition_handler_invoker: Option<ConditionHandlerInvoker>,
     pub(crate) gc_stress: bool,
     /// Active `catch`/`unwind-protect`/`progv` dynamic-extent frames,
@@ -353,14 +353,17 @@ impl ThreadContext {
     pub fn set_condition_handler_head(&mut self, head: Word) {
         self.condition_handler_head.set(head);
     }
-    /// Whether the handler group at `depth` is disabled during a handler call.
+    /// Whether a handler group at `depth` is hidden during a handler call.
     #[must_use]
     pub fn condition_handler_depth_disabled(&self, depth: i64) -> bool {
-        self.condition_handler_disabled_depths.contains(&depth)
+        self.condition_handler_disabled_depths
+            .iter()
+            .any(|&(depth_from, depth_through)| depth_from <= depth && depth <= depth_through)
     }
-    /// Disable matching handlers at `depth` while a handler at that depth runs.
-    pub fn disable_condition_handler_depth(&mut self, depth: i64) {
-        self.condition_handler_disabled_depths.push(depth);
+    /// Hide handler groups from `depth` through `depth_through` during a handler call.
+    pub fn disable_condition_handler_depth(&mut self, depth: i64, depth_through: i64) {
+        self.condition_handler_disabled_depths
+            .push((depth, depth_through));
     }
     /// Re-enable the most recently disabled handler group.
     pub fn restore_condition_handler_depth(&mut self) {

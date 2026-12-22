@@ -305,15 +305,22 @@ fn double_colon_markers_cover_packages_and_empty_names() {
 }
 
 #[test]
-fn unterminated_dotted_lists_and_vectors_are_errors() {
+fn unterminated_lists_quotes_and_vectors_are_errors() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = context(&runtime);
     for text in [
+        "'",
+        "'\"",
+        "'#|",
+        "(#|",
+        "(\"",
+        "(a #|",
         "(a .",
+        "(a . #|",
+        "(a . \"",
         "(a . b",
         "(a . b #|",
         "(a . b \"",
-        "(a . \"",
         "#(1",
         "#*|1",
     ] {

@@ -1453,3 +1453,35 @@ fn escaping_block_excludes_value_slots_from_handler_bindings() {
         "handler receives only return value"
     );
 }
+
+/// An operator lowered inline writes no value count, and `setq` returns one
+/// value, so neither may keep the count its operand call published.
+#[test]
+fn eval_lowering_resets_the_value_count_after_an_operand_call() {
+    let mut fx = Fixture::new();
+    let floor = fx.cl("FLOOR");
+    let call = fx.list(&[floor, Word::fixnum(7)]);
+    let addition = fx.form("+", &[Word::fixnum(1), call]);
+    let name = fx.user("X");
+    let assignment = fx.form("SETQ", &[name, call]);
+
+    for form in [addition, assignment] {
+        let expr = fx.expand(form).expect("expand");
+        let lowered = lower_toplevel_for_eval(&expr).expect("EVAL lower");
+        assert_verifies(&lowered.entry);
+        let operations = lowered
+            .entry
+            .blocks
+            .iter()
+            .flat_map(|block| &block.ops)
+            .map(|op| &op.kind)
+            .collect::<Vec<_>>();
+        let after_call = operations
+            .iter()
+            .rposition(|kind| matches!(kind, OpKind::CallClosure { .. }))
+            .expect("operand call");
+        assert!(operations.iter().skip(after_call).any(|kind| {
+            matches!(kind, OpKind::SetMultipleValues { values } if values.len() == 1)
+        }));
+    }
+}

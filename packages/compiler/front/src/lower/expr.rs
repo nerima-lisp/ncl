@@ -41,10 +41,7 @@ impl Context<'_> {
         f: &mut FunctionLowerer,
         expr: &Expr,
     ) -> Result<ValueId, LowerError> {
-        if self.preserve_multiple_values {
-            let nil = f.nil()?;
-            f.none(OpKind::SetMultipleValues { values: vec![nil] })?;
-        }
+        self.publish_single_value(f)?;
         match expr {
             Expr::Constant(literal) => lower_literal(f, literal),
             Expr::Variable(name) => {
@@ -208,6 +205,8 @@ impl Context<'_> {
             // observed by whatever terminator already ran.
             return f.nil();
         }
+        // An argument's values must not survive an operator lowered inline.
+        self.publish_single_value(f)?;
         if let Operator::Name(name) = operator
             && name.name.eq_ignore_ascii_case("FUNCALL")
             && arguments.first().is_some_and(is_closure_designator)

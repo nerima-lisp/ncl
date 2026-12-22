@@ -34,4 +34,5 @@ exec python3 "$script_dir/driver_supervisor.py" \
     --mode "$mode" \
     --driver "$script_dir/ncl-driver.lisp" \
     --cwd "$PWD" \
+    --minimum-sample-seconds 0.000001 \
     "$@"

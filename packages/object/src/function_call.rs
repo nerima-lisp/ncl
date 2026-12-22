@@ -1,6 +1,9 @@
 //! The object-layer port for calling Lisp functions from Rust builtins.
 
 mod builtin_execution;
+mod lisp_error;
+#[cfg(test)]
+mod nested_arity_tests;
 mod publish_values;
 use crate::typed::{FunctionDesignator, LispError, ProgramError};
 use crate::{
@@ -8,6 +11,7 @@ use crate::{
     function_entry, symbol_is_macro,
 };
 use builtin_execution::call_nested_builtin;
+use lisp_error::signal_lisp_error;
 use publish_values::publish_builtin_values;
 
 impl crate::BuiltinImplementation {
@@ -301,6 +305,12 @@ impl Runtime {
         }
         let implementation = implementation.ok_or(ObjectError::Unbound)?;
         values.clear();
+        let lambda_list = implementation.descriptor.lambda_list;
+        if args.len() < lambda_list.min_arity()
+            || lambda_list.max_arity().is_some_and(|max| args.len() > max)
+        {
+            return Err(self.reject_argument_count(ctx, lambda_list));
+        }
         if implementation.nested_evaluation {
             return call_nested_builtin(ctx, self, args, values, implementation);
         }
@@ -308,21 +318,6 @@ impl Runtime {
         rooted_values.push(function.as_word());
         rooted_values.extend_from_slice(args);
         let result = crate::with_roots(ctx, &rooted_values, |ctx, rooted_values| {
-            if rooted_values.len() - 1 < implementation.descriptor.lambda_list.min_arity()
-                || implementation
-                    .descriptor
-                    .lambda_list
-                    .max_arity()
-                    .is_some_and(|max| rooted_values.len() - 1 > max)
-            {
-                ctx.set_pending_lisp_error(LispError::ProgramError(
-                    ProgramError::WrongNumberOfArguments {
-                        minimum: implementation.descriptor.lambda_list.min_arity(),
-                        maximum: implementation.descriptor.lambda_list.max_arity(),
-                    },
-                ));
-                return Ok(Err(ObjectError::TypeError));
-            }
             let original: Vec<Word> = rooted_values[1..].iter().map(|value| **value).collect();
             let args = crate::BuiltinArgs::from_rooted(&original, &rooted_values[1..]);
             let adapted = if let Some(adapter) = implementation.keyword_adapter {
@@ -352,23 +347,31 @@ impl Runtime {
         }
         if let Some(error) = pending_errors.lisp
             && let Some(converter) = self.lisp_error_converter()
+            && let Err(error) = signal_lisp_error(ctx, self, converter, error)
         {
-            let converted = converter(ctx, self, error);
-            let converted_errors = ctx.take_pending_runtime_errors();
-            let condition = converted?;
-            ctx.set_pending_condition(condition);
-            if converted_errors.native.is_some() {
-                return Err(ObjectError::Layout);
-            }
-            if let Some(error) = converted_errors.object {
-                values.clear();
-                ctx.set_values(&[]);
-                return Err(error);
-            }
+            values.clear();
+            ctx.set_values(&[]);
+            return Err(error);
         }
         let result = pending_errors.object.map_or(result, Err);
         publish_builtin_values(ctx, &result, values);
         result
+    }
+
+    fn reject_argument_count(
+        &self,
+        ctx: &mut ThreadContext,
+        lambda_list: crate::LambdaList,
+    ) -> ObjectError {
+        let error = LispError::ProgramError(ProgramError::WrongNumberOfArguments {
+            minimum: lambda_list.min_arity(),
+            maximum: lambda_list.max_arity(),
+        });
+        let signalled = self.lisp_error_converter().map_or(Ok(()), |converter| {
+            signal_lisp_error(ctx, self, converter, error)
+        });
+        ctx.set_values(&[]);
+        signalled.err().unwrap_or(ObjectError::TypeError)
     }
 
     /// Call a registered builtin from generated code. Generated code checks the pending-error

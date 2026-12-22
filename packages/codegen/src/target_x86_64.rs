@@ -52,13 +52,30 @@ fn spill_arguments(
             lowering::store_slot(assembler, value_slots, value, register)?;
         } else {
             let overflow_base = if generated_lambda { 5 } else { 4 };
-            let source_offset =
+            // The overflow displacement and the tagged argument count at
+            // which the caller passed this argument.
+            let (source_offset, required) =
                 i32::try_from(index.saturating_sub(overflow_base).saturating_mul(8))
-                    .map_err(|_| CodegenError::FrameOverflow)?;
-            emit(
-                assembler,
-                Inst::MovRM(ENTRY, Mem::base(REST_ARGUMENT, source_offset)),
-            )?;
+                    .ok()
+                    .zip(i32::try_from(ncl_sys::Word::fixnum(i64::from(index)).bits()).ok())
+                    .ok_or(CodegenError::FrameOverflow)?;
+            let load = Inst::MovRM(ENTRY, Mem::base(REST_ARGUMENT, source_offset));
+            let absent = assembler.new_label();
+            // The caller sets the rest pointer only for the arguments it passed.
+            let instructions = if generated_lambda {
+                vec![
+                    Inst::MovRI(ENTRY, Imm::I32(0)),
+                    Inst::CmpRI(ARGUMENT_COUNT, required),
+                    Inst::Jcc(Cond::L, absent),
+                    load,
+                ]
+            } else {
+                vec![load]
+            };
+            for instruction in instructions {
+                emit(assembler, instruction)?;
+            }
+            assembler.bind(absent);
             lowering::store_slot(assembler, value_slots, value, ENTRY)?;
         }
     }

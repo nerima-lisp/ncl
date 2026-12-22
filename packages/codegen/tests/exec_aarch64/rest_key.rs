@@ -57,7 +57,7 @@ fn generated_lambda_loads_rest_after_four_declared_arguments() {
         &code,
         compiled.entry_offset as usize,
         &raw mut thread,
-        6,
+        Word::fixnum(6).bits(),
         [
             Word::fixnum(10).bits(),
             Word::fixnum(20).bits(),

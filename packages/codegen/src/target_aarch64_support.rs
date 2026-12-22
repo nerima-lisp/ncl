@@ -86,15 +86,37 @@ pub(super) fn initialize_arguments(
                 .checked_mul(8)
                 .and_then(|offset| u16::try_from(offset).ok())
                 .ok_or(CodegenError::FrameOverflow)?;
-            assembler
-                .emit(&Inst::Ldr {
-                    rt: Reg(16),
-                    mem: MemOperand::Unsigned {
-                        base: RegOrSp::Reg(Reg(5)),
-                        offset: rest_offset,
-                        scale: 8,
+            let absent = assembler.new_label();
+            let mut instructions = Vec::new();
+            if generated_lambda {
+                // The caller sets the rest pointer only for the arguments it passed.
+                let required = ncl_sys::Word::fixnum(i64::from(value.0)).bits();
+                instructions.extend(ncl_asm_aarch64::mov_imm64(Reg(17), required));
+                instructions.extend(ncl_asm_aarch64::mov_imm64(Reg(16), 0));
+                instructions.extend([
+                    Inst::Cmp {
+                        rn: Reg(0),
+                        rm: Reg(17),
+                        shift: ncl_asm_aarch64::Shift::Lsl(0),
                     },
-                })
+                    Inst::BCond {
+                        cond: ncl_asm_aarch64::Cond::Lt,
+                        label: absent,
+                    },
+                ]);
+            }
+            instructions.push(Inst::Ldr {
+                rt: Reg(16),
+                mem: MemOperand::Unsigned {
+                    base: RegOrSp::Reg(Reg(5)),
+                    offset: rest_offset,
+                    scale: 8,
+                },
+            });
+            instructions
+                .iter()
+                .try_for_each(|instruction| assembler.emit(instruction))
+                .and_then(|()| assembler.bind(absent))
                 .map_err(|error| CodegenError::Encode(error.to_string()))?;
             super::lowering::store_value(assembler, allocation, value, Reg(16))?;
         }

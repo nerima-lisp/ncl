@@ -925,6 +925,38 @@ fn golden_aarch64_generated_lambda_saves_argc_from_x0() {
 }
 
 #[test]
+fn both_targets_lower_overflow_arguments_with_and_without_an_argument_count() {
+    for first in ["argc", "first"] {
+        let params = [first, "a", "b", "c", "d", "e", "f"]
+            .map(|name| ncl_ir::Param {
+                name: name.into(),
+                ty: Ty::Word,
+            })
+            .to_vec();
+        let mut builder = FunctionBuilder::new(
+            ncl_ir::FunctionId(32),
+            "overflow-arguments",
+            params,
+            Vec::new(),
+        );
+        assert!(
+            builder
+                .terminate(Terminator::Return { values: Vec::new() })
+                .is_ok()
+        );
+        let function = builder.finish();
+        assert!(compile_function_aarch64(&function, &Aarch64FixtureAbi::default()).is_ok());
+        assert!(
+            crate::compile_function_x86_64(
+                &function,
+                &crate::tests_x86_64_fixture::X86_64FixtureAbi
+            )
+            .is_ok()
+        );
+    }
+}
+
+#[test]
 fn allocator_locations_reach_aarch64_code_and_safepoint_map() {
     let mut builder = FunctionBuilder::new(
         ncl_ir::FunctionId(29),

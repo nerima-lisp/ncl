@@ -45,7 +45,7 @@ pub enum ReadError {
     UninvocableMacroFunction(char),
     /// A feature expression was malformed.
     InvalidFeatureExpression,
-    /// Array reader syntax is not available yet.
+    /// An array literal is malformed or uses syntax that is not available yet.
     ArraySyntax,
     /// A `#S` structure literal is malformed or names an unknown structure.
     StructureSyntax,
@@ -83,7 +83,7 @@ impl std::fmt::Display for ReadError {
                 write!(f, "macro character {ch} has no invocable function")
             }
             Self::InvalidFeatureExpression => f.write_str("invalid feature expression"),
-            Self::ArraySyntax => f.write_str("array reader syntax is unavailable"),
+            Self::ArraySyntax => f.write_str("invalid array reader syntax"),
             Self::StructureSyntax => f.write_str("invalid structure reader syntax"),
             Self::PathnameSyntax => f.write_str("pathname reader syntax is unavailable"),
             Self::NotDispatchMacro(ch) => write!(f, "{ch} is not a dispatch macro character"),

@@ -27,6 +27,7 @@ mod read_from_string_builtin;
 mod reader;
 mod readtable;
 mod readtable_case_builtin;
+mod string_argument;
 pub(crate) mod token;
 
 use ncl_object::{ObjectError, Package, Runtime, ThreadContext, set_symbol_value, with_root};

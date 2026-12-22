@@ -16,6 +16,14 @@ impl DefstructName {
     }
 }
 
+/// The `:TYPE` of a structure represented as a sequence.
+#[derive(Clone, Copy)]
+enum DefstructRepresentation<'a> {
+    List,
+    /// The element type is absent for a general vector.
+    Vector(Option<ncl_object::Handle<'a, Word>>),
+}
+
 struct DefstructOptions<'a> {
     include: Option<ncl_object::Handle<'a, Word>>,
     include_overrides: Vec<(
@@ -29,6 +37,9 @@ struct DefstructOptions<'a> {
     predicate: DefstructName,
     copier: DefstructName,
     print_function: Option<ncl_object::Handle<'a, Word>>,
+    representation: Option<DefstructRepresentation<'a>>,
+    named: bool,
+    initial_offset: usize,
 }
 
 impl<'a> DefstructOptions<'a> {
@@ -42,6 +53,9 @@ impl<'a> DefstructOptions<'a> {
             predicate: DefstructName::Default,
             copier: DefstructName::Default,
             print_function: None,
+            representation: None,
+            named: false,
+            initial_offset: 0,
         }
     }
 
@@ -77,9 +91,14 @@ impl<'a> DefstructOptions<'a> {
             ("COPIER", Some(value)) => self.copier = Self::name(scope, value)?,
             ("PRINT-FUNCTION", Some(value)) => self.print_function = Some(value),
             ("INCLUDE", Some(value)) => self.include(scope, value, fields)?,
-            ("TYPE", Some(value))
-                if symbol_name_string(scope.context(), scope.get(value).as_word())?
-                    == "STRUCTURE" => {}
+            ("TYPE", Some(value)) => self.representation = Self::representation(scope, value)?,
+            ("NAMED", None) => self.named = true,
+            ("INITIAL-OFFSET", Some(value)) => {
+                let offset = Fixnum::try_from_word(scope.get(value).as_word())
+                    .map_err(|_| ObjectError::TypeError)?;
+                self.initial_offset =
+                    usize::try_from(offset.value()).map_err(|_| ObjectError::TypeError)?;
+            }
             _ => return Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown options
         }
         Ok(())
@@ -91,6 +110,43 @@ impl<'a> DefstructOptions<'a> {
     ) -> Result<DefstructName, ObjectError> {
         Ok(defstruct_name_or_nil(scope, scope.get(value).as_word())?
             .map_or(DefstructName::Disabled, DefstructName::Named))
+    }
+
+    /// `LIST`, `VECTOR`, or `(VECTOR element-type)`; `STRUCTURE` is the
+    /// default representation.
+    fn representation(
+        scope: &mut ncl_object::Scope<'a>,
+        value: ncl_object::Handle<'a, Word>,
+    ) -> Result<Option<DefstructRepresentation<'a>>, ObjectError> {
+        let word = scope.get(value).as_word();
+        if !word.is_cons() {
+            return match symbol_name_string(scope.context(), word)?.as_str() {
+                "STRUCTURE" => Ok(None),
+                "LIST" => Ok(Some(DefstructRepresentation::List)),
+                "VECTOR" => Ok(Some(DefstructRepresentation::Vector(None))),
+                _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown types
+            };
+        }
+        let specifier = macro_list_to_handles(scope, value)?;
+        let [head, element] = specifier.as_slice() else {
+            return Err(ObjectError::TypeError);
+        };
+        let (head, element) = (*head, *element);
+        if symbol_name_string(scope.context(), scope.get(head).as_word())? != "VECTOR" {
+            return Err(ObjectError::TypeError);
+        }
+        let element_word = scope.get(element).as_word();
+        let general = element_word == Word::TRUE
+            || (matches!(
+                classify_object(scope.context(), element_word),
+                ObjectRef::Symbol(_)
+            ) && matches!(
+                symbol_name_string(scope.context(), element_word)?.as_str(),
+                "T" | "*"
+            ));
+        Ok(Some(DefstructRepresentation::Vector(
+            (!general).then_some(element),
+        )))
     }
 
     /// `(:include name slot...)`, or `(:include (name slot...))`.

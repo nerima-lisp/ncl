@@ -128,7 +128,7 @@ pub(super) fn expand(
         .collect::<Vec<_>>();
     let result_value = progn(ctx, runtime, &body_values)?;
     let result = HeapRootedWord::new(ctx, result_value)?;
-    for offset in (0..flattened.len()).step_by(2).rev() {
+    for offset in (0..flattened.len()).step_by(2) {
         let condition = flattened.get(offset).ok_or(ObjectError::Layout)?;
         let handler = flattened.get(offset + 1).ok_or(ObjectError::Layout)?;
         let quoted_condition = form(ctx, runtime, "QUOTE", &[condition.get()])?;

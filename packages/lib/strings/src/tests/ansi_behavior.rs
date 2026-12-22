@@ -396,3 +396,30 @@ fn designators_and_bounds_reject_other_objects_with_typed_errors() {
         not(ObjectType::Cons)
     );
 }
+
+#[test]
+fn registration_keeps_an_earlier_class_descriptor() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("context: {error:?}"));
+    let descriptor = Word::fixnum(7);
+    runtime
+        .define_class(&mut ctx, "CHARACTER", descriptor)
+        .unwrap_or_else(|error| panic!("class: {error:?}"));
+    crate::register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+    assert_eq!(runtime.class(&mut ctx, "CHARACTER"), Some(descriptor));
+}
+
+#[test]
+fn general_category_names_the_unicode_class() {
+    let (runtime, mut ctx) = fresh();
+    let function = runtime
+        .function(&mut ctx, "NCL-UNICODE", "GENERAL-CATEGORY")
+        .and_then(|word| ncl_object::FunctionObject::try_from(word).ok())
+        .unwrap_or_else(|| panic!("missing builtin GENERAL-CATEGORY"));
+    let category = runtime
+        .call_builtin(&mut ctx, function, &chars(&['a']))
+        .unwrap_or_else(|error| panic!("GENERAL-CATEGORY: {error:?}"));
+    assert_eq!(string_value(&ctx, category), "Ll");
+}

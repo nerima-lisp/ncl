@@ -27,14 +27,7 @@ pub(super) fn lower_literal(
         Literal::Symbol(symbol) => f.symbol(symbol),
         Literal::Package(name) => f.word_constant(Constant::Package(name.clone())),
         Literal::Character(character) => f.word_constant(Constant::Character(*character)),
-        Literal::String(characters) => {
-            let mut bytes = Vec::new();
-            for character in characters {
-                let mut buffer = [0_u8; 4];
-                bytes.extend_from_slice(character.encode_utf8(&mut buffer).as_bytes());
-            }
-            f.word_constant(Constant::StringBytes(bytes))
-        }
+        Literal::String(characters) => f.word_constant(string_constant(characters)),
         Literal::Pathname(namestring) => lower_pathname(f, namestring),
         Literal::GlobalFunction(_)
         | Literal::SharedPathname { .. }
@@ -54,13 +47,12 @@ pub(super) fn lower_literal(
     }
 }
 
+fn string_constant(characters: &[char]) -> Constant {
+    Constant::StringBytes(characters.iter().collect::<String>().into_bytes())
+}
+
 fn lower_pathname(f: &mut FunctionLowerer, namestring: &[char]) -> Result<ValueId, LowerError> {
-    let mut bytes = Vec::new();
-    for character in namestring {
-        let mut buffer = [0_u8; 4];
-        bytes.extend_from_slice(character.encode_utf8(&mut buffer).as_bytes());
-    }
-    let namestring = f.word_constant(Constant::StringBytes(bytes))?;
+    let namestring = f.word_constant(string_constant(namestring))?;
     let symbol = f.symbol(&SymbolRef::interned("COMMON-LISP", "PATHNAME"))?;
     let function = f.one(
         OpKind::LoadField {
@@ -213,14 +205,7 @@ fn scalar_or_structure_constant(
             }
         }),
         Literal::Character(character) => Ok(Constant::Character(*character)),
-        Literal::String(characters) => {
-            let mut bytes = Vec::new();
-            for character in characters {
-                let mut buffer = [0_u8; 4];
-                bytes.extend_from_slice(character.encode_utf8(&mut buffer).as_bytes());
-            }
-            Ok(Constant::StringBytes(bytes))
-        }
+        Literal::String(characters) => Ok(string_constant(characters)),
         Literal::Number(number) => number_literal_constant(f, number),
         Literal::Cons(_, _) | Literal::Vector(_) => structure_constant(f, literal),
         Literal::Array { identity, .. } | Literal::SpecializedArray { identity, .. } => {
@@ -234,9 +219,7 @@ fn scalar_or_structure_constant(
             if let Some(index) = f.literal_constant(*identity) {
                 return Ok(Constant::Object(index));
             }
-            let descriptor = f.add_constant(Constant::StringBytes(
-                characters.iter().collect::<String>().into_bytes(),
-            ));
+            let descriptor = f.add_constant(string_constant(characters));
             let index = f.add_constant(Constant::LiteralObject {
                 identity: *identity,
                 value: descriptor,
@@ -245,8 +228,7 @@ fn scalar_or_structure_constant(
             Ok(Constant::Object(index))
         }
         Literal::Pathname(namestring) => {
-            let bytes = namestring.iter().collect::<String>().into_bytes();
-            let namestring = f.add_constant(Constant::StringBytes(bytes));
+            let namestring = f.add_constant(string_constant(namestring));
             Ok(Constant::Structure {
                 kind: StructureKind::Pathname,
                 elements: vec![namestring],
@@ -259,9 +241,7 @@ fn scalar_or_structure_constant(
             if let Some(index) = f.literal_constant(*identity) {
                 return Ok(Constant::Object(index));
             }
-            let namestring = f.add_constant(Constant::StringBytes(
-                namestring.iter().collect::<String>().into_bytes(),
-            ));
+            let namestring = f.add_constant(string_constant(namestring));
             let descriptor = f.add_constant(Constant::Structure {
                 kind: StructureKind::Pathname,
                 elements: vec![namestring],

@@ -65,3 +65,22 @@ fn a_string_inside_quoted_structure_shares_its_identity() {
     let identities = string_identities(&expand(r##"(common-lisp::progn '(#1="ab" . #1#) #1#)"##));
     assert_eq!(identities.len(), 1);
 }
+
+#[test]
+fn a_string_without_identity_lowers_to_utf8_bytes() {
+    let text = || Literal::String(vec!['a', 'λ']);
+    for datum in [
+        text(),
+        Literal::Cons(Box::new(text()), Box::new(Literal::Nil)),
+    ] {
+        let lowered = lower_toplevel(&Expr::Constant(datum))
+            .unwrap_or_else(|error| panic!("lower: {error:?}"));
+        assert!(verify(&lowered.entry).is_ok());
+        assert!(
+            lowered
+                .entry
+                .constants
+                .contains(&Constant::StringBytes("aλ".as_bytes().to_vec()))
+        );
+    }
+}

@@ -48,7 +48,6 @@ impl TokenChar {
 pub struct Token {
     characters: Vec<TokenChar>,
     ends_with_empty_multiple_escape: bool,
-    has_empty_multiple_escape: bool,
 }
 
 impl Token {
@@ -56,7 +55,6 @@ impl Token {
         chars: Vec<char>,
         escaped: Vec<bool>,
         ends_with_empty_multiple_escape: bool,
-        has_empty_multiple_escape: bool,
     ) -> Self {
         let characters = chars
             .into_iter()
@@ -66,7 +64,6 @@ impl Token {
         Self {
             characters,
             ends_with_empty_multiple_escape,
-            has_empty_multiple_escape,
         }
     }
 
@@ -78,7 +75,7 @@ impl Token {
 
     #[must_use]
     fn any_escaped(&self) -> bool {
-        self.has_empty_multiple_escape || self.characters.iter().any(|c| c.escaped)
+        self.ends_with_empty_multiple_escape || self.characters.iter().any(|c| c.escaped)
     }
 
     /// Split this token into package and name components.
@@ -142,7 +139,6 @@ pub fn read_token_chars(
     let mut chars: Vec<char> = Vec::new();
     let mut escaped: Vec<bool> = Vec::new();
     let mut empty_multiple_escape_position = None;
-    let mut has_empty_multiple_escape = false;
     while let Some(next) = source.peek_char() {
         let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, next)?;
         match kind {
@@ -167,7 +163,6 @@ pub fn read_token_chars(
                         Some('|') => {
                             if !had_escaped_character {
                                 empty_multiple_escape_position = Some(chars.len());
-                                has_empty_multiple_escape = true;
                             }
                             break;
                         }
@@ -194,7 +189,6 @@ pub fn read_token_chars(
         chars,
         escaped,
         ends_with_empty_multiple_escape,
-        has_empty_multiple_escape,
     )))
 }
 

@@ -49,8 +49,7 @@ pub(super) fn check_address_liveness(
     errors: &mut Vec<VerifyError>,
 ) {
     let address_values = memory::address_provenance(function, blocks);
-    let known_address_values = memory::known_address_provenance(function, blocks);
-    check_unproven_word_to_address(function, &known_address_values, errors);
+    check_unproven_word_to_address(function, blocks, errors);
     if address_values.is_empty() {
         return;
     }
@@ -185,9 +184,27 @@ pub(super) fn check_address_liveness(
 
 fn check_unproven_word_to_address(
     function: &Function,
-    known_address_values: &HashSet<ValueId>,
+    blocks: &HashMap<BlockId, &BasicBlock>,
     errors: &mut Vec<VerifyError>,
 ) {
+    let mut conversions = Vec::new();
+    for block in &function.blocks {
+        for op in &block.ops {
+            if let OpKind::Convert {
+                op: crate::Convert::WordToAddress,
+                value,
+            } = &op.kind
+                && let Some((result, _)) = op.results.first()
+            {
+                conversions.push((block.id, *value, *result));
+            }
+        }
+    }
+    if conversions.is_empty() {
+        return;
+    }
+
+    let known_address_values = memory::known_address_provenance(function, blocks);
     let used_values = function
         .blocks
         .iter()
@@ -200,24 +217,9 @@ fn check_unproven_word_to_address(
         })
         .collect::<HashSet<_>>();
 
-    for block in &function.blocks {
-        for op in &block.ops {
-            let OpKind::Convert {
-                op: crate::Convert::WordToAddress,
-                value,
-            } = &op.kind
-            else {
-                continue;
-            };
-            let Some((result, _)) = op.results.first() else {
-                continue;
-            };
-            if used_values.contains(result) && !known_address_values.contains(value) {
-                errors.push(VerifyError::UnprovenAddressProvenance {
-                    block: block.id,
-                    value: *value,
-                });
-            }
+    for (block, value, result) in conversions {
+        if used_values.contains(&result) && !known_address_values.contains(&value) {
+            errors.push(VerifyError::UnprovenAddressProvenance { block, value });
         }
     }
 }

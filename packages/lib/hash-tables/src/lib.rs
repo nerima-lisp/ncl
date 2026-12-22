@@ -61,13 +61,7 @@ pub(crate) fn register_one_ncl(
 ) -> Result<(), ObjectError> {
     let descriptor = Builtin {
         lambda_list: list,
-        convention: if list.is_direct() {
-            BuiltinConvention::Direct(Arity::exact(
-                u8::try_from(list.required.len()).map_err(|_| ObjectError::Layout)?,
-            ))
-        } else {
-            BuiltinConvention::Adapted
-        },
+        convention: BuiltinConvention::Adapted,
     };
     runtime.register_builtin(
         ctx,

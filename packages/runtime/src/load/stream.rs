@@ -1,4 +1,4 @@
-//! `LOAD` from a stream that does not name a file.
+//! `LOAD` from a stream.
 
 use ncl_object::{
     HeapRootedWord, MultipleValues, ObjectError, ObjectRef, Runtime as ObjectRuntime,
@@ -9,18 +9,16 @@ use super::support::call_output_builtin;
 use super::{FileLoadOptions, TopLevelMode, signal_file_failure, source_forms_with_print};
 use crate::{Runtime, file_environment};
 
-/// `word` rooted, when it is a stream with no pathname to load instead.
+/// `word` rooted, when it is a stream. A stream carries no pathname, so its
+/// characters are the only source.
 pub(super) fn source(
-    ctx: &mut ThreadContext,
-    object: &ObjectRuntime,
+    ctx: &ThreadContext,
     word: Word,
 ) -> Result<Option<HeapRootedWord>, ObjectError> {
     if !matches!(classify_object(ctx, word), ObjectRef::Stream(_)) {
         return Ok(None);
     }
-    let stream = HeapRootedWord::new(ctx, word)?;
-    let has_pathname = ncl_lib_pathnames::resolve_pathname(ctx, object, stream.get()).is_ok();
-    Ok((!has_pathname).then_some(stream))
+    HeapRootedWord::new(ctx, word).map(Some)
 }
 
 fn read_to_end(

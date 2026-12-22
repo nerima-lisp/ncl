@@ -50,7 +50,7 @@ fn aesthetic_and_standard_directives_apply_field_padding() {
         run("~5A|~5@A", &[value, value], &mut ctx, &runtime),
         "x    |    x"
     );
-    assert_eq!(run("~5,2,1,'-A", &[value], &mut ctx, &runtime), "x----");
+    assert_eq!(run("~5,2,1,'-A", &[value], &mut ctx, &runtime), "x-----");
 }
 
 #[test] // CLHS 22.3.1.1
@@ -224,9 +224,9 @@ fn aesthetic_directive_uses_colon_nil_and_field_padding_rules() {
     let (runtime, mut ctx) = context();
     let value = string(&runtime, &mut ctx, "x");
     assert_eq!(run("~:A", &[Word::NIL], &mut ctx, &runtime), "()");
-    assert_eq!(run("~5,2,1,'-A", &[value], &mut ctx, &runtime), "x----");
-    assert_eq!(run("~5,2,1,'-@A", &[value], &mut ctx, &runtime), "----x");
-    assert_eq!(run("~2,3,5,'-A", &[value], &mut ctx, &runtime), "x-------");
+    assert_eq!(run("~5,2,1,'-A", &[value], &mut ctx, &runtime), "x-----");
+    assert_eq!(run("~5,2,1,'-@A", &[value], &mut ctx, &runtime), "-----x");
+    assert_eq!(run("~2,3,5,'-A", &[value], &mut ctx, &runtime), "x-----");
 }
 
 #[test] // CLHS 22.3.4.1/.3

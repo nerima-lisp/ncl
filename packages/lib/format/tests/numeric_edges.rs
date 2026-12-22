@@ -207,7 +207,8 @@ fn floating_and_radix_fallbacks_right_pad_composite_values() {
     let list_word = make_cons(&mut ctx, &runtime, Word::fixnum(1), tail.get()).expect("list");
     let list = HeapRootedWord::new(&ctx, list_word).expect("root list");
 
-    // CLHS F/E/$ send non-floats through ~wD; D/B/O/X use ~A for non-integers.
+    // CLHS F/E/$ send non-floats through ~wD; D/B/O/X print non-integers in
+    // ~A format with the directive's radix.
     // CLHS 22.3.4.1 right-pads ~A output unless @ is supplied.
     assert_eq!(
         run(
@@ -223,7 +224,7 @@ fn floating_and_radix_fallbacks_right_pad_composite_values() {
                 list.get(),
             ]
         ),
-        "(1 2)   |(1 2)   |(1 2)   |(1 2)   |(1 2)   |(1 2)   "
+        "(1 2)   |(1 2)   |(1 2)   |(1 10)  |(1 2)   |(1 2)   "
     );
 }
 

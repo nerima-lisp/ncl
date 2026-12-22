@@ -130,3 +130,25 @@ fn handler_bind_clause_body_signal_sees_outer_handler() -> Result<(), Box<dyn st
     }
     Ok(())
 }
+
+#[test]
+fn handler_bind_handler_body_does_not_see_a_newer_handler_group()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let result = runtime.eval(
+        "(block done (handler-bind ((simple-error (lambda (c) (declare (ignore c)) (signal 'type-error) (return-from done :outer)))) (handler-bind ((type-error (lambda (c) (declare (ignore c)) (return-from done :inner)))) (error \"x\"))))",
+    )?;
+    assert_eq!(runtime.format_result(result), ":OUTER");
+    Ok(())
+}
+
+#[test]
+fn handler_bind_handler_body_sees_a_group_established_there()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let result = runtime.eval(
+        "(block done (handler-bind ((error (lambda (c) (handler-bind ((error (lambda (c) (return-from done :inner)))) (error \"again\"))))) (error \"x\")))",
+    )?;
+    assert_eq!(runtime.format_result(result), ":INNER");
+    Ok(())
+}

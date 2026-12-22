@@ -155,3 +155,65 @@ fn loop_parallel_rejects_incomplete_clauses_and_hash_iteration() {
         assert!(runtime.eval(form).is_err(), "{form}");
     }
 }
+
+#[test]
+fn loop_for_equals_values_stop_at_the_termination_test() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (form, expected) in [
+        (
+            "(progn (defun f (x) (loop for i from 0 below 1 for e1 = (aref x i) always e1)) (f \"a\"))",
+            "T",
+        ),
+        (
+            "(loop for i from 10 to 35 for c = (char \"0123456789abcdefghijklmnopqrstuvwxyz\" i) when (digit-char-p c) collect c)",
+            "NIL",
+        ),
+        (
+            "(let ((n 0)) (loop for i from 0 below 3 for x = (incf n) collect x))",
+            "(1 2 3)",
+        ),
+    ] {
+        let result = runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+        assert_eq!(runtime.format_result(result), expected, "{form}");
+    }
+}
+
+#[test]
+fn loop_conditional_and_driver_branches_cover_their_clauses() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (form, expected) in [
+        (
+            "(let ((out nil)) (loop for x in '(1 2) when (= x 1) do (push :a out) else do (push :b out)) (nreverse out))",
+            "(:A :B)",
+        ),
+        ("(loop for x in '(1 2 3) unless (= x 2) collect x)", "(1 3)"),
+        ("(loop for x in '(1 2 3) thereis (and (= x 2) x))", "2"),
+        ("(loop for x in '(1 2 3) thereis (and (= x 9) x))", "NIL"),
+        (
+            "(loop named top for x in '(1 2 3) thereis (and (= x 2) (return-from top :named)))",
+            ":NAMED",
+        ),
+        (
+            "(let ((out nil)) (loop for x in '(1 2 3) if (= x 1) do (push x out) else if (= x 2) do (push :two out) else do (push :three out)) (nreverse out))",
+            "(1 :TWO :THREE)",
+        ),
+        ("(loop for i below 3 collect i)", "(0 1 2)"),
+        ("(loop for i to 3 collect i)", "(0 1 2 3)"),
+        (
+            "(loop for x of-type fixnum across #(1 2) collect x)",
+            "(1 2)",
+        ),
+        ("(loop for x in '(1 2 3 4) by #'cddr collect x)", "(1 3)"),
+        (
+            "(let ((h (make-hash-table))) (setf (gethash 'a h) 1) (loop for k being the hash-keys of h using (hash-value v) collect (list k v)))",
+            "((COMMON-LISP-USER:A 1))",
+        ),
+    ] {
+        let result = runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+        assert_eq!(runtime.format_result(result), expected, "{form}");
+    }
+}

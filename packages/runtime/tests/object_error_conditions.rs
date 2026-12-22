@@ -39,3 +39,60 @@ fn unhandled_builtin_object_error_retains_its_condition() -> Result<(), Box<dyn 
     ));
     Ok(())
 }
+
+#[test]
+fn handler_case_selects_the_first_matching_clause() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let result = runtime.eval("(handler-case (car 'a) (type-error () :type) (error () :error))")?;
+    assert_eq!(runtime.format_result(result), ":TYPE");
+    Ok(())
+}
+
+#[test]
+fn handler_bind_selects_the_first_matching_clause() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let result = runtime.eval(
+        "(block done (handler-bind ((type-error (lambda (c) (return-from done :type))) (error (lambda (c) (return-from done :error)))) (car 'a)))",
+    )?;
+    assert_eq!(runtime.format_result(result), ":TYPE");
+    Ok(())
+}
+
+#[test]
+fn handler_bind_expands_or_condition_type_specifiers() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    for (source, expected) in [
+        (
+            "(handler-case (car 'a) ((or type-error error) () :or))",
+            ":OR",
+        ),
+        (
+            "(handler-case (car 'a) ((or (or type-error) error) () :nested))",
+            ":NESTED",
+        ),
+        (
+            "(handler-case (car 'a) ((or error type-error) () :or))",
+            ":OR",
+        ),
+    ] {
+        let result = runtime.eval(source)?;
+        assert_eq!(runtime.format_result(result), expected, "{source}");
+    }
+    Ok(())
+}
+
+#[test]
+fn handler_bind_rejects_malformed_clauses_and_unknown_compound_specifiers()
+-> Result<(), Box<dyn std::error::Error>> {
+    for source in [
+        "(handler-bind ((type-error)) 1)",
+        "(handler-bind (type-error) 1)",
+        "(handler-bind ((type-error (lambda (c) c) extra)) 1)",
+        "(handler-case (car 'a) (17 () :caught))",
+        "(handler-case (car 'a) ((and type-error error) () :compound))",
+    ] {
+        let mut runtime = Runtime::new()?;
+        assert!(runtime.eval(source).is_err(), "{source}");
+    }
+    Ok(())
+}

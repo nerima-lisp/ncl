@@ -1345,6 +1345,10 @@ fn package_iteration_expansion_covers_modes_packages_and_declarations() -> Resul
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one table drives the then-omitted and then-present expansion shapes"
+)]
 fn equals_then_expansion_uses_then_or_initial_value_for_updates() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     let package = symbol(&mut ctx, &runtime, "EXPANSION-PACKAGE")?;
@@ -1382,13 +1386,13 @@ fn equals_then_expansion_uses_then_or_initial_value_for_updates() -> Result<(), 
         )?;
         let outer = elements(&mut ctx, expansion)?;
         let bindings = elements(&mut ctx, outer[1])?;
-        assert_eq!(bindings.len(), 3, "{case_id}: generated bindings");
         let cursor = elements(&mut ctx, bindings[0])?[0];
         let block = elements(&mut ctx, outer[2])?;
         let progn = elements(&mut ctx, block[2])?;
         let setq = symbol(&mut ctx, &runtime, "SETQ")?;
         let car = symbol(&mut ctx, &runtime, "CAR")?;
         let cdr = symbol(&mut ctx, &runtime, "CDR")?;
+        let truth = symbol(&mut ctx, &runtime, "T")?;
 
         let package_initial = elements(&mut ctx, progn[1])?;
         assert_eq!(
@@ -1407,8 +1411,33 @@ fn equals_then_expansion_uses_then_or_initial_value_for_updates() -> Result<(), 
             "{case_id}: equals initial value"
         );
         let tagbody = elements(&mut ctx, progn[3])?;
-        let updates = elements(&mut ctx, tagbody[3])?;
-        assert_eq!(updates.len(), 7, "{case_id}: combined update form");
+        let updates = if then.is_none() {
+            assert_eq!(bindings.len(), 4, "{case_id}: generated bindings");
+            let stepped = elements(&mut ctx, bindings[3])?[0];
+            let guarded = elements(&mut ctx, tagbody[3])?;
+            let when = symbol(&mut ctx, &runtime, "WHEN")?;
+            assert_eq!(&guarded[..2], &[when, stepped], "{case_id}: guarded assign");
+            assert_eq!(
+                elements(&mut ctx, guarded[2])?,
+                vec![setq, status, init],
+                "{case_id}: repeated equals initial value"
+            );
+            assert_eq!(
+                elements(&mut ctx, tagbody[4])?,
+                vec![setq, stepped, truth],
+                "{case_id}: first-iteration marker"
+            );
+            elements(&mut ctx, tagbody[5])?
+        } else {
+            assert_eq!(bindings.len(), 3, "{case_id}: generated bindings");
+            elements(&mut ctx, tagbody[3])?
+        };
+        let expected_len = if then.is_none() { 5 } else { 7 };
+        assert_eq!(
+            updates.len(),
+            expected_len,
+            "{case_id}: combined update form"
+        );
         assert_eq!(
             &updates[..2],
             &[setq, cursor],
@@ -1428,11 +1457,13 @@ fn equals_then_expansion_uses_then_or_initial_value_for_updates() -> Result<(), 
             vec![car, cursor],
             "{case_id}: next package symbol"
         );
-        assert_eq!(updates[5], status, "{case_id}: equals variable update");
-        assert_eq!(
-            updates[6], expected_update,
-            "{case_id}: equals update value"
-        );
+        if then.is_some() {
+            assert_eq!(updates[5], status, "{case_id}: equals variable update");
+            assert_eq!(
+                updates[6], expected_update,
+                "{case_id}: equals update value"
+            );
+        }
     }
     Ok(())
 }

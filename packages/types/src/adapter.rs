@@ -1,7 +1,8 @@
 //! The single object-layer adapter for type-specifier values.
 
 use ncl_object::{
-    ObjectRef, ThreadContext, Word, classify_object, string_length, string_ref, symbol_name,
+    DoubleFloat, ObjectRef, ThreadContext, Word, classify_object, double_value, string_length,
+    string_ref, symbol_name,
 };
 
 use crate::text::string_to_upper;
@@ -27,10 +28,17 @@ pub(crate) fn from_word(ctx: &ThreadContext, word: Word) -> Result<Value, TypeEr
         reason = "Unsupported heap objects retain their stable identity as opaque values."
     )]
     match classify_object(ctx, word) {
-        ObjectRef::Symbol(_) => Ok(Value::Symbol(string_to_upper(
-            ctx,
-            symbol_name(ctx, word)?,
-        )?)),
+        ObjectRef::Symbol(_) => {
+            let name = string_to_upper(ctx, symbol_name(ctx, word)?)?;
+            Ok(if crate::typep::is_keyword(ctx, word)? {
+                Value::Keyword(name)
+            } else {
+                Value::Symbol(name)
+            })
+        }
+        ObjectRef::DoubleFloat(_) => Ok(Value::Float(
+            double_value(ctx, DoubleFloat::from_word(word))?.to_bits(),
+        )),
         ObjectRef::String(_) => {
             let length = string_length(ctx, word)?;
             let mut value = String::with_capacity(length);
@@ -63,12 +71,20 @@ pub fn serialize_value(
             runtime,
             &value.chars().collect::<Vec<_>>(),
         )?),
-        Value::Symbol(value) => {
+        Value::Float(bits) => {
+            Ok(ncl_object::make_double(ctx, runtime, f64::from_bits(*bits))?.into())
+        }
+        Value::Symbol(name) | Value::Keyword(name) => {
+            let package_name = if matches!(value, Value::Keyword(_)) {
+                "KEYWORD"
+            } else {
+                "COMMON-LISP"
+            };
             let package = runtime
-                .find_package(ctx, "COMMON-LISP")
+                .find_package(ctx, package_name)
                 .ok_or(ncl_object::ObjectError::PackageConflict)?;
             Ok(ncl_object::Package::from_word(package)
-                .intern(ctx, runtime, value)?
+                .intern(ctx, runtime, name)?
                 .0)
         }
         Value::Opaque(_) => Err(TypeError::CannotSerialize),

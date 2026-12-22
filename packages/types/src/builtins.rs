@@ -225,6 +225,7 @@ fn coerce_to(
         TypeSpecifier::Vector { .. } => coerce_to_vector(ctx, runtime, object),
         TypeSpecifier::Array { .. }
         | TypeSpecifier::IntegerRange { .. }
+        | TypeSpecifier::NumberRange { .. }
         | TypeSpecifier::Or(_)
         | TypeSpecifier::And(_)
         | TypeSpecifier::Not(_)
@@ -427,7 +428,7 @@ fn bignum_to_f64(ctx: &ThreadContext, object: Bignum) -> Result<f64, ObjectError
     clippy::wildcard_enum_match_arm,
     reason = "Only real numeric representations can be converted to a floating-point value."
 )]
-fn real_to_f64(ctx: &ThreadContext, word: Word) -> Result<f64, ObjectError> {
+pub(crate) fn real_to_f64(ctx: &ThreadContext, word: Word) -> Result<f64, ObjectError> {
     match classify_object(ctx, word) {
         ObjectRef::Fixnum(value) => Ok(fixnum_to_f64(value)),
         ObjectRef::DoubleFloat(_) => double_value(ctx, DoubleFloat::from_word(word)),

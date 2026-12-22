@@ -10,6 +10,7 @@ pub mod builtins;
 mod deftype;
 mod domain;
 pub mod error;
+mod interval;
 pub mod lambda_body;
 pub mod parse;
 pub mod register;
@@ -17,6 +18,7 @@ pub mod subtypep;
 pub(crate) mod text;
 pub mod type_specifier;
 pub mod typep;
+mod typeset;
 
 pub use deftype::{DeftypeExpanderCaller, expand_deftype_specifier, expand_deftype_specifier_with};
 pub use error::TypeError;
@@ -24,7 +26,8 @@ pub use parse::{parse_type_specifier, parse_type_specifier_with_runtime};
 pub use register::register;
 pub use subtypep::subtypep;
 pub use type_specifier::{
-    ArrayDimension, ArrayDimensions, IntegerBound, NamedType, TypeSpecifier, Value,
+    ArrayDimension, ArrayDimensions, IntegerBound, NamedType, NumberKind, RealBound, TypeSpecifier,
+    Value,
 };
 pub use typep::typep;
 

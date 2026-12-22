@@ -2,15 +2,16 @@
 
 use ncl_object::{
     ArrayElementType, ObjectRef, Package, ThreadContext, Word, array_dimensions, car, cdr,
-    classify_object, simple_vector_length, specialized_array_element_type, string_length,
-    symbol_package,
+    classify_object, get, layout, specialized_array_element_type, symbol_package,
 };
 
 use crate::adapter::from_word;
 use crate::text::string_to_upper;
-use crate::{ArrayDimension, ArrayDimensions, NamedType, TypeError, TypeSpecifier, Value};
+use crate::typeset::{Element, TypeSet, bounds};
+use crate::{NamedType, TypeError, TypeSpecifier, Value};
 
 mod integer_range;
+mod number_range;
 
 use integer_range::typep_integer_range;
 
@@ -35,19 +36,11 @@ pub fn typep(
         TypeSpecifier::Member(items) => member_match(ctx, object, items),
         TypeSpecifier::Eql(item) => value_matches(ctx, object, item),
         TypeSpecifier::Satisfies(predicate) => Err(TypeError::CannotInvoke(predicate.clone())),
-        TypeSpecifier::Array {
-            element_type,
-            dimensions,
-            simple,
-        } => typep_array(
-            ctx,
-            object,
-            element_type.as_deref(),
-            dimensions.as_ref(),
-            *simple,
-        ),
-        TypeSpecifier::Vector { element_type, size } => {
-            typep_vector(ctx, object, element_type.as_deref(), *size)
+        TypeSpecifier::Array { .. } | TypeSpecifier::Vector { .. } => {
+            array_in(ctx, object, &bounds(spec).upper)
+        }
+        TypeSpecifier::NumberRange { kind, low, high } => {
+            number_range::typep_number_range(ctx, object, *kind, low, high)
         }
         TypeSpecifier::Cons { car, cdr } => typep_cons(ctx, object, car, cdr),
         TypeSpecifier::Function { .. } => Ok(is_function(ctx, object)),
@@ -60,15 +53,9 @@ pub fn typep(
 fn typep_named(ctx: &ThreadContext, object: Word, named: NamedType) -> Result<bool, TypeError> {
     match named {
         NamedType::T | NamedType::ValuesType => Ok(true),
-        NamedType::Nil
-        | NamedType::ShortFloat
-        | NamedType::SingleFloat
-        | NamedType::LongFloat
-        | NamedType::RandomState
-        | NamedType::Restart => Ok(false),
-        // This implementation has a single character representation, which
-        // is always a base character; extended-char (a character outside
-        // that representation) therefore has no members.
+        NamedType::Nil | NamedType::ExtendedChar | NamedType::RandomState | NamedType::Restart => {
+            Ok(false)
+        }
         NamedType::Character | NamedType::BaseChar => Ok(matches!(
             classify_object(ctx, object),
             ObjectRef::Character(_)
@@ -76,11 +63,10 @@ fn typep_named(ctx: &ThreadContext, object: Word, named: NamedType) -> Result<bo
         NamedType::StandardChar => Ok(
             matches!(classify_object(ctx, object), ObjectRef::Character(code) if is_standard_char(code)),
         ),
-        NamedType::ExtendedChar => Ok(false),
         NamedType::Boolean => Ok(object == Word::NIL || object == Word::TRUE),
-        NamedType::Symbol => {
-            Ok(object == Word::NIL || matches!(classify_object(ctx, object), ObjectRef::Symbol(_)))
-        }
+        NamedType::Symbol => Ok(object == Word::NIL
+            || object == Word::TRUE
+            || matches!(classify_object(ctx, object), ObjectRef::Symbol(_))),
         NamedType::Keyword => is_keyword(ctx, object),
         NamedType::Package => Ok(matches!(
             classify_object(ctx, object),
@@ -104,7 +90,11 @@ fn typep_named(ctx: &ThreadContext, object: Word, named: NamedType) -> Result<bo
         NamedType::Fixnum => Ok(object.is_fixnum()),
         NamedType::Bignum => Ok(matches!(classify_object(ctx, object), ObjectRef::Bignum(_))),
         NamedType::Ratio => Ok(matches!(classify_object(ctx, object), ObjectRef::Ratio(_))),
-        NamedType::Float | NamedType::DoubleFloat => Ok(matches!(
+        NamedType::Float
+        | NamedType::ShortFloat
+        | NamedType::SingleFloat
+        | NamedType::DoubleFloat
+        | NamedType::LongFloat => Ok(matches!(
             classify_object(ctx, object),
             ObjectRef::DoubleFloat(_)
         )),
@@ -115,18 +105,21 @@ fn typep_named(ctx: &ThreadContext, object: Word, named: NamedType) -> Result<bo
         NamedType::String
         | NamedType::BaseString
         | NamedType::SimpleString
-        | NamedType::SimpleBaseString => {
-            Ok(matches!(classify_object(ctx, object), ObjectRef::String(_)))
+        | NamedType::SimpleBaseString
+        | NamedType::Vector
+        | NamedType::SimpleVector
+        | NamedType::Array
+        | NamedType::SimpleArray
+        | NamedType::BitVector
+        | NamedType::SimpleBitVector => {
+            array_in(ctx, object, &bounds(&TypeSpecifier::Named(named)).upper)
         }
-        NamedType::Vector => is_vector(ctx, object),
-        NamedType::SimpleVector => Ok(matches!(
-            classify_object(ctx, object),
-            ObjectRef::SimpleVector(_)
-        )),
-        NamedType::Array => Ok(is_array(ctx, object)),
-        NamedType::SimpleArray => Ok(is_simple_array(ctx, object)),
-        NamedType::BitVector | NamedType::SimpleBitVector => is_bit_vector(ctx, object),
-        NamedType::Sequence => Ok(object.is_list() || is_vector(ctx, object)?),
+        NamedType::Sequence => Ok(object.is_list()
+            || array_in(
+                ctx,
+                object,
+                &bounds(&TypeSpecifier::Named(NamedType::Vector)).upper,
+            )?),
         NamedType::HashTable => Ok(matches!(
             classify_object(ctx, object),
             ObjectRef::HashTable(_)
@@ -192,121 +185,43 @@ fn typep_cons(
     Ok(typep(ctx, car_object, car_spec)? && typep(ctx, cdr_object, cdr_spec)?)
 }
 
-fn typep_array(
-    ctx: &ThreadContext,
-    object: Word,
-    element_type: Option<&TypeSpecifier>,
-    dimensions: Option<&ArrayDimensions>,
-    simple: bool,
-) -> Result<bool, TypeError> {
-    let reference = classify_object(ctx, object);
+/// Whether `object` is an array that `set` contains.
+fn array_in(ctx: &ThreadContext, object: Word, set: &TypeSet) -> Result<bool, TypeError> {
     #[expect(
         clippy::wildcard_enum_match_arm,
-        reason = "Non-array object kinds fail the array type predicate."
+        reason = "Non-array object kinds are in no array type."
     )]
-    let (is_array, is_simple) = match reference {
-        ObjectRef::SimpleVector(_) | ObjectRef::SpecializedArray(_) | ObjectRef::String(_) => {
-            (true, true)
+    let (element, simple) = match classify_object(ctx, object) {
+        ObjectRef::SimpleVector(_) => (Element::T, true),
+        ObjectRef::String(_) => (Element::Character, true),
+        ObjectRef::SpecializedArray(word) => {
+            (element_of(specialized_array_element_type(ctx, word)?), true)
         }
-        ObjectRef::Array(_) => (true, false),
-        _ => (false, false),
+        ObjectRef::Array(word) => {
+            let tag = get(
+                ctx,
+                word,
+                layout::widetag::NON_SIMPLE_ARRAY,
+                layout::array_offset::ELEMENT_TYPE,
+            )?;
+            (element_of(ArrayElementType::from_word(tag)?), false)
+        }
+        _ => return Ok(false),
     };
-    if !is_array || (simple && !is_simple) {
-        return Ok(false);
-    }
-    // Element type is parsed but not enforced here: the array's own kind
-    // already fixes its element representation.
-    let _ = element_type;
-    if let Some(dimensions) = dimensions
-        && !dimensions_match(ctx, reference, dimensions)?
-    {
-        return Ok(false);
-    }
-    Ok(true)
+    Ok(set
+        .array_shapes(element, simple)
+        .contains(&array_dimensions(ctx, object)?))
 }
 
-fn typep_vector(
-    ctx: &ThreadContext,
-    object: Word,
-    element_type: Option<&TypeSpecifier>,
-    size: Option<ArrayDimension>,
-) -> Result<bool, TypeError> {
-    if !is_vector(ctx, object)? {
-        return Ok(false);
-    }
-    let _ = element_type;
-    if let Some(size) = size
-        && let Some(length) = vector_length(ctx, object)?
-        && !dimension_matches(size, length)
-    {
-        return Ok(false);
-    }
-    Ok(true)
-}
-
-fn dimensions_match(
-    ctx: &ThreadContext,
-    reference: ObjectRef,
-    dimensions: &ArrayDimensions,
-) -> Result<bool, TypeError> {
-    match dimensions {
-        ArrayDimensions::Wild => Ok(true),
-        ArrayDimensions::Rank(expected) => Ok(rank_of(ctx, reference)? == Some(*expected)),
-        ArrayDimensions::Ranks(expected) => {
-            let Some(actual) = actual_dimensions(ctx, reference)? else {
-                return Ok(true);
-            };
-            if actual.len() != expected.len() {
-                return Ok(false);
-            }
-            for (index, bound) in expected.iter().enumerate() {
-                let Some(dimension) = actual.get(index) else {
-                    return Ok(false);
-                };
-                if !dimension_matches(*bound, *dimension) {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        }
-    }
-}
-
-fn dimension_matches(bound: ArrayDimension, actual: usize) -> bool {
-    match bound {
-        ArrayDimension::Any => true,
-        ArrayDimension::Exact(expected) => actual == expected,
-        ArrayDimension::Exclusive(expected) => actual < expected,
-    }
-}
-
-fn rank_of(ctx: &ThreadContext, reference: ObjectRef) -> Result<Option<usize>, TypeError> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "Non-array object kinds have no array rank."
-    )]
-    match reference {
-        ObjectRef::SimpleVector(_) | ObjectRef::String(_) | ObjectRef::SpecializedArray(_) => {
-            Ok(Some(1))
-        }
-        ObjectRef::Array(word) => Ok(Some(array_dimensions(ctx, word)?.len())),
-        _ => Ok(None),
-    }
-}
-
-fn actual_dimensions(
-    ctx: &ThreadContext,
-    reference: ObjectRef,
-) -> Result<Option<Vec<usize>>, TypeError> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "Non-array object kinds have no array dimensions."
-    )]
-    match reference {
-        ObjectRef::SimpleVector(word) => Ok(Some(vec![simple_vector_length(ctx, word)?])),
-        ObjectRef::String(word) => Ok(Some(vec![string_length(ctx, word)?])),
-        ObjectRef::Array(word) => Ok(Some(array_dimensions(ctx, word)?)),
-        _ => Ok(None),
+const fn element_of(element: ArrayElementType) -> Element {
+    match element {
+        ArrayElementType::T => Element::T,
+        ArrayElementType::Bit => Element::Bit,
+        ArrayElementType::Character | ArrayElementType::BaseChar => Element::Character,
+        ArrayElementType::Fixnum => Element::Fixnum,
+        ArrayElementType::Signed => Element::Signed,
+        ArrayElementType::Unsigned => Element::Unsigned,
+        ArrayElementType::SingleFloat | ArrayElementType::DoubleFloat => Element::Float,
     }
 }
 
@@ -348,49 +263,9 @@ fn is_rational(ctx: &ThreadContext, object: Word) -> bool {
         )
 }
 
-fn is_vector(ctx: &ThreadContext, object: Word) -> Result<bool, TypeError> {
-    let reference = classify_object(ctx, object);
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "Non-vector object kinds fail the vector type predicate."
-    )]
-    Ok(match reference {
-        ObjectRef::SimpleVector(_) | ObjectRef::String(_) | ObjectRef::SpecializedArray(_) => true,
-        ObjectRef::Array(word) => array_dimensions(ctx, word)?.len() == 1,
-        _ => false,
-    })
-}
-
-#[must_use]
-fn is_array(ctx: &ThreadContext, object: Word) -> bool {
-    matches!(
-        classify_object(ctx, object),
-        ObjectRef::SimpleVector(_)
-            | ObjectRef::SpecializedArray(_)
-            | ObjectRef::Array(_)
-            | ObjectRef::String(_)
-    )
-}
-
-#[must_use]
-fn is_simple_array(ctx: &ThreadContext, object: Word) -> bool {
-    matches!(
-        classify_object(ctx, object),
-        ObjectRef::SimpleVector(_) | ObjectRef::SpecializedArray(_) | ObjectRef::String(_)
-    )
-}
-
 /// CLHS 2.1.3: a standard character is a graphic ASCII character or newline.
 fn is_standard_char(code: u32) -> bool {
     code == 10 || (32..=126).contains(&code)
-}
-
-fn is_bit_vector(ctx: &ThreadContext, object: Word) -> Result<bool, TypeError> {
-    if let ObjectRef::SpecializedArray(word) = classify_object(ctx, object) {
-        Ok(specialized_array_element_type(ctx, word)? == ArrayElementType::Bit)
-    } else {
-        Ok(false)
-    }
 }
 
 pub(crate) fn is_keyword(ctx: &ThreadContext, object: Word) -> Result<bool, TypeError> {
@@ -403,24 +278,6 @@ pub(crate) fn is_keyword(ctx: &ThreadContext, object: Word) -> Result<bool, Type
     }
     let name = Package::from_word(package).name(ctx)?;
     Ok(string_to_upper(ctx, name)? == "KEYWORD")
-}
-
-fn vector_length(ctx: &ThreadContext, object: Word) -> Result<Option<usize>, TypeError> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "Non-vector object kinds have no vector length."
-    )]
-    match classify_object(ctx, object) {
-        ObjectRef::SimpleVector(word) => Ok(Some(simple_vector_length(ctx, word)?)),
-        ObjectRef::String(word) => Ok(Some(string_length(ctx, word)?)),
-        ObjectRef::Array(word) => {
-            let dimensions = array_dimensions(ctx, word)?;
-            Ok((dimensions.len() == 1)
-                .then(|| dimensions.first().copied())
-                .flatten())
-        }
-        _ => Ok(None),
-    }
 }
 
 fn value_matches(ctx: &ThreadContext, object: Word, value: &Value) -> Result<bool, TypeError> {

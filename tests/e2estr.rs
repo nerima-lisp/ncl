@@ -51,7 +51,7 @@ fn cases() -> Vec<BuiltinEntry> {
         BuiltinEntry {
             builtin: "CHAR-NAME",
             source: r#"(char-name #\Space)"#,
-            expected: "\"SPACE\"",
+            expected: "\"Space\"",
         },
         BuiltinEntry {
             builtin: "CODE-CHAR",
@@ -216,12 +216,12 @@ fn cases() -> Vec<BuiltinEntry> {
         BuiltinEntry {
             builtin: "STRING<=",
             source: r#"(string<= "abc" "abc")"#,
-            expected: "NIL",
+            expected: "3",
         },
         BuiltinEntry {
             builtin: "STRING>=",
             source: r#"(string>= "abc" "abc")"#,
-            expected: "NIL",
+            expected: "3",
         },
         BuiltinEntry {
             builtin: "STRING-EQUAL",
@@ -246,12 +246,12 @@ fn cases() -> Vec<BuiltinEntry> {
         BuiltinEntry {
             builtin: "STRING-NOT-GREATERP",
             source: r#"(string-not-greaterp "abc" "abc")"#,
-            expected: "NIL",
+            expected: "3",
         },
         BuiltinEntry {
             builtin: "STRING-NOT-LESSP",
             source: r#"(string-not-lessp "abc" "abc")"#,
-            expected: "NIL",
+            expected: "3",
         },
         BuiltinEntry {
             builtin: "STRING-UPCASE",

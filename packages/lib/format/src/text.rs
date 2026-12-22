@@ -32,8 +32,8 @@ fn execute_value(
     let parameters = state.parameters(directive)?;
     let value = state.take_argument(directive)?;
     let options = match kind {
-        ValueDirective::Aesthetic => PrintOptions::new().with_escape(false),
-        ValueDirective::Standard => PrintOptions::new().with_escape(true).with_readably(true),
+        ValueDirective::Aesthetic => state.print_options(false),
+        ValueDirective::Standard => state.print_options(true),
         ValueDirective::Write => {
             let mut options = PrintOptions::from_specials(state.ctx, state.runtime);
             if directive.colon {
@@ -70,7 +70,7 @@ fn execute_value(
             ));
         }
     };
-    if mincol < 0 || minpad < 0 || colinc <= 0 {
+    if colinc <= 0 {
         return Err(FormatError::at(
             directive,
             FormatErrorKind::InvalidParameter,
@@ -79,13 +79,10 @@ fn execute_value(
     let length = i64::try_from(rendered.chars().count())
         .map_err(|_| FormatError::at(directive, FormatErrorKind::InvalidParameter))?;
     let required_width = length.saturating_add(minpad);
-    let width = if required_width <= mincol {
-        mincol
-    } else {
-        let extra = required_width.saturating_sub(mincol);
-        mincol.saturating_add(extra.saturating_add(colinc - 1) / colinc * colinc)
-    };
-    let padding = width.saturating_sub(length);
+    let shortfall = mincol.saturating_sub(required_width).max(0);
+    let steps = shortfall / colinc + i64::from(shortfall % colinc != 0);
+    let width = required_width.saturating_add(steps.saturating_mul(colinc));
+    let padding = width.saturating_sub(length).max(0);
     let padding = usize::try_from(padding)
         .map_err(|_| FormatError::at(directive, FormatErrorKind::InvalidParameter))?;
     let mut field = String::with_capacity(rendered.len().saturating_add(padding));
@@ -143,16 +140,13 @@ fn execute_plural(
             FormatErrorKind::InvalidParameter,
         ));
     }
-    let singular = if directive.colon {
-        state
-            .previous_is_one
-            .ok_or_else(|| FormatError::at(directive, FormatErrorKind::MissingArgument))?
-    } else {
-        state.take_argument(directive)? == Word::fixnum(1)
-    };
     if directive.colon {
-        state.index = state.index.saturating_sub(1);
+        state.index = state
+            .index
+            .checked_sub(1)
+            .ok_or_else(|| FormatError::at(directive, FormatErrorKind::MissingArgument))?;
     }
+    let singular = state.take_argument(directive)? == Word::fixnum(1);
     let text = if directive.at_sign {
         if singular { "y" } else { "ies" }
     } else if singular {

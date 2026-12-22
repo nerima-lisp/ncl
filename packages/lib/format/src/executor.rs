@@ -103,7 +103,6 @@ pub enum ControlFrame {
 pub struct ExecutionState<'a> {
     pub(crate) arguments: &'a [Word],
     pub(crate) index: usize,
-    pub(crate) previous_is_one: Option<bool>,
     pub(crate) frames: Vec<ControlFrame>,
     pub(crate) ctx: &'a mut ThreadContext,
     pub(crate) runtime: &'a Runtime,
@@ -114,6 +113,17 @@ impl ExecutionState<'_> {
         self.arguments.len().saturating_sub(self.index)
     }
 
+    /// The dynamic printer control variables with `*print-escape*` bound as a
+    /// directive requires; only `~S` and `~W` keep `*print-readably*`.
+    pub(crate) fn print_options(&mut self, escape: bool) -> PrintOptions {
+        let options = PrintOptions::from_specials(self.ctx, self.runtime).with_escape(escape);
+        if escape {
+            options
+        } else {
+            options.with_readably(false)
+        }
+    }
+
     pub(crate) fn take_argument(&mut self, directive: &Directive) -> Result<Word, FormatError> {
         let value = self
             .arguments
@@ -121,7 +131,6 @@ impl ExecutionState<'_> {
             .copied()
             .ok_or_else(|| FormatError::at(directive, FormatErrorKind::MissingArgument))?;
         self.index += 1;
-        self.previous_is_one = Some(value == Word::fixnum(1));
         Ok(value)
     }
 
@@ -276,7 +285,6 @@ pub fn execute(
     let mut state = ExecutionState {
         arguments,
         index: 0,
-        previous_is_one: None,
         frames: Vec::new(),
         ctx,
         runtime,

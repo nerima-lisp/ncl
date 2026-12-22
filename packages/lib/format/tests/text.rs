@@ -108,13 +108,23 @@ fn plural_directives_consume_or_back_up_the_correct_argument() {
         "tail"
     );
     assert_eq!(
-        run("~D~:P~A", &[Word::fixnum(2)], &mut ctx, &runtime),
-        "2s2"
+        run(
+            "~D~:P ~A",
+            &[Word::fixnum(2), Word::fixnum(3)],
+            &mut ctx,
+            &runtime
+        ),
+        "2s 3"
     );
     assert_eq!(run("~@P", &[Word::fixnum(1)], &mut ctx, &runtime), "y");
     assert_eq!(
-        run("~D~:@P~A", &[Word::fixnum(3)], &mut ctx, &runtime),
-        "3ies3"
+        run(
+            "~D~:@P ~A",
+            &[Word::fixnum(3), Word::fixnum(1)],
+            &mut ctx,
+            &runtime
+        ),
+        "3ies 1"
     );
 }
 
@@ -224,9 +234,7 @@ fn aesthetic_and_write_directives_reject_invalid_parameters() {
     let (runtime, mut ctx) = context();
     let value = string(&runtime, &mut ctx, "x");
     for (control, arguments) in [
-        ("~-1A", vec![value]),
         ("~0,0A", vec![value]),
-        ("~1,1,-1A", vec![value]),
         ("~1,1,0,3A", vec![value]),
         ("~1W", vec![value]),
     ] {

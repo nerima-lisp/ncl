@@ -201,7 +201,6 @@ fn rejects_invalid_radix_parameters_and_keeps_aesthetic_fallbacks() {
         "~,,,0:D",
         "~1,2,3,4,5D",
         "~'xD",
-        "~-1D",
         "~1,2D",
     ] {
         assert_error_kind(

@@ -7,7 +7,10 @@
 use std::error::Error;
 
 use ncl_lib_format::{FormatErrorKind, execute, parse};
-use ncl_object::{Runtime, ThreadContext, Word, make_bignum_from_i128, make_instance, make_string};
+use ncl_object::{
+    Package, Runtime, ThreadContext, Word, make_bignum_from_i128, make_instance, make_string,
+    set_symbol_special, set_symbol_value,
+};
 use ncl_printer::{CharSink, PrintError, StringSink};
 
 struct FailingSink;
@@ -34,6 +37,17 @@ fn run(control: &str, arguments: &[Word], ctx: &mut ThreadContext, runtime: &Run
 
 fn string(runtime: &Runtime, ctx: &mut ThreadContext, value: &str) -> Word {
     make_string(ctx, runtime, &value.chars().collect::<Vec<_>>()).expect("string")
+}
+
+fn set_print_readably(ctx: &mut ThreadContext, runtime: &Runtime) {
+    let package = runtime
+        .find_package(ctx, "COMMON-LISP")
+        .expect("COMMON-LISP package");
+    let (symbol, _) = Package::from_word(package)
+        .intern(ctx, runtime, "*PRINT-READABLY*")
+        .expect("print special");
+    set_symbol_special(ctx, symbol, true).expect("mark print special");
+    set_symbol_value(ctx, symbol, Word::TRUE).expect("set print special");
 }
 
 #[test] // CLHS 22.3.1.2/.3/.4/.5, 22.3.9.3
@@ -115,6 +129,7 @@ fn unreadable_object_errors_keep_the_directive_location() {
     let instance = make_instance(&mut ctx, &runtime, Word::NIL, &[])
         .map(Into::into)
         .expect("instance");
+    set_print_readably(&mut ctx, &runtime);
     let parsed = parse("pre~S").expect("control");
     let mut sink = StringSink::new();
     let error = execute(&parsed, &[instance], &mut ctx, &runtime, &mut sink)
@@ -165,7 +180,6 @@ fn value_directive_parameter_errors_keep_their_type_and_location() {
             FormatErrorKind::WrongArgumentType,
         ),
         ("~1W", vec![value], FormatErrorKind::InvalidParameter),
-        ("~-1A", vec![value], FormatErrorKind::InvalidParameter),
         ("~'xA", vec![value], FormatErrorKind::InvalidParameter),
         ("~1,0,0A", vec![value], FormatErrorKind::InvalidParameter),
         ("~1,1,0,2A", vec![value], FormatErrorKind::InvalidParameter),

@@ -324,11 +324,10 @@ fn execute_rest_block(
     per_line_prefix: Option<&str>,
 ) -> Result<(), FormatError> {
     let start = state.index;
-    let previous_is_one = state.previous_is_one;
     let runtime = state.runtime;
     let mut frames = state.frames.clone();
     frames.push(ControlFrame::LogicalBlock);
-    let flow = {
+    {
         let arguments = state
             .arguments
             .get(start..)
@@ -336,17 +335,13 @@ fn execute_rest_block(
         let mut nested = ExecutionState {
             arguments,
             index: 0,
-            previous_is_one,
             frames,
             ctx: state.ctx,
             runtime,
         };
-        let flow = execute_logical_control(&mut nested, body, output, fill, per_line_prefix)?;
+        execute_logical_control(&mut nested, body, output, fill, per_line_prefix)?;
         state.index = state.arguments.len();
-        state.previous_is_one = nested.previous_is_one;
-        flow
-    };
-    let _ = flow;
+    }
     Ok(())
 }
 
@@ -360,22 +355,18 @@ fn execute_list_block(
     per_line_prefix: Option<&str>,
 ) -> Result<(), FormatError> {
     let elements = list_elements(state.ctx, list, directive)?;
-    let previous_is_one = state.previous_is_one;
     let runtime = state.runtime;
     let mut frames = state.frames.clone();
     frames.push(ControlFrame::LogicalBlock);
-    let mut nested_previous_is_one = previous_is_one;
     let mut execution_error = None;
     let rooted = with_rooted_slice(state.ctx, &elements, |ctx, rooted| {
         let mut nested = ExecutionState {
             arguments: rooted,
             index: 0,
-            previous_is_one,
             frames,
             ctx,
             runtime,
         };
-        nested_previous_is_one = nested.previous_is_one;
         match execute_logical_control(&mut nested, body, output, fill, per_line_prefix) {
             Ok(_) => Ok(()),
             Err(error) => {
@@ -387,7 +378,6 @@ fn execute_list_block(
     if let Some(error) = execution_error {
         return Err(error);
     }
-    state.previous_is_one = nested_previous_is_one;
     rooted.map_err(|_| FormatError::at(directive, FormatErrorKind::ImproperList))
 }
 

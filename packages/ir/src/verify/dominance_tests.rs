@@ -79,6 +79,31 @@ fn reachable_dominators_match_path_removal_on_generated_graphs() {
                 );
             }
         }
+        let tree = dominators.tree();
+        for target in 0..count {
+            let parents = tree
+                .iter()
+                .filter(|(_, children)| children.contains(&BlockId(target)))
+                .map(|(parent, _)| parent.0)
+                .collect::<Vec<_>>();
+            // The immediate dominator is the strict dominator that every other
+            // strict dominator also dominates.
+            let strict = (0..count)
+                .filter(|other| *other != target)
+                .filter(|other| dominators.dominates(BlockId(*other), BlockId(target)))
+                .collect::<Vec<_>>();
+            let expected = strict
+                .iter()
+                .copied()
+                .filter(|nearest| {
+                    reachable.contains(&target)
+                        && strict
+                            .iter()
+                            .all(|other| dominators.dominates(BlockId(*other), BlockId(*nearest)))
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(parents, expected, "parent of {target} in {edges:?}");
+        }
     }
 }
 

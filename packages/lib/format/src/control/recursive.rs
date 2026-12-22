@@ -5,11 +5,11 @@ use ncl_object::{
 };
 
 use crate::executor::{ExecutionState, Flow, FormatError, FormatErrorKind, execute_control};
-use crate::model::Directive;
+use crate::model::{Directive, FormatControl};
 
 use super::{
-    FlowResult, Output, State, invalid_use, list_elements, object_error, parse_control_argument,
-    string_value, with_rooted_words,
+    FlowResult, Output, State, invalid_use, list_elements, object_error, string_value,
+    with_rooted_words,
 };
 
 pub(super) fn execute(
@@ -37,6 +37,21 @@ pub(super) fn execute(
             FormatErrorKind::WrongArgumentType,
         ))
     }
+}
+
+pub(super) fn parse_control_argument(
+    ctx: &ncl_object::ThreadContext,
+    word: StringObject,
+    directive: &Directive,
+) -> Result<FormatControl, FormatError> {
+    let control = string_value(ctx, word).map_err(|error| object_error(directive, error))?;
+    crate::parser::parse(&control).map_err(|error| {
+        FormatError::new(
+            error.offset,
+            error.directive,
+            FormatErrorKind::Parse(error.kind),
+        )
+    })
 }
 
 fn execute_string_control(

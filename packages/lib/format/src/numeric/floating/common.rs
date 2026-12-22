@@ -8,7 +8,6 @@ use crate::executor::{
     ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter,
 };
 use crate::model::Directive;
-use crate::numeric::radix::radix_options;
 
 const MAX_PRECISION: usize = 10_000;
 
@@ -234,7 +233,7 @@ pub(super) fn fallback(
     width: Option<usize>,
 ) -> Result<(), FormatError> {
     let width = width.unwrap_or(0);
-    let options = radix_options(state, directive, 10)?;
+    let options = state.print_options(false).with_radix(false).with_base(10);
     if width == 0 {
         return output.print(state, word, &options, directive);
     }

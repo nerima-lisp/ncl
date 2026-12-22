@@ -10,7 +10,7 @@ use crate::dispatch::ControlDirective;
 use crate::executor::{
     ExecutionState, Flow, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter,
 };
-use crate::model::{Directive, FormatControl};
+use crate::model::Directive;
 
 mod arguments;
 mod case;
@@ -88,21 +88,6 @@ pub fn string_value(ctx: &ThreadContext, value: StringObject) -> Result<String, 
         .collect()
 }
 
-pub fn parse_control_argument(
-    ctx: &ThreadContext,
-    word: StringObject,
-    directive: &Directive,
-) -> Result<FormatControl, FormatError> {
-    let control = string_value(ctx, word).map_err(|error| object_error(directive, error))?;
-    crate::parser::parse(&control).map_err(|error| {
-        FormatError::new(
-            error.offset,
-            error.directive,
-            FormatErrorKind::Parse(error.kind),
-        )
-    })
-}
-
 pub fn with_rooted_words<T>(
     ctx: &mut ThreadContext,
     words: &[Word],
@@ -128,7 +113,3 @@ pub fn execute(
         ControlDirective::UpArrow => arguments::execute_up_arrow(directive, state),
     }
 }
-
-#[cfg(test)]
-#[path = "control/tests.rs"]
-mod tests;

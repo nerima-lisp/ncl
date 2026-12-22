@@ -1,4 +1,4 @@
-use crate::executor::{ControlFrame, Flow};
+use crate::executor::{ControlFrame, Flow, ResolvedParameter};
 use crate::model::Directive;
 
 use super::{FlowResult, State, integer_parameter, invalid_parameter, invalid_use};
@@ -39,36 +39,36 @@ pub(super) fn execute_up_arrow(directive: &Directive, state: &mut State<'_>) -> 
     if parameters.len() > 3 {
         return Err(invalid_parameter(directive));
     }
-    let first = integer_parameter(&parameters, 0, 0, directive)?;
-    let second = integer_parameter(&parameters, 1, 0, directive)?;
-    let third = integer_parameter(&parameters, 2, 0, directive)?;
+    // An omitted or `v`-supplied NIL parameter counts as not given.
+    let supplied: Vec<_> = parameters
+        .into_iter()
+        .filter(|parameter| *parameter != ResolvedParameter::Unsupplied)
+        .collect();
     let scope = colon_up_arrow_scope(&state.frames);
     if directive.colon && scope.is_none() {
         return Err(invalid_use(directive));
     }
-    let escape = if parameters.is_empty() {
-        directive.colon && matches!(scope, Some(UpArrowScope::Iteration { .. }))
-            || state.remaining() == 0
-    } else if parameters.len() == 1 {
-        first == 0
-    } else if parameters.len() == 2 {
-        first == second
-    } else {
-        first <= second && second <= third
+    let escape = match supplied.as_slice() {
+        [] => match scope {
+            Some(UpArrowScope::Iteration { last_sublist }) if directive.colon => last_sublist,
+            Some(UpArrowScope::Iteration { .. } | UpArrowScope::Block) | None => {
+                state.remaining() == 0
+            }
+        },
+        [only] => *only == ResolvedParameter::Integer(0),
+        [first, second] => first == second,
+        [
+            ResolvedParameter::Integer(first),
+            ResolvedParameter::Integer(second),
+            ResolvedParameter::Integer(third),
+        ] => first <= second && second <= third,
+        [..] => return Err(invalid_parameter(directive)),
     };
-    if !escape {
-        return Ok(Flow::Continue);
-    }
-    if !directive.colon {
-        return Ok(Flow::Escape);
-    }
-    match scope {
-        Some(UpArrowScope::Iteration { last_sublist: true }) => Ok(Flow::EscapeIterations),
-        Some(UpArrowScope::Iteration {
-            last_sublist: false,
-        }) => Ok(Flow::Continue),
-        Some(UpArrowScope::Block) | None => Ok(Flow::Escape),
-    }
+    Ok(match scope {
+        _ if !escape => Flow::Continue,
+        Some(UpArrowScope::Iteration { .. }) if directive.colon => Flow::EscapeIterations,
+        Some(UpArrowScope::Iteration { .. } | UpArrowScope::Block) | None => Flow::Escape,
+    })
 }
 
 #[derive(Clone, Copy)]

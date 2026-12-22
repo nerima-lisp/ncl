@@ -13,8 +13,11 @@ mod allocation;
 mod collect;
 #[path = "heap/lookup.rs"]
 mod lookup;
+#[path = "heap/pacing.rs"]
+mod pacing;
 #[path = "heap/pages.rs"]
 mod pages;
+use pacing::Pacing;
 pub use pages::{LOGICAL_PAGE_SIZE, PageError, PageRange};
 #[path = "heap/relocation.rs"]
 mod relocation;
@@ -40,7 +43,7 @@ pub struct Heap {
     config: HeapConfig,
     state: Mutex<State>,
     available_bytes: AtomicUsize,
-    available_bytes_after_collection: AtomicUsize,
+    pacing: Pacing,
     pending_page_error: AtomicBool,
     strict_forwarding: AtomicBool,
     slow_path_gate_waiters: AtomicUsize,
@@ -57,20 +60,6 @@ pub struct Heap {
     slow_path_ready: Condvar,
     pub(crate) stop_world: Mutex<crate::stw::StopWorld>,
     pub(crate) stop_world_ready: Condvar,
-}
-/// Allocation volume between collections while free space is plentiful.
-const DEFAULT_COLLECTION_INTERVAL: usize = 16 * 1024 * 1024;
-/// Allocation volume, across all threads, between collections once free space is
-/// below the default interval. A copying collection needs free pages to move
-/// survivors into, so it has to start before the space runs out.
-const LOW_SPACE_COLLECTION_INTERVAL: usize = 4 * 1024 * 1024;
-impl Default for HeapConfig {
-    fn default() -> Self {
-        Self {
-            dynamic_space_size: 64 * 1024 * 1024,
-            bytes_considered_between_gcs: DEFAULT_COLLECTION_INTERVAL,
-        }
-    }
 }
 impl Heap {
     #[must_use]
@@ -132,7 +121,7 @@ impl Heap {
                 code_registry: crate::CodeRegistry::default(),
             }),
             available_bytes: AtomicUsize::new(config.dynamic_space_size),
-            available_bytes_after_collection: AtomicUsize::new(config.dynamic_space_size),
+            pacing: Pacing::new(config.dynamic_space_size),
             pending_page_error: AtomicBool::new(false),
             strict_forwarding: AtomicBool::new(false),
             slow_path_gate_waiters: AtomicUsize::new(0),

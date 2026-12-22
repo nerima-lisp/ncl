@@ -10,8 +10,10 @@ mod forms;
 
 use forms::{Fixture, intern, list};
 
+use ncl_compiler_front::ast::{LocalMacro, SymbolMacro};
 use ncl_compiler_front::{
-    Declaration, Expr, FrontError, Literal, MacroCaller, SymbolRef, TypeSpecifier,
+    Declaration, Expr, FrontError, LambdaList, LexicalEnv, Literal, MacroCaller, SymbolRef,
+    TypeSpecifier,
 };
 use ncl_object::{Runtime, ThreadContext, Word, set_symbol_macro};
 
@@ -34,6 +36,7 @@ impl MacroCaller for Marker {
         runtime: &Runtime,
         _name: &SymbolRef,
         _form: Word,
+        _environment: Word,
     ) -> Result<Word, FrontError> {
         Ok(Self::marker(ctx, runtime, "GLOBAL"))
     }
@@ -44,6 +47,7 @@ impl MacroCaller for Marker {
         runtime: &Runtime,
         _definition: &ncl_compiler_front::LocalMacro,
         _form: Word,
+        _environment: Word,
     ) -> Result<Word, FrontError> {
         Ok(Self::marker(ctx, runtime, "LOCAL"))
     }
@@ -90,6 +94,7 @@ impl MacroCaller for TrueMarker {
         _runtime: &Runtime,
         _name: &SymbolRef,
         _form: Word,
+        _environment: Word,
     ) -> Result<Word, FrontError> {
         Ok(Word::TRUE)
     }
@@ -100,6 +105,7 @@ impl MacroCaller for TrueMarker {
         _runtime: &Runtime,
         _definition: &ncl_compiler_front::LocalMacro,
         _form: Word,
+        _environment: Word,
     ) -> Result<Word, FrontError> {
         Ok(Word::TRUE)
     }
@@ -273,4 +279,31 @@ fn setq_of_a_symbol_macro_is_rejected() {
         f.expand(form),
         Err(FrontError::MalformedForm { .. })
     ));
+}
+
+#[test]
+fn an_inner_binding_hides_an_outer_local_definition() {
+    let name = SymbolRef::interned("COMMON-LISP-USER", "N");
+    let mut env = LexicalEnv::new();
+    env.bind_symbol_macro(SymbolMacro {
+        name: name.clone(),
+        expansion: Expr::Constant(Literal::T),
+    });
+    env.bind_macro(LocalMacro {
+        name: name.clone(),
+        lambda_list: LambdaList::new(),
+        declarations: Vec::new(),
+        docstring: None,
+        body: Vec::new(),
+    });
+    env.push_scope();
+    assert!(env.lookup_symbol_macro(&name).is_some());
+    assert!(env.lookup_macro(&name).is_some());
+    env.bind_variable(name.clone(), None);
+    env.bind_function(name.clone());
+    assert!(env.lookup_symbol_macro(&name).is_none());
+    assert!(env.lookup_macro(&name).is_none());
+    env.pop_scope();
+    assert!(env.lookup_symbol_macro(&name).is_some());
+    assert!(env.lookup_macro(&name).is_some());
 }

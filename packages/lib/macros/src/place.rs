@@ -4,19 +4,36 @@
     reason = "macro expansion helpers are exposed through Lisp forms and return shared ObjectError values mapped at the evaluator boundary"
 )]
 
-use ncl_object::{ObjectError, Runtime, ThreadContext, Word};
+use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext, Word};
 pub use ncl_object::{PlaceExpander, SetfExpansion};
 
 /// Borrowed handle for the place registry owned by one runtime.
 #[derive(Clone, Copy, Debug)]
 pub struct PlaceRegistry<'runtime> {
     runtime: &'runtime Runtime,
+    environment: Option<&'runtime HeapRootedWord>,
 }
 
 impl<'runtime> PlaceRegistry<'runtime> {
     #[must_use]
     pub const fn new(runtime: &'runtime Runtime) -> Self {
-        Self { runtime }
+        Self {
+            runtime,
+            environment: None,
+        }
+    }
+
+    /// Expand places in the lexical environment object `environment`.
+    #[must_use]
+    pub const fn with_environment(self, environment: &'runtime HeapRootedWord) -> Self {
+        Self {
+            environment: Some(environment),
+            ..self
+        }
+    }
+
+    pub(crate) fn environment(self) -> Word {
+        self.environment.map_or(Word::NIL, HeapRootedWord::get)
     }
 
     /// Register a compound-place expander in `runtime`.

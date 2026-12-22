@@ -75,7 +75,8 @@ impl super::Heap {
             &moved,
             &registered_root_slots_before_collection,
         );
-        let collection_result = decommit_result.and(state.compact_objects_if_needed());
+        let compaction_result = state.compact_objects_if_needed();
+        let collection_result = decommit_result.and(compaction_result);
         if let Err(error) = collection_result {
             state.pending_page_error = Some(error);
             self.pending_page_error

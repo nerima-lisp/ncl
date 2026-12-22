@@ -231,38 +231,91 @@ fn make_string_builtin(
     let size = index_value(ctx, args.required(0)?)?;
     let [initial, element_type] =
         keyword_values(ctx, args, 1, ["INITIAL-ELEMENT", "ELEMENT-TYPE"])?;
+    let initial_word = initial;
+    let initial = initial_word.map_or(Ok(' '), |value| character(ctx, value))?;
     if let Some(specifier) = element_type {
-        check_character_type(ctx, runtime, specifier)?;
+        check_element_type(ctx, runtime, specifier, initial_word)?;
     }
-    let initial = initial.map_or(Ok(' '), |value| character(ctx, value))?;
     make_result_string(ctx, runtime, std::iter::repeat_n(initial, size))
 }
 
-/// Accept the type specifiers that name a subtype of `character`.
-fn check_character_type(
+/// Reject an `:element-type` that is refutably not a subtype of `character`,
+/// and an initial element outside `standard-char` when that is the element type.
+fn check_element_type(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     specifier: Word,
+    initial: Option<Word>,
 ) -> Result<(), ObjectError> {
-    if specifier == Word::NIL {
-        return Ok(());
-    }
+    let specifier = ncl_object::HeapRootedWord::new(ctx, specifier)?;
+    let initial = initial
+        .map(|word| ncl_object::HeapRootedWord::new(ctx, word))
+        .transpose()?;
+    let Ok(expanded) = ncl_types::expand_deftype_specifier(ctx, runtime, specifier.get()) else {
+        return Err(type_error(ctx, specifier.get(), ObjectType::Character));
+    };
     if matches!(
-        ncl_object::classify_object(ctx, specifier),
+        ncl_object::classify_object(ctx, expanded),
         ncl_object::ObjectRef::Symbol(_)
-    ) && runtime.find_package(ctx, "COMMON-LISP")
-        == Some(ncl_object::symbol_package(ctx, specifier)?)
+    ) && expanded != Word::NIL
+        && runtime.find_package(ctx, "KEYWORD")
+            == Some(ncl_object::symbol_package(ctx, expanded)?)
     {
-        let name = ncl_object::symbol_name(ctx, specifier)?;
-        let name: String = read_string(ctx, name)?.into_iter().collect();
-        if matches!(
-            name.as_str(),
-            "CHARACTER" | "BASE-CHAR" | "STANDARD-CHAR" | "EXTENDED-CHAR"
-        ) {
-            return Ok(());
-        }
+        return Err(type_error(ctx, specifier.get(), ObjectType::Character));
     }
-    Err(type_error(ctx, specifier, ObjectType::Character))
+    let Ok(parsed) = ncl_types::parse_type_specifier_with_runtime(ctx, runtime, expanded) else {
+        return Err(type_error(ctx, specifier.get(), ObjectType::Character));
+    };
+    if character_subtype(&parsed) == Some(false) {
+        return Err(type_error(ctx, specifier.get(), ObjectType::Character));
+    }
+    let standard = ncl_types::TypeSpecifier::Named(ncl_types::NamedType::StandardChar);
+    if let Some(initial) = initial
+        && parsed == standard
+        && !ncl_types::typep(ctx, initial.get(), &standard)?
+    {
+        return Err(type_error(ctx, initial.get(), ObjectType::Character));
+    }
+    Ok(())
+}
+
+/// Whether `specifier` names a subtype of `character`; `None` when undecided.
+fn character_subtype(specifier: &ncl_types::TypeSpecifier) -> Option<bool> {
+    use ncl_types::{NamedType, TypeSpecifier};
+    match specifier {
+        TypeSpecifier::Named(
+            NamedType::Character
+            | NamedType::BaseChar
+            | NamedType::StandardChar
+            | NamedType::ExtendedChar
+            | NamedType::Nil,
+        ) => Some(true),
+        TypeSpecifier::Named(_)
+        | TypeSpecifier::IntegerRange { .. }
+        | TypeSpecifier::Array { .. }
+        | TypeSpecifier::Vector { .. }
+        | TypeSpecifier::Cons { .. }
+        | TypeSpecifier::Function { .. } => Some(false),
+        TypeSpecifier::Or(members) => {
+            if members
+                .iter()
+                .any(|member| character_subtype(member) == Some(false))
+            {
+                Some(false)
+            } else {
+                members
+                    .iter()
+                    .all(|member| character_subtype(member) == Some(true))
+                    .then_some(true)
+            }
+        }
+        TypeSpecifier::And(members) => members
+            .iter()
+            .any(|member| character_subtype(member) == Some(true))
+            .then_some(true),
+        // check-added-lines: allow(wildcard) every other specifier cannot be refuted here.
+        _ => None,
+    }
 }
 
 /// Read a `char-bag`, which is any sequence of characters.

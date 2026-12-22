@@ -1,5 +1,9 @@
 use super::{call, call_result, keyword, string_value};
-use ncl_object::{LispError, ObjectError, ObjectType, ProgramError, Runtime, ThreadContext, Word};
+use ncl_object::{
+    Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
+    BuiltinName, BuiltinPackage, LambdaList, LispError, MultipleValues, ObjectError, ObjectType,
+    Parameter, ParameterType, ProgramError, Runtime, RustBuiltin, ThreadContext, Word,
+};
 
 thread_local! {
     static SIGNALLED: std::cell::Cell<Option<LispError>> = const { std::cell::Cell::new(None) };
@@ -498,4 +502,163 @@ fn make_string_accepts_only_character_element_types() {
             }
         );
     }
+}
+
+macro_rules! expander {
+    ($function:ident, $expansion:literal) => {
+        fn $function(
+            ctx: &mut ThreadContext,
+            runtime: &Runtime,
+            _: &BuiltinArgs<'_>,
+            _: &mut MultipleValues,
+        ) -> Result<Word, ObjectError> {
+            Ok(symbol(runtime, ctx, $expansion))
+        }
+    };
+}
+
+expander!(expand_to_character, "CHARACTER");
+expander!(expand_to_standard_char, "STANDARD-CHAR");
+expander!(expand_to_integer, "INTEGER");
+
+/// Define `name` the way `deftype` does, with `function` as its expander.
+fn define_type(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    name: &'static str,
+    function: RustBuiltin,
+) -> Word {
+    const FORM: &[Parameter] = &[Parameter {
+        name: BuiltinName::new("FORM"),
+        ty: ParameterType::Any,
+    }];
+    runtime
+        .register_builtin(
+            ctx,
+            BuiltinIdentifier::new(BuiltinPackage::NclUnicode, BuiltinName::new(name)),
+            BuiltinImplementation::direct(
+                Builtin {
+                    convention: BuiltinConvention::Direct(Arity::exact(1)),
+                    lambda_list: LambdaList::fixed(FORM),
+                },
+                function,
+            ),
+        )
+        .unwrap_or_else(|error| panic!("expander {name}: {error:?}"));
+    let expander = runtime
+        .function(ctx, "NCL-UNICODE", name)
+        .unwrap_or_else(|| panic!("missing expander {name}"));
+    let package = runtime
+        .ensure_package(ctx, "NCL")
+        .unwrap_or_else(|error| panic!("package: {error:?}"));
+    let property = ncl_object::Package::from_word(package)
+        .intern(ctx, runtime, "DEFTYPE-EXPANDER")
+        .unwrap_or_else(|error| panic!("property: {error:?}"))
+        .0;
+    let type_name = symbol(runtime, ctx, name);
+    let plist = list(runtime, ctx, &[property, expander]);
+    ncl_object::set_symbol_plist(ctx, type_name, plist)
+        .unwrap_or_else(|error| panic!("plist: {error:?}"));
+    type_name
+}
+
+fn list(runtime: &Runtime, ctx: &mut ThreadContext, items: &[Word]) -> Word {
+    items.iter().rev().fold(Word::NIL, |tail, &item| {
+        ncl_object::make_cons(ctx, runtime, item, tail)
+            .unwrap_or_else(|error| panic!("cons: {error:?}"))
+    })
+}
+
+fn make_typed_string(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    element_type: Word,
+    initial: char,
+) -> Result<Word, ObjectError> {
+    let element_type_key = keyword(ctx, runtime, "ELEMENT-TYPE");
+    let initial_key = keyword(ctx, runtime, "INITIAL-ELEMENT");
+    call_result(
+        runtime,
+        ctx,
+        "MAKE-STRING",
+        &[
+            Word::fixnum(1),
+            element_type_key,
+            element_type,
+            initial_key,
+            Word::character(u32::from(initial)),
+        ],
+    )
+}
+
+#[test]
+fn make_string_rejects_only_element_types_it_can_refute() {
+    let (runtime, mut ctx) = fresh();
+    let [and, or, not, character, base_char, integer, unknown] = [
+        "AND",
+        "OR",
+        "NOT",
+        "CHARACTER",
+        "BASE-CHAR",
+        "INTEGER",
+        "NO-SUCH-TYPE",
+    ]
+    .map(|name| symbol(&runtime, &mut ctx, name));
+    let negation = list(&runtime, &mut ctx, &[not, base_char]);
+    let accepted = [
+        list(&runtime, &mut ctx, &[and, character, negation]),
+        list(&runtime, &mut ctx, &[or, base_char, character]),
+        list(&runtime, &mut ctx, &[or, character, unknown]),
+        unknown,
+        define_type(&runtime, &mut ctx, "MY-CHAR", expand_to_character),
+    ];
+    for specifier in accepted {
+        let made = make_typed_string(&runtime, &mut ctx, specifier, 'a')
+            .unwrap_or_else(|error| panic!("MAKE-STRING: {error:?}"));
+        assert_eq!(string_value(&ctx, made), "a");
+    }
+    let rejected = [
+        list(&runtime, &mut ctx, &[or, character, integer]),
+        define_type(&runtime, &mut ctx, "MY-INTEGER", expand_to_integer),
+    ];
+    for specifier in rejected {
+        assert_eq!(
+            make_typed_string(&runtime, &mut ctx, specifier, 'a'),
+            Err(ObjectError::TypeError)
+        );
+        assert_eq!(
+            SIGNALLED.take(),
+            Some(LispError::TypeError {
+                datum: specifier,
+                expected: ObjectType::Character
+            })
+        );
+    }
+}
+
+#[test]
+fn standard_char_strings_reject_other_initial_elements() {
+    let (runtime, mut ctx) = fresh();
+    let standard_char = symbol(&runtime, &mut ctx, "STANDARD-CHAR");
+    let alias = define_type(
+        &runtime,
+        &mut ctx,
+        "MY-STANDARD-CHAR",
+        expand_to_standard_char,
+    );
+    for specifier in [standard_char, alias] {
+        assert!(make_typed_string(&runtime, &mut ctx, specifier, 'a').is_ok());
+        let lambda = Word::character(u32::from('λ'));
+        assert_eq!(
+            make_typed_string(&runtime, &mut ctx, specifier, 'λ'),
+            Err(ObjectError::TypeError)
+        );
+        // `ObjectType` cannot name `standard-char`, so only the datum is part of the contract.
+        assert!(matches!(
+            SIGNALLED.take(),
+            Some(LispError::TypeError { datum, .. }) if datum == lambda
+        ));
+    }
+    let base_char = symbol(&runtime, &mut ctx, "BASE-CHAR");
+    assert!(make_typed_string(&runtime, &mut ctx, base_char, 'λ').is_ok());
 }

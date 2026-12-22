@@ -10,7 +10,7 @@ ncl-object = { path = "../object" }
 ncl-ownership = { path = "../ownership" }
 
 [dev-dependencies]
-ncl-sys = { path = "../sys" }
+ncl-sys = { path = "../sys", features = ["test-support"] }
 
 [lints.rust]
 unsafe_code = "forbid"

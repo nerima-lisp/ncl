@@ -1,5 +1,6 @@
 #![expect(
     clippy::unwrap_used,
+    clippy::panic,
     reason = "tests assert on condition-system behavior"
 )]
 
@@ -10,8 +11,8 @@
 use ncl_conditions::{
     ConditionClass, ConditionError, ConditionIdentifier, ConditionSlotValue, cerror,
     compute_restarts, condition_class, error, find_restart, invoke_restart_by_name, make_condition,
-    make_typed_condition, pop_handler, pop_restart, push_cleanup, push_handler, push_restart,
-    signal, unwind,
+    make_typed_condition, pop_handler, pop_restart, push_cleanup, push_handler, push_handler_group,
+    push_restart, signal, unwind,
 };
 use ncl_object::{
     Arity, Builtin, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
@@ -134,6 +135,42 @@ fn handler_chain_nests_and_unwinds() {
 
     let condition = make_condition(&mut ctx, &runtime, type_error, &[]).unwrap();
     assert_eq!(signal(&mut ctx, condition), Err(ConditionError::Unhandled));
+}
+
+#[test]
+fn handler_group_push_restores_the_chain_after_allocation_failures() {
+    for count in 0..512 {
+        let (runtime, mut ctx) = setup();
+        let type_error = class(&runtime, &mut ctx, "TYPE-ERROR");
+        let error = class(&runtime, &mut ctx, "ERROR");
+        let head = ctx.condition_handler_head();
+        ctx.thread_access()
+            .set_fail_allocation_after_for_test(count)
+            .unwrap();
+        let result = push_handler_group(
+            &mut ctx,
+            &runtime,
+            &[(type_error, Word::NIL), (error, Word::NIL)],
+        );
+        ctx.thread_access()
+            .set_fail_allocation_after_for_test(usize::MAX)
+            .unwrap();
+        match result {
+            Err(ConditionError::Object(ncl_object::ObjectError::Storage(
+                ncl_object::StorageCondition::CapacityExceeded,
+            ))) => {
+                assert_eq!(ctx.condition_handler_head(), head);
+            }
+            Ok(chain) => {
+                assert!(count > 0);
+                pop_handler(&mut ctx, &runtime, chain);
+                assert_eq!(ctx.condition_handler_head(), head);
+                return;
+            }
+            Err(error) => panic!("unexpected handler-group push failure: {error:?}"),
+        }
+    }
+    panic!("no allocation count reached a successful handler-group push");
 }
 
 #[test]

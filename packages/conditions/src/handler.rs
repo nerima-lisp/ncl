@@ -1,6 +1,6 @@
 //! Signalling and handler records.
 
-use ncl_object::{Runtime, ThreadContext, Word, make_simple_vector, make_string};
+use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, make_simple_vector, make_string};
 
 use crate::class::{class_named, condition_class_of, direct_parents, superclass_of};
 use crate::error::ConditionError;
@@ -37,29 +37,60 @@ pub fn push_handler(
     class: crate::class::ConditionClass,
     handler: Word,
 ) -> Result<HandlerChain, ConditionError> {
+    push_handler_group(ctx, runtime, &[(class, handler)])
+}
+
+/// Push several handlers as one group, with the first handler searched first.
+///
+/// Every record in the group has the same dynamic depth. While a handler from
+/// that group runs, `signal_matched` disables that depth so the group is not
+/// visible to signals raised by its own handler body.
+///
+/// # Errors
+/// Returns an object-layer error when the records cannot be allocated.
+pub fn push_handler_group(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    handlers: &[(crate::class::ConditionClass, Word)],
+) -> Result<HandlerChain, ConditionError> {
     let added_root = ctx.root_condition_handler_head();
-    let result = (|| {
-        let previous = records::cluster_head(ctx);
-        let depth = records::cluster_next_depth(ctx, previous)?;
-        let record =
-            ncl_object::with_roots(ctx, &[class.as_word(), handler, previous], |ctx, roots| {
-                let class = roots.first().ok_or(ncl_object::ObjectError::Layout)?;
-                let handler = roots.get(1).ok_or(ncl_object::ObjectError::Layout)?;
-                let previous = roots.get(2).ok_or(ncl_object::ObjectError::Layout)?;
-                make_simple_vector(
-                    ctx,
-                    runtime,
-                    &[records::HANDLER_TAG, **class, **handler, **previous, depth],
-                )
-            })
+    let previous =
+        HeapRootedWord::new(ctx, records::cluster_head(ctx)).map_err(ConditionError::from)?;
+    let result = (|| -> Result<(), ConditionError> {
+        let mut rooted = Vec::with_capacity(handlers.len());
+        for &(class, handler) in handlers {
+            rooted.push((
+                HeapRootedWord::new(ctx, class.as_word()).map_err(ConditionError::from)?,
+                HeapRootedWord::new(ctx, handler).map_err(ConditionError::from)?,
+            ));
+        }
+        let depth = records::cluster_next_depth(ctx, previous.get())?;
+        for (class, handler) in rooted.iter().rev() {
+            let previous_head = records::cluster_head(ctx);
+            let record = make_simple_vector(
+                ctx,
+                runtime,
+                &[
+                    records::HANDLER_TAG,
+                    class.get(),
+                    handler.get(),
+                    previous_head,
+                    depth,
+                ],
+            )
             .map_err(ConditionError::from)?;
-        records::set_cluster_head(ctx, record);
-        Ok(HandlerChain(previous))
+            records::set_cluster_head(ctx, record);
+        }
+        Ok(())
     })();
-    if result.is_err() && added_root {
-        let _ = ctx.unroot_condition_handler_head(runtime);
+    if let Err(error) = result {
+        records::set_cluster_head(ctx, previous.get());
+        if added_root {
+            let _ = ctx.unroot_condition_handler_head(runtime);
+        }
+        return Err(error);
     }
-    result
+    Ok(HandlerChain(previous.get()))
 }
 
 /// Restore the handler cluster to the head captured by `chain`.
@@ -107,11 +138,15 @@ pub fn signal_matched(ctx: &mut ThreadContext, condition: Word) -> Result<bool, 
     while head != Word::NIL {
         let record = records::ClusterRecord::from_word(ctx, head).map_err(ConditionError::from)?;
         if let records::ClusterRecord::Handler(handler) = record {
+            let depth = handler.depth(ctx).map_err(ConditionError::from)?;
             let handler_class = handler.class(ctx).map_err(ConditionError::from)?;
-            if class_matches(ctx, class.as_word(), handler_class)? {
+            if !ctx.condition_handler_depth_disabled(depth)
+                && class_matches(ctx, class.as_word(), handler_class)?
+            {
                 let previous = handler.previous(ctx).map_err(ConditionError::from)?;
                 let cluster_head = records::cluster_head(ctx);
                 records::set_cluster_head(ctx, previous);
+                ctx.disable_condition_handler_depth(depth);
                 let result = ncl_object::with_roots(ctx, &[head, cluster_head], |ctx, roots| {
                     records::set_cluster_head(
                         ctx,
@@ -133,6 +168,7 @@ pub fn signal_matched(ctx: &mut ThreadContext, condition: Word) -> Result<bool, 
                     );
                     result
                 });
+                ctx.restore_condition_handler_depth();
                 match result {
                     Ok(()) | Err(ncl_object::ObjectError::NonLocalExit) => return Ok(true),
                     Err(error) => return Err(ConditionError::from(error)),

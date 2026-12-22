@@ -100,10 +100,45 @@ fn defstruct_macro_builtin(
         predicate,
         copier,
         print_function,
+        representation,
+        named,
+        initial_offset,
     } = options;
-    let conc_name = conc_name.unwrap_or_else(|| format!("{name_text}-"));
-    let predicate_name = predicate.resolve(|| format!("{name_text}-P"));
+    let conc_name = match conc_name {
+        Some(conc_name) => conc_name,
+        None => format!("{name_text}-"),
+    };
+    if !constructor_specified {
+        constructors.push((Some(format!("MAKE-{name_text}")), None));
+    }
     let copier_name = copier.resolve(|| format!("COPY-{name_text}"));
+    if let Some(representation) = representation {
+        if print_function.is_some() {
+            return Err(ObjectError::TypeError);
+        }
+        let typed = TypedDefstruct {
+            name,
+            definition_package,
+            conc_name,
+            constructors,
+            predicate,
+            copier_name,
+            representation,
+            named,
+            initial_offset,
+            include,
+            slot_specs,
+            include_overrides,
+        };
+        return typed
+            .expand(&mut scope, runtime)
+            .map(|result| scope.get(result).as_word());
+    }
+    if initial_offset != 0 {
+        return Err(ObjectError::TypeError);
+    }
+    clear_sequence_layout(&mut scope, runtime, name)?;
+    let predicate_name = predicate.resolve(|| format!("{name_text}-P"));
     let include_word = include.map_or(Word::NIL, |handle| scope.get(handle).as_word());
     let include_name = if include_word == Word::NIL {
         None
@@ -133,15 +168,7 @@ fn defstruct_macro_builtin(
         scope.root(ncl_object::Local::from_word(superclass));
     let mut direct_specs = slot_specs.clone();
     direct_specs.extend(include_overrides);
-    let mut descriptors = Vec::new();
-    for (slot, initform, read_only) in &direct_specs {
-        let values = scope.root_many(&[
-            ncl_object::Local::from_word(scope.get(*slot).as_word()),
-            ncl_object::Local::from_word(scope.get(*initform).as_word()),
-            ncl_object::Local::from_word(if *read_only { Word::TRUE } else { Word::NIL }),
-        ]);
-        descriptors.push(scope.make_simple_vector(runtime, &values)?);
-    }
+    let descriptors = defstruct_descriptors(&mut scope, runtime, &direct_specs)?;
     let descriptor_values = descriptors
         .iter()
         .map(|handle| ncl_object::Local::from_word(scope.get(*handle).as_word()))
@@ -185,189 +212,57 @@ fn defstruct_macro_builtin(
         parent_layout,
         scope.get(name).as_word(),
     )?;
-    let layout_word = Word::fixnum(i64::from(layout.as_u32()));
-
-    let defun = scope.intern(runtime, COMMON_LISP, "DEFUN")?;
-    let defsetf = scope.intern(runtime, COMMON_LISP, "DEFSETF")?;
-    let key_marker = scope.intern(runtime, COMMON_LISP, "&KEY")?;
-    let make = scope.intern(runtime, COMMON_LISP, "%STRUCTURE-MAKE")?;
+    let access = DefstructAccess::Layout(
+        usize::try_from(layout.as_u32()).map_err(|_| ObjectError::TypeError)?,
+    );
     let predicate = predicate_name
         .map(|name| scope.intern(runtime, &definition_package, &name))
         .transpose()?;
     let copier = copier_name
         .map(|name| scope.intern(runtime, &definition_package, &name))
         .transpose()?;
-    let mut effective_names: ncl_object::HandleVec<'_, Word> = scope.root_many(&[]);
+    let mut cells: ncl_object::HandleVec<'_, Word> = scope.root_many(&[]);
     for slot in 0..effective_count {
         let descriptor =
             ncl_object::simple_vector_ref(scope.context(), scope.get(effective).as_word(), slot)?;
-        let name = ncl_object::simple_vector_ref(scope.context(), descriptor, 0)?;
-        effective_names.push(&mut scope, ncl_object::Local::from_word(name));
+        cells.push(&mut scope, ncl_object::Local::from_word(descriptor));
     }
     let mut forms = scope.root_many(&[]);
-    if !constructor_specified {
-        constructors.push((Some(format!("MAKE-{name_text}")), None));
-    }
-    for (constructor_name, boa_lambda) in constructors {
-        let Some(constructor_name) = constructor_name else {
-            continue;
-        };
-        let constructor = scope.intern(runtime, &definition_package, &constructor_name)?;
-        let mut keyword_variables = scope.root_many(&[]);
-        let lambda_form = if let Some(boa_lambda) = boa_lambda {
-            boa_lambda
-        } else {
-            let mut lambda = scope.root_many(&[ncl_object::Local::from_word(
-                scope.get(key_marker).as_word(),
-            )]);
-            for (index, slot) in effective_names.iter().copied().enumerate() {
-                let descriptor = ncl_object::simple_vector_ref(
-                    scope.context(),
-                    scope.get(effective).as_word(),
-                    index,
-                )?;
-                let initform = ncl_object::simple_vector_ref(scope.context(), descriptor, 1)?;
-                let initform = scope.root(ncl_object::Local::from_word(initform));
-                let (variable, binding) =
-                    defstruct_keyword_binding(&mut scope, runtime, slot, initform)?;
-                macro_push_handle(&mut scope, &mut keyword_variables, variable);
-                macro_push_handle(&mut scope, &mut lambda, binding);
-            }
-            scope.make_list(runtime, &lambda)?
-        };
-        let parameters = if boa_lambda.is_some() {
-            let lambda_word = scope.get(lambda_form).as_word();
-            defstruct_boa_slot_parameters(&mut scope, lambda_word)?
-        } else {
-            Vec::new()
-        };
-        let mut body = scope.root_many(&[
-            ncl_object::Local::from_word(scope.get(make).as_word()),
-            ncl_object::Local::from_word(layout_word),
+    defstruct_constructors(
+        &mut scope,
+        runtime,
+        &definition_package,
+        constructors,
+        access,
+        None,
+        &cells,
+        &mut forms,
+    )?;
+    if let Some(predicate) = predicate {
+        let object = scope.intern(runtime, "NCL", "OBJECT")?;
+        let body = Sexp::List(vec![
+            Sexp::Cl("%STRUCTURE-P"),
+            Sexp::Atom(object),
+            Sexp::Number(usize::try_from(layout.as_u32()).map_err(|_| ObjectError::TypeError)?),
         ]);
-        for (index, slot) in effective_names.iter().copied().enumerate() {
-            let slot_word = scope.get(slot).as_word();
-            let slot_name = symbol_name_string(scope.context(), slot_word)?;
-            let value = if boa_lambda.is_none() {
-                scope
-                    .get(
-                        *keyword_variables
-                            .as_slice()
-                            .get(index)
-                            .ok_or(ObjectError::Layout)?,
-                    )
-                    .as_word()
-            } else {
-                parameters
-                    .iter()
-                    .find(|(name, _)| name == &slot_name)
-                    .map_or_else(
-                        || {
-                            let index = effective_names
-                                .iter()
-                                .position(|name| scope.get(*name).as_word() == slot_word)
-                                .ok_or(ObjectError::Layout)?;
-                            let descriptor = ncl_object::simple_vector_ref(
-                                scope.context(),
-                                scope.get(effective).as_word(),
-                                index,
-                            )?;
-                            ncl_object::simple_vector_ref(scope.context(), descriptor, 1)
-                        },
-                        |(_, value)| Ok(scope.get(*value).as_word()),
-                    )?
-            };
-            body.push(&mut scope, ncl_object::Local::from_word(value));
-        }
-        let body_form = scope.make_list(runtime, &body)?;
-        let definition = make_form(
-            &mut scope,
-            runtime,
-            &[defun, constructor, lambda_form, body_form],
-        )?;
+        let definition = defstruct_unary(predicate, object, body).build(&mut scope, runtime)?;
         macro_push_handle(&mut scope, &mut forms, definition);
     }
-    let object = scope.intern(runtime, "NCL", "OBJECT")?;
-    let structure_p = scope.intern(runtime, COMMON_LISP, "%STRUCTURE-P")?;
-    let layout_handle = scope.root(ncl_object::Local::from_word(layout_word));
-    if let Some(predicate) = predicate {
-        let predicate_args =
-            scope.root_many(&[ncl_object::Local::from_word(scope.get(object).as_word())]);
-        let predicate_lambda = scope.make_list(runtime, &predicate_args)?;
-        let predicate_body = make_form(&mut scope, runtime, &[structure_p, object, layout_handle])?;
-        let predicate_definition = make_form(
-            &mut scope,
-            runtime,
-            &[defun, predicate, predicate_lambda, predicate_body],
-        )?;
-        macro_push_handle(&mut scope, &mut forms, predicate_definition);
-    }
     if let Some(copier) = copier {
-        let copier_args =
-            scope.root_many(&[ncl_object::Local::from_word(scope.get(object).as_word())]);
-        let copier_lambda = scope.make_list(runtime, &copier_args)?;
-        let structure_copy = scope.intern(runtime, COMMON_LISP, "%STRUCTURE-COPY")?;
-        let copier_body = make_form(&mut scope, runtime, &[structure_copy, object])?;
-        let copier_definition = make_form(
-            &mut scope,
-            runtime,
-            &[defun, copier, copier_lambda, copier_body],
-        )?;
-        macro_push_handle(&mut scope, &mut forms, copier_definition);
-    }
-    for (index, slot) in effective_names.iter().copied().enumerate() {
-        let slot_name = symbol_name_string(scope.context(), scope.get(slot).as_word())?;
-        let accessor = scope.intern(
-            runtime,
-            &definition_package,
-            &format!("{conc_name}{slot_name}"),
-        )?;
         let object = scope.intern(runtime, "NCL", "OBJECT")?;
-        let structure_ref = scope.intern(runtime, COMMON_LISP, "%STRUCTURE-REF")?;
-        let index_value = i64::try_from(index).map_err(|_| ObjectError::TypeError)?;
-        let index_handle = scope.root(ncl_object::Local::from_word(Word::fixnum(index_value)));
-        let accessor_body = make_form(&mut scope, runtime, &[structure_ref, object, index_handle])?;
-        let accessor_args =
-            scope.root_many(&[ncl_object::Local::from_word(scope.get(object).as_word())]);
-        let accessor_lambda = scope.make_list(runtime, &accessor_args)?;
-        let accessor_definition = make_form(
-            &mut scope,
-            runtime,
-            &[defun, accessor, accessor_lambda, accessor_body],
-        )?;
-        macro_push_handle(&mut scope, &mut forms, accessor_definition);
-        let descriptor =
-            ncl_object::simple_vector_ref(scope.context(), scope.get(effective).as_word(), index)?;
-        let read_only = ncl_object::simple_vector_ref(scope.context(), descriptor, 2)? != Word::NIL;
-        if read_only {
-            continue;
-        }
-        let store = scope.intern(runtime, "NCL", "STORE")?;
-        let place_args =
-            scope.root_many(&[ncl_object::Local::from_word(scope.get(object).as_word())]);
-        let place_lambda = scope.make_list(runtime, &place_args)?;
-        let store_word = scope.get(store).as_word();
-        let store_args = scope.root_many(&[ncl_object::Local::from_word(store_word)]);
-        let store_lambda = scope.make_list(runtime, &store_args)?;
-        let structure_set = scope.intern(runtime, COMMON_LISP, "%STRUCTURE-SET")?;
-        let quasiquote = scope.intern(runtime, COMMON_LISP, "QUASIQUOTE")?;
-        let unquote = scope.intern(runtime, COMMON_LISP, "UNQUOTE")?;
-        let set_index = scope.root(ncl_object::Local::from_word(Word::fixnum(index_value)));
-        let object_form = make_form(&mut scope, runtime, &[unquote, object])?;
-        let store_form = make_form(&mut scope, runtime, &[unquote, store])?;
-        let set_datum = make_form(
-            &mut scope,
-            runtime,
-            &[structure_set, object_form, set_index, store_form],
-        )?;
-        let set_body = make_form(&mut scope, runtime, &[quasiquote, set_datum])?;
-        let set_definition = make_form(
-            &mut scope,
-            runtime,
-            &[defsetf, accessor, place_lambda, store_lambda, set_body],
-        )?;
-        macro_push_handle(&mut scope, &mut forms, set_definition);
+        let body = Sexp::List(vec![Sexp::Cl("%STRUCTURE-COPY"), Sexp::Atom(object)]);
+        let definition = defstruct_unary(copier, object, body).build(&mut scope, runtime)?;
+        macro_push_handle(&mut scope, &mut forms, definition);
     }
+    defstruct_accessors(
+        &mut scope,
+        runtime,
+        &definition_package,
+        &conc_name,
+        access,
+        &cells,
+        &mut forms,
+    )?;
     // The trailing element is this `progn`'s (and so `defstruct`'s own)
     // result: CLHS requires the structure *name* back, so it must be the
     // quoted symbol, not a bare one (which would compile as a read of the

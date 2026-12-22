@@ -133,3 +133,27 @@ fn time_builtins_reject_values_outside_their_domains() {
         assert_true(&format!("(handler-case (progn {form} nil) (error () t))"));
     }
 }
+
+#[test]
+fn time_builtins_accept_every_rational_representation() {
+    assert_true("(null (sleep (/ 1 (expt 2 80))))");
+    assert_true("(= (encode-universal-time 0 0 0 2 1 1900 0) 86400)");
+    assert_true(
+        "(= (nth-value 5 (decode-universal-time most-positive-fixnum 0)) (nth-value 5 (decode-universal-time most-positive-fixnum 1/2)))",
+    );
+    for form in [
+        "(sleep (/ (- (expt 2 80)) 3))",
+        "(decode-universal-time 0 1.0d0)",
+        "(decode-universal-time 0 (expt 2 80))",
+        "(decode-universal-time 0 (/ 1 (expt 2 80)))",
+        "(encode-universal-time 0 0 0 1 1 (expt 2 80) 0)",
+        "(encode-universal-time 0 0 0 1 1 most-positive-fixnum 0)",
+        "(encode-universal-time 0 0 0 1 1 1900 -1)",
+        "(encode-universal-time 0 0 0 1 'a 2000 0)",
+        "(encode-universal-time 0 0 0 1 1 2000 25)",
+    ] {
+        assert_true(&format!(
+            "(handler-case (progn {form} nil) (type-error () t))"
+        ));
+    }
+}

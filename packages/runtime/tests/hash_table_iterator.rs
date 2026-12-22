@@ -17,10 +17,9 @@ fn iterator_yields_every_entry_then_stays_exhausted() {
             "(let ((table (make-hash-table)) (seen nil))
                (setf (gethash 1 table) 10 (gethash 2 table) 20)
                (with-hash-table-iterator (next table)
-                 (do () (nil)
-                   (multiple-value-bind (more key value) (next)
-                     (unless more (return))
-                     (push (+ key value) seen)))
+                 (do ((entry (multiple-value-list (next)) (multiple-value-list (next))))
+                     ((not (car entry)))
+                   (push (+ (cadr entry) (caddr entry)) seen))
                  (list (sort seen (function <)) (multiple-value-list (next)))))"
         ),
         "((11 22) (NIL))"
@@ -58,12 +57,11 @@ fn iteration_allows_updating_and_removing_the_current_entry() {
             "(let ((table (make-hash-table)))
                (setf (gethash 1 table) 10 (gethash 2 table) 20)
                (with-hash-table-iterator (next table)
-                 (do () (nil)
-                   (multiple-value-bind (more key value) (next)
-                     (unless more (return))
-                     (if (= key 1)
-                         (remhash key table)
-                         (setf (gethash key table) (+ value 1))))))
+                 (do ((entry (multiple-value-list (next)) (multiple-value-list (next))))
+                     ((not (car entry)))
+                   (if (= (cadr entry) 1)
+                       (remhash (cadr entry) table)
+                       (setf (gethash (cadr entry) table) (+ (caddr entry) 1)))))
                (list (hash-table-count table) (gethash 2 table)))"
         ),
         "(1 21)"

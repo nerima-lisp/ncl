@@ -91,3 +91,27 @@ fn local_macro_failure_does_not_poison_next_evaluation() -> Result<(), Box<dyn s
     assert_eq!(runtime.format_result(value), "42");
     Ok(())
 }
+
+#[test]
+fn compiled_macro_failure_does_not_poison_next_evaluation() -> Result<(), Box<dyn std::error::Error>>
+{
+    for body in ["(w1-absent)", "(car 7)", "(error \"boom\")"] {
+        let mut runtime = Runtime::new()?;
+        runtime.eval(&format!("(defmacro w1-broken () {body})"))?;
+        assert!(runtime.eval("(w1-broken)").is_err(), "{body}");
+        let value = runtime.eval("(+ 20 22)")?;
+        assert_eq!(runtime.format_result(value), "42", "{body}");
+    }
+    Ok(())
+}
+
+#[test]
+fn setf_expander_failure_does_not_poison_next_evaluation() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut runtime = Runtime::new()?;
+    runtime.eval("(define-setf-expander w1-place () (error \"boom\"))")?;
+    assert!(runtime.eval("(setf (w1-place) 1)").is_err());
+    let value = runtime.eval("(+ 20 22)")?;
+    assert_eq!(runtime.format_result(value), "42");
+    Ok(())
+}

@@ -89,15 +89,12 @@ pub fn make_concatenated_adapter(
     make_composite(ctx, runtime, StreamKind::Concatenated, None, &[list])
 }
 
-fn input_and_output(
-    ctx: &ThreadContext,
-    args: &BuiltinArgs<'_>,
-) -> Result<(Word, Word), ObjectError> {
+fn input_and_output(ctx: &ThreadContext, args: &BuiltinArgs<'_>) -> Result<[Word; 2], ObjectError> {
     let input = args.required(0)?;
     let output = args.required(1)?;
     require_direction(ctx, input, "INPUT")?;
     require_direction(ctx, output, "OUTPUT")?;
-    Ok((input, output))
+    Ok([input, output])
 }
 
 pub fn make_two_way_adapter(
@@ -106,14 +103,8 @@ pub fn make_two_way_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let (input, output) = input_and_output(ctx, args)?;
-    make_composite(
-        ctx,
-        runtime,
-        StreamKind::TwoWay,
-        Some("IO"),
-        &[input, output],
-    )
+    let fields = input_and_output(ctx, args)?;
+    make_composite(ctx, runtime, StreamKind::TwoWay, Some("IO"), &fields)
 }
 
 pub fn make_echo_adapter(
@@ -122,7 +113,7 @@ pub fn make_echo_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let (input, output) = input_and_output(ctx, args)?;
+    let [input, output] = input_and_output(ctx, args)?;
     make_composite(
         ctx,
         runtime,

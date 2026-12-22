@@ -235,8 +235,13 @@ fn typep_follows_the_same_specifiers() {
         .into();
     let string = make_string(&mut lisp.ctx, &lisp.runtime, &['a', 'b', 'c']).unwrap();
     let vector = make_simple_vector(&mut lisp.ctx, &lisp.runtime, &[five]).unwrap();
-    let bits =
-        make_specialized_array(&mut lisp.ctx, &lisp.runtime, ArrayElementType::Bit, 2).unwrap();
+    let bits = make_specialized_array(
+        &mut lisp.ctx,
+        &lisp.runtime,
+        ArrayElementType::Bit,
+        &[Word::fixnum(1), Word::fixnum(0)],
+    )
+    .unwrap();
     let keyword = lisp.form(":A");
     let cases = [
         (five, "UNSIGNED-BYTE", true),

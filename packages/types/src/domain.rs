@@ -35,14 +35,18 @@ fn named_or_deftype(name: String) -> TypeSpecifier {
         "SIGNED-BYTE" => TypeSpecifier::Named(NamedType::Integer),
         "UNSIGNED-BYTE" => integer_range(0, None),
         "BIT" => integer_range(0, Some(1)),
-        _ => NamedType::from_name(&name).map_or_else(
-            || TypeSpecifier::Deftype {
-                name,
-                args: Vec::new(),
-            },
-            TypeSpecifier::Named,
-        ),
+        _ => atomic_type(name), // check-added-lines: allow(wildcard) names are open strings
     }
+}
+
+fn atomic_type(name: String) -> TypeSpecifier {
+    NamedType::from_name(&name).map_or_else(
+        || TypeSpecifier::Deftype {
+            name,
+            args: Vec::new(),
+        },
+        TypeSpecifier::Named,
+    )
 }
 
 const fn integer_range(low: i64, high: Option<i64>) -> TypeSpecifier {
@@ -145,7 +149,7 @@ fn parse_byte_range(operator: &str, items: &[TypeForm]) -> Result<TypeSpecifier,
     let range = match operator {
         "MOD" => Some((0, size - 1)),
         "SIGNED-BYTE" => power(size - 1).map(|half| (-half, half - 1)),
-        _ => power(size).map(|limit| (0, limit - 1)),
+        _ => power(size).map(|limit| (0, limit - 1)), // check-added-lines: allow(wildcard) the caller passes only UNSIGNED-BYTE here
     };
     // A width beyond the bound representation stays undecided.
     Ok(range.map_or_else(

@@ -196,3 +196,24 @@ fn direct_callback_error_reports_converter_failure() -> Result<(), ObjectError> 
     assert!(context.values().is_empty());
     Ok(())
 }
+
+#[test]
+fn keyword_arguments_are_unbounded_but_must_come_in_pairs() -> Result<(), ObjectError> {
+    for lambda_list in [
+        LambdaList::with_keys(ONE, ONE, false),
+        LambdaList::with_keys(ONE, &[], true),
+    ] {
+        let (runtime, mut context, function) =
+            nested(Some(encode_bounds), lambda_list, count_arguments)?;
+        for (count, accepted) in [(0, false), (1, true), (2, false), (3, true), (9, true)] {
+            let result = runtime.call_builtin(&mut context, function, &vec![Word::NIL; count]);
+            if accepted {
+                assert_eq!(result.map(Word::as_fixnum), Ok(i64::try_from(count).ok()));
+            } else {
+                assert_eq!(result, Err(ObjectError::TypeError));
+                assert_eq!(context.take_pending_condition(), Some(Word::fixnum(19)));
+            }
+        }
+    }
+    Ok(())
+}

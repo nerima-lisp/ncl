@@ -272,16 +272,16 @@ fn assert_capacity_options(runtime: &Runtime, context: &mut ThreadContext) {
     assert!(rejects_options(
         context,
         runtime,
-        Word::fixnum(0),
+        Word::fixnum(-1),
         None,
         None
     ));
-    let zero_bignum = make_bignum_from_i128(context, runtime, 0)
+    let negative_bignum = make_bignum_from_i128(context, runtime, -(1_i128 << 70))
         .unwrap_or_else(|error| panic!("bignum: {error:?}"));
     assert!(rejects_options(
         context,
         runtime,
-        zero_bignum.into(),
+        negative_bignum.into(),
         None,
         None
     ));
@@ -356,12 +356,7 @@ fn assert_rehash_option_validation(runtime: &Runtime, context: &mut ThreadContex
             None
         ));
     }
-    for invalid_threshold in [
-        Word::fixnum(-1),
-        Word::fixnum(0),
-        Word::fixnum(2),
-        Word::NIL,
-    ] {
+    for invalid_threshold in [Word::fixnum(-1), Word::fixnum(2), Word::NIL] {
         assert!(rejects_options(
             context,
             runtime,

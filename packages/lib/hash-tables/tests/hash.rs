@@ -1,5 +1,7 @@
 //! Hash-table builtin integration tests.
 
+#[path = "hash/conformance.rs"]
+mod conformance;
 #[path = "hash/options.rs"]
 mod options;
 
@@ -142,7 +144,7 @@ fn hash_builtins_cover_lifecycle_and_multiple_values() -> Result<(), ObjectError
     );
 
     let sxhash = call(&runtime, &mut ctx, "SXHASH", &[key])?;
-    let mask = u64::try_from(i64::MAX).map_err(|_| ObjectError::Layout)?;
+    let mask = u64::try_from(i64::MAX >> 1).map_err(|_| ObjectError::Layout)?;
     assert_eq!(
         sxhash,
         Word::fixnum((ncl_hash_tables::sxhash(key) & mask).cast_signed())

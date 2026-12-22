@@ -1,6 +1,6 @@
 //! Conservative, dependency-free optimization passes for [`ncl_ir`].
 
-use ncl_ir::{Function, Ty, ValueId};
+use ncl_ir::{Function, Ty, ValueId, VerifyError};
 use std::collections::HashMap;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -21,11 +21,14 @@ impl Module {
     /// Returns the first function verification failure.
     pub fn verify(&self) -> Result<(), String> {
         for function in &self.functions {
-            ncl_ir::verify(function)
-                .map_err(|errors| format!("function {}: {errors:?}", function.name))?;
+            ncl_ir::verify(function).map_err(|errors| verification_failure(function, &errors))?;
         }
         Ok(())
     }
+}
+
+fn verification_failure(function: &Function, errors: &[VerifyError]) -> String {
+    format!("function {}: {errors:?}", function.name)
 }
 
 fn value_types(function: &Function) -> HashMap<ValueId, Ty> {

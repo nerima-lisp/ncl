@@ -5,6 +5,8 @@ use super::{
 };
 mod allocation_counter;
 use allocation_counter::{AllocationCounter, DisabledAllocationCounter, SnapshotAllocationCounter};
+mod baseline;
+use baseline::Baseline;
 mod pass_execution;
 mod provenance;
 use pass_execution::{
@@ -95,6 +97,7 @@ impl PassManager {
     ) -> Result<PassReport, PassError> {
         let snapshot = module.clone();
         let result = (|| {
+            let mut baseline = Baseline::new(module);
             let mut report = PassReport::default();
             let verify = self.options.verify_after_each_pass;
             let mut skipped_functions = HashSet::new();
@@ -124,6 +127,7 @@ impl PassManager {
                             PassRunContext {
                                 iteration: iteration + 1,
                                 verify,
+                                baseline: &mut baseline,
                                 report: &mut report,
                                 observer: &mut observer,
                                 counter,
@@ -142,11 +146,14 @@ impl PassManager {
                     let (pass_changed, skip) = run_module_pass(
                         pass.as_mut(),
                         module,
-                        iteration + 1,
-                        verify,
-                        &mut report,
-                        &mut observer,
-                        counter,
+                        PassRunContext {
+                            iteration: iteration + 1,
+                            verify,
+                            baseline: &mut baseline,
+                            report: &mut report,
+                            observer: &mut observer,
+                            counter,
+                        },
                     )?;
                     changed |= pass_changed;
                     if skip {

@@ -1,7 +1,6 @@
 use super::allocation_counter::AllocationCounter;
-use super::provenance::{
-    added_provenance_errors, address_liveness_errors, new_module_provenance_errors,
-};
+use super::baseline::Baseline;
+use super::provenance::new_module_provenance_errors;
 use super::{
     FunctionPass, Module, ModulePass, PassError, PassEvent, PassReport, PassStat, PassVerification,
 };
@@ -33,6 +32,7 @@ impl PassObserver for DisabledPassObserver {
 pub(super) struct PassRunContext<'a, C, O> {
     pub(super) iteration: usize,
     pub(super) verify: bool,
+    pub(super) baseline: &'a mut Baseline,
     pub(super) report: &'a mut PassReport,
     pub(super) observer: &'a mut O,
     pub(super) counter: &'a mut C,
@@ -67,17 +67,12 @@ where
     let PassRunContext {
         iteration,
         verify,
+        baseline,
         report,
         observer,
         counter,
     } = context;
     let pass_name = pass.name().to_owned();
-    let snapshot = module.clone();
-    let snapshot_function = snapshot
-        .functions
-        .get(index)
-        .cloned()
-        .ok_or_else(|| PassError::new(&pass_name, "function index out of bounds"))?;
     let function = module
         .functions
         .get_mut(index)
@@ -88,14 +83,15 @@ where
     } else {
         None
     };
-    let FunctionPassOutcome { result, elapsed } = run_function_pass_body(pass, function, &snapshot);
+    let FunctionPassOutcome { result, elapsed } =
+        run_function_pass_body(pass, function, baseline.module());
     let allocated_bytes = if C::ENABLED {
         counter.after_pass(allocation_before.flatten())
     } else {
         None
     };
-    let original_address_errors = address_liveness_errors(&snapshot_function);
-    let new_errors = added_provenance_errors(&original_address_errors, function);
+    let candidate = baseline.check(index, function);
+    let new_errors = &candidate.added_errors;
     let did_change = match result {
         Ok(changed) => changed,
         Err(error) => {
@@ -108,11 +104,10 @@ where
                 allocated_bytes,
             );
             if new_errors.is_empty() {
-                return Err(report_function_pass_error(invocation, error, observer));
+                return Err(report_pass_error(invocation, error, observer));
             }
-            return Ok(rollback_function_pass(
-                function,
-                snapshot_function,
+            baseline.restore(index, function);
+            return Ok(report_rollback(
                 invocation,
                 report,
                 observer,
@@ -121,9 +116,8 @@ where
         }
     };
     if !new_errors.is_empty() {
-        return Ok(rollback_function_pass(
-            function,
-            snapshot_function,
+        baseline.restore(index, function);
+        return Ok(report_rollback(
             PassInvocation::for_function(
                 iteration,
                 function_name,
@@ -137,6 +131,7 @@ where
             &format!("{new_errors:?}"),
         ));
     }
+    baseline.accept(index, function, candidate);
     report.stats.push(PassStat {
         pass: pass_name.clone(),
         changed: did_change,
@@ -144,7 +139,7 @@ where
     });
     if O::ENABLED {
         let changed = verify_and_notify(
-            module,
+            baseline,
             verify,
             PassInvocation::for_function(
                 iteration,
@@ -158,19 +153,16 @@ where
         )?;
         return Ok((changed, false));
     }
-    verify_after(verify, &pass_name, module)?;
+    verify_after(verify, &pass_name, baseline)?;
     Ok((did_change, false))
 }
 
-fn rollback_function_pass<O: PassObserver>(
-    function: &mut Function,
-    snapshot_function: Function,
+fn report_rollback<O: PassObserver>(
     invocation: PassInvocation,
     report: &mut PassReport,
     observer: &mut O,
     detail: &str,
 ) -> (bool, bool) {
-    *function = snapshot_function;
     let message = format!(
         "provenance verification rolled back {}: {detail}",
         invocation.pass
@@ -198,18 +190,21 @@ fn rollback_function_pass<O: PassObserver>(
 pub(super) fn run_module_pass<C, O>(
     pass: &mut dyn ModulePass,
     module: &mut Module,
-    iteration: usize,
-    verify: bool,
-    report: &mut PassReport,
-    observer: &mut O,
-    counter: &mut C,
+    context: PassRunContext<'_, C, O>,
 ) -> Result<(bool, bool), PassError>
 where
     C: AllocationCounter,
     O: PassObserver,
 {
+    let PassRunContext {
+        iteration,
+        verify,
+        baseline,
+        report,
+        observer,
+        counter,
+    } = context;
     let pass_name = pass.name().to_owned();
-    let snapshot = module.clone();
     let allocation_before = if C::ENABLED {
         counter.before_pass()
     } else {
@@ -223,68 +218,34 @@ where
     } else {
         None
     };
+    let new_errors = new_module_provenance_errors(baseline.module(), module);
     let did_change = match result {
         Ok(changed) => changed,
         Err(error) => {
-            let new_errors = new_module_provenance_errors(&snapshot, module);
-            if !new_errors.is_empty() {
-                *module = snapshot;
-                let message = format!(
-                    "provenance verification rolled back {pass_name}: {new_errors:?}; pass error: {}",
-                    error.message
-                );
-                report.stats.push(PassStat {
-                    pass: pass_name.clone(),
-                    changed: false,
-                    elapsed,
-                });
-                if O::ENABLED {
-                    observer.observe(&PassEvent {
-                        iteration,
-                        function: None,
-                        pass: pass_name,
-                        changed: Some(false),
-                        verification: PassVerification::RolledBack(message.clone()),
-                        elapsed,
-                        allocated_bytes,
-                        error: Some(message),
-                    });
-                }
-                return Ok((false, true));
+            let invocation =
+                PassInvocation::for_module(iteration, pass_name, false, elapsed, allocated_bytes);
+            if new_errors.is_empty() {
+                return Err(report_pass_error(invocation, error, observer));
             }
-            return Err(report_module_pass_error(
-                pass_name,
-                error,
-                iteration,
-                elapsed,
-                allocated_bytes,
+            module.clone_from(baseline.module());
+            return Ok(report_rollback(
+                invocation,
+                report,
                 observer,
+                &format!("{new_errors:?}; pass error: {}", error.message),
             ));
         }
     };
-    let new_errors = new_module_provenance_errors(&snapshot, module);
     if !new_errors.is_empty() {
-        *module = snapshot;
-        let message = format!("provenance verification rolled back {pass_name}: {new_errors:?}");
-        report.stats.push(PassStat {
-            pass: pass_name.clone(),
-            changed: false,
-            elapsed,
-        });
-        if O::ENABLED {
-            observer.observe(&PassEvent {
-                iteration,
-                function: None,
-                pass: pass_name,
-                changed: Some(false),
-                verification: PassVerification::RolledBack(message.clone()),
-                elapsed,
-                allocated_bytes,
-                error: Some(message),
-            });
-        }
-        return Ok((false, true));
+        module.clone_from(baseline.module());
+        return Ok(report_rollback(
+            PassInvocation::for_module(iteration, pass_name, false, elapsed, allocated_bytes),
+            report,
+            observer,
+            &format!("{new_errors:?}"),
+        ));
     }
+    *baseline = Baseline::new(module);
     report.stats.push(PassStat {
         pass: pass_name.clone(),
         changed: did_change,
@@ -292,46 +253,15 @@ where
     });
     if O::ENABLED {
         let changed = verify_and_notify(
-            module,
+            baseline,
             verify,
-            PassInvocation {
-                iteration,
-                function: None,
-                pass: pass_name,
-                changed: did_change,
-                elapsed,
-                allocated_bytes,
-            },
+            PassInvocation::for_module(iteration, pass_name, did_change, elapsed, allocated_bytes),
             observer,
         )?;
         return Ok((changed, false));
     }
-    verify_after(verify, &pass_name, module)?;
+    verify_after(verify, &pass_name, baseline)?;
     Ok((did_change, false))
-}
-
-fn report_module_pass_error<O: PassObserver>(
-    pass: String,
-    error: PassError,
-    iteration: usize,
-    elapsed: std::time::Duration,
-    allocated_bytes: Option<u128>,
-    observer: &mut O,
-) -> PassError {
-    let error = PassError::new(&pass, error.message);
-    if O::ENABLED {
-        observer.observe(&PassEvent {
-            iteration,
-            function: None,
-            pass,
-            changed: None,
-            verification: PassVerification::NotRun,
-            elapsed,
-            allocated_bytes,
-            error: Some(error.message.clone()),
-        });
-    }
-    error
 }
 
 struct PassInvocation {
@@ -361,9 +291,26 @@ impl PassInvocation {
             allocated_bytes,
         }
     }
+
+    const fn for_module(
+        iteration: usize,
+        pass: String,
+        changed: bool,
+        elapsed: std::time::Duration,
+        allocated_bytes: Option<u128>,
+    ) -> Self {
+        Self {
+            iteration,
+            function: None,
+            pass,
+            changed,
+            elapsed,
+            allocated_bytes,
+        }
+    }
 }
 
-fn report_function_pass_error<O: PassObserver>(
+fn report_pass_error<O: PassObserver>(
     invocation: PassInvocation,
     error: PassError,
     observer: &mut O,
@@ -385,12 +332,12 @@ fn report_function_pass_error<O: PassObserver>(
 }
 
 fn verify_and_notify<O: PassObserver>(
-    module: &Module,
+    baseline: &mut Baseline,
     verify: bool,
     invocation: PassInvocation,
     observer: &mut O,
 ) -> Result<bool, PassError> {
-    match verify_after(verify, &invocation.pass, module) {
+    match verify_after(verify, &invocation.pass, baseline) {
         Ok(()) => {
             if O::ENABLED {
                 observer.observe(&PassEvent {
@@ -428,9 +375,9 @@ fn verify_and_notify<O: PassObserver>(
     Ok(invocation.changed)
 }
 
-fn verify_after(enabled: bool, pass: &str, module: &Module) -> Result<(), PassError> {
+fn verify_after(enabled: bool, pass: &str, baseline: &mut Baseline) -> Result<(), PassError> {
     if enabled {
-        module
+        baseline
             .verify()
             .map_err(|message| PassError::new(pass, message))?;
     }

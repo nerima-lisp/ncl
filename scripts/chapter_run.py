@@ -46,7 +46,7 @@ while todo:
     if not done:
         print('NO PROGRESS', why, p.returncode); print('\n'.join(tail)); break
     todo = [n for n in todo if n not in results]
-    if runs > 80: print('TOO MANY RESTARTS', len(todo)); break
+    if runs > len(names): print('TOO MANY RESTARTS', len(todo)); break
 json.dump(results, open(os.path.join(out, f'{tag}.json'), 'w'), indent=1)
 from collections import Counter
 print(chapter, 'selected', len(names), 'ran', len(results), 'runs', runs, dict(Counter(v[0] for v in results.values())))

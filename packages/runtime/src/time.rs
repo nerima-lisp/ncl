@@ -13,7 +13,7 @@ use crate::file_environment::signal::{TypeAtom, type_error};
 
 mod calendar;
 #[cfg(test)]
-#[path = "time/tests.rs"]
+#[path = "time/tests_time.rs"]
 mod tests;
 
 const INTERNAL_TIME_UNITS_PER_SECOND: i64 = 1_000_000;
@@ -90,7 +90,7 @@ fn real_to_f64(ctx: &ThreadContext, word: Word) -> Result<Option<f64>, ObjectErr
                 .iter()
                 .rev()
                 .fold(0.0, |total, limb| {
-                    total * 4_294_967_296.0 + f64::from(*limb)
+                    total.mul_add(4_294_967_296.0, f64::from(*limb))
                 });
             Some(if bignum_sign(ctx, bignum)? {
                 -magnitude

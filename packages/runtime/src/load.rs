@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::evalwhen::TopLevelMode;
 use crate::{Runtime, RuntimeError, compile, file_environment};
@@ -22,10 +22,10 @@ mod support;
 mod tests;
 mod top_level;
 
-pub(crate) use keywords::keyword_arguments;
+pub use keywords::keyword_arguments;
 pub use read_options::current_read_options;
 use read_options::{apply_current_read_flags, common_lisp_variable_value};
-pub(crate) use support::print_loaded_value;
+pub use support::print_loaded_value;
 use support::{host_architecture, in_package_name, write_standard_output};
 use top_level::eval_top_level;
 
@@ -173,7 +173,7 @@ fn load_with_runtime(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    if let Some(stream) = stream::source(ctx, object, args.required(0)?)? {
+    if let Some(stream) = stream::source(ctx, args.required(0)?)? {
         let options = parse_load_options(ctx, object, args)?.1;
         return stream::load(ctx, object, runtime, &stream, options, values);
     }

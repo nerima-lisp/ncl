@@ -62,15 +62,17 @@ fn package_argument(
         return Ok(Some(Package::from_word(designator)));
     }
     let name = string_designator(ctx, object, designator)?;
-    match object.find_package(ctx, &name) {
-        Some(package) => Ok(Some(Package::from_word(package))),
-        None => Err(type_error(
-            ctx,
-            object,
-            designator,
-            &[TypeAtom::Symbol("AND"), TypeAtom::Symbol("PACKAGE")],
-        )),
-    }
+    object.find_package(ctx, &name).map_or_else(
+        || {
+            Err(type_error(
+                ctx,
+                object,
+                designator,
+                &[TypeAtom::Symbol("AND"), TypeAtom::Symbol("PACKAGE")],
+            ))
+        },
+        |package| Ok(Some(Package::from_word(package))),
+    )
 }
 
 /// The symbols accessible in `package`, or in every package, as `DO-SYMBOLS` sees them.

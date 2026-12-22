@@ -3,11 +3,17 @@ use super::{MAX_FIXNUM, internal_time_ticks};
 use crate::Runtime;
 
 fn assert_true(source: &str) {
-    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
-    let value = runtime
-        .eval(source)
-        .unwrap_or_else(|error| panic!("{source}: {error}"));
+    let mut runtime = test_value(Runtime::new());
+    let value = test_value(runtime.eval(source));
     assert_eq!(runtime.format_result(value), "T", "{source}");
+}
+
+fn test_value<T>(result: Result<T, crate::RuntimeError>) -> T {
+    match result {
+        Ok(value) => value,
+        // check-added-lines: allow(panic) test-only setup failure
+        Err(error) => panic!("runtime: {error}"),
+    }
 }
 
 #[test]
@@ -50,8 +56,10 @@ fn calendar_round_trips_across_leap_rules() {
     for year in [1900, 1999, 2000, 2024, 2100, 2400] {
         for month in 1..=12 {
             for date in [1, days_in_month(year, month)] {
-                let time = encode(59, 58, 23, date, month, year, -32_400)
-                    .unwrap_or_else(|| panic!("{year}-{month}-{date}"));
+                let Some(time) = encode(59, 58, 23, date, month, year, -32_400) else {
+                    // check-added-lines: allow(panic) test-only assertion
+                    panic!("{year}-{month}-{date} does not encode");
+                };
                 let decoded = decode(time, -32_400);
                 assert_eq!(
                     (decoded.year, decoded.month, decoded.date),

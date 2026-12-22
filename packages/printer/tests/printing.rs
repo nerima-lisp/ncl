@@ -280,6 +280,11 @@ fn print_level_truncates_nesting() {
     );
     assert_eq!(
         print(&runtime, &mut ctx, outer, &options.with_level(Some(2))),
+        "((1))"
+    );
+    let outermost = list(&runtime, &mut ctx, &[outer]);
+    assert_eq!(
+        print(&runtime, &mut ctx, outermost, &options.with_level(Some(2))),
         "((#))"
     );
 }

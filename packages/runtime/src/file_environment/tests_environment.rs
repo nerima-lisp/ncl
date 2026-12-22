@@ -204,3 +204,99 @@ fn compile_file_keeps_the_condition_of_a_failing_form() {
         ),
     );
 }
+
+#[test]
+fn apropos_checks_its_designators() {
+    let mut runtime = runtime();
+    for source in [
+        "(if (member 'car (apropos-list #\\c (find-package :common-lisp))) t nil)",
+        "(if (member 'car (apropos-list :car nil)) t nil)",
+        "(null (apropos-list nil \"KEYWORD\"))",
+        "(null (apropos \"no-such-symbol-name-anywhere\" :common-lisp))",
+        "(handler-case (progn (apropos-list 42) nil) (type-error () t))",
+        "(handler-case (progn (apropos-list \"a\" 42) nil) (type-error () t))",
+        "(handler-case (progn (apropos-list \"a\" \"NO-SUCH-PACKAGE\") nil) (type-error () t))",
+        "(handler-case (progn (apropos 42) nil) (type-error () t))",
+    ] {
+        assert_true(&mut runtime, source);
+    }
+}
+
+#[test]
+fn modules_accept_string_designators_and_pathname_lists() {
+    let first = Scratch::new("module-first", "(provide \"first-module\")");
+    let second = Scratch::new("module-second", "(provide :second-module)");
+    let mut runtime = runtime();
+    for source in [
+        "(provide #\\z)".to_owned(),
+        "(progn (provide 'z-symbol) (provide 'z-symbol) (= 1 (count \"Z-SYMBOL\" *modules* :test #'string=)))".to_owned(),
+        "(progn (push 42 *modules*) (null (require #\\z)))".to_owned(),
+        format!(
+            "(null (require \"first-module\" (list {} {})))",
+            first.lisp(),
+            second.lisp()
+        ),
+        "(if (member \"SECOND-MODULE\" *modules* :test #'string=) t nil)".to_owned(),
+        "(handler-case (progn (require 42) nil) (type-error () t))".to_owned(),
+        "(handler-case (progn (provide 42) nil) (type-error () t))".to_owned(),
+        "(handler-case (progn (require \"absent-module\") nil) (error () t))".to_owned(),
+        "(handler-case (progn (require \"absent-module\" 42) nil) (error () t))".to_owned(),
+        "(handler-case (progn (require \"absent-module\" (list 42)) nil) (error () t))".to_owned(),
+    ] {
+        assert_true(&mut runtime, &source);
+    }
+}
+
+#[test]
+fn compile_file_reports_unusable_files_and_options() {
+    let source = Scratch::new("compile-options", "(defvar *compile-options* t)");
+    let file = source.lisp();
+    let merged = Scratch(
+        source
+            .0
+            .with_file_name(format!("ncl-compile-untyped-{}.fasl", std::process::id())),
+    );
+    let untyped = format!("{:?}", merged.0.with_extension("").to_string_lossy());
+    let default = Scratch(source.0.with_extension("fasl"));
+    let mut runtime = runtime();
+    for form in [
+        "(compile-file \"/no/such/source.lisp\")".to_owned(),
+        format!("(compile-file {file} :output-file \"/no/such/directory/out.fasl\")"),
+    ] {
+        assert_true(
+            &mut runtime,
+            &format!("(handler-case (progn {form} nil) (file-error () t))"),
+        );
+    }
+    for form in [
+        "(compile-file 42)".to_owned(),
+        format!("(compile-file {file} :output-file 42)"),
+        format!("(compile-file {file} :external-format 42)"),
+        format!("(compile-file {file} :verbose)"),
+    ] {
+        assert_true(
+            &mut runtime,
+            &format!("(handler-case (progn {form} nil) (error () t))"),
+        );
+    }
+    for form in [
+        format!("(compile-file {file} :output-file nil :external-format :default)"),
+        format!("(compile-file {file} :output-file {untyped})"),
+    ] {
+        assert_true(&mut runtime, &format!("(if {form} t nil)"));
+    }
+    assert!(default.0.is_file());
+    assert!(merged.0.is_file());
+}
+
+#[test]
+fn load_from_a_stream_prints_values_and_rejects_bad_keywords() {
+    let mut runtime = runtime();
+    for source in [
+        "(with-input-from-string (s \"(list 1) 2\") (load s :print t :verbose t))",
+        "(with-input-from-string (s \"\") (load s))",
+        "(handler-case (progn (load \"a.lisp\" 1 2) nil) (program-error () t))",
+    ] {
+        assert_true(&mut runtime, source);
+    }
+}

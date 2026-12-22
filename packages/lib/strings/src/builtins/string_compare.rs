@@ -229,10 +229,37 @@ fn make_string_builtin(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let size = index_value(ctx, args.required(0)?)?;
-    let [initial, _element_type] =
+    let [initial, element_type] =
         keyword_values(ctx, args, 1, ["INITIAL-ELEMENT", "ELEMENT-TYPE"])?;
+    if let Some(specifier) = element_type {
+        check_character_type(ctx, runtime, specifier)?;
+    }
     let initial = initial.map_or(Ok(' '), |value| character(ctx, value))?;
     make_result_string(ctx, runtime, std::iter::repeat_n(initial, size))
+}
+
+/// Accept the type specifiers that name a subtype of `character`.
+fn check_character_type(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    specifier: Word,
+) -> Result<(), ObjectError> {
+    if specifier == Word::NIL {
+        return Ok(());
+    }
+    if matches!(
+        ncl_object::classify_object(ctx, specifier),
+        ncl_object::ObjectRef::Symbol(_)
+    ) && runtime.find_package(ctx, "COMMON-LISP")
+        == Some(ncl_object::symbol_package(ctx, specifier)?)
+    {
+        let name = ncl_object::symbol_name(ctx, specifier)?;
+        let name: String = read_string(ctx, name)?.into_iter().collect();
+        if ["CHARACTER", "BASE-CHAR", "STANDARD-CHAR", "EXTENDED-CHAR"].contains(&name.as_str()) {
+            return Ok(());
+        }
+    }
+    Err(type_error(ctx, specifier, ObjectType::Character))
 }
 
 /// Read a `char-bag`, which is any sequence of characters.

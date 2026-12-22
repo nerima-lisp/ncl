@@ -347,7 +347,6 @@ fn designators_and_bounds_reject_other_objects_with_typed_errors() {
         ("STRING", vec![number], not(ObjectType::String)),
         ("STRING-UPCASE", vec![number], not(ObjectType::String)),
         ("NSTRING-UPCASE", vec![number], not(ObjectType::String)),
-        ("STRING-TRIM", vec![number, input], not(ObjectType::Cons)),
         (
             "STRING-UPCASE",
             vec![input, start, number],
@@ -361,6 +360,11 @@ fn designators_and_bounds_reject_other_objects_with_typed_errors() {
     ] {
         assert_eq!(failure(&runtime, &mut ctx, name, &args), expected, "{name}");
     }
+    // `ObjectType` cannot name a sequence, so only the datum is part of the contract.
+    assert!(matches!(
+        failure(&runtime, &mut ctx, "STRING-TRIM", &[number, input]),
+        LispError::TypeError { datum, .. } if datum == number
+    ));
     let end = keyword(&mut ctx, &runtime, "END");
     assert_eq!(
         failure(
@@ -379,15 +383,15 @@ fn designators_and_bounds_reject_other_objects_with_typed_errors() {
         not(ObjectType::Character)
     );
     let letter = Word::character(u32::from('a'));
-    assert_eq!(
-        call_result(
-            &runtime,
-            &mut ctx,
-            "DIGIT-CHAR-P",
-            &[letter, Word::fixnum(99)]
-        ),
-        Err(ObjectError::TypeError)
-    );
+    for radix in [Word::fixnum(99), letter] {
+        assert_eq!(
+            failure(&runtime, &mut ctx, "DIGIT-CHAR-P", &[letter, radix]),
+            LispError::TypeError {
+                datum: radix,
+                expected: ObjectType::Fixnum
+            }
+        );
+    }
     let mut dotted = ncl_object::make_cons(&mut ctx, &runtime, input, number)
         .unwrap_or_else(|error| panic!("cons: {error:?}"));
     let _dotted = ncl_object::push_root(&mut ctx, &mut dotted);
@@ -422,4 +426,76 @@ fn general_category_names_the_unicode_class() {
         .call_builtin(&mut ctx, function, &chars(&['a']))
         .unwrap_or_else(|error| panic!("GENERAL-CATEGORY: {error:?}"));
     assert_eq!(string_value(&ctx, category), "Ll");
+}
+
+#[test]
+fn non_ascii_decimal_digits_are_alphanumeric_and_have_weights() {
+    let (runtime, mut ctx) = fresh();
+    for (value, weight) in [('\u{663}', 3), ('\u{ff13}', 3), ('\u{1d7d0}', 2)] {
+        assert_eq!(
+            call(&runtime, &mut ctx, "ALPHANUMERICP", &chars(&[value])),
+            Word::TRUE,
+            "{value}"
+        );
+        assert_eq!(
+            call(&runtime, &mut ctx, "DIGIT-CHAR-P", &chars(&[value])),
+            Word::fixnum(weight),
+            "{value}"
+        );
+    }
+    let binary = [Word::character(0x663), Word::fixnum(2)];
+    assert_eq!(call(&runtime, &mut ctx, "DIGIT-CHAR-P", &binary), Word::NIL);
+    assert_eq!(
+        call(&runtime, &mut ctx, "DIGIT-CHAR-P", &chars(&['\u{b2}'])),
+        Word::NIL
+    );
+    let input = string(&runtime, &mut ctx, "\u{663}A");
+    let capitalized = call(&runtime, &mut ctx, "STRING-CAPITALIZE", &[input]);
+    assert_eq!(string_value(&ctx, capitalized), "\u{663}a");
+}
+
+fn symbol(runtime: &Runtime, ctx: &mut ThreadContext, name: &str) -> Word {
+    let package = runtime
+        .find_package(ctx, "COMMON-LISP")
+        .unwrap_or_else(|| panic!("missing COMMON-LISP"));
+    ncl_object::Package::from_word(package)
+        .intern(ctx, runtime, name)
+        .unwrap_or_else(|error| panic!("intern {name}: {error:?}"))
+        .0
+}
+
+#[test]
+fn make_string_accepts_only_character_element_types() {
+    let (runtime, mut ctx) = fresh();
+    let element_type = keyword(&mut ctx, &runtime, "ELEMENT-TYPE");
+    for name in ["CHARACTER", "BASE-CHAR", "STANDARD-CHAR", "EXTENDED-CHAR"] {
+        let specifier = symbol(&runtime, &mut ctx, name);
+        let made = call(
+            &runtime,
+            &mut ctx,
+            "MAKE-STRING",
+            &[Word::fixnum(1), element_type, specifier],
+        );
+        assert_eq!(string_value(&ctx, made), " ", "{name}");
+    }
+    let rejected = [
+        symbol(&runtime, &mut ctx, "INTEGER"),
+        symbol(&runtime, &mut ctx, "STRING"),
+        keyword(&mut ctx, &runtime, "CHARACTER"),
+        Word::fixnum(1),
+    ];
+    for specifier in rejected {
+        assert_eq!(
+            failure(
+                &runtime,
+                &mut ctx,
+                "MAKE-STRING",
+                &[Word::fixnum(1), element_type, specifier]
+            ),
+            LispError::TypeError {
+                datum: specifier,
+                expected: ObjectType::Character
+            }
+        );
+    }
 }

@@ -75,8 +75,22 @@ fn is_lower(value: char) -> bool {
     char_upcase(value) != value
 }
 
+/// The value of a Unicode decimal digit (general category `Nd`).
+fn decimal_digit(value: char) -> Option<u32> {
+    let code = u32::from(value);
+    let is_decimal = |code| general_category(code) == Some("Nd");
+    if !is_decimal(code) {
+        return None;
+    }
+    // `Nd` characters come in contiguous runs of ten that start at zero.
+    let preceding = (1..=code)
+        .take_while(|back| is_decimal(code - back))
+        .count();
+    u32::try_from(preceding % 10).ok()
+}
+
 fn is_alphanumeric(value: char) -> bool {
-    value.is_alphabetic() || value.is_ascii_digit()
+    value.is_alphabetic() || decimal_digit(value).is_some()
 }
 
 const fn boolean(value: bool) -> Word {
@@ -223,15 +237,14 @@ fn digit_char_p_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let c = character(ctx, args.required(0)?)?;
-    let radix = args
-        .get(1)
-        .map_or(Ok(10), |value| value.as_fixnum().ok_or(ObjectError::TypeError))?;
-    if !(2..=36).contains(&radix) {
-        return Err(ObjectError::TypeError);
-    }
+    let datum = args.get(1).unwrap_or_else(|| Word::fixnum(10));
+    let radix = datum
+        .as_fixnum()
+        .filter(|radix| (2..=36).contains(radix))
+        .ok_or_else(|| type_error(ctx, datum, ObjectType::Fixnum))?;
     let code = u32::from(c);
-    let digit = if c.is_ascii_digit() {
-        i64::from(code - u32::from('0'))
+    let digit = if let Some(value) = decimal_digit(c) {
+        i64::from(value)
     } else if c.is_ascii_uppercase() {
         i64::from(code - u32::from('A')) + 10
     } else if c.is_ascii_lowercase() {

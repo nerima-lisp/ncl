@@ -1,13 +1,13 @@
 //! The `typep` predicate.
 
 use ncl_object::{
-    ArrayElementType, ObjectRef, Package, ThreadContext, Word, array_dimensions, car, cdr,
-    classify_object, get, layout, specialized_array_element_type, symbol_package,
+    ArrayElementType, Complex, ObjectRef, Package, ThreadContext, Word, array_dimensions, car, cdr,
+    classify_object, complex_real, get, layout, specialized_array_element_type, symbol_package,
 };
 
 use crate::adapter::from_word;
 use crate::text::string_to_upper;
-use crate::typeset::{Element, TypeSet, bounds};
+use crate::typeset::{Element, Leaf, TypeSet, bounds};
 use crate::{NamedType, TypeError, TypeSpecifier, Value};
 
 mod integer_range;
@@ -39,6 +39,7 @@ pub fn typep(
         TypeSpecifier::Array { .. } | TypeSpecifier::Vector { .. } => {
             array_in(ctx, object, &bounds(spec).upper)
         }
+        TypeSpecifier::Complex(_) => complex_in(ctx, object, &bounds(spec).upper),
         TypeSpecifier::NumberRange { kind, low, high } => {
             number_range::typep_number_range(ctx, object, *kind, low, high)
         }
@@ -183,6 +184,21 @@ fn typep_cons(
     let car_object = car(ctx, object)?;
     let cdr_object = cdr(ctx, object)?;
     Ok(typep(ctx, car_object, car_spec)? && typep(ctx, cdr_object, cdr_spec)?)
+}
+
+/// Whether `object` is a complex number that `set` contains.
+fn complex_in(ctx: &ThreadContext, object: Word, set: &TypeSet) -> Result<bool, TypeError> {
+    let ObjectRef::Complex(word) = classify_object(ctx, object) else {
+        return Ok(false);
+    };
+    let real = complex_real(ctx, Complex::from_word(word))?;
+    Ok(set.holds(
+        if matches!(classify_object(ctx, real), ObjectRef::DoubleFloat(_)) {
+            Leaf::ComplexFloat
+        } else {
+            Leaf::ComplexRational
+        },
+    ))
 }
 
 /// Whether `object` is an array that `set` contains.

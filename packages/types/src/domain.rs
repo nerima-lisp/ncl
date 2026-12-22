@@ -91,7 +91,7 @@ fn parse_list(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
         "BIT-VECTOR" => parse_sized_vector(tail, integer_range(0, Some(1)), false),
         "SIMPLE-BIT-VECTOR" => parse_sized_vector(tail, integer_range(0, Some(1)), true),
         "SIMPLE-VECTOR" => parse_sized_vector(tail, TypeSpecifier::Named(NamedType::T), true),
-        "COMPLEX" if is_star(single(tail)?) => Ok(TypeSpecifier::Named(NamedType::Complex)),
+        "COMPLEX" => parse_complex(tail),
         "OR" => parse_many(tail, TypeSpecifier::Or),
         "AND" => parse_many(tail, TypeSpecifier::And),
         "VALUES" => parse_many(tail, TypeSpecifier::Values),
@@ -109,6 +109,16 @@ fn parse_list(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
             args: parse_values(tail)?,
         }),
     }
+}
+
+fn parse_complex(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
+    let part = single(items)?;
+    if is_star(part) {
+        return Ok(TypeSpecifier::Named(NamedType::Complex));
+    }
+    Ok(TypeSpecifier::Complex(Box::new(parse_type_form(
+        part.clone(),
+    )?)))
 }
 
 fn parse_number_range(items: &[TypeForm], kind: NumberKind) -> Result<TypeSpecifier, TypeError> {

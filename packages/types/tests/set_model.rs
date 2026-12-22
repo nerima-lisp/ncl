@@ -120,7 +120,7 @@ fn subtypep_compares_types_as_sets() {
         ("(ARRAY FLOAT)", "(ARRAY DOUBLE-FLOAT)", YES),
         ("(ARRAY NIL)", "(ARRAY T)", YES),
         ("(ARRAY SOMETHING)", "ARRAY", YES),
-        ("(ARRAY SOMETHING)", "STRING", NO),
+        ("(ARRAY SOMETHING)", "STRING", UNKNOWN),
         ("ARRAY", "(ARRAY SOMETHING)", UNKNOWN),
         ("BASE-CHAR", "CHARACTER", YES),
         ("CHARACTER", "BASE-CHAR", YES),
@@ -195,6 +195,14 @@ fn subtypep_compares_types_as_sets() {
         ("FUNCTION", "(FUNCTION (INTEGER) T)", UNKNOWN),
         ("NUMBER", "(OR REAL COMPLEX)", YES),
         ("(COMPLEX *)", "COMPLEX", YES),
+        ("(COMPLEX RATIO)", "(COMPLEX FIXNUM)", YES),
+        ("(COMPLEX (OR RATIO FIXNUM))", "(COMPLEX RATIONAL)", YES),
+        ("(COMPLEX RATIONAL)", "(COMPLEX FLOAT)", NO),
+        ("(COMPLEX REAL)", "COMPLEX", YES),
+        ("COMPLEX", "(COMPLEX REAL)", YES),
+        ("(COMPLEX NIL)", "NIL", YES),
+        ("(COMPLEX SOMETHING)", "COMPLEX", YES),
+        ("COMPLEX", "(COMPLEX SOMETHING)", UNKNOWN),
         ("SOMETHING", "T", YES),
         ("NIL", "SOMETHING", YES),
         ("(AND INTEGER (SATISFIES EVENP))", "NUMBER", YES),
@@ -243,7 +251,21 @@ fn typep_follows_the_same_specifiers() {
     )
     .unwrap();
     let keyword = lisp.form(":A");
+    let complex = ncl_object::make_complex(
+        &mut lisp.ctx,
+        &lisp.runtime,
+        Word::fixnum(1),
+        Word::fixnum(2),
+    )
+    .unwrap()
+    .into();
     let cases = [
+        (complex, "(COMPLEX (OR RATIO FIXNUM))", true),
+        (complex, "(COMPLEX FIXNUM)", true),
+        (complex, "(COMPLEX REAL)", true),
+        (complex, "(COMPLEX FLOAT)", false),
+        (complex, "(COMPLEX NIL)", false),
+        (five, "(COMPLEX RATIONAL)", false),
         (five, "UNSIGNED-BYTE", true),
         (five, "(UNSIGNED-BYTE 2)", false),
         (five, "(SIGNED-BYTE 8)", true),

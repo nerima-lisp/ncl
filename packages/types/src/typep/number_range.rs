@@ -3,8 +3,7 @@
 use std::cmp::Ordering;
 
 use ncl_object::{
-    DoubleFloat, ObjectRef, Ratio, ThreadContext, Word, classify_object, double_value,
-    ratio_denominator, ratio_numerator,
+    ObjectRef, Ratio, ThreadContext, Word, classify_object, ratio_denominator, ratio_numerator,
 };
 
 use crate::interval::{Bound, Num, Openness};

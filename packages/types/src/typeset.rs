@@ -7,8 +7,7 @@ mod shapes;
 mod specifier;
 
 pub use shapes::Shapes;
-use shapes::axis_full;
-pub use specifier::{bounds, real_bound, upgraded_element};
+pub use specifier::{bounds, real_bound};
 
 use crate::Value;
 use crate::interval::{Domain, Intervals, Num, Openness};
@@ -30,12 +29,13 @@ pub enum Leaf {
     Structure,
     #[expect(dead_code, reason = "reached only through the universal type")]
     Instance,
-    Complex,
+    ComplexRational,
+    ComplexFloat,
     #[expect(dead_code, reason = "reached only through the universal type")]
     Other,
 }
 
-const LEAVES: usize = 15;
+const LEAVES: usize = 16;
 
 /// Upgraded array element types. Types that are equivalent share one entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -169,7 +169,7 @@ impl TypeSet {
     }
 
     fn set_atoms(&mut self, leaf: Leaf, atoms: Atoms) {
-        if let Some(slot) = self.atoms.iter_mut().nth(leaf_index(leaf)) {
+        if let Some(slot) = self.atoms.get_mut(leaf_index(leaf)) {
             *slot = atoms;
         }
     }
@@ -256,6 +256,13 @@ impl TypeSet {
             && self.conses.is_empty()
     }
 
+    /// Whether the set holds any object of this leaf kind.
+    pub fn holds(&self, leaf: Leaf) -> bool {
+        self.atoms
+            .get(leaf_index(leaf))
+            .is_some_and(|atoms| !atoms.is_empty())
+    }
+
     pub fn is_subset(&self, other: &Self) -> bool {
         self.intersect(&other.complement()).is_empty()
     }
@@ -311,8 +318,9 @@ fn leaf_index(leaf: Leaf) -> usize {
         Leaf::Restart => 10,
         Leaf::Structure => 11,
         Leaf::Instance => 12,
-        Leaf::Complex => 13,
-        Leaf::Other => 14,
+        Leaf::ComplexRational => 13,
+        Leaf::ComplexFloat => 14,
+        Leaf::Other => 15,
     }
 }
 

@@ -1,4 +1,5 @@
 use crate::isa_x86_64::SCRATCH;
+use crate::machine_verify::RootIndex;
 use crate::machine_verify::SafepointSite;
 use crate::{Allocation, CodegenError, Location, checked_u32};
 use ncl_asm_x86_64::{Assembler, BinOp, Imm, Inst, Mem, Reg};
@@ -46,6 +47,7 @@ pub(super) fn load_immediate(
 pub(super) struct ValueSlots {
     values: Vec<(ValueId, u32)>,
     pub(super) allocation: Allocation,
+    pub(super) root_index: RootIndex,
     pub(super) spill_base: u32,
     pub(super) outgoing_base: u32,
     pub(super) callee_saved_base: u32,
@@ -69,17 +71,8 @@ impl ValueSlots {
         }
     }
 
-    pub(super) fn roots(
-        &self,
-        function: &Function,
-        position: u32,
-    ) -> Result<(Vec<u16>, Vec<u16>), CodegenError> {
-        let (registers, slots) = crate::machine_verify::root_locations_at(
-            function,
-            &self.allocation,
-            position,
-            self.spill_base,
-        );
+    pub(super) fn roots(&self, position: u32) -> Result<(Vec<u16>, Vec<u16>), CodegenError> {
+        let (registers, slots) = self.root_index.at(position, self.spill_base);
         let slots = slots
             .into_iter()
             .map(|slot| u16::try_from(slot).map_err(|_| CodegenError::FrameOverflow))
@@ -113,6 +106,7 @@ pub(super) fn slots(
     (
         ValueSlots {
             values: result,
+            root_index: RootIndex::new(function, &allocation),
             allocation,
             spill_base,
             outgoing_base,

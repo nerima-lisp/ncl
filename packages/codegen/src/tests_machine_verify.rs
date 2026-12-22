@@ -220,7 +220,7 @@ fn rejects_frame_area_mismatch_and_omits_raw_address_roots() {
     let mut address_allocation = allocation;
     address_allocation.intervals[0].ty = Ty::Address;
     let (registers, slots) =
-        crate::machine_verify::root_locations_at(&function, &address_allocation, 1, 0);
+        crate::machine_verify::RootIndex::new(&function, &address_allocation).at(1, 0);
     assert!(registers.is_empty());
     assert!(slots.is_empty());
 }
@@ -453,7 +453,7 @@ fn verifies_target_map_spill_incoming_and_outgoing_roots() {
     .unwrap();
     assert!(
         crate::machine_verify::verify_safepoint_map(
-            &function,
+            &crate::machine_verify::RootIndex::new(&function, &allocation),
             &allocation,
             frame,
             0,
@@ -467,7 +467,7 @@ fn verifies_target_map_spill_incoming_and_outgoing_roots() {
     map.bitmap[0] &= !(1 << 5);
     assert_eq!(
         crate::machine_verify::verify_safepoint_map(
-            &function,
+            &crate::machine_verify::RootIndex::new(&function, &allocation),
             &allocation,
             frame,
             0,

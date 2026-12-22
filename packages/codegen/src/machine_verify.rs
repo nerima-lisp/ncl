@@ -323,15 +323,9 @@ fn verify_safepoint_maps(
     let end_spill_slot = crate::FRAME_HEADER_WORDS
         .checked_add(spill_end)
         .ok_or(MachineVerificationError::FrameMismatch)?;
-    let locations = location_index(allocation);
+    let index = RootIndex::new(function, allocation);
     for position in safepoint_positions(function) {
-        let (registers, roots) = root_locations_at_indexed(
-            function,
-            allocation,
-            |value| locations.get(&value).copied(),
-            position,
-            spill_base,
-        );
+        let (registers, roots) = index.at(position, spill_base);
         if allocation.safepoint_registers.get(&position) != Some(&registers)
             || roots.iter().any(|slot| {
                 *slot < first_spill_slot || *slot >= end_spill_slot || *slot >= frame.frame_words
@@ -387,21 +381,6 @@ fn valid_locations(allocation: &Allocation, target: AllocationTarget) -> bool {
     true
 }
 
-pub fn root_locations_at(
-    function: &Function,
-    allocation: &Allocation,
-    position: u32,
-    spill_base: u32,
-) -> (Vec<u16>, Vec<u32>) {
-    root_locations_at_indexed(
-        function,
-        allocation,
-        |value| allocation.location(value),
-        position,
-        spill_base,
-    )
-}
-
 fn location_index(allocation: &Allocation) -> HashMap<ValueId, Location> {
     let mut locations = HashMap::new();
     for &(value, location) in &allocation.locations {
@@ -410,51 +389,82 @@ fn location_index(allocation: &Allocation) -> HashMap<ValueId, Location> {
     locations
 }
 
-fn root_locations_at_indexed(
-    function: &Function,
-    allocation: &Allocation,
-    location: impl Fn(ValueId) -> Option<Location>,
-    position: u32,
-    spill_base: u32,
-) -> (Vec<u16>, Vec<u32>) {
-    let mut entry_roots = (0..function.params.len())
-        .filter_map(|index| u32::try_from(index).ok())
-        .map(ValueId)
-        .collect::<HashSet<_>>();
-    entry_roots.extend(
-        function
-            .blocks
+/// The live ranges of the word values of one allocated function, indexed once
+/// so that each safepoint query does no per-value search.
+pub struct RootIndex {
+    /// Sorted by `first`.
+    ranges: Vec<RootRange>,
+}
+
+struct RootRange {
+    /// First position at which the value is a root. A block or function
+    /// parameter is one at its interval start, any other value only after it.
+    first: u32,
+    end: u32,
+    location: Location,
+}
+
+impl RootIndex {
+    pub fn new(function: &Function, allocation: &Allocation) -> Self {
+        let mut entry_roots = (0..function.params.len())
+            .filter_map(|index| u32::try_from(index).ok())
+            .map(ValueId)
+            .collect::<HashSet<_>>();
+        entry_roots.extend(
+            function
+                .blocks
+                .iter()
+                .flat_map(|block| block.params.iter().map(|parameter| parameter.value)),
+        );
+        let locations = location_index(allocation);
+        let mut ranges = allocation
+            .intervals
             .iter()
-            .flat_map(|block| block.params.iter().map(|parameter| parameter.value)),
-    );
-    let mut registers = Vec::new();
-    let mut slots = Vec::new();
-    for interval in &allocation.intervals {
-        let at_definition = interval.start == position && entry_roots.contains(&interval.value);
-        if interval.ty != Ty::Word
-            || !(at_definition || interval.start < position)
-            || position > interval.end
-        {
-            continue;
-        }
-        match location(interval.value) {
-            Some(Location::Register(register)) => registers.push(register),
-            Some(Location::Spill(spill)) => {
-                if let Some(slot) = spill_base
-                    .checked_add(spill)
-                    .and_then(|slot| slot.checked_add(crate::FRAME_HEADER_WORDS))
-                {
-                    slots.push(slot);
+            .filter(|interval| interval.ty == Ty::Word)
+            .filter_map(|interval| {
+                let first = if entry_roots.contains(&interval.value) {
+                    interval.start
+                } else {
+                    interval.start.checked_add(1)?
+                };
+                Some(RootRange {
+                    first,
+                    end: interval.end,
+                    location: locations.get(&interval.value).copied()?,
+                })
+            })
+            .collect::<Vec<_>>();
+        ranges.sort_by_key(|range| range.first);
+        Self { ranges }
+    }
+
+    /// Returns the sorted registers and frame slots that hold roots at `position`.
+    pub fn at(&self, position: u32, spill_base: u32) -> (Vec<u16>, Vec<u32>) {
+        let started = self.ranges.partition_point(|range| range.first <= position);
+        let mut registers = Vec::new();
+        let mut slots = Vec::new();
+        for range in self.ranges.iter().take(started) {
+            if position > range.end {
+                continue;
+            }
+            match range.location {
+                Location::Register(register) => registers.push(register),
+                Location::Spill(spill) => {
+                    if let Some(slot) = spill_base
+                        .checked_add(spill)
+                        .and_then(|slot| slot.checked_add(crate::FRAME_HEADER_WORDS))
+                    {
+                        slots.push(slot);
+                    }
                 }
             }
-            None => {}
         }
+        registers.sort_unstable();
+        registers.dedup();
+        slots.sort_unstable();
+        slots.dedup();
+        (registers, slots)
     }
-    registers.sort_unstable();
-    registers.dedup();
-    slots.sort_unstable();
-    slots.dedup();
-    (registers, slots)
 }
 
 fn safepoint_positions(function: &Function) -> HashSet<u32> {

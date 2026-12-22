@@ -1,4 +1,4 @@
-use super::{MachineVerificationError, root_locations_at, verify_ir};
+use super::{MachineVerificationError, RootIndex, verify_ir};
 use crate::{Allocation, CodegenError, FrameLayout, MachineFunction, MachineOp, SafepointMap};
 use ncl_ir::{Function, Terminator, ValueId};
 use std::collections::{HashMap, HashSet};
@@ -191,7 +191,7 @@ fn machine_safepoint_flags(function: &Function) -> Vec<u32> {
 }
 
 pub fn verify_safepoint_map(
-    function: &Function,
+    roots: &RootIndex,
     allocation: &Allocation,
     frame: FrameLayout,
     spill_base: u32,
@@ -199,7 +199,7 @@ pub fn verify_safepoint_map(
     flags: u32,
     map: &SafepointMap,
 ) -> Result<(), MachineVerificationError> {
-    let (registers, mut live_slots) = root_locations_at(function, allocation, position, spill_base);
+    let (registers, mut live_slots) = roots.at(position, spill_base);
     if let Some(base) = allocation.incoming_args_base {
         for offset in 0..5 {
             let slot = base

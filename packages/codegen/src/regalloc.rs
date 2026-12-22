@@ -243,9 +243,9 @@ pub fn allocate(function: &Function, target: AllocationTarget) -> Allocation {
         outgoing_base: 0,
         incoming_args_base: None,
     };
+    let roots = crate::machine_verify::RootIndex::new(function, &allocation);
     for point in safepoints {
-        let (registers, _) =
-            crate::machine_verify::root_locations_at(function, &allocation, point, 0);
+        let (registers, _) = roots.at(point, 0);
         allocation.safepoint_registers.insert(point, registers);
     }
     allocation

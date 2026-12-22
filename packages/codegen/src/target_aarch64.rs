@@ -207,6 +207,7 @@ fn compile_function_aarch64_with_multiple_values(
         }
     }
     initialize_arguments(&mut assembler, function, &allocation)?;
+    let roots = crate::machine_verify::RootIndex::new(function, &allocation);
     let mut position = 0u32;
     for block in &function.blocks {
         assembler
@@ -234,7 +235,7 @@ fn compile_function_aarch64_with_multiple_values(
                 add_map(
                     &mut maps,
                     site.end_offset,
-                    function,
+                    &roots,
                     frame,
                     &allocation,
                     position,
@@ -259,7 +260,7 @@ fn compile_function_aarch64_with_multiple_values(
                 add_map(
                     &mut maps,
                     site.end_offset,
-                    function,
+                    &roots,
                     frame,
                     &allocation,
                     position,
@@ -290,7 +291,7 @@ fn compile_function_aarch64_with_multiple_values(
                     add_map(
                         &mut maps,
                         site.end_offset,
-                        function,
+                        &roots,
                         frame,
                         &allocation,
                         position,
@@ -372,7 +373,7 @@ fn compile_function_aarch64_with_multiple_values(
                 add_map(
                     &mut maps,
                     call_site.end_offset,
-                    function,
+                    &roots,
                     frame,
                     &allocation,
                     position,

@@ -1,6 +1,6 @@
 use crate::{Allocation, AllocationTarget, CodegenError, FrameLayout, Location, allocate};
 use ncl_ir::{Function, Ty, ValueId, VerifyError};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 mod machine_function;
 pub use machine_function::{verify_machine_function, verify_safepoint_map};
@@ -323,8 +323,10 @@ fn verify_safepoint_maps(
     let end_spill_slot = crate::FRAME_HEADER_WORDS
         .checked_add(spill_end)
         .ok_or(MachineVerificationError::FrameMismatch)?;
+    let locations = location_index(allocation);
     for position in safepoint_positions(function) {
-        let (registers, roots) = root_locations_at(function, allocation, position, spill_base);
+        let (registers, roots) =
+            root_locations_at_indexed(function, allocation, &locations, position, spill_base);
         if allocation.safepoint_registers.get(&position) != Some(&registers)
             || roots.iter().any(|slot| {
                 *slot < first_spill_slot || *slot >= end_spill_slot || *slot >= frame.frame_words
@@ -338,6 +340,7 @@ fn verify_safepoint_maps(
 
 fn valid_locations(allocation: &Allocation, target: AllocationTarget) -> bool {
     let registers = crate::regalloc::allocatable_registers(target);
+    let locations = location_index(allocation);
     let mut values = HashSet::new();
     if allocation.locations.len() != allocation.intervals.len() {
         return false;
@@ -370,7 +373,7 @@ fn valid_locations(allocation: &Allocation, target: AllocationTarget) -> bool {
         for right in allocation.intervals.iter().skip(index.saturating_add(1)) {
             if left.start <= right.end
                 && right.start <= left.end
-                && allocation.location(left.value) == allocation.location(right.value)
+                && locations.get(&left.value) == locations.get(&right.value)
             {
                 return false;
             }
@@ -382,6 +385,30 @@ fn valid_locations(allocation: &Allocation, target: AllocationTarget) -> bool {
 pub fn root_locations_at(
     function: &Function,
     allocation: &Allocation,
+    position: u32,
+    spill_base: u32,
+) -> (Vec<u16>, Vec<u32>) {
+    root_locations_at_indexed(
+        function,
+        allocation,
+        &location_index(allocation),
+        position,
+        spill_base,
+    )
+}
+
+fn location_index(allocation: &Allocation) -> HashMap<ValueId, Location> {
+    let mut locations = HashMap::new();
+    for &(value, location) in &allocation.locations {
+        locations.entry(value).or_insert(location);
+    }
+    locations
+}
+
+fn root_locations_at_indexed(
+    function: &Function,
+    allocation: &Allocation,
+    locations: &HashMap<ValueId, Location>,
     position: u32,
     spill_base: u32,
 ) -> (Vec<u16>, Vec<u32>) {
@@ -405,7 +432,7 @@ pub fn root_locations_at(
         {
             continue;
         }
-        match allocation.location(interval.value) {
+        match locations.get(&interval.value).copied() {
             Some(Location::Register(register)) => registers.push(register),
             Some(Location::Spill(spill)) => {
                 if let Some(slot) = spill_base
@@ -443,4 +470,30 @@ fn safepoint_positions(function: &Function) -> HashSet<u32> {
         position = position.saturating_add(1);
     }
     positions
+}
+
+#[cfg(test)]
+mod location_index_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn index_matches_linear_lookup_for_duplicate_and_missing_values() {
+        let allocation = Allocation {
+            intervals: Vec::new(),
+            locations: vec![
+                (ValueId(1), Location::Spill(2)),
+                (ValueId(1), Location::Register(3)),
+                (ValueId(2), Location::Register(4)),
+            ],
+            spill_words: 3,
+            safepoint_registers: BTreeMap::new(),
+            outgoing_base: 0,
+            incoming_args_base: None,
+        };
+        let index = location_index(&allocation);
+        for value in [ValueId(1), ValueId(2), ValueId(3)] {
+            assert_eq!(index.get(&value).copied(), allocation.location(value));
+        }
+    }
 }

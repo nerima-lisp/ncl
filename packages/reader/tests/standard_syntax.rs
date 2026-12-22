@@ -215,6 +215,24 @@ fn read_from_string_accepts_non_simple_strings() {
         },
     )
     .unwrap();
+    let matrix = make_array(
+        &mut ctx,
+        &runtime,
+        &[1, 1],
+        ArrayOptions {
+            element_type: ArrayElementType::Character,
+            initial_element: Word::character(u32::from('1')),
+            adjustable: false,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        call_read_from_string(&mut ctx, &runtime, matrix),
+        Err(ObjectError::TypeError)
+    );
     assert_eq!(
         call_read_from_string(&mut ctx, &runtime, bits),
         Err(ObjectError::TypeError)
@@ -263,4 +281,42 @@ fn call_read_from_string(
         FunctionObject::try_from(function).unwrap(),
         &[string.get()],
     )
+}
+
+#[test]
+fn double_colon_markers_cover_packages_and_empty_names() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = context(&runtime);
+    let user = runtime.find_package(&ctx, "COMMON-LISP-USER").unwrap();
+    assert_eq!(read("COMMON-LISP-USER::", &runtime, &mut ctx), Ok(user));
+    for (text, name) in [("COMMON-LISP-USER::||", ""), ("COMMON-LISP-USER::a", "A")] {
+        let symbol = read(text, &runtime, &mut ctx).unwrap();
+        assert_eq!(name_of(&ctx, symbol), name, "{text}");
+    }
+    for text in ["::a", "a:b:c", "a:::b"] {
+        assert!(
+            matches!(
+                read(text, &runtime, &mut ctx),
+                Err(ReadError::InvalidSymbolToken(_))
+            ),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn unterminated_dotted_lists_and_vectors_are_errors() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = context(&runtime);
+    for text in [
+        "(a .",
+        "(a . b",
+        "(a . b #|",
+        "(a . b \"",
+        "(a . \"",
+        "#(1",
+        "#*|1",
+    ] {
+        assert!(read(text, &runtime, &mut ctx).is_err(), "{text}");
+    }
 }

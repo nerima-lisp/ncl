@@ -181,6 +181,8 @@ impl Context<'_> {
         let caught = f.fresh_value();
         let handler = self.block(f, vec![(Ty::Word, caught)]);
         self.leave(f, region_id)?;
+        // `throw` hands over one value but leaves its own argument count behind.
+        self.publish_single_value(f)?;
         f.terminate(Terminator::Jump {
             target: exit,
             args: vec![caught],

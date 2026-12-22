@@ -80,9 +80,11 @@ impl Context<'_> {
         }
         self.active.clone_from(&branch_active);
         f.position(else_block)?;
-        let else_value = match otherwise {
-            Some(form) => self.lower_expr(f, form)?,
-            None => f.nil()?,
+        let else_value = if let Some(form) = otherwise {
+            self.lower_expr(f, form)?
+        } else {
+            self.publish_single_value(f)?;
+            f.nil()?
         };
         if !f.is_terminated() {
             jump_with_live(f, merge, else_value, &live)?;

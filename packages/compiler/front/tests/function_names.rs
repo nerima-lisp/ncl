@@ -104,6 +104,35 @@ fn local_setf_functions_shadow_the_global_one_inside_an_implicit_block() {
 }
 
 #[test]
+fn flet_definitions_do_not_see_their_siblings() {
+    let mut fixture = Fixture::new();
+    let setf = fixture.cl("SETF");
+    let name = fixture.user("ACCESSOR");
+    let designator = fixture.list(&[setf, name]);
+    let first = fixture.list(&[designator, Word::NIL]);
+    let reference = fixture.form("FUNCTION", &[designator]);
+    let second_name = fixture.user("G");
+    let second = fixture.list(&[second_name, Word::NIL, reference]);
+    let definitions = fixture.list(&[first, second]);
+    let form = fixture.form("FLET", &[definitions]);
+    let expr = fixture
+        .expand(form)
+        .unwrap_or_else(|error| panic!("expand: {error:?}"));
+    let Expr::Flet { definitions, .. } = expr else {
+        panic!("expected flet");
+    };
+    let body = definitions.get(1).map(|definition| &definition.lambda.body);
+    assert!(
+        matches!(
+            body.and_then(|body| body.first()),
+            Some(Expr::Block { body, .. })
+                if matches!(body.first(), Some(Expr::Call { operator: Operator::GlobalName(_), .. }))
+        ),
+        "{body:?}"
+    );
+}
+
+#[test]
 fn malformed_local_function_names_are_rejected() {
     let mut fixture = Fixture::new();
     let setf = fixture.cl("SETF");

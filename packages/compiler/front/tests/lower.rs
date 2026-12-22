@@ -1466,7 +1466,13 @@ fn eval_lowering_resets_the_value_count_after_an_operand_call() {
     let name = fx.user("X");
     let assignment = fx.form("SETQ", &[name, call]);
 
-    for form in [addition, assignment] {
+    let tagbody = fx.form("TAGBODY", &[call]);
+    let pair = fx.list(&[name, call]);
+    let bindings = fx.list(&[pair]);
+    let empty_let = fx.form("LET", &[bindings]);
+    let load_time = fx.form("LOAD-TIME-VALUE", &[call]);
+
+    for form in [addition, assignment, tagbody, empty_let, load_time] {
         let expr = fx.expand(form).expect("expand");
         let lowered = lower_toplevel_for_eval(&expr).expect("EVAL lower");
         assert_verifies(&lowered.entry);
@@ -1485,4 +1491,103 @@ fn eval_lowering_resets_the_value_count_after_an_operand_call() {
             matches!(kind, OpKind::SetMultipleValues { values } if values.len() == 1)
         }));
     }
+}
+
+#[test]
+fn a_block_without_an_exit_accepts_a_variable_moved_into_a_cell() {
+    let mut fx = Fixture::new();
+    let name = fx.user("X");
+    let assignment = fx.form("SETQ", &[name, Word::fixnum(2)]);
+    let protected = fx.form("UNWIND-PROTECT", &[assignment, name]);
+    let parameters = fx.list(&[name]);
+    let function = fx.user("F");
+    let definition = fx.list(&[function, parameters, protected, name]);
+    let definitions = fx.list(&[definition]);
+    let call = fx.list(&[function, Word::fixnum(1)]);
+    let form = fx.form("FLET", &[definitions, call]);
+
+    let expr = fx.expand(form).expect("expand");
+    let lowered = lower_toplevel_for_eval(&expr).expect("EVAL lower");
+    assert_verifies(&lowered.entry);
+    for function in &lowered.nested {
+        assert_verifies(function);
+    }
+}
+
+#[test]
+fn an_escaping_block_hands_its_handler_values_defined_outside_the_region() {
+    let mut fx = Fixture::new();
+    let name = fx.user("N");
+    let top = fx.user("TOP");
+    let zero = fx.list(&[name, Word::fixnum(0)]);
+    let bindings = fx.list(&[zero]);
+    let exit = fx.form("RETURN-FROM", &[Word::NIL]);
+    let lambda = fx.form("LAMBDA", &[Word::NIL, exit]);
+    let call = fx.form("FUNCALL", &[lambda]);
+    let step = fx.form("SETQ", &[name, Word::fixnum(1)]);
+    let again = fx.form("GO", &[top]);
+    let looped = fx.form("TAGBODY", &[top, step, call, again]);
+    let block = fx.form("BLOCK", &[Word::NIL, looped]);
+    let form = fx.form("LET", &[bindings, block, name]);
+
+    let expr = fx.expand(form).expect("expand");
+    let function = lower_toplevel_for_eval(&expr).expect("EVAL lower").entry;
+    assert_verifies(&function);
+    assert!(!function.handler_regions.is_empty());
+    for region in &function.handler_regions {
+        for target in &region.binding_targets {
+            let defined_inside = function
+                .blocks
+                .iter()
+                .filter(|block| region.protected.contains(&block.id))
+                .any(|block| {
+                    block.params.iter().any(|param| param.value == *target)
+                        || block
+                            .ops
+                            .iter()
+                            .any(|op| op.results.iter().any(|(value, _)| value == target))
+                });
+            assert!(
+                !defined_inside,
+                "{target:?} is defined inside the region\n{function}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_catch_handler_publishes_one_value() {
+    let mut fx = Fixture::new();
+    let quote = fx.cl("QUOTE");
+    let symbol = fx.user("A");
+    let tag = fx.list(&[quote, symbol]);
+    let throw = fx.form("THROW", &[tag, Word::fixnum(0)]);
+    let form = fx.form("CATCH", &[tag, throw]);
+
+    let expr = fx.expand(form).expect("expand");
+    let function = lower_toplevel_for_eval(&expr).expect("EVAL lower").entry;
+    assert_verifies(&function);
+    for region in &function.handler_regions {
+        assert!(function.blocks.iter().any(|block| {
+            block.id == region.handler
+                && block.ops.iter().any(|op| {
+                    matches!(&op.kind, OpKind::SetMultipleValues { values } if values.len() == 1)
+                })
+        }));
+    }
+}
+
+#[test]
+fn a_global_function_reference_checks_for_an_empty_cell() {
+    let mut fx = Fixture::new();
+    let name = fx.user("NO-SUCH-FUNCTION");
+    let form = fx.form("FUNCTION", &[name]);
+
+    let expr = fx.expand(form).expect("expand");
+    let function = lower_toplevel_for_eval(&expr).expect("EVAL lower").entry;
+    assert_verifies(&function);
+    assert!(any_op(&function, |op| matches!(
+        op,
+        OpKind::CallClosure { .. }
+    )));
 }

@@ -116,9 +116,20 @@ impl Context<'_> {
         last.map_or_else(|| f.nil(), Ok)
     }
 
+    /// Lower a form that yields exactly one value.
+    pub(super) fn lower_single_value(
+        &mut self,
+        f: &mut FunctionLowerer,
+        form: &Expr,
+    ) -> Result<ValueId, LowerError> {
+        let value = self.lower_expr(f, form)?;
+        self.publish_single_value(f)?;
+        Ok(value)
+    }
+
     /// Reset the published value count to one.
     pub(super) fn publish_single_value(&self, f: &mut FunctionLowerer) -> Result<(), LowerError> {
-        if self.preserve_multiple_values {
+        if self.preserve_multiple_values && !f.is_terminated() {
             let nil = f.nil()?;
             f.none(OpKind::SetMultipleValues { values: vec![nil] })?;
         }

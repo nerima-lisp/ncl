@@ -34,20 +34,13 @@ impl Context<'_> {
         if body_has_nested_return(body, name) {
             return self.lower_escaping_block(f, name, body);
         }
-        let result = f.fresh_value();
         let live = capture::analyze(body)
             .assigned_names()
             .into_iter()
             .filter_map(|name| f.env().lookup_variable(&name).map(|slot| (name, slot)))
             .collect::<Vec<_>>();
-        let live_values = live.iter().map(|_| f.fresh_value()).collect::<Vec<_>>();
         let start = f.current_block();
-        let exit = self.block(
-            f,
-            std::iter::once((Ty::Word, result))
-                .chain(live_values.iter().copied().map(|value| (Ty::Word, value)))
-                .collect(),
-        );
+        let (exit, result, live_values) = self.exit_block(f, live.len());
         f.position(start)?;
         let scope_depth = f.env().depth();
         f.env().push();
@@ -275,6 +268,7 @@ impl Context<'_> {
             Self::terminate_jump(f, exit, args)?;
         }
         f.position(exit)?;
+        self.publish_single_value(f)?;
         let value = f.nil()?;
         if !normal_path {
             f.terminate(Terminator::Throw { condition: value })?;
@@ -485,6 +479,7 @@ impl Context<'_> {
         }
         self.active.clone_from(&outer_active);
         f.position(exit)?;
+        self.publish_single_value(f)?;
         let value = f.nil()?;
         if !normal_path {
             f.terminate(Terminator::Throw { condition: value })?;

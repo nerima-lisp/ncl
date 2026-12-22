@@ -1,0 +1,266 @@
+//! OPEN options, positioning, and rejected operations under GC stress.
+
+use super::{Lisp, character};
+use ncl_object::{
+    ArrayElementType, ObjectError, Word, car, make_simple_vector, make_specialized_array,
+    specialized_array_ref,
+};
+use ncl_streams::make_stream;
+
+impl Lisp {
+    fn keyword(&mut self, name: &str) -> usize {
+        self.symbol("KEYWORD", name)
+    }
+
+    fn word(&mut self, value: Word) -> usize {
+        self.keep(value)
+    }
+
+    /// OPEN `path` with keyword options whose values are keywords.
+    fn open(&mut self, path: usize, options: &[(&str, &str)]) -> Result<Word, ObjectError> {
+        let mut args = vec![path];
+        for (key, value) in options {
+            args.push(self.keyword(key));
+            args.push(self.keyword(value));
+        }
+        self.try_apply("OPEN", &args)
+    }
+
+    fn rejects(&mut self, name: &str, args: &[usize]) {
+        assert!(self.try_apply(name, args).is_err(), "{name}");
+    }
+
+    fn raw_stream(&mut self, values: &[Word]) -> usize {
+        let state = make_simple_vector(&mut self.ctx, &self.runtime, values).unwrap();
+        let state = self.keep(state);
+        let state = self.get(state);
+        let stream = make_stream(
+            &mut self.ctx,
+            &self.runtime,
+            Word::NIL,
+            Word::NIL,
+            Word::NIL,
+            state,
+            Word::NIL,
+        )
+        .unwrap();
+        self.keep(stream.into())
+    }
+}
+
+fn temporary(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("ncl-{name}-{}", std::process::id()))
+}
+
+#[test]
+fn open_honors_existence_policies() {
+    let mut lisp = Lisp::new();
+    let file = temporary("open-policies");
+    let _ = std::fs::remove_file(&file);
+    let path = lisp.string(file.to_str().unwrap());
+
+    for direction in ["INPUT", "OUTPUT", "IO"] {
+        let options = [("DIRECTION", direction), ("IF-DOES-NOT-EXIST", "NIL")];
+        assert_eq!(lisp.open(path, &options), Ok(Word::NIL), "{direction}");
+        let options = [("DIRECTION", direction), ("IF-DOES-NOT-EXIST", "ERROR")];
+        assert!(lisp.open(path, &options).is_err(), "{direction}");
+        let options = [("DIRECTION", direction), ("IF-DOES-NOT-EXIST", "CREATE")];
+        assert!(lisp.open(path, &options).is_ok(), "{direction}");
+        std::fs::remove_file(&file).unwrap();
+    }
+    std::fs::write(&file, "abc").unwrap();
+    for policy in ["APPEND", "OVERWRITE", "SUPERSEDE", "NEW-VERSION", "RENAME"] {
+        let options = [("DIRECTION", "OUTPUT"), ("IF-EXISTS", policy)];
+        assert!(lisp.open(path, &options).is_ok(), "{policy}");
+    }
+    let options = [("DIRECTION", "OUTPUT"), ("IF-EXISTS", "NIL")];
+    assert_eq!(lisp.open(path, &options), Ok(Word::NIL));
+    for (key, value) in [
+        ("IF-EXISTS", "ERROR"),
+        ("IF-EXISTS", "BOGUS"),
+        ("IF-DOES-NOT-EXIST", "BOGUS"),
+    ] {
+        let options = [("DIRECTION", "OUTPUT"), (key, value)];
+        assert!(lisp.open(path, &options).is_err(), "{key} {value}");
+    }
+    assert!(lisp.open(path, &[("DIRECTION", "PROBE")]).is_err());
+    assert!(lisp.open(path, &[("ELEMENT-TYPE", "DEFAULT")]).is_ok());
+    std::fs::remove_file(&file).unwrap();
+}
+
+#[test]
+fn file_streams_position_measure_and_round_trip() {
+    let mut lisp = Lisp::new();
+    let file = temporary("open-positions");
+    std::fs::write(&file, "abc").unwrap();
+    let path = lisp.string(file.to_str().unwrap());
+    let io = lisp.open(path, &[("DIRECTION", "IO")]).unwrap();
+    let io = lisp.keep(io);
+    assert_eq!(lisp.apply("READ-CHAR", &[io]), character('a'));
+    let a = lisp.word(character('a'));
+    lisp.apply("UNREAD-CHAR", &[a, io]);
+    let two = lisp.word(Word::fixnum(2));
+    assert_eq!(lisp.apply("FILE-POSITION", &[io, two]), Word::fixnum(2));
+    assert_eq!(lisp.apply("READ-BYTE", &[io]), Word::fixnum(99));
+    let nil = lisp.word(Word::NIL);
+    assert_eq!(lisp.apply("READ-BYTE", &[io, nil]), Word::NIL);
+    assert_eq!(lisp.apply("READ-CHAR", &[io, nil]), Word::NIL);
+    lisp.rejects("READ-BYTE", &[io]);
+    let byte = lisp.word(Word::fixnum(100));
+    lisp.apply("WRITE-BYTE", &[byte, io]);
+    lisp.apply("FINISH-OUTPUT", &[io]);
+    assert_eq!(lisp.apply("FILE-LENGTH", &[io]), Word::fixnum(4));
+    let e = lisp.word(character('é'));
+    assert_eq!(lisp.apply("FILE-STRING-LENGTH", &[io, e]), Word::fixnum(2));
+    let text = lisp.string("ab");
+    assert_eq!(
+        lisp.apply("FILE-STRING-LENGTH", &[io, text]),
+        Word::fixnum(2)
+    );
+    let negative = lisp.word(Word::fixnum(-1));
+    lisp.rejects("FILE-POSITION", &[io, negative]);
+    lisp.rejects("FILE-POSITION", &[io, nil]);
+    lisp.apply("CLOSE", &[io]);
+    lisp.rejects("FILE-POSITION", &[io]);
+    lisp.rejects("FINISH-OUTPUT", &[io]);
+    assert_eq!(std::fs::read(&file).unwrap(), b"abcd");
+
+    let input = lisp.open(path, &[]).unwrap();
+    let input = lisp.keep(input);
+    assert_eq!(lisp.apply("FILE-LENGTH", &[input]), Word::fixnum(4));
+    assert_eq!(lisp.apply("FILE-POSITION", &[input, two]), Word::fixnum(2));
+    let far = lisp.word(Word::fixnum(9));
+    lisp.rejects("FILE-POSITION", &[input, far]);
+    let string = lisp.input("x");
+    lisp.rejects("FILE-LENGTH", &[string]);
+    std::fs::remove_file(&file).unwrap();
+}
+
+#[test]
+fn standard_streams_accept_output_and_refuse_input_inspection() {
+    let mut lisp = Lisp::new();
+    let text = lisp.string("");
+    let byte = lisp.word(Word::fixnum(10));
+    for name in ["*STANDARD-OUTPUT*", "*ERROR-OUTPUT*", "*TERMINAL-IO*"] {
+        let symbol = lisp.symbol("COMMON-LISP", name);
+        let stream = ncl_object::symbol_value(&lisp.ctx, lisp.get(symbol)).unwrap();
+        let stream = lisp.keep(stream);
+        lisp.apply("WRITE-STRING", &[text, stream]);
+        lisp.apply("TERPRI", &[stream]);
+        lisp.apply("WRITE-BYTE", &[byte, stream]);
+        lisp.apply("FINISH-OUTPUT", &[stream]);
+        let a = lisp.word(character('a'));
+        lisp.rejects("UNREAD-CHAR", &[a, stream]);
+    }
+    let terminal = lisp.symbol("COMMON-LISP", "*TERMINAL-IO*");
+    let terminal = ncl_object::symbol_value(&lisp.ctx, lisp.get(terminal)).unwrap();
+    let terminal = lisp.keep(terminal);
+    assert_eq!(lisp.apply("LISTEN", &[terminal]), Word::NIL);
+    let nil = lisp.word(Word::NIL);
+    lisp.rejects("PEEK-CHAR", &[nil, terminal]);
+    lisp.rejects("GET-OUTPUT-STREAM-STRING", &[terminal]);
+}
+
+#[test]
+fn end_of_file_and_wrong_directions_are_reported() {
+    let mut lisp = Lisp::new();
+    let empty = lisp.input("");
+    let output = lisp.output();
+    let nil = lisp.word(Word::NIL);
+    let seven = lisp.word(Word::fixnum(7));
+    let letter = lisp.word(character('a'));
+    assert_eq!(
+        lisp.apply("READ-LINE", &[empty, nil, seven]),
+        Word::fixnum(7)
+    );
+    lisp.rejects("READ-LINE", &[empty]);
+    lisp.rejects("PEEK-CHAR", &[nil, empty]);
+    lisp.rejects("PEEK-CHAR", &[seven, empty]);
+    lisp.rejects("UNREAD-CHAR", &[letter, empty]);
+    lisp.rejects("UNREAD-CHAR", &[letter, output]);
+    lisp.rejects("READ-CHAR", &[output]);
+    lisp.rejects("READ-BYTE", &[empty]);
+    lisp.rejects("WRITE-CHAR", &[letter, empty]);
+    lisp.rejects("WRITE-CHAR", &[seven, output]);
+    lisp.rejects("WRITE-BYTE", &[seven, output]);
+    let line = lisp.input("ab\ncd");
+    let skip = lisp.word(character('c'));
+    assert_eq!(lisp.apply("PEEK-CHAR", &[skip, line]), character('c'));
+    lisp.rejects("MAKE-STRING-INPUT-STREAM", &[letter]);
+}
+
+#[test]
+fn raw_data_streams_bound_their_contents() {
+    let mut lisp = Lisp::new();
+    let data = lisp.raw_stream(&[Word::fixnum(0), Word::fixnum(0), Word::fixnum(65)]);
+    let letter = lisp.word(character('b'));
+    lisp.apply("WRITE-CHAR", &[letter, data]);
+    lisp.rejects("WRITE-CHAR", &[letter, data]);
+    let unknown = lisp.raw_stream(&[Word::fixnum(99)]);
+    let nil = lisp.word(Word::NIL);
+    lisp.rejects("OPEN-STREAM-P", &[nil]);
+    lisp.rejects("LISTEN", &[unknown]);
+    let untyped = lisp.raw_stream(&[Word::NIL]);
+    lisp.rejects("LISTEN", &[untyped]);
+}
+
+#[test]
+fn sequences_check_their_shape_and_element_type() {
+    let mut lisp = Lisp::new();
+    let output = lisp.output();
+    let nil = lisp.word(Word::NIL);
+    lisp.apply("WRITE-SEQUENCE", &[nil, output]);
+    let text = lisp.string("abc");
+    let start = lisp.keyword("START");
+    let bogus = lisp.keyword("BOGUS");
+    let one = lisp.word(Word::fixnum(1));
+    let nine = lisp.word(Word::fixnum(9));
+    lisp.rejects("WRITE-SEQUENCE", &[text, output, start, nine]);
+    lisp.rejects("WRITE-SEQUENCE", &[text, output, bogus, one]);
+    lisp.rejects("WRITE-SEQUENCE", &[text, output, start]);
+    lisp.rejects("WRITE-SEQUENCE", &[text, output, one, one, one]);
+    lisp.rejects("WRITE-SEQUENCE", &[text, output, one, nine]);
+    lisp.apply("WRITE-SEQUENCE", &[text, output, one, one]);
+    lisp.rejects("WRITE-SEQUENCE", &[output, output]);
+
+    let array = make_specialized_array(
+        &mut lisp.ctx,
+        &lisp.runtime,
+        ArrayElementType::Character,
+        &[character('-')],
+    )
+    .unwrap();
+    let array = lisp.keep(array);
+    let input = lisp.input("z");
+    lisp.apply("READ-SEQUENCE", &[array, input]);
+    assert_eq!(
+        specialized_array_ref(&lisp.ctx, lisp.get(array), 0),
+        Ok(character('z'))
+    );
+    lisp.apply("WRITE-SEQUENCE", &[array, output]);
+    let input = lisp.input("q");
+    lisp.rejects("READ-SEQUENCE", &[one, input]);
+
+    let symbol = lisp.symbol("COMMON-LISP", "*NCL-ELEMENT-SYNONYM*");
+    let synonym = lisp.make("MAKE-SYNONYM-STREAM", &[symbol]);
+    lisp.rejects("LISTEN", &[synonym]);
+    let empty = lisp.make("MAKE-CONCATENATED-STREAM", &[]);
+    let character_type = lisp.symbol("COMMON-LISP", "CHARACTER");
+    assert_eq!(
+        lisp.apply("STREAM-ELEMENT-TYPE", &[empty]),
+        lisp.get(character_type)
+    );
+    let head = lisp.input("h");
+    let joined = lisp.make("MAKE-CONCATENATED-STREAM", &[head]);
+    assert_eq!(
+        lisp.apply("STREAM-ELEMENT-TYPE", &[joined]),
+        lisp.get(character_type)
+    );
+    let broadcast = lisp.make("MAKE-BROADCAST-STREAM", &[output]);
+    assert_eq!(
+        lisp.apply("STREAM-ELEMENT-TYPE", &[broadcast]),
+        lisp.get(character_type)
+    );
+    let streams = lisp.apply("BROADCAST-STREAM-STREAMS", &[broadcast]);
+    assert_eq!(car(&lisp.ctx, streams), Ok(lisp.get(output)));
+}

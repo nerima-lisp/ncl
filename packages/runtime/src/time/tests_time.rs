@@ -157,3 +157,9 @@ fn time_builtins_accept_every_rational_representation() {
         ));
     }
 }
+
+#[test]
+fn a_missing_time_zone_is_reported_for_both_conversions() {
+    assert_true("(handler-case (progn (decode-universal-time 0) nil) (error () t))");
+    assert_true("(handler-case (progn (encode-universal-time 0 0 0 1 1 2000) nil) (error () t))");
+}

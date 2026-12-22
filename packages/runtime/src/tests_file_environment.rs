@@ -9,6 +9,14 @@ mod tests_declaim;
 #[path = "file_environment/tests_environment.rs"]
 mod tests_environment;
 
+/// Unwraps a setup step through the one failure path all tests share.
+fn must<T, E: std::fmt::Display>(result: Result<T, E>, step: &str) -> T {
+    match result {
+        Ok(value) => value,
+        Err(error) => panic!("{step}: {error}"),
+    }
+}
+
 fn lisp_string(value: &Path) -> String {
     format!("{:?}", value.to_string_lossy())
 }
@@ -41,22 +49,23 @@ fn compile_file_expands_with_open_file_minimal_form() {
     ));
     let source =
         "(defun repro-with-open-file () (with-open-file (stream \"unused-input.txt\") nil))";
-    if let Err(error) = fs::write(&input, source) {
-        panic!("WITH-OPEN-FILE regression source creation failed: {error}");
-    }
-    let mut runtime = match Runtime::new() {
-        Ok(runtime) => runtime,
-        Err(error) => panic!("runtime initialization failed: {error}"),
-    };
-    if let Err(error) = runtime.compile_file(&input) {
-        panic!("COMPILE-FILE failed to expand WITH-OPEN-FILE: {error}");
-    }
-    if let Err(error) = fs::remove_file(&input) {
-        panic!("WITH-OPEN-FILE regression source cleanup failed: {error}");
-    }
-    if let Err(error) = fs::remove_file(input.with_extension("fasl")) {
-        panic!("WITH-OPEN-FILE regression output cleanup failed: {error}");
-    }
+    must(
+        fs::write(&input, source),
+        "WITH-OPEN-FILE regression source creation failed",
+    );
+    let mut runtime = must(Runtime::new(), "runtime initialization failed");
+    must(
+        runtime.compile_file(&input),
+        "COMPILE-FILE failed to expand WITH-OPEN-FILE",
+    );
+    must(
+        fs::remove_file(&input),
+        "WITH-OPEN-FILE regression source cleanup failed",
+    );
+    must(
+        fs::remove_file(input.with_extension("fasl")),
+        "WITH-OPEN-FILE regression output cleanup failed",
+    );
 }
 
 #[test]
@@ -67,13 +76,11 @@ fn compile_file_expands_with_open_file_around_do() {
                   (with-open-file (stream expected-failures \
                                   :if-does-not-exist if-does-not-exist) \
                     (do ((name nil nil)) ((eq name nil)) name)))";
-    if let Err(error) = fs::write(&input, source) {
-        panic!("WITH-OPEN-FILE/DO regression source creation failed: {error}");
-    }
-    let mut runtime = match Runtime::new() {
-        Ok(runtime) => runtime,
-        Err(error) => panic!("runtime initialization failed: {error}"),
-    };
+    must(
+        fs::write(&input, source),
+        "WITH-OPEN-FILE/DO regression source creation failed",
+    );
+    let mut runtime = must(Runtime::new(), "runtime initialization failed");
     let result = runtime.compile_file(&input);
     let source_cleanup = fs::remove_file(&input);
     let output_cleanup = fs::remove_file(input.with_extension("fasl"));
@@ -81,12 +88,14 @@ fn compile_file_expands_with_open_file_around_do() {
         result.is_ok(),
         "COMPILE-FILE failed for WITH-OPEN-FILE/DO source: {result:?}"
     );
-    if let Err(error) = source_cleanup {
-        panic!("WITH-OPEN-FILE/DO regression source cleanup failed: {error}");
-    }
-    if let Err(error) = output_cleanup {
-        panic!("WITH-OPEN-FILE/DO regression output cleanup failed: {error}");
-    }
+    must(
+        source_cleanup,
+        "WITH-OPEN-FILE/DO regression source cleanup failed",
+    );
+    must(
+        output_cleanup,
+        "WITH-OPEN-FILE/DO regression output cleanup failed",
+    );
 }
 
 #[test]
@@ -94,13 +103,11 @@ fn compile_file_compiles_handler_case_with_multiple_clauses() {
     let input = std::env::temp_dir().join(format!("ncl-handler-case-{}.lisp", std::process::id()));
     let source =
         "(defun repro-handler-case (input) (handler-case input (warning () nil) (error () nil)))";
-    if let Err(error) = fs::write(&input, source) {
-        panic!("HANDLER-CASE regression source creation failed: {error}");
-    }
-    let mut runtime = match Runtime::new() {
-        Ok(runtime) => runtime,
-        Err(error) => panic!("runtime initialization failed: {error}"),
-    };
+    must(
+        fs::write(&input, source),
+        "HANDLER-CASE regression source creation failed",
+    );
+    let mut runtime = must(Runtime::new(), "runtime initialization failed");
     let result = runtime.compile_file(&input);
     let source_cleanup = fs::remove_file(&input);
     let output_cleanup = fs::remove_file(input.with_extension("fasl"));
@@ -108,28 +115,31 @@ fn compile_file_compiles_handler_case_with_multiple_clauses() {
         result.is_ok(),
         "COMPILE-FILE failed for a minimal HANDLER-CASE function: {result:?}"
     );
-    if let Err(error) = source_cleanup {
-        panic!("HANDLER-CASE regression source cleanup failed: {error}");
-    }
-    if let Err(error) = output_cleanup {
-        panic!("HANDLER-CASE regression output cleanup failed: {error}");
-    }
+    must(
+        source_cleanup,
+        "HANDLER-CASE regression source cleanup failed",
+    );
+    must(
+        output_cleanup,
+        "HANDLER-CASE regression output cleanup failed",
+    );
 }
 
 #[test]
 fn compile_file_builtin_compiles_and_loads_fasl_with_three_values() {
     let input =
         std::env::temp_dir().join(format!("ncl-compile-and-load-{}.lisp", std::process::id()));
-    if let Err(error) = fs::write(
-        &input,
-        include_str!("../tests/fixtures/compile-file-source.lisp"),
-    ) {
-        panic!("COMPILE-FILE source creation failed: {error}");
-    }
-    let input_truename = match fs::canonicalize(&input) {
-        Ok(path) => path,
-        Err(error) => panic!("COMPILE-FILE source canonicalization failed: {error}"),
-    };
+    must(
+        fs::write(
+            &input,
+            include_str!("../tests/fixtures/compile-file-source.lisp"),
+        ),
+        "COMPILE-FILE source creation failed",
+    );
+    let input_truename = must(
+        fs::canonicalize(&input),
+        "COMPILE-FILE source canonicalization failed",
+    );
     let output_truename = input_truename.with_extension("fasl");
     let harness = include_str!("../tests/fixtures/compile-and-load.lisp")
         .replace(
@@ -145,35 +155,32 @@ fn compile_file_builtin_compiles_and_loads_fasl_with_three_values() {
             "OUTPUT-TRUENAME-NAMESTRING-HERE",
             &lisp_string(&output_truename),
         );
-    let mut runtime = match Runtime::new() {
-        Ok(runtime) => runtime,
-        Err(error) => panic!("runtime initialization failed: {error}"),
-    };
-    let result = match runtime.eval(&harness) {
-        Ok(value) => value,
-        Err(error) => panic!("COMPILE-FILE and LOAD failed: {error}"),
-    };
+    let mut runtime = must(Runtime::new(), "runtime initialization failed");
+    let result = must(runtime.eval(&harness), "COMPILE-FILE and LOAD failed");
     assert_eq!(runtime.format_result(result), "(T T T T T T T T)");
-    let output_bytes = match fs::read(&output_truename) {
-        Ok(bytes) => bytes,
-        Err(error) => panic!("COMPILE-FILE output read failed: {error}"),
-    };
+    let output_bytes = must(
+        fs::read(&output_truename),
+        "COMPILE-FILE output read failed",
+    );
     assert!(output_bytes.starts_with(b"NCLFASL\0"));
-    if let Err(error) = fs::remove_file(&input) {
-        panic!("COMPILE-FILE source cleanup failed: {error}");
-    }
-    if let Err(error) = fs::remove_file(&output_truename) {
-        panic!("COMPILE-FILE output cleanup failed: {error}");
-    }
+    must(
+        fs::remove_file(&input),
+        "COMPILE-FILE source cleanup failed",
+    );
+    must(
+        fs::remove_file(&output_truename),
+        "COMPILE-FILE output cleanup failed",
+    );
 }
 
 #[test]
 fn nested_fasl_load_restores_evaluator_for_following_empty_source_load() {
     let directory =
         std::env::temp_dir().join(format!("ncl-nested-fasl-load-{}", std::process::id()));
-    if let Err(error) = fs::create_dir_all(&directory) {
-        panic!("nested LOAD regression directory creation failed: {error}");
-    }
+    must(
+        fs::create_dir_all(&directory),
+        "nested LOAD regression directory creation failed",
+    );
     let source = directory.join("compiled.lisp");
     let fasl = source.with_extension("fasl");
     let empty = directory.join("empty.lisp");
@@ -206,9 +213,10 @@ fn nested_fasl_load_restores_evaluator_for_following_empty_source_load() {
             runtime.format_result(observed),
         ))
     })();
-    if let Err(error) = fs::remove_dir_all(&directory) {
-        panic!("nested LOAD regression cleanup failed: {error}");
-    }
+    must(
+        fs::remove_dir_all(&directory),
+        "nested LOAD regression cleanup failed",
+    );
     let (loaded, observed) = result.unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(loaded, "T");
     assert_eq!(observed, "T");
@@ -220,167 +228,161 @@ fn compile_file_binds_pathname_and_truename() {
     let base = std::env::temp_dir();
     let input = base.join(&filename);
     let input_path = Path::new(&base).join(".").join(&filename);
-    if let Err(error) = fs::write(
-        &input,
-        "(eval-when (:compile-toplevel) \
+    must(
+        fs::write(
+            &input,
+            "(eval-when (:compile-toplevel) \
             (setq *compile-file-pathname-observed* (namestring *compile-file-pathname*) \
                   *compile-file-truename-observed* (namestring *compile-file-truename*)))",
-    ) {
-        panic!("COMPILE-FILE source creation failed: {error}");
-    }
-    let truename = match fs::canonicalize(&input) {
-        Ok(path) => path,
-        Err(error) => panic!("COMPILE-FILE source canonicalization failed: {error}"),
-    };
-    let mut runtime = match Runtime::new() {
-        Ok(runtime) => runtime,
-        Err(error) => panic!("runtime initialization failed: {error}"),
-    };
-    if let Err(error) = runtime.eval(
-        "(defparameter *compile-file-pathname-observed* nil) \
+        ),
+        "COMPILE-FILE source creation failed",
+    );
+    let truename = must(
+        fs::canonicalize(&input),
+        "COMPILE-FILE source canonicalization failed",
+    );
+    let mut runtime = must(Runtime::new(), "runtime initialization failed");
+    must(
+        runtime.eval(
+            "(defparameter *compile-file-pathname-observed* nil) \
          (defparameter *compile-file-truename-observed* nil) \
          (setq *compile-file-pathname* :outside-pathname \
                *compile-file-truename* :outside-true)",
-    ) {
-        panic!("COMPILE-FILE truename setup failed: {error}");
-    }
-    if let Err(error) = runtime.compile_file(&input_path) {
-        panic!("COMPILE-FILE failed: {error}");
-    }
-    let pathname_observed = match runtime.eval("*compile-file-pathname-observed*") {
-        Ok(value) => value,
-        Err(error) => panic!("COMPILE-FILE pathname was not observed: {error}"),
-    };
+        ),
+        "COMPILE-FILE truename setup failed",
+    );
+    must(runtime.compile_file(&input_path), "COMPILE-FILE failed");
+    let pathname_observed = must(
+        runtime.eval("*compile-file-pathname-observed*"),
+        "COMPILE-FILE pathname was not observed",
+    );
     assert_eq!(
         runtime.format_result(pathname_observed),
         lisp_string(&input_path)
     );
-    let truename_observed = match runtime.eval("*compile-file-truename-observed*") {
-        Ok(value) => value,
-        Err(error) => panic!("COMPILE-FILE truename was not observed: {error}"),
-    };
+    let truename_observed = must(
+        runtime.eval("*compile-file-truename-observed*"),
+        "COMPILE-FILE truename was not observed",
+    );
     assert_eq!(
         runtime.format_result(truename_observed),
         lisp_string(&truename)
     );
-    let pathname_restored = match runtime.eval("(eq *compile-file-pathname* :outside-pathname)") {
-        Ok(value) => value,
-        Err(error) => panic!("COMPILE-FILE pathname was not restored: {error}"),
-    };
+    let pathname_restored = must(
+        runtime.eval("(eq *compile-file-pathname* :outside-pathname)"),
+        "COMPILE-FILE pathname was not restored",
+    );
     assert_eq!(runtime.format_result(pathname_restored), "T");
-    let truename_restored = match runtime.eval("(eq *compile-file-truename* :outside-true)") {
-        Ok(value) => value,
-        Err(error) => panic!("COMPILE-FILE truename was not restored: {error}"),
-    };
+    let truename_restored = must(
+        runtime.eval("(eq *compile-file-truename* :outside-true)"),
+        "COMPILE-FILE truename was not restored",
+    );
     assert_eq!(runtime.format_result(truename_restored), "T");
-    if let Err(error) = fs::remove_file(&input) {
-        panic!("COMPILE-FILE source cleanup failed: {error}");
-    }
-    if let Err(error) = fs::remove_file(input_path.with_extension("fasl")) {
-        panic!("COMPILE-FILE output cleanup failed: {error}");
-    }
+    must(
+        fs::remove_file(&input),
+        "COMPILE-FILE source cleanup failed",
+    );
+    must(
+        fs::remove_file(input_path.with_extension("fasl")),
+        "COMPILE-FILE output cleanup failed",
+    );
 }
 
 #[test]
 fn load_binds_load_truename_and_sees_compile_file_truename_bound() {
     let filename = format!("ncl-load-truename-{}.lisp", std::process::id());
     let input = std::env::temp_dir().join(&filename);
-    if let Err(error) = fs::write(
-        &input,
-        "(setq *load-pathname-observed* (namestring *load-pathname*) \
+    must(
+        fs::write(
+            &input,
+            "(setq *load-pathname-observed* (namestring *load-pathname*) \
                 *load-truename-observed* (namestring *load-truename*) \
                 *compile-file-truename-bound* (boundp '*compile-file-truename*))",
-    ) {
-        panic!("LOAD source creation failed: {error}");
-    }
-    let truename = match fs::canonicalize(&input) {
-        Ok(path) => path,
-        Err(error) => panic!("LOAD source canonicalization failed: {error}"),
-    };
-    let mut runtime = match Runtime::new() {
-        Ok(runtime) => runtime,
-        Err(error) => panic!("runtime initialization failed: {error}"),
-    };
-    if let Err(error) = runtime.eval(
-        "(defparameter *load-pathname-observed* nil) \
+        ),
+        "LOAD source creation failed",
+    );
+    let truename = must(
+        fs::canonicalize(&input),
+        "LOAD source canonicalization failed",
+    );
+    let mut runtime = must(Runtime::new(), "runtime initialization failed");
+    must(
+        runtime.eval(
+            "(defparameter *load-pathname-observed* nil) \
          (defparameter *load-truename-observed* nil) \
          (defparameter *compile-file-truename-bound* nil) \
          (setq *load-pathname* :outside-pathname \
                *load-truename* :outside-true)",
-    ) {
-        panic!("LOAD truename setup failed: {error}");
-    }
-    if let Err(error) = runtime.load_file(&input) {
-        panic!("LOAD failed: {error}");
-    }
-    let pathname_observed = match runtime.eval("*load-pathname-observed*") {
-        Ok(value) => value,
-        Err(error) => panic!("LOAD pathname was not observed: {error}"),
-    };
+        ),
+        "LOAD truename setup failed",
+    );
+    must(runtime.load_file(&input), "LOAD failed");
+    let pathname_observed = must(
+        runtime.eval("*load-pathname-observed*"),
+        "LOAD pathname was not observed",
+    );
     assert_eq!(
         runtime.format_result(pathname_observed),
         lisp_string(&input)
     );
-    let truename_observed = match runtime.eval("*load-truename-observed*") {
-        Ok(value) => value,
-        Err(error) => panic!("LOAD truename was not observed: {error}"),
-    };
+    let truename_observed = must(
+        runtime.eval("*load-truename-observed*"),
+        "LOAD truename was not observed",
+    );
     assert_eq!(
         runtime.format_result(truename_observed),
         lisp_string(&truename)
     );
-    let compile_file_truename_bound = match runtime.eval("*compile-file-truename-bound*") {
-        Ok(value) => value,
-        Err(error) => panic!("COMPILE-FILE-TRUENAME was unbound during LOAD: {error}"),
-    };
+    let compile_file_truename_bound = must(
+        runtime.eval("*compile-file-truename-bound*"),
+        "COMPILE-FILE-TRUENAME was unbound during LOAD",
+    );
     assert_eq!(runtime.format_result(compile_file_truename_bound), "T");
-    let pathname_restored = match runtime.eval("(eq *load-pathname* :outside-pathname)") {
-        Ok(value) => value,
-        Err(error) => panic!("LOAD pathname was not restored: {error}"),
-    };
+    let pathname_restored = must(
+        runtime.eval("(eq *load-pathname* :outside-pathname)"),
+        "LOAD pathname was not restored",
+    );
     assert_eq!(runtime.format_result(pathname_restored), "T");
-    let truename_restored = match runtime.eval("(eq *load-truename* :outside-true)") {
-        Ok(value) => value,
-        Err(error) => panic!("LOAD truename was not restored: {error}"),
-    };
+    let truename_restored = must(
+        runtime.eval("(eq *load-truename* :outside-true)"),
+        "LOAD truename was not restored",
+    );
     assert_eq!(runtime.format_result(truename_restored), "T");
-    if let Err(error) = fs::remove_file(&input) {
-        panic!("LOAD source cleanup failed: {error}");
-    }
+    must(fs::remove_file(&input), "LOAD source cleanup failed");
 }
 
 #[test]
 fn load_merges_relative_pathname_and_binds_load_pathname_and_truename() {
     let directory =
         std::env::temp_dir().join(format!("ncl-load-relative-path-{}", std::process::id()));
-    if let Err(error) = fs::create_dir_all(&directory) {
-        panic!("LOAD directory creation failed: {error}");
-    }
+    must(
+        fs::create_dir_all(&directory),
+        "LOAD directory creation failed",
+    );
     let input = directory.join("compile-and-load.lsp");
-    if let Err(error) = fs::write(
-        &input,
-        "(setq *load-pathname-observed* (namestring *load-pathname*) \
+    must(
+        fs::write(
+            &input,
+            "(setq *load-pathname-observed* (namestring *load-pathname*) \
                 *load-truename-observed* (namestring *load-truename*)) \
          (print \"MINIMAL-LOAD-OK\")",
-    ) {
-        panic!("LOAD source creation failed: {error}");
-    }
-    let truename = match fs::canonicalize(&input) {
-        Ok(path) => path,
-        Err(error) => panic!("LOAD source canonicalization failed: {error}"),
-    };
+        ),
+        "LOAD source creation failed",
+    );
+    let truename = must(
+        fs::canonicalize(&input),
+        "LOAD source canonicalization failed",
+    );
     let default_pathname = Path::new(&format!("{}/", directory.display())).to_path_buf();
-    let mut runtime = match Runtime::new() {
-        Ok(runtime) => runtime,
-        Err(error) => panic!("runtime initialization failed: {error}"),
-    };
-    if let Err(error) = runtime.eval(
-        "(defparameter *load-pathname-observed* nil) \
+    let mut runtime = must(Runtime::new(), "runtime initialization failed");
+    must(
+        runtime.eval(
+            "(defparameter *load-pathname-observed* nil) \
          (defparameter *load-truename-observed* nil) \
          (defparameter *load-outer-truename-observed* nil)",
-    ) {
-        panic!("LOAD observation setup failed: {error}");
-    }
+        ),
+        "LOAD observation setup failed",
+    );
     let form = format!(
         "(progv '(cl:*compile-file-truename* cl:*load-truename*) \
              (list nil #p\"gclload1.lsp\") \
@@ -391,78 +393,61 @@ fn load_merges_relative_pathname_and_binds_load_pathname_and_truename() {
                  result)))",
         lisp_string(&default_pathname)
     );
-    let result = match runtime.eval(&form) {
-        Ok(value) => value,
-        Err(error) => panic!("relative LOAD failed: {error}"),
-    };
+    let result = must(runtime.eval(&form), "relative LOAD failed");
     assert_eq!(runtime.format_result(result), "T");
-    let pathname_observed = match runtime.eval("*load-pathname-observed*") {
-        Ok(value) => value,
-        Err(error) => panic!("LOAD pathname was not observed: {error}"),
-    };
+    let pathname_observed = must(
+        runtime.eval("*load-pathname-observed*"),
+        "LOAD pathname was not observed",
+    );
     assert_eq!(
         runtime.format_result(pathname_observed),
         lisp_string(&input)
     );
-    let truename_observed = match runtime.eval("*load-truename-observed*") {
-        Ok(value) => value,
-        Err(error) => panic!("LOAD truename was not observed: {error}"),
-    };
+    let truename_observed = must(
+        runtime.eval("*load-truename-observed*"),
+        "LOAD truename was not observed",
+    );
     assert_eq!(
         runtime.format_result(truename_observed),
         lisp_string(&truename)
     );
-    let outer_truename = match runtime.eval("*load-outer-truename-observed*") {
-        Ok(value) => value,
-        Err(error) => panic!("outer LOAD truename binding was not observed: {error}"),
-    };
+    let outer_truename = must(
+        runtime.eval("*load-outer-truename-observed*"),
+        "outer LOAD truename binding was not observed",
+    );
     assert_eq!(runtime.format_result(outer_truename), "\"gclload1.lsp\"");
-    if let Err(error) = fs::remove_file(&input) {
-        panic!("LOAD source cleanup failed: {error}");
-    }
-    if let Err(error) = fs::remove_dir(&directory) {
-        panic!("LOAD directory cleanup failed: {error}");
-    }
+    must(fs::remove_file(&input), "LOAD source cleanup failed");
+    must(fs::remove_dir(&directory), "LOAD directory cleanup failed");
 }
 
 #[test]
 fn load_accepts_pathname_designators() {
     let filename = format!("ncl-load-pathname-designator-{}.lisp", std::process::id());
     let input = std::env::temp_dir().join(filename);
-    if let Err(error) = fs::write(&input, ":pathname-load-ok") {
-        panic!("LOAD source creation failed: {error}");
-    }
-    let mut runtime = match Runtime::new() {
-        Ok(runtime) => runtime,
-        Err(error) => panic!("runtime initialization failed: {error}"),
-    };
+    must(
+        fs::write(&input, ":pathname-load-ok"),
+        "LOAD source creation failed",
+    );
+    let mut runtime = must(Runtime::new(), "runtime initialization failed");
     let form = format!("(load (pathname {}))", lisp_string(&input));
-    let result = match runtime.eval(&form) {
-        Ok(value) => value,
-        Err(error) => panic!("LOAD pathname designator failed: {error}"),
-    };
+    let result = must(runtime.eval(&form), "LOAD pathname designator failed");
     assert_eq!(runtime.format_result(result), "T");
-    if let Err(error) = fs::remove_file(&input) {
-        panic!("LOAD source cleanup failed: {error}");
-    }
+    must(fs::remove_file(&input), "LOAD source cleanup failed");
 }
 
 #[test]
 fn load_missing_file_signals_file_error() {
-    let mut runtime = match Runtime::new() {
-        Ok(runtime) => runtime,
-        Err(error) => panic!("runtime initialization failed: {error}"),
-    };
+    let mut runtime = must(Runtime::new(), "runtime initialization failed");
     let filename = format!("ncl-missing-load-{}.lisp", std::process::id());
     let form = format!(
         "(handler-case (load {}) \
            (error (condition) (typep condition 'file-error)))",
         lisp_string(Path::new(&filename))
     );
-    let result = match runtime.eval(&form) {
-        Ok(value) => value,
-        Err(error) => panic!("missing LOAD did not signal a handled condition: {error}"),
-    };
+    let result = must(
+        runtime.eval(&form),
+        "missing LOAD did not signal a handled condition",
+    );
     assert!(
         runtime.format_result(result) == "T",
         "missing LOAD did not signal FILE-ERROR, result: {}",
@@ -471,10 +456,7 @@ fn load_missing_file_signals_file_error() {
 }
 
 fn test_value<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
-    match result {
-        Ok(value) => value,
-        Err(error) => panic!("test operation failed: {error:?}"),
-    }
+    must(result, "test operation failed")
 }
 
 #[test]

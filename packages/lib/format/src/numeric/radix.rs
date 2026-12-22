@@ -153,7 +153,7 @@ fn integer_text(
     Ok(render(state, directive, value, &options)?.to_ascii_uppercase())
 }
 
-fn radix_options(
+pub(super) fn radix_options(
     state: &mut ExecutionState<'_>,
     directive: &Directive,
     base: u32,

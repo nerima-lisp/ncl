@@ -12,100 +12,13 @@ fn defstruct_macro_builtin(
     let form = scope.root(ncl_object::Local::from_word(args.required(0)?));
     let parts = macro_list_to_handles(&mut scope, form)?;
     let name_form = *parts.as_slice().get(1).ok_or(ObjectError::TypeError)?;
-    let mut include: ncl_object::Handle<'_, Word> =
-        scope.root(ncl_object::Local::from_word(Word::NIL));
-    let mut include_overrides = Vec::new();
-    let mut conc_name = None;
-    let mut conc_name_specified = false;
-    let mut constructors = Vec::new();
-    let mut constructor_specified = false;
-    let mut predicate_name = None;
-    let mut copier_name = None;
-    let mut print_function = None;
-    let mut predicate_disabled = false;
-    let mut copier_disabled = false;
-    let (name, mut option_index) = if scope.get(name_form).as_word().is_cons() {
-        let header = macro_list_to_handles(&mut scope, name_form)?;
-        let name = *header.as_slice().first().ok_or(ObjectError::TypeError)?;
-        for option in header.as_slice().iter().copied().skip(1) {
-            let fields = macro_list_to_handles(&mut scope, option)?;
-            let key = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
-            let key_name = symbol_name_string(scope.context(), scope.get(key).as_word())?;
-            let value = match fields.as_slice().get(1).copied() {
-                Some(value) => value,
-                None if key_name == ":CONC-NAME" || key_name == "CONC-NAME" => {
-                    scope.root(ncl_object::Local::from_word(Word::NIL))
-                }
-                None => return Err(ObjectError::TypeError),
-            };
-            if key_name == ":INCLUDE" || key_name == "INCLUDE" {
-                include = scope.root(ncl_object::Local::from_word(scope.get(value).as_word()));
-                let include_word = scope.get(include).as_word();
-                if include_word != Word::NIL && include_word.is_cons() {
-                    let include_fields = macro_list_to_handles(&mut scope, value)?;
-                    include = scope.root(ncl_object::Local::from_word(
-                        scope
-                            .get(
-                                *include_fields
-                                    .as_slice()
-                                    .first()
-                                    .ok_or(ObjectError::TypeError)?,
-                            )
-                            .as_word(),
-                    ));
-                    for override_form in include_fields.as_slice().iter().skip(1).copied() {
-                        let fields = macro_list_to_handles(&mut scope, override_form)?;
-                        include_overrides.push(defstruct_slot_spec(&mut scope, &fields)?);
-                    }
-                } else {
-                    for override_form in fields.as_slice().iter().skip(2).copied() {
-                        let fields = macro_list_to_handles(&mut scope, override_form)?;
-                        include_overrides.push(defstruct_slot_spec(&mut scope, &fields)?);
-                    }
-                }
-            } else if key_name == ":PREDICATE" || key_name == "PREDICATE" {
-                predicate_name = if defstruct_is_nil(scope.context(), scope.get(value).as_word())? {
-                    predicate_disabled = true;
-                    None
-                } else {
-                    Some(symbol_name_string(
-                        scope.context(),
-                        scope.get(value).as_word(),
-                    )?)
-                };
-            } else if key_name == ":COPIER" || key_name == "COPIER" {
-                copier_name = if defstruct_is_nil(scope.context(), scope.get(value).as_word())? {
-                    copier_disabled = true;
-                    None
-                } else {
-                    Some(symbol_name_string(
-                        scope.context(),
-                        scope.get(value).as_word(),
-                    )?)
-                };
-            } else if key_name == ":CONC-NAME" || key_name == "CONC-NAME" {
-                let value_word = scope.get(value).as_word();
-                conc_name = defstruct_conc_name(&scope, value_word)?;
-                conc_name_specified = true;
-            } else if key_name == ":CONSTRUCTOR" || key_name == "CONSTRUCTOR" {
-                let value_word = scope.get(value).as_word();
-                let constructor_name = defstruct_name_or_nil(&scope, value_word)?;
-                let lambda = fields.as_slice().get(2).copied().map(|value| {
-                    scope.root(ncl_object::Local::from_word(scope.get(value).as_word()))
-                });
-                constructors.push((constructor_name, lambda));
-                constructor_specified = true;
-            } else if key_name == ":PRINT-FUNCTION" || key_name == "PRINT-FUNCTION" {
-                print_function =
-                    Some(scope.root(ncl_object::Local::from_word(scope.get(value).as_word())));
-            } else {
-                return Err(ObjectError::TypeError);
-            }
-        }
-        (name, 2)
+    let header = if scope.get(name_form).as_word().is_cons() {
+        macro_list_to_handles(&mut scope, name_form)?
     } else {
-        (name_form, 2)
+        let name_word = scope.get(name_form).as_word();
+        scope.root_many(&[ncl_object::Local::from_word(name_word)])
     };
+    let name = *header.as_slice().first().ok_or(ObjectError::TypeError)?;
     let name_text = symbol_name_string(scope.context(), scope.get(name).as_word())?;
     let definition_package = {
         let package = ncl_object::symbol_package(scope.context(), scope.get(name).as_word())?;
@@ -115,6 +28,25 @@ fn defstruct_macro_builtin(
             .map(|index| ncl_object::string_ref(scope.context(), package_name, index))
             .collect::<Result<String, _>>()?
     };
+    let mut options = DefstructOptions::new();
+    for option in header.as_slice().iter().copied().skip(1) {
+        let fields = if scope.get(option).as_word().is_cons() {
+            macro_list_to_handles(&mut scope, option)?
+        } else {
+            let option_word = scope.get(option).as_word();
+            scope.root_many(&[ncl_object::Local::from_word(option_word)])
+        };
+        options.apply(&mut scope, &name_text, &fields)?;
+    }
+    let mut option_index = 2;
+    if let Some(first) = parts.as_slice().get(option_index).copied()
+        && matches!(
+            classify_object(scope.context(), scope.get(first).as_word()),
+            ObjectRef::String(_)
+        )
+    {
+        option_index += 1;
+    }
     let mut slot_specs = Vec::new();
     while let Some(slot) = parts.as_slice().get(option_index).copied() {
         let slot_word = scope.get(slot).as_word();
@@ -137,94 +69,42 @@ fn defstruct_macro_builtin(
         }
         option_index += 1;
     }
-    if !conc_name_specified {
-        conc_name = Some(format!("{name_text}-"));
-    }
-    if predicate_name.is_none() {
-        predicate_name = Some(format!("{name_text}-P"));
-    }
-    if copier_name.is_none() {
-        copier_name = Some(format!("COPY-{name_text}"));
-    }
-    let mut predicate_name = predicate_name.ok_or(ObjectError::Layout)?;
-    let mut copier_name = copier_name.ok_or(ObjectError::Layout)?;
     let mut index = option_index;
     while let Some(option) = parts.as_slice().get(index).copied() {
-        let option_name = symbol_name_string(scope.context(), scope.get(option).as_word())?;
         let value = parts
             .as_slice()
             .get(index + 1)
             .copied()
             .ok_or(ObjectError::TypeError)?;
-        match option_name.as_str() {
-            ":CONC-NAME" | "CONC-NAME" => {
-                let value_word = scope.get(value).as_word();
-                conc_name = defstruct_conc_name(&scope, value_word)?;
-            }
-            ":CONSTRUCTOR" | "CONSTRUCTOR" => {
-                let value_word = scope.get(value).as_word();
-                let constructor_name = defstruct_name_or_nil(&scope, value_word)?;
-                let lambda = parts.as_slice().get(index + 2).copied().map(|value| {
-                    scope.root(ncl_object::Local::from_word(scope.get(value).as_word()))
-                });
-                constructors.push((constructor_name, lambda));
-                constructor_specified = true;
-                if lambda.is_some() {
-                    index += 1;
-                }
-            }
-            ":PRINT-FUNCTION" | "PRINT-FUNCTION" => {
-                print_function =
-                    Some(scope.root(ncl_object::Local::from_word(scope.get(value).as_word())));
-            }
-            ":PREDICATE" | "PREDICATE" => {
-                if defstruct_is_nil(scope.context(), scope.get(value).as_word())? {
-                    predicate_disabled = true;
-                } else {
-                    predicate_name =
-                        symbol_name_string(scope.context(), scope.get(value).as_word())?;
-                }
-            }
-            ":COPIER" | "COPIER" => {
-                if defstruct_is_nil(scope.context(), scope.get(value).as_word())? {
-                    copier_disabled = true;
-                } else {
-                    copier_name = symbol_name_string(scope.context(), scope.get(value).as_word())?;
-                }
-            }
-            ":INCLUDE" | "INCLUDE" => {
-                include = scope.root(ncl_object::Local::from_word(scope.get(value).as_word()));
-                let include_word = scope.get(include).as_word();
-                if include_word != Word::NIL && include_word.is_cons() {
-                    let include_fields = macro_list_to_handles(&mut scope, value)?;
-                    include = scope.root(ncl_object::Local::from_word(
-                        scope
-                            .get(
-                                *include_fields
-                                    .as_slice()
-                                    .first()
-                                    .ok_or(ObjectError::TypeError)?,
-                            )
-                            .as_word(),
-                    ));
-                    for override_form in include_fields.as_slice().iter().skip(1).copied() {
-                        let fields = macro_list_to_handles(&mut scope, override_form)?;
-                        include_overrides.push(defstruct_slot_spec(&mut scope, &fields)?);
-                    }
-                }
-            }
-            ":TYPE" | "TYPE" => {
-                let type_name = symbol_name_string(scope.context(), scope.get(value).as_word())?;
-                if type_name != "STRUCTURE" {
-                    return Err(ObjectError::TypeError);
-                }
-            }
-            _ => return Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown options
+        let mut words = vec![
+            ncl_object::Local::from_word(scope.get(option).as_word()),
+            ncl_object::Local::from_word(scope.get(value).as_word()),
+        ];
+        let option_name = symbol_name_string(scope.context(), scope.get(option).as_word())?;
+        if matches!(option_name.as_str(), ":CONSTRUCTOR" | "CONSTRUCTOR")
+            && let Some(lambda) = parts.as_slice().get(index + 2).copied()
+        {
+            words.push(ncl_object::Local::from_word(scope.get(lambda).as_word()));
+            index += 1;
         }
+        let fields = scope.root_many(&words);
+        options.apply(&mut scope, &name_text, &fields)?;
         index += 2;
     }
-    let conc_name = conc_name.unwrap_or_default();
-    let include_word = scope.get(include).as_word();
+    let DefstructOptions {
+        include,
+        include_overrides,
+        conc_name,
+        mut constructors,
+        constructor_specified,
+        predicate,
+        copier,
+        print_function,
+    } = options;
+    let conc_name = conc_name.unwrap_or_else(|| format!("{name_text}-"));
+    let predicate_name = predicate.resolve(|| format!("{name_text}-P"));
+    let copier_name = copier.resolve(|| format!("COPY-{name_text}"));
+    let include_word = include.map_or(Word::NIL, |handle| scope.get(handle).as_word());
     let include_name = if include_word == Word::NIL {
         None
     } else {
@@ -311,11 +191,11 @@ fn defstruct_macro_builtin(
     let defsetf = scope.intern(runtime, COMMON_LISP, "DEFSETF")?;
     let key_marker = scope.intern(runtime, COMMON_LISP, "&KEY")?;
     let make = scope.intern(runtime, COMMON_LISP, "%STRUCTURE-MAKE")?;
-    let predicate = (!predicate_disabled)
-        .then(|| scope.intern(runtime, &definition_package, &predicate_name))
+    let predicate = predicate_name
+        .map(|name| scope.intern(runtime, &definition_package, &name))
         .transpose()?;
-    let copier = (!copier_disabled)
-        .then(|| scope.intern(runtime, &definition_package, &copier_name))
+    let copier = copier_name
+        .map(|name| scope.intern(runtime, &definition_package, &name))
         .transpose()?;
     let mut effective_names: ncl_object::HandleVec<'_, Word> = scope.root_many(&[]);
     for slot in 0..effective_count {

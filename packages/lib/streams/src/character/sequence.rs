@@ -92,11 +92,13 @@ pub fn write_sequence_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    let mut stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?.into();
+    let (start, end) = with_root(ctx, &mut stream, |ctx, _| {
+        let length = sequence_length(ctx, args.required(0)?)?;
+        bounds(ctx, runtime, args, 2, length)
+    })?;
     let sequence = args.required(0)?;
-    let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?;
-    let length = sequence_length(ctx, sequence)?;
-    let (start, end) = bounds(ctx, runtime, args, 2, length)?;
-    with_roots(ctx, &[sequence, stream.into()], |ctx, roots| {
+    with_roots(ctx, &[sequence, stream], |ctx, roots| {
         let sequence = roots.first().ok_or(ObjectError::Layout)?;
         let stream = roots.get(1).ok_or(ObjectError::Layout)?;
         for index in start..end {
@@ -123,11 +125,10 @@ pub fn read_sequence_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let sequence = args.required(0)?;
-    let stream = Stream::from_word(args.required(1)?);
-    let length = sequence_length(ctx, sequence)?;
+    let length = sequence_length(ctx, args.required(0)?)?;
     let (start, end) = bounds(ctx, runtime, args, 2, length)?;
-    let mut sequence = sequence;
+    let mut sequence = args.required(0)?;
+    let stream = Stream::from_word(args.required(1)?);
     with_root(ctx, &mut sequence, |ctx, sequence| {
         let mut stream = stream.into();
         with_root(ctx, &mut stream, |ctx, stream| {

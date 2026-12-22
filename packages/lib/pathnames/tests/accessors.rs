@@ -1,0 +1,149 @@
+//! Component accessors and component namestrings.
+use ncl_object::{
+    FunctionObject, Local, MultipleValues, ObjectError, Runtime, Scope, ThreadContext, Word, car,
+    cdr, string_length, string_ref, symbol_name,
+};
+
+fn checked<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
+    result.unwrap_or_else(|error| panic!("unexpected error: {error:?}"))
+}
+
+fn runtime_and_context() -> (Runtime, ThreadContext) {
+    let runtime = checked(Runtime::new());
+    let mut ctx = ThreadContext::new();
+    checked(ctx.register(&runtime));
+    checked(ncl_clos::register(&runtime));
+    checked(ncl_conditions::register(&runtime));
+    checked(ncl_lib_pathnames::register(&mut ctx, &runtime));
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    (runtime, ctx)
+}
+
+fn text(ctx: &ThreadContext, word: Word) -> String {
+    (0..checked(string_length(ctx, word)))
+        .map(|i| checked(string_ref(ctx, word, i)))
+        .collect()
+}
+
+/// Call `name` on a string designator plus keyword/value pairs and print the result.
+fn call(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    name: &str,
+    path: &str,
+    options: &[(&str, &str)],
+) -> Result<String, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let path = checked(scope.make_string(runtime, &path.chars().collect::<Vec<_>>()));
+    let mut handles = vec![path];
+    for (key, value) in options {
+        handles.push(checked(scope.intern(runtime, "KEYWORD", key)));
+        handles.push(checked(scope.intern(runtime, "KEYWORD", value)));
+    }
+    let args = handles
+        .iter()
+        .map(|handle| scope.get(*handle).as_word())
+        .collect::<Vec<_>>();
+    let function = runtime
+        .function(scope.context_mut(), "COMMON-LISP", name)
+        .unwrap_or_else(|| panic!("missing function: {name}"));
+    let function = checked(FunctionObject::try_from(function));
+    let mut values = MultipleValues::new();
+    let result = runtime
+        .call_builtin_if_registered(scope.context_mut(), function, &args, &mut values)
+        .unwrap_or_else(|| panic!("not a builtin: {name}"))?;
+    let result = scope.root::<Word>(Local::from_word(result));
+    let result = scope.get(result).as_word();
+    Ok(show(scope.context_mut(), result))
+}
+
+fn show(ctx: &mut ThreadContext, word: Word) -> String {
+    if word == Word::NIL {
+        return "NIL".to_owned();
+    }
+    if word.is_cons() {
+        let mut items = Vec::new();
+        let mut cursor = word;
+        while cursor != Word::NIL {
+            let item = checked(car(ctx, cursor));
+            items.push(show(ctx, item));
+            cursor = checked(cdr(ctx, cursor));
+        }
+        return format!("({})", items.join(" "));
+    }
+    if string_length(ctx, word).is_ok() {
+        return format!("\"{}\"", text(ctx, word));
+    }
+    let name = checked(symbol_name(ctx, word));
+    format!(":{}", text(ctx, name))
+}
+
+#[test]
+fn physical_namestring_components() {
+    let (runtime, mut ctx) = runtime_and_context();
+    for (name, path, expected) in [
+        ("PATHNAME-HOST", "/a/b.c", "NIL"),
+        ("PATHNAME-DEVICE", "/a/b.c", "NIL"),
+        ("PATHNAME-NAME", "/a/b.c", "\"b\""),
+        ("PATHNAME-TYPE", "/a/b.c", "\"c\""),
+        ("PATHNAME-NAME", "/a/", "NIL"),
+        ("PATHNAME-TYPE", "/a/b", "NIL"),
+        ("PATHNAME-NAME", "/a/*.c", ":WILD"),
+        ("PATHNAME-DIRECTORY", "/a/b.c", "(:ABSOLUTE \"a\")"),
+        ("PATHNAME-DIRECTORY", "a/b.c", "(:RELATIVE \"a\")"),
+        ("PATHNAME-DIRECTORY", "b.c", "NIL"),
+        ("HOST-NAMESTRING", "/a/b.c", "NIL"),
+        ("DIRECTORY-NAMESTRING", "/a/b.c", "\"/a/\""),
+        ("DIRECTORY-NAMESTRING", "b.c", "\"\""),
+        ("FILE-NAMESTRING", "/a/b.c", "\"b.c\""),
+        ("FILE-NAMESTRING", "/a/", "\"\""),
+    ] {
+        let actual = checked(call(&runtime, &mut ctx, name, path, &[]));
+        assert_eq!(actual, expected, "{name} {path}");
+    }
+}
+
+#[test]
+fn common_case_inverts_single_case_components() {
+    let (runtime, mut ctx) = runtime_and_context();
+    for (name, expected) in [
+        ("PATHNAME-NAME", "\"B\""),
+        ("PATHNAME-TYPE", "\"c\""),
+        ("PATHNAME-DIRECTORY", "(:ABSOLUTE \"Mixed\")"),
+    ] {
+        let actual = checked(call(
+            &runtime,
+            &mut ctx,
+            name,
+            "/Mixed/b.C",
+            &[("CASE", "COMMON")],
+        ));
+        assert_eq!(actual, expected, "{name}");
+    }
+    let local = checked(call(
+        &runtime,
+        &mut ctx,
+        "PATHNAME-NAME",
+        "b",
+        &[("CASE", "LOCAL")],
+    ));
+    assert_eq!(local, "\"b\"");
+}
+
+#[test]
+fn keyword_arguments_are_checked() {
+    let (runtime, mut ctx) = runtime_and_context();
+    for options in [&[("FOO", "LOCAL")][..], &[("CASE", "OTHER")]] {
+        let result = call(&runtime, &mut ctx, "PATHNAME-NAME", "b", options);
+        assert_eq!(result, Err(ObjectError::TypeError), "{options:?}");
+    }
+    let allowed = checked(call(
+        &runtime,
+        &mut ctx,
+        "PATHNAME-NAME",
+        "b",
+        &[("ALLOW-OTHER-KEYS", "T"), ("FOO", "LOCAL")],
+    ));
+    assert_eq!(allowed, "\"b\"");
+}

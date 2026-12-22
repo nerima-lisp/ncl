@@ -6,22 +6,28 @@ use ncl_object::{
     ThreadContext, Word, make_string, set_symbol_special, set_symbol_value, with_root,
 };
 
+mod accessors;
 /// Typed failures from pathname and file operations.
 pub mod error;
 mod filesystem;
+mod keywords;
 mod logical;
 mod parse_namestring;
 mod pathname;
 
+use accessors::{
+    directory_namestring_builtin, file_namestring_builtin, host_namestring_builtin,
+    pathname_device_builtin, pathname_directory_builtin, pathname_host_builtin,
+    pathname_name_builtin, pathname_type_builtin,
+};
 pub use error::PathnameError;
 use filesystem::{
-    delete_file_builtin, directory_builtin, file_write_date_builtin, pathname_directory_builtin,
-    probe_file_builtin, truename_builtin,
+    delete_file_builtin, directory_builtin, file_write_date_builtin, probe_file_builtin,
+    truename_builtin,
 };
 use pathname::{
     compile_file_pathname_builtin, make_pathname_builtin, merge_pathnames_builtin,
-    pathname_builtin, pathname_name_builtin, pathname_type_builtin, pathname_version_builtin,
-    pathnamep_builtin, with_trailing_separator,
+    pathname_builtin, pathname_version_builtin, pathnamep_builtin, with_trailing_separator,
 };
 pub use pathname::{from_host_path, namestring_builtin, path_from_word, resolve_pathname};
 
@@ -78,11 +84,11 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     for (name, arity, callback) in [
         ("PATHNAME", 1, pathname_builtin as ncl_object::RustBuiltin),
         ("PATHNAMEP", 1, pathnamep_builtin),
-        ("PATHNAME-DIRECTORY", 1, pathname_directory_builtin),
-        ("PATHNAME-NAME", 1, pathname_name_builtin),
-        ("PATHNAME-TYPE", 1, pathname_type_builtin),
         ("PATHNAME-VERSION", 1, pathname_version_builtin),
         ("NAMESTRING", 1, namestring_builtin),
+        ("HOST-NAMESTRING", 1, host_namestring_builtin),
+        ("DIRECTORY-NAMESTRING", 1, directory_namestring_builtin),
+        ("FILE-NAMESTRING", 1, file_namestring_builtin),
         ("COMPILE-FILE-PATHNAME", 1, compile_file_pathname_builtin),
         ("PROBE-FILE", 1, probe_file_builtin),
         ("TRUENAME", 1, truename_builtin),
@@ -106,6 +112,18 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
         ),
     ] {
         register_rest(ctx, runtime, name, required, callback)?;
+    }
+    for (name, callback) in [
+        (
+            "PATHNAME-HOST",
+            pathname_host_builtin as ncl_object::RustBuiltin,
+        ),
+        ("PATHNAME-DEVICE", pathname_device_builtin),
+        ("PATHNAME-DIRECTORY", pathname_directory_builtin),
+        ("PATHNAME-NAME", pathname_name_builtin),
+        ("PATHNAME-TYPE", pathname_type_builtin),
+    ] {
+        register_rest(ctx, runtime, name, ONE_PATH, callback)?;
     }
     logical::register(ctx, runtime)?;
     Ok(())

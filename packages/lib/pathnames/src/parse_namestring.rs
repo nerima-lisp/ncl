@@ -1,17 +1,17 @@
 use std::path::Path;
 
 use ncl_object::{
-    BuiltinArgs, LispError, Local, MultipleValues, ObjectError, ObjectRef, ObjectType,
-    ProgramError, Runtime, Scope, ThreadContext, Word, classify_object, slot_ref,
+    BuiltinArgs, LispError, Local, MultipleValues, ObjectError, ObjectRef, ObjectType, Runtime,
+    Scope, ThreadContext, Word, classify_object, slot_ref,
 };
 
+use crate::keywords::keyword_arguments;
 use crate::logical::{
     is_logical_pathname, logical_host_registered, logical_pathname_from_namestring,
     valid_logical_namestring,
 };
 use crate::pathname::{
-    current_default_word, keyword_name, path_from_word, pathname_from_path, pathnamep_builtin,
-    string_to_rust,
+    current_default_word, path_from_word, pathname_from_path, pathnamep_builtin, string_to_rust,
 };
 
 fn index(word: Word) -> Result<usize, ObjectError> {
@@ -54,56 +54,11 @@ fn parse_options(
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
 ) -> Result<(usize, Option<usize>, bool), ObjectError> {
-    let mut start = 0;
-    let mut end = None;
-    let mut junk = false;
-    let mut seen_start = false;
-    let mut seen_end = false;
-    let mut seen_junk = false;
-    if args.len() > 3 && !(args.len() - 3).is_multiple_of(2) {
-        ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::OddKeywordArguments));
-        return Err(ObjectError::TypeError);
-    }
-    let mut allow_other_keys = false;
-    let mut seen_allow = false;
-    for offset in (3..args.len()).step_by(2) {
-        if keyword_name(ctx, runtime, args.required(offset)?)?.as_deref()
-            == Some("ALLOW-OTHER-KEYS")
-            && !seen_allow
-        {
-            allow_other_keys = args.required(offset + 1)? != Word::NIL;
-            seen_allow = true;
-        }
-    }
-    for offset in (3..args.len()).step_by(2) {
-        let key =
-            keyword_name(ctx, runtime, args.required(offset)?)?.ok_or(ObjectError::TypeError)?;
-        let value = args.required(offset + 1)?;
-        if key == "START" {
-            if !seen_start {
-                start = index(value)?;
-                seen_start = true;
-            }
-        } else if key == "END" {
-            if !seen_end {
-                end = if value == Word::NIL {
-                    None
-                } else {
-                    Some(index(value)?)
-                };
-                seen_end = true;
-            }
-        } else if key == "JUNK-ALLOWED" {
-            if !seen_junk {
-                junk = value != Word::NIL;
-                seen_junk = true;
-            }
-        } else if key != "ALLOW-OTHER-KEYS" && !allow_other_keys {
-            ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
-            return Err(ObjectError::TypeError);
-        }
-    }
-    Ok((start, end, junk))
+    let [start, end, junk] =
+        keyword_arguments(ctx, runtime, args, 3, ["START", "END", "JUNK-ALLOWED"])?;
+    let start = start.map_or(Ok(0), index)?;
+    let end = end.filter(|end| *end != Word::NIL).map(index).transpose()?;
+    Ok((start, end, junk.is_some_and(|junk| junk != Word::NIL)))
 }
 
 pub fn parse_namestring_builtin(

@@ -9,7 +9,7 @@ use ncl_object::{
 #[path = "pathname/construct.rs"]
 mod construct;
 
-pub use construct::make_pathname_builtin;
+pub use construct::{common_case_to_local, make_pathname_builtin};
 
 /// Convert a host path to a Lisp `PATHNAME` instance.
 ///
@@ -200,7 +200,7 @@ pub fn current_default_word(
     })
 }
 
-fn keyword_word(
+pub fn keyword_word(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     name: &str,
@@ -371,26 +371,6 @@ pub fn merge_pathnames_builtin(
     };
     let merged = merge_paths(path, &defaults);
     pathname_from_path_with_version(scope.context_mut(), runtime, &merged, version)
-}
-
-pub fn pathname_name_builtin(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let path = path_from_word(ctx, runtime, args.required(0)?)?;
-    path_name(&path).map_or(Ok(Word::NIL), |name| string_word(ctx, runtime, &name))
-}
-
-pub fn pathname_type_builtin(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let path = path_from_word(ctx, runtime, args.required(0)?)?;
-    path_type(&path).map_or(Ok(Word::NIL), |kind| string_word(ctx, runtime, &kind))
 }
 
 pub fn pathname_version_builtin(

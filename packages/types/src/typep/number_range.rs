@@ -41,12 +41,14 @@ pub(super) fn typep_number_range(
             let ratio = Ratio::from_word(object);
             let numerator = ratio_numerator(ctx, ratio)?;
             let denominator = ratio_denominator(ctx, ratio)?;
-            let compare = |end: Num| match (end, numerator.as_fixnum(), denominator.as_fixnum()) {
+            let compare = |end: Num| {
+                match (end, numerator.as_fixnum(), denominator.as_fixnum()) {
                 (Num::Int(end), Some(numerator), Some(denominator)) => {
                     i128::from(numerator).cmp(&end.saturating_mul(i128::from(denominator)))
                 }
-                _ => to_f64(ctx, object)
+                _ => to_f64(ctx, object) // check-added-lines: allow(wildcard) every other pairing compares as doubles
                     .map_or(Ordering::Equal, |value| Num::Float(value).compare(end)),
+            }
             };
             satisfies(low, compare, Ordering::Greater) && satisfies(high, compare, Ordering::Less)
         }
@@ -55,7 +57,7 @@ pub(super) fn typep_number_range(
             satisfies(low, |end| value.compare(end), Ordering::Greater)
                 && satisfies(high, |end| value.compare(end), Ordering::Less)
         }
-        _ => false,
+        _ => false, // check-added-lines: allow(wildcard) other kinds are outside the range
     };
     Ok(within)
 }

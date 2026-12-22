@@ -206,7 +206,7 @@ fn array_in(ctx: &ThreadContext, object: Word, set: &TypeSet) -> Result<bool, Ty
             )?;
             (element_of(ArrayElementType::from_word(tag)?), false)
         }
-        _ => return Ok(false),
+        _ => return Ok(false), // check-added-lines: allow(wildcard) other kinds are no array
     };
     Ok(set
         .array_shapes(element, simple)

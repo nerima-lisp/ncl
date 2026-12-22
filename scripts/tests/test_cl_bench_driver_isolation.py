@@ -134,6 +134,131 @@ class DriverCommandTests(unittest.TestCase):
         run_child.assert_called_once_with(["runner"], Path("."), timeout=45.0)
 
 
+class CompletionTimeoutTests(unittest.TestCase):
+    def test_timeout_is_the_larger_of_the_floor_and_fifty_sbcl_medians(self) -> None:
+        for median, expected in ((None, 20.0), (0.1, 20.0), (0.4, 20.0), (3.0, 150.0)):
+            with self.subTest(median=median):
+                self.assertEqual(driver_supervisor._benchmark_timeout(20.0, median), expected)
+
+    def test_sbcl_medians_cover_a_full_pass_of_passed_rows_only(self) -> None:
+        passed = {"status": "passed", "stage": "finish", "condition": None}
+        report = {
+            "status": "failed",
+            "times": [],
+            "benchmarks": {
+                "Fib": {**passed, "times": [1.0, 2.0, 9.0]},
+                "WALK-LIST/MESS": {**passed, "status": "disabled", "times": []},
+            },
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "sbcl.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            self.assertEqual(driver_supervisor._load_sbcl_medians(path), {"fib": 6.0})
+
+    def test_unusable_sbcl_report_is_an_error_instead_of_the_floor(self) -> None:
+        huge = {"status": "passed", "stage": "finish", "condition": None, "times": [1e308, 1e308]}
+        cases = (
+            None,
+            "not json",
+            json.dumps({"status": "failed", "times": [], "benchmarks": []}),
+            json.dumps({"status": "failed", "times": [], "benchmarks": {"FIB": 1}}),
+            json.dumps({"status": "failed", "times": [], "benchmarks": {}}),
+            json.dumps({"status": "passed", "times": [], "benchmarks": {"FIB": huge}}),
+        )
+        for text in cases:
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as temporary:
+                path = Path(temporary) / "sbcl.json"
+                if text is not None:
+                    path.write_text(text, encoding="utf-8")
+                with (
+                    patch.dict(os.environ, {driver_supervisor.SBCL_RESULTS_ENV: str(path)}),
+                    patch.object(driver_supervisor, "run_supervisor") as run,
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit) as raised,
+                ):
+                    driver_supervisor.main(
+                        ["--engine", "ncl", "--runner", "ncl", "--driver", "driver.lisp"]
+                    )
+                self.assertEqual(raised.exception.code, 2)
+                run.assert_not_called()
+
+    def _run(self, medians):
+        """Run the supervisor over fake children, one row per outcome."""
+        timeouts = {}
+
+        def child(command, cwd, timeout_seconds):
+            name = command[-1]
+            timeouts[name] = timeout_seconds
+            if name == "preflight":
+                return subprocess.CompletedProcess(command, 0, "", "")
+            if name == "slow":
+                return subprocess.CompletedProcess(command, None, "", "")
+            if name == "crash":
+                raise RuntimeError("synthetic")
+            row = {"status": "passed", "stage": "finish", "times": [0.5], "condition": None}
+            report = {"status": "passed", "times": [0.5], "benchmarks": {name: row}}
+            return subprocess.CompletedProcess(command, 0, json.dumps(report), "")
+
+        def command(**kwargs):
+            return ["preflight"] if kwargs.get("preflight_file") else [kwargs["selection"][0]]
+
+        names = ("fast", "slow", "crash")
+        stdout = io.StringIO()
+        with tempfile.TemporaryDirectory() as temporary:
+            checkpoint = Path(temporary) / "checkpoint.jsonl"
+            with (
+                patch.object(driver_supervisor, "SOURCE_FILES", ("fixture.lisp",)),
+                patch.object(driver_supervisor, "_registered_functions", return_value={}),
+                patch.object(driver_supervisor, "_command", side_effect=command),
+                patch.object(driver_supervisor, "_run_child_with_timeout", side_effect=child),
+                patch.dict(os.environ, {driver_supervisor.CHECKPOINT_ENV: str(checkpoint)}),
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                driver_supervisor.run_supervisor(
+                    engine="ncl", runner="ncl", mode="default", driver=Path("driver.lisp"),
+                    selection=names, cwd=Path(temporary), sbcl_medians=medians,
+                )
+            records = [json.loads(line) for line in checkpoint.read_text().splitlines()]
+        saved = {record["name"]: record["benchmark"] for record in records[1:]}
+        return json.loads(stdout.getvalue())["benchmarks"], saved, timeouts
+
+    def test_each_row_reports_the_timeout_applied_to_it(self) -> None:
+        rows, saved, timeouts = self._run({"slow": 2.0})
+
+        self.assertEqual(timeouts, {"preflight": 20.0, "fast": 20.0, "slow": 100.0, "crash": 20.0})
+        expected = {"fast": (20.0, None), "slow": (100.0, 2.0), "crash": (20.0, None)}
+        for name, values in expected.items():
+            for row in (rows[name], saved[name]):
+                self.assertEqual(
+                    (row["applied_timeout_seconds"], row["sbcl_median_seconds"]), values
+                )
+        self.assertIn("100 second timeout", rows["slow"]["condition"])
+
+    def test_rows_keep_the_scoreboard_shape_without_sbcl_results(self) -> None:
+        rows, saved, timeouts = self._run(None)
+
+        self.assertEqual(set(timeouts.values()), {20.0})
+        for row in [*rows.values(), *saved.values()]:
+            self.assertEqual(
+                set(row), {"status", "stage", "times", "condition", "wall_time_seconds"}
+            )
+
+    def test_ncl_driver_runs_each_registered_run_once(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            stub = Path(temporary) / "python3"
+            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n', encoding="utf-8")
+            stub.chmod(0o755)
+            environment = {**os.environ, "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}"}
+            arguments = subprocess.run(
+                [str(DRIVER_DIR / "ncl-driver.sh"), "ncl", "default"],
+                env=environment, capture_output=True, text=True, check=True,
+            ).stdout.splitlines()
+
+        index = arguments.index("--minimum-sample-seconds")
+        self.assertEqual(float(arguments[index + 1]), 0.000001)
+
+
 @unittest.skipUnless(shutil.which("sbcl"), "SBCL is required for the driver fixture")
 class DriverIsolationTests(unittest.TestCase):
     def test_signal_termination_is_reported_as_a_failed_stage_condition(self) -> None:
@@ -145,7 +270,10 @@ class DriverIsolationTests(unittest.TestCase):
                 stdout="",
                 stderr="CL-BENCH-STAGE execute fixture/sigsegv\n",
             ),
+            1.5,
         )
+
+        self.assertEqual(row["wall_time_seconds"], 1.5)
 
         self.assertEqual(row["status"], "failed")
         self.assertEqual(row["stage"], "execute")
@@ -408,7 +536,9 @@ class DriverIsolationTests(unittest.TestCase):
         self.assertEqual(set(report["benchmarks"]), set(selection))
         self.assertEqual(report["times"], [])
         for row in report["benchmarks"].values():
-            self.assertEqual(set(row), {"status", "stage", "times", "condition"})
+            self.assertEqual(
+                set(row), {"status", "stage", "times", "condition", "wall_time_seconds"}
+            )
             self.assertEqual((row["status"], row["stage"]), ("failed", "register"))
             self.assertEqual(row["times"], [])
             self.assertIn("synthetic global registration failure", row["condition"])

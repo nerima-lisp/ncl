@@ -11,6 +11,7 @@ import math
 import os
 import re
 import signal
+import statistics
 import subprocess
 import sys
 import threading
@@ -46,9 +47,9 @@ CLOS_JANDERSON_FUNCTIONS = {
     "methodcalls/complex",
 }
 CHECKPOINT_ENV = "NCL_CL_BENCH_CHECKPOINT"
-# 13 source preflights and 65 benchmark workers fit within 78 * 20 = 1,560
-# seconds, leaving 240 seconds of the workflow's 1,800-second budget for setup.
 CHILD_TIMEOUT_SECONDS = 20.0
+SBCL_RESULTS_ENV = "NCL_CL_BENCH_SBCL_RESULTS"
+SBCL_TIMEOUT_FACTOR = 50
 MINIMUM_SAMPLE_SECONDS = 0.1
 MAX_BENCHMARK_WORKERS = 4
 # Each pair writes a shared file, but the pairs use different files and can run
@@ -87,6 +88,28 @@ def _positive_finite_float(value: str) -> float:
     if not math.isfinite(number) or number <= 0:
         raise argparse.ArgumentTypeError("must be a positive finite number")
     return number
+
+
+def _load_sbcl_medians(path: Path) -> dict[str, float]:
+    """Read a supervisor SBCL report into median full-pass seconds per benchmark."""
+    report = _json_result(path.read_text(encoding="utf-8"))
+    rows = report["benchmarks"] if report else None
+    if not isinstance(rows, dict) or not all(isinstance(row, dict) for row in rows.values()):
+        raise ValueError(f"not a cl-bench supervisor report: {path}")
+    medians = {
+        name.casefold(): float(statistics.median(row["times"])) * len(row["times"])
+        for name, row in rows.items()
+        if _valid_passed_row(row)
+    }
+    if not medians or not all(map(math.isfinite, medians.values())):
+        raise ValueError(f"cl-bench SBCL report has no usable timings: {path}")
+    return medians
+
+
+def _benchmark_timeout(floor_seconds: float, sbcl_median: float | None) -> float:
+    if sbcl_median is None:
+        return floor_seconds
+    return max(floor_seconds, sbcl_median * SBCL_TIMEOUT_FACTOR)
 
 
 def _extract_lisp_form(source: str, start: int) -> str:
@@ -442,6 +465,7 @@ def run_supervisor(
     minimum_sample_seconds: float = MINIMUM_SAMPLE_SECONDS,
     child_timeout_seconds: float = CHILD_TIMEOUT_SECONDS,
     include_sample_metadata: bool = False,
+    sbcl_medians: dict[str, float] | None = None,
 ) -> int:
     checkpoint_path = os.environ.get(CHECKPOINT_ENV)
     if checkpoint_path is None:
@@ -457,6 +481,7 @@ def run_supervisor(
             minimum_sample_seconds=minimum_sample_seconds,
             child_timeout_seconds=child_timeout_seconds,
             include_sample_metadata=include_sample_metadata,
+            sbcl_medians=sbcl_medians,
         )
     with Path(checkpoint_path).open("x", encoding="utf-8") as checkpoint:
         return _run_supervisor(
@@ -471,6 +496,7 @@ def run_supervisor(
             minimum_sample_seconds=minimum_sample_seconds,
             child_timeout_seconds=child_timeout_seconds,
             include_sample_metadata=include_sample_metadata,
+            sbcl_medians=sbcl_medians,
         )
 
 
@@ -487,6 +513,7 @@ def _run_supervisor(
     minimum_sample_seconds: float = MINIMUM_SAMPLE_SECONDS,
     child_timeout_seconds: float = CHILD_TIMEOUT_SECONDS,
     include_sample_metadata: bool = False,
+    sbcl_medians: dict[str, float] | None = None,
 ) -> int:
     failures: dict[str, str] = {}
     timed_out_sources: set[str] = set()
@@ -536,8 +563,11 @@ def _run_supervisor(
         minimum_sample_seconds=minimum_sample_seconds,
         child_timeout_seconds=child_timeout_seconds,
         include_sample_metadata=include_sample_metadata,
+        sbcl_medians=sbcl_medians,
     )
     row_fields = ["status", "stage", "times", "condition", "wall_time_seconds"]
+    if sbcl_medians is not None:
+        row_fields += ["applied_timeout_seconds", "sbcl_median_seconds"]
     if include_sample_metadata:
         row_fields.append("sample_metadata")
     result = {
@@ -563,9 +593,11 @@ def _write_checkpoint_record(checkpoint: Any, record: dict[str, Any]) -> None:
 def _write_checkpoint_row(
     checkpoint: Any, name: str, benchmark: dict[str, Any]
 ) -> None:
-    if set(benchmark) not in (
-        {"status", "stage", "times", "condition", "wall_time_seconds"},
-        {"status", "stage", "times", "condition", "wall_time_seconds", "sample_metadata"},
+    required = {"status", "stage", "times", "condition", "wall_time_seconds"}
+    optional = set(benchmark) - required - {"sample_metadata"}
+    if not required <= set(benchmark) or optional not in (
+        set(),
+        {"applied_timeout_seconds", "sbcl_median_seconds"},
     ):
         raise ValueError(f"invalid checkpoint row shape for {name}")
     status = benchmark["status"]
@@ -753,7 +785,22 @@ def _run_benchmark_workers(
     minimum_sample_seconds: float = MINIMUM_SAMPLE_SECONDS,
     child_timeout_seconds: float = CHILD_TIMEOUT_SECONDS,
     include_sample_metadata: bool = False,
+    sbcl_medians: dict[str, float] | None = None,
 ) -> dict[str, Any]:
+    def timeout_fields(name: str, applied: float) -> dict[str, float | None]:
+        if sbcl_medians is None:
+            return {}
+        return {
+            "applied_timeout_seconds": applied,
+            "sbcl_median_seconds": sbcl_medians.get(name.casefold()),
+        }
+
+    timeouts = {
+        name: _benchmark_timeout(
+            child_timeout_seconds, (sbcl_medians or {}).get(name.casefold())
+        )
+        for name in selected_rows
+    }
     benchmarks: dict[str, dict[str, Any]] = {}
     commands: dict[str, list[str]] = {}
     serialized_benchmark_locks = {
@@ -779,6 +826,7 @@ def _run_benchmark_workers(
                 "times": [],
                 "condition": failures[owner],
                 "wall_time_seconds": preflight_wall_times[owner],
+                **timeout_fields(name, child_timeout_seconds),
             }
             if include_sample_metadata:
                 benchmark["sample_metadata"] = []
@@ -814,13 +862,13 @@ def _run_benchmark_workers(
                     child_started = time.monotonic()
                     child_started_at[name] = child_started
                     process = _run_child_with_timeout(
-                        commands[name], cwd, child_timeout_seconds
+                        commands[name], cwd, timeouts[name]
                     )
             else:
                 child_started = time.monotonic()
                 child_started_at[name] = child_started
                 process = _run_child_with_timeout(
-                    commands[name], cwd, child_timeout_seconds
+                    commands[name], cwd, timeouts[name]
                 )
             wall_time_seconds = time.monotonic() - child_started
             child_wall_times[name] = wall_time_seconds
@@ -832,11 +880,11 @@ def _run_benchmark_workers(
             )
             if process.returncode is None:
                 row = _worker_failure_row(
-                    name, process, wall_time_seconds, child_timeout_seconds
+                    name, process, wall_time_seconds, timeouts[name]
                 )
             elif row is None:
                 row = _worker_failure_row(
-                    name, process, wall_time_seconds, child_timeout_seconds
+                    name, process, wall_time_seconds, timeouts[name]
                 )
                 if process.returncode == 0:
                     row["stage"] = "register"
@@ -850,12 +898,12 @@ def _run_benchmark_workers(
                     print(
                         f"cl-bench warning: {name} emitted a valid passing row "
                         f"but its driver exited {process.returncode}: "
-                        f"{_failure_detail(process, child_timeout_seconds)}",
+                        f"{_failure_detail(process, timeouts[name])}",
                         file=sys.stderr,
                     )
                 else:
                     row = _worker_failure_row(
-                        name, process, wall_time_seconds, child_timeout_seconds
+                        name, process, wall_time_seconds, timeouts[name]
                     )
             benchmark = {
                 "status": row.get("status", "failed"),
@@ -863,6 +911,7 @@ def _run_benchmark_workers(
                 "times": row.get("times", []),
                 "condition": row.get("condition"),
                 "wall_time_seconds": wall_time_seconds,
+                **timeout_fields(name, timeouts[name]),
             }
             if include_sample_metadata:
                 benchmark["sample_metadata"] = row.get("sample_metadata", [])
@@ -878,6 +927,7 @@ def _run_benchmark_workers(
             row = _worker_exception_row(error, wall_time_seconds)
             if not include_sample_metadata:
                 row.pop("sample_metadata", None)
+            row.update(timeout_fields(name, timeouts[name]))
             return name, row, None
 
     completed_rows: dict[str, dict[str, Any]] = {}
@@ -897,6 +947,7 @@ def _run_benchmark_workers(
                     started_at = child_started_at.get(name, submitted_at[name])
                     wall_time_seconds = time.monotonic() - started_at
                 row = _worker_exception_row(error, wall_time_seconds)
+                row.update(timeout_fields(name, timeouts[name]))
                 if not include_sample_metadata:
                     row.pop("sample_metadata", None)
                 completed_rows[name] = row
@@ -1014,6 +1065,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--include-sample-metadata", action="store_true")
     parser.add_argument("benchmarks", nargs="*")
     args = parser.parse_args(argv)
+    sbcl_results = os.environ.get(SBCL_RESULTS_ENV)
+    sbcl_medians = None
+    if sbcl_results is not None:
+        try:
+            sbcl_medians = _load_sbcl_medians(Path(sbcl_results))
+        except (OSError, ValueError) as error:
+            parser.error(f"{SBCL_RESULTS_ENV}: {error}")
     return run_supervisor(
         engine=args.engine,
         runner=args.runner,
@@ -1025,6 +1083,7 @@ def main(argv: list[str] | None = None) -> int:
         minimum_sample_seconds=args.minimum_sample_seconds,
         child_timeout_seconds=args.child_timeout_seconds,
         include_sample_metadata=args.include_sample_metadata,
+        sbcl_medians=sbcl_medians,
     )
 
 

@@ -62,6 +62,13 @@ pub enum Literal {
     Character(u32),
     /// A string, as Unicode scalar values.
     String(Vec<char>),
+    /// A string with its source identity, so every reference stays `eq`.
+    SharedString {
+        /// The source object's identity within this expansion.
+        identity: u32,
+        /// The string, as Unicode scalar values.
+        characters: Vec<char>,
+    },
     /// A pathname namestring.
     Pathname(Vec<char>),
     /// A pathname with its source identity for shared quoted objects.

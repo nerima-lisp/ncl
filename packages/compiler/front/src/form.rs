@@ -32,10 +32,12 @@ pub struct UninternedTable {
     arrays: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
     specialized_arrays: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
     pathnames: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
+    strings: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
     identity_roots: Vec<RootedIdentity>,
     array_roots: Vec<RootedIdentity>,
     specialized_array_roots: Vec<RootedIdentity>,
     pathname_roots: Vec<RootedIdentity>,
+    string_roots: Vec<RootedIdentity>,
     next: u32,
 }
 
@@ -112,6 +114,26 @@ impl UninternedTable {
         Ok(identity)
     }
 
+    /// Assign an expansion-local identity to a string.
+    ///
+    /// # Errors
+    /// Returns an object-layer error when the string cannot be rooted.
+    fn string_identity(
+        &mut self,
+        ctx: &mut ThreadContext,
+        string: Word,
+    ) -> Result<u32, ObjectError> {
+        self.refresh(ctx);
+        if let Some(identity) = self.strings.get(&string) {
+            return Ok(*identity);
+        }
+        let identity = Self::take_identity(&mut self.next);
+        let word = HeapRootedWord::new(ctx, string)?;
+        self.string_roots.push(RootedIdentity { identity, word });
+        self.strings.insert(string, identity);
+        Ok(identity)
+    }
+
     /// Rebuild the lookup maps from the rooted keys after a collection.
     fn refresh(&mut self, ctx: &mut ThreadContext) {
         let epoch = ctx.thread_access().heap_epoch();
@@ -123,6 +145,7 @@ impl UninternedTable {
         Self::rebuild(&mut self.arrays, &self.array_roots);
         Self::rebuild(&mut self.specialized_arrays, &self.specialized_array_roots);
         Self::rebuild(&mut self.pathnames, &self.pathname_roots);
+        Self::rebuild(&mut self.strings, &self.string_roots);
     }
 
     // check-added-lines: allow(word-table) The caller passes a map rebuilt from rooted keys.
@@ -244,7 +267,14 @@ pub fn literal(
                 }
             }),
         ObjectRef::Cons(_) => cons_literal(ctx, runtime, table, word),
-        ObjectRef::String(_) => word_characters(ctx, word).map(Literal::String),
+        ObjectRef::String(_) => {
+            let characters = word_characters(ctx, word)?;
+            let identity = table.string_identity(ctx, word)?;
+            Ok(Literal::SharedString {
+                identity,
+                characters,
+            })
+        }
         ObjectRef::SimpleVector(_) => vector_literal(ctx, runtime, table, word),
         ObjectRef::SpecializedArray(array) => specialized_array_literal(ctx, runtime, table, array),
         ObjectRef::Array(_) => array_literal(ctx, runtime, table, word),

@@ -7,11 +7,11 @@ pub(super) fn signal_lisp_error(
     converter: LispErrorConverter,
     error: LispError,
 ) -> Result<(), ObjectError> {
-    let converted = converter(ctx, runtime, error);
-    let converted_errors = ctx.take_pending_runtime_errors();
-    ctx.set_pending_condition(converted?);
-    if converted_errors.native.is_some() {
+    let condition = converter(ctx, runtime, error);
+    let converter_errors = ctx.take_pending_runtime_errors();
+    ctx.set_pending_condition(condition?);
+    if converter_errors.native.is_some() {
         return Err(ObjectError::Layout);
     }
-    converted_errors.object.map_or(Ok(()), Err)
+    converter_errors.object.map_or(Ok(()), Err)
 }

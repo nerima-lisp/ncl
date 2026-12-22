@@ -39,7 +39,7 @@ fn integer_bits(value: &crate::arithmetic::Integer) -> usize {
     })
 }
 
-fn ratio_to_f64(
+pub fn ratio_to_f64(
     numerator: &crate::arithmetic::Integer,
     denominator: &crate::arithmetic::Integer,
 ) -> Result<f64, ObjectError> {

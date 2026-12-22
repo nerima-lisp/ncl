@@ -45,8 +45,9 @@ pub fn div(ctx: &mut ThreadContext, runtime: &Runtime, args: &[Word]) -> Result<
 
 fn is_zero(value: &Number) -> bool {
     match value {
-        Number::Integer(value) | Number::Ratio(value, _) => *value == 0,
+        Number::Integer(value) => *value == 0,
         Number::BigInteger(value) => value.is_zero(),
+        Number::Ratio(numerator, _) => numerator.is_zero(),
         Number::Float(value) => *value == 0.0,
         Number::Complex(real, imag) => *real == 0.0 && *imag == 0.0,
     }
@@ -77,8 +78,8 @@ pub(super) fn abs_number(value: Number) -> Result<Number, ObjectError> {
         Number::Complex(r, i) => Ok(Number::Float(r.hypot(i))),
         Number::Integer(value) => Ok(Number::from_integer(Integer::from_i128(value).abs())),
         Number::BigInteger(value) => Ok(Number::from_integer(value.abs())),
-        Number::Ratio(n, d) => {
-            ratio(n.checked_abs().ok_or(ObjectError::TypeError)?, d).ok_or(ObjectError::TypeError)
+        Number::Ratio(numerator, denominator) => {
+            ratio(numerator.abs(), denominator).ok_or(ObjectError::TypeError)
         }
         Number::Float(value) => Ok(Number::Float(value.abs())),
     }
@@ -103,7 +104,7 @@ pub fn signum(
             }
             Number::Integer(v) => Number::Integer(v.signum()),
             Number::BigInteger(v) => Number::from_integer(v.signum()),
-            Number::Ratio(n, _) => Number::Integer(n.signum()),
+            Number::Ratio(numerator, _) => Number::from_integer(numerator.signum()),
             Number::Float(v) => Number::Float(v.signum()),
         },
     )

@@ -96,7 +96,7 @@ fn arithmetic_builtins_call_through_runtime() {
     assert_integer(&runtime, &mut ctx, "+", &[], 0);
     assert_integer(&runtime, &mut ctx, "*", &[], 1);
     for name in ["=", "/=", "<", ">", "<=", ">="] {
-        assert_boolean(&runtime, &mut ctx, name, &[], true);
+        assert!(call(&runtime, &mut ctx, name, &[]).is_err(), "{name}");
         assert_boolean(&runtime, &mut ctx, name, &[two], true);
     }
 

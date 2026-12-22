@@ -1,12 +1,15 @@
 //! Internal number representation and object conversion.
 
 use core::cell::Cell;
+use std::cmp::Ordering;
 
 use ncl_object::Word;
+use ncl_object::typed::{ConditionErrorData, LispError};
 use ncl_object::{
-    ObjectError, ObjectRef, Runtime, ThreadContext, bignum_limbs, bignum_sign, classify_object,
-    complex_imag, complex_real, double_value, make_bignum_from_i128, make_bignum_from_limbs,
-    make_complex, make_double, make_ratio, ratio_denominator, ratio_numerator,
+    ObjectError, ObjectRef, Package, Runtime, ThreadContext, bignum_limbs, bignum_sign,
+    classify_object, complex_imag, complex_real, double_value, make_bignum_from_i128,
+    make_bignum_from_limbs, make_complex, make_double, make_ratio, ratio_denominator,
+    ratio_numerator,
 };
 use ncl_sys::RootSlot;
 
@@ -16,7 +19,7 @@ use super::integer::Integer;
 pub(super) enum Number {
     Integer(i128),
     BigInteger(Integer),
-    Ratio(i128, i128),
+    Ratio(Integer, Integer),
     Float(f64),
     Complex(f64, f64),
 }
@@ -32,7 +35,7 @@ impl Number {
         match self {
             Self::Integer(value) => i128_to_f64(*value),
             Self::BigInteger(value) => Ok(value.to_f64()),
-            Self::Ratio(n, d) => Ok(i128_to_f64(*n)? / i128_to_f64(*d)?),
+            Self::Ratio(n, d) => crate::complex::ratio_to_f64(n, d),
             Self::Float(value) => Ok(*value),
             Self::Complex(real, _) => Ok(*real),
         }
@@ -41,32 +44,48 @@ impl Number {
     pub(super) const fn is_complex(&self) -> bool {
         matches!(self, Self::Complex(_, _))
     }
+
+    pub(super) fn is_zero(&self) -> bool {
+        match self {
+            Self::Integer(value) => *value == 0,
+            Self::BigInteger(value) => value.is_zero(),
+            Self::Ratio(numerator, _) => numerator.is_zero(),
+            Self::Float(value) => *value == 0.0,
+            Self::Complex(real, imag) => *real == 0.0 && *imag == 0.0,
+        }
+    }
 }
 
-pub(super) fn gcd_i128(a: i128, b: i128) -> i128 {
-    let mut ua = a.unsigned_abs();
-    let mut ub = b.unsigned_abs();
-    while ub != 0 {
-        (ua, ub) = (ub, ua % ub);
+fn gcd(mut a: Integer, mut b: Integer) -> Option<Integer> {
+    a = a.abs();
+    b = b.abs();
+    while !b.is_zero() {
+        let (_, remainder) = a.div_trunc_rem(&b)?;
+        a = b;
+        b = remainder;
     }
-    i128::try_from(ua).ok().map_or(0, i128::from)
+    Some(a)
 }
 
-pub(super) fn ratio(n: i128, d: i128) -> Option<Number> {
-    if d == 0 {
+pub(super) fn ratio(numerator: Integer, denominator: Integer) -> Option<Number> {
+    if denominator.is_zero() {
         return None;
     }
-    let sign = if d < 0 { -1 } else { 1 };
-    let g = gcd_i128(n, d);
-    if g == 0 {
-        return None;
+    if numerator.is_zero() {
+        return Some(Number::Integer(0));
     }
-    let n = n.checked_div(g)?.checked_mul(sign)?;
-    let d = d.checked_abs()?.checked_div(g)?;
-    if d == 1 {
-        Some(Number::Integer(n))
+    let (numerator, denominator) = if denominator.is_negative() {
+        (numerator.negate(), denominator.negate())
     } else {
-        Some(Number::Ratio(n, d))
+        (numerator, denominator)
+    };
+    let divisor = gcd(numerator.clone(), denominator.clone())?;
+    let (numerator, _) = numerator.div_trunc_rem(&divisor)?;
+    let (denominator, _) = denominator.div_trunc_rem(&divisor)?;
+    if denominator.cmp(&Integer::from_i128(1)) == Ordering::Equal {
+        Some(Number::from_integer(numerator))
+    } else {
+        Some(Number::Ratio(numerator, denominator))
     }
 }
 
@@ -116,8 +135,8 @@ pub(super) fn number(ctx: &ThreadContext, word: Word) -> Result<Number, ObjectEr
     if let ObjectRef::Ratio(value) = classification {
         let object = ncl_object::Ratio::from_word(value);
         return ratio(
-            integer(ctx, ratio_numerator(ctx, object)?)?,
-            integer(ctx, ratio_denominator(ctx, object)?)?,
+            integer_value(ctx, ratio_numerator(ctx, object)?)?,
+            integer_value(ctx, ratio_denominator(ctx, object)?)?,
         )
         .ok_or(ObjectError::TypeError);
     }
@@ -190,13 +209,13 @@ pub(super) fn word(
     match value {
         Number::Integer(value) => i128_word(ctx, runtime, value),
         Number::BigInteger(value) => integer_word(ctx, runtime, value),
-        Number::Ratio(n, d) => {
-            if d == 0 {
+        Number::Ratio(numerator, denominator) => {
+            if denominator.is_zero() {
                 return Err(ObjectError::TypeError);
             }
-            let mut n = word(ctx, runtime, Number::Integer(n))?;
+            let mut n = integer_word(ctx, runtime, numerator)?;
             with_root(ctx, &mut n, |ctx, n| {
-                let mut d = word(ctx, runtime, Number::Integer(d))?;
+                let mut d = integer_word(ctx, runtime, denominator)?;
                 with_root(ctx, &mut d, |ctx, d| {
                     make_ratio(ctx, runtime, *n, *d).map(Into::into)
                 })
@@ -221,4 +240,127 @@ pub(super) const fn bool_word(value: bool) -> Word {
 
 pub(super) fn args_numbers(ctx: &ThreadContext, args: &[Word]) -> Result<Vec<Number>, ObjectError> {
     args.iter().map(|arg| number(ctx, *arg)).collect()
+}
+
+pub(super) fn exact_parts(value: &Number) -> Option<(Integer, Integer)> {
+    match value {
+        Number::Integer(value) => Some((Integer::from_i128(*value), Integer::from_i128(1))),
+        Number::BigInteger(value) => Some((value.clone(), Integer::from_i128(1))),
+        Number::Ratio(numerator, denominator) => Some((numerator.clone(), denominator.clone())),
+        Number::Float(_) | Number::Complex(_, _) => None,
+    }
+}
+
+pub(super) fn from_parts(numerator: Integer, denominator: Integer) -> Result<Number, ObjectError> {
+    ratio(numerator, denominator).ok_or(ObjectError::TypeError)
+}
+
+pub fn type_error(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    datum: Word,
+    expected: &str,
+) -> ObjectError {
+    let package = runtime.ensure_package(ctx, "COMMON-LISP");
+    let expected_type = package.and_then(|package| {
+        Package::from_word(package)
+            .intern(ctx, runtime, expected)
+            .map(|(symbol, _)| symbol)
+    });
+    if let Ok(expected_type) = expected_type {
+        ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
+            datum,
+            expected_type,
+        }));
+    }
+    ObjectError::TypeError
+}
+
+fn float_to_exact(value: f64) -> Option<Number> {
+    let bits = value.to_bits();
+    let negative = bits >> 63 != 0;
+    let exponent_bits = i32::try_from((bits >> 52) & 0x7ff).ok()?;
+    let fraction = bits & ((1_u64 << 52) - 1);
+    let (mantissa, exponent) = if exponent_bits == 0 {
+        (fraction, -1074_i32)
+    } else {
+        (fraction | (1_u64 << 52), exponent_bits - 1075)
+    };
+    if mantissa == 0 {
+        return Some(Number::Integer(0));
+    }
+    let numerator = Integer::from_i128(i128::from(mantissa));
+    let numerator = if negative {
+        numerator.negate()
+    } else {
+        numerator
+    };
+    if exponent >= 0 {
+        numerator
+            .ash(i128::from(exponent))
+            .map(Number::from_integer)
+    } else {
+        let denominator = Integer::from_i128(1).ash(i128::from(-exponent))?;
+        ratio(numerator, denominator)
+    }
+}
+
+fn compare_exact(left: &Number, right: &Number) -> Option<Ordering> {
+    let (left_numerator, left_denominator) = exact_parts(left)?;
+    let (right_numerator, right_denominator) = exact_parts(right)?;
+    let left = left_numerator.mul(&right_denominator)?;
+    let right = right_numerator.mul(&left_denominator)?;
+    Some(left.cmp(&right))
+}
+
+pub(super) fn compare_real(left: &Number, right: &Number) -> Result<Option<Ordering>, ObjectError> {
+    match (left, right) {
+        (Number::Float(left), Number::Float(right)) => return Ok(left.partial_cmp(right)),
+        (Number::Float(left), _) => {
+            if left.is_nan() {
+                return Ok(None);
+            }
+            if *left == f64::INFINITY {
+                return Ok(Some(Ordering::Greater));
+            }
+            if *left == f64::NEG_INFINITY {
+                return Ok(Some(Ordering::Less));
+            }
+            let exact = float_to_exact(*left).ok_or(ObjectError::Layout)?;
+            return Ok(compare_exact(&exact, right));
+        }
+        (_, Number::Float(right)) => {
+            if right.is_nan() {
+                return Ok(None);
+            }
+            if *right == f64::INFINITY {
+                return Ok(Some(Ordering::Less));
+            }
+            if *right == f64::NEG_INFINITY {
+                return Ok(Some(Ordering::Greater));
+            }
+            let exact = float_to_exact(*right).ok_or(ObjectError::Layout)?;
+            return Ok(compare_exact(left, &exact));
+        }
+        _ => {} // check-added-lines: allow(wildcard) remaining pairs are exact reals compared below
+    }
+    Ok(compare_exact(left, right))
+}
+
+pub(super) fn numbers_equal(left: &Number, right: &Number) -> Result<bool, ObjectError> {
+    match (left, right) {
+        (Number::Complex(left_real, left_imag), Number::Complex(right_real, right_imag)) => Ok(
+            compare_real(&Number::Float(*left_real), &Number::Float(*right_real))?
+                .is_some_and(|ordering| ordering == Ordering::Equal)
+                && compare_real(&Number::Float(*left_imag), &Number::Float(*right_imag))?
+                    .is_some_and(|ordering| ordering == Ordering::Equal),
+        ),
+        (Number::Complex(real, imag), other) | (other, Number::Complex(real, imag)) => {
+            Ok(compare_real(&Number::Float(*real), other)?
+                .is_some_and(|ordering| ordering == Ordering::Equal)
+                && compare_real(&Number::Float(*imag), &Number::Integer(0))?
+                    .is_some_and(|ordering| ordering == Ordering::Equal))
+        }
+        _ => Ok(compare_real(left, right)?.is_some_and(|ordering| ordering == Ordering::Equal)), // check-added-lines: allow(wildcard) remaining pairs are real numbers compared exactly
+    }
 }

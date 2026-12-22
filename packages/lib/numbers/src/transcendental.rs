@@ -4,8 +4,8 @@ use core::cell::Cell;
 
 use ncl_object::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
-    bignum_limbs, bignum_sign, classify_object, complex_imag, complex_real, double_value,
-    make_complex, make_double, ratio_denominator, ratio_numerator,
+    classify_object, complex_imag, complex_real, double_value, make_complex, make_double,
+    ratio_denominator, ratio_numerator,
 };
 use ncl_sys::RootSlot;
 
@@ -24,13 +24,6 @@ fn with_root<T>(
     result
 }
 
-fn integer_to_f64(value: i128) -> Result<f64, ObjectError> {
-    value
-        .to_string()
-        .parse::<f64>()
-        .map_err(|_| ObjectError::Layout)
-}
-
 #[derive(Clone, Copy)]
 enum Number {
     Real(f64),
@@ -39,58 +32,21 @@ enum Number {
 
 const HALF: f64 = 0.5;
 
-fn integer(ctx: &ThreadContext, value: Word) -> Result<i128, ObjectError> {
-    if let Some(value) = value.as_fixnum() {
-        return Ok(i128::from(value));
-    }
-    let ObjectRef::Bignum(value) = classify_object(ctx, value) else {
-        return Err(ObjectError::TypeError);
-    };
-    let magnitude = bignum_limbs(ctx, ncl_object::Bignum::from_word(value))?
-        .into_iter()
-        .enumerate()
-        .try_fold(0_u128, |sum, (index, limb)| {
-            let shift = u32::try_from(index)
-                .ok()
-                .and_then(|index| index.checked_mul(32))
-                .ok_or(ObjectError::Layout)?;
-            sum.checked_add(
-                u128::from(limb)
-                    .checked_shl(shift)
-                    .ok_or(ObjectError::Layout)?,
-            )
-            .ok_or(ObjectError::Layout)
-        })?;
-    if bignum_sign(ctx, ncl_object::Bignum::from_word(value))? {
-        if magnitude == (1_u128 << 127) {
-            Ok(i128::MIN)
-        } else {
-            i128::try_from(magnitude)
-                .ok()
-                .and_then(i128::checked_neg)
-                .ok_or(ObjectError::Layout)
-        }
-    } else {
-        i128::try_from(magnitude).map_err(|_| ObjectError::Layout)
-    }
-}
-
-fn number(ctx: &ThreadContext, value: Word) -> Result<Number, ObjectError> {
+fn number(ctx: &mut ThreadContext, runtime: &Runtime, value: Word) -> Result<Number, ObjectError> {
     match classify_object(ctx, value) {
-        ObjectRef::Fixnum(value) => Ok(Number::Real(integer_to_f64(i128::from(value))?)),
-        ObjectRef::Bignum(value) => Ok(Number::Real(integer_to_f64(integer(ctx, value)?)?)),
+        ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => Ok(Number::Real(
+            crate::arithmetic::arbitrary_integer(ctx, value)?.to_f64(),
+        )),
         ObjectRef::Ratio(value) => {
-            let numerator = integer(
-                ctx,
-                ratio_numerator(ctx, ncl_object::Ratio::from_word(value))?,
-            )?;
-            let denominator = integer(
-                ctx,
-                ratio_denominator(ctx, ncl_object::Ratio::from_word(value))?,
-            )?;
-            Ok(Number::Real(
-                integer_to_f64(numerator)? / integer_to_f64(denominator)?,
-            ))
+            let object = ncl_object::Ratio::from_word(value);
+            let numerator =
+                crate::arithmetic::arbitrary_integer(ctx, ratio_numerator(ctx, object)?)?;
+            let denominator =
+                crate::arithmetic::arbitrary_integer(ctx, ratio_denominator(ctx, object)?)?;
+            Ok(Number::Real(crate::complex::ratio_to_f64(
+                &numerator,
+                &denominator,
+            )?))
         }
         ObjectRef::DoubleFloat(value) => Ok(Number::Real(double_value(
             ctx,
@@ -98,11 +54,11 @@ fn number(ctx: &ThreadContext, value: Word) -> Result<Number, ObjectError> {
         )?)),
         ObjectRef::Complex(value) => {
             let value = ncl_object::Complex::from_word(value);
-            let real = number(ctx, complex_real(ctx, value)?)?.real();
-            let imag = number(ctx, complex_imag(ctx, value)?)?.real();
+            let real = number(ctx, runtime, complex_real(ctx, value)?)?.real();
+            let imag = number(ctx, runtime, complex_imag(ctx, value)?)?.real();
             Ok(Number::Complex(real, imag))
         }
-        _ => Err(ObjectError::TypeError),
+        _ => Err(crate::arithmetic::type_error(ctx, runtime, value, "NUMBER")), // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive; non-numbers are type errors
     }
 }
 
@@ -222,7 +178,8 @@ fn unary(
     args: &BuiltinArgs<'_>,
     operation: impl Fn(Number) -> Number,
 ) -> Result<Word, ObjectError> {
-    output(ctx, runtime, operation(number(ctx, args.required(0)?)?))
+    let value = number(ctx, runtime, args.required(0)?)?;
+    output(ctx, runtime, operation(value))
 }
 
 fn binary(
@@ -231,8 +188,8 @@ fn binary(
     args: &BuiltinArgs<'_>,
     operation: impl Fn(Number, Number) -> Number,
 ) -> Result<Word, ObjectError> {
-    let left = number(ctx, args.required(0)?)?;
-    let right = number(ctx, args.required(1)?)?;
+    let left = number(ctx, runtime, args.required(0)?)?;
+    let right = number(ctx, runtime, args.required(1)?)?;
     output(ctx, runtime, operation(left, right))
 }
 
@@ -278,10 +235,10 @@ pub fn typed_log(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let value = number(ctx, args.required(0)?)?;
+    let value = number(ctx, runtime, args.required(0)?)?;
     let mut result = log(value.pair());
     if let Some(base) = args.get(1) {
-        let base = number(ctx, base)?.real();
+        let base = number(ctx, runtime, base)?.real();
         let divisor = base.ln();
         result.0 /= divisor;
         result.1 /= divisor;
@@ -340,10 +297,17 @@ pub fn typed_atan(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    if let Some(x) = args.get(1) {
-        let y = number(ctx, args.required(0)?)?.real();
-        let x = number(ctx, x)?.real();
-        return output(ctx, runtime, Number::Real(y.atan2(x)));
+    if let Some(x_word) = args.get(1) {
+        let y_word = args.required(0)?;
+        let y = number(ctx, runtime, y_word)?;
+        let x = number(ctx, runtime, x_word)?;
+        if y.is_complex() {
+            return Err(crate::arithmetic::type_error(ctx, runtime, y_word, "REAL"));
+        }
+        if x.is_complex() {
+            return Err(crate::arithmetic::type_error(ctx, runtime, x_word, "REAL"));
+        }
+        return output(ctx, runtime, Number::Real(y.real().atan2(x.real())));
     }
     unary(ctx, runtime, args, |value| {
         let result = atan(value.pair());

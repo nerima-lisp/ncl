@@ -17,6 +17,7 @@ use core::{add_pair, div_pair, mul_pair, sub_pair};
 pub use integer::Integer;
 #[cfg(test)]
 use number::integer;
+pub use number::type_error;
 use number::{Number, args_numbers, bool_word, integer_value, integer_word, number, ratio, word};
 pub use predicates::*;
 
@@ -32,10 +33,61 @@ pub fn arbitrary_integer_word(
     integer_word(ctx, runtime, value)
 }
 
+fn validate_number_arguments(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &[Word],
+) -> Result<(), ObjectError> {
+    for &arg in args {
+        if number(ctx, arg).is_err() {
+            return Err(number::type_error(ctx, runtime, arg, "NUMBER"));
+        }
+    }
+    Ok(())
+}
+
+fn number_argument(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    value: Word,
+) -> Result<Number, ObjectError> {
+    match number(ctx, value) {
+        Ok(value) => Ok(value),
+        Err(ObjectError::TypeError) => Err(number::type_error(ctx, runtime, value, "NUMBER")),
+        Err(error) => Err(error),
+    }
+}
+
+fn integer_argument(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    value: Word,
+) -> Result<Integer, ObjectError> {
+    match integer_value(ctx, value) {
+        Ok(value) => Ok(value),
+        Err(ObjectError::TypeError) => Err(number::type_error(ctx, runtime, value, "INTEGER")),
+        Err(error) => Err(error),
+    }
+}
+
 /// The exact-integer/rational `expt` fast path, shared with `transcendental`.
 pub use core::integer_expt;
 
 macro_rules! typed_runtime {
+    ($name:ident, $function:ident) => {
+        pub fn $name(
+            ctx: &mut ThreadContext,
+            runtime: &Runtime,
+            args: &BuiltinArgs<'_>,
+            _: &mut MultipleValues,
+        ) -> Result<Word, ObjectError> {
+            validate_number_arguments(ctx, runtime, args.as_slice())?;
+            $function(ctx, runtime, args.as_slice())
+        }
+    };
+}
+
+macro_rules! typed_object_runtime {
     ($name:ident, $function:ident) => {
         pub fn $name(
             ctx: &mut ThreadContext,
@@ -52,11 +104,11 @@ macro_rules! typed_predicate {
     ($name:ident, $function:ident) => {
         pub fn $name(
             ctx: &mut ThreadContext,
-            _: &Runtime,
+            runtime: &Runtime,
             args: &BuiltinArgs<'_>,
             _: &mut MultipleValues,
         ) -> Result<Word, ObjectError> {
-            $function(ctx, args.as_slice())
+            $function(ctx, runtime, args.as_slice())
         }
     };
 }
@@ -78,8 +130,6 @@ typed_runtime!(typed_sub, sub);
 typed_runtime!(typed_mul, mul);
 typed_runtime!(typed_div, div);
 typed_runtime!(typed_equal, equal);
-typed_runtime!(typed_eq, eq);
-typed_runtime!(typed_eql, eql);
 typed_runtime!(typed_not_equal, not_equal);
 typed_runtime!(typed_less, less);
 typed_runtime!(typed_greater, greater);
@@ -91,6 +141,8 @@ typed_runtime!(typed_one_plus, one_plus);
 typed_runtime!(typed_one_minus, one_minus);
 typed_runtime!(typed_abs, abs);
 typed_runtime!(typed_signum, signum);
+typed_object_runtime!(typed_eq, eq);
+typed_object_runtime!(typed_eql, eql);
 
 #[cfg(test)]
 mod tests {

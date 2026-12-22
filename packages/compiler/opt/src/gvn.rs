@@ -1,4 +1,4 @@
-use ncl_ir::{BasicBlock, BlockId, Function, Op, OpKind, Terminator, Ty, ValueId};
+use ncl_ir::{BasicBlock, BlockId, Dominators, Function, Op, OpKind, Terminator, Ty, ValueId};
 use std::collections::{HashMap, HashSet};
 
 use crate::{FunctionFacts, FunctionPass, Module, PassError, PassResult, is_scalar_value};
@@ -12,13 +12,58 @@ enum Expression {
     Convert(String, ValueId, String),
 }
 
-#[derive(Clone, Debug, Default)]
+/// Expression and replacement tables scoped to a dominator-tree path. The
+/// logs record insertions so that leaving a subtree removes exactly them.
+#[derive(Debug, Default)]
 struct Tables {
     expressions: HashMap<Expression, ValueId>,
     replacements: HashMap<ValueId, ValueId>,
+    defined: Vec<Expression>,
+    replaced: Vec<(ValueId, Option<ValueId>)>,
+}
+
+#[derive(Clone, Copy)]
+struct Scope {
+    defined: usize,
+    replaced: usize,
+}
+
+enum Visit {
+    Enter(BlockId),
+    Leave(Scope),
 }
 
 impl Tables {
+    /// Adds an expression that no enclosing scope defines.
+    fn define(&mut self, key: Expression, value: ValueId) {
+        self.defined.push(key.clone());
+        self.expressions.insert(key, value);
+    }
+
+    fn replace(&mut self, value: ValueId, existing: ValueId) {
+        let previous = self.replacements.insert(value, existing);
+        self.replaced.push((value, previous));
+    }
+
+    const fn scope(&self) -> Scope {
+        Scope {
+            defined: self.defined.len(),
+            replaced: self.replaced.len(),
+        }
+    }
+
+    fn leave(&mut self, scope: Scope) {
+        for key in self.defined.drain(scope.defined..) {
+            self.expressions.remove(&key);
+        }
+        for (value, previous) in self.replaced.drain(scope.replaced..).rev() {
+            match previous {
+                Some(previous) => self.replacements.insert(value, previous),
+                None => self.replacements.remove(&value),
+            };
+        }
+    }
+
     fn resolve(&self, mut value: ValueId) -> ValueId {
         let mut seen = HashSet::new();
         while let Some(&next) = self.replacements.get(&value) {
@@ -96,79 +141,7 @@ impl GlobalValueNumbering {
             .iter()
             .map(|block| block.id)
             .collect::<HashSet<_>>();
-        let predecessors = Self::predecessors(function, &blocks);
-        let Some(entry) = function.blocks.first().map(|block| block.id) else {
-            return HashMap::new();
-        };
-        let mut dominators = blocks
-            .iter()
-            .map(|id| {
-                (
-                    *id,
-                    if *id == entry || predecessors.get(id).is_none_or(Vec::is_empty) {
-                        HashSet::from([*id])
-                    } else {
-                        blocks.clone()
-                    },
-                )
-            })
-            .collect::<HashMap<_, _>>();
-        loop {
-            let mut changed = false;
-            for id in blocks.iter().copied().filter(|id| *id != entry) {
-                let Some(predecessor_ids) = predecessors.get(&id) else {
-                    continue;
-                };
-                let mut preds = predecessor_ids
-                    .iter()
-                    .filter_map(|pred| dominators.get(pred));
-                let Some(first) = preds.next() else {
-                    continue;
-                };
-                let mut next = first.clone();
-                for set in preds {
-                    next.retain(|candidate| set.contains(candidate));
-                }
-                next.insert(id);
-                if dominators.get(&id) != Some(&next) {
-                    dominators.insert(id, next);
-                    changed = true;
-                }
-            }
-            if !changed {
-                break;
-            }
-        }
-
-        let mut tree = blocks
-            .iter()
-            .map(|id| (*id, Vec::new()))
-            .collect::<HashMap<_, _>>();
-        for id in blocks.iter().copied().filter(|id| *id != entry) {
-            let Some(dominated) = dominators.get(&id) else {
-                continue;
-            };
-            let Some(parent) = dominated
-                .iter()
-                .filter(|candidate| **candidate != id)
-                .filter(|candidate| {
-                    dominated
-                        .iter()
-                        .filter(|other| **other != id && **other != **candidate)
-                        .all(|other| {
-                            dominators
-                                .get(other)
-                                .is_none_or(|set| !set.contains(candidate))
-                        })
-                })
-                .copied()
-                .next()
-            else {
-                continue;
-            };
-            tree.entry(parent).or_default().push(id);
-        }
-        tree
+        Dominators::compute(function, &Self::predecessors(function, &blocks)).tree()
     }
 
     fn rewrite_term(term: &mut Terminator, tables: &Tables) {
@@ -209,24 +182,22 @@ impl GlobalValueNumbering {
 
     fn process_block(
         block: &mut BasicBlock,
-        children: &HashMap<BlockId, Vec<BlockId>>,
-        blocks: &mut HashMap<BlockId, BasicBlock>,
         types: &HashMap<ValueId, Ty>,
         facts: &FunctionFacts,
-        mut tables: Tables,
+        tables: &mut Tables,
     ) -> bool {
         let mut changed = false;
         let old_ops = std::mem::take(&mut block.ops);
         let mut new_ops = Vec::with_capacity(old_ops.len());
         for (index, mut op) in old_ops.into_iter().enumerate() {
-            Self::rewrite_op(&mut op, &tables);
+            Self::rewrite_op(&mut op, tables);
             let key = Self::expression(&op, block.id, index, types, facts);
             if let Some(key) = key {
                 if let Some(&existing) = tables.expressions.get(&key) {
                     let Some(&(result, _)) = op.results.first() else {
                         continue;
                     };
-                    tables.replacements.insert(result, existing);
+                    tables.replace(result, existing);
                     changed = true;
                     continue;
                 }
@@ -234,23 +205,44 @@ impl GlobalValueNumbering {
                     new_ops.push(op);
                     continue;
                 };
-                tables.expressions.insert(key, *result);
+                tables.define(key, *result);
             }
             new_ops.push(op);
         }
         block.ops = new_ops;
-        Self::rewrite_term(&mut block.terminator, &tables);
-        for child in children.get(&block.id).into_iter().flatten().copied() {
-            if let Some(mut child_block) = blocks.remove(&child) {
-                changed |= Self::process_block(
-                    &mut child_block,
-                    children,
-                    blocks,
-                    types,
-                    facts,
-                    tables.clone(),
-                );
-                blocks.insert(child, child_block);
+        Self::rewrite_term(&mut block.terminator, tables);
+        changed
+    }
+
+    /// Visits the dominator tree from `entry`, so that a block sees exactly the
+    /// expressions of its dominators.
+    fn number_values(
+        entry: BlockId,
+        children: &HashMap<BlockId, Vec<BlockId>>,
+        blocks: &mut HashMap<BlockId, BasicBlock>,
+        types: &HashMap<ValueId, Ty>,
+        facts: &FunctionFacts,
+    ) -> bool {
+        let mut tables = Tables::default();
+        let mut changed = false;
+        let mut pending = vec![Visit::Enter(entry)];
+        while let Some(visit) = pending.pop() {
+            match visit {
+                Visit::Enter(id) => {
+                    pending.push(Visit::Leave(tables.scope()));
+                    if let Some(block) = blocks.get_mut(&id) {
+                        changed |= Self::process_block(block, types, facts, &mut tables);
+                    }
+                    pending.extend(
+                        children
+                            .get(&id)
+                            .into_iter()
+                            .flatten()
+                            .rev()
+                            .map(|child| Visit::Enter(*child)),
+                    );
+                }
+                Visit::Leave(scope) => tables.leave(scope),
             }
         }
         changed
@@ -398,20 +390,9 @@ impl FunctionPass for GlobalValueNumbering {
             .drain(..)
             .map(|block| (block.id, block))
             .collect::<HashMap<_, _>>();
-        let mut entry_block = blocks.remove(&entry).ok_or_else(|| {
-            PassError::new(self.name(), "entry block disappeared while running GVN")
-        })?;
-        let changed = Self::process_block(
-            &mut entry_block,
-            &tree,
-            &mut blocks,
-            &types,
-            &facts,
-            Tables::default(),
-        );
+        let changed = Self::number_values(entry, &tree, &mut blocks, &types, &facts);
         let mut ordered_blocks = Vec::with_capacity(block_order.len());
-        ordered_blocks.push(entry_block);
-        for block_id in block_order.into_iter().skip(1) {
+        for block_id in block_order {
             let Some(block) = blocks.remove(&block_id) else {
                 return Err(PassError::new(
                     self.name(),

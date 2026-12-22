@@ -279,3 +279,84 @@ fn accepts_logical_pathname_subclass_and_rejects_unrelated_instances() {
     ];
     rejects(&runtime, &mut scope, &args);
 }
+
+#[test]
+fn odd_keyword_arguments_signal_program_error() {
+    let (runtime, mut ctx) = runtime_and_context();
+    let mut scope = Scope::new(&mut ctx);
+    let input = checked(scope.make_string(&runtime, &[]));
+    let start = checked(scope.intern(&runtime, "KEYWORD", "START"));
+    let args = [
+        scope.get(input).as_word(),
+        Word::NIL,
+        scope.get(input).as_word(),
+        scope.get(start).as_word(),
+    ];
+    assert!(call(&runtime, scope.context_mut(), "PARSE-NAMESTRING", &args).is_err());
+    assert_program_error(&runtime, &mut scope);
+}
+
+#[test]
+fn unknown_keyword_signals_program_error() {
+    let (runtime, mut ctx) = runtime_and_context();
+    let mut scope = Scope::new(&mut ctx);
+    let input = checked(scope.make_string(&runtime, &[]));
+    let foo = checked(scope.intern(&runtime, "KEYWORD", "FOO"));
+    let args = [
+        scope.get(input).as_word(),
+        Word::NIL,
+        scope.get(input).as_word(),
+        scope.get(foo).as_word(),
+        Word::NIL,
+    ];
+    assert!(call(&runtime, scope.context_mut(), "PARSE-NAMESTRING", &args).is_err());
+    assert_program_error(&runtime, &mut scope);
+}
+
+#[test]
+fn start_without_end_returns_original_string_position() {
+    let (runtime, mut ctx) = runtime_and_context();
+    let mut scope = Scope::new(&mut ctx);
+    let input = checked(scope.make_string(&runtime, &"abcdef".chars().collect::<Vec<_>>()));
+    let default = checked(scope.make_string(&runtime, &[]));
+    let start = checked(scope.intern(&runtime, "KEYWORD", "START"));
+    let args = [
+        scope.get(input).as_word(),
+        Word::NIL,
+        scope.get(default).as_word(),
+        scope.get(start).as_word(),
+        Word::fixnum(2),
+    ];
+    let result = checked(call(
+        &runtime,
+        scope.context_mut(),
+        "PARSE-NAMESTRING",
+        &args,
+    ));
+    assert_eq!(result[1], Word::fixnum(6));
+    let path = scope.root::<Word>(Local::from_word(result[0]));
+    let arg = scope.get(path).as_word();
+    let namestring = checked(call(&runtime, scope.context_mut(), "NAMESTRING", &[arg]));
+    assert_eq!(text(scope.context(), namestring[0]), "cdef");
+}
+
+fn assert_program_error(runtime: &ncl_object::Runtime, scope: &mut Scope<'_>) {
+    let condition = checked(
+        scope
+            .context_mut()
+            .take_pending_condition()
+            .ok_or("missing condition"),
+    );
+    let condition = scope.root::<Word>(Local::from_word(condition));
+    let expected = checked(
+        ncl_conditions::ConditionIdentifier::ProgramError
+            .class(scope.context_mut(), runtime)
+            .ok_or("missing PROGRAM-ERROR class"),
+    );
+    let expected = scope.root::<Word>(Local::from_word(expected.as_word()));
+    let actual = checked(ncl_conditions::condition_class_of(
+        scope.context(),
+        scope.get(condition).as_word(),
+    ));
+    assert_eq!(actual.as_word(), scope.get(expected).as_word());
+}

@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use ncl_object::{
-    BuiltinArgs, LispError, Local, MultipleValues, ObjectError, ObjectRef, ObjectType, Runtime,
-    Scope, ThreadContext, Word, classify_object, slot_ref,
+    BuiltinArgs, LispError, Local, MultipleValues, ObjectError, ObjectRef, ObjectType,
+    ProgramError, Runtime, Scope, ThreadContext, Word, classify_object, slot_ref,
 };
 
 use crate::logical::{
@@ -50,7 +50,7 @@ fn parse_error(ctx: &mut ThreadContext, runtime: &Runtime) -> ObjectError {
 }
 
 fn parse_options(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
 ) -> Result<(usize, Option<usize>, bool), ObjectError> {
@@ -61,6 +61,7 @@ fn parse_options(
     let mut seen_end = false;
     let mut seen_junk = false;
     if args.len() > 3 && !(args.len() - 3).is_multiple_of(2) {
+        ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::OddKeywordArguments));
         return Err(ObjectError::TypeError);
     }
     let mut allow_other_keys = false;
@@ -98,6 +99,7 @@ fn parse_options(
                 seen_junk = true;
             }
         } else if key != "ALLOW-OTHER-KEYS" && !allow_other_keys {
+            ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
             return Err(ObjectError::TypeError);
         }
     }
@@ -140,6 +142,7 @@ pub fn parse_namestring_builtin(
     };
     let defaults_word = scope.get(defaults).as_word();
     let mut default_host = logical_host(scope.context_mut(), runtime, defaults_word)?;
+    let defaults_word = scope.get(defaults).as_word();
     if default_host.is_none()
         && matches!(
             classify_object(scope.context(), defaults_word),
@@ -218,11 +221,7 @@ fn parse_string(
     if start > end || end > chars.len() {
         return Err(ObjectError::TypeError);
     }
-    let text: String = chars
-        .get(start..end)
-        .ok_or(ObjectError::TypeError)?
-        .iter()
-        .collect();
+    let text: String = chars.iter().skip(start).take(end - start).collect();
     let explicit = text
         .split_once(':')
         .map(|(head, _)| head.to_ascii_uppercase());
@@ -259,7 +258,7 @@ fn parse_string(
         } else if junk {
             let prefix: Vec<char> = text.chars().collect();
             let found = (0..prefix.len()).rev().find_map(|length| {
-                let part: String = prefix.get(..length)?.iter().collect();
+                let part: String = prefix.iter().take(length).collect();
                 let candidate = if explicit.is_some() {
                     part
                 } else {

@@ -10,6 +10,9 @@ use ncl_object::{
     set_symbol_value, simple_vector_ref, specialized_array_ref, string_length, string_ref,
 };
 
+#[path = "support/stream_options.rs"]
+mod stream_options;
+
 struct Lisp {
     runtime: Runtime,
     ctx: ThreadContext,

@@ -1,0 +1,173 @@
+use crate::{
+    Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
+    BuiltinName, BuiltinPackage, FunctionObject, LambdaList, LispError, LispErrorConverter,
+    MultipleValues, ObjectError, Parameter, ParameterType, ProgramError, Runtime, ThreadContext,
+    Word,
+};
+
+const ARGUMENT: Parameter = Parameter {
+    name: BuiltinName::new("ARGUMENT"),
+    ty: ParameterType::Any,
+};
+const ONE: &[Parameter] = &[ARGUMENT];
+
+fn count_arguments(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    Ok(Word::fixnum(
+        i64::try_from(args.len()).map_err(|_| ObjectError::Layout)?,
+    ))
+}
+
+fn signal_end_of_file(
+    ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    _args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    ctx.set_pending_lisp_error(LispError::EndOfFile);
+    Ok(Word::NIL)
+}
+
+fn encode_bounds(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    error: LispError,
+) -> Result<Word, ObjectError> {
+    let LispError::ProgramError(ProgramError::WrongNumberOfArguments { minimum, maximum }) = error
+    else {
+        return Err(ObjectError::Unsupported);
+    };
+    i64::try_from(minimum * 10 + maximum.unwrap_or(9))
+        .map(Word::fixnum)
+        .map_err(|_| ObjectError::Layout)
+}
+
+const fn failing_converter(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    _error: LispError,
+) -> Result<Word, ObjectError> {
+    Err(ObjectError::Unsupported)
+}
+
+const fn converter_with_object_error(
+    ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    _error: LispError,
+) -> Result<Word, ObjectError> {
+    ctx.set_pending(ObjectError::ControlError);
+    Ok(Word::NIL)
+}
+
+fn converter_with_native_error(
+    ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    _error: LispError,
+) -> Result<Word, ObjectError> {
+    ctx.thread
+        .set_native_error(ncl_sys::NativeError::NullThread {
+            operation: ncl_sys::NativeOperation::Car,
+        });
+    Ok(Word::NIL)
+}
+
+fn nested(
+    converter: Option<LispErrorConverter>,
+    lambda_list: LambdaList,
+    callback: crate::RustBuiltin,
+) -> Result<(Runtime, ThreadContext, FunctionObject), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut context = ThreadContext::new();
+    context.register(&runtime)?;
+    if let Some(converter) = converter {
+        runtime.register_lisp_error_converter(converter);
+    }
+    let descriptor = Builtin {
+        lambda_list,
+        convention: BuiltinConvention::Direct(Arity::exact(1)),
+    };
+    let function = runtime.register_builtin(
+        &mut context,
+        BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("NESTED")),
+        BuiltinImplementation::direct(descriptor, callback).with_nested_evaluation(),
+    )?;
+    Ok((runtime, context, function))
+}
+
+#[test]
+fn nested_builtin_accepts_exactly_the_declared_argument_counts() -> Result<(), ObjectError> {
+    let (runtime, mut context, function) = nested(
+        Some(encode_bounds),
+        LambdaList::with_optional(ONE, ONE),
+        count_arguments,
+    )?;
+    for (count, accepted) in [(0, false), (1, true), (2, true), (3, false)] {
+        context.set_values(&[Word::TRUE]);
+        let result = runtime.call_builtin(&mut context, function, &vec![Word::NIL; count]);
+        if accepted {
+            assert_eq!(result.map(Word::as_fixnum), Ok(i64::try_from(count).ok()));
+            assert_eq!(context.take_pending_condition(), None);
+        } else {
+            assert_eq!(result, Err(ObjectError::TypeError));
+            assert_eq!(context.take_pending_condition(), Some(Word::fixnum(12)));
+            assert!(context.values().is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn nested_builtin_with_rest_has_no_upper_bound() -> Result<(), ObjectError> {
+    let (runtime, mut context, function) = nested(
+        Some(encode_bounds),
+        LambdaList::with_rest(ONE, ARGUMENT),
+        count_arguments,
+    )?;
+    assert_eq!(
+        runtime.call_builtin(&mut context, function, &[]),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(context.take_pending_condition(), Some(Word::fixnum(19)));
+    assert_eq!(
+        runtime.call_builtin(&mut context, function, &[Word::NIL; 8]),
+        Ok(Word::fixnum(8))
+    );
+    Ok(())
+}
+
+#[test]
+fn argument_count_rejection_reports_converter_failures() -> Result<(), ObjectError> {
+    let cases: [(Option<LispErrorConverter>, ObjectError); 4] = [
+        (None, ObjectError::TypeError),
+        (Some(failing_converter), ObjectError::Unsupported),
+        (Some(converter_with_object_error), ObjectError::ControlError),
+        (Some(converter_with_native_error), ObjectError::Layout),
+    ];
+    for (converter, expected) in cases {
+        let (runtime, mut context, function) =
+            nested(converter, LambdaList::fixed(ONE), count_arguments)?;
+        assert_eq!(
+            runtime.call_builtin(&mut context, function, &[]),
+            Err(expected)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn nested_callback_error_reports_converter_failure() -> Result<(), ObjectError> {
+    let (runtime, mut context, function) = nested(
+        Some(failing_converter),
+        LambdaList::fixed(ONE),
+        signal_end_of_file,
+    )?;
+    assert_eq!(
+        runtime.call_builtin(&mut context, function, &[Word::NIL]),
+        Err(ObjectError::Unsupported)
+    );
+    Ok(())
+}

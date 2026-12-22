@@ -325,8 +325,13 @@ fn verify_safepoint_maps(
         .ok_or(MachineVerificationError::FrameMismatch)?;
     let locations = location_index(allocation);
     for position in safepoint_positions(function) {
-        let (registers, roots) =
-            root_locations_at_indexed(function, allocation, &locations, position, spill_base);
+        let (registers, roots) = root_locations_at_indexed(
+            function,
+            allocation,
+            |value| locations.get(&value).copied(),
+            position,
+            spill_base,
+        );
         if allocation.safepoint_registers.get(&position) != Some(&registers)
             || roots.iter().any(|slot| {
                 *slot < first_spill_slot || *slot >= end_spill_slot || *slot >= frame.frame_words
@@ -391,7 +396,7 @@ pub fn root_locations_at(
     root_locations_at_indexed(
         function,
         allocation,
-        &location_index(allocation),
+        |value| allocation.location(value),
         position,
         spill_base,
     )
@@ -408,7 +413,7 @@ fn location_index(allocation: &Allocation) -> HashMap<ValueId, Location> {
 fn root_locations_at_indexed(
     function: &Function,
     allocation: &Allocation,
-    locations: &HashMap<ValueId, Location>,
+    location: impl Fn(ValueId) -> Option<Location>,
     position: u32,
     spill_base: u32,
 ) -> (Vec<u16>, Vec<u32>) {
@@ -432,7 +437,7 @@ fn root_locations_at_indexed(
         {
             continue;
         }
-        match locations.get(&interval.value).copied() {
+        match location(interval.value) {
             Some(Location::Register(register)) => registers.push(register),
             Some(Location::Spill(spill)) => {
                 if let Some(slot) = spill_base
@@ -473,27 +478,4 @@ fn safepoint_positions(function: &Function) -> HashSet<u32> {
 }
 
 #[cfg(test)]
-mod location_index_tests {
-    use super::*;
-    use std::collections::BTreeMap;
-
-    #[test]
-    fn index_matches_linear_lookup_for_duplicate_and_missing_values() {
-        let allocation = Allocation {
-            intervals: Vec::new(),
-            locations: vec![
-                (ValueId(1), Location::Spill(2)),
-                (ValueId(1), Location::Register(3)),
-                (ValueId(2), Location::Register(4)),
-            ],
-            spill_words: 3,
-            safepoint_registers: BTreeMap::new(),
-            outgoing_base: 0,
-            incoming_args_base: None,
-        };
-        let index = location_index(&allocation);
-        for value in [ValueId(1), ValueId(2), ValueId(3)] {
-            assert_eq!(index.get(&value).copied(), allocation.location(value));
-        }
-    }
-}
+mod location_index_tests;

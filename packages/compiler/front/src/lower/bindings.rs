@@ -110,9 +110,19 @@ impl Context<'_> {
                     })?;
                 }
             }
+            self.publish_single_value(f)?;
             last = Some(value);
         }
         last.map_or_else(|| f.nil(), Ok)
+    }
+
+    /// Reset the published value count to one.
+    pub(super) fn publish_single_value(&self, f: &mut FunctionLowerer) -> Result<(), LowerError> {
+        if self.preserve_multiple_values {
+            let nil = f.nil()?;
+            f.none(OpKind::SetMultipleValues { values: vec![nil] })?;
+        }
+        Ok(())
     }
 
     pub(super) fn lower_multiple_value_call(

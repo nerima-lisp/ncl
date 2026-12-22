@@ -87,9 +87,9 @@ pub(super) fn setf_base(datum: &Literal) -> Option<SymbolRef> {
     if let Literal::Symbol(name) = name {
         return Some(name.clone());
     }
-    let constant = if *name == Literal::Nil {
+    let constant = if matches!(name, Literal::Nil) {
         "NIL"
-    } else if *name == Literal::T {
+    } else if matches!(name, Literal::T) {
         "T"
     } else {
         return None;

@@ -1,5 +1,6 @@
 //! Typed package-lock builtins.
 
+mod argument_errors;
 mod introspection;
 mod runtime_gc_symbols;
 mod runtime_sb_symbols;
@@ -140,7 +141,7 @@ fn designator_string(
 }
 
 fn package_designator(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
     runtime: &Runtime,
     designator: PackageDesignatorArg,
 ) -> Result<Package, LispError> {
@@ -265,7 +266,7 @@ fn remove_package_local_nickname_impl(
 }
 
 fn package_local_nicknames_impl(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
     runtime: &Runtime,
     package: PackageDesignatorArg,
 ) -> Result<Word, LispError> {

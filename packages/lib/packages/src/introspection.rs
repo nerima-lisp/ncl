@@ -12,10 +12,11 @@ pub use register::register;
 mod intern_symbol;
 use intern_symbol::{intern, status_word};
 
+use crate::argument_errors::type_error;
 use ncl_object::{
-    BuiltinArgs, BuiltinName, Instance, MultipleValues, ObjectError, ObjectRef, Package, Parameter,
-    ParameterType, Runtime, StringObject, ThreadContext, Word, classify_object, slot_ref,
-    symbol_name,
+    BuiltinArgs, BuiltinName, Instance, MultipleValues, ObjectError, ObjectRef, ObjectType,
+    Package, Parameter, ParameterType, Runtime, StringObject, ThreadContext, Word, classify_object,
+    slot_ref, symbol_name,
 };
 use ncl_packages::{PackageListOperations, PackageOperations};
 use std::collections::HashSet;
@@ -100,14 +101,14 @@ pub fn list_items(ctx: &ThreadContext, mut list: Word) -> Result<Vec<Word>, Obje
     Ok(result)
 }
 
-fn string_designator(ctx: &ThreadContext, word: Word) -> Result<StringObject, ObjectError> {
+fn string_designator(ctx: &mut ThreadContext, word: Word) -> Result<StringObject, ObjectError> {
     let object = classify_object(ctx, word);
     if let ObjectRef::String(_) = object {
         Ok(StringObject::from_word(word))
     } else if let ObjectRef::Symbol(symbol) = object {
         Ok(StringObject::from_word(symbol_name(ctx, symbol)?))
     } else {
-        Err(ObjectError::TypeError)
+        Err(type_error(ctx, word, ObjectType::String))
     }
 }
 
@@ -291,10 +292,10 @@ fn mutate_symbols(
         let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
         with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {
             for symbol in symbols.iter().copied() {
-                let name = match classify_object(ctx, symbol) {
-                    ObjectRef::Symbol(symbol) => symbol_name(ctx, symbol)?,
-                    _ => return Err(ObjectError::TypeError),
+                let ObjectRef::Symbol(accepted) = classify_object(ctx, symbol) else {
+                    return Err(type_error(ctx, symbol, ObjectType::Symbol));
                 };
+                let name = symbol_name(ctx, accepted)?;
                 operation(Package::from_word(package[0]), ctx, runtime, name)?;
             }
             Ok(Word::TRUE)
@@ -348,7 +349,7 @@ fn import(
         with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {
             for symbol in symbols.iter().copied() {
                 if !matches!(classify_object(ctx, symbol), ObjectRef::Symbol(_)) {
-                    return Err(ObjectError::TypeError);
+                    return Err(type_error(ctx, symbol, ObjectType::Symbol));
                 }
                 let name = symbol_name(ctx, symbol)?;
                 Package::from_word(package[0]).import(ctx, runtime, name, symbol)?;
@@ -421,7 +422,7 @@ fn unuse_package(
 }
 
 fn package_designator_list(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
     runtime: &Runtime,
     word: Word,
 ) -> Result<Vec<Word>, ObjectError> {

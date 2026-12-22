@@ -106,6 +106,7 @@ pub(super) fn expand(
     let clauses = elements(ctx, values.first().ok_or(ObjectError::TypeError)?.get())?;
     let clauses = HeapRootedWords::new(ctx, &clauses)?;
     let mut flattened = HeapRootedWords::default();
+    let mut handler_bindings = HeapRootedWords::default();
     for clause in clauses.iter() {
         let parts = elements(ctx, clause.get())?;
         let parts = HeapRootedWords::new(ctx, &parts)?;
@@ -115,9 +116,13 @@ pub(super) fn expand(
         let condition_spec = parts.first().ok_or(ObjectError::TypeError)?;
         let handler = parts.get(1).ok_or(ObjectError::TypeError)?;
         let resolved = resolve_type_specifiers(ctx, runtime, condition_spec.get())?;
+        let handler_temporary_word = fresh_symbol(ctx, runtime)?;
+        let handler_temporary = HeapRootedWord::new(ctx, handler_temporary_word)?;
+        let handler_binding = binding(ctx, runtime, handler_temporary.get(), handler.get())?;
+        handler_bindings.push(ctx, handler_binding)?;
         for resolved_type in resolved.iter() {
             flattened.push(ctx, resolved_type.get())?;
-            flattened.push(ctx, handler.get())?;
+            flattened.push(ctx, handler_temporary.get())?;
         }
     }
     let body_values = values
@@ -128,25 +133,65 @@ pub(super) fn expand(
         .collect::<Vec<_>>();
     let result_value = progn(ctx, runtime, &body_values)?;
     let result = HeapRootedWord::new(ctx, result_value)?;
-    for offset in (0..flattened.len()).step_by(2) {
-        let condition = flattened.get(offset).ok_or(ObjectError::Layout)?;
-        let handler = flattened.get(offset + 1).ok_or(ObjectError::Layout)?;
+    if handler_bindings.is_empty() {
+        return Ok(result.get());
+    }
+    let handler_words = flattened
+        .iter()
+        .skip(1)
+        .step_by(2)
+        .map(HeapRootedWord::get)
+        .collect::<Vec<_>>();
+    let push = if handler_words.len() == 1 {
+        let condition = flattened.first().ok_or(ObjectError::Layout)?;
         let quoted_condition = form(ctx, runtime, "QUOTE", &[condition.get()])?;
         let quoted_condition = HeapRootedWord::new(ctx, quoted_condition)?;
-        let push = form(
+        let handler = flattened.get(1).ok_or(ObjectError::Layout)?;
+        form(
             ctx,
             runtime,
             "NCL-EXT::PUSH-HANDLER",
             &[quoted_condition.get(), handler.get()],
-        )?;
-        let push = HeapRootedWord::new(ctx, push)?;
-        let token_word = fresh_symbol(ctx, runtime)?;
-        let token = HeapRootedWord::new(ctx, token_word)?;
-        let bindings_word = bindings(ctx, runtime, &[(token.get(), push.get())])?;
-        let bindings = HeapRootedWord::new(ctx, bindings_word)?;
-        let pop = form(ctx, runtime, "NCL-EXT::POP-HANDLER", &[token.get()])?;
-        let body = form(ctx, runtime, "UNWIND-PROTECT", &[result.get(), pop])?;
-        result.set(form(ctx, runtime, "LET", &[bindings.get(), body])?);
-    }
-    Ok(result.get())
+        )?
+    } else {
+        let condition_words = flattened
+            .iter()
+            .step_by(2)
+            .map(HeapRootedWord::get)
+            .collect::<Vec<_>>();
+        let conditions = list(ctx, runtime, &condition_words)?;
+        let conditions = HeapRootedWord::new(ctx, conditions)?;
+        let quoted_conditions = form(ctx, runtime, "QUOTE", &[conditions.get()])?;
+        let quoted_conditions = HeapRootedWord::new(ctx, quoted_conditions)?;
+        let handlers = form(ctx, runtime, "LIST", &handler_words)?;
+        let handlers = HeapRootedWord::new(ctx, handlers)?;
+        form(
+            ctx,
+            runtime,
+            "NCL-EXT::PUSH-HANDLER-GROUP",
+            &[quoted_conditions.get(), handlers.get()],
+        )?
+    };
+    let push = HeapRootedWord::new(ctx, push)?;
+    let token_word = fresh_symbol(ctx, runtime)?;
+    let token = HeapRootedWord::new(ctx, token_word)?;
+    let token_binding = binding(ctx, runtime, token.get(), push.get())?;
+    let token_binding = HeapRootedWord::new(ctx, token_binding)?;
+    let mut let_binding_forms = handler_bindings
+        .iter()
+        .map(HeapRootedWord::get)
+        .collect::<Vec<_>>();
+    let_binding_forms.push(token_binding.get());
+    let let_bindings_word = list(ctx, runtime, &let_binding_forms)?;
+    let let_bindings_word = HeapRootedWord::new(ctx, let_bindings_word)?;
+    let pop = form(ctx, runtime, "NCL-EXT::POP-HANDLER", &[token.get()])?;
+    let pop = HeapRootedWord::new(ctx, pop)?;
+    let protected = form(ctx, runtime, "UNWIND-PROTECT", &[result.get(), pop.get()])?;
+    let protected = HeapRootedWord::new(ctx, protected)?;
+    form(
+        ctx,
+        runtime,
+        "LET*",
+        &[let_bindings_word.get(), protected.get()],
+    )
 }

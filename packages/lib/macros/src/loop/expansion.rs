@@ -41,9 +41,12 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
     let mut updates = Vec::new();
     let mut update_forms = Vec::new();
     let mut parallel = false;
-    let ordered_tests = clauses
-        .iter()
-        .any(|clause| matches!(clause, HeldLoopClause::ParallelStart));
+    let ordered_tests = clauses.iter().any(|clause| {
+        matches!(
+            clause,
+            HeldLoopClause::ParallelStart | HeldLoopClause::EqualsThen { then: None, .. }
+        )
+    });
     let mut parallel_prelude = Vec::new();
     let mut parallel_assignments = Vec::new();
     let mut initial_settings = Vec::new();
@@ -210,7 +213,6 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
             } => {
                 has_iteration_driver = true;
                 let next = then.unwrap_or(init);
-                let repeat_init = then.is_none() && !parallel;
                 let init = if parallel {
                     let temporary = held_fresh_symbol(ctx, runtime, &mut held)?;
                     bindings.push(held_list(ctx, runtime, &mut held, &[temporary, init])?);
@@ -232,44 +234,31 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                             parallel_assignments: &mut parallel_assignments,
                             declarations: &mut type_declarations,
                         },
-                        &mut body,
-                        repeat_init,
                     )?;
-                    continue;
-                }
-                let initial_value = if let Some(type_spec) = type_spec {
-                    typed_placeholder(ctx, runtime, &mut held, type_spec)?
                 } else {
-                    nil
-                };
-                bindings.push(held_list(
-                    ctx,
-                    runtime,
-                    &mut held,
-                    &[variable, initial_value],
-                )?);
-                if let Some(type_spec) = type_spec {
-                    type_declarations.push(type_declaration(
-                        ctx, runtime, &mut held, type_spec, variable,
+                    let initial_value = if let Some(type_spec) = type_spec {
+                        typed_placeholder(ctx, runtime, &mut held, type_spec)?
+                    } else {
+                        nil
+                    };
+                    bindings.push(held_list(
+                        ctx,
+                        runtime,
+                        &mut held,
+                        &[variable, initial_value],
                     )?);
-                }
-                initial_settings.push(held_form(
-                    ctx,
-                    runtime,
-                    &mut held,
-                    "SETQ",
-                    &[variable, init],
-                )?);
-                if repeat_init {
-                    let stepped = held_fresh_symbol(ctx, runtime, &mut held)?;
-                    bindings.push(held_list(ctx, runtime, &mut held, &[stepped, nil])?);
-                    let reassign = held_form(ctx, runtime, &mut held, "SETQ", &[variable, init])?;
-                    let assign = held_form(ctx, runtime, &mut held, "WHEN", &[stepped, reassign])?;
-                    let truth = held_symbol(ctx, runtime, &mut held, "T")?;
-                    let mark = held_form(ctx, runtime, &mut held, "SETQ", &[stepped, truth])?;
-                    body.push(assign);
-                    body.push(mark);
-                } else {
+                    if let Some(type_spec) = type_spec {
+                        type_declarations.push(type_declaration(
+                            ctx, runtime, &mut held, type_spec, variable,
+                        )?);
+                    }
+                    initial_settings.push(held_form(
+                        ctx,
+                        runtime,
+                        &mut held,
+                        "SETQ",
+                        &[variable, init],
+                    )?);
                     updates.extend([variable, next]);
                 }
             }

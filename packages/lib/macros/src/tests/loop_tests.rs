@@ -1411,53 +1411,73 @@ fn equals_then_expansion_uses_then_or_initial_value_for_updates() -> Result<(), 
             "{case_id}: equals initial value"
         );
         let tagbody = elements(&mut ctx, progn[3])?;
-        let updates = if then.is_none() {
-            assert_eq!(bindings.len(), 4, "{case_id}: generated bindings");
-            let stepped = elements(&mut ctx, bindings[3])?[0];
-            let guarded = elements(&mut ctx, tagbody[3])?;
+        if then.is_none() {
+            assert_eq!(bindings.len(), 5, "{case_id}: generated bindings");
+            let package_first = elements(&mut ctx, bindings[2])?;
+            let equals_first = elements(&mut ctx, bindings[4])?;
+            assert_eq!(package_first[1], truth, "{case_id}: package first flag");
+            assert_eq!(equals_first[1], truth, "{case_id}: equals first flag");
             let when = symbol(&mut ctx, &runtime, "WHEN")?;
-            assert_eq!(&guarded[..2], &[when, stepped], "{case_id}: guarded assign");
+            let package_prelude = elements(&mut ctx, tagbody[3])?;
+            assert_eq!(package_prelude[0], when, "{case_id}: package prelude");
             assert_eq!(
-                elements(&mut ctx, guarded[2])?,
+                package_prelude[1], package_first[0],
+                "{case_id}: package prelude flag"
+            );
+            let equals_prelude = elements(&mut ctx, tagbody[4])?;
+            assert_eq!(equals_prelude[0], when, "{case_id}: equals prelude");
+            assert_eq!(
+                equals_prelude[1], equals_first[0],
+                "{case_id}: equals prelude flag"
+            );
+            let package_update = elements(&mut ctx, tagbody[5])?;
+            assert_eq!(
+                &package_update[..2],
+                &[setq, cursor],
+                "{case_id}: package cursor update"
+            );
+            assert_eq!(
+                elements(&mut ctx, package_update[2])?,
+                vec![cdr, cursor],
+                "{case_id}: next package cursor"
+            );
+            assert_eq!(
+                package_update[3], symbol_variable,
+                "{case_id}: iteration variable update"
+            );
+            assert_eq!(
+                elements(&mut ctx, package_update[4])?,
+                vec![car, cursor],
+                "{case_id}: next package symbol"
+            );
+            assert_eq!(
+                elements(&mut ctx, tagbody[7])?,
                 vec![setq, status, init],
                 "{case_id}: repeated equals initial value"
             );
-            assert_eq!(
-                elements(&mut ctx, tagbody[4])?,
-                vec![setq, stepped, truth],
-                "{case_id}: first-iteration marker"
-            );
-            elements(&mut ctx, tagbody[5])?
         } else {
             assert_eq!(bindings.len(), 3, "{case_id}: generated bindings");
-            elements(&mut ctx, tagbody[3])?
-        };
-        let expected_len = if then.is_none() { 5 } else { 7 };
-        assert_eq!(
-            updates.len(),
-            expected_len,
-            "{case_id}: combined update form"
-        );
-        assert_eq!(
-            &updates[..2],
-            &[setq, cursor],
-            "{case_id}: package cursor update"
-        );
-        assert_eq!(
-            elements(&mut ctx, updates[2])?,
-            vec![cdr, cursor],
-            "{case_id}: next package cursor"
-        );
-        assert_eq!(
-            updates[3], symbol_variable,
-            "{case_id}: iteration variable update"
-        );
-        assert_eq!(
-            elements(&mut ctx, updates[4])?,
-            vec![car, cursor],
-            "{case_id}: next package symbol"
-        );
-        if then.is_some() {
+            let updates = elements(&mut ctx, tagbody[3])?;
+            assert_eq!(updates.len(), 7, "{case_id}: combined update form");
+            assert_eq!(
+                &updates[..2],
+                &[setq, cursor],
+                "{case_id}: package cursor update"
+            );
+            assert_eq!(
+                elements(&mut ctx, updates[2])?,
+                vec![cdr, cursor],
+                "{case_id}: next package cursor"
+            );
+            assert_eq!(
+                updates[3], symbol_variable,
+                "{case_id}: iteration variable update"
+            );
+            assert_eq!(
+                elements(&mut ctx, updates[4])?,
+                vec![car, cursor],
+                "{case_id}: next package symbol"
+            );
             assert_eq!(updates[5], status, "{case_id}: equals variable update");
             assert_eq!(
                 updates[6], expected_update,

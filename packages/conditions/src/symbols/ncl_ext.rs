@@ -16,6 +16,11 @@ pub const NCL_EXT: &[SymbolRow] = &[
     },
     SymbolRow {
         package: "NCL-EXT",
+        name: "PUSH-HANDLER-GROUP",
+        kind: SymbolKind::Function,
+    },
+    SymbolRow {
+        package: "NCL-EXT",
         name: "CODE-DELETION-NOTE",
         kind: SymbolKind::Class,
     },

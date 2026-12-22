@@ -12,7 +12,7 @@ mod dominance;
 mod fixnum;
 
 use crate::{BasicBlock, BlockId, Function, HandlerRegionId, Op, OpKind, Terminator, Ty, ValueId};
-use dominance::reachable_blocks;
+use dominance::Dominators;
 pub use fixnum::proven_fixnum_values;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
@@ -119,7 +119,7 @@ pub fn verify(function: &Function) -> Result<(), Vec<VerifyError>> {
         }
     }
     let predecessors = predecessors(function, &blocks);
-    let dominators = compute_dominators(function, &blocks, &predecessors);
+    let dominators = Dominators::compute(function, &predecessors);
     for block in &function.blocks {
         for (index, op) in block.ops.iter().enumerate() {
             verify_detail::check_op(
@@ -366,72 +366,19 @@ fn predecessors(
     result
 }
 
-fn compute_dominators(
-    function: &Function,
-    blocks: &HashMap<BlockId, &BasicBlock>,
-    predecessors: &HashMap<BlockId, Vec<BlockId>>,
-) -> HashMap<BlockId, HashSet<BlockId>> {
-    let all = blocks.keys().copied().collect::<HashSet<_>>();
-    let Some(entry) = function.blocks.first().map(|block| block.id) else {
-        return HashMap::new();
-    };
-    let reachable = reachable_blocks(entry, predecessors);
-    let mut dominators = blocks
-        .keys()
-        .map(|id| {
-            (
-                *id,
-                if *id == entry || predecessors.get(id).is_none_or(Vec::is_empty) {
-                    HashSet::from([*id])
-                } else {
-                    all.clone()
-                },
-            )
-        })
-        .collect::<HashMap<_, _>>();
-    loop {
-        let mut changed = false;
-        for id in blocks.keys().copied().filter(|id| *id != entry) {
-            let mut incoming = predecessors
-                .get(&id)
-                .into_iter()
-                .flatten()
-                .filter(|pred| reachable.contains(*pred) == reachable.contains(&id))
-                .filter_map(|pred| dominators.get(pred));
-            let Some(first) = incoming.next() else {
-                continue;
-            };
-            let mut next = first.clone();
-            for set in incoming {
-                next.retain(|candidate| set.contains(candidate));
-            }
-            next.insert(id);
-            if dominators.get(&id) != Some(&next) {
-                dominators.insert(id, next);
-                changed = true;
-            }
-        }
-        if !changed {
-            return dominators;
-        }
-    }
-}
-
 fn use_value(
     value: ValueId,
     block: BlockId,
     position: usize,
     definitions: &HashMap<ValueId, Definition>,
-    dominators: &HashMap<BlockId, HashSet<BlockId>>,
+    dominators: &Dominators,
     errors: &mut Vec<VerifyError>,
 ) -> Option<Ty> {
     let Some((ty, definition_block, definition_position)) = definitions.get(&value) else {
         errors.push(VerifyError::UndefinedValue(value));
         return None;
     };
-    if !dominators
-        .get(&block)
-        .is_some_and(|set| set.contains(definition_block))
+    if !dominators.dominates(*definition_block, block)
         || (*definition_block == block && *definition_position >= position)
     {
         errors.push(VerifyError::UndefinedValue(value));
@@ -461,7 +408,7 @@ fn require_word_args(
     block: &BasicBlock,
     position: usize,
     definitions: &HashMap<ValueId, Definition>,
-    dominators: &HashMap<BlockId, HashSet<BlockId>>,
+    dominators: &Dominators,
     errors: &mut Vec<VerifyError>,
 ) {
     for value in args {

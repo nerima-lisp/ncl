@@ -1,6 +1,7 @@
 use super::{
-    BasicBlock, BlockId, Definition, Function, HashMap, HashSet, Op, OpKind, Terminator, Ty,
-    ValueId, VerifyError, require_results, require_type, require_word_args, use_value,
+    BasicBlock, BlockId, Definition, Dominators, Function, HashMap, HashSet, Op, OpKind,
+    Terminator, Ty, ValueId, VerifyError, require_results, require_type, require_word_args,
+    use_value,
 };
 use crate::{ConstantIndex, Convert, FixnumOp, Prim};
 
@@ -32,7 +33,7 @@ pub(super) fn check_op(
     function: &Function,
     blocks: &HashMap<BlockId, &BasicBlock>,
     definitions: &HashMap<ValueId, Definition>,
-    dominators: &HashMap<BlockId, HashSet<BlockId>>,
+    dominators: &Dominators,
     proven_fixnums: &HashSet<ValueId>,
     errors: &mut Vec<VerifyError>,
 ) {
@@ -239,7 +240,7 @@ fn check_prim(
     block: &BasicBlock,
     position: usize,
     definitions: &HashMap<ValueId, Definition>,
-    dominators: &HashMap<BlockId, HashSet<BlockId>>,
+    dominators: &Dominators,
     errors: &mut Vec<VerifyError>,
 ) {
     let actual = args
@@ -275,7 +276,7 @@ fn successor(
     block: &BasicBlock,
     blocks: &HashMap<BlockId, &BasicBlock>,
     definitions: &HashMap<ValueId, Definition>,
-    dominators: &HashMap<BlockId, HashSet<BlockId>>,
+    dominators: &Dominators,
     errors: &mut Vec<VerifyError>,
 ) {
     let Some(destination) = blocks.get(&target) else {

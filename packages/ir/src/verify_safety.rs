@@ -1,4 +1,4 @@
-use super::{AddressLivenessBoundary, VerifyError, compute_dominators, verify_detail};
+use super::{AddressLivenessBoundary, Dominators, VerifyError, verify_detail};
 use crate::{BasicBlock, BlockId, Function, Op, OpKind, Terminator, ValueId};
 use std::collections::{HashMap, HashSet};
 use verify_detail::successors;
@@ -8,7 +8,7 @@ mod memory;
 
 pub(super) fn check_safepoints(
     block: &BasicBlock,
-    dominators: &HashMap<BlockId, HashSet<BlockId>>,
+    dominators: &Dominators,
     errors: &mut Vec<VerifyError>,
 ) {
     for (index, op) in block.ops.iter().enumerate() {
@@ -34,11 +34,10 @@ pub(super) fn check_safepoints(
             errors.push(VerifyError::SafepointWarning(block.id));
         }
     }
-    if successors(&block.terminator).into_iter().any(|target| {
-        dominators
-            .get(&block.id)
-            .is_some_and(|set| set.contains(&target))
-    }) && !matches!(block.ops.last().map(|op| &op.kind), Some(OpKind::Safepoint))
+    if successors(&block.terminator)
+        .into_iter()
+        .any(|target| dominators.dominates(target, block.id))
+        && !matches!(block.ops.last().map(|op| &op.kind), Some(OpKind::Safepoint))
     {
         errors.push(VerifyError::SafepointWarning(block.id));
     }
@@ -93,7 +92,7 @@ pub(super) fn check_address_liveness(
         }
     }
 
-    let dominators = compute_dominators(function, blocks, &cfg_predecessors);
+    let dominators = Dominators::compute(function, &cfg_predecessors);
     let (live_in, live_entry) = compute_address_liveness(function, blocks, &handler_successors);
     let empty_liveness = HashSet::new();
 
@@ -450,12 +449,6 @@ const fn is_call_terminator(term: &Terminator) -> bool {
     )
 }
 
-fn is_backedge(
-    source: BlockId,
-    target: BlockId,
-    dominators: &HashMap<BlockId, HashSet<BlockId>>,
-) -> bool {
-    dominators
-        .get(&source)
-        .is_some_and(|set| set.contains(&target))
+fn is_backedge(source: BlockId, target: BlockId, dominators: &Dominators) -> bool {
+    dominators.dominates(target, source)
 }

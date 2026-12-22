@@ -1,7 +1,7 @@
-use super::super::{Definition, VerifyError, require_word_args};
+use super::super::{Definition, Dominators, VerifyError, require_word_args};
 use super::{require_type, successor, use_value};
 use crate::{BasicBlock, BlockId, Function, Terminator, Ty, ValueId};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 pub(in crate::verify) fn check_terminator(
     term: &Terminator,
@@ -9,7 +9,7 @@ pub(in crate::verify) fn check_terminator(
     function: &Function,
     blocks: &HashMap<BlockId, &BasicBlock>,
     definitions: &HashMap<ValueId, Definition>,
-    dominators: &HashMap<BlockId, HashSet<BlockId>>,
+    dominators: &Dominators,
     errors: &mut Vec<VerifyError>,
 ) {
     let position = block.ops.len() + block.params.len() + 1;

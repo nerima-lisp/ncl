@@ -104,7 +104,7 @@ pub fn make_pathname_builtin(
     pathname_from_path_with_version(ctx, runtime, &path, version)
 }
 
-fn common_case_to_local(component: String, common_case: bool) -> String {
+pub fn common_case_to_local(component: String, common_case: bool) -> String {
     if !common_case {
         return component;
     }

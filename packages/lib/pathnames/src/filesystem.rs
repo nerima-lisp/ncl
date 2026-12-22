@@ -6,7 +6,7 @@ use ncl_object::{
     Word, make_cons, with_root, with_rooted_slice,
 };
 
-use crate::pathname::{path_from_word, pathname_from_path, resolve_pathname};
+use crate::pathname::{common_case_to_local, pathname_from_path, resolve_pathname};
 
 pub fn probe_file_builtin(
     ctx: &mut ThreadContext,
@@ -71,22 +71,20 @@ pub fn directory_builtin(
     })
 }
 
-pub fn pathname_directory_builtin(
+pub fn directory_list(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
+    directory: &Path,
+    common_case: bool,
 ) -> Result<Word, ObjectError> {
-    let path = path_from_word(ctx, runtime, args.required(0)?)?;
-    let namestring = path.to_string_lossy();
-    let directory = if namestring.ends_with(std::path::MAIN_SEPARATOR) {
-        path.as_path()
-    } else {
-        path.parent().map_or_else(|| Path::new(""), |parent| parent)
-    };
     let components = directory.components().collect::<Vec<_>>();
-    let absolute = directory.is_absolute();
-    build_directory_list(ctx, runtime, &components, absolute)
+    build_directory_list(
+        ctx,
+        runtime,
+        &components,
+        directory.is_absolute(),
+        common_case,
+    )
 }
 
 fn build_directory_list(
@@ -94,6 +92,7 @@ fn build_directory_list(
     runtime: &Runtime,
     components: &[Component<'_>],
     absolute: bool,
+    common_case: bool,
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let mut list = scope.root::<Word>(ncl_object::Local::from_word(Word::NIL));
@@ -106,6 +105,7 @@ fn build_directory_list(
                 } else if value == "**" {
                     scope.intern(runtime, "KEYWORD", "WILD-INFERIORS")?
                 } else {
+                    let value = common_case_to_local(value.into_owned(), common_case);
                     scope.make_string(runtime, &value.chars().collect::<Vec<_>>())?
                 }
             }
@@ -248,10 +248,8 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use super::{
-        canonical_path, expand_pattern, pathname_directory_builtin, probe_file_builtin,
-        wildcard_match,
-    };
+    use super::{canonical_path, expand_pattern, probe_file_builtin, wildcard_match};
+    use crate::accessors::pathname_directory_builtin;
     use crate::pathname::{make_pathname_builtin, pathname_from_path};
     use ncl_object::{
         BuiltinArgs, Local, MultipleValues, Package, Runtime, Scope, ThreadContext, Word, car, cdr,

@@ -57,7 +57,15 @@ fn to_type_form(ctx: &mut ThreadContext, word: Word) -> Result<TypeForm, TypeErr
         let mut rest = word;
         while rest != Word::NIL {
             let item = car(ctx, rest)?;
-            forms.push(to_type_form(ctx, item)?);
+            let takes_objects = matches!(
+                forms.first(),
+                Some(TypeForm::Symbol(operator)) if names_objects(operator)
+            );
+            forms.push(if takes_objects {
+                TypeForm::Value(from_word(ctx, item)?)
+            } else {
+                to_type_form(ctx, item)?
+            });
             rest = cdr(ctx, rest)?;
         }
         return Ok(TypeForm::List(forms));
@@ -69,6 +77,11 @@ fn to_type_form(ctx: &mut ThreadContext, word: Word) -> Result<TypeForm, TypeErr
         )?));
     }
     Ok(TypeForm::Value(from_word(ctx, word)?))
+}
+
+/// The operands of these specifiers are objects, not type specifiers.
+fn names_objects(operator: &str) -> bool {
+    matches!(operator, "MEMBER" | "EQL")
 }
 
 fn to_type_form_with_runtime(
@@ -124,6 +137,8 @@ fn to_type_form_with_runtime(
                 to_type_form_type_sequence_with_runtime(scope.context_mut(), runtime, item_value)?
             } else if type_position {
                 to_type_form_with_runtime(scope.context_mut(), runtime, item_value)?
+            } else if operator.as_deref().is_some_and(names_objects) {
+                TypeForm::Value(from_word(scope.context(), item_value)?)
             } else {
                 to_type_form(scope.context_mut(), item_value)?
             };

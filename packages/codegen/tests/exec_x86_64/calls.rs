@@ -141,7 +141,7 @@ fn executes_generated_call_with_fifth_argument_from_rest_area() {
         &entry_code,
         entry.entry_offset as usize,
         &raw mut thread,
-        6,
+        Word::fixnum(6).bits(),
         [
             target_code.address() as u64,
             values[0],

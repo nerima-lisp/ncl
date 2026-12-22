@@ -460,7 +460,7 @@ fn loads_fifth_argument_from_rest_storage() {
         &code,
         compiled.entry_offset as usize,
         &raw mut thread,
-        5,
+        Word::fixnum(5).bits(),
         [1, 2, 3, 4],
         rest.as_ptr() as u64,
     );

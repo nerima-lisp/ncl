@@ -8,6 +8,9 @@ const DECLINING_HANDLER: &str = "(lambda (condition) (declare (ignore condition)
 /// Transfers control to the `CONTINUE` restart installed around the call.
 const TRANSFERRING_HANDLER: &str = "#'continue";
 
+/// Preloaded into the caller's buffer, distinct from the restart's marker.
+const STALE_VALUE: ncl_object::Word = ncl_object::Word::fixnum(99);
+
 /// The runtime, the call result, and the caller's value buffer.
 type CarCall = (
     crate::Runtime,
@@ -53,7 +56,7 @@ fn call_native_car_under_handler(handler: &str) -> Result<CarCall, Box<dyn std::
     )?;
     let function = FunctionObject::try_from(function.get())?;
     let mut values = MultipleValues::new();
-    values.set(&[Word::fixnum(42)]);
+    values.set(&[STALE_VALUE]);
     let result = runtime.with_evaluator_access(|runtime| {
         Ok(RuntimeFunctionCaller.call_function(
             &mut runtime.context,
@@ -75,7 +78,8 @@ fn declining_handler_leaves_native_car_type_error_unhandled()
 
     let (mut runtime, result, values) = call_native_car_under_handler(DECLINING_HANDLER)?;
     assert_eq!(result, Err(ObjectError::NonLocalExit));
-    assert_eq!(values.as_slice(), &[] as &[ncl_object::Word]);
+    // The exit carries the thread's values: the declining handler's NIL.
+    assert_eq!(values.as_slice(), &[ncl_object::Word::NIL]);
     assert!(runtime.context.take_non_local_exit());
     assert_eq!(runtime.context.take_pending(), Some(ObjectError::TypeError));
     assert!(!runtime.context.thread_access().runtime_error_pending());
@@ -99,7 +103,8 @@ fn transferring_handler_handles_native_car_type_error() -> Result<(), Box<dyn st
 
     let (mut runtime, result, values) = call_native_car_under_handler(TRANSFERRING_HANDLER)?;
     assert_eq!(result, Err(ObjectError::NonLocalExit));
-    assert_eq!(values.as_slice(), &[] as &[ncl_object::Word]);
+    assert_eq!(values.len(), 1);
+    assert_ne!(values.as_slice(), &[STALE_VALUE]);
     assert!(runtime.context.take_non_local_exit());
     assert_eq!(runtime.context.take_pending(), None);
     assert_eq!(runtime.context.take_pending_condition(), None);

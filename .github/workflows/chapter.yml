@@ -1,0 +1,148 @@
+name: Chapter measurement
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit or branch to measure
+        required: true
+        type: string
+      chapters:
+        description: Space-separated ansi-test chapter names, for example "symbols"
+        required: true
+        type: string
+      source_run:
+        description: scoreboard.yml run id whose artifact holds the SBCL pass list
+        required: true
+        default: "49302249579"
+        type: string
+      source_artifact:
+        description: Artifact name in source_run that holds ansi-test-sbcl-safety-3-linux.tsv
+        required: true
+        default: conformance-scoreboard-linux
+        type: string
+  # TEMPORARY for verification on lane/w1-chapterci; removed in the final commit.
+  push:
+    branches: [lane/w1-chapterci]
+
+concurrency:
+  group: chapter-${{ inputs.ref || github.sha }}-${{ inputs.chapters || 'symbols' }}
+  cancel-in-progress: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  chapter:
+    name: Measure chapters
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      CHAPTERS: ${{ inputs.chapters || 'symbols' }}
+      SOURCE_RUN: ${{ inputs.source_run || '49302249579' }}
+      SOURCE_ARTIFACT: ${{ inputs.source_artifact || 'conformance-scoreboard-linux' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Validate inputs
+        run: |
+          set -uo pipefail
+          test -n "$CHAPTERS" || { echo "::error::chapters is empty"; exit 1; }
+          for chapter in $CHAPTERS; do
+            case "$chapter" in
+              ''|*[!a-z0-9/-]*) echo "::error::invalid chapter name: $chapter"; exit 1 ;;
+            esac
+          done
+          case "$SOURCE_RUN" in
+            ''|*[!0-9]*) echo "::error::source_run must be a run id: $SOURCE_RUN"; exit 1 ;;
+          esac
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Build NCL
+        run: cargo build --locked --release
+      - name: Fetch ansi-test at the pinned commit
+        run: |
+          set -euo pipefail
+          root="$(python3 -c 'import sys; from pathlib import Path; sys.path.insert(0, "scripts"); from conformance_scoreboard import checkout_source; print(checkout_source("ansi-test", Path(sys.argv[1])))' "$RUNNER_TEMP/ncl-conformance")"
+          test -f "$root/gclload1.lsp"
+          echo "ANSI_ROOT=$root" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.SOURCE_ARTIFACT }}
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/source-artifact
+      - name: Locate the SBCL pass list and check its ansi-test pin
+        run: |
+          set -euo pipefail
+          tsv="$(find "$RUNNER_TEMP/source-artifact" -type f -name 'ansi-test-sbcl-safety-3-linux.tsv' -print -quit)"
+          test -n "$tsv"
+          md="${tsv%.tsv}.md"
+          pin="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from conformance_scoreboard import SOURCES; print(SOURCES["ansi-test"]["commit"])')"
+          grep -F -q "ansi-test commit: \`$pin\`" "$md" || {
+            echo "::error::$md was not measured at the current ansi-test pin $pin"
+            exit 1
+          }
+          echo "SBCL_TSV=$tsv" >> "$GITHUB_ENV"
+          {
+            echo "### Source"
+            echo "- scoreboard run: $SOURCE_RUN, artifact: $SOURCE_ARTIFACT"
+            echo "- pass list: $(basename "$tsv")"
+            echo "- ansi-test pin: $pin"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Measure chapters
+        env:
+          NCL_BIN: ${{ github.workspace }}/target/release/ncl
+        run: |
+          set +e
+          set -uo pipefail
+          out="$RUNNER_TEMP/chapter-out/run"
+          logs="$RUNNER_TEMP/chapter-logs"
+          mkdir -p "$out" "$logs"
+          {
+            echo "### Measured"
+            echo "- ncl commit: $(git rev-parse HEAD)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          for chapter in $CHAPTERS; do
+            log="$logs/${chapter//\//-}.log"
+            python3 scripts/chapter_run.py "$chapter" "$NCL_BIN" "$ANSI_ROOT" "$SBCL_TSV" "$out" > "$log" 2>&1
+            script_status=$?
+            line="$(grep -E ' selected [0-9]+ ran [0-9]+ ' "$log" | tail -n 1)"
+            counts="$(printf '%s\n' "$line" | awk '{ for (i = 1; i < NF; i++) { if ($i == "selected") s = $(i + 1); if ($i == "ran") r = $(i + 1) } print s + 0, r + 0 }')"
+            read -r selected ran <<< "$counts"
+            expected="$(awk -F'\t' -v c="$chapter" 'NR > 1 && $2 == c { n++ } END { print n + 0 }' "$SBCL_TSV")"
+            echo "$chapter: script exit $script_status, rows $expected, selected $selected, ran $ran"
+            echo "$line"
+            {
+              echo "### $chapter"
+              echo '```'
+              echo "$line"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$script_status" -ne 0 ] || [ "$expected" -eq 0 ] || [ "$selected" -ne "$expected" ] || [ "$ran" -ne "$selected" ]; then
+              echo "::error::chapter $chapter: the harness did not run every selected test"
+              tail -n 60 "$log"
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chapter-results
+          path: ${{ runner.temp }}/chapter-out/run/*.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chapter-logs
+          path: ${{ runner.temp }}/chapter-logs/
+          if-no-files-found: warn

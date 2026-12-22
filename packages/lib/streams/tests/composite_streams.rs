@@ -224,7 +224,8 @@ fn echo_copies_each_character_once() {
 fn synonym_follows_the_current_symbol_value() {
     let mut lisp = Lisp::new();
     let symbol = lisp.symbol("COMMON-LISP", "*NCL-SYNONYM-TARGET*");
-    set_symbol_special(&mut lisp.ctx, lisp.get(symbol), true).unwrap();
+    let name = lisp.get(symbol);
+    set_symbol_special(&mut lisp.ctx, name, true).unwrap();
     let first = lisp.output();
     let second = lisp.output();
     let synonym = lisp.make("MAKE-SYNONYM-STREAM", &[symbol]);
@@ -308,6 +309,12 @@ fn sequences_move_through_strings_vectors_lists_and_byte_arrays() {
     );
     lisp.apply("WRITE-SEQUENCE", &[vector, output]);
     assert_eq!(lisp.written(output), "de");
+}
+
+#[test]
+fn sequences_accept_lists_and_reject_unsupported_values() {
+    let mut lisp = Lisp::new();
+    let output = lisp.output();
 
     let input = lisp.input("f");
     let list = make_cons(&mut lisp.ctx, &lisp.runtime, Word::NIL, Word::NIL).unwrap();

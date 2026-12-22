@@ -217,3 +217,75 @@ fn loop_conditional_and_driver_branches_cover_their_clauses() {
         assert_eq!(runtime.format_result(result), expected, "{form}");
     }
 }
+
+#[test]
+fn loop_equals_reassignment_precedes_following_termination_tests() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (form, expected) in [
+        (
+            "(let ((l (list 1 2 nil 3))) (loop for x = (pop l) while x collect x))",
+            "(1 2)",
+        ),
+        (
+            "(let ((l (list 1 2 nil 3))) (loop for x = (pop l) until (null x) collect x))",
+            "(1 2)",
+        ),
+        (
+            "(loop for i from 0 for x = (* i i) while (< x 10) collect x)",
+            "(0 1 4 9)",
+        ),
+        (
+            "(loop for i from 0 below 5 for x = (* i i) until (> x 4) sum x)",
+            "5",
+        ),
+        (
+            "(let ((l (list (list 1) (list 2) nil))) (loop for (a) = (pop l) while a collect a))",
+            "(1 2)",
+        ),
+        (
+            "(let ((l (list 1 2 :eof))) (loop for x = (pop l) until (eq x :eof) collect (+ x 1)))",
+            "(2 3)",
+        ),
+        (
+            "(let ((q (list 1 2)) (seen nil)) (loop for x = (pop q) while x do (push (* x 10) seen)) (nreverse seen))",
+            "(10 20)",
+        ),
+    ] {
+        let result = runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+        assert_eq!(runtime.format_result(result), expected, "{form}");
+    }
+}
+
+#[test]
+fn loop_equals_reassignment_precedes_following_for_clauses() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (form, expected) in [
+        (
+            "(loop for i from 0 below 3 for x = (* i i) for s = x then (+ s x) collect s)",
+            "(0 1 5)",
+        ),
+        (
+            "(loop for i from 0 below 3 for x = (* i 10) for y = 0 then x collect (list i x y))",
+            "((0 0 0) (1 10 10) (2 20 20))",
+        ),
+        (
+            "(let ((n 0)) (loop for x = (incf n) for y = (incf n) then (incf n) repeat 3 collect (list x y)))",
+            "((1 2) (3 4) (5 6))",
+        ),
+        (
+            "(let ((n 0)) (loop for x = n for y = (setq n (+ n 10)) then (setq n (+ n 10)) repeat 3 collect (list x y)))",
+            "((0 10) (10 20) (20 30))",
+        ),
+        (
+            "(loop for i from 0 below 3 for (a . b) = (cons i (* i 2)) for c = 0 then (+ a b) collect c)",
+            "(0 3 6)",
+        ),
+    ] {
+        let result = runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+        assert_eq!(runtime.format_result(result), expected, "{form}");
+    }
+}

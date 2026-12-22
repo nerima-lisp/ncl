@@ -1,0 +1,131 @@
+//! Builtins that mutate the handler chain.
+
+use ncl_object::{
+    Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
+    BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, LambdaList, MultipleValues,
+    ObjectError, Parameter, ParameterType, Runtime, ThreadContext, Word,
+};
+
+use crate::condition_builtins::{ONE_ANY, condition_object_error, symbol_text};
+
+const TWO_ANY: &[Parameter] = &[
+    Parameter {
+        name: BuiltinName::new("CLASS"),
+        ty: ParameterType::Any,
+    },
+    Parameter {
+        name: BuiltinName::new("HANDLER"),
+        ty: ParameterType::Any,
+    },
+];
+const HANDLER_GROUP_ARGUMENTS: &[Parameter] = &[
+    Parameter {
+        name: BuiltinName::new("CONDITIONS"),
+        ty: ParameterType::Any,
+    },
+    Parameter {
+        name: BuiltinName::new("HANDLERS"),
+        ty: ParameterType::Any,
+    },
+];
+
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    let push = Builtin {
+        lambda_list: LambdaList::fixed(TWO_ANY),
+        convention: BuiltinConvention::Direct(Arity::exact(2)),
+    };
+    runtime.register_builtin(
+        ctx,
+        BuiltinIdentifier::new(BuiltinPackage::NclExt, BuiltinName::new("PUSH-HANDLER")),
+        BuiltinImplementation::direct(push, push_handler_builtin),
+    )?;
+    let push_group = Builtin {
+        lambda_list: LambdaList::fixed(HANDLER_GROUP_ARGUMENTS),
+        convention: BuiltinConvention::Direct(Arity::exact(2)),
+    };
+    runtime.register_builtin(
+        ctx,
+        BuiltinIdentifier::new(
+            BuiltinPackage::NclExt,
+            BuiltinName::new("PUSH-HANDLER-GROUP"),
+        ),
+        BuiltinImplementation::direct(push_group, push_handler_group_builtin),
+    )?;
+    let pop = Builtin {
+        lambda_list: LambdaList::fixed(ONE_ANY),
+        convention: BuiltinConvention::Direct(Arity::exact(1)),
+    };
+    runtime.register_builtin(
+        ctx,
+        BuiltinIdentifier::new(BuiltinPackage::NclExt, BuiltinName::new("POP-HANDLER")),
+        BuiltinImplementation::direct(pop, pop_handler_builtin),
+    )?;
+    Ok(())
+}
+
+fn push_handler_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let class_name = symbol_text(ctx, args.required(0)?)?;
+    let class = crate::condition_class(ctx, runtime, &class_name).ok_or(ObjectError::Layout)?;
+    let chain = crate::push_handler(ctx, runtime, class, args.required(1)?)
+        .map_err(condition_object_error)?;
+    Ok(chain.as_word())
+}
+
+fn pop_handler_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    crate::pop_handler(
+        ctx,
+        runtime,
+        crate::HandlerChain::from_word(args.required(0)?),
+    );
+    Ok(Word::NIL)
+}
+
+fn push_handler_group_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let mut condition_names = HeapRootedWords::default();
+    let condition_cursor = HeapRootedWord::new(ctx, args.required(0)?)?;
+    while condition_cursor.get() != Word::NIL {
+        let value = ncl_object::car(ctx, condition_cursor.get())?;
+        condition_names.push(ctx, value)?;
+        condition_cursor.set(ncl_object::cdr(ctx, condition_cursor.get())?);
+    }
+    let mut handler_values = HeapRootedWords::default();
+    let handler_cursor = HeapRootedWord::new(ctx, args.required(1)?)?;
+    while handler_cursor.get() != Word::NIL {
+        let value = ncl_object::car(ctx, handler_cursor.get())?;
+        handler_values.push(ctx, value)?;
+        handler_cursor.set(ncl_object::cdr(ctx, handler_cursor.get())?);
+    }
+    if condition_names.len() != handler_values.len() {
+        return Err(ObjectError::TypeError);
+    }
+    let mut condition_classes = HeapRootedWords::default();
+    for name in condition_names.iter() {
+        let class_name = symbol_text(ctx, name.get())?;
+        let class = crate::condition_class(ctx, runtime, &class_name).ok_or(ObjectError::Layout)?;
+        condition_classes.push(ctx, class.as_word())?;
+    }
+    let mut handlers = Vec::with_capacity(condition_classes.len());
+    for index in 0..condition_classes.len() {
+        let class = condition_classes.get(index).ok_or(ObjectError::Layout)?;
+        let handler = handler_values.get(index).ok_or(ObjectError::Layout)?;
+        handlers.push((crate::ConditionClass::from_word(class.get()), handler.get()));
+    }
+    let chain =
+        crate::push_handler_group(ctx, runtime, &handlers).map_err(condition_object_error)?;
+    Ok(chain.as_word())
+}

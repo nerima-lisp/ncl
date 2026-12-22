@@ -6,11 +6,12 @@
 )]
 
 use crate::SafepointMap;
-use ncl_ir::{Function, HandlerRegionId, OpKind, Terminator, Ty, ValueId};
+use ncl_ir::{Function, OpKind, Terminator, Ty, ValueId};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-#[path = "regalloc_handler_intervals.rs"]
-mod handler_intervals;
+#[path = "regalloc_liveness.rs"]
+mod liveness;
+pub use liveness::successors;
 
 #[path = "regalloc_calls.rs"]
 mod regalloc_calls;
@@ -30,7 +31,8 @@ pub enum Location {
     Spill(u32),
 }
 
-/// A half-open live interval in linearized IR order.
+/// The inclusive span, in linearized IR order, of the positions at which a value
+/// is written or live.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LiveInterval {
     pub value: ValueId,
@@ -49,6 +51,9 @@ pub struct Allocation {
     pub locations: Vec<(ValueId, Location)>,
     pub spill_words: u32,
     pub safepoint_registers: BTreeMap<u32, Vec<u16>>,
+    /// The values live at each safepoint; an interval may also span positions
+    /// at which its value is not yet written, so roots come from here.
+    pub safepoint_values: BTreeMap<u32, Vec<ValueId>>,
     pub outgoing_base: u32,
     pub incoming_args_base: Option<u32>,
 }
@@ -76,127 +81,153 @@ impl Allocation {
     }
 }
 
-/// Computes intervals and performs linear-scan allocation without external crates.
-#[must_use]
-#[expect(
-    clippy::too_many_lines,
-    reason = "The lowering routine emits one IR operation's ordered instruction sequence, keeping its register and stack effects reviewable together."
-)]
-pub fn allocate(function: &Function, target: AllocationTarget) -> Allocation {
-    let mut definitions = HashMap::<ValueId, (u32, Ty)>::new();
-    let mut last_use = HashMap::<ValueId, u32>::new();
-    let mut call_positions = BTreeSet::new();
-    let mut safepoint_positions = BTreeSet::new();
-    let mut safepoints = Vec::new();
-    let mut handler_values = HashSet::new();
-    let mut results_across_internal_calls = HashSet::new();
-    let mut enter_positions = HashMap::<HandlerRegionId, u32>::new();
-    let mut block_param_values = HashSet::new();
-    let mut position = 0u32;
+/// The facts about each value that decide where it can be kept.
+#[derive(Default)]
+struct Ranges {
+    spans: HashMap<ValueId, (u32, u32)>,
+    across_calls: HashSet<ValueId>,
+    across_safepoints: HashSet<ValueId>,
+    safepoint_values: BTreeMap<u32, Vec<ValueId>>,
+}
 
-    for (index, parameter) in function.params.iter().enumerate() {
+impl Ranges {
+    fn touch(&mut self, value: ValueId, position: u32) {
+        let span = self.spans.entry(value).or_insert((position, position));
+        span.0 = span.0.min(position);
+        span.1 = span.1.max(position);
+    }
+}
+
+fn ranges(function: &Function, liveness: &liveness::Liveness) -> Ranges {
+    let params = function
+        .blocks
+        .iter()
+        .map(|block| (block.id, block.params.as_slice()))
+        .collect::<HashMap<_, _>>();
+    let mut ranges = Ranges::default();
+    for index in 0..function.params.len() {
         if let Ok(value) = u32::try_from(index) {
-            definitions.insert(ValueId(value), (position, parameter.ty));
-            block_param_values.insert(ValueId(value));
+            ranges.touch(ValueId(value), 0);
         }
     }
-
-    for block in &function.blocks {
+    let mut start = 0u32;
+    for (index, block) in function.blocks.iter().enumerate() {
+        let end = block
+            .ops
+            .iter()
+            .fold(start, |position, _| position.saturating_add(1));
         for param in &block.params {
-            definitions.insert(param.value, (position, param.ty));
-            block_param_values.insert(param.value);
+            ranges.touch(param.value, start);
         }
-        for op in &block.ops {
-            for (value, ty) in &op.results {
-                definitions.insert(*value, (position, *ty));
-                if matches!(&op.kind, OpKind::MakeClosure { captures, .. } if !captures.is_empty())
-                {
-                    results_across_internal_calls.insert(*value);
-                }
-            }
-            let mut operands = Vec::new();
-            operands_of_op(&op.kind, &mut operands);
-            for value in operands {
-                last_use.insert(value, position);
-            }
-            if let OpKind::EnterHandler { region } = op.kind {
-                enter_positions.insert(region, position);
-            }
-            if is_call(&op.kind) {
-                call_positions.insert(position);
-            }
-            if matches!(op.kind, OpKind::Safepoint | OpKind::Alloc { .. }) {
-                safepoint_positions.insert(position);
-            }
-            if is_safepoint(&op.kind) {
-                safepoints.push(position);
-            }
-            position = position.saturating_add(1);
+        for value in liveness.live_in.get(index).into_iter().flatten() {
+            ranges.touch(*value, start);
         }
+        let mut live = liveness.live_out.get(index).cloned().unwrap_or_default();
         let mut operands = Vec::new();
         operands_of_terminator(&block.terminator, &mut operands);
-        for value in operands {
-            last_use.insert(value, position);
+        live.extend(operands);
+        for value in &live {
+            ranges.touch(*value, end);
+        }
+        // A branch or switch writes params before choosing its successor. A
+        // jump has one successor, so whatever outlives its moves is live into
+        // that block and already overlaps the params, which lets them reuse
+        // the locations of arguments that die here.
+        if !matches!(block.terminator, Terminator::Jump { .. }) {
+            for target in liveness::successors(&block.terminator) {
+                for param in params.get(&target).copied().into_iter().flatten() {
+                    ranges.touch(param.value, end);
+                }
+            }
         }
         if matches!(
             block.terminator,
             Terminator::CallReturn { .. } | Terminator::TailCall { .. }
         ) {
-            call_positions.insert(position);
+            ranges.across_calls.extend(live.iter().copied());
         }
         if matches!(block.terminator, Terminator::CallReturn { .. }) {
-            safepoints.push(position);
+            ranges
+                .safepoint_values
+                .insert(end, live.iter().copied().collect());
         }
         if matches!(block.terminator, Terminator::Jump { target, .. } if target == block.id) {
-            safepoints.push(position);
+            let mut values = live.clone();
+            values.extend(block.params.iter().map(|param| param.value));
+            ranges
+                .safepoint_values
+                .insert(end, values.into_iter().collect());
         }
-        position = position.saturating_add(1);
+        let mut position = end;
+        for op in block.ops.iter().rev() {
+            position = position.saturating_sub(1);
+            for (value, _) in &op.results {
+                ranges.touch(*value, position);
+            }
+            liveness::step_back(&mut live, op, &function.handler_regions);
+            let mut operands = Vec::new();
+            operands_of_op(&op.kind, &mut operands);
+            for value in operands {
+                ranges.touch(value, position);
+            }
+            if is_call(&op.kind) {
+                ranges.across_calls.extend(live.iter().copied());
+            }
+            if matches!(op.kind, OpKind::Safepoint | OpKind::Alloc { .. }) {
+                ranges.across_safepoints.extend(live.iter().copied());
+            }
+            if is_safepoint(&op.kind) {
+                ranges
+                    .safepoint_values
+                    .insert(position, live.iter().copied().collect());
+            }
+        }
+        start = end.saturating_add(1);
+    }
+    ranges
+}
+
+/// Computes intervals and performs linear-scan allocation without external crates.
+#[must_use]
+pub fn allocate(function: &Function, target: AllocationTarget) -> Allocation {
+    let mut definitions = HashMap::<ValueId, Ty>::new();
+    let mut results_across_internal_calls = HashSet::new();
+    for (index, parameter) in function.params.iter().enumerate() {
+        if let Ok(value) = u32::try_from(index) {
+            definitions.insert(ValueId(value), parameter.ty);
+        }
+    }
+    for block in &function.blocks {
+        for param in &block.params {
+            definitions.insert(param.value, param.ty);
+        }
+        for op in &block.ops {
+            for (value, ty) in &op.results {
+                definitions.insert(*value, *ty);
+                if matches!(&op.kind, OpKind::MakeClosure { captures, .. } if !captures.is_empty())
+                {
+                    results_across_internal_calls.insert(*value);
+                }
+            }
+        }
     }
 
-    handler_intervals::extend_for_handler_regions(
-        function,
-        &mut handler_values,
-        &mut last_use,
-        &enter_positions,
-    );
+    let liveness = liveness::analyze(function);
+    let ranges = ranges(function, &liveness);
 
     let mut intervals = definitions
         .into_iter()
-        .map(|(value, (start, ty))| {
-            let end = last_use.get(&value).copied().unwrap_or(start);
-            // Params are live from block entry, before the first op at the same position.
-            // Give them an inclusive lower bound when checking call and safepoint crossings.
-            let start_bound = if block_param_values.contains(&value) {
-                start.saturating_sub(1)
-            } else {
-                start
-            };
-            let crosses_call = results_across_internal_calls.contains(&value)
-                || call_positions.iter().any(|&call| {
-                    (start_bound < call
-                        || (start == 0
-                            && call == 0
-                            && block_param_values.contains(&value)
-                            && last_use.contains_key(&value)))
-                        && call <= end
-                });
-            let crosses_safepoint = safepoint_positions.iter().any(|&safepoint| {
-                (start_bound < safepoint
-                    || (start == 0
-                        && safepoint == 0
-                        && block_param_values.contains(&value)
-                        && last_use.contains_key(&value)))
-                    && safepoint <= end
-            });
-            let crosses_handler = handler_values.contains(&value);
+        .map(|(value, ty)| {
+            let (start, end) = ranges.spans.get(&value).copied().unwrap_or_default();
             LiveInterval {
                 value,
                 start,
                 end,
                 ty,
-                crosses_call,
-                crosses_safepoint,
-                crosses_handler,
+                crosses_call: results_across_internal_calls.contains(&value)
+                    || ranges.across_calls.contains(&value),
+                crosses_safepoint: ranges.across_safepoints.contains(&value),
+                crosses_handler: liveness.handler_values.contains(&value),
             }
         })
         .collect::<Vec<_>>();
@@ -240,12 +271,17 @@ pub fn allocate(function: &Function, target: AllocationTarget) -> Allocation {
         locations,
         spill_words: next_spill,
         safepoint_registers: BTreeMap::new(),
+        safepoint_values: ranges.safepoint_values,
         outgoing_base: 0,
         incoming_args_base: None,
     };
-    for point in safepoints {
-        let (registers, _) =
-            crate::machine_verify::root_locations_at(function, &allocation, point, 0);
+    let points = allocation
+        .safepoint_values
+        .keys()
+        .copied()
+        .collect::<Vec<_>>();
+    for point in points {
+        let (registers, _) = crate::machine_verify::root_locations_at(&allocation, point, 0);
         allocation.safepoint_registers.insert(point, registers);
     }
     allocation
@@ -258,7 +294,7 @@ pub const fn allocatable_registers(target: AllocationTarget) -> &'static [u16] {
     }
 }
 
-fn operands_of_op(kind: &OpKind, out: &mut Vec<ValueId>) {
+pub fn operands_of_op(kind: &OpKind, out: &mut Vec<ValueId>) {
     match kind {
         OpKind::Move { value }
         | OpKind::TypeHint { value, .. }
@@ -313,7 +349,7 @@ fn operands_of_op(kind: &OpKind, out: &mut Vec<ValueId>) {
     }
 }
 
-fn operands_of_terminator(terminator: &Terminator, out: &mut Vec<ValueId>) {
+pub fn operands_of_terminator(terminator: &Terminator, out: &mut Vec<ValueId>) {
     match terminator {
         Terminator::Jump { args, .. } => out.extend(args),
         Terminator::Branch {
@@ -449,3 +485,7 @@ mod load_arg_tests;
 #[cfg(test)]
 #[path = "regalloc_call_test.rs"]
 mod call_tests;
+
+#[cfg(test)]
+#[path = "regalloc_liveness_test.rs"]
+mod liveness_tests;

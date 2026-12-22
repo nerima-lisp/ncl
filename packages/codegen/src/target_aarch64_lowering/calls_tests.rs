@@ -8,6 +8,7 @@ fn lower_with_argument_count(count: usize) -> Result<(), CodegenError> {
         locations: vec![(ValueId(0), Location::Register(19))],
         spill_words: 0,
         safepoint_registers: BTreeMap::new(),
+        safepoint_values: BTreeMap::new(),
         outgoing_base: 0,
         incoming_args_base: None,
     };

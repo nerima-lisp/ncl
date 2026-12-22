@@ -1,4 +1,5 @@
 include!("lib_defstruct_helpers.rs");
+include!("lib_defstruct_options.rs");
 include!("lib_defstruct_macro.rs");
 
 #[cfg(test)]

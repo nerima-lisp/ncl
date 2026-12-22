@@ -14,8 +14,11 @@ mod defsetf;
 #[path = "setf_expander_tests.rs"]
 mod expander_tests;
 use defsetf::defsetf_place;
+#[path = "setf_local.rs"]
+mod local;
 #[path = "setf_ops.rs"]
 mod ops;
+use local::{local_place, symbol_place, validate_expansion};
 use ops::RootedExpansion;
 pub use ops::{
     expand_decf, expand_incf, expand_pop, expand_push, expand_remf, expand_rotatef, expand_shiftf,
@@ -164,19 +167,7 @@ fn place_with_macro_limit(
         return Err(ObjectError::TypeError);
     }
     if matches!(classify_object(ctx, place_word), ObjectRef::Symbol(_)) {
-        let mut place = place_word;
-        return ncl_object::with_root(ctx, &mut place, |ctx, place| {
-            let store = fresh_symbol(ctx, runtime)?;
-            let store = HeapRootedWord::new(ctx, store)?;
-            let store_form = form(ctx, runtime, "SETQ", &[*place, store.get()])?;
-            Ok(SetfExpansion {
-                temporary_variables: Vec::new(),
-                value_forms: Vec::new(),
-                store_variables: vec![store.get()],
-                store_form,
-                access_form: *place,
-            })
-        });
+        return symbol_place(ctx, runtime, registry, place_word, remaining);
     }
     if !place_word.is_cons() {
         return Err(ObjectError::TypeError);
@@ -200,15 +191,25 @@ fn place_with_macro_limit(
                         remaining,
                     );
                 }
+                if let Some(expansion) =
+                    local_place(ctx, runtime, registry, rooted_place.get(), parts, remaining)?
+                {
+                    return Ok(expansion);
+                }
+                let operator = parts[0].get(); // check-added-lines: allow(index) elements received a cons form, so parts is nonempty.
                 let expander = registry.get(ctx, operator)?;
                 let arguments = || {
                     let rest = parts.iter().skip(1);
                     rest.map(HeapRootedWord::get).collect::<Vec<_>>()
                 };
                 let operator_now = || parts[0].get(); // check-added-lines: allow(index) elements received a cons form, so parts is nonempty.
-                let expansion = if let Some(expansion) =
-                    defsetf::defined_expander_place(ctx, runtime, rooted_place.get(), operator)?
-                {
+                let expansion = if let Some(expansion) = defsetf::defined_expander_place(
+                    ctx,
+                    runtime,
+                    rooted_place.get(),
+                    operator_now(),
+                    registry.environment(),
+                )? {
                     expansion
                 } else if let Some(expander) = expander {
                     expander(ctx, runtime, &arguments())?
@@ -225,8 +226,13 @@ fn place_with_macro_limit(
                     expansion
                 } else if ncl_object::symbol_is_macro(ctx, operator_now())? {
                     let next_remaining = remaining.checked_sub(1).ok_or(ObjectError::TypeError)?;
-                    let result = crate::macroexpand::expand_once(ctx, runtime, rooted_place.get())?
-                        .ok_or(ObjectError::TypeError)?;
+                    let result = crate::environment::expand_once(
+                        ctx,
+                        runtime,
+                        rooted_place.get(),
+                        registry.environment(),
+                    )?
+                    .ok_or(ObjectError::TypeError)?;
                     return place_with_macro_limit(ctx, runtime, registry, result, next_remaining);
                 } else {
                     defsetf::function_place(ctx, runtime, operator_now(), &arguments())?
@@ -280,15 +286,6 @@ pub fn place_value(
         }
         Ok(result.get())
     })
-}
-
-const fn validate_expansion(expansion: &SetfExpansion) -> Result<(), ObjectError> {
-    if expansion.temporary_variables.len() != expansion.value_forms.len()
-        || expansion.store_variables.len() != 1
-    {
-        return Err(ObjectError::TypeError);
-    }
-    Ok(())
 }
 
 fn store_place(

@@ -6,7 +6,7 @@ use ncl_object::{HeapRootedWord, Word, symbol_is_special};
 use crate::ast::{Expr, LetBinding, LocalFunction, LocalMacro, SymbolMacro};
 use crate::declaration::Declaration;
 use crate::error::FrontError;
-use crate::expand::{FormExpander, LambdaListKind};
+use crate::expand::{FormExpander, LambdaListKind, LocalKind};
 use crate::special::{self, SpecialForm};
 use crate::symbols::SymbolRef;
 
@@ -169,23 +169,30 @@ fn local_functions(
     };
     let definition_forms = expander.elements(definitions_word.get())?;
     expander.env_mut().push_scope();
+    let mark = expander.local_definition_mark();
     if recursive {
         for definition in definition_forms.iter() {
             let name = definition_name(expander, kind, definition.get())?;
             expander.env_mut().bind_function(name);
+            expander.define_local(LocalKind::Function, definition.get())?;
         }
     }
     let mut definitions = Vec::with_capacity(definition_forms.len());
     for definition in definition_forms.iter() {
         let (name, lambda) = local_function(expander, kind, definition.get())?;
-        if !recursive {
-            expander.env_mut().bind_function(name.clone());
-        }
         definitions.push(LocalFunction { name, lambda });
+    }
+    if !recursive {
+        // The names of `flet` are not visible in its own definitions.
+        for (definition, source) in definitions.iter().zip(definition_forms.iter()) {
+            expander.env_mut().bind_function(definition.name.clone());
+            expander.define_local(LocalKind::Function, source.get())?;
+        }
     }
     let body = expander.expand_rooted_declared_body(body_forms)?;
     expander.apply_declarations(&body.declarations);
     expander.env_mut().pop_scope();
+    expander.leave_local_definitions(mark);
     let declarations = body.declarations;
     let body = body.forms;
     Ok(if recursive {
@@ -215,6 +222,7 @@ fn macrolet(
     };
     let definition_forms = expander.elements(definitions_word.get())?;
     expander.env_mut().push_scope();
+    let mark = expander.local_definition_mark();
     let mut definitions = Vec::with_capacity(definition_forms.len());
     for definition in definition_forms.iter() {
         let elements = expander.elements(definition.get())?;
@@ -241,11 +249,13 @@ fn macrolet(
             body: lambda.body,
         };
         expander.env_mut().bind_macro(local.clone());
+        expander.define_local(LocalKind::Macro, definition.get())?;
         definitions.push(local);
     }
     let body = expander.expand_rooted_declared_body(body_forms)?;
     expander.apply_declarations(&body.declarations);
     expander.env_mut().pop_scope();
+    expander.leave_local_definitions(mark);
     Ok(Expr::Macrolet {
         definitions,
         declarations: body.declarations,
@@ -278,12 +288,15 @@ fn symbol_macrolet(
         definitions.push(SymbolMacro { name, expansion });
     }
     expander.env_mut().push_scope();
-    for definition in &definitions {
+    let mark = expander.local_definition_mark();
+    for (definition, source) in definitions.iter().zip(definition_forms.iter()) {
         expander.env_mut().bind_symbol_macro(definition.clone());
+        expander.define_local(LocalKind::SymbolMacro, source.get())?;
     }
     let body = expander.expand_rooted_declared_body(body_forms)?;
     expander.apply_declarations(&body.declarations);
     expander.env_mut().pop_scope();
+    expander.leave_local_definitions(mark);
     Ok(Expr::SymbolMacrolet {
         definitions,
         declarations: body.declarations,

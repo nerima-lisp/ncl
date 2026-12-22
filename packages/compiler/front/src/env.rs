@@ -193,24 +193,38 @@ impl LexicalEnv {
     }
 
     /// Find the innermost local macro definition for `name`.
+    ///
+    /// A local function of the same name in an inner scope hides the macro.
     #[must_use]
     pub fn lookup_macro(&self, name: &SymbolRef) -> Option<&LocalMacro> {
         self.frames
             .iter()
             .rev()
-            .find_map(|frame| frame.macros.iter().rev().find(|entry| entry.name == *name))
+            .map_while(|frame| {
+                let found = frame.macros.iter().rev().find(|entry| entry.name == *name);
+                (found.is_some() || !frame.functions.contains(name)).then_some(found)
+            })
+            .find_map(|found| found)
     }
 
     /// Find the innermost symbol-macro definition for `name`.
+    ///
+    /// A variable bound in an inner scope hides the symbol macro.
     #[must_use]
     pub fn lookup_symbol_macro(&self, name: &SymbolRef) -> Option<&SymbolMacro> {
-        self.frames.iter().rev().find_map(|frame| {
-            frame
-                .symbol_macros
-                .iter()
-                .rev()
-                .find(|entry| entry.name == *name)
-        })
+        self.frames
+            .iter()
+            .rev()
+            .map_while(|frame| {
+                let found = frame
+                    .symbol_macros
+                    .iter()
+                    .rev()
+                    .find(|entry| entry.name == *name);
+                let shadowed = frame.variables.iter().any(|binding| binding.name() == name);
+                (found.is_some() || !shadowed).then_some(found)
+            })
+            .find_map(|found| found)
     }
 
     /// Whether `name` is an enclosing block name.

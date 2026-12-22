@@ -244,12 +244,15 @@ impl Context<'_> {
         if recursive {
             return self.lower_recursive_functions(f, definitions, body);
         }
+        let mut entries = Vec::with_capacity(definitions.len());
         for definition in definitions {
-            let closure = self.lower_lambda_value(f, &definition.lambda)?;
-            f.env().bind_function(FunctionEntry {
+            entries.push(FunctionEntry {
                 name: definition.name.clone(),
-                callee: closure,
+                callee: self.lower_lambda_value(f, &definition.lambda)?,
             });
+        }
+        for entry in entries {
+            f.env().bind_function(entry);
         }
         let value = self.lower_body(f, body)?;
         f.env().pop();

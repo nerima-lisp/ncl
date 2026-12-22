@@ -196,3 +196,277 @@ fn destructuring_rejects_an_invalid_leaf_type() -> Result<(), ObjectError> {
     ));
     Ok(())
 }
+
+#[derive(Clone, Copy)]
+enum ExtraExpansionCase {
+    SimpleEquals,
+    PatternEquals,
+    TypedEquals,
+    ForArithmetic,
+    In,
+    InBy,
+    On,
+    Across,
+    TypedAcross,
+    Repeat,
+    WhileUntil,
+    AlwaysNever,
+    Conditional,
+    ConditionalElse,
+    ConditionalUnless,
+    Thereis,
+    Return,
+    Accumulate,
+    InitiallyFinally,
+    Named,
+    Hash,
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "one match builds the token stream for every extra LOOP clause shape"
+)]
+fn extra_expansion_input(
+    case: ExtraExpansionCase,
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<Vec<Word>, ObjectError> {
+    let for_word = symbol(ctx, runtime, "FOR")?;
+    let x = symbol(ctx, runtime, "X")?;
+    let equals = symbol(ctx, runtime, "=")?;
+    let from = symbol(ctx, runtime, "FROM")?;
+    let below = symbol(ctx, runtime, "BELOW")?;
+    let in_word = symbol(ctx, runtime, "IN")?;
+    let across = symbol(ctx, runtime, "ACROSS")?;
+    let of_type = symbol(ctx, runtime, "OF-TYPE")?;
+    let fixnum = symbol(ctx, runtime, "FIXNUM")?;
+    let by = symbol(ctx, runtime, "BY")?;
+    let cdr = symbol(ctx, runtime, "CDR")?;
+    let on = symbol(ctx, runtime, "ON")?;
+    let repeat = symbol(ctx, runtime, "REPEAT")?;
+    let while_word = symbol(ctx, runtime, "WHILE")?;
+    let until_word = symbol(ctx, runtime, "UNTIL")?;
+    let always = symbol(ctx, runtime, "ALWAYS")?;
+    let never = symbol(ctx, runtime, "NEVER")?;
+    let when = symbol(ctx, runtime, "WHEN")?;
+    let unless = symbol(ctx, runtime, "UNLESS")?;
+    let do_word = symbol(ctx, runtime, "DO")?;
+    let else_word = symbol(ctx, runtime, "ELSE")?;
+    let collect = symbol(ctx, runtime, "COLLECT")?;
+    let thereis = symbol(ctx, runtime, "THEREIS")?;
+    let return_word = symbol(ctx, runtime, "RETURN")?;
+    let sum = symbol(ctx, runtime, "SUM")?;
+    let initially = symbol(ctx, runtime, "INITIALLY")?;
+    let finally = symbol(ctx, runtime, "FINALLY")?;
+    let named = symbol(ctx, runtime, "NAMED")?;
+    let top = symbol(ctx, runtime, "TOP")?;
+    let being = symbol(ctx, runtime, "BEING")?;
+    let each = symbol(ctx, runtime, "EACH")?;
+    let hash_keys = symbol(ctx, runtime, "HASH-KEYS")?;
+    let of = symbol(ctx, runtime, "OF")?;
+    let y = symbol(ctx, runtime, "Y")?;
+    Ok(match case {
+        ExtraExpansionCase::SimpleEquals => vec![for_word, x, equals, Word::NIL],
+        ExtraExpansionCase::PatternEquals => {
+            let pattern = list(ctx, runtime, &[x, y])?;
+            vec![for_word, pattern, equals, Word::NIL]
+        }
+        ExtraExpansionCase::TypedEquals => {
+            vec![for_word, x, of_type, fixnum, equals, Word::NIL]
+        }
+        ExtraExpansionCase::ForArithmetic => {
+            vec![for_word, x, from, Word::fixnum(0), below, Word::fixnum(1)]
+        }
+        ExtraExpansionCase::In => vec![for_word, x, in_word, Word::NIL],
+        ExtraExpansionCase::InBy => {
+            vec![for_word, x, in_word, Word::NIL, by, cdr]
+        }
+        ExtraExpansionCase::On => vec![for_word, x, on, Word::NIL],
+        ExtraExpansionCase::Across => vec![for_word, x, across, Word::NIL],
+        ExtraExpansionCase::TypedAcross => {
+            vec![for_word, x, of_type, fixnum, across, Word::NIL]
+        }
+        ExtraExpansionCase::Repeat => vec![repeat, Word::fixnum(1)],
+        ExtraExpansionCase::WhileUntil => {
+            vec![
+                for_word,
+                x,
+                in_word,
+                Word::NIL,
+                while_word,
+                x,
+                until_word,
+                x,
+            ]
+        }
+        ExtraExpansionCase::AlwaysNever => {
+            vec![for_word, x, in_word, Word::NIL, always, x, never, x]
+        }
+        ExtraExpansionCase::Conditional => {
+            vec![for_word, x, in_word, Word::NIL, when, x, collect, x]
+        }
+        ExtraExpansionCase::ConditionalElse => {
+            vec![
+                for_word,
+                x,
+                in_word,
+                Word::NIL,
+                when,
+                x,
+                do_word,
+                x,
+                else_word,
+                collect,
+                x,
+            ]
+        }
+        ExtraExpansionCase::ConditionalUnless => {
+            vec![for_word, x, in_word, Word::NIL, unless, x, do_word, x]
+        }
+        ExtraExpansionCase::Thereis => {
+            vec![for_word, x, in_word, Word::NIL, thereis, x]
+        }
+        ExtraExpansionCase::Return => {
+            vec![for_word, x, in_word, Word::NIL, return_word, x]
+        }
+        ExtraExpansionCase::Accumulate => {
+            vec![for_word, x, in_word, Word::NIL, sum, x]
+        }
+        ExtraExpansionCase::InitiallyFinally => vec![
+            for_word,
+            x,
+            in_word,
+            Word::NIL,
+            initially,
+            Word::fixnum(0),
+            finally,
+            Word::fixnum(0),
+        ],
+        ExtraExpansionCase::Named => {
+            vec![named, top, for_word, x, in_word, Word::NIL, collect, x]
+        }
+        ExtraExpansionCase::Hash => vec![
+            for_word,
+            x,
+            of_type,
+            fixnum,
+            being,
+            each,
+            hash_keys,
+            of,
+            Word::NIL,
+        ],
+    })
+}
+
+fn sweep_extra_expansion_failure(case: ExtraExpansionCase) -> Result<(), ObjectError> {
+    for count in 0..512 {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        let input = extra_expansion_input(case, &mut ctx, &runtime)?;
+        let success = ncl_object::with_rooted_slice(&mut ctx, &input, |ctx, roots| {
+            let ast = parse_loop(ctx, &runtime, roots)?;
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(count)?;
+            let result = expand_loop_ast(ctx, &runtime, &ast);
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(usize::MAX)?;
+            match result {
+                Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
+                    Ok(false)
+                }
+                Ok(expansion) => {
+                    assert!(expansion.is_cons());
+                    Ok(true)
+                }
+                Err(error) => Err(error),
+            }
+        })?;
+        if success {
+            assert!(count > 0);
+            return Ok(());
+        }
+    }
+    Err(ObjectError::Layout)
+}
+
+#[test]
+fn extra_loop_expansion_propagates_allocation_failures() -> Result<(), ObjectError> {
+    for case in [
+        ExtraExpansionCase::SimpleEquals,
+        ExtraExpansionCase::PatternEquals,
+        ExtraExpansionCase::TypedEquals,
+        ExtraExpansionCase::ForArithmetic,
+        ExtraExpansionCase::In,
+        ExtraExpansionCase::InBy,
+        ExtraExpansionCase::On,
+        ExtraExpansionCase::Across,
+        ExtraExpansionCase::TypedAcross,
+        ExtraExpansionCase::Repeat,
+        ExtraExpansionCase::WhileUntil,
+        ExtraExpansionCase::AlwaysNever,
+        ExtraExpansionCase::Conditional,
+        ExtraExpansionCase::ConditionalElse,
+        ExtraExpansionCase::ConditionalUnless,
+        ExtraExpansionCase::Thereis,
+        ExtraExpansionCase::Return,
+        ExtraExpansionCase::Accumulate,
+        ExtraExpansionCase::InitiallyFinally,
+        ExtraExpansionCase::Named,
+        ExtraExpansionCase::Hash,
+    ] {
+        sweep_extra_expansion_failure(case)?;
+    }
+    Ok(())
+}
+
+fn sweep_handler_bind_failure(or_specifier: bool) -> Result<(), ObjectError> {
+    for count in 0..512 {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        let operator = symbol(&mut ctx, &runtime, "HANDLER-BIND")?;
+        let type_error = symbol(&mut ctx, &runtime, "TYPE-ERROR")?;
+        let error = symbol(&mut ctx, &runtime, "ERROR")?;
+        let condition = if or_specifier {
+            let or = symbol(&mut ctx, &runtime, "OR")?;
+            list(&mut ctx, &runtime, &[or, type_error, error])?
+        } else {
+            type_error
+        };
+        let clause = list(&mut ctx, &runtime, &[condition, Word::NIL])?;
+        let clauses = list(&mut ctx, &runtime, &[clause])?;
+        let form = list(&mut ctx, &runtime, &[operator, clauses, Word::fixnum(1)])?;
+        let callback = crate::callback_for("HANDLER-BIND").ok_or(ObjectError::UndefinedFunction)?;
+        let success = ncl_object::with_rooted_slice(&mut ctx, &[form], |ctx, roots| {
+            let args = ncl_object::BuiltinArgs::new(roots);
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(count)?;
+            let result = callback(ctx, &runtime, &args, &mut ncl_object::MultipleValues::new());
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(usize::MAX)?;
+            match result {
+                Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
+                    Ok(false)
+                }
+                Ok(expansion) => {
+                    assert!(expansion.is_cons());
+                    Ok(true)
+                }
+                Err(error) => Err(error),
+            }
+        })?;
+        if success {
+            assert!(count > 0);
+            return Ok(());
+        }
+    }
+    Err(ObjectError::Layout)
+}
+
+#[test]
+fn handler_bind_expansion_propagates_allocation_failures() -> Result<(), ObjectError> {
+    sweep_handler_bind_failure(false)?;
+    sweep_handler_bind_failure(true)
+}

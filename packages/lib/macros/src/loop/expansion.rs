@@ -210,6 +210,7 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
             } => {
                 has_iteration_driver = true;
                 let next = then.unwrap_or(init);
+                let repeat_init = then.is_none() && !parallel;
                 let init = if parallel {
                     let temporary = held_fresh_symbol(ctx, runtime, &mut held)?;
                     bindings.push(held_list(ctx, runtime, &mut held, &[temporary, init])?);
@@ -231,6 +232,8 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                             parallel_assignments: &mut parallel_assignments,
                             declarations: &mut type_declarations,
                         },
+                        &mut body,
+                        repeat_init,
                     )?;
                     continue;
                 }
@@ -257,7 +260,18 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                     "SETQ",
                     &[variable, init],
                 )?);
-                updates.extend([variable, next]);
+                if repeat_init {
+                    let stepped = held_fresh_symbol(ctx, runtime, &mut held)?;
+                    bindings.push(held_list(ctx, runtime, &mut held, &[stepped, nil])?);
+                    let reassign = held_form(ctx, runtime, &mut held, "SETQ", &[variable, init])?;
+                    let assign = held_form(ctx, runtime, &mut held, "WHEN", &[stepped, reassign])?;
+                    let truth = held_symbol(ctx, runtime, &mut held, "T")?;
+                    let mark = held_form(ctx, runtime, &mut held, "SETQ", &[stepped, truth])?;
+                    body.push(assign);
+                    body.push(mark);
+                } else {
+                    updates.extend([variable, next]);
+                }
             }
             HeldLoopClause::In {
                 variable,

@@ -215,6 +215,8 @@ pub(super) fn expand_equals_pattern(
         bool,
     ),
     state: &mut EqualsPatternState<'_>,
+    body: &mut Vec<usize>,
+    repeat_init: bool,
 ) -> Result<()> {
     let value = held_fresh_symbol(ctx, runtime, held)?;
     state
@@ -237,15 +239,30 @@ pub(super) fn expand_equals_pattern(
         state.declarations,
     )?;
     state.initial_settings.extend(assignments.iter().copied());
-    state.updates.extend([value, next]);
-    if parallel {
-        state.parallel_assignments.extend(assignments);
-    } else {
+    if repeat_init {
+        let stepped = held_fresh_symbol(ctx, runtime, held)?;
         state
-            .update_forms
-            .push(held_form(ctx, runtime, held, "SETQ", state.updates)?);
-        state.updates.clear();
-        state.update_forms.extend(assignments);
+            .bindings
+            .push(held_list(ctx, runtime, held, &[stepped, nil])?);
+        let mut reassignments = vec![held_form(ctx, runtime, held, "SETQ", &[value, init])?];
+        reassignments.extend(assignments.iter().copied());
+        let progn = held_form(ctx, runtime, held, "PROGN", &reassignments)?;
+        let guarded = held_form(ctx, runtime, held, "WHEN", &[stepped, progn])?;
+        let truth = held_symbol(ctx, runtime, held, "T")?;
+        let mark = held_form(ctx, runtime, held, "SETQ", &[stepped, truth])?;
+        body.push(guarded);
+        body.push(mark);
+    } else {
+        state.updates.extend([value, next]);
+        if parallel {
+            state.parallel_assignments.extend(assignments);
+        } else {
+            state
+                .update_forms
+                .push(held_form(ctx, runtime, held, "SETQ", state.updates)?);
+            state.updates.clear();
+            state.update_forms.extend(assignments);
+        }
     }
     Ok(())
 }

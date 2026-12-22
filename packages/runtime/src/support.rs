@@ -214,9 +214,13 @@ impl MacroCaller for RuntimeMacroCaller {
         runtime: &ObjectRuntime,
         name: &ncl_compiler_front::SymbolRef,
         form: Word,
+        environment: Word,
     ) -> Result<Word, ncl_compiler_front::FrontError> {
-        let form_root =
-            HeapRootedWord::new(ctx, form).map_err(|error| expansion(name, &error.to_string()))?;
+        let (form_root, environment) = HeapRootedWord::new(ctx, form)
+            .and_then(|form| {
+                HeapRootedWord::new(ctx, environment).map(|environment| (form, environment))
+            })
+            .map_err(|error| expansion(name, &error.to_string()))?;
         let package = name
             .package_name()
             .ok_or_else(|| expansion(name, "uninterned macro has no function cell"))?;
@@ -264,24 +268,31 @@ impl MacroCaller for RuntimeMacroCaller {
             };
             let previous =
                 replace_native_context(thread, Some(NonNull::from(&mut invocation).cast()));
-            let result = runtime.call_builtin(invocation.context, function, &[form]);
+            let result =
+                runtime.call_builtin(invocation.context, function, &[form, environment.get()]);
             let _ = replace_native_context(thread, previous);
             return result.map_err(|error| {
                 let detail = pending_condition_message(ctx, || error.to_string());
                 expansion(name, &detail)
             });
         }
-        // A compiled macro function takes exactly one argument: the whole
-        // call form. `defmacro` (see `ncl-lib-macros::defining`) compiles
-        // the macro lambda list into a single-argument lambda that
+        // A compiled macro function takes the whole call form and the
+        // environment object. `defmacro` (see `ncl-lib-macros::defining`)
+        // compiles the macro lambda list into a two-argument lambda that
         // destructures `(cdr whole)` itself, so it can support `&whole`,
         // `&environment`, `&body`, and nested patterns without help from
-        // the front end's ordinary-lambda-list lowering. Passing one
-        // argument here also avoids the register/rest-pointer marshalling
+        // the front end's ordinary-lambda-list lowering. Passing two
+        // register arguments also avoids the register/rest-pointer marshalling
         // in `call_macro_function` for arbitrarily wide argument lists,
         // which is what a `&rest`/`&body` macro previously could trip
         // non-deterministically under GC pressure.
-        let result = call_macro_function(ctx, runtime, function, &[form], &self.evaluator);
+        let result = call_macro_function(
+            ctx,
+            runtime,
+            function,
+            &[form, environment.get()],
+            &self.evaluator,
+        );
         result.map_err(|error| {
             let detail = pending_condition_message(ctx, || error.to_string());
             expansion(name, &detail)
@@ -308,8 +319,16 @@ impl MacroCaller for RuntimeMacroCaller {
         runtime: &ObjectRuntime,
         definition: &ncl_compiler_front::ast::LocalMacro,
         form: Word,
+        environment: Word,
     ) -> Result<Word, ncl_compiler_front::FrontError> {
-        crate::local_macro::call_local_macro(ctx, runtime, &self.entry_codes, definition, form)
+        crate::local_macro::call_local_macro(
+            ctx,
+            runtime,
+            &self.entry_codes,
+            definition,
+            form,
+            environment,
+        )
     }
 }
 

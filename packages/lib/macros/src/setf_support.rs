@@ -43,9 +43,10 @@ pub fn get_setf_expansion_values(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     place_word: Word,
+    environment: &HeapRootedWord,
 ) -> Result<[Word; 5], ObjectError> {
-    let expansion =
-        expand_get_setf_expansion(ctx, runtime, &PlaceRegistry::new(runtime), place_word)?;
+    let places = PlaceRegistry::new(runtime).with_environment(environment);
+    let expansion = expand_get_setf_expansion(ctx, runtime, &places, place_word)?;
     expansion_values(ctx, runtime, &expansion)
 }
 

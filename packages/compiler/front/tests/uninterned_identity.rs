@@ -73,6 +73,7 @@ impl MacroCaller for CollectingCaller {
         _runtime: &Runtime,
         _name: &SymbolRef,
         _form: Word,
+        _environment: Word,
     ) -> Result<Word, FrontError> {
         collect_at_safepoint(ctx);
         Ok(Word::NIL)

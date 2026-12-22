@@ -3,7 +3,7 @@ use ncl_object::{ObjectError, Runtime, ThreadContext, Word};
 use crate::form::{list, symbol};
 
 use super::deftype_lambda_list::deftype_lambda_list;
-use super::macro_definition::macro_function_lambda;
+use super::macro_definition::{MacroParameters, macro_function_lambda};
 use super::{
     DEFTYPE_PROPERTY, ensure_form_operator, ensure_symbol, form_elements, property_definition,
     required,
@@ -51,6 +51,7 @@ fn deftype_definition(
                         name,
                         lambda_list.get(),
                         &function_body,
+                        MacroParameters::Form,
                     )?;
                     ncl_object::with_root(ctx, &mut lambda, |ctx, lambda| {
                         let mut function_symbol = symbol(ctx, runtime, "FUNCTION")?;

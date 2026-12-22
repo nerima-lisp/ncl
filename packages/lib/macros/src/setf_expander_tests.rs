@@ -9,6 +9,11 @@ const PLACE_PARAMETER: ncl_object::Parameter = ncl_object::Parameter {
     ty: ncl_object::ParameterType::Any,
 };
 
+const ENVIRONMENT_PARAMETER: ncl_object::Parameter = ncl_object::Parameter {
+    name: BuiltinName::new("ENVIRONMENT"),
+    ty: ncl_object::ParameterType::Any,
+};
+
 fn five_values(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -86,8 +91,8 @@ fn install(
         BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("PLACE-EXPANDER")),
         BuiltinImplementation::direct(
             Builtin {
-                lambda_list: LambdaList::fixed(&[PLACE_PARAMETER]),
-                convention: BuiltinConvention::Direct(Arity::exact(1)),
+                lambda_list: LambdaList::fixed(&[PLACE_PARAMETER, ENVIRONMENT_PARAMETER]),
+                convention: BuiltinConvention::Direct(Arity::exact(2)),
             },
             callback,
         ),
@@ -148,7 +153,9 @@ fn defsetf_cons_property_is_not_a_function_expander() -> Result<(), ObjectError>
     let property = list(&mut ctx, &runtime, &[Word::fixnum(1)])?;
     set_definition(&mut ctx, &runtime, operator, property)?;
     let input = list(&mut ctx, &runtime, &[operator])?;
-    assert!(defsetf::defined_expander_place(&mut ctx, &runtime, input, operator)?.is_none());
+    assert!(
+        defsetf::defined_expander_place(&mut ctx, &runtime, input, operator, Word::NIL)?.is_none()
+    );
     Ok(())
 }
 
@@ -160,7 +167,7 @@ fn property_lookup_errors_propagate_from_both_place_paths() -> Result<(), Object
     ctx.register(&runtime)?;
     let invalid_operator = Word::fixnum(7);
     assert!(matches!(
-        defsetf::defined_expander_place(&mut ctx, &runtime, Word::NIL, invalid_operator),
+        defsetf::defined_expander_place(&mut ctx, &runtime, Word::NIL, invalid_operator, Word::NIL),
         Err(ObjectError::TypeError)
     ));
     assert!(matches!(

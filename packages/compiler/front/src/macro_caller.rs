@@ -14,8 +14,9 @@ use crate::symbols::SymbolRef;
 pub trait MacroCaller {
     /// Expand one macro form.
     ///
-    /// `form` is the whole macro call whose head is `name`. The returned word is
-    /// the expansion.
+    /// `form` is the whole macro call whose head is `name`, and `environment`
+    /// the lexical environment object of the call, `NIL` when no local
+    /// definition is in scope. The returned word is the expansion.
     ///
     /// # Errors
     ///
@@ -27,6 +28,7 @@ pub trait MacroCaller {
         runtime: &Runtime,
         name: &SymbolRef,
         form: Word,
+        environment: Word,
     ) -> Result<Word, FrontError>;
 
     /// Expand a type specifier in a declaration when the runtime supports
@@ -65,8 +67,9 @@ pub trait MacroCaller {
         runtime: &Runtime,
         definition: &LocalMacro,
         form: Word,
+        environment: Word,
     ) -> Result<Word, FrontError> {
-        let _ = (ctx, runtime, form);
+        let _ = (ctx, runtime, form, environment);
         Err(FrontError::MacroExpansion {
             name: definition.name.clone(),
             detail: "local macro expansion is not available".to_owned(),

@@ -97,7 +97,7 @@ fn scan_number(token: &[char], base: u32) -> Option<NumberShape> {
 
     let mut has_exponent = false;
     if base == 10
-        && (digits_before > 0 || has_dot || has_sign)
+        && (digits_before > 0 || has_digits_after_dot)
         && let Some(marker) = token.get(index).copied()
         && matches!(
             marker,
@@ -118,11 +118,8 @@ fn scan_number(token: &[char], base: u32) -> Option<NumberShape> {
             exp_digits += 1;
             index += 1;
         }
-        if exp_digits == 0 {
-            // A bare exponent marker after integer digits is also used in symbol names.
-            return (index == n && has_dot).then_some(NumberShape::Float);
-        }
-        if index != n {
+        // A marker without exponent digits belongs to a symbol name.
+        if exp_digits == 0 || index != n {
             return None;
         }
     }

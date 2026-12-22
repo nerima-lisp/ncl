@@ -188,7 +188,7 @@ const fn ir_array_element_type(element_type: ArrayElementType) -> IrArrayElement
     }
 }
 
-fn scalar_or_structure_constant(
+pub(super) fn scalar_or_structure_constant(
     f: &mut FunctionLowerer,
     literal: &Literal,
 ) -> Result<Constant, LowerError> {

@@ -183,7 +183,7 @@ fn wrap_top_level_form(
 /// Evaluate `form`, keeping both it and the reader's readtable rooted across
 /// the call.
 ///
-/// `Runtime::eval_form` compiles `form` before running it, and a successful
+/// `Runtime::load_form` may compile `form` before running it, and a successful
 /// compilation *permanently* grows the per-thread root stack: each freshly
 /// compiled function's code object and constants table are pushed via
 /// [`ncl_object::push_root`] and intentionally never popped, so the compiled
@@ -218,7 +218,7 @@ fn eval_rooted(
     let readtable_root =
         HeapRootedWord::new(&runtime.context, options.readtable().object().as_word())?;
 
-    let evaluated = runtime.eval_form(form_root.get());
+    let evaluated = runtime.load_form(form_root.get());
 
     let readtable = readtable_root.get();
     readtable_root

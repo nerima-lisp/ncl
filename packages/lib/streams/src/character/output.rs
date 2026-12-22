@@ -154,7 +154,7 @@ pub fn finish_output_adapter(
     Ok(Word::NIL)
 }
 
-fn finish_leaf(ctx: &mut ThreadContext, stream: Stream) -> Result<(), ObjectError> {
+fn finish_leaf(ctx: &ThreadContext, stream: Stream) -> Result<(), ObjectError> {
     let state = stream_state(ctx, stream)?;
     match state_kind(ctx, state)? {
         StreamKind::FileOutput | StreamKind::FileIo => crate::file::flush_file_stream(ctx, state),

@@ -1,8 +1,7 @@
 use super::{
-    BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Package, Peeked, Runtime, Stream,
-    StreamKind, ThreadContext, Word, car, cdr, classify_object, leaf_next, leaf_peek, leaf_unread,
-    make_cons, make_simple_vector, make_stream, simple_vector_ref, simple_vector_set, stream_state,
-    write_byte_to_leaf, write_character_to_leaf,
+    ObjectError, ObjectRef, Package, Peeked, Runtime, Stream, StreamKind, ThreadContext, Word, car,
+    cdr, classify_object, leaf_next, leaf_peek, leaf_unread, simple_vector_ref, simple_vector_set,
+    stream_state, write_byte_to_leaf, write_character_to_leaf,
 };
 use ncl_object::{symbol_value, with_root};
 use ncl_streams::{stream_element_type, stream_external_format};
@@ -297,12 +296,12 @@ pub fn attribute_source(
         return Ok(Some(stream));
     }
     let mut list = slot(ctx, stream, 1)?;
-    let mut last = None;
+    let mut final_component = None;
     while list != Word::NIL {
-        last = Some(Stream::from_word(car(ctx, list)?));
+        final_component = Some(Stream::from_word(car(ctx, list)?));
         list = cdr(ctx, list)?;
     }
-    last.map_or(Ok(None), |last| attribute_source(ctx, last))
+    final_component.map_or(Ok(None), |component| attribute_source(ctx, component))
 }
 
 pub fn common_lisp_symbol(

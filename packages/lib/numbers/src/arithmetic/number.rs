@@ -16,7 +16,7 @@ use ncl_sys::RootSlot;
 use super::integer::Integer;
 
 #[derive(Clone, Debug)]
-pub(super) enum Number {
+pub enum Number {
     Integer(i128),
     BigInteger(Integer),
     Ratio(Integer, Integer),
@@ -25,13 +25,13 @@ pub(super) enum Number {
 }
 
 impl Number {
-    pub(super) fn from_integer(value: Integer) -> Self {
+    pub fn from_integer(value: Integer) -> Self {
         value
             .to_i128()
             .map_or(Self::BigInteger(value), Self::Integer)
     }
 
-    pub(super) fn to_f64(&self) -> Result<f64, ObjectError> {
+    pub fn to_f64(&self) -> Result<f64, ObjectError> {
         match self {
             Self::Integer(value) => i128_to_f64(*value),
             Self::BigInteger(value) => Ok(value.to_f64()),
@@ -67,7 +67,8 @@ fn gcd(mut a: Integer, mut b: Integer) -> Option<Integer> {
     Some(a)
 }
 
-pub(super) fn ratio(numerator: Integer, denominator: Integer) -> Option<Number> {
+/// Build a number from parts that share no factor, without reducing them.
+pub(super) fn coprime_ratio(numerator: Integer, denominator: Integer) -> Option<Number> {
     if denominator.is_zero() {
         return None;
     }
@@ -79,14 +80,21 @@ pub(super) fn ratio(numerator: Integer, denominator: Integer) -> Option<Number> 
     } else {
         (numerator, denominator)
     };
-    let divisor = gcd(numerator.clone(), denominator.clone())?;
-    let (numerator, _) = numerator.div_trunc_rem(&divisor)?;
-    let (denominator, _) = denominator.div_trunc_rem(&divisor)?;
     if denominator.cmp(&Integer::from_i128(1)) == Ordering::Equal {
         Some(Number::from_integer(numerator))
     } else {
         Some(Number::Ratio(numerator, denominator))
     }
+}
+
+pub(super) fn ratio(numerator: Integer, denominator: Integer) -> Option<Number> {
+    if denominator.is_zero() || denominator.cmp(&Integer::from_i128(1)) == Ordering::Equal {
+        return coprime_ratio(numerator, denominator);
+    }
+    let divisor = gcd(numerator.clone(), denominator.clone())?;
+    let (numerator, _) = numerator.div_trunc_rem(&divisor)?;
+    let (denominator, _) = denominator.div_trunc_rem(&divisor)?;
+    coprime_ratio(numerator, denominator)
 }
 
 fn with_root<T>(
@@ -124,7 +132,7 @@ pub(super) fn integer_value(ctx: &ThreadContext, word: Word) -> Result<Integer, 
     Ok(Integer::from_owned_limbs(negative, limbs))
 }
 
-pub(super) fn number(ctx: &ThreadContext, word: Word) -> Result<Number, ObjectError> {
+pub fn number(ctx: &ThreadContext, word: Word) -> Result<Number, ObjectError> {
     let classification = classify_object(ctx, word);
     if let ObjectRef::Fixnum(value) = classification {
         return Ok(Number::Integer(i128::from(value)));
@@ -201,7 +209,7 @@ pub(super) fn integer_word(
     make_bignum_from_limbs(ctx, runtime, negative, &limbs).map(Into::into)
 }
 
-pub(super) fn word(
+pub fn word(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     value: Number,
@@ -242,7 +250,7 @@ pub(super) fn args_numbers(ctx: &ThreadContext, args: &[Word]) -> Result<Vec<Num
     args.iter().map(|arg| number(ctx, *arg)).collect()
 }
 
-pub(super) fn exact_parts(value: &Number) -> Option<(Integer, Integer)> {
+pub fn exact_parts(value: &Number) -> Option<(Integer, Integer)> {
     match value {
         Number::Integer(value) => Some((Integer::from_i128(*value), Integer::from_i128(1))),
         Number::BigInteger(value) => Some((value.clone(), Integer::from_i128(1))),
@@ -251,7 +259,7 @@ pub(super) fn exact_parts(value: &Number) -> Option<(Integer, Integer)> {
     }
 }
 
-pub(super) fn from_parts(numerator: Integer, denominator: Integer) -> Result<Number, ObjectError> {
+pub fn from_parts(numerator: Integer, denominator: Integer) -> Result<Number, ObjectError> {
     ratio(numerator, denominator).ok_or(ObjectError::TypeError)
 }
 

@@ -34,9 +34,12 @@ const HALF: f64 = 0.5;
 
 fn number(ctx: &mut ThreadContext, runtime: &Runtime, value: Word) -> Result<Number, ObjectError> {
     match classify_object(ctx, value) {
-        ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => Ok(Number::Real(
-            crate::arithmetic::arbitrary_integer(ctx, value)?.to_f64(),
-        )),
+        ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => {
+            Ok(Number::Real(crate::complex::ratio_to_f64(
+                &crate::arithmetic::arbitrary_integer(ctx, value)?,
+                &crate::arithmetic::Integer::from_i128(1),
+            )?))
+        }
         ObjectRef::Ratio(value) => {
             let object = ncl_object::Ratio::from_word(value);
             let numerator =

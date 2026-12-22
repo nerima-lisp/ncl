@@ -210,3 +210,72 @@ fn registered_arithmetic_and_comparisons_use_builtin_boundary() {
     assert_eq!(call(&runtime, &mut ctx, "<=", &[fixnum, next]), Word::TRUE);
     assert_eq!(call(&runtime, &mut ctx, ">=", &[next, fixnum]), Word::TRUE);
 }
+
+fn fastest(mut run: impl FnMut()) -> std::time::Duration {
+    (0..3)
+        .map(|_| {
+            let start = std::time::Instant::now();
+            run();
+            start.elapsed()
+        })
+        .min()
+        .unwrap_or_default()
+}
+
+// The bounds are relative to a limb-level reference in the same process, so host load cancels out.
+#[test]
+fn integer_add_sub_mul_stay_on_the_limb_path() {
+    let big = test_value(
+        Integer::from_i128(1)
+            .ash(1 << 18)
+            .ok_or(ObjectError::TypeError),
+    );
+    let three = Integer::from_i128(3);
+    let reference = fastest(|| {
+        std::hint::black_box(big.clone().add(&big));
+        std::hint::black_box(big.clone().sub(&three));
+        std::hint::black_box(big.clone().mul(&three));
+    });
+    let measured = fastest(|| {
+        let number = || Number::BigInteger(big.clone());
+        std::hint::black_box(test_value(add_pair(number(), number())));
+        std::hint::black_box(test_value(sub_pair(number(), Number::Integer(3))));
+        std::hint::black_box(test_value(mul_pair(number(), Number::Integer(3))));
+    });
+    assert!(measured < reference * 20, "{measured:?} vs {reference:?}");
+}
+
+#[test]
+fn ratio_power_raises_coprime_parts_without_reducing() {
+    const EXPONENT: i128 = 6000;
+    let repeated = |factor: i128| {
+        (0..EXPONENT).fold(Integer::from_i128(1), |product, _| {
+            test_value(
+                product
+                    .mul(&Integer::from_i128(factor))
+                    .ok_or(ObjectError::TypeError),
+            )
+        })
+    };
+    let reference = fastest(|| {
+        std::hint::black_box((repeated(3), repeated(2)));
+    });
+    let base = Number::Ratio(Integer::from_i128(3), Integer::from_i128(2));
+    let mut result = None;
+    let measured = fastest(|| {
+        result = core::checked_integer_power(&base, EXPONENT);
+    });
+    assert!(
+        matches!(&result, Some(Number::Ratio(n, d)) if *n == repeated(3) && *d == repeated(2)),
+        "{result:?}"
+    );
+    assert!(measured < reference * 20, "{measured:?} vs {reference:?}");
+
+    let negative = Number::Ratio(Integer::from_i128(-3), Integer::from_i128(2));
+    let inverted = core::checked_integer_power(&negative, -3);
+    assert!(
+        matches!(&inverted, Some(Number::Ratio(n, d))
+            if *n == Integer::from_i128(-8) && *d == Integer::from_i128(27)),
+        "{inverted:?}"
+    );
+}

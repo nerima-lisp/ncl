@@ -1,9 +1,26 @@
 //! Numeric predicates and the core arithmetic callbacks.
 
+use std::borrow::Cow;
+
 use ncl_object::Word;
 use ncl_object::{ObjectError, ObjectRef, Runtime, ThreadContext, classify_object};
 
-use super::number::{Number, exact_parts, from_parts, integer, number, word};
+use super::integer::Integer;
+use super::number::{Number, coprime_ratio, exact_parts, from_parts, integer, number, word};
+
+const fn as_integer(value: &Number) -> Option<Cow<'_, Integer>> {
+    match value {
+        Number::Integer(value) => Some(Cow::Owned(Integer::from_i128(*value))),
+        Number::BigInteger(value) => Some(Cow::Borrowed(value)),
+        Number::Ratio(_, _) | Number::Float(_) | Number::Complex(_, _) => None,
+    }
+}
+
+fn integer_result(value: Option<Integer>) -> Result<Number, ObjectError> {
+    value
+        .map(Number::from_integer)
+        .ok_or(ObjectError::TypeError)
+}
 
 fn exact_add(left: &Number, right: &Number, subtract: bool) -> Result<Number, ObjectError> {
     let (left_numerator, left_denominator) = exact_parts(left).ok_or(ObjectError::TypeError)?;
@@ -59,7 +76,10 @@ pub(super) fn add_pair(left: Number, right: Number) -> Result<Number, ObjectErro
         (other, Number::Complex(real, imag)) => Ok(Number::Complex(other.to_f64()? + real, imag)),
         (Number::Float(left), other) => Ok(Number::Float(left + other.to_f64()?)),
         (other, Number::Float(right)) => Ok(Number::Float(other.to_f64()? + right)),
-        (left, right) => exact_add(&left, &right, false),
+        (left, right) => match (as_integer(&left), as_integer(&right)) {
+            (Some(left), Some(right)) => integer_result(left.add(&right)),
+            (None, _) | (Some(_), None) => exact_add(&left, &right, false),
+        },
     }
 }
 
@@ -72,7 +92,10 @@ pub(super) fn sub_pair(left: Number, right: Number) -> Result<Number, ObjectErro
         (other, Number::Complex(real, imag)) => Ok(Number::Complex(other.to_f64()? - real, -imag)),
         (Number::Float(left), other) => Ok(Number::Float(left - other.to_f64()?)),
         (other, Number::Float(right)) => Ok(Number::Float(other.to_f64()? - right)),
-        (left, right) => exact_add(&left, &right, true),
+        (left, right) => match (as_integer(&left), as_integer(&right)) {
+            (Some(left), Some(right)) => integer_result(left.sub(&right)),
+            (None, _) | (Some(_), None) => exact_add(&left, &right, true),
+        },
     }
 }
 
@@ -94,7 +117,10 @@ pub(super) fn mul_pair(left: Number, right: Number) -> Result<Number, ObjectErro
         }
         (Number::Float(left), other) => Ok(Number::Float(left * other.to_f64()?)),
         (other, Number::Float(right)) => Ok(Number::Float(other.to_f64()? * right)),
-        (left, right) => exact_multiply(&left, &right),
+        (left, right) => match (as_integer(&left), as_integer(&right)) {
+            (Some(left), Some(right)) => integer_result(left.mul(&right)),
+            (None, _) | (Some(_), None) => exact_multiply(&left, &right),
+        },
     }
 }
 
@@ -155,34 +181,36 @@ pub fn integer_expt(
     }
     let base_number = number(ctx, base)?;
     let exponent_value = integer(ctx, exponent)?;
-    let Some(result) = checked_integer_power(base_number, exponent_value) else {
+    let Some(result) = checked_integer_power(&base_number, exponent_value) else {
         return Ok(None);
     };
     word(ctx, runtime, result).map(Some)
 }
 
-/// Repeated squaring over the exact `Number` representation. `None` signals
-/// an unsupported exact result, letting the caller use the float path.
-fn checked_integer_power(base: Number, exponent: i128) -> Option<Number> {
-    if exponent == 0 {
-        return Some(Number::Integer(1));
-    }
-    let negative = exponent < 0;
-    let mut remaining = exponent.unsigned_abs();
-    let mut result = Number::Integer(1);
-    let mut power = base;
-    while remaining > 0 {
-        if remaining & 1 == 1 {
-            result = mul_pair(result, power.clone()).ok()?;
+fn integer_power(mut base: Integer, mut exponent: u128) -> Option<Integer> {
+    let mut result = Integer::from_i128(1);
+    while exponent > 0 {
+        if exponent & 1 == 1 {
+            result = result.mul(&base)?;
         }
-        remaining >>= 1;
-        if remaining > 0 {
-            power = mul_pair(power.clone(), power).ok()?;
+        exponent >>= 1;
+        if exponent > 0 {
+            base = base.mul(&base)?;
         }
     }
-    if negative {
-        div_pair(Number::Integer(1), result).ok()
+    Some(result)
+}
+
+/// Raise the numerator and denominator separately: powers of coprime integers
+/// stay coprime, so no reduction is needed. `None` signals an unsupported exact
+/// result, letting the caller use the float path.
+pub(super) fn checked_integer_power(base: &Number, exponent: i128) -> Option<Number> {
+    let (numerator, denominator) = exact_parts(base)?;
+    let numerator = integer_power(numerator, exponent.unsigned_abs())?;
+    let denominator = integer_power(denominator, exponent.unsigned_abs())?;
+    if exponent < 0 {
+        coprime_ratio(denominator, numerator)
     } else {
-        Some(result)
+        coprime_ratio(numerator, denominator)
     }
 }

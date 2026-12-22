@@ -86,6 +86,16 @@ fn assert_boolean(
     );
 }
 
+fn assert_program_error(runtime: &Runtime, ctx: &mut ThreadContext, name: &str) {
+    assert!(call(runtime, ctx, name, &[]).is_err(), "{name}");
+    let condition = ctx.take_pending_condition().unwrap();
+    let class = ncl_conditions::condition_class_of(ctx, condition).unwrap();
+    let program_error = ncl_conditions::ConditionIdentifier::ProgramError
+        .class(ctx, runtime)
+        .unwrap();
+    assert_eq!(class.as_word(), program_error.as_word(), "{name}");
+}
+
 #[test]
 fn arithmetic_builtins_call_through_runtime() {
     let (runtime, mut ctx) = setup();
@@ -96,7 +106,7 @@ fn arithmetic_builtins_call_through_runtime() {
     assert_integer(&runtime, &mut ctx, "+", &[], 0);
     assert_integer(&runtime, &mut ctx, "*", &[], 1);
     for name in ["=", "/=", "<", ">", "<=", ">="] {
-        assert!(call(&runtime, &mut ctx, name, &[]).is_err(), "{name}");
+        assert_program_error(&runtime, &mut ctx, name);
         assert_boolean(&runtime, &mut ctx, name, &[two], true);
     }
 

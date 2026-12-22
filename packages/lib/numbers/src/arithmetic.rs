@@ -1,6 +1,9 @@
 //! Numeric builtins split by arithmetic responsibility.
 
-use ncl_object::{BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word};
+use ncl_object::{
+    BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
+    classify_object,
+};
 use std::cmp::Ordering;
 
 mod basic;
@@ -18,7 +21,8 @@ pub use integer::Integer;
 #[cfg(test)]
 use number::integer;
 pub use number::type_error;
-use number::{Number, args_numbers, bool_word, integer_value, integer_word, number, ratio, word};
+pub use number::{Number, exact_parts, from_parts, word};
+use number::{args_numbers, bool_word, integer_value, integer_word, number, ratio};
 pub use predicates::*;
 
 pub fn arbitrary_integer(ctx: &ThreadContext, value: Word) -> Result<Integer, ObjectError> {
@@ -33,13 +37,29 @@ pub fn arbitrary_integer_word(
     integer_word(ctx, runtime, value)
 }
 
+/// Read a real argument; complex and non-numeric objects are type errors.
+pub fn real_number(ctx: &ThreadContext, value: Word) -> Result<Number, ObjectError> {
+    match number(ctx, value)? {
+        Number::Complex(_, _) => Err(ObjectError::TypeError),
+        value => Ok(value),
+    }
+}
+
 fn validate_number_arguments(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &[Word],
 ) -> Result<(), ObjectError> {
     for &arg in args {
-        if number(ctx, arg).is_err() {
+        // Classification only: reading the value here would copy every bignum twice.
+        if !matches!(
+            classify_object(ctx, arg),
+            ObjectRef::Fixnum(_)
+                | ObjectRef::Bignum(_)
+                | ObjectRef::Ratio(_)
+                | ObjectRef::DoubleFloat(_)
+                | ObjectRef::Complex(_)
+        ) {
             return Err(number::type_error(ctx, runtime, arg, "NUMBER"));
         }
     }

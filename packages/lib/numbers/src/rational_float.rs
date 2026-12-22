@@ -14,6 +14,8 @@ use ncl_object::{
 use ncl_sys::RootSlot;
 use std::cell::Cell;
 
+use crate::arithmetic::{Number, exact_parts, real_number, word as number_word};
+
 fn with_rooted_word<T>(
     ctx: &mut ThreadContext,
     value: &mut Word,
@@ -121,26 +123,6 @@ fn normalized(n: i128, d: i128) -> Result<Real, ObjectError> {
         Ok(Real::Integer(n))
     } else {
         Ok(Real::Ratio(n, d))
-    }
-}
-fn real(ctx: &ThreadContext, word: Word) -> Result<Real, ObjectError> {
-    match classify_object(ctx, word) {
-        ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => Ok(Real::Integer(integer(ctx, word)?)),
-        ObjectRef::Ratio(value) => normalized(
-            integer(
-                ctx,
-                ratio_numerator(ctx, ncl_object::Ratio::from_word(value))?,
-            )?,
-            integer(
-                ctx,
-                ratio_denominator(ctx, ncl_object::Ratio::from_word(value))?,
-            )?,
-        ),
-        ObjectRef::DoubleFloat(value) => Ok(Real::Float(double_value(
-            ctx,
-            ncl_object::DoubleFloat::from_word(value),
-        )?)),
-        _ => Err(ObjectError::TypeError),
     }
 }
 fn word(ctx: &mut ThreadContext, runtime: &Runtime, value: Real) -> Result<Word, ObjectError> {
@@ -285,16 +267,15 @@ pub fn rational(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let result = match real(ctx, args.required(0)?)? {
-        Real::Integer(n) => word(ctx, runtime, Real::Integer(n))?,
-        Real::Ratio(n, d) => word(ctx, runtime, normalized(n, d)?)?,
-        Real::Float(value) if value.abs() >= 2_f64.powi(127) => {
+    let result = match real_number(ctx, args.required(0)?)? {
+        Number::Float(value) if value.abs() >= 2_f64.powi(127) => {
             return float_integer_word(ctx, runtime, value).inspect(|_| values.clear());
         }
-        Real::Float(value) => {
+        Number::Float(value) => {
             let (n, d) = exact_float(value)?;
             word(ctx, runtime, normalized(n, d)?)?
         }
+        exact => number_word(ctx, runtime, exact)?,
     };
     values.clear();
     Ok(result)
@@ -305,15 +286,13 @@ pub fn rationalize(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let result = match real(ctx, args.required(0)?)? {
-        Real::Integer(n) => word(ctx, runtime, Real::Integer(n))?,
-        Real::Ratio(n, d) => word(ctx, runtime, normalized(n, d)?)?,
-        Real::Float(value) => {
+    let result = match real_number(ctx, args.required(0)?)? {
+        Number::Float(value) => {
             let tolerance = args
                 .get(1)
                 .map(|v| {
-                    real(ctx, v).and_then(|r| match r {
-                        Real::Float(v) => Ok(v),
+                    real_number(ctx, v).and_then(|r| match r {
+                        Number::Float(v) => Ok(v),
                         _ => Err(ObjectError::TypeError),
                     })
                 })
@@ -340,6 +319,7 @@ pub fn rationalize(
             let (n, d) = rationalize_float(value, tolerance)?;
             word(ctx, runtime, normalized(n, d)?)?
         }
+        exact => number_word(ctx, runtime, exact)?,
     };
     values.clear();
     Ok(result)
@@ -353,10 +333,16 @@ pub fn float(
     if let Some(p) = args.get(1) {
         float_value(ctx, p)?;
     }
-    let value = match real(ctx, args.required(0)?)? {
-        Real::Integer(n) => integer_to_f64(n),
-        Real::Ratio(n, d) => integer_to_f64(n) / integer_to_f64(d),
-        Real::Float(v) => v,
+    let value = match real_number(ctx, args.required(0)?)? {
+        Number::Float(v) => v,
+        exact => {
+            let (n, d) = exact_parts(&exact).ok_or(ObjectError::TypeError)?;
+            let value = crate::complex::ratio_to_f64(&n, &d)?;
+            if !value.is_finite() {
+                return Err(ObjectError::TypeError);
+            }
+            value
+        }
     };
     values.clear();
     make_double(ctx, runtime, value).map(Into::into)

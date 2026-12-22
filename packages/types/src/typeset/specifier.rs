@@ -58,7 +58,7 @@ fn named_set(named: NamedType) -> TypeSet {
         NamedType::Null => TypeSet::leaf(&[Null]),
         NamedType::Atom => named_set(NamedType::Cons).complement(),
         NamedType::Number => {
-            reals(NumberKind::Real, None, None).union(&TypeSet::leaf(&[Leaf::Complex]))
+            reals(NumberKind::Real, None, None).union(&named_set(NamedType::Complex))
         }
         NamedType::Real => reals(NumberKind::Real, None, None),
         NamedType::Rational => reals(NumberKind::Rational, None, None),
@@ -78,7 +78,7 @@ fn named_set(named: NamedType) -> TypeSet {
         | NamedType::SingleFloat
         | NamedType::DoubleFloat
         | NamedType::LongFloat => reals(NumberKind::Float, None, None),
-        NamedType::Complex => TypeSet::leaf(&[Leaf::Complex]),
+        NamedType::Complex => TypeSet::leaf(&[Leaf::ComplexRational, Leaf::ComplexFloat]),
         NamedType::Character | NamedType::BaseChar => characters(&[(0, CHAR_MAX)]),
         NamedType::StandardChar => characters(&[(10, 10), (32, 126)]),
         NamedType::String | NamedType::BaseString => vectors(&[Element::Character], false),
@@ -157,6 +157,7 @@ pub fn bounds(spec: &TypeSpecifier) -> Bounds {
             (Some(low), Some(high)) => Bounds::exact(reals(*kind, low, high)),
             _ => Bounds::unknown(), // check-added-lines: allow(wildcard) either endpoint cannot be ordered
         },
+        TypeSpecifier::Complex(part) => complex_bounds(part),
         TypeSpecifier::Or(specs) => specs
             .iter()
             .fold(Bounds::exact(TypeSet::empty()), |all, spec| {
@@ -220,6 +221,28 @@ pub fn bounds(spec: &TypeSpecifier) -> Bounds {
     }
 }
 
+/// Complex numbers whose parts have the upgraded type of `part`: rational,
+/// float, or either.
+fn complex_bounds(part: &TypeSpecifier) -> Bounds {
+    let both = named_set(NamedType::Complex);
+    let Bounds { lower, upper } = bounds(part);
+    if !upper.is_subset(&lower) || !upper.is_subset(&named_set(NamedType::Real)) {
+        return Bounds {
+            lower: TypeSet::empty(),
+            upper: both,
+        };
+    }
+    Bounds::exact(if upper.is_empty() {
+        TypeSet::empty()
+    } else if upper.is_subset(&named_set(NamedType::Rational)) {
+        TypeSet::leaf(&[Leaf::ComplexRational])
+    } else if upper.is_subset(&named_set(NamedType::Float)) {
+        TypeSet::leaf(&[Leaf::ComplexFloat])
+    } else {
+        both
+    })
+}
+
 fn array_bounds(element_type: Option<&TypeSpecifier>, shapes: &Shapes, simple: bool) -> Bounds {
     let Some(element_type) = element_type else {
         return Bounds::exact(TypeSet::arrays_of(&ELEMENTS, simple, shapes));
@@ -235,7 +258,7 @@ fn array_bounds(element_type: Option<&TypeSpecifier>, shapes: &Shapes, simple: b
 
 /// The element type an array declared with `spec` stores, or `None` when an
 /// unexpanded name leaves it open. Mirrors `UPGRADED-ARRAY-ELEMENT-TYPE`.
-pub fn upgraded_element(spec: &TypeSpecifier) -> Option<Element> {
+fn upgraded_element(spec: &TypeSpecifier) -> Option<Element> {
     if matches!(spec, TypeSpecifier::Class(_)) {
         return Some(Element::T);
     }

@@ -21,6 +21,8 @@ pub enum TypeSpecifier {
         /// Upper bound.
         high: IntegerBound,
     },
+    /// `(complex part)`.
+    Complex(Box<Self>),
     /// `(real low high)`, `(rational low high)` or `(float low high)`.
     NumberRange {
         /// Which numbers the range holds.

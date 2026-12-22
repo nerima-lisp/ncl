@@ -226,6 +226,7 @@ fn coerce_to(
         TypeSpecifier::Array { .. }
         | TypeSpecifier::IntegerRange { .. }
         | TypeSpecifier::NumberRange { .. }
+        | TypeSpecifier::Complex(_)
         | TypeSpecifier::Or(_)
         | TypeSpecifier::And(_)
         | TypeSpecifier::Not(_)

@@ -209,20 +209,21 @@ fn subtypep_compares_types_as_sets() {
         ("(AND INTEGER (SATISFIES EVENP))", "STRING", UNKNOWN),
         ("(OR STRING (SATISFIES EVENP))", "STRING", UNKNOWN),
     ];
+    let mut mismatches = Vec::new();
     for (sub, sup, expected) in cases {
         let (a, b) = (lisp.spec(sub), lisp.spec(sup));
-        if matches!(
-            a,
-            TypeSpecifier::Deftype { .. } | TypeSpecifier::Satisfies(_)
-        ) || matches!(
-            b,
-            TypeSpecifier::Deftype { .. } | TypeSpecifier::Satisfies(_)
-        ) {
-            assert!(subtypep(&a, &b).is_err(), "({sub}, {sup})");
-        } else {
-            assert_eq!(subtypep(&a, &b).unwrap(), expected, "({sub}, {sup})");
+        let rejected = [&a, &b].iter().any(|spec| {
+            matches!(
+                spec,
+                TypeSpecifier::Deftype { .. } | TypeSpecifier::Satisfies(_)
+            )
+        });
+        let actual = subtypep(&a, &b).ok();
+        if actual != (!rejected).then_some(expected) {
+            mismatches.push((sub, sup, actual));
         }
     }
+    assert_eq!(mismatches, Vec::new());
 }
 
 #[test]
@@ -303,12 +304,16 @@ fn typep_follows_the_same_specifiers() {
         (bits, "(SIMPLE-BIT-VECTOR 2)", true),
         (bits, "(VECTOR BIT *)", true),
         (keyword, "(EQL :A)", true),
+        (keyword, "(MEMBER B :A)", true),
         (keyword, "(MEMBER A)", false),
         (Word::TRUE, "SYMBOL", true),
     ];
-    for (object, text, expected) in cases {
-        assert_eq!(lisp.check(object, text), expected, "{text}");
-    }
+    let mismatches: Vec<&str> = cases
+        .into_iter()
+        .filter(|&(object, text, expected)| lisp.check(object, text) != expected)
+        .map(|(_, text, _)| text)
+        .collect();
+    assert_eq!(mismatches, Vec::<&str>::new());
 }
 
 #[test]

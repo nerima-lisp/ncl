@@ -265,6 +265,11 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
         "WITH-PACKAGE-ITERATOR",
         [do_symbols_spec, x]
     );
+    case!(
+        "WITH-HASH-TABLE-ITERATOR",
+        "WITH-HASH-TABLE-ITERATOR",
+        [do_symbols_spec, x]
+    );
     case!("ECASE", "ECASE", [x, clause]);
     case!("ETYPECASE", "ETYPECASE", [x, type_clause]);
     case!("IN-PACKAGE", "IN-PACKAGE", [x]);

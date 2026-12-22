@@ -20,8 +20,8 @@ enum Code<'a> {
     Held(usize),
     Nil,
     True,
-    List(&'a [Code<'a>]),
-    Dotted(&'a [Code<'a>], usize),
+    List(&'a [Self]),
+    Dotted(&'a [Self], usize),
 }
 
 /// `(WITH-HASH-TABLE-ITERATOR (name table) . body)` expands to
@@ -143,9 +143,9 @@ fn build(
     };
     for item in items.iter().rev() {
         result = ncl_object::with_root(ctx, &mut result, |ctx, result| {
-            let mut head = build(ctx, runtime, held, *item)?;
-            ncl_object::with_root(ctx, &mut head, |ctx, head| {
-                make_cons(ctx, runtime, *head, *result)
+            let mut element = build(ctx, runtime, held, *item)?;
+            ncl_object::with_root(ctx, &mut element, |ctx, element| {
+                make_cons(ctx, runtime, *element, *result)
             })
         })?;
     }

@@ -31,7 +31,7 @@ pub fn mul(ctx: &mut ThreadContext, runtime: &Runtime, args: &[Word]) -> Result<
 pub fn div(ctx: &mut ThreadContext, runtime: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
     let ns = args_numbers(ctx, args)?;
     let first = ns.first().cloned().ok_or(ObjectError::TypeError)?;
-    if ns.iter().skip(1).any(is_zero) || (ns.len() == 1 && is_zero(&first)) {
+    if ns.iter().skip(1).any(Number::is_zero) || (ns.len() == 1 && first.is_zero()) {
         ctx.set_pending_lisp_error(LispError::ArithmeticError(ArithmeticError::DivisionByZero));
         return Err(ObjectError::TypeError);
     }
@@ -43,15 +43,6 @@ pub fn div(ctx: &mut ThreadContext, runtime: &Runtime, args: &[Word]) -> Result<
     word(ctx, runtime, value)
 }
 
-fn is_zero(value: &Number) -> bool {
-    match value {
-        Number::Integer(value) => *value == 0,
-        Number::BigInteger(value) => value.is_zero(),
-        Number::Ratio(numerator, _) => numerator.is_zero(),
-        Number::Float(value) => *value == 0.0,
-        Number::Complex(real, imag) => *real == 0.0 && *imag == 0.0,
-    }
-}
 pub fn one_plus(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

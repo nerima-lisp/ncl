@@ -1,20 +1,16 @@
 #![expect(
     clippy::float_cmp,
-    clippy::needless_pass_by_ref_mut,
     clippy::unwrap_used,
-    dead_code,
-    reason = "the test imports full numeric modules while checking float comparisons, rooted arguments, and valid helper fixtures"
+    reason = "the test checks float comparisons, rooted arguments, and valid helper fixtures"
 )]
-//! Tests for numeric helpers included directly from their source modules.
+//! Tests for numeric float helpers and for constants included from their source module.
 
 #[path = "../src/constants.rs"]
 mod constants;
-#[path = "../src/rational_float.rs"]
-mod rational_float;
 
 use ncl_object::{
-    BuiltinArgs, FunctionObject, MultipleValues, ObjectRef, Runtime, ThreadContext, Word,
-    classify_object, double_value, make_complex, make_double,
+    FunctionObject, MultipleValues, ObjectRef, Runtime, ThreadContext, Word, classify_object,
+    double_value, make_complex, make_double,
 };
 
 fn setup() -> (Runtime, ThreadContext) {
@@ -25,23 +21,33 @@ fn setup() -> (Runtime, ThreadContext) {
 }
 
 fn call(
-    f: ncl_object::RustBuiltin,
+    name: &str,
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     args: &[Word],
+    values: &mut MultipleValues,
 ) -> Word {
-    let mut values = MultipleValues::new();
-    f(ctx, runtime, &BuiltinArgs::new(args), &mut values).unwrap()
+    let roots = ncl_object::HeapRootedWords::new(ctx, args).unwrap();
+    let function =
+        FunctionObject::try_from(runtime.function(ctx, "COMMON-LISP", name).unwrap()).unwrap();
+    let args = roots
+        .iter()
+        .map(ncl_object::HeapRootedWord::get)
+        .collect::<Vec<_>>();
+    runtime
+        .call_builtin_if_registered(ctx, function, &args, values)
+        .unwrap()
+        .unwrap()
 }
 
 #[test]
 fn binary64_helpers_keep_explicit_boundaries() {
     let (runtime, mut ctx) = setup();
-    let value = make_double(&mut ctx, &runtime, 1.5).unwrap().into();
+    ncl_lib_numbers::register(&runtime).unwrap();
+    let mut value = make_double(&mut ctx, &runtime, 1.5).unwrap().into();
+    let token = ncl_object::push_root(&mut ctx, &mut value);
     let mut values = MultipleValues::new();
-    let result =
-        rational_float::decode_float(&mut ctx, &runtime, &BuiltinArgs::new(&[value]), &mut values)
-            .unwrap();
+    let result = call("DECODE-FLOAT", &runtime, &mut ctx, &[value], &mut values);
     assert!(
         (double_value(
             &ctx,
@@ -55,47 +61,48 @@ fn binary64_helpers_keep_explicit_boundaries() {
     assert_eq!(result, values.as_slice()[0]);
     assert_eq!(values.as_slice()[1], Word::fixnum(1));
     let scaled = call(
-        rational_float::scale_float,
+        "SCALE-FLOAT",
         &runtime,
         &mut ctx,
         &[value, Word::fixnum(2)],
+        &mut values,
     );
     assert!(
         (double_value(&ctx, ncl_object::DoubleFloat::from_word(scaled)).unwrap() - 6.0).abs()
             < 1e-15
     );
     assert_eq!(
-        call(rational_float::float_digits, &runtime, &mut ctx, &[value]),
+        call("FLOAT-DIGITS", &runtime, &mut ctx, &[value], &mut values),
         Word::fixnum(53)
     );
     assert_eq!(
-        call(rational_float::float_radix, &runtime, &mut ctx, &[value]),
+        call("FLOAT-RADIX", &runtime, &mut ctx, &[value], &mut values),
         Word::fixnum(2)
     );
+    assert!(ncl_object::pop_root(&mut ctx, token));
 }
 
 #[test]
 fn binary64_allocations_survive_gc_stress_and_strict_forwarding() {
     let (runtime, mut ctx) = setup();
+    ncl_lib_numbers::register(&runtime).unwrap();
     let mut value = make_double(&mut ctx, &runtime, 1.5).unwrap().into();
     ctx.set_gc_stress(true);
     ctx.set_strict_forwarding(true);
     let token = ncl_object::push_root(&mut ctx, &mut value);
 
     let mut values = MultipleValues::new();
-    let decoded =
-        rational_float::decode_float(&mut ctx, &runtime, &BuiltinArgs::new(&[value]), &mut values)
-            .unwrap();
+    let decoded = call("DECODE-FLOAT", &runtime, &mut ctx, &[value], &mut values);
     assert_eq!(decoded, values.as_slice()[0]);
     assert_eq!(values.as_slice()[1], Word::fixnum(1));
 
-    let decoded = rational_float::integer_decode_float(
-        &mut ctx,
+    let decoded = call(
+        "INTEGER-DECODE-FLOAT",
         &runtime,
-        &BuiltinArgs::new(&[value]),
+        &mut ctx,
+        &[value],
         &mut values,
-    )
-    .unwrap();
+    );
     assert_eq!(decoded, values.as_slice()[0]);
     assert!(ncl_object::pop_root(&mut ctx, token));
 }

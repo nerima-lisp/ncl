@@ -4,10 +4,11 @@
 )]
 //! Regression tests for arbitrary-precision exact arithmetic and comparisons.
 
+use ncl_conditions::ConditionIdentifier;
 use ncl_object::{
     Bignum, FunctionObject, ObjectError, ObjectRef, Ratio, Runtime, ThreadContext, Word,
     bignum_limbs, bignum_sign, classify_object, make_bignum_from_limbs, make_complex, make_double,
-    make_ratio, ratio_denominator, ratio_numerator,
+    make_ratio, ratio_denominator, ratio_numerator, slot_ref,
 };
 
 fn setup() -> (Runtime, ThreadContext) {
@@ -28,6 +29,38 @@ fn call(
     let function =
         FunctionObject::try_from(runtime.function(ctx, "COMMON-LISP", name).unwrap()).unwrap();
     runtime.call_builtin(ctx, function, args)
+}
+
+fn assert_type_error(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    name: &str,
+    args: &[Word],
+    datum: Word,
+    expected_type: &str,
+) {
+    assert!(
+        matches!(call(runtime, ctx, name, args), Err(ObjectError::TypeError)),
+        "{name}"
+    );
+    let condition = ctx.take_pending_condition().unwrap();
+    let class = ncl_conditions::condition_class_of(ctx, condition).unwrap();
+    let type_error = ConditionIdentifier::TypeError.class(ctx, runtime).unwrap();
+    assert_eq!(class.as_word(), type_error.as_word(), "{name}");
+    let condition = ncl_object::Instance::from_word(condition);
+    assert_eq!(slot_ref(ctx, condition, 0).unwrap(), datum, "{name}");
+    let package = runtime.ensure_package(ctx, "COMMON-LISP").unwrap();
+    let (symbol, _) = ncl_object::Package::from_word(package)
+        .intern(ctx, runtime, expected_type)
+        .unwrap();
+    assert_eq!(slot_ref(ctx, condition, 1).unwrap(), symbol, "{name}");
+}
+
+fn double(ctx: &ThreadContext, value: Word) -> f64 {
+    let ObjectRef::DoubleFloat(value) = classify_object(ctx, value) else {
+        panic!("expected a double, got {:?}", classify_object(ctx, value));
+    };
+    ncl_object::double_value(ctx, ncl_object::DoubleFloat::from_word(value)).unwrap()
 }
 
 fn boolean(runtime: &Runtime, ctx: &mut ThreadContext, name: &str, args: &[Word]) -> bool {
@@ -170,14 +203,16 @@ fn complex_equality_uses_both_components_and_ordering_rejects_complex() {
         "/=",
         &[non_real, Word::fixnum(1)]
     ));
-    assert!(matches!(
-        call(&runtime, &mut ctx, "<", &[non_real, Word::fixnum(2)]),
-        Err(ObjectError::TypeError)
-    ));
-    assert!(matches!(
-        call(&runtime, &mut ctx, "MAX", &[non_real, Word::fixnum(2)]),
-        Err(ObjectError::TypeError)
-    ));
+    for name in ["<", "MAX"] {
+        assert_type_error(
+            &runtime,
+            &mut ctx,
+            name,
+            &[non_real, Word::fixnum(2)],
+            non_real,
+            "REAL",
+        );
+    }
 }
 
 #[test]
@@ -191,4 +226,54 @@ fn tiny_ratios_are_nonzero_predicates_without_float_conversion() {
     assert!(!boolean(&runtime, &mut ctx, "ZEROP", &[tiny]));
     assert!(boolean(&runtime, &mut ctx, "PLUSP", &[tiny]));
     assert!(!boolean(&runtime, &mut ctx, "MINUSP", &[tiny]));
+}
+
+// 2^127 = 3q + 2, so the parts of 2^127/3 do not fit i128.
+#[test]
+fn ratios_beyond_i128_round_divide_and_convert() {
+    const QUOTIENT: [u32; 4] = [0xAAAA_AAAA, 0xAAAA_AAAA, 0xAAAA_AAAA, 0x2AAA_AAAA];
+    const NEXT: [u32; 4] = [0xAAAA_AAAB, 0xAAAA_AAAA, 0xAAAA_AAAA, 0x2AAA_AAAA];
+    let (runtime, mut ctx) = setup();
+    let numerator = limbs_integer(&mut ctx, &runtime, &[0, 0, 0, 0x8000_0000]);
+    let ratio = ratio_word(&mut ctx, &runtime, numerator, Word::fixnum(3));
+    let one = Word::fixnum(1);
+
+    for (name, expected) in [
+        ("FLOOR", QUOTIENT),
+        ("TRUNCATE", QUOTIENT),
+        ("CEILING", NEXT),
+        ("ROUND", NEXT),
+    ] {
+        let result = call(&runtime, &mut ctx, name, &[ratio]).unwrap();
+        assert_integer(&ctx, result, &expected);
+    }
+    let result = call(&runtime, &mut ctx, "FFLOOR", &[ratio]).unwrap();
+    assert!((double(&ctx, result) - 2_f64.powi(127) / 3.0).abs() <= 0.0);
+    for name in ["MOD", "REM"] {
+        let result = call(&runtime, &mut ctx, name, &[ratio, one]).unwrap();
+        let (numerator, denominator) = ratio_parts(&ctx, result);
+        assert_integer(&ctx, numerator, &[2]);
+        assert_integer(&ctx, denominator, &[3]);
+    }
+    let result = call(&runtime, &mut ctx, "FLOAT", &[ratio]).unwrap();
+    assert!((double(&ctx, result) - 2_f64.powi(127) / 3.0).abs() <= 0.0);
+    for name in ["RATIONAL", "RATIONALIZE"] {
+        let result = call(&runtime, &mut ctx, name, &[ratio]).unwrap();
+        assert!(boolean(&runtime, &mut ctx, "=", &[result, ratio]), "{name}");
+    }
+
+    let half = ratio_word(&mut ctx, &runtime, one, Word::fixnum(2));
+    let tiny = call(&runtime, &mut ctx, "EXPT", &[half, Word::fixnum(200)]).unwrap();
+    let result = call(&runtime, &mut ctx, "FLOAT", &[tiny]).unwrap();
+    assert!((double(&ctx, result) - 2_f64.powi(-200)).abs() <= 0.0);
+}
+
+// 2^96 + 2^43 + 1 lies above the halfway point, so it rounds up to 2^96 + 2^44.
+#[test]
+fn transcendental_bignum_arguments_round_once() {
+    let (runtime, mut ctx) = setup();
+    let value = limbs_integer(&mut ctx, &runtime, &[1, 0x800, 0, 1]);
+    let result = call(&runtime, &mut ctx, "SIN", &[value]).unwrap();
+    let expected = (2_f64.powi(96) + 2_f64.powi(44)).sin();
+    assert!((double(&ctx, result) - expected).abs() <= 0.0);
 }

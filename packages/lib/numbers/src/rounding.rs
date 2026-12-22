@@ -1,14 +1,10 @@
 //! Common Lisp rounding builtins.
 
-use ncl_object::{
-    BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
-    bignum_limbs, bignum_sign, classify_object, double_value, make_bignum_from_i128, make_double,
-    make_ratio, ratio_denominator, ratio_numerator,
-};
+use ncl_object::{BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word};
 use ncl_sys::RootSlot;
 use std::cell::Cell;
 
-use crate::arithmetic::{Integer, arbitrary_integer, arbitrary_integer_word};
+use crate::arithmetic::{Integer, Number, exact_parts, from_parts, real_number, word};
 
 fn with_rooted_word<T>(
     ctx: &mut ThreadContext,
@@ -65,269 +61,60 @@ fn float_to_i128(value: f64) -> Option<i128> {
     }
 }
 
-#[derive(Clone)]
-enum Number {
-    Integer(i128),
-    BigInteger(Integer),
-    Ratio(i128, i128),
-    Float(f64),
-}
-
-const fn gcd(mut a: u128, mut b: u128) -> u128 {
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    a
-}
-
-fn ratio(numerator: i128, denominator: i128) -> Option<Number> {
-    if denominator == 0 {
-        return None;
-    }
-    let sign = if denominator < 0 { -1 } else { 1 };
-    let denominator = denominator.checked_abs()?;
-    if denominator == 1 {
-        return Some(Number::Integer(numerator.checked_mul(sign)?));
-    }
-    let divisor = i128::try_from(gcd(numerator.unsigned_abs(), denominator.unsigned_abs())).ok()?;
-    let numerator = numerator.checked_div(divisor)?.checked_mul(sign)?;
-    let denominator = denominator.checked_div(divisor)?;
-    if denominator == 1 {
-        Some(Number::Integer(numerator))
-    } else {
-        Some(Number::Ratio(numerator, denominator))
-    }
-}
-
-fn integer(ctx: &ThreadContext, word: Word) -> Result<i128, ObjectError> {
-    match classify_object(ctx, word) {
-        ObjectRef::Fixnum(value) => Ok(i128::from(value)),
-        ObjectRef::Bignum(value) => {
-            let limbs = bignum_limbs(ctx, ncl_object::Bignum::from_word(value))?;
-            if limbs.len() > 4 {
-                return Err(ObjectError::TypeError);
-            }
-            let magnitude =
-                limbs
-                    .into_iter()
-                    .enumerate()
-                    .try_fold(0u128, |value, (index, limb)| {
-                        let shift = u32::try_from(index)
-                            .ok()
-                            .and_then(|index| index.checked_mul(32))
-                            .ok_or(ObjectError::TypeError)?;
-                        value
-                            .checked_add(
-                                u128::from(limb)
-                                    .checked_shl(shift)
-                                    .ok_or(ObjectError::TypeError)?,
-                            )
-                            .ok_or(ObjectError::TypeError)
-                    })?;
-            if bignum_sign(ctx, ncl_object::Bignum::from_word(value))? {
-                if magnitude == (1_u128 << 127) {
-                    Ok(i128::MIN)
-                } else {
-                    i128::try_from(magnitude)
-                        .ok()
-                        .and_then(i128::checked_neg)
-                        .ok_or(ObjectError::TypeError)
-                }
-            } else {
-                i128::try_from(magnitude).map_err(|_| ObjectError::TypeError)
-            }
-        }
-        _ => Err(ObjectError::TypeError),
-    }
-}
-
-fn number(ctx: &ThreadContext, word: Word) -> Result<Number, ObjectError> {
-    match classify_object(ctx, word) {
-        ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => {
-            let value = arbitrary_integer(ctx, word)?;
-            Ok(value
-                .to_i128()
-                .map_or(Number::BigInteger(value), Number::Integer))
-        }
-        ObjectRef::Ratio(value) => {
-            let object = ncl_object::Ratio::from_word(value);
-            ratio(
-                integer(ctx, ratio_numerator(ctx, object)?)?,
-                integer(ctx, ratio_denominator(ctx, object)?)?,
-            )
-            .ok_or(ObjectError::TypeError)
-        }
-        ObjectRef::DoubleFloat(value) => Ok(Number::Float(double_value(
-            ctx,
-            ncl_object::DoubleFloat::from_word(value),
-        )?)),
-        _ => Err(ObjectError::TypeError),
-    }
-}
-
-fn as_float(value: &Number) -> f64 {
-    match value {
-        Number::Integer(value) => integer_to_f64(*value),
-        Number::BigInteger(value) => value.to_f64(),
-        Number::Ratio(n, d) => integer_to_f64(*n) / integer_to_f64(*d),
-        Number::Float(value) => *value,
-    }
-}
-
-fn integer_number(value: Integer) -> Number {
-    value
-        .to_i128()
-        .map_or(Number::BigInteger(value), Number::Integer)
-}
-
-fn word(ctx: &mut ThreadContext, runtime: &Runtime, value: Number) -> Result<Word, ObjectError> {
-    match value {
-        Number::Integer(value) => i64::try_from(value)
-            .ok()
-            .and_then(|value| {
-                let word = Word::fixnum(value);
-                (word.as_fixnum() == Some(value)).then_some(word)
-            })
-            .map_or_else(
-                || make_bignum_from_i128(ctx, runtime, value).map(Into::into),
-                Ok,
-            ),
-        Number::BigInteger(value) => arbitrary_integer_word(ctx, runtime, value),
-        Number::Ratio(numerator, denominator) => {
-            let mut numerator = word(ctx, runtime, Number::Integer(numerator))?;
-            with_rooted_word(ctx, &mut numerator, |ctx, numerator| {
-                let mut denominator = word(ctx, runtime, Number::Integer(denominator))?;
-                with_rooted_word(ctx, &mut denominator, |ctx, denominator| {
-                    make_ratio(ctx, runtime, *numerator, *denominator).map(Into::into)
-                })
-            })
-        }
-        Number::Float(value) => make_double(ctx, runtime, value).map(Into::into),
-    }
-}
-
-fn quotient(numerator: i128, denominator: i128, mode: u8) -> Option<i128> {
-    match mode {
-        0 => numerator.checked_div_euclid(denominator),
-        1 => {
-            let quotient = numerator.checked_div_euclid(denominator)?;
-            if numerator.checked_rem(denominator)? == 0 {
-                Some(quotient)
-            } else {
-                quotient.checked_add(1)
-            }
-        }
-        2 => numerator.checked_div(denominator),
-        _ => {
-            let trunc = numerator.checked_div(denominator)?;
-            let remainder = numerator.checked_rem(denominator)?;
-            let twice = remainder.unsigned_abs().checked_mul(2)?;
-            let denominator = denominator.unsigned_abs();
-            if twice > denominator || (twice == denominator && trunc.unsigned_abs() % 2 == 1) {
-                trunc.checked_add(numerator.signum())
-            } else {
-                Some(trunc)
-            }
-        }
-    }
-}
-
 fn exact_round(
     value: &Number,
     divisor: &Number,
     mode: u8,
 ) -> Result<Option<(Number, Number)>, ObjectError> {
-    let value_integer = match value {
-        Number::Integer(value) => Some(Integer::from_i128(*value)),
-        Number::BigInteger(value) => Some(value.clone()),
-        Number::Ratio(_, _) | Number::Float(_) => None,
+    let (Some((value_n, value_d)), Some((divisor_n, divisor_d))) =
+        (exact_parts(value), exact_parts(divisor))
+    else {
+        return Ok(None);
     };
-    let divisor_integer = match divisor {
-        Number::Integer(value) => Some(Integer::from_i128(*value)),
-        Number::BigInteger(value) => Some(value.clone()),
-        Number::Ratio(_, _) | Number::Float(_) => None,
-    };
-    if let (Some(value), Some(divisor)) = (value_integer, divisor_integer) {
-        if divisor.is_zero() {
-            return Ok(None);
-        }
-        let (mut quotient, mut remainder) = value
-            .div_trunc_rem(&divisor)
-            .ok_or(ObjectError::TypeError)?;
-        if mode == 0 {
-            (quotient, remainder) = value
-                .div_floor_rem(&divisor)
-                .ok_or(ObjectError::TypeError)?;
-        } else if mode == 1 {
-            (quotient, remainder) = value.div_ceil_rem(&divisor).ok_or(ObjectError::TypeError)?;
-        } else if mode == 3 {
-            let twice_remainder = remainder
-                .abs()
-                .mul(&Integer::from_i128(2))
-                .ok_or(ObjectError::TypeError)?;
-            let divisor_magnitude = divisor.abs();
-            if twice_remainder.cmp(&divisor_magnitude).is_gt()
-                || (twice_remainder.cmp(&divisor_magnitude).is_eq() && !quotient.is_even())
-            {
-                if value.is_negative() == divisor.is_negative() {
-                    quotient = quotient
-                        .add(&Integer::from_i128(1))
-                        .ok_or(ObjectError::TypeError)?;
-                    remainder = remainder.sub(&divisor).ok_or(ObjectError::TypeError)?;
-                } else {
-                    quotient = quotient
-                        .sub(&Integer::from_i128(1))
-                        .ok_or(ObjectError::TypeError)?;
-                    remainder = remainder.add(&divisor).ok_or(ObjectError::TypeError)?;
-                }
-            }
-        }
-        return Ok(Some((integer_number(quotient), integer_number(remainder))));
-    }
-    let (value_n, value_d) = match value {
-        Number::Integer(value) => (*value, 1),
-        Number::BigInteger(_) | Number::Float(_) => return Ok(None),
-        Number::Ratio(n, d) => (*n, *d),
-    };
-    let (divisor_n, divisor_d) = match divisor {
-        Number::Integer(value) => (*value, 1),
-        Number::BigInteger(_) | Number::Float(_) => return Ok(None),
-        Number::Ratio(n, d) => (*n, *d),
-    };
-    if divisor_n == 0 {
+    if divisor_n.is_zero() {
         return Ok(None);
     }
-    let numerator = value_n
-        .checked_mul(divisor_d)
+    // value / divisor = numerator / denominator, and the remainder of that
+    // integer division is scaled back by the product of both denominators.
+    let numerator = value_n.mul(&divisor_d).ok_or(ObjectError::TypeError)?;
+    let denominator = value_d.mul(&divisor_n).ok_or(ObjectError::TypeError)?;
+    let scale = value_d.mul(&divisor_d).ok_or(ObjectError::TypeError)?;
+    let (mut quotient, mut remainder) = numerator
+        .div_trunc_rem(&denominator)
         .ok_or(ObjectError::TypeError)?;
-    let denominator = value_d
-        .checked_mul(divisor_n)
-        .ok_or(ObjectError::TypeError)?;
-    let sign = denominator.signum();
-    let numerator = numerator.checked_mul(sign).ok_or(ObjectError::TypeError)?;
-    let denominator = denominator.checked_abs().ok_or(ObjectError::TypeError)?;
-    let q = quotient(numerator, denominator, mode).ok_or(ObjectError::TypeError)?;
-    let remainder_n = value_n
-        .checked_mul(divisor_d)
-        .ok_or(ObjectError::TypeError)?
-        .checked_sub(
-            q.checked_mul(
-                value_d
-                    .checked_mul(divisor_n)
-                    .ok_or(ObjectError::TypeError)?,
-            )
-            .ok_or(ObjectError::TypeError)?,
-        )
-        .ok_or(ObjectError::TypeError)?;
+    if mode == 0 {
+        (quotient, remainder) = numerator
+            .div_floor_rem(&denominator)
+            .ok_or(ObjectError::TypeError)?;
+    } else if mode == 1 {
+        (quotient, remainder) = numerator
+            .div_ceil_rem(&denominator)
+            .ok_or(ObjectError::TypeError)?;
+    } else if mode == 3 {
+        let twice_remainder = remainder
+            .abs()
+            .mul(&Integer::from_i128(2))
+            .ok_or(ObjectError::TypeError)?;
+        let divisor_magnitude = denominator.abs();
+        if twice_remainder.cmp(&divisor_magnitude).is_gt()
+            || (twice_remainder.cmp(&divisor_magnitude).is_eq() && !quotient.is_even())
+        {
+            if numerator.is_negative() == denominator.is_negative() {
+                quotient = quotient
+                    .add(&Integer::from_i128(1))
+                    .ok_or(ObjectError::TypeError)?;
+                remainder = remainder.sub(&denominator).ok_or(ObjectError::TypeError)?;
+            } else {
+                quotient = quotient
+                    .sub(&Integer::from_i128(1))
+                    .ok_or(ObjectError::TypeError)?;
+                remainder = remainder.add(&denominator).ok_or(ObjectError::TypeError)?;
+            }
+        }
+    }
     Ok(Some((
-        Number::Integer(q),
-        ratio(
-            remainder_n,
-            value_d
-                .checked_mul(divisor_d)
-                .ok_or(ObjectError::TypeError)?,
-        )
-        .ok_or(ObjectError::TypeError)?,
+        Number::from_integer(quotient),
+        from_parts(remainder, scale)?,
     )))
 }
 
@@ -360,28 +147,29 @@ fn round(
     mode: u8,
     float_result: bool,
 ) -> Result<Word, ObjectError> {
-    let value = number(ctx, args.required(0)?)?;
+    let value = real_number(ctx, args.required(0)?)?;
     let divisor = match args.get(1) {
-        Some(value) => number(ctx, value)?,
+        Some(value) => real_number(ctx, value)?,
         None => Number::Integer(1),
     };
     let (quotient, remainder) = if let Some(result) = exact_round(&value, &divisor, mode)? {
         result
     } else {
-        let divisor = as_float(&divisor);
+        let divisor = divisor.to_f64()?;
         if divisor == 0.0 {
             return Err(ObjectError::TypeError);
         }
-        let quotient = float_quotient(as_float(&value) / divisor, mode);
+        let value = value.to_f64()?;
+        let quotient = float_quotient(value / divisor, mode);
         (
             Number::Float(quotient),
-            Number::Float(as_float(&value) - quotient * divisor),
+            Number::Float(value - quotient * divisor),
         )
     };
     let mut remainder = word(ctx, runtime, remainder)?;
     with_rooted_word(ctx, &mut remainder, |ctx, remainder| {
         let result = match (float_result, quotient) {
-            (true, quotient) => word(ctx, runtime, Number::Float(as_float(&quotient)))?,
+            (true, quotient) => word(ctx, runtime, Number::Float(quotient.to_f64()?))?,
             (false, Number::Float(quotient)) => {
                 crate::rational_float::float_integer_word(ctx, runtime, quotient)?
             }

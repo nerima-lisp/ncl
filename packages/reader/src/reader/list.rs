@@ -101,11 +101,9 @@ fn ends_token(
     let Some(follower) = follower else {
         return Ok(true);
     };
-    let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, follower)?;
-    Ok(matches!(
-        kind,
-        SyntaxKind::Whitespace | SyntaxKind::TerminatingMacro
-    ))
+    readtable_from_word(rt.get())
+        .and_then(|table| syntax_kind(ctx, table, follower))
+        .map(|kind| matches!(kind, SyntaxKind::Whitespace | SyntaxKind::TerminatingMacro))
 }
 
 /// Consume the `)` after a dotted cdr, allowing form-less macros before it.

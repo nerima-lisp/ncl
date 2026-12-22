@@ -237,7 +237,7 @@ fn digit_char_p_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let c = character(ctx, args.required(0)?)?;
-    let datum = args.get(1).unwrap_or_else(|| Word::fixnum(10));
+    let datum = args.get(1).unwrap_or(Word::fixnum(10));
     let radix = datum
         .as_fixnum()
         .filter(|radix| (2..=36).contains(radix))

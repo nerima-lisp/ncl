@@ -52,6 +52,10 @@ fn control_state_and_instance_boundaries_are_explicit() {
     );
     assert_eq!(
         context.write_object_slot(Word::NIL, 0, Word::TRUE),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        context.write_object_slot(Word::fixnum(1), 0, Word::TRUE),
         Err(ObjectError::Storage(
             ncl_sys::StorageCondition::ThreadNotRegistered
         ))

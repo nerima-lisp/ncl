@@ -93,13 +93,7 @@ impl PackageListOperations for Package {
                     return Ok(false);
                 };
                 ncl_object::with_root(ctx, &mut symbol, |ctx, symbol| {
-                    if get(
-                        ctx,
-                        *symbol,
-                        widetag::SYMBOL,
-                        ncl_object::layout::symbol_offset::PACKAGE,
-                    )? == *package
-                    {
+                    if ncl_object::symbol_package(ctx, *symbol)? == *package {
                         put(
                             ctx,
                             *symbol,

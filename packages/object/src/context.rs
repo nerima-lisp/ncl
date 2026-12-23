@@ -56,7 +56,7 @@ pub struct ThreadContext {
     pub(crate) thread: Box<Thread>,
     pub(crate) registered: bool,
     heap: Option<Arc<Heap>>,
-    pub(crate) nil_metadata: Option<crate::runtime::NilMetadata>,
+    pub(crate) canonical_symbols: Option<crate::runtime::SharedCanonicalSymbols>,
     bindings: Vec<(u32, Word)>,
     values: Vec<Word>,
     pending: RuntimeErrorPayloadSlot<ObjectError>,
@@ -84,7 +84,7 @@ impl ThreadContext {
             thread: Box::new(Thread::new()),
             registered: false,
             heap: None,
-            nil_metadata: None,
+            canonical_symbols: None,
             bindings: Vec::new(),
             values: Vec::new(),
             pending: RuntimeErrorPayloadSlot::new(),
@@ -117,7 +117,7 @@ impl ThreadContext {
         ncl_sys::register_thread(&runtime.heap, &mut self.thread).map_err(ObjectError::from)?;
         self.registered = true;
         self.heap = Some(Arc::clone(&runtime.heap));
-        self.nil_metadata = Some(Arc::clone(&runtime.nil_metadata));
+        self.canonical_symbols = Some(Arc::clone(&runtime.canonical_symbols));
         self.condition_handler_root =
             Some(self.thread.push_root_cell(&self.condition_handler_head));
         self.ensure_standard_packages(runtime)

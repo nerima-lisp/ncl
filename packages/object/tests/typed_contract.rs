@@ -211,7 +211,8 @@ fn word_view_union_preserves_fixnum_character_and_immediate_cases() {
     let cases = [
         (Word::fixnum(3), WordView::Fixnum(3)),
         (Word::character(65), WordView::Character(65)),
-        (Word::TRUE, WordView::Immediate(Word::TRUE)),
+        // check-added-lines: allow(unbound) the unbound marker is an immediate word
+        (Word::UNBOUND, WordView::Immediate(Word::UNBOUND)),
     ];
     for (word, expected) in cases {
         assert_eq!(
@@ -228,6 +229,9 @@ fn word_view_union_preserves_fixnum_character_and_immediate_cases() {
         assert_eq!(WordView::from(classify(word)), expected);
         assert_eq!(expected.as_word(), word);
     }
+    let true_view = WordView::from(classify(Word::TRUE));
+    assert!(matches!(true_view, WordView::Symbol(_)), "{true_view:?}");
+    assert_eq!(true_view.as_word(), Word::TRUE);
 }
 
 #[test]

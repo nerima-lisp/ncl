@@ -38,6 +38,8 @@ ASDF, the 14 libraries and their dependencies are fetched, not vendored: the rep
 
 * Patched libraries
 
+ASDF and the libraries in this table are measured on a patched copy of the pinned source. =libraries/asdf/ncl.patch= adds =ncl= to the list of supported implementations, without which the pinned 3.3.7 signals an error while loading.
+
 The results for these libraries are measured on a patched copy of the pinned source, not on the upstream files. A patch only adds =#+ncl= or =:if-feature :ncl= branches, =ncl= to a =#-= list of supported implementations, and backend files read only from those branches, and only for a library whose source cannot load on NCL without it. It does not work around NCL defects. =sources.json= pins the sha256 of every patched file before and after, and =run= fails on any difference.
 
 | library              | patch                                     | why added files are not enough                                                        |

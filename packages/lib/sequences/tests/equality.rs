@@ -550,3 +550,85 @@ fn equal_uses_identity_for_other_general_arrays() {
     assert!(ncl_object::pop_root(&mut ctx, second_root));
     assert!(ncl_object::pop_root(&mut ctx, first_root));
 }
+
+/// Builds a structure `length` conses deep along the CDR or the CAR chain.
+fn make_deep_list(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    length: usize,
+    along_car: bool,
+    end: Word,
+) -> Word {
+    (0..length).fold(end, |tail, _| {
+        let (car, cdr) = if along_car {
+            (tail, Word::NIL)
+        } else {
+            (Word::fixnum(1), tail)
+        };
+        ncl_object::make_cons(ctx, runtime, car, cdr)
+            .unwrap_or_else(|error| panic!("cons: {error:?}"))
+    })
+}
+
+#[test]
+fn equal_and_equalp_have_no_length_or_nesting_limit() {
+    let (runtime, mut ctx, functions) = setup();
+
+    for length in [64, 65, 100_000] {
+        for along_car in [false, true] {
+            let mut first = make_deep_list(&mut ctx, &runtime, length, along_car, Word::NIL);
+            let first_root = ncl_object::push_root(&mut ctx, &mut first);
+            let mut same = make_deep_list(&mut ctx, &runtime, length, along_car, Word::NIL);
+            let same_root = ncl_object::push_root(&mut ctx, &mut same);
+            let mut other = make_deep_list(&mut ctx, &runtime, length, along_car, Word::TRUE);
+            let other_root = ncl_object::push_root(&mut ctx, &mut other);
+
+            for name in ["EQUAL", "EQUALP"] {
+                assert_eq!(
+                    call(&runtime, &mut ctx, &functions, name, &[first, same]),
+                    Word::TRUE,
+                    "{name} length {length} along_car {along_car}"
+                );
+                assert_eq!(
+                    call(&runtime, &mut ctx, &functions, name, &[first, other]),
+                    Word::NIL,
+                    "{name} length {length} along_car {along_car}"
+                );
+            }
+
+            assert!(ncl_object::pop_root(&mut ctx, other_root));
+            assert!(ncl_object::pop_root(&mut ctx, same_root));
+            assert!(ncl_object::pop_root(&mut ctx, first_root));
+        }
+    }
+}
+
+#[test]
+fn equalp_has_no_vector_nesting_limit() {
+    let (runtime, mut ctx, functions) = setup();
+    let nest = |ctx: &mut ThreadContext, leaf: Word| {
+        (0..100).fold(leaf, |element, _| {
+            make_simple_vector(ctx, &runtime, &[element])
+                .unwrap_or_else(|error| panic!("vector: {error:?}"))
+        })
+    };
+    let mut first = nest(&mut ctx, Word::fixnum(1));
+    let first_root = ncl_object::push_root(&mut ctx, &mut first);
+    let mut same = nest(&mut ctx, Word::fixnum(1));
+    let same_root = ncl_object::push_root(&mut ctx, &mut same);
+    let mut other = nest(&mut ctx, Word::fixnum(2));
+    let other_root = ncl_object::push_root(&mut ctx, &mut other);
+
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "EQUALP", &[first, same]),
+        Word::TRUE
+    );
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "EQUALP", &[first, other]),
+        Word::NIL
+    );
+
+    assert!(ncl_object::pop_root(&mut ctx, other_root));
+    assert!(ncl_object::pop_root(&mut ctx, same_root));
+    assert!(ncl_object::pop_root(&mut ctx, first_root));
+}

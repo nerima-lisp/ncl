@@ -105,6 +105,16 @@ pub(super) fn pretty_builtin(
             ),
             pretty::pprint_tab,
         ),
+        _ => return internal_builtin(name).map(|entry| identified(package, entry)), // check-added-lines: allow(wildcard) the other names are internal or unknown
+    };
+    Some(identified(package, (name, lambda_list, function)))
+}
+
+type Entry = (&'static str, LambdaList, RustBuiltin);
+
+/// The `NCL-EXT` builtins the macros and `PPRINT-DISPATCH` call.
+fn internal_builtin(name: &str) -> Option<Entry> {
+    Some(match name {
         "%PPRINT-LOGICAL-BLOCK" => (
             "%PPRINT-LOGICAL-BLOCK",
             LambdaList::fixed(BLOCK_PARAMETERS),
@@ -127,17 +137,23 @@ pub(super) fn pretty_builtin(
             crate::to_string::write_builtin,
         ),
         _ => return None, // check-added-lines: allow(wildcard) not a pretty printer name
-    };
+    })
+}
+
+fn identified(
+    package: &str,
+    (name, lambda_list, function): Entry,
+) -> (BuiltinIdentifier, LambdaList, RustBuiltin) {
     let package = if package == "COMMON-LISP" {
         BuiltinPackage::CommonLisp
     } else {
         BuiltinPackage::NclExt
     };
-    Some((
+    (
         BuiltinIdentifier::new(package, BuiltinName::new(name)),
         lambda_list,
         function,
-    ))
+    )
 }
 
 pub(super) fn register_adapted(

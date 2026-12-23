@@ -671,7 +671,8 @@ fn expander_error_under_compile_reaches_an_outer_handler_case() {
 fn deftype_expander_error_reaches_an_outer_handler_case() {
     assert_evaluates_to(
         "(progn (deftype w1-type () (error \"boom\"))
-                (handler-case (eval '(typep 1 'w1-type)) (error () :caught)))",
+                (handler-case (eval '(let ((x 1)) (declare (type w1-type x)) x))
+                  (error () :caught)))",
         ":CAUGHT",
     );
 }

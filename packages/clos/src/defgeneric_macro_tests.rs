@@ -373,7 +373,13 @@ fn assert_valid_inline_method_expansion(
         symbol_name_string(scope.context(), method_lambda[2])?,
         "VALUE"
     );
-    let body = list_words(scope, method_definition[3])?;
+    let block = list_words(scope, method_definition[3])?;
+    assert_eq!(symbol_name_string(scope.context(), block[0])?, "BLOCK");
+    assert_eq!(
+        symbol_name_string(scope.context(), block[1])?,
+        "INLINE-GENERIC"
+    );
+    let body = list_words(scope, block[2])?;
     assert_eq!(symbol_name_string(scope.context(), body[0])?, "PROGN");
     assert_eq!(body[1], Word::fixnum(73));
 

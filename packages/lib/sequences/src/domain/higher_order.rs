@@ -2,10 +2,11 @@
 
 use ncl_object::{
     FunctionArguments, FunctionCaller, FunctionDesignator, List, MultipleValues, ObjectError,
-    Runtime, Sequence, ThreadContext, Word, make_simple_vector, simple_vector_length,
-    simple_vector_ref,
+    Runtime, Sequence, ThreadContext, Word, simple_vector_length, simple_vector_ref,
 };
 use std::collections::HashSet;
+
+use super::result_type::ResultType;
 
 fn scope_roots<T>(
     ctx: &mut ThreadContext,
@@ -73,7 +74,7 @@ fn values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Word>, ObjectEr
                 })
                 .collect()
         }
-        Sequence::BitVector(word) => super::bit_values(ctx, word),
+        Sequence::Array { object, .. } => super::array_values(ctx, object),
     }
 }
 
@@ -118,28 +119,6 @@ fn rooted_nested<T>(
     })
 }
 
-#[derive(Clone, Copy)]
-enum ResultKind {
-    List,
-    Vector,
-    String,
-    BitVector,
-}
-
-fn sequence_result(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    result_type: ResultKind,
-    values: &[Word],
-) -> Result<Word, ObjectError> {
-    scope_rooted_slice(ctx, values, |ctx, rooted_values| match result_type {
-        ResultKind::List => super::list_from(ctx, runtime, rooted_values),
-        ResultKind::Vector => make_simple_vector(ctx, runtime, rooted_values),
-        ResultKind::String => super::make_text(ctx, runtime, rooted_values),
-        ResultKind::BitVector => super::make_bits(ctx, runtime, rooted_values),
-    })
-}
-
 fn call<C: FunctionCaller>(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -162,21 +141,15 @@ fn callback(ctx: &ThreadContext, word: Word) -> Result<FunctionDesignator, Objec
     FunctionDesignator::try_from_word(ctx, word)
 }
 
-/// MAP over zero or more list/vector/string sequences.
+/// MAP over the sequences, discarding the results when `result_type` is `None`.
 pub fn map<C: FunctionCaller>(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    result_type: Sequence,
+    result_type: Option<ResultType>,
     function: Word,
     sequences: &[Sequence],
     caller: &mut C,
 ) -> Result<Word, ObjectError> {
-    let result_type = match result_type {
-        Sequence::List(_) => ResultKind::List,
-        Sequence::Vector(_) => ResultKind::Vector,
-        Sequence::String(_) => ResultKind::String,
-        Sequence::BitVector(_) => ResultKind::BitVector,
-    };
     let callback_word = function;
     let callback_roots = [callback_word];
     fixed_roots(ctx, &callback_roots, |ctx, rooted_callback| {
@@ -199,13 +172,18 @@ pub fn map<C: FunctionCaller>(
                     let callback = callback(ctx, function)?;
                     *value = call(ctx, runtime, caller, callback, &args)?.0;
                 }
-                sequence_result(ctx, runtime, result_type, rooted_result)
+                result_type.map_or(Ok(Word::NIL), |result_type| {
+                    result_type.build(ctx, runtime, rooted_result)
+                })
             })
         })
     })
 }
 
-/// MAP-INTO the destination list or vector, returning the destination.
+/// MAP-INTO the destination, returning it.
+///
+/// A destination's fill pointer does not limit the number of iterations and is
+/// set to that number afterwards.
 pub fn map_into<C: FunctionCaller>(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -218,65 +196,48 @@ pub fn map_into<C: FunctionCaller>(
     fixed_roots(ctx, &roots, |ctx, roots| {
         let [destination, _] = *roots;
         let destination_sequence = super::sequence_value(ctx, destination)?;
-        let destination_values = values(ctx, destination_sequence)?;
+        let capacity = match destination_sequence {
+            Sequence::Array { object, .. } => super::array_capacity(ctx, object)?,
+            Sequence::List(_) | Sequence::Vector(_) | Sequence::String(_) => {
+                values(ctx, destination_sequence)?.len()
+            }
+        };
         let sources = sequences
             .iter()
             .map(|sequence| values(ctx, *sequence))
             .collect::<Result<Vec<_>, _>>()?;
-        let length = std::iter::once(destination_values.len())
+        let length = std::iter::once(capacity)
             .chain(sources.iter().map(Vec::len))
             .min()
             .unwrap_or(0);
         rooted_nested(ctx, &sources, |ctx, sources| {
-            scope_rooted_slice(ctx, &destination_values, |ctx, rooted_destination| {
-                for index in 0..length {
+            let results = vec![Word::NIL; length];
+            scope_rooted_slice(ctx, &results, |ctx, results| {
+                for (index, result) in results.iter_mut().enumerate() {
                     let args = sources
                         .iter()
                         .map(|source| source.get(index).copied().ok_or(ObjectError::Layout))
                         .collect::<Result<Vec<_>, _>>()?;
                     let [_, function] = *roots;
-                    *rooted_destination
-                        .get_mut(index)
-                        .ok_or(ObjectError::Layout)? =
-                        call(ctx, runtime, caller, callback(ctx, function)?, &args)?.0;
+                    *result = call(ctx, runtime, caller, callback(ctx, function)?, &args)?.0;
                 }
                 let [destination, _] = *roots;
                 let destination_sequence = super::sequence_value(ctx, destination)?;
-                match destination_sequence {
-                    Sequence::List(list) => {
-                        let mut cursor = list_word(list);
-                        for value in rooted_destination.iter().take(length).copied() {
-                            ncl_object::rplaca(ctx, cursor, value)?;
-                            cursor = ncl_object::cdr(ctx, cursor)?;
-                        }
+                if let Sequence::List(list) = destination_sequence {
+                    let mut cursor = list_word(list);
+                    for value in results.iter().copied() {
+                        ncl_object::rplaca(ctx, cursor, value)?;
+                        cursor = ncl_object::cdr(ctx, cursor)?;
                     }
-                    Sequence::Vector(vector) => {
-                        let word: Word = vector.into();
-                        for (index, value) in
-                            rooted_destination.iter().take(length).copied().enumerate()
-                        {
-                            ncl_object::simple_vector_set(ctx, word, index, value)?;
-                        }
+                } else {
+                    for (index, value) in results.iter().copied().enumerate() {
+                        super::filter::set_value(ctx, destination_sequence, index, value)?;
                     }
-                    Sequence::String(string) => {
-                        let word: Word = string.into();
-                        for (index, value) in
-                            rooted_destination.iter().take(length).copied().enumerate()
-                        {
-                            let character = value
-                                .as_character()
-                                .and_then(char::from_u32)
-                                .ok_or(ObjectError::TypeError)?;
-                            ncl_object::string_set(ctx, word, index, character)?;
-                        }
-                    }
-                    Sequence::BitVector(word) => {
-                        for (index, value) in
-                            rooted_destination.iter().take(length).copied().enumerate()
-                        {
-                            ncl_arrays::array_row_major_set(ctx, word, index, value)?;
-                        }
-                    }
+                }
+                if let Sequence::Array { object, .. } = destination_sequence
+                    && super::has_fill_pointer(ctx, object)?
+                {
+                    ncl_arrays::set_fill_pointer(ctx, object, length)?;
                 }
                 let [destination, _] = *roots;
                 Ok(destination)

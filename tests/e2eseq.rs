@@ -127,3 +127,117 @@ fn every_registered_sequence_builtin_runs_through_compiled_code() {
         .collect::<Vec<_>>();
     assert_ncl_eval_cases(&batch);
 }
+
+fn assert_sequence_cases(cases: &[(&str, &str)]) {
+    let batch = cases
+        .iter()
+        .map(|(source, expected)| CliEvalCase::new(*source, *source, *expected))
+        .collect::<Vec<_>>();
+    assert_ncl_eval_cases(&batch);
+}
+
+#[test]
+fn map_and_concatenate_resolve_result_type_specifiers() {
+    assert_sequence_cases(&[
+        ("(map 'list #'identity '(1 2))", "(1 2)"),
+        ("(map 'cons #'identity #(1 2))", "(1 2)"),
+        ("(map 'null #'identity nil)", "NIL"),
+        ("(map 'vector #'1+ '(1 2))", "#(2 3)"),
+        ("(map '(vector * 2) #'1+ '(1 2))", "#(2 3)"),
+        ("(map '(simple-vector 2) #'1+ '(1 2))", "#(2 3)"),
+        ("(map '(simple-array t (*)) #'1+ '(1 2))", "#(2 3)"),
+        ("(map 'string #'char-upcase \"ab\")", "\"AB\""),
+        ("(map '(simple-base-string *) #'identity '(#\\a))", "\"a\""),
+        ("(map '(vector character 1) #'identity '(#\\a))", "\"a\""),
+        ("(equal (map 'bit-vector #'identity '(1 0)) #*10)", "T"),
+        ("(equal (map '(vector bit) #'identity '(1 0)) #*10)", "T"),
+        (
+            "(length (map '(vector (unsigned-byte 8)) #'1+ '(1 2)))",
+            "2",
+        ),
+        (
+            "(progn (deftype e2eseq-pair () '(vector t 2)) (map 'e2eseq-pair #'1+ '(1 2)))",
+            "#(2 3)",
+        ),
+        ("(concatenate 'simple-vector '(1) #(2))", "#(1 2)"),
+        ("(concatenate '(simple-string 2) \"a\" '(#\\b))", "\"ab\""),
+        ("(equal (concatenate '(bit-vector *) #*10 '(1)) #*101)", "T"),
+    ]);
+}
+
+#[test]
+fn invalid_result_types_report_the_offending_value() {
+    let datum = |form: &str| format!("(handler-case {form} (type-error (c) (type-error-datum c)))");
+    let cases = [
+        ("(map '(vector * 8) #'identity '(1 2 3))", "3"),
+        ("(map 'null #'identity '(1))", "(1)"),
+        ("(map 'cons #'identity nil)", "NIL"),
+        ("(concatenate '(vector * 3) '(1 2))", "2"),
+        ("(map 'symbol #'identity '(1))", "SYMBOL"),
+        ("(concatenate 'fixnum '(1))", "FIXNUM"),
+    ]
+    .map(|(form, expected)| CliEvalCase::new(form, datum(form), expected));
+    assert_ncl_eval_cases(&cases);
+}
+
+#[test]
+fn sequence_functions_accept_every_rank_one_array() {
+    assert_sequence_cases(&[
+        ("(length (make-array 3 :adjustable t))", "3"),
+        ("(length (make-array 3 :fill-pointer 2))", "2"),
+        (
+            "(length (make-array 3 :element-type 'character :fill-pointer 2))",
+            "2",
+        ),
+        (
+            "(elt (make-array 2 :adjustable t :initial-contents '(1 2)) 1)",
+            "2",
+        ),
+        (
+            "(subseq (make-array 3 :fill-pointer 2 :initial-contents '(1 2 3)) 1)",
+            "#(2)",
+        ),
+        (
+            "(reverse (make-array 2 :element-type 'character :adjustable t :initial-contents \"ab\"))",
+            "\"ba\"",
+        ),
+        (
+            "(copy-seq (make-array 3 :fill-pointer 2 :initial-contents '(1 2 3)))",
+            "#(1 2)",
+        ),
+        (
+            "(map 'list #'1+ (make-array 3 :fill-pointer 2 :initial-contents '(1 2 3)))",
+            "(2 3)",
+        ),
+        (
+            "(remove 1 (make-array 3 :adjustable t :initial-contents '(1 2 1)))",
+            "#(2)",
+        ),
+        (
+            "(map 'list #'identity (sort (make-array 3 :adjustable t :initial-contents '(3 1 2)) #'<))",
+            "(1 2 3)",
+        ),
+        ("(sort (copy-seq \"cab\") #'char<)", "\"abc\""),
+        ("(stable-sort (copy-seq \"cab\") #'char<)", "\"abc\""),
+        (
+            "(map 'list #'identity (sort (make-array 3 :fill-pointer 2 :initial-contents '(3 2 1)) #'<))",
+            "(2 3)",
+        ),
+        (
+            "(let ((s (copy-seq \"xcab\"))) (sort (make-array 3 :element-type 'character :displaced-to s :displaced-index-offset 1) #'char<) s)",
+            "\"xabc\"",
+        ),
+        (
+            "(length (make-array 2 :displaced-to #(1 2 3) :displaced-index-offset 1))",
+            "2",
+        ),
+        (
+            "(let ((a (make-array 4 :fill-pointer 1 :initial-element 0))) (map-into a #'1+ '(1 2)) (list (map 'list #'identity a) (fill-pointer a)))",
+            "((2 3) 2)",
+        ),
+        (
+            "(handler-case (length (make-array '(2 2))) (type-error () :type-error))",
+            ":TYPE-ERROR",
+        ),
+    ]);
+}

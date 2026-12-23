@@ -8,7 +8,7 @@ use ncl_object::typed::FunctionDesignator;
 use ncl_object::{
     BuiltinFunctionCaller, FunctionArguments, FunctionCaller, Handle, HandleVec, Local,
     MultipleValues, ObjectError, ObjectRef, Runtime, Scope, ThreadContext, Word, car, cdr,
-    classify_object, rplaca, simple_vector_length, simple_vector_ref, simple_vector_set,
+    classify_object, simple_vector_length, simple_vector_ref,
 };
 use std::ops::Range;
 
@@ -202,23 +202,6 @@ pub(super) fn sequence_values(
         Err(ObjectError::TypeError)
     }
 }
-fn set_sequence_value(
-    ctx: &mut ThreadContext,
-    sequence: Word,
-    index: usize,
-    value: Word,
-) -> Result<(), ObjectError> {
-    if sequence.is_cons() {
-        let mut cursor = sequence;
-        for _ in 0..index {
-            cursor = cdr(ctx, cursor)?;
-        }
-        rplaca(ctx, cursor, value)?;
-        Ok(())
-    } else {
-        simple_vector_set(ctx, sequence, index, value)
-    }
-}
 pub fn call_predicate(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -314,7 +297,8 @@ pub fn sort(
     key_fn: Word,
     stable: bool,
 ) -> Result<Word, ObjectError> {
-    let values = sequence_values(ctx, sequence)?;
+    let values = super::sequence_value(ctx, sequence)
+        .and_then(|sequence| super::selection::sequence_values(ctx, sequence))?;
     let mut roots = vec![sequence, predicate, key_fn];
     roots.extend_from_slice(&values);
     with_scope(ctx, &roots, |scope, handles| {
@@ -376,8 +360,8 @@ pub fn sort(
         }
         for (i, index) in order.into_iter().enumerate() {
             let value = word(scope, *value_handles.get(index).ok_or(ObjectError::Layout)?);
-            let sequence_word = word(scope, sequence_handle);
-            set_sequence_value(scope.context_mut(), sequence_word, i, value)?;
+            let sequence = super::sequence_value(scope.context(), word(scope, sequence_handle))?;
+            super::filter::set_value(scope.context_mut(), sequence, i, value)?;
         }
         Ok(word(scope, sequence_handle))
     })

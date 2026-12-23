@@ -184,4 +184,5 @@ ncl-threads	ncl-conditions	normal
 ncl-threads	ncl-object	normal	
 ncl-threads	ncl-ownership	normal	
 ncl-threads	ncl-sys	normal	
+ncl-types	ncl-arrays	normal	
 ncl-types	ncl-object	normal	

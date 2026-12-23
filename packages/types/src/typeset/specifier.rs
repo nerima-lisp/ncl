@@ -273,7 +273,7 @@ fn array_bounds(element_type: Option<&TypeSpecifier>, shapes: &Shapes, simple: b
     clippy::wildcard_enum_match_arm,
     reason = "Every other specifier makes a general array."
 )]
-fn upgraded_element(spec: &TypeSpecifier) -> Option<Element> {
+pub fn upgraded_element(spec: &TypeSpecifier) -> Option<Element> {
     Some(match spec {
         TypeSpecifier::Named(named) => match named {
             NamedType::Bit => Element::Bit,

@@ -33,7 +33,7 @@ pub(super) fn case(
     let (all_keys, parsed_clauses) = prescan_clauses(&mut scope, runtime, clauses, errorp)?;
 
     let branches = if errorp {
-        type_error_branch(&mut scope, runtime, temporary, &all_keys)?
+        type_error_branch(&mut scope, runtime, "MEMBER", temporary, &all_keys)?
     } else {
         scope.root(Local::<Word>::from_word(Word::NIL))
     };
@@ -193,17 +193,20 @@ struct ParsedClause<'scope> {
     is_default: bool,
 }
 
-fn type_error_branch<'scope>(
+/// Build the `error` form signalling that `temporary` is not of the type
+/// `(combinator members...)`.
+pub(super) fn type_error_branch<'scope>(
     scope: &mut Scope<'scope>,
     runtime: &Runtime,
+    combinator: &str,
     temporary: Handle<'scope, Word>,
-    all_keys: &[Handle<'scope, Word>],
+    members: &[Handle<'scope, Word>],
 ) -> Result<Handle<'scope, Word>> {
-    let member = symbol(scope.context_mut(), runtime, "MEMBER")?;
-    let member = scope.root(Local::<Word>::from_word(member));
-    let mut expected_values = vec![scope.get(member).as_word()];
-    for key in all_keys {
-        expected_values.push(scope.get(*key).as_word());
+    let head = symbol(scope.context_mut(), runtime, combinator)?;
+    let head = scope.root(Local::<Word>::from_word(head));
+    let mut expected_values = vec![scope.get(head).as_word()];
+    for member in members {
+        expected_values.push(scope.get(*member).as_word());
     }
     let expected_type = list(scope.context_mut(), runtime, &expected_values)?;
     let expected_type = scope.root(Local::<Word>::from_word(expected_type));

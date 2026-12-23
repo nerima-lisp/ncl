@@ -73,3 +73,22 @@ fn setf_names_define_generic_functions() {
         "((SETF SLOT-OF) 5 5 9)",
     );
 }
+
+#[test]
+fn nested_backquote_splices_into_unquote() {
+    assert_prints(
+        r#"(progn
+             (defmacro once-only (specs &body forms)
+               (let ((gensyms (mapcar (lambda (s) (declare (ignore s)) (gensym)) specs))
+                     (names specs))
+                 `(let ,(mapcar (lambda (g) `(,g (gensym))) gensyms)
+                    `(let (,,@(mapcar (lambda (g n) ``(,,g ,,n)) gensyms names))
+                       ,(let ,(mapcar (lambda (n g) `(,n ,g)) names gensyms)
+                          ,@forms)))))
+             (defmacro square (x) (once-only (x) `(* ,x ,x)))
+             (list (square 3)
+                   (let ((forms '((quote x) (quote y)))) (eval ``(b ,,@forms c)))
+                   (let ((none nil)) (eval ``(b ,,@none c)))))"#,
+        "(9 (B X Y C) (B C))",
+    );
+}

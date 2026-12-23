@@ -1,9 +1,9 @@
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Package, Runtime, STRING_INPUT,
-    STRING_OUTPUT, Stream, StreamKind, ThreadContext, Word, car, cdr, classify_object, each_sink,
-    kind_of, make_simple_vector, make_stream, make_string, simple_vector_ref, simple_vector_set,
-    state_kind, stream_from_args, stream_or_default, string_length, string_output_at_line_start,
-    string_ref, with_root, write_character_to_leaf, write_to_stream,
+    STRING_OUTPUT, Stream, StreamKind, ThreadContext, Word, call_gray, car, cdr, classify_object,
+    each_sink, is_gray, kind_of, make_simple_vector, make_stream, make_string, simple_vector_ref,
+    simple_vector_set, state_kind, stream_from_args, stream_or_default, string_length,
+    string_output_at_line_start, string_ref, with_root, write_character_to_leaf, write_to_stream,
 };
 use ncl_object::{symbol_package, with_roots};
 use ncl_streams::stream_state;
@@ -147,6 +147,10 @@ pub fn fresh_line_adapter(
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-OUTPUT*")?;
     let mut wrote = false;
     each_sink(ctx, runtime, stream, &mut |ctx, runtime, leaf| {
+        if is_gray(ctx, leaf) {
+            wrote |= call_gray(ctx, runtime, "STREAM-FRESH-LINE", &[leaf.into()])? != Word::NIL;
+            return Ok(());
+        }
         // The column of other sinks is not tracked, so they always receive a newline.
         if kind_of(ctx, leaf)? == StreamKind::StringOutput
             && string_output_at_line_start(ctx, leaf)?

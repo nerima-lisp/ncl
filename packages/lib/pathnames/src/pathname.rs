@@ -76,6 +76,10 @@ pub fn pathname_from_path_with_version(
     ncl_clos::make_instance(scope.context_mut(), runtime, class, &[namestring, version])
 }
 
+/// The path a string or `PATHNAME` designator names, as written.
+///
+/// # Errors
+/// Signals `TYPE-ERROR` for any other object, including a logical pathname.
 pub fn path_from_word(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

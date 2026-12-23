@@ -23,7 +23,7 @@ use pathname::{
     pathname_builtin, pathname_name_builtin, pathname_type_builtin, pathname_version_builtin,
     pathnamep_builtin, with_trailing_separator,
 };
-pub use pathname::{from_host_path, namestring_builtin, resolve_pathname};
+pub use pathname::{from_host_path, namestring_builtin, path_from_word, resolve_pathname};
 
 const ONE_PATH: &[Parameter] = &[Parameter {
     name: BuiltinName::new("PATHSPEC"),

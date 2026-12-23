@@ -182,7 +182,7 @@ impl PackageOperations for Package {
 }
 
 /// Enter `symbol` in the internal table of `package`, homing it there if it has no home.
-pub(crate) fn make_present(
+pub fn make_present(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     package: Word,
@@ -210,7 +210,7 @@ pub(crate) fn make_present(
 /// Reject exporting `symbol` when a package using `package` sees another symbol
 /// of that name which it does not shadow.
 fn ensure_no_conflict_in_users(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
     package: Word,
     name: Word,
     symbol: Word,

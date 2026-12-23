@@ -1,5 +1,5 @@
+use crate::PackageListOperations;
 use crate::package_operations::make_present;
-use crate::{PackageListOperations, PackageOperations};
 use ncl_hash_tables::HashTable;
 use ncl_object::package::{EXTERNAL, INTERNAL, SHADOWING, USE_LIST, USED_BY};
 use ncl_object::widetag;

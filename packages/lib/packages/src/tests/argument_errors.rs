@@ -160,6 +160,11 @@ fn invalid_make_package_options_are_classified() -> Result<(), ObjectError> {
         recorded_error(&mut ctx, &runtime, "MAKE-PACKAGE", &[name, unknown, value])?,
         Some(LispError::ProgramError(ProgramError::UnknownKeyword))
     );
+    // A keyword that names no string at all is rejected before it is read as one.
+    assert_eq!(
+        recorded_error(&mut ctx, &runtime, "MAKE-PACKAGE", &[name, value, value])?,
+        Some(LispError::ProgramError(ProgramError::UnknownKeyword))
+    );
     assert_eq!(
         recorded_error(
             &mut ctx,

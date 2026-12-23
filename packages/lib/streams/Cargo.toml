@@ -6,12 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+ncl-arrays = { path = "../../arrays" }
 ncl-object = { path = "../../object" }
 ncl-types = { path = "../../types" }
 ncl-conditions = { path = "../../conditions" }
 ncl-sys = { path = "../../sys" }
 ncl-streams = { path = "../../streams" }
-ncl-arrays = { path = "../../arrays" }
 
 [dev-dependencies]
 ncl-packages = { path = "../../packages" }

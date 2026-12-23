@@ -224,16 +224,12 @@ fn simple_string_p_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    Ok(
-        if matches!(
-            ncl_object::classify_object(ctx, args.required(0)?),
-            ncl_object::ObjectRef::String(_)
-        ) {
-            Word::TRUE
-        } else {
-            Word::NIL
-        },
-    )
+    let value = args.required(0)?;
+    let simple = !matches!(
+        ncl_object::classify_object(ctx, value),
+        ncl_object::ObjectRef::Array(_)
+    ) && is_string(ctx, value);
+    Ok(if simple { Word::TRUE } else { Word::NIL })
 }
 
 fn make_result_string(

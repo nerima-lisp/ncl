@@ -118,6 +118,11 @@ pub(super) fn make_package(
             let Some(value) = args.get(index + 1) else {
                 return Err(program_error(ctx, ProgramError::OddKeywordArguments));
             };
+            if !matches!(classify_object(ctx, key), ObjectRef::Symbol(_))
+                && !ncl_arrays::is_string(ctx, key)
+            {
+                return Err(program_error(ctx, ProgramError::UnknownKeyword));
+            }
             let key = string_designator_text(ctx, key)?;
             if key == "USE" {
                 let designators = list_items(ctx, value)?;
@@ -132,9 +137,7 @@ pub(super) fn make_package(
                     Ok(())
                 })?;
             } else if key == "DOCUMENTATION" {
-                if value != Word::NIL
-                    && !matches!(classify_object(ctx, value), ObjectRef::String(_))
-                {
+                if value != Word::NIL && !ncl_arrays::is_string(ctx, value) {
                     return Err(type_error(ctx, value, ObjectType::String));
                 }
                 package_data[1] = value; // check-added-lines: allow(index) package_data is the fixed two-slot array above.

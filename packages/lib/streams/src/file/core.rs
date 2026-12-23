@@ -1,14 +1,14 @@
 use super::StreamKind;
 use ncl_object::{
-    BuiltinArgs, ObjectError, Runtime, ThreadContext, Word, make_simple_vector, string_length,
-    string_ref, symbol_name, with_roots,
+    BuiltinArgs, ObjectError, Runtime, ThreadContext, Word, make_simple_vector, symbol_name,
+    with_roots,
 };
 use ncl_streams::make_stream;
 
 pub fn text(ctx: &ThreadContext, value: Word) -> Result<String, ObjectError> {
-    (0..string_length(ctx, value)?)
-        .map(|index| string_ref(ctx, value, index))
-        .collect()
+    ncl_arrays::string_text(ctx, value)?
+        .map(|characters| characters.into_iter().collect())
+        .ok_or(ObjectError::TypeError)
 }
 
 pub fn symbol_text(ctx: &ThreadContext, value: Word) -> Result<String, ObjectError> {

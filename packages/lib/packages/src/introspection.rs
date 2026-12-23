@@ -16,8 +16,8 @@ use intern_symbol::{intern, status_word};
 use crate::argument_errors::type_error;
 use ncl_object::{
     BuiltinArgs, BuiltinName, Instance, MultipleValues, ObjectError, ObjectRef, ObjectType,
-    Package, Parameter, ParameterType, Runtime, StringObject, ThreadContext, Word, classify_object,
-    slot_ref, symbol_name,
+    Package, Parameter, ParameterType, Runtime, ThreadContext, Word, classify_object, slot_ref,
+    symbol_name,
 };
 use ncl_packages::{PackageListOperations, PackageOperations};
 use std::collections::HashSet;
@@ -124,17 +124,6 @@ pub fn list_items(ctx: &ThreadContext, mut list: Word) -> Result<Vec<Word>, Obje
         list = ncl_object::cdr(ctx, list)?;
     }
     Ok(result)
-}
-
-fn string_designator(ctx: &mut ThreadContext, word: Word) -> Result<StringObject, ObjectError> {
-    let object = classify_object(ctx, word);
-    if let ObjectRef::String(_) = object {
-        Ok(StringObject::from_word(word))
-    } else if let ObjectRef::Symbol(symbol) = object {
-        Ok(StringObject::from_word(symbol_name(ctx, symbol)?))
-    } else {
-        Err(type_error(ctx, word, ObjectType::String))
-    }
 }
 
 fn find_package(
@@ -291,8 +280,7 @@ fn find_symbol(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     load_package_arg(ctx, runtime, args, 1)?;
-    let name = string_designator(ctx, args.required(0)?)?;
-    let name = string_designator_text(ctx, name.as_word())?;
+    let name = string_designator_text(ctx, args.required(0)?)?;
     let package = package_arg(ctx, runtime, args, 1)?;
     let found = package.find_symbol_by_name(ctx, &name)?;
     let Some((symbol, status)) = found else {
@@ -323,7 +311,12 @@ fn mutate_symbols(
                     return Err(type_error(ctx, symbol, ObjectType::Symbol));
                 };
                 let name = symbol_name(ctx, accepted)?;
-                operation(Package::from_word(package[0]), ctx, runtime, name)?;
+                let target = Package::from_word(*package.first().ok_or(ObjectError::Layout)?);
+                let accessible = target.find_symbol(ctx, name)?;
+                if accessible.is_none_or(|(found, _)| found != symbol) {
+                    return Err(ObjectError::PackageConflict);
+                }
+                operation(target, ctx, runtime, name)?;
             }
             Ok(Word::TRUE)
         })

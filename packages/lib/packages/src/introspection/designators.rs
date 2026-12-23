@@ -5,42 +5,41 @@ use ncl_object::{
 };
 
 pub fn string_designator_text(ctx: &mut ThreadContext, word: Word) -> Result<String, ObjectError> {
-    let object = classify_object(ctx, word);
-    if let ObjectRef::String(_) = object {
-        let length = ncl_object::string_length(ctx, word)?;
-        (0..length)
-            .map(|index| ncl_object::string_ref(ctx, word, index))
-            .collect()
-    } else if let ObjectRef::Symbol(symbol) = object {
-        let name = symbol_name(ctx, symbol)?;
-        let length = ncl_object::string_length(ctx, name)?;
-        (0..length)
-            .map(|index| ncl_object::string_ref(ctx, name, index))
-            .collect()
-    } else if let ObjectRef::Character(character) = object {
-        char::from_u32(character)
+    match classify_object(ctx, word) {
+        ObjectRef::Symbol(symbol) => {
+            let name = symbol_name(ctx, symbol)?;
+            let length = ncl_object::string_length(ctx, name)?;
+            (0..length)
+                .map(|index| ncl_object::string_ref(ctx, name, index))
+                .collect()
+        }
+        ObjectRef::Character(character) => char::from_u32(character)
             .map(|character| character.to_string())
-            .ok_or(ObjectError::TypeError)
-    } else {
-        Err(type_error(ctx, word, ObjectType::String))
+            .ok_or(ObjectError::TypeError),
+        // check-added-lines: allow(wildcard) any string representation; other objects are a type error.
+        _ => ncl_arrays::string_text(ctx, word)?.map_or_else(
+            || Err(type_error(ctx, word, ObjectType::String)),
+            |characters| Ok(characters.into_iter().collect()),
+        ),
     }
 }
 
+/// The designated name as a simple string.
 pub fn string_designator_word(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     word: Word,
 ) -> Result<Word, ObjectError> {
-    let object = classify_object(ctx, word);
-    if let ObjectRef::String(_) = object {
-        Ok(word)
-    } else if let ObjectRef::Symbol(symbol) = object {
-        symbol_name(ctx, symbol)
-    } else if let ObjectRef::Character(character) = object {
-        let character = char::from_u32(character).ok_or(ObjectError::TypeError)?;
-        ncl_object::make_string(ctx, runtime, &[character])
-    } else {
-        Err(type_error(ctx, word, ObjectType::String))
+    match classify_object(ctx, word) {
+        ObjectRef::String(_) => Ok(word),
+        ObjectRef::Symbol(symbol) => symbol_name(ctx, symbol),
+        // check-added-lines: allow(wildcard) every other designator is copied into a new string.
+        _ => {
+            let characters = string_designator_text(ctx, word)?
+                .chars()
+                .collect::<Vec<_>>();
+            ncl_object::make_string(ctx, runtime, &characters)
+        }
     }
 }
 

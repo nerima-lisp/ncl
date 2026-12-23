@@ -46,8 +46,9 @@ impl FromLispArg for NicknameDesignator {
     fn from_lisp_arg(ctx: &ThreadContext, word: Word) -> Result<Self, LispError> {
         if matches!(
             ncl_object::classify_object(ctx, word),
-            ObjectRef::String(_) | ObjectRef::Symbol(_) | ObjectRef::Character(_)
-        ) {
+            ObjectRef::Symbol(_) | ObjectRef::Character(_)
+        ) || ncl_arrays::is_string(ctx, word)
+        {
             Ok(Self(word))
         } else {
             Err(LispError::TypeError {
@@ -62,11 +63,9 @@ impl FromLispArg for PackageDesignatorArg {
     fn from_lisp_arg(ctx: &ThreadContext, word: Word) -> Result<Self, LispError> {
         if matches!(
             ncl_object::classify_object(ctx, word),
-            ObjectRef::Package(_)
-                | ObjectRef::String(_)
-                | ObjectRef::Symbol(_)
-                | ObjectRef::Character(_)
-        ) {
+            ObjectRef::Package(_) | ObjectRef::Symbol(_) | ObjectRef::Character(_)
+        ) || ncl_arrays::is_string(ctx, word)
+        {
             Ok(Self(word))
         } else {
             Err(LispError::TypeError {
@@ -127,22 +126,8 @@ fn designator_string(
     runtime: &Runtime,
     designator: NicknameDesignator,
 ) -> Result<StringObject, LispError> {
-    let word = match ncl_object::classify_object(ctx, designator.0) {
-        ObjectRef::String(_) => StringObject::from_word(designator.0),
-        ObjectRef::Symbol(symbol) => StringObject::from_word(ncl_object::symbol_name(ctx, symbol)?),
-        ObjectRef::Character(character) => {
-            let character =
-                char::from_u32(character).ok_or(LispError::Object(ObjectError::TypeError))?;
-            StringObject::from_word(ncl_object::make_string(ctx, runtime, &[character])?)
-        }
-        _ => {
-            return Err(LispError::TypeError {
-                datum: designator.0,
-                expected: ncl_object::ObjectType::String,
-            });
-        }
-    };
-    Ok(word)
+    let word = introspection::string_designator_word(ctx, runtime, designator.0)?;
+    Ok(StringObject::from_word(word))
 }
 
 fn package_designator(
@@ -238,25 +223,19 @@ fn remove_package_local_nickname_impl(
     nickname: NicknameDesignator,
     package: PackageDesignatorArg,
 ) -> Result<Word, LispError> {
-    let nickname = designator_string(ctx, runtime, nickname)?;
+    // Text, not a string object: allocating one here could move the package argument.
+    let wanted = introspection::string_designator_text(ctx, nickname.0)?
+        .chars()
+        .collect::<Vec<_>>();
     let package = package_designator(ctx, runtime, package)?;
     ensure_unlocked(ctx, package)?;
-    let nickname_length = ncl_object::string_length(ctx, nickname.as_word())?;
     let mut entries = package.local_nicknames(ctx)?;
     let mut previous = Word::NIL;
     while entries != Word::NIL {
         let entry = ncl_object::car(ctx, entries)?;
         let next = ncl_object::cdr(ctx, entries)?;
         let entry_name = ncl_object::car(ctx, entry)?;
-        let mut matches = ncl_object::string_length(ctx, entry_name)? == nickname_length;
-        for index in 0..nickname_length {
-            if !matches {
-                break;
-            }
-            matches = ncl_object::string_ref(ctx, entry_name, index)?
-                == ncl_object::string_ref(ctx, nickname.as_word(), index)?;
-        }
-        if matches {
+        if ncl_arrays::string_text(ctx, entry_name)?.as_ref() == Some(&wanted) {
             if previous == Word::NIL {
                 package.set_local_nicknames(ctx, next)?;
             } else {

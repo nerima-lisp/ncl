@@ -1,9 +1,9 @@
-//! Unreachable code that uses a value the optimizer merges must still compile.
+//! Unreachable code that uses an outer binding must compile.
 
 use ncl_runtime::Runtime;
 
 #[test]
-fn unreachable_self_loop_may_use_a_merged_value() {
+fn unreachable_self_loop_may_use_an_outer_binding() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
 
     runtime

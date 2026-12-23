@@ -13,6 +13,7 @@
 use crate::declaration::Declaration;
 use crate::lambda_list::LambdaList;
 use crate::literal::Literal;
+use crate::literal::NumberLiteral;
 use crate::symbols::SymbolRef;
 use crate::types::TypeSpecifier;
 
@@ -65,7 +66,7 @@ pub enum Expr {
     /// `(go tag)`.
     Go {
         /// The target tag.
-        tag: SymbolRef,
+        tag: GoTag,
     },
     /// `(catch tag form*)`.
     Catch {
@@ -260,12 +261,41 @@ pub struct SymbolMacro {
     pub expansion: Expr,
 }
 
+/// A `tagbody` tag: a symbol or an integer, compared with `eql`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GoTag {
+    /// A symbol tag.
+    Symbol(SymbolRef),
+    /// An integer tag.
+    Integer(NumberLiteral),
+}
+
+impl GoTag {
+    /// The symbol that names this tag where only a symbol can, such as in
+    /// diagnostics. An integer tag gets an uninterned symbol that no source
+    /// form reads as.
+    #[must_use]
+    pub fn as_symbol(&self) -> SymbolRef {
+        match self {
+            Self::Symbol(symbol) => symbol.clone(),
+            Self::Integer(number) => SymbolRef {
+                package: None,
+                name: match number {
+                    NumberLiteral::Fixnum(value) => value.to_string(),
+                    other => format!("{other:?}"),
+                },
+                uninterned: Some(u32::MAX),
+            },
+        }
+    }
+}
+
 /// One element of a `tagbody`: a tag or a form.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum TagbodyItem {
     /// A tag.
-    Tag(SymbolRef),
+    Tag(GoTag),
     /// A form.
     Form(Expr),
 }

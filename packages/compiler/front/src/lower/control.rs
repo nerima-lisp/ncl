@@ -10,8 +10,8 @@ use super::super::env::{BlockEntry, Slot, TagEntry};
 use super::super::error::LowerError;
 use super::super::function::FunctionLowerer;
 use super::Context;
-use super::NonLocalTarget;
 use super::analysis::{body_has_nested_return, body_requires_escaping_go};
+use super::{ExitName, NonLocalTarget};
 
 impl Context<'_> {
     pub(super) fn terminate_jump(
@@ -113,7 +113,7 @@ impl Context<'_> {
             return Ok(value);
         }
         let target = self
-            .target(name)
+            .target(&ExitName::Block(name.clone()))
             .ok_or_else(|| LowerError::EscapingControl { name: name.clone() })?;
         let value = match value {
             Some(form) => self.lower_expr(f, form)?,
@@ -220,8 +220,8 @@ impl Context<'_> {
         let mark = self.targets.len();
         for (name, _, _) in &targets {
             self.targets.push(NonLocalTarget {
-                name: name.clone(),
-                capture: Context::token(name, "TAG", HandlerRegionId(0)),
+                name: ExitName::Tag(name.clone()),
+                capture: Context::token(&name.as_symbol(), "TAG", HandlerRegionId(0)),
             });
         }
         let mut next = 0;
@@ -349,7 +349,7 @@ impl Context<'_> {
         for tag in &tags {
             let id = HandlerRegionId(self.next_region);
             self.next_region += 1;
-            let capture = Context::token(tag, "TAG", id);
+            let capture = Context::token(&tag.as_symbol(), "TAG", id);
             let token = Self::fresh_token(f)?;
             f.env()
                 .bind_variable(capture.clone(), super::super::env::Slot::Value(token));
@@ -375,7 +375,7 @@ impl Context<'_> {
         }
         for (tag, _, capture, _, _, _) in &entries {
             self.targets.push(NonLocalTarget {
-                name: tag.clone(),
+                name: ExitName::Tag(tag.clone()),
                 capture: capture.clone(),
             });
         }

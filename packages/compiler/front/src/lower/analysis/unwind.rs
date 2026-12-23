@@ -1,10 +1,10 @@
-use crate::ast::{Expr, FunctionDesignator, LambdaExpr, Operator, TagbodyItem};
+use crate::ast::{Expr, FunctionDesignator, GoTag, LambdaExpr, Operator, TagbodyItem};
 use crate::symbols::SymbolRef;
 
 use super::go::contains_go;
 use super::returns::lambda_forms;
 
-pub(super) fn go_exits_unwind_protect(expr: &Expr, name: &SymbolRef) -> bool {
+pub(super) fn go_exits_unwind_protect(expr: &Expr, name: &GoTag) -> bool {
     match expr {
         Expr::UnwindProtect { protected, cleanup } => {
             contains_go(protected, name) || cleanup.iter().any(|form| contains_go(form, name))
@@ -99,15 +99,14 @@ pub(super) fn go_exits_unwind_protect(expr: &Expr, name: &SymbolRef) -> bool {
     }
 }
 
-fn go_exits_in_forms(forms: &[Expr], name: &SymbolRef) -> bool {
+fn go_exits_in_forms(forms: &[Expr], name: &GoTag) -> bool {
     forms.iter().any(|form| go_exits_unwind_protect(form, name))
 }
 /// Whether `expr` contains, at any depth, a `(return-from name ...)`.
 ///
-/// Unlike [`nested_return`]/[`contains_return`] (which only look inside a
-/// nested lambda, since that is the only case that forces a native
-/// non-local exit when nothing else is involved), this also looks inside
-/// ordinary control forms so it can be combined with [`has_unwind_protect`]:
+/// Unlike `nested_return` (which only looks inside a nested lambda, since
+/// that is the only case that forces a native non-local exit when nothing
+/// else is involved), this also looks inside ordinary control forms so it can be combined with [`has_unwind_protect`]:
 /// a `return-from` that must unwind past an `unwind-protect`'s cleanup needs
 /// the escaping (`catch`/`throw`-backed) lowering even when it never crosses
 /// a closure boundary, because the fast, same-function jump used otherwise
@@ -127,7 +126,7 @@ pub(super) fn has_unwind_protect(expr: &Expr) -> bool {
 }
 
 /// Whether any immediate subform of `expr` satisfies `predicate`.
-fn any_subform(expr: &Expr, predicate: &dyn Fn(&Expr) -> bool) -> bool {
+pub(super) fn any_subform(expr: &Expr, predicate: &dyn Fn(&Expr) -> bool) -> bool {
     let any = |forms: &[Expr]| forms.iter().any(predicate);
     let in_lambda = |lambda: &LambdaExpr| lambda_forms(lambda).any(predicate);
     match expr {

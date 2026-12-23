@@ -125,8 +125,8 @@ fn closures_and_generated_functions_check_their_arguments() {
 fn a_rejected_call_unwinds_through_unwind_protect() {
     assert_ncl_eval_cases(&[CliEvalCase::new(
         "unwind-protect",
-        "(progn (defun f (x) x) (let ((n 0)) (handler-case (unwind-protect (f) (setq n 1)) (program-error () n))))",
-        "1",
+        "(progn (defparameter *cleaned* nil) (defun f (x) x) (list (handler-case (unwind-protect (f) (setq *cleaned* t)) (program-error () :pe)) *cleaned*))",
+        "(:PE T)",
     )]);
 }
 

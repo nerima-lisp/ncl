@@ -115,3 +115,57 @@ fn setf_expander_failure_does_not_poison_next_evaluation() -> Result<(), Box<dyn
     assert_eq!(runtime.format_result(value), "42");
     Ok(())
 }
+
+#[test]
+fn local_macro_error_does_not_fail_the_next_macro() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    assert!(
+        runtime
+            .eval("(macrolet ((m () (error \"boom\"))) (m))")
+            .is_err()
+    );
+    let value = runtime.eval("(list (when t 1) 2)")?;
+    assert_eq!(runtime.format_result(value), "(1 2)");
+    Ok(())
+}
+
+#[test]
+fn local_macro_reports_an_error_from_a_funcalled_function() -> Result<(), Box<dyn std::error::Error>>
+{
+    let source = "(defun w1-fail () (error \"boom\"))";
+    for call in ["(funcall (quote w1-fail))", "(apply (quote w1-fail) nil)"] {
+        let expansion = format!("{source} (macrolet ((m () {call})) (m))");
+        check_condition(&expansion, ConditionIdentifier::SimpleError, "boom")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn every_expansion_entry_reports_a_leftover_exit_once() -> Result<(), Box<dyn std::error::Error>> {
+    use ncl_types::DeftypeExpanderCaller;
+    let mut runtime = Runtime::new()?;
+    for source in ["(when t 1)", "(macrolet ((m () 1)) (m))"] {
+        runtime.context.set_non_local_exit(true);
+        let error = runtime.eval(source).err().ok_or("expansion must fail")?;
+        assert!(
+            error.to_string().contains("ControlError"),
+            "{source}: {error}"
+        );
+        let value = runtime.eval(source)?;
+        assert_eq!(runtime.format_result(value), "1", "{source}");
+    }
+    let function = runtime.eval("(function (lambda (form) form))")?;
+    let mut caller = crate::support::RuntimeMacroCaller::new(runtime.evaluator.clone());
+    runtime.context.set_non_local_exit(true);
+    assert_eq!(
+        caller.call_expander(
+            &mut runtime.context,
+            &runtime.object,
+            function,
+            ncl_object::Word::NIL
+        ),
+        Err(ncl_object::ObjectError::ControlError)
+    );
+    assert!(!runtime.context.take_non_local_exit());
+    Ok(())
+}

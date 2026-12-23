@@ -4,7 +4,7 @@ enum Sexp<'a> {
     /// A symbol of the `COMMON-LISP` package.
     Cl(&'static str),
     Number(usize),
-    List(Vec<Sexp<'a>>),
+    List(Vec<Self>),
 }
 
 impl<'a> Sexp<'a> {
@@ -40,7 +40,7 @@ enum DefstructAccess {
 }
 
 impl DefstructAccess {
-    fn read<'a>(self, object: ncl_object::Handle<'a, Word>, index: usize) -> Sexp<'a> {
+    fn read(self, object: ncl_object::Handle<'_, Word>, index: usize) -> Sexp<'_> {
         let operands = match self {
             Self::Layout(_) => [
                 Sexp::Cl("%STRUCTURE-REF"),
@@ -141,15 +141,21 @@ fn defstruct_accessors<'a>(
     Ok(())
 }
 
-/// The object a constructor returns, given one value form per cell.
-fn defstruct_allocation<'a>(
+/// What a constructor allocates. A vector with an element type is specialized.
+#[derive(Clone, Copy)]
+struct DefstructStorage<'a> {
     access: DefstructAccess,
     element_type: Option<ncl_object::Handle<'a, Word>>,
+}
+
+/// The object a constructor returns, given one value form per cell.
+fn defstruct_allocation<'a>(
+    storage: DefstructStorage<'a>,
     mut values: Vec<Sexp<'a>>,
     keywords: Option<[ncl_object::Handle<'a, Word>; 2]>,
 ) -> Sexp<'a> {
-    let array = element_type.zip(keywords);
-    let head = match access {
+    let array = storage.element_type.zip(keywords);
+    let head = match storage.access {
         DefstructAccess::Layout(layout) => {
             values.insert(0, Sexp::Number(layout));
             "%STRUCTURE-MAKE"
@@ -172,6 +178,73 @@ fn defstruct_allocation<'a>(
     ])
 }
 
+/// An `&OPTIONAL` or `&KEY` parameter of a BOA lambda list that names a slot
+/// and has no default of its own takes the slot's initform (CLHS 3.4.6).
+fn defstruct_boa_defaults<'a>(
+    scope: &mut ncl_object::Scope<'a>,
+    runtime: &Runtime,
+    lambda: ncl_object::Handle<'a, Word>,
+    cells: &ncl_object::HandleVec<'a, Word>,
+) -> Result<ncl_object::Handle<'a, Word>, ObjectError> {
+    let fields = macro_list_to_handles(scope, lambda)?;
+    let mut items = Vec::new();
+    let mut defaultable = false;
+    for field in fields.iter().copied() {
+        let value = scope.get(field).as_word();
+        let keyword = if matches!(
+            classify_object(scope.context(), value),
+            ObjectRef::Symbol(_)
+        ) {
+            Some(symbol_name_string(scope.context(), value)?)
+                .filter(|name| name.starts_with('&'))
+        } else {
+            None
+        };
+        if let Some(keyword) = keyword {
+            defaultable = keyword == "&OPTIONAL" || keyword == "&KEY";
+            items.push(Sexp::Atom(field));
+            continue;
+        }
+        let mut item = Sexp::Atom(field);
+        if defaultable && !defstruct_boa_has_value(scope, value)? {
+            let specifier = if value.is_cons() {
+                let first = ncl_object::car(scope.context(), value)?;
+                scope.root(ncl_object::Local::from_word(first))
+            } else {
+                field
+            };
+            let word = scope.get(field).as_word();
+            if let Some(parameter) = defstruct_boa_parameter(scope, word)? {
+                let name = symbol_name_string(scope.context(), parameter)?;
+                if let Some(initform) = defstruct_slot_initform(scope, cells, &name)? {
+                    item = Sexp::List(vec![Sexp::Atom(specifier), Sexp::Atom(initform)]);
+                }
+            }
+        }
+        items.push(item);
+    }
+    Sexp::List(items).build(scope, runtime)
+}
+
+fn defstruct_slot_initform<'a>(
+    scope: &mut ncl_object::Scope<'a>,
+    cells: &ncl_object::HandleVec<'a, Word>,
+    name: &str,
+) -> Result<Option<ncl_object::Handle<'a, Word>>, ObjectError> {
+    for cell in cells.as_slice().iter().copied() {
+        let descriptor = scope.get(cell).as_word();
+        if !defstruct_is_slot_cell(scope.context(), descriptor) {
+            continue;
+        }
+        let slot = ncl_object::simple_vector_ref(scope.context(), descriptor, 0)?;
+        if symbol_name_string(scope.context(), slot)? == name {
+            let initform = ncl_object::simple_vector_ref(scope.context(), descriptor, 1)?;
+            return Ok(Some(scope.root(ncl_object::Local::from_word(initform))));
+        }
+    }
+    Ok(None)
+}
+
 /// Emit the constructors. A cell holds a slot descriptor, the structure name
 /// of a `:NAMED` sequence, or `NIL` padding.
 fn defstruct_constructors<'a>(
@@ -179,8 +252,7 @@ fn defstruct_constructors<'a>(
     runtime: &Runtime,
     package: &str,
     constructors: Vec<(Option<String>, Option<ncl_object::Handle<'a, Word>>)>,
-    access: DefstructAccess,
-    element_type: Option<ncl_object::Handle<'a, Word>>,
+    storage: DefstructStorage<'a>,
     cells: &ncl_object::HandleVec<'a, Word>,
     forms: &mut ncl_object::HandleVec<'a, Word>,
 ) -> Result<(), ObjectError> {
@@ -191,7 +263,7 @@ fn defstruct_constructors<'a>(
         let constructor = scope.intern(runtime, package, &constructor_name)?;
         let mut keyword_variables = Vec::new();
         let lambda_form = if let Some(boa_lambda) = boa_lambda {
-            boa_lambda
+            defstruct_boa_defaults(scope, runtime, boa_lambda, cells)?
         } else {
             let key_marker = scope.intern(runtime, COMMON_LISP, "&KEY")?;
             let mut lambda = vec![Sexp::Atom(key_marker)];
@@ -245,7 +317,7 @@ fn defstruct_constructors<'a>(
             };
             values.push(Sexp::Atom(value));
         }
-        let keywords = if element_type.is_some() {
+        let keywords = if storage.element_type.is_some() {
             Some([
                 scope.intern(runtime, "KEYWORD", "ELEMENT-TYPE")?,
                 scope.intern(runtime, "KEYWORD", "INITIAL-CONTENTS")?,
@@ -257,7 +329,7 @@ fn defstruct_constructors<'a>(
             Sexp::Cl("DEFUN"),
             Sexp::Atom(constructor),
             Sexp::Atom(lambda_form),
-            defstruct_allocation(access, element_type, values, keywords),
+            defstruct_allocation(storage, values, keywords),
         ]);
         let definition = definition.build(scope, runtime)?;
         macro_push_handle(scope, forms, definition);

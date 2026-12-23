@@ -104,10 +104,7 @@ fn defstruct_macro_builtin(
         named,
         initial_offset,
     } = options;
-    let conc_name = match conc_name {
-        Some(conc_name) => conc_name,
-        None => format!("{name_text}-"),
-    };
+    let conc_name = conc_name.map_or_else(|| format!("{name_text}-"), |prefix| prefix);
     if !constructor_specified {
         constructors.push((Some(format!("MAKE-{name_text}")), None));
     }
@@ -167,6 +164,21 @@ fn defstruct_macro_builtin(
     let superclass: ncl_object::Handle<'_, Word> =
         scope.root(ncl_object::Local::from_word(superclass));
     let mut direct_specs = slot_specs.clone();
+    let mut include_overrides = include_overrides;
+    let parent_slots = ncl_object::simple_vector_ref(
+        scope.context(),
+        scope.get(superclass).as_word(),
+        CLASS_EFFECTIVE_SLOTS,
+    )?;
+    let mut inherited = Vec::new();
+    for slot in 0..ncl_object::simple_vector_length(scope.context(), parent_slots)? {
+        inherited.push(ncl_object::simple_vector_ref(
+            scope.context(),
+            parent_slots,
+            slot,
+        )?);
+    }
+    keep_inherited_read_only(&mut scope, &inherited, &mut include_overrides)?;
     direct_specs.extend(include_overrides);
     let descriptors = defstruct_descriptors(&mut scope, runtime, &direct_specs)?;
     let descriptor_values = descriptors
@@ -233,8 +245,10 @@ fn defstruct_macro_builtin(
         runtime,
         &definition_package,
         constructors,
-        access,
-        None,
+        DefstructStorage {
+            access,
+            element_type: None,
+        },
         &cells,
         &mut forms,
     )?;

@@ -1,6 +1,6 @@
 use super::*;
 
-use super::defstruct_option_shape_tests::{Datum, L, S, defined_after};
+use super::defstruct_option_shape_tests::{Datum, L, S, defined_after, expansions};
 use Datum::Keyword as K;
 
 fn number(value: i64) -> Datum<'static> {
@@ -103,4 +103,67 @@ fn invalid_sequence_structures_are_rejected() {
     let redefined = [S("P"), S("A")];
     let header = [S("S"), L(&list), L(&include_other_kind)];
     assert!(defined_after(&[&parent, &redefined], &[L(&header)]).is_err());
+}
+
+#[test]
+fn boa_parameters_without_defaults_take_the_slot_initform() -> Result<(), ObjectError> {
+    let supplied = [S("B")];
+    let lambda = [
+        S("R"),
+        S("&OPTIONAL"),
+        S("A"),
+        L(&supplied),
+        S("OTHER"),
+        S("&REST"),
+        S("MORE"),
+        S("&KEY"),
+        S("C"),
+        L(&[S("D"), number(9)]),
+        S("&AUX"),
+        L(&[S("E"), number(7)]),
+        S("F"),
+    ];
+    let constructor = [K("CONSTRUCTOR"), S("BUILD"), L(&lambda)];
+    let header = [S("S"), L(&constructor)];
+    let slot = |name| [S(name), number(1)];
+    let slots = ["A", "B", "C", "D", "E", "F"].map(slot);
+    let mut tail = vec![L(&header), S("R")];
+    tail.extend(slots.iter().map(|slot| L(slot)));
+    let built = expansions("DEFUN", &[], &tail)?
+        .into_iter()
+        .find(|(name, _)| name == "BUILD")
+        .ok_or(ObjectError::Layout)?;
+    assert_eq!(
+        built.1,
+        "(R &OPTIONAL (A 1) (B 1) OTHER &REST MORE &KEY (C 1) (D 9) &AUX (E 7) F)"
+    );
+    Ok(())
+}
+
+#[test]
+fn overriding_a_read_only_slot_keeps_it_read_only() -> Result<(), ObjectError> {
+    let read_only = [S("A"), number(1), K("READ-ONLY"), Datum::Word(Word::TRUE)];
+    let representations: [&[Datum<'_>]; 2] = [&[K("PREDICATE")], &[K("TYPE"), S("LIST")]];
+    for representation in representations {
+        let parent_header = [S("P"), L(representation)];
+        let parent = [L(&parent_header), L(&read_only), S("B")];
+        let include = [K("INCLUDE"), S("P"), L(&[S("A"), number(2)])];
+        let header = [S("S"), L(representation), L(&include)];
+        let writers = expansions("DEFSETF", &[&parent], &[L(&header)])?
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>();
+        assert_eq!(writers, ["S-B"]);
+    }
+    Ok(())
+}
+
+#[test]
+fn uninterned_symbols_name_the_generated_functions() -> Result<(), ObjectError> {
+    let conc_name = [K("CONC-NAME"), Datum::Uninterned("Y-")];
+    let constructor = [K("CONSTRUCTOR"), Datum::Uninterned("BUILD")];
+    let header = [S("S"), L(&conc_name), L(&constructor)];
+    let names = defined_after(&[], &[L(&header), S("X")])?;
+    assert_eq!(names, ["BUILD", "COPY-S", "S-P", "Y-X"]);
+    Ok(())
 }

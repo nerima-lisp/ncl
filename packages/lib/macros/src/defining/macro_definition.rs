@@ -183,12 +183,14 @@ fn macro_function_lambda_impl(
     body: &[Word],
     compiler_macro: bool,
 ) -> Result {
-    let (whole_variable, pattern) = strip_leading_whole(ctx, runtime, lambda_list)?;
-    let mut held = vec![name, pattern, whole_variable.unwrap_or(Word::NIL)];
+    let mut held = vec![name, lambda_list];
     held.extend_from_slice(body);
-    let pattern_index = 1;
-    let whole_variable_index = 2;
-    let body_start = 3;
+    let body_start = 2;
+    // Interned while the inputs are held, so `strip_leading_whole` cannot allocate.
+    crate::destructuring::held_symbol(ctx, runtime, &mut held, "&WHOLE")?;
+    let (whole_variable, pattern) = strip_leading_whole(ctx, runtime, held_get(&held, 1)?)?;
+    let pattern_index = held_push(&mut held, pattern);
+    let whole_variable_index = held_push(&mut held, whole_variable.unwrap_or(Word::NIL));
     let whole_form = held_fresh(ctx, runtime, &mut held)?;
     let (environment, pattern_index) = if compiler_macro {
         let (environment, pattern) = strip_environment(ctx, runtime, &mut held, pattern_index)?;
@@ -216,8 +218,12 @@ fn macro_function_lambda_impl(
     let body_words = (body_start..body_start + body.len())
         .map(|index| held_get(&held, index))
         .collect::<std::result::Result<Vec<_>, ObjectError>>()?;
-    let destructured =
-        expand_destructuring_bind(ctx, runtime, pattern_word, value_form, &body_words)?;
+    let (destructured, refreshed) = ncl_object::with_roots(ctx, &held, |ctx, roots| {
+        let destructured =
+            expand_destructuring_bind(ctx, runtime, pattern_word, value_form, &body_words)?;
+        Ok((destructured, roots.iter().map(|root| **root).collect()))
+    })?;
+    held = refreshed;
     let destructured_index = held_push(&mut held, destructured);
     let inner_body = if whole_variable.is_some() {
         let binding = held_raw_list(ctx, runtime, &mut held, &[whole_variable_index, whole_form])?;

@@ -301,3 +301,144 @@ fn sequences_check_their_shape_and_element_type() {
     let streams = lisp.apply("BROADCAST-STREAM-STREAMS", &[broadcast]);
     assert_eq!(car(&lisp.ctx, streams), Ok(lisp.get(output)));
 }
+
+#[test]
+fn stream_operations_refuse_other_objects() {
+    let mut lisp = Lisp::new();
+    let three = lisp.word(Word::fixnum(3));
+    let nil = lisp.word(Word::NIL);
+    let letter = lisp.word(character('a'));
+    for name in [
+        "CLOSE",
+        "FILE-POSITION",
+        "FILE-LENGTH",
+        "INPUT-STREAM-P",
+        "OUTPUT-STREAM-P",
+        "OPEN-STREAM-P",
+        "INTERACTIVE-STREAM-P",
+        "STREAM-ELEMENT-TYPE",
+        "STREAM-EXTERNAL-FORMAT",
+        "STREAM-ERROR-STREAM",
+        "READ-CHAR",
+        "READ-CHAR-NO-HANG",
+        "READ-LINE",
+        "READ-BYTE",
+    ] {
+        lisp.rejects(name, &[three]);
+    }
+    lisp.rejects("UNREAD-CHAR", &[letter, three]);
+    lisp.rejects("PEEK-CHAR", &[nil, three]);
+    assert_eq!(lisp.apply("STREAMP", &[three]), Word::NIL);
+}
+
+#[test]
+fn end_of_file_returns_the_requested_value() {
+    let mut lisp = Lisp::new();
+    let nil = lisp.word(Word::NIL);
+    let seven = lisp.word(Word::fixnum(7));
+    let empty = lisp.input("");
+    for name in ["READ-CHAR", "READ-CHAR-NO-HANG", "READ-LINE"] {
+        assert_eq!(
+            lisp.apply(name, &[empty, nil, seven]),
+            Word::fixnum(7),
+            "{name}"
+        );
+        lisp.rejects(name, &[empty]);
+    }
+    assert_eq!(
+        lisp.apply("PEEK-CHAR", &[nil, empty, nil, seven]),
+        Word::fixnum(7)
+    );
+    let blank = lisp.input("  ");
+    let truth = lisp.word(Word::TRUE);
+    assert_eq!(
+        lisp.apply("PEEK-CHAR", &[truth, blank, nil, seven]),
+        Word::fixnum(7)
+    );
+    let unterminated = lisp.input("ab");
+    let line = lisp.apply("READ-LINE", &[unterminated]);
+    assert_eq!(lisp.text(line), "ab");
+}
+
+#[test]
+fn string_streams_accept_only_reachable_positions() {
+    let mut lisp = Lisp::new();
+    let start = lisp.keyword("START");
+    let end = lisp.keyword("END");
+    let bogus = lisp.keyword("BOGUS");
+    let negative = lisp.word(Word::fixnum(-1));
+    let letter = lisp.word(character('a'));
+
+    let input = lisp.input("abc");
+    assert_eq!(lisp.apply("FILE-POSITION", &[input, end]), Word::fixnum(3));
+    assert_eq!(
+        lisp.apply("FILE-POSITION", &[input, start]),
+        Word::fixnum(0)
+    );
+    let output = lisp.output();
+    assert_eq!(lisp.apply("FILE-POSITION", &[output, end]), Word::TRUE);
+    assert_eq!(lisp.apply("FILE-POSITION", &[output, start]), Word::TRUE);
+    for stream in [input, output] {
+        for position in [bogus, negative, letter] {
+            lisp.rejects("FILE-POSITION", &[stream, position]);
+        }
+    }
+}
+
+#[test]
+fn a_removed_file_is_reported() {
+    let mut lisp = Lisp::new();
+    let file = temporary("open-removed");
+    std::fs::write(&file, "abc").unwrap();
+    let path = lisp.string(file.to_str().unwrap());
+    let io = lisp.open(path, &[("DIRECTION", "IO")]).unwrap();
+    let io = lisp.keep(io);
+    let end = lisp.keyword("END");
+    assert_eq!(lisp.apply("FILE-POSITION", &[io, end]), Word::fixnum(3));
+    std::fs::remove_file(&file).unwrap();
+    let nil = lisp.word(Word::NIL);
+    lisp.rejects("FILE-POSITION", &[io, end]);
+    lisp.rejects("READ-CHAR", &[io]);
+    lisp.rejects("READ-BYTE", &[io]);
+    lisp.rejects("PEEK-CHAR", &[nil, io]);
+    lisp.rejects("CLOSE", &[io]);
+}
+
+#[test]
+fn malformed_input_states_are_refused() {
+    const DATA: i64 = 0;
+    const STRING_INPUT: i64 = -1;
+    const FILE_IO: i64 = -5;
+
+    let mut lisp = Lisp::new();
+    let nil = lisp.word(Word::NIL);
+    let letter = lisp.word(character('a'));
+    let zero = Word::fixnum(0);
+    for (kind, fields) in [
+        (DATA, &[][..]),
+        (DATA, &[Word::NIL]),
+        (DATA, &[zero, Word::NIL]),
+        (DATA, &[zero, Word::fixnum(-1)]),
+        (STRING_INPUT, &[]),
+        (STRING_INPUT, &[Word::NIL]),
+        (STRING_INPUT, &[zero]),
+        (STRING_INPUT, &[zero, Word::NIL]),
+        (FILE_IO, &[]),
+        (FILE_IO, &[Word::NIL]),
+        (FILE_IO, &[zero]),
+        (FILE_IO, &[zero, Word::fixnum(3)]),
+    ] {
+        let mut state = vec![Word::fixnum(kind)];
+        state.extend_from_slice(fields);
+        let stream = lisp.raw_stream(&state);
+        for name in ["READ-CHAR", "READ-LINE", "READ-BYTE"] {
+            lisp.rejects(name, &[stream]);
+        }
+        lisp.rejects("PEEK-CHAR", &[nil, stream]);
+        lisp.rejects("UNREAD-CHAR", &[letter, stream]);
+    }
+    let text = lisp.string("a");
+    let text = lisp.get(text);
+    let unbounded = lisp.raw_stream(&[Word::fixnum(STRING_INPUT), zero, text, Word::NIL]);
+    lisp.rejects("READ-CHAR", &[unbounded]);
+}

@@ -1,4 +1,4 @@
-(defclass ncl-gray::fundamental-stream () ())
+(defclass ncl-gray::fundamental-stream () ((ncl-gray::%open :initform t)))
 (defclass ncl-gray::fundamental-input-stream (ncl-gray::fundamental-stream) ())
 (defclass ncl-gray::fundamental-output-stream (ncl-gray::fundamental-stream) ())
 (defclass ncl-gray::fundamental-io-stream (ncl-gray::fundamental-input-stream ncl-gray::fundamental-output-stream) ())
@@ -85,6 +85,67 @@
 (defgeneric ncl-gray::%output-stream-p (stream))
 (defmethod ncl-gray::%output-stream-p ((stream ncl-gray::fundamental-stream)) nil)
 (defmethod ncl-gray::%output-stream-p ((stream ncl-gray::fundamental-output-stream)) t)
+
+(defmethod ncl-gray::stream-read-char-no-hang
+    ((stream ncl-gray::fundamental-character-input-stream))
+  (ncl-gray::stream-read-char stream))
+
+(defmethod ncl-gray::stream-read-line ((stream ncl-gray::fundamental-character-input-stream))
+  (let ((characters nil)
+        (end nil))
+    (do ((character (ncl-gray::stream-read-char stream)
+                    (ncl-gray::stream-read-char stream)))
+        ((or (eq character :eof) (eql character #\Newline))
+         (setq end (eq character :eof)))
+      (push character characters))
+    (values (coerce (reverse characters) 'string) end)))
+
+(defmethod ncl-gray::stream-read-sequence
+    ((stream ncl-gray::fundamental-input-stream) sequence start end)
+  (let ((index start))
+    (do ((value nil))
+        ((or (>= index end) (eq value :eof)) index)
+      (setq value (if (typep stream 'ncl-gray::fundamental-binary-stream)
+                      (ncl-gray::stream-read-byte stream)
+                      (ncl-gray::stream-read-char stream)))
+      (if (not (eq value :eof))
+          (progn (setf (elt sequence index) value)
+                 (setq index (+ index 1)))))))
+
+(defmethod ncl-gray::stream-write-sequence
+    ((stream ncl-gray::fundamental-output-stream) sequence start end)
+  (do ((index start (+ index 1)))
+      ((>= index end) sequence)
+    (let ((value (elt sequence index)))
+      (if (characterp value)
+          (ncl-gray::stream-write-char stream value)
+          (ncl-gray::stream-write-byte stream value)))))
+
+(defmethod ncl-gray::stream-file-position
+    ((stream ncl-gray::fundamental-stream) &optional position)
+  nil)
+
+(defmethod ncl-gray::stream-advance-to-column
+    ((stream ncl-gray::fundamental-character-output-stream) column)
+  (let ((current (ncl-gray::stream-line-column stream)))
+    (if current
+        (progn (dotimes (i (- column current))
+                 (ncl-gray::stream-write-char stream #\Space))
+               t)
+        nil)))
+
+(defgeneric ncl-gray::%close (stream))
+(defmethod ncl-gray::%close ((stream ncl-gray::fundamental-stream))
+  (setf (slot-value stream 'ncl-gray::%open) nil)
+  t)
+(defgeneric ncl-gray::%open-stream-p (stream))
+(defmethod ncl-gray::%open-stream-p ((stream ncl-gray::fundamental-stream))
+  (slot-value stream 'ncl-gray::%open))
+(defgeneric ncl-gray::%element-type (stream))
+(defmethod ncl-gray::%element-type ((stream ncl-gray::fundamental-stream))
+  'character)
+(defmethod ncl-gray::%element-type ((stream ncl-gray::fundamental-binary-stream))
+  '(unsigned-byte 8))
 
 (export '(ncl-gray::fundamental-stream
           ncl-gray::fundamental-input-stream

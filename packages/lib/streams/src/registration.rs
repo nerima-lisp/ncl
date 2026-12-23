@@ -12,10 +12,10 @@ use super::adapters::{
     finish_output_adapter, fresh_line_adapter, get_output_stream_string_adapter,
     input_stream_p_adapter, interactive_stream_p_adapter, make_string_input_adapter,
     make_string_output_adapter, open_adapter, open_stream_p_adapter, output_stream_p_adapter,
-    pass_arguments, peek_char_adapter, read_byte_adapter, read_char_adapter, read_line_adapter,
-    stream_element_type_adapter, stream_external_format_adapter, streamp_adapter, terpri_adapter,
-    unread_char_adapter, write_byte_adapter, write_char_adapter, write_line_adapter,
-    write_string_adapter,
+    pass_arguments, peek_char_adapter, read_byte_adapter, read_char_adapter,
+    read_char_no_hang_adapter, read_line_adapter, stream_element_type_adapter,
+    stream_external_format_adapter, streamp_adapter, terpri_adapter, unread_char_adapter,
+    write_byte_adapter, write_char_adapter, write_line_adapter, write_string_adapter,
 };
 use super::{
     ARGUMENTS_PARAMETER, CHARACTER_REQUIRED, OPEN_PARAMETERS, STREAM_PARAMETERS, STRING_PARAMETER,
@@ -302,7 +302,7 @@ fn register_character_builtins(
                 ),
                 convention: BuiltinConvention::Adapted,
             },
-            read_char_adapter,
+            read_char_no_hang_adapter,
         ),
         (
             UNREAD_CHAR_NAME,

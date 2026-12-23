@@ -8,6 +8,7 @@ use ncl_object::{
 use ncl_streams::{Stream, make_stream, stream_state};
 
 mod adapters;
+mod attributes;
 mod builtins;
 mod composite;
 mod gray;
@@ -17,6 +18,7 @@ mod sequence;
 mod state;
 
 pub(crate) use adapters::*;
+pub(crate) use attributes::*;
 pub(crate) use builtins::*;
 pub(crate) use composite::*;
 pub(crate) use gray::*;

@@ -18,7 +18,7 @@ mod setf_functions;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 pub type NilMetadata = Arc<Mutex<Option<(RootedWord, RootedWord)>>>;
 
@@ -44,7 +44,9 @@ pub struct Runtime {
     /// path. Zero means "not installed yet"; see
     /// [`Runtime::install_generic_builtin_entry`].
     generic_builtin_entry: AtomicUsize,
-    load_port: Mutex<Option<std::sync::Arc<dyn crate::LoadPort>>>,
+    pub(crate) load_port: Mutex<Option<std::sync::Arc<dyn crate::LoadPort>>>,
+    /// Whether the load port still has to evaluate the `NCL-GRAY` definitions.
+    pub(crate) gray_protocol_unloaded: AtomicBool,
 }
 /// A runtime-owned table slot kept as a precise GC root.
 #[derive(Debug)]
@@ -105,6 +107,7 @@ impl Runtime {
             lisp_error_converter: Mutex::new(None),
             generic_builtin_entry: AtomicUsize::new(0),
             load_port: Mutex::new(None),
+            gray_protocol_unloaded: AtomicBool::new(false),
         };
         runtime.register_layouts()?;
         let mut context = ThreadContext::new();
@@ -246,35 +249,6 @@ impl Runtime {
             .map(|description| description.name.qualified_name())?;
         drop(registry);
         self.class(ctx, &name)
-    }
-
-    /// Install the evaluator service used by the Common Lisp `LOAD` builtin.
-    pub fn set_load_port(&self, port: Box<dyn crate::LoadPort>) {
-        *self
-            .load_port
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(port.into());
-    }
-
-    /// Dispatch a load request to the installed evaluator service.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Unsupported` when no evaluator service is installed.
-    pub fn load_port(
-        &self,
-        ctx: &mut ThreadContext,
-        args: &crate::BuiltinArgs<'_>,
-        values: &mut crate::MultipleValues,
-    ) -> Result<Word, ObjectError> {
-        let port = self
-            .load_port
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-            .cloned()
-            .ok_or(ObjectError::Layout)?;
-        port.load(ctx, self, args, values)
     }
 
     /// Return whether a registered builtin may recursively evaluate forms.

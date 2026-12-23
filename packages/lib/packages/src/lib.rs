@@ -97,10 +97,15 @@ fn package_locked(
 
 fn lock_package(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    // A locked package would reject its own definitions.
+    let unlocked = package_arg(ctx, *args)?;
+    if runtime.awaits_gray_protocol(ctx, unlocked)? {
+        runtime.load_gray_protocol(ctx)?;
+    }
     let package = package_arg(ctx, *args)?;
     package.set_locked(ctx, true)?;
     Ok(package.as_word())

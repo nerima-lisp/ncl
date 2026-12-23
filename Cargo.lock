@@ -355,6 +355,7 @@ dependencies = [
  "ncl-ownership",
  "ncl-packages",
  "ncl-readtables",
+ "ncl-sys",
 ]
 
 [[package]]
@@ -381,6 +382,7 @@ dependencies = [
  "ncl-object",
  "ncl-objfile",
  "ncl-opt",
+ "ncl-packages",
  "ncl-printer",
  "ncl-reader",
  "ncl-readtables",

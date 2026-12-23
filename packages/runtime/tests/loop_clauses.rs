@@ -311,6 +311,44 @@ fn then_forms_step_before_the_next_termination_test() {
 }
 
 #[test]
+fn a_finished_arithmetic_clause_lets_its_parallel_group_step() {
+    check(&[
+        (
+            "(loop for x in '(a b c d) and i from 1 to 2 finally (return (list i x)))",
+            "(3 COMMON-LISP-USER:C)",
+        ),
+        (
+            "(loop for x across #(a b c d) and i from 1 to 2 finally (return (list i x)))",
+            "(3 COMMON-LISP-USER:C)",
+        ),
+        (
+            "(loop for x on '(a b c d) and i from 1 to 2 finally (return (list i x)))",
+            "(3 (COMMON-LISP-USER:C COMMON-LISP-USER:D))",
+        ),
+        (
+            "(loop for x in '(a b c d) and y = 0 then (1+ y) and i from 1 to 2 finally (return (list i x y)))",
+            "(3 COMMON-LISP-USER:C 2)",
+        ),
+        (
+            "(loop for (u v) in '((1 2) (3 4) (5 6)) and i below 2 finally (return (list i u v)))",
+            "(2 5 6)",
+        ),
+        (
+            "(loop for x in '(a b c d) and y in '(1 2 3) and i from 1 to 2 finally (return (list i x y)))",
+            "(3 COMMON-LISP-USER:C 3)",
+        ),
+        (
+            "(loop for i from 1 to 2 and x in '(a b c d) finally (return (list i x)))",
+            "(3 COMMON-LISP-USER:C)",
+        ),
+        (
+            "(loop for x in '(a b c) and y in '(1 2) finally (return (list x y)))",
+            "(COMMON-LISP-USER:B 2)",
+        ),
+    ]);
+}
+
+#[test]
 fn repeated_variables_and_incompatible_accumulations_are_program_errors() {
     for form in [
         "(loop with x = 1 with x = 2 return x)",

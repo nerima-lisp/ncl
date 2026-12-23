@@ -333,9 +333,6 @@ pub fn merge_pathnames_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    if args.len() > 3 {
-        return Err(ObjectError::TypeError);
-    }
     let mut scope = Scope::new(ctx);
     let path_word = scope.root::<Word>(ncl_object::Local::from_word(args.required(0)?));
     let defaults_word = if let Some(word) = args.get(1) {

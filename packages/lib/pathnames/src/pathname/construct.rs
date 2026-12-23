@@ -5,11 +5,24 @@ use ncl_object::{
     classify_object, with_root,
 };
 
+use crate::keywords::keyword_arguments;
+
 use super::{
     base_directory, default_pathname, keyword_name, path_from_word, path_name, path_type,
     pathname_from_path_with_version, pathname_version_from_designator, string_to_rust,
     valid_pathname_version, with_trailing_separator,
 };
+
+const KEYWORDS: [&str; 8] = [
+    "CASE",
+    "DEFAULTS",
+    "DEVICE",
+    "DIRECTORY",
+    "HOST",
+    "NAME",
+    "TYPE",
+    "VERSION",
+];
 
 pub fn make_pathname_builtin(
     ctx: &mut ThreadContext,
@@ -17,20 +30,19 @@ pub fn make_pathname_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    if !args.len().is_multiple_of(2) {
-        return Err(ObjectError::TypeError);
-    }
+    keyword_arguments(ctx, runtime, args, 0, KEYWORDS)?;
     let mut options = std::collections::HashMap::new();
     for index in (0..args.len()).step_by(2) {
-        let key = keyword_name(ctx, runtime, args.get(index).ok_or(ObjectError::Layout)?)?
-            .ok_or(ObjectError::TypeError)?;
-        if !matches!(
-            key.as_str(),
-            "CASE" | "DEFAULTS" | "DIRECTORY" | "NAME" | "TYPE" | "VERSION"
-        ) {
-            return Err(ObjectError::TypeError);
+        let key = keyword_name(ctx, runtime, args.required(index)?)?;
+        match key.as_deref() {
+            Some("DEVICE" | "HOST") => return Err(ObjectError::TypeError),
+            Some(_) => {
+                options
+                    .entry(key.ok_or(ObjectError::Layout)?)
+                    .or_insert(index + 1);
+            }
+            None => {}
         }
-        options.entry(key).or_insert(index + 1);
     }
     let common_case = if let Some(index) = options.get("CASE") {
         let case = keyword_name(ctx, runtime, args.get(*index).ok_or(ObjectError::Layout)?)?

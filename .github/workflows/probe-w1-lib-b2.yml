@@ -25,31 +25,36 @@ jobs:
           python3 -B conformance/libraries/load.py fetch --cache "$cache"
           asdf="$(find "$cache" -name 'asdf*.lisp' | head -n 1)"
           work="$(mktemp -d)"
-          cp "$asdf" "$work/asdf.lisp"
-          cd "$work"
-          cat > probe.lisp <<'LISP'
-          (let ((s (open "asdf.lisp")) (n 0) (failed 0))
-            (loop
-              (let ((f (read s nil :eof)))
-                (when (or (eq f :eof) (= failed 8)) (return))
-                (setq n (1+ n))
-                (handler-case (eval f)
-                  (error (e)
-                    (setq failed (1+ failed))
-                    (print (list :failed-form n
-                                 (if (consp f) (car f) f)
-                                 (if (consp f) (if (consp (cdr f)) (car (cdr f))))))
-                    (print e)))))
-            (print (list :forms n :failed failed)))
-          LISP
-          for form in \
-            '(load "asdf.lisp")' \
-            '(progn (defun bad () (car 1)) (funcall (quote bad)))' \
-            '(list (boundp (quote *features*)) (list #+common-lisp 1 #+ncl 3 4))' \
-            '(loop for p in (quote (1)) for n = (1+ p) collect n)'
-          do
-            echo "== $form"
-            "$ncl" --eval "$form" || echo "exit $?"
-          done
-          echo "== form by form"
-          timeout 600 "$ncl" --load probe.lisp || echo "exit $?"
+          scripts="$(mktemp -d)"
+          cat > "$scripts/first_failure.py" <<'PY'
+          import pathlib, subprocess, sys
+
+          ncl, source, work = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+          lines = source.read_text(encoding="utf-8").split("\n")
+          starts = [i for i, line in enumerate(lines) if line.startswith("(")] + [len(lines)]
+          target = work / "prefix.lisp"
+
+          def load(text):
+              target.write_text(text, encoding="utf-8")
+              done = subprocess.run([ncl, "--load", str(target)], capture_output=True, text=True, timeout=120)
+              return done.returncode, (done.stdout + done.stderr).strip()[-600:]
+
+          good, last = 0, None
+          for end in starts[1:]:
+              code, out = load("\n".join(lines[:end]) + "\n")
+              if code == 0:
+                  good = end
+                  continue
+              if out != last:
+                  print(f"lines {good + 1}-{end}: exit {code}: {out}")
+                  last = out
+              if "read error" not in out.lower() and "end of file" not in out.lower():
+                  break
+          form = "\n".join(lines[good:end])
+          print(f"== last good line {good}, failing lines {good + 1}-{end}")
+          print(form[:6000])
+          wrapped = "\n".join(lines[:good]) + "\n(handler-case\n" + form + "\n  (error (e) (print e)))\n"
+          print("== same form inside handler-case")
+          print(load(wrapped))
+          PY
+          python3 -I "$scripts/first_failure.py" "$PWD/target/release/ncl" "$asdf" "$work"

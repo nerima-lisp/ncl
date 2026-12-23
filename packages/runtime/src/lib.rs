@@ -124,17 +124,14 @@ impl Runtime {
         runtime.install_standard_functions(options)
     }
     fn install_standard_functions(mut self, options: RuntimeOptions) -> Result<Self, RuntimeError> {
-        // The last form of functions.lisp yields CONSTANTLY, so it stays last.
-        let function = self.eval(concat!(
-            include_str!("../../lib/streams/lisp/gray.lisp"),
-            include_str!("../../lib/macros/lisp/functions.lisp"),
-        ))?;
+        let function = self.eval(include_str!("../../lib/macros/lisp/functions.lisp"))?;
         self.object
             .define_function(&mut self.context, "COMMON-LISP", "CONSTANTLY", function)?;
         for source in [
             include_str!("../../lib/macros/lisp/define-modify-macro.lisp"),
             include_str!("../../lib/macros/lisp/print-unreadable-object.lisp"),
             include_str!("../../lib/sequences/lisp/make-sequence.lisp"),
+            include_str!("../../lib/streams/lisp/gray.lisp"),
         ] {
             self.eval(source)?;
         }

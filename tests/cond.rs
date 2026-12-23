@@ -159,6 +159,66 @@ fn invalid_method_error_signals_with_its_method_and_format_arguments() {
 }
 
 #[test]
+fn method_combination_error_signals_with_its_format_arguments() {
+    let mut runtime = Runtime::new().expect("runtime");
+    let result = runtime
+        .eval(
+            r#"
+            (progn
+              (defparameter *ncl-method-combination-error-result* nil)
+              (define-method-combination ncl-method-combination-error-probe-combination ()
+                ((methods *))
+                (handler-case
+                    (method-combination-error "no ~A method in ~A" "primary" (length methods))
+                  (error (condition)
+                    (setq *ncl-method-combination-error-result*
+                          (list (typep condition 'simple-error)
+                                (simple-condition-format-control condition)
+                                (simple-condition-format-arguments condition)))))
+                `(progn))
+              (defgeneric ncl-method-combination-error-probe (value)
+                (:method-combination ncl-method-combination-error-probe-combination))
+              (defmethod ncl-method-combination-error-probe ((value t)) :method)
+              (ncl-method-combination-error-probe 1)
+              *ncl-method-combination-error-result*)
+            "#,
+        )
+        .expect("METHOD-COMBINATION-ERROR evaluation");
+    assert_eq!(
+        runtime.format_result(result),
+        "(T \"no ~A method in ~A\" (\"primary\" 1))"
+    );
+}
+
+#[test]
+fn unbound_slot_instance_reads_the_instance_of_an_unbound_slot_condition() {
+    let mut runtime = Runtime::new().expect("runtime");
+    let result = runtime
+        .eval(
+            "(let* ((object (list 1)) (c (make-condition 'unbound-slot :name 'a :instance object))) \
+             (list (eq (unbound-slot-instance c) object) (eq (cell-error-name c) 'a)))",
+        )
+        .expect("UNBOUND-SLOT-INSTANCE evaluation");
+    assert_eq!(runtime.format_result(result), "(T T)");
+}
+
+#[test]
+fn unbound_slot_instance_rejects_other_objects_with_a_type_error() {
+    let mut runtime = Runtime::new().expect("runtime");
+    let result = runtime
+        .eval(
+            "(mapcar (lambda (object) \
+               (handler-case (unbound-slot-instance object) \
+                 (type-error (c) \
+                   (and (eq (type-error-datum c) object) \
+                        (eq (type-error-expected-type c) 'unbound-slot))))) \
+             (list 5 nil (make-condition 'type-error :datum 1 :expected-type 'string)))",
+        )
+        .expect("UNBOUND-SLOT-INSTANCE evaluation");
+    assert_eq!(runtime.format_result(result), "(T T T)");
+}
+
+#[test]
 fn handler_case_falls_through_when_no_clause_matches() {
     let output = Command::new(env!("CARGO_BIN_EXE_ncl"))
         .args([

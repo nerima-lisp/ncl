@@ -1,9 +1,9 @@
 //! Basic destructive sequence updates.
 
 use ncl_object::{
-    Builtin, BuiltinArgs, BuiltinConvention, BuiltinImplementation, BuiltinName, LambdaList, Local,
-    MultipleValues, ObjectError, ObjectRef, Parameter, ParameterType, Runtime, Scope, Sequence,
-    ThreadContext, Word,
+    Builtin, BuiltinArgs, BuiltinConvention, BuiltinImplementation, BuiltinName, LambdaList,
+    LispError, Local, MultipleValues, ObjectError, ObjectRef, Parameter, ParameterType,
+    ProgramError, Runtime, Scope, Sequence, ThreadContext, Word,
 };
 
 const fn parameter(name: &'static str, ty: ParameterType) -> Parameter {
@@ -119,6 +119,27 @@ fn parse_options(
     Ok((positional, options))
 }
 
+/// CLHS 3.4.1.4: an unknown keyword is an error unless the leftmost
+/// `:ALLOW-OTHER-KEYS` is true.
+fn check_fill_keywords(ctx: &mut ThreadContext, options: &[Word]) -> Result<(), ObjectError> {
+    let mut allow_other_keys = None;
+    let mut unknown = false;
+    for &[key, value] in options.as_chunks::<2>().0 {
+        match keyword_name(ctx, key).ok().as_deref() {
+            Some("START" | "END") => {}
+            Some("ALLOW-OTHER-KEYS") => {
+                allow_other_keys.get_or_insert(value != Word::NIL);
+            }
+            Some(_) | None => unknown = true,
+        }
+    }
+    if unknown && allow_other_keys != Some(true) {
+        ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
+        return Err(ObjectError::TypeError);
+    }
+    Ok(())
+}
+
 fn bounds(options: Options, length: usize) -> Result<(usize, usize), ObjectError> {
     let end = options.end.unwrap_or(length);
     if options.start > end || end > length {
@@ -161,6 +182,7 @@ fn set_value(
 
 fn fill_callback(ctx: &mut ThreadContext, args: &BuiltinArgs<'_>) -> Result<Word, ObjectError> {
     let (positional, options) = parse_options(ctx, args.as_slice(), 2)?;
+    check_fill_keywords(ctx, args.as_slice().get(2..).ok_or(ObjectError::TypeError)?)?;
     let sequence = sequence(ctx, positional[0])?;
     let length = values(ctx, sequence)?.len();
     let (start, end) = bounds(options, length)?;

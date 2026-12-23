@@ -127,3 +127,19 @@ fn every_registered_sequence_builtin_runs_through_compiled_code() {
         .collect::<Vec<_>>();
     assert_ncl_eval_cases(&batch);
 }
+
+#[test]
+fn fill_rejects_unknown_keywords_unless_the_first_allow_other_keys_is_true() {
+    assert_ncl_eval_cases(&[
+        CliEvalCase::new(
+            "unknown keyword",
+            "(handler-case (fill (vector 0) 1 :bad t :allow-other-keys nil :allow-other-keys t) (program-error () :rejected))",
+            ":REJECTED",
+        ),
+        CliEvalCase::new(
+            "allowed unknown keyword",
+            "(fill (vector 0) 1 :bad t :allow-other-keys t :allow-other-keys nil)",
+            "#(1)",
+        ),
+    ]);
+}

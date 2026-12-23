@@ -295,6 +295,36 @@ const CASES: &[(&str, &str, &str)] = &[
         "(block b0 (funcall (lambda (b a) (unwind-protect (progn (funcall (lambda () (unwind-protect (return-from b0)))) (return-from b0 87)))) 12 92))",
         "NIL",
     ),
+    (
+        "variable-after-backward-jump",
+        "(let ((b 22) (c 5)) (tagbody t3 (setq c 42)) b)",
+        "22",
+    ),
+    (
+        "shadowed-variable-after-closure-tagbody",
+        "(let ((b 2)) (funcall (lambda () (let (b) (tagbody t3 (setq b 42))) b)))",
+        "2",
+    ),
+    (
+        "return-from-inside-shadowing-let",
+        "(let ((x 10)) (list (block b (let ((x 0)) (setq x 1) (return-from b x))) x))",
+        "(1 10)",
+    ),
+    (
+        "go-out-of-shadowing-let",
+        "(let ((x 10)) (tagbody (let ((x 0)) (setq x 1) (go out)) out) x)",
+        "10",
+    ),
+    (
+        "assignment-in-cleanup-on-go",
+        "(let (log) (tagbody (unwind-protect (go out) (push 1 log)) out) log)",
+        "(1)",
+    ),
+    (
+        "closure-exit-inside-another-exit-value",
+        "(block c (block b (return-from c (funcall (lambda () (return-from b 1))))))",
+        "1",
+    ),
 ];
 
 #[test]

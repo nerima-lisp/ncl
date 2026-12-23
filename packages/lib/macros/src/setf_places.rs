@@ -14,7 +14,7 @@ use ncl_object::{
 use crate::form::{list, symbol};
 use crate::fresh_symbol;
 
-fn fresh_temporaries(
+pub fn fresh_temporaries(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     count: usize,

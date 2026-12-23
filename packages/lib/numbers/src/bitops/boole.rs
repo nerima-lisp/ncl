@@ -35,26 +35,27 @@ pub fn boole(
     };
     let opcode = arbitrary_integer(ctx, *opcode)?
         .to_i128()
+        .and_then(|value| i64::try_from(value).ok())
         .ok_or(ObjectError::TypeError)?;
     let a = arbitrary_integer(ctx, *a)?;
     let b = arbitrary_integer(ctx, *b)?;
     let result = match opcode {
-        0 => Integer::ZERO,
-        1 => !(a | b),
-        2 => !a & !b,
-        3 => !a,
-        4 => a & !b,
-        5 => !b,
-        6 => a ^ b,
-        7 => !(a & b),
-        8 => a & b,
-        9 => !(a ^ b),
-        10 => a,
-        11 => a | !b,
-        12 => b,
-        13 => !a | b,
-        14 => a | b,
-        15 => Integer::from_i128(-1),
+        BOOLE_CLR => Integer::ZERO,
+        BOOLE_1 => a,
+        BOOLE_2 => b,
+        BOOLE_C1 => !a,
+        BOOLE_C2 => !b,
+        BOOLE_AND => a & b,
+        BOOLE_IOR => a | b,
+        BOOLE_XOR => a ^ b,
+        BOOLE_EQV => !(a ^ b),
+        BOOLE_NAND => !(a & b),
+        BOOLE_NOR => !(a | b),
+        BOOLE_ANDC1 => !a & b,
+        BOOLE_ANDC2 => a & !b,
+        BOOLE_ORC1 => !a | b,
+        BOOLE_ORC2 => a | !b,
+        BOOLE_SET => Integer::from_i128(-1),
         _ => return Err(ObjectError::TypeError),
     };
     arbitrary_integer_word(ctx, runtime, result)

@@ -173,6 +173,8 @@ fn boole_accepts_wide_operands() {
     let b = integer(&runtime, &mut ctx, MIXED_BITS);
     for (opcode, name) in [
         (1, "LOGNOR"),
+        (2, "LOGANDC2"),
+        (4, "LOGANDC1"),
         (6, "LOGXOR"),
         (7, "LOGNAND"),
         (8, "LOGAND"),
@@ -185,8 +187,12 @@ fn boole_accepts_wide_operands() {
         let expected = call(&runtime, &mut ctx, name, &[a, b]);
         assert_integer(&runtime, &mut ctx, actual, expected, name);
     }
+    let not_a = call(&runtime, &mut ctx, "LOGNOT", &[a]);
+    let not_b = call(&runtime, &mut ctx, "LOGNOT", &[b]);
     for (opcode, expected) in [
         (0, Word::fixnum(0)),
+        (3, not_b),
+        (5, not_a),
         (10, a),
         (12, b),
         (15, Word::fixnum(-1)),

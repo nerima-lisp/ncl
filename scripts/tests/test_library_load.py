@@ -45,6 +45,58 @@ elif form.endswith(":slow))"):
 """
 
 
+def sides(diff):
+    """The old and new text of the hunks of existing files, and every added line."""
+    old, new, added, existing = [], [], [], True
+    for line in diff.splitlines():
+        if line.startswith("--- "):
+            existing = line != "--- /dev/null"
+        elif line.startswith(("+++ ", "@@")):
+            continue
+        else:
+            if line.startswith("+"):
+                added.append(line[1:])
+            if existing:
+                if not line.startswith("+"):
+                    old.append(line[1:])
+                if not line.startswith("-"):
+                    new.append(line[1:])
+    return "\n".join(old), "\n".join(new), "\n".join(added)
+
+
+def datum_end(text, start):
+    """The index after the Lisp datum that begins at or after `start`."""
+    index = re.compile(r"[\s'`]*").match(text, start).end()
+    if text[index] != "(":
+        return re.compile(r"[^\s()]+").match(text, index).end()
+    depth = 0
+    for token in re.compile(r'"(?:\\.|[^"\\])*"|;[^\n]*|#\\.|[()]').finditer(text, index):
+        depth += {"(": 1, ")": -1}.get(token.group(), 0)
+        if depth == 0:
+            return token.end()
+    raise ValueError(f"unbalanced form: {text[index:index + 80]!r}")
+
+
+def without_ncl(text):
+    """Drop what only an NCL reader sees: `#+ncl` data, `ncl` in feature lists."""
+    text = re.sub(r'\(:file "[a-z0-9-]+" :if-feature :ncl\)', "", text)
+    while (found := re.search(r"#\+ncl\b", text)) is not None:
+        text = text[:found.start()] + text[datum_end(text, found.end()):]
+    text = re.sub(r" ncl(?=\))", "", text)
+    return re.sub(r"#([+-])\(or ([a-z0-9-]+)\)", r"#\1\2", text)
+
+
+class Stripping(unittest.TestCase):
+    def test_ncl_only_additions_are_removed(self):
+        self.assertEqual(
+            without_ncl("#-(or a ncl) (x)\n#+ncl (f \")\" 'y)\n#+ncl '(g))").split(),
+            ["#-a", "(x)", ")"])
+
+    def test_a_change_other_implementations_read_is_kept(self):
+        for text in ("(f 2)", "#+(or a ncl) (f 2)", "#+ncl (g) (f 2)"):
+            self.assertNotEqual(without_ncl(text).split(), without_ncl("(f 1)").split(), text)
+
+
 class Pins(unittest.TestCase):
     def test_manifest_matches_gate_inventory_and_readme(self):
         pins = load.manifest()
@@ -62,12 +114,9 @@ class Pins(unittest.TestCase):
             if "patch" not in pin:
                 continue
             self.assertIn(f"={pin['patch']['path']}=", readme, name)
-            lines = (ROOT / pin["patch"]["path"]).read_text(encoding="utf-8").splitlines()
-            existing = "\n".join(lines).split("--- /dev/null")[0].splitlines()
-            removed = "".join(l[1:] for l in existing if l.startswith("-") and not l.startswith("---"))
-            added = "".join(l[1:] for l in existing if l.startswith("+") and not l.startswith("+++"))
-            without_ncl = re.sub(r'#\+ncl :[a-z-]+|\(:file "[a-z-]+" :if-feature :ncl\)| ncl(?=\))', "", added)
-            self.assertEqual("".join(without_ncl.split()), "".join(removed.split()), name)
+            diff = (ROOT / pin["patch"]["path"]).read_text(encoding="utf-8")
+            old, new, added = sides(diff)
+            self.assertEqual("".join(without_ncl(new).split()), "".join(without_ncl(old).split()), name)
             for path, file in pin["patch"]["files"].items():
                 if file["before"] is None:
                     component = f'(:file "{pathlib.Path(path).stem}" :if-feature :ncl)'

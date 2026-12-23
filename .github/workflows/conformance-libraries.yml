@@ -50,3 +50,9 @@ jobs:
           name: conformance-libraries
           path: ${{ runner.temp }}/results.json
           if-no-files-found: error
+      - name: Test that unsupported features signal errors
+        working-directory: scripts/tests
+        run: python3 -m unittest -v test_library_unsupported
+        env:
+          NCL: ${{ github.workspace }}/target/release/ncl
+          LIBRARY_CACHE: ${{ runner.temp }}/library-cache

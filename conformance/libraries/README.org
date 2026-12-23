@@ -44,6 +44,17 @@ The results for these libraries are measured on a patched copy of the pinned sou
 |----------------------+-------------------------------------------+---------------------------------------------------------------------------------------|
 | trivial-features     | =libraries/trivial-features/ncl.patch=     | the =.asd= signals an error on reading it unless =*features*= names a listed implementation |
 | trivial-gray-streams | =libraries/trivial-gray-streams/ncl.patch= | =package.lisp= reads =...= as the package to import from on an unlisted implementation |
+| trivial-garbage      | =libraries/trivial-garbage/ncl.patch=      | the =.asd= signals an error on reading it unless =*features*= names a listed implementation |
+| bordeaux-threads     | =libraries/bordeaux-threads/ncl.patch=     | the =.asd= signals an error without =:thread-support=, and the v2 API creates a lock while loading |
+
+A patch is what a library needs to be loadable (=load できる=); whether NCL loads it is what =results.json= records. It does not make all of it work: these features are not supported on NCL and are written to signal an error when called.
+
+| library          | not supported on NCL |
+|------------------+----------------------|
+| trivial-garbage  | =finalize=, =cancel-finalization= |
+| bordeaux-threads | threads (make, current, name, join, yield, list, interrupt, destroy, alive), condition variables, semaphores, atomic operations, =with-timeout=. Locks are NCL mutexes; =:thread-support= is not on =*features*= |
+
+=test_library_unsupported= checks these errors in the =conformance-libraries= workflow. It skips a library that NCL cannot load.
 
 The =trivial-gray-streams= patch does not connect =stream-read-sequence=, =stream-write-sequence= or =stream-file-position= to NCL, so methods on them are not reached from the =cl= functions even once the library loads.
 

@@ -83,6 +83,6 @@ pub fn register_extended_builtins(
             ),
         )?;
     }
-    // The NCL-GRAY protocol loaded at boot interns into this package.
+    // The reader resolves this package before its first use loads the protocol into it.
     runtime.ensure_package(ctx, "NCL-GRAY").map(|_| ())
 }

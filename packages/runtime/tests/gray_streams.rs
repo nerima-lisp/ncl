@@ -1,4 +1,4 @@
-//! The NCL-GRAY protocol classes and generic functions exist after boot.
+//! Standard stream functions and user classes work through the NCL-GRAY protocol.
 use ncl_runtime::Runtime;
 
 #[test]

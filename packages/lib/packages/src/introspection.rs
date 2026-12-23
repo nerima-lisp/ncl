@@ -6,6 +6,7 @@ mod package_management;
 mod designators;
 mod package_iterator;
 mod register;
+use designators::load_designated_packages;
 pub use designators::{package_designator, string_designator_text, string_designator_word};
 pub use register::register;
 
@@ -68,24 +69,48 @@ const ONE_OBJECT: &[Parameter] = &[OBJECT];
 const ONE_NAME: &[Parameter] = &[NAME];
 const ONE_FIND_PACKAGE_NAME: &[Parameter] = &[FIND_PACKAGE_NAME];
 const ONE_SYMBOLS: &[Parameter] = &[SYMBOLS];
+fn package_arg_word(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    index: usize,
+) -> Result<Word, ObjectError> {
+    if let Some(word) = args.get(index) {
+        return Ok(word);
+    }
+    let common = runtime
+        .find_package(ctx, "COMMON-LISP")
+        .ok_or(ObjectError::Layout)?;
+    let current_package = Package::from_word(common)
+        .intern(ctx, runtime, "*PACKAGE*")?
+        .0;
+    ncl_object::symbol_value(ctx, current_package)
+}
+
 pub fn package_arg(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     index: usize,
 ) -> Result<Package, ObjectError> {
-    let word = if let Some(word) = args.get(index) {
-        word
-    } else {
-        let common = runtime
-            .find_package(ctx, "COMMON-LISP")
-            .ok_or(ObjectError::Layout)?;
-        let current_package = Package::from_word(common)
-            .intern(ctx, runtime, "*PACKAGE*")?
-            .0;
-        ncl_object::symbol_value(ctx, current_package)?
-    };
+    let word = package_arg_word(ctx, runtime, args, index)?;
     package_designator(ctx, runtime, word)
+}
+
+/// Make the symbols of the package argument at `index` exist before a builtin uses them.
+///
+/// This can collect, so a builtin calls it before it copies an argument.
+fn load_package_arg(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    index: usize,
+) -> Result<(), ObjectError> {
+    if !runtime.gray_protocol_unloaded() {
+        return Ok(());
+    }
+    let word = package_arg_word(ctx, runtime, args, index)?;
+    load_designated_packages(ctx, runtime, &[word])
 }
 
 pub fn list_items(ctx: &ThreadContext, mut list: Word) -> Result<Vec<Word>, ObjectError> {
@@ -199,6 +224,7 @@ fn find_all_symbols(
         .chars()
         .collect::<Vec<_>>();
     let name_length = name.len();
+    runtime.load_gray_protocol(ctx)?;
     let mut candidates = Vec::new();
     for package in runtime.all_packages(ctx)? {
         Package::from_word(package).for_each_symbol(ctx, |symbol| candidates.push(symbol))?;
@@ -264,6 +290,7 @@ fn find_symbol(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    load_package_arg(ctx, runtime, args, 1)?;
     let name = string_designator(ctx, args.required(0)?)?;
     let name = string_designator_text(ctx, name.as_word())?;
     let package = package_arg(ctx, runtime, args, 1)?;
@@ -286,6 +313,7 @@ fn mutate_symbols(
     args: &BuiltinArgs<'_>,
     operation: fn(Package, &mut ThreadContext, &Runtime, Word) -> Result<bool, ObjectError>,
 ) -> Result<Word, ObjectError> {
+    load_package_arg(ctx, runtime, args, 1)?;
     let mut symbols = designated_list(ctx, args.required(0)?)?;
     with_rooted_words(ctx, &mut symbols, |ctx, symbols| {
         let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
@@ -326,6 +354,7 @@ fn unintern(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    load_package_arg(ctx, runtime, args, 1)?;
     let name = string_designator_text(ctx, args.required(0)?)?;
     let name_word = ncl_object::make_string(ctx, runtime, &name.chars().collect::<Vec<_>>())?;
     let package = package_arg(ctx, runtime, args, 1)?;
@@ -342,6 +371,7 @@ fn import(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    load_package_arg(ctx, runtime, args, 1)?;
     let mut symbols = designated_list(ctx, args.required(0)?)?;
     let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
     with_rooted_words(ctx, &mut symbols, |ctx, symbols| {
@@ -364,6 +394,7 @@ fn shadow(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    load_package_arg(ctx, runtime, args, 1)?;
     let mut names = designated_list(ctx, args.required(0)?)?;
     with_rooted_words(ctx, &mut names, |ctx, names| {
         let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
@@ -385,6 +416,9 @@ fn use_package(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    load_package_arg(ctx, runtime, args, 1)?;
+    let used = designated_list(ctx, args.required(0)?)?;
+    load_designated_packages(ctx, runtime, &used)?;
     let mut used = package_designator_list(ctx, runtime, args.required(0)?)?;
     with_rooted_words(ctx, &mut used, |ctx, used| {
         let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
@@ -445,3 +479,7 @@ fn package_designator_list(
 #[cfg(test)]
 #[path = "tests/introspection.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/gray_first_use.rs"]
+mod gray_first_use_tests;

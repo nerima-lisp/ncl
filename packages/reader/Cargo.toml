@@ -15,6 +15,7 @@ ncl-lib-pathnames = { path = "../lib/pathnames" }
 [dev-dependencies]
 ncl-lib-packages = { path = "../lib/packages" }
 ncl-ownership = { path = "../ownership" }
+ncl-sys = { path = "../sys", features = ["test-support"] }
 
 [lints.rust]
 unsafe_code = "forbid"

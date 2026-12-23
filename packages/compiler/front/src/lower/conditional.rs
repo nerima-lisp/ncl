@@ -20,6 +20,9 @@ impl Context<'_> {
         otherwise: Option<&Expr>,
     ) -> Result<ValueId, LowerError> {
         let tested = self.lower_expr(f, test)?;
+        if f.is_terminated() {
+            return Ok(tested);
+        }
         let nil = f.nil()?;
         let condition = f.one(
             OpKind::Compare {
@@ -107,7 +110,12 @@ impl Context<'_> {
             })?;
         }
         self.active.clone_from(&branch_active);
-        f.position(merge)?;
+        if !f.enter_join(merge)? {
+            for (name, slot) in live {
+                f.env().rebind_variable(&name, slot);
+            }
+            return Ok(result);
+        }
         for ((name, slot), value) in live.into_iter().zip(live_values) {
             let slot = match slot {
                 Slot::Value(_) => Slot::Value(value),

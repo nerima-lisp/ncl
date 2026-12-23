@@ -100,6 +100,18 @@ impl FunctionLowerer {
         self.successors.get(&block).map_or(&[], Vec::as_slice)
     }
 
+    /// Select a join block. A join that no path reaches is terminated at
+    /// once, so that nothing is lowered into it, and `false` is returned.
+    pub(super) fn enter_join(&mut self, join: BlockId) -> Result<bool, LowerError> {
+        self.position(join)?;
+        let reached = self.successors.values().any(|next| next.contains(&join));
+        if !reached {
+            let condition = self.nil()?;
+            self.terminate(Terminator::Throw { condition })?;
+        }
+        Ok(reached)
+    }
+
     /// Whether the current block already has a terminator.
     pub(super) const fn is_terminated(&self) -> bool {
         self.terminated

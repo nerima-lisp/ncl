@@ -40,6 +40,9 @@ pub(super) struct BlockEntry {
     /// `unwind-protect` cleanup and `progv` restores still run even though
     /// no closure boundary is crossed.
     pub active_depth: usize,
+    /// Number of lexical scopes open at the point this block was bound, so an
+    /// exit passes the block's own bindings and not ones that shadow them.
+    pub scope_depth: usize,
     pub live: Vec<SymbolRef>,
 }
 
@@ -52,6 +55,8 @@ pub(super) struct TagEntry {
     pub target: BlockId,
     /// See [`BlockEntry::active_depth`]; the same reasoning applies to `go`.
     pub active_depth: usize,
+    /// See [`BlockEntry::scope_depth`].
+    pub scope_depth: usize,
     pub live: Vec<SymbolRef>,
 }
 
@@ -125,7 +130,17 @@ impl LowerEnv {
 
     /// Find the innermost slot bound to `name`.
     pub(super) fn lookup_variable(&self, name: &SymbolRef) -> Option<Slot> {
-        self.scopes.iter().rev().find_map(|scope| {
+        self.lookup_variable_within(self.depth(), name)
+    }
+
+    /// Number of open scopes.
+    pub(super) const fn depth(&self) -> usize {
+        self.scopes.len()
+    }
+
+    /// Find the slot bound to `name` among the outermost `depth` scopes.
+    pub(super) fn lookup_variable_within(&self, depth: usize, name: &SymbolRef) -> Option<Slot> {
+        self.scopes.iter().take(depth).rev().find_map(|scope| {
             scope
                 .variables
                 .iter()

@@ -1,4 +1,4 @@
-use super::{FreeNames, add_parameter_binding, collect_free};
+use super::free::{FreeNames, add_parameter_binding, collect_free};
 use crate::ast::LambdaExpr;
 
 pub(super) fn collect_parameter_init_free(lambda: &LambdaExpr, free: &mut FreeNames) {

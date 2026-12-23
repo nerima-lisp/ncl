@@ -231,6 +231,23 @@ pub fn emit(
 ) -> Result<(), ObjectError> {
     let object = HeapRootedWord::new(ctx, object)?;
     let stream = HeapRootedWord::new(ctx, stream)?;
+    let escape = if options.escape() {
+        Word::TRUE
+    } else {
+        Word::NIL
+    };
+    with_specials(ctx, runtime, &[("*PRINT-ESCAPE*", escape)], |ctx| {
+        emit_bound(ctx, runtime, &object, &stream, options)
+    })
+}
+
+fn emit_bound(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: &HeapRootedWord,
+    stream: &HeapRootedWord,
+    options: PrintOptions,
+) -> Result<(), ObjectError> {
     if matches!(classify_object(ctx, object.get()), ObjectRef::Structure(_))
         && (invoke_structure_print_function(ctx, runtime, object.get(), stream.get())?
             || invoke_print_object_method(ctx, runtime, object.get(), stream.get())?)

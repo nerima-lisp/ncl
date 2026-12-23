@@ -63,6 +63,11 @@ fn list_printers_break_at_the_right_margin() {
         pretty(80, "(pprint-linear s 5)", "\"5\""),
         pretty(
             80,
+            "(let ((*print-length* 1)) (pprint-linear s '(1 . 2)))",
+            "\"(1 . 2)\"",
+        ),
+        pretty(
+            80,
             "(let ((*print-length* 2)) (pprint-linear s '(1 2 3)))",
             "\"(1 2 ...)\"",
         ),
@@ -100,6 +105,13 @@ fn logical_blocks_apply_newlines_indentation_and_tabs() {
                (write-string \"ab\" s) (pprint-indent :current 0 s) \
                (pprint-newline :mandatory s) (write-string \"c\" s))",
             "\"(ab\n   c)\"",
+        ),
+        pretty(
+            80,
+            "(pprint-logical-block (s nil :prefix \"(\" :suffix \")\") \
+               (write-string \"a\" s) (pprint-indent :block 7/2 s) \
+               (pprint-newline :mandatory s) (write-string \"b\" s))",
+            "\"(a\n     b)\"",
         ),
         pretty(
             80,
@@ -202,5 +214,23 @@ fn the_dispatch_table_selects_by_type_and_priority() {
             "(NIL NIL)",
         ),
         ("(multiple-value-list (pprint-dispatch 5 nil))", "(NIL NIL)"),
+        (
+            "(let ((table (copy-pprint-dispatch nil))) \
+               (set-pprint-dispatch 'integer \
+                 (lambda (s x) (declare (ignore x)) (write-string \"int\" s)) 0 table) \
+               (write-to-string 'integer :pretty t :pprint-dispatch table))",
+            "\"INTEGER\"",
+        ),
+        (
+            "(let ((table (copy-pprint-dispatch nil))) \
+               (set-pprint-dispatch 'integer \
+                 (lambda (s x) (declare (ignore x)) (write *print-escape* :stream s)) \
+                 1/2 table) \
+               (set-pprint-dispatch 'fixnum \
+                 (lambda (s x) (declare (ignore x)) (write-string \"low\" s)) 0 table) \
+               (let ((*print-pretty* t) (*print-pprint-dispatch* table)) \
+                 (with-output-to-string (s) (princ 5 s))))",
+            "\"NIL\"",
+        ),
     ]);
 }

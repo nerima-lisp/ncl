@@ -1,14 +1,14 @@
 //! The `PPRINT-*` operators, on top of the logical block machinery.
 
 use ncl_object::{
-    BuiltinArgs, DoubleFloat, HeapRootedWord, MultipleValues, ObjectError, ObjectRef, Runtime,
-    ThreadContext, Word, classify_object,
+    BuiltinArgs, HeapRootedWord, MultipleValues, ObjectError, Runtime, ThreadContext, Word,
 };
 
 use super::layout::{Event, NewlineKind, TabKind};
 use super::{Block, exhausted, exit_marker, logical_block, pop, record, write_text};
 use crate::PrintOptions;
 use crate::builtins::{emit, output_stream, with_specials, write_newline};
+use crate::dispatch::real_value;
 use crate::to_string::option_name;
 
 #[derive(Clone, Copy)]
@@ -158,22 +158,14 @@ pub fn pprint_indent(
 }
 
 /// The indentation a `PPRINT-INDENT` real argument asks for, in whole columns.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "ObjectRef is non-exhaustive; other object kinds are not reals"
-)]
 fn indent_amount(ctx: &ThreadContext, value: Word) -> Result<i64, ObjectError> {
-    match classify_object(ctx, value) {
-        ObjectRef::Fixnum(amount) => Ok(amount),
-        ObjectRef::DoubleFloat(amount) => {
-            let amount = ncl_object::double_value(ctx, DoubleFloat::from_word(amount))?;
-            format!("{:.0}", amount.round())
-                .parse()
-                .map_err(|_| ObjectError::TypeError)
-        }
-        ObjectRef::Ratio(_) | ObjectRef::Bignum(_) => Ok(0),
-        _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) only reals are indentations
+    if let Some(amount) = value.as_fixnum() {
+        return Ok(amount);
     }
+    let amount = real_value(ctx, value).ok_or(ObjectError::TypeError)?;
+    format!("{:.0}", amount.round())
+        .parse()
+        .map_err(|_| ObjectError::TypeError)
 }
 
 pub fn pprint_tab(

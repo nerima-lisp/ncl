@@ -87,6 +87,15 @@ fn wild_matching_and_translation_on_physical_pathnames() {
                      (stringp (enough-namestring "c.d")))"#,
             r#"("b/c.d" "/x/y" "b.c" T)"#,
         ),
+        (
+            "wild-versions",
+            r#"(list (wild-pathname-p (make-pathname :name "x" :version :wild) :version)
+                     (wild-pathname-p (make-pathname :name "x" :version :newest) :version)
+                     (wild-pathname-p (make-pathname :name "x" :version 3) :version)
+                     (wild-pathname-p (make-pathname :name "x" :version 1180591620717411303424)
+                                      :version))"#,
+            "(T NIL NIL NIL)",
+        ),
     ]));
 }
 
@@ -125,6 +134,37 @@ fn logical_pathname_translation() {
                  (handler-case (translate-logical-pathname "E2EHOST:A;B.LISP")
                    (file-error () :file-error)))"#,
             ":FILE-ERROR",
+        ),
+        (
+            "logical-from-object",
+            r#"(progn
+                 (setf (logical-pathname-translations "OBJHOST") '(("**;*.*" "/e2e/**/*.*")))
+                 (setf (logical-pathname-translations "OBJHOST")
+                       (list (list (logical-pathname "OBJHOST:**;*.*") "/e2e/**/*.*")))
+                 (pathname-match-p (translate-logical-pathname "OBJHOST:A;B.TXT") "/e2e/a/b.txt"))"#,
+            "T",
+        ),
+        (
+            "logical-from-with-host",
+            r#"(progn
+                 (setf (logical-pathname-translations "COLHOST") '(("**;*.*" "/e2e/**/*.*")))
+                 (setf (logical-pathname-translations "COLHOST")
+                       '(("COLHOST:**;*.*" "/e2e/**/*.*")))
+                 (pathname-match-p (translate-logical-pathname "COLHOST:A;B.TXT") "/e2e/a/b.txt"))"#,
+            "T",
+        ),
+        (
+            "logical-loop",
+            r#"(progn
+                 (setf (logical-pathname-translations "LOOPHOST") '(("**;*.*" "LOOPHOST:**;*.*")))
+                 (handler-case (translate-logical-pathname "LOOPHOST:A;B.C")
+                   (file-error () :limit)))"#,
+            ":LIMIT",
+        ),
+        (
+            "logical-of-a-stream",
+            "(handler-case (logical-pathname *standard-input*) (type-error () :type-error))",
+            ":TYPE-ERROR",
         ),
         (
             "physical-is-unchanged",
@@ -199,6 +239,14 @@ fn file_operations_on_a_scratch_directory() -> std::io::Result<()> {
             r#"(("new" "old" "new") :GONE)"#,
         ),
         (
+            "rename-into-a-missing-directory",
+            format!(
+                r#"(handler-case (rename-file "{root}/plain" "{root}/absent/x")
+                     (file-error () :no-directory))"#
+            ),
+            ":NO-DIRECTORY",
+        ),
+        (
             "not-a-condition",
             "(handler-case (file-error-pathname 3) (type-error () :type-error))".to_owned(),
             ":TYPE-ERROR",
@@ -257,6 +305,21 @@ fn restarts_and_debugger_entry() {
                        (invoke-debugger (make-condition 'simple-error)))))",
             "(NIL :HOOKED)",
         ),
+        (
+            "debugger-hook-by-name",
+            "(progn
+               (defun e2e-hook (c h) (throw 'e2e-hook :by-name))
+               (catch 'e2e-hook
+                 (let ((*debugger-hook* 'e2e-hook))
+                   (invoke-debugger (make-condition 'simple-error)))))",
+            ":BY-NAME",
+        ),
+        (
+            "interactive-unknown-name",
+            "(handler-case (invoke-restart-interactively 'no-such-restart)
+               (control-error () :absent))",
+            ":ABSENT",
+        ),
     ]));
 }
 
@@ -268,6 +331,11 @@ fn unhandled_debugger_entry_reports_and_fails() -> std::io::Result<()> {
         (
             r#"(invoke-debugger (make-condition 'simple-error :format-control "dbg-report"))"#,
             "dbg-report",
+        ),
+        (
+            r#"(let ((*debugger-hook* (lambda (c h) nil)))
+                 (invoke-debugger (make-condition 'simple-error :format-control "after-hook")))"#,
+            "after-hook",
         ),
     ] {
         let output = run(source)?;
@@ -326,4 +394,72 @@ fn environment_macros_and_function_lambda_expression() {
             "((NIL T NIL) :TYPE-ERROR)",
         ),
     ]));
+}
+
+#[test]
+fn a_missing_home_directory_is_nil() -> std::io::Result<()> {
+    for home in [None, Some("")] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ncl"));
+        command
+            .args([
+                "--eval",
+                r#"(write-string (if (user-homedir-pathname) "found" "missing"))"#,
+            ])
+            .stdin(Stdio::null())
+            .env_remove("HOME");
+        if let Some(home) = home {
+            command.env("HOME", home);
+        }
+        let output = command.output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{home:?}");
+        assert!(stdout.contains("missing"), "{home:?}: {stdout}");
+    }
+    Ok(())
+}
+
+#[test]
+fn end_of_file_reports_the_stream() {
+    assert_ncl_eval_cases(&cases(&[
+        (
+            "eof-errors",
+            r#"(list (handler-case (read-line (make-string-input-stream ""))
+                       (end-of-file (c) (streamp (stream-error-stream c))))
+                     (handler-case (peek-char nil (make-string-input-stream ""))
+                       (end-of-file (c) (streamp (stream-error-stream c))))
+                     (handler-case (read-char-no-hang (make-string-input-stream ""))
+                       (end-of-file (c) (streamp (stream-error-stream c)))))"#,
+            "(T T T)",
+        ),
+        (
+            "eof-byte",
+            r#"(with-open-file (s "/dev/null" :element-type '(unsigned-byte 8))
+                 (handler-case (read-byte s)
+                   (end-of-file (c) (eq s (stream-error-stream c)))))"#,
+            "T",
+        ),
+        (
+            "stream-error-stream-of-a-non-condition",
+            "(handler-case (stream-error-stream 3) (type-error () :type-error))",
+            ":TYPE-ERROR",
+        ),
+    ]));
+}
+
+#[test]
+fn standard_input_supplies_characters_lines_and_bytes() {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ncl"));
+    command.args([
+        "--eval",
+        r#"(format t "~S" (list (read-char) (read-line) (read-byte *standard-input*)
+                                (read-char nil nil :eof) (read-line nil nil :eof)
+                                (read-byte *standard-input* nil :eof)))"#,
+    ]);
+    let output = common::run_command_with_stdin(&mut command, b"xab\nc");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(
+        stdout.contains(r#"(#\x "ab" 99 :EOF :EOF :EOF)"#),
+        "{stdout}"
+    );
 }

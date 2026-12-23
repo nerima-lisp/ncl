@@ -1,0 +1,34 @@
+name: Install pinned SBCL
+description: >-
+  Download the SBCL binary pinned in conformance/sbcl-pin.toml, verify its
+  digest and version, and export its path as SBCL_BIN.
+
+inputs:
+  platform:
+    description: Table of conformance/sbcl-pin.toml that holds the archive
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        version="$(python3 -c 'import tomllib; print(tomllib.load(open("conformance/sbcl-pin.toml", "rb"))["version"])')"
+        url="$(python3 -c 'import os,tomllib; print(tomllib.load(open("conformance/sbcl-pin.toml", "rb"))[os.environ["PLATFORM"]]["url"])')"
+        digest="$(python3 -c 'import os,tomllib; print(tomllib.load(open("conformance/sbcl-pin.toml", "rb"))[os.environ["PLATFORM"]]["sha256"])')"
+        archive="$RUNNER_TEMP/sbcl.tar.bz2"
+        curl --fail --location --retry 3 --output "$archive" "$url"
+        printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
+        tar -xjf "$archive" -C "$RUNNER_TEMP"
+        arch=x86-64-linux
+        sbcl_dir="$RUNNER_TEMP/sbcl-$version-$arch"
+        sbcl_prefix="$RUNNER_TEMP/sbcl"
+        (cd "$sbcl_dir" && sh ./install.sh --prefix="$sbcl_prefix")
+        sbcl_bin="$sbcl_prefix/bin/sbcl"
+        case "$("$sbcl_bin" --version)" in
+          "SBCL $version") ;;
+          *) exit 1 ;;
+        esac
+        printf 'SBCL_BIN=%s\n' "$sbcl_bin" >> "$GITHUB_ENV"

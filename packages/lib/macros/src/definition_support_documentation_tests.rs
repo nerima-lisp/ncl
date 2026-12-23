@@ -41,6 +41,27 @@ fn set_documentation(
 }
 
 #[test]
+fn documentation_of_a_second_kind_keeps_the_first() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let name = symbol(&mut ctx, &runtime, "SETF-DOC-KINDS")?;
+    let function = symbol(&mut ctx, &runtime, "FUNCTION")?;
+    let variable = symbol(&mut ctx, &runtime, "VARIABLE")?;
+    let function_doc = string(&mut ctx, &runtime, "function docs")?;
+    let variable_doc = string(&mut ctx, &runtime, "variable docs")?;
+    set_documentation(&mut ctx, &runtime, &[name, function, function_doc])?;
+    set_documentation(&mut ctx, &runtime, &[name, variable, variable_doc])?;
+    assert_eq!(
+        call_documentation(&mut ctx, &runtime, &[name, function])?,
+        function_doc
+    );
+    assert_eq!(
+        call_documentation(&mut ctx, &runtime, &[name, variable])?,
+        variable_doc
+    );
+    Ok(())
+}
+
+#[test]
 fn symbol_and_package_documentation_round_trip_with_type_checks() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     let name = symbol(&mut ctx, &runtime, "SETF-DOC-SYMBOL")?;

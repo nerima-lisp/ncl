@@ -250,7 +250,7 @@ fn set_plist_property(
                 rplaca(ctx, rest, roots[2].get())?; // check-added-lines: allow(index) roots has the three fixed inputs above.
                 return Ok(roots[0].get()); // check-added-lines: allow(index) roots has the three fixed inputs above.
             }
-            current = ncl_object::cdr(ctx, current)?;
+            current = ncl_object::cdr(ctx, rest)?;
         }
         let mut value_cell = make_cons(
             ctx,

@@ -30,10 +30,14 @@ jobs:
         run: |
           set -euo pipefail
           git worktree add "$RUNNER_TEMP/before-tree" fac3c7924b2e
-          (cd "$RUNNER_TEMP/before-tree" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --locked --release)
-          cp target/release/ncl "$RUNNER_TEMP/ncl-before"
+          (cd "$RUNNER_TEMP/before-tree" && CARGO_TARGET_DIR="$RUNNER_TEMP/before-target" cargo build --locked --release)
+          cp "$RUNNER_TEMP/before-target/release/ncl" "$RUNNER_TEMP/ncl-before"
           cargo build --locked --release
           cp target/release/ncl "$RUNNER_TEMP/ncl-after"
+          nm -C "$RUNNER_TEMP/ncl-before" > "$RUNNER_TEMP/before.nm"
+          nm -C "$RUNNER_TEMP/ncl-after" > "$RUNNER_TEMP/after.nm"
+          grep -q "machine_verify::root_locations_at" "$RUNNER_TEMP/before.nm"
+          if grep -q "machine_verify::root_locations_at" "$RUNNER_TEMP/after.nm"; then exit 1; fi
       - name: Prepare the pinned suite
         run: |
           set -euo pipefail

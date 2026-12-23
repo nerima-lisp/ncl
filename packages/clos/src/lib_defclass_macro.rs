@@ -172,10 +172,9 @@ fn defclass_register<'ctx>(
 ) -> Result<(), ObjectError> {
     let mut descriptors = scope.root_many(&[]);
     for slot in slots {
-        let initarg = match slot.initarg {
-            Some(initarg) => initarg,
-            None => scope.root(Local::from_word(Word::NIL)),
-        };
+        let initarg = slot
+            .initarg
+            .unwrap_or_else(|| scope.root(Local::from_word(Word::NIL)));
         // check-added-lines: allow(unbound) replaced by %CLOS-SET-INITFUNCTION
         let initfunction = scope.root(Local::from_word(Word::UNBOUND));
         let mut fields = scope.root_many(&[]);

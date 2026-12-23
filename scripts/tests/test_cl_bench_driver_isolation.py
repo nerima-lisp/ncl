@@ -491,6 +491,64 @@ class DriverIsolationTests(unittest.TestCase):
         self.assertEqual(len(checkpoint_records), len(selection) + 1)
 
 
+    def test_prerequisites_and_data_directory_apply_to_their_rows(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="cl-bench-prerequisite-test-") as temporary:
+            cwd = Path(temporary)
+            (cwd / "files").mkdir()
+            (cwd / "misc").mkdir()
+            (cwd / "misc" / "input").write_text("data", encoding="utf-8")
+            (cwd / "package.lisp").write_text(
+                "(defpackage :cl-bench (:use :cl) (:export :*misc-dir*))\n",
+                encoding="utf-8",
+            )
+            (cwd / "files" / "fixture.lisp").write_text(
+                """(defpackage :cl-bench.clos
+  (:use :cl)
+  (:export :run-defclass :make-instances :read-input))
+(in-package :cl-bench.clos)
+(defvar *defined* nil)
+(defun run-defclass () (sleep 0.5) (setq *defined* t))
+(defun make-instances () (unless *defined* (error "no classes")))
+(defun read-input ()
+  (with-open-file (in (merge-pathnames "input" cl-bench::*misc-dir*))
+    (read-line in)))
+""",
+                encoding="utf-8",
+            )
+            (cwd / "tests.lisp").write_text(
+                """(in-package :cl-bench)
+(defbench clos-instantiate
+  :short "CLOS/instantiate"
+  :function 'cl-bench.clos:make-instances
+  :runs 1)
+(defbench deflate-file
+  :function 'cl-bench.clos:read-input
+  :runs 1)
+;; EOF
+""",
+                encoding="utf-8",
+            )
+            stdout = io.StringIO()
+            with (
+                patch.object(driver_supervisor, "SOURCE_FILES", ("fixture.lisp",)),
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                exit_code = driver_supervisor.main(
+                    [
+                        "--engine", "sbcl",
+                        "--runner", shutil.which("sbcl") or "sbcl",
+                        "--driver", str(DRIVER_DIR / "sbcl-driver.lisp"),
+                        "--cwd", str(cwd),
+                        "CLOS/instantiate",
+                        "DEFLATE-FILE",
+                    ]
+                )
+
+        rows = json.loads(stdout.getvalue())["benchmarks"]
+        self.assertEqual(exit_code, 0, rows)
+        self.assertLess(rows["CLOS/instantiate"]["times"][0], 0.5)
+
     def test_global_registration_form_failure_fails_every_selected_worker(self) -> None:
         with tempfile.TemporaryDirectory(prefix="cl-bench-global-register-test-") as temporary:
             cwd = Path(temporary)

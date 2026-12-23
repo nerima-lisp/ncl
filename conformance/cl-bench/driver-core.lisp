@@ -31,6 +31,17 @@
       common-lisp-user::*cl-bench-skip-files*
       nil))
 (defvar *disabled-benchmarks* nil)
+;; Each benchmark runs in its own process, so the CL-BENCH.CLOS functions that
+;; build what a row works on have to run first, outside its samples.
+(defparameter *benchmark-prerequisites*
+  '(("CLOS/defmethod" "RUN-DEFCLASS")
+    ("CLOS/instantiate" "RUN-DEFCLASS")
+    ("CLOS/methodcalls" "RUN-DEFCLASS" "RUN-DEFMETHOD" "MAKE-INSTANCES")
+    ("CLOS/method+after" "RUN-DEFCLASS" "RUN-DEFMETHOD" "MAKE-INSTANCES")
+    ("CLOS/complex-methods" "RUN-DEFCLASS" "RUN-DEFMETHOD" "MAKE-INSTANCES")))
+;; Rows whose input is not among the benchmark sources in *MISC-DIR*.
+(defparameter *benchmark-data-directories*
+  '(("DEFLATE-FILE" . "misc/")))
 
 (defmacro defbench (name &rest options)
   (let ((function (getf options :function))
@@ -170,6 +181,15 @@
 (defun benchmark-function-text (function)
   (and function (princ-to-string function)))
 
+(defun run-prerequisites (name)
+  (dolist (function (rest (assoc name *benchmark-prerequisites*
+                                 :test #'string-equal)))
+    (funcall (intern function (find-package "CL-BENCH.CLOS")))))
+
+(defun benchmark-data-directory (name)
+  (let ((entry (assoc name *benchmark-data-directories* :test #'string-equal)))
+    (if entry (cdr entry) *misc-dir*)))
+
 (defun bench-run-1 (benchmark)
   (let* ((name (benchmark-name-text (first benchmark)))
          (function (second benchmark))
@@ -190,32 +210,36 @@
                 "disabled on this implementation" function-text nil))
         (progn
           (emit-stage-marker "execute" name)
-          (dotimes (run runs)
-            (unless failure
-              (handler-case
-                  (progn
-                    (when setup (funcall setup))
-                    (benchmark-gc)
-                    (let ((start (get-internal-real-time))
-                          (batch 1)
-                          (repetitions 0)
-                          (elapsed 0.0))
-                      (do ()
-                          ((and (> repetitions 0)
-                                (or (not (> minimum-sample-seconds 0))
-                                    (>= elapsed minimum-sample-seconds)))
-                           (push (/ elapsed (float repetitions)) samples)
-                           (push (list repetitions elapsed
-                                       (>= elapsed minimum-sample-seconds))
-                                 sample-metadata))
-                        (dotimes (iteration batch)
-                          (funcall function))
-                        (incf repetitions batch)
-                        (setf elapsed
-                              (elapsed-seconds start (get-internal-real-time))
-                              batch repetitions))))
-                (error (condition)
-                  (setf failure (princ-to-string condition))))))
+          (handler-case (run-prerequisites name)
+            (error (condition)
+              (setf failure (princ-to-string condition))))
+          (let ((*misc-dir* (benchmark-data-directory name)))
+            (dotimes (run runs)
+              (unless failure
+                (handler-case
+                    (progn
+                      (when setup (funcall setup))
+                      (benchmark-gc)
+                      (let ((start (get-internal-real-time))
+                            (batch 1)
+                            (repetitions 0)
+                            (elapsed 0.0))
+                        (do ()
+                            ((and (> repetitions 0)
+                                  (or (not (> minimum-sample-seconds 0))
+                                      (>= elapsed minimum-sample-seconds)))
+                             (push (/ elapsed (float repetitions)) samples)
+                             (push (list repetitions elapsed
+                                         (>= elapsed minimum-sample-seconds))
+                                   sample-metadata))
+                          (dotimes (iteration batch)
+                            (funcall function))
+                          (incf repetitions batch)
+                          (setf elapsed
+                                (elapsed-seconds start (get-internal-real-time))
+                                batch repetitions))))
+                  (error (condition)
+                    (setf failure (princ-to-string condition)))))))
           (unless failure
             (emit-stage-marker "finish" name))
           (list name

@@ -301,6 +301,7 @@ fn coerce_to_named(
         | NamedType::Bignum
         | NamedType::Ratio
         | NamedType::Complex
+        | NamedType::Bit
         | NamedType::BitVector
         | NamedType::SimpleBitVector
         | NamedType::Sequence

@@ -102,6 +102,6 @@ pub fn serialize_value(
                 .intern(ctx, runtime, name)?
                 .0)
         }
-        Value::Opaque(_) => Err(TypeError::CannotSerialize),
+        Value::SymbolObject { .. } | Value::Opaque(_) => Err(TypeError::CannotSerialize),
     }
 }

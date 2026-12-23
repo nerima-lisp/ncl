@@ -1,13 +1,13 @@
 #![expect(clippy::unwrap_used, reason = "Tests assert on printer output.")]
 
-//! Package prefixes relative to `*package*`, and bit vector syntax.
+//! Package prefixes relative to `*package*`, name escaping, and bit vector syntax.
 
 use ncl_arrays::{ArrayOptions, make_array};
 use ncl_object::{
     ArrayElementType, Package, Runtime, ThreadContext, Word, make_simple_vector,
     make_specialized_array, make_string, make_structure, make_symbol, set_symbol_value,
 };
-use ncl_printer::{PrintError, PrintOptions, StringSink, write};
+use ncl_printer::{PrintCase, PrintError, PrintOptions, StringSink, write};
 
 fn context() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
@@ -113,6 +113,68 @@ fn prefixes_are_omitted_without_escaping() {
         assert_eq!(print(&runtime, &mut ctx, symbol, &plain), "FOO");
         let options = plain.with_gensym(false).with_readably(true);
         assert_eq!(print(&runtime, &mut ctx, symbol, &options), readable);
+    }
+}
+
+fn print_name(name: &str, options: &PrintOptions) -> String {
+    let (runtime, mut ctx) = context();
+    let symbol = intern(&runtime, &mut ctx, "COMMON-LISP-USER", name);
+    print(&runtime, &mut ctx, symbol, options)
+}
+
+#[test]
+fn names_that_would_read_as_something_else_are_escaped() {
+    let options = PrintOptions::new();
+    for name in [
+        "", ".", "..", "A:B", ":X", "1", "-1", "+1.", ".5", "1/2", "-1/2", "1E5", "1.5E-3", "1A",
+        "1A2", "1_000", "^1",
+    ] {
+        assert_eq!(print_name(name, &options), format!("|{name}|"));
+    }
+}
+
+#[test]
+fn names_that_are_not_potential_numbers_are_not_escaped() {
+    let options = PrintOptions::new();
+    for name in [
+        "+", "-", "/", "1+", "1-", "A1", "E5", "/1", "1AB", "1.AB", "1=2", "A.B", "...A", "_", "^",
+        "FACE",
+    ] {
+        assert_eq!(print_name(name, &options), name);
+    }
+}
+
+#[test]
+fn letters_are_digits_when_the_print_base_allows_them() {
+    let options = PrintOptions::new().with_base(16);
+    for (name, expected) in [
+        ("FACE", "|FACE|"),
+        ("-A/B", "|-A/B|"),
+        ("1AB", "|1AB|"),
+        ("1G", "|1G|"),
+        ("1AG", "1AG"),
+        ("FA.CE", "FA.CE"),
+        ("GAFFE", "GAFFE"),
+    ] {
+        assert_eq!(print_name(name, &options), expected);
+    }
+}
+
+#[test]
+fn escaping_follows_what_the_reader_makes_of_the_printed_case() {
+    let options = PrintOptions::new();
+    for (name, case, expected) in [
+        ("FOO-BAR", PrintCase::Upcase, "FOO-BAR"),
+        ("FOO-BAR", PrintCase::Downcase, "foo-bar"),
+        ("FOO-BAR", PrintCase::Capitalize, "Foo-Bar"),
+        ("Foo", PrintCase::Upcase, "|Foo|"),
+        ("Foo", PrintCase::Downcase, "|Foo|"),
+        ("Foo", PrintCase::Capitalize, "|Foo|"),
+        ("1E5", PrintCase::Downcase, "|1E5|"),
+        ("\u{c9}", PrintCase::Upcase, "\u{c9}"),
+        ("\u{c9}", PrintCase::Downcase, "|\u{c9}|"),
+    ] {
+        assert_eq!(print_name(name, &options.with_case(case)), expected);
     }
 }
 

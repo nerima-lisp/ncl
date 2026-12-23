@@ -1,6 +1,6 @@
 use ncl_object::{
-    ObjectRef, Package, Runtime, ThreadContext, Word, classify, symbol_is_special, symbol_name,
-    symbol_value,
+    ObjectRef, Package, Runtime, ThreadContext, Word, classify_object, symbol_is_special,
+    symbol_name, symbol_value,
 };
 
 use super::{NonNegative, PrintBase, PrintCase};
@@ -38,7 +38,7 @@ fn special_value(
     if value == Word::UNBOUND {
         return None;
     }
-    let classified = classify(value);
+    let classified = classify_object(ctx, value);
     Some(if let ObjectRef::Fixnum(number) = classified {
         SpecialValue::Fixnum(number)
     } else if let ObjectRef::Symbol(symbol) = classified {

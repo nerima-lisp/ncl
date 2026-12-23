@@ -40,7 +40,7 @@ copy_pprint_dispatch(&mut ThreadContext, &Runtime, Word) -> Result<Word, ObjectE
 | other simple, specialized, and non-simple array                             | =#(element ...)= or =#nA(element ...)=; =*print-array*= false prints an opaque form                                                     |
 | hash table, structure, instance, function, package, stream, readtable, code | =#<LABEL 0xADDRESS>=, or =PrintError::NotReadable= when =*print-readably*= is true                                                      |
 
-The escaped symbol form is =|...|=.
+The escaped symbol form is =|...|=. A name needs it when the standard readtable would read the printed name as anything but the same symbol: a name that differs after upcasing, holds a delimiter or a colon, has only dots, or is a potential number (CLHS 2.3.1.1) in =*print-base*=.
 
 =*print-level*= replaces objects below the depth limit with =#=. With =*print-circle*=, shared objects get ~#n=~ at first use and =#n#= after, and a cycle without =*print-circle*= returns =PrintError::Circularity= instead of looping. =NCL-EXT:*PRINT-CIRCLE-NOT-SHARED*= restricts labels to cyclic objects. With =*print-pretty*=, sequence separators become a newline and an indent once the line reaches the margin.
 

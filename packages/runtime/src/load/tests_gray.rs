@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::{Runtime, RuntimeOptions};
+use crate::{Runtime, RuntimeError, RuntimeOptions};
 
 fn start() -> Runtime {
     Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"))
@@ -181,4 +181,40 @@ fn the_evaluation_bypasses_and_restores_the_pass_runner_and_options() {
     assert_eq!(first_use, unrelated);
     assert!(!runtime.object.gray_protocol_unloaded());
     assert_eq!(runtime.options, options);
+}
+
+#[test]
+fn a_definition_that_cannot_be_evaluated_is_reported_and_tried_again() {
+    let mut runtime = start();
+    // One form, because a locked current package also rejects the reader.
+    let failed = runtime.eval(
+        "(progn (ncl-ext::lock-package (find-package \"COMMON-LISP-USER\"))
+                (find-symbol \"STREAM-READ-CHAR\" \"NCL-GRAY\"))",
+    );
+    assert!(
+        !matches!(failed, Ok(_) | Err(RuntimeError::Read(_))),
+        "{:?}",
+        failed.map(|_| ())
+    );
+    assert!(runtime.object.gray_protocol_unloaded());
+
+    runtime
+        .eval("(ncl-ext::unlock-package (cl:find-package \"COMMON-LISP-USER\"))")
+        .unwrap_or_else(|error| panic!("unlock: {error}"));
+    assert_true(&mut runtime, "(fboundp 'ncl-gray:stream-read-char)");
+    assert!(!runtime.object.gray_protocol_unloaded());
+    assert_true(&mut runtime, "(null (package-use-list \"NCL-GRAY\"))");
+}
+
+#[test]
+fn the_load_port_cannot_evaluate_without_an_active_runtime() {
+    let object = ncl_object::Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ncl_object::ThreadContext::new();
+    ctx.register(&object)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+
+    assert_eq!(
+        ncl_object::LoadPort::load_gray_protocol(&crate::load::RuntimeLoadPort, &mut ctx, &object),
+        Err(ncl_object::ObjectError::Layout)
+    );
 }

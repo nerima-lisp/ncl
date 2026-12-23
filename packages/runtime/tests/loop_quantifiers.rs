@@ -323,3 +323,56 @@ fn loop_equals_after_a_termination_test_steps_in_place() {
         assert_eq!(runtime.format_result(result), expected, "{form}");
     }
 }
+
+#[test]
+fn for_equals_after_a_driver_steps_behind_its_termination_test() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (source, expected) in [
+        ("(loop for p in '(1 2) for n = (1+ p) collect n)", "(2 3)"),
+        (
+            "(loop for p in '() for n = (error \"stepped\") collect n)",
+            "NIL",
+        ),
+        (
+            "(loop for p in '(1 2) for n = p then (* p 10) collect n)",
+            "(1 20)",
+        ),
+        (
+            "(loop for p in '(1 2 3) for n = (* p 2) for m = (1+ n) collect m)",
+            "(3 5 7)",
+        ),
+        (
+            "(loop for i from 1 to 2 for x = (list i) collect x)",
+            "((1) (2))",
+        ),
+        (
+            "(loop for p in '((1 2)) for (a b) = p collect (+ a b))",
+            "(3)",
+        ),
+        (
+            "(loop for c across #(1 2) for n = (1+ c) collect n)",
+            "(2 3)",
+        ),
+        (
+            "(loop for c across #() for n = (error \"stepped\") collect n)",
+            "NIL",
+        ),
+        (
+            "(loop for c across #(1 2) for n = c then (* c 10) collect n)",
+            "(1 20)",
+        ),
+        (
+            "(loop for p in '(1 2) for n = (1+ p) and m = 3 collect (list n m))",
+            "((2 3) (3 3))",
+        ),
+        (
+            "(loop for i from 1 to 0 for n = (error \"stepped\") collect n)",
+            "NIL",
+        ),
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(runtime.format_result(value), expected, "{source}");
+    }
+}

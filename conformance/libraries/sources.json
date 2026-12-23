@@ -1,0 +1,97 @@
+{
+  "asdf": {
+    "version": "3.3.7",
+    "url": "https://asdf.common-lisp.dev/archives/asdf-3.3.7.lisp",
+    "sha256": "874e8f235ea633a090c7ab2665b1f624d1910eb7f6fc10349a596085c1cbb189"
+  },
+  "libraries": {
+    "alexandria": {
+      "url": "https://beta.quicklisp.org/archive/alexandria/2024-10-12/alexandria-20241012-git.tgz",
+      "sha256": "dcdfc5bac229a952358dfe661f0860e8a02480e406d0d95dee4300cdc3d45b31"
+    },
+    "trivial-features": {
+      "url": "https://beta.quicklisp.org/archive/trivial-features/2025-06-22/trivial-features-20250622-git.tgz",
+      "sha256": "d8c9686e0425ea6f2cc8e18139a80bb082c44a23ac68fd455e5c74848b42257a",
+      "patch": {
+        "path": "libraries/trivial-features/ncl.patch",
+        "files": {
+          "trivial-features-20250622-git/trivial-features.asd": {
+            "before": "1c11491d5d17f55b868ae7aa769282ebabeb01c3736d7d313525f523d78cea46",
+            "after": "255900671853ba7518746951f3101db4fa403ef5f26f810750d73d36db6eaec4"
+          },
+          "trivial-features-20250622-git/src/tf-ncl.lisp": {
+            "before": null,
+            "after": "f87aadff0513ab7f887462a95b7870c137d2424d8d968d612def542791456450"
+          }
+        }
+      }
+    },
+    "closer-mop": {
+      "url": "https://beta.quicklisp.org/archive/closer-mop/2026-01-01/closer-mop-20260101-git.tgz",
+      "sha256": "bea987c69b906d9a94b5e19e6d3f1665a1646d511f080076637195ed4bc7089f"
+    },
+    "trivial-gray-streams": {
+      "url": "https://beta.quicklisp.org/archive/trivial-gray-streams/2024-10-12/trivial-gray-streams-20241012-git.tgz",
+      "sha256": "be7c33e82fdc8f4834b93b697df98a3b06486e6492928841dc26bb824d091cca",
+      "patch": {
+        "path": "libraries/trivial-gray-streams/ncl.patch",
+        "files": {
+          "trivial-gray-streams-20241012-git/package.lisp": {
+            "before": "0a0a0cef0c34f23eb519e3e8339c1c502ac312fea206152ac376925764ff0ac0",
+            "after": "7991da776c8e558fef22a91ac84803aa1afb5a09ae399c635fe7f5af957b4bb2"
+          }
+        }
+      }
+    },
+    "trivial-backtrace": {
+      "url": "https://beta.quicklisp.org/archive/trivial-backtrace/2023-02-14/trivial-backtrace-20230214-git.tgz",
+      "sha256": "e34a3355ca15c2e0ed84160046c2b16680a7e8b164d67d5a049656786af6c84f"
+    },
+    "cl-ppcre": {
+      "url": "https://beta.quicklisp.org/archive/cl-ppcre/2025-06-22/cl-ppcre-20250622-git.tgz",
+      "sha256": "a9d6a9ca9eb862283f6079856629c8b19254f108fcde065d61f280e7c2c6ec39"
+    },
+    "babel": {
+      "url": "https://beta.quicklisp.org/archive/babel/2026-01-01/babel-20260101-git.tgz",
+      "sha256": "e30d399fdcdf6f540ba28185fb6d9e3ebb4219c1df314d861ef3ed26be38d08d"
+    },
+    "flexi-streams": {
+      "url": "https://github.com/edicl/flexi-streams/archive/4951d575b8f73270802a03cc5812b8310409caa9.tar.gz",
+      "sha256": "3590fbb5f42ce456d51caa0b2e9bf1627af8e797be4d38f98d91cf89f7f60dbb"
+    },
+    "cl-fad": {
+      "url": "https://github.com/edicl/cl-fad/archive/714257f064cbe326855701be1aa5ef1199f3c676.tar.gz",
+      "sha256": "886902595a85ceb2868d4d0f9d9ba6ca1051713b2f02013fc5b7ce22b4e56ce3"
+    },
+    "bordeaux-threads": {
+      "url": "https://beta.quicklisp.org/archive/bordeaux-threads/2024-10-12/bordeaux-threads-v0.9.4.tgz",
+      "sha256": "7646fe243a5f12274e7d3296b03b178c12c21d03f8eab4805147d6f1ecac3024"
+    },
+    "trivial-garbage": {
+      "url": "https://beta.quicklisp.org/archive/trivial-garbage/2023-10-21/trivial-garbage-20231021-git.tgz",
+      "sha256": "b29529bc3615ef373bcd8705b991709939dbcdf1071da494b1bf8e33c46d006a"
+    },
+    "cffi": {
+      "url": "https://beta.quicklisp.org/archive/cffi/2026-01-01/cffi-20260101-git.tgz",
+      "sha256": "c4935fbb8ed96a062e9f2315f6566b53d3ec90a1d00c001cac908d242a8d84e6"
+    },
+    "usocket": {
+      "url": "https://github.com/usocket/usocket/archive/d492f746d33fed32283143394c7ead1cce59ba37.tar.gz",
+      "sha256": "a697dfaebbf9d8c1c4317e07be3a399125766e80dbb1ab65df6a8ee54f90232e"
+    },
+    "static-vectors": {
+      "url": "https://github.com/sionescu/static-vectors/archive/3d9d89b4950b72e0e5bdacfcdfd366bde72386d2.tar.gz",
+      "sha256": "2932f62cfb93c8f5dd73f5cb584b775d90ee6ed6d5b400807c61940563f00014"
+    }
+  },
+  "dependencies": {
+    "global-vars": {
+      "url": "https://beta.quicklisp.org/archive/global-vars/2014-11-06/global-vars-20141106-git.tgz",
+      "sha256": "f294843bb31144034e1370df1634dd74f24e617e3abb9c00c17927eda2ae4f2e"
+    },
+    "split-sequence": {
+      "url": "https://beta.quicklisp.org/archive/split-sequence/2021-05-31/split-sequence-v2.0.1.tgz",
+      "sha256": "ca47962ad1e2275e9c9092abedb392459c93b25b1f6f0565057e715bfa6dd274"
+    }
+  }
+}

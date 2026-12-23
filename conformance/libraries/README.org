@@ -13,13 +13,51 @@ The library-load conformance matrix is fixed to the following 14 libraries. The 
 | alexandria           | =20241012-git=                             | Quicklisp distribution |
 | cl-ppcre             | =20250622-git=                             | Quicklisp distribution |
 | babel                | =20260101-git=                             | Quicklisp distribution |
-| usocket              | =4951d575b8f73270802a03cc5812b8310409caa9= | additional clone       |
-| flexi-streams        | =3d9d89b4950b72e0e5bdacfcdfd366bde72386d2= | additional clone       |
-| static-vectors       | =d492f746d33fed32283143394c7ead1cce59ba37= | additional clone       |
+| usocket              | =d492f746d33fed32283143394c7ead1cce59ba37= | additional clone       |
+| flexi-streams        | =4951d575b8f73270802a03cc5812b8310409caa9= | additional clone       |
+| static-vectors       | =3d9d89b4950b72e0e5bdacfcdfd366bde72386d2= | additional clone       |
 | cl-fad               | =714257f064cbe326855701be1aa5ef1199f3c676= | additional clone       |
 
 The test uses each library's upstream source together with an NCL backend under =libraries/<name>/= when one is needed. Which libraries need a backend is determined by the library-load work, not by this pin list.
 
-For provenance, the Quicklisp identifiers above were recorded from the Quicklisp source distributions. The four additional clone commits are =usocket= =4951d575b8f73270802a03cc5812b8310409caa9=, =flexi-streams= =3d9d89b4950b72e0e5bdacfcdfd366bde72386d2=, =static-vectors= =d492f746d33fed32283143394c7ead1cce59ba37=, and =cl-fad= =714257f064cbe326855701be1aa5ef1199f3c676=.
+For provenance, the Quicklisp identifiers above were recorded from the Quicklisp source distributions. The four additional clone commits are =usocket= =d492f746d33fed32283143394c7ead1cce59ba37=, =flexi-streams= =4951d575b8f73270802a03cc5812b8310409caa9=, =static-vectors= =3d9d89b4950b72e0e5bdacfcdfd366bde72386d2=, and =cl-fad= =714257f064cbe326855701be1aa5ef1199f3c676=.
 
 UIOP is tested separately from the 14-library matrix. Its source is the =uiop.lisp= bundled with SBCL 2.6.0's ASDF; it was not a git-managed Quicklisp source, so the bundled source is the recorded provenance.
+
+* ASDF
+
+The load target is the upstream ASDF 3.3.7 single file; UIOP is the copy inside that file. NCL does not load it yet. Apart from NCL's own defects, the file signals an error on any implementation whose =*features*= holds none of the names in its support list (=abcl=, =allegro=, ..., =sbcl=, =scl=, =xcl=), and =ncl= is not in that list.
+
+- source :: https://asdf.common-lisp.dev/archives/asdf-3.3.7.lisp
+- sha256 :: =874e8f235ea633a090c7ab2665b1f624d1910eb7f6fc10349a596085c1cbb189=
+- license :: MIT (the X Consortium text), copyright (c) 2001-2019 Daniel Barlow and contributors. The notice is in the header of the downloaded file.
+
+* How sources are obtained
+
+ASDF, the 14 libraries and their dependencies are fetched, not vendored: the repository holds only their URLs and sha256 values in =sources.json=, so it redistributes no third-party source beyond the context lines of the patches below and needs no bundled license copies. A distribution that later bundles ASDF must ship the notice from the file header with it (FR-K05). The cost is that =fetch= needs the network.
+
+* Patched libraries
+
+The results for these libraries are measured on a patched copy of the pinned source, not on the upstream files. A patch only adds =#+ncl= or =:if-feature :ncl= branches, =ncl= to a =#-= list of supported implementations, and backend files read only from those branches, and only for a library whose source cannot load on NCL without it. It does not work around NCL defects. =sources.json= pins the sha256 of every patched file before and after, and =run= fails on any difference.
+
+| library              | patch                                     | why added files are not enough                                                        |
+|----------------------+-------------------------------------------+---------------------------------------------------------------------------------------|
+| trivial-features     | =libraries/trivial-features/ncl.patch=     | the =.asd= signals an error on reading it unless =*features*= names a listed implementation |
+| trivial-gray-streams | =libraries/trivial-gray-streams/ncl.patch= | =package.lisp= reads =...= as the package to import from on an unlisted implementation |
+
+* Running the load test
+
+The cache directory must be outside the repository. It holds only downloads: every =run= checks each one against its pin again and unpacks it into a temporary directory.
+
+Some of the 14 libraries depend on systems outside the matrix (=global-vars=, =split-sequence=). They are pinned under =dependencies= in =sources.json=, put in the ASDF source registry, and not measured themselves.
+
+#+begin_src sh
+python3 -B conformance/libraries/load.py fetch --cache <cache>
+python3 -B conformance/libraries/load.py run --cache <cache> --ncl target/release/ncl \
+  --commit <sha> --run-id <id> --output <results.json>
+(cd scripts/tests && python3 -m unittest test_library_load)
+#+end_src
+
+The =conformance-libraries= workflow runs the same commands on a release build and uploads =results.json= as the =conformance-libraries= artifact, whose run ID is the =libraries_run= input of the M1 gate.
+
+=results.json= is =commit=, =run_id=, =asdf= and =libraries=, each library carrying =status= (=passed= or =failed=) and =detail= (the first line of the failure). It is a run artifact and is not committed. Keep no subdirectory here other than one named after a library: =scripts/gates/m1_gate.py= counts every directory as a library.

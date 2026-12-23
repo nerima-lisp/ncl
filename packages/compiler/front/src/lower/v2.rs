@@ -29,6 +29,8 @@ mod control_regions;
 mod dynamic_binding;
 #[path = "expr.rs"]
 mod expr;
+#[path = "lambda_entry.rs"]
+mod lambda_entry;
 #[path = "params.rs"]
 mod params;
 #[path = "unbound_variable.rs"]

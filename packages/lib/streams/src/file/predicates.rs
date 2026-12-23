@@ -62,6 +62,9 @@ pub fn file_position_adapter(
     ) {
         return Ok(Word::NIL);
     }
+    if kind == StreamKind::StringOutput {
+        return string_output_position(ctx, state, args.get(1));
+    }
     // A string input stream reports positions relative to its `:start`.
     let (origin, limit) = if kind == StreamKind::StringInput {
         (position(ctx, state, 4)?, position(ctx, state, 3)?)
@@ -94,6 +97,34 @@ pub fn file_position_adapter(
     Ok(Word::fixnum(
         i64::try_from(current.saturating_sub(origin)).map_err(|_| ObjectError::Layout)?,
     ))
+}
+
+/// A string output stream only appends, so the end is the only reachable position.
+fn string_output_position(
+    ctx: &mut ThreadContext,
+    state: Word,
+    designator: Option<Word>,
+) -> Result<Word, ObjectError> {
+    let current = position(ctx, state, POSITION)?;
+    let Some(designator) = designator else {
+        return Ok(Word::fixnum(
+            i64::try_from(current).map_err(|_| ObjectError::Layout)?,
+        ));
+    };
+    let target = if let Some(offset) = designator.as_fixnum() {
+        usize::try_from(offset).map_err(|_| ObjectError::TypeError)?
+    } else {
+        match symbol_text(ctx, designator)?.as_str() {
+            "START" => 0,
+            "END" => current,
+            _ => return Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) not a position
+        }
+    };
+    Ok(if target == current {
+        Word::TRUE
+    } else {
+        Word::NIL
+    })
 }
 
 pub fn streamp_adapter(

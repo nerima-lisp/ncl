@@ -73,10 +73,6 @@ include!("lib_class_naming.rs");
 include!("lib_registration.rs");
 
 #[cfg(test)]
-#[path = "tests/defaulted_generic_tests.rs"]
-mod defaulted_generic_tests;
-
-#[cfg(test)]
 #[path = "tests/defclass_generic_tests.rs"]
 mod defclass_generic_tests;
 

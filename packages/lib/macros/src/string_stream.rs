@@ -1,6 +1,6 @@
 //! Expanders for the string stream convenience macros.
 
-use crate::{elements, list, symbol};
+use crate::{elements, fresh_symbol, list, symbol};
 use ncl_object::{
     BuiltinArgs, HeapRootedWord, HeapRootedWords, LispError, MultipleValues, ObjectError,
     ObjectRef, ProgramError, Runtime, ThreadContext, Word, classify_object, symbol_package,
@@ -119,6 +119,16 @@ fn rooted_held_list(
         .collect::<Result<Vec<_>>>()?;
     let value = list(ctx, runtime, &values)?;
     held.push(ctx, value)?;
+    Ok(held.len() - 1)
+}
+
+fn rooted_held_variable(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut HeapRootedWords,
+) -> Result<usize> {
+    let variable = fresh_symbol(ctx, runtime)?;
+    held.push(ctx, variable)?;
     Ok(held.len() - 1)
 }
 
@@ -246,8 +256,6 @@ fn expand_input(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRooted
     held.push(ctx, Word::NIL)?;
     let index_index = held.len();
     held.push(ctx, Word::NIL)?;
-    let index_value_index = held.len();
-    held.push(ctx, Word::NIL)?;
 
     let mut has_start = false;
     let mut has_end = false;
@@ -276,7 +284,7 @@ fn expand_input(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRooted
         } else if is_keyword(ctx, runtime, key, "ALLOW-OTHER-KEYS")? {
             allow_other_keys |= value != Word::NIL;
         } else if is_keyword(ctx, runtime, key, "INDEX")? {
-            if has_index || !matches!(classify_object(ctx, value), ObjectRef::Symbol(_)) {
+            if has_index {
                 return Err(ObjectError::TypeError);
             }
             has_index = true;
@@ -295,14 +303,36 @@ fn expand_input(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRooted
         return Err(ObjectError::TypeError);
     }
 
-    let mut stream_indexes = vec![string_index];
-    if has_start || has_end {
-        if !has_start {
-            held.get(start_index)
-                .ok_or(ObjectError::Layout)?
-                .set(Word::fixnum(0));
+    if !has_start {
+        held.get(start_index)
+            .ok_or(ObjectError::Layout)?
+            .set(Word::fixnum(0));
+    }
+    // `FILE-POSITION` counts from `:start` and `:index` from the string's first
+    // character, so the start is kept in a variable when both are given.
+    let keeps_start = has_index && has_start;
+    let mut bindings = Vec::new();
+    let (string_form, start_form) = if keeps_start {
+        let string_variable = rooted_held_variable(ctx, runtime, &mut held)?;
+        let start_variable = rooted_held_variable(ctx, runtime, &mut held)?;
+        for (variable, value) in [
+            (string_variable, string_index),
+            (start_variable, start_index),
+        ] {
+            bindings.push(rooted_held_list(
+                ctx,
+                runtime,
+                &mut held,
+                &[variable, value],
+            )?);
         }
-        stream_indexes.push(start_index);
+        (string_variable, start_variable)
+    } else {
+        (string_index, start_index)
+    };
+    let mut stream_indexes = vec![string_form];
+    if has_start || has_end {
+        stream_indexes.push(start_form);
     }
     if has_end {
         stream_indexes.push(end_index);
@@ -314,8 +344,13 @@ fn expand_input(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRooted
         "MAKE-STRING-INPUT-STREAM",
         &stream_indexes,
     )?;
-    let binding = rooted_held_list(ctx, runtime, &mut held, &[variable_index, stream])?;
-    let mut bindings = rooted_held_list(ctx, runtime, &mut held, &[binding])?;
+    bindings.push(rooted_held_list(
+        ctx,
+        runtime,
+        &mut held,
+        &[variable_index, stream],
+    )?);
+    let bindings = rooted_held_list(ctx, runtime, &mut held, &bindings)?;
     let body = rooted_held_form(
         ctx,
         runtime,
@@ -324,18 +359,24 @@ fn expand_input(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRooted
         &(1..values.len()).collect::<Vec<_>>(),
     )?;
     let body = if has_index {
-        let position = rooted_held_form(ctx, runtime, &mut held, "FILE-POSITION", &[stream])?;
-        let update = rooted_held_form(ctx, runtime, &mut held, "SETQ", &[index_index, position])?;
-        rooted_held_form(ctx, runtime, &mut held, "PROG1", &[body, update])?
+        let mut position =
+            rooted_held_form(ctx, runtime, &mut held, "FILE-POSITION", &[variable_index])?;
+        if keeps_start {
+            position = rooted_held_form(ctx, runtime, &mut held, "+", &[start_form, position])?;
+        }
+        let update = rooted_held_form(ctx, runtime, &mut held, "SETF", &[index_index, position])?;
+        rooted_held_form(
+            ctx,
+            runtime,
+            &mut held,
+            "MULTIPLE-VALUE-PROG1",
+            &[body, update],
+        )?
     } else {
         body
     };
-    if has_index {
-        let index_binding =
-            rooted_held_list(ctx, runtime, &mut held, &[index_index, index_value_index])?;
-        bindings = rooted_held_list(ctx, runtime, &mut held, &[binding, index_binding])?;
-    }
-    let expansion = rooted_held_form(ctx, runtime, &mut held, "LET", &[bindings, body])?;
+    let operator = if keeps_start { "LET*" } else { "LET" };
+    let expansion = rooted_held_form(ctx, runtime, &mut held, operator, &[bindings, body])?;
     held.get(expansion)
         .map(HeapRootedWord::get)
         .ok_or(ObjectError::Layout)

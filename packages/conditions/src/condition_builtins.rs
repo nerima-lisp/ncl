@@ -2,11 +2,12 @@
 
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, Instance, LambdaList,
-    MultipleValues, ObjectError, Parameter, ParameterType, Runtime, ThreadContext, Word, make_cons,
-    slot_ref, string_length, string_ref, symbol_name,
+    BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, Instance, LambdaList, LispError,
+    MultipleValues, ObjectError, Package, Parameter, ParameterType, Runtime, ThreadContext, Word,
+    make_cons, slot_ref, string_length, string_ref, symbol_name, typed::ConditionErrorData,
 };
 
+use crate::class::class_named;
 use crate::report::condition_report;
 
 pub const ONE_ANY: &[Parameter] = &[Parameter {
@@ -50,6 +51,10 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
         ),
         convention: BuiltinConvention::Adapted,
     };
+    let method_combination_error = Builtin {
+        lambda_list: LambdaList::with_rest(&[FORMAT_CONTROL_ARGUMENT], FORMAT_ARGUMENT),
+        convention: BuiltinConvention::Adapted,
+    };
     let cerror = Builtin {
         lambda_list: LambdaList::with_rest(
             &[CONTINUE_FORMAT_CONTROL, CONDITION_ARGUMENT],
@@ -79,6 +84,12 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
             ),
         ),
         (
+            "METHOD-COMBINATION-ERROR",
+            BuiltinImplementation::adapted(method_combination_error, error_builtin, |args| {
+                Ok(args.as_slice().to_vec())
+            }),
+        ),
+        (
             "WARN",
             BuiltinImplementation::adapted(condition_and_rest, warn_builtin, |args| {
                 Ok(args.as_slice().to_vec())
@@ -87,6 +98,10 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
         (
             "CELL-ERROR-NAME",
             BuiltinImplementation::direct(one, cell_error_name_builtin),
+        ),
+        (
+            "UNBOUND-SLOT-INSTANCE",
+            BuiltinImplementation::direct(one, unbound_slot_instance_builtin),
         ),
         (
             "CERROR",
@@ -111,6 +126,28 @@ fn cell_error_name_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     slot_ref(ctx, Instance::from_word(args.required(0)?), 0)
+}
+
+fn unbound_slot_instance_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let condition = args.required(0)?;
+    if crate::condition_class_of(ctx, condition)
+        .is_ok_and(|class| class_named(ctx, class.as_word(), "UNBOUND-SLOT").unwrap_or(false))
+    {
+        return slot_ref(ctx, Instance::from_word(condition), 1);
+    }
+    let datum = HeapRootedWord::new(ctx, condition)?;
+    let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
+    let (expected_type, _) = Package::from_word(package).intern(ctx, runtime, "UNBOUND-SLOT")?;
+    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
+        datum: datum.get(),
+        expected_type,
+    }));
+    Err(ObjectError::TypeError)
 }
 
 pub const fn condition_object_error(error: crate::ConditionError) -> ObjectError {

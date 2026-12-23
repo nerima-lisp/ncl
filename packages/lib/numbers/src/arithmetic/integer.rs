@@ -4,6 +4,8 @@ use core::cmp::Ordering;
 
 use super::big_integer::BigInteger;
 
+mod bits;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Integer {
     Small(i128),

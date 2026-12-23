@@ -1,8 +1,10 @@
+use crate::arithmetic::{Integer, arbitrary_integer, arbitrary_integer_word};
+
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word, ash, byte,
-    byte_position, byte_size, deposit_field, dpb, integer, integer_length, integer_word, ldb,
-    ldb_test, logand, logandc1, logandc2, logbitp, logcount, logeqv, logior, lognand, lognor,
-    lognot, logorc1, logorc2, logtest, logxor, mask_field,
+    byte_position, byte_size, deposit_field, dpb, integer_length, ldb, ldb_test, logand, logandc1,
+    logandc2, logbitp, logcount, logeqv, logior, lognand, lognor, lognot, logorc1, logorc2,
+    logtest, logxor, mask_field,
 };
 
 pub const BOOLE_CLR: i64 = 0;
@@ -31,11 +33,13 @@ pub fn boole(
     let [opcode, a, b] = args else {
         return Err(ObjectError::TypeError);
     };
-    let opcode = integer(ctx, *opcode)?;
-    let a = integer(ctx, *a)?;
-    let b = integer(ctx, *b)?;
+    let opcode = arbitrary_integer(ctx, *opcode)?
+        .to_i128()
+        .ok_or(ObjectError::TypeError)?;
+    let a = arbitrary_integer(ctx, *a)?;
+    let b = arbitrary_integer(ctx, *b)?;
     let result = match opcode {
-        0 => 0,
+        0 => Integer::ZERO,
         1 => !(a | b),
         2 => !a & !b,
         3 => !a,
@@ -50,10 +54,10 @@ pub fn boole(
         12 => b,
         13 => !a | b,
         14 => a | b,
-        15 => -1,
+        15 => Integer::from_i128(-1),
         _ => return Err(ObjectError::TypeError),
     };
-    integer_word(ctx, runtime, result)
+    arbitrary_integer_word(ctx, runtime, result)
 }
 
 macro_rules! typed_dispatch {

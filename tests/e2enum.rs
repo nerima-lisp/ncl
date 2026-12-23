@@ -332,6 +332,27 @@ fn bignum_ratio_and_complex_literals_compile() {
     assert_eval_cases(&cases);
 }
 
+#[test]
+fn logical_operations_accept_integers_wider_than_128_bits() {
+    assert_eval_cases(&[
+        (
+            "(logand (ash 1 200) (1- (ash 1 201)))",
+            "1606938044258990275541962092341162602522202993782792835301376",
+        ),
+        (
+            "(= (logior (ash 1 200) (ash 1 150)) (+ (ash 1 200) (ash 1 150)))",
+            "T",
+        ),
+        (
+            "(lognot (- (ash 1 200)))",
+            "1606938044258990275541962092341162602522202993782792835301375",
+        ),
+        ("(logbitp 200 (ash 1 200))", "T"),
+        ("(logcount (1- (ash 1 200)))", "200"),
+        ("(integer-length (ash 1 200))", "201"),
+    ]);
+}
+
 /// The same overflow-driven bignum promotions, re-run under `gc_stress` +
 /// `strict_forwarding` in-process so a collection landing mid-allocation
 /// cannot leave a stale `Word` behind.

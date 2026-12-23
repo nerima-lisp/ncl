@@ -8,80 +8,22 @@
     reason = "the numeric builtin forwards mutable rooted words so garbage collection can update them"
 )]
 
-use ncl_object::{
-    Bignum, ObjectError, ObjectRef, Runtime, ThreadContext, Word, bignum_limbs, bignum_sign,
-    classify_object, make_bignum_from_i128,
-};
+use ncl_object::{MultipleValues, ObjectError, Runtime, ThreadContext, Word};
 
-use ncl_object::MultipleValues;
+use crate::arithmetic::{Integer, arbitrary_integer, arbitrary_integer_word};
 
-use crate::arithmetic::{arbitrary_integer, arbitrary_integer_word};
-
-fn signed_magnitude(magnitude: u128, negative: bool) -> Result<i128, ObjectError> {
-    if negative {
-        if magnitude == 1_u128 << 127 {
-            return Ok(i128::MIN);
-        }
-        i128::try_from(magnitude)
-            .ok()
-            .and_then(i128::checked_neg)
-            .ok_or(ObjectError::Layout)
-    } else {
-        i128::try_from(magnitude).map_err(|_| ObjectError::Layout)
-    }
-}
-
-pub fn integer(ctx: &ThreadContext, value: Word) -> Result<i128, ObjectError> {
-    if let Some(value) = value.as_fixnum() {
-        return Ok(i128::from(value));
-    }
-    let ObjectRef::Bignum(word) = classify_object(ctx, value) else {
-        return Err(ObjectError::TypeError);
-    };
-    let object = Bignum::from_word(word);
-    let limbs = bignum_limbs(ctx, object)?;
-    let mut magnitude = 0_u128;
-    for (index, limb) in limbs.iter().enumerate() {
-        let shift = index.checked_mul(32).ok_or(ObjectError::Layout)?;
-        magnitude |= u128::from(*limb)
-            .checked_shl(u32::try_from(shift).map_err(|_| ObjectError::Layout)?)
-            .ok_or(ObjectError::Layout)?;
-    }
-    let negative = bignum_sign(ctx, object)?;
-    signed_magnitude(magnitude, negative)
-}
-
-pub(super) fn integer_word(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    value: i128,
-) -> Result<Word, ObjectError> {
-    if let Ok(value) = i64::try_from(value) {
-        let word = Word::fixnum(value);
-        if word.as_fixnum() == Some(value) {
-            return Ok(word);
-        }
-    }
-    Ok(make_bignum_from_i128(ctx, runtime, value)?.into())
-}
-
-pub(super) fn all_integers(ctx: &ThreadContext, args: &[Word]) -> Result<Vec<i128>, ObjectError> {
-    args.iter().map(|&arg| integer(ctx, arg)).collect()
-}
-
-pub(super) fn fold_bits<F>(
+fn fold_bits(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     args: &[Word],
     init: i128,
-    op: F,
-) -> Result<Word, ObjectError>
-where
-    F: Fn(i128, i128) -> i128,
-{
-    let values = all_integers(ctx, args)?;
-    let result = values.into_iter().fold(init, op);
-    integer_word(ctx, runtime, result)
+    op: impl Fn(Integer, Integer) -> Integer,
+) -> Result<Word, ObjectError> {
+    let mut result = Integer::from_i128(init);
+    for &arg in args {
+        result = op(result, arbitrary_integer(ctx, arg)?);
+    }
+    arbitrary_integer_word(ctx, runtime, result)
 }
 
 pub fn logand(
@@ -120,7 +62,7 @@ pub fn lognot(
     let [value] = args else {
         return Err(ObjectError::TypeError);
     };
-    integer_word(ctx, runtime, !integer(ctx, *value)?)
+    arbitrary_integer_word(ctx, runtime, !arbitrary_integer(ctx, *value)?)
 }
 
 pub fn logeqv(
@@ -141,7 +83,11 @@ pub fn lognand(
     let [a, b] = args else {
         return Err(ObjectError::TypeError);
     };
-    integer_word(ctx, runtime, !(integer(ctx, *a)? & integer(ctx, *b)?))
+    arbitrary_integer_word(
+        ctx,
+        runtime,
+        !(arbitrary_integer(ctx, *a)? & arbitrary_integer(ctx, *b)?),
+    )
 }
 
 pub fn lognor(
@@ -153,7 +99,11 @@ pub fn lognor(
     let [a, b] = args else {
         return Err(ObjectError::TypeError);
     };
-    integer_word(ctx, runtime, !(integer(ctx, *a)? | integer(ctx, *b)?))
+    arbitrary_integer_word(
+        ctx,
+        runtime,
+        !(arbitrary_integer(ctx, *a)? | arbitrary_integer(ctx, *b)?),
+    )
 }
 
 pub fn logandc1(
@@ -165,7 +115,11 @@ pub fn logandc1(
     let [a, b] = args else {
         return Err(ObjectError::TypeError);
     };
-    integer_word(ctx, runtime, !integer(ctx, *a)? & integer(ctx, *b)?)
+    arbitrary_integer_word(
+        ctx,
+        runtime,
+        !arbitrary_integer(ctx, *a)? & arbitrary_integer(ctx, *b)?,
+    )
 }
 
 pub fn logandc2(
@@ -177,7 +131,11 @@ pub fn logandc2(
     let [a, b] = args else {
         return Err(ObjectError::TypeError);
     };
-    integer_word(ctx, runtime, integer(ctx, *a)? & !integer(ctx, *b)?)
+    arbitrary_integer_word(
+        ctx,
+        runtime,
+        arbitrary_integer(ctx, *a)? & !arbitrary_integer(ctx, *b)?,
+    )
 }
 
 pub fn logorc1(
@@ -189,7 +147,11 @@ pub fn logorc1(
     let [a, b] = args else {
         return Err(ObjectError::TypeError);
     };
-    integer_word(ctx, runtime, !integer(ctx, *a)? | integer(ctx, *b)?)
+    arbitrary_integer_word(
+        ctx,
+        runtime,
+        !arbitrary_integer(ctx, *a)? | arbitrary_integer(ctx, *b)?,
+    )
 }
 
 pub fn logorc2(
@@ -201,7 +163,11 @@ pub fn logorc2(
     let [a, b] = args else {
         return Err(ObjectError::TypeError);
     };
-    integer_word(ctx, runtime, integer(ctx, *a)? | !integer(ctx, *b)?)
+    arbitrary_integer_word(
+        ctx,
+        runtime,
+        arbitrary_integer(ctx, *a)? | !arbitrary_integer(ctx, *b)?,
+    )
 }
 
 pub fn logtest(
@@ -213,10 +179,11 @@ pub fn logtest(
     let [a, b] = args else {
         return Err(ObjectError::TypeError);
     };
-    Ok(if integer(ctx, *a)? & integer(ctx, *b)? != 0 {
-        Word::TRUE
-    } else {
+    let common = arbitrary_integer(ctx, *a)? & arbitrary_integer(ctx, *b)?;
+    Ok(if common.is_zero() {
         Word::NIL
+    } else {
+        Word::TRUE
     })
 }
 
@@ -229,14 +196,17 @@ pub fn logbitp(
     let [index, value] = args else {
         return Err(ObjectError::TypeError);
     };
-    let index = usize::try_from(integer(ctx, *index)?).map_err(|_| ObjectError::TypeError)?;
-    let value = integer(ctx, *value)?;
-    Ok(if index >= 127 {
-        if value < 0 { Word::TRUE } else { Word::NIL }
-    } else if (value & (1_i128 << index)) != 0 {
-        Word::TRUE
-    } else {
+    let index = arbitrary_integer(ctx, *index)?;
+    if index.is_negative() {
+        return Err(ObjectError::TypeError);
+    }
+    let shifted = arbitrary_integer(ctx, *value)?
+        .ash_by(&index.negate())
+        .ok_or(ObjectError::Layout)?;
+    Ok(if shifted.is_even() {
         Word::NIL
+    } else {
+        Word::TRUE
     })
 }
 
@@ -249,13 +219,7 @@ pub fn logcount(
     let [value] = args else {
         return Err(ObjectError::TypeError);
     };
-    let value = integer(ctx, *value)?;
-    let count = if value < 0 {
-        (!value).count_ones()
-    } else {
-        value.count_ones()
-    };
-    Ok(Word::fixnum(i64::from(count)))
+    Ok(Word::fixnum(arbitrary_integer(ctx, *value)?.bit_count()))
 }
 
 pub fn integer_length(
@@ -267,13 +231,7 @@ pub fn integer_length(
     let [value] = args else {
         return Err(ObjectError::TypeError);
     };
-    let value = integer(ctx, *value)?;
-    let bits = if value >= 0 {
-        value.leading_zeros()
-    } else {
-        (!value).leading_zeros()
-    };
-    Ok(Word::fixnum(i64::from(128 - bits)))
+    Ok(Word::fixnum(arbitrary_integer(ctx, *value)?.bit_length()))
 }
 
 pub fn ash(
@@ -313,20 +271,4 @@ pub fn byte(
     (word.as_fixnum() == Some(encoded))
         .then_some(word)
         .ok_or(ObjectError::Layout)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::signed_magnitude;
-
-    #[test]
-    fn signed_magnitude_accepts_i128_minimum() {
-        assert_eq!(signed_magnitude(1_u128 << 127, true), Ok(i128::MIN));
-    }
-
-    #[test]
-    fn signed_magnitude_rejects_unrepresentable_values() {
-        assert!(signed_magnitude(1_u128 << 127, false).is_err());
-        assert!(signed_magnitude(1_u128 << 127, true).is_ok());
-    }
 }

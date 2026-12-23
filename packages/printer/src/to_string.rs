@@ -2,11 +2,13 @@ use std::collections::HashSet;
 
 use ncl_object::{
     Bignum, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, LambdaList, ObjectError, ObjectRef, Parameter, ParameterType,
-    Runtime, RustBuiltin, ThreadContext, Word, bignum_limbs, bignum_sign, classify_object,
-    symbol_name, symbol_package, with_root,
+    BuiltinName, BuiltinPackage, HeapRootedWord, LambdaList, ObjectError, ObjectRef, Parameter,
+    ParameterType, Runtime, RustBuiltin, ThreadContext, Word, bignum_limbs, bignum_sign,
+    classify_object, symbol_name, symbol_package, with_root,
 };
 
+use crate::builtins::{call_builtin, emit, output_stream, with_specials};
+use crate::dispatch::current_dispatch;
 use crate::{PrintError, PrintOptions, write_to_string};
 
 const OBJECT: Parameter = Parameter {
@@ -80,11 +82,88 @@ fn write_to_string_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut object = args.required(0)?;
-    with_root(ctx, &mut object, |ctx, object| {
-        let options = write_options(ctx, runtime, args)?;
-        write_to_string(ctx, runtime, object.get(), &options).map_err(|error| print_error(&error))
+    let object = HeapRootedWord::new(ctx, args.required(0)?)?;
+    let options = write_options(ctx, runtime, args)?;
+    let bindings = bindings(ctx, runtime, args)?;
+    with_specials(ctx, runtime, &bindings, |ctx| {
+        if !options.pretty() || current_dispatch(ctx, runtime, object.get())? == Word::NIL {
+            return write_to_string(ctx, runtime, object.get(), &options)
+                .map_err(|error| print_error(&error));
+        }
+        let stream = call_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])?;
+        let stream = HeapRootedWord::new(ctx, stream)?;
+        emit(ctx, runtime, object.get(), stream.get(), options)?;
+        call_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[stream.get()])
     })
+}
+
+/// `WRITE`, which `ncl-lib-streams` registers over this builtin.
+pub fn write_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut ncl_object::MultipleValues,
+) -> Result<Word, ObjectError> {
+    let object = HeapRootedWord::new(ctx, args.required(0)?)?;
+    write_options(ctx, runtime, args)?;
+    let stream = output_stream(ctx, runtime, keyword_value(ctx, runtime, args, "STREAM")?)?;
+    let stream = HeapRootedWord::new(ctx, stream)?;
+    let bindings = bindings(ctx, runtime, args)?;
+    with_specials(ctx, runtime, &bindings, |ctx| {
+        let options = PrintOptions::from_specials(ctx, runtime);
+        emit(ctx, runtime, object.get(), stream.get(), options)
+    })?;
+    Ok(object.get())
+}
+
+/// The keyword arguments that name a printer variable.
+const VARIABLE_KEYS: [(&str, &str); 15] = [
+    ("ARRAY", "*PRINT-ARRAY*"),
+    ("BASE", "*PRINT-BASE*"),
+    ("CASE", "*PRINT-CASE*"),
+    ("CIRCLE", "*PRINT-CIRCLE*"),
+    ("ESCAPE", "*PRINT-ESCAPE*"),
+    ("GENSYM", "*PRINT-GENSYM*"),
+    ("LENGTH", "*PRINT-LENGTH*"),
+    ("LEVEL", "*PRINT-LEVEL*"),
+    ("LINES", "*PRINT-LINES*"),
+    ("MISER-WIDTH", "*PRINT-MISER-WIDTH*"),
+    ("PPRINT-DISPATCH", "*PRINT-PPRINT-DISPATCH*"),
+    ("PRETTY", "*PRINT-PRETTY*"),
+    ("RADIX", "*PRINT-RADIX*"),
+    ("READABLY", "*PRINT-READABLY*"),
+    ("RIGHT-MARGIN", "*PRINT-RIGHT-MARGIN*"),
+];
+
+/// The value of the first `name` keyword argument.
+fn keyword_value(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    name: &str,
+) -> Result<Option<Word>, ObjectError> {
+    for index in (1..args.len()).step_by(2) {
+        let key = args.get(index).ok_or(ObjectError::TypeError)?;
+        if option_name(ctx, runtime, key)?.as_deref() == Some(name) {
+            return args.get(index + 1).map(Some).ok_or(ObjectError::TypeError);
+        }
+    }
+    Ok(None)
+}
+
+/// The variable bindings the keyword arguments ask for.
+fn bindings(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+) -> Result<Vec<(&'static str, Word)>, ObjectError> {
+    let mut bindings = Vec::new();
+    for (key, variable) in VARIABLE_KEYS {
+        if let Some(value) = keyword_value(ctx, runtime, args, key)? {
+            bindings.push((variable, value));
+        }
+    }
+    Ok(bindings)
 }
 
 fn to_string_builtin(
@@ -169,6 +248,11 @@ fn write_options(
             options.with_radix(value != Word::NIL)
         } else if name == "READABLY" {
             options.with_readably(value != Word::NIL)
+        } else if matches!(
+            name.as_str(),
+            "LINES" | "MISER-WIDTH" | "PPRINT-DISPATCH" | "RIGHT-MARGIN" | "STREAM"
+        ) {
+            options
         } else if allow_other_keys {
             options
         } else {
@@ -234,7 +318,7 @@ fn keyword_name(
     option_name(ctx, runtime, symbol)?.ok_or(ObjectError::TypeError)
 }
 
-fn option_name(
+pub fn option_name(
     ctx: &ThreadContext,
     runtime: &Runtime,
     symbol: Word,

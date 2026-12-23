@@ -3,20 +3,24 @@
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinFunctionCaller, BuiltinIdentifier,
     BuiltinImplementation, BuiltinName, BuiltinPackage, FunctionArguments, FunctionCaller,
-    FunctionDesignator, FunctionObject, LambdaList, MultipleValues, ObjectError, ObjectRef,
-    Package, Parameter, ParameterType, Runtime, ThreadContext, Word, car, cdr, classify_object,
-    make_cons, pop_root, push_root, rplacd, set_symbol_special, set_symbol_value, symbol_value,
-    with_root, with_roots,
+    FunctionDesignator, FunctionObject, HeapRootedWord, HeapRootedWords, LambdaList,
+    MultipleValues, ObjectError, ObjectRef, Package, Parameter, ParameterType, Runtime,
+    ThreadContext, Word, classify_object, pop_root, push_root, set_symbol_special,
+    set_symbol_value, symbol_value, with_roots,
 };
 
+use crate::dispatch::{current_dispatch, default_table};
 use crate::{PrintError, PrintOptions, write_to_string};
 
+#[path = "builtins/pretty_table.rs"]
+mod pretty_table;
 #[path = "builtins/structure.rs"]
 mod structure;
+use pretty_table::{pretty_builtin, register_adapted};
 use structure::invoke_structure_print_function;
 
 /// The `(package, name)` functions `ncl-printer` owns.
-const FUNCTIONS: [(&str, &str); 21] = [
+const FUNCTIONS: [(&str, &str); 25] = [
     ("COMMON-LISP", "COPY-PPRINT-DISPATCH"),
     ("COMMON-LISP", "PPRINT"),
     ("COMMON-LISP", "PPRINT-DISPATCH"),
@@ -35,6 +39,10 @@ const FUNCTIONS: [(&str, &str); 21] = [
     ("COMMON-LISP", "PRINT-OBJECT"),
     ("COMMON-LISP", "SET-PPRINT-DISPATCH"),
     ("COMMON-LISP", "WRITE-TO-STRING"),
+    ("NCL-EXT", "%PPRINT-EXHAUSTED-P"),
+    ("NCL-EXT", "%PPRINT-LOGICAL-BLOCK"),
+    ("NCL-EXT", "%PPRINT-POP"),
+    ("NCL-EXT", "%WRITE"),
     ("NCL-EXT", "OBJECT-IDENTITY"),
     ("NCL-EXT", "PRINT-SYMBOL-WITH-PREFIX"),
     ("NCL-EXT", "PRINT-UNREADABLY"),
@@ -46,10 +54,6 @@ const OBJECT_PARAMETER: Parameter = Parameter {
 };
 const STREAM_PARAMETER: Parameter = Parameter {
     name: BuiltinName::new("OUTPUT-STREAM"),
-    ty: ParameterType::Any,
-};
-const PPRINT_DISPATCH_TABLE_PARAMETER: Parameter = Parameter {
-    name: BuiltinName::new("TABLE"),
     ty: ParameterType::Any,
 };
 
@@ -79,9 +83,8 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     for (package, name) in FUNCTIONS {
         let package_word = runtime.ensure_package(ctx, package)?;
         Package::from_word(package_word).intern(ctx, runtime, name)?;
-        let registered = if package == "COMMON-LISP" && name == "COPY-PPRINT-DISPATCH" {
-            register_copy_pprint_dispatch_builtin(ctx, runtime)
-        } else if package == "COMMON-LISP" && matches!(name, "PRINC" | "PRIN1" | "PRINT") {
+        let registered = if package == "COMMON-LISP" && matches!(name, "PRINC" | "PRIN1" | "PRINT")
+        {
             register_print_builtin(ctx, runtime, name)
         } else if package == "COMMON-LISP"
             && matches!(
@@ -92,6 +95,8 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
             crate::to_string::register(ctx, runtime, name)
         } else if name == "OBJECT-IDENTITY" {
             crate::opaque::register_object_identity(ctx, runtime)
+        } else if let Some((identifier, lambda_list, function)) = pretty_builtin(package, name) {
+            register_adapted(ctx, runtime, identifier, lambda_list, function)
         } else {
             runtime.define_function(ctx, package, name, Word::UNBOUND) // check-added-lines: allow(unbound) placeholder for unimplemented printer surface
         };
@@ -143,58 +148,6 @@ fn register_print_builtin(
     Ok(())
 }
 
-fn register_copy_pprint_dispatch_builtin(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-) -> Result<(), ObjectError> {
-    runtime.register_builtin(
-        ctx,
-        BuiltinIdentifier::new(
-            BuiltinPackage::CommonLisp,
-            BuiltinName::new("COPY-PPRINT-DISPATCH"),
-        ),
-        BuiltinImplementation::adapted(
-            Builtin {
-                lambda_list: LambdaList::with_optional(&[], &[PPRINT_DISPATCH_TABLE_PARAMETER]),
-                convention: BuiltinConvention::Adapted,
-            },
-            copy_pprint_dispatch_builtin,
-            print_arguments,
-        ),
-    )?;
-    Ok(())
-}
-
-fn copy_pprint_dispatch_builtin(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut ncl_object::MultipleValues,
-) -> Result<Word, ObjectError> {
-    let mut table = match args.get(0) {
-        Some(Word::NIL) => default_table(ctx, runtime)?,
-        Some(table) => table,
-        None => current_pprint_dispatch_table(ctx, runtime)?,
-    };
-    with_root(ctx, &mut table, |ctx, table| {
-        copy_pprint_dispatch(ctx, runtime, table.get())
-    })
-}
-
-fn current_pprint_dispatch_table(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-) -> Result<Word, ObjectError> {
-    let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
-    with_root(ctx, &mut package.clone(), |ctx, package| {
-        let (mut symbol, _) =
-            Package::from_word(package.get()).intern(ctx, runtime, "*PRINT-PPRINT-DISPATCH*")?;
-        with_root(ctx, &mut symbol, |ctx, symbol| {
-            symbol_value(ctx, symbol.get())
-        })
-    })
-}
-
 fn print_arguments(args: &BuiltinArgs<'_>) -> Result<Vec<Word>, ObjectError> {
     (0..args.len())
         .map(|index| args.get(index).ok_or(ObjectError::TypeError))
@@ -238,45 +191,140 @@ fn print_object(
     options: PrintOptions,
     surrounding_newlines: bool,
 ) -> Result<Word, ObjectError> {
-    let mut object = args.required(0)?;
-    with_root(ctx, &mut object, |ctx, object| {
-        let mut stream = output_stream(ctx, runtime, args.get(1))?;
-        with_root(ctx, &mut stream, |ctx, stream| {
-            if matches!(classify_object(ctx, object.get()), ObjectRef::Structure(_))
-                && (invoke_structure_print_function(ctx, runtime, object.get(), stream.get())?
-                    || invoke_print_object_method(ctx, runtime, object.get(), stream.get())?)
-            {
-                return Ok(object.get());
-            }
-            let rendered = write_to_string(ctx, runtime, object.get(), &options)
-                .map_err(|error| print_error(&error))?;
-            with_root(ctx, &mut rendered.clone(), |ctx, rendered| {
-                if surrounding_newlines {
-                    call_builtin(
-                        ctx,
-                        runtime,
-                        "WRITE-CHAR",
-                        &[Word::character(u32::from('\n')), stream.get()],
-                    )?;
-                }
-                call_builtin(
+    let object = HeapRootedWord::new(ctx, args.required(0)?)?;
+    let stream = output_stream(ctx, runtime, args.get(1))?;
+    let stream = HeapRootedWord::new(ctx, stream)?;
+    if surrounding_newlines {
+        write_newline(ctx, runtime, stream.get())?;
+    }
+    emit(ctx, runtime, object.get(), stream.get(), options)?;
+    if surrounding_newlines {
+        write_newline(ctx, runtime, stream.get())?;
+    }
+    Ok(object.get())
+}
+
+pub fn write_newline(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Word,
+) -> Result<(), ObjectError> {
+    call_builtin(
+        ctx,
+        runtime,
+        "WRITE-CHAR",
+        &[Word::character(u32::from('\n')), stream],
+    )?;
+    Ok(())
+}
+
+/// Write `object` to `stream`: through its structure print function, its
+/// `PRINT-OBJECT` method, or the pretty dispatch table, else as printer text.
+///
+/// The dispatch table is consulted for `object` itself, not for its parts.
+pub fn emit(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+    stream: Word,
+    options: PrintOptions,
+) -> Result<(), ObjectError> {
+    let object = HeapRootedWord::new(ctx, object)?;
+    let stream = HeapRootedWord::new(ctx, stream)?;
+    if matches!(classify_object(ctx, object.get()), ObjectRef::Structure(_))
+        && (invoke_structure_print_function(ctx, runtime, object.get(), stream.get())?
+            || invoke_print_object_method(ctx, runtime, object.get(), stream.get())?)
+    {
+        return Ok(());
+    }
+    if options.pretty() {
+        let function = current_dispatch(ctx, runtime, object.get())?;
+        if function != Word::NIL {
+            let function = HeapRootedWord::new(ctx, function)?;
+            return with_specials(ctx, runtime, &[("*PRINT-PRETTY*", Word::TRUE)], |ctx| {
+                funcall(
                     ctx,
                     runtime,
-                    "WRITE-STRING",
-                    &[rendered.get(), stream.get()],
-                )?;
-                if surrounding_newlines {
-                    call_builtin(
-                        ctx,
-                        runtime,
-                        "WRITE-CHAR",
-                        &[Word::character(u32::from('\n')), stream.get()],
-                    )?;
-                }
-                Ok(object.get())
-            })
-        })
-    })
+                    function.get(),
+                    &[stream.get(), object.get()],
+                )
+                .map(drop)
+            });
+        }
+    }
+    let rendered = write_to_string(ctx, runtime, object.get(), &options)
+        .map_err(|error| print_error(&error))?;
+    let rendered = HeapRootedWord::new(ctx, rendered)?;
+    call_builtin(
+        ctx,
+        runtime,
+        "WRITE-STRING",
+        &[rendered.get(), stream.get()],
+    )?;
+    Ok(())
+}
+
+pub fn funcall(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    function: Word,
+    args: &[Word],
+) -> Result<Word, ObjectError> {
+    let function =
+        FunctionObject::try_from(function).map_err(|_| ObjectError::UndefinedFunction)?;
+    BuiltinFunctionCaller.call_function(
+        ctx,
+        runtime,
+        FunctionDesignator::Function(function),
+        FunctionArguments::new(args),
+        &mut MultipleValues::new(),
+    )
+}
+
+pub fn intern(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    package: &str,
+    name: &str,
+) -> Result<Word, ObjectError> {
+    let package = runtime.ensure_package(ctx, package)?;
+    let package = HeapRootedWord::new(ctx, package)?;
+    let (symbol, _) = Package::from_word(package.get()).intern(ctx, runtime, name)?;
+    Ok(symbol)
+}
+
+pub fn variable_value(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: &str,
+) -> Result<Word, ObjectError> {
+    let symbol = intern(ctx, runtime, "COMMON-LISP", name)?;
+    symbol_value(ctx, symbol)
+}
+
+/// Run `body` with each `COMMON-LISP` variable of `bindings` set to its value,
+/// restoring the previous values afterwards.
+pub fn with_specials<T>(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    bindings: &[(&str, Word)],
+    body: impl FnOnce(&mut ThreadContext) -> Result<T, ObjectError>,
+) -> Result<T, ObjectError> {
+    let mut saved = Vec::with_capacity(bindings.len());
+    let values = bindings.iter().map(|(_, value)| *value).collect::<Vec<_>>();
+    let values = HeapRootedWords::new(ctx, &values)?;
+    for ((name, _), value) in bindings.iter().zip(values.iter()) {
+        let symbol = intern(ctx, runtime, "COMMON-LISP", name)?;
+        let symbol = HeapRootedWord::new(ctx, symbol)?;
+        let previous = HeapRootedWord::new(ctx, symbol_value(ctx, symbol.get())?)?;
+        set_symbol_value(ctx, symbol.get(), value.get())?;
+        saved.push((symbol, previous));
+    }
+    let result = body(ctx);
+    for (symbol, previous) in saved.iter().rev() {
+        set_symbol_value(ctx, symbol.get(), previous.get())?;
+    }
+    result
 }
 
 /// Invoke a user-defined `PRINT-OBJECT` method when the CLOS generic exists.
@@ -317,32 +365,18 @@ fn invoke_print_object_method(
     })
 }
 
-fn output_stream(
+pub fn output_stream(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     supplied: Option<Word>,
 ) -> Result<Word, ObjectError> {
     if supplied == Some(Word::TRUE) {
-        return output_stream_variable(ctx, runtime, "*TERMINAL-IO*");
+        return variable_value(ctx, runtime, "*TERMINAL-IO*");
     }
     if let Some(stream) = supplied.filter(|stream| *stream != Word::NIL) {
         return Ok(stream);
     }
-    output_stream_variable(ctx, runtime, "*STANDARD-OUTPUT*")
-}
-
-fn output_stream_variable(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    name: &str,
-) -> Result<Word, ObjectError> {
-    let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
-    with_root(ctx, &mut package.clone(), |ctx, package| {
-        let (mut symbol, _) = Package::from_word(package.get()).intern(ctx, runtime, name)?;
-        with_root(ctx, &mut symbol, |ctx, symbol| {
-            symbol_value(ctx, symbol.get())
-        })
-    })
+    variable_value(ctx, runtime, "*STANDARD-OUTPUT*")
 }
 
 fn builtin_function(
@@ -356,7 +390,7 @@ fn builtin_function(
     FunctionObject::try_from(word).map_err(|_| ObjectError::UndefinedFunction)
 }
 
-fn call_builtin(
+pub fn call_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     name: &str,
@@ -391,110 +425,3 @@ fn initialise_variable(
     set_symbol_value(ctx, symbol, value)
 }
 
-/// Build a dispatch table whose default entry has no function.
-///
-/// The table is a list of `(type-specifier . function)` entries. The default
-/// entry's specifier is `T`, which matches every object.
-///
-/// # Errors
-///
-/// Returns an [`ObjectError`] when `table` is not a proper list or an entry
-/// cannot be allocated.
-pub fn default_table(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
-    let mut entry = make_cons(ctx, runtime, Word::TRUE, Word::NIL)?;
-    let token = push_root(ctx, &mut entry);
-    let result = make_cons(ctx, runtime, entry, Word::NIL);
-    let _ = pop_root(ctx, token);
-    result
-}
-
-/// Return the function `table` associates with `object`, or `NIL`.
-///
-/// A `T` entry matches every object; any other specifier matches by identity.
-/// Type-specifier matching needs `ncl-types`, which is not on `main` yet, so
-/// non-`T` entries compare with `eq`.
-///
-/// # Errors
-///
-/// Returns an [`ObjectError`] when a list accessor fails.
-#[must_use = "the dispatch function is the result"]
-pub fn pprint_dispatch(
-    ctx: &mut ThreadContext,
-    object: Word,
-    table: Word,
-) -> Result<Word, ObjectError> {
-    let mut cursor = table;
-    while cursor != Word::NIL {
-        let entry = car(ctx, cursor)?;
-        if entry.is_cons() {
-            let specifier = car(ctx, entry)?;
-            let function = cdr(ctx, entry)?;
-            if specifier == Word::TRUE || specifier == object {
-                return Ok(function);
-            }
-        }
-        cursor = cdr(ctx, cursor)?;
-    }
-    Ok(Word::NIL)
-}
-
-/// Return `table` with `(type_specifier . function)` prepended.
-///
-/// The new entry shadows any earlier entry with the same specifier, because
-/// lookup returns the first match.
-///
-/// # Errors
-///
-/// Returns an [`ObjectError`] when an entry cannot be allocated.
-#[must_use = "the updated table is the result"]
-pub fn set_pprint_dispatch(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    type_specifier: Word,
-    function: Word,
-    table: Word,
-) -> Result<Word, ObjectError> {
-    let mut entry = make_cons(ctx, runtime, type_specifier, function)?;
-    let token = push_root(ctx, &mut entry);
-    let result = make_cons(ctx, runtime, entry, table);
-    let _ = pop_root(ctx, token);
-    result
-}
-
-/// Return a shallow copy of a dispatch table.
-///
-/// # Errors
-///
-/// Returns an [`ObjectError`] when an entry cannot be allocated.
-#[must_use = "the copied table is the result"]
-pub fn copy_pprint_dispatch(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    table: Word,
-) -> Result<Word, ObjectError> {
-    let mut source = table;
-    let mut copied = Word::NIL;
-    let source_token = push_root(ctx, &mut source);
-    let copied_token = push_root(ctx, &mut copied);
-    let result = copy_entries(ctx, runtime, &mut source, &mut copied)
-        .and_then(|()| reverse_copied_entries(ctx, &mut copied));
-    let _ = pop_root(ctx, copied_token);
-    let _ = pop_root(ctx, source_token);
-    result?;
-    Ok(copied)
-}
-
-fn reverse_copied_entries(ctx: &mut ThreadContext, copied: &mut Word) -> Result<(), ObjectError> {
-    let mut cursor = *copied;
-    let mut reversed = Word::NIL;
-    while cursor != Word::NIL {
-        let next = cdr(ctx, cursor)?;
-        rplacd(ctx, cursor, reversed)?;
-        reversed = cursor;
-        cursor = next;
-    }
-    *copied = reversed;
-    Ok(())
-}
-
-include!("pprint_dispatch.rs");

@@ -1,0 +1,284 @@
+//! The `*PRINT-PPRINT-DISPATCH*` table.
+//!
+//! A table is a list of `(type-specifier priority . function)` entries, newest
+//! first, ending in the standard entry `(T)` that names no function.
+
+use ncl_object::{
+    BuiltinArgs, HeapRootedWord, MultipleValues, ObjectError, Runtime, ThreadContext, Word, car,
+    cdr, classify_object, make_cons, rplaca, rplacd,
+};
+
+use crate::builtins::{funcall, variable_value};
+
+/// Build a dispatch table holding only the standard entry.
+///
+/// # Errors
+///
+/// Returns an [`ObjectError`] when an entry cannot be allocated.
+pub fn default_table(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+    let entry = make_cons(ctx, runtime, Word::TRUE, Word::NIL)?;
+    let entry = HeapRootedWord::new(ctx, entry)?;
+    make_cons(ctx, runtime, entry.get(), Word::NIL)
+}
+
+fn priority_value(ctx: &ThreadContext, priority: Word) -> f64 {
+    if let ncl_object::ObjectRef::DoubleFloat(number) = classify_object(ctx, priority) {
+        return ncl_object::double_value(ctx, ncl_object::DoubleFloat::from_word(number))
+            .unwrap_or(0.0);
+    }
+    priority
+        .as_fixnum()
+        .and_then(|number| i32::try_from(number).ok())
+        .map_or(0.0, f64::from)
+}
+
+/// Whether `object` is of the type `specifier`. A word that cannot be a type
+/// specifier (neither a symbol nor a list) matches only itself.
+fn matches(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: &HeapRootedWord,
+    specifier: Word,
+) -> Result<bool, ObjectError> {
+    if specifier == Word::TRUE || specifier == object.get() {
+        return Ok(true);
+    }
+    let Some(typep) = runtime.function(ctx, "COMMON-LISP", "TYPEP") else {
+        return Ok(false);
+    };
+    Ok(funcall(ctx, runtime, typep, &[object.get(), specifier])? != Word::NIL)
+}
+
+/// Return the function of the highest priority entry of `table` whose type
+/// includes `object`, or `NIL`.
+///
+/// # Errors
+///
+/// Returns an [`ObjectError`] when `table` is not a list of entries or a type
+/// test fails.
+#[must_use = "the dispatch function is the result"]
+pub fn pprint_dispatch(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+    table: Word,
+) -> Result<Word, ObjectError> {
+    let object = HeapRootedWord::new(ctx, object)?;
+    let cursor = HeapRootedWord::new(ctx, table)?;
+    let best = HeapRootedWord::new(ctx, Word::NIL)?;
+    let mut best_priority = f64::NEG_INFINITY;
+    while cursor.get() != Word::NIL {
+        let entry = car(ctx, cursor.get())?;
+        let rest = cdr(ctx, entry)?;
+        if rest.is_cons() {
+            let priority = car(ctx, rest)?;
+            let priority = priority_value(ctx, priority);
+            let specifier = car(ctx, entry)?;
+            let function = HeapRootedWord::new(ctx, cdr(ctx, rest)?)?;
+            if priority > best_priority && matches(ctx, runtime, &object, specifier)? {
+                best.set(function.get());
+                best_priority = priority;
+            }
+        }
+        cursor.set(cdr(ctx, cursor.get())?);
+    }
+    Ok(best.get())
+}
+
+/// Whether two type specifiers are `EQUAL`.
+fn same_specifier(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    left: Word,
+    right: Word,
+) -> Result<bool, ObjectError> {
+    if left == right {
+        return Ok(true);
+    }
+    let Some(equal) = runtime.function(ctx, "COMMON-LISP", "EQUAL") else {
+        return Ok(false);
+    };
+    Ok(funcall(ctx, runtime, equal, &[left, right])? != Word::NIL)
+}
+
+/// Remove the entries of `table` for `specifier`, keeping the table's identity.
+/// The last cell stays: it holds the standard entry.
+fn remove_entries(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    specifier: &HeapRootedWord,
+    table: Word,
+) -> Result<(), ObjectError> {
+    let cursor = HeapRootedWord::new(ctx, table)?;
+    while cursor.get() != Word::NIL {
+        let entry = HeapRootedWord::new(ctx, car(ctx, cursor.get())?)?;
+        let next = cdr(ctx, cursor.get())?;
+        let other = car(ctx, entry.get())?;
+        if next != Word::NIL
+            && cdr(ctx, entry.get())?.is_cons()
+            && same_specifier(ctx, runtime, other, specifier.get())?
+        {
+            let next = cdr(ctx, cursor.get())?;
+            let following = car(ctx, next)?;
+            rplaca(ctx, cursor.get(), following)?;
+            let rest = cdr(ctx, next)?;
+            rplacd(ctx, cursor.get(), rest)?;
+        } else {
+            cursor.set(cdr(ctx, cursor.get())?);
+        }
+    }
+    Ok(())
+}
+
+/// Associate `function` with `type_specifier` in `table` at `priority`, or
+/// remove the association when `function` is `NIL`. Returns the table, which is
+/// `table` itself unless it was empty.
+fn set_entry(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    [type_specifier, function, priority, table]: [Word; 4],
+) -> Result<Word, ObjectError> {
+    let specifier = HeapRootedWord::new(ctx, type_specifier)?;
+    let function = HeapRootedWord::new(ctx, function)?;
+    let priority = HeapRootedWord::new(ctx, priority)?;
+    let table = HeapRootedWord::new(ctx, table)?;
+    remove_entries(ctx, runtime, &specifier, table.get())?;
+    if function.get() == Word::NIL {
+        return Ok(table.get());
+    }
+    let rest = make_cons(ctx, runtime, priority.get(), function.get())?;
+    let rest = HeapRootedWord::new(ctx, rest)?;
+    let entry = make_cons(ctx, runtime, specifier.get(), rest.get())?;
+    let entry = HeapRootedWord::new(ctx, entry)?;
+    if table.get() == Word::NIL {
+        return make_cons(ctx, runtime, entry.get(), Word::NIL);
+    }
+    let first = car(ctx, table.get())?;
+    let tail = cdr(ctx, table.get())?;
+    let moved = make_cons(ctx, runtime, first, tail)?;
+    rplaca(ctx, table.get(), entry.get())?;
+    rplacd(ctx, table.get(), moved)?;
+    Ok(table.get())
+}
+
+/// Associate `function` with `type_specifier` in `table` at priority zero.
+///
+/// # Errors
+///
+/// Returns an [`ObjectError`] when an entry cannot be allocated.
+#[must_use = "the updated table is the result"]
+pub fn set_pprint_dispatch(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    type_specifier: Word,
+    function: Word,
+    table: Word,
+) -> Result<Word, ObjectError> {
+    set_entry(
+        ctx,
+        runtime,
+        [type_specifier, function, Word::fixnum(0), table],
+    )
+}
+
+/// Return a shallow copy of a dispatch table.
+///
+/// # Errors
+///
+/// Returns an [`ObjectError`] when an entry cannot be allocated.
+#[must_use = "the copied table is the result"]
+pub fn copy_pprint_dispatch(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    table: Word,
+) -> Result<Word, ObjectError> {
+    let source = HeapRootedWord::new(ctx, table)?;
+    let copied = HeapRootedWord::new(ctx, Word::NIL)?;
+    while source.get() != Word::NIL {
+        let entry = car(ctx, source.get())?;
+        copied.set(make_cons(ctx, runtime, entry, copied.get())?);
+        source.set(cdr(ctx, source.get())?);
+    }
+    let mut cursor = copied.get();
+    let mut reversed = Word::NIL;
+    while cursor != Word::NIL {
+        let next = cdr(ctx, cursor)?;
+        rplacd(ctx, cursor, reversed)?;
+        reversed = cursor;
+        cursor = next;
+    }
+    Ok(reversed)
+}
+
+fn current_table(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+    variable_value(ctx, runtime, "*PRINT-PPRINT-DISPATCH*")
+}
+
+/// The function the current table dispatches `object` to, or `NIL`.
+pub fn current_dispatch(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+) -> Result<Word, ObjectError> {
+    let object = HeapRootedWord::new(ctx, object)?;
+    let table = current_table(ctx, runtime)?;
+    pprint_dispatch(ctx, runtime, object.get(), table)
+}
+
+pub fn copy_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let table = match args.get(0) {
+        Some(Word::NIL) => default_table(ctx, runtime)?,
+        Some(table) => table,
+        None => current_table(ctx, runtime)?,
+    };
+    copy_pprint_dispatch(ctx, runtime, table)
+}
+
+/// `PPRINT-DISPATCH`: the function and whether an entry was found.
+pub fn lookup_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let object = HeapRootedWord::new(ctx, args.required(0)?)?;
+    let table = match args.get(1) {
+        Some(Word::NIL) => Word::NIL,
+        Some(table) => table,
+        None => current_table(ctx, runtime)?,
+    };
+    let function = pprint_dispatch(ctx, runtime, object.get(), table)?;
+    let found = if function == Word::NIL {
+        Word::NIL
+    } else {
+        Word::TRUE
+    };
+    values.set(&[function, found]);
+    Ok(function)
+}
+
+/// `SET-PPRINT-DISPATCH`, which returns `NIL`.
+pub fn set_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let specifier = args.required(0)?;
+    let function = args.required(1)?;
+    let priority = args.get(2).unwrap_or(Word::fixnum(0));
+    let table = match args.get(3) {
+        Some(table) => table,
+        None => current_table(ctx, runtime)?,
+    };
+    if table == Word::NIL {
+        return Err(ObjectError::TypeError);
+    }
+    set_entry(ctx, runtime, [specifier, function, priority, table])?;
+    Ok(Word::NIL)
+}

@@ -463,7 +463,7 @@ fn dispatch_table_survives_gc_stress() {
     )
     .unwrap();
     let copied = ncl_printer::copy_pprint_dispatch(&mut ctx, &runtime, table).unwrap();
-    let found = ncl_printer::pprint_dispatch(&mut ctx, Word::fixnum(9), copied).unwrap();
+    let found = ncl_printer::pprint_dispatch(&mut ctx, &runtime, Word::fixnum(9), copied).unwrap();
     assert_eq!(found, Word::fixnum(7));
 }
 

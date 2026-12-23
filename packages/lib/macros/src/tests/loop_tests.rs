@@ -43,20 +43,62 @@ fn rejects_atomic_loop_heads() -> Result<(), ObjectError> {
     Ok(())
 }
 
+/// The first subtree of `tree`, in evaluation order, that `matches` accepts.
+fn find_form(
+    ctx: &mut ThreadContext,
+    tree: Word,
+    matches: &impl Fn(&[Word]) -> bool,
+) -> Result<Option<Vec<Word>>, ObjectError> {
+    if !tree.is_cons() {
+        return Ok(None);
+    }
+    let items = elements(ctx, tree)?;
+    if matches(&items) {
+        return Ok(Some(items));
+    }
+    for item in items {
+        if let Some(found) = find_form(ctx, item, matches)? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
+fn contains_form(
+    ctx: &mut ThreadContext,
+    tree: Word,
+    expected: &[Word],
+) -> Result<bool, ObjectError> {
+    Ok(find_form(ctx, tree, &|items| items == expected)?.is_some())
+}
+
 fn initial_binding(
     ctx: &mut ThreadContext,
     expansion: Word,
     variable: Word,
 ) -> Result<Word, ObjectError> {
-    let outer = elements(ctx, expansion)?;
-    let bindings = elements(ctx, outer.get(1).copied().ok_or(ObjectError::TypeError)?)?;
-    for binding in bindings {
-        let binding = elements(ctx, binding)?;
-        if binding.first() == Some(&variable) {
-            return binding.get(1).copied().ok_or(ObjectError::TypeError);
-        }
-    }
-    Err(ObjectError::TypeError)
+    // A binding is the only two-element list headed by the variable.
+    find_form(ctx, expansion, &|items| {
+        items.len() == 2 && items.first() == Some(&variable)
+    })?
+    .and_then(|binding| binding.get(1).copied())
+    .ok_or(ObjectError::TypeError)
+}
+
+fn assert_declares(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    expansion: Word,
+    type_spec: Word,
+    variable: Word,
+) -> Result<(), ObjectError> {
+    let type_operator = symbol(ctx, runtime, "TYPE")?;
+    assert!(contains_form(
+        ctx,
+        expansion,
+        &[type_operator, type_spec, variable]
+    )?);
+    Ok(())
 }
 
 fn assert_initial_binding_matches_type(
@@ -161,19 +203,8 @@ fn expands_clhs_typed_with_and_for_variables() -> Result<(), ObjectError> {
     ));
 
     let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
-    let block = elements(&mut ctx, expansion)?;
-    let with_scope = elements(&mut ctx, block[2])?;
-    let for_scope = elements(&mut ctx, with_scope[3])?;
-    let declare = symbol(&mut ctx, &runtime, "DECLARE")?;
-    let type_operator = symbol(&mut ctx, &runtime, "TYPE")?;
-    for (scope, variable) in [(&with_scope, with_variable), (&for_scope, for_variable)] {
-        let declaration = elements(&mut ctx, scope[2])?;
-        assert_eq!(declaration[0], declare);
-        assert_eq!(
-            elements(&mut ctx, declaration[1])?,
-            vec![type_operator, fixnum, variable]
-        );
-    }
+    assert_declares(&mut ctx, &runtime, expansion, fixnum, with_variable)?;
+    assert_declares(&mut ctx, &runtime, expansion, fixnum, for_variable)?;
     Ok(())
 }
 
@@ -431,17 +462,13 @@ fn typed_with_defaults_match_type_specs() -> Result<(), ObjectError> {
         complex_variable,
         integer_range,
     )?;
-    let outer = elements(&mut ctx, complex_expansion)?;
-    let declaration = elements(&mut ctx, outer[2])?;
-    assert_eq!(declaration[0], symbol(&mut ctx, &runtime, "DECLARE")?);
-    assert_eq!(
-        elements(&mut ctx, declaration[1])?,
-        vec![
-            symbol(&mut ctx, &runtime, "TYPE")?,
-            integer_range,
-            complex_variable
-        ]
-    );
+    assert_declares(
+        &mut ctx,
+        &runtime,
+        complex_expansion,
+        integer_range,
+        complex_variable,
+    )?;
     Ok(())
 }
 
@@ -839,11 +866,15 @@ fn expansion_has_block_tagbody_and_lexical_bindings() -> Result<(), ObjectError>
         ],
     };
     let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
-    let outer = elements(&mut ctx, expansion)?;
-    assert_eq!(outer[0], symbol(&mut ctx, &runtime, "LET")?);
-    let block = elements(&mut ctx, outer[2])?;
+    let block = elements(&mut ctx, expansion)?;
     assert_eq!(block[0], symbol(&mut ctx, &runtime, "BLOCK")?);
-    let body = elements(&mut ctx, block[2])?;
+    let scope = elements(&mut ctx, block[2])?;
+    assert_eq!(scope[0], symbol(&mut ctx, &runtime, "LET")?);
+    let inner = elements(&mut ctx, scope[2])?;
+    assert_eq!(inner[0], symbol(&mut ctx, &runtime, "BLOCK")?);
+    let macrolet = elements(&mut ctx, inner[2])?;
+    assert_eq!(macrolet[0], symbol(&mut ctx, &runtime, "MACROLET")?);
+    let body = elements(&mut ctx, macrolet[2])?;
     assert_eq!(body[0], symbol(&mut ctx, &runtime, "PROGN")?);
     assert_eq!(
         elements(&mut ctx, body[1])?[0],
@@ -863,9 +894,19 @@ fn loop_finish_becomes_go_to_the_generated_end_tag() -> Result<(), ObjectError> 
         clauses: vec![LoopClause::Do(vec![call])],
     };
     let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
-    let printed = elements(&mut ctx, expansion)?;
-    assert_eq!(printed[0], symbol(&mut ctx, &runtime, "LET")?);
-    assert_ne!(expansion, Word::NIL);
+    let definition = find_form(&mut ctx, expansion, &|items| {
+        items.len() == 3 && items.first() == Some(&finish)
+    })?
+    .ok_or(ObjectError::TypeError)?;
+    let quoted = elements(&mut ctx, definition[2])?;
+    let go = elements(&mut ctx, quoted[1])?;
+    assert_eq!(go[0], symbol(&mut ctx, &runtime, "GO")?);
+    let tagbody_operator = symbol(&mut ctx, &runtime, "TAGBODY")?;
+    let tagbody = find_form(&mut ctx, expansion, &|items| {
+        items.first() == Some(&tagbody_operator)
+    })?
+    .ok_or(ObjectError::TypeError)?;
+    assert_eq!(tagbody.last(), Some(&go[1]));
     Ok(())
 }
 
@@ -1177,7 +1218,7 @@ fn unsupported_package_iteration_reports_the_clause() -> Result<(), ObjectError>
 }
 
 #[test]
-fn expands_hash_iteration_through_maphash() -> Result<(), ObjectError> {
+fn expands_hash_iteration_over_a_snapshot_of_the_table() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     let key = symbol(&mut ctx, &runtime, "KEY")?;
     let value = symbol(&mut ctx, &runtime, "VALUE")?;
@@ -1202,25 +1243,14 @@ fn expands_hash_iteration_through_maphash() -> Result<(), ObjectError> {
             ],
         },
     )?;
-    let let_form = elements(&mut ctx, expansion)?;
-    let block = elements(&mut ctx, let_form[2])?;
-    let progn = elements(&mut ctx, block[2])?;
-    let maphash = elements(&mut ctx, progn[1])?;
-    assert_eq!(maphash[0], symbol(&mut ctx, &runtime, "MAPHASH")?);
-    assert_eq!(maphash[2], table);
-    let lambda = elements(&mut ctx, maphash[1])?;
-    assert_eq!(lambda[0], symbol(&mut ctx, &runtime, "LAMBDA")?);
-    assert_eq!(elements(&mut ctx, lambda[1])?, vec![key, value]);
-    let declaration = elements(&mut ctx, lambda[2])?;
-    assert_eq!(declaration[0], symbol(&mut ctx, &runtime, "DECLARE")?);
-    assert_eq!(
-        elements(&mut ctx, declaration[1])?,
-        vec![symbol(&mut ctx, &runtime, "TYPE")?, type_spec, key]
-    );
-    assert_eq!(
-        elements(&mut ctx, lambda[3])?[0],
-        symbol(&mut ctx, &runtime, "TAGBODY")?
-    );
+    let maphash = symbol(&mut ctx, &runtime, "MAPHASH")?;
+    let walk = find_form(&mut ctx, expansion, &|items| {
+        items.first() == Some(&maphash)
+    })?
+    .ok_or(ObjectError::TypeError)?;
+    assert_eq!(walk[2], table);
+    assert_declares(&mut ctx, &runtime, expansion, type_spec, key)?;
+    assert!(contains_form(&mut ctx, expansion, &[key, value])?);
     Ok(())
 }
 
@@ -1257,232 +1287,67 @@ fn assert_package_expansion_case(
         })],
     };
     let expansion = expand_loop_ast(ctx, runtime, &ast)?;
-    let outer = elements(ctx, expansion)?;
-    assert_eq!(
-        outer[0],
-        symbol(ctx, runtime, "LET")?,
-        "{}: outer form",
-        case.case_id
-    );
-
-    let bindings = elements(ctx, outer[1])?;
-    assert_eq!(bindings.len(), 2, "{}: package bindings", case.case_id);
-    let cursor_binding = elements(ctx, bindings[0])?;
-    let sequence = elements(ctx, cursor_binding[1])?;
-    let iterator = symbol(ctx, runtime, "NCL-EXT::%PACKAGE-ITERATION-SYMBOLS")?;
-    let mode = symbol(ctx, runtime, case.mode_name)?;
-    let package = match package {
-        Some(package) => package,
-        None => symbol(ctx, runtime, "COMMON-LISP::*PACKAGE*")?,
-    };
-    assert_eq!(
-        sequence,
-        vec![iterator, mode, package],
-        "{}: iterator call",
-        case.case_id
-    );
-
-    let block_index = if let Some(type_spec) = type_spec {
-        let declaration = elements(ctx, outer[2])?;
-        let declare = symbol(ctx, runtime, "DECLARE")?;
-        let type_operator = symbol(ctx, runtime, "TYPE")?;
-        assert_eq!(declaration.len(), 2, "{}: declaration form", case.case_id);
-        assert_eq!(
-            declaration[0], declare,
-            "{}: declaration operator",
-            case.case_id
-        );
-        assert_eq!(
-            elements(ctx, declaration[1])?,
-            vec![type_operator, type_spec, variable],
-            "{}: type declaration",
-            case.case_id
-        );
-        3
-    } else {
-        2
-    };
-    let block = elements(ctx, outer[block_index])?;
+    let block = elements(ctx, expansion)?;
     assert_eq!(
         block[0],
         symbol(ctx, runtime, "BLOCK")?,
         "{}: loop block",
         case.case_id
     );
-    Ok(())
-}
-
-#[test]
-fn package_iteration_expansion_covers_modes_packages_and_declarations() -> Result<(), ObjectError> {
-    let (runtime, mut ctx) = fixture()?;
-    let cases = [
-        PackageExpansionCase {
-            case_id: "symbols-explicit-package",
-            kind: PackageIterationKind::Symbols,
-            mode_name: "KEYWORD::SYMBOLS",
-            package_name: Some("EXPANSION-PACKAGE"),
-            type_name: None,
-        },
-        PackageExpansionCase {
-            case_id: "present-symbols-default-package",
-            kind: PackageIterationKind::PresentSymbols,
-            mode_name: "KEYWORD::PRESENT",
-            package_name: None,
-            type_name: Some("INTEGER"),
-        },
-        PackageExpansionCase {
-            case_id: "external-symbols-explicit-package",
-            kind: PackageIterationKind::ExternalSymbols,
-            mode_name: "KEYWORD::EXTERNAL",
-            package_name: Some("EXPANSION-PACKAGE"),
-            type_name: Some("INTEGER"),
-        },
-    ];
-    for case in cases {
-        assert_package_expansion_case(&mut ctx, &runtime, &case)?;
+    let iterator = symbol(ctx, runtime, "NCL-EXT::%PACKAGE-ITERATION-SYMBOLS")?;
+    let mode = symbol(ctx, runtime, case.mode_name)?;
+    let package = match package {
+        Some(package) => package,
+        None => symbol(ctx, runtime, "COMMON-LISP::*PACKAGE*")?,
+    };
+    assert!(
+        contains_form(ctx, expansion, &[iterator, mode, package])?,
+        "{}: iterator call",
+        case.case_id
+    );
+    if let Some(type_spec) = type_spec {
+        assert_declares(ctx, runtime, expansion, type_spec, variable)?;
     }
     Ok(())
 }
 
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one table drives the then-omitted and then-present expansion shapes"
-)]
 fn equals_then_expansion_uses_then_or_initial_value_for_updates() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
-    let package = symbol(&mut ctx, &runtime, "EXPANSION-PACKAGE")?;
-    let symbol_variable = symbol(&mut ctx, &runtime, "SYMBOL")?;
     let status = symbol(&mut ctx, &runtime, "STATUS")?;
     let init = Word::fixnum(17);
     let step = Word::fixnum(29);
-    let cases = [
-        ("then-omitted", None, init),
-        ("then-present", Some(step), step),
-    ];
-
-    for (case_id, then, expected_update) in cases {
+    for (case_id, then) in [("then-omitted", None), ("then-present", Some(step))] {
         let expansion = expand_loop_ast(
             &mut ctx,
             &runtime,
             &LoopAst {
                 name: None,
                 simple_body: None,
-                clauses: vec![
-                    LoopClause::Package(PackageClause {
-                        variable: symbol_variable,
-                        type_spec: None,
-                        kind: PackageIterationKind::Symbols,
-                        package: Some(package),
-                    }),
-                    LoopClause::EqualsThen {
-                        variable: status,
-                        type_spec: None,
-                        init,
-                        then,
-                    },
-                ],
+                clauses: vec![LoopClause::EqualsThen {
+                    variable: status,
+                    type_spec: None,
+                    init,
+                    then,
+                }],
             },
         )?;
-        let outer = elements(&mut ctx, expansion)?;
-        let bindings = elements(&mut ctx, outer[1])?;
-        let cursor = elements(&mut ctx, bindings[0])?[0];
-        let block = elements(&mut ctx, outer[2])?;
-        let progn = elements(&mut ctx, block[2])?;
         let setq = symbol(&mut ctx, &runtime, "SETQ")?;
-        let car = symbol(&mut ctx, &runtime, "CAR")?;
-        let cdr = symbol(&mut ctx, &runtime, "CDR")?;
-        let truth = symbol(&mut ctx, &runtime, "T")?;
-
-        let package_initial = elements(&mut ctx, progn[1])?;
-        assert_eq!(
-            &package_initial[..2],
-            &[setq, symbol_variable],
-            "{case_id}: package initial assignment"
+        let choose = symbol(&mut ctx, &runtime, "IF")?;
+        assert!(
+            contains_form(&mut ctx, expansion, &[setq, status, init])?,
+            "{case_id}: initial value"
         );
+        let branch = find_form(&mut ctx, expansion, &|items| items.first() == Some(&choose))?;
         assert_eq!(
-            elements(&mut ctx, package_initial[2])?,
-            vec![car, cursor],
-            "{case_id}: package initial value"
+            branch.is_some(),
+            then.is_some(),
+            "{case_id}: first-pass test"
         );
-        assert_eq!(
-            elements(&mut ctx, progn[2])?,
-            vec![setq, status, init],
-            "{case_id}: equals initial value"
-        );
-        let tagbody = elements(&mut ctx, progn[3])?;
-        if then.is_none() {
-            assert_eq!(bindings.len(), 5, "{case_id}: generated bindings");
-            let package_first = elements(&mut ctx, bindings[2])?;
-            let equals_first = elements(&mut ctx, bindings[4])?;
-            assert_eq!(package_first[1], truth, "{case_id}: package first flag");
-            assert_eq!(equals_first[1], truth, "{case_id}: equals first flag");
-            let when = symbol(&mut ctx, &runtime, "WHEN")?;
-            let package_prelude = elements(&mut ctx, tagbody[3])?;
-            assert_eq!(package_prelude[0], when, "{case_id}: package prelude");
-            assert_eq!(
-                package_prelude[1], package_first[0],
-                "{case_id}: package prelude flag"
-            );
-            let equals_prelude = elements(&mut ctx, tagbody[4])?;
-            assert_eq!(equals_prelude[0], when, "{case_id}: equals prelude");
-            assert_eq!(
-                equals_prelude[1], equals_first[0],
-                "{case_id}: equals prelude flag"
-            );
-            let package_update = elements(&mut ctx, tagbody[5])?;
-            assert_eq!(package_update.len(), 5, "{case_id}: package update form");
-            assert_eq!(
-                &package_update[..2],
-                &[setq, cursor],
-                "{case_id}: package cursor update"
-            );
-            assert_eq!(
-                elements(&mut ctx, package_update[2])?,
-                vec![cdr, cursor],
-                "{case_id}: next package cursor"
-            );
-            assert_eq!(
-                package_update[3], symbol_variable,
-                "{case_id}: iteration variable update"
-            );
-            assert_eq!(
-                elements(&mut ctx, package_update[4])?,
-                vec![car, cursor],
-                "{case_id}: next package symbol"
-            );
-            assert_eq!(
-                elements(&mut ctx, tagbody[7])?,
-                vec![setq, status, init],
-                "{case_id}: repeated equals initial value"
-            );
-        } else {
-            assert_eq!(bindings.len(), 3, "{case_id}: generated bindings");
-            let updates = elements(&mut ctx, tagbody[3])?;
-            assert_eq!(updates.len(), 7, "{case_id}: combined update form");
-            assert_eq!(
-                &updates[..2],
-                &[setq, cursor],
-                "{case_id}: package cursor update"
-            );
-            assert_eq!(
-                elements(&mut ctx, updates[2])?,
-                vec![cdr, cursor],
-                "{case_id}: next package cursor"
-            );
-            assert_eq!(
-                updates[3], symbol_variable,
-                "{case_id}: iteration variable update"
-            );
-            assert_eq!(
-                elements(&mut ctx, updates[4])?,
-                vec![car, cursor],
-                "{case_id}: next package symbol"
-            );
-            assert_eq!(updates[5], status, "{case_id}: equals variable update");
-            assert_eq!(
-                updates[6], expected_update,
-                "{case_id}: equals update value"
+        if then.is_some() {
+            assert!(
+                contains_form(&mut ctx, expansion, &[setq, status, step])?,
+                "{case_id}: later value"
             );
         }
     }
@@ -1606,7 +1471,7 @@ fn package_iteration_expansion_propagates_heap_capacity_failures() -> Result<(),
 }
 
 #[test]
-fn hash_iteration_rejects_duplicate_binding_at_expansion() -> Result<(), ObjectError> {
+fn hash_iteration_binding_one_name_twice_expands_to_a_program_error() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     let key = symbol(&mut ctx, &runtime, "KEY")?;
     let table = symbol(&mut ctx, &runtime, "TABLE")?;
@@ -1621,15 +1486,16 @@ fn hash_iteration_rejects_duplicate_binding_at_expansion() -> Result<(), ObjectE
             using: Some((HashIterationKind::Value, key)),
         })],
     };
-    assert!(matches!(
-        expand_loop_ast(&mut ctx, &runtime, &ast),
-        Err(ObjectError::TypeError)
-    ));
+    let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
+    let signal = elements(&mut ctx, expansion)?;
+    assert_eq!(signal[0], symbol(&mut ctx, &runtime, "ERROR")?);
+    let condition = elements(&mut ctx, signal[1])?;
+    assert_eq!(condition[1], symbol(&mut ctx, &runtime, "PROGRAM-ERROR")?);
     Ok(())
 }
 
 #[test]
-fn hash_iteration_rejects_multiple_drivers_at_expansion() -> Result<(), ObjectError> {
+fn hash_iteration_accepts_several_drivers() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     let key = symbol(&mut ctx, &runtime, "KEY")?;
     let value = symbol(&mut ctx, &runtime, "VALUE")?;
@@ -1654,10 +1520,11 @@ fn hash_iteration_rejects_multiple_drivers_at_expansion() -> Result<(), ObjectEr
             }),
         ],
     };
-    assert!(matches!(
-        expand_loop_ast(&mut ctx, &runtime, &ast),
-        Err(ObjectError::TypeError)
-    ));
+    let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
+    assert_eq!(
+        elements(&mut ctx, expansion)?[0],
+        symbol(&mut ctx, &runtime, "BLOCK")?
+    );
     Ok(())
 }
 

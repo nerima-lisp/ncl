@@ -273,7 +273,13 @@ fn defmethod_macro_expands_unspecialized_parameters_with_the_t_specializer()
         "T"
     );
 
-    let method_body = list_words(&mut scope, method_definition[3])?;
+    let block = list_words(&mut scope, method_definition[3])?;
+    assert_eq!(symbol_name_string(scope.context(), block[0])?, "BLOCK");
+    assert_eq!(
+        symbol_name_string(scope.context(), block[1])?,
+        "UNSPECIALIZED-METHOD"
+    );
+    let method_body = list_words(&mut scope, block[2])?;
     let next_method_p_call = list_words(&mut scope, method_body[1])?;
     assert_eq!(
         symbol_name_string(scope.context(), next_method_p_call[0])?,

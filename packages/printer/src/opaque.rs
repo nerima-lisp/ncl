@@ -35,7 +35,7 @@ fn identity(word: Word) -> String {
 
 /// Register `NCL-EXT:OBJECT-IDENTITY`, which gives Lisp-defined printing the
 /// same identity text as [`Printer::print_opaque`].
-pub(crate) fn register_object_identity(
+pub fn register_object_identity(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
 ) -> Result<(), ObjectError> {

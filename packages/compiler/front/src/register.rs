@@ -8,11 +8,22 @@
 //! the real function objects and `ncl-clos` (L18) the real class.
 
 use ncl_object::{
-    ObjectError, Package, Runtime, ThreadContext, Word, set_symbol_constant, set_symbol_macro,
-    set_symbol_special, set_symbol_special_operator, set_symbol_value,
+    ObjectError, Package, Runtime, ThreadContext, Word, make_cons, set_symbol_constant,
+    set_symbol_macro, set_symbol_special, set_symbol_special_operator, set_symbol_value, with_root,
 };
 
 use crate::owned_symbols::{OWNED_SYMBOLS, OwnedSymbol, SymbolKind};
+
+const LAMBDA_LIST_KEYWORDS: [&str; 8] = [
+    "&ALLOW-OTHER-KEYS",
+    "&AUX",
+    "&BODY",
+    "&ENVIRONMENT",
+    "&KEY",
+    "&OPTIONAL",
+    "&REST",
+    "&WHOLE",
+];
 
 /// Register every symbol this crate owns.
 ///
@@ -52,11 +63,18 @@ pub const fn owned_symbol_count() -> usize {
 fn apply_kinds(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    symbol: Word,
+    mut symbol: Word,
     owned: &OwnedSymbol,
 ) -> Result<(), ObjectError> {
     for kind in owned.kinds {
         match kind {
+            SymbolKind::Constant if owned.name == "LAMBDA-LIST-KEYWORDS" => {
+                with_root(ctx, &mut symbol, |ctx, symbol| {
+                    let value = lambda_list_keywords(ctx, runtime)?;
+                    set_symbol_value(ctx, *symbol, value)?;
+                    set_symbol_constant(ctx, *symbol, true)
+                })?;
+            }
             SymbolKind::Constant => {
                 let value = if owned.name == "CALL-ARGUMENTS-LIMIT" {
                     Some(2000)
@@ -101,3 +119,21 @@ fn apply_kinds(
     }
     Ok(())
 }
+
+fn lambda_list_keywords(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+    let mut list = Word::NIL;
+    for name in LAMBDA_LIST_KEYWORDS.iter().rev() {
+        list = with_root(ctx, &mut list, |ctx, list| {
+            let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
+            let mut keyword = Package::from_word(package).intern(ctx, runtime, name)?.0;
+            with_root(ctx, &mut keyword, |ctx, keyword| {
+                make_cons(ctx, runtime, *keyword, *list)
+            })
+        })?;
+    }
+    Ok(list)
+}
+
+#[cfg(test)]
+#[path = "register_tests.rs"]
+mod tests;

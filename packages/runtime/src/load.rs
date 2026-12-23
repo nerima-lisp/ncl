@@ -385,7 +385,7 @@ pub fn register_builtin(
                 convention: BuiltinConvention::Adapted,
             },
             load_builtin,
-            validate_load_arguments,
+            |args| Ok(args.as_slice().to_vec()),
         )
         .with_nested_evaluation(),
     )?;
@@ -399,13 +399,6 @@ fn load_builtin(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     object.load_port(ctx, args, values)
-}
-
-fn validate_load_arguments(args: &BuiltinArgs<'_>) -> Result<Vec<Word>, ObjectError> {
-    if args.is_empty() || args.len().is_multiple_of(2) {
-        return Err(ObjectError::TypeError);
-    }
-    Ok(args.as_slice().to_vec())
 }
 
 pub fn source_forms(runtime: &mut Runtime, source: &str) -> Result<Word, RuntimeError> {

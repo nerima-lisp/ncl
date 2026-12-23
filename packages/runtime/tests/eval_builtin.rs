@@ -695,9 +695,17 @@ fn unhandled_expander_error_under_eval_keeps_its_report() {
     assert_eq!(eval_text(&mut runtime, "(if t 1 2)"), "1");
 }
 
-fn assert_escapes_compile_file(name: &str, expander_body: &str, form: &str, expected: &str) {
+/// Compile a file holding `contents` with a macro `m` whose expander runs
+/// `expander_body`.
+fn assert_escapes_compile_file(
+    name: &str,
+    contents: &str,
+    expander_body: &str,
+    form: &str,
+    expected: &str,
+) {
     let path = std::env::temp_dir().join(format!("ncl-{name}-{}.lisp", std::process::id()));
-    std::fs::write(&path, "(m)").unwrap_or_else(|error| panic!("fixture: {error}"));
+    std::fs::write(&path, contents).unwrap_or_else(|error| panic!("fixture: {error}"));
     let source = form.replace("FILE", &format!("\"{}\"", path.display()));
     let mut runtime = new_runtime();
     eval_text(&mut runtime, &format!("(defmacro m () {expander_body})"));
@@ -710,6 +718,7 @@ fn assert_escapes_compile_file(name: &str, expander_body: &str, form: &str, expe
 fn expander_throw_under_compile_file_reaches_an_outer_catch() {
     assert_escapes_compile_file(
         "compile-file-throw",
+        "(m)",
         "(throw 'k 5)",
         "(catch 'k (compile-file FILE) :missed)",
         "5",
@@ -720,6 +729,7 @@ fn expander_throw_under_compile_file_reaches_an_outer_catch() {
 fn expander_error_under_compile_file_reaches_an_outer_handler_case() {
     assert_escapes_compile_file(
         "compile-file-error",
+        "(m)",
         "(error \"boom\")",
         "(handler-case (compile-file FILE) (file-error () :file) (error () :caught))",
         ":CAUGHT",
@@ -730,7 +740,8 @@ fn expander_error_under_compile_file_reaches_an_outer_handler_case() {
 fn compile_time_throw_under_compile_file_reaches_an_outer_catch() {
     assert_escapes_compile_file(
         "compile-file-toplevel",
-        "(list 'eval-when '(:compile-toplevel) '(throw 'k 7))",
+        "(eval-when (:compile-toplevel) (funcall (lambda () (throw 'k 7))))",
+        "nil",
         "(catch 'k (compile-file FILE) :missed)",
         "7",
     );

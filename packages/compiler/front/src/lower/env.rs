@@ -6,6 +6,7 @@
 
 use ncl_ir::{BlockId, ValueId};
 
+use crate::ast::GoTag;
 use crate::symbols::SymbolRef;
 
 /// Where a variable's current value lives in the generated function.
@@ -50,7 +51,7 @@ pub(super) struct BlockEntry {
 #[derive(Clone, Debug)]
 pub(super) struct TagEntry {
     /// The tag name.
-    pub name: SymbolRef,
+    pub name: GoTag,
     /// The block the tag labels.
     pub target: BlockId,
     /// See [`BlockEntry::active_depth`]; the same reasoning applies to `go`.
@@ -190,7 +191,7 @@ impl LowerEnv {
     }
 
     /// Find the innermost tag named `name`.
-    pub(super) fn lookup_tag(&self, name: &SymbolRef) -> Option<TagEntry> {
+    pub(super) fn lookup_tag(&self, name: &GoTag) -> Option<TagEntry> {
         self.scopes.iter().rev().find_map(|scope| {
             scope
                 .tags

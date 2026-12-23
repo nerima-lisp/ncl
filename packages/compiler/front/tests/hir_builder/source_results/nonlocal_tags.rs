@@ -1,4 +1,5 @@
 use super::*;
+use ncl_compiler_front::GoTag;
 use ncl_hir::{HirForm, NodeId, Terminator};
 
 #[test]
@@ -8,7 +9,9 @@ fn lambda_default_nonlocal_go_inherits_enclosing_cleanup_context() -> TestResult
     let mut lambda_list = LambdaList::new();
     lambda_list.optional.push(OptionalParam {
         name: ParamName::Symbol(user_symbol("X")),
-        default: Some(Expr::Go { tag: out.clone() }),
+        default: Some(Expr::Go {
+            tag: GoTag::Symbol(out.clone()),
+        }),
         supplied_p: None,
     });
     let lambda = LambdaExpr {
@@ -26,7 +29,7 @@ fn lambda_default_nonlocal_go_inherits_enclosing_cleanup_context() -> TestResult
             protected: Box::new(protected),
             cleanup: vec![nil()],
         }),
-        TagbodyItem::Tag(out),
+        TagbodyItem::Tag(GoTag::Symbol(out)),
     ]);
     let form = build(&mut builder, id, &expr, "lambda default nonlocal go")?;
     assert!(form.nodes().iter().any(|(_, node)| matches!(&node.kind, NodeKind::NonLocalExit { cleanups, .. } if cleanups.len() == 1)));
@@ -126,7 +129,9 @@ fn closure_go_crossing_unwind_protect_keeps_its_cleanup() -> TestResult<()> {
         lambda_list: LambdaList::new(),
         declarations: Vec::new(),
         docstring: None,
-        body: vec![Expr::Go { tag: out.clone() }],
+        body: vec![Expr::Go {
+            tag: GoTag::Symbol(out.clone()),
+        }],
     };
     let protected = Expr::Call {
         operator: Operator::Lambda(Box::new(lambda)),
@@ -137,7 +142,7 @@ fn closure_go_crossing_unwind_protect_keeps_its_cleanup() -> TestResult<()> {
             protected: Box::new(protected),
             cleanup: vec![nil()],
         }),
-        TagbodyItem::Tag(out),
+        TagbodyItem::Tag(GoTag::Symbol(out)),
         TagbodyItem::Form(nil()),
     ]);
     let source = "(tagbody (unwind-protect ((lambda () (go out))) nil) out nil)";

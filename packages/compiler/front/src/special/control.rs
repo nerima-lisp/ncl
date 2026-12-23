@@ -4,10 +4,10 @@
 
 use ncl_object::{HeapRootedWords, ObjectRef, Word};
 
-use crate::ast::{EvalSituation, Expr, TagbodyItem};
+use crate::ast::{EvalSituation, Expr, GoTag, TagbodyItem};
 use crate::error::FrontError;
 use crate::expand::FormExpander;
-use crate::form::classify_form;
+use crate::form::{classify_form, number_literal};
 use crate::special::{self, SpecialForm};
 
 /// Parse one of the control special operators.
@@ -92,9 +92,9 @@ fn tagbody(
     for argument in arguments.iter() {
         if matches!(
             classify_form(expander.ctx(), argument.get()),
-            ObjectRef::Symbol(_)
+            ObjectRef::Symbol(_) | ObjectRef::Fixnum(_) | ObjectRef::Bignum(_)
         ) {
-            let tag = expander.symbol(argument.get())?;
+            let tag = go_tag(expander, argument.get())?;
             expander.env_mut().bind_tag(tag.clone());
             items.push(TagbodyItem::Tag(tag));
         } else {
@@ -111,8 +111,17 @@ fn go(expander: &mut FormExpander<'_>, kind: SpecialForm, form: Word) -> Result<
     let [tag] = arguments.as_slice() else {
         return Err(special::arity(kind, "one tag", arguments.len()));
     };
-    let tag = expander.symbol(tag.get())?;
+    let tag = go_tag(expander, tag.get())?;
     Ok(Expr::Go { tag })
+}
+
+fn go_tag(expander: &mut FormExpander<'_>, word: Word) -> Result<GoTag, FrontError> {
+    match classify_form(expander.ctx(), word) {
+        ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => {
+            Ok(GoTag::Integer(number_literal(expander.ctx(), word)?))
+        }
+        _other => Ok(GoTag::Symbol(expander.symbol(word)?)),
+    }
 }
 
 /// `(catch tag form*)`.

@@ -38,8 +38,8 @@ pub mod types;
 pub mod owned_symbols;
 
 pub use ast::{
-    EvalSituation, Expr, FunctionDesignator, LambdaExpr, LetBinding, LocalFunction, LocalMacro,
-    Operator, SymbolMacro, TagbodyItem,
+    EvalSituation, Expr, FunctionDesignator, GoTag, LambdaExpr, LetBinding, LocalFunction,
+    LocalMacro, Operator, SymbolMacro, TagbodyItem,
 };
 pub use compiler_macro::{ArityPattern, CompilerMacro, MacroExpander, MacroRegistry};
 pub use declaration::{Declaration, OptimizeQuality, Quality, parse_declare_form};

@@ -6,6 +6,7 @@ use ncl_ir::{
     BlockId, HandlerRegion, HandlerRegionId, OpKind, ScalarTypeHint, Terminator, Ty, ValueId,
 };
 
+use crate::ast::GoTag;
 use crate::declaration::{Declaration, Quality};
 use crate::literal::Literal;
 use crate::symbols::SymbolRef;
@@ -38,9 +39,16 @@ mod unbound_variable;
 #[path = "unwind_protect.rs"]
 mod unwind_protect;
 
+/// What a lexical exit names: blocks and tags are separate namespaces.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum ExitName {
+    Block(SymbolRef),
+    Tag(GoTag),
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct NonLocalTarget {
-    pub(super) name: SymbolRef,
+    pub(super) name: ExitName,
     pub(super) capture: SymbolRef,
 }
 
@@ -294,7 +302,7 @@ impl<'a> Context<'a> {
         SymbolRef::interned("NCL-NLX", format!("{kind}:{}:{}", name.name, id.0))
     }
 
-    fn target(&self, name: &SymbolRef) -> Option<NonLocalTarget> {
+    fn target(&self, name: &ExitName) -> Option<NonLocalTarget> {
         self.targets
             .iter()
             .rev()

@@ -2,7 +2,7 @@ use ncl_hir::binding::ScopeHandle;
 use ncl_hir::control::{IssuedBlock, IssuedExitTarget, IssuedFunction, IssuedTerminator};
 use ncl_hir::{CleanupId, ExitTarget, NodeKind, TagbodyTag};
 
-use crate::ast::{Expr, TagbodyItem};
+use crate::ast::{Expr, GoTag, TagbodyItem};
 use crate::symbols::SymbolRef;
 
 use super::context::BuildContext;
@@ -171,7 +171,7 @@ impl BuildContext<'_> {
         for item in items {
             match item {
                 TagbodyItem::Tag(name) => {
-                    let symbol = self.intern(name)?;
+                    let symbol = self.intern(&name.as_symbol())?;
                     if self.has_current_tag_target(symbol) {
                         return Err(HirBuildError::Unrepresentable(
                             UnsupportedHirForm::DuplicateTag,
@@ -204,9 +204,9 @@ impl BuildContext<'_> {
     pub(super) fn lower_go(
         &mut self,
         scope: &ScopeHandle,
-        tag: &SymbolRef,
+        tag: &GoTag,
     ) -> Result<ncl_hir::NodeId, HirBuildError> {
-        let symbol = self.intern(tag)?;
+        let symbol = self.intern(&tag.as_symbol())?;
         let Some(target) = self.find_tag_target(symbol) else {
             return Err(HirBuildError::Unrepresentable(
                 UnsupportedHirForm::UnknownTag,

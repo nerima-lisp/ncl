@@ -1,13 +1,12 @@
 use super::{
-    ObjectError, ObjectRef, Package, Peeked, Runtime, Stream, StreamKind, ThreadContext, Word,
-    call_gray, car, cdr, classify_object, gray_input, is_gray, leaf_next, leaf_peek, leaf_unread,
-    simple_vector_ref, simple_vector_set, stream_state, write_byte_to_leaf,
+    ObjectError, ObjectRef, Peeked, Runtime, Stream, StreamKind, ThreadContext, Word, call_gray,
+    car, cdr, classify_object, gray_input, is_gray, leaf_next, leaf_peek, leaf_unread,
+    require_finite, simple_vector_ref, simple_vector_set, stream_state, write_byte_to_leaf,
     write_character_to_leaf,
 };
 use ncl_object::{string_ref, symbol_value, with_root};
-use ncl_streams::{stream_element_type, stream_external_format};
 
-const SYNONYM_DEPTH_LIMIT: usize = 1024;
+pub const SYNONYM_DEPTH_LIMIT: usize = 1024;
 
 /// What one input or output operation transfers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -34,7 +33,7 @@ fn set_slot(
     simple_vector_set(ctx, state, index, value)
 }
 
-fn component(ctx: &ThreadContext, stream: Stream, index: usize) -> Result<Stream, ObjectError> {
+pub fn component(ctx: &ThreadContext, stream: Stream, index: usize) -> Result<Stream, ObjectError> {
     Ok(Stream::from_word(slot(ctx, stream, index)?))
 }
 
@@ -60,6 +59,7 @@ pub fn resolve(ctx: &ThreadContext, stream: Stream) -> Result<Stream, ObjectErro
 
 /// Follow synonym, two-way, and echo streams to the stream that supplies input.
 pub fn input_leaf(ctx: &ThreadContext, stream: Stream) -> Result<Stream, ObjectError> {
+    require_finite(ctx, stream, 0)?;
     let stream = resolve(ctx, stream)?;
     if !is_gray(ctx, stream)
         && matches!(kind_of(ctx, stream)?, StreamKind::TwoWay | StreamKind::Echo)
@@ -78,6 +78,7 @@ pub fn each_sink(
     stream: Stream,
     sink: &mut Sink<'_>,
 ) -> Result<(), ObjectError> {
+    require_finite(ctx, stream, 0)?;
     let stream = resolve(ctx, stream)?;
     if is_gray(ctx, stream) {
         return sink(ctx, runtime, stream);
@@ -300,6 +301,7 @@ pub fn next_unit(
     stream: Stream,
     unit: Unit,
 ) -> Result<Option<Word>, ObjectError> {
+    require_finite(ctx, stream, 0)?;
     match take(ctx, runtime, stream, unit)? {
         Peeked::Unit(value) => Ok(Some(value)),
         Peeked::Eof => Ok(None),
@@ -313,6 +315,7 @@ pub fn peek_unit(
     runtime: &Runtime,
     stream: Stream,
 ) -> Result<Peeked, ObjectError> {
+    require_finite(ctx, stream, 0)?;
     let stream = resolve(ctx, stream)?;
     if is_gray(ctx, stream) {
         let value = call_gray(ctx, runtime, "STREAM-PEEK-CHAR", &[stream.into()])?;
@@ -348,6 +351,7 @@ pub fn unread(
     stream: Stream,
     character: Word,
 ) -> Result<(), ObjectError> {
+    require_finite(ctx, stream, 0)?;
     let stream = resolve(ctx, stream)?;
     if is_gray(ctx, stream) {
         let arguments = [stream.into(), character];
@@ -389,85 +393,4 @@ pub fn unread(
         | StreamKind::StandardError
         | StreamKind::StandardTwoWay => leaf_unread(ctx, stream),
     }
-}
-
-/// The stream that answers attribute queries for `stream`, or `None` for an empty broadcast.
-pub fn attribute_source(
-    ctx: &ThreadContext,
-    stream: Stream,
-) -> Result<Option<Stream>, ObjectError> {
-    let stream = resolve(ctx, stream)?;
-    if kind_of(ctx, stream)? != StreamKind::Broadcast {
-        return Ok(Some(stream));
-    }
-    let mut list = slot(ctx, stream, 1)?;
-    let mut final_component = None;
-    while list != Word::NIL {
-        final_component = Some(Stream::from_word(car(ctx, list)?));
-        list = cdr(ctx, list)?;
-    }
-    final_component.map_or(Ok(None), |component| attribute_source(ctx, component))
-}
-
-pub fn common_lisp_symbol(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    name: &str,
-) -> Result<Word, ObjectError> {
-    let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
-    Ok(Package::from_word(package).intern(ctx, runtime, name)?.0)
-}
-
-pub fn element_type_of(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    stream: Stream,
-) -> Result<Word, ObjectError> {
-    let Some(source) = attribute_source(ctx, stream)? else {
-        return Ok(Word::TRUE);
-    };
-    match kind_of(ctx, source)? {
-        StreamKind::TwoWay | StreamKind::Echo => {
-            let input = component(ctx, source, 1)?;
-            element_type_of(ctx, runtime, input)
-        }
-        StreamKind::Concatenated => {
-            let list = slot(ctx, source, 1)?;
-            if list == Word::NIL {
-                common_lisp_symbol(ctx, runtime, "CHARACTER")
-            } else {
-                let head = Stream::from_word(car(ctx, list)?);
-                element_type_of(ctx, runtime, head)
-            }
-        }
-        StreamKind::Data
-        | StreamKind::FileInput
-        | StreamKind::StringInput
-        | StreamKind::StringOutput
-        | StreamKind::FileOutput
-        | StreamKind::FileIo
-        | StreamKind::Closed
-        | StreamKind::StandardInput
-        | StreamKind::StandardOutput
-        | StreamKind::StandardError
-        | StreamKind::StandardTwoWay
-        | StreamKind::Broadcast
-        | StreamKind::Synonym => stream_element_type(ctx, source),
-    }
-}
-
-pub fn external_format_of(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    stream: Stream,
-) -> Result<Word, ObjectError> {
-    if let Some(source) = attribute_source(ctx, stream)? {
-        return stream_external_format(ctx, source);
-    }
-    let package = runtime
-        .find_package(ctx, "KEYWORD")
-        .ok_or(ObjectError::Layout)?;
-    Ok(Package::from_word(package)
-        .intern(ctx, runtime, "DEFAULT")?
-        .0)
 }

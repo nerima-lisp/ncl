@@ -53,3 +53,23 @@ fn method_body_keeps_declarations_and_names_a_block() {
         "42",
     );
 }
+
+#[test]
+fn setf_names_define_generic_functions() {
+    assert_prints(
+        r#"(progn
+             (defclass cell () ((value :initform 0 :accessor value-of)))
+             (defvar *returned* (defgeneric (setf slot-of) (new object)))
+             (defmethod (setf slot-of) (new (object cell))
+               (setf (value-of object) new)
+               (return-from slot-of new))
+             (defmethod (setf implicit) (new (object cell))
+               (setf (value-of object) (+ new 1)))
+             (let ((cell (make-instance 'cell)))
+               (list *returned*
+                     (setf (slot-of cell) 5)
+                     (value-of cell)
+                     (progn (setf (implicit cell) 8) (value-of cell)))))"#,
+        "((SETF SLOT-OF) 5 5 9)",
+    );
+}

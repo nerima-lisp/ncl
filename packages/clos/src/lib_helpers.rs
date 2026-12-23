@@ -11,10 +11,13 @@ fn form_elements(ctx: &ThreadContext, mut form: Word) -> Result<Vec<Word>, Objec
 }
 
 fn symbol_name_string(ctx: &ThreadContext, symbol: Word) -> Result<String, ObjectError> {
-    let name = ncl_object::symbol_name(ctx, symbol)?;
-    let length = ncl_object::string_length(ctx, name)?;
+    string_text(ctx, ncl_object::symbol_name(ctx, symbol)?)
+}
+
+fn string_text(ctx: &ThreadContext, string: Word) -> Result<String, ObjectError> {
+    let length = ncl_object::string_length(ctx, string)?;
     (0..length)
-        .map(|index| ncl_object::string_ref(ctx, name, index))
+        .map(|index| ncl_object::string_ref(ctx, string, index))
         .collect()
 }
 
@@ -260,7 +263,6 @@ fn method_definition_parts<'ctx>(
     Ok((encoded, qualifier, qualifier_list, origin))
 }
 
-
 fn intern_names<'ctx, const N: usize>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
@@ -272,4 +274,3 @@ fn intern_names<'ctx, const N: usize>(
     }
     Ok(symbols)
 }
-

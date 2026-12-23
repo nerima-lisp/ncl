@@ -261,7 +261,11 @@ fn defgeneric_macro_builtin(
     let mut scope = ncl_object::Scope::new(ctx);
     let form = scope.root(ncl_object::Local::from_word(args.required(0)?));
     let parts = macro_list_to_handles(&mut scope, form)?;
-    let name = *parts.as_slice().get(1).ok_or(ObjectError::TypeError)?;
+    let written_name = *parts.as_slice().get(1).ok_or(ObjectError::TypeError)?;
+    let setf_generic = setf_generic_name(&mut scope, runtime, written_name)?;
+    let name = setf_generic
+        .as_ref()
+        .map_or(written_name, |setf_name| setf_name.proxy);
     let Some(generic_lambda_list) = parts.as_slice().get(2).copied() else {
         return defgeneric_error_expansion(&mut scope, runtime, name);
     };
@@ -277,7 +281,8 @@ fn defgeneric_macro_builtin(
     let (progn, quoted_name, ensure_generic) =
         defgeneric_setup(&mut scope, runtime, name, generic_lambda_list)?;
 
-    let Some(method_forms) = defgeneric_method_forms(&mut scope, runtime, name, &options)? else {
+    let Some(method_forms) = defgeneric_method_forms(&mut scope, runtime, written_name, &options)?
+    else {
         return defgeneric_error_expansion(&mut scope, runtime, name);
     };
 
@@ -313,11 +318,19 @@ fn defgeneric_macro_builtin(
     // rather than a variable reference to that symbol.
     // check-added-lines: allow(index) fixed form fields
     macro_push_handle(&mut scope, &mut result, ensure_generic);
+    if setf_generic.is_some() {
+        let alias = setf_generic_alias(&mut scope, runtime, written_name, name)?;
+        macro_push_handle(&mut scope, &mut result, alias);
+    }
     macro_push_handle(&mut scope, &mut result, set_method_combination);
     for method_form in method_forms.iter().copied() {
         macro_push_handle(&mut scope, &mut result, method_form);
     }
-    macro_push_handle(&mut scope, &mut result, quoted_name);
+    let returned_name = match setf_generic {
+        Some(_) => quoted(&mut scope, runtime, written_name)?,
+        None => quoted_name,
+    };
+    macro_push_handle(&mut scope, &mut result, returned_name);
     let expansion = scope.make_list(runtime, &result)?;
     Ok(scope.get(expansion).as_word())
 }

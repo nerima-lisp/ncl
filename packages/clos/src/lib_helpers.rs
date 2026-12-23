@@ -42,32 +42,6 @@ fn quoted<'ctx>(
     scope.make_list(runtime, &values)
 }
 
-fn make_accessor_definition<'ctx>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
-    name: ncl_object::Handle<'ctx>,
-    slot: ncl_object::Handle<'ctx>,
-) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let defun = scope.intern(runtime, COMMON_LISP, "DEFUN")?;
-    let instance = scope.intern(runtime, "NCL", "INSTANCE")?;
-    let mut lambda_values = scope.root_many(&[]);
-    push_helper_handle(scope, &mut lambda_values, instance);
-    let lambda = scope.make_list(runtime, &lambda_values)?;
-    let slot_value = scope.intern(runtime, COMMON_LISP, "SLOT-VALUE")?;
-    let quoted_slot = quoted(scope, runtime, slot)?;
-    let mut body_values = scope.root_many(&[]);
-    push_helper_handle(scope, &mut body_values, slot_value);
-    push_helper_handle(scope, &mut body_values, instance);
-    push_helper_handle(scope, &mut body_values, quoted_slot);
-    let body = scope.make_list(runtime, &body_values)?;
-    let mut definition = scope.root_many(&[]);
-    push_helper_handle(scope, &mut definition, defun);
-    push_helper_handle(scope, &mut definition, name);
-    push_helper_handle(scope, &mut definition, lambda);
-    push_helper_handle(scope, &mut definition, body);
-    scope.make_list(runtime, &definition)
-}
-
 fn make_progn<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,

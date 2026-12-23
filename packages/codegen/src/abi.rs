@@ -188,7 +188,7 @@ pub enum AbiError {
 #[must_use]
 pub fn common_lisp_builtin(name: &str) -> ncl_object::BuiltinIdentifier {
     let package = match name {
-        "check-keywords" | "keyword-value" | "keyword-supplied-p" => {
+        "check-keywords" | "keyword-value" | "keyword-supplied-p" | "wrong-argument-count" => {
             ncl_object::BuiltinPackage::NclExt
         }
         _ => ncl_object::BuiltinPackage::CommonLisp, // check-added-lines: allow(wildcard) all other names use Common Lisp

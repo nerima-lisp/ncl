@@ -73,6 +73,8 @@ pub struct LambdaList {
     pub rest: Option<ParamName>,
     /// The `&key` parameters.
     pub keys: Vec<KeyParam>,
+    /// Whether `&key` was present, even with no parameter after it.
+    pub key_section: bool,
     /// Whether `&allow-other-keys` was present.
     pub allow_other_keys: bool,
     /// The `&aux` parameters.
@@ -94,6 +96,7 @@ impl LambdaList {
             optional: Vec::new(),
             rest: None,
             keys: Vec::new(),
+            key_section: false,
             allow_other_keys: false,
             aux: Vec::new(),
             whole: None,
@@ -112,10 +115,10 @@ impl LambdaList {
             && self.body.is_none()
     }
 
-    /// Whether the lambda list names `&key` parameters.
+    /// Whether the lambda list has a `&key` section.
     #[must_use]
     pub const fn accepts_keywords(&self) -> bool {
-        !self.keys.is_empty() || self.allow_other_keys
+        self.key_section
     }
 
     /// The keyword symbols accepted by `&key`, in declaration order.

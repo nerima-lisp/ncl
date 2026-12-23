@@ -1,7 +1,7 @@
 use super::dispatch_impl::{dispatch, dispatch_with_context};
 use super::{
     call_undefined, keyword_check_native, keyword_supplied_native, keyword_value_native,
-    make_rest_list_native,
+    make_rest_list_native, wrong_argument_count_native,
 };
 use crate::{Runtime, support::NativeInvocation};
 use ncl_object::{ObjectError, Word, make_code_object};
@@ -71,6 +71,7 @@ fn helpers_reject_a_missing_thread_and_context() -> Result<(), Box<dyn std::erro
         assert_eq!(keyword_check_native(thread, 0, 0, 0, 0, 0, 0, 0), nil);
         assert_eq!(keyword_value_native(thread, 0, 0, 0, 0, 0, 0, 0), nil);
         assert_eq!(keyword_supplied_native(thread, 0, 0, 0, 0, 0, 0, 0), nil);
+        assert_eq!(wrong_argument_count_native(thread, 0, 0, 0, 0, 0, 0, 0), nil);
     }
     for address in [0, u64::try_from(registered.addr())?] {
         assert_eq!(call_undefined(nil, address), (nil, 0));

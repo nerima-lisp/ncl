@@ -36,17 +36,6 @@ const SLOT_UNBOUND_ARGUMENTS: [ncl_object::Parameter; 3] = [
         ty: ncl_object::ParameterType::Any,
     },
 ];
-const SLOT_UNBOUND_METHOD_ARGUMENTS: [ncl_object::Parameter; 5] = [
-    METHOD_NEXT_METHODS,
-    METHOD_CURRENT_ARGUMENTS,
-    // check-added-lines: allow(index) Constant index into a fixed-size array.
-    SLOT_UNBOUND_ARGUMENTS[0],
-    // check-added-lines: allow(index) Constant index into a fixed-size array.
-    SLOT_UNBOUND_ARGUMENTS[1],
-    // check-added-lines: allow(index) Constant index into a fixed-size array.
-    SLOT_UNBOUND_ARGUMENTS[2],
-];
-
 pub fn register_method_combination_packages(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -202,7 +191,7 @@ pub fn generic_method_registrations() -> Vec<Registration> {
         adapted_registration(
             BuiltinPackage::NclMop,
             "%SLOT-UNBOUND-DEFAULT",
-            LambdaList::fixed(&SLOT_UNBOUND_METHOD_ARGUMENTS),
+            LambdaList::fixed(&SLOT_UNBOUND_ARGUMENTS),
             slot_unbound_default_method_builtin,
         ),
     ]
@@ -286,8 +275,8 @@ fn slot_unbound_default_method_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let error = ncl_object::LispError::CellError(ncl_object::CellError::UnboundSlot {
-        instance: args.required(3)?,
-        name: args.required(4)?,
+        instance: args.required(1)?,
+        name: args.required(2)?,
     });
     ctx.set_pending_lisp_error(error);
     Err(ObjectError::TypeError)

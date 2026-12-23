@@ -37,7 +37,7 @@ fn a_slot_unbound_method_supplies_the_value() {
         "(progn (defclass c () ((a)))
            (defmethod slot-unbound ((class t) (object c) (name t)) (list :missing name))
            (slot-value (make-instance 'c) 'a))",
-        "(:MISSING A)",
+        "(:MISSING COMMON-LISP-USER:A)",
     );
 }
 
@@ -53,7 +53,7 @@ fn initforms_are_evaluated_for_each_instance_in_their_environment() {
                  (second (make-instance 'd)))
              (list (slot-value first 'a) (slot-value given 'a) (slot-value second 'a)
                    (slot-value second 'b) count)))",
-        "(1 10 2 QUOTED 2)",
+        "(1 10 2 COMMON-LISP-USER:QUOTED 2)",
     );
 }
 
@@ -98,7 +98,7 @@ fn class_names_can_be_reassigned() {
                 (named (type-of i)))
            (setf (class-name c) nil)
            (list named (class-name c) (eq (type-of i) c) (typep i c)))",
-        "(K NIL T T)",
+        "(COMMON-LISP-USER:K NIL T T)",
     );
     assert_eval(
         "(let ((c (defclass k () ())))

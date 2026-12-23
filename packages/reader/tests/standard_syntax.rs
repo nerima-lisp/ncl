@@ -2,11 +2,11 @@
 
 //! Standard syntax cases taken from ansi-test's reader chapter.
 
-use ncl_arrays::{ArrayOptions, array_row_major_set, make_array};
+use ncl_arrays::{ArrayOptions, array_row_major_ref, array_row_major_set, make_array};
 use ncl_object::{
     ArrayElementType, FunctionObject, HeapRootedWord, ObjectError, Package, Runtime, ThreadContext,
-    Word, car, cdr, set_symbol_value, simple_vector_length, simple_vector_ref, string_length,
-    string_ref, symbol_name,
+    Word, array_dimensions, car, cdr, set_symbol_value, simple_vector_length, simple_vector_ref,
+    string_length, string_ref, symbol_name,
 };
 use ncl_reader::{
     ReadBase, ReadError, ReadOptions, ReadSuppression, ReadtableCase, read_from_string,
@@ -38,6 +38,22 @@ fn trailing_empty_escape_and_dots_make_symbols() {
         let symbol = read(text, &runtime, &mut ctx).unwrap();
         assert_eq!(name_of(&ctx, symbol), name, "{text}");
     }
+}
+
+#[test]
+fn an_empty_multiple_escape_anywhere_makes_dots_a_symbol() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = context(&runtime);
+    for (text, name) in [(".||.", ".."), ("||..", ".."), ("||.", ".")] {
+        let symbol = read(text, &runtime, &mut ctx).unwrap();
+        assert_eq!(name_of(&ctx, symbol), name, "{text}");
+    }
+    let list = read("(a ||. b)", &runtime, &mut ctx).unwrap();
+    let rest = cdr(&ctx, list).unwrap();
+    assert_eq!(name_of(&ctx, car(&ctx, rest).unwrap()), ".");
+    let dot_cell = cdr(&ctx, rest).unwrap();
+    assert_eq!(name_of(&ctx, car(&ctx, dot_cell).unwrap()), "B");
+    assert_eq!(cdr(&ctx, dot_cell), Ok(Word::NIL));
 }
 
 #[test]
@@ -95,6 +111,12 @@ fn comments_may_follow_a_dotted_cdr() {
     ] {
         let form = read(text, &runtime, &mut ctx).unwrap();
         assert_eq!(name_of(&ctx, car(&ctx, form).unwrap()), "A", "{text}");
+        let mut tail = cdr(&ctx, form).unwrap();
+        if tail.is_cons() {
+            assert_eq!(cdr(&ctx, tail), Ok(Word::NIL), "{text}");
+            tail = car(&ctx, tail).unwrap();
+        }
+        assert_eq!(name_of(&ctx, tail), "B", "{text}");
     }
     let form = read("(a .\"s\")", &runtime, &mut ctx).unwrap();
     assert_eq!(string_length(&ctx, cdr(&ctx, form).unwrap()), Ok(1));
@@ -118,8 +140,25 @@ fn sized_vectors_repeat_the_last_element() {
     }
     let vector = read("#3(1 2)", &runtime, &mut ctx).unwrap();
     assert_eq!(simple_vector_ref(&ctx, vector, 2), Ok(Word::fixnum(2)));
-    for text in ["#5*101", "#3*101", "#0*", "#*"] {
-        assert!(read(text, &runtime, &mut ctx).is_ok(), "{text}");
+    for (text, bits) in [
+        ("#5*101", &[1, 0, 1, 1, 1][..]),
+        ("#3*101", &[1, 0, 1][..]),
+        ("#0*", &[][..]),
+        ("#*", &[][..]),
+    ] {
+        let vector = read(text, &runtime, &mut ctx).unwrap();
+        assert_eq!(
+            array_dimensions(&ctx, vector).unwrap(),
+            [bits.len()],
+            "{text}"
+        );
+        for (index, &bit) in bits.iter().enumerate() {
+            assert_eq!(
+                array_row_major_ref(&ctx, vector, index).unwrap(),
+                Word::fixnum(bit),
+                "{text} [{index}]"
+            );
+        }
     }
 }
 

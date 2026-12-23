@@ -62,6 +62,11 @@ fn symbol_and_package_documentation_round_trip_with_type_checks() -> Result<(), 
         call_documentation(&mut ctx, &runtime, &[name, kind])?,
         updated
     );
+    set_documentation(&mut ctx, &runtime, &[name, kind, Word::NIL])?;
+    assert_eq!(
+        call_documentation(&mut ctx, &runtime, &[name, kind])?,
+        Word::NIL
+    );
 
     let documentation_key = symbol(&mut ctx, &runtime, "NCL::DOCUMENTATION")?;
     let malformed_table = ncl_object::make_cons(&mut ctx, &runtime, kind, Word::fixnum(7))?;

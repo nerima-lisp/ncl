@@ -1,7 +1,8 @@
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Peeked, Runtime, StreamKind,
-    ThreadContext, Word, call_gray, classify_object, common_lisp_symbol, is_gray, kind_of,
-    make_cons, make_simple_vector, make_stream, peek_unit, require_stream, slot, stream_or_default,
+    ThreadContext, Word, call_gray, classify_object, common_lisp_symbol, each_sink, input_leaf,
+    is_gray, kind_of, make_cons, make_simple_vector, make_stream, peek_unit, require_stream,
+    resolve, slot, stream_or_default,
 };
 use crate::file::stream_direction_matches;
 use ncl_object::{with_root, with_roots};
@@ -37,9 +38,14 @@ fn make_composite(
     })
 }
 
-fn require_direction(ctx: &ThreadContext, word: Word, direction: &str) -> Result<(), ObjectError> {
+fn require_direction(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    word: Word,
+    direction: &str,
+) -> Result<(), ObjectError> {
     require_stream(ctx, word)?;
-    if stream_direction_matches(ctx, word, direction)? {
+    if stream_direction_matches(ctx, runtime, word, direction)? {
         Ok(())
     } else {
         Err(ObjectError::TypeError)
@@ -52,11 +58,13 @@ fn argument_list(
     args: &BuiltinArgs<'_>,
     direction: &str,
 ) -> Result<Word, ObjectError> {
+    // Checking a Gray stream calls Lisp, so arguments are copied only after every check.
+    for index in 0..args.len() {
+        require_direction(ctx, runtime, args.required(index)?, direction)?;
+    }
     let mut words = Vec::with_capacity(args.len());
     for index in 0..args.len() {
-        let word = args.required(index)?;
-        require_direction(ctx, word, direction)?;
-        words.push(word);
+        words.push(args.required(index)?);
     }
     with_roots(ctx, &words, |ctx, words| {
         let mut list = Word::NIL;
@@ -89,12 +97,14 @@ pub fn make_concatenated_adapter(
     make_composite(ctx, runtime, StreamKind::Concatenated, None, &[list])
 }
 
-fn input_and_output(ctx: &ThreadContext, args: &BuiltinArgs<'_>) -> Result<[Word; 2], ObjectError> {
-    let input = args.required(0)?;
-    let output = args.required(1)?;
-    require_direction(ctx, input, "INPUT")?;
-    require_direction(ctx, output, "OUTPUT")?;
-    Ok([input, output])
+fn input_and_output(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+) -> Result<[Word; 2], ObjectError> {
+    require_direction(ctx, runtime, args.required(0)?, "INPUT")?;
+    require_direction(ctx, runtime, args.required(1)?, "OUTPUT")?;
+    Ok([args.required(0)?, args.required(1)?])
 }
 
 pub fn make_two_way_adapter(
@@ -103,7 +113,7 @@ pub fn make_two_way_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let fields = input_and_output(ctx, args)?;
+    let fields = input_and_output(ctx, runtime, args)?;
     make_composite(ctx, runtime, StreamKind::TwoWay, Some("IO"), &fields)
 }
 
@@ -113,7 +123,7 @@ pub fn make_echo_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let [input, output] = input_and_output(ctx, args)?;
+    let [input, output] = input_and_output(ctx, runtime, args)?;
     make_composite(
         ctx,
         runtime,
@@ -177,6 +187,11 @@ pub fn listen_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
+    let leaf = input_leaf(ctx, stream)?;
+    if is_gray(ctx, leaf) {
+        let ready = call_gray(ctx, runtime, "STREAM-LISTEN", &[leaf.into()])? != Word::NIL;
+        return Ok(if ready { Word::TRUE } else { Word::NIL });
+    }
     Ok(match peek_unit(ctx, runtime, stream)? {
         Peeked::Unit(_) => Word::TRUE,
         Peeked::Eof | Peeked::Unavailable => Word::NIL,
@@ -191,10 +206,11 @@ pub fn clear_input_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
-    if is_gray(ctx, stream) {
-        call_gray(ctx, runtime, "STREAM-CLEAR-INPUT", &[stream.into()])?;
+    let leaf = input_leaf(ctx, require_stream(ctx, stream.into())?)?;
+    if is_gray(ctx, leaf) {
+        call_gray(ctx, runtime, "STREAM-CLEAR-INPUT", &[leaf.into()])?;
     } else {
-        kind_of(ctx, require_stream(ctx, stream.into())?)?;
+        kind_of(ctx, leaf)?;
     }
     Ok(Word::NIL)
 }
@@ -207,10 +223,14 @@ pub fn clear_output_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-OUTPUT*")?;
-    if is_gray(ctx, stream) {
-        call_gray(ctx, runtime, "STREAM-CLEAR-OUTPUT", &[stream.into()])?;
-    } else {
-        kind_of(ctx, require_stream(ctx, stream.into())?)?;
+    let stream = resolve(ctx, require_stream(ctx, stream.into())?)?;
+    if is_gray(ctx, stream) || kind_of(ctx, stream)? != StreamKind::Closed {
+        each_sink(ctx, runtime, stream, &mut |ctx, runtime, leaf| {
+            if is_gray(ctx, leaf) {
+                call_gray(ctx, runtime, "STREAM-CLEAR-OUTPUT", &[leaf.into()])?;
+            }
+            Ok(())
+        })?;
     }
     Ok(Word::NIL)
 }

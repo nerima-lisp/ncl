@@ -30,6 +30,7 @@ version = "0.1.1"
 name = "ncl-clos"
 version = "0.1.1"
 dependencies = [
+ "ncl-arrays",
  "ncl-conditions",
  "ncl-lib-numbers",
  "ncl-lib-streams",

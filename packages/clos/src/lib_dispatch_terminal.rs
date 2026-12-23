@@ -67,13 +67,22 @@ fn lookup_class_designator(
     if matches!(classify_object(ctx, value), ObjectRef::Symbol(_)) {
         let name = symbol_name_string(ctx, value)?;
         let qualified_name = runtime.structure_class_name(ctx, value).ok();
-        let package = Package::from_word(ncl_object::symbol_package(ctx, value)?).name(ctx)?;
-        let package_name = string_word_to_string(ctx, package)?;
-        let package_qualified_name = format!("{package_name}::{name}");
+        let home = ncl_object::symbol_package(ctx, value)?;
+        let package_qualified_name = if home == Word::NIL {
+            None
+        } else {
+            let package = Package::from_word(home).name(ctx)?;
+            let package_name = string_word_to_string(ctx, package)?;
+            Some(format!("{package_name}::{name}"))
+        };
         return Ok(qualified_name
             .as_deref()
             .and_then(|qualified| runtime.class(ctx, qualified))
-            .or_else(|| runtime.class(ctx, &package_qualified_name))
+            .or_else(|| {
+                package_qualified_name
+                    .as_deref()
+                    .and_then(|qualified| runtime.class(ctx, qualified))
+            })
             .or_else(|| runtime.class(ctx, &name))
             .filter(|class| !is_class_placeholder(*class))); // check-added-lines: allow(unbound) sentinel check
     }

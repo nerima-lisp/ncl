@@ -20,10 +20,17 @@ pub(super) fn deftype_lambda_list(
             let default_form = quote(ctx, runtime, *default_star)?;
             ncl_object::with_root(ctx, &mut default_form.clone(), |ctx, default_form| {
                 let mut section = None;
+                // `&aux` init forms are ordinary forms, so no `'*` default applies to them.
+                let mut aux = false;
                 let mut values = HeapRootedWords::default();
                 for part in roots {
                     let word = part.get();
-                    let value = if symbol_named(ctx, word, "&OPTIONAL")? {
+                    let value = if aux {
+                        word
+                    } else if symbol_named(ctx, word, "&AUX")? {
+                        aux = true;
+                        word
+                    } else if symbol_named(ctx, word, "&OPTIONAL")? {
                         section = Some(false);
                         word
                     } else if symbol_named(ctx, word, "&KEY")? {
@@ -114,7 +121,6 @@ fn is_lambda_list_marker(ctx: &ThreadContext, word: Word) -> Result<bool, Object
     [
         "&REST",
         "&BODY",
-        "&AUX",
         "&ALLOW-OTHER-KEYS",
         "&WHOLE",
         "&ENVIRONMENT",

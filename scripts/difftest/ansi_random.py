@@ -238,6 +238,34 @@ def _loop_runner(seed_count: int, seed_start: int, size: int, nvars: int) -> str
              (test-symbol (find-symbol "TEST-RANDOM-INTEGER-FORMS" cl-test-package)))
         (ncl-ansi-random-skip-state)
         (ncl-ansi-random-emit "PHASE" "loop-random-int-forms:start")
+        (let ((*package* cl-test-package))
+          (handler-case
+              (ncl-ansi-random-emit "PROBE" 0 "OK" (ncl-ansi-random-clean (princ-to-string (eval (read-from-string "*default-make-random-integer-form-cdf*")))))
+            (error (c) (ncl-ansi-random-emit "PROBE" 0 "ERR" (ncl-ansi-random-clean (princ-to-string c))))))
+        (let ((*package* cl-test-package))
+          (handler-case
+              (ncl-ansi-random-emit "PROBE" 1 "OK" (ncl-ansi-random-clean (princ-to-string (eval (read-from-string "(length *default-make-random-integer-form-cdf*)")))))
+            (error (c) (ncl-ansi-random-emit "PROBE" 1 "ERR" (ncl-ansi-random-clean (princ-to-string c))))))
+        (let ((*package* cl-test-package))
+          (handler-case
+              (ncl-ansi-random-emit "PROBE" 2 "OK" (ncl-ansi-random-clean (princ-to-string (eval (read-from-string "(make-array 3)")))))
+            (error (c) (ncl-ansi-random-emit "PROBE" 2 "ERR" (ncl-ansi-random-clean (princ-to-string c))))))
+        (let ((*package* cl-test-package))
+          (handler-case
+              (ncl-ansi-random-emit "PROBE" 3 "OK" (ncl-ansi-random-clean (princ-to-string (eval (read-from-string "(let* ((n (length *default-make-random-integer-form-cdf*)) (v (make-array n))) (loop for i from 0 below n do (setf (aref v i) (1+ (min (random 100) (random 100))))) v)")))))
+            (error (c) (ncl-ansi-random-emit "PROBE" 3 "ERR" (ncl-ansi-random-clean (princ-to-string c))))))
+        (let ((*package* cl-test-package))
+          (handler-case
+              (ncl-ansi-random-emit "PROBE" 4 "OK" (ncl-ansi-random-clean (princ-to-string (eval (read-from-string "(cumulate (vector 1 2 3))")))))
+            (error (c) (ncl-ansi-random-emit "PROBE" 4 "ERR" (ncl-ansi-random-clean (princ-to-string c))))))
+        (let ((*package* cl-test-package))
+          (handler-case
+              (ncl-ansi-random-emit "PROBE" 5 "OK" (ncl-ansi-random-clean (princ-to-string (eval (read-from-string "(macroexpand-1 (quote (with-random-integer-form-params 1)))")))))
+            (error (c) (ncl-ansi-random-emit "PROBE" 5 "ERR" (ncl-ansi-random-clean (princ-to-string c))))))
+        (let ((*package* cl-test-package))
+          (handler-case
+              (ncl-ansi-random-emit "PROBE" 6 "OK" (ncl-ansi-random-clean (princ-to-string (eval (read-from-string "(with-random-integer-form-params 1)")))))
+            (error (c) (ncl-ansi-random-emit "PROBE" 6 "ERR" (ncl-ansi-random-clean (princ-to-string c))))))
         (let ((failures
                 (funcall (symbol-function test-symbol) {size} {nvars} {seed_count}
                          :random-state *random-state*

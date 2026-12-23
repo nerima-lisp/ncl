@@ -7,13 +7,12 @@
 //! tails all work without support from the front-end lambda-list lowerer
 //! (which only understands flat, symbol-only ordinary lambda lists).
 //!
-//! `&aux` is not accepted: an occurrence is reported as a malformed pattern
-//! rather than silently ignored. `&allow-other-keys` is accepted but,
-//! deliberately, unknown keyword arguments are never rejected (see the
-//! module-level limitation note in the crate's caller); validating them
-//! would need a `tagbody`/`go` loop, and mutating a loop variable across an
-//! `if` branch does not yet merge in the front end (tracked outside this
-//! lane).
+//! `&aux` variables are bound after every other variable of their pattern.
+//! `&allow-other-keys` is accepted but, deliberately, unknown keyword
+//! arguments are never rejected (see the module-level limitation note in the
+//! crate's caller); validating them would need a `tagbody`/`go` loop, and
+//! mutating a loop variable across an `if` branch does not yet merge in the
+//! front end (tracked outside this lane).
 
 use ncl_object::{
     ObjectError, Runtime, ThreadContext, Word, car, cdr, string_length, string_ref, symbol_name,
@@ -25,6 +24,17 @@ pub use held::Result;
 use held::held_string;
 pub use held::{held_call, held_fresh, held_get, held_push, held_raw_list, held_symbol};
 use keys::walk_key;
+
+const LAMBDA_LIST_KEYWORDS: [&str; 8] = [
+    "&ALLOW-OTHER-KEYS",
+    "&AUX",
+    "&BODY",
+    "&ENVIRONMENT",
+    "&KEY",
+    "&OPTIONAL",
+    "&REST",
+    "&WHOLE",
+];
 
 fn symbol_text(ctx: &ThreadContext, word: Word) -> std::result::Result<String, ObjectError> {
     let name = symbol_name(ctx, word)?;
@@ -107,6 +117,7 @@ fn walk(
 ) -> std::result::Result<(), ObjectError> {
     let mut remaining = pattern;
     let mut has_rest_or_key = false;
+    let mut auxiliary = None;
     loop {
         let word = held_get(held, remaining)?;
         if word == Word::NIL {
@@ -122,7 +133,7 @@ fn walk(
         let element = held_push(held, car(ctx, word)?);
         let tail = held_push(held, cdr(ctx, word)?);
         if is_marker(ctx, held, element, "&OPTIONAL")? {
-            walk_optional(
+            auxiliary = walk_optional(
                 ctx,
                 runtime,
                 held,
@@ -137,7 +148,7 @@ fn walk(
             let (rest_pattern, after) = take_one(ctx, held, tail)?;
             bind_target(ctx, runtime, held, rest_pattern, cursor, bindings)?;
             has_rest_or_key = true;
-            walk_after_rest(
+            auxiliary = walk_after_rest(
                 ctx,
                 runtime,
                 held,
@@ -149,7 +160,7 @@ fn walk(
             break;
         }
         if is_marker(ctx, held, element, "&KEY")? {
-            walk_key(ctx, runtime, held, tail, cursor, bindings)?;
+            auxiliary = walk_key(ctx, runtime, held, tail, cursor, bindings)?;
             has_rest_or_key = true;
             break;
         }
@@ -166,9 +177,11 @@ fn walk(
             remaining = after;
             continue;
         }
-        if is_marker(ctx, held, element, "&AUX")?
-            || is_marker(ctx, held, element, "&ALLOW-OTHER-KEYS")?
-        {
+        if is_marker(ctx, held, element, "&AUX")? {
+            auxiliary = Some(tail);
+            break;
+        }
+        if is_marker(ctx, held, element, "&ALLOW-OTHER-KEYS")? {
             return Err(ObjectError::TypeError);
         }
         let value = extract_next(
@@ -190,13 +203,29 @@ fn walk(
         remaining = tail;
     }
     if !has_rest_or_key {
-        let null_check = held_call(ctx, runtime, held, "NULL", &[cursor])?;
-        let text = held_string(ctx, runtime, held, "destructuring-bind: too many elements")?;
-        let error_call = held_call(ctx, runtime, held, "ERROR", &[text])?;
-        let unless_call = held_call(ctx, runtime, held, "UNLESS", &[null_check, error_call])?;
-        let ignored = held_fresh(ctx, runtime, held)?;
-        bindings.push((ignored, unless_call));
+        reject_surplus(ctx, runtime, held, cursor, bindings)?;
     }
+    if let Some(specs) = auxiliary {
+        walk_auxiliary(ctx, held, specs, bindings)?;
+    }
+    Ok(())
+}
+
+/// Bind an ignored variable to a form that signals an error when elements
+/// remain at `held[cursor]`.
+fn reject_surplus(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut Vec<Word>,
+    cursor: usize,
+    bindings: &mut Vec<(usize, usize)>,
+) -> std::result::Result<(), ObjectError> {
+    let null_check = held_call(ctx, runtime, held, "NULL", &[cursor])?;
+    let text = held_string(ctx, runtime, held, "destructuring-bind: too many elements")?;
+    let error_call = held_call(ctx, runtime, held, "ERROR", &[text])?;
+    let unless_call = held_call(ctx, runtime, held, "UNLESS", &[null_check, error_call])?;
+    let ignored = held_fresh(ctx, runtime, held)?;
+    bindings.push((ignored, unless_call));
     Ok(())
 }
 
@@ -216,6 +245,8 @@ fn take_one(
     Ok((element, rest))
 }
 
+/// Walk the part of a pattern that follows `&rest name`, returning the held
+/// index of the specs after `&aux` when the pattern has them.
 fn walk_after_rest(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -224,21 +255,25 @@ fn walk_after_rest(
     cursor: usize,
     bindings: &mut Vec<(usize, usize)>,
     has_rest_or_key: &mut bool,
-) -> Result {
+) -> Result<Option<usize>> {
     let word = held_get(held, remaining)?;
     if word == Word::NIL {
-        return Ok(remaining);
+        return Ok(None);
     }
     let element = held_push(held, car(ctx, word)?);
     let tail = held_push(held, cdr(ctx, word)?);
     if is_marker(ctx, held, element, "&KEY")? {
-        walk_key(ctx, runtime, held, tail, cursor, bindings)?;
         *has_rest_or_key = true;
-        return Ok(tail);
+        return walk_key(ctx, runtime, held, tail, cursor, bindings);
+    }
+    if is_marker(ctx, held, element, "&AUX")? {
+        return Ok(Some(tail));
     }
     Err(ObjectError::TypeError)
 }
 
+/// Walk the specs that follow `&optional`, returning the held index of the
+/// specs after `&aux` when the pattern has them.
 fn walk_optional(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -247,17 +282,17 @@ fn walk_optional(
     cursor: usize,
     bindings: &mut Vec<(usize, usize)>,
     has_rest_or_key: &mut bool,
-) -> Result {
+) -> Result<Option<usize>> {
     loop {
         let word = held_get(held, remaining)?;
         if word == Word::NIL {
-            return Ok(remaining);
+            return Ok(None);
         }
         if !word.is_cons() {
             let rest_pattern = held_push(held, word);
             bind_target(ctx, runtime, held, rest_pattern, cursor, bindings)?;
             *has_rest_or_key = true;
-            return Ok(held_push(held, Word::NIL));
+            return Ok(None);
         }
         let element = held_push(held, car(ctx, word)?);
         let tail = held_push(held, cdr(ctx, word)?);
@@ -268,9 +303,11 @@ fn walk_optional(
             return walk_after_rest(ctx, runtime, held, after, cursor, bindings, has_rest_or_key);
         }
         if is_marker(ctx, held, element, "&KEY")? {
-            walk_key(ctx, runtime, held, tail, cursor, bindings)?;
             *has_rest_or_key = true;
-            return Ok(tail);
+            return walk_key(ctx, runtime, held, tail, cursor, bindings);
+        }
+        if is_marker(ctx, held, element, "&AUX")? {
+            return Ok(Some(tail));
         }
         // An optional spec is `name`, `(name)`, `(name default)`, or
         // `(name default supplied-p)`; `name` may itself be a pattern.
@@ -321,13 +358,61 @@ fn walk_optional(
     }
 }
 
+/// Bind the specs that follow `&aux`: `name`, `(name)`, or `(name init)`.
+/// They take no argument, so each binding holds only the init form, and the
+/// enclosing `let*` lets it refer to every earlier variable.
+fn walk_auxiliary(
+    ctx: &ThreadContext,
+    held: &mut Vec<Word>,
+    mut remaining: usize,
+    bindings: &mut Vec<(usize, usize)>,
+) -> std::result::Result<(), ObjectError> {
+    while held_get(held, remaining)? != Word::NIL {
+        let (element, tail) = take_one(ctx, held, remaining)?;
+        let (name, init) = if held_get(held, element)?.is_cons() {
+            let (name, rest) = take_one(ctx, held, element)?;
+            if held_get(held, rest)? == Word::NIL {
+                (name, held_push(held, Word::NIL))
+            } else {
+                let (init, rest) = take_one(ctx, held, rest)?;
+                if held_get(held, rest)? != Word::NIL {
+                    return Err(ObjectError::TypeError);
+                }
+                (name, init)
+            }
+        } else {
+            (element, held_push(held, Word::NIL))
+        };
+        if !is_variable(ctx, held_get(held, name)?)? {
+            return Err(ObjectError::TypeError);
+        }
+        bindings.push((name, init));
+        remaining = tail;
+    }
+    Ok(())
+}
+
+/// Whether `word` is a symbol other than `NIL` and the lambda list keywords.
+fn is_variable(ctx: &ThreadContext, word: Word) -> Result<bool> {
+    if word == Word::NIL
+        || !matches!(
+            ncl_object::classify_object(ctx, word),
+            ncl_object::ObjectRef::Symbol(_)
+        )
+    {
+        return Ok(false);
+    }
+    let name = symbol_text(ctx, word)?;
+    Ok(!LAMBDA_LIST_KEYWORDS.contains(&name.as_str()))
+}
+
 /// Expand `(destructuring-bind pattern value-form . body)`-style forms.
 ///
 /// `pattern` may nest, may end in a dotted tail, and may use `&optional`
 /// (with defaults and `supplied-p`), `&rest`/`&body`, `&key` (including
 /// custom keywords, defaults, `supplied-p`, and `&allow-other-keys`),
-/// `&whole`, and `&environment`. A shape mismatch signals an error instead
-/// of silently binding garbage.
+/// `&aux`, `&whole`, and `&environment`. A shape mismatch signals an error
+/// instead of silently binding garbage.
 ///
 /// # Errors
 /// Returns [`ObjectError`] when `pattern` is malformed.

@@ -7,8 +7,8 @@ use ncl_object::{
     make_simple_vector, make_specialized_array, make_string,
 };
 use ncl_types::{
-    TypeSpecifier, Value, parse_type_specifier, parse_type_specifier_with_runtime, serialize_value,
-    subtypep, typep,
+    TypeError, TypeSpecifier, Value, parse_type_specifier, parse_type_specifier_with_runtime,
+    serialize_value, subtypep, typep,
 };
 
 struct Lisp {
@@ -405,4 +405,26 @@ fn optional_positions_accept_omitted_and_wildcard_arguments() {
         let form = lisp.form(text);
         assert!(parse_type_specifier(&mut lisp.ctx, form).is_err(), "{text}");
     }
+}
+
+#[test]
+fn a_runtime_parse_keeps_unregistered_descriptors_and_rejects_a_non_symbol_head() {
+    let mut lisp = Lisp::new();
+    let name = lisp.atom("UNREGISTERED");
+    for first in [Word::fixnum(1), name] {
+        let vector =
+            make_simple_vector(&mut lisp.ctx, &lisp.runtime, &[first, Word::NIL, Word::NIL])
+                .unwrap();
+        let spec = parse_type_specifier_with_runtime(&mut lisp.ctx, &lisp.runtime, vector);
+        assert!(
+            matches!(spec, Err(TypeError::InvalidSpecifier(_))),
+            "{spec:?}"
+        );
+    }
+    let form = lisp.form("(1 2)");
+    let spec = parse_type_specifier_with_runtime(&mut lisp.ctx, &lisp.runtime, form);
+    assert!(
+        matches!(spec, Err(TypeError::InvalidSpecifier(_))),
+        "{spec:?}"
+    );
 }

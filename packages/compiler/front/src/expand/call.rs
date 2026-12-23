@@ -162,23 +162,11 @@ impl<'a> FormExpander<'a> {
         };
         if inherited_macro.is_some() || symbol_is_macro(self.ctx, head.get())? {
             let macro_name = inherited_macro.as_ref().unwrap_or(&name);
-            if let Some(replacement) = self.substitute_places(macro_name, elements.as_slice())? {
-                return Ok(Step::Retry {
-                    name,
-                    form: replacement,
-                });
-            }
-            let environment = self.environment_object()?;
-            let replacement = Self::call_global_macro(
-                &mut self.caller,
-                self.ctx,
-                self.runtime,
-                macro_name,
-                form.get(),
-                environment,
-            )?;
+            let replacement =
+                self.global_macro_replacement(macro_name, form.get(), elements.as_slice())?;
+            let name = inherited_macro.unwrap_or(name);
             return Ok(Step::Retry {
-                name: macro_name.clone(),
+                name,
                 form: replacement,
             });
         }
@@ -197,6 +185,27 @@ impl<'a> FormExpander<'a> {
             operator: Operator::Name(name),
             arguments,
         }))
+    }
+
+    /// The form a global macro call is replaced with.
+    fn global_macro_replacement(
+        &mut self,
+        macro_name: &SymbolRef,
+        form: Word,
+        elements: &[HeapRootedWord],
+    ) -> Result<Word, FrontError> {
+        if let Some(replacement) = self.substitute_places(macro_name, elements)? {
+            return Ok(replacement);
+        }
+        let environment = self.environment_object()?;
+        Self::call_global_macro(
+            &mut self.caller,
+            self.ctx,
+            self.runtime,
+            macro_name,
+            form,
+            environment,
+        )
     }
 
     /// Expand a call whose operator is a lambda expression.

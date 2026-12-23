@@ -142,9 +142,9 @@ impl Declaration {
             }
             "INLINE" => Ok(Self::Inline(symbol_list(arguments)?)),
             "NOTINLINE" => Ok(Self::Notinline(symbol_list(arguments)?)),
-            "DYNAMIC-EXTENT" => Ok(Self::DynamicExtent(symbol_list(arguments)?)),
-            "IGNORE" => Ok(Self::Ignore(symbol_list(arguments)?)),
-            "IGNORABLE" => Ok(Self::Ignorable(symbol_list(arguments)?)),
+            "DYNAMIC-EXTENT" => Ok(Self::DynamicExtent(variable_list(arguments)?)),
+            "IGNORE" => Ok(Self::Ignore(variable_list(arguments)?)),
+            "IGNORABLE" => Ok(Self::Ignorable(variable_list(arguments)?)),
             "OPTIMIZE" => Ok(Self::Optimize(optimize_qualities(arguments)?)),
             _ => Ok(Self::Unknown {
                 name: name.clone(),
@@ -199,6 +199,32 @@ fn literal_symbol(literal: &Literal) -> Result<SymbolRef, FrontError> {
 /// Extract a list of symbols.
 fn symbol_list(literals: &[&Literal]) -> Result<Vec<SymbolRef>, FrontError> {
     literals.iter().map(|item| literal_symbol(item)).collect()
+}
+
+/// Extract the variable names of `ignore`, `ignorable`, and `dynamic-extent`.
+/// A `(function name)` argument is legal in all three and names no variable.
+fn variable_list(literals: &[&Literal]) -> Result<Vec<SymbolRef>, FrontError> {
+    literals
+        .iter()
+        .filter(|item| !is_function_reference(item))
+        .map(|item| literal_symbol(item))
+        .collect()
+}
+
+/// Whether a datum is `(function symbol)` or `(function (setf symbol))`.
+fn is_function_reference(literal: &Literal) -> bool {
+    let Some(elements) = literal.list_elements() else {
+        return false;
+    };
+    let [operator, name] = elements.as_slice() else {
+        return false;
+    };
+    is_named(operator, "FUNCTION")
+        && (matches!(name, Literal::Symbol(_))
+            || matches!(
+                name.list_elements().as_deref(),
+                Some([setf, base]) if is_named(setf, "SETF") && matches!(base, Literal::Symbol(_))
+            ))
 }
 
 /// Parse the qualities of an `optimize` declaration.

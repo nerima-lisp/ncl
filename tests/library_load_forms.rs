@@ -122,3 +122,16 @@ fn string_stream_macros_accept_declarations() {
         r#"(1 "b")"#,
     );
 }
+
+#[test]
+fn declarations_accept_function_references() {
+    assert_prints(
+        r#"(progn
+             (defun call-local ()
+               (flet ((g () 1) (h () 2))
+                 (declare (dynamic-extent #'g) (ignore #'h))
+                 (g)))
+             (call-local))"#,
+        "1",
+    );
+}

@@ -33,7 +33,7 @@ pub(super) fn execute_justification(
             FormatErrorKind::InvalidDirectiveUse,
         ));
     };
-    if segments.is_empty() {
+    if segments.is_empty() || directive.layout_conflict {
         return Err(FormatError::at(
             directive,
             FormatErrorKind::InvalidDirectiveUse,
@@ -147,16 +147,15 @@ fn render_justified(
             line_width = requested_width.unwrap_or(UNKNOWN_LINE_WIDTH);
         }
     }
+    // CLHS 22.3.6.2: the clause `~^` leaves, and every clause after it, is discarded.
     let mut pieces = Vec::new();
-    if prefix_escaped {
-        pieces.push(prefix.clone());
-    } else {
+    if !prefix_escaped {
         for segment in segments.iter().skip(first) {
             let (rendered, flow) = render_segment(state, &segment.control, output)?;
-            pieces.push(rendered);
             if flow != Flow::Continue {
                 break;
             }
+            pieces.push(rendered);
         }
     }
     let field = justify(&pieces, mincol, colinc, minpad, padchar, directive)?;
@@ -203,6 +202,7 @@ fn separator_parameters(
         function_name: None,
         body: DirectiveBody::None,
         terminator: None,
+        layout_conflict: false,
     };
     let parameters = state.parameters(&synthetic)?;
     Ok((
@@ -258,9 +258,8 @@ fn justify(
     let extra = width
         .checked_sub(text_width)
         .ok_or_else(|| FormatError::at(directive, FormatErrorKind::InvalidParameter))?;
-    if pieces.len() == 1 && !directive.colon && !directive.at_sign {
-        // check-added-lines: allow(index) the guard above requires pieces.len() == 1.
-        let piece = &pieces[0];
+    if pieces.len() <= 1 && !directive.colon && !directive.at_sign {
+        let piece = pieces.first().map_or("", String::as_str);
         return Ok(format!("{}{}", pad(padchar, extra), piece));
     }
     let leading = usize::from(directive.colon);
@@ -275,7 +274,8 @@ fn justify(
     let mut padding = Vec::with_capacity(slots);
     for slot in 0..slots {
         let internal = slot >= leading && slot < leading + gaps;
-        padding.push(usize::from(internal) * minpad + share + usize::from(slot < remainder));
+        let takes_remainder = slot >= slots - remainder;
+        padding.push(usize::from(internal) * minpad + share + usize::from(takes_remainder));
     }
     let mut result = String::new();
     let mut slot = 0;

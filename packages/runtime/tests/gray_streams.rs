@@ -5,15 +5,15 @@ use ncl_runtime::Runtime;
 fn gray_protocol_accepts_user_stream_classes() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     for source in [
-        "(progn (defclass probe-output (ncl-gray:fundamental-character-output-stream)
-                  ((written :initform nil :accessor written)))
+        "(progn (defclass probe-output (ncl-gray:fundamental-character-output-stream) ())
+                (defvar *written* nil)
                 (defmethod ncl-gray:stream-write-char ((stream probe-output) character)
-                  (push character (written stream))
+                  (push character *written*)
                   character)
                 1)",
         "(let ((stream (make-instance 'probe-output)))
            (if (and (eql (ncl-gray:stream-write-char stream #\\a) #\\a)
-                (equal (written stream) '(#\\a))
+                (equal *written* '(#\\a))
                 (typep stream 'ncl-gray:fundamental-stream)
                 (typep stream 'ncl-gray:fundamental-output-stream))
                1

@@ -56,5 +56,11 @@ jobs:
           wrapped = "\n".join(lines[:good]) + "\n(handler-case\n" + form + "\n  (error (e) (print e)))\n"
           print("== same form inside handler-case")
           print(load(wrapped))
+          prefix = "\n".join(lines[:end]) + "\n"
+          hits = [(n + 1, line.strip()) for n, line in enumerate(lines[:end]) if "'ensure-package" in line]
+          print("== callers of ensure-package", hits)
+          direct = prefix.replace("(funcall 'ensure-package ", "(ensure-package ").replace("(apply 'ensure-package ", "(cl:apply #'ensure-package ")
+          print("== same prefix with a direct call", direct != prefix)
+          print(load(direct))
           PY
           python3 -I "$scripts/first_failure.py" "$PWD/target/release/ncl" "$asdf" "$work"

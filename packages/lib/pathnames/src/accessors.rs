@@ -108,7 +108,6 @@ fn component_word(
 ) -> Result<Word, ObjectError> {
     match component {
         None => Ok(Word::NIL),
-        Some(component) if component == "*" => keyword_word(ctx, runtime, "WILD"),
         Some(component) => string_word(ctx, runtime, &common_case_to_local(component, common)),
     }
 }

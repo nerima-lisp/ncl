@@ -673,3 +673,13 @@ fn objects_with_non_numeric_components_are_type_errors() {
         ));
     }
 }
+
+#[test]
+fn a_zero_denominator_is_never_stored() {
+    let (runtime, mut ctx) = context();
+    let value = Number::Ratio(Integer::from_i128(1), Integer::from_i128(0));
+    assert!(matches!(
+        word(&mut ctx, &runtime, value),
+        Err(ObjectError::TypeError)
+    ));
+}

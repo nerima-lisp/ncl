@@ -60,6 +60,10 @@ fn close_marks_stream_closed_under_gc_stress_and_strict_forwarding() {
         runtime.call_builtin(&mut ctx, read_char, &[stream]),
         Err(ncl_object::ObjectError::TypeError)
     );
+    assert_eq!(
+        runtime.call_builtin(&mut ctx, close, &[stream]),
+        Ok(Word::TRUE)
+    );
     assert!(pop_root(&mut ctx, stream_token));
 }
 

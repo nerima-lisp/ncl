@@ -53,8 +53,13 @@ impl From<ObjectError> for TypeError {
     }
 }
 
+/// A non-local exit is not a type failure, so it passes through unchanged.
 impl From<TypeError> for ObjectError {
-    fn from(_error: TypeError) -> Self {
-        Self::TypeError
+    fn from(error: TypeError) -> Self {
+        if error == TypeError::Object(Self::NonLocalExit) {
+            Self::NonLocalExit
+        } else {
+            Self::TypeError
+        }
     }
 }

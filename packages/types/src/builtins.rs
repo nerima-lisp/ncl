@@ -163,6 +163,21 @@ fn type_of_builtin(
     intern_common_lisp(ctx, runtime, name)
 }
 
+/// An expansion that fails leaves SUBTYPEP uncertain, but an expander that
+/// is unwinding ends the call before anything else runs.
+fn expand_for_subtypep(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    specifier: Word,
+) -> Result<Result<HeapRootedWord, crate::TypeError>, ObjectError> {
+    let expanded = crate::expand_deftype_specifier(ctx, runtime, specifier)
+        .and_then(|word| HeapRootedWord::new(ctx, word).map_err(crate::TypeError::from));
+    match expanded {
+        Err(crate::TypeError::Object(error)) if ctx.is_unwinding() => Err(error),
+        expanded => Ok(expanded),
+    }
+}
+
 fn subtypep_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -171,10 +186,8 @@ fn subtypep_builtin(
 ) -> Result<Word, ObjectError> {
     let type1 = HeapRootedWord::new(ctx, args.required(0)?)?;
     let type2 = HeapRootedWord::new(ctx, args.required(1)?)?;
-    let expanded1 = crate::expand_deftype_specifier(ctx, runtime, type1.get())
-        .and_then(|word| HeapRootedWord::new(ctx, word).map_err(crate::TypeError::from));
-    let expanded2 = crate::expand_deftype_specifier(ctx, runtime, type2.get())
-        .and_then(|word| HeapRootedWord::new(ctx, word).map_err(crate::TypeError::from));
+    let expanded1 = expand_for_subtypep(ctx, runtime, type1.get())?;
+    let expanded2 = expand_for_subtypep(ctx, runtime, type2.get())?;
     let spec1 = match &expanded1 {
         Ok(word) => crate::parse_type_specifier_with_runtime(ctx, runtime, word.get()),
         Err(error) => Err(error.clone()),

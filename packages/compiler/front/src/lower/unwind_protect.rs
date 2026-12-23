@@ -2,8 +2,6 @@ use ncl_ir::{HandlerKind, HandlerRegion, HandlerRegionId, OpKind, Terminator, Ty
 
 use crate::ast::Expr;
 
-use super::super::capture;
-use super::super::env::Slot;
 use super::super::error::LowerError;
 use super::super::function::FunctionLowerer;
 use super::Context;
@@ -15,19 +13,9 @@ impl Context<'_> {
         protected_form: &Expr,
         cleanup: &[Expr],
     ) -> Result<ValueId, LowerError> {
-        // Cleanup runs from both normal and handler paths, so it cannot read a
-        // value assigned only on the normal path through an SSA value.
-        let assigned = capture::analyze(std::slice::from_ref(protected_form)).assigned_names();
-        let cleanup_variables = capture::free_names_in_forms(cleanup).variables;
-        for name in assigned {
-            if !cleanup_variables.contains(&name) {
-                continue;
-            }
-            if let Some(Slot::Value(value)) = f.env().lookup_variable(&name) {
-                let cell = f.one(OpKind::MakeValueCell { value }, Ty::Word)?;
-                f.env().rebind_variable(&name, Slot::Cell(cell));
-            }
-        }
+        let mut forms = vec![protected_form.clone()];
+        forms.extend_from_slice(cleanup);
+        let cells = Self::assigned_cells(f, &forms);
 
         let result = f.fresh_value();
         let region_id = HandlerRegionId(self.next_region);
@@ -48,6 +36,7 @@ impl Context<'_> {
         if let Some(merge) = merge {
             f.position(body_end)?;
             self.leave(f, region_id)?;
+            Self::restore_cells(f, &cells);
             for form in cleanup {
                 if !f.is_terminated() {
                     self.lower_expr(f, form)?;
@@ -70,6 +59,7 @@ impl Context<'_> {
         }
         let cleanup_block = self.block(f, Vec::new());
         self.leave(f, region_id)?;
+        Self::restore_cells(f, &cells);
         for form in cleanup {
             if !f.is_terminated() {
                 self.lower_expr(f, form)?;
@@ -93,6 +83,7 @@ impl Context<'_> {
             depth: 0,
             parent: None,
         });
+        Self::restore_cells(f, &cells);
         if let Some(merge) = merge {
             f.position(merge)?;
         }

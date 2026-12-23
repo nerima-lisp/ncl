@@ -49,4 +49,6 @@ python3 -B conformance/libraries/load.py run --cache <cache> --ncl target/releas
 (cd scripts/tests && python3 -m unittest test_library_load)
 #+end_src
 
+The =conformance-libraries= workflow runs the same commands on a release build and uploads =results.json= as the =conformance-libraries= artifact, whose run ID is the =libraries_run= input of the M1 gate.
+
 =results.json= is =commit=, =run_id=, =asdf= and =libraries=, each library carrying =status= (=passed= or =failed=) and =detail= (the first line of the failure). It is a run artifact and is not committed. Keep no subdirectory here other than one named after a library: =scripts/gates/m1_gate.py= counts every directory as a library.

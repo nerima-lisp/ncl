@@ -108,11 +108,11 @@ fn surplus_arguments_are_ignored_as_in_compiled_calls() -> Result<(), RuntimeErr
 }
 
 // A compiled call that is short of arguments reads whatever its registers hold,
-// and zero for each absent parameter past the registers.
+// and NIL for each absent parameter past the registers.
 #[test]
-fn missing_arguments_read_as_nil_in_registers_and_zero_past_them() -> Result<(), RuntimeError> {
+fn missing_arguments_read_as_nil_in_registers_and_past_them() -> Result<(), RuntimeError> {
     let mut runtime = runtime()?;
-    for (form, value) in [("(one)", "NIL"), ("(six 1)", "(1 NIL NIL NIL 0 0)")] {
+    for (form, value) in [("(one)", "NIL"), ("(six 1)", "(1 NIL NIL NIL NIL NIL)")] {
         assert_eq!(run(&mut runtime, form), (Ok(value.to_owned()), 1), "{form}");
     }
     assert_same_as_compiled(&mut runtime, "(six 1 2 3 4)", 1);

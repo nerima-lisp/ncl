@@ -184,15 +184,11 @@ fn public_format_parses_the_nested_recursive_control_string() {
 }
 
 #[test]
-fn public_format_requires_a_string_for_at_sign_recursive_processing() {
+fn public_format_requires_a_format_control_for_at_sign_recursive_processing() {
     let (runtime, mut ctx) = context();
     let format = format_function(&runtime, &mut ctx);
-    let format_word = runtime
-        .function(&mut ctx, "COMMON-LISP", "FORMAT")
-        .expect("FORMAT function word");
-    let format_word = HeapRootedWord::new(&ctx, format_word).expect("root FORMAT function");
 
-    // CLHS 22.3.7.6 requires the direct ~@? argument to be a string, not a function control.
+    // CLHS 22.3.7.6: the ~@? argument is a format control, a string or a function.
     assert_eq!(
         call_format(
             &runtime,
@@ -200,7 +196,7 @@ fn public_format_requires_a_string_for_at_sign_recursive_processing() {
             format,
             Word::NIL,
             "~@?",
-            &[format_word.get()],
+            &[Word::fixnum(0)],
         ),
         Err(ObjectError::TypeError)
     );

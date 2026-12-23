@@ -236,7 +236,6 @@ fn recursive_format_accepts_function_controls_only_in_list_mode() {
     assert_eq!(error.kind, FormatErrorKind::ImproperList);
 
     for (control, arguments) in [
-        ("~@?", vec![formatter]),
         ("~@?", vec![formatter_symbol]),
         ("~?", vec![Word::fixnum(0), Word::NIL]),
         ("~@?", vec![Word::character(u32::from('x'))]),

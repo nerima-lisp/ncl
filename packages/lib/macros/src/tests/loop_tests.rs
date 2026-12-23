@@ -1312,6 +1312,38 @@ fn assert_package_expansion_case(
 }
 
 #[test]
+fn package_iteration_expansion_covers_modes_packages_and_declarations() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let cases = [
+        PackageExpansionCase {
+            case_id: "symbols-explicit-package",
+            kind: PackageIterationKind::Symbols,
+            mode_name: "KEYWORD::SYMBOLS",
+            package_name: Some("EXPANSION-PACKAGE"),
+            type_name: None,
+        },
+        PackageExpansionCase {
+            case_id: "present-symbols-default-package",
+            kind: PackageIterationKind::PresentSymbols,
+            mode_name: "KEYWORD::PRESENT",
+            package_name: None,
+            type_name: Some("INTEGER"),
+        },
+        PackageExpansionCase {
+            case_id: "external-symbols-explicit-package",
+            kind: PackageIterationKind::ExternalSymbols,
+            mode_name: "KEYWORD::EXTERNAL",
+            package_name: Some("EXPANSION-PACKAGE"),
+            type_name: Some("INTEGER"),
+        },
+    ];
+    for case in cases {
+        assert_package_expansion_case(&mut ctx, &runtime, &case)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn equals_then_expansion_uses_then_or_initial_value_for_updates() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     let status = symbol(&mut ctx, &runtime, "STATUS")?;

@@ -286,16 +286,8 @@ fn defgeneric_macro_builtin(
         return defgeneric_error_expansion(&mut scope, runtime, name);
     };
 
-    let [setf, get, combination_key, generic_lambda_key] = intern_names(
-        &mut scope,
-        runtime,
-        [
-            (COMMON_LISP, "SETF"),
-            (COMMON_LISP, "GET"),
-            ("NCL", METHOD_COMBINATION_KEY_NAME),
-            ("NCL", GENERIC_FUNCTION_LAMBDA_LIST_KEY_NAME),
-        ],
-    )?;
+    let [setf, get, combination_key, generic_lambda_key] =
+        intern_names(&mut scope, runtime, DEFGENERIC_PLIST_NAMES)?;
     let quoted_key = quoted(&mut scope, runtime, combination_key)?;
     let get_place = make_form(&mut scope, runtime, &[get, quoted_name, quoted_key])?;
     let quoted_combination = quoted(&mut scope, runtime, method_combination)?;

@@ -94,10 +94,7 @@ pub struct PageMetadata {
 impl PageMetadata {
     /// Whether an allocation may take this page.
     pub(crate) const fn is_free(&self) -> bool {
-        self.kind.is_none()
-            && self.owner.is_none()
-            && self.extent_owner.is_none()
-            && !self.pinned
+        self.kind.is_none() && self.owner.is_none() && self.extent_owner.is_none() && !self.pinned
     }
 
     pub(crate) fn reset(&mut self) {

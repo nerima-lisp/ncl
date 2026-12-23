@@ -1,4 +1,8 @@
 use super::dispatch_impl::{dispatch, dispatch_with_context};
+use super::{
+    call_undefined, keyword_check_native, keyword_supplied_native, keyword_value_native,
+    make_rest_list_native,
+};
 use crate::{Runtime, support::NativeInvocation};
 use ncl_object::{ObjectError, Word, make_code_object};
 
@@ -54,5 +58,62 @@ fn rejects_invalid_count_and_function_word() -> Result<(), Box<dyn std::error::E
         invocation.context.take_pending(),
         Some(ObjectError::Unbound)
     );
+    Ok(())
+}
+
+#[test]
+fn helpers_reject_a_missing_thread_and_context() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let nil = Word::NIL.bits();
+    let registered = runtime.context.thread_access().as_non_null().as_ptr();
+    for thread in [std::ptr::null_mut(), registered] {
+        assert_eq!(make_rest_list_native(thread, 0, 0, 0, 0, 0, 0, 0), nil);
+        assert_eq!(keyword_check_native(thread, 0, 0, 0, 0, 0, 0, 0), nil);
+        assert_eq!(keyword_value_native(thread, 0, 0, 0, 0, 0, 0, 0), nil);
+        assert_eq!(keyword_supplied_native(thread, 0, 0, 0, 0, 0, 0, 0), nil);
+    }
+    for address in [0, u64::try_from(registered.addr())?] {
+        assert_eq!(call_undefined(nil, address), (nil, 0));
+    }
+    assert_eq!(runtime.context.take_pending(), None);
+    Ok(())
+}
+
+#[test]
+fn helpers_report_bad_arguments_and_missing_builtins() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let thread = runtime.context.thread_access().as_non_null();
+    let code = make_code_object(
+        &mut runtime.context,
+        &runtime.object,
+        0,
+        0,
+        Word::NIL,
+        Word::NIL,
+        Word::NIL,
+    )?;
+    let five = Word::fixnum(5).bits();
+    for count in [Word::NIL.bits(), five] {
+        let result = runtime.invoke_native(code, |_| {
+            let value = make_rest_list_native(thread.as_ptr(), 0, 0, 0, 0, 0, count, 0);
+            (value, 0)
+        });
+        assert!(result.is_err(), "{result:?}");
+    }
+    runtime.eval(
+        "(progn (fmakunbound 'ncl-ext::make-rest-list)
+                (fmakunbound 'ncl-ext::keyword-value))",
+    )?;
+    let zero = Word::fixnum(0).bits();
+    let rest_list = runtime.invoke_native(code, |_| {
+        let value = make_rest_list_native(thread.as_ptr(), 0, 0, 0, 0, 0, zero, zero);
+        (value, 0)
+    });
+    assert!(rest_list.is_err(), "{rest_list:?}");
+    let keyword = runtime.invoke_native(code, |_| {
+        let value = keyword_value_native(thread.as_ptr(), 0, 0, 0, 0, 0, 0, 0);
+        (value, 0)
+    });
+    assert!(keyword.is_err(), "{keyword:?}");
     Ok(())
 }

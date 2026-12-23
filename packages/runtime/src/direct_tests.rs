@@ -263,6 +263,9 @@ fn other_forms_are_compiled() -> Result<(), RuntimeError> {
         "(list 1.5)",
         "(list #'one)",
         "((lambda (x) x) 1)",
+        "(let () 1.5f0)",
+        "(let () 2.5d0)",
+        "(let () #P\"a.txt\")",
     ] {
         let (result, calls) = run(&mut runtime, form);
         assert!(result.is_ok(), "{form}: {result:?}");

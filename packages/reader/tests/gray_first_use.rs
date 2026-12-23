@@ -126,3 +126,15 @@ fn a_failed_evaluation_fails_the_read_and_the_next_read_tries_again() {
         .unwrap_or_else(|error| panic!("read: {error}"));
     assert!(!runtime.gray_protocol_unloaded());
 }
+
+#[test]
+fn a_rejected_token_leaves_the_definitions_unloaded() {
+    for source in ["no-such-package:probe", "|probe"] {
+        let (runtime, mut ctx, options) = start(false);
+        assert!(
+            read_from_string(&mut ctx, &runtime, source, &options).is_err(),
+            "{source}"
+        );
+        assert!(runtime.gray_protocol_unloaded(), "{source}");
+    }
+}

@@ -242,6 +242,7 @@ fn logical_namestring_components() {
         ("H:C", "PATHNAME-DIRECTORY", "(:ABSOLUTE)"),
         ("H:C", "PATHNAME-TYPE", "NIL"),
         ("H:A;", "PATHNAME-NAME", "NIL"),
+        ("H:;C", "PATHNAME-DIRECTORY", "(:RELATIVE)"),
     ] {
         let string = checked(scope.make_string(&runtime, &namestring.chars().collect::<Vec<_>>()));
         let string = scope.get(string).as_word();
@@ -263,4 +264,38 @@ fn logical_translations_reject_a_non_string_host() {
     let result =
         runtime.call_builtin_if_registered(&mut ctx, function, &[Word::fixnum(1)], &mut values);
     assert_eq!(result, Some(Err(ObjectError::TypeError)));
+}
+
+/// Logical words are already in the customary case, which `:COMMON` asks to keep.
+#[test]
+fn common_case_keeps_logical_components() {
+    let (runtime, mut ctx) = runtime_and_context();
+    let mut scope = Scope::new(&mut ctx);
+    let host = checked(scope.make_string(&runtime, &['H']));
+    let set = extension(
+        &runtime,
+        scope.context_mut(),
+        "LOGICAL-PATHNAME-TRANSLATIONS-SET",
+    );
+    let host = scope.get(host).as_word();
+    apply(&runtime, scope.context_mut(), set, &[host, Word::NIL]);
+    let string = checked(scope.make_string(&runtime, &"H:A;C.D".chars().collect::<Vec<_>>()));
+    let string = scope.get(string).as_word();
+    let pathname = invoke(&runtime, scope.context_mut(), "LOGICAL-PATHNAME", &[string]);
+    let pathname = scope.root::<Word>(Local::from_word(pathname));
+    let case = checked(scope.intern(&runtime, "KEYWORD", "CASE"));
+    let common = checked(scope.intern(&runtime, "KEYWORD", "COMMON"));
+
+    for (name, expected) in [
+        ("PATHNAME-NAME", "\"C\""),
+        ("PATHNAME-TYPE", "\"D\""),
+        ("PATHNAME-DIRECTORY", "(:ABSOLUTE \"A\")"),
+        ("PATHNAME-HOST", "\"H\""),
+    ] {
+        let function = lookup(&runtime, scope.context_mut(), name);
+        let args = [pathname, case, common].map(|handle| scope.get(handle).as_word());
+        let result = apply(&runtime, scope.context_mut(), function, &args);
+        let actual = show(scope.context_mut(), result);
+        assert_eq!(actual, expected, "{name}");
+    }
 }

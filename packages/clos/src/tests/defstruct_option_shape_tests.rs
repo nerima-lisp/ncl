@@ -5,6 +5,7 @@ pub(super) enum Datum<'a> {
     Symbol(&'a str),
     Keyword(&'a str),
     Text(&'a str),
+    Uninterned(&'a str),
     Word(Word),
     List(&'a [Datum<'a>]),
 }
@@ -21,6 +22,12 @@ fn build<'ctx>(
         Datum::Symbol(name) => scope.intern(runtime, "NCL", name),
         Datum::Keyword(name) => scope.intern(runtime, "KEYWORD", name),
         Datum::Text(text) => scope.make_string(runtime, &text.chars().collect::<Vec<_>>()),
+        Datum::Uninterned(name) => {
+            let name = scope.make_string(runtime, &name.chars().collect::<Vec<_>>())?;
+            let name = scope.get(name).as_word();
+            let symbol = ncl_object::make_symbol(scope.context_mut(), runtime, name)?;
+            Ok(scope.root(Local::from_word(symbol)))
+        }
         Datum::Word(word) => Ok(scope.root(Local::from_word(word))),
         Datum::List(items) => {
             let mut values = scope.root_many(&[]);
@@ -39,6 +46,21 @@ pub(super) fn defined_after(
     before: &[&[Datum<'_>]],
     tail: &[Datum<'_>],
 ) -> Result<Vec<String>, ObjectError> {
+    let mut names = expansions("DEFUN", before, tail)?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect::<Vec<_>>();
+    names.sort();
+    Ok(names)
+}
+
+/// The name and the rendered second operand of each `operator` form in the
+/// last expansion.
+pub(super) fn expansions(
+    operator: &str,
+    before: &[&[Datum<'_>]],
+    tail: &[Datum<'_>],
+) -> Result<Vec<(String, String)>, ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
@@ -59,9 +81,9 @@ pub(super) fn defined_after(
             &mut MultipleValues::new(),
         )?;
     }
-    let defun = scope.intern(&runtime, COMMON_LISP, "DEFUN")?;
-    let defun = scope.get(defun).as_word();
-    let mut names = Vec::new();
+    let operator = scope.intern(&runtime, COMMON_LISP, operator)?;
+    let operator = scope.get(operator).as_word();
+    let mut found = Vec::new();
     for form in form_elements(scope.context(), expansion)?
         .into_iter()
         .skip(1)
@@ -70,13 +92,36 @@ pub(super) fn defined_after(
             continue;
         }
         let fields = form_elements(scope.context(), form)?;
-        if fields.first() == Some(&defun) {
+        if fields.first() == Some(&operator) {
             let name = *fields.get(1).ok_or(ObjectError::Layout)?;
-            names.push(symbol_name_string(scope.context(), name)?);
+            let operand = *fields.get(2).ok_or(ObjectError::Layout)?;
+            found.push((
+                symbol_name_string(scope.context(), name)?,
+                render(scope.context(), operand)?,
+            ));
         }
     }
-    names.sort();
-    Ok(names)
+    Ok(found)
+}
+
+fn render(ctx: &ThreadContext, value: Word) -> Result<String, ObjectError> {
+    if value == Word::NIL {
+        return Ok("NIL".to_owned());
+    }
+    if value == Word::TRUE {
+        return Ok("T".to_owned());
+    }
+    if let Ok(number) = ncl_object::Fixnum::try_from_word(value) {
+        return Ok(number.value().to_string());
+    }
+    if !value.is_cons() {
+        return symbol_name_string(ctx, value);
+    }
+    let items = form_elements(ctx, value)?
+        .into_iter()
+        .map(|item| render(ctx, item))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(format!("({})", items.join(" ")))
 }
 
 fn defined_functions(tail: &[Datum<'_>]) -> Result<Vec<String>, ObjectError> {

@@ -16,7 +16,7 @@ use super::super::error::LowerError;
 use super::super::function::FunctionLowerer;
 use super::Context;
 use super::analysis::lambda_mentions_exit;
-use super::params::{bind_captures, lambda_params};
+use super::params::{analyze_lambda, bind_captures, lambda_params};
 
 type RecursiveCaptures = (Vec<(SymbolRef, Slot)>, Vec<SymbolRef>);
 
@@ -339,10 +339,11 @@ impl Context<'_> {
                 self.preserve_multiple_values,
             );
             child.lexical_facts = inherited_facts;
-            child.bind_required(&mut nested, &definition.lambda.lambda_list, 1)?;
-            child.bind_optional(&mut nested, &definition.lambda.lambda_list, 1)?;
-            child.bind_rest_and_keys(&mut nested, &definition.lambda.lambda_list)?;
-            child.bind_aux(&mut nested, &definition.lambda.lambda_list)?;
+            let analysis = analyze_lambda(&definition.lambda);
+            child.bind_required(&mut nested, &definition.lambda.lambda_list, 1, &analysis)?;
+            child.bind_optional(&mut nested, &definition.lambda.lambda_list, 1, &analysis)?;
+            child.bind_rest_and_keys(&mut nested, &definition.lambda.lambda_list, &analysis)?;
+            child.bind_aux(&mut nested, &definition.lambda.lambda_list, &analysis)?;
             child.push_declarations(&definition.lambda.declarations);
             if !nested.is_terminated() {
                 let value = child.lower_body(&mut nested, &definition.lambda.body)?;

@@ -28,6 +28,28 @@ const HEADER_FLAGS_OFFSET: i32 = 24;
 /// Bytes of frame header materialised by `push rbp` and the caller's return address.
 const INHERITED_HEADER_BYTES: u32 = 16;
 
+/// Loads the `position`th argument into `ENTRY`, or `NIL` when the tagged
+/// argument count does not reach it.
+fn load_argument_or_nil(
+    assembler: &mut Assembler,
+    position: u32,
+    source: Inst,
+) -> Result<(), CodegenError> {
+    let tagged_position = i32::try_from(ncl_sys::Word::fixnum(i64::from(position)).bits())
+        .map_err(|_| CodegenError::FrameOverflow)?;
+    lowering::load_immediate(
+        assembler,
+        ENTRY,
+        i64::from_ne_bytes(ncl_sys::Word::NIL.bits().to_ne_bytes()),
+    )?;
+    emit(assembler, Inst::CmpRI(ARGUMENT_COUNT, tagged_position))?;
+    let absent = assembler.new_label();
+    emit(assembler, Inst::Jcc(Cond::B, absent))?;
+    emit(assembler, source)?;
+    assembler.bind(absent);
+    Ok(())
+}
+
 fn spill_arguments(
     assembler: &mut Assembler,
     argument_values: &[ncl_ir::ValueId],
@@ -48,19 +70,26 @@ fn spill_arguments(
                 .ok()
                 .and_then(|slot| ARGUMENT_REGISTERS.get(slot).copied())
         };
-        if let Some(register) = register {
+        let optional_position = (generated_lambda && index > 0).then_some(index);
+        if let (Some(register), None) = (register, optional_position) {
             lowering::store_slot(assembler, value_slots, value, register)?;
+            continue;
+        }
+        let source = if let Some(register) = register {
+            Inst::MovRR(ENTRY, register)
         } else {
             let overflow_base = if generated_lambda { 5 } else { 4 };
             let source_offset =
                 i32::try_from(index.saturating_sub(overflow_base).saturating_mul(8))
                     .map_err(|_| CodegenError::FrameOverflow)?;
-            emit(
-                assembler,
-                Inst::MovRM(ENTRY, Mem::base(REST_ARGUMENT, source_offset)),
-            )?;
-            lowering::store_slot(assembler, value_slots, value, ENTRY)?;
+            Inst::MovRM(ENTRY, Mem::base(REST_ARGUMENT, source_offset))
+        };
+        if let Some(position) = optional_position {
+            load_argument_or_nil(assembler, position, source)?;
+        } else {
+            emit(assembler, source)?;
         }
+        lowering::store_slot(assembler, value_slots, value, ENTRY)?;
     }
     Ok(())
 }

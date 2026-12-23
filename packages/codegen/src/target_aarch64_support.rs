@@ -58,6 +58,48 @@ pub(super) fn add_map(
     Ok(())
 }
 
+fn emit(assembler: &mut Assembler, instruction: &Inst) -> Result<(), CodegenError> {
+    assembler
+        .emit(instruction)
+        .map_err(|error| CodegenError::Encode(error.to_string()))
+}
+
+/// Loads the `position`th argument into `x16`, or `NIL` when the tagged argument
+/// count in `x0` does not reach it.
+fn load_argument_or_nil(
+    assembler: &mut Assembler,
+    position: usize,
+    source: &Inst,
+) -> Result<(), CodegenError> {
+    let position = i64::try_from(position).map_err(|_| CodegenError::FrameOverflow)?;
+    for instruction in ncl_asm_aarch64::mov_imm64(Reg(16), ncl_sys::Word::NIL.bits()) {
+        emit(assembler, &instruction)?;
+    }
+    for instruction in ncl_asm_aarch64::mov_imm64(Reg(17), ncl_sys::Word::fixnum(position).bits()) {
+        emit(assembler, &instruction)?;
+    }
+    emit(
+        assembler,
+        &Inst::Cmp {
+            rn: Reg(0),
+            rm: Reg(17),
+            shift: ncl_asm_aarch64::Shift::Lsl(0),
+        },
+    )?;
+    let absent = assembler.new_label();
+    emit(
+        assembler,
+        &Inst::BCond {
+            cond: ncl_asm_aarch64::Cond::Cc,
+            label: absent,
+        },
+    )?;
+    emit(assembler, source)?;
+    assembler
+        .bind(absent)
+        .map_err(|error| CodegenError::Encode(error.to_string()))
+}
+
 pub(super) fn initialize_arguments(
     assembler: &mut Assembler,
     function: &Function,
@@ -74,30 +116,33 @@ pub(super) fn initialize_arguments(
         } else {
             index.saturating_add(1)
         };
-        if register_index < 5 {
-            super::lowering::store_value(
-                assembler,
-                allocation,
-                value,
-                Reg(u8::try_from(register_index).map_err(|_| CodegenError::FrameOverflow)?),
-            )?;
+        let source = if register_index < 5 {
+            let register =
+                Reg(u8::try_from(register_index).map_err(|_| CodegenError::FrameOverflow)?);
+            Inst::Mov {
+                rd: RegOrSp::Reg(Reg(16)),
+                rn: RegOrSp::Reg(register),
+            }
         } else {
             let rest_offset = (register_index - 5)
                 .checked_mul(8)
                 .and_then(|offset| u16::try_from(offset).ok())
                 .ok_or(CodegenError::FrameOverflow)?;
-            assembler
-                .emit(&Inst::Ldr {
-                    rt: Reg(16),
-                    mem: MemOperand::Unsigned {
-                        base: RegOrSp::Reg(Reg(5)),
-                        offset: rest_offset,
-                        scale: 8,
-                    },
-                })
-                .map_err(|error| CodegenError::Encode(error.to_string()))?;
-            super::lowering::store_value(assembler, allocation, value, Reg(16))?;
+            Inst::Ldr {
+                rt: Reg(16),
+                mem: MemOperand::Unsigned {
+                    base: RegOrSp::Reg(Reg(5)),
+                    offset: rest_offset,
+                    scale: 8,
+                },
+            }
+        };
+        if generated_lambda && index > 0 {
+            load_argument_or_nil(assembler, index, &source)?;
+        } else {
+            emit(assembler, &source)?;
         }
+        super::lowering::store_value(assembler, allocation, value, Reg(16))?;
     }
     Ok(())
 }

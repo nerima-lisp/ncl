@@ -1,4 +1,4 @@
-use super::{declaration_form, get_property, plist_property, set_plist_property, set_property};
+use super::{get_property, plist_property, set_plist_property, set_property};
 use crate::form::{elements, symbol};
 use ncl_object::{
     BuiltinArgs, ObjectError, ObjectRef, Package, Runtime, ThreadContext, Word, classify_object,
@@ -13,55 +13,13 @@ fn defsetf_documentation(
         let mut property = symbol(ctx, runtime, "NCL::DEFINITION")?;
         ncl_object::with_root(ctx, &mut property, |ctx, property| {
             let definition = get_property(ctx, *name, *property)?;
-            ncl_object::with_root(ctx, &mut definition.clone(), |ctx, definition| {
-                if *definition == Word::NIL
-                    || matches!(
-                        classify_object(ctx, *definition),
-                        ObjectRef::Function(_) | ObjectRef::Closure(_)
-                    )
-                {
-                    return Ok(Word::NIL);
-                }
-                let parts = elements(ctx, *definition)?;
-                ncl_object::with_roots(ctx, &parts, |ctx, roots| {
-                    let first = roots.first().ok_or(ObjectError::TypeError)?.get();
-                    if first != Word::NIL
-                        && matches!(
-                            ncl_object::classify_object(ctx, first),
-                            ObjectRef::Symbol(_)
-                        )
-                    {
-                        return roots.get(1).map_or(Ok(Word::NIL), |doc| {
-                            let word = doc.get();
-                            if matches!(
-                                ncl_object::classify_object(ctx, word),
-                                ObjectRef::String(_)
-                            ) {
-                                Ok(word)
-                            } else {
-                                Ok(Word::NIL)
-                            }
-                        });
-                    }
-                    let mut leading = true;
-                    for form in roots.iter().skip(2) {
-                        let word = form.get();
-                        if leading
-                            && matches!(
-                                ncl_object::classify_object(ctx, word),
-                                ObjectRef::String(_)
-                            )
-                        {
-                            return Ok(word);
-                        }
-                        if leading && declaration_form(ctx, runtime, word)? {
-                            continue;
-                        }
-                        leading = false;
-                    }
-                    Ok(Word::NIL)
-                })
-            })
+            if !definition.is_cons() {
+                return Ok(Word::NIL);
+            }
+            let documentation = elements(ctx, definition)?.get(1).copied();
+            Ok(documentation
+                .filter(|word| matches!(classify_object(ctx, *word), ObjectRef::String(_)))
+                .unwrap_or(Word::NIL))
         })
     })
 }

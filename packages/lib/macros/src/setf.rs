@@ -5,8 +5,7 @@
 )]
 use crate::{PlaceRegistry, SetfExpansion, elements, fresh_symbol, list, symbol};
 use ncl_object::{
-    Handle, HeapRootedWord, Local, ObjectError, ObjectRef, Runtime, Scope, ThreadContext, Word,
-    classify_object,
+    HeapRootedWord, ObjectError, ObjectRef, Runtime, ThreadContext, Word, classify_object,
 };
 #[path = "setf_defsetf.rs"]
 mod defsetf;
@@ -82,69 +81,6 @@ fn sequence(
     forms: &[Word],
 ) -> Result<Word, ObjectError> {
     form(ctx, runtime, "PROGN", forms)
-}
-
-type MacroEnvironment<'scope> = Vec<(Handle<'scope, Word>, Handle<'scope, Word>)>;
-
-fn eval_quasiquote<'scope>(
-    scope: &mut Scope<'scope>,
-    runtime: &Runtime,
-    datum: Handle<'scope, Word>,
-    environment: &MacroEnvironment<'scope>,
-    depth: u32,
-) -> Result<Handle<'scope, Word>, ObjectError> {
-    if let Some(inner) = defsetf::quasiquote_marker(scope, runtime, datum, "UNQUOTE")? {
-        if depth == 1 {
-            return defsetf::eval_macro_form(scope, runtime, inner, environment);
-        }
-        let inner = eval_quasiquote(scope, runtime, inner, environment, depth - 1)?;
-        return defsetf::marker_form(scope, runtime, "UNQUOTE", inner);
-    }
-    if let Some(inner) = defsetf::quasiquote_marker(scope, runtime, datum, "QUASIQUOTE")? {
-        let inner = eval_quasiquote(
-            scope,
-            runtime,
-            inner,
-            environment,
-            depth.checked_add(1).ok_or(ObjectError::TypeError)?,
-        )?;
-        return defsetf::marker_form(scope, runtime, "QUASIQUOTE", inner);
-    }
-    if let Some(inner) = defsetf::quasiquote_marker(scope, runtime, datum, "UNQUOTE-SPLICING")? {
-        if depth == 1 {
-            return Err(ObjectError::TypeError);
-        }
-        let inner = eval_quasiquote(scope, runtime, inner, environment, depth - 1)?;
-        return defsetf::marker_form(scope, runtime, "UNQUOTE-SPLICING", inner);
-    }
-    let word = scope.get(datum).as_word();
-    if matches!(
-        classify_object(scope.context(), word),
-        ObjectRef::SimpleVector(_)
-    ) {
-        return defsetf::quasiquote_vector(scope, runtime, datum, environment, depth);
-    }
-    if !word.is_cons() {
-        return Ok(datum);
-    }
-    let head_word = scope.car(datum)?.as_word();
-    let head = scope.root(Local::from_word(head_word));
-    let tail_word = scope.cdr(datum)?.as_word();
-    let tail = scope.root(Local::from_word(tail_word));
-    if depth == 1
-        && let Some(inner) = defsetf::quasiquote_marker(scope, runtime, head, "UNQUOTE-SPLICING")?
-    {
-        let spliced = defsetf::eval_macro_form(scope, runtime, inner, environment)?;
-        let items = scope.list_to_handle_vec(Local::from_word(scope.get(spliced).as_word()))?;
-        let mut result = eval_quasiquote(scope, runtime, tail, environment, depth)?;
-        for item in items.as_slice().iter().rev() {
-            result = scope.make_cons(runtime, *item, result)?;
-        }
-        return Ok(result);
-    }
-    let head = eval_quasiquote(scope, runtime, head, environment, depth)?;
-    let tail = eval_quasiquote(scope, runtime, tail, environment, depth)?;
-    scope.make_cons(runtime, head, tail)
 }
 
 fn place(

@@ -196,3 +196,28 @@ fn compiled_handler_case_selects_the_first_applicable_clause() {
         );
     }
 }
+
+#[test]
+fn compiled_unhandled_cerror_stops_execution() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+
+    // CLHS f_cerror.htm: CERROR returns only through its CONTINUE restart.
+    for source in [
+        "(progn (cerror \"go\" \"bad\") :returned)",
+        "(handler-bind ((error (lambda (c) c))) (cerror \"go\" \"bad\") :returned)",
+    ] {
+        assert!(runtime.eval(source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn compiled_cerror_can_be_caught() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    assert_eq!(
+        eval_compiled_zero_arg(
+            &mut runtime,
+            "(lambda () (handler-case (cerror \"go\" \"bad\") (error () :caught)))",
+        ),
+        ":CAUGHT",
+    );
+}

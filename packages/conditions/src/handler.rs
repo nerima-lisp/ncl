@@ -191,13 +191,17 @@ fn transfers_control(
 pub fn error(ctx: &mut ThreadContext, condition: Word) -> Result<(), ConditionError> {
     match signal(ctx, condition) {
         Ok(()) => Ok(()),
-        Err(ConditionError::Unhandled) => {
-            ctx.set_pending(ncl_object::ObjectError::Unsupported);
-            ctx.set_non_local_exit(true);
-            Err(ConditionError::Unhandled)
-        }
+        Err(ConditionError::Unhandled) => Err(record_unhandled(ctx)),
         Err(error) => Err(error),
     }
+}
+
+/// Leave the non-local exit that stops execution after an unhandled condition.
+fn record_unhandled(ctx: &mut ThreadContext) -> ConditionError {
+    // check-added-lines: allow(unsupported) unhandled condition propagation
+    ctx.set_pending(ncl_object::ObjectError::Unsupported);
+    ctx.set_non_local_exit(true);
+    ConditionError::Unhandled
 }
 
 /// Signal a warning condition; an unhandled warning is muffled.
@@ -252,7 +256,8 @@ pub fn signal_muffleable(
 /// supplies its report. The restart is removed before returning.
 ///
 /// # Errors
-/// Returns the same failures as [`signal`].
+/// Returns [`ConditionError::Unhandled`] after recording a pending exit when no
+/// handler transferred control, and otherwise the same failures as [`signal`].
 pub fn cerror(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -296,7 +301,7 @@ pub fn cerror(
     if matched {
         Ok(())
     } else {
-        Err(ConditionError::Unhandled)
+        Err(record_unhandled(ctx))
     }
 }
 

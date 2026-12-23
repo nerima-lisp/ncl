@@ -62,16 +62,13 @@ struct Clause<'ctx> {
     body: Vec<Handle<'ctx>>,
 }
 
-/// Expand `(handler-case protected-form clause*)`.
-///
-/// A clause is `(type (var) body*)`, `(type () body*)`, or the special
-/// `(:no-error (value*) body*)` clause, which runs when `protected-form`
-/// returns normally (its values are bound to `(value*)`).
-pub(super) fn expand(ctx: &mut ThreadContext, runtime: &Runtime, values: &[Word]) -> Result {
-    let mut scope = Scope::new(ctx);
-    let protected_word = *values.first().ok_or(ObjectError::TypeError)?;
-    let protected = word_handle(&mut scope, protected_word);
+/// The `:NO-ERROR` clause's lambda list and body.
+type NoError<'ctx> = (Handle<'ctx>, Vec<Handle<'ctx>>);
 
+fn parse_clauses<'ctx>(
+    scope: &mut Scope<'ctx>,
+    values: &[Word],
+) -> std::result::Result<(Vec<Clause<'ctx>>, Option<NoError<'ctx>>), ObjectError> {
     let clause_locals: Vec<Local<'_>> = values
         .get(1..)
         .ok_or(ObjectError::TypeError)?
@@ -108,6 +105,61 @@ pub(super) fn expand(ctx: &mut ThreadContext, runtime: &Runtime, values: &[Word]
             body,
         });
     }
+    Ok((clauses, no_error))
+}
+
+/// `(type (function (lambda (c) (setq saved c) (go tag))))`.
+fn handler_binding<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    clause: &Clause<'ctx>,
+    saved_condition: Handle<'ctx>,
+    clause_tag: Handle<'ctx>,
+) -> std::result::Result<Handle<'ctx>, ObjectError> {
+    let condition_variable = fresh(scope, runtime)?;
+    let save = form(
+        scope,
+        runtime,
+        "SETQ",
+        &[saved_condition, condition_variable],
+    )?;
+    let transfer = form(scope, runtime, "GO", &[clause_tag])?;
+    let lambda_list = cons_list(scope, runtime, &[condition_variable])?;
+    let handler_lambda = form(scope, runtime, "LAMBDA", &[lambda_list, save, transfer])?;
+    let handler_function = form(scope, runtime, "FUNCTION", &[handler_lambda])?;
+    cons_list(scope, runtime, &[clause.condition, handler_function])
+}
+
+/// The clause body, spliced into a `LET` so that its declarations stay at the
+/// head of a body.
+fn clause_body<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    clause: &Clause<'ctx>,
+    saved_condition: Handle<'ctx>,
+) -> std::result::Result<Handle<'ctx>, ObjectError> {
+    let bindings_list = if let Some(variable) = clause.binding {
+        let pair = cons_list(scope, runtime, &[variable, saved_condition])?;
+        cons_list(scope, runtime, &[pair])?
+    } else {
+        word_handle(scope, Word::NIL)
+    };
+    let mut let_items = vec![bindings_list];
+    let_items.extend_from_slice(&clause.body);
+    form(scope, runtime, "LET", &let_items)
+}
+
+/// Expand `(handler-case protected-form clause*)`.
+///
+/// A clause is `(type (var) body*)`, `(type () body*)`, or the special
+/// `(:no-error (value*) body*)` clause, which runs when `protected-form`
+/// returns normally (its values are bound to `(value*)`).
+pub(super) fn expand(ctx: &mut ThreadContext, runtime: &Runtime, values: &[Word]) -> Result {
+    let mut scope = Scope::new(ctx);
+    let protected_word = *values.first().ok_or(ObjectError::TypeError)?;
+    let protected = word_handle(&mut scope, protected_word);
+
+    let (clauses, no_error) = parse_clauses(&mut scope, values)?;
 
     let block_tag = fresh(&mut scope, runtime)?;
     let return_tag = if no_error.is_some() {
@@ -121,36 +173,9 @@ pub(super) fn expand(ctx: &mut ThreadContext, runtime: &Runtime, values: &[Word]
     let mut clause_statements: Vec<Handle<'_>> = Vec::with_capacity(clauses.len() * 2);
     for clause in &clauses {
         let clause_tag = fresh(&mut scope, runtime)?;
-        let condition_variable = fresh(&mut scope, runtime)?;
-        let save = form(
-            &mut scope,
-            runtime,
-            "SETQ",
-            &[saved_condition, condition_variable],
-        )?;
-        let transfer = form(&mut scope, runtime, "GO", &[clause_tag])?;
-        let lambda_list = cons_list(&mut scope, runtime, &[condition_variable])?;
-        let handler_lambda = form(
-            &mut scope,
-            runtime,
-            "LAMBDA",
-            &[lambda_list, save, transfer],
-        )?;
-        let handler_function = form(&mut scope, runtime, "FUNCTION", &[handler_lambda])?;
-        let clause_form = cons_list(&mut scope, runtime, &[clause.condition, handler_function])?;
-        handler_clause_handles.push(clause_form);
-
-        let bindings_list = if let Some(variable) = clause.binding {
-            let pair = cons_list(&mut scope, runtime, &[variable, saved_condition])?;
-            cons_list(&mut scope, runtime, &[pair])?
-        } else {
-            word_handle(&mut scope, Word::NIL)
-        };
-        // The clause body is spliced into the `LET` so that its declarations
-        // stay at the head of a body.
-        let mut let_items = vec![bindings_list];
-        let_items.extend_from_slice(&clause.body);
-        let body = form(&mut scope, runtime, "LET", &let_items)?;
+        let binding = handler_binding(&mut scope, runtime, clause, saved_condition, clause_tag)?;
+        handler_clause_handles.push(binding);
+        let body = clause_body(&mut scope, runtime, clause, saved_condition)?;
         let returned = form(&mut scope, runtime, "RETURN-FROM", &[block_tag, body])?;
         clause_statements.extend([clause_tag, returned]);
     }
@@ -172,11 +197,11 @@ pub(super) fn expand(ctx: &mut ThreadContext, runtime: &Runtime, values: &[Word]
     let guarded = form(&mut scope, runtime, "LET", &[saved_bindings, tagbody])?;
 
     let result_form = if let Some((lambda_list, body)) = no_error {
+        // A clause leaves through `block_tag`, past the `:NO-ERROR` function;
+        // only the protected form's values reach it, through `return_tag`.
         let mut lambda_items = vec![lambda_list];
         lambda_items.extend(body);
         let lambda = form(&mut scope, runtime, "LAMBDA", &lambda_items)?;
-        // A clause leaves through `block_tag`, past the `:NO-ERROR` function;
-        // only the protected form's values reach it, through `return_tag`.
         let leave = form(&mut scope, runtime, "RETURN-FROM", &[block_tag, guarded])?;
         let values_block = form(&mut scope, runtime, "BLOCK", &[return_tag, leave])?;
         form(

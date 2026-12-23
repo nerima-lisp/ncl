@@ -64,7 +64,7 @@ fn typed_placeholder_with_candidates(
         }
     }
 
-    for make in [make_zero, make_empty_string] {
+    for make in &[make_zero, make_empty_string] {
         let (value, refreshed) = ncl_object::with_roots(emit.ctx, &emit.held, |ctx, roots| {
             let value = make(ctx, runtime)?;
             let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();

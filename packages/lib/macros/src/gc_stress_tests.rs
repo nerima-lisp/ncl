@@ -1,5 +1,14 @@
 use super::*;
 
+fn accumulate(kind: r#loop::AccumulatorKind, form: Word) -> r#loop::LoopClause {
+    r#loop::LoopClause::Accumulate {
+        kind,
+        form,
+        variable: None,
+        type_spec: None,
+    }
+}
+
 #[test]
 fn loop_clause_expansion_survives_gc_stress_and_strict_forwarding() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
@@ -55,48 +64,13 @@ fn loop_clause_expansion_survives_gc_stress_and_strict_forwarding() -> Result<()
             r#loop::LoopClause::Initially(vec![initial_form]),
             r#loop::LoopClause::Finally(vec![final_form]),
             r#loop::LoopClause::Do(vec![do_form]),
-            r#loop::LoopClause::Accumulate {
-                kind: r#loop::AccumulatorKind::Collect,
-                form: x,
-                variable: None,
-                type_spec: None,
-            },
-            r#loop::LoopClause::Accumulate {
-                kind: r#loop::AccumulatorKind::Append,
-                form: x,
-                variable: None,
-                type_spec: None,
-            },
-            r#loop::LoopClause::Accumulate {
-                kind: r#loop::AccumulatorKind::Nconc,
-                form: x,
-                variable: None,
-                type_spec: None,
-            },
-            r#loop::LoopClause::Accumulate {
-                kind: r#loop::AccumulatorKind::Count,
-                form: x,
-                variable: None,
-                type_spec: None,
-            },
-            r#loop::LoopClause::Accumulate {
-                kind: r#loop::AccumulatorKind::Sum,
-                form: x,
-                variable: None,
-                type_spec: None,
-            },
-            r#loop::LoopClause::Accumulate {
-                kind: r#loop::AccumulatorKind::Maximize,
-                form: x,
-                variable: None,
-                type_spec: None,
-            },
-            r#loop::LoopClause::Accumulate {
-                kind: r#loop::AccumulatorKind::Minimize,
-                form: x,
-                variable: None,
-                type_spec: None,
-            },
+            accumulate(r#loop::AccumulatorKind::Collect, x),
+            accumulate(r#loop::AccumulatorKind::Append, x),
+            accumulate(r#loop::AccumulatorKind::Nconc, x),
+            accumulate(r#loop::AccumulatorKind::Count, x),
+            accumulate(r#loop::AccumulatorKind::Sum, x),
+            accumulate(r#loop::AccumulatorKind::Maximize, x),
+            accumulate(r#loop::AccumulatorKind::Minimize, x),
             r#loop::LoopClause::Return(z),
         ],
     };

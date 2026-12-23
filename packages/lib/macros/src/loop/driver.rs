@@ -173,7 +173,10 @@ fn arithmetic(emit: &mut Emit<'_>, variables: &mut Variables, spec: &Arithmetic)
             }
         }
     }
-    let step = step.unwrap_or_else(|| emit.fixnum(1));
+    let step = match step {
+        Some(step) => step,
+        None => emit.fixnum(1),
+    };
     let down = matches!(spec.direction, Some(StepDirection::DownFrom))
         || matches!(
             spec.limit,

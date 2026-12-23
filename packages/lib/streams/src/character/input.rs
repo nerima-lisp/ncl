@@ -192,7 +192,7 @@ fn peek_until(
     let mut word = stream.into();
     with_root(ctx, &mut word, |ctx, word| {
         loop {
-            let value = match peek_unit(ctx, Stream::from_word(*word))? {
+            let value = match peek_unit(ctx, runtime, Stream::from_word(*word))? {
                 Peeked::Unit(value) => value,
                 Peeked::Eof => return Ok(None),
                 Peeked::Unavailable => return Err(ObjectError::TypeError),
@@ -246,7 +246,8 @@ pub fn unread_char_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-INPUT*")?;
-    unread(ctx, stream)?;
+    let character = args.required(0)?;
+    unread(ctx, runtime, stream, character)?;
     args.required(0)
 }
 

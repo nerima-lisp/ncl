@@ -50,6 +50,14 @@ fn inner_bindings_shadow_slot_names() {
             "((2 3) 1)",
         ),
         ("(mapcar (lambda (x) (* x x)) '(2 3))", "(4 9)"),
+        ("((lambda (x &optional (y x)) y) 7)", "7"),
+        (
+            "(progn ((lambda (x &aux (y (setq x 5))) y) 7) (slot-value p 'x))",
+            "1",
+        ),
+        ("(flet ((f (&key (x 7) (y x)) y)) (f))", "7"),
+        ("((lambda (&rest x &aux (y (car x))) y) 7)", "7"),
+        ("((lambda (&optional (x x)) x))", "1"),
     ] {
         let source = format!(
             "(progn {prologue}

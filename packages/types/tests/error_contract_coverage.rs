@@ -79,7 +79,7 @@ fn type_error_display_source_and_conversion_contract() {
     let invalid_specifier = TypeError::InvalidSpecifier(Word::fixnum(1));
     let invalid_form = TypeError::InvalidForm;
     let object_error = TypeError::Object(ObjectError::TypeError);
-    let cannot_invoke = TypeError::CannotInvoke("EVENP".to_owned());
+    let cannot_invoke = TypeError::CannotInvoke(ncl_types::Value::Symbol("EVENP".to_owned()));
     let unexpanded_deftype = TypeError::UnexpandedDeftype("POSITIVE-INTEGER".to_owned());
     let cannot_serialize = TypeError::CannotSerialize;
 
@@ -180,19 +180,19 @@ fn parsed_integer_zero_to_unbounded_includes_bignums() {
         high: IntegerBound::Inclusive(-(1_i64 << 62)),
     };
 
-    assert!(typep(&mut ctx, Word::fixnum(0), &specifier).unwrap());
-    assert!(typep(&mut ctx, large_positive, &specifier).unwrap());
-    assert!(!typep(&mut ctx, Word::fixnum(-1), &specifier).unwrap());
-    assert!(!typep(&mut ctx, large_negative, &specifier).unwrap());
-    assert!(typep(&mut ctx, zero_bignum, &specifier).unwrap());
-    assert!(typep(&mut ctx, small_bignum, &bounded).unwrap());
-    assert!(!typep(&mut ctx, large_positive, &bounded).unwrap());
-    assert!(!typep(&mut ctx, large_positive, &negative_only).unwrap());
-    assert!(typep(&mut ctx, positive_boundary, &exact_positive).unwrap());
-    assert!(typep(&mut ctx, negative_boundary, &exact_negative).unwrap());
-    assert!(!typep(&mut ctx, positive_boundary, &exclusive_lower).unwrap());
-    assert!(!typep(&mut ctx, positive_boundary, &exclusive_upper).unwrap());
-    assert!(typep(&mut ctx, large_negative, &negative_upper).unwrap());
+    assert!(typep(&mut ctx, &runtime, Word::fixnum(0), &specifier).unwrap());
+    assert!(typep(&mut ctx, &runtime, large_positive, &specifier).unwrap());
+    assert!(!typep(&mut ctx, &runtime, Word::fixnum(-1), &specifier).unwrap());
+    assert!(!typep(&mut ctx, &runtime, large_negative, &specifier).unwrap());
+    assert!(typep(&mut ctx, &runtime, zero_bignum, &specifier).unwrap());
+    assert!(typep(&mut ctx, &runtime, small_bignum, &bounded).unwrap());
+    assert!(!typep(&mut ctx, &runtime, large_positive, &bounded).unwrap());
+    assert!(!typep(&mut ctx, &runtime, large_positive, &negative_only).unwrap());
+    assert!(typep(&mut ctx, &runtime, positive_boundary, &exact_positive).unwrap());
+    assert!(typep(&mut ctx, &runtime, negative_boundary, &exact_negative).unwrap());
+    assert!(!typep(&mut ctx, &runtime, positive_boundary, &exclusive_lower).unwrap());
+    assert!(!typep(&mut ctx, &runtime, positive_boundary, &exclusive_upper).unwrap());
+    assert!(typep(&mut ctx, &runtime, large_negative, &negative_upper).unwrap());
 }
 
 #[test]
@@ -210,22 +210,22 @@ fn compound_type_membership_matches_clhs_sets() {
 
     let or_form = list(&mut ctx, &runtime, &[or, null, nonnegative_integer]);
     let or_specifier = parse_type_specifier(&mut ctx, or_form).unwrap();
-    assert!(typep(&mut ctx, Word::NIL, &or_specifier).unwrap());
-    assert!(typep(&mut ctx, Word::fixnum(4), &or_specifier).unwrap());
-    assert!(!typep(&mut ctx, Word::fixnum(-1), &or_specifier).unwrap());
+    assert!(typep(&mut ctx, &runtime, Word::NIL, &or_specifier).unwrap());
+    assert!(typep(&mut ctx, &runtime, Word::fixnum(4), &or_specifier).unwrap());
+    assert!(!typep(&mut ctx, &runtime, Word::fixnum(-1), &or_specifier).unwrap());
 
     let and_form = list(&mut ctx, &runtime, &[and, number, integer]);
     let and_specifier = parse_type_specifier(&mut ctx, and_form).unwrap();
     let one = Word::fixnum(1);
     let one_point_zero = make_double(&mut ctx, &runtime, 1.0).unwrap().into();
-    assert!(typep(&mut ctx, one, &and_specifier).unwrap());
-    assert!(!typep(&mut ctx, one_point_zero, &and_specifier).unwrap());
+    assert!(typep(&mut ctx, &runtime, one, &and_specifier).unwrap());
+    assert!(!typep(&mut ctx, &runtime, one_point_zero, &and_specifier).unwrap());
 
     let not_form = list(&mut ctx, &runtime, &[not, integer]);
     let not_specifier = parse_type_specifier(&mut ctx, not_form).unwrap();
     let string = make_string(&mut ctx, &runtime, &['x']).unwrap();
-    assert!(typep(&mut ctx, string, &not_specifier).unwrap());
-    assert!(!typep(&mut ctx, one, &not_specifier).unwrap());
+    assert!(typep(&mut ctx, &runtime, string, &not_specifier).unwrap());
+    assert!(!typep(&mut ctx, &runtime, one, &not_specifier).unwrap());
 
     let member_form = list(
         &mut ctx,
@@ -233,9 +233,9 @@ fn compound_type_membership_matches_clhs_sets() {
         &[member, Word::fixnum(1), Word::fixnum(2)],
     );
     let member_specifier = parse_type_specifier(&mut ctx, member_form).unwrap();
-    assert!(typep(&mut ctx, one, &member_specifier).unwrap());
-    assert!(!typep(&mut ctx, Word::fixnum(3), &member_specifier).unwrap());
-    assert!(!typep(&mut ctx, one_point_zero, &member_specifier).unwrap());
+    assert!(typep(&mut ctx, &runtime, one, &member_specifier).unwrap());
+    assert!(!typep(&mut ctx, &runtime, Word::fixnum(3), &member_specifier).unwrap());
+    assert!(!typep(&mut ctx, &runtime, one_point_zero, &member_specifier).unwrap());
 }
 
 #[test]
@@ -290,8 +290,8 @@ fn deftype_expansion_recurses_through_cons_type_arguments() {
     let negative_tail = make_cons(&mut ctx, &runtime, Word::fixnum(-1), Word::fixnum(7)).unwrap();
     let wrong_member = make_cons(&mut ctx, &runtime, Word::fixnum(5), Word::fixnum(8)).unwrap();
 
-    assert!(typep(&mut ctx, nil_tail, &specifier).unwrap());
-    assert!(typep(&mut ctx, positive_tail, &specifier).unwrap());
-    assert!(!typep(&mut ctx, negative_tail, &specifier).unwrap());
-    assert!(!typep(&mut ctx, wrong_member, &specifier).unwrap());
+    assert!(typep(&mut ctx, &runtime, nil_tail, &specifier).unwrap());
+    assert!(typep(&mut ctx, &runtime, positive_tail, &specifier).unwrap());
+    assert!(!typep(&mut ctx, &runtime, negative_tail, &specifier).unwrap());
+    assert!(!typep(&mut ctx, &runtime, wrong_member, &specifier).unwrap());
 }

@@ -274,7 +274,7 @@ fn check_element_type(
     let standard = ncl_types::TypeSpecifier::Named(ncl_types::NamedType::StandardChar);
     if let Some(initial) = initial
         && parsed == standard
-        && !ncl_types::typep(ctx, initial.get(), &standard)?
+        && !ncl_types::typep(ctx, runtime, initial.get(), &standard)?
     {
         return Err(type_error(ctx, initial.get(), ObjectType::Character));
     }

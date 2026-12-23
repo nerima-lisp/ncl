@@ -4,7 +4,9 @@
 //! AST. Macroexpansion goes through [`MacroCaller`]; the expander never
 //! reverse-depends on the runtime.
 
-use ncl_object::{HeapRootedWord, HeapRootedWords, ObjectRef, Runtime, ThreadContext, Word, car};
+use ncl_object::{
+    HeapRootedWord, HeapRootedWords, ObjectError, ObjectRef, Runtime, ThreadContext, Word, car,
+};
 use ncl_types::lambda_body::{LambdaBodyElement, split_lambda_body_prefix};
 
 use crate::ast::{Expr, LambdaExpr};
@@ -411,6 +413,19 @@ impl<'a> FormExpander<'a> {
     /// The symbol that stands for the local function `(setf base)`.
     pub(crate) fn setf_name(&mut self, base: &SymbolRef) -> SymbolRef {
         self.uninterned.setf_name(base)
+    }
+
+    /// Convert a word in a variable position into a [`SymbolRef`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FrontError`] when the word is not a symbol or is the constant
+    /// `T`.
+    pub fn variable(&mut self, word: Word) -> Result<SymbolRef, FrontError> {
+        if word == Word::TRUE {
+            return Err(ObjectError::TypeError.into());
+        }
+        self.symbol(word)
     }
 
     /// Collect the elements of a proper list.

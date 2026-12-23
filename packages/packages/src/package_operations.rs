@@ -189,12 +189,7 @@ pub fn make_present(
     name: Word,
     symbol: Word,
 ) -> Result<(), ObjectError> {
-    let home = get(
-        ctx,
-        symbol,
-        widetag::SYMBOL,
-        ncl_object::layout::symbol_offset::PACKAGE,
-    )?;
+    let home = ncl_object::symbol_package(ctx, symbol)?;
     if home == Word::NIL {
         put(
             ctx,

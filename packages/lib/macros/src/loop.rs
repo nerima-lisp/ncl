@@ -155,6 +155,7 @@ mod accumulator;
 mod callback;
 mod clause;
 mod conditional;
+mod equals;
 mod expansion;
 mod finish;
 mod hash;

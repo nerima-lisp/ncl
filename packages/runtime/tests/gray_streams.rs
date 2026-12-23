@@ -264,3 +264,65 @@ fn a_composite_stream_that_contains_itself_signals_an_error() {
         .unwrap_or_else(|error| panic!("setq: {error}"));
     assert!(runtime.eval("(write-char #\\a *loop*)").is_err());
 }
+
+#[test]
+fn gray_sequence_functions_accept_make_array_arrays_and_lists() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for source in [
+        "(progn (defclass octets (ncl-gray:fundamental-binary-io-stream) ())
+                (defvar *written* nil)
+                (defvar *next* 0)
+                (defmethod ncl-gray:stream-write-byte ((stream octets) integer)
+                  (push integer *written*)
+                  integer)
+                (defmethod ncl-gray:stream-read-byte ((stream octets))
+                  (if (< *next* 3) (setq *next* (+ *next* 1)) :eof))
+                (defvar *stream* (make-instance 'octets))
+                1)",
+        "(progn (write-sequence (make-array 3 :element-type '(unsigned-byte 8)
+                                              :initial-element 7)
+                                *stream*)
+                (write-sequence (make-array 3 :fill-pointer 1 :initial-element 8) *stream*)
+                (write-sequence (list 1 2 3) *stream* :start 1)
+                (if (equal *written* '(3 2 8 7 7 7)) 1 0))",
+        "(let ((buffer (make-array 4 :element-type '(unsigned-byte 8) :initial-element 0)))
+           (if (and (eql (read-sequence buffer *stream*) 3)
+                    (eql (aref buffer 0) 1)
+                    (eql (aref buffer 2) 3))
+               1 0))",
+        "(let ((buffer (list 0 0 0 0)))
+           (setq *next* 0)
+           (if (and (eql (read-sequence buffer *stream* :start 1) 4)
+                    (equal buffer '(0 1 2 3)))
+               1 0))",
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(value.as_fixnum(), Some(1), "{source}");
+    }
+}
+
+/// `WRITE-STRING` visits each character once, so it is the linear baseline.
+#[test]
+fn gray_write_sequence_time_stays_close_to_write_string() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let mut evaluate = |source: &str| {
+        let started = std::time::Instant::now();
+        runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        started.elapsed()
+    };
+    evaluate(
+        "(progn (defclass sink (ncl-gray:fundamental-character-output-stream) ())
+                (defmethod ncl-gray:stream-write-char ((stream sink) character) character)
+                (defvar *text* (make-string 16000 :initial-element #\\a)))",
+    );
+    let baseline = evaluate("(progn (write-string *text* (make-instance 'sink)) nil)");
+    let measured = evaluate("(progn (write-sequence *text* (make-instance 'sink)) nil)");
+    assert!(
+        measured < baseline * 4 + std::time::Duration::from_secs(2),
+        "write-sequence {measured:?}, write-string {baseline:?}"
+    );
+}

@@ -30,9 +30,11 @@ pub fn close_adapter(
         return call_gray(ctx, runtime, "%CLOSE", &[args.required(0)?]);
     }
     let state = stream_state(ctx, stream_from_args(args, 0)?)?;
-    ensure_open(ctx, state)?;
-    flush_file_stream(ctx, state)?;
-    simple_vector_set(ctx, state, 0, Word::fixnum(CLOSED))?;
+    // Closing a closed stream is permitted and has nothing left to flush.
+    if state_kind(ctx, state)? != StreamKind::Closed {
+        flush_file_stream(ctx, state)?;
+        simple_vector_set(ctx, state, 0, Word::fixnum(CLOSED))?;
+    }
     Ok(Word::TRUE)
 }
 

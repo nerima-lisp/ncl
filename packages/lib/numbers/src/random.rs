@@ -9,6 +9,8 @@ use ncl_object::{
 };
 use ncl_sys::RootSlot;
 
+use crate::arithmetic::{Integer, arbitrary_integer, arbitrary_integer_word};
+
 fn with_root<T>(
     ctx: &mut ThreadContext,
     value: &mut Word,
@@ -91,36 +93,62 @@ fn next_word(ctx: &mut ThreadContext, state: Word) -> Result<u64, ObjectError> {
     u64::try_from(next).map_err(|_| ObjectError::TypeError)
 }
 
-fn random_u128(ctx: &mut ThreadContext, state: Word, bits: u32) -> Result<u128, ObjectError> {
-    if bits == 0 {
-        return Ok(0);
+fn random_bits(ctx: &mut ThreadContext, state: Word, bits: u64) -> Result<Integer, ObjectError> {
+    let word_bits = u64::from(MOST_POSITIVE_FIXNUM.count_ones());
+    let mut value = Integer::ZERO;
+    let mut offset = 0_u64;
+    while offset < bits {
+        let taken = word_bits.min(bits - offset);
+        let word = next_word(ctx, state)? & ((1_u64 << taken) - 1);
+        value = Integer::from_i128(i128::from(word))
+            .ash(i128::from(offset))
+            .and_then(|word| value.add(&word))
+            .ok_or(ObjectError::Layout)?;
+        offset += taken;
     }
-    if bits > 127 {
-        return Err(ObjectError::TypeError);
-    }
-    let first = u128::from(next_word(ctx, state)?);
-    let second = u128::from(next_word(ctx, state)?);
-    let third = u128::from(next_word(ctx, state)?);
-    let value = first
-        | second.checked_shl(62).ok_or(ObjectError::TypeError)?
-        | third.checked_shl(124).ok_or(ObjectError::TypeError)?;
-    let mask = 1_u128
-        .checked_shl(bits)
-        .and_then(|value| value.checked_sub(1))
-        .ok_or(ObjectError::TypeError)?;
-    Ok(value & mask)
+    Ok(value)
 }
 
-fn random_below(ctx: &mut ThreadContext, state: Word, bound: i128) -> Result<i128, ObjectError> {
-    let bound = u128::try_from(bound).map_err(|_| ObjectError::TypeError)?;
-    let upper = bound.checked_sub(1).ok_or(ObjectError::TypeError)?;
-    let bits = u128::BITS - upper.leading_zeros();
+fn bit_length(value: Integer) -> Result<u64, ObjectError> {
+    let (_, limbs) = value.into_limbs_and_sign();
+    let Some(top) = limbs.last() else {
+        return Ok(0);
+    };
+    let length = u64::try_from(limbs.len()).map_err(|_| ObjectError::Layout)?;
+    Ok(length * u64::from(u32::BITS) - u64::from(top.leading_zeros()))
+}
+
+/// Draw from `0..bound` by rejection; `bound` must be positive.
+fn random_below(
+    ctx: &mut ThreadContext,
+    state: Word,
+    bound: &Integer,
+) -> Result<Integer, ObjectError> {
+    let bits = bit_length(
+        bound
+            .sub(&Integer::from_i128(1))
+            .ok_or(ObjectError::Layout)?,
+    )?;
     loop {
-        let value = random_u128(ctx, state, bits)?;
-        if value < bound {
-            return i128::try_from(value).map_err(|_| ObjectError::TypeError);
+        let value = random_bits(ctx, state, bits)?;
+        if value.cmp(bound).is_lt() {
+            return Ok(value);
         }
     }
+}
+
+fn random_integer(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    state: Word,
+    limit: Word,
+) -> Result<Word, ObjectError> {
+    let bound = arbitrary_integer(ctx, limit)?;
+    if bound.is_negative() || bound.is_zero() {
+        return Err(ObjectError::TypeError);
+    }
+    let value = random_below(ctx, state, &bound)?;
+    arbitrary_integer_word(ctx, runtime, value)
 }
 
 fn random_builtin(
@@ -159,21 +187,7 @@ fn random_builtin(
             make_double(ctx, runtime, bound * fraction).map(Into::into)
         }
         ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => {
-            let bound = crate::bitops::integer(ctx, limit)?;
-            if bound <= 0 {
-                return Err(ObjectError::TypeError);
-            }
-            let value = random_below(ctx, rooted_state, bound)?;
-            i64::try_from(value)
-                .ok()
-                .and_then(|value| {
-                    let word = Word::fixnum(value);
-                    (word.as_fixnum() == Some(value)).then_some(word)
-                })
-                .map_or_else(
-                    || ncl_object::make_bignum_from_i128(ctx, runtime, value).map(Into::into),
-                    Ok,
-                )
+            random_integer(ctx, runtime, rooted_state, limit)
         }
         _ => Err(ObjectError::TypeError),
     };

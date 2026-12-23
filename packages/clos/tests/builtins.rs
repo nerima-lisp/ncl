@@ -48,7 +48,7 @@ fn registration_replaces_type_class_placeholders_with_class_objects() {
 
     ncl_clos::register(&runtime).unwrap();
     let integer = runtime.class(&mut ctx, "INTEGER").unwrap();
-    assert_eq!(ncl_object::simple_vector_length(&ctx, integer), Ok(5));
+    assert_eq!(ncl_object::simple_vector_length(&ctx, integer), Ok(7));
     let class_of = function(&runtime, &mut ctx, "CLASS-OF");
     let built_in_class = runtime.class(&mut ctx, "BUILT-IN-CLASS").unwrap();
     assert_eq!(
@@ -192,7 +192,7 @@ fn standard_classes_have_registered_metaobjects_and_supported_precedence() {
         );
         assert_eq!(
             ncl_object::simple_vector_length(&ctx, class),
-            Ok(5),
+            Ok(7),
             "{name}"
         );
     }

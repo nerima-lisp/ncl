@@ -48,6 +48,7 @@ impl TokenChar {
 pub struct Token {
     characters: Vec<TokenChar>,
     ends_with_empty_multiple_escape: bool,
+    has_empty_multiple_escape: bool,
 }
 
 impl Token {
@@ -55,6 +56,7 @@ impl Token {
         chars: Vec<char>,
         escaped: Vec<bool>,
         ends_with_empty_multiple_escape: bool,
+        has_empty_multiple_escape: bool,
     ) -> Self {
         let characters = chars
             .into_iter()
@@ -64,6 +66,7 @@ impl Token {
         Self {
             characters,
             ends_with_empty_multiple_escape,
+            has_empty_multiple_escape,
         }
     }
 
@@ -189,6 +192,7 @@ pub fn read_token_chars(
         chars,
         escaped,
         ends_with_empty_multiple_escape,
+        empty_multiple_escape_position.is_some(),
     )))
 }
 
@@ -215,7 +219,7 @@ pub fn read_token(
     } else {
         read_base.value()
     };
-    if !any_escaped && raw_chars.iter().all(|c| *c == '.') {
+    if !any_escaped && !token.has_empty_multiple_escape && raw_chars.iter().all(|c| *c == '.') {
         return Err(ReadError::InvalidSymbolToken(raw_chars.iter().collect()));
     }
     if !any_escaped

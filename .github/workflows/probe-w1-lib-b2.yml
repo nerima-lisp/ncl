@@ -18,35 +18,38 @@ jobs:
           toolchain: 1.98.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       - run: cargo build --locked --release
-      - name: Features
-        run: target/release/ncl --eval '(progn (print *features*) (print (find-package "NCL-FFI")))' || true
-      - name: Load and check
+      - name: Find where loading ASDF stops
         run: |
+          ncl="$PWD/target/release/ncl"
           cache="$RUNNER_TEMP/library-cache"
           python3 -B conformance/libraries/load.py fetch --cache "$cache"
-          python3 -B conformance/libraries/load.py run --cache "$cache" \
-            --ncl target/release/ncl --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
-            --output "$RUNNER_TEMP/results.json" \
-            trivial-features alexandria babel cffi static-vectors usocket
-          cat "$RUNNER_TEMP/results.json"
-          python3 -B conformance/libraries/load.py unsupported --cache "$cache" \
-            --ncl target/release/ncl || echo "unsupported exit $?"
-
-  sbcl:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
-      - name: Load the patched sources with SBCL
-        run: |
-          printf '#!/bin/sh\nexec sbcl --non-interactive --no-sysinit --no-userinit --eval "(require :asdf)" --eval "$2"\n' > "$RUNNER_TEMP/sbcl-eval"
-          chmod +x "$RUNNER_TEMP/sbcl-eval"
-          nix shell nixpkgs#sbcl -c sh -c '
-            sbcl --version
-            cache="$RUNNER_TEMP/library-cache"
-            python3 -B conformance/libraries/load.py fetch --cache "$cache"
-            python3 -B conformance/libraries/load.py run --cache "$cache" \
-              --ncl "$RUNNER_TEMP/sbcl-eval" --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" \
-              --output "$RUNNER_TEMP/results.json"
-            cat "$RUNNER_TEMP/results.json"'
+          asdf="$(find "$cache" -name 'asdf*.lisp' | head -n 1)"
+          work="$(mktemp -d)"
+          cp "$asdf" "$work/asdf.lisp"
+          cd "$work"
+          cat > probe.lisp <<'LISP'
+          (let ((s (open "asdf.lisp")) (n 0) (failed 0))
+            (loop
+              (let ((f (read s nil :eof)))
+                (when (or (eq f :eof) (= failed 8)) (return))
+                (setq n (1+ n))
+                (handler-case (eval f)
+                  (error (e)
+                    (setq failed (1+ failed))
+                    (print (list :failed-form n
+                                 (if (consp f) (car f) f)
+                                 (if (consp f) (if (consp (cdr f)) (car (cdr f))))))
+                    (print e)))))
+            (print (list :forms n :failed failed)))
+          LISP
+          for form in \
+            '(load "asdf.lisp")' \
+            '(progn (defun bad () (car 1)) (funcall (quote bad)))' \
+            '(list (boundp (quote *features*)) (list #+common-lisp 1 #+ncl 3 4))' \
+            '(loop for p in (quote (1)) for n = (1+ p) collect n)'
+          do
+            echo "== $form"
+            "$ncl" --eval "$form" || echo "exit $?"
+          done
+          echo "== form by form"
+          timeout 600 "$ncl" --load probe.lisp || echo "exit $?"

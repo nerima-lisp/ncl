@@ -69,9 +69,11 @@ impl Context<'_> {
                 let args = entry
                     .live
                     .iter()
-                    .filter_map(|name| match f.env().lookup_variable(name) {
-                        Some(Slot::Value(value) | Slot::Cell(value)) => Some(value),
-                        None => None,
+                    .filter_map(|name| {
+                        match f.env().lookup_variable_within(entry.scope_depth, name) {
+                            Some(Slot::Value(value) | Slot::Cell(value)) => Some(value),
+                            None => None,
+                        }
                     })
                     .collect();
                 Self::terminate_jump(f, entry.target, args)?;

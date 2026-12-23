@@ -52,7 +52,13 @@ impl Context<'_> {
             .iter()
             .map(|binding| binding.name.clone())
             .collect::<Vec<_>>();
-        let analysis = capture::analyze(body);
+        // An init form can assign an earlier binding of the same `let*`.
+        let scoped = bindings
+            .iter()
+            .filter_map(|binding| binding.value.clone())
+            .chain(body.iter().cloned())
+            .collect::<Vec<_>>();
+        let analysis = capture::analyze(&scoped);
         let scope = LetScope {
             specials: &specials,
             analysis: &analysis,

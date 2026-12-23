@@ -13,7 +13,7 @@ fn pattern() -> ParamName {
     ParamName::Pattern(Box::new(empty()))
 }
 
-fn empty() -> LambdaList {
+const fn empty() -> LambdaList {
     LambdaList {
         required: Vec::new(),
         optional: Vec::new(),
@@ -27,7 +27,7 @@ fn empty() -> LambdaList {
     }
 }
 
-fn optional(
+const fn optional(
     name: ParamName,
     supplied_p: Option<ParamName>,
     default: Option<Expr>,

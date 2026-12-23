@@ -16,7 +16,8 @@ use super::super::lambda;
 use super::super::literal::lower_literal;
 use super::Context;
 use super::analysis::lambda_mentions_exit;
-use super::params::{bind_captures, lambda_params};
+use super::lambda_entry::open_lambda;
+use super::params::bind_captures;
 
 fn is_closure_designator(expr: &Expr) -> bool {
     match expr {
@@ -432,8 +433,7 @@ impl Context<'_> {
         self_name: Option<&SymbolRef>,
     ) -> Result<FunctionId, LowerError> {
         let id = self.module.fresh_function();
-        let params = lambda_params(&lambda.lambda_list)?;
-        let mut nested = FunctionLowerer::new(id, format!("lambda-{id:?}"), params, vec![Ty::Word]);
+        let mut nested = open_lambda(id, &lambda.lambda_list)?;
         bind_captures(&mut nested, captures)?;
         for (index, (name, _)) in function_captures.iter().enumerate() {
             let value = nested.one(

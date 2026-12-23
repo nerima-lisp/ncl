@@ -50,6 +50,9 @@ pub use dispatch_impl::record_boundary_error;
 #[path = "builtin_trampoline_keywords.rs"]
 mod keyword_impl;
 use keyword_impl::install_keyword_builtins;
+#[path = "builtin_trampoline_arity.rs"]
+mod arity_impl;
+use arity_impl::wrong_argument_count_native;
 #[path = "arith_fast.rs"]
 mod arith_fast;
 pub use arith_fast::install as install_arith_fast;

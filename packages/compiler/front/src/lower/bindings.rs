@@ -16,7 +16,8 @@ use super::super::error::LowerError;
 use super::super::function::FunctionLowerer;
 use super::Context;
 use super::analysis::lambda_mentions_exit;
-use super::params::{bind_captures, lambda_params};
+use super::lambda_entry::open_lambda;
+use super::params::bind_captures;
 
 type RecursiveCaptures = (Vec<(SymbolRef, Slot)>, Vec<SymbolRef>);
 
@@ -275,9 +276,7 @@ impl Context<'_> {
             .collect::<Vec<FunctionId>>();
         let (variable_captures, function_captures) = self.recursive_captures(f, definitions);
         for (definition, id) in definitions.iter().zip(ids.iter().copied()) {
-            let params = lambda_params(&definition.lambda.lambda_list)?;
-            let mut nested =
-                FunctionLowerer::new(id, format!("lambda-{id:?}"), params, vec![Ty::Word]);
+            let mut nested = open_lambda(id, &definition.lambda.lambda_list)?;
             bind_captures(&mut nested, &variable_captures)?;
             for (index, name) in function_captures.iter().enumerate() {
                 let value = nested.one(

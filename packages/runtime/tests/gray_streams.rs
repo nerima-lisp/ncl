@@ -206,15 +206,13 @@ fn sequence_line_and_state_functions_use_the_gray_protocol() {
                   (push integer *written*)
                   integer)
                 1)",
-        "(let ((stream (make-instance 'chars))
-               (buffer (make-array 2 :initial-element #\\z)))
-           (if (and (equal (read-line stream) \"ab\")
-                    (eql (read-sequence buffer stream) 2)
-                    (eql (aref buffer 0) #\\c)
-                    (eql (aref buffer 1) #\\d)
-                    (eq (read-line stream nil :done) :done))
-               1
-               0))",
+        "(progn (defvar *stream* (make-instance 'chars))
+                (defvar *buffer* (make-array 2 :initial-element #\\z))
+                1)",
+        "(if (equal (read-line *stream*) \"ab\") 1 0)",
+        "(if (eql (read-sequence *buffer* *stream*) 2) 1 0)",
+        "(if (and (eql (aref *buffer* 0) #\\c) (eql (aref *buffer* 1) #\\d)) 1 0)",
+        "(if (eq (read-line *stream* nil :done) :done) 1 0)",
         "(let ((stream (make-instance 'chars)))
            (setq *written* nil)
            (write-sequence (make-array 3 :initial-element #\\q) stream)

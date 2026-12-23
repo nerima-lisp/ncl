@@ -65,7 +65,7 @@ fn input_stream_honors_bounds_peek_unread_and_read_line() {
             unread_char,
             &[Word::character(u32::from('o')), stream]
         ),
-        Ok(Word::character(u32::from('o')))
+        Ok(Word::NIL)
     );
     assert_eq!(
         runtime.call_builtin(&mut ctx, read_char, &[stream]),

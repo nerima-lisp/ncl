@@ -1645,3 +1645,17 @@ fn a_lowering_error_in_any_subform_is_reported() {
         );
     }
 }
+
+#[test]
+fn a_toplevel_throw_lowers_without_a_block_after_the_exit() {
+    let mut fx = Fixture::new();
+    let quote = fx.cl("QUOTE");
+    let symbol = fx.user("K");
+    let tag = fx.list(&[quote, symbol]);
+    let form = fx.form("THROW", &[tag, Word::fixnum(1)]);
+
+    let expr = fx.expand(form).expect("expand");
+    for lowered in [lower_toplevel(&expr), lower_toplevel_for_eval(&expr)] {
+        assert_verifies(&lowered.expect("lower").entry);
+    }
+}

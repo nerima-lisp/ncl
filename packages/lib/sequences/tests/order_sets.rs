@@ -1054,6 +1054,24 @@ fn registered_sort_writes_vectors_and_stable_sort_keeps_equal_keys_in_order() ->
 }
 
 #[test]
+fn registered_sort_terminates_when_the_predicate_accepts_equal_elements() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let greater_equal = register_predicate(
+        &runtime,
+        &mut ctx,
+        GREATER_EQUAL_IDENTIFIER,
+        greater_equal_predicate,
+    )?;
+    let values = list(&mut ctx, &runtime, &[1, 2, 1].map(Word::fixnum))?;
+    let sorted = call(&runtime, &mut ctx, "SORT", &[values, greater_equal])?;
+    assert_list(&ctx, sorted, &[2, 1, 1].map(Word::fixnum))?;
+    Ok(())
+}
+
+#[test]
 fn registered_set_operations_obey_test_key_and_test_not_options() -> TestResult {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();

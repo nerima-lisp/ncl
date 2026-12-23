@@ -7,8 +7,8 @@ pub use extra::{adjoin, intersection, set_difference, set_exclusive_or, subsetp,
 use ncl_object::typed::FunctionDesignator;
 use ncl_object::{
     BuiltinFunctionCaller, FunctionArguments, FunctionCaller, Handle, HandleVec, Local,
-    MultipleValues, ObjectError, ObjectRef, Runtime, Scope, ThreadContext, Word, car, cdr,
-    classify_object, simple_vector_length, simple_vector_ref,
+    MultipleValues, ObjectError, ObjectRef, Runtime, Scope, Sequence, ThreadContext, Word,
+    classify_object,
 };
 use std::ops::Range;
 
@@ -177,29 +177,11 @@ pub(super) fn sequence_values(
     ctx: &ThreadContext,
     sequence: Word,
 ) -> Result<Vec<Word>, ObjectError> {
-    let mut result = Vec::new();
-    if sequence == Word::NIL {
-        return Ok(result);
-    }
-    if sequence.is_cons() {
-        let mut cursor = sequence;
-        while cursor != Word::NIL {
-            if !cursor.is_cons() {
-                return Err(ObjectError::TypeError);
-            }
-            result.push(car(ctx, cursor)?);
-            cursor = cdr(ctx, cursor)?;
+    match super::sequence_value(ctx, sequence)? {
+        items @ (Sequence::List(_) | Sequence::Vector(_)) => {
+            super::selection::sequence_values(ctx, items)
         }
-        return Ok(result);
-    }
-    if let ObjectRef::SimpleVector(vector) = classify_object(ctx, sequence) {
-        let vector: Word = ncl_object::SimpleVector::from_word(vector).into();
-        for i in 0..simple_vector_length(ctx, vector)? {
-            result.push(simple_vector_ref(ctx, vector, i)?);
-        }
-        Ok(result)
-    } else {
-        Err(ObjectError::TypeError)
+        Sequence::String(_) | Sequence::Array { .. } => Err(ObjectError::TypeError),
     }
 }
 pub fn call_predicate(

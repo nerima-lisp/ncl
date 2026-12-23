@@ -445,3 +445,7 @@ fn element_type(
             .then_some(ArrayElementType::T),
     })
 }
+
+#[cfg(test)]
+#[path = "../../tests/support/result_type_internal.rs"]
+mod tests;

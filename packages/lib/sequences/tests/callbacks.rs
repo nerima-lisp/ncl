@@ -409,8 +409,13 @@ fn sequence_set_callbacks_survive_gc_stress() {
         "UNION",
         &[source, destination, test_keyword, cons],
     );
-    assert!(union.is_cons());
-    assert_eq!(ncl_object::cdr(&ctx, union), Ok(Word::NIL));
+    // CONS matches every pair, so only the first list's three elements remain.
+    let mut tail = union;
+    for _ in 0..3 {
+        assert!(tail.is_cons());
+        tail = ncl_object::cdr(&ctx, tail).unwrap_or_else(|error| panic!("cdr: {error:?}"));
+    }
+    assert_eq!(tail, Word::NIL);
     let substituted = call(
         &runtime,
         &mut ctx,

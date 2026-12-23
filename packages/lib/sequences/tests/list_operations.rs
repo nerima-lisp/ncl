@@ -1961,12 +1961,15 @@ fn sublis_uses_first_alist_match_and_test_argument_order() {
         Word::fixnum(10)
     );
 
+    // The test receives the tree element first and the alist key second.
+    let mut order_key = call(&runtime, &mut ctx, &functions, "LIST", &[Word::fixnum(3)]);
+    roots.push(ncl_object::push_root(&mut ctx, &mut order_key));
     let mut order_entry = call(
         &runtime,
         &mut ctx,
         &functions,
         "CONS",
-        &[Word::fixnum(3), Word::fixnum(9)],
+        &[order_key, Word::fixnum(9)],
     );
     roots.push(ncl_object::push_root(&mut ctx, &mut order_entry));
     let mut order_alist = call(
@@ -1977,8 +1980,6 @@ fn sublis_uses_first_alist_match_and_test_argument_order() {
         &[order_entry, Word::NIL],
     );
     roots.push(ncl_object::push_root(&mut ctx, &mut order_alist));
-    let mut order_tree = call(&runtime, &mut ctx, &functions, "LIST", &[Word::fixnum(3)]);
-    roots.push(ncl_object::push_root(&mut ctx, &mut order_tree));
     let mut member = builtin_word(&mut ctx, &runtime, "MEMBER");
     roots.push(ncl_object::push_root(&mut ctx, &mut member));
     assert_eq!(
@@ -1987,7 +1988,7 @@ fn sublis_uses_first_alist_match_and_test_argument_order() {
             &mut ctx,
             &functions,
             "SUBLIS",
-            &[order_alist, order_tree, test_keyword, member],
+            &[order_alist, Word::fixnum(3), test_keyword, member],
         ),
         Word::fixnum(9)
     );

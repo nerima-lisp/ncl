@@ -67,9 +67,10 @@ pub fn find_if<C: FunctionCaller>(
     caller: &mut C,
     values: &mut [Word], // check-added-lines: allow(index) slice type
     predicate: Word,
-    options: SelectionOptions,
+    mut options: SelectionOptions,
     negate: bool,
 ) -> Result<Word, ObjectError> {
+    options.count = Some(1);
     let Some(index) =
         matching_indices_if(ctx, runtime, caller, values, predicate, options, negate)?
             .first()
@@ -86,9 +87,10 @@ pub fn position_if<C: FunctionCaller>(
     caller: &mut C,
     values: &mut [Word], // check-added-lines: allow(index) slice type
     predicate: Word,
-    options: SelectionOptions,
+    mut options: SelectionOptions,
     negate: bool,
 ) -> Result<Word, ObjectError> {
+    options.count = Some(1);
     let index = matching_indices_if(ctx, runtime, caller, values, predicate, options, negate)?
         .first()
         .copied();

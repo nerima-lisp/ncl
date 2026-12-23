@@ -100,7 +100,7 @@ fn matches<'scope, C: FunctionCaller>(
                     let key = scope.root(Local::from_word(key_word));
                     let replacement_word = cdr(scope.context(), entry_word)?;
                     let replacement = scope.root(Local::from_word(replacement_word));
-                    if test_pair(scope, runtime, caller, options, key, keyed)? {
+                    if test_pair(scope, runtime, caller, options, keyed, key)? {
                         return Ok(Some(replacement));
                     }
                 }

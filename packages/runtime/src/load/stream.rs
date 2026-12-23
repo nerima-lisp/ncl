@@ -5,9 +5,9 @@ use ncl_object::{
     ThreadContext, Word, classify_object,
 };
 
-use super::support::call_output_builtin;
+use super::support::{call_output_builtin, write_standard_output};
 use super::{FileLoadOptions, TopLevelMode, signal_file_failure, source_forms_with_print};
-use crate::{Runtime, file_environment};
+use crate::{Runtime, RuntimeError, file_environment};
 
 /// `word` rooted, when it is a stream. A stream carries no pathname, so its
 /// characters are the only source.
@@ -41,6 +41,27 @@ fn read_to_end(
     }
 }
 
+fn contents(
+    runtime: &mut Runtime,
+    text: &str,
+    options: FileLoadOptions,
+) -> Result<(), RuntimeError> {
+    if options.verbose {
+        write_standard_output(runtime, "; Loading contents of a stream\n")?;
+    }
+    source_forms_with_print(
+        runtime,
+        text,
+        TopLevelMode::Execute,
+        options.print_results,
+        true,
+    )?;
+    if options.verbose {
+        write_standard_output(runtime, "; Finished loading a stream\n")?;
+    }
+    Ok(())
+}
+
 pub(super) fn load(
     ctx: &mut ThreadContext,
     object: &ObjectRuntime,
@@ -51,20 +72,14 @@ pub(super) fn load(
 ) -> Result<Word, ObjectError> {
     let text = read_to_end(ctx, object, stream)?;
     let loaded = file_environment::enter_stream_load(runtime).and_then(|()| {
-        let loaded = source_forms_with_print(
-            runtime,
-            &text,
-            TopLevelMode::Execute,
-            options.print_results,
-            true,
-        );
+        let loaded = contents(runtime, &text, options);
         let restored = runtime.context.leave_progv();
-        let value = loaded?;
+        loaded?;
         restored?;
-        Ok(value)
+        Ok(())
     });
     match loaded {
-        Ok(_) => {
+        Ok(()) => {
             values.set(&[Word::TRUE]);
             Ok(Word::TRUE)
         }

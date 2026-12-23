@@ -111,9 +111,10 @@ fn read_numeric_dispatch(
     if let Some(next) = next
         && let Some(function) = user_sub_function(ctx, rt, next)?
     {
+        let function = HeapRootedWord::new(ctx, function)?;
         source.read_char(ctx, runtime)?;
         let number = Word::fixnum(number);
-        return call_sub_function(ctx, runtime, source, function, next, number);
+        return call_sub_function(ctx, runtime, source, function.get(), next, number);
     }
     match next {
         Some('=') => {

@@ -487,10 +487,11 @@ fn the_dispatch_function_of_a_character_can_be_called_directly() {
         let stream = lisp.stream(text);
         let arguments = [stream.get(), character.get()];
         let mut values = MultipleValues::default();
+        let designator = FunctionDesignator::try_from_word(&lisp.ctx, dispatcher.get()).unwrap();
         BuiltinFunctionCaller.call_function(
             &mut lisp.ctx,
             &lisp.runtime,
-            FunctionDesignator::try_from_word(&lisp.ctx, dispatcher.get()).unwrap(),
+            designator,
             FunctionArguments::new(&arguments),
             &mut values,
         )

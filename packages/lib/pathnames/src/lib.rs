@@ -7,8 +7,11 @@ use ncl_object::{
 };
 
 mod accessors;
+mod components;
+mod wild_operations;
 /// Typed failures from pathname and file operations.
 pub mod error;
+mod file_operations;
 mod filesystem;
 mod keywords;
 mod logical;
@@ -119,6 +122,8 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
         register_rest(ctx, runtime, name, required, callback)?;
     }
     logical::register(ctx, runtime)?;
+    file_operations::register(ctx, runtime)?;
+    wild_operations::register(ctx, runtime)?;
     Ok(())
 }
 

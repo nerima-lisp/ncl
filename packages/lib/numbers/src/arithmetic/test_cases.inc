@@ -279,3 +279,237 @@ fn ratio_power_raises_coprime_parts_without_reducing() {
         "{inverted:?}"
     );
 }
+
+fn try_call(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    name: &str,
+    args: &[Word],
+) -> Result<Word, ObjectError> {
+    let function = test_value(
+        runtime
+            .function(ctx, "COMMON-LISP", name)
+            .ok_or(ObjectError::UndefinedFunction),
+    );
+    let function = test_value(ncl_object::FunctionObject::try_from(function));
+    runtime.call_builtin(ctx, function, args)
+}
+
+fn complex(ctx: &mut ThreadContext, runtime: &Runtime, real: f64, imag: f64) -> Word {
+    test_value(word(ctx, runtime, Number::Complex(real, imag)))
+}
+
+#[test]
+fn numeric_operators_reject_arguments_outside_their_domain() {
+    let (runtime, mut ctx) = context();
+    let float = test_value(word(&mut ctx, &runtime, Number::Float(1.5)));
+    for name in [
+        "+", "-", "*", "/", "=", "/=", "<", ">", "<=", ">=", "MAX", "MIN", "1+", "1-", "ABS",
+        "SIGNUM", "ZEROP", "PLUSP", "MINUSP",
+    ] {
+        let result = try_call(&runtime, &mut ctx, name, &[Word::TRUE]);
+        assert_eq!(result, Err(ObjectError::TypeError), "{name}");
+    }
+    for name in ["EVENP", "ODDP"] {
+        let result = try_call(&runtime, &mut ctx, name, &[float]);
+        assert_eq!(result, Err(ObjectError::TypeError), "{name}");
+    }
+    let non_real = complex(&mut ctx, &runtime, 1.0, 1.0);
+    for name in ["PLUSP", "MINUSP", "<", "MAX", "MIN"] {
+        let result = try_call(&runtime, &mut ctx, name, &[non_real]);
+        assert_eq!(result, Err(ObjectError::TypeError), "{name}");
+    }
+    assert!(matches!(
+        real_number(&ctx, non_real),
+        Err(ObjectError::TypeError)
+    ));
+}
+
+#[test]
+fn predicates_and_comparisons_reject_missing_or_non_numeric_arguments() {
+    let (runtime, mut ctx) = context();
+    let none: &[Word] = &[];
+    for predicate in [numberp, integerp, rationalp, floatp, realp, complexp] {
+        assert_eq!(predicate(&ctx, &runtime, none), Err(ObjectError::TypeError));
+    }
+    for predicate in [zerop, plusp, minusp, evenp, oddp, max, min] {
+        assert_eq!(
+            predicate(&mut ctx, &runtime, none),
+            Err(ObjectError::TypeError)
+        );
+    }
+    for identity in [eq, eql] {
+        assert_eq!(identity(&ctx, &runtime, none), Err(ObjectError::TypeError));
+    }
+    let non_number = &[Word::TRUE];
+    for comparison in [equal, not_equal] {
+        assert_eq!(
+            comparison(&ctx, &runtime, non_number),
+            Err(ObjectError::TypeError)
+        );
+    }
+    for comparison in [less, max, min] {
+        assert_eq!(
+            comparison(&mut ctx, &runtime, non_number),
+            Err(ObjectError::TypeError)
+        );
+    }
+}
+
+#[test]
+fn eql_compares_the_normalized_values_of_ratio_objects() {
+    let (runtime, mut ctx) = context();
+    let mut ratio_object = |numerator, denominator| -> Word {
+        test_value(ncl_object::make_ratio(
+            &mut ctx,
+            &runtime,
+            Word::fixnum(numerator),
+            Word::fixnum(denominator),
+        ))
+        .into()
+    };
+    let integral = ratio_object(4, 2);
+    let half = ratio_object(1, 2);
+    let first_undefined = ratio_object(1, 0);
+    let second_undefined = ratio_object(1, 0);
+    assert!(!eql_words(&ctx, integral, half));
+    assert!(!eql_words(&ctx, first_undefined, second_undefined));
+}
+
+#[test]
+fn number_parts_cover_every_representation() {
+    let (runtime, mut ctx) = context();
+    let int = Integer::from_i128;
+    let huge = test_value(int(1).ash(200).ok_or(ObjectError::Layout));
+    let big = Number::from_integer(huge.clone());
+    assert!((test_value(big.to_f64()) - 2_f64.powi(200)).abs() <= 0.0);
+    assert!((test_value(Number::Complex(2.5, 1.0).to_f64()) - 2.5).abs() <= 0.0);
+
+    for zero in [
+        Number::BigInteger(int(0)),
+        Number::Ratio(int(0), int(3)),
+        Number::Float(-0.0),
+        Number::Complex(0.0, 0.0),
+    ] {
+        assert!(zero.is_zero(), "{zero:?}");
+    }
+    for nonzero in [Number::Complex(1.0, 0.0), Number::Complex(0.0, 1.0)] {
+        assert!(!nonzero.is_zero(), "{nonzero:?}");
+    }
+
+    assert!(super::number::coprime_ratio(int(1), int(0)).is_none());
+    assert!(matches!(
+        super::number::coprime_ratio(int(0), int(5)),
+        Some(Number::Integer(0))
+    ));
+    assert!(matches!(
+        super::number::coprime_ratio(int(3), int(-1)),
+        Some(Number::Integer(-3))
+    ));
+    assert!(matches!(
+        super::number::coprime_ratio(int(3), int(-2)),
+        Some(Number::Ratio(_, _))
+    ));
+    assert!(matches!(
+        from_parts(int(1), int(0)),
+        Err(ObjectError::TypeError)
+    ));
+    assert!(exact_parts(&Number::Float(1.0)).is_none());
+
+    let oversized = test_value(word(&mut ctx, &runtime, big));
+    assert_eq!(integer(&ctx, oversized), Err(ObjectError::TypeError));
+    assert_eq!(
+        word(&mut ctx, &runtime, Number::Ratio(int(1), int(0))),
+        Err(ObjectError::TypeError)
+    );
+}
+
+#[test]
+fn real_comparison_orders_floats_against_exact_values() {
+    use super::number::compare_real;
+
+    let exact = Number::Integer(5);
+    let float = Number::Float;
+    for (left, right, expected) in [
+        (float(f64::NAN), exact.clone(), None),
+        (exact.clone(), float(f64::NAN), None),
+        (float(f64::INFINITY), exact.clone(), Some(Ordering::Greater)),
+        (
+            float(f64::NEG_INFINITY),
+            exact.clone(),
+            Some(Ordering::Less),
+        ),
+        (exact.clone(), float(f64::INFINITY), Some(Ordering::Less)),
+        (
+            exact.clone(),
+            float(f64::NEG_INFINITY),
+            Some(Ordering::Greater),
+        ),
+        (float(1e300), exact.clone(), Some(Ordering::Greater)),
+        (float(-2.5), Number::Integer(-2), Some(Ordering::Less)),
+        (float(0.0), Number::Integer(0), Some(Ordering::Equal)),
+        (
+            Number::Integer(0),
+            float(f64::from_bits(1)),
+            Some(Ordering::Less),
+        ),
+    ] {
+        assert_eq!(
+            test_value(compare_real(&left, &right)),
+            expected,
+            "{left:?} {right:?}"
+        );
+    }
+}
+
+#[test]
+fn numeric_equality_compares_both_complex_components() {
+    use super::number::numbers_equal;
+
+    let complex = Number::Complex;
+    let one = Number::Integer(1);
+    for (left, right, expected) in [
+        (complex(1.0, 2.0), complex(1.0, 2.0), true),
+        (complex(1.0, 2.0), complex(3.0, 2.0), false),
+        (complex(1.0, 2.0), complex(1.0, 3.0), false),
+        (complex(f64::NAN, 0.0), complex(f64::NAN, 0.0), false),
+        (complex(1.0, f64::NAN), complex(1.0, f64::NAN), false),
+        (complex(1.0, 0.0), one.clone(), true),
+        (one.clone(), complex(1.0, 0.0), true),
+        (complex(2.0, 0.0), one.clone(), false),
+        (complex(1.0, 2.0), one.clone(), false),
+        (complex(f64::NAN, 0.0), one.clone(), false),
+        (complex(1.0, f64::NAN), one.clone(), false),
+    ] {
+        assert_eq!(
+            test_value(numbers_equal(&left, &right)),
+            expected,
+            "{left:?} {right:?}"
+        );
+    }
+}
+
+#[test]
+fn number_conversion_propagates_allocation_failures() {
+    let (runtime, _registered) = context();
+    let mut ctx = ThreadContext::new();
+    let int = Integer::from_i128;
+    let huge = test_value(int(1).ash(200).ok_or(ObjectError::Layout));
+    for value in [
+        Number::Float(1.0),
+        Number::Complex(1.0, 2.0),
+        Number::Ratio(int(1), int(2)),
+        Number::Integer(i128::MAX),
+        Number::Ratio(huge.clone(), int(3)),
+        Number::Ratio(int(1), huge),
+    ] {
+        assert!(
+            word(&mut ctx, &runtime, value.clone()).is_err(),
+            "{value:?}"
+        );
+    }
+    assert_eq!(
+        type_error(&mut ctx, &runtime, Word::NIL, "NUMBER"),
+        ObjectError::TypeError
+    );
+}

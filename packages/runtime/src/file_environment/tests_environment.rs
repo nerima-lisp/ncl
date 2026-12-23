@@ -2,7 +2,10 @@
 
 use std::{fs, path::PathBuf};
 
+use ncl_object::{ObjectError, Word};
+
 use crate::Runtime;
+use crate::file_environment::signal::type_error;
 
 fn assert_true(runtime: &mut Runtime, source: &str) {
     let value = runtime
@@ -368,4 +371,27 @@ fn compile_file_output_is_relative_to_the_input_directory() {
         assert!(expected.is_file(), "{designator}: {}", expected.display());
     }
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn type_error_returns_why_its_condition_could_not_be_built() {
+    let object = super::must(ncl_object::Runtime::new(), "object runtime");
+    let mut ctx = ncl_object::ThreadContext::new();
+    let unregistered = type_error(&mut ctx, &object, Word::fixnum(1), &[]);
+    assert_ne!(unregistered, ObjectError::TypeError);
+
+    super::must(ctx.register(&object), "register");
+    // The condition classes are not registered in this runtime.
+    let classless = type_error(&mut ctx, &object, Word::fixnum(1), &[]);
+    assert_eq!(classless, ObjectError::Layout);
+    assert!(ctx.take_pending_condition().is_none());
+}
+
+#[test]
+fn nil_is_a_string_designator() {
+    let mut runtime = runtime();
+    assert_true(
+        &mut runtime,
+        "(if (member nil (apropos-list nil \"COMMON-LISP\")) t nil)",
+    );
 }

@@ -183,6 +183,10 @@ fn next_form(
 }
 
 /// A macro function producing nothing, like a comment.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "RustBuiltin requires a Result-returning callback."
+)]
 fn nothing(
     _ctx: &mut ThreadContext,
     _runtime: &Runtime,
@@ -209,8 +213,8 @@ fn read_consumes_a_stream_form_by_form() {
     let stream = lisp.stream("(1 2) ; note\n 34 \"s\"");
     let nil = lisp.root(Word::NIL);
     let end = lisp.root(Word::fixnum(-1));
-    let list = lisp.first("READ", &[&stream]);
-    assert_eq!(lisp.integers(list.get()), [1, 2]);
+    let items = lisp.first("READ", &[&stream]);
+    assert_eq!(lisp.integers(items.get()), [1, 2]);
     assert_eq!(lisp.first("READ", &[&stream]).get(), Word::fixnum(34));
     let string = lisp.first("READ", &[&stream]);
     assert_eq!(lisp.text(string.get()), "s");
@@ -252,8 +256,8 @@ fn read_delimited_list_stops_at_its_character() {
     let mut lisp = Lisp::new();
     let stream = lisp.stream("1 2 #|c|# ]3");
     let closer = lisp.character(']');
-    let list = lisp.first("READ-DELIMITED-LIST", &[&closer, &stream]);
-    assert_eq!(lisp.integers(list.get()), [1, 2]);
+    let items = lisp.first("READ-DELIMITED-LIST", &[&closer, &stream]);
+    assert_eq!(lisp.integers(items.get()), [1, 2]);
     assert_eq!(lisp.first("READ", &[&stream]).get(), Word::fixnum(3));
 }
 
@@ -281,8 +285,8 @@ fn a_macro_function_returning_no_values_reads_as_nothing() {
     let truth = lisp.root(Word::TRUE);
     lisp.first("SET-MACRO-CHARACTER", &[&bang, &function, &truth]);
     let text = lisp.string("(1 ! 2)");
-    let list = lisp.first("READ-FROM-STRING", &[&text]);
-    assert_eq!(lisp.integers(list.get()), [1, 2]);
+    let items = lisp.first("READ-FROM-STRING", &[&text]);
+    assert_eq!(lisp.integers(items.get()), [1, 2]);
     let inside = lisp.string("a!b");
     let symbol = lisp.first("READ-FROM-STRING", &[&inside]);
     let name = ncl_object::symbol_name(&lisp.ctx, symbol.get()).unwrap();

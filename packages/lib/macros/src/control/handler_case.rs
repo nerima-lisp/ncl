@@ -1,11 +1,9 @@
-//! `HANDLER-CASE` and `IGNORE-ERRORS`, expanded onto `HANDLER-BIND` plus
-//! `BLOCK`/`RETURN-FROM` (C1).
+//! `HANDLER-CASE` and `IGNORE-ERRORS`, expanded onto `HANDLER-BIND`,
+//! `TAGBODY` and `BLOCK` (C1).
 //!
-//! Every clause's handler performs the transfer itself (`return-from` to the
-//! enclosing block), exactly like a hand-written
-//! `(block b (handler-bind ((type (function (lambda (c) (return-from b ...))))) form))`,
-//! so the first applicable handler `HANDLER-BIND`'s search reaches transfers
-//! and thereby ends the search; no new runtime machinery is required.
+//! A clause's handler only saves the condition and transfers to the clause's
+//! tag, so the clause body runs after the protected form has unwound and
+//! outside the handlers this form established.
 
 use super::handler_bind::symbol_named;
 use ncl_object::{Handle, Local, ObjectError, Runtime, Scope, ThreadContext, Word};
@@ -112,65 +110,85 @@ pub(super) fn expand(ctx: &mut ThreadContext, runtime: &Runtime, values: &[Word]
     }
 
     let block_tag = fresh(&mut scope, runtime)?;
+    let return_tag = if no_error.is_some() {
+        fresh(&mut scope, runtime)?
+    } else {
+        block_tag
+    };
+    let saved_condition = fresh(&mut scope, runtime)?;
 
     let mut handler_clause_handles: Vec<Handle<'_>> = Vec::with_capacity(clauses.len());
+    let mut clause_statements: Vec<Handle<'_>> = Vec::with_capacity(clauses.len() * 2);
     for clause in &clauses {
+        let clause_tag = fresh(&mut scope, runtime)?;
         let condition_variable = fresh(&mut scope, runtime)?;
-        let inner_body = if clause.body.is_empty() {
-            word_handle(&mut scope, Word::NIL)
-        } else {
-            form(&mut scope, runtime, "PROGN", &clause.body)?
-        };
-        let inner_body = if let Some(variable) = clause.binding {
-            let pair = cons_list(&mut scope, runtime, &[variable, condition_variable])?;
-            let bindings_list = cons_list(&mut scope, runtime, &[pair])?;
-            form(&mut scope, runtime, "LET", &[bindings_list, inner_body])?
-        } else {
-            inner_body
-        };
-        let returned = form(&mut scope, runtime, "RETURN-FROM", &[block_tag, inner_body])?;
+        let save = form(
+            &mut scope,
+            runtime,
+            "SETQ",
+            &[saved_condition, condition_variable],
+        )?;
+        let transfer = form(&mut scope, runtime, "GO", &[clause_tag])?;
         let lambda_list = cons_list(&mut scope, runtime, &[condition_variable])?;
-        let handler_lambda = form(&mut scope, runtime, "LAMBDA", &[lambda_list, returned])?;
+        let handler_lambda = form(
+            &mut scope,
+            runtime,
+            "LAMBDA",
+            &[lambda_list, save, transfer],
+        )?;
         let handler_function = form(&mut scope, runtime, "FUNCTION", &[handler_lambda])?;
         let clause_form = cons_list(&mut scope, runtime, &[clause.condition, handler_function])?;
         handler_clause_handles.push(clause_form);
+
+        let bindings_list = if let Some(variable) = clause.binding {
+            let pair = cons_list(&mut scope, runtime, &[variable, saved_condition])?;
+            cons_list(&mut scope, runtime, &[pair])?
+        } else {
+            word_handle(&mut scope, Word::NIL)
+        };
+        // The clause body is spliced into the `LET` so that its declarations
+        // stay at the head of a body.
+        let mut let_items = vec![bindings_list];
+        let_items.extend_from_slice(&clause.body);
+        let body = form(&mut scope, runtime, "LET", &let_items)?;
+        let returned = form(&mut scope, runtime, "RETURN-FROM", &[block_tag, body])?;
+        clause_statements.extend([clause_tag, returned]);
     }
     let clauses_list = cons_list(&mut scope, runtime, &handler_clause_handles)?;
 
-    let result_form = if let Some((lambda_list, body)) = no_error {
-        let noerror_body = if body.is_empty() {
-            word_handle(&mut scope, Word::NIL)
-        } else {
-            form(&mut scope, runtime, "PROGN", &body)?
-        };
-        let lambda = form(&mut scope, runtime, "LAMBDA", &[lambda_list, noerror_body])?;
-        form(
-            &mut scope,
-            runtime,
-            "MULTIPLE-VALUE-CALL",
-            &[lambda, protected],
-        )?
-    } else {
-        protected
-    };
-    let protected_return = form(
-        &mut scope,
-        runtime,
-        "RETURN-FROM",
-        &[block_tag, result_form],
-    )?;
+    let protected_return = form(&mut scope, runtime, "RETURN-FROM", &[return_tag, protected])?;
     let handler_bind_form = form(
         &mut scope,
         runtime,
         "HANDLER-BIND",
         &[clauses_list, protected_return],
     )?;
-    let block_form = form(
-        &mut scope,
-        runtime,
-        "BLOCK",
-        &[block_tag, handler_bind_form],
-    )?;
+    let mut statements = vec![handler_bind_form];
+    statements.append(&mut clause_statements);
+    let tagbody = form(&mut scope, runtime, "TAGBODY", &statements)?;
+    let nil = word_handle(&mut scope, Word::NIL);
+    let saved_binding = cons_list(&mut scope, runtime, &[saved_condition, nil])?;
+    let saved_bindings = cons_list(&mut scope, runtime, &[saved_binding])?;
+    let guarded = form(&mut scope, runtime, "LET", &[saved_bindings, tagbody])?;
+
+    let result_form = if let Some((lambda_list, body)) = no_error {
+        let mut lambda_items = vec![lambda_list];
+        lambda_items.extend(body);
+        let lambda = form(&mut scope, runtime, "LAMBDA", &lambda_items)?;
+        // A clause leaves through `block_tag`, past the `:NO-ERROR` function;
+        // only the protected form's values reach it, through `return_tag`.
+        let leave = form(&mut scope, runtime, "RETURN-FROM", &[block_tag, guarded])?;
+        let values_block = form(&mut scope, runtime, "BLOCK", &[return_tag, leave])?;
+        form(
+            &mut scope,
+            runtime,
+            "MULTIPLE-VALUE-CALL",
+            &[lambda, values_block],
+        )?
+    } else {
+        guarded
+    };
+    let block_form = form(&mut scope, runtime, "BLOCK", &[block_tag, result_form])?;
     Ok(scope.get(block_form).as_word())
 }
 

@@ -1,7 +1,7 @@
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Peeked, Runtime, StreamKind,
-    ThreadContext, Word, classify_object, common_lisp_symbol, kind_of, make_cons,
-    make_simple_vector, make_stream, peek_unit, require_stream, slot, stream_or_default,
+    ThreadContext, Word, call_gray, classify_object, common_lisp_symbol, is_gray, kind_of,
+    make_cons, make_simple_vector, make_stream, peek_unit, require_stream, slot, stream_or_default,
 };
 use crate::file::stream_direction_matches;
 use ncl_object::{with_root, with_roots};
@@ -177,7 +177,7 @@ pub fn listen_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
-    Ok(match peek_unit(ctx, stream)? {
+    Ok(match peek_unit(ctx, runtime, stream)? {
         Peeked::Unit(_) => Word::TRUE,
         Peeked::Eof | Peeked::Unavailable => Word::NIL,
     })
@@ -191,7 +191,11 @@ pub fn clear_input_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
-    kind_of(ctx, require_stream(ctx, stream.into())?)?;
+    if is_gray(ctx, stream) {
+        call_gray(ctx, runtime, "STREAM-CLEAR-INPUT", &[stream.into()])?;
+    } else {
+        kind_of(ctx, require_stream(ctx, stream.into())?)?;
+    }
     Ok(Word::NIL)
 }
 
@@ -203,6 +207,10 @@ pub fn clear_output_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-OUTPUT*")?;
-    kind_of(ctx, require_stream(ctx, stream.into())?)?;
+    if is_gray(ctx, stream) {
+        call_gray(ctx, runtime, "STREAM-CLEAR-OUTPUT", &[stream.into()])?;
+    } else {
+        kind_of(ctx, require_stream(ctx, stream.into())?)?;
+    }
     Ok(Word::NIL)
 }

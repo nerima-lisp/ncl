@@ -1,7 +1,8 @@
 use super::{
-    ObjectError, ObjectRef, Package, Peeked, Runtime, Stream, StreamKind, ThreadContext, Word, car,
-    cdr, classify_object, leaf_next, leaf_peek, leaf_unread, simple_vector_ref, simple_vector_set,
-    stream_state, write_byte_to_leaf, write_character_to_leaf,
+    ObjectError, ObjectRef, Package, Peeked, Runtime, Stream, StreamKind, ThreadContext, Word,
+    call_gray, car, cdr, classify_object, gray_input, is_gray, leaf_next, leaf_peek, leaf_unread,
+    simple_vector_ref, simple_vector_set, stream_state, write_byte_to_leaf,
+    write_character_to_leaf,
 };
 use ncl_object::{symbol_value, with_root};
 use ncl_streams::{stream_element_type, stream_external_format};
@@ -39,7 +40,7 @@ fn component(ctx: &ThreadContext, stream: Stream, index: usize) -> Result<Stream
 
 pub fn require_stream(ctx: &ThreadContext, word: Word) -> Result<Stream, ObjectError> {
     match classify_object(ctx, word) {
-        ObjectRef::Stream(_) => Ok(Stream::from_word(word)),
+        ObjectRef::Stream(_) | ObjectRef::Instance(_) => Ok(Stream::from_word(word)),
         _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject non-streams
     }
 }
@@ -48,7 +49,7 @@ pub fn require_stream(ctx: &ThreadContext, word: Word) -> Result<Stream, ObjectE
 pub fn resolve(ctx: &ThreadContext, stream: Stream) -> Result<Stream, ObjectError> {
     let mut current = stream;
     for _ in 0..SYNONYM_DEPTH_LIMIT {
-        if kind_of(ctx, current)? != StreamKind::Synonym {
+        if is_gray(ctx, current) || kind_of(ctx, current)? != StreamKind::Synonym {
             return Ok(current);
         }
         let value = symbol_value(ctx, slot(ctx, current, 1)?)?;
@@ -67,6 +68,9 @@ pub fn each_sink(
     sink: &mut Sink<'_>,
 ) -> Result<(), ObjectError> {
     let stream = resolve(ctx, stream)?;
+    if is_gray(ctx, stream) {
+        return sink(ctx, runtime, stream);
+    }
     super::ensure_open(ctx, stream_state(ctx, stream)?)?;
     match kind_of(ctx, stream)? {
         StreamKind::TwoWay | StreamKind::Echo => {
@@ -106,6 +110,10 @@ pub fn write_to_stream(
     character: char,
 ) -> Result<(), ObjectError> {
     each_sink(ctx, runtime, stream, &mut |ctx, runtime, leaf| {
+        if is_gray(ctx, leaf) {
+            let arguments = [leaf.into(), Word::character(u32::from(character))];
+            return call_gray(ctx, runtime, "STREAM-WRITE-CHAR", &arguments).map(|_| ());
+        }
         write_character_to_leaf(ctx, runtime, leaf, character)
     })
 }
@@ -116,7 +124,11 @@ pub fn write_byte_to_stream(
     stream: Stream,
     byte: u8,
 ) -> Result<(), ObjectError> {
-    each_sink(ctx, runtime, stream, &mut |ctx, _, leaf| {
+    each_sink(ctx, runtime, stream, &mut |ctx, runtime, leaf| {
+        if is_gray(ctx, leaf) {
+            let arguments = [leaf.into(), Word::fixnum(i64::from(byte))];
+            return call_gray(ctx, runtime, "STREAM-WRITE-BYTE", &arguments).map(|_| ());
+        }
         write_byte_to_leaf(ctx, leaf, byte)
     })
 }
@@ -171,6 +183,14 @@ fn take(
     unit: Unit,
 ) -> Result<Peeked, ObjectError> {
     let stream = resolve(ctx, stream)?;
+    if is_gray(ctx, stream) {
+        let name = match unit {
+            Unit::Character => "STREAM-READ-CHAR",
+            Unit::Byte => "STREAM-READ-BYTE",
+        };
+        let value = call_gray(ctx, runtime, name, &[stream.into()])?;
+        return Ok(gray_input(ctx, value));
+    }
     super::ensure_open(ctx, stream_state(ctx, stream)?)?;
     match kind_of(ctx, stream)? {
         StreamKind::TwoWay => {
@@ -230,15 +250,25 @@ pub fn next_unit(
 }
 
 /// Inspect the next character without consuming or echoing it.
-pub fn peek_unit(ctx: &mut ThreadContext, stream: Stream) -> Result<Peeked, ObjectError> {
+pub fn peek_unit(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Stream,
+) -> Result<Peeked, ObjectError> {
     let stream = resolve(ctx, stream)?;
+    if is_gray(ctx, stream) {
+        let value = call_gray(ctx, runtime, "STREAM-PEEK-CHAR", &[stream.into()])?;
+        return Ok(gray_input(ctx, value));
+    }
     super::ensure_open(ctx, stream_state(ctx, stream)?)?;
     match kind_of(ctx, stream)? {
         StreamKind::TwoWay | StreamKind::Echo => {
             let input = component(ctx, stream, 1)?;
-            peek_unit(ctx, input)
+            peek_unit(ctx, runtime, input)
         }
-        StreamKind::Concatenated => first_available(ctx, stream, &mut peek_unit),
+        StreamKind::Concatenated => {
+            first_available(ctx, stream, &mut |ctx, head| peek_unit(ctx, runtime, head))
+        }
         StreamKind::Broadcast | StreamKind::Synonym => Err(ObjectError::TypeError),
         StreamKind::Data
         | StreamKind::FileInput
@@ -254,17 +284,26 @@ pub fn peek_unit(ctx: &mut ThreadContext, stream: Stream) -> Result<Peeked, Obje
     }
 }
 
-pub fn unread(ctx: &mut ThreadContext, stream: Stream) -> Result<(), ObjectError> {
+pub fn unread(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Stream,
+    character: Word,
+) -> Result<(), ObjectError> {
     let stream = resolve(ctx, stream)?;
+    if is_gray(ctx, stream) {
+        let arguments = [stream.into(), character];
+        return call_gray(ctx, runtime, "STREAM-UNREAD-CHAR", &arguments).map(|_| ());
+    }
     super::ensure_open(ctx, stream_state(ctx, stream)?)?;
     match kind_of(ctx, stream)? {
         StreamKind::TwoWay => {
             let input = component(ctx, stream, 1)?;
-            unread(ctx, input)
+            unread(ctx, runtime, input, character)
         }
         StreamKind::Echo => {
             let input = component(ctx, stream, 1)?;
-            unread(ctx, input)?;
+            unread(ctx, runtime, input, character)?;
             let count = slot(ctx, stream, 3)?
                 .as_fixnum()
                 .ok_or(ObjectError::Layout)?;
@@ -273,7 +312,7 @@ pub fn unread(ctx: &mut ThreadContext, stream: Stream) -> Result<(), ObjectError
         StreamKind::Concatenated => {
             let list = slot(ctx, stream, 1)?;
             let head = Stream::from_word(car(ctx, list)?);
-            unread(ctx, head)
+            unread(ctx, runtime, head, character)
         }
         StreamKind::Broadcast | StreamKind::Synonym => Err(ObjectError::TypeError),
         StreamKind::Data

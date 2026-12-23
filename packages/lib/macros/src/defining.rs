@@ -16,11 +16,13 @@ use ncl_types::lambda_body::{LambdaBodyElement, LambdaBodyPrefix, split_lambda_b
 use crate::form::{elements, list, symbol};
 
 mod defmacro_like;
+mod defsetf;
 mod deftype;
 mod deftype_lambda_list;
 mod expander_lambda;
 mod macro_definition;
 use defmacro_like::defmacro_like;
+use defsetf::defsetf;
 use expander_lambda::block_expander_lambda;
 pub(crate) use expander_lambda::local_macro_lambda;
 mod setf_expander;
@@ -397,43 +399,6 @@ fn define_compiler_macro(
     values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
     defmacro_like(runtime, ctx, args, values, "COMPILER-MACRO-FUNCTION")
-}
-
-fn defsetf(
-    runtime: &Runtime,
-    ctx: &mut ThreadContext,
-    args: &[Word],
-    _values: &mut ncl_object::MultipleValues,
-) -> Result<Word, ObjectError> {
-    let parts = form_elements(ctx, required(args, 0)?)?;
-    ncl_object::with_roots(ctx, &parts, |ctx, roots| {
-        let parts = roots.iter().map(|value| value.get()).collect::<Vec<_>>();
-        ensure_form_operator(ctx, runtime, &parts, "DEFSETF")?;
-        let name = roots.get(1).ok_or(ObjectError::TypeError)?.get();
-        ensure_symbol(ctx, name)?;
-        if roots.len() < 3 {
-            return Err(ObjectError::TypeError);
-        }
-        let mut quote_symbol = symbol(ctx, runtime, "QUOTE")?;
-        ncl_object::with_root(ctx, &mut quote_symbol, |ctx, quote_symbol| {
-            let definitions = roots
-                .iter()
-                .skip(2)
-                .map(|value| value.get())
-                .collect::<Vec<_>>();
-            let mut definition = list(ctx, runtime, &definitions)?;
-            ncl_object::with_root(ctx, &mut definition, |ctx, definition| {
-                let value = list(ctx, runtime, &[quote_symbol.get(), definition.get()])?;
-                property_definition(
-                    ctx,
-                    runtime,
-                    roots.get(1).ok_or(ObjectError::TypeError)?.get(),
-                    DEFINITION_PROPERTY,
-                    value,
-                )
-            })
-        })
-    })
 }
 
 macro_rules! adapters {

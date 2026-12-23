@@ -1,30 +1,18 @@
 //! Runtime support for definition-related accessors and generalized places.
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, CellError, FunctionObject, HandleVec, LambdaList, LispError,
-    ObjectError, Runtime, Scope, ThreadContext, Word, make_cons, rplaca, set_symbol_macro,
-    symbol_function, symbol_is_macro, symbol_name, symbol_plist,
+    BuiltinName, BuiltinPackage, CellError, FunctionObject, LambdaList, LispError, ObjectError,
+    Runtime, ThreadContext, Word, make_cons, rplaca, set_symbol_macro, symbol_function,
+    symbol_is_macro, symbol_name, symbol_plist,
 };
 
 use crate::form::{list, symbol};
-
-#[path = "definition_support_defsetf.rs"]
-mod defsetf;
-use defsetf::declaration_form;
 
 #[path = "definition_support_documentation.rs"]
 mod documentation;
 #[path = "definition_support_places.rs"]
 mod places;
 use places::{compiler_macro_function_place, fdefinition_place, get_place, macro_function_place};
-
-pub fn defsetf_body_forms<'scope>(
-    scope: &mut Scope<'scope>,
-    runtime: &Runtime,
-    definitions: &HandleVec<'scope, Word>,
-) -> Result<HandleVec<'scope, Word>, ObjectError> {
-    defsetf::defsetf_body_forms(scope, runtime, definitions)
-}
 
 const CL: BuiltinPackage = BuiltinPackage::CommonLisp;
 

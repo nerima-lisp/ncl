@@ -222,11 +222,20 @@ fn malformed_defsetf_definitions_are_rejected() -> Result<(), ObjectError> {
     let place_parameter = symbol(&mut ctx, &runtime, "PLACE-PARAMETER")?;
     let places = list(&mut ctx, &runtime, &[place_parameter])?;
     let bad_stores = list(&mut ctx, &runtime, &[Word::fixnum(1)])?;
+    let function = runtime
+        .function(&mut ctx, "NCL-EXT", "GET-SET")
+        .ok_or(ObjectError::UndefinedFunction)?;
     for definition in [
         vec![updater, Word::fixnum(1)],
         vec![updater, updater, updater],
         vec![places, Word::NIL, Word::NIL],
         vec![places, bad_stores, Word::NIL],
+        vec![function],
+        vec![function, Word::NIL],
+        vec![function, Word::NIL, Word::NIL],
+        vec![function, Word::NIL, Word::fixnum(-1)],
+        vec![function, Word::NIL, Word::fixnum(1), Word::NIL],
+        vec![Word::fixnum(3), Word::NIL, Word::fixnum(1)],
     ] {
         let property = list(&mut ctx, &runtime, &definition)?;
         set_definition(&mut ctx, &runtime, operator, property)?;
@@ -235,6 +244,63 @@ fn malformed_defsetf_definitions_are_rejected() -> Result<(), ObjectError> {
             Err(ObjectError::TypeError)
         ));
     }
+    Ok(())
+}
+
+fn variable_list(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    args.required(0)
+}
+
+#[test]
+fn long_defsetf_passes_the_stores_before_the_temporaries() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    crate::register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ctx.set_strict_forwarding(true);
+    let operator = symbol(&mut ctx, &runtime, "LONG-PLACE")?;
+    let operator = HeapRootedWord::new(&ctx, operator)?;
+    let function = runtime.register_builtin(
+        &mut ctx,
+        BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("STORE-FORM")),
+        BuiltinImplementation::direct(
+            Builtin {
+                lambda_list: LambdaList::fixed(&[PLACE_PARAMETER]),
+                convention: BuiltinConvention::Direct(Arity::exact(1)),
+            },
+            variable_list,
+        ),
+    )?;
+    let property = list(
+        &mut ctx,
+        &runtime,
+        &[function.as_word(), Word::NIL, Word::fixnum(2)],
+    )?;
+    set_definition(&mut ctx, &runtime, operator.get(), property)?;
+    ctx.set_gc_stress(true);
+    let expansion = defsetf::defsetf_place(&mut ctx, &runtime, operator.get(), &[Word::fixnum(7)])?;
+    ctx.set_gc_stress(false);
+    let expansion = expansion.ok_or(ObjectError::TypeError)?;
+    let [first, second] = expansion.store_variables.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    let [temporary] = expansion.temporary_variables.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    assert_eq!(expansion.value_forms, vec![Word::fixnum(7)]);
+    assert_eq!(
+        elements(&mut ctx, expansion.store_form)?,
+        vec![*first, *second, *temporary]
+    );
+    assert_eq!(
+        elements(&mut ctx, expansion.access_form)?,
+        vec![operator.get(), *temporary]
+    );
     Ok(())
 }
 

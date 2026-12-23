@@ -22,6 +22,16 @@ fn result_type_specifiers_survive_gc_stress_and_strict_forwarding() {
             "#(\"a\" \"b\")",
         ),
         (
+            "(map '(or null (and list (cons t (cons t null)))) #'copy-seq *map-result-source*)",
+            "(\"a\" \"b\")",
+        ),
+        (
+            "(handler-case \
+                 (map '(or (vector t 5) (vector t 7)) #'copy-seq *map-result-source*) \
+               (type-error (c) (type-error-expected-type c)))",
+            "(OR (INTEGER 5 5) (INTEGER 7 7))",
+        ),
+        (
             "(concatenate 'list *map-result-source* (list \"c\"))",
             "(\"a\" \"b\" \"c\")",
         ),

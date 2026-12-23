@@ -203,13 +203,17 @@ impl ncl_types::DeftypeExpanderCaller for RuntimeMacroCaller {
         whole_form: Word,
     ) -> Result<Word, ObjectError> {
         let function = FunctionObject::try_from(function)?;
-        call_macro_function(ctx, runtime, function, &[whole_form], &self.evaluator)
+        expansion_boundary(
+            ctx,
+            |ctx| call_macro_function(ctx, runtime, function, &[whole_form], &self.evaluator),
+            || ObjectError::ControlError,
+        )
     }
 }
 
-impl MacroCaller for RuntimeMacroCaller {
-    fn call_macro(
-        &mut self,
+impl RuntimeMacroCaller {
+    fn expand_macro(
+        &self,
         ctx: &mut ThreadContext,
         runtime: &ObjectRuntime,
         name: &ncl_compiler_front::SymbolRef,
@@ -253,28 +257,11 @@ impl MacroCaller for RuntimeMacroCaller {
         let report_error = |error: ObjectError| expansion(name, &error.to_string());
         let function = FunctionObject::try_from(function_root.get()).map_err(&report_error)?;
         if runtime.builtin_descriptor(ctx, function).is_some() {
-            let code = function_code(ctx, Function::from_word(function.as_word()))
-                .map_err(&report_error)?;
-            let thread = ctx.thread_access().as_non_null();
-            let mut invocation = NativeInvocation {
-                object: runtime,
-                context: ctx,
-                code,
-                entry_codes: &self.evaluator,
-            };
-            let previous =
-                replace_native_context(thread, Some(NonNull::from(&mut invocation).cast()));
-            let result = runtime.call_builtin(invocation.context, function, &[form]);
-            let _ = replace_native_context(thread, previous);
-            let result = if previous.is_none() && ctx.take_non_local_exit() {
-                result.and(Err(ObjectError::ControlError))
-            } else {
-                result
-            };
-            return result.map_err(|error| {
-                let detail = pending_condition_message(ctx, || error.to_string());
-                expansion(name, &detail)
-            });
+            return call_builtin_natively(ctx, runtime, function, &[form], &self.evaluator)
+                .map_err(|error| {
+                    let detail = pending_condition_message(ctx, || error.to_string());
+                    expansion(name, &detail)
+                });
         }
         // A compiled macro function takes exactly one argument: the whole
         // call form. `defmacro` (see `ncl-lib-macros::defining`) compiles
@@ -291,6 +278,22 @@ impl MacroCaller for RuntimeMacroCaller {
             let detail = pending_condition_message(ctx, || error.to_string());
             expansion(name, &detail)
         })
+    }
+}
+
+impl MacroCaller for RuntimeMacroCaller {
+    fn call_macro(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &ObjectRuntime,
+        name: &ncl_compiler_front::SymbolRef,
+        form: Word,
+    ) -> Result<Word, ncl_compiler_front::FrontError> {
+        expansion_boundary(
+            ctx,
+            |ctx| self.expand_macro(ctx, runtime, name, form),
+            || expansion(name, &ObjectError::ControlError.to_string()),
+        )
     }
 
     fn expand_type_specifier(
@@ -314,8 +317,61 @@ impl MacroCaller for RuntimeMacroCaller {
         definition: &ncl_compiler_front::ast::LocalMacro,
         form: Word,
     ) -> Result<Word, ncl_compiler_front::FrontError> {
-        crate::local_macro::call_local_macro(ctx, runtime, &self.entry_codes, definition, form)
+        expansion_boundary(
+            ctx,
+            |ctx| {
+                crate::local_macro::call_local_macro(
+                    ctx,
+                    runtime,
+                    &self.entry_codes,
+                    definition,
+                    form,
+                )
+            },
+            || expansion(&definition.name, &ObjectError::ControlError.to_string()),
+        )
     }
+}
+
+/// Run one expansion, consuming a non-local exit that it left behind when no
+/// compiled caller can receive it.
+fn expansion_boundary<T, E>(
+    ctx: &mut ThreadContext,
+    expand: impl FnOnce(&mut ThreadContext) -> Result<T, E>,
+    escaped: impl FnOnce() -> E,
+) -> Result<T, E> {
+    let thread = ctx.thread_access().as_non_null();
+    let caller = replace_native_context(thread, None);
+    let _ = replace_native_context(thread, caller);
+    let result = expand(ctx);
+    if caller.is_none() && ctx.take_non_local_exit() {
+        result.and_then(|_| Err(escaped()))
+    } else {
+        result
+    }
+}
+
+/// Call a builtin with the native context that any compiled code it calls
+/// back into needs to signal conditions.
+pub fn call_builtin_natively(
+    ctx: &mut ThreadContext,
+    runtime: &ObjectRuntime,
+    function: FunctionObject,
+    arguments: &[Word],
+    entry_codes: &dyn EntryCodeLookup,
+) -> Result<Word, ObjectError> {
+    let code = function_code(ctx, Function::from_word(function.as_word()))?;
+    let thread = ctx.thread_access().as_non_null();
+    let mut invocation = NativeInvocation {
+        object: runtime,
+        context: ctx,
+        code,
+        entry_codes,
+    };
+    let previous = replace_native_context(thread, Some(NonNull::from(&mut invocation).cast()));
+    let result = runtime.call_builtin(invocation.context, function, arguments);
+    let _ = replace_native_context(thread, previous);
+    result
 }
 
 pub fn call_macro_function(
@@ -365,7 +421,6 @@ pub fn call_macro_function(
                 rest,
             );
             let _restored_context = replace_native_context(thread, previous);
-            let escaped = previous.is_none() && ctx.take_non_local_exit();
             let pending_errors = ctx.take_pending_runtime_errors();
             if pending_errors.native.is_some() {
                 return Err(ObjectError::Layout);
@@ -386,9 +441,6 @@ pub fn call_macro_function(
             }
             if let Some(error) = pending_errors.object {
                 return Err(error);
-            }
-            if escaped {
-                return Err(ObjectError::ControlError);
             }
             Ok(Word::from_bits(result))
         })

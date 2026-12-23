@@ -33,7 +33,7 @@ use ncl_object::{
     make_cons, make_double, make_simple_vector, make_string, symbol_function,
 };
 
-use crate::support::call_macro_function;
+use crate::support::{call_builtin_natively, call_macro_function};
 
 type Held = Vec<Word>;
 type EntryCodes = BTreeMap<usize, (Box<Word>, ncl_sys::RootToken)>; // check-added-lines: allow(word-table) entries are rooted code objects
@@ -191,7 +191,7 @@ fn call_named(
             })
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let value = if runtime.builtin_descriptor(ctx, function).is_some() {
-            runtime.call_builtin(ctx, function, &arguments)?
+            call_builtin_natively(ctx, runtime, function, &arguments, entry_codes)?
         } else {
             call_macro_function(ctx, runtime, function, &arguments, entry_codes)?
         };

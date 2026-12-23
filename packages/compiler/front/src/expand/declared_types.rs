@@ -99,7 +99,7 @@ impl FormExpander<'_> {
     }
 }
 
-fn list_from_words(
+pub(super) fn list_from_words(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     words: &[Word],

@@ -159,11 +159,20 @@ fn setq(
             arguments.len(),
         ));
     }
+    let mut forms = Vec::new();
     let mut pairs = Vec::with_capacity(arguments.len() / 2);
     for pair in arguments.as_slice().chunks(2) {
         let [place, value] = pair else {
             return Err(special::arity(kind, "an even number of forms", pair.len()));
         };
+        let place = expander.symbol_macro_place(place)?;
+        if place.get().is_cons() {
+            if !pairs.is_empty() {
+                forms.push(Expr::Setq(std::mem::take(&mut pairs)));
+            }
+            forms.push(expander.expand_place_assignment(&place, value)?);
+            continue;
+        }
         let name = expander.symbol(place.get())?;
         if expander.env().lookup_symbol_macro(&name).is_some() {
             return Err(FrontError::MalformedForm {
@@ -171,10 +180,15 @@ fn setq(
                 detail: format!("{name} is a symbol macro and cannot be assigned"),
             });
         }
-        let value = expander.expand(value.get())?;
-        pairs.push((name, value));
+        pairs.push((name, expander.expand(value.get())?));
     }
-    Ok(Expr::Setq(pairs))
+    if forms.is_empty() {
+        return Ok(Expr::Setq(pairs));
+    }
+    if !pairs.is_empty() {
+        forms.push(Expr::Setq(pairs));
+    }
+    Ok(Expr::Progn(forms))
 }
 
 /// `(sb-sys:nlx-protect protected cleanup*)`.

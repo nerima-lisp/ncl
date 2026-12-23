@@ -22,6 +22,7 @@ mod call;
 mod declared_types;
 mod local_environment;
 mod parameters;
+mod places;
 
 use call::Step;
 pub(crate) use local_environment::LocalKind;
@@ -60,6 +61,10 @@ pub struct FormExpander<'a> {
     caller: Option<&'a mut dyn MacroCaller>,
     registry: &'a MacroRegistry,
     env: LexicalEnv,
+    /// The source form of each compound symbol macro in scope, innermost last.
+    pub(crate) symbol_macro_places: Vec<(SymbolRef, HeapRootedWord)>,
+    /// How many assignments through symbol macros are being expanded.
+    assignment_depth: usize,
     uninterned: UninternedTable,
     /// The environment list after each local definition in scope.
     local_definitions: Vec<HeapRootedWord>,
@@ -89,6 +94,8 @@ impl<'a> FormExpander<'a> {
             caller: None,
             registry,
             env: LexicalEnv::new(),
+            symbol_macro_places: Vec::new(),
+            assignment_depth: 0,
             uninterned,
             local_definitions: Vec::new(),
         }

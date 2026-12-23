@@ -39,6 +39,7 @@ impl ncl_types::DeftypeExpanderCaller for RuntimeMacroCaller {
         expansion_boundary(
             ctx,
             |ctx| call_macro_function(ctx, runtime, function, &[whole_form], &self.evaluator),
+            &ObjectError::NonLocalExit,
             || ObjectError::ControlError,
         )
     }
@@ -119,6 +120,7 @@ impl MacroCaller for RuntimeMacroCaller {
         expansion_boundary(
             ctx,
             |ctx| self.expand_macro(ctx, runtime, name, form),
+            &FrontError::Object(ObjectError::NonLocalExit),
             || expansion(name, &ObjectError::ControlError.to_string()),
         )
     }
@@ -160,26 +162,33 @@ impl MacroCaller for RuntimeMacroCaller {
                     form,
                 )
             },
+            &FrontError::Object(ObjectError::NonLocalExit),
             || expansion(&definition.name, &ObjectError::ControlError.to_string()),
         )
     }
 }
 
 /// Run one expansion, consuming a non-local exit that it left behind when no
-/// compiled caller can receive it.
-pub fn expansion_boundary<T, E>(
+/// compiled caller can receive it. `exit` is the error that only reports such
+/// an exit; it is replaced too, so the caller sees why the expansion failed.
+pub fn expansion_boundary<T, E: PartialEq>(
     ctx: &mut ThreadContext,
     expand: impl FnOnce(&mut ThreadContext) -> Result<T, E>,
+    exit: &E,
     escaped: impl FnOnce() -> E,
 ) -> Result<T, E> {
     let thread = ctx.thread_access().as_non_null();
     let caller = replace_native_context(thread, None);
     let _ = replace_native_context(thread, caller);
     let result = expand(ctx);
-    if caller.is_none() && ctx.take_non_local_exit() {
-        result.and_then(|_| Err(escaped()))
-    } else {
-        result
+    if caller.is_some() {
+        return result;
+    }
+    let left_exit = ctx.take_non_local_exit();
+    match result {
+        Err(error) if error == *exit => Err(escaped()),
+        Ok(_) if left_exit => Err(escaped()),
+        result => result,
     }
 }
 
@@ -215,7 +224,7 @@ fn propagate_exit(
     result: Result<Word, ObjectError>,
 ) -> Result<Word, ObjectError> {
     if compiled_caller && ctx.is_unwinding() {
-        result.and_then(|_| Err(ObjectError::NonLocalExit))
+        result.and(Err(ObjectError::NonLocalExit))
     } else {
         result
     }

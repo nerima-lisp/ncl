@@ -25,7 +25,7 @@ fn assert_defgeneric_error_expansion(
     assert_eq!(expansion.len(), 2, "{expected_name} error expansion shape");
     assert_eq!(
         symbol_name_string(scope.context(), expansion[0])?,
-        "%CLOS-DEFGENERIC-ERROR",
+        "%CLOS-DEFINITION-ERROR",
         "{expected_name} must expand to the defgeneric error form"
     );
     let quoted_name = list_words(&mut scope, expansion[1])?;

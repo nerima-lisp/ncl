@@ -53,19 +53,23 @@ mod lib_method_combination_eval;
 mod lib_method_combination_macro;
 mod lib_method_combination_registration;
 use lib_method_combination_registration::{
-    generic_method_registrations, initialize_no_applicable_method_generic_function,
+    generic_method_registrations, initialize_defaulted_generic_functions,
     register_method_combination_packages,
 };
 include!("lib_dispatch.rs");
 include!("lib_generic_registration.rs");
 include!("lib_find_method.rs");
 include!("lib_macros.rs");
+include!("lib_defclass_macro.rs");
 include!("lib_defmethod_macro.rs");
 include!("lib_setf_generic_names.rs");
 include!("lib_defstruct.rs");
 include!("lib_structures.rs");
 include!("lib_core.rs");
+include!("lib_slot_access.rs");
 include!("lib_core_typep.rs");
+include!("lib_class_table.rs");
+include!("lib_class_naming.rs");
 include!("lib_registration.rs");
 
 #[cfg(test)]

@@ -235,7 +235,7 @@ fn clos_generic_function_registered_p_builtin(
     )
 }
 
-const fn defgeneric_program_error_builtin(
+const fn definition_program_error_builtin(
     ctx: &mut ThreadContext,
     _runtime: &Runtime,
     _args: &BuiltinArgs<'_>,

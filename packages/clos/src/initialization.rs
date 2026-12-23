@@ -246,68 +246,6 @@ fn resolve_class(
     Err(type_error(ctx, value, ObjectType::SimpleVector))
 }
 
-fn initialize_slots<'scope>(
-    scope: &mut Scope<'scope>,
-    instance: Instance,
-    class: Handle<'scope, Word>,
-    slot_names: Word,
-    initargs: &HandleVec<'scope, Word>,
-) -> Result<(), ObjectError> {
-    let class_word = scope.get(class).as_word();
-    let slots = class_slots(scope.context(), class_word)?;
-    let all_slot_names = slot_names == Word::TRUE;
-    let slot_names = if all_slot_names {
-        Vec::new()
-    } else {
-        slot_name_words(scope.context(), slot_names)?
-    };
-    let initarg_words = scope
-        .get_many(initargs)
-        .into_iter()
-        .map(Local::as_word)
-        .collect::<Vec<_>>();
-    let initargs = InitArgList::parse(&initarg_words)?;
-    for (index, slot) in slots.into_iter().enumerate() {
-        let (slot_name, key) = if matches!(
-            classify_object(scope.context(), slot),
-            ObjectRef::SimpleVector(_)
-        ) && simple_vector_length(scope.context(), slot)? > 0
-        {
-            let slot_name = simple_vector_ref(scope.context(), slot, 0)?;
-            let initarg = if simple_vector_length(scope.context(), slot)? > 1 {
-                simple_vector_ref(scope.context(), slot, 1)?
-            } else {
-                Word::NIL
-            };
-            let key = if initarg == Word::NIL {
-                slot_name
-            } else {
-                initarg
-            };
-            (slot_name, key)
-        } else {
-            (slot, slot)
-        };
-        if let Some(value) = initargs.value_for(key) {
-            slot_set(scope.context_mut(), instance, index, value.0)?;
-        } else if matches!(
-            classify_object(scope.context(), slot),
-            ObjectRef::SimpleVector(_)
-        ) && simple_vector_length(scope.context(), slot)? > 2
-        {
-            let default = simple_vector_ref(scope.context(), slot, 2)?;
-            let slot_was_selected = all_slot_names || slot_names.contains(&slot_name);
-            let should_apply_default =
-                slot_was_selected && slot_ref(scope.context(), instance, index)?.is_unbound();
-            // check-added-lines: allow(unbound) skip unbound initforms
-            if !default.is_unbound() && should_apply_default {
-                slot_set(scope.context_mut(), instance, index, default)?;
-            }
-        }
-    }
-    Ok(())
-}
-
 fn update_supplied_slots<'scope>(
     scope: &mut Scope<'scope>,
     instance: Instance,
@@ -456,7 +394,7 @@ fn initialize_instance_builtin(
 
 fn shared_initialize_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
@@ -479,11 +417,19 @@ fn shared_initialize_builtin(
         scope.context(),
         instance,
     )?));
-    let slot_names_word = scope.get(slot_names).as_word();
-    initialize_slots(&mut scope, instance, class, slot_names_word, &initargs)?;
+    initialize_slots(
+        &mut scope,
+        runtime,
+        instance_handle,
+        class,
+        slot_names,
+        &initargs,
+        values,
+    )?;
     values.clear();
     Ok(scope.get(instance_handle).as_word())
 }
 
+include!("initialization_slots.rs");
 include!("initialization_reinitialization.rs");
 include!("initialization_registration.rs");

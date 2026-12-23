@@ -148,34 +148,46 @@ struct DefstructStorage<'a> {
     element_type: Option<ncl_object::Handle<'a, Word>>,
 }
 
-/// The object a constructor returns, given one value form per cell.
+/// The object a constructor returns, given one value form per cell. A cell
+/// without a value is padding. A specialized vector is filled cell by cell,
+/// because `NIL` padding need not satisfy its element type.
 fn defstruct_allocation<'a>(
     storage: DefstructStorage<'a>,
-    mut values: Vec<Sexp<'a>>,
-    keywords: Option<[ncl_object::Handle<'a, Word>; 2]>,
+    mut values: Vec<Option<Sexp<'a>>>,
+    specialization: Option<[ncl_object::Handle<'a, Word>; 2]>,
 ) -> Sexp<'a> {
-    let array = storage.element_type.zip(keywords);
+    if let Some((element_type, [element_key, vector])) = storage.element_type.zip(specialization) {
+        let make = Sexp::List(vec![
+            Sexp::Cl("MAKE-ARRAY"),
+            Sexp::Number(values.len()),
+            Sexp::Atom(element_key),
+            Sexp::List(vec![Sexp::Cl("QUOTE"), Sexp::Atom(element_type)]),
+        ]);
+        let mut form = vec![
+            Sexp::Cl("LET"),
+            Sexp::List(vec![Sexp::List(vec![Sexp::Atom(vector), make])]),
+        ];
+        for (index, value) in values.into_iter().enumerate() {
+            if let Some(value) = value {
+                let place =
+                    Sexp::List(vec![Sexp::Cl("AREF"), Sexp::Atom(vector), Sexp::Number(index)]);
+                form.push(Sexp::List(vec![Sexp::Cl("SETF"), place, value]));
+            }
+        }
+        form.push(Sexp::Atom(vector));
+        return Sexp::List(form);
+    }
     let head = match storage.access {
         DefstructAccess::Layout(layout) => {
-            values.insert(0, Sexp::Number(layout));
+            values.insert(0, Some(Sexp::Number(layout)));
             "%STRUCTURE-MAKE"
         }
-        DefstructAccess::Vector if array.is_none() => "VECTOR",
-        DefstructAccess::List | DefstructAccess::Vector => "LIST",
+        DefstructAccess::Vector => "VECTOR",
+        DefstructAccess::List => "LIST",
     };
-    let length = values.len();
-    values.insert(0, Sexp::Cl(head));
-    let Some((element_type, [element_key, contents_key])) = array else {
-        return Sexp::List(values);
-    };
-    Sexp::List(vec![
-        Sexp::Cl("MAKE-ARRAY"),
-        Sexp::Number(length),
-        Sexp::Atom(element_key),
-        Sexp::List(vec![Sexp::Cl("QUOTE"), Sexp::Atom(element_type)]),
-        Sexp::Atom(contents_key),
-        Sexp::List(values),
-    ])
+    let mut form = vec![Sexp::Cl(head)];
+    form.extend(values.into_iter().map(|value| value.unwrap_or(Sexp::Cl("NIL"))));
+    Sexp::List(form)
 }
 
 /// An `&OPTIONAL` or `&KEY` parameter of a BOA lambda list that names a slot
@@ -294,11 +306,10 @@ fn defstruct_constructors<'a>(
         for (index, cell) in cells.as_slice().iter().copied().enumerate() {
             let word = scope.get(cell).as_word();
             if !defstruct_is_slot_cell(scope.context(), word) {
-                values.push(if word == Word::NIL {
-                    Sexp::Atom(cell)
-                } else {
-                    Sexp::List(vec![Sexp::Cl("QUOTE"), Sexp::Atom(cell)])
-                });
+                values.push(
+                    (word != Word::NIL)
+                        .then(|| Sexp::List(vec![Sexp::Cl("QUOTE"), Sexp::Atom(cell)])),
+                );
                 continue;
             }
             let value = if let Some(variable) = keyword_variables.get(index).copied().flatten() {
@@ -315,12 +326,12 @@ fn defstruct_constructors<'a>(
                     scope.root(ncl_object::Local::from_word(initform))
                 }
             };
-            values.push(Sexp::Atom(value));
+            values.push(Some(Sexp::Atom(value)));
         }
-        let keywords = if storage.element_type.is_some() {
+        let specialization = if storage.element_type.is_some() {
             Some([
                 scope.intern(runtime, "KEYWORD", "ELEMENT-TYPE")?,
-                scope.intern(runtime, "KEYWORD", "INITIAL-CONTENTS")?,
+                scope.intern(runtime, "NCL", "VECTOR")?,
             ])
         } else {
             None
@@ -329,7 +340,7 @@ fn defstruct_constructors<'a>(
             Sexp::Cl("DEFUN"),
             Sexp::Atom(constructor),
             Sexp::Atom(lambda_form),
-            defstruct_allocation(storage, values, keywords),
+            defstruct_allocation(storage, values, specialization),
         ]);
         let definition = definition.build(scope, runtime)?;
         macro_push_handle(scope, forms, definition);

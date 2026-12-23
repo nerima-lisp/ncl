@@ -265,8 +265,8 @@ pub fn cerror(
     condition: Word,
 ) -> Result<(), ConditionError> {
     let matched = ncl_object::with_roots(ctx, &[continue_args, condition], |ctx, roots| {
-        let continue_args = **roots.first().ok_or(ncl_object::ObjectError::Layout)?;
-        let condition = **roots.get(1).ok_or(ncl_object::ObjectError::Layout)?;
+        let continue_args = roots.first().ok_or(ncl_object::ObjectError::Layout)?;
+        let condition = roots.get(1).ok_or(ncl_object::ObjectError::Layout)?;
         let name = make_string(ctx, runtime, &"CONTINUE".chars().collect::<Vec<_>>())?;
         let restart = crate::restart::push_restart(
             ctx,
@@ -274,16 +274,17 @@ pub fn cerror(
             name,
             // check-added-lines: allow(unbound) CERROR needs a non-callable resume marker.
             Word::UNBOUND,
-            continue_args,
+            continue_args.get(),
             Word::NIL,
             Word::NIL,
         )
         .map_err(condition_object_error)?;
+        let restart = HeapRootedWord::new(ctx, restart.as_word())?;
         // `signal_matched`, not `signal`: the caller (`CERROR`'s builtin)
         // needs to distinguish "a handler ran" from "unhandled" to know
         // whether to print the default report, and `ConditionError`
         // does not survive this closure's `ObjectError` boundary.
-        let result = signal_matched(ctx, condition);
+        let result = signal_matched(ctx, condition.get());
         let non_local_exit = ctx.take_non_local_exit();
         let continued = non_local_exit
             && ctx
@@ -294,6 +295,7 @@ pub fn cerror(
         if non_local_exit && !continued {
             ctx.set_non_local_exit(true);
         }
+        let restart = crate::restart::RestartRecord::from_word(restart.get());
         crate::restart::pop_restart(ctx, restart);
         result.map_err(condition_object_error)
     })

@@ -31,13 +31,13 @@ pub(crate) fn expand(
             let parts = elements(scope.context_mut(), clause_word)?;
             let type_specifier = *parts.first().ok_or(ObjectError::TypeError)?;
             let type_handle = scope.root(Local::from_word(type_specifier));
-            let type_word = scope.get(type_handle).as_word();
             let body = progn(
                 scope.context_mut(),
                 runtime,
                 parts.get(1..).ok_or(ObjectError::TypeError)?,
             )?;
             let body = scope.root(Local::from_word(body));
+            let type_word = scope.get(type_handle).as_word();
             if is_otherwise(scope.context_mut(), type_word)? {
                 default_body = Some(body);
                 continue;
@@ -61,16 +61,28 @@ pub(crate) fn expand(
             expected_types.extend(types.iter().map(|ty| scope.get(*ty).as_word()));
             let expected_type = list(scope.context_mut(), runtime, &expected_types)?;
             let expected = form(scope.context_mut(), runtime, "QUOTE", &[expected_type])?;
+            let expected: Handle<'_, Word> = scope.root(Local::from_word(expected));
             let type_error = symbol(scope.context_mut(), runtime, "TYPE-ERROR")?;
             let error_type = form(scope.context_mut(), runtime, "QUOTE", &[type_error])?;
+            let error_type: Handle<'_, Word> = scope.root(Local::from_word(error_type));
             let datum = symbol(scope.context_mut(), runtime, ":DATUM")?;
-            let expected_type = symbol(scope.context_mut(), runtime, ":EXPECTED-TYPE")?;
+            let datum: Handle<'_, Word> = scope.root(Local::from_word(datum));
+            let expected_keyword = symbol(scope.context_mut(), runtime, ":EXPECTED-TYPE")?;
+            let error_type = scope.get(error_type).as_word();
+            let datum = scope.get(datum).as_word();
             let temporary_word = scope.get(temporary).as_word();
+            let expected = scope.get(expected).as_word();
             form(
                 scope.context_mut(),
                 runtime,
                 "ERROR",
-                &[error_type, datum, temporary_word, expected_type, expected],
+                &[
+                    error_type,
+                    datum,
+                    temporary_word,
+                    expected_keyword,
+                    expected,
+                ],
             )?
         } else {
             Word::NIL

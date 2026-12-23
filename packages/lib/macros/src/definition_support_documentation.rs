@@ -138,13 +138,13 @@ pub(super) fn set_documentation_builtin(
         return ncl_object::with_roots(ctx, &[name, kind, value], |ctx, roots| {
             let mut documentation_key = symbol(ctx, runtime, "NCL::DOCUMENTATION")?;
             ncl_object::with_root(ctx, &mut documentation_key, |ctx, documentation_key| {
-                let name = roots[0].get(); // check-added-lines: allow(index) roots has the three required arguments above.
-                let kind = roots[1].get(); // check-added-lines: allow(index) roots has the three required arguments above.
-                let value = roots[2].get(); // check-added-lines: allow(index) roots has the three required arguments above.
-                let table = get_property(ctx, name, *documentation_key)?;
-                let table = set_plist_property(ctx, runtime, table, kind, value)?;
-                set_property(ctx, runtime, name, *documentation_key, table)?;
-                Ok(value)
+                let [name, kind, value] = roots else {
+                    return Err(ObjectError::Layout);
+                };
+                let table = get_property(ctx, name.get(), *documentation_key)?;
+                let table = set_plist_property(ctx, runtime, table, kind.get(), value.get())?;
+                set_property(ctx, runtime, name.get(), *documentation_key, table)?;
+                Ok(value.get())
             })
         });
     }

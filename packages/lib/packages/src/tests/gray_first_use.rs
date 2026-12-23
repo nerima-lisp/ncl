@@ -292,6 +292,8 @@ enum Argument {
     TextList(&'static str),
     SymbolList(&'static str),
     DottedList(&'static str),
+    Number,
+    NumberList,
     Package(&'static str),
 }
 
@@ -310,6 +312,7 @@ fn argument(
     };
     let (element, tail) = match argument {
         Argument::Nil => return Ok(Word::NIL),
+        Argument::Number => return Ok(Word::fixnum(1)),
         Argument::Text(value) => return text(ctx, runtime, value),
         Argument::Symbol(name) => return user(ctx, name),
         Argument::Package(name) => {
@@ -318,6 +321,7 @@ fn argument(
         Argument::TextList(value) => (text(ctx, runtime, value)?, Word::NIL),
         Argument::SymbolList(name) => (user(ctx, name)?, Word::NIL),
         Argument::DottedList(value) => (text(ctx, runtime, value)?, Word::fixnum(1)),
+        Argument::NumberList => (Word::fixnum(1), Word::NIL),
     };
     ncl_object::make_cons(ctx, runtime, element, tail)
 }
@@ -352,6 +356,16 @@ fn a_failed_evaluation_fails_the_operation_and_the_next_call_tries_again() -> Re
             "COMMON-LISP",
             "INTERN",
             &[Text("PROBE"), Text("NCL-GRAY")][..],
+        ),
+        (
+            "COMMON-LISP",
+            "FIND-SYMBOL",
+            &[Symbol("PROBE"), Text("NCL-GRAY")][..],
+        ),
+        (
+            "COMMON-LISP",
+            "RENAME-PACKAGE",
+            &[Text("NCL-GRAY"), Symbol("OLD-GRAY")][..],
         ),
         ("COMMON-LISP", "EXPORT", &[Nil, Text("NCL-GRAY")][..]),
         ("COMMON-LISP", "UNEXPORT", &[Nil, Text("NCL-GRAY")][..]),
@@ -421,7 +435,7 @@ fn a_failed_evaluation_fails_the_operation_and_the_next_call_tries_again() -> Re
 
 #[test]
 fn rejected_arguments_leave_the_definitions_unloaded() -> Result<(), ObjectError> {
-    use Argument::{DottedList, Nil, SymbolList, Text};
+    use Argument::{DottedList, Nil, Number, NumberList, SymbolList, Text};
     for (home, operation, arguments) in [
         (
             "COMMON-LISP",
@@ -438,6 +452,42 @@ fn rejected_arguments_leave_the_definitions_unloaded() -> Result<(), ObjectError
             "%PACKAGE-ITERATOR-STATE",
             &[DottedList("NCL-GRAY"), SymbolList("EXTERNAL")][..],
         ),
+        (
+            "COMMON-LISP",
+            "USE-PACKAGE",
+            &[NumberList, Text("GRAY-USER")][..],
+        ),
+        (
+            "COMMON-LISP",
+            "RENAME-PACKAGE",
+            &[Text("GRAY-USER"), Number][..],
+        ),
+        (
+            "COMMON-LISP",
+            "RENAME-PACKAGE",
+            &[Text("GRAY-USER"), Text("OTHER"), DottedList("ALIAS")][..],
+        ),
+        (
+            "COMMON-LISP",
+            "RENAME-PACKAGE",
+            &[Text("GRAY-USER"), Text("OTHER"), NumberList][..],
+        ),
+        (
+            "COMMON-LISP",
+            "SHADOWING-IMPORT",
+            &[DottedList("CAR"), Text("GRAY-USER")][..],
+        ),
+        ("COMMON-LISP", "MAKE-PACKAGE", &[Number][..]),
+        (
+            "COMMON-LISP",
+            "RENAME-PACKAGE",
+            &[Text("GRAY-USER"), Text("COMMON-LISP")][..],
+        ),
+        (
+            "COMMON-LISP",
+            "MAKE-PACKAGE",
+            &[Text("OTHER"), Number, Nil][..],
+        ),
         ("NCL-EXT", "LOCK-PACKAGE", &[Nil][..]),
         ("NCL-EXT", "UNLOCK-PACKAGE", &[Nil][..]),
         ("NCL-EXT", "PACKAGE-LOCKED-P", &[Nil][..]),
@@ -451,5 +501,58 @@ fn rejected_arguments_leave_the_definitions_unloaded() -> Result<(), ObjectError
         );
         assert!(runtime.gray_protocol_unloaded(), "{operation}");
     }
+    Ok(())
+}
+
+#[test]
+fn deleting_a_deleted_package_returns_nil() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    let package = argument(&mut ctx, &runtime, Argument::Package("GRAY-USER"))?;
+    let package = HeapRootedWord::new(&ctx, package)?;
+    for expected in [Word::TRUE, Word::NIL] {
+        assert_eq!(
+            call(
+                &mut ctx,
+                &runtime,
+                "COMMON-LISP",
+                "DELETE-PACKAGE",
+                &[package.get()],
+            )?,
+            expected
+        );
+    }
+    assert!(runtime.gray_protocol_unloaded());
+    Ok(())
+}
+
+#[test]
+fn a_locked_package_rejects_a_shadowing_import() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    crate::register(&runtime)?;
+    apply(
+        &mut ctx,
+        &runtime,
+        "NCL-EXT",
+        "LOCK-PACKAGE",
+        &[Argument::Package("GRAY-USER")],
+    )?;
+    let common = runtime
+        .find_package(&ctx, "COMMON-LISP")
+        .ok_or(ObjectError::Layout)?;
+    let (symbol, _) = Package::from_word(common).intern(&mut ctx, &runtime, "CAR")?;
+    let symbol = HeapRootedWord::new(&ctx, symbol)?;
+    let package = text(&mut ctx, &runtime, "GRAY-USER")?;
+
+    assert!(
+        call(
+            &mut ctx,
+            &runtime,
+            "COMMON-LISP",
+            "SHADOWING-IMPORT",
+            &[symbol.get(), package],
+        )
+        .is_err()
+    );
+    assert!(runtime.gray_protocol_unloaded());
     Ok(())
 }

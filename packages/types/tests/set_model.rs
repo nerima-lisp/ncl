@@ -3,8 +3,8 @@
 //! `subtypep` and `typep` on specifiers read from their written form.
 
 use ncl_object::{
-    ArrayElementType, Package, Runtime, ThreadContext, Word, make_cons, make_double, make_ratio,
-    make_simple_vector, make_specialized_array, make_string,
+    ArrayElementType, HeapRootedWord, Package, Runtime, ThreadContext, Word, make_cons,
+    make_double, make_ratio, make_simple_vector, make_specialized_array, make_string,
 };
 use ncl_types::{
     TypeError, TypeSpecifier, Value, parse_type_specifier, parse_type_specifier_with_runtime,
@@ -170,6 +170,9 @@ fn subtypep_compares_types_as_sets() {
         ("(ARRAY BIT)", "(ARRAY (INTEGER 0 1))", NO),
         ("(ARRAY (MOD 2))", "(ARRAY BIT)", YES),
         ("BIT-VECTOR", "(VECTOR BIT)", YES),
+        ("(REAL 1e39)", "(OR RATIO FLOAT)", NO),
+        ("(AND INTEGER (REAL 1e39))", "NIL", NO),
+        ("(REAL * -1e39)", "(OR RATIO FLOAT)", NO),
         ("(FLOAT (1.0) 2.0)", "(FLOAT 1.0 *)", YES),
         ("(FLOAT 1.0 2.0)", "(FLOAT (1.0) *)", NO),
         ("(DOUBLE-FLOAT 0.5 1.5)", "(REAL 0 2)", YES),
@@ -476,4 +479,18 @@ fn member_and_eql_tell_symbols_apart_by_identity() {
     let lower_eql = lisp.spec("(EQL a)");
     let answer = subtypep(&lower_eql, &spec).unwrap();
     assert_eq!(answer, (false, true));
+}
+
+#[test]
+fn member_operands_survive_a_collection_during_parsing() {
+    let mut lisp = Lisp::new();
+    let symbol = lisp.atom("MOVABLE-SYMBOL");
+    let symbol = HeapRootedWord::new(&lisp.ctx, symbol).unwrap();
+    let form = lisp.form("(OR (EQL MOVABLE-SYMBOL) NOT-A-CLASS)");
+    let form = HeapRootedWord::new(&lisp.ctx, form).unwrap();
+    // Looking `NOT-A-CLASS` up allocates, after the operand has been read.
+    lisp.ctx.set_gc_stress(true);
+    let spec = parse_type_specifier_with_runtime(&mut lisp.ctx, &lisp.runtime, form.get()).unwrap();
+    lisp.ctx.set_gc_stress(false);
+    assert!(typep(&mut lisp.ctx, symbol.get(), &spec).unwrap());
 }

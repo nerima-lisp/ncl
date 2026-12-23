@@ -133,6 +133,7 @@ impl Runtime {
         self.eval(include_str!(
             "../../lib/macros/lisp/print-unreadable-object.lisp"
         ))?;
+        self.eval(include_str!("../../lib/sequences/lisp/make-sequence.lisp"))?;
         self.context.set_values(&[]);
         let _ = self.context.set_multiple_value_area(&[]);
         self.options = options;

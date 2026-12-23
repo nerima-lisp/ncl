@@ -62,7 +62,7 @@ impl Expander<'_, '_> {
         let substitute = |this: &Self, form: usize| -> Result<usize> {
             Ok(match it {
                 Some(it) if is_named(this.emit, this.emit.get(form)?, "IT") => it,
-                _ => form,
+                Some(_) | None => form,
             })
         };
         match *clause {
@@ -151,7 +151,10 @@ impl Expander<'_, '_> {
                 }
                 WithVariable::Pattern(pattern) => {
                     let value = self.emit.gensym()?;
-                    let initial = initial.unwrap_or_else(|| self.emit.nil());
+                    let initial = match initial {
+                        Some(initial) => initial,
+                        None => self.emit.nil(),
+                    };
                     scope.variables.bind(self.emit, value, initial)?;
                     let assignments = scope
                         .variables
@@ -230,9 +233,7 @@ impl Expander<'_, '_> {
                     .emit
                     .through_temporary(test, |emit, test| emit.form(operator, &[test, stop]))?;
                 self.body.push(form);
-                let truth = self.emit.sym("T")?;
-                let truth = self.emit.get(truth)?;
-                self.accumulators.quantify(truth);
+                self.accumulators.quantify(true);
             }
             HeldLoopClause::Thereis(test) => {
                 let value = self.emit.gensym()?;
@@ -242,7 +243,7 @@ impl Expander<'_, '_> {
                 let bindings = self.emit.list(&[binding])?;
                 let form = self.emit.form("LET", &[bindings, when])?;
                 self.body.push(form);
-                self.accumulators.quantify(Word::NIL);
+                self.accumulators.quantify(false);
             }
             HeldLoopClause::Initially(ref forms) => self.initially.extend(forms),
             HeldLoopClause::Finally(ref forms) => self.finally.extend(forms),
@@ -341,7 +342,7 @@ impl Expander<'_, '_> {
             let condition = self.emit.quote(condition)?;
             return self.emit.form("ERROR", &[condition]);
         }
-        let result = self.accumulators.result(self.emit);
+        let result = self.accumulators.result(self.emit)?;
         let end = self.state.end;
         let mut tagbody = self.initially;
         tagbody.push(start);

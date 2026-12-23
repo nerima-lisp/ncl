@@ -683,3 +683,36 @@ fn a_zero_denominator_is_never_stored() {
         Err(ObjectError::TypeError)
     ));
 }
+
+#[test]
+fn a_corrupt_bignum_is_a_layout_error_not_a_type_error() {
+    let (runtime, mut ctx) = context();
+    let value = bignum(&mut ctx, &runtime, 1 << 100);
+    test_value(ncl_object::put(
+        &mut ctx,
+        value,
+        ncl_object::number_offset::LIMB_COUNT,
+        Word::NIL,
+    ));
+    assert!(matches!(number(&ctx, value), Err(ObjectError::Layout)));
+    assert!(matches!(
+        integer_value(&ctx, value),
+        Err(ObjectError::Layout)
+    ));
+    assert!(matches!(
+        integer(&ctx, Word::NIL),
+        Err(ObjectError::TypeError)
+    ));
+}
+
+#[test]
+fn complex_numbers_have_a_real_part_and_no_order() {
+    let complex = Number::Complex(2.0, 3.0);
+    assert!(matches!(
+        complex.to_f64(),
+        Ok(value) if value.to_bits() == 2.0_f64.to_bits()
+    ));
+    let zero = Number::Integer(0);
+    assert!(matches!(number::compare_real(&complex, &zero), Ok(None)));
+    assert!(matches!(number::compare_real(&zero, &complex), Ok(None)));
+}

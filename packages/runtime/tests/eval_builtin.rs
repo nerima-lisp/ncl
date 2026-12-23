@@ -139,8 +139,26 @@ fn compile_builtin_accepts_function_objects_and_rejects_other_objects() {
     ));
     assert!(matches!(
         eval_error(&mut runtime, "(compile nil '(lambda (x . y) x))"),
-        ncl_runtime::RuntimeError::PendingCondition { report: Some(ref report), .. } if report == "ERROR condition"
+        ncl_runtime::RuntimeError::PendingCondition { report: Some(ref report), .. } if report == "front-end error: ImproperList"
     ));
+}
+
+#[test]
+fn eval_and_compile_failures_signal_an_error_that_reports_the_reason() {
+    for form in [
+        "(eval '(function (lambda (x . y) x)))",
+        "(compile nil '(lambda (x . y) x))",
+    ] {
+        let mut runtime = new_runtime();
+        assert_eq!(
+            eval_text(
+                &mut runtime,
+                &format!("(handler-case {form} (error (condition) (princ-to-string condition)))"),
+            ),
+            "\"front-end error: ImproperList\"",
+            "{form}"
+        );
+    }
 }
 
 #[test]

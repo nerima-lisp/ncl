@@ -97,7 +97,10 @@ pub fn signal_native_failure(
     }
 }
 
-/// Convert runtime failures shared by LOAD and EVAL into object errors.
+/// Convert runtime failures shared by LOAD, EVAL, and COMPILE into object errors.
+///
+/// A failure without a condition of its own leaves a pending `SIMPLE-ERROR`
+/// whose report is the failure's message.
 pub fn runtime_error_to_object_error(
     ctx: &mut ThreadContext,
     object: &ObjectRuntime,
@@ -106,6 +109,7 @@ pub fn runtime_error_to_object_error(
 ) -> ObjectError {
     match error {
         RuntimeError::Object(error)
+        | RuntimeError::Read(ncl_reader::ReadError::Object(error))
         | RuntimeError::Front(ncl_compiler_front::FrontError::Object(error)) => error,
         RuntimeError::UndefinedFunction { .. } => {
             let Some(condition) = pending_undefined_function_condition else {
@@ -114,20 +118,35 @@ pub fn runtime_error_to_object_error(
             ctx.set_pending_condition(condition);
             ObjectError::TypeError
         }
-        RuntimeError::NativeFailure { condition, .. } => {
-            signal_native_failure(ctx, object, condition)
-        }
         RuntimeError::PendingCondition { condition, .. } => {
             ctx.set_pending_condition(condition.get());
             ObjectError::TypeError
         }
-        RuntimeError::Io { .. }
+        RuntimeError::Native(message) => failure_with_reason(ctx, object, &message),
+        error @ (RuntimeError::NativeFailure {
+            condition: NativeCondition::Object(ObjectError::Layout),
+            ..
+        }
+        | RuntimeError::Io { .. }
         | RuntimeError::Read(_)
         | RuntimeError::Front(_)
         | RuntimeError::Lower(_)
-        | RuntimeError::Native(_)
         | RuntimeError::Code(_)
-        | RuntimeError::SafepointMap(_) => ObjectError::Layout,
+        | RuntimeError::SafepointMap(_)) => failure_with_reason(ctx, object, &error.to_string()),
+        RuntimeError::NativeFailure { condition, .. } => {
+            signal_native_failure(ctx, object, condition)
+        }
+    }
+}
+
+fn failure_with_reason(
+    ctx: &mut ThreadContext,
+    object: &ObjectRuntime,
+    message: &str,
+) -> ObjectError {
+    match signal_native_load_error(ctx, object, message) {
+        Ok(()) => ObjectError::TypeError,
+        Err(error) => error,
     }
 }
 
@@ -173,7 +192,8 @@ pub fn pending_object_error(
     Ok(error.into())
 }
 
-/// Create a Lisp condition that preserves a native LOAD failure message.
+/// Create a Lisp condition that preserves the message of a LOAD, EVAL, or
+/// COMPILE failure.
 pub fn signal_native_load_error(
     ctx: &mut ThreadContext,
     object: &ObjectRuntime,
@@ -196,8 +216,85 @@ mod tests {
     use ncl_object::{LispError, ObjectError, ObjectType};
     use ncl_sys::{NativeError, NativeOperation, OverflowSemantics, Word};
 
-    use super::{NativeCondition, native_failure, pending_object_error, signal_native_load_error};
+    use super::{
+        NativeCondition, native_failure, pending_object_error, runtime_error_to_object_error,
+        signal_native_load_error,
+    };
     use crate::{Runtime, RuntimeError};
+
+    fn pending_report(runtime: &mut Runtime) -> Result<Option<String>, ObjectError> {
+        let (ctx, object) = (&mut runtime.context, &runtime.object);
+        let Some(error) = ctx.take_pending_lisp_error() else {
+            return Ok(None);
+        };
+        assert!(matches!(error, LispError::SimpleError { .. }));
+        let converter = object.lisp_error_converter().ok_or(ObjectError::Layout)?;
+        let condition = converter(ctx, object, error)?;
+        Ok(ncl_conditions::condition_report(ctx, condition))
+    }
+
+    #[test]
+    fn failures_without_a_condition_keep_their_reason() -> Result<(), Box<dyn std::error::Error>> {
+        let verifier = "IR verification before optimization failed: function f: []";
+        let invalid = NativeError::Invalid {
+            operation: NativeOperation::Car,
+            value: Word::fixnum(7),
+        };
+        for (error, expected) in [
+            (RuntimeError::Native(verifier.to_owned()), verifier),
+            (
+                RuntimeError::Read(ncl_reader::ReadError::UnmatchedRightParen),
+                "read error: UnmatchedRightParen",
+            ),
+            (
+                RuntimeError::Front(ncl_compiler_front::FrontError::ImproperList),
+                "front-end error: ImproperList",
+            ),
+            (
+                RuntimeError::Lower(ncl_compiler_front::LowerError::Ir {
+                    detail: "bad block".to_owned(),
+                }),
+                "lowering error: Ir { detail: \"bad block\" }",
+            ),
+            (native_failure(invalid), "native failure Invalid"),
+        ] {
+            let mut runtime = Runtime::new()?;
+            runtime.context.set_gc_stress(true);
+            runtime.context.set_strict_forwarding(true);
+            let converted =
+                runtime_error_to_object_error(&mut runtime.context, &runtime.object, error, None);
+
+            assert_eq!(converted, ObjectError::TypeError);
+            let report = pending_report(&mut runtime)?;
+            assert!(
+                report
+                    .as_deref()
+                    .is_some_and(|report| report.starts_with(expected)),
+                "{expected}: {report:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn object_errors_pass_through_without_a_pending_condition()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut runtime = Runtime::new()?;
+        for error in [
+            RuntimeError::Object(ObjectError::NonLocalExit),
+            RuntimeError::Read(ncl_reader::ReadError::Object(ObjectError::NonLocalExit)),
+            RuntimeError::Front(ncl_compiler_front::FrontError::Object(
+                ObjectError::NonLocalExit,
+            )),
+        ] {
+            let converted =
+                runtime_error_to_object_error(&mut runtime.context, &runtime.object, error, None);
+
+            assert_eq!(converted, ObjectError::NonLocalExit);
+            assert_eq!(pending_report(&mut runtime)?, None);
+        }
+        Ok(())
+    }
 
     #[test]
     fn native_failures_are_typed_with_stress_modes_enabled() {

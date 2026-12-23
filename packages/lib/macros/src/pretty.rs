@@ -3,7 +3,7 @@
 
 use ncl_object::{
     BuiltinArgs, HeapRootedWord, HeapRootedWords, LispError, MultipleValues, ObjectError,
-    ObjectRef, ProgramError, Runtime, ThreadContext, Word, classify_object, make_string,
+    ObjectRef, ProgramError, Runtime, ThreadContext, Word, car, classify_object, make_string,
     string_length, string_ref, symbol_name,
 };
 
@@ -116,10 +116,21 @@ fn expand_logical_block(
     let binding = rooted_list(ctx, runtime, &[&variable, &parameter])?;
     let bindings = rooted_list(ctx, runtime, &[&binding])?;
     let name = rooted_symbol(ctx, runtime, BLOCK_NAME)?;
+    let declare = rooted_symbol(ctx, runtime, "DECLARE")?;
+    let mut declarations = 0;
+    for part in parts.as_slice().iter().skip(1) {
+        if !part.get().is_cons() || car(ctx, part.get())? != declare.get() {
+            break;
+        }
+        declarations += 1;
+    }
     let mut block = vec![&name];
-    block.extend(parts.as_slice().iter().skip(1));
+    block.extend(parts.as_slice().iter().skip(1 + declarations));
     let block = form(ctx, runtime, "BLOCK", &block)?;
-    let body = form(ctx, runtime, "LET", &[&bindings, &block])?;
+    let mut body = vec![&bindings];
+    body.extend(parts.as_slice().iter().skip(1).take(declarations));
+    body.push(&block);
+    let body = form(ctx, runtime, "LET", &body)?;
     let parameters = rooted_list(ctx, runtime, &[&parameter])?;
     let lambda = form(ctx, runtime, "LAMBDA", &[&parameters, &body])?;
     let function = form(ctx, runtime, "FUNCTION", &[&lambda])?;

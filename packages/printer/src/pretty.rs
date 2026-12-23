@@ -155,7 +155,13 @@ fn logical_block(
     let string = call_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[buffer.get()])?;
     let text = text_of(ctx, string)?;
     let limits = limits(ctx, runtime)?;
-    write_text(ctx, runtime, &target, &layout(&text, &events, limits))
+    let column = column_of(ctx, runtime, target.get())?;
+    write_text(
+        ctx,
+        runtime,
+        &target,
+        &layout(&text, &events, limits, column),
+    )
 }
 
 fn run_body(
@@ -178,6 +184,22 @@ fn run_body(
     body(ctx, buffer)?;
     write_text(ctx, runtime, buffer, &block.suffix)?;
     record(ctx, runtime, buffer.get(), Event::Close)
+}
+
+/// The column `stream` is at, or zero when `ncl-lib-streams` is not present.
+fn column_of(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Word,
+) -> Result<usize, ObjectError> {
+    let Some(function) = runtime.function(ctx, "NCL-EXT", "%STREAM-COLUMN") else {
+        return Ok(0);
+    };
+    let column = funcall(ctx, runtime, function, &[stream])?;
+    Ok(column
+        .as_fixnum()
+        .and_then(|column| usize::try_from(column).ok())
+        .unwrap_or(0))
 }
 
 fn limits(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Limits, ObjectError> {

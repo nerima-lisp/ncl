@@ -20,7 +20,7 @@ use pretty_table::{pretty_builtin, register_adapted};
 use structure::invoke_structure_print_function;
 
 /// The `(package, name)` functions `ncl-printer` owns.
-const FUNCTIONS: [(&str, &str); 25] = [
+const FUNCTIONS: [(&str, &str); 26] = [
     ("COMMON-LISP", "COPY-PPRINT-DISPATCH"),
     ("COMMON-LISP", "PPRINT"),
     ("COMMON-LISP", "PPRINT-DISPATCH"),
@@ -39,6 +39,7 @@ const FUNCTIONS: [(&str, &str); 25] = [
     ("COMMON-LISP", "PRINT-OBJECT"),
     ("COMMON-LISP", "SET-PPRINT-DISPATCH"),
     ("COMMON-LISP", "WRITE-TO-STRING"),
+    ("NCL-EXT", "%PPRINT-DEFAULT"),
     ("NCL-EXT", "%PPRINT-EXHAUSTED-P"),
     ("NCL-EXT", "%PPRINT-LOGICAL-BLOCK"),
     ("NCL-EXT", "%PPRINT-POP"),
@@ -248,12 +249,6 @@ fn emit_bound(
     stream: &HeapRootedWord,
     options: PrintOptions,
 ) -> Result<(), ObjectError> {
-    if matches!(classify_object(ctx, object.get()), ObjectRef::Structure(_))
-        && (invoke_structure_print_function(ctx, runtime, object.get(), stream.get())?
-            || invoke_print_object_method(ctx, runtime, object.get(), stream.get())?)
-    {
-        return Ok(());
-    }
     if options.pretty() {
         let function = current_dispatch(ctx, runtime, object.get())?;
         if function != Word::NIL {
@@ -262,6 +257,23 @@ fn emit_bound(
                 funcall(ctx, runtime, function.get(), &[stream.get(), object.get()]).map(drop)
             });
         }
+    }
+    print_without_dispatch(ctx, runtime, object, stream, options)
+}
+
+/// Write `object` as `PRINT-OBJECT` would, ignoring the dispatch table.
+fn print_without_dispatch(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: &HeapRootedWord,
+    stream: &HeapRootedWord,
+    options: PrintOptions,
+) -> Result<(), ObjectError> {
+    if matches!(classify_object(ctx, object.get()), ObjectRef::Structure(_))
+        && (invoke_structure_print_function(ctx, runtime, object.get(), stream.get())?
+            || invoke_print_object_method(ctx, runtime, object.get(), stream.get())?)
+    {
+        return Ok(());
     }
     let rendered = write_to_string(ctx, runtime, object.get(), &options)
         .map_err(|error| print_error(&error))?;
@@ -275,18 +287,33 @@ fn emit_bound(
     Ok(())
 }
 
+/// `(%PPRINT-DEFAULT stream object)`, the function `PPRINT-DISPATCH` returns
+/// for an object no entry matches.
+pub fn default_dispatch_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let stream = output_stream(ctx, runtime, Some(args.required(0)?))?;
+    let stream = HeapRootedWord::new(ctx, stream)?;
+    let object = HeapRootedWord::new(ctx, args.required(1)?)?;
+    let options = PrintOptions::from_specials(ctx, runtime);
+    print_without_dispatch(ctx, runtime, &object, &stream, options)?;
+    Ok(Word::NIL)
+}
+
 pub fn funcall(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     function: Word,
     args: &[Word],
 ) -> Result<Word, ObjectError> {
-    let function =
-        FunctionObject::try_from(function).map_err(|_| ObjectError::UndefinedFunction)?;
+    let function = FunctionDesignator::try_from_word(ctx, function)?;
     BuiltinFunctionCaller.call_function(
         ctx,
         runtime,
-        FunctionDesignator::Function(function),
+        function,
         FunctionArguments::new(args),
         &mut MultipleValues::new(),
     )

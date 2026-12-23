@@ -102,3 +102,4 @@ NCL-GRAY	STREAM-WRITE-BYTE	function	ncl-lib-streams	1	no	Gray stream protocol ge
 NCL-GRAY	STREAM-READ-SEQUENCE	function	ncl-lib-streams	1	no	Gray stream protocol generic function
 NCL-GRAY	STREAM-WRITE-SEQUENCE	function	ncl-lib-streams	1	no	Gray stream protocol generic function
 NCL-GRAY	STREAM-FILE-POSITION	function	ncl-lib-streams	1	no	Gray stream protocol generic function
+NCL-EXT	%STREAM-COLUMN	function	ncl-lib-streams	1	no	starting column of the pretty printer

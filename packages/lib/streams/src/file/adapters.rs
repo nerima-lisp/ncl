@@ -6,6 +6,8 @@ use super::{
     symbol_text, text,
 };
 use crate::character::attribute_source;
+use ncl_object::typed::ConditionErrorData;
+use ncl_object::{FileError, LispError};
 use ncl_object::{make_simple_vector, simple_vector_length, with_roots};
 use ncl_streams::make_stream;
 use std::fs;
@@ -95,9 +97,9 @@ pub fn open_adapter(
         if !exists {
             match missing_policy(ctx, args, MissingPolicy::Nil)? {
                 MissingPolicy::Nil => return Ok(Word::NIL),
-                MissingPolicy::Error => return Err(ObjectError::Layout),
+                MissingPolicy::Error => return Err(file_error(ctx, args, FileError::NotFound)),
                 MissingPolicy::Create => {
-                    fs::File::create(&path).map_err(|_| ObjectError::Layout)?;
+                    fs::File::create(&path).map_err(|error| os_file_error(ctx, args, &error))?;
                 }
             }
         }
@@ -106,6 +108,33 @@ pub fn open_adapter(
         return make_buffered_stream(ctx, runtime, fields, &values, false);
     }
     Err(ObjectError::TypeError)
+}
+
+/// Record a `FILE-ERROR` for the pathname argument of `OPEN`.
+fn file_error(ctx: &mut ThreadContext, args: &BuiltinArgs<'_>, kind: FileError) -> ObjectError {
+    match args.required(0) {
+        Ok(pathname) => {
+            ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::FileError {
+                kind,
+                pathname,
+            }));
+            ObjectError::TypeError
+        }
+        Err(error) => error,
+    }
+}
+
+fn os_file_error(
+    ctx: &mut ThreadContext,
+    args: &BuiltinArgs<'_>,
+    error: &std::io::Error,
+) -> ObjectError {
+    let kind = match error.kind() {
+        std::io::ErrorKind::NotFound => FileError::NotFound,
+        std::io::ErrorKind::PermissionDenied => FileError::PermissionDenied,
+        _ => FileError::InvalidPath, // check-added-lines: allow(wildcard) remaining filesystem errors are path errors
+    };
+    file_error(ctx, args, kind)
 }
 
 fn is_default_keyword(ctx: &ThreadContext, word: Word) -> Result<bool, ObjectError> {
@@ -131,18 +160,18 @@ fn open_input_adapter(
     if !exists {
         match missing {
             MissingPolicy::Nil => return Ok(Word::NIL),
-            MissingPolicy::Error => return Err(ObjectError::Layout),
+            MissingPolicy::Error => return Err(file_error(ctx, args, FileError::NotFound)),
             MissingPolicy::Create => {
-                fs::File::create(path).map_err(|_| ObjectError::Layout)?;
+                fs::File::create(path).map_err(|error| os_file_error(ctx, args, &error))?;
             }
         }
     }
-    let mut file = fs::File::open(path).map_err(|_| ObjectError::Layout)?;
+    let mut file = fs::File::open(path).map_err(|error| os_file_error(ctx, args, &error))?;
     let interactive = file.is_terminal();
     let mut data = Vec::new();
     if !interactive {
         file.read_to_end(&mut data)
-            .map_err(|_| ObjectError::Layout)?;
+            .map_err(|error| os_file_error(ctx, args, &error))?;
     }
     let state_values = std::iter::once(Word::fixnum(StreamKind::FileInput.code()))
         .chain(std::iter::once(Word::fixnum(0)))
@@ -196,13 +225,13 @@ fn open_output_adapter(
     if !exists {
         match missing {
             MissingPolicy::Nil => return Ok(Word::NIL),
-            MissingPolicy::Error => return Err(ObjectError::Layout),
+            MissingPolicy::Error => return Err(file_error(ctx, args, FileError::NotFound)),
             MissingPolicy::Create => {}
         }
     }
     let policy = exists_policy(ctx, args)?;
     if exists && policy == ExistsPolicy::Error {
-        return Err(ObjectError::TypeError);
+        return Err(file_error(ctx, args, FileError::InvalidPath));
     }
     if exists && policy == ExistsPolicy::Nil {
         return Ok(Word::NIL);
@@ -218,7 +247,9 @@ fn open_output_adapter(
         }
         0
     };
-    let file = options.open(path).map_err(|_| ObjectError::Layout)?;
+    let file = options
+        .open(path)
+        .map_err(|error| os_file_error(ctx, args, &error))?;
     let interactive = file.is_terminal();
     drop(file);
     make_file_stream(
@@ -254,9 +285,9 @@ fn open_io_adapter(
     if !exists {
         match missing {
             MissingPolicy::Nil => return Ok(Word::NIL),
-            MissingPolicy::Error => return Err(ObjectError::Layout),
+            MissingPolicy::Error => return Err(file_error(ctx, args, FileError::NotFound)),
             MissingPolicy::Create => {
-                fs::File::create(path).map_err(|_| ObjectError::Layout)?;
+                fs::File::create(path).map_err(|error| os_file_error(ctx, args, &error))?;
             }
         }
     }
@@ -264,7 +295,7 @@ fn open_io_adapter(
         .read(true)
         .write(true)
         .open(path)
-        .map_err(|_| ObjectError::Layout)?;
+        .map_err(|error| os_file_error(ctx, args, &error))?;
     let interactive = file.is_terminal();
     drop(file);
     make_file_stream(

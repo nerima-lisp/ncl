@@ -200,6 +200,29 @@ pub(super) struct EqualsPatternState<'a> {
     pub update_forms: &'a mut Vec<usize>,
     pub parallel_assignments: &'a mut Vec<usize>,
     pub declarations: &'a mut Vec<usize>,
+    pub in_place: Option<&'a mut Vec<usize>>,
+}
+
+/// Assign a `FOR =` variable at its clause position on every iteration, which
+/// is how a clause written after `WHILE` or `UNTIL` steps.
+pub(super) fn step_in_place(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut Vec<Word>,
+    (variable, init, next, nil, has_then): (usize, usize, usize, usize, bool),
+    (bindings, body): (&mut Vec<usize>, &mut Vec<usize>),
+) -> Result<()> {
+    if has_then {
+        let first = held_fresh_symbol(ctx, runtime, held)?;
+        let truth = held_symbol(ctx, runtime, held, "T")?;
+        bindings.push(held_list(ctx, runtime, held, &[first, truth])?);
+        let value = held_form(ctx, runtime, held, "IF", &[first, init, next])?;
+        body.push(held_form(ctx, runtime, held, "SETQ", &[variable, value])?);
+        body.push(held_form(ctx, runtime, held, "SETQ", &[first, nil])?);
+    } else {
+        body.push(held_form(ctx, runtime, held, "SETQ", &[variable, init])?);
+    }
+    Ok(())
 }
 
 pub(super) fn expand_equals_pattern(
@@ -214,15 +237,13 @@ pub(super) fn expand_equals_pattern(
         usize,
         bool,
     ),
+    has_then: bool,
     state: &mut EqualsPatternState<'_>,
 ) -> Result<()> {
     let value = held_fresh_symbol(ctx, runtime, held)?;
     state
         .bindings
         .push(held_list(ctx, runtime, held, &[value, nil])?);
-    state
-        .initial_settings
-        .push(held_form(ctx, runtime, held, "SETQ", &[value, init])?);
     let mut assignments = Vec::new();
     bind_for_variable(
         ctx,
@@ -236,6 +257,20 @@ pub(super) fn expand_equals_pattern(
         &mut assignments,
         state.declarations,
     )?;
+    if let Some(body) = state.in_place.as_deref_mut() {
+        step_in_place(
+            ctx,
+            runtime,
+            held,
+            (value, init, next, nil, has_then),
+            (state.bindings, body),
+        )?;
+        body.extend(assignments);
+        return Ok(());
+    }
+    state
+        .initial_settings
+        .push(held_form(ctx, runtime, held, "SETQ", &[value, init])?);
     state.initial_settings.extend(assignments.iter().copied());
     state.updates.extend([value, next]);
     if parallel {

@@ -821,3 +821,17 @@ fn subtypep_does_not_expand_the_second_type_after_the_first_one_escapes() {
         "(5 NIL)",
     );
 }
+
+#[test]
+fn read_time_throw_under_compile_file_reaches_an_outer_catch_and_restores_bindings() {
+    assert_escapes_compile_file(
+        "compile-file-read-eval",
+        "(in-package :common-lisp) #.(funcall (lambda () (throw :k 5)))",
+        "nil",
+        "(let ((package *package*)) \
+           (list (catch :k (compile-file FILE) :missed) \
+                 *compile-file-pathname* \
+                 (eq *package* package)))",
+        "(5 NIL T)",
+    );
+}

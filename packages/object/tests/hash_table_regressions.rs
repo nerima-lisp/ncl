@@ -155,3 +155,37 @@ fn moved_registered_context_allows_try_push_root() {
         .unwrap_or_else(|error| panic!("push failed: {error:?}"));
     assert!(ncl_object::try_pop_root(&mut ctx, token).is_ok());
 }
+
+#[test]
+fn equal_table_finds_a_list_key_longer_than_64_conses() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("Runtime::new failed: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    assert!(ctx.register(&runtime).is_ok());
+    let list = |ctx: &mut ThreadContext| {
+        (0..100).fold(Word::NIL, |tail, _| {
+            make_cons(ctx, &runtime, Word::fixnum(1), tail)
+                .unwrap_or_else(|error| panic!("cons: {error:?}"))
+        })
+    };
+
+    for test in [HashTest::Equal, HashTest::Equalp] {
+        let mut table = HashTable::new(&mut ctx, &runtime, test, Weakness::None)
+            .unwrap_or_else(|error| panic!("table: {error:?}"))
+            .as_word();
+        let table_root = ncl_object::push_root(&mut ctx, &mut table);
+        let mut stored = list(&mut ctx);
+        let stored_root = ncl_object::push_root(&mut ctx, &mut stored);
+        HashTable::from_word(table)
+            .insert(&mut ctx, &runtime, stored, Word::TRUE)
+            .unwrap_or_else(|error| panic!("insert: {error:?}"));
+        let probe = list(&mut ctx);
+
+        assert_eq!(
+            HashTable::from_word(table).get(&mut ctx, probe),
+            Ok(Some(Word::TRUE))
+        );
+
+        assert!(ncl_object::pop_root(&mut ctx, stored_root));
+        assert!(ncl_object::pop_root(&mut ctx, table_root));
+    }
+}

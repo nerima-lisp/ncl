@@ -609,3 +609,87 @@ fn defstruct_accessor_is_a_setf_place() {
         .unwrap_or_else(|error| panic!("DEFSTRUCT accessor SETF failed: {error}"));
     assert_eq!(runtime.format_result(value), "(42 42)");
 }
+
+fn assert_evaluates_to(source: &str, expected: &str) {
+    let mut runtime = new_runtime();
+    assert_eq!(eval_text(&mut runtime, source), expected, "{source}");
+}
+
+#[test]
+fn expander_error_under_eval_reaches_an_outer_handler_case() {
+    assert_evaluates_to(
+        "(progn (defmacro m () (error \"boom\"))
+                (handler-case (eval '(m)) (error () :caught)))",
+        ":CAUGHT",
+    );
+}
+
+#[test]
+fn expander_throw_under_eval_reaches_an_outer_catch() {
+    assert_evaluates_to(
+        "(progn (defmacro m () (throw 'k 5))
+                (catch 'k (eval '(m))))",
+        "5",
+    );
+}
+
+#[test]
+fn forms_after_an_escaping_expansion_do_not_run() {
+    assert_evaluates_to(
+        "(progn (defvar *ran* nil)
+                (defmacro m () (error \"boom\"))
+                (list (handler-case (eval '(progn (m) (setq *ran* t))) (error () :caught))
+                      *ran*))",
+        "(:CAUGHT NIL)",
+    );
+}
+
+#[test]
+fn macrolet_expander_error_reaches_an_outer_handler_case() {
+    assert_evaluates_to(
+        "(handler-case (eval '(macrolet ((m () (error \"boom\"))) (m))) (error () :caught))",
+        ":CAUGHT",
+    );
+    assert_evaluates_to(
+        "(progn (defun fail () (error \"boom\"))
+                (handler-case (eval '(macrolet ((m () (funcall (quote fail)))) (m)))
+                  (error () :caught)))",
+        ":CAUGHT",
+    );
+}
+
+#[test]
+fn expander_error_under_compile_reaches_an_outer_handler_case() {
+    assert_evaluates_to(
+        "(progn (defmacro m () (error \"boom\"))
+                (handler-case (compile nil '(lambda () (m))) (error () :caught)))",
+        ":CAUGHT",
+    );
+}
+
+#[test]
+fn deftype_expander_error_reaches_an_outer_handler_case() {
+    assert_evaluates_to(
+        "(progn (deftype w1-type () (error \"boom\"))
+                (handler-case (eval '(typep 1 'w1-type)) (error () :caught)))",
+        ":CAUGHT",
+    );
+}
+
+#[test]
+fn expander_type_error_keeps_the_original_condition() {
+    assert_evaluates_to(
+        "(progn (defmacro m () (error 'type-error :datum 7 :expected-type 'cons))
+                (handler-case (eval '(m)) (type-error (c) (type-error-datum c))))",
+        "7",
+    );
+}
+
+#[test]
+fn unhandled_expander_error_under_eval_keeps_its_report() {
+    let mut runtime = new_runtime();
+    eval_text(&mut runtime, "(defmacro m () (error \"boom\"))");
+    let error = format!("{}", eval_error(&mut runtime, "(eval '(m))"));
+    assert!(error.contains("boom"), "{error}");
+    assert_eq!(eval_text(&mut runtime, "(if t 1 2)"), "1");
+}

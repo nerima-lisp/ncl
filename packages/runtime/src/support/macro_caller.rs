@@ -101,10 +101,7 @@ impl RuntimeMacroCaller {
                 &[form, environment.get()],
                 &self.evaluator,
             )
-                .map_err(|error| {
-                    let detail = pending_condition_message(ctx, || error.to_string());
-                    expansion(name, &detail)
-                });
+            .map_err(|error| call_failure(ctx, name, error));
         }
         // A compiled macro function takes the whole call form and the
         // environment object. `defmacro` (see `ncl-lib-macros::defining`)
@@ -123,10 +120,7 @@ impl RuntimeMacroCaller {
             &[form, environment.get()],
             &self.evaluator,
         );
-        result.map_err(|error| {
-            let detail = pending_condition_message(ctx, || error.to_string());
-            expansion(name, &detail)
-        })
+        result.map_err(|error| call_failure(ctx, name, error))
     }
 }
 
@@ -153,9 +147,13 @@ impl MacroCaller for RuntimeMacroCaller {
         specifier: Word,
     ) -> Result<Word, FrontError> {
         ncl_types::expand_deftype_specifier_with(ctx, runtime, specifier, self).map_err(|error| {
-            FrontError::MacroExpansion {
-                name: SymbolRef::interned("COMMON-LISP", "DEFTYPE"),
-                detail: error.to_string(),
+            if error == ObjectError::NonLocalExit {
+                FrontError::Object(error)
+            } else {
+                FrontError::MacroExpansion {
+                    name: SymbolRef::interned("COMMON-LISP", "DEFTYPE"),
+                    detail: error.to_string(),
+                }
             }
         })
     }
@@ -223,7 +221,22 @@ pub fn call_builtin_natively(
     let previous = replace_native_context(thread, Some(NonNull::from(&mut invocation).cast()));
     let result = runtime.call_builtin(invocation.context, function, arguments);
     let _ = replace_native_context(thread, previous);
-    result
+    propagate_exit(ctx, previous.is_some(), result)
+}
+
+/// A call that returns while a non-local exit is unwinding produced no value.
+/// Report the exit so that the compiled caller receives it instead of using the
+/// result. Without a compiled caller, `expansion_boundary` consumes it.
+fn propagate_exit(
+    ctx: &ThreadContext,
+    compiled_caller: bool,
+    result: Result<Word, ObjectError>,
+) -> Result<Word, ObjectError> {
+    if compiled_caller && ctx.is_unwinding() {
+        result.and_then(|_| Err(ObjectError::NonLocalExit))
+    } else {
+        result
+    }
 }
 
 pub fn call_macro_function(
@@ -295,9 +308,17 @@ pub fn call_macro_function(
             if let Some(error) = pending_errors.object {
                 return Err(error);
             }
-            Ok(Word::from_bits(result))
+            propagate_exit(ctx, previous.is_some(), Ok(Word::from_bits(result)))
         })
     })
+}
+
+fn call_failure(ctx: &mut ThreadContext, name: &SymbolRef, error: ObjectError) -> FrontError {
+    if error == ObjectError::NonLocalExit {
+        return FrontError::Object(error);
+    }
+    let detail = pending_condition_message(ctx, || error.to_string());
+    expansion(name, &detail)
 }
 
 fn expansion(name: &ncl_compiler_front::SymbolRef, detail: &str) -> ncl_compiler_front::FrontError {

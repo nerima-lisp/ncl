@@ -1,7 +1,9 @@
 use ncl_arrays::{ArrayElementType, ArrayOptions, array_row_major_set, make_array};
+use ncl_object::package::truth;
 use ncl_object::{
     Bignum, BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
-    bignum_limbs, bignum_sign, classify_object, make_string, with_rooted_slice,
+    bignum_limbs, bignum_sign, classify_object, make_simple_vector, make_specialized_array,
+    make_string, with_rooted_slice,
 };
 
 use super::helpers::{dimension_values, flatten_initial_contents, list_values};
@@ -272,26 +274,63 @@ fn character_value(value: Word) -> Result<char, ObjectError> {
         .ok_or(ObjectError::TypeError)
 }
 
-/// The characters of a simple character vector, which NCL represents as a string.
-fn string_characters(
-    ctx: &ThreadContext,
-    length: usize,
-    initial_element: Word,
-    initial_contents: Option<Word>,
-) -> Result<Vec<char>, ObjectError> {
-    if let Some(contents) = initial_contents {
-        return flatten_initial_contents(ctx, contents, &[length])?
-            .into_iter()
-            .map(character_value)
-            .collect();
+/// Allocate a vector that is not adjustable, displaced, or fill-pointered. NCL
+/// represents a simple vector by its element type: a string, a specialized
+/// array, or a simple vector.
+pub(super) fn make_simple_representation(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    element_type: ArrayElementType,
+    values: &[Word],
+) -> Result<Word, ObjectError> {
+    match element_type {
+        ArrayElementType::T => make_simple_vector(ctx, runtime, values),
+        ArrayElementType::Character | ArrayElementType::BaseChar => {
+            let characters = values
+                .iter()
+                .copied()
+                .map(character_value)
+                .collect::<Result<Vec<_>, _>>()?;
+            make_string(ctx, runtime, &characters)
+        }
+        ArrayElementType::Bit
+        | ArrayElementType::Fixnum
+        | ArrayElementType::Signed
+        | ArrayElementType::Unsigned
+        | ArrayElementType::SingleFloat
+        | ArrayElementType::DoubleFloat => {
+            make_specialized_array(ctx, runtime, element_type, values)
+        }
     }
-    let character = character_value(initial_element)?;
-    let mut characters = Vec::new();
-    characters
+}
+
+fn filled(length: usize, element: Word) -> Result<Vec<Word>, ObjectError> {
+    let mut values = Vec::new();
+    values
         .try_reserve_exact(length)
         .map_err(|_| ObjectError::Layout)?;
-    characters.resize(length, character);
-    Ok(characters)
+    values.resize(length, element);
+    Ok(values)
+}
+
+/// `:fill-pointer` is nil for none, t for the vector's length, or an index.
+pub(super) fn fill_pointer_option(
+    value: Word,
+    dimensions: &[usize],
+) -> Result<Option<usize>, ObjectError> {
+    if value == Word::NIL {
+        return Ok(None);
+    }
+    if value == truth() {
+        return match dimensions {
+            &[length] => Ok(Some(length)),
+            // check-added-lines: allow(wildcard) only vectors have fill pointers.
+            _ => Err(ObjectError::TypeError),
+        };
+    }
+    usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
+        .map(Some)
+        .map_err(|_| ObjectError::TypeError)
 }
 
 pub(super) fn make_array_builtin(
@@ -328,12 +367,7 @@ pub(super) fn make_array_builtin(
             }
             "INITIAL-CONTENTS" => initial_contents = Some(value),
             "ADJUSTABLE" => adjustable = value != Word::NIL,
-            "FILL-POINTER" => {
-                fill_pointer = Some(
-                    usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
-                        .map_err(|_| ObjectError::TypeError)?,
-                );
-            }
+            "FILL-POINTER" => fill_pointer = fill_pointer_option(value, &dimensions)?,
             "DISPLACED-TO" => displaced_to = (value != Word::NIL).then_some(value),
             "DISPLACED-INDEX-OFFSET" => {
                 displaced_index_offset =
@@ -366,14 +400,30 @@ pub(super) fn make_array_builtin(
             }
         };
     }
+    // Flatten the nested `:initial-contents` structure before allocating so
+    // that every referenced Lisp object is rooted across the allocation.
+    let contents = initial_contents
+        .map(|contents| flatten_initial_contents(ctx, contents, &dimensions))
+        .transpose()?;
+    if let Some(modulus) = modulus
+        && let Some(contents) = &contents
+    {
+        for &value in contents {
+            if !mod_element(value, modulus, ctx)? {
+                return Err(ObjectError::TypeError);
+            }
+        }
+    }
     if let &[length] = dimensions.as_slice()
-        && element_type == ArrayElementType::Character
         && !adjustable
         && fill_pointer.is_none()
         && displaced_to.is_none()
     {
-        let characters = string_characters(ctx, length, initial_element, initial_contents)?;
-        return make_string(ctx, runtime, &characters);
+        let values = match contents {
+            Some(values) => values,
+            None => filled(length, initial_element)?,
+        };
+        return make_simple_representation(ctx, runtime, element_type, &values);
     }
     let array_options = ArrayOptions {
         element_type,
@@ -383,20 +433,10 @@ pub(super) fn make_array_builtin(
         displaced_to,
         displaced_index_offset,
     };
-    let Some(contents) = initial_contents else {
+    let Some(contents) = contents else {
         return make_array(ctx, runtime, &dimensions, array_options);
     };
-    // Flatten the nested `:initial-contents` structure before allocating so
-    // that every referenced Lisp object is rooted across the allocation.
-    let flattened = flatten_initial_contents(ctx, contents, &dimensions)?;
-    if let Some(modulus) = modulus {
-        for &value in &flattened {
-            if !mod_element(value, modulus, ctx)? {
-                return Err(ObjectError::TypeError);
-            }
-        }
-    }
-    with_rooted_slice(ctx, &flattened, |ctx, rooted| {
+    with_rooted_slice(ctx, &contents, |ctx, rooted| {
         let array = make_array(ctx, runtime, &dimensions, array_options)?;
         for (index, value) in rooted.iter().enumerate() {
             array_row_major_set(ctx, array, index, *value)?;

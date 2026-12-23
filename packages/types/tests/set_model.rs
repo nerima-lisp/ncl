@@ -6,7 +6,10 @@ use ncl_object::{
     ArrayElementType, Package, Runtime, ThreadContext, Word, make_cons, make_double, make_ratio,
     make_simple_vector, make_specialized_array, make_string,
 };
-use ncl_types::{TypeSpecifier, parse_type_specifier, subtypep, typep};
+use ncl_types::{
+    TypeSpecifier, Value, parse_type_specifier, parse_type_specifier_with_runtime, serialize_value,
+    subtypep, typep,
+};
 
 struct Lisp {
     runtime: Runtime,
@@ -349,6 +352,56 @@ fn malformed_range_and_width_forms_are_rejected() {
         "(SIGNED-BYTE -1)",
         "(STRING 1 2)",
     ] {
+        let form = lisp.form(text);
+        assert!(parse_type_specifier(&mut lisp.ctx, form).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn values_survive_the_round_trip_through_the_object_layer() {
+    let mut lisp = Lisp::new();
+    for value in [
+        Value::Nil,
+        Value::True,
+        Value::Integer(7),
+        Value::Character(97),
+        Value::String("ab".to_owned()),
+        Value::Float(1.5_f64.to_bits()),
+        Value::Symbol("CAR".to_owned()),
+        Value::Keyword("A".to_owned()),
+    ] {
+        let word = serialize_value(&mut lisp.ctx, &lisp.runtime, &value).unwrap();
+        let spec = TypeSpecifier::Eql(value.clone());
+        assert!(typep(&mut lisp.ctx, word, &spec).unwrap(), "{value:?}");
+    }
+    assert!(serialize_value(&mut lisp.ctx, &lisp.runtime, &Value::Opaque(1)).is_err());
+}
+
+#[test]
+fn specifiers_read_with_a_runtime_keep_object_operands() {
+    let mut lisp = Lisp::new();
+    let form = lisp.form("(OR (MEMBER CAR :A) (EQL 1))");
+    let spec = parse_type_specifier_with_runtime(&mut lisp.ctx, &lisp.runtime, form).unwrap();
+    assert!(typep(&mut lisp.ctx, Word::fixnum(1), &spec).unwrap());
+    let car = lisp.atom("CAR");
+    assert!(typep(&mut lisp.ctx, car, &spec).unwrap());
+}
+
+#[test]
+fn optional_positions_accept_omitted_and_wildcard_arguments() {
+    let mut lisp = Lisp::new();
+    for text in [
+        "(REAL 0)",
+        "(VECTOR)",
+        "(VECTOR *)",
+        "(ARRAY * *)",
+        "(SIGNED-BYTE *)",
+        "(SIGNED-BYTE 100)",
+        "(SOMETHING 1)",
+    ] {
+        lisp.spec(text);
+    }
+    for text in ["(1 2)", "(STRING -1)", "(VECTOR T A)", "(EQL CAR CDR)"] {
         let form = lisp.form(text);
         assert!(parse_type_specifier(&mut lisp.ctx, form).is_err(), "{text}");
     }

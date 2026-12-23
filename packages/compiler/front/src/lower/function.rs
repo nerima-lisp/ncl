@@ -21,6 +21,7 @@ use super::error::LowerError;
 #[derive(Debug, Default)]
 pub(super) struct Lowerer {
     next_function: u32,
+    next_exit_token: u32,
     functions: Vec<Function>,
 }
 
@@ -29,6 +30,7 @@ impl Lowerer {
     pub(super) const fn new() -> Self {
         Self {
             next_function: 0,
+            next_exit_token: 0,
             functions: Vec::new(),
         }
     }
@@ -38,6 +40,13 @@ impl Lowerer {
         let id = FunctionId(self.next_function);
         self.next_function += 1;
         id
+    }
+
+    /// Allocate a number that no other exit token of this module has.
+    pub(super) const fn fresh_exit_token(&mut self) -> u32 {
+        let number = self.next_exit_token;
+        self.next_exit_token += 1;
+        number
     }
 
     /// Register a lowered nested function.

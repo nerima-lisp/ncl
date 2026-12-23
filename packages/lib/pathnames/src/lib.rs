@@ -98,25 +98,49 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     ] {
         register_fixed(ctx, runtime, name, arity, callback)?;
     }
-    for (name, required, callback) in [
+    for (name, lambda_list, callback) in [
         (
             "MERGE-PATHNAMES",
-            ONE_PATH,
+            LambdaList::with_optional(ONE_PATH, &[OPTIONS, OPTIONS]),
             merge_pathnames_builtin as ncl_object::RustBuiltin,
         ),
-        ("MAKE-PATHNAME", &[], make_pathname_builtin),
+        (
+            "MAKE-PATHNAME",
+            LambdaList::with_rest(&[], OPTIONS),
+            make_pathname_builtin,
+        ),
         (
             "PARSE-NAMESTRING",
-            ONE_PATH,
+            LambdaList::with_rest(ONE_PATH, OPTIONS),
             parse_namestring::parse_namestring_builtin,
         ),
-        ("PATHNAME-HOST", ONE_PATH, pathname_host_builtin),
-        ("PATHNAME-DEVICE", ONE_PATH, pathname_device_builtin),
-        ("PATHNAME-DIRECTORY", ONE_PATH, pathname_directory_builtin),
-        ("PATHNAME-NAME", ONE_PATH, pathname_name_builtin),
-        ("PATHNAME-TYPE", ONE_PATH, pathname_type_builtin),
+        (
+            "PATHNAME-HOST",
+            LambdaList::with_rest(ONE_PATH, OPTIONS),
+            pathname_host_builtin,
+        ),
+        (
+            "PATHNAME-DEVICE",
+            LambdaList::with_rest(ONE_PATH, OPTIONS),
+            pathname_device_builtin,
+        ),
+        (
+            "PATHNAME-DIRECTORY",
+            LambdaList::with_rest(ONE_PATH, OPTIONS),
+            pathname_directory_builtin,
+        ),
+        (
+            "PATHNAME-NAME",
+            LambdaList::with_rest(ONE_PATH, OPTIONS),
+            pathname_name_builtin,
+        ),
+        (
+            "PATHNAME-TYPE",
+            LambdaList::with_rest(ONE_PATH, OPTIONS),
+            pathname_type_builtin,
+        ),
     ] {
-        register_rest(ctx, runtime, name, required, callback)?;
+        register_variable(ctx, runtime, name, lambda_list, callback)?;
     }
     logical::register(ctx, runtime)?;
     Ok(())
@@ -197,11 +221,11 @@ fn register_fixed(
         .map(|_| ())
 }
 
-fn register_rest(
+fn register_variable(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     name: &'static str,
-    required: &'static [Parameter],
+    lambda_list: LambdaList,
     callback: ncl_object::RustBuiltin,
 ) -> Result<(), ObjectError> {
     runtime
@@ -210,7 +234,7 @@ fn register_rest(
             BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
             BuiltinImplementation::adapted(
                 Builtin {
-                    lambda_list: LambdaList::with_rest(required, OPTIONS),
+                    lambda_list,
                     convention: BuiltinConvention::Adapted,
                 },
                 callback,

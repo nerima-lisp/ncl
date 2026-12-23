@@ -68,38 +68,24 @@ fn apply_kinds(
 ) -> Result<(), ObjectError> {
     for kind in owned.kinds {
         match kind {
-            SymbolKind::Constant if owned.name == "LAMBDA-LIST-KEYWORDS" => {
+            SymbolKind::Constant => {
                 with_root(ctx, &mut symbol, |ctx, symbol| {
-                    let value = lambda_list_keywords(ctx, runtime)?;
-                    set_symbol_value(ctx, *symbol, value)?;
-                    set_symbol_constant(ctx, *symbol, true)
+                    constant_value(ctx, runtime, owned.name)
+                        .and_then(|value| {
+                            value.map_or(Ok(()), |value| set_symbol_value(ctx, *symbol, value))
+                        })
+                        .and_then(|()| set_symbol_constant(ctx, *symbol, true))
                 })?;
             }
-            SymbolKind::Constant => {
-                let value = if owned.name == "CALL-ARGUMENTS-LIMIT" {
-                    Some(2000)
-                } else if owned.name == "LAMBDA-PARAMETERS-LIMIT" {
-                    Some(256)
-                } else if owned.name == "MULTIPLE-VALUES-LIMIT" {
-                    Some(20)
-                } else {
-                    None
-                };
-                value
-                    .map_or(Ok(()), |value| {
-                        set_symbol_value(ctx, symbol, Word::fixnum(value))
-                    })
-                    .and_then(|()| set_symbol_constant(ctx, symbol, true))
-            }
-            SymbolKind::Variable => set_symbol_special(ctx, symbol, true),
-            SymbolKind::Macro => set_symbol_macro(ctx, symbol, true),
+            SymbolKind::Variable => set_symbol_special(ctx, symbol, true)?,
+            SymbolKind::Macro => set_symbol_macro(ctx, symbol, true)?,
+            SymbolKind::SpecialOperator => set_symbol_special_operator(ctx, symbol, true)?,
             SymbolKind::Function
             | SymbolKind::Class
             | SymbolKind::Condition
             | SymbolKind::Other
-            | SymbolKind::Type => Ok(()),
-            SymbolKind::SpecialOperator => set_symbol_special_operator(ctx, symbol, true),
-        }?;
+            | SymbolKind::Type => {}
+        }
     }
     for kind in owned.kinds {
         match kind {
@@ -120,18 +106,41 @@ fn apply_kinds(
     Ok(())
 }
 
-fn lambda_list_keywords(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
-    let mut list = Word::NIL;
-    for name in LAMBDA_LIST_KEYWORDS.iter().rev() {
-        list = with_root(ctx, &mut list, |ctx, list| {
-            let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
-            let mut keyword = Package::from_word(package).intern(ctx, runtime, name)?.0;
-            with_root(ctx, &mut keyword, |ctx, keyword| {
-                make_cons(ctx, runtime, *keyword, *list)
-            })
-        })?;
+/// The value of an owned constant, or `None` for a name without one.
+fn constant_value(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: &str,
+) -> Result<Option<Word>, ObjectError> {
+    if name == "CALL-ARGUMENTS-LIMIT" {
+        Ok(Some(Word::fixnum(2000)))
+    } else if name == "LAMBDA-PARAMETERS-LIMIT" {
+        Ok(Some(Word::fixnum(256)))
+    } else if name == "MULTIPLE-VALUES-LIMIT" {
+        Ok(Some(Word::fixnum(20)))
+    } else if name == "LAMBDA-LIST-KEYWORDS" {
+        lambda_list_keywords(ctx, runtime).map(Some)
+    } else {
+        Ok(None)
     }
-    Ok(list)
+}
+
+fn lambda_list_keywords(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+    LAMBDA_LIST_KEYWORDS
+        .iter()
+        .rev()
+        .try_fold(Word::NIL, |mut list, name| {
+            with_root(ctx, &mut list, |ctx, list| {
+                runtime
+                    .ensure_package(ctx, "COMMON-LISP")
+                    .and_then(|package| Package::from_word(package).intern(ctx, runtime, name))
+                    .and_then(|(mut keyword, _)| {
+                        with_root(ctx, &mut keyword, |ctx, keyword| {
+                            make_cons(ctx, runtime, *keyword, *list)
+                        })
+                    })
+            })
+        })
 }
 
 #[cfg(test)]

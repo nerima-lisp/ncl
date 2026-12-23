@@ -212,9 +212,9 @@ fn intern_keyword<'ctx>(
 /// Expand `(restart-case protected-form clause*)`.
 ///
 /// A clause is `(name (lambda-list) option* body*)`. Each clause's restart
-/// function performs the transfer itself (`return-from` to the enclosing
-/// block, applying the clause's lambda list to whatever arguments
-/// `INVOKE-RESTART` supplies), exactly like `HANDLER-CASE`'s clauses.
+/// function only saves the arguments `INVOKE-RESTART` supplies and transfers
+/// control to the clause's tag, so the body runs in the dynamic environment of
+/// the `RESTART-CASE` form, not in that of the invoker.
 pub(super) fn expand_restart_case(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -253,9 +253,12 @@ pub(super) fn expand_restart_case(
     }
 
     let block_tag = fresh(&mut scope, runtime)?;
+    let saved_arguments = fresh(&mut scope, runtime)?;
     let mut restarts = Vec::with_capacity(clauses.len());
+    let mut clause_statements = Vec::with_capacity(clauses.len() * 2);
     for clause in &clauses {
         let args_variable = fresh(&mut scope, runtime)?;
+        let clause_tag = fresh(&mut scope, runtime)?;
         let body_form = if clause.body.is_empty() {
             word_handle(&mut scope, Word::NIL)
         } else {
@@ -267,22 +270,42 @@ pub(super) fn expand_restart_case(
             "LAMBDA",
             &[clause.lambda_list, body_form],
         )?;
-        let applied = form(&mut scope, runtime, "APPLY", &[inner_lambda, args_variable])?;
+        let applied = form(
+            &mut scope,
+            runtime,
+            "APPLY",
+            &[inner_lambda, saved_arguments],
+        )?;
         let returned = form(&mut scope, runtime, "RETURN-FROM", &[block_tag, applied])?;
+        clause_statements.extend([clause_tag, returned]);
+        let save = form(
+            &mut scope,
+            runtime,
+            "SETQ",
+            &[saved_arguments, args_variable],
+        )?;
+        let transfer = form(&mut scope, runtime, "GO", &[clause_tag])?;
         let rest_marker = intern_rest_marker(&mut scope, runtime)?;
         let outer_lambda_list = cons_list(&mut scope, runtime, &[rest_marker, args_variable])?;
         let function = form(
             &mut scope,
             runtime,
             "LAMBDA",
-            &[outer_lambda_list, returned],
+            &[outer_lambda_list, save, transfer],
         )?;
         restarts.push((clause.name, function, clone_options(&clause.options)));
     }
 
     let protected_return = form(&mut scope, runtime, "RETURN-FROM", &[block_tag, protected])?;
     let wrapped = wrap_restarts(&mut scope, runtime, &restarts, protected_return)?;
-    let block_form = form(&mut scope, runtime, "BLOCK", &[block_tag, wrapped])?;
+    let mut statements = vec![wrapped];
+    statements.append(&mut clause_statements);
+    let tagbody = form(&mut scope, runtime, "TAGBODY", &statements)?;
+    let nil = word_handle(&mut scope, Word::NIL);
+    let binding = cons_list(&mut scope, runtime, &[saved_arguments, nil])?;
+    let binding_list = cons_list(&mut scope, runtime, &[binding])?;
+    let body = form(&mut scope, runtime, "LET", &[binding_list, tagbody])?;
+    let block_form = form(&mut scope, runtime, "BLOCK", &[block_tag, body])?;
     Ok(scope.get(block_form).as_word())
 }
 

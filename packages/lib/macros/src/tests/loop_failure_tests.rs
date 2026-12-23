@@ -470,3 +470,52 @@ fn handler_bind_expansion_propagates_allocation_failures() -> Result<(), ObjectE
     sweep_handler_bind_failure(false)?;
     sweep_handler_bind_failure(true)
 }
+
+/// Objects stop moving after two collections, so forcing a collection on every
+/// allocation cannot expose a stale handler variable. Instead, move the point at
+/// which the single allocation-triggered collection happens across the
+/// expansion.
+#[test]
+fn handler_bind_group_expansion_keeps_handler_variables_current_across_collections()
+-> Result<(), ObjectError> {
+    const THRESHOLD: usize = 256 * 1024;
+    for headroom in (0..4096).step_by(16) {
+        let runtime = Runtime::with_config(ncl_sys::HeapConfig {
+            bytes_considered_between_gcs: THRESHOLD,
+            ..ncl_sys::HeapConfig::default()
+        })?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        let operator = symbol(&mut ctx, &runtime, "HANDLER-BIND")?;
+        let type_error = symbol(&mut ctx, &runtime, "TYPE-ERROR")?;
+        let error = symbol(&mut ctx, &runtime, "ERROR")?;
+        let first = list(&mut ctx, &runtime, &[type_error, Word::NIL])?;
+        let second = list(&mut ctx, &runtime, &[error, Word::NIL])?;
+        let clauses = list(&mut ctx, &runtime, &[first, second])?;
+        let form = list(&mut ctx, &runtime, &[operator, clauses, Word::fixnum(1)])?;
+        let callback = crate::callback_for("HANDLER-BIND").ok_or(ObjectError::UndefinedFunction)?;
+        ncl_object::with_rooted_slice(&mut ctx, &[form], |ctx, roots| {
+            ctx.thread_access().set_conservative_scan_for_test(false);
+            ctx.collect(true)?;
+            while ctx.thread_access().bytes_cons_since_gc() < THRESHOLD - headroom {
+                list(ctx, &runtime, &[Word::NIL])?;
+            }
+            let args = ncl_object::BuiltinArgs::new(roots);
+            let expansion = callback(ctx, &runtime, &args, &mut ncl_object::MultipleValues::new())?;
+            let let_form = elements(ctx, expansion)?;
+            let bindings = elements(ctx, let_form[1])?;
+            let first_variable = elements(ctx, bindings[0])?[0];
+            let second_variable = elements(ctx, bindings[1])?[0];
+            let token_binding = elements(ctx, bindings[2])?;
+            let push = elements(ctx, token_binding[1])?;
+            let handlers = elements(ctx, push[2])?;
+            assert_eq!(
+                &handlers[1..],
+                &[first_variable, second_variable],
+                "headroom {headroom}"
+            );
+            Ok::<(), ObjectError>(())
+        })?;
+    }
+    Ok(())
+}

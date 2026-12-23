@@ -1,3 +1,4 @@
+use crate::package_operations::make_present;
 use crate::{PackageListOperations, PackageOperations};
 use ncl_hash_tables::HashTable;
 use ncl_object::package::{EXTERNAL, INTERNAL, SHADOWING, USE_LIST, USED_BY};
@@ -187,8 +188,17 @@ impl PackageListOperations for Package {
             ncl_object::with_root(ctx, &mut symbol, |ctx, symbol| {
                 let mut name = symbol_name(ctx, *symbol)?;
                 ncl_object::with_root(ctx, &mut name, |ctx, name| {
-                    Self::from_word(*package).unintern(ctx, runtime, *name)?;
-                    Self::from_word(*package).import(ctx, runtime, *name, *symbol)?;
+                    // Not IMPORT: a different inherited symbol is what this call overrides.
+                    let present = Self::from_word(*package)
+                        .find_symbol(ctx, *name)?
+                        .filter(|(_, status)| *status != ncl_object::FindStatus::Inherited)
+                        .map(|(present, _)| present);
+                    if present != Some(*symbol) {
+                        if present.is_some() {
+                            Self::from_word(*package).unintern(ctx, runtime, *name)?;
+                        }
+                        make_present(ctx, runtime, *package, *name, *symbol)?;
+                    }
                     let mut list = get(ctx, *package, widetag::PACKAGE, SHADOWING)?;
                     while list != Word::NIL {
                         if list_car(ctx, list) == Some(*symbol) {

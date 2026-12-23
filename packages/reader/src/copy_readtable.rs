@@ -1,7 +1,6 @@
 use ncl_object::{
     HeapRootedWord, HeapRootedWords, ObjectError, ObjectRef, Runtime, ThreadContext, Word, car,
     cdr, classify_object, make_cons, make_simple_vector, readtable_offset, simple_vector_ref,
-    with_roots,
 };
 use ncl_readtables::{
     Readtable as ObjectReadtable, make_readtable, readtable_case as object_readtable_case,
@@ -34,67 +33,31 @@ pub fn copy_readtable_to(
     source: Readtable,
     destination: Option<Readtable>,
 ) -> Result<Readtable, ObjectError> {
-    let destination_word = destination.map_or(Word::NIL, |table| table.object().as_word());
-    let has_destination = destination.is_some();
-    with_roots(
-        ctx,
-        &[source.object().as_word(), destination_word],
-        |ctx, tables| {
-            let source_word = tables.first().copied().ok_or(ObjectError::Layout)?.get();
-            let source = ObjectReadtable::from_word(source_word);
-            let case = object_readtable_case(ctx, source)?;
-            with_roots(ctx, &[case], |ctx, cases| {
-                let source_word = tables.first().copied().ok_or(ObjectError::Layout)?.get();
-                let source = ObjectReadtable::from_word(source_word);
-                let syntax = readtable_syntax(ctx, source)?;
-                let syntax_copy = copy_vector(ctx, runtime, syntax)?;
-                with_roots(ctx, &[syntax_copy], |ctx, syntax_copies| {
-                    let source_word = tables.first().copied().ok_or(ObjectError::Layout)?.get();
-                    let source = ObjectReadtable::from_word(source_word);
-                    let dispatch = readtable_dispatch(ctx, source)?;
-                    let dispatch_copy = copy_vector(ctx, runtime, dispatch)?;
-                    with_roots(
-                        ctx,
-                        &[
-                            syntax_copies
-                                .first()
-                                .copied()
-                                .ok_or(ObjectError::Layout)?
-                                .get(),
-                            dispatch_copy,
-                            cases.first().copied().ok_or(ObjectError::Layout)?.get(),
-                        ],
-                        |ctx, copies| {
-                            let syntax = copies.first().copied().ok_or(ObjectError::Layout)?.get();
-                            let dispatch = copies.get(1).copied().ok_or(ObjectError::Layout)?.get();
-                            let case = copies.get(2).copied().ok_or(ObjectError::Layout)?.get();
-                            if has_destination {
-                                let destination =
-                                    tables.get(1).copied().ok_or(ObjectError::Layout)?.get();
-                                ctx.write_object_slot(
-                                    destination,
-                                    readtable_offset::SYNTAX,
-                                    syntax,
-                                )?;
-                                ctx.write_object_slot(
-                                    destination,
-                                    readtable_offset::DISPATCH,
-                                    dispatch,
-                                )?;
-                                ctx.write_object_slot(destination, readtable_offset::CASE, case)?;
-                                Ok(Readtable::from_object(ObjectReadtable::from_word(
-                                    destination,
-                                )))
-                            } else {
-                                make_readtable(ctx, runtime, syntax, dispatch, case)
-                                    .map(Readtable::from_object)
-                            }
-                        },
-                    )
-                })
-            })
-        },
-    )
+    let source = HeapRootedWord::new(ctx, source.object().as_word())?;
+    let destination = destination
+        .map(|table| HeapRootedWord::new(ctx, table.object().as_word()))
+        .transpose()?;
+    let case = object_readtable_case(ctx, ObjectReadtable::from_word(source.get()))?;
+    let case = HeapRootedWord::new(ctx, case)?;
+    let syntax = readtable_syntax(ctx, ObjectReadtable::from_word(source.get()))?;
+    let syntax = copy_vector(ctx, runtime, syntax)?;
+    let syntax = HeapRootedWord::new(ctx, syntax)?;
+    let dispatch = readtable_dispatch(ctx, ObjectReadtable::from_word(source.get()))?;
+    let dispatch = copy_vector(ctx, runtime, dispatch)?;
+    let Some(destination) = destination else {
+        return make_readtable(ctx, runtime, syntax.get(), dispatch, case.get())
+            .map(Readtable::from_object);
+    };
+    for (offset, word) in [
+        (readtable_offset::SYNTAX, syntax.get()),
+        (readtable_offset::DISPATCH, dispatch),
+        (readtable_offset::CASE, case.get()),
+    ] {
+        ctx.write_object_slot(destination.get(), offset, word)?;
+    }
+    Ok(Readtable::from_object(ObjectReadtable::from_word(
+        destination.get(),
+    )))
 }
 
 fn copy_vector(

@@ -34,6 +34,38 @@
 (defgeneric ncl-gray::stream-write-sequence (stream sequence start end))
 (defgeneric ncl-gray::stream-file-position (stream &optional position))
 
+(defmethod ncl-gray::stream-peek-char ((stream ncl-gray::fundamental-character-input-stream))
+  (let ((character (ncl-gray::stream-read-char stream)))
+    (if (not (eq character :eof))
+        (ncl-gray::stream-unread-char stream character))
+    character))
+
+(defmethod ncl-gray::stream-listen ((stream ncl-gray::fundamental-character-input-stream))
+  (not (eq (ncl-gray::stream-peek-char stream) :eof)))
+
+(defmethod ncl-gray::stream-clear-input ((stream ncl-gray::fundamental-input-stream))
+  nil)
+
+(defmethod ncl-gray::stream-line-column ((stream ncl-gray::fundamental-character-output-stream))
+  nil)
+
+(defmethod ncl-gray::stream-start-line-p ((stream ncl-gray::fundamental-character-output-stream))
+  (eql (ncl-gray::stream-line-column stream) 0))
+
+(defmethod ncl-gray::stream-fresh-line ((stream ncl-gray::fundamental-character-output-stream))
+  (if (ncl-gray::stream-start-line-p stream)
+      nil
+      (progn (ncl-gray::stream-write-char stream #\Newline) t)))
+
+(defmethod ncl-gray::stream-finish-output ((stream ncl-gray::fundamental-output-stream))
+  nil)
+
+(defmethod ncl-gray::stream-force-output ((stream ncl-gray::fundamental-output-stream))
+  nil)
+
+(defmethod ncl-gray::stream-clear-output ((stream ncl-gray::fundamental-output-stream))
+  nil)
+
 (export '(ncl-gray::fundamental-stream
           ncl-gray::fundamental-input-stream
           ncl-gray::fundamental-output-stream

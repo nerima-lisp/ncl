@@ -114,23 +114,19 @@ fn tree_substitution_entry(
     let mut scope = Scope::new(ctx);
     let handles = root_args(&mut scope, args)?;
     let rooted = words(&scope, &handles);
-    let minimum = match mode {
-        TreeSubstitutionMode::Alist { .. } => 2,
-        TreeSubstitutionMode::Equal { .. } | TreeSubstitutionMode::Predicate { .. } => 3,
+    let (minimum, keywords) = match mode {
+        TreeSubstitutionMode::Alist { .. } => (2, domain::selection::SelectionOptionMode::Tree),
+        TreeSubstitutionMode::Equal { .. } => (3, domain::selection::SelectionOptionMode::Tree),
+        TreeSubstitutionMode::Predicate { .. } => (3, domain::selection::SelectionOptionMode::Key),
     };
     let (positional, parsed_options) = domain::selection::parse_options_with_minimum(
         scope.context_mut(),
         runtime,
         &rooted,
         minimum,
-        domain::selection::SelectionOptionMode::Tree,
+        keywords,
     )?;
     let options = parsed_options.selection;
-    if matches!(mode, TreeSubstitutionMode::Predicate { .. })
-        && (options.test.is_some() || options.test_not.is_some())
-    {
-        return Err(ObjectError::TypeError);
-    }
     let mut caller = BuiltinFunctionCaller;
     let result = apply_tree_substitution(
         scope.context_mut(),

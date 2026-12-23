@@ -148,12 +148,14 @@ pub fn cell(ctx: &ThreadContext, cons: Word) -> Result<(Word, Word), ObjectError
 pub mod equality;
 pub mod filter;
 pub mod higher_order;
+pub mod keywords;
 pub mod list;
 pub mod list_copy_alist;
 pub mod list_destructive_sets;
 pub mod list_ldiff;
 pub mod list_substitution;
 pub mod list_tailp;
+pub mod merge;
 pub mod order_sets;
 pub mod result_type;
 pub mod selection;

@@ -207,15 +207,15 @@ fn a_failed_redefinition_keeps_the_sequence_layout() {
             &[S("P"), L(&list), L(&constructor)],
         ),
     ];
-    let mut lost = Vec::new();
+    let mut forgetful_stages = Vec::new();
     for (stage, header) in rejected {
         let broken = [L(header), S("X")];
         let tail = [L(&child), S("B")];
         let kept = expansions_after_rejected("DEFUN", &[&parent], &[&broken], &tail)
             .is_ok_and(|functions| functions.iter().any(|(name, _)| name == "S-A"));
         if !kept {
-            lost.push(stage);
+            forgetful_stages.push(stage);
         }
     }
-    assert_eq!(lost, Vec::<&str>::new());
+    assert_eq!(forgetful_stages, Vec::<&str>::new());
 }

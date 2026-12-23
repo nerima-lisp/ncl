@@ -628,6 +628,28 @@ fn satisfies_type_without_an_initial_value_is_rejected() -> Result<(), ObjectErr
 }
 
 #[test]
+fn accumulation_rejects_a_bad_into_target_or_total_type() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let sum = symbol(&mut ctx, &runtime, "SUM")?;
+    let into = symbol(&mut ctx, &runtime, "INTO")?;
+    let total = symbol(&mut ctx, &runtime, "TOTAL")?;
+    let of_type = symbol(&mut ctx, &runtime, "OF-TYPE")?;
+    let invalid = Word::fixnum(42);
+    for clauses in [
+        &[sum, Word::fixnum(1), into, Word::fixnum(5)][..],
+        &[sum, Word::fixnum(1), into, total, of_type, invalid][..],
+    ] {
+        let ast = parse_loop(&mut ctx, &runtime, clauses)?;
+        assert!(matches!(
+            expand_loop_ast(&mut ctx, &runtime, &ast),
+            Err(ObjectError::TypeError)
+        ));
+        ctx.take_pending_lisp_error();
+    }
+    Ok(())
+}
+
+#[test]
 fn typed_equals_then_and_numeric_defaults_match_type_specs() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     let for_word = symbol(&mut ctx, &runtime, "FOR")?;

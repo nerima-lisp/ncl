@@ -1,5 +1,6 @@
+use super::case::type_error_branch;
 use super::{bindings, form, is_otherwise, progn};
-use crate::{elements, fresh_symbol, list, symbol};
+use crate::{elements, fresh_symbol};
 use ncl_object::{Handle, Local, ObjectError, Runtime, Scope, ThreadContext, Word};
 
 type Result<T = Word> = std::result::Result<T, ObjectError>;
@@ -31,13 +32,13 @@ pub(crate) fn expand(
             let parts = elements(scope.context_mut(), clause_word)?;
             let type_specifier = *parts.first().ok_or(ObjectError::TypeError)?;
             let type_handle = scope.root(Local::from_word(type_specifier));
-            let type_word = scope.get(type_handle).as_word();
             let body = progn(
                 scope.context_mut(),
                 runtime,
                 parts.get(1..).ok_or(ObjectError::TypeError)?,
             )?;
             let body = scope.root(Local::from_word(body));
+            let type_word = scope.get(type_handle).as_word();
             if is_otherwise(scope.context_mut(), type_word)? {
                 default_body = Some(body);
                 continue;
@@ -57,21 +58,8 @@ pub(crate) fn expand(
         let fallback = if let Some(body) = default_body {
             scope.get(body).as_word()
         } else if errorp {
-            let mut expected_types = vec![symbol(scope.context_mut(), runtime, "OR")?];
-            expected_types.extend(types.iter().map(|ty| scope.get(*ty).as_word()));
-            let expected_type = list(scope.context_mut(), runtime, &expected_types)?;
-            let expected = form(scope.context_mut(), runtime, "QUOTE", &[expected_type])?;
-            let type_error = symbol(scope.context_mut(), runtime, "TYPE-ERROR")?;
-            let error_type = form(scope.context_mut(), runtime, "QUOTE", &[type_error])?;
-            let datum = symbol(scope.context_mut(), runtime, ":DATUM")?;
-            let expected_type = symbol(scope.context_mut(), runtime, ":EXPECTED-TYPE")?;
-            let temporary_word = scope.get(temporary).as_word();
-            form(
-                scope.context_mut(),
-                runtime,
-                "ERROR",
-                &[error_type, datum, temporary_word, expected_type, expected],
-            )?
+            let branch = type_error_branch(&mut scope, runtime, "OR", temporary, &types)?;
+            scope.get(branch).as_word()
         } else {
             Word::NIL
         };

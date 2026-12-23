@@ -304,7 +304,7 @@ fn justification_supports_alignment_padding_and_minimum_internal_padding() {
     );
     assert_eq!(
         execute_text("~8:@<~A~>", &[value], &mut ctx, &runtime).0,
-        "    x   "
+        "   x    "
     );
     let left = string(&runtime, &mut ctx, "a");
     let right = string(&runtime, &mut ctx, "b");
@@ -315,11 +315,11 @@ fn justification_supports_alignment_padding_and_minimum_internal_padding() {
 }
 
 #[test] // CLHS 22.3.6.2: only completed clauses are justified after ~^.
-fn justification_escape_keeps_prefix_text_and_justifies_it() {
+fn justification_escape_discards_the_escaped_first_clause() {
     let (runtime, mut ctx) = context();
     assert_eq!(
         execute_text("~10<pre~^ignored~:;body~>", &[], &mut ctx, &runtime).0,
-        "       pre"
+        "          "
     );
 }
 

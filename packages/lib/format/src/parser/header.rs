@@ -5,11 +5,14 @@ use super::{ParseError, ParseErrorKind, Parser};
 pub(super) struct Header {
     pub(super) modifiers: DirectiveModifiers,
     pub(super) character: char,
+    /// An integer parameter exceeded `i64::MAX` and was clamped to it.
+    pub(super) saturated: bool,
 }
 
 struct HeaderBuilder {
     modifiers: DirectiveModifiers,
     slot: ParameterSlot,
+    saturated: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -29,6 +32,7 @@ impl HeaderBuilder {
                 position,
             },
             slot: ParameterSlot::NotStarted,
+            saturated: false,
         }
     }
 
@@ -36,6 +40,7 @@ impl HeaderBuilder {
         Header {
             modifiers: self.modifiers,
             character,
+            saturated: self.saturated,
         }
     }
 }
@@ -115,10 +120,10 @@ impl Parser {
                 {
                     return Err(Self::invalid_parameter(header.modifiers.position));
                 }
-                header
-                    .modifiers
-                    .parameters
-                    .push(self.parse_integer_parameter(header.modifiers.position)?);
+                let (parameter, saturated) =
+                    self.parse_integer_parameter(header.modifiers.position)?;
+                header.modifiers.parameters.push(parameter);
+                header.saturated |= saturated;
                 header.slot = ParameterSlot::Value;
                 Ok(None)
             }

@@ -27,6 +27,7 @@ fn parses_literals_directives_and_parameters() {
             function_name: None,
             body: DirectiveBody::None,
             terminator: None,
+            layout_conflict: false,
         })
     );
     assert_eq!(
@@ -40,6 +41,7 @@ fn parses_literals_directives_and_parameters() {
             function_name: None,
             body: DirectiveBody::None,
             terminator: None,
+            layout_conflict: false,
         })
     );
 }
@@ -170,6 +172,7 @@ fn newline_directive_discards_following_whitespace_unless_colon_is_present() {
             function_name: None,
             body: DirectiveBody::None,
             terminator: None,
+            layout_conflict: false,
         })
     );
     assert_eq!(suppressed.parts[2], ControlPart::Literal("two".to_owned()));

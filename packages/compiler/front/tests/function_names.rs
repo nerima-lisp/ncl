@@ -5,7 +5,7 @@ mod forms;
 
 use forms::Fixture;
 use ncl_compiler_front::{Expr, FrontError, FunctionDesignator, Literal, Operator, SymbolRef};
-use ncl_object::Word;
+use ncl_object::{Word, make_cons};
 
 #[test]
 fn setf_function_names_expand_to_global_fdefinition_calls() {
@@ -150,5 +150,19 @@ fn malformed_local_function_names_are_rejected() {
                 Err(FrontError::MalformedForm { .. })
             ));
         }
+    }
+}
+
+#[test]
+fn a_function_designator_needs_one_proper_name() {
+    let mut fixture = Fixture::new();
+    let setf = fixture.cl("SETF");
+    let name = fixture.user("ACCESSOR");
+    let dotted = make_cons(&mut fixture.ctx, &fixture.runtime, setf, name)
+        .unwrap_or_else(|error| panic!("cons: {error:?}"));
+    let malformed = fixture.form("FUNCTION", &[dotted]);
+    let missing = fixture.form("FUNCTION", &[]);
+    for form in [malformed, missing] {
+        assert!(fixture.expand(form).is_err());
     }
 }

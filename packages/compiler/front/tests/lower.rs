@@ -1591,3 +1591,57 @@ fn a_global_function_reference_checks_for_an_empty_cell() {
         OpKind::CallClosure { .. }
     )));
 }
+
+/// A lowering error in any subform reaches the caller instead of producing IR.
+#[test]
+fn a_lowering_error_in_any_subform_is_reported() {
+    let mut fx = Fixture::new();
+    let quote = fx.cl("QUOTE");
+    let symbol = fx.user("K");
+    let tag = fx.list(&[quote, symbol]);
+    let missing = fx.user("NOWHERE");
+    let exit = fx.form("GO", &[missing]);
+    let one = Word::fixnum(1);
+    let name = fx.user("X");
+    let function = fx.user("F");
+    let definition = fx.list(&[function, Word::NIL, exit]);
+    let definitions = fx.list(&[definition]);
+    let binding = fx.list(&[name, exit]);
+    let bindings = fx.list(&[binding]);
+    let block = fx.user("B");
+    let leave = fx.form("RETURN-FROM", &[block]);
+    let thunk = fx.form("LAMBDA", &[Word::NIL, leave]);
+    let escape = fx.form("FUNCALL", &[thunk]);
+
+    let forms = [
+        fx.form("IF", &[exit, one]),
+        fx.form("IF", &[one, exit]),
+        fx.form("IF", &[one, one, exit]),
+        fx.form("CATCH", &[exit, one]),
+        fx.form("CATCH", &[tag, exit]),
+        fx.form("THROW", &[exit, one]),
+        fx.form("THROW", &[tag, exit]),
+        fx.form("MULTIPLE-VALUE-PROG1", &[exit]),
+        fx.form("MULTIPLE-VALUE-PROG1", &[one, exit]),
+        fx.form("BLOCK", &[block, escape, exit]),
+        fx.form("SETQ", &[name, exit]),
+        fx.form("LOAD-TIME-VALUE", &[exit]),
+        fx.form("LET", &[bindings]),
+        fx.form("LET", &[Word::NIL, exit]),
+        fx.form("FLET", &[definitions]),
+        fx.form("LABELS", &[definitions]),
+        fx.form("FLET", &[Word::NIL, exit]),
+        fx.form("LABELS", &[Word::NIL, exit]),
+        fx.form("LOCALLY", &[exit]),
+    ];
+    for (index, form) in forms.into_iter().enumerate() {
+        let expr = fx.expand(form).expect("expand");
+        assert!(
+            matches!(
+                lower_toplevel_for_eval(&expr),
+                Err(LowerError::EscapingControl { .. })
+            ),
+            "form {index} did not report its unresolved exit"
+        );
+    }
+}

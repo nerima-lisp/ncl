@@ -4,10 +4,12 @@
 //! registration can fail. The remaining cases cover objects the literal set
 //! cannot represent and a dotted list.
 
+use ncl_arrays::{ArrayElementType, ArrayOptions, make_array};
 use ncl_compiler_front::form::{UninternedTable, list, literal, number_literal};
 use ncl_compiler_front::{FormExpander, FrontError, MacroRegistry};
 use ncl_object::{
-    ObjectError, Package, Runtime, ThreadContext, Word, make_cons, make_instance, make_symbol,
+    ObjectError, Package, Runtime, ThreadContext, Word, make_cons, make_instance,
+    make_simple_vector, make_symbol, make_value_cell,
 };
 
 #[test]
@@ -22,10 +24,13 @@ fn deleted_package_error_is_explicit() {
 fn an_unregistered_context_reports_root_failure() {
     let mut ctx = ThreadContext::new();
     let mut table = UninternedTable::new(&mut ctx);
-    assert!(matches!(
+    for result in [
         table.identity(&mut ctx, Word::NIL),
-        Err(ObjectError::Layout)
-    ));
+        table.array_identity(&mut ctx, Word::NIL),
+        table.specialized_array_identity(&mut ctx, Word::NIL),
+    ] {
+        assert!(matches!(result, Err(ObjectError::Layout)));
+    }
 }
 
 #[test]
@@ -158,5 +163,47 @@ fn pathname_instance_rejects_a_non_string_namestring() {
     assert!(matches!(
         literal(&mut ctx, &runtime, &mut table, instance.as_word()),
         Err(FrontError::Object(_))
+    ));
+}
+
+#[test]
+fn an_unsupported_object_is_rejected_directly_and_as_an_element() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("context: {error:?}"));
+    ncl_arrays::register_layouts(&runtime).unwrap_or_else(|error| panic!("layouts: {error:?}"));
+    let mut table = UninternedTable::new(&mut ctx);
+    let cell = make_value_cell(&mut ctx, &runtime, Word::NIL)
+        .unwrap_or_else(|error| panic!("cell: {error:?}"));
+    assert!(matches!(
+        literal(&mut ctx, &runtime, &mut table, cell),
+        Err(FrontError::UnsupportedLiteral)
+    ));
+    let vector = make_simple_vector(&mut ctx, &runtime, &[cell])
+        .unwrap_or_else(|error| panic!("vector: {error:?}"));
+    assert!(matches!(
+        literal(&mut ctx, &runtime, &mut table, vector),
+        Err(FrontError::UnsupportedLiteral)
+    ));
+    let cell = make_value_cell(&mut ctx, &runtime, Word::NIL)
+        .unwrap_or_else(|error| panic!("cell: {error:?}"));
+    let array = make_array(
+        &mut ctx,
+        &runtime,
+        &[1],
+        ArrayOptions {
+            element_type: ArrayElementType::T,
+            initial_element: cell,
+            adjustable: true,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )
+    .unwrap_or_else(|error| panic!("array: {error:?}"));
+    assert!(matches!(
+        literal(&mut ctx, &runtime, &mut table, array),
+        Err(FrontError::UnsupportedLiteral)
     ));
 }

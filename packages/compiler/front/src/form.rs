@@ -126,7 +126,7 @@ pub fn literal(
         ObjectRef::Cons(_) => cons_literal(ctx, runtime, table, word),
         ObjectRef::String(_) => {
             let characters = word_characters(ctx, word)?;
-            let identity = table.identity(ctx, word)?;
+            let identity = table.string_identity(ctx, word)?;
             Ok(Literal::SharedString {
                 identity,
                 characters,
@@ -193,7 +193,7 @@ fn pathname_literal(
     }
     let namestring = slot_ref(ctx, instance, 0)?;
     let namestring = word_characters(ctx, namestring)?;
-    let identity = table.identity(ctx, word)?;
+    let identity = table.pathname_identity(ctx, word)?;
     Ok(Literal::SharedPathname {
         identity,
         namestring,
@@ -312,7 +312,7 @@ fn array_literal(
 ) -> Result<Literal, FrontError> {
     let dimensions = array_dimensions(ctx, word)?;
     let element_type = array_element_type(ctx, word)?;
-    let identity = table.identity(ctx, word)?;
+    let identity = table.array_identity(ctx, word)?;
     let total = dimensions
         .iter()
         .try_fold(1_usize, |size, dimension| size.checked_mul(*dimension))
@@ -346,7 +346,7 @@ fn specialized_array_literal(
     // The object layer represents specialized arrays as rank-one arrays.
     // check-added-lines: allow(index) this object-layer invariant supplies dimensions[0].
     let length = dimensions[0];
-    let identity = table.identity(ctx, word)?;
+    let identity = table.specialized_array_identity(ctx, word)?;
     let mut elements = Vec::with_capacity(length);
     for index in 0..length {
         elements.push(literal(

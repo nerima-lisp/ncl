@@ -5,12 +5,10 @@ use super::{
 };
 use ncl_arrays::{
     adjustable_array_p, array_displacement, array_element_type, array_has_fill_pointer_p,
-    make_array,
+    make_array, make_filled_vector,
 };
 use ncl_object::package::truth;
 use ncl_object::with_roots;
-
-use super::make_array_builtin::make_simple_representation;
 
 fn bit_value(ctx: &ThreadContext, array: Word, index: usize) -> Result<u8, ObjectError> {
     match array_row_major_ref(ctx, array, index)?.as_fixnum() {
@@ -33,12 +31,7 @@ fn bit_result(
     } else if requested != Word::NIL {
         requested
     } else if let &[length] = dimensions {
-        make_simple_representation(
-            ctx,
-            runtime,
-            ArrayElementType::Bit,
-            &vec![Word::fixnum(0); length],
-        )?
+        make_filled_vector(ctx, runtime, ArrayElementType::Bit, length, Word::fixnum(0))?
     } else {
         make_array(
             ctx,

@@ -1,4 +1,6 @@
-use ncl_arrays::{ArrayElementType, ArrayOptions, array_row_major_set, make_array};
+use ncl_arrays::{
+    ArrayElementType, ArrayOptions, array_row_major_set, make_array, make_filled_vector,
+};
 use ncl_object::package::truth;
 use ncl_object::{
     Bignum, BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
@@ -289,7 +291,7 @@ const fn has_simple_representation(element_type: ArrayElementType) -> bool {
 
 /// Allocate a vector for which [`has_simple_representation`] holds and that is
 /// not adjustable, displaced, or fill-pointered.
-pub(super) fn make_simple_representation(
+fn make_simple_representation(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     element_type: ArrayElementType,
@@ -312,15 +314,6 @@ pub(super) fn make_simple_representation(
         | ArrayElementType::SingleFloat
         | ArrayElementType::DoubleFloat => Err(ObjectError::Layout),
     }
-}
-
-fn filled(length: usize, element: Word) -> Result<Vec<Word>, ObjectError> {
-    let mut values = Vec::new();
-    values
-        .try_reserve_exact(length)
-        .map_err(|_| ObjectError::Layout)?;
-    values.resize(length, element);
-    Ok(values)
 }
 
 /// `:fill-pointer` is nil for none, t for the vector's length, or an index.
@@ -428,11 +421,10 @@ pub(super) fn make_array_builtin(
         && fill_pointer.is_none()
         && displaced_to.is_none()
     {
-        let values = match contents {
-            Some(values) => values,
-            None => filled(length, initial_element)?,
+        return match contents {
+            Some(values) => make_simple_representation(ctx, runtime, element_type, &values),
+            None => make_filled_vector(ctx, runtime, element_type, length, initial_element),
         };
-        return make_simple_representation(ctx, runtime, element_type, &values);
     }
     let array_options = ArrayOptions {
         element_type,

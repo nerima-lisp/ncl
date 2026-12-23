@@ -1,6 +1,8 @@
 //! The object-layer port for calling Lisp functions from Rust builtins.
 
 mod builtin_execution;
+#[cfg(test)]
+mod dispatch_failure_tests;
 mod lisp_error;
 #[cfg(test)]
 mod nested_arity_tests;
@@ -247,16 +249,7 @@ fn call_native(
     if let Some(error) = pending_errors.lisp
         && let Some(converter) = runtime.lisp_error_converter()
     {
-        let converted = converter(ctx, runtime, error);
-        let converted_errors = ctx.take_pending_runtime_errors();
-        let condition = converted?;
-        ctx.set_pending_condition(condition);
-        if converted_errors.native.is_some() {
-            return Err(ObjectError::Layout);
-        }
-        if let Some(error) = converted_errors.object {
-            return Err(error);
-        }
+        signal_lisp_error(ctx, runtime, converter, error)?;
     }
     if let Some(error) = pending_errors.object {
         return Err(error);
@@ -453,6 +446,10 @@ mod tests {
                 lisp: None,
                 native: None,
             }
+        );
+        assert_eq!(
+            runtime.call_builtin(&mut context, function, &[]),
+            Err(ObjectError::Unsupported)
         );
     }
 }

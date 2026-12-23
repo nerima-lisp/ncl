@@ -129,7 +129,9 @@ fn lower_toplevel_with_multiple_values(
     let _entry_id = module.fresh_function();
     let mut lowering = v2::Context::new(&mut module, preserve_multiple_values);
     let value = lowering.lower_expr(&mut entry, expr)?;
-    entry.return_value(value)?;
+    if !entry.is_terminated() {
+        entry.return_value(value)?;
+    }
     let mut entry_function = entry.into_function();
     entry_function.handler_regions = lowering.regions;
     Ok(Lowered {

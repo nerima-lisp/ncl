@@ -1,4 +1,5 @@
 use super::*;
+use crate::register;
 
 #[test]
 fn default_methods_reject_missing_arguments() -> Result<(), ObjectError> {

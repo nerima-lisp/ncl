@@ -66,6 +66,7 @@ ncl-lib-format	ncl-object	normal
 ncl-lib-format	ncl-packages	normal	
 ncl-lib-format	ncl-printer	normal	
 ncl-lib-format	ncl-types	normal	
+ncl-lib-hash-tables	ncl-arrays	normal	
 ncl-lib-hash-tables	ncl-conditions	normal	
 ncl-lib-hash-tables	ncl-hash-tables	normal	
 ncl-lib-hash-tables	ncl-object	normal	

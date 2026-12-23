@@ -5,7 +5,7 @@ use ncl_object::{
 };
 
 use crate::error::PrintError;
-use crate::options::PrintCase;
+use crate::options::{PrintBase, PrintCase};
 use crate::print::Printer;
 
 impl Printer<'_> {
@@ -18,7 +18,8 @@ impl Printer<'_> {
             let prefix = self.symbol_prefix(symbol, &name)?;
             self.write_str(&prefix)?;
         }
-        self.write_str(&render_name(&name, escape, self.options.case()))
+        let (case, base) = (self.options.case(), self.options.base());
+        self.write_str(&render_name(&name, escape, case, base))
     }
 
     /// Return the prefix that names a symbol from the current package
@@ -67,8 +68,8 @@ impl Printer<'_> {
 }
 
 /// Render a symbol name with `|...|` escaping or case conversion.
-fn render_name(name: &str, escape: bool, case: PrintCase) -> String {
-    if escape && needs_escape(name, case) {
+fn render_name(name: &str, escape: bool, case: PrintCase, base: PrintBase) -> String {
+    if escape && needs_escape(name, case, base) {
         let mut text = String::with_capacity(name.len() + 2);
         text.push('|');
         for character in name.chars() {
@@ -112,24 +113,51 @@ fn capitalize(name: &str) -> String {
 }
 
 /// Whether a name must be wrapped in `|...|` to read back unchanged.
-fn needs_escape(name: &str, case: PrintCase) -> bool {
-    if name.is_empty() || name == "." {
+///
+/// The reader upcases only ASCII letters, whatever `*print-case*` is.
+fn needs_escape(name: &str, case: PrintCase, base: PrintBase) -> bool {
+    if name.chars().all(|character| character == '.') {
         return true;
     }
-    if apply_case(name, case) != name {
+    if apply_case(name, case).to_ascii_uppercase() != name {
         return true;
     }
     if name.chars().any(|character| {
         character.is_whitespace()
             || matches!(
                 character,
-                '|' | '(' | ')' | '\'' | '"' | '`' | ',' | ';' | '#' | '\\'
+                '|' | '(' | ')' | '\'' | '"' | '`' | ',' | ';' | '#' | '\\' | ':'
             )
     }) {
         return true;
     }
-    name.chars().any(|character| character.is_ascii_digit())
-        && name
-            .chars()
-            .all(|character| character.is_ascii_digit() || matches!(character, '+' | '-' | '.'))
+    is_potential_number(name, base.get())
+}
+
+/// Whether a name has the syntax of a potential number (CLHS 2.3.1.1).
+///
+/// Decimal digits count in every base, because a token with a decimal point is
+/// decimal. Letters count as digits only in a token without a decimal point.
+fn is_potential_number(name: &str, base: u32) -> bool {
+    let letters_can_be_digits = !name.contains('.');
+    let is_digit = |character: char| {
+        character.is_ascii_digit() || (letters_can_be_digits && character.is_digit(base))
+    };
+    let is_marker = |character: char| character.is_ascii_alphabetic() && !is_digit(character);
+    let starts_like_a_number = name.starts_with(|character: char| {
+        is_digit(character) || matches!(character, '+' | '-' | '.' | '^' | '_')
+    });
+    let has_only_number_characters = name.chars().all(|character| {
+        character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.' | '/' | '^' | '_')
+    });
+    let has_marker_beside_a_letter = name.chars().zip(name.chars().skip(1)).any(|(left, right)| {
+        left.is_ascii_alphabetic()
+            && right.is_ascii_alphabetic()
+            && (is_marker(left) || is_marker(right))
+    });
+    starts_like_a_number
+        && has_only_number_characters
+        && !has_marker_beside_a_letter
+        && !name.ends_with(['+', '-'])
+        && name.chars().any(is_digit)
 }

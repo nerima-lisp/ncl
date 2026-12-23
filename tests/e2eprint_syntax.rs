@@ -1,4 +1,4 @@
-//! End-to-end tests for package prefixes and bit vector syntax.
+//! End-to-end tests for package prefixes, name escaping, and bit vector syntax.
 
 #[path = "common/mod.rs"]
 mod common;
@@ -27,6 +27,37 @@ fn symbols_print_relative_to_the_current_package() {
                          (let ((*package* package))
                            (list (prin1-to-string outside) (prin1-to-string inside)))))"#,
             r#"("E2E-PRINT-HOME:OUTSIDE" "E2E-PRINT-HOME::INSIDE" "OUTSIDE" "INSIDE")"#,
+        ),
+    ];
+    assert_ncl_eval_cases(
+        &cases.map(|(source, expected)| CliEvalCase::new(source, source, expected)),
+    );
+}
+
+#[test]
+fn escaped_symbol_names_read_back_as_the_same_symbol() {
+    let cases = [
+        (
+            r"(mapcar (lambda (name) (eq name (read-from-string (prin1-to-string name))))
+                      '(|1/2| |1E5| |-1/2| |..| |A:B| |:X| |lower| 1+))",
+            "(T T T T T T T T)",
+        ),
+        ("'(|1/2| |A:B| 1+)", "(|1/2| |A:B| 1+)"),
+        (
+            r"(let ((*print-base* 16) (*read-base* 16))
+                (eq '|FACE| (read-from-string (prin1-to-string '|FACE|))))",
+            "T",
+        ),
+        (
+            r"(let ((*print-case* :downcase))
+                (mapcar (lambda (name) (eq name (read-from-string (prin1-to-string name))))
+                        '(foo |lower| |Mixed|)))",
+            "(T T T)",
+        ),
+        (
+            r"(let ((*print-case* :downcase))
+                (list (prin1-to-string 'foo) (prin1-to-string '|lower|)))",
+            r#"("foo" "|lower|")"#,
         ),
     ];
     assert_ncl_eval_cases(

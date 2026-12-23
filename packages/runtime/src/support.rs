@@ -3,11 +3,13 @@ use std::ptr::NonNull;
 
 use ncl_codegen::{AbiError, RuntimeAbi, RuntimeFunction};
 use ncl_object::{
-    BuiltinIdentifier, CodeObject, ObjectError, Runtime as ObjectRuntime, ThreadContext, Word,
-    make_closure, make_value_cell,
+    BuiltinIdentifier, CodeObject, ObjectError, Runtime as ObjectRuntime, Word, make_closure,
+    make_value_cell,
 };
 use ncl_sys::{Thread, thread_layout};
 
+#[cfg(test)]
+use ncl_object::ThreadContext;
 #[cfg(test)]
 use ncl_sys::StorageCondition;
 #[cfg(test)]

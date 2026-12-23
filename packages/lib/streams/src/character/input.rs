@@ -1,5 +1,3 @@
-use ncl_object::LispError;
-use ncl_object::typed::ConditionErrorData;
 use super::{
     BuiltinArgs, DATA, MultipleValues, ObjectError, ObjectRef, POSITION, Runtime, Stream,
     StreamKind, ThreadContext, Unit, Word, call_gray, call_gray_values, car, classify_object,
@@ -7,6 +5,8 @@ use super::{
     set_position, simple_vector_length, simple_vector_ref, state_kind, stream_or_default,
     stream_state, string_length, string_ref, unread,
 };
+use ncl_object::LispError;
+use ncl_object::typed::ConditionErrorData;
 use ncl_object::with_root;
 
 pub fn string_output_at_line_start(

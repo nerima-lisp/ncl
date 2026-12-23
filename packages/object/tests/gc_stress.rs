@@ -90,6 +90,40 @@ fn make_rest_list_builtin_survives_gc_stress_and_strict_forwarding() {
 }
 
 #[test]
+fn make_rest_list_builtin_bounds_start_and_argument_count() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    let function = runtime
+        .function(&mut ctx, "NCL-EXT", "MAKE-REST-LIST")
+        .and_then(|word| ncl_object::FunctionObject::try_from(word).ok())
+        .unwrap_or_else(|| panic!("MAKE-REST-LIST not registered"));
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+
+    for arguments in [
+        [Word::fixnum(0), Word::fixnum(1)].as_slice(),
+        [Word::fixnum(1), Word::fixnum(1), Word::fixnum(7)].as_slice(),
+        [Word::fixnum(1), Word::fixnum(3), Word::fixnum(7)].as_slice(),
+    ] {
+        assert_eq!(
+            runtime.call_builtin(&mut ctx, function, arguments),
+            Ok(Word::NIL),
+            "{arguments:?}"
+        );
+    }
+    assert_eq!(
+        runtime.call_builtin(
+            &mut ctx,
+            function,
+            &[Word::fixnum(2), Word::fixnum(0), Word::fixnum(7)],
+        ),
+        Err(ncl_object::ObjectError::TypeError)
+    );
+}
+
+#[test]
 fn allocation_paths_survive_collection_before_every_allocation() {
     let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
     let mut ctx = ThreadContext::new();

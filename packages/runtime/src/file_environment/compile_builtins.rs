@@ -5,6 +5,7 @@ use ncl_object::{
     BuiltinPackage, FileError, LambdaList, LispError, MultipleValues, ObjectError, Parameter,
     ParameterType, Runtime as ObjectRuntime, ThreadContext, Word, with_heap_rooted_slice,
 };
+use ncl_reader::ReadError;
 
 const PATHNAME_ARGUMENT: Parameter = Parameter {
     name: BuiltinName::new("PATHNAME"),
@@ -64,7 +65,8 @@ fn compile_file_builtin(
         Ok(_) => {}
         Err(
             RuntimeError::Object(error)
-            | RuntimeError::Front(FrontError::Object(error @ ObjectError::NonLocalExit)),
+            | RuntimeError::Front(FrontError::Object(error @ ObjectError::NonLocalExit))
+            | RuntimeError::Read(ReadError::Object(error @ ObjectError::NonLocalExit)),
         ) => return Err(error),
         Err(RuntimeError::Io { error, .. }) => {
             return Err(signal_io_error(ctx, &error));

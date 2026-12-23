@@ -76,6 +76,41 @@ fn reads_array_literals_with_rank_and_shape() {
 }
 
 #[test]
+fn suppressed_dispatch_macros_consume_their_object_without_building_it() {
+    use ncl_reader::CharSource;
+
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    let mut suppressed = standard(&runtime, &mut ctx);
+    suppressed.set_read_suppression(ncl_reader::ReadSuppression::Discard);
+    for input in [
+        "#p\"a\"",
+        "#P\"\"",
+        "#s(nosuch :a 1)",
+        "#b12",
+        "#o9",
+        "#xzz",
+        "#dzz",
+        "#36rzz!",
+        "#\\NoSuchName",
+        "#5#",
+    ] {
+        let mut source = ncl_reader::StringSource::new(input);
+        assert_eq!(
+            read(&mut ctx, &runtime, &mut source, &suppressed).unwrap(),
+            Some(Word::NIL),
+            "{input}"
+        );
+        assert_eq!(source.peek_char(), None, "{input}");
+    }
+    assert!(matches!(
+        read_from_string(&mut ctx, &runtime, "#p", &suppressed),
+        Err(ncl_reader::ReadError::UnexpectedEof)
+    ));
+}
+
+#[test]
 fn rejects_incomplete_dispatch_literals() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();

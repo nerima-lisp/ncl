@@ -17,10 +17,6 @@ fn a_call_is_caught_by_its_condition_type() {
         "(handler-case (apply 'w1-absent nil) (undefined-function (c) (cell-error-name c)))",
         "(handler-case (eval '(w1-absent 1 2 3 4 5)) (undefined-function (c) (cell-error-name c)))",
     ] {
-        assert_eq!(
-            eval(source),
-            Ok("COMMON-LISP-USER:W1-ABSENT".to_owned()),
-            "{source}"
-        );
+        assert_eq!(eval(source), Ok("W1-ABSENT".to_owned()), "{source}");
     }
 }

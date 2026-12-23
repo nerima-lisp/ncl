@@ -152,6 +152,6 @@ fn type_of_an_instance_follows_the_proper_name_of_its_class() {
            (list named (eq (type-of i) c)
                  (not (null (type-of (make-condition 'simple-error))))
                  (eq (class-of c) (find-class 'standard-class))))",
-        "(COMMON-LISP-USER:K T T T)",
+        "(K T T T)",
     );
 }

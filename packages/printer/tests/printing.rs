@@ -180,10 +180,7 @@ fn prints_symbols_with_package_prefixes() {
     let car = intern(&runtime, &mut ctx, "COMMON-LISP", "CAR");
     assert_eq!(print(&runtime, &mut ctx, car, &options), "CAR");
     let foo = intern(&runtime, &mut ctx, "COMMON-LISP-USER", "FOO");
-    assert_eq!(
-        print(&runtime, &mut ctx, foo, &options),
-        "COMMON-LISP-USER:FOO"
-    );
+    assert_eq!(print(&runtime, &mut ctx, foo, &options), "FOO");
     let keyword = intern(&runtime, &mut ctx, "KEYWORD", "BAR");
     assert_eq!(print(&runtime, &mut ctx, keyword, &options), ":BAR");
 }
@@ -193,10 +190,7 @@ fn prints_symbol_names_with_escaping_and_case() {
     let (runtime, mut ctx) = context();
     let options = PrintOptions::new();
     let lower = intern(&runtime, &mut ctx, "COMMON-LISP-USER", "lower");
-    assert_eq!(
-        print(&runtime, &mut ctx, lower, &options),
-        "COMMON-LISP-USER:|lower|"
-    );
+    assert_eq!(print(&runtime, &mut ctx, lower, &options), "|lower|");
     assert_eq!(
         print(
             &runtime,
@@ -204,7 +198,7 @@ fn prints_symbol_names_with_escaping_and_case() {
             lower,
             &options.with_case(PrintCase::Downcase)
         ),
-        "COMMON-LISP-USER:|lower|"
+        "|lower|"
     );
     let name = string(&runtime, &mut ctx, "UNINTERNED");
     let uninterned = make_symbol(&mut ctx, &runtime, name).unwrap();

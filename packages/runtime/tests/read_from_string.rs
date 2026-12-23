@@ -44,14 +44,14 @@ fn read_from_string_returns_the_unread_character_position() {
             &mut runtime,
             "(multiple-value-list (read-from-string \"(a) x\"))",
         ),
-        "((COMMON-LISP-USER:A) 3)"
+        "((A) 3)"
     );
     assert_eq!(
         eval_printed(
             &mut runtime,
             "(multiple-value-list (read-from-string \"(a) x\" nil nil :preserve-whitespace t))",
         ),
-        "((COMMON-LISP-USER:A) 3)"
+        "((A) 3)"
     );
 }
 

@@ -9,7 +9,7 @@ fn loop_conditional_it_works_with_nested_it_in_input() {
     let result = runtime
         .eval("(loop for x in '(it 2) when x collect it)")
         .unwrap_or_else(|error| panic!("LOOP conditional IT: {error}"));
-    assert_eq!(runtime.format_result(result), "(COMMON-LISP-USER:IT 2)");
+    assert_eq!(runtime.format_result(result), "(IT 2)");
 }
 
 #[test]
@@ -206,7 +206,7 @@ fn loop_conditional_and_driver_branches_cover_their_clauses() {
         ("(loop for x in '(1 2 3 4) by #'cddr collect x)", "(1 3)"),
         (
             "(let ((h (make-hash-table))) (setf (gethash 'a h) 1) (loop for k being the hash-keys of h using (hash-value v) collect (list k v)))",
-            "((COMMON-LISP-USER:A 1))",
+            "((A 1))",
         ),
     ] {
         let result = runtime

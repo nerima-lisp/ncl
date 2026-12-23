@@ -34,9 +34,9 @@ fn defstruct_boa_constructor_values_survive_gc_stress_and_strict_forwarding() {
     runtime.set_gc_stress(true);
     runtime.set_strict_forwarding(true);
     for (source, expected) in [
-        ("(pt-a *boa-p*)", "COMMON-LISP-USER:X"),
+        ("(pt-a *boa-p*)", "X"),
         ("(pt-b *boa-p*)", "(1 2)"),
-        ("(key-pt-c *boa-key-p*)", "COMMON-LISP-USER:TAG"),
+        ("(key-pt-c *boa-key-p*)", "TAG"),
     ] {
         assert_eval_with_stress_on(&mut runtime, source, expected);
     }
@@ -94,7 +94,7 @@ fn nil_has_a_symbol_name_and_home_package() {
 fn defstruct_typep_and_class_of_work() {
     assert_eval(
         "(progn (defstruct point x) (let ((p (make-point :x 3))) (list (point-x p) (typep p 'point) (class-name (class-of p)))))",
-        "(3 T COMMON-LISP-USER:POINT)",
+        "(3 T POINT)",
     );
 }
 
@@ -142,7 +142,7 @@ fn defstruct_read_only_does_not_define_a_setf_writer() {
 fn defstruct_boa_constructor_and_conc_name_nil_are_observable() {
     assert_eval(
         "(progn (defstruct (pair (:constructor make-pair (left &optional right &key tag &aux (ignored 99)))) left right tag) (defstruct (bare (:conc-name nil)) value) (let ((p (make-pair 'alpha '(1 2 3) :tag 3)) (b (make-bare :value 7))) (list (pair-left p) (pair-right p) (pair-tag p) (value b))))",
-        "(COMMON-LISP-USER:ALPHA (1 2 3) 3 7)",
+        "(ALPHA (1 2 3) 3 7)",
     );
 }
 
@@ -166,6 +166,6 @@ fn defstruct_constructor_access_and_copy() {
 fn defstruct_same_names_are_package_specific_through_the_cli() {
     assert_eval(
         "(defpackage \"NCL-DEFSTRUCT5-P1\" (:use #:cl)) (defpackage \"NCL-DEFSTRUCT5-P2\" (:use #:cl)) (in-package :NCL-DEFSTRUCT5-P1) (defstruct point (x 11) (y 12)) (in-package :NCL-DEFSTRUCT5-P2) (defstruct point (x 21) (y 22) (z 23)) (defstruct (child (:include NCL-DEFSTRUCT5-P1::POINT)) (z 31)) (let* ((p1 (funcall (symbol-function (intern \"MAKE-POINT\" \"NCL-DEFSTRUCT5-P1\")) :x 3)) (p2 (funcall (symbol-function (intern \"MAKE-POINT\" \"NCL-DEFSTRUCT5-P2\")) :z 9)) (child (funcall (symbol-function (intern \"MAKE-CHILD\" \"NCL-DEFSTRUCT5-P2\")) :x 7))) (list (funcall (symbol-function (intern \"POINT-X\" \"NCL-DEFSTRUCT5-P1\")) p1) (funcall (symbol-function (intern \"POINT-Y\" \"NCL-DEFSTRUCT5-P1\")) p1) (funcall (symbol-function (intern \"POINT-X\" \"NCL-DEFSTRUCT5-P2\")) p2) (funcall (symbol-function (intern \"POINT-Y\" \"NCL-DEFSTRUCT5-P2\")) p2) (funcall (symbol-function (intern \"POINT-Z\" \"NCL-DEFSTRUCT5-P2\")) p2) (funcall (symbol-function (intern \"POINT-P\" \"NCL-DEFSTRUCT5-P1\")) p2) (funcall (symbol-function (intern \"POINT-P\" \"NCL-DEFSTRUCT5-P2\")) p2) (typep p1 (intern \"POINT\" \"NCL-DEFSTRUCT5-P1\")) (typep p1 (intern \"POINT\" \"NCL-DEFSTRUCT5-P2\")) (class-name (class-of p1)) (class-name (class-of p2)) (funcall (symbol-function (intern \"POINT-X\" \"NCL-DEFSTRUCT5-P1\")) child) (funcall (symbol-function (intern \"CHILD-Z\" \"NCL-DEFSTRUCT5-P2\")) child) (funcall (symbol-function (intern \"POINT-P\" \"NCL-DEFSTRUCT5-P1\")) child) (with-output-to-string (stream) (princ p1 stream))))",
-        "(3 12 21 22 9 NIL T T NIL NCL-DEFSTRUCT5-P1:POINT NCL-DEFSTRUCT5-P2:POINT 7 31 T \"#S(NCL-DEFSTRUCT5-P1:POINT :X 3 :Y 12)\")",
+        "(3 12 21 22 9 NIL T T NIL NCL-DEFSTRUCT5-P1::POINT POINT 7 31 T \"#S(NCL-DEFSTRUCT5-P1::POINT :X 3 :Y 12)\")",
     );
 }

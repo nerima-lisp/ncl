@@ -20,11 +20,11 @@ fn assert_session(cases: &[(&str, &str)]) -> TestResult {
 #[test]
 fn defvar_without_a_value_leaves_the_variable_unbound() -> TestResult {
     assert_session(&[
-        ("(defvar *unset*)", "COMMON-LISP-USER:*UNSET*"),
+        ("(defvar *unset*)", "*UNSET*"),
         ("(boundp '*unset*)", "NIL"),
         (
             "(handler-case *unset* (unbound-variable (c) (cell-error-name c)))",
-            "COMMON-LISP-USER:*UNSET*",
+            "*UNSET*",
         ),
     ])
 }
@@ -32,11 +32,8 @@ fn defvar_without_a_value_leaves_the_variable_unbound() -> TestResult {
 #[test]
 fn defvar_without_a_value_still_proclaims_the_variable_special() -> TestResult {
     assert_session(&[
-        ("(defvar *unset*)", "COMMON-LISP-USER:*UNSET*"),
-        (
-            "(defun read-unset () *unset*)",
-            "COMMON-LISP-USER:READ-UNSET",
-        ),
+        ("(defvar *unset*)", "*UNSET*"),
+        ("(defun read-unset () *unset*)", "READ-UNSET"),
         ("(let ((*unset* 1)) (read-unset))", "1"),
         ("(boundp '*unset*)", "NIL"),
     ])
@@ -45,12 +42,12 @@ fn defvar_without_a_value_still_proclaims_the_variable_special() -> TestResult {
 #[test]
 fn defvar_assigns_only_an_unbound_variable_and_only_a_given_value() -> TestResult {
     assert_session(&[
-        ("(defvar *later*)", "COMMON-LISP-USER:*LATER*"),
-        ("(defvar *later* 2)", "COMMON-LISP-USER:*LATER*"),
+        ("(defvar *later*)", "*LATER*"),
+        ("(defvar *later* 2)", "*LATER*"),
         ("*later*", "2"),
-        ("(defvar *later*)", "COMMON-LISP-USER:*LATER*"),
+        ("(defvar *later*)", "*LATER*"),
         ("*later*", "2"),
-        ("(defvar *empty* nil)", "COMMON-LISP-USER:*EMPTY*"),
+        ("(defvar *empty* nil)", "*EMPTY*"),
         ("(boundp '*empty*)", "T"),
     ])
 }

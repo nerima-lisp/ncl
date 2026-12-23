@@ -39,7 +39,7 @@ fn builtin_call_with_keywords_and_eight_arguments_does_not_lowering_error() {
         "(make-array 1 :element-type 'bit :initial-element 0 :adjustable nil :displaced-index-offset 0)",
     );
     assert!(output.status.success());
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "#(0)");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "#*0");
 }
 
 #[test]

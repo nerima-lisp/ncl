@@ -8,6 +8,7 @@ use ncl_object::{
     structure_layout, structure_ref, symbol_name,
 };
 
+use crate::array::bit_vector_length;
 use crate::circle::{CircleLabel, CircleState, labelable};
 use crate::error::PrintError;
 use crate::options::PrintOptions;
@@ -154,17 +155,18 @@ impl<'a> Printer<'a> {
             .is_some_and(|level| self.depth >= level.get())
     }
 
-    /// Whether `*print-level*` applies to `object`. Atoms print at any depth.
+    /// Whether `*print-level*` applies to `object`. Atoms and bit vectors print
+    /// at any depth.
     fn has_components(&self, object: Word) -> bool {
         object.is_cons()
-            || matches!(
+            || (matches!(
                 classify_object(self.ctx, object),
                 ObjectRef::Cons(_)
                     | ObjectRef::SimpleVector(_)
                     | ObjectRef::SpecializedArray(_)
                     | ObjectRef::Array(_)
                     | ObjectRef::Structure(_)
-            )
+            ) && bit_vector_length(self.ctx, object).is_none())
     }
 
     /// Whether a list tail must be printed as a labelled or cyclic object
@@ -267,19 +269,10 @@ impl<'a> Printer<'a> {
         };
         let name = simple_vector_ref(&*self.ctx, class, 0)?;
         self.write_str("#S(")?;
-        let qualified_name = self.runtime.structure_class_name(&*self.ctx, name).ok();
-        if let Some(qualified_name) = qualified_name {
-            let mut parts = qualified_name.splitn(2, "::");
-            let package = parts.next().unwrap_or_default();
-            let symbol = parts.next().unwrap_or_default();
-            if package != "COMMON-LISP-USER" {
-                self.write_str(package)?;
-                self.write_char(':')?;
-            }
-            self.write_str(symbol)?;
-        } else {
-            self.write_str(&self.symbol_text(name)?)?;
-        }
+        let text = self.symbol_text(name)?;
+        let prefix = self.symbol_prefix(name, &text)?;
+        self.write_str(&prefix)?;
+        self.write_str(&text)?;
         let slots = simple_vector_ref(&*self.ctx, class, 4)?;
         for index in 0..simple_vector_length(&*self.ctx, slots)? {
             let descriptor = simple_vector_ref(&*self.ctx, slots, index)?;

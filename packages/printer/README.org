@@ -34,9 +34,10 @@ copy_pprint_dispatch(&mut ThreadContext, &Runtime, Word) -> Result<Word, ObjectE
 | complex                                                                     | =#C(real imaginary)=                                                                                                                    |
 | character                                                                   | =#\Name= or the bare character when =*print-escape*= is false                                                                           |
 | string                                                                      | ="..."= with =\"= and =\\= when escaping, otherwise raw                                                                                 |
-| symbol                                                                      | package prefix (=:=, =PKG:=, bare for =COMMON-LISP=), =#:= for uninterned, the escaped symbol form shown below when escaping is required, =*print-case*= conversion |
+| symbol                                                                      | with escaping, a package prefix (none when the symbol is accessible in =*package*=, =:= for a keyword, =PKG:= when external, =PKG::= otherwise, =#:= for uninterned) and the escaped symbol form shown below when it is required; =*print-case*= conversion |
 | cons                                                                        | list, dotted pair, and the ='= / =#'= abbreviations; =*print-length*= prints =...=                                                      |
-| simple, specialized, and non-simple array                                   | =#(element ...)= or =#nA(element ...)=; =*print-array*= false prints an opaque form                                                     |
+| bit vector                                                                  | =#*bits= up to the fill pointer, at any =*print-level*= and =*print-length*=; =*print-array*= false prints an opaque form               |
+| other simple, specialized, and non-simple array                             | =#(element ...)= or =#nA(element ...)=; =*print-array*= false prints an opaque form                                                     |
 | hash table, structure, instance, function, package, stream, readtable, code | =#<LABEL 0xADDRESS>=, or =PrintError::NotReadable= when =*print-readably*= is true                                                      |
 
 The escaped symbol form is =|...|=.

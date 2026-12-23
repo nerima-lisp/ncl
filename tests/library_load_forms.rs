@@ -153,7 +153,7 @@ fn make_sequence_builds_each_sequence_type() {
                    (handler-case (make-sequence 'null 1) (type-error () :null))
                    (handler-case (make-sequence '(array t 2) 2) (type-error () :rank))
                    (handler-case (make-sequence 'hash-table 0) (type-error () :unknown))))",
-        r#"((1 1) "" "aa" "z" #(7 7) #(0 0 0) #(4) NIL :SIZE :CONS :NULL :RANK :UNKNOWN)"#,
+        r#"((1 1) "" "aa" "z" #(7 7) #*000 #(4) NIL :SIZE :CONS :NULL :RANK :UNKNOWN)"#,
     );
 }
 

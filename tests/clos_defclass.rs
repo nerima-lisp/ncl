@@ -37,7 +37,7 @@ fn a_slot_unbound_method_supplies_the_value() {
         "(progn (defclass c () ((a)))
            (defmethod slot-unbound ((class t) (object c) (name t)) (list :missing name))
            (slot-value (make-instance 'c) 'a))",
-        "(:MISSING COMMON-LISP-USER:A)",
+        "(:MISSING A)",
     );
 }
 
@@ -53,7 +53,7 @@ fn initforms_are_evaluated_for_each_instance_in_their_environment() {
                  (second (make-instance 'd)))
              (list (slot-value first 'a) (slot-value given 'a) (slot-value second 'a)
                    (slot-value second 'b) count)))",
-        "(1 10 2 COMMON-LISP-USER:QUOTED 2)",
+        "(1 10 2 QUOTED 2)",
     );
 }
 
@@ -98,7 +98,7 @@ fn class_names_can_be_reassigned() {
                 (named (type-of i)))
            (setf (class-name c) nil)
            (list named (class-name c) (eq (type-of i) c) (typep i c)))",
-        "(COMMON-LISP-USER:K NIL T T)",
+        "(K NIL T T)",
     );
     assert_eval(
         "(let ((c (defclass k () ())))
@@ -134,7 +134,7 @@ fn a_renamed_structure_class_still_prints_its_instances() {
            (setf (class-name (find-class 's)) 'x)
            (list (class-name (find-class 's))
                  (with-output-to-string (out) (prin1 (make-s) out))))",
-        "(COMMON-LISP-USER:X \"#S(S)\")",
+        "(X \"#S(S)\")",
     );
 }
 
@@ -164,7 +164,7 @@ fn a_structure_instance_keeps_its_class_when_the_name_is_rebound() {
              (setf (find-class 's) nil)
              (list (class-name (class-of i))
                    (with-output-to-string (out) (prin1 i out)))))",
-        "(COMMON-LISP-USER:S \"#S(S)\")",
+        "(S \"#S(S)\")",
     );
     assert_eval(
         "(progn (defstruct s)
@@ -172,7 +172,7 @@ fn a_structure_instance_keeps_its_class_when_the_name_is_rebound() {
            (let ((i (make-s)))
              (setf (find-class 's) (find-class 'other))
              (class-name (class-of i))))",
-        "COMMON-LISP-USER:S",
+        "S",
     );
 }
 
@@ -199,7 +199,7 @@ fn a_class_object_outlives_its_name() {
                (setf (find-class 'k2) c)
                (setf (class-name c) 'z)
                (list typed (eq (find-class 'k2) c) (class-name c)))))",
-        "(T T COMMON-LISP-USER:Z)",
+        "(T T Z)",
     );
 }
 

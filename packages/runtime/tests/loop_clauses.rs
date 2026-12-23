@@ -67,7 +67,7 @@ fn clause_forms_can_leave_the_loop_block() {
     check(&[
         (
             "(loop named foo for x in '(a b c) always (return-from foo 'good))",
-            "COMMON-LISP-USER:GOOD",
+            "GOOD",
         ),
         (
             "(loop named foo with a = (return-from foo 1) repeat 1)",
@@ -84,7 +84,7 @@ fn clause_forms_can_leave_the_loop_block() {
         ("(loop for x in '(1 2) do (return x))", "1"),
         (
             "(loop named foo for x in '(a b) collect (return-from foo 'good))",
-            "COMMON-LISP-USER:GOOD",
+            "GOOD",
         ),
         (
             "(loop named foo for x in '(a b) sum (return-from foo 4))",
@@ -263,10 +263,7 @@ fn arithmetic_bounds_are_evaluated_once_in_written_order() {
 #[test]
 fn termination_tests_run_where_they_are_written() {
     check(&[
-        (
-            "(loop for i in '(a b c) collect i until t)",
-            "(COMMON-LISP-USER:A)",
-        ),
+        ("(loop for i in '(a b c) collect i until t)", "(A)"),
         ("(loop for i in '(1 2 3) collect i while (< i 2))", "(1 2)"),
         (
             "(loop for x in '(1 2 3) collecting x until (= x 2) collecting (- x))",
@@ -297,7 +294,7 @@ fn then_forms_step_before_the_next_termination_test() {
         ),
         (
             "(loop for x in '(a b) and y = x collect (list x y))",
-            "((COMMON-LISP-USER:A NIL) (COMMON-LISP-USER:B COMMON-LISP-USER:A))",
+            "((A NIL) (B A))",
         ),
         (
             "(loop for x in '((1 2)) for y = x and z from 0 collect (list y z))",
@@ -315,19 +312,19 @@ fn a_finished_arithmetic_clause_lets_its_parallel_group_step() {
     check(&[
         (
             "(loop for x in '(a b c d) and i from 1 to 2 finally (return (list i x)))",
-            "(3 COMMON-LISP-USER:C)",
+            "(3 C)",
         ),
         (
             "(loop for x across #(a b c d) and i from 1 to 2 finally (return (list i x)))",
-            "(3 COMMON-LISP-USER:C)",
+            "(3 C)",
         ),
         (
             "(loop for x on '(a b c d) and i from 1 to 2 finally (return (list i x)))",
-            "(3 (COMMON-LISP-USER:C COMMON-LISP-USER:D))",
+            "(3 (C D))",
         ),
         (
             "(loop for x in '(a b c d) and y = 0 then (1+ y) and i from 1 to 2 finally (return (list i x y)))",
-            "(3 COMMON-LISP-USER:C 2)",
+            "(3 C 2)",
         ),
         (
             "(loop for (u v) in '((1 2) (3 4) (5 6)) and i below 2 finally (return (list i u v)))",
@@ -335,15 +332,15 @@ fn a_finished_arithmetic_clause_lets_its_parallel_group_step() {
         ),
         (
             "(loop for x in '(a b c d) and y in '(1 2 3) and i from 1 to 2 finally (return (list i x y)))",
-            "(3 COMMON-LISP-USER:C 3)",
+            "(3 C 3)",
         ),
         (
             "(loop for i from 1 to 2 and x in '(a b c d) finally (return (list i x)))",
-            "(3 COMMON-LISP-USER:C)",
+            "(3 C)",
         ),
         (
             "(loop for x in '(a b c) and y in '(1 2) finally (return (list x y)))",
-            "(COMMON-LISP-USER:B 2)",
+            "(B 2)",
         ),
     ]);
 }
@@ -385,7 +382,7 @@ fn a_parallel_group_stops_before_stepping_past_an_exhausted_sequence() {
     check(&[
         (
             "(loop for x in '(a b) and i from 5 to 2 finally (return (list i x)))",
-            "(5 COMMON-LISP-USER:A)",
+            "(5 A)",
         ),
         (
             "(let ((n 0)) (list (loop for x in '(a b) and y = (incf n) collect y) n))",
@@ -417,15 +414,15 @@ fn a_parallel_group_stops_before_stepping_past_an_exhausted_sequence() {
         ),
         (
             "(loop for i from 1 to 5 and x in '(a b) finally (return (list i x)))",
-            "(2 COMMON-LISP-USER:B)",
+            "(2 B)",
         ),
         (
             "(loop for x across #(a b) and i from 1 finally (return (list i x)))",
-            "(2 COMMON-LISP-USER:B)",
+            "(2 B)",
         ),
         (
             "(loop for x in '(a b) and y on '(1 2) and z = 0 then (1+ z) finally (return (list x y z)))",
-            "(COMMON-LISP-USER:B (2) 1)",
+            "(B (2) 1)",
         ),
     ]);
 }

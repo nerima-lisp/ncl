@@ -19,7 +19,7 @@ fn global_macro_places_expand_before_setf_functions() {
         ),
         (
             "(multiple-value-bind (temps forms stores writer reader) (get-setf-expansion '(mp-no-setter c)) (declare (ignore temps stores)) (list forms (car (second writer)) (car reader)))",
-            "((COMMON-LISP-USER:C) RPLACA CAR)",
+            "((C) RPLACA CAR)",
         ),
     ] {
         let value = runtime
@@ -123,7 +123,7 @@ fn undefined_function_names_signal_undefined_function_with_the_name() {
         ),
         (
             "(handler-case (fdefinition 'no-function) (undefined-function (c) (cell-error-name c)))",
-            "COMMON-LISP-USER:NO-FUNCTION",
+            "NO-FUNCTION",
         ),
         ("(progn (defun (setf ro-x) (v o) (list v (ro-x o))) t)", "T"),
         ("(setf (ro-x (make-ro)) 2)", "(2 1)"),

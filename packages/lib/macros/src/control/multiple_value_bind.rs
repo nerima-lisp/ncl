@@ -43,10 +43,14 @@ pub(super) fn expand(
     let rest_handle = scope.root(Local::<Word>::from_word(rest));
     let rest_marker = symbol(scope.context_mut(), runtime, "&REST")?;
     let rest_marker_handle = scope.root(Local::<Word>::from_word(rest_marker));
-    let mut lambda_values = variable_handles
-        .iter()
-        .map(|handle| scope.get(*handle).as_word())
-        .collect::<Vec<_>>();
+    let optional_marker = symbol(scope.context_mut(), runtime, "&OPTIONAL")?;
+    let optional_marker_handle = scope.root(Local::<Word>::from_word(optional_marker));
+    let mut lambda_values = vec![scope.get(optional_marker_handle).as_word()];
+    lambda_values.extend(
+        variable_handles
+            .iter()
+            .map(|handle| scope.get(*handle).as_word()),
+    );
     lambda_values.push(scope.get(rest_marker_handle).as_word());
     lambda_values.push(scope.get(rest_handle).as_word());
     let lambda = list(scope.context_mut(), runtime, &lambda_values)?;

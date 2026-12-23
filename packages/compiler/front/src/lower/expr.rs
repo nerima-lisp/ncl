@@ -16,7 +16,7 @@ use super::super::lambda;
 use super::super::literal::lower_literal;
 use super::Context;
 use super::analysis::lambda_mentions_exit;
-use super::params::{bind_captures, lambda_params};
+use super::params::{bind_captures, lambda_analysis, lambda_params};
 
 fn is_closure_designator(expr: &Expr) -> bool {
     match expr {
@@ -205,8 +205,9 @@ impl Context<'_> {
             // A non-tail argument transferred control away for good
             // (`return-from`/`go`/`throw`); the call itself is unreachable,
             // so there is nothing left to lower. The result is never
-            // observed by whatever terminator already ran.
-            return f.nil();
+            // observed by whatever terminator already ran. Emitting it would
+            // open an unreachable block that the enclosing join jumps from.
+            return Ok(f.fresh_value());
         }
         if let Operator::Name(name) = operator
             && name.name.eq_ignore_ascii_case("FUNCALL")
@@ -464,9 +465,10 @@ impl Context<'_> {
                 callee,
             });
         }
-        child.bind_optional(&mut nested, &lambda.lambda_list, 1)?;
-        child.bind_rest_and_keys(&mut nested, &lambda.lambda_list)?;
-        child.bind_aux(&mut nested, &lambda.lambda_list)?;
+        let analysis = lambda_analysis(lambda);
+        child.bind_optional(&mut nested, &lambda.lambda_list, 1, &analysis)?;
+        child.bind_rest_and_keys(&mut nested, &lambda.lambda_list, &analysis)?;
+        child.bind_aux(&mut nested, &lambda.lambda_list, &analysis)?;
         child.push_declarations(&lambda.declarations);
         if !nested.is_terminated() {
             let value = child.lower_body(&mut nested, &lambda.body)?;

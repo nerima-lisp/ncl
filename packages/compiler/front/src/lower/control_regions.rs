@@ -35,6 +35,32 @@ impl Context<'_> {
         Ok(())
     }
 
+    /// The cells of the bindings `forms` assign, as they are before a region.
+    pub(super) fn assigned_cells(
+        f: &mut FunctionLowerer,
+        forms: &[Expr],
+    ) -> Vec<(crate::symbols::SymbolRef, ValueId)> {
+        capture::analyze(forms)
+            .assigned_names()
+            .into_iter()
+            .filter_map(|name| match f.env().lookup_variable(&name) {
+                Some(Slot::Cell(cell)) => Some((name, cell)),
+                Some(Slot::Value(_)) | None => None,
+            })
+            .collect()
+    }
+
+    /// Drop the cell names that joins inside a region introduced; code outside
+    /// the region is not dominated by them.
+    pub(super) fn restore_cells(
+        f: &mut FunctionLowerer,
+        cells: &[(crate::symbols::SymbolRef, ValueId)],
+    ) {
+        for (name, cell) in cells {
+            f.env().rebind_variable(name, Slot::Cell(*cell));
+        }
+    }
+
     pub(super) fn lower_escaping_block(
         &mut self,
         f: &mut FunctionLowerer,
@@ -129,10 +155,14 @@ impl Context<'_> {
         body: &[Expr],
     ) -> Result<ValueId, LowerError> {
         let tag = self.lower_expr(f, tag)?;
+        if f.is_terminated() {
+            return Ok(tag);
+        }
         let result = f.fresh_value();
         let region_id = HandlerRegionId(self.next_region);
         self.next_region += 1;
         let first_new_region = self.regions.len();
+        let cells = Self::assigned_cells(f, body);
         let start = self.enter(f, region_id)?;
         let first_new_block = self.blocks.len();
         let value = self.lower_body(f, body)?;
@@ -167,6 +197,7 @@ impl Context<'_> {
             parent: None,
         });
         f.position(exit)?;
+        Self::restore_cells(f, &cells);
         Ok(result)
     }
 

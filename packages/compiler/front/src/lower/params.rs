@@ -2,6 +2,7 @@
 
 use ncl_ir::{Compare, Constant, Convert, OpKind, Param, Terminator, Ty, ValueId};
 
+use crate::ast::{Expr, LambdaExpr};
 use crate::lambda_list::{LambdaList, ParamName};
 use crate::symbols::SymbolRef;
 
@@ -41,9 +42,16 @@ impl Context<'_> {
         f: &mut FunctionLowerer,
         list: &LambdaList,
         base: usize,
+        analysis: &capture::Analysis,
     ) -> Result<(), LowerError> {
         for (offset, optional) in list.optional.iter().enumerate() {
             let name = param_name(&optional.name)?;
+            // A computed default runs in a branch and can capture or assign an
+            // earlier parameter, so that one needs its cell before the branch.
+            if matches!(&optional.default, Some(form) if !matches!(form, Expr::Constant(_) | Expr::Variable(_)))
+            {
+                box_parameters(f, positional_names(list, offset)?, analysis)?;
+            }
             let argc_word = f.one(OpKind::LoadArg { index: 0 }, Ty::Word)?;
             let argc = f.one(
                 OpKind::Convert {
@@ -109,13 +117,16 @@ impl Context<'_> {
             }
             self.push_declarations_shadowing(&[], &shadowed);
         }
-        Ok(())
+        // Boxing allocates, so it waits until every positional argument has
+        // been loaded.
+        box_parameters(f, positional_names(list, list.optional.len())?, analysis)
     }
 
     pub(super) fn bind_rest_and_keys(
         &mut self,
         f: &mut FunctionLowerer,
         list: &LambdaList,
+        analysis: &capture::Analysis,
     ) -> Result<(), LowerError> {
         let rest = if list.rest.is_some() || !list.keys.is_empty() {
             Some(Self::make_rest_list(f, list)?)
@@ -131,6 +142,7 @@ impl Context<'_> {
                 })?),
             );
             self.push_declarations_shadowing(&[], std::slice::from_ref(&rest_name));
+            box_parameters(f, [rest_name], analysis)?;
         }
         if !list.keys.is_empty() {
             let rest = rest.ok_or_else(|| LowerError::Ir {
@@ -200,6 +212,7 @@ impl Context<'_> {
                     f.env().bind_variable(supplied_name, Slot::Value(supplied));
                 }
                 self.push_declarations_shadowing(&[], &shadowed);
+                box_parameters(f, shadowed, analysis)?;
             }
         }
         Ok(())
@@ -209,6 +222,7 @@ impl Context<'_> {
         &mut self,
         f: &mut FunctionLowerer,
         list: &LambdaList,
+        analysis: &capture::Analysis,
     ) -> Result<(), LowerError> {
         for aux in &list.aux {
             let value = match aux.default.as_ref() {
@@ -222,6 +236,7 @@ impl Context<'_> {
                 .bind_variable(param_name(&aux.name)?, Slot::Value(value));
             let name = param_name(&aux.name)?;
             self.push_declarations_shadowing(&[], std::slice::from_ref(&name));
+            box_parameters(f, [name], analysis)?;
         }
         Ok(())
     }
@@ -309,6 +324,47 @@ fn param_name(name: &ParamName) -> Result<SymbolRef, LowerError> {
             feature: "destructuring parameter",
         }),
     }
+}
+
+/// The required parameters and the first `optional` optional ones.
+fn positional_names(list: &LambdaList, optional: usize) -> Result<Vec<SymbolRef>, LowerError> {
+    let optional = list.optional.iter().take(optional);
+    list.required
+        .iter()
+        .chain(optional.clone().map(|optional| &optional.name))
+        .chain(optional.filter_map(|optional| optional.supplied_p.as_ref()))
+        .map(param_name)
+        .collect()
+}
+
+fn box_parameters(
+    f: &mut FunctionLowerer,
+    names: impl IntoIterator<Item = SymbolRef>,
+    analysis: &capture::Analysis,
+) -> Result<(), LowerError> {
+    for name in names {
+        if let Some(Slot::Value(value)) = f.env().lookup_variable(&name)
+            && analysis.needs_cell(&name)
+        {
+            let cell = f.one(OpKind::MakeValueCell { value }, Ty::Word)?;
+            f.env().rebind_variable(&name, Slot::Cell(cell));
+        }
+    }
+    Ok(())
+}
+
+/// The assignments and captures a lambda performs on its own parameters.
+pub(super) fn lambda_analysis(lambda: &LambdaExpr) -> capture::Analysis {
+    let list = &lambda.lambda_list;
+    let forms = list
+        .optional
+        .iter()
+        .filter_map(|optional| optional.default.clone())
+        .chain(list.keys.iter().filter_map(|key| key.default.clone()))
+        .chain(list.aux.iter().filter_map(|aux| aux.default.clone()))
+        .chain(lambda.body.iter().cloned())
+        .collect::<Vec<_>>();
+    capture::analyze(&forms)
 }
 
 pub(super) fn lambda_params(list: &LambdaList) -> Result<Vec<Param>, LowerError> {

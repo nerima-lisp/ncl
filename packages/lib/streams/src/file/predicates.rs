@@ -101,7 +101,7 @@ pub fn file_position_adapter(
 
 /// A string output stream only appends, so the end is the only reachable position.
 fn string_output_position(
-    ctx: &mut ThreadContext,
+    ctx: &ThreadContext,
     state: Word,
     designator: Option<Word>,
 ) -> Result<Word, ObjectError> {

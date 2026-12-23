@@ -218,10 +218,9 @@ pub fn write_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let words = pass_arguments(args)?;
     let printer = runtime
         .function(ctx, "NCL-EXT", "%WRITE")
+        .and_then(|word| FunctionObject::try_from(word).ok())
         .ok_or(ObjectError::UndefinedFunction)?;
-    let printer = FunctionObject::try_from(printer).map_err(|_| ObjectError::UndefinedFunction)?;
-    runtime.call_builtin(ctx, printer, &words)
+    runtime.call_builtin(ctx, printer, &pass_arguments(args)?)
 }

@@ -57,8 +57,9 @@ struct Block {
     /// The containing section does not fit on one line.
     broken: bool,
     miser: bool,
-    /// The line on which the current section of this block began.
+    /// The line and column on which the current section of this block began.
     section_line: usize,
+    section_column: usize,
 }
 
 struct Layout<'a> {
@@ -71,14 +72,15 @@ struct Layout<'a> {
     blocks: Vec<Block>,
 }
 
-/// Lay out `text` under `events`, which are ordered by offset.
-pub fn layout(text: &[char], events: &[(usize, Event)], limits: Limits) -> String {
+/// Lay out `text` under `events`, which are ordered by offset. The text starts
+/// at column `column` of the output.
+pub fn layout(text: &[char], events: &[(usize, Event)], limits: Limits, column: usize) -> String {
     let mut state = Layout {
         text,
         events,
         limits,
         out: String::new(),
-        column: 0,
+        column,
         line: 0,
         blocks: Vec::new(),
     };
@@ -139,7 +141,7 @@ impl Layout<'_> {
             Event::Open { prefix, per_line } => {
                 let start = self.column + prefix;
                 let end = self.block_end(index);
-                let broken = self.has_mandatory(index) || !self.fits(index, position, end);
+                let broken = self.has_mandatory(index) || !self.fits(index, position, end, start);
                 let miser = self
                     .limits
                     .miser
@@ -152,6 +154,7 @@ impl Layout<'_> {
                     broken,
                     miser,
                     section_line: self.line,
+                    section_column: start,
                 });
             }
             Event::Close => {
@@ -177,7 +180,8 @@ impl Layout<'_> {
                 column,
                 increment,
             } => {
-                let width = self.tab_width(self.column, *kind, *column, *increment);
+                let section = self.blocks.last().map_or(0, |block| block.section_column);
+                let width = tab_width(self.column, section, *kind, *column, *increment);
                 for _ in 0..width {
                     self.push(' ');
                 }
@@ -200,7 +204,7 @@ impl Layout<'_> {
             NewlineKind::Fill => {
                 miser_break
                     || preceding_broke
-                    || !self.fits(index, position, self.section_end(index))
+                    || !self.fits(index, position, self.section_end(index), self.column)
             }
         };
         if start_new_line {
@@ -210,9 +214,10 @@ impl Layout<'_> {
             self.start_line();
             self.pad_to(indent);
         }
-        let line = self.line;
+        let (line, column) = (self.line, self.column);
         if let Some(block) = self.blocks.last_mut() {
             block.section_line = line;
+            block.section_column = column;
         }
     }
 
@@ -254,8 +259,9 @@ impl Layout<'_> {
         false
     }
 
-    /// Whether the text from `from` to `to` fits on the current line.
-    fn fits(&self, index: usize, from: usize, to: usize) -> bool {
+    /// Whether the text from `from` to `to` fits on the current line, when its
+    /// first section starts at column `section`.
+    fn fits(&self, index: usize, from: usize, to: usize, mut section: usize) -> bool {
         let mut column = self.column;
         let mut events = self.events.iter().skip(index + 1).peekable();
         for offset in from..to {
@@ -268,11 +274,10 @@ impl Layout<'_> {
                         kind,
                         column: target,
                         increment,
-                    } => column += self.tab_width(column, *kind, *target, *increment),
-                    Event::Open { .. }
-                    | Event::Close
-                    | Event::Newline(_)
-                    | Event::Indent { .. } => {}
+                    } => column += tab_width(column, section, *kind, *target, *increment),
+                    Event::Open { prefix, .. } => section = column + prefix,
+                    Event::Newline(_) => section = column,
+                    Event::Close | Event::Indent { .. } => {}
                 }
                 events.next();
             }
@@ -284,29 +289,35 @@ impl Layout<'_> {
         }
         column <= self.limits.margin
     }
+}
 
-    fn tab_width(&self, column: usize, kind: TabKind, target: usize, increment: usize) -> usize {
-        let section = self.blocks.last().map_or(0, |block| block.start);
-        let (origin, relative) = match kind {
-            TabKind::Line => (0, false),
-            TabKind::Section => (section, false),
-            TabKind::LineRelative => (0, true),
-            TabKind::SectionRelative => (section, true),
-        };
-        let column = column.saturating_sub(origin);
-        if relative {
-            let goal = column.saturating_add(target);
-            let goal = goal
-                .checked_next_multiple_of(increment.max(1))
-                .unwrap_or(goal);
-            goal - column
-        } else if column < target {
-            target - column
-        } else if increment == 0 {
-            0
-        } else {
-            increment - (column - target) % increment
-        }
+/// The blanks a tab writes at `column` in a section that starts at `section`.
+fn tab_width(
+    column: usize,
+    section: usize,
+    kind: TabKind,
+    target: usize,
+    increment: usize,
+) -> usize {
+    let (origin, relative) = match kind {
+        TabKind::Line => (0, false),
+        TabKind::Section => (section, false),
+        TabKind::LineRelative => (0, true),
+        TabKind::SectionRelative => (section, true),
+    };
+    let column = column.saturating_sub(origin);
+    if relative {
+        let goal = column.saturating_add(target);
+        let goal = goal
+            .checked_next_multiple_of(increment.max(1))
+            .unwrap_or(goal);
+        goal - column
+    } else if column < target {
+        target - column
+    } else if increment == 0 {
+        0
+    } else {
+        increment - (column - target) % increment
     }
 }
 
@@ -336,7 +347,7 @@ mod tests {
 
     fn run(text: &str, events: &[(usize, Event)], limits: Limits) -> String {
         let text = text.chars().collect::<Vec<_>>();
-        layout(&text, events, limits)
+        layout(&text, events, limits, 0)
     }
 
     #[test]
@@ -391,6 +402,28 @@ mod tests {
         assert_eq!(run("abc", &past, WIDE), "abc");
         let repeat = [(2, tab(TabKind::Line, 1, 4))];
         assert_eq!(run("abc", &repeat, WIDE), "ab   c");
+    }
+
+    #[test]
+    fn a_section_tab_counts_from_the_last_conditional_newline() {
+        let events = [
+            (0, open()),
+            (3, Event::Newline(NewlineKind::Linear)),
+            (4, tab(TabKind::Section, 4, 1)),
+            (5, Event::Close),
+        ];
+        assert_eq!(run("aaabc", &events, WIDE), "aaab   c");
+    }
+
+    #[test]
+    fn a_block_starts_at_the_column_of_the_stream() {
+        let events = [
+            (0, open()),
+            (1, Event::Newline(NewlineKind::Mandatory)),
+            (2, Event::Close),
+        ];
+        let text = ['a', 'b'];
+        assert_eq!(layout(&text, &events, WIDE, 3), "a\n   b");
     }
 
     #[test]

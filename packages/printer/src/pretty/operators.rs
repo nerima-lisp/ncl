@@ -43,7 +43,8 @@ fn print_list(
         loop {
             let element = pop(ctx, runtime)?;
             let element = HeapRootedWord::new(ctx, element)?;
-            if element.get() == exit_marker(ctx, runtime)? {
+            let marker = exit_marker(ctx, runtime)?;
+            if element.get() == marker {
                 return Ok(());
             }
             let options = PrintOptions::from_specials(ctx, runtime);

@@ -1,6 +1,7 @@
 use super::{
     BuiltinIdentifier, BuiltinName, BuiltinPackage, ObjectRuntime, RuntimeError,
     keyword_check_native, keyword_supplied_native, keyword_value_native,
+    wrong_argument_count_native,
 };
 
 pub(super) fn install_keyword_builtins(object: &ObjectRuntime) -> Result<(), RuntimeError> {
@@ -16,6 +17,10 @@ pub(super) fn install_keyword_builtins(object: &ObjectRuntime) -> Result<(), Run
         (
             "keyword-supplied-p",
             ncl_sys::function_address!(keyword_supplied_native),
+        ),
+        (
+            "wrong-argument-count",
+            ncl_sys::function_address!(wrong_argument_count_native),
         ),
     ];
     for (name, address) in addresses {

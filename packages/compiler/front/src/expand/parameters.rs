@@ -124,6 +124,9 @@ impl FormExpander<'_> {
             seen.push(keyword.clone());
             last_rank = Some(next.rank());
             section = next;
+            if next == Section::Key {
+                list.key_section = true;
+            }
             if next == Section::AllowOtherKeys {
                 list.allow_other_keys = true;
             }

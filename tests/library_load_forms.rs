@@ -112,3 +112,13 @@ fn print_unreadable_object_writes_the_type_and_identity() {
         r##"(NIL "#<WIDGET body>" "#< 0x" ">")"##,
     );
 }
+
+#[test]
+fn string_stream_macros_accept_declarations() {
+    assert_prints(
+        r#"(progn
+             (list (with-input-from-string (s "a") (declare (ignore s)) 1)
+                   (with-output-to-string (s) (declare (ignorable s)) (write-string "b" s))))"#,
+        r#"(1 "b")"#,
+    );
+}

@@ -184,7 +184,7 @@ fn expand_output(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRoote
         ctx,
         runtime,
         &mut held,
-        "PROGN",
+        "LOCALLY",
         &(1..body_end).collect::<Vec<_>>(),
     )?;
     let body = if has_initial_string {
@@ -320,7 +320,7 @@ fn expand_input(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRooted
         ctx,
         runtime,
         &mut held,
-        "PROGN",
+        "LOCALLY",
         &(1..values.len()).collect::<Vec<_>>(),
     )?;
     let body = if has_index {

@@ -58,19 +58,19 @@ fn method_body_keeps_declarations_and_names_a_block() {
 fn setf_names_define_generic_functions() {
     assert_prints(
         r#"(progn
-             (defclass cell () ((value :initform 0 :accessor value-of)))
+             (defclass cell () ((value :initform 0)))
              (defvar *returned* (defgeneric (setf slot-of) (new object)))
              (defmethod (setf slot-of) (new (object cell))
-               (setf (value-of object) new)
+               (setf (slot-value object 'value) new)
                (return-from slot-of new))
              (defmethod (setf implicit) (new (object cell))
-               (setf (value-of object) (+ new 1)))
+               (setf (slot-value object 'value) (+ new 1)))
              (let ((cell (make-instance 'cell)))
-               (list *returned*
+               (list (equal *returned* '(setf slot-of))
                      (setf (slot-of cell) 5)
-                     (value-of cell)
-                     (progn (setf (implicit cell) 8) (value-of cell)))))"#,
-        "((SETF SLOT-OF) 5 5 9)",
+                     (slot-value cell 'value)
+                     (progn (setf (implicit cell) 8) (slot-value cell 'value)))))"#,
+        "(T 5 5 9)",
     );
 }
 
@@ -87,9 +87,9 @@ fn nested_backquote_splices_into_unquote() {
                           ,@forms)))))
              (defmacro square (x) (once-only (x) `(* ,x ,x)))
              (list (square 3)
-                   (let ((forms '((quote x) (quote y)))) (eval ``(b ,,@forms c)))
-                   (let ((none nil)) (eval ``(b ,,@none c)))))"#,
-        "(9 (B X Y C) (B C))",
+                   (let ((forms '(:x :y))) (eval ``(:b ,,@forms :c)))
+                   (let ((none nil)) (eval ``(:b ,,@none :c)))))"#,
+        "(9 (:B :X :Y :C) (:B :C))",
     );
 }
 

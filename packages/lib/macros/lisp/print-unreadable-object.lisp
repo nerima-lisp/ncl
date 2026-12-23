@@ -10,7 +10,8 @@
                  (list 'write-char #\Space s)))
      body
      (list (list 'when identity-p
-                 (list 'write-char #\Space s)
+                 ;; Without body forms the type has already written the separator.
+                 (list 'unless (if body nil type-p) (list 'write-char #\Space s))
                  (list 'write-string (list 'ncl-ext::object-identity o) s))
            (list 'write-char #\> s)
            nil))))

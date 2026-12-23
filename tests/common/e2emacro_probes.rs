@@ -149,7 +149,7 @@ pub const PROBES: &[Probe] = &[
     Probe {
         name: "backquote-dotted-unquote",
         source: "`(a . ,(+ 1 2))",
-        expected: "(COMMON-LISP-USER:A . 3)",
+        expected: "(A . 3)",
     },
     Probe {
         name: "backquote-splice-middle",
@@ -161,7 +161,7 @@ pub const PROBES: &[Probe] = &[
     Probe {
         name: "backquote-nested",
         source: "(let ((x 5)) ``(a ,,x))",
-        expected: "(QUASIQUOTE (COMMON-LISP-USER:A (UNQUOTE 5)))",
+        expected: "(QUASIQUOTE (A (UNQUOTE 5)))",
     },
     Probe {
         name: "backquote-vector",
@@ -229,7 +229,7 @@ pub const PROBES: &[Probe] = &[
     Probe {
         name: "defmacro-whole",
         source: "(progn (defmacro show-whole (&whole form a) `(list ',form ,a)) (show-whole 9))",
-        expected: "((COMMON-LISP-USER:SHOW-WHOLE 9) 9)",
+        expected: "((SHOW-WHOLE 9) 9)",
     },
     Probe {
         name: "defmacro-optional-key-defaults",

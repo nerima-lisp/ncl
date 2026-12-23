@@ -129,7 +129,7 @@ fn multiple_value_bind_return_from_nil_preserves_multiple_values() {
     assert!(output.stderr.is_empty(), "{:?}", output.stderr);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim_end(),
-        "(COMMON-LISP-USER:NCL-B3-SYMBOL :INTERNAL)"
+        "(NCL-B3-SYMBOL :INTERNAL)"
     );
 }
 
@@ -141,7 +141,7 @@ fn multiple_value_bind_return_from_nil_through_lambda_preserves_multiple_values(
     assert!(output.stderr.is_empty(), "{:?}", output.stderr);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim_end(),
-        "(COMMON-LISP-USER:NCL-B3-SYMBOL :INTERNAL)"
+        "(NCL-B3-SYMBOL :INTERNAL)"
     );
 }
 

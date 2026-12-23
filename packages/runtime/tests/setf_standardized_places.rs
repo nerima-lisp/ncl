@@ -173,61 +173,61 @@ fn modifying_place_forms_evaluate_once_in_clhs_order() {
     assert_form(
         &mut runtime,
         "(let ((x (list 1)) (events nil))\n           (list (setf (car (progn (setf events (append events '(place))) x))\n                       (progn (setf events (append events '(value))) 10))\n                 events x))",
-        "(10 (COMMON-LISP-USER:PLACE COMMON-LISP-USER:VALUE) (10))",
+        "(10 (PLACE VALUE) (10))",
         "SETF place-before-value order",
     );
     assert_form(
         &mut runtime,
         "(let ((x (list 1)) (events nil))\n           (list (incf (car (progn (setf events (append events '(place))) x))\n                       (progn (setf events (append events '(delta)))\n                              (setf (car x) 10)\n                              2))\n                 events x))",
-        "(12 (COMMON-LISP-USER:PLACE COMMON-LISP-USER:DELTA) (12))",
+        "(12 (PLACE DELTA) (12))",
         "INCF subforms and read order",
     );
     assert_form(
         &mut runtime,
         "(let ((x (list 10)) (events nil))\n           (list (decf (car (progn (setf events (append events '(place))) x))\n                       (progn (setf events (append events '(delta)))\n                              (setf (car x) 8)\n                              2))\n                 events x))",
-        "(6 (COMMON-LISP-USER:PLACE COMMON-LISP-USER:DELTA) (6))",
+        "(6 (PLACE DELTA) (6))",
         "DECF subforms and read order",
     );
     assert_form(
         &mut runtime,
         "(let ((x (list 0)) (y (list 0)) (events nil))\n           (psetf (car (progn (setf events (append events '(place-x))) x))\n                  (progn (setf events (append events '(value-x))) 1)\n                  (car (progn (setf events (append events '(place-y))) y))\n                  (progn (setf events (append events '(value-y)))\n                         (setf (car x) 99)\n                         2))\n           (list events x y))",
-        "((COMMON-LISP-USER:PLACE-X COMMON-LISP-USER:VALUE-X COMMON-LISP-USER:PLACE-Y COMMON-LISP-USER:VALUE-Y) (1) (2))",
+        "((PLACE-X VALUE-X PLACE-Y VALUE-Y) (1) (2))",
         "PSETF source order and delayed stores",
     );
     assert_form(
         &mut runtime,
         "(let ((x (list (list 1))) (events nil))\n           (push (progn (setf events (append events '(item))) 9)\n                 (car (progn (setf events (append events '(place))) x)))\n           (list events x))",
-        "((COMMON-LISP-USER:ITEM COMMON-LISP-USER:PLACE) ((9 1)))",
+        "((ITEM PLACE) ((9 1)))",
         "PUSH item-before-place order",
     );
     assert_form(
         &mut runtime,
         "(let ((x (list (list 1))) (events nil))\n           (pushnew (progn (setf events (append events '(item))) 2)\n                    (car (progn (setf events (append events '(place))) x))\n                    :key (progn (setf events (append events '(key)))\n                                (setf (car x) '(9))\n                                nil))\n           (list events x))",
-        "((COMMON-LISP-USER:ITEM COMMON-LISP-USER:PLACE COMMON-LISP-USER:KEY) ((2 9)))",
+        "((ITEM PLACE KEY) ((2 9)))",
         "PUSHNEW item-place-key order",
     );
     assert_form(
         &mut runtime,
         "(let ((x (list (list 1 2))) (events nil))\n           (list (pop (car (progn (setf events (append events '(place))) x)))\n                 events x))",
-        "(1 (COMMON-LISP-USER:PLACE) ((2)))",
+        "(1 (PLACE) ((2)))",
         "POP place evaluation once",
     );
     assert_form(
         &mut runtime,
         "(let ((x (list 1)) (events nil))\n           (list (shiftf (car (progn (setf events (append events '(place))) x))\n                         (progn (setf events (append events '(new-value)))\n                                (setf (car x) 9)\n                                4))\n                 events x))",
-        "(9 (COMMON-LISP-USER:PLACE COMMON-LISP-USER:NEW-VALUE) (4))",
+        "(9 (PLACE NEW-VALUE) (4))",
         "SHIFTF argument-before-read order",
     );
     assert_form(
         &mut runtime,
         "(let ((x (list 1)) (y (list 2)) (events nil))\n           (rotatef (car (progn (setf events (append events '(place-x))) x))\n                    (car (progn (setf events (append events '(place-y)))\n                                (setf (car x) 9)\n                                y)))\n           (list events x y))",
-        "((COMMON-LISP-USER:PLACE-X COMMON-LISP-USER:PLACE-Y) (2) (9))",
+        "((PLACE-X PLACE-Y) (2) (9))",
         "ROTATEF place-before-read order",
     );
     assert_form(
         &mut runtime,
         "(let ((x (list '(:a 1 :b 2))) (events nil))\n           (list (remf (car (progn (setf events (append events '(place))) x))\n                       (progn (setf events (append events '(property)))\n                              (setf (car x) '(:b 2))\n                              :a))\n                 events x))",
-        "(NIL (COMMON-LISP-USER:PLACE COMMON-LISP-USER:PROPERTY) ((:B 2)))",
+        "(NIL (PLACE PROPERTY) ((:B 2)))",
         "REMF property-before-read order",
     );
 }

@@ -227,7 +227,7 @@ fn compiled_clos_quote_keeps_call_next_method_as_data() {
     assert!(output.stderr.is_empty(), "stderr={:?}", output.stderr);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim_end(),
-        "COMMON-LISP-USER:CALL-NEXT-METHOD"
+        "CALL-NEXT-METHOD"
     );
 }
 
@@ -363,7 +363,7 @@ fn compiled_clos_class_of_and_empty_class_definition_are_observable() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim_end(),
-        "(COMMON-LISP-USER:EMPTY-PROBE \"CONS\" \"DOUBLE-FLOAT\")"
+        "(EMPTY-PROBE \"CONS\" \"DOUBLE-FLOAT\")"
     );
 }
 
@@ -415,7 +415,7 @@ fn compiled_clos_mop_class_and_slot_metadata_are_observable() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim_end(),
-        "(3 1 1 T COMMON-LISP-USER:VALUE)"
+        "(3 1 1 T VALUE)"
     );
 }
 
@@ -427,6 +427,6 @@ fn compiled_clos_mop_inherited_slot_metadata_is_observable() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim_end(),
-        "(2 1 COMMON-LISP-USER:MOP-PARENT)"
+        "(2 1 MOP-PARENT)"
     );
 }

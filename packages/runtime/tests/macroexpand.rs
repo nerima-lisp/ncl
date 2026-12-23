@@ -25,7 +25,7 @@ fn with_definitions(body: &str) -> String {
 fn macroexpand_1_expands_one_level_and_reports_it() {
     assert_form(
         &with_definitions("(multiple-value-list (macroexpand-1 '(mx-outer 5)))"),
-        "((COMMON-LISP-USER:MX-INNER 5) T)",
+        "((MX-INNER 5) T)",
     );
 }
 
@@ -41,20 +41,17 @@ fn macroexpand_expands_until_the_head_is_not_a_macro() {
 fn builtin_macros_expand() {
     assert_form(
         "(multiple-value-list (macroexpand-1 '(when a b)))",
-        "((IF COMMON-LISP-USER:A (PROGN COMMON-LISP-USER:B) NIL) T)",
+        "((IF A (PROGN B) NIL) T)",
     );
 }
 
 #[test]
 fn non_macro_forms_return_unchanged_with_nil() {
     for (form, expected) in [
-        ("'(car x)", "((CAR COMMON-LISP-USER:X) NIL)"),
-        ("'x", "(COMMON-LISP-USER:X NIL)"),
+        ("'(car x)", "((CAR X) NIL)"),
+        ("'x", "(X NIL)"),
         ("5", "(5 NIL)"),
-        (
-            "'((lambda (x) x) 1)",
-            "(((LAMBDA (COMMON-LISP-USER:X) COMMON-LISP-USER:X) 1) NIL)",
-        ),
+        ("'((lambda (x) x) 1)", "(((LAMBDA (X) X) 1) NIL)"),
         ("'(nil)", "((NIL) NIL)"),
     ] {
         for operator in ["macroexpand-1", "macroexpand"] {
@@ -72,7 +69,7 @@ fn environment_argument_may_be_nil_or_omitted() {
         &with_definitions(
             "(list (multiple-value-list (macroexpand-1 '(mx-outer 5) nil)) (multiple-value-list (macroexpand '(mx-outer 5) nil)))",
         ),
-        "(((COMMON-LISP-USER:MX-INNER 5) T) ('5 T))",
+        "(((MX-INNER 5) T) ('5 T))",
     );
 }
 
@@ -82,7 +79,7 @@ fn environment_object_passed_to_a_macro_is_accepted() {
         &with_definitions(
             "(progn (defmacro mx-env (&environment env) (list 'quote (multiple-value-list (macroexpand-1 '(mx-outer 1) env)))) (mx-env))",
         ),
-        "((COMMON-LISP-USER:MX-INNER 1) T)",
+        "((MX-INNER 1) T)",
     );
 }
 

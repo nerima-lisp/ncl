@@ -1,8 +1,9 @@
 //! Array and vector printing.
 
-use ncl_arrays::array_row_major_ref;
+use ncl_arrays::{array_element_type, array_row_major_ref, fill_pointer};
 use ncl_object::{
-    Word, array_dimensions, simple_vector_length, simple_vector_ref, specialized_array_ref,
+    ArrayElementType, ThreadContext, Word, array_dimensions, simple_vector_length,
+    simple_vector_ref, specialized_array_ref,
 };
 
 use crate::circle::specialized_length;
@@ -25,13 +26,16 @@ impl Printer<'_> {
         self.write_char(')')
     }
 
-    /// Print a specialized array as `#(element ...)`.
+    /// Print a specialized array as `#*bits` or `#(element ...)`.
     ///
     /// `ncl-object` exposes no length accessor, so the length comes from the
     /// probe in [`crate::circle::specialized_length`].
     pub fn print_specialized_array(&mut self, array: Word) -> Result<(), PrintError> {
         if !self.options.array() {
             return self.print_opaque("ARRAY", array);
+        }
+        if let Some(length) = bit_vector_length(&*self.ctx, array) {
+            return self.print_bit_vector(array, length);
         }
         let length = specialized_length(&*self.ctx, array);
         self.write_str("#(")?;
@@ -43,11 +47,14 @@ impl Printer<'_> {
         self.write_char(')')
     }
 
-    /// Print a non-simple array as `#(element ...)`, `#0Aelement`, or `#nA`
-    /// followed by one nested list per dimension (CLHS 22.1.3.8).
+    /// Print a non-simple array as `#*bits`, `#(element ...)`, `#0Aelement`, or
+    /// `#nA` followed by one nested list per dimension (CLHS 22.1.3.8).
     pub fn print_array(&mut self, array: Word) -> Result<(), PrintError> {
         if !self.options.array() {
             return self.print_opaque("ARRAY", array);
+        }
+        if let Some(length) = bit_vector_length(&*self.ctx, array) {
+            return self.print_bit_vector(array, length);
         }
         let dimensions = array_dimensions(&*self.ctx, array)?;
         match dimensions.len() {
@@ -55,6 +62,17 @@ impl Printer<'_> {
             rank => self.write_str(&format!("#{rank}A"))?,
         }
         self.print_array_contents(array, &dimensions, 0)
+    }
+
+    /// Print the active elements of a bit vector as `#*` and one digit per bit
+    /// (CLHS 22.1.3.6). `*print-length*` does not apply.
+    fn print_bit_vector(&mut self, vector: Word, length: usize) -> Result<(), PrintError> {
+        let mut text = String::from("#*");
+        for index in 0..length {
+            let bit = array_row_major_ref(&*self.ctx, vector, index)?;
+            text.push(if bit == Word::fixnum(0) { '0' } else { '1' });
+        }
+        self.write_str(&text)
     }
 
     /// Print the contents spanned by `dimensions`, starting at the row-major
@@ -119,4 +137,16 @@ impl Printer<'_> {
         }
         Ok(())
     }
+}
+
+/// Return the active length of a bit vector, or `None` for any other object.
+pub fn bit_vector_length(ctx: &ThreadContext, object: Word) -> Option<usize> {
+    if array_element_type(ctx, object) != Ok(ArrayElementType::Bit) {
+        return None;
+    }
+    let dimensions = array_dimensions(ctx, object).ok()?;
+    let [length] = dimensions.as_slice() else {
+        return None;
+    };
+    Some(fill_pointer(ctx, object).unwrap_or(*length))
 }

@@ -138,7 +138,7 @@ fn reading_an_unbound_free_variable_signals_unbound_variable() {
         .expect("handler-bind evaluation");
     assert_eq!(
         runtime.format_result(result),
-        "(:CAUGHT COMMON-LISP-USER:SOME-UNBOUND-DYNVAR-TEST-XYZ)"
+        "(:CAUGHT SOME-UNBOUND-DYNVAR-TEST-XYZ)"
     );
 }
 
@@ -154,7 +154,7 @@ fn symbol_value_of_an_unbound_symbol_signals_unbound_variable() {
         .expect("handler-bind evaluation");
     assert_eq!(
         runtime.format_result(result),
-        "(:CAUGHT COMMON-LISP-USER:SOME-UNBOUND-DYNVAR-TEST-ABC)"
+        "(:CAUGHT SOME-UNBOUND-DYNVAR-TEST-ABC)"
     );
 }
 

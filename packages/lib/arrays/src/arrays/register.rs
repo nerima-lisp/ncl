@@ -1,23 +1,31 @@
+use super::setters::{
+    aref_set_builtin, bit_set_builtin, fill_pointer_set_builtin, row_major_aref_set_builtin,
+    setf_aref_builtin, setf_bit_builtin, setf_sbit_builtin,
+};
 use super::vector::{bit_vector_p_builtin, simple_bit_vector_p_builtin, vector_builtin};
 use super::{
     ARRAY, DIMENSIONS, ELEMENT, ENVIRONMENT, EXTENSION, INDEX, LambdaList, OPTIONS, ObjectError,
     RESULT, Runtime, TYPE_SPECIFIER, ThreadContext, VALUE, adjust_array_builtin,
-    adjustable_array_p_builtin, aref_builtin, aref_set_builtin, array_dimension_builtin,
-    array_dimensions_builtin, array_displacement_builtin, array_element_type_builtin,
-    array_has_fill_pointer_p_builtin, array_in_bounds_builtin, array_rank_builtin,
-    array_row_major_index_builtin, array_total_size_builtin, arrayp_builtin, bit_and_builtin,
-    bit_andc1_builtin, bit_andc2_builtin, bit_builtin, bit_eqv_builtin, bit_ior_builtin,
-    bit_nand_builtin, bit_nor_builtin, bit_not_builtin, bit_orc1_builtin, bit_orc2_builtin,
-    bit_xor_builtin, fill_pointer_builtin, make_array_builtin, register_one, register_one_ncl,
+    adjustable_array_p_builtin, aref_builtin, array_dimension_builtin, array_dimensions_builtin,
+    array_displacement_builtin, array_element_type_builtin, array_has_fill_pointer_p_builtin,
+    array_in_bounds_builtin, array_rank_builtin, array_row_major_index_builtin,
+    array_total_size_builtin, arrayp_builtin, bit_and_builtin, bit_andc1_builtin,
+    bit_andc2_builtin, bit_builtin, bit_eqv_builtin, bit_ior_builtin, bit_nand_builtin,
+    bit_nor_builtin, bit_not_builtin, bit_orc1_builtin, bit_orc2_builtin, bit_xor_builtin,
+    fill_pointer_builtin, make_array_builtin, register_one, register_one_ncl,
     row_major_aref_builtin, sbit_builtin, simple_vector_p_builtin, svref_builtin,
     svref_set_builtin, upgraded_array_element_type_builtin, vector_pop_builtin,
     vector_push_builtin, vector_push_extend_builtin, vectorp_builtin,
 };
-use ncl_object::{Package, Word, set_symbol_constant, set_symbol_value};
+use ncl_object::{
+    HeapRootedWord, Package, RustBuiltin, Word, set_symbol_constant, set_symbol_value,
+};
 
 pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
     register_arrays(runtime, ctx)?;
-    register_bits(runtime, ctx)
+    register_bits(runtime, ctx)?;
+    register_setters(runtime, ctx)?;
+    register_setf_functions(runtime, ctx)
 }
 
 fn register_arrays(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
@@ -339,5 +347,65 @@ fn register_bits(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Objec
         LambdaList::with_optional(&[ARRAY, INDEX], &[RESULT]),
         bit_xor_builtin,
     )?;
+    Ok(())
+}
+
+fn register_setters(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    for (name, list, function) in [
+        (
+            "BIT-SET",
+            LambdaList::with_rest(&[ARRAY], INDEX),
+            bit_set_builtin as RustBuiltin,
+        ),
+        (
+            "FILL-POINTER-SET",
+            LambdaList::fixed(&[ARRAY, VALUE]),
+            fill_pointer_set_builtin,
+        ),
+        (
+            "ROW-MAJOR-AREF-SET",
+            LambdaList::fixed(&[ARRAY, INDEX, VALUE]),
+            row_major_aref_set_builtin,
+        ),
+    ] {
+        register_one_ncl(runtime, ctx, name, list, function)?;
+    }
+    Ok(())
+}
+
+/// Define the `(setf accessor)` functions that `(setf (apply #'accessor ...))`
+/// calls.
+fn register_setf_functions(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    for (accessor, name, list, function) in [
+        (
+            "AREF",
+            "SETF-AREF-FUNCTION",
+            LambdaList::with_rest(&[VALUE, ARRAY], INDEX),
+            setf_aref_builtin as RustBuiltin,
+        ),
+        (
+            "BIT",
+            "SETF-BIT-FUNCTION",
+            LambdaList::with_rest(&[VALUE, ARRAY], INDEX),
+            setf_bit_builtin,
+        ),
+        (
+            "SBIT",
+            "SETF-SBIT-FUNCTION",
+            LambdaList::fixed(&[VALUE, ARRAY, INDEX]),
+            setf_sbit_builtin,
+        ),
+    ] {
+        register_one_ncl(runtime, ctx, name, list, function)?;
+        let setter = runtime
+            .function(ctx, "NCL-EXT", name)
+            .ok_or(ObjectError::Layout)?;
+        let setter = HeapRootedWord::new(ctx, setter)?;
+        let common_lisp = runtime
+            .find_package(ctx, "COMMON-LISP")
+            .ok_or(ObjectError::PackageConflict)?;
+        let (accessor, _) = Package::from_word(common_lisp).intern(ctx, runtime, accessor)?;
+        runtime.set_setf_function(ctx, accessor, setter.get())?;
+    }
     Ok(())
 }

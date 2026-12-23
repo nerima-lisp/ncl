@@ -322,25 +322,6 @@ fn aref_builtin(
     array_row_major_ref(ctx, array, offset)
 }
 
-/// `setf`-support: `(NCL-EXT::AREF-SET array subscript... value)`.
-///
-/// Mirrors [`aref_builtin`] but writes `value` at the computed row-major
-/// offset and returns `value`, so `(setf (aref ...) v)` can expand to a
-/// plain function call that already returns the stored value.
-fn aref_set_builtin(
-    ctx: &mut ThreadContext,
-    _: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let slice = args.as_slice();
-    let (array, rest) = slice.split_first().ok_or(ObjectError::TypeError)?;
-    let (value, subscripts) = rest.split_last().ok_or(ObjectError::TypeError)?;
-    let offset = row_major_index(&array_shape(ctx, *array)?, subscripts)?;
-    array_row_major_set(ctx, *array, offset, *value)?;
-    Ok(*value)
-}
-
 /// `setf`-support: `(NCL-EXT::SVREF-SET simple-vector index value)`.
 fn svref_set_builtin(
     ctx: &mut ThreadContext,
@@ -430,5 +411,6 @@ use bit::{
 };
 
 mod register;
+mod setters;
 mod vector;
 pub use register::register;

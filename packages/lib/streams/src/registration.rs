@@ -15,11 +15,17 @@ use super::adapters::{
     pass_arguments, peek_char_adapter, read_byte_adapter, read_char_adapter,
     read_char_no_hang_adapter, read_line_adapter, stream_element_type_adapter,
     stream_external_format_adapter, streamp_adapter, terpri_adapter, unread_char_adapter,
-    write_byte_adapter, write_char_adapter, write_line_adapter, write_string_adapter,
+    write_adapter, write_byte_adapter, write_char_adapter, write_line_adapter,
+    write_string_adapter,
 };
 use super::{
     ARGUMENTS_PARAMETER, CHARACTER_REQUIRED, OPEN_PARAMETERS, STREAM_PARAMETERS, STRING_PARAMETER,
     STRING_PARAMETERS,
+};
+
+const OBJECT_PARAMETER: Parameter = Parameter {
+    name: BuiltinName::new("object"),
+    ty: ParameterType::Any,
 };
 
 const BYTE_PARAMETER: Parameter = Parameter {
@@ -77,6 +83,7 @@ const WRITE_CHAR_NAME: &str = "WRITE-CHAR";
 const WRITE_BYTE_NAME: &str = "WRITE-BYTE";
 const WRITE_STRING_NAME: &str = "WRITE-STRING";
 const WRITE_LINE_NAME: &str = "WRITE-LINE";
+const WRITE_NAME: &str = "WRITE";
 const TERPRI_NAME: &str = "TERPRI";
 const FRESH_LINE_NAME: &str = "FRESH-LINE";
 const FINISH_OUTPUT_NAME: &str = "FINISH-OUTPUT";
@@ -108,6 +115,7 @@ pub const REGISTERED_BUILTINS: &[&str] = &[
     WRITE_BYTE_NAME,
     WRITE_STRING_NAME,
     WRITE_LINE_NAME,
+    WRITE_NAME,
     TERPRI_NAME,
     FRESH_LINE_NAME,
     FINISH_OUTPUT_NAME,
@@ -365,6 +373,14 @@ fn register_character_builtins(
                 convention: BuiltinConvention::Adapted,
             },
             write_line_adapter,
+        ),
+        (
+            WRITE_NAME,
+            Builtin {
+                lambda_list: LambdaList::with_rest(&[OBJECT_PARAMETER], ARGUMENTS_PARAMETER),
+                convention: BuiltinConvention::Adapted,
+            },
+            write_adapter,
         ),
         (
             TERPRI_NAME,

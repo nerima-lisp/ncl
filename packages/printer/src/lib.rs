@@ -11,17 +11,20 @@ mod array;
 mod builtins;
 mod circle;
 mod cons;
+mod dispatch;
 mod error;
 mod number;
 mod opaque;
 mod options;
+mod pretty;
 mod print;
 mod sink;
 mod string;
 mod symbol;
 mod to_string;
 
-pub use builtins::{copy_pprint_dispatch, pprint_dispatch, register, set_pprint_dispatch};
+pub use builtins::register;
+pub use dispatch::{copy_pprint_dispatch, pprint_dispatch, set_pprint_dispatch};
 pub use error::PrintError;
 pub use options::{
     ArrayMode, CircleMode, CircleSharingMode, EscapeMode, GensymMode, NonNegative, PrettyMode,

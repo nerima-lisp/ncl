@@ -140,7 +140,7 @@ fn copy_pprint_dispatch_is_callable_and_copies_the_selected_table() {
     let current_copy_root = ncl_object::push_root(&mut ctx, &mut current_copy);
     assert_ne!(current_copy, source);
     assert_eq!(
-        ncl_printer::pprint_dispatch(&mut ctx, key, current_copy).unwrap(),
+        ncl_printer::pprint_dispatch(&mut ctx, &runtime, key, current_copy).unwrap(),
         dispatch_function
     );
     assert_eq!(
@@ -155,7 +155,7 @@ fn copy_pprint_dispatch_is_callable_and_copies_the_selected_table() {
     let initial_copy_root = ncl_object::push_root(&mut ctx, &mut initial_copy);
     assert_ne!(initial_copy, source);
     assert_eq!(
-        ncl_printer::pprint_dispatch(&mut ctx, key, initial_copy).unwrap(),
+        ncl_printer::pprint_dispatch(&mut ctx, &runtime, key, initial_copy).unwrap(),
         Word::NIL,
         "explicit NIL copies the initial table, not the current table"
     );
@@ -170,7 +170,7 @@ fn copy_pprint_dispatch_is_callable_and_copies_the_selected_table() {
     let provided_copy_root = ncl_object::push_root(&mut ctx, &mut provided_copy);
     assert_ne!(provided_copy, source);
     assert_eq!(
-        ncl_printer::pprint_dispatch(&mut ctx, key, provided_copy).unwrap(),
+        ncl_printer::pprint_dispatch(&mut ctx, &runtime, key, provided_copy).unwrap(),
         dispatch_function
     );
     assert_eq!(

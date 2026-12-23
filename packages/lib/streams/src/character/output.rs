@@ -5,7 +5,9 @@ use super::{
     simple_vector_set, state_kind, stream_or_default, stream_state, write_byte_to_stream,
     write_to_stream,
 };
+use super::pass_arguments;
 use crate::{DATA, POSITION};
+use ncl_object::FunctionObject;
 
 pub fn write_character_to_leaf(
     ctx: &mut ThreadContext,
@@ -205,4 +207,21 @@ fn finish_leaf(ctx: &ThreadContext, stream: Stream) -> Result<(), ObjectError> {
         | StreamKind::Concatenated
         | StreamKind::Synonym => Err(ObjectError::TypeError),
     }
+}
+
+/// `WRITE`. The printer owns object output and its keyword arguments, and
+/// registers it as `NCL-EXT::%WRITE`, which this function calls with its own
+/// arguments.
+pub fn write_adapter(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let words = pass_arguments(args)?;
+    let printer = runtime
+        .function(ctx, "NCL-EXT", "%WRITE")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let printer = FunctionObject::try_from(printer).map_err(|_| ObjectError::UndefinedFunction)?;
+    runtime.call_builtin(ctx, printer, &words)
 }

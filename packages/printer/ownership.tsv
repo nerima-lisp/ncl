@@ -24,3 +24,7 @@ NCL-EXT	*PRINT-VECTOR-LENGTH*	variable	ncl-printer	1	no	N14 migration of legacy 
 NCL-EXT	PRINT-SYMBOL-WITH-PREFIX	function	ncl-printer	1	no	N14 migration of legacy printer extension
 NCL-EXT	PRINT-UNREADABLY	function	ncl-printer	1	no	N14 migration of legacy printer extension
 NCL-EXT	OBJECT-IDENTITY	function	ncl-printer	1	no	identity text for PRINT-UNREADABLE-OBJECT
+NCL-EXT	%PPRINT-EXHAUSTED-P	function	ncl-printer	1	no	runtime half of the pretty printer and WRITE
+NCL-EXT	%PPRINT-LOGICAL-BLOCK	function	ncl-printer	1	no	runtime half of the pretty printer and WRITE
+NCL-EXT	%PPRINT-POP	function	ncl-printer	1	no	runtime half of the pretty printer and WRITE
+NCL-EXT	%WRITE	function	ncl-printer	1	no	runtime half of the pretty printer and WRITE

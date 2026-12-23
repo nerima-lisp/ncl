@@ -79,63 +79,74 @@ pub fn read_sharp(
         }
         's' | 'S' => read_structure(ctx, runtime, source, opts, rt, labels).map(Some),
         'p' | 'P' => read_pathname(ctx, runtime, source, opts, rt, labels).map(Some),
-        '0'..='9' => {
-            source.unread_char(sub);
-            let number = match read_label_number(ctx, runtime, source) {
-                Ok(number) => number,
-                Err(error) => {
-                    if matches!(source.peek_char(ctx, runtime)?, Some('a' | 'A'))
-                        && crate::reader::is_read_suppressed(ctx, runtime, opts)?
-                    {
-                        source.read_char(ctx, runtime)?;
-                        return read_array(ctx, runtime, source, opts, rt, labels, 0).map(Some);
-                    }
-                    return Err(error);
-                }
-            };
-            let next = source.peek_char(ctx, runtime)?;
-            if let Some(next) = next
-                && let Some(function) = user_sub_function(ctx, rt, next)?
+        '0'..='9' => read_numeric_dispatch(ctx, runtime, source, opts, rt, labels, sub),
+        other => Err(ReadError::UndefinedDispatchMacro(other)),
+    }
+}
+
+/// Handle `#` followed by a numeric argument, starting at its first digit `sub`.
+fn read_numeric_dispatch(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn CharSource,
+    opts: &ReadOptions,
+    rt: &ncl_object::HeapRootedWord,
+    labels: &mut ReaderLabels,
+    sub: char,
+) -> Result<Option<Word>, ReadError> {
+    source.unread_char(sub);
+    let number = match read_label_number(ctx, runtime, source) {
+        Ok(number) => number,
+        Err(error) => {
+            if matches!(source.peek_char(ctx, runtime)?, Some('a' | 'A'))
+                && crate::reader::is_read_suppressed(ctx, runtime, opts)?
             {
                 source.read_char(ctx, runtime)?;
-                let number = Word::fixnum(number);
-                return call_sub_function(ctx, runtime, source, function, next, number);
+                return read_array(ctx, runtime, source, opts, rt, labels, 0).map(Some);
             }
-            match next {
-                Some('=') => {
-                    source.read_char(ctx, runtime)?;
-                    read_label(ctx, runtime, source, opts, rt, labels, number)
-                }
-                Some('#') => {
-                    source.read_char(ctx, runtime)?;
-                    read_label_ref(labels, number)
-                }
-                Some('r' | 'R') => {
-                    source.read_char(ctx, runtime)?;
-                    let base = u32::try_from(number)
-                        .map_err(|_| ReadError::InvalidNumber("radix out of range".to_owned()))?;
-                    read_radix(ctx, runtime, source, base).map(Some)
-                }
-                Some('a' | 'A') => {
-                    source.read_char(ctx, runtime)?;
-                    read_array(ctx, runtime, source, opts, rt, labels, number).map(Some)
-                }
-                Some('(') => {
-                    source.read_char(ctx, runtime)?;
-                    let length = sized_length(number)?;
-                    read_vector(ctx, runtime, source, opts, rt, labels, Some(length)).map(Some)
-                }
-                Some('*') => {
-                    source.read_char(ctx, runtime)?;
-                    let length = sized_length(number)?;
-                    read_bit_vector(ctx, runtime, source, opts, rt, Some(length)).map(Some)
-                }
-                _ => Err(ReadError::InvalidNumber(
-                    "expected '=', '#', or 'r' after a radix or label number".to_owned(),
-                )),
-            }
+            return Err(error);
         }
-        other => Err(ReadError::UndefinedDispatchMacro(other)),
+    };
+    let next = source.peek_char(ctx, runtime)?;
+    if let Some(next) = next
+        && let Some(function) = user_sub_function(ctx, rt, next)?
+    {
+        source.read_char(ctx, runtime)?;
+        let number = Word::fixnum(number);
+        return call_sub_function(ctx, runtime, source, function, next, number);
+    }
+    match next {
+        Some('=') => {
+            source.read_char(ctx, runtime)?;
+            read_label(ctx, runtime, source, opts, rt, labels, number)
+        }
+        Some('#') => {
+            source.read_char(ctx, runtime)?;
+            read_label_ref(labels, number)
+        }
+        Some('r' | 'R') => {
+            source.read_char(ctx, runtime)?;
+            let base = u32::try_from(number)
+                .map_err(|_| ReadError::InvalidNumber("radix out of range".to_owned()))?;
+            read_radix(ctx, runtime, source, base).map(Some)
+        }
+        Some('a' | 'A') => {
+            source.read_char(ctx, runtime)?;
+            read_array(ctx, runtime, source, opts, rt, labels, number).map(Some)
+        }
+        Some('(') => {
+            source.read_char(ctx, runtime)?;
+            let length = sized_length(number)?;
+            read_vector(ctx, runtime, source, opts, rt, labels, Some(length)).map(Some)
+        }
+        Some('*') => {
+            source.read_char(ctx, runtime)?;
+            let length = sized_length(number)?;
+            read_bit_vector(ctx, runtime, source, opts, rt, Some(length)).map(Some)
+        }
+        Some(_) | None => Err(ReadError::InvalidNumber(
+            "expected '=', '#', or 'r' after a radix or label number".to_owned(),
+        )),
     }
 }
 

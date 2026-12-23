@@ -12,7 +12,7 @@ use ncl_readtables::{
 use crate::error::ReadError;
 
 /// Number of entries in a syntax or dispatch table (one per base character).
-pub(crate) const TABLE_SIZE: usize = 256;
+pub const TABLE_SIZE: usize = 256;
 const TABLE_SIZE_U32: u32 = 256;
 
 /// Fixnum encoding of the [`ReadtableCase::Upcase`] mode.
@@ -25,7 +25,7 @@ const CASE_PRESERVE: i64 = 2;
 const CASE_INVERT: i64 = 3;
 
 /// Fixnum encoding of a constituent syntax entry.
-pub(crate) const SYNTAX_CONSTITUENT: i64 = 0;
+pub const SYNTAX_CONSTITUENT: i64 = 0;
 /// Fixnum encoding of a whitespace syntax entry.
 const SYNTAX_WHITESPACE: i64 = 1;
 /// Offset of a standard macro entry: the fixnum is this plus the code of the
@@ -222,7 +222,7 @@ pub fn standard_readtable_object(
 }
 
 /// The standard macro character a fixnum syntax entry stands for.
-pub(crate) fn standard_origin(entry: i64) -> Option<char> {
+pub fn standard_origin(entry: i64) -> Option<char> {
     let code = entry.checked_sub(SYNTAX_STANDARD_MACRO)?;
     u32::try_from(code)
         .ok()
@@ -230,7 +230,7 @@ pub(crate) fn standard_origin(entry: i64) -> Option<char> {
         .and_then(char::from_u32)
 }
 
-pub(crate) fn table_index(ch: char) -> Option<usize> {
+pub fn table_index(ch: char) -> Option<usize> {
     let code = u32::from(ch);
     if code < TABLE_SIZE_U32 {
         usize::try_from(code).ok()

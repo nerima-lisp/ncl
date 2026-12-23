@@ -87,6 +87,10 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     Ok(())
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "RustBuiltin requires a Result-returning callback even for a predicate that cannot fail."
+)]
 fn readtablep_builtin(
     ctx: &mut ThreadContext,
     _runtime: &Runtime,

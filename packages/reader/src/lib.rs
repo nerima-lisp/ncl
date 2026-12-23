@@ -51,7 +51,9 @@ pub use reader::{
     FloatFormat, PackageName, ReadBase, ReadEvaluation, ReadOptions, ReadSuppression, read,
     read_delimited_list, read_from_string, read_preserving_whitespace,
 };
-pub use readtable::{Readtable, ReadtableCase, readtable_case, readtablep, standard_readtable};
+pub use readtable::{
+    CustomMacroKind, Readtable, ReadtableCase, readtable_case, readtablep, standard_readtable,
+};
 
 /// The package, name, and registration kind of one owned symbol.
 #[derive(Clone, Copy)]

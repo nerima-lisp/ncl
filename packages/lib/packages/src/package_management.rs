@@ -1,6 +1,6 @@
 use super::{
-    list_items, package_arg, package_designator, string_designator_text, string_designator_word,
-    with_rooted_words,
+    designated_list, list_items, package_arg, package_designator, string_designator_text,
+    string_designator_word, with_rooted_words,
 };
 use crate::argument_errors::type_error;
 use ncl_object::{
@@ -81,7 +81,7 @@ pub(super) fn shadowing_import(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut symbols = list_items(ctx, args.required(0)?)?;
+    let mut symbols = designated_list(ctx, args.required(0)?)?;
     let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
     with_rooted_words(ctx, &mut symbols, |ctx, symbols| {
         with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {

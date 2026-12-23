@@ -147,13 +147,14 @@ impl MacroCaller for RuntimeMacroCaller {
         specifier: Word,
     ) -> Result<Word, FrontError> {
         ncl_types::expand_deftype_specifier_with(ctx, runtime, specifier, self).map_err(|error| {
-            if error == ObjectError::NonLocalExit {
-                FrontError::Object(error)
-            } else {
-                FrontError::MacroExpansion {
+            match error {
+                ncl_types::TypeError::Object(error @ ObjectError::NonLocalExit) => {
+                    FrontError::Object(error)
+                }
+                error => FrontError::MacroExpansion {
                     name: SymbolRef::interned("COMMON-LISP", "DEFTYPE"),
                     detail: error.to_string(),
-                }
+                },
             }
         })
     }

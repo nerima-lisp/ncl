@@ -45,11 +45,13 @@ fn expansion_boundary_consumes_an_exit_only_without_a_compiled_caller()
                 ctx.set_non_local_exit(true);
                 result
             },
+            &"exit",
             || "escaped",
         )
     };
     assert_eq!(leave_exit(Ok(1)), Err("escaped"));
     assert_eq!(leave_exit(Err("signaled")), Err("signaled"));
+    assert_eq!(leave_exit(Err("exit")), Err("escaped"));
     assert!(!runtime.context.take_non_local_exit());
 
     let thread = runtime.context.thread_access().as_non_null();
@@ -60,6 +62,7 @@ fn expansion_boundary_consumes_an_exit_only_without_a_compiled_caller()
             ctx.set_non_local_exit(true);
             Ok::<u8, &'static str>(1)
         },
+        &"exit",
         || "escaped",
     );
     let _ = ncl_sys::replace_native_context(thread, previous);

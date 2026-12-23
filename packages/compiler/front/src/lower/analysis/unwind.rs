@@ -1,7 +1,8 @@
-use crate::ast::{Expr, FunctionDesignator, Operator, TagbodyItem};
+use crate::ast::{Expr, FunctionDesignator, LambdaExpr, Operator, TagbodyItem};
 use crate::symbols::SymbolRef;
 
 use super::go::contains_go;
+use super::returns::lambda_forms;
 
 pub(super) fn go_exits_unwind_protect(expr: &Expr, name: &SymbolRef) -> bool {
     match expr {
@@ -112,149 +113,31 @@ fn go_exits_in_forms(forms: &[Expr], name: &SymbolRef) -> bool {
 /// a closure boundary, because the fast, same-function jump used otherwise
 /// does not run cleanup forms.
 pub(super) fn mentions_return_from(expr: &Expr, name: &SymbolRef) -> bool {
-    match expr {
-        Expr::ReturnFrom { name: target, .. } => target == name,
-        Expr::Progn(forms)
-        | Expr::Locally { body: forms, .. }
-        | Expr::Macrolet { body: forms, .. }
-        | Expr::SymbolMacrolet { body: forms, .. } => {
-            forms.iter().any(|form| mentions_return_from(form, name))
-        }
-        Expr::Let { bindings, body, .. } => {
-            bindings
-                .iter()
-                .filter_map(|binding| binding.value.as_ref())
-                .any(|form| mentions_return_from(form, name))
-                || body.iter().any(|form| mentions_return_from(form, name))
-        }
-        Expr::Setq(bindings) => bindings
-            .iter()
-            .any(|(_, form)| mentions_return_from(form, name)),
-        Expr::UnwindProtect { protected, cleanup } => {
-            mentions_return_from(protected, name)
-                || cleanup.iter().any(|form| mentions_return_from(form, name))
-        }
-        Expr::Catch { tag, body } => {
-            mentions_return_from(tag, name)
-                || body.iter().any(|form| mentions_return_from(form, name))
-        }
-        Expr::Progv {
-            symbols,
-            values,
-            body,
-        } => {
-            mentions_return_from(symbols, name)
-                || mentions_return_from(values, name)
-                || body.iter().any(|form| mentions_return_from(form, name))
-        }
-        Expr::If {
-            test,
-            then,
-            otherwise,
-        } => {
-            mentions_return_from(test, name)
-                || mentions_return_from(then, name)
-                || otherwise
-                    .as_deref()
-                    .is_some_and(|form| mentions_return_from(form, name))
-        }
-        Expr::Block { body, .. } => body.iter().any(|form| mentions_return_from(form, name)),
-        Expr::Tagbody(items) => items.iter().any(|item| match item {
-            TagbodyItem::Tag(_) => false,
-            TagbodyItem::Form(form) => mentions_return_from(form, name),
-        }),
-        Expr::Call {
-            operator,
-            arguments,
-        } => {
-            let in_lambda = matches!(operator, Operator::Lambda(lambda) if lambda.body.iter().any(|form| mentions_return_from(form, name)));
-            in_lambda
-                || arguments
-                    .iter()
-                    .any(|form| mentions_return_from(form, name))
-        }
-        Expr::Flet {
-            definitions, body, ..
-        }
-        | Expr::Labels {
-            definitions, body, ..
-        } => {
-            definitions.iter().any(|definition| {
-                definition
-                    .lambda
-                    .body
-                    .iter()
-                    .any(|form| mentions_return_from(form, name))
-            }) || body.iter().any(|form| mentions_return_from(form, name))
-        }
-        Expr::Constant(_)
-        | Expr::Variable(_)
-        | Expr::Lambda(_)
-        | Expr::Function(_)
-        | Expr::Go { .. }
-        | Expr::Throw { .. }
-        | Expr::MultipleValueCall { .. }
-        | Expr::MultipleValueProg1 { .. }
-        | Expr::The { .. }
-        | Expr::EvalWhen { .. }
-        | Expr::LoadTimeValue { .. } => false,
-    }
+    matches!(expr, Expr::ReturnFrom { name: target, .. } if target == name)
+        || any_subform(expr, &|form| mentions_return_from(form, name))
 }
+
 /// Whether `expr` contains, at any depth (including inside nested lambdas),
 /// an `unwind-protect`. A conservative over-approximation is fine here: the
 /// only effect of a false positive is choosing the (always-correct)
 /// escaping lowering when the simpler local-jump one would also have
 /// worked.
 pub(super) fn has_unwind_protect(expr: &Expr) -> bool {
+    matches!(expr, Expr::UnwindProtect { .. }) || any_subform(expr, &has_unwind_protect)
+}
+
+/// Whether any immediate subform of `expr` satisfies `predicate`.
+fn any_subform(expr: &Expr, predicate: &dyn Fn(&Expr) -> bool) -> bool {
+    let any = |forms: &[Expr]| forms.iter().any(predicate);
+    let in_lambda = |lambda: &LambdaExpr| lambda_forms(lambda).any(predicate);
     match expr {
-        Expr::UnwindProtect { .. } => true,
-        Expr::Lambda(lambda) => lambda.body.iter().any(has_unwind_protect),
-        Expr::Progn(forms)
-        | Expr::Locally { body: forms, .. }
-        | Expr::Macrolet { body: forms, .. }
-        | Expr::SymbolMacrolet { body: forms, .. } => forms.iter().any(has_unwind_protect),
-        Expr::Let { bindings, body, .. } => {
-            bindings
-                .iter()
-                .filter_map(|binding| binding.value.as_ref())
-                .any(has_unwind_protect)
-                || body.iter().any(has_unwind_protect)
+        Expr::Lambda(lambda) | Expr::Function(FunctionDesignator::Lambda(lambda)) => {
+            in_lambda(lambda)
         }
-        Expr::Setq(bindings) => bindings.iter().any(|(_, form)| has_unwind_protect(form)),
-        Expr::Catch { tag, body } => has_unwind_protect(tag) || body.iter().any(has_unwind_protect),
-        Expr::Progv {
-            symbols,
-            values,
-            body,
-        } => {
-            has_unwind_protect(symbols)
-                || has_unwind_protect(values)
-                || body.iter().any(has_unwind_protect)
-        }
-        Expr::If {
-            test,
-            then,
-            otherwise,
-        } => {
-            has_unwind_protect(test)
-                || has_unwind_protect(then)
-                || otherwise.as_deref().is_some_and(has_unwind_protect)
-        }
-        Expr::Block { body, .. } => body.iter().any(has_unwind_protect),
-        Expr::Tagbody(items) => items.iter().any(|item| match item {
-            TagbodyItem::Tag(_) => false,
-            TagbodyItem::Form(form) => has_unwind_protect(form),
-        }),
         Expr::Call {
             operator,
             arguments,
-        } => {
-            let in_lambda = matches!(operator, Operator::Lambda(lambda) if lambda.body.iter().any(has_unwind_protect));
-            in_lambda || arguments.iter().any(has_unwind_protect)
-        }
-        Expr::Function(FunctionDesignator::Lambda(lambda)) => {
-            lambda.body.iter().any(has_unwind_protect)
-        }
+        } => matches!(operator, Operator::Lambda(lambda) if in_lambda(lambda)) || any(arguments),
         Expr::Flet {
             definitions, body, ..
         }
@@ -263,19 +146,50 @@ pub(super) fn has_unwind_protect(expr: &Expr) -> bool {
         } => {
             definitions
                 .iter()
-                .any(|definition| definition.lambda.body.iter().any(has_unwind_protect))
-                || body.iter().any(has_unwind_protect)
+                .any(|definition| in_lambda(&definition.lambda))
+                || any(body)
         }
+        Expr::Progn(forms)
+        | Expr::Locally { body: forms, .. }
+        | Expr::Macrolet { body: forms, .. }
+        | Expr::SymbolMacrolet { body: forms, .. }
+        | Expr::Block { body: forms, .. }
+        | Expr::EvalWhen { body: forms, .. } => any(forms),
+        Expr::Let { bindings, body, .. } => {
+            bindings
+                .iter()
+                .filter_map(|binding| binding.value.as_ref())
+                .any(predicate)
+                || any(body)
+        }
+        Expr::Setq(bindings) => bindings.iter().any(|(_, form)| predicate(form)),
+        Expr::If {
+            test,
+            then,
+            otherwise,
+        } => predicate(test) || predicate(then) || otherwise.as_deref().is_some_and(predicate),
+        Expr::Tagbody(items) => items.iter().any(|item| match item {
+            TagbodyItem::Tag(_) => false,
+            TagbodyItem::Form(form) => predicate(form),
+        }),
+        Expr::UnwindProtect { protected, cleanup } => predicate(protected) || any(cleanup),
+        Expr::Catch { tag, body } => predicate(tag) || any(body),
+        Expr::Progv {
+            symbols,
+            values,
+            body,
+        } => predicate(symbols) || predicate(values) || any(body),
+        Expr::ReturnFrom { value, .. } => value.as_deref().is_some_and(predicate),
+        Expr::Throw { tag, value } => predicate(tag) || predicate(value),
+        Expr::MultipleValueCall {
+            function,
+            arguments,
+        } => predicate(function) || any(arguments),
+        Expr::MultipleValueProg1 { first, forms } => predicate(first) || any(forms),
+        Expr::The { value: form, .. } | Expr::LoadTimeValue { form, .. } => predicate(form),
         Expr::Constant(_)
         | Expr::Variable(_)
         | Expr::Function(FunctionDesignator::Name(_))
-        | Expr::ReturnFrom { .. }
-        | Expr::Go { .. }
-        | Expr::Throw { .. }
-        | Expr::MultipleValueCall { .. }
-        | Expr::MultipleValueProg1 { .. }
-        | Expr::The { .. }
-        | Expr::EvalWhen { .. }
-        | Expr::LoadTimeValue { .. } => false,
+        | Expr::Go { .. } => false,
     }
 }

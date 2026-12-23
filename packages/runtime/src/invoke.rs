@@ -66,6 +66,7 @@ impl Runtime {
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
         let entry_codes = &self.evaluator;
         let context = &mut self.context;
+        let depth = context.dynamic_frame_depth();
         let thread = context.thread_access().as_non_null();
         let mut native_context = NativeInvocation {
             object: &self.object,
@@ -103,7 +104,7 @@ impl Runtime {
             && let Some(error) = context.take_pending()
         {
             let mut pending = self.evaluator.pending_undefined_function_condition_mut();
-            let _ = context.take_non_local_exit();
+            context.finish_non_local_exit(depth)?;
             return Err(native_error::pending_object_error(
                 context,
                 error,
@@ -130,11 +131,11 @@ impl Runtime {
                 native_error::pending_object_error(context, error, &mut pending)?
             };
             if previous.is_none() {
-                let _ = context.take_non_local_exit();
+                context.finish_non_local_exit(depth)?;
             }
             return Err(mapped_error);
         }
-        if context.take_non_local_exit() {
+        if context.finish_non_local_exit(depth)? {
             // Nested evaluation can pass the exit to its compiled caller.
             if previous.is_some() {
                 context.set_non_local_exit(true);

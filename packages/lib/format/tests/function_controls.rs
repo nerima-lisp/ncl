@@ -150,7 +150,7 @@ fn take_one(
     })
 }
 
-fn numbers() -> [Word; 3] {
+const fn numbers() -> [Word; 3] {
     [Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)]
 }
 
@@ -158,14 +158,14 @@ fn numbers() -> [Word; 3] {
 fn empty_iteration_bodies_apply_a_function_control() {
     let mut lisp = Lisp::new();
 
-    let list = lisp.list(&numbers());
+    let numbered = lisp.list(&numbers());
     assert_eq!(
-        lisp.format_with_take_one("~{~}", &[list.get()]),
+        lisp.format_with_take_one("~{~}", &[numbered.get()]),
         Ok("<1><2><3>".to_owned())
     );
-    let list = lisp.list(&numbers());
+    let numbered = lisp.list(&numbers());
     assert_eq!(
-        lisp.format_with_take_one("~2{~}", &[list.get()]),
+        lisp.format_with_take_one("~2{~}", &[numbered.get()]),
         Ok("<1><2>".to_owned())
     );
     assert_eq!(
@@ -193,9 +193,9 @@ fn recursive_directives_apply_a_function_control() {
         lisp.format_with_take_one("~@?|~A", &[Word::fixnum(1), Word::fixnum(2)]),
         Ok("<1>|2".to_owned())
     );
-    let list = lisp.list(&numbers());
+    let numbered = lisp.list(&numbers());
     assert_eq!(
-        lisp.format_with_take_one("~?|", &[list.get()]),
+        lisp.format_with_take_one("~?|", &[numbered.get()]),
         Ok("<1>|".to_owned())
     );
 }

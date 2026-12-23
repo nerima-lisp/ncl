@@ -24,16 +24,18 @@ pub(super) fn execute(
     let control_type = classify_object(state.ctx, control_word);
     if let ObjectRef::String(word) = control_type {
         execute_string_control(directive, state, output, StringObject::from_word(word))
-    } else if matches!(
-        control_type,
-        ObjectRef::Function(_) | ObjectRef::Closure(_) | ObjectRef::Symbol(_)
-    ) {
-        if directive.at_sign {
-            consume_with_function(directive, state, output, control_word)?;
-            Ok(Flow::Continue)
-        } else {
-            execute_function_control(directive, state, output, control_word)
-        }
+    } else if directive.at_sign
+        && matches!(control_type, ObjectRef::Function(_) | ObjectRef::Closure(_))
+    {
+        consume_with_function(directive, state, output, control_word)?;
+        Ok(Flow::Continue)
+    } else if !directive.at_sign
+        && matches!(
+            control_type,
+            ObjectRef::Function(_) | ObjectRef::Closure(_) | ObjectRef::Symbol(_)
+        )
+    {
+        execute_function_control(directive, state, output, control_word)
     } else {
         Err(FormatError::at(
             directive,

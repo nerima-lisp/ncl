@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use ncl_object::{
-    BuiltinArgs, Instance, MultipleValues, ObjectError, Runtime, ThreadContext, Word, make_string,
-    slot_ref,
+    BuiltinArgs, Instance, MultipleValues, ObjectError, RootSlot, Runtime, ThreadContext, Word,
+    make_string, slot_ref, with_root,
 };
 
 use crate::filesystem::directory_list;
@@ -24,8 +24,19 @@ struct Parts {
 
 impl Parts {
     fn read(ctx: &mut ThreadContext, runtime: &Runtime, word: Word) -> Result<Self, ObjectError> {
-        if is_logical_pathname(ctx, runtime, word)? {
-            let namestring = slot_ref(ctx, Instance::from_word(word), 0)?;
+        let mut word = word;
+        with_root(ctx, &mut word, |ctx, word| {
+            Self::read_rooted(ctx, runtime, word)
+        })
+    }
+
+    fn read_rooted(
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        word: RootSlot<'_>,
+    ) -> Result<Self, ObjectError> {
+        if is_logical_pathname(ctx, runtime, word.get())? {
+            let namestring = slot_ref(ctx, Instance::from_word(word.get()), 0)?;
             let text = string_to_rust(ctx, namestring)?;
             let (host, body) = text.split_once(':').ok_or(ObjectError::Layout)?;
             let (directory, file) = split_after_last(body, ';');
@@ -35,7 +46,7 @@ impl Parts {
                 file,
             });
         }
-        let path = path_from_word(ctx, runtime, word)?;
+        let path = path_from_word(ctx, runtime, word.get())?;
         let (directory, file) =
             split_after_last(&path.to_string_lossy(), std::path::MAIN_SEPARATOR);
         Ok(Self {

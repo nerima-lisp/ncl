@@ -43,18 +43,6 @@ pub fn make_pathname_builtin(
     } else {
         false
     };
-    let version = if let Some(index) = options.get("VERSION") {
-        valid_pathname_version(ctx, runtime, args.get(*index).ok_or(ObjectError::Layout)?)?
-    } else if let Some(index) = options.get("DEFAULTS") {
-        pathname_version_from_designator(
-            ctx,
-            runtime,
-            args.get(*index).ok_or(ObjectError::Layout)?,
-        )?
-    } else {
-        Word::NIL
-    };
-
     let defaults = if let Some(index) = options.get("DEFAULTS") {
         path_from_word(ctx, runtime, args.get(*index).ok_or(ObjectError::Layout)?)?
     } else {
@@ -101,6 +89,17 @@ pub fn make_pathname_builtin(
     } else if path != Path::new("/") {
         path = with_trailing_separator(path);
     }
+    let version = if let Some(index) = options.get("VERSION") {
+        valid_pathname_version(ctx, runtime, args.get(*index).ok_or(ObjectError::Layout)?)?
+    } else if let Some(index) = options.get("DEFAULTS") {
+        pathname_version_from_designator(
+            ctx,
+            runtime,
+            args.get(*index).ok_or(ObjectError::Layout)?,
+        )?
+    } else {
+        Word::NIL
+    };
     pathname_from_path_with_version(ctx, runtime, &path, version)
 }
 

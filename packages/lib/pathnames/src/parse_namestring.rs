@@ -2,7 +2,7 @@ use std::path::Path;
 
 use ncl_object::{
     BuiltinArgs, LispError, Local, MultipleValues, ObjectError, ObjectRef, ObjectType, Runtime,
-    Scope, ThreadContext, Word, classify_object, slot_ref,
+    Scope, ThreadContext, Word, classify_object, slot_ref, with_root,
 };
 
 use crate::keywords::keyword_arguments;
@@ -11,7 +11,7 @@ use crate::logical::{
     valid_logical_namestring,
 };
 use crate::pathname::{
-    current_default_word, path_from_word, pathname_from_path, pathnamep_builtin, string_to_rust,
+    current_default_word, is_pathname, path_from_word, pathname_from_path, string_to_rust,
 };
 
 fn index(word: Word) -> Result<usize, ObjectError> {
@@ -25,11 +25,17 @@ fn logical_host(
     runtime: &Runtime,
     word: Word,
 ) -> Result<Option<String>, ObjectError> {
-    if !is_logical_pathname(ctx, runtime, word)? {
+    let mut word = word;
+    let text = with_root(ctx, &mut word, |ctx, word| {
+        if !is_logical_pathname(ctx, runtime, word.get())? {
+            return Ok(None);
+        }
+        let namestring = slot_ref(ctx, ncl_object::Instance::from_word(word.get()), 0)?;
+        string_to_rust(ctx, namestring).map(Some)
+    })?;
+    let Some(text) = text else {
         return Ok(None);
-    }
-    let namestring = slot_ref(ctx, ncl_object::Instance::from_word(word), 0)?;
-    let text = string_to_rust(ctx, namestring)?;
+    };
     Ok(text.split_once(':').map(|(host, _)| host.to_owned()))
 }
 
@@ -117,13 +123,7 @@ pub fn parse_namestring_builtin(
         path_from_word(scope.context_mut(), runtime, defaults_word)?;
     }
     let thing_word = scope.get(thing).as_word();
-    if pathnamep_builtin(
-        scope.context_mut(),
-        runtime,
-        &BuiltinArgs::new(&[thing_word]),
-        &mut MultipleValues::new(),
-    )? != Word::NIL
-    {
+    if is_pathname(scope.context_mut(), runtime, thing_word)? {
         let thing_word = scope.get(thing).as_word();
         let thing_host = logical_host(scope.context_mut(), runtime, thing_word)?;
         if host.is_some() && host != thing_host {

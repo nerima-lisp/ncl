@@ -110,12 +110,13 @@ pub fn pathname_version_from_designator(
     with_root(ctx, &mut word, |ctx, word| {
         match classify_object(ctx, word.get()) {
             ObjectRef::Instance(_) => {
-                let instance = ncl_object::Instance::from_word(word.get());
                 if crate::logical::is_logical_pathname(ctx, runtime, word.get())? {
+                    let instance = ncl_object::Instance::from_word(word.get());
                     return ncl_object::slot_ref(ctx, instance, 1);
                 }
                 let mut class = pathname_class(ctx, runtime)?;
                 with_root(ctx, &mut class, |ctx, class| {
+                    let instance = ncl_object::Instance::from_word(word.get());
                     if ncl_object::instance_class(ctx, instance)? != class.get() {
                         return Err(type_error(ctx, word.get(), ObjectType::Instance));
                     }
@@ -276,23 +277,36 @@ pub fn keyword_name(
     Ok(Some(string_to_rust(ctx, symbol_name(ctx, word)?)?))
 }
 
+/// Whether `word` is a physical or logical `PATHNAME` instance.
+pub fn is_pathname(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    word: Word,
+) -> Result<bool, ObjectError> {
+    if !matches!(classify_object(ctx, word), ObjectRef::Instance(_)) {
+        return Ok(false);
+    }
+    let mut word = word;
+    with_root(ctx, &mut word, |ctx, word| {
+        if crate::logical::is_logical_pathname(ctx, runtime, word.get())? {
+            return Ok(true);
+        }
+        let class = pathname_class(ctx, runtime)?;
+        let instance = ncl_object::Instance::from_word(word.get());
+        Ok(ncl_object::instance_class(ctx, instance)? == class)
+    })
+}
+
 pub fn pathname_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let word = args.required(0)?;
-    if matches!(classify_object(ctx, word), ObjectRef::Instance(_)) {
-        if crate::logical::is_logical_pathname(ctx, runtime, word)? {
-            return Ok(word);
-        }
-        let class = pathname_class(ctx, runtime)?;
-        if ncl_object::instance_class(ctx, ncl_object::Instance::from_word(word))? == class {
-            return Ok(word);
-        }
+    if is_pathname(ctx, runtime, args.required(0)?)? {
+        return args.required(0);
     }
-    let path = path_from_word(ctx, runtime, word)?;
+    let path = path_from_word(ctx, runtime, args.required(0)?)?;
     pathname_from_path(ctx, runtime, &path)
 }
 
@@ -302,20 +316,11 @@ pub fn pathnamep_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let word = args.required(0)?;
-    if !matches!(classify_object(ctx, word), ObjectRef::Instance(_)) {
-        return Ok(Word::NIL);
-    }
-    let class = pathname_class(ctx, runtime)?;
-    Ok(
-        if crate::logical::is_logical_pathname(ctx, runtime, word)?
-            || ncl_object::instance_class(ctx, ncl_object::Instance::from_word(word))? == class
-        {
-            Word::TRUE
-        } else {
-            Word::NIL
-        },
-    )
+    Ok(if is_pathname(ctx, runtime, args.required(0)?)? {
+        Word::TRUE
+    } else {
+        Word::NIL
+    })
 }
 
 pub fn merge_pathnames_builtin(
@@ -343,9 +348,11 @@ pub fn merge_pathnames_builtin(
     } else {
         path_from_word(scope.context_mut(), runtime, defaults_word_value)?
     };
+    let path_word_value = scope.get(path_word).as_word();
     let path_version =
         pathname_version_from_designator(scope.context_mut(), runtime, path_word_value)?;
     let path_version = scope.root::<Word>(ncl_object::Local::from_word(path_version));
+    let defaults_word_value = scope.get(defaults_word).as_word();
     let defaults_version = if defaults_word_value == Word::NIL {
         Word::NIL
     } else {
@@ -388,11 +395,11 @@ pub fn namestring_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let pathspec = args.required(0)?;
-    if crate::logical::is_logical_pathname(ctx, runtime, pathspec)? {
-        return ncl_object::slot_ref(ctx, ncl_object::Instance::from_word(pathspec), 0);
+    if crate::logical::is_logical_pathname(ctx, runtime, args.required(0)?)? {
+        let instance = ncl_object::Instance::from_word(args.required(0)?);
+        return ncl_object::slot_ref(ctx, instance, 0);
     }
-    let path = path_from_word(ctx, runtime, pathspec)?;
+    let path = path_from_word(ctx, runtime, args.required(0)?)?;
     string_word(ctx, runtime, &path.to_string_lossy())
 }
 

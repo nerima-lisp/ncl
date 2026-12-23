@@ -46,14 +46,12 @@ pub fn register_method_combination_packages(
     for external in ["NO-APPLICABLE-METHOD", "SLOT-UNBOUND"] {
         let (symbol, _) = Package::from_word(common_lisp).intern(ctx, runtime, external)?;
         let name = ncl_object::symbol_name(ctx, symbol)?;
-        if !ncl_packages::PackageOperations::export(
+        ncl_packages::PackageOperations::export(
             Package::from_word(common_lisp),
             ctx,
             runtime,
             name,
-        )? {
-            return Err(ObjectError::Layout);
-        }
+        )?;
     }
     Ok(())
 }

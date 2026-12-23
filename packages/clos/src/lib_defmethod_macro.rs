@@ -35,7 +35,13 @@ fn defmethod_macro_expansion<'ctx>(
     is_defgeneric_method: bool,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
     let parts = macro_list_to_handles(scope, form)?;
-    let name = *parts.as_slice().get(1).ok_or(ObjectError::TypeError)?;
+    let written_name = *parts.as_slice().get(1).ok_or(ObjectError::TypeError)?;
+    let setf_generic = setf_generic_name(scope, runtime, written_name)?;
+    let (name, block_name) = setf_generic
+        .as_ref()
+        .map_or((written_name, written_name), |setf_name| {
+            (setf_name.proxy, setf_name.base)
+        });
     let mut specializer_index = 2;
     let mut qualifier_handles = scope.root_many(&[]);
     while let Some(value) = parts.as_slice().get(specializer_index).copied() {
@@ -163,7 +169,7 @@ fn defmethod_macro_expansion<'ctx>(
         current_arguments,
     )?;
     let block = scope.intern(runtime, COMMON_LISP, "BLOCK")?;
-    let method_block = make_form(scope, runtime, &[block, name, progn_body])?;
+    let method_block = make_form(scope, runtime, &[block, block_name, progn_body])?;
     let method_lambda_list = method_lambda_list(
         scope,
         runtime,
@@ -246,6 +252,10 @@ fn defmethod_macro_expansion<'ctx>(
     }
     if let Some(wrapper) = wrapper_form {
         macro_push_handle(scope, &mut result, wrapper);
+    }
+    if setf_generic.is_some() {
+        let alias = setf_generic_alias(scope, runtime, written_name, name)?;
+        macro_push_handle(scope, &mut result, alias);
     }
     macro_push_handle(scope, &mut result, method_definition);
     macro_push_handle(scope, &mut result, registration);

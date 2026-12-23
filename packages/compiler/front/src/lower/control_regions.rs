@@ -71,7 +71,7 @@ impl Context<'_> {
         let first_new_region = self.regions.len();
         let region_id = HandlerRegionId(self.next_region);
         self.next_region += 1;
-        let token_name = Context::token(name, "BLOCK", region_id);
+        let token_name = self.token(name, "BLOCK");
         let token = Self::fresh_token(f)?;
         // The handler reads these cells from the frame, so they must exist
         // before the region is entered; joins inside the body rename them.

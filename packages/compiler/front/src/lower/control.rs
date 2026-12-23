@@ -219,9 +219,10 @@ impl Context<'_> {
         }
         let mark = self.targets.len();
         for (name, _, _) in &targets {
+            let capture = self.token(&name.as_symbol(), "TAG");
             self.targets.push(NonLocalTarget {
                 name: ExitName::Tag(name.clone()),
-                capture: Context::token(&name.as_symbol(), "TAG", HandlerRegionId(0)),
+                capture,
             });
         }
         let mut next = 0;
@@ -349,7 +350,7 @@ impl Context<'_> {
         for tag in &tags {
             let id = HandlerRegionId(self.next_region);
             self.next_region += 1;
-            let capture = Context::token(&tag.as_symbol(), "TAG", id);
+            let capture = self.token(&tag.as_symbol(), "TAG");
             let token = Self::fresh_token(f)?;
             f.env()
                 .bind_variable(capture.clone(), super::super::env::Slot::Value(token));

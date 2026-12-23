@@ -399,3 +399,21 @@ pub fn stream_external_format_adapter(
 ) -> Result<Word, ObjectError> {
     stream_external_format(ctx, Stream::from_word(args.required(0)?))
 }
+
+/// `(stream-error-stream condition)`: the first slot of a `STREAM-ERROR`.
+pub fn stream_error_stream_adapter(
+    ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let condition = args.required(0)?;
+    if !matches!(classify_object(ctx, condition), ObjectRef::Instance(_)) {
+        ctx.set_pending_lisp_error(ncl_object::LispError::TypeError {
+            datum: condition,
+            expected: ncl_object::ObjectType::Instance,
+        });
+        return Err(ObjectError::TypeError);
+    }
+    ncl_object::slot_ref(ctx, ncl_object::Instance::from_word(condition), 0)
+}

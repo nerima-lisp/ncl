@@ -1,3 +1,5 @@
+use ncl_object::LispError;
+use ncl_object::typed::ConditionErrorData;
 use super::{
     BuiltinArgs, DATA, MultipleValues, ObjectError, ObjectRef, POSITION, Runtime, Stream,
     StreamKind, ThreadContext, Word, car, classify_object, ensure_open, make_string, position,
@@ -202,21 +204,28 @@ pub fn read_char_adapter(
     let eof_error_p = args.get(1).unwrap_or(Word::TRUE);
     let eof_value = args.get(2).unwrap_or(Word::NIL);
     next_character(ctx, stream)?.map_or_else(
-        || eof_result(ctx, eof_error_p, eof_value),
+        || eof_result(ctx, stream, eof_error_p, eof_value),
         |character| Ok(Word::character(u32::from(character))),
     )
 }
 
+fn end_of_file(ctx: &mut ThreadContext, stream: Word) -> ObjectError {
+    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::EndOfFile {
+        stream,
+    }));
+    ObjectError::TypeError
+}
+
 fn eof_result(
     ctx: &mut ThreadContext,
+    stream: Word,
     eof_error_p: Word,
     eof_value: Word,
 ) -> Result<Word, ObjectError> {
     if eof_error_p == Word::NIL {
         Ok(eof_value)
     } else {
-        ctx.set_pending_lisp_error(ncl_object::LispError::EndOfFile);
-        Err(ObjectError::TypeError)
+        Err(end_of_file(ctx, stream))
     }
 }
 
@@ -269,8 +278,7 @@ pub fn peek_char_adapter(
             if eof_error_p == Word::NIL {
                 Ok(eof_value)
             } else {
-                ctx.set_pending_lisp_error(ncl_object::LispError::EndOfFile);
-                Err(ObjectError::TypeError)
+                Err(end_of_file(ctx, stream))
             }
         },
         |character| Ok(Word::character(u32::from(character))),
@@ -296,7 +304,7 @@ pub fn read_line_adapter(
         characters.push(character);
     }
     if characters.is_empty() && !ended {
-        let value = eof_result(ctx, eof_error_p, eof_value)?;
+        let value = eof_result(ctx, stream, eof_error_p, eof_value)?;
         values.set(&[value, Word::NIL]);
         return Ok(value);
     }
@@ -322,7 +330,7 @@ pub fn read_byte_adapter(
         let mut byte = [0_u8; 1];
         let count = std::io::Read::read(&mut input, &mut byte).map_err(|_| ObjectError::Layout)?;
         return byte.first().copied().filter(|_| count != 0).map_or_else(
-            || eof_result(ctx, eof_error_p, eof_value),
+            || eof_result(ctx, stream, eof_error_p, eof_value),
             |value| Ok(Word::fixnum(i64::from(value))),
         );
     }
@@ -333,7 +341,7 @@ pub fn read_byte_adapter(
             set_position(ctx, state, POSITION, position.saturating_add(1))?;
             return Ok(Word::fixnum(i64::from(byte)));
         }
-        return eof_result(ctx, eof_error_p, eof_value);
+        return eof_result(ctx, stream, eof_error_p, eof_value);
     }
     if kind != StreamKind::Data {
         return Err(ObjectError::TypeError);
@@ -341,7 +349,7 @@ pub fn read_byte_adapter(
     let position = position(ctx, state, POSITION)?;
     let length = simple_vector_length(ctx, state)?.saturating_sub(DATA);
     if position >= length {
-        return eof_result(ctx, eof_error_p, eof_value);
+        return eof_result(ctx, stream, eof_error_p, eof_value);
     }
     let byte = simple_vector_ref(ctx, state, DATA + position)?
         .as_fixnum()

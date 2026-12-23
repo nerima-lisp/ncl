@@ -276,6 +276,26 @@ const CASES: &[(&str, &str, &str)] = &[
         "5",
     ),
     (
+        "integer-tag-inside-symbol-tag-of-the-same-spelling",
+        "(let ((n 0)) (tagbody (funcall (lambda () (tagbody (funcall (lambda () \
+         (if (car (list nil)) (go 1)) (go |1|))) 1 (setq n (+ n 10))))) \
+         (setq n (+ n 100)) |1|) n)",
+        "0",
+    ),
+    (
+        "tags-of-the-same-name-in-two-packages",
+        "(let ((n 0)) (tagbody (funcall (lambda () (tagbody (funcall (lambda () \
+         (if (car (list nil)) (go a)) (go :a))) a (setq n (+ n 10))))) \
+         (setq n (+ n 100)) :a) n)",
+        "0",
+    ),
+    (
+        "blocks-of-the-same-name-in-two-packages",
+        "(block :a (funcall (lambda () (block a (funcall (lambda () \
+         (if (car (list nil)) (return-from a 1)) (return-from :a 2)))))) 3)",
+        "2",
+    ),
+    (
         "cleanup-after-callee-with-its-own-cleanup",
         "(defvar *n* 0) (defun g () (unwind-protect (throw 'k 1) (setq *n* (+ *n* 1)))) (defun f () (unwind-protect (g) (setq *n* (+ *n* 10)))) (list (catch 'k (f)) *n*)",
         "(1 11)",

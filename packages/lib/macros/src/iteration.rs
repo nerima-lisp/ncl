@@ -208,7 +208,7 @@ fn dolist(ctx: &mut ThreadContext, runtime: &Runtime, values: &[Word]) -> Result
         held.push(Word::NIL);
         let clear = held_form(ctx, runtime, &mut held, "SETQ", &[variable, nil])?;
         let tagbody = held_form(ctx, runtime, &mut held, "PROGN", &[tagbody, clear])?;
-        let variable_binding_args = [variable, result];
+        let variable_binding_args = [variable, nil];
         let cursor_binding_args = [cursor, list_form];
         let bindings = held_lists(
             ctx,

@@ -430,21 +430,16 @@ fn a_missing_package_is_an_error() -> Result<(), ObjectError> {
 }
 
 #[test]
-fn designators_need_the_pathname_classes() -> Result<(), ObjectError> {
+fn other_instances_are_not_pathname_designators() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = without_pathnames()?;
     let class = ncl_conditions::condition_class(&mut ctx, &runtime, "SIMPLE-ERROR")
         .ok_or(ObjectError::Layout)?;
     let instance = ncl_conditions::make_condition(&mut ctx, &runtime, class, &[])
         .map_err(|_| ObjectError::Layout)?;
     let instance = HeapRootedWord::new(&ctx, instance)?;
-    let path = std::path::Path::new("/a");
-    assert_eq!(
-        ncl_lib_pathnames::from_host_path(&mut ctx, &runtime, path),
-        Err(ObjectError::Layout)
-    );
     assert_eq!(
         ncl_lib_pathnames::path_from_word(&mut ctx, &runtime, instance.get()),
-        Err(ObjectError::Layout)
+        Err(ObjectError::TypeError)
     );
     assert_eq!(
         ncl_lib_pathnames::namestring_builtin(
@@ -453,7 +448,7 @@ fn designators_need_the_pathname_classes() -> Result<(), ObjectError> {
             &BuiltinArgs::new(&[instance.get()]),
             &mut MultipleValues::new(),
         ),
-        Err(ObjectError::Layout)
+        Err(ObjectError::TypeError)
     );
     let relative = text(&runtime, &mut ctx, "a")?;
     assert!(

@@ -466,6 +466,8 @@ fn real_comparison_orders_floats_against_exact_values() {
             float(f64::from_bits(1)),
             Some(Ordering::Less),
         ),
+        (Number::Complex(1.0, 0.0), Number::Integer(1), None),
+        (Number::Integer(1), Number::Complex(1.0, 0.0), None),
     ] {
         assert_eq!(
             test_value(compare_real(&left, &right)),
@@ -573,6 +575,10 @@ fn eql_distinguishes_numeric_types_and_representations() {
     let float_copy = object(Number::Float(1.0));
     let non_real = object(Number::Complex(1.0, 1.0));
     let non_real_copy = object(Number::Complex(1.0, 1.0));
+    let halves = |numerator| Number::Ratio(Integer::from_i128(numerator), Integer::from_i128(2));
+    let half = object(halves(1));
+    let half_copy = object(halves(1));
+    let three_halves = object(halves(3));
     let one = Word::fixnum(1);
 
     for (left, right) in [
@@ -580,6 +586,7 @@ fn eql_distinguishes_numeric_types_and_representations() {
         (big, big_copy),
         (float, float_copy),
         (non_real, non_real_copy),
+        (half, half_copy),
     ] {
         assert!(eql_words(&ctx, left, right));
     }
@@ -588,6 +595,7 @@ fn eql_distinguishes_numeric_types_and_representations() {
         (big, one),
         (one, big),
         (one, float),
+        (half, three_halves),
         (Word::TRUE, Word::NIL),
     ] {
         assert!(!eql_words(&ctx, left, right));
@@ -601,6 +609,7 @@ fn numbers_round_trip_through_every_object_representation() {
     let huge = test_value(int(1).ash(200).ok_or(ObjectError::Layout));
     for value in [
         Number::Integer(1),
+        Number::Integer(-1),
         Number::Integer(i128::MAX),
         Number::BigInteger(huge),
         Number::Ratio(int(1), int(2)),
@@ -642,5 +651,25 @@ fn numbers_round_trip_through_every_object_representation() {
     assert!(exact_parts(&Number::Complex(1.0, 1.0)).is_none());
     for (numerator, denominator) in [(2, 4), (4, 2), (3, 1)] {
         test_value(from_parts(int(numerator), int(denominator)));
+    }
+}
+
+#[test]
+fn objects_with_non_numeric_components_are_type_errors() {
+    let (runtime, mut ctx) = context();
+    let one = Word::fixnum(1);
+    for (first, second) in [(Word::TRUE, one), (one, Word::TRUE)] {
+        let rational: Word =
+            test_value(ncl_object::make_ratio(&mut ctx, &runtime, first, second)).into();
+        assert!(matches!(
+            number(&ctx, rational),
+            Err(ObjectError::TypeError)
+        ));
+        let non_real: Word =
+            test_value(ncl_object::make_complex(&mut ctx, &runtime, first, second)).into();
+        assert!(matches!(
+            number(&ctx, non_real),
+            Err(ObjectError::TypeError)
+        ));
     }
 }

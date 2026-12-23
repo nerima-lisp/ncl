@@ -133,7 +133,6 @@ fn defstruct_macro_builtin(
     if initial_offset != 0 {
         return Err(ObjectError::TypeError);
     }
-    clear_sequence_layout(&mut scope, runtime, name)?;
     let predicate_name = predicate.resolve(|| format!("{name_text}-P"));
     let include_word = include.map_or(Word::NIL, |handle| scope.get(handle).as_word());
     let include_name = if include_word == Word::NIL {
@@ -204,6 +203,7 @@ fn defstruct_macro_builtin(
     let qualified_class_name = runtime.structure_class_name(scope.context(), name_word)?;
     let class_word = scope.get(class).as_word();
     runtime.define_class(scope.context_mut(), qualified_class_name, class_word)?;
+    clear_sequence_layout(&mut scope, runtime, name)?;
     if let Some(print_function) = print_function {
         let key = scope.intern(runtime, "NCL", "%STRUCTURE-PRINT-FUNCTION")?;
         set_symbol_plist_property(&mut scope, runtime, name, key, print_function)?;

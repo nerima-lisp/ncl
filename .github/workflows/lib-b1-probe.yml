@@ -1,0 +1,29 @@
+name: LIB-B.1 probe
+
+on:
+  push:
+    branches: [lane/w1-lib-b1-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  ncl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --release
+      - name: Find the failing forms
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/library-cache"
+          python3 -B conformance/libraries/load.py fetch --cache "$cache"
+          python3 -B probe/lib_b1.py "$cache"

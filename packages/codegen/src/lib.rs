@@ -18,6 +18,8 @@ mod tests;
 #[cfg(test)]
 mod tests_aarch64;
 #[cfg(test)]
+mod tests_lambda_prologue;
+#[cfg(test)]
 mod tests_machine_safepoint_pc;
 #[cfg(test)]
 mod tests_machine_verify;

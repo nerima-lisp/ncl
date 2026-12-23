@@ -13,6 +13,8 @@ use ncl_object::{
 
 use crate::symbols::{SymbolKind, SymbolRow, rows};
 
+mod mutex;
+
 /// Classes installed by this crate, paired with their home package.
 ///
 /// The first seven come from the ownership table; `PROCESS`, `RWLOCK`, and
@@ -42,6 +44,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     for row in rows() {
         register_row(runtime, &mut ctx, row)?;
     }
+    mutex::install(runtime, &mut ctx)?;
     install_classes(runtime, &mut ctx)
 }
 
@@ -100,3 +103,7 @@ fn class_descriptor(
     let name_word = make_string(ctx, runtime, &name.chars().collect::<Vec<_>>())?;
     make_simple_vector(ctx, runtime, &[name_word, Word::NIL, Word::NIL])
 }
+
+#[cfg(test)]
+#[path = "../tests/support/register.rs"]
+mod tests;

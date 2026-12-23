@@ -3,6 +3,7 @@ mod assoc;
 pub use assoc::{assoc, member, rassoc};
 #[path = "order_sets_extra.rs"]
 mod extra;
+use super::list_destructive_sets::SetKind;
 pub use extra::{adjoin, intersection, set_difference, set_exclusive_or, subsetp, union};
 use ncl_object::typed::FunctionDesignator;
 use ncl_object::{
@@ -354,107 +355,45 @@ pub(super) fn set_operation(
     first: Word,
     second: Word,
     opts: Options,
-    exclusive: bool,
-    difference: bool,
+    kind: SetKind,
 ) -> Result<Word, ObjectError> {
     let rows = vec![sequence_values(ctx, first)?, sequence_values(ctx, second)?];
     scoped_rows(ctx, &rows, |ctx, row_roots, row_ranges| {
         with_options(ctx, opts, |ctx, option_roots| {
-            let candidates = if difference {
-                (0..row_len(row_ranges, 0)?)
-                    .map(|index| (0, index))
-                    .collect::<Vec<_>>()
-            } else {
-                row_ranges
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(row, range)| (0..range.len()).map(move |index| (row, index)))
-                    .collect()
+            let sources: &[usize] = match kind {
+                SetKind::Intersection | SetKind::Difference => &[0],
+                SetKind::Union | SetKind::ExclusiveOr => &[0, 1],
             };
-            let result = vec![Word::NIL; candidates.len()];
-            let mut result_rows = vec![0; candidates.len()];
-            ncl_object::with_rooted_slice(ctx, &result, |ctx, rooted_result| {
-                let mut result_len = 0;
-                for &(candidate_row, candidate_index) in &candidates {
-                    let (mut in_left, mut in_right) = (candidate_row == 0, candidate_row == 1);
-                    if candidate_row == 1 {
-                        for left_index in 0..row_len(row_ranges, 0)? {
-                            let candidate = row_value(row_roots, row_ranges, 0, left_index)?;
-                            let value =
-                                row_value(row_roots, row_ranges, candidate_row, candidate_index)?;
-                            if matches(
-                                ctx,
-                                runtime,
-                                candidate,
-                                value,
-                                options_from_roots(option_roots),
-                            )? {
-                                in_left = true;
+            let mut selected = Vec::new();
+            for &row in sources {
+                for index in 0..row_len(row_ranges, row)? {
+                    let mut found = false;
+                    if row == 1 || !matches!(kind, SetKind::Union) {
+                        for other in 0..row_len(row_ranges, 1 - row)? {
+                            let value = row_value(row_roots, row_ranges, row, index)?;
+                            let candidate = row_value(row_roots, row_ranges, 1 - row, other)?;
+                            let (left, right) = if row == 0 {
+                                (value, candidate)
+                            } else {
+                                (candidate, value)
+                            };
+                            if matches(ctx, runtime, left, right, options_from_roots(option_roots))?
+                            {
+                                found = true;
                                 break;
                             }
                         }
                     }
-                    if candidate_row == 0 {
-                        for right_index in 0..row_len(row_ranges, 1)? {
-                            let value =
-                                row_value(row_roots, row_ranges, candidate_row, candidate_index)?;
-                            let candidate = row_value(row_roots, row_ranges, 1, right_index)?;
-                            if matches(
-                                ctx,
-                                runtime,
-                                value,
-                                candidate,
-                                options_from_roots(option_roots),
-                            )? {
-                                in_right = true;
-                                break;
-                            }
-                        }
-                    }
-                    let include = if difference {
-                        in_left && !in_right
-                    } else {
-                        !exclusive || in_left != in_right
-                    };
-                    let mut duplicate = false;
-                    for index in 0..result_len {
-                        let value =
-                            row_value(row_roots, row_ranges, candidate_row, candidate_index)?;
-                        let candidate = *rooted_result.get(index).ok_or(ObjectError::Layout)?;
-                        let row = *result_rows.get(index).ok_or(ObjectError::Layout)?;
-                        let (first, second) = if row == 0 && candidate_row == 1 {
-                            (candidate, value)
-                        } else {
-                            (value, candidate)
-                        };
-                        if matches(
-                            ctx,
-                            runtime,
-                            first,
-                            second,
-                            options_from_roots(option_roots),
-                        )? {
-                            duplicate = true;
-                            break;
-                        }
-                    }
-                    if include && !duplicate {
-                        let value =
-                            row_value(row_roots, row_ranges, candidate_row, candidate_index)?;
-                        *rooted_result
-                            .get_mut(result_len)
-                            .ok_or(ObjectError::Layout)? = value;
-                        *result_rows.get_mut(result_len).ok_or(ObjectError::Layout)? =
-                            candidate_row;
-                        result_len += 1;
+                    if found == matches!(kind, SetKind::Intersection) {
+                        selected.push((row, index));
                     }
                 }
-                list_from(
-                    ctx,
-                    runtime,
-                    rooted_result.get(..result_len).ok_or(ObjectError::Layout)?,
-                )
-            })
+            }
+            let values = selected
+                .into_iter()
+                .map(|(row, index)| row_value(row_roots, row_ranges, row, index))
+                .collect::<Result<Vec<_>, _>>()?;
+            list_from(ctx, runtime, &values)
         })
     })
 }

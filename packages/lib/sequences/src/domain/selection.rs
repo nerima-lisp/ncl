@@ -265,8 +265,9 @@ pub fn find<C: FunctionCaller>(
     caller: &mut C,
     values: &mut [Word], // check-added-lines: allow(index) slice type
     object: Word,
-    options: SelectionOptions,
+    mut options: SelectionOptions,
 ) -> Result<Word, ObjectError> {
+    options.count = Some(1);
     let Some(index) = matching_indices(ctx, runtime, caller, values, object, options)?
         .first()
         .copied()
@@ -282,8 +283,9 @@ pub fn position<C: FunctionCaller>(
     caller: &mut C,
     values: &mut [Word], // check-added-lines: allow(index) slice type
     object: Word,
-    options: SelectionOptions,
+    mut options: SelectionOptions,
 ) -> Result<Word, ObjectError> {
+    options.count = Some(1);
     let index = matching_indices(ctx, runtime, caller, values, object, options)?
         .first()
         .copied();

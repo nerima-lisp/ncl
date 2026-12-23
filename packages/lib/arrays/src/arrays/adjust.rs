@@ -1,13 +1,10 @@
-use ncl_arrays::{
-    ArrayOptions, adjust_array, adjustable_array_p, array_element_type, array_has_fill_pointer_p,
-    array_row_major_ref, array_row_major_set, fill_pointer, make_array,
-};
+use ncl_arrays::{AdjustOptions, adjust_array, array_element_type};
 use ncl_object::{
-    BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word, pop_root, push_root,
+    BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word, with_rooted_slice,
 };
 
-use super::helpers::{array_shape, dimension_values};
-use super::make_array_builtin::fill_pointer_option;
+use super::helpers::{dimension_values, flatten_initial_contents};
+use super::make_array_builtin::{element_type_designator, fill_pointer_option};
 use super::symbol_text;
 
 pub(super) fn adjust_array_builtin(
@@ -17,137 +14,74 @@ pub(super) fn adjust_array_builtin(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let dimensions = dimension_values(ctx, args.required(1)?)?;
-    let object = args.required(0)?;
-    let mut initial = Word::NIL;
-    let mut fill_pointer_value = None;
-    let mut displaced_to = None;
-    let mut displaced_index_offset = 0;
     let options = args.as_slice().get(2..).ok_or(ObjectError::TypeError)?;
     if !options.len().is_multiple_of(2) {
         return Err(ObjectError::TypeError);
     }
-    for &[key, value] in options.as_chunks::<2>().0 {
-        match symbol_text(ctx, key)?
-            .to_ascii_uppercase()
-            .trim_start_matches(':')
-        {
-            "INITIAL-ELEMENT" => initial = value,
-            "FILL-POINTER" => fill_pointer_value = fill_pointer_option(value, &dimensions)?,
-            "DISPLACED-TO" => displaced_to = (value != Word::NIL).then_some(value),
-            "DISPLACED-INDEX-OFFSET" => {
-                displaced_index_offset =
-                    usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
-                        .map_err(|_| ObjectError::TypeError)?;
+    // Expanding a `:element-type` can run Lisp code, so everything is rooted.
+    with_rooted_slice(ctx, args.as_slice(), |ctx, rooted| {
+        let mut initial_element = None;
+        let mut displaced_to = None;
+        let mut fill_pointer = None;
+        let mut displaced_index_offset = 0;
+        let mut contents = None;
+        let mut allow_other_keys = false;
+        let mut unknown_key = false;
+        // Right to left, so the leftmost of repeated keywords wins.
+        for index in (2..rooted.len()).step_by(2).rev() {
+            let (Some(key), Some(value)) = (rooted.get(index), rooted.get(index + 1)) else {
+                return Err(ObjectError::TypeError);
+            };
+            match symbol_text(ctx, *key)?
+                .to_ascii_uppercase()
+                .trim_start_matches(':')
+            {
+                "ELEMENT-TYPE" => {
+                    let (requested, _) = element_type_designator(ctx, runtime, *value)?;
+                    let object = *rooted.first().ok_or(ObjectError::TypeError)?;
+                    if requested != array_element_type(ctx, object)? {
+                        return Err(ObjectError::TypeError);
+                    }
+                }
+                "INITIAL-ELEMENT" => initial_element = Some(index + 1),
+                "INITIAL-CONTENTS" => contents = Some(index + 1),
+                "FILL-POINTER" => {
+                    fill_pointer = fill_pointer_option(*value, &dimensions)?;
+                }
+                "DISPLACED-TO" => {
+                    displaced_to = (*value != Word::NIL).then_some(index + 1);
+                }
+                "DISPLACED-INDEX-OFFSET" => {
+                    displaced_index_offset =
+                        usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
+                            .map_err(|_| ObjectError::TypeError)?;
+                }
+                "ALLOW-OTHER-KEYS" => allow_other_keys = *value != Word::NIL,
+                // check-added-lines: allow(wildcard) unknown keyword names are rejected below.
+                _ => unknown_key = true,
             }
-            // check-added-lines: allow(wildcard) unknown keyword names are rejected explicitly.
-            _ => return Err(ObjectError::TypeError),
         }
-    }
-    if displaced_to.is_none() && fill_pointer_value.is_none() {
-        return adjust_array(ctx, runtime, object, &dimensions, initial);
-    }
-    if !adjustable_array_p(ctx, object)? {
-        return Err(ObjectError::TypeError);
-    }
-    adjust_array_with_options(
-        ctx,
-        runtime,
-        object,
-        AdjustArrayOptions {
-            dimensions: &dimensions,
-            initial,
-            fill_pointer: fill_pointer_value,
-            displaced_to,
-            displaced_index_offset,
-        },
-    )
-}
-
-#[derive(Clone, Copy)]
-struct AdjustArrayOptions<'a> {
-    // check-added-lines: allow(index) this is a slice type, not indexing.
-    dimensions: &'a [usize],
-    initial: Word,
-    fill_pointer: Option<usize>,
-    displaced_to: Option<Word>,
-    displaced_index_offset: usize,
-}
-
-fn adjust_array_with_options(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    object: Word,
-    options: AdjustArrayOptions<'_>,
-) -> Result<Word, ObjectError> {
-    let AdjustArrayOptions {
-        dimensions,
-        initial,
-        fill_pointer: requested_fill_pointer,
-        displaced_to,
-        displaced_index_offset,
-    } = options;
-    let mut rooted_object = object;
-    let object_token = push_root(ctx, &mut rooted_object);
-    let mut rooted_initial = initial;
-    let initial_token = push_root(ctx, &mut rooted_initial);
-    let mut rooted_displaced = displaced_to.unwrap_or(Word::NIL);
-    let displaced_token = displaced_to.map(|_| push_root(ctx, &mut rooted_displaced));
-    let result = (|| {
-        let object = rooted_object;
-        let initial = rooted_initial;
-        let displaced_to = displaced_to.map(|_| rooted_displaced);
-        let element_type = array_element_type(ctx, object)?;
-        let had_fill_pointer = array_has_fill_pointer_p(ctx, object)?;
-        if requested_fill_pointer.is_some() && dimensions.len() != 1 {
+        if unknown_key && !allow_other_keys {
             return Err(ObjectError::TypeError);
         }
-        let result = make_array(
+        let argument = |index: usize| rooted.get(index).copied();
+        let contents = contents
+            .and_then(argument)
+            .map(|contents| flatten_initial_contents(ctx, contents, &dimensions))
+            .transpose()?;
+        let object = argument(0).ok_or(ObjectError::TypeError)?;
+        adjust_array(
             ctx,
             runtime,
-            dimensions,
-            ArrayOptions {
-                element_type,
-                initial_element: initial,
-                adjustable: true,
-                fill_pointer: requested_fill_pointer.or_else(|| {
-                    had_fill_pointer
-                        .then(|| fill_pointer(ctx, object).ok())
-                        .flatten()
-                }),
-                displaced_to,
+            object,
+            &dimensions,
+            AdjustOptions {
+                initial_element: initial_element.and_then(argument),
+                contents: contents.as_deref(),
+                fill_pointer,
+                displaced_to: displaced_to.and_then(argument),
                 displaced_index_offset,
             },
-        )?;
-        let mut rooted_result = result;
-        let result_token = push_root(ctx, &mut rooted_result);
-        let copy_result = (|| {
-            if displaced_to.is_none() {
-                let old_dimensions = array_shape(ctx, rooted_object)?;
-                let old_total = old_dimensions
-                    .iter()
-                    .try_fold(1usize, |size, dimension| size.checked_mul(*dimension))
-                    .ok_or(ObjectError::Layout)?;
-                let new_total = dimensions
-                    .iter()
-                    .try_fold(1usize, |size, dimension| size.checked_mul(*dimension))
-                    .ok_or(ObjectError::Layout)?;
-                for index in 0..old_total.min(new_total) {
-                    let value = array_row_major_ref(ctx, rooted_object, index)?;
-                    array_row_major_set(ctx, rooted_result, index, value)?;
-                }
-            }
-            Ok(rooted_result)
-        })();
-        if !pop_root(ctx, result_token) {
-            return Err(ObjectError::Layout);
-        }
-        copy_result
-    })();
-    let displaced_popped = displaced_token.is_none_or(|token| pop_root(ctx, token));
-    let initial_popped = pop_root(ctx, initial_token);
-    let object_popped = pop_root(ctx, object_token);
-    if !displaced_popped || !initial_popped || !object_popped {
-        return Err(ObjectError::Layout);
-    }
-    result
+        )
+    })
 }

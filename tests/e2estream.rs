@@ -25,6 +25,11 @@ const ANCILLARY_BUILTINS: &[&str] = &[
 
 const CASES: &[Case] = &[
     Case {
+        builtin: "STREAM-ERROR-STREAM",
+        source: "(handler-case (read-char (make-string-input-stream \"\")) (end-of-file (c) (streamp (stream-error-stream c))))",
+        expected: "T",
+    },
+    Case {
         builtin: "OPEN",
         source: "(let ((s (open \"/dev/null\" :direction :input))) (prog1 (open-stream-p s) (close s)))",
         expected: "T",

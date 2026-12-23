@@ -356,6 +356,11 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
         [output_stream_spec, x]
     );
     case!("WITH-STANDARD-IO-SYNTAX", "WITH-STANDARD-IO-SYNTAX", [x]);
+    case!("TIME", "TIME", [x]);
+    case!("TRACE", "TRACE", [x]);
+    case!("UNTRACE", "UNTRACE", [x]);
+    case!("WITH-COMPILATION-UNIT", "WITH-COMPILATION-UNIT", [nil]);
+    case!("WITH-CONDITION-RESTARTS", "WITH-CONDITION-RESTARTS", [x, y, x]);
     assert_eq!(cases.len(), MACROS.len());
     ctx.set_gc_stress(true);
     let case_words: Vec<_> = cases.iter().map(|(_, input)| **input).collect();

@@ -5,13 +5,11 @@
 //! [`register`] binds them into the `COMMON-LISP` package.
 
 use ncl_object::{
-    Arity, Bignum, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier,
-    BuiltinImplementation, BuiltinName, BuiltinPackage, DoubleFloat, HeapRootedWord, Local,
-    MultipleValues, ObjectError, ObjectRef, Package, Parameter, ParameterType, Ratio, Runtime,
-    Scope, ThreadContext, Word, bignum_limbs, bignum_sign, car, cdr, classify_object, double_value,
-    make_double, make_simple_vector, make_string, ratio_denominator, ratio_numerator,
-    simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_function,
-    symbol_name,
+    Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
+    BuiltinName, BuiltinPackage, HeapRootedWord, Local, MultipleValues, ObjectError, ObjectRef,
+    Package, Parameter, ParameterType, Runtime, Scope, ThreadContext, Word, car, cdr,
+    classify_object, make_double, make_simple_vector, make_string, simple_vector_length,
+    simple_vector_ref, string_length, string_ref, symbol_function, symbol_name,
 };
 
 use crate::{NamedType, TypeSpecifier, parse_type_specifier, subtypep, typep};
@@ -404,49 +402,12 @@ fn coerce_to_character(ctx: &ThreadContext, object: Word) -> Result<Word, Object
     }
 }
 
-fn fixnum_to_f64(value: i64) -> f64 {
-    let magnitude = value.unsigned_abs();
-    let low = u32::try_from(magnitude & u64::from(u32::MAX)).unwrap_or(0);
-    let high = u32::try_from(magnitude >> 32).unwrap_or(0);
-    let result = f64::from(high).mul_add(2_f64.powi(32), f64::from(low));
-    if value.is_negative() { -result } else { result }
-}
-
-fn bignum_to_f64(ctx: &ThreadContext, object: Bignum) -> Result<f64, ObjectError> {
-    let sign = bignum_sign(ctx, object)?;
-    let magnitude = bignum_limbs(ctx, object)?
-        .iter()
-        .rev()
-        .fold(0.0_f64, |accumulator, limb| {
-            accumulator.mul_add(f64::from(u32::MAX) + 1.0, f64::from(*limb))
-        });
-    Ok(if sign { -magnitude } else { magnitude })
-}
-
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "Only real numeric representations can be converted to a floating-point value."
-)]
-fn real_to_f64(ctx: &ThreadContext, word: Word) -> Result<f64, ObjectError> {
-    match classify_object(ctx, word) {
-        ObjectRef::Fixnum(value) => Ok(fixnum_to_f64(value)),
-        ObjectRef::DoubleFloat(_) => double_value(ctx, DoubleFloat::from_word(word)),
-        ObjectRef::Bignum(_) => bignum_to_f64(ctx, Bignum::from_word(word)),
-        ObjectRef::Ratio(_) => {
-            let numerator = real_to_f64(ctx, ratio_numerator(ctx, Ratio::from_word(word))?)?;
-            let denominator = real_to_f64(ctx, ratio_denominator(ctx, Ratio::from_word(word))?)?;
-            Ok(numerator / denominator)
-        }
-        _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) only real numbers convert to float.
-    }
-}
-
 fn coerce_to_float(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     object: Word,
 ) -> Result<Word, ObjectError> {
-    let value = real_to_f64(ctx, object)?;
+    let value = ncl_object::real_to_f64(ctx, object)?;
     make_double(ctx, runtime, value).map(Into::into)
 }
 

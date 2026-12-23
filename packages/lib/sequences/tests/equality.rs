@@ -550,3 +550,29 @@ fn equal_uses_identity_for_other_general_arrays() {
     assert!(ncl_object::pop_root(&mut ctx, second_root));
     assert!(ncl_object::pop_root(&mut ctx, first_root));
 }
+
+#[test]
+fn equalp_compares_a_ratio_with_huge_parts_against_a_double() {
+    let (runtime, mut ctx, functions) = setup();
+    // 3 * 2^1100 / 2^1101
+    let mut limbs = vec![0; 34];
+    limbs.push(3 << 12);
+    let numerator = ncl_object::make_bignum_from_limbs(&mut ctx, &runtime, false, &limbs)
+        .unwrap_or_else(|error| panic!("numerator: {error:?}"))
+        .into();
+    limbs.truncate(34);
+    limbs.push(1 << 13);
+    let denominator = ncl_object::make_bignum_from_limbs(&mut ctx, &runtime, false, &limbs)
+        .unwrap_or_else(|error| panic!("denominator: {error:?}"))
+        .into();
+    let ratio = ncl_object::make_ratio(&mut ctx, &runtime, numerator, denominator)
+        .unwrap_or_else(|error| panic!("ratio: {error:?}"))
+        .into();
+    let double = ncl_object::make_double(&mut ctx, &runtime, 1.5)
+        .unwrap_or_else(|error| panic!("double: {error:?}"))
+        .into();
+
+    let result = call(&runtime, &mut ctx, &functions, "EQUALP", &[ratio, double]);
+
+    assert_eq!(result, Word::TRUE);
+}

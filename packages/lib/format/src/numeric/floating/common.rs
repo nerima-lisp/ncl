@@ -1,7 +1,4 @@
-use ncl_object::{
-    Bignum, DoubleFloat, ObjectRef, Ratio, Word, bignum_limbs, bignum_sign, classify_object,
-    double_value, ratio_denominator, ratio_numerator,
-};
+use ncl_object::{ObjectRef, Word, classify_object, real_to_f64};
 use ncl_printer::{PrintOptions, StringSink, write};
 
 use crate::executor::{
@@ -16,57 +13,18 @@ pub(super) fn number_value(
     word: Word,
     directive: &Directive,
 ) -> Result<Option<f64>, FormatError> {
-    let object = classify_object(state.ctx, word);
-    if let ObjectRef::DoubleFloat(word) = object {
-        let object = DoubleFloat::from_word(word);
-        let value = double_value(state.ctx, object).map_err(|_| wrong_type(directive))?;
-        return Ok(Some(value));
-    }
-    if matches!(object, ObjectRef::Fixnum(_) | ObjectRef::Bignum(_)) {
-        return integer_float(state, word, directive);
-    }
-    let ObjectRef::Ratio(word) = object else {
+    if !matches!(
+        classify_object(state.ctx, word),
+        ObjectRef::Fixnum(_)
+            | ObjectRef::Bignum(_)
+            | ObjectRef::Ratio(_)
+            | ObjectRef::DoubleFloat(_)
+    ) {
         return Ok(None);
-    };
-    let ratio = Ratio::from_word(word);
-    let numerator = ratio_numerator(state.ctx, ratio).map_err(|_| wrong_type(directive))?;
-    let denominator = ratio_denominator(state.ctx, ratio).map_err(|_| wrong_type(directive))?;
-    let numerator =
-        integer_float(state, numerator, directive)?.ok_or_else(|| wrong_type(directive))?;
-    let denominator =
-        integer_float(state, denominator, directive)?.ok_or_else(|| wrong_type(directive))?;
-    if denominator == 0.0 {
-        Err(wrong_type(directive))
-    } else {
-        Ok(Some(numerator / denominator))
     }
-}
-
-fn integer_float(
-    state: &ExecutionState<'_>,
-    word: Word,
-    directive: &Directive,
-) -> Result<Option<f64>, FormatError> {
-    let object = classify_object(state.ctx, word);
-    if let ObjectRef::Fixnum(value) = object {
-        return Ok(value.to_string().parse::<f64>().ok());
-    }
-    let ObjectRef::Bignum(word) = object else {
-        return Ok(None);
-    };
-    let object = Bignum::from_word(word);
-    let mut magnitude = 0.0_f64;
-    for limb in bignum_limbs(state.ctx, object)
-        .map_err(|_| wrong_type(directive))?
-        .into_iter()
-        .rev()
-    {
-        magnitude = magnitude.mul_add(4_294_967_296.0, f64::from(limb));
-    }
-    if bignum_sign(state.ctx, object).map_err(|_| wrong_type(directive))? {
-        magnitude = -magnitude;
-    }
-    Ok(Some(magnitude))
+    real_to_f64(state.ctx, word)
+        .map(Some)
+        .map_err(|_| wrong_type(directive))
 }
 
 pub(super) fn exponential_core(

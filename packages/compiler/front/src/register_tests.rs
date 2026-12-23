@@ -1,7 +1,10 @@
-use ncl_object::{ObjectError, Package, Runtime, StorageCondition, ThreadContext, Word};
+use ncl_object::{
+    ObjectError, Package, Runtime, StorageCondition, ThreadContext, Word, symbol_is_constant,
+    symbol_value,
+};
 
 use super::{apply_kinds, lambda_list_keywords};
-use crate::owned_symbols::{OWNED_SYMBOLS, OwnedSymbol};
+use crate::owned_symbols::{OWNED_SYMBOLS, OwnedSymbol, SymbolKind};
 
 fn owned() -> Result<&'static OwnedSymbol, ObjectError> {
     OWNED_SYMBOLS
@@ -65,5 +68,23 @@ fn lambda_list_keywords_registration_propagates_failures() -> Result<(), ObjectE
         apply_kinds(&mut ctx, &runtime, symbol, owned()?),
         Err(ObjectError::Storage(StorageCondition::CapacityExceeded))
     );
+    Ok(())
+}
+
+#[test]
+fn constant_without_a_value_is_only_flagged() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let package = runtime.ensure_package(&mut ctx, "COMMON-LISP")?;
+    let (symbol, _) = Package::from_word(package).intern(&mut ctx, &runtime, "NO-VALUE")?;
+    let owned = OwnedSymbol {
+        package: "COMMON-LISP",
+        name: "NO-VALUE",
+        kinds: &[SymbolKind::Constant],
+    };
+    apply_kinds(&mut ctx, &runtime, symbol, &owned)?;
+    assert!(symbol_is_constant(&ctx, symbol)?);
+    assert_eq!(symbol_value(&ctx, symbol)?, Word::UNBOUND);
     Ok(())
 }

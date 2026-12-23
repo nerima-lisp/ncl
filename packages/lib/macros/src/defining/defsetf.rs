@@ -17,13 +17,14 @@ use ncl_object::{
     classify_object,
 };
 
-const UNSUPPORTED_KEYWORDS: [&str; 6] = [
+const UNSUPPORTED_KEYWORDS: [&str; 7] = [
     "&KEY",
     "&ALLOW-OTHER-KEYS",
     "&AUX",
     "&BODY",
     "&ENVIRONMENT",
     "&WHOLE",
+    "&MACRO",
 ];
 const PLACE_ONLY_KEYWORDS: [&str; 2] = ["&OPTIONAL", "&REST"];
 const UNSUPPORTED_DECLARATIONS: [&str; 4] = ["SPECIAL", "TYPE", "FTYPE", "DYNAMIC-EXTENT"];
@@ -42,7 +43,7 @@ pub(super) fn defsetf(
     };
     ensure_symbol(ctx, name.get())?;
     let value = match definition {
-        [updater, ..] if names_updater(ctx, updater.get()) => {
+        [updater, ..] if is_name(ctx, updater.get()) => {
             let definition = list(ctx, runtime, &words(definition))?;
             quote(ctx, runtime, definition)?
         }
@@ -58,8 +59,42 @@ fn words(roots: &[HeapRootedWord]) -> Vec<Word> {
     roots.iter().map(HeapRootedWord::get).collect()
 }
 
-fn names_updater(ctx: &ThreadContext, word: Word) -> bool {
+fn is_name(ctx: &ThreadContext, word: Word) -> bool {
     word != Word::NIL && matches!(classify_object(ctx, word), ObjectRef::Symbol(_))
+}
+
+/// Reject every parameter that is not a variable name. Only an `&OPTIONAL`
+/// parameter may be a list, `(variable [default [supplied-p]])`.
+fn ensure_parameters(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    parameters: &[HeapRootedWord],
+) -> Result<(), ObjectError> {
+    let optional = symbol(ctx, runtime, "&OPTIONAL")?;
+    let optional = HeapRootedWord::new(ctx, optional)?;
+    let rest = symbol(ctx, runtime, "&REST")?;
+    let rest = HeapRootedWord::new(ctx, rest)?;
+    let mut accepts_default = false;
+    for parameter in parameters {
+        let parameter = parameter.get();
+        if parameter == optional.get() || parameter == rest.get() {
+            accepts_default = parameter == optional.get();
+            continue;
+        }
+        let valid = if accepts_default && parameter.is_cons() {
+            match form_elements(ctx, parameter)?.as_slice() {
+                [name] | [name, _] => is_name(ctx, *name),
+                [name, _, supplied] => is_name(ctx, *name) && is_name(ctx, *supplied),
+                [] | [_, _, _, _, ..] => false,
+            }
+        } else {
+            is_name(ctx, parameter)
+        };
+        if !valid {
+            return Err(ObjectError::TypeError);
+        }
+    }
+    Ok(())
 }
 
 fn reject_symbols(
@@ -115,9 +150,8 @@ fn long_definition(
     reject_symbols(ctx, runtime, parameters.as_slice(), &UNSUPPORTED_KEYWORDS)?;
     reject_symbols(ctx, runtime, stores.as_slice(), &UNSUPPORTED_KEYWORDS)?;
     reject_symbols(ctx, runtime, stores.as_slice(), &PLACE_ONLY_KEYWORDS)?;
-    for store in stores.as_slice() {
-        ensure_symbol(ctx, store.get())?;
-    }
+    ensure_parameters(ctx, runtime, parameters.as_slice())?;
+    ensure_parameters(ctx, runtime, stores.as_slice())?;
     let store_count = i64::try_from(stores.as_slice().len()).map_err(|_| ObjectError::TypeError)?;
 
     let mut pattern = words(stores.as_slice());

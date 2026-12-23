@@ -7,7 +7,9 @@
 
 macro は構造体定義の登録と、keyword constructor、predicate、reader、writer、 copier を生成する。accessor の writer は =(setf accessor)= の function cell に登録し、constructor と copier は =make_structure= 、 =structure_ref= 、 =structure_set= を経由する。 =:include= は親の slot metadata を先に並べ、子の 同名 slot で上書きする。structure の =class-of= は対応する structure class を返し、 =typep= と =defmethod= の specializer は class identity と継承関係を 使う。既定の印字は =#S(name slot value ...)= とする。
 
-初回実装の =:type list= 、 =:type vector= の unnamed/named 表現と高度な BOA lambda-list は未実装として明示的な error にする。 =print-function= と =print-object= は既定の =#S= 表示を優先し、専用 callback は後段に残す。
+=:type list= と =:type (vector element-type)= を含む =:type vector= は、class を持たない list または vector に展開し、 =:named= と =:initial-offset= に対応する。slot の並びは構造体名の symbol の plist にある =%STRUCTURE-SEQUENCE-LAYOUT= に置き、 =:include= がこれを読む。この配置情報は展開全体が成功したときだけ書き換える。predicate は =:named= の構造体だけに作る。 =(vector element-type)= の =element-type= が正しい型指定かは検査しない。
+
+BOA lambda-list は constructor の =defun= の lambda-list にし、既定値の無い =&optional= と =&key= の slot 引数には slot の initform を補う。 =:print-function= は =:type= の無い構造体だけが受け付ける。 =:print-object= は未実装で、error にする。
 
 * 根拠
 :PROPERTIES:

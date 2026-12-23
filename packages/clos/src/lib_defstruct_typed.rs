@@ -138,7 +138,6 @@ impl<'a> TypedDefstruct<'a> {
             return Err(ObjectError::TypeError);
         }
         let layout = scope.make_list(runtime, &layout)?;
-        set_symbol_plist_property(scope, runtime, self.name, key, layout)?;
 
         let mut forms = scope.root_many(&[]);
         defstruct_constructors(
@@ -187,7 +186,10 @@ impl<'a> TypedDefstruct<'a> {
         )?;
         let quoted_name = quoted(scope, runtime, self.name)?;
         macro_push_handle(scope, &mut forms, quoted_name);
-        make_progn(scope, runtime, &forms)
+        let expansion = make_progn(scope, runtime, &forms)?;
+        // Written last, so that a rejected definition keeps the previous layout.
+        set_symbol_plist_property(scope, runtime, self.name, key, layout)?;
+        Ok(expansion)
     }
 
     /// The included structure's cells, with the overridden slots replaced.

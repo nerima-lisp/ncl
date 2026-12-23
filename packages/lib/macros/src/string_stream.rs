@@ -315,16 +315,11 @@ fn expand_input(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRooted
     let (string_form, start_form) = if keeps_start {
         let string_variable = rooted_held_variable(ctx, runtime, &mut held)?;
         let start_variable = rooted_held_variable(ctx, runtime, &mut held)?;
-        for (variable, value) in [
-            (string_variable, string_index),
-            (start_variable, start_index),
+        for binding in [
+            [string_variable, string_index],
+            [start_variable, start_index],
         ] {
-            bindings.push(rooted_held_list(
-                ctx,
-                runtime,
-                &mut held,
-                &[variable, value],
-            )?);
+            bindings.push(rooted_held_list(ctx, runtime, &mut held, &binding)?);
         }
         (string_variable, start_variable)
     } else {

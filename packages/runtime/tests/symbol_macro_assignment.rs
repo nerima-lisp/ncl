@@ -86,9 +86,9 @@ fn assignments_through_symbol_macros_survive_collection() -> TestResult {
         "(let ((c (list 1 2))) \
            (symbol-macrolet ((x (car c)) (y (cadr c))) \
              (psetq x y y x) \
-             (multiple-value-setq (x y) (values y x)) \
+             (multiple-value-setq (x y) (values (+ x 10) y)) \
              c))",
     )?;
-    assert_eq!(runtime.format_result(value), "(1 2)");
+    assert_eq!(runtime.format_result(value), "(12 1)");
     Ok(())
 }

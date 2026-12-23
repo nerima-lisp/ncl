@@ -1,7 +1,7 @@
 use super::super::{
-    ForClause, HashClause, HashIterationKind, LimitDirection, LoopClause, ObjectError,
-    PackageClause, PackageIterationKind, Result, Runtime, StepDirection, ThreadContext, Word,
-    elements, symbol_name,
+    ArithmeticPart, ForClause, HashClause, HashIterationKind, LimitDirection, LoopClause,
+    ObjectError, PackageClause, PackageIterationKind, Result, Runtime, StepDirection,
+    ThreadContext, Word, elements, symbol_name,
 };
 use super::{required, word_name};
 
@@ -23,6 +23,7 @@ pub(super) fn parse_for(
     let mut then = None;
     let mut direction = None;
     let mut limit = None;
+    let mut written = Vec::with_capacity(3);
     while let Some(word) = input.get(*cursor).copied() {
         let name = word_name(ctx, word)?;
         let Some(next) = input.get(*cursor + 1).copied() else {
@@ -47,6 +48,7 @@ pub(super) fn parse_for(
                 });
                 init = next;
                 has_init = true;
+                written.push(ArithmeticPart::Start);
                 *cursor += 2;
             }
             "THEN" => {
@@ -61,6 +63,7 @@ pub(super) fn parse_for(
                     return Err(ObjectError::TypeError);
                 }
                 step = Some(next);
+                written.push(ArithmeticPart::By);
                 *cursor += 2;
             }
             "TO" | "UPTO" | "BELOW" | "DOWNTO" | "ABOVE" => {
@@ -80,6 +83,7 @@ pub(super) fn parse_for(
                     },
                     next,
                 ));
+                written.push(ArithmeticPart::Limit);
                 *cursor += 2;
             }
             other
@@ -113,7 +117,20 @@ pub(super) fn parse_for(
             then,
         })
     } else {
-        symbol_name(ctx, variable)?;
+        if variable != Word::NIL {
+            symbol_name(ctx, variable)?;
+        }
+        for part in [
+            ArithmeticPart::Start,
+            ArithmeticPart::Limit,
+            ArithmeticPart::By,
+        ] {
+            if !written.contains(&part) {
+                written.push(part);
+            }
+        }
+        // A repeated part is rejected above or here.
+        let order = <[ArithmeticPart; 3]>::try_from(written).map_err(|_| ObjectError::TypeError)?;
         // ANSI CL: when no from-type preposition (`=`/`from`/`upfrom`/`downfrom`)
         // is present, the index starts at 0.
         if !has_init {
@@ -127,6 +144,7 @@ pub(super) fn parse_for(
             step,
             direction,
             limit,
+            order,
         }))
     }
 }
@@ -191,7 +209,6 @@ pub(super) fn parse_being_for(
         return Err(ObjectError::TypeError);
     }
     if let Some(kind) = package_kind {
-        symbol_name(ctx, variable)?;
         *cursor = kind_cursor;
         let package = if input.get(*cursor).is_some_and(
             |word| matches!(word_name(ctx, *word), Ok(name) if name == "IN" || name == "OF"),
@@ -238,7 +255,6 @@ pub(super) fn parse_hash_for(
     variable: Word,
     type_spec: Option<Word>,
 ) -> Result<LoopClause> {
-    symbol_name(ctx, variable)?;
     if input.get(*cursor).is_some_and(
         |word| matches!(word_name(ctx, *word), Ok(name) if name == "EACH" || name == "THE"),
     ) {
@@ -247,7 +263,7 @@ pub(super) fn parse_hash_for(
     let kind_name = word_name(ctx, required(input, cursor)?)?;
     let kind = hash_kind(&kind_name).ok_or(ObjectError::TypeError)?;
     let of = word_name(ctx, required(input, cursor)?)?;
-    if of != "OF" {
+    if of != "OF" && of != "IN" {
         return Err(ObjectError::TypeError);
     }
     let table = required(input, cursor)?;
@@ -272,7 +288,6 @@ pub(super) fn parse_hash_for(
             .get(1)
             .copied()
             .ok_or(ObjectError::TypeError)?;
-        symbol_name(ctx, using_variable)?;
         if using_kind == kind {
             return Err(ObjectError::TypeError);
         }

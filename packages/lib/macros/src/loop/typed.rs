@@ -1,18 +1,14 @@
-use super::held::{held_list, held_symbol};
+use super::held::Emit;
 use super::{ObjectError, Result, Runtime, ThreadContext, Word};
 use ncl_object::LispError;
 
 pub(super) fn type_declaration(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
+    emit: &mut Emit<'_>,
     type_spec: usize,
     variable: usize,
 ) -> Result<usize> {
-    let type_operator = held_symbol(ctx, runtime, held, "COMMON-LISP::TYPE")?;
-    let type_declaration = held_list(ctx, runtime, held, &[type_operator, type_spec, variable])?;
-    let declare = held_symbol(ctx, runtime, held, "COMMON-LISP::DECLARE")?;
-    held_list(ctx, runtime, held, &[declare, type_declaration])
+    let declaration = emit.form("COMMON-LISP::TYPE", &[type_spec, variable])?;
+    emit.form("COMMON-LISP::DECLARE", &[declaration])
 }
 
 fn loop_type_error(ctx: &mut ThreadContext, runtime: &Runtime, message: &str) -> ObjectError {
@@ -41,57 +37,55 @@ fn unsupported_type_default(ctx: &mut ThreadContext, runtime: &Runtime) -> Objec
     )
 }
 
-pub(super) fn typed_placeholder(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    type_spec: usize,
-) -> Result<usize> {
-    typed_placeholder_with_candidates(ctx, runtime, held, type_spec, &[Word::NIL, Word::fixnum(0)])
+/// A value of the declared type for a variable that has no initial value yet.
+pub(super) fn typed_placeholder(emit: &mut Emit<'_>, type_spec: usize) -> Result<usize> {
+    typed_placeholder_with_candidates(
+        emit,
+        type_spec,
+        &[Word::NIL, Word::fixnum(0), Word::character(0)],
+    )
 }
 
-pub(super) fn typed_numeric_placeholder(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    type_spec: usize,
-) -> Result<usize> {
-    typed_placeholder_with_candidates(ctx, runtime, held, type_spec, &[Word::fixnum(0)])
+pub(super) fn typed_numeric_placeholder(emit: &mut Emit<'_>, type_spec: usize) -> Result<usize> {
+    typed_placeholder_with_candidates(emit, type_spec, &[Word::fixnum(0)])
 }
 
 fn typed_placeholder_with_candidates(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
+    emit: &mut Emit<'_>,
     type_spec: usize,
     candidates: &[Word],
 ) -> Result<usize> {
+    let runtime = emit.runtime;
     for candidate in candidates.iter().copied() {
-        if let Some(candidate) = typed_candidate_matches(ctx, runtime, held, type_spec, candidate)?
+        if let Some(candidate) =
+            typed_candidate_matches(emit.ctx, runtime, &mut emit.held, type_spec, candidate)?
         {
-            held.push(candidate);
-            return Ok(held.len() - 1);
+            return Ok(emit.word(candidate));
         }
     }
 
-    let (float, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
-        let float = ncl_object::make_double(ctx, runtime, 0.0)?.as_word();
-        let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
-        Ok((float, refreshed))
-    })?;
-    *held = refreshed;
-    let float_index = held.len();
-    held.push(float);
-
-    let float = held
-        .get(float_index)
-        .copied()
-        .ok_or(ObjectError::TypeError)?;
-    if typed_candidate_matches(ctx, runtime, held, type_spec, float)?.is_some() {
-        Ok(float_index)
-    } else {
-        Err(unsupported_type_default(ctx, runtime))
+    for make in [make_zero, make_empty_string] {
+        let (value, refreshed) = ncl_object::with_roots(emit.ctx, &emit.held, |ctx, roots| {
+            let value = make(ctx, runtime)?;
+            let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
+            Ok((value, refreshed))
+        })?;
+        emit.held = refreshed;
+        let index = emit.word(value);
+        let value = emit.get(index)?;
+        if typed_candidate_matches(emit.ctx, runtime, &mut emit.held, type_spec, value)?.is_some() {
+            return Ok(index);
+        }
     }
+    Err(unsupported_type_default(emit.ctx, runtime))
+}
+
+fn make_zero(ctx: &mut ThreadContext, runtime: &Runtime) -> Result {
+    Ok(ncl_object::make_double(ctx, runtime, 0.0)?.as_word())
+}
+
+fn make_empty_string(ctx: &mut ThreadContext, runtime: &Runtime) -> Result {
+    ncl_object::make_string(ctx, runtime, &[])
 }
 
 fn typed_candidate_matches(

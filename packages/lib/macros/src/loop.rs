@@ -4,7 +4,7 @@
 //! entry points here are suitable for the same adapted callback used by the
 //! other macro expanders in this crate.
 
-use crate::{elements, fresh_symbol, list, symbol};
+use crate::{elements, fresh_symbol, symbol};
 use ncl_object::{
     MultipleValues, ObjectError, Runtime, ThreadContext, Word, string_length, string_ref,
     symbol_name,
@@ -39,6 +39,14 @@ pub enum LimitDirection {
     Above,
 }
 
+/// A part of an arithmetic `FOR`, used to keep the written evaluation order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArithmeticPart {
+    Start,
+    Limit,
+    By,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ForClause {
     pub variable: Word,
@@ -48,6 +56,8 @@ pub struct ForClause {
     pub step: Option<Word>,
     pub direction: Option<StepDirection>,
     pub limit: Option<(LimitDirection, Word)>,
+    /// The order in which the three parts were written; absent parts are skipped.
+    pub order: [ArithmeticPart; 3],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +140,7 @@ pub enum LoopClause {
         kind: AccumulatorKind,
         form: Word,
         variable: Option<Word>,
+        type_spec: Option<Word>,
     },
     Always(Word),
     Never(Word),
@@ -154,11 +165,9 @@ pub struct LoopAst {
 mod accumulator;
 mod callback;
 mod clause;
-mod conditional;
-mod equals;
+mod destructure;
+mod driver;
 mod expansion;
-mod finish;
-mod hash;
 mod held;
 mod holding;
 mod parser;

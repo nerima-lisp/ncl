@@ -70,7 +70,6 @@ impl HashTable {
                     usize::try_from(entry).map_err(|_| ObjectError::Layout)? * 2,
                 )?,
                 key,
-                0,
             )? {
                 return Ok(slot);
             }

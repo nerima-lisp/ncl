@@ -7,40 +7,37 @@ pub(super) fn equal(
     test: HashTest,
     left: Word,
     right: Word,
-    depth: usize,
 ) -> Result<bool, ObjectError> {
-    if depth > 64 {
-        return Ok(false);
-    }
     match test {
         HashTest::Eq => Ok(left == right),
         HashTest::Eql => Ok(left == right || numeric_equal(ctx, left, right)?),
-        HashTest::Equal | HashTest::Equalp => {
-            let fold = test == HashTest::Equalp;
-            if strings_equal(ctx, left, right, fold)? {
-                return Ok(true);
-            }
-            if left.is_cons() || right.is_cons() {
-                return Ok(left.is_cons()
-                    && right.is_cons()
-                    && equal(
-                        ctx,
-                        test,
-                        cons_part(ctx, left, 0)?,
-                        cons_part(ctx, right, 0)?,
-                        depth + 1,
-                    )?
-                    && equal(
-                        ctx,
-                        test,
-                        cons_part(ctx, left, 1)?,
-                        cons_part(ctx, right, 1)?,
-                        depth + 1,
-                    )?);
-            }
-            Ok(left == right || numeric_equal(ctx, left, right)?)
+        HashTest::Equal => content_equal(ctx, left, right, false),
+        HashTest::Equalp => content_equal(ctx, left, right, true),
+    }
+}
+
+/// Compares conses on a heap worklist, so length and nesting depth are
+/// unbounded; distinct circular keys do not terminate.
+fn content_equal(
+    ctx: &ThreadContext,
+    left: Word,
+    right: Word,
+    fold: bool,
+) -> Result<bool, ObjectError> {
+    let mut pending = Vec::new();
+    let mut next = Some((left, right));
+    while let Some((left, right)) = next.take().or_else(|| pending.pop()) {
+        if left == right || strings_equal(ctx, left, right, fold)? {
+            continue;
+        }
+        if left.is_cons() && right.is_cons() {
+            pending.push((cons_part(ctx, left, 1)?, cons_part(ctx, right, 1)?));
+            pending.push((cons_part(ctx, left, 0)?, cons_part(ctx, right, 0)?));
+        } else if left.is_cons() || right.is_cons() || !numeric_equal(ctx, left, right)? {
+            return Ok(false);
         }
     }
+    Ok(true)
 }
 
 fn strings_equal(
@@ -270,7 +267,7 @@ mod tests {
         clippy::unwrap_used,
         reason = "The test unwraps successful equality operations to assert their values."
     )]
-    fn equality_and_hashing_cover_strings_numbers_and_depth_limits() {
+    fn equality_and_hashing_cover_strings_and_numbers() {
         let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
         let mut context = ThreadContext::new();
         context
@@ -278,14 +275,9 @@ mod tests {
             .unwrap_or_else(|error| panic!("register: {error:?}"));
         let left_string = make_string(&mut context, &runtime, &['a', 'b']).unwrap_or(Word::NIL);
         let right_string = make_string(&mut context, &runtime, &['A', 'B']).unwrap_or(Word::NIL);
-        assert!(!equal(&context, HashTest::Equal, left_string, right_string, 0).unwrap());
-        assert!(equal(&context, HashTest::Equalp, left_string, right_string, 0).unwrap());
-        assert!(!equal(&context, HashTest::Equalp, left_string, Word::NIL, 0).unwrap());
-        assert_eq!(
-            equal(&context, HashTest::Equal, Word::NIL, Word::NIL, 65),
-            Ok(false)
-        );
-
+        assert!(!equal(&context, HashTest::Equal, left_string, right_string).unwrap());
+        assert!(equal(&context, HashTest::Equalp, left_string, right_string).unwrap());
+        assert!(!equal(&context, HashTest::Equalp, left_string, Word::NIL).unwrap());
         let bignum = make_bignum_from_i128(&mut context, &runtime, 1_234_567_890_123)
             .map_or(Word::NIL, Into::into);
         let same_bignum = make_bignum_from_i128(&mut context, &runtime, 1_234_567_890_123)
@@ -306,14 +298,14 @@ mod tests {
             (ratio, same_ratio),
             (complex, same_complex),
         ] {
-            assert!(equal(&context, HashTest::Eql, left, right, 0).unwrap());
+            assert!(equal(&context, HashTest::Eql, left, right).unwrap());
             assert_eq!(
                 hash_key(&context, HashTest::Eql, left),
                 hash_key(&context, HashTest::Eql, right)
             );
         }
-        assert!(equal(&context, HashTest::Equal, ratio, same_ratio, 0).unwrap());
-        assert!(equal(&context, HashTest::Equalp, complex, same_complex, 0).unwrap());
+        assert!(equal(&context, HashTest::Equal, ratio, same_ratio).unwrap());
+        assert!(equal(&context, HashTest::Equalp, complex, same_complex).unwrap());
         assert_eq!(
             hash_key(&context, HashTest::Equal, complex),
             hash_key(&context, HashTest::Equal, same_complex)
@@ -322,7 +314,7 @@ mod tests {
         let left_cons = make_cons(&mut context, &runtime, left_string, ratio).unwrap_or(Word::NIL);
         let right_cons =
             make_cons(&mut context, &runtime, right_string, same_ratio).unwrap_or(Word::NIL);
-        assert!(equal(&context, HashTest::Equalp, left_cons, right_cons, 0).unwrap());
+        assert!(equal(&context, HashTest::Equalp, left_cons, right_cons).unwrap());
         assert_eq!(
             hash_key(&context, HashTest::Equalp, left_cons),
             hash_key(&context, HashTest::Equalp, right_cons)

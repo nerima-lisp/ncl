@@ -463,3 +463,7 @@ adapters! {
 #[cfg(test)]
 #[path = "defining_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "defining_gc_tests.rs"]
+mod defining_gc_tests;

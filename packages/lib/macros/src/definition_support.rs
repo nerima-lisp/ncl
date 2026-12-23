@@ -343,15 +343,15 @@ fn set_get_builtin(
     }
     let old_plist = symbol_plist(ctx, name)?;
     ncl_object::with_roots(ctx, &[name, property, value, old_plist], |ctx, roots| {
-        let name = roots[0].get(); // check-added-lines: allow(index) roots has the four fixed inputs above.
-        let property = roots[1].get(); // check-added-lines: allow(index) roots has the four fixed inputs above.
         let value = roots[2].get(); // check-added-lines: allow(index) roots has the four fixed inputs above.
         let old_plist = roots[3].get(); // check-added-lines: allow(index) roots has the four fixed inputs above.
         let mut value_cell = make_cons(ctx, runtime, value, old_plist)?;
         ncl_object::with_root(ctx, &mut value_cell, |ctx, value_cell| {
+            let property = roots[1].get(); // check-added-lines: allow(index) roots has the four fixed inputs above.
             let next = make_cons(ctx, runtime, property, *value_cell)?;
+            let name = roots[0].get(); // check-added-lines: allow(index) roots has the four fixed inputs above.
             ctx.write_object_slot(name, ncl_object::symbol_offset::PLIST, next)?;
-            Ok(value)
+            Ok(roots[2].get()) // check-added-lines: allow(index) roots has the four fixed inputs above.
         })
     })
 }

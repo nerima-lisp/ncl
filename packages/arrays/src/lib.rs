@@ -24,6 +24,14 @@ pub struct ArrayOptions {
 pub(crate) use ncl_object::validate_array_element as validate_element;
 pub use ncl_object::{ArrayElementType, array_dimensions, specialized_array_element_type};
 
+#[path = "array/adjust.rs"]
+mod adjust;
+pub use adjust::{AdjustOptions, adjust_array};
+
+#[path = "array/queries.rs"]
+mod queries;
+pub use queries::{is_string, vector_length};
+
 #[path = "array/construction.rs"]
 mod construction;
 pub use construction::{make_array, make_filled_vector};
@@ -154,6 +162,9 @@ pub fn array_displacement(ctx: &ThreadContext, object: Word) -> Result<(Word, us
         };
     }
     let rank = length(ctx, object, layout::widetag::NON_SIMPLE_ARRAY, 1)?;
+    if array_flags(ctx, object, rank)? & layout::array_offset::FLAG_DISPLACED == 0 {
+        return Ok((Word::NIL, 0));
+    }
     let target = read(
         ctx,
         object,
@@ -226,13 +237,13 @@ pub fn set_fill_pointer(
     if !array_has_fill_pointer_p(ctx, object)? || rank != 1 {
         return Err(ObjectError::TypeError);
     }
-    let capacity = length(
+    let size = length(
         ctx,
         object,
         layout::widetag::NON_SIMPLE_ARRAY,
-        metadata_offset(rank, 4),
+        layout::array_offset::DYNAMIC_BASE,
     )?;
-    if value > capacity {
+    if value > size {
         return Err(ObjectError::TypeError);
     }
     write(
@@ -245,11 +256,29 @@ pub fn set_fill_pointer(
     Ok(())
 }
 
-/// Return an array's dimensions.
-///
-/// # Errors
-///
-/// Returns [`ObjectError`] for a non-array or malformed metadata.
+/// The storage holding row-major `index` of a non-simple array, and its index there.
+fn storage_slot(
+    ctx: &ThreadContext,
+    object: Word,
+    rank: usize,
+    index: usize,
+) -> Result<(Word, usize), ObjectError> {
+    let storage = read(
+        ctx,
+        object,
+        metadata_offset(rank, 1),
+        layout::widetag::NON_SIMPLE_ARRAY,
+    )?;
+    let offset = length(
+        ctx,
+        object,
+        layout::widetag::NON_SIMPLE_ARRAY,
+        metadata_offset(rank, 2),
+    )?;
+    let target = offset.checked_add(index).ok_or(ObjectError::Layout)?;
+    Ok((storage, target))
+}
+
 /// Read a row-major element from a general array.
 ///
 /// # Errors
@@ -279,39 +308,8 @@ pub fn array_row_major_ref(
     if index >= total {
         return Err(ObjectError::TypeError);
     }
-    let displaced = read(
-        ctx,
-        object,
-        metadata_offset(dimensions.len(), 1),
-        layout::widetag::NON_SIMPLE_ARRAY,
-    )?;
-    if displaced != Word::NIL {
-        let offset = usize::try_from(
-            read(
-                ctx,
-                object,
-                metadata_offset(dimensions.len(), 2),
-                layout::widetag::NON_SIMPLE_ARRAY,
-            )?
-            .as_fixnum()
-            .ok_or(ObjectError::Layout)?,
-        )
-        .map_err(|_| ObjectError::Layout)?;
-        let target = offset.checked_add(index).ok_or(ObjectError::Layout)?;
-        return match widetag(ctx, displaced) {
-            Some(layout::widetag::SIMPLE_VECTOR) => simple_vector_ref(ctx, displaced, target),
-            Some(layout::widetag::SPECIALIZED_ARRAY) => {
-                specialized_array_ref(ctx, displaced, target)
-            }
-            Some(layout::widetag::STRING) => {
-                string_ref(ctx, displaced, target).map(|value| Word::character(u32::from(value)))
-            }
-            Some(layout::widetag::NON_SIMPLE_ARRAY) => array_row_major_ref(ctx, displaced, target),
-            _ => Err(ObjectError::TypeError),
-        };
-    }
-    let slot = metadata_offset(dimensions.len(), 5) + index;
-    read(ctx, object, slot, layout::widetag::NON_SIMPLE_ARRAY)
+    let (storage, target) = storage_slot(ctx, object, dimensions.len(), index)?;
+    array_row_major_ref(ctx, storage, target)
 }
 
 fn string_element_set(
@@ -358,86 +356,8 @@ pub fn array_row_major_set(
         return Err(ObjectError::TypeError);
     }
     validate_element(ctx, array_element_type(ctx, object)?, value)?;
-    let displaced = read(
-        ctx,
-        object,
-        metadata_offset(dimensions.len(), 1),
-        layout::widetag::NON_SIMPLE_ARRAY,
-    )?;
-    if displaced != Word::NIL {
-        let offset = usize::try_from(
-            read(
-                ctx,
-                object,
-                metadata_offset(dimensions.len(), 2),
-                layout::widetag::NON_SIMPLE_ARRAY,
-            )?
-            .as_fixnum()
-            .ok_or(ObjectError::Layout)?,
-        )
-        .map_err(|_| ObjectError::Layout)?;
-        let target = offset.checked_add(index).ok_or(ObjectError::Layout)?;
-        return array_row_major_set(ctx, displaced, target, value);
-    }
-    write(
-        ctx,
-        object,
-        metadata_offset(dimensions.len(), 5) + index,
-        value,
-        layout::widetag::NON_SIMPLE_ARRAY,
-    )
-}
-
-/// Return a new array with the requested dimensions and the old contents copied.
-///
-/// # Errors
-///
-/// Returns [`ObjectError`] for an invalid array, dimensions, or allocation.
-pub fn adjust_array(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    object: Word,
-    dimensions: &[usize],
-    initial_element: Word,
-) -> Result<Word, ObjectError> {
-    if !adjustable_array_p(ctx, object)?
-        || array_has_fill_pointer_p(ctx, object)? && dimensions.len() != 1
-    {
-        return Err(ObjectError::TypeError);
-    }
-    let old_dimensions = array_dimensions(ctx, object)?;
-    let old_total = old_dimensions
-        .iter()
-        .try_fold(1usize, |size, dimension| size.checked_mul(*dimension))
-        .ok_or(ObjectError::Layout)?;
-    let new_total = dimensions
-        .iter()
-        .try_fold(1usize, |size, dimension| size.checked_mul(*dimension))
-        .ok_or(ObjectError::Layout)?;
-    let fill = array_has_fill_pointer_p(ctx, object)?
-        .then(|| fill_pointer(ctx, object))
-        .transpose()?;
-    with_roots(ctx, &[object, initial_element], |ctx, rooted| {
-        let adjusted = make_array(
-            ctx,
-            runtime,
-            dimensions,
-            ArrayOptions {
-                element_type: array_element_type(ctx, *rooted[0])?,
-                initial_element: *rooted[1],
-                adjustable: true,
-                fill_pointer: fill.map(|value| value.min(new_total)),
-                displaced_to: None,
-                displaced_index_offset: 0,
-            },
-        )?;
-        let copy_count = old_total.min(new_total);
-        for index in 0..copy_count {
-            let value = array_row_major_ref(ctx, *rooted[0], index)?;
-            array_row_major_set(ctx, adjusted, index, value)?;
-        }
-        Ok(adjusted)
-    })
+    let (storage, target) = storage_slot(ctx, object, dimensions.len(), index)?;
+    array_row_major_set(ctx, storage, target, value)
 }
 
 #[cfg(test)]

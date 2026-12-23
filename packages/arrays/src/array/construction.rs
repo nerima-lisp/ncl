@@ -47,6 +47,9 @@ pub fn make_array(
     if fill_pointer.is_some_and(|value| value > dimensions[0]) {
         return Err(ObjectError::TypeError);
     }
+    if displaced_to.is_none() && displaced_index_offset != 0 {
+        return Err(ObjectError::TypeError);
+    }
     if displaced_to.is_some() && total.checked_add(displaced_index_offset).is_none() {
         return Err(ObjectError::Layout);
     }
@@ -59,22 +62,17 @@ pub fn make_array(
         return Err(ObjectError::TypeError);
     }
     let rank = dimensions.len();
-    let capacity = if adjustable && fill_pointer.is_some() && displaced_to.is_none() {
-        total.checked_mul(2).ok_or(ObjectError::Layout)?
-    } else {
-        total
-    };
-    let data_offset = metadata_offset(rank, 5);
     let displaced = displaced_to.is_some();
-    let displaced_to = displaced_to.unwrap_or(Word::NIL);
-    with_roots(ctx, &[initial_element, displaced_to], |ctx, rooted| {
+    let storage = match displaced_to {
+        Some(target) => target,
+        None => make_filled_vector(ctx, runtime, ArrayElementType::T, total, initial_element)?,
+    };
+    with_roots(ctx, &[storage], |ctx, rooted| {
         let object = allocate(
             ctx,
             runtime,
             layout::widetag::NON_SIMPLE_ARRAY,
-            data_offset
-                .checked_add(capacity)
-                .ok_or(ObjectError::Layout)?,
+            metadata_offset(rank, 4),
         )?;
         let write_meta = |ctx: &mut ThreadContext, slot: usize, value: Word| {
             write(ctx, object, slot, value, layout::widetag::NON_SIMPLE_ARRAY)
@@ -97,7 +95,8 @@ pub fn make_array(
             None => -1,
         };
         write_meta(ctx, metadata_offset(rank, 0), Word::fixnum(fp))?;
-        write_meta(ctx, metadata_offset(rank, 1), *rooted[1])?;
+        let storage = rooted.first().ok_or(ObjectError::Layout)?;
+        write_meta(ctx, metadata_offset(rank, 1), **storage)?;
         write_meta(
             ctx,
             metadata_offset(rank, 2),
@@ -118,14 +117,6 @@ pub fn make_array(
             metadata_offset(rank, 3),
             Word::fixnum(i64::try_from(flags).map_err(|_| ObjectError::Layout)?),
         )?;
-        write_meta(
-            ctx,
-            metadata_offset(rank, 4),
-            Word::fixnum(i64::try_from(capacity).map_err(|_| ObjectError::Layout)?),
-        )?;
-        for index in 0..capacity {
-            write_meta(ctx, data_offset + index, *rooted[0])?;
-        }
         Ok(object)
     })
 }

@@ -171,7 +171,7 @@ fn fast_element_type_designator(
     }
 }
 
-fn element_type_designator(
+pub(super) fn element_type_designator(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     designator: Word,
@@ -380,8 +380,10 @@ pub(super) fn make_array_builtin(
         }
     }
     // CLHS 7.2 for MAKE-ARRAY: it is an error to supply both :initial-element
-    // and :initial-contents.
-    if initial_element_set && initial_contents.is_some() {
+    // and :initial-contents, or an offset without a displacement target.
+    if initial_element_set && initial_contents.is_some()
+        || displaced_to.is_none() && displaced_index_offset != 0
+    {
         return Err(ObjectError::TypeError);
     }
     if let Some(modulus) = modulus

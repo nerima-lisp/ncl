@@ -1,7 +1,7 @@
 use crate::forms::Fixture;
 use ncl_compiler_front::hir_builder::{HirBuildError, HirBuilder, UnsupportedHirForm};
 use ncl_compiler_front::{
-    Declaration, Expr, LetBinding, Literal, Operator, OptimizeQuality, Quality, SymbolRef,
+    Declaration, Expr, GoTag, LetBinding, Literal, Operator, OptimizeQuality, Quality, SymbolRef,
     TagbodyItem, TypeSpecifier,
 };
 use ncl_hir::{CompilationUnitId, FormId};
@@ -96,7 +96,9 @@ fn retained_local_macro_definitions_and_unknown_quality_fail_typed() -> TestResu
 fn nested_unknown_go_errors_propagate_through_enclosing_forms() -> TestResult<()> {
     let tag = SymbolRef::interned("COMMON-LISP-USER", "MISSING");
     let name = SymbolRef::interned("COMMON-LISP-USER", "X");
-    let invalid = Expr::Go { tag };
+    let invalid = Expr::Go {
+        tag: GoTag::Symbol(tag),
+    };
     let nil = Expr::Constant(Literal::Nil);
     let cases = [
         (
@@ -184,7 +186,7 @@ fn nested_unknown_go_errors_propagate_through_enclosing_forms() -> TestResult<()
 #[test]
 fn nested_unknown_go_errors_propagate_through_value_forms() -> TestResult<()> {
     let invalid = Expr::Go {
-        tag: SymbolRef::interned("COMMON-LISP-USER", "MISSING"),
+        tag: GoTag::Symbol(SymbolRef::interned("COMMON-LISP-USER", "MISSING")),
     };
     let nil = Expr::Constant(Literal::Nil);
     let cases = [
@@ -296,12 +298,12 @@ fn invalid_symbol_identity_is_rejected_in_binding_and_control_positions() -> Tes
         ),
         (
             "tag",
-            Expr::Tagbody(vec![TagbodyItem::Tag(invalid.clone())]),
+            Expr::Tagbody(vec![TagbodyItem::Tag(GoTag::Symbol(invalid.clone()))]),
         ),
         (
             "go",
             Expr::Go {
-                tag: invalid.clone(),
+                tag: GoTag::Symbol(invalid.clone()),
             },
         ),
         (

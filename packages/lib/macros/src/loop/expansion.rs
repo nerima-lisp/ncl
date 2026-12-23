@@ -1,5 +1,6 @@
 use super::clause::HeldLoopClause;
 use super::conditional::{bind_for_variable, expand_selectable_clause, find_it_word};
+use super::equals::{EqualsPatternState, expand_equals};
 use super::finish::{Finish, expand_simple_loop, finish};
 use super::held::{held_form, held_fresh_symbol, held_get, held_list, held_symbol};
 use super::holding::hold_clauses;
@@ -214,68 +215,22 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                 then,
             } => {
                 has_iteration_driver = true;
-                let next = then.unwrap_or(init);
                 stepped_in_place = ordered_tests && follows_test && !parallel;
-                let init = if parallel {
-                    let temporary = held_fresh_symbol(ctx, runtime, &mut held)?;
-                    bindings.push(held_list(ctx, runtime, &mut held, &[temporary, init])?);
-                    temporary
-                } else {
-                    init
-                };
-                if held_get(&held, variable)?.is_cons() || held_get(&held, variable)? == Word::NIL {
-                    super::conditional::expand_equals_pattern(
-                        ctx,
-                        runtime,
-                        &mut held,
-                        (variable, type_spec, init, next, nil, parallel),
-                        then.is_some(),
-                        &mut super::conditional::EqualsPatternState {
-                            bindings: &mut bindings,
-                            initial_settings: &mut initial_settings,
-                            updates: &mut updates,
-                            update_forms: &mut update_forms,
-                            parallel_assignments: &mut parallel_assignments,
-                            declarations: &mut type_declarations,
-                            in_place: stepped_in_place.then_some(&mut body),
-                        },
-                    )?;
-                } else {
-                    let initial_value = if let Some(type_spec) = type_spec {
-                        typed_placeholder(ctx, runtime, &mut held, type_spec)?
-                    } else {
-                        nil
-                    };
-                    bindings.push(held_list(
-                        ctx,
-                        runtime,
-                        &mut held,
-                        &[variable, initial_value],
-                    )?);
-                    if let Some(type_spec) = type_spec {
-                        type_declarations.push(type_declaration(
-                            ctx, runtime, &mut held, type_spec, variable,
-                        )?);
-                    }
-                    if stepped_in_place {
-                        super::conditional::step_in_place(
-                            ctx,
-                            runtime,
-                            &mut held,
-                            (variable, init, next, nil, then.is_some()),
-                            (&mut bindings, &mut body),
-                        )?;
-                    } else {
-                        initial_settings.push(held_form(
-                            ctx,
-                            runtime,
-                            &mut held,
-                            "SETQ",
-                            &[variable, init],
-                        )?);
-                        updates.extend([variable, next]);
-                    }
-                }
+                expand_equals(
+                    ctx,
+                    runtime,
+                    &mut held,
+                    (variable, type_spec, init, then, nil, parallel),
+                    &mut EqualsPatternState {
+                        bindings: &mut bindings,
+                        initial_settings: &mut initial_settings,
+                        updates: &mut updates,
+                        update_forms: &mut update_forms,
+                        parallel_assignments: &mut parallel_assignments,
+                        declarations: &mut type_declarations,
+                        in_place: stepped_in_place.then_some(&mut body),
+                    },
+                )?;
             }
             HeldLoopClause::In {
                 variable,

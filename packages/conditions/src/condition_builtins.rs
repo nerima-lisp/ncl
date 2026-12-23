@@ -123,7 +123,7 @@ pub const fn condition_object_error(error: crate::ConditionError) -> ObjectError
     }
 }
 
-fn condition_argument(
+pub fn condition_argument(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     value: Word,
@@ -164,7 +164,7 @@ fn argument_list(
     Ok(list.get())
 }
 
-fn rest_arguments(
+pub fn rest_arguments(
     ctx: &ThreadContext,
     args: &BuiltinArgs<'_>,
     start: usize,

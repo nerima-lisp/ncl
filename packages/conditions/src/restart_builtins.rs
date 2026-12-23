@@ -30,7 +30,7 @@ const CONDITION: &[Parameter] = &[Parameter {
     ty: ParameterType::Any,
 }];
 
-const fn condition_object_error(error: ConditionError) -> ObjectError {
+pub const fn condition_object_error(error: ConditionError) -> ObjectError {
     match error {
         ConditionError::Object(error) => error,
         ConditionError::RestartNotFound => ObjectError::ControlError,
@@ -40,7 +40,7 @@ const fn condition_object_error(error: ConditionError) -> ObjectError {
     }
 }
 
-fn symbol_text(ctx: &ThreadContext, symbol: Word) -> Result<String, ObjectError> {
+pub fn symbol_text(ctx: &ThreadContext, symbol: Word) -> Result<String, ObjectError> {
     let name = ncl_object::symbol_name(ctx, symbol)?;
     let length = ncl_object::string_length(ctx, name)?;
     let mut text = String::with_capacity(length);
@@ -127,9 +127,7 @@ fn invoke_restart_builtin(
     }
 }
 
-/// `(find-restart name-or-restart &rest ignored)`. The optional
-/// condition-association argument (ANSI's second parameter) is accepted but
-/// not used to filter restarts.
+/// `(find-restart name-or-restart &optional condition)`.
 fn find_restart_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -143,19 +141,21 @@ fn find_restart_builtin(
     let text = symbol_text(ctx, designator.get())?;
     let name_word = restart_name_word(ctx, runtime, &text)?;
     let name = HeapRootedWord::new(ctx, name_word)?;
-    crate::find_restart(ctx, name.get())
+    let condition = args.get(1).unwrap_or(Word::NIL);
+    crate::restart::find_restart_for(ctx, name.get(), condition)
         .map(|found| found.unwrap_or(Word::NIL))
         .map_err(condition_object_error)
 }
 
-/// `(compute-restarts &rest ignored)`.
+/// `(compute-restarts &optional condition)`.
 fn compute_restarts_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    _args: &BuiltinArgs<'_>,
+    args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    crate::compute_restarts(ctx, runtime).map_err(condition_object_error)
+    let condition = args.get(0).unwrap_or(Word::NIL);
+    crate::restart::compute_restarts_for(ctx, runtime, condition).map_err(condition_object_error)
 }
 
 /// `(restart-name restart)`, returning a `COMMON-LISP`-interned symbol.

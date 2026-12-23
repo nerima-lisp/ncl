@@ -14,6 +14,10 @@ use ncl_object::{
     Parameter, ParameterType, Runtime, Symbol, ThreadContext, Word, car, cdr, make_string,
     set_symbol_value, string_length, string_ref, symbol_value,
 };
+use ncl_reader::{
+    get_dispatch_macro_character, get_macro_character, make_dispatch_macro_character,
+    set_dispatch_macro_character, set_macro_character, set_syntax_from_char,
+};
 
 const PARAMETERS: &[Parameter] = &[
     Parameter {
@@ -440,4 +444,110 @@ fn macro_builtins_reject_wrong_argument_types() {
     let bang = lisp.character('!');
     let number = lisp.root(Word::fixnum(1));
     assert!(lisp.call("GET-MACRO-CHARACTER", &[&bang, &number]).is_err());
+}
+
+#[test]
+fn macro_character_queries_cover_every_kind_of_entry() {
+    let mut lisp = Lisp::new();
+    let nil = lisp.root(Word::NIL);
+    let letter = lisp.character('a');
+    let wide = lisp.character('λ');
+    let bang = lisp.character('!');
+    for character in [&letter, &wide] {
+        let found = lisp.call("GET-MACRO-CHARACTER", &[character]).unwrap();
+        assert_eq!(found.first(), Some(&Word::NIL));
+    }
+    lisp.first("MAKE-DISPATCH-MACRO-CHARACTER", &[&bang]);
+    let dispatcher = lisp.first("GET-MACRO-CHARACTER", &[&bang]);
+    assert_ne!(dispatcher.get(), nil.get());
+    let semicolon = lisp.character(';');
+    let copy = lisp.first("COPY-READTABLE", &[]);
+    lisp.first("SET-SYNTAX-FROM-CHAR", &[&bang, &semicolon, &copy, &nil]);
+    lisp.first("SET-SYNTAX-FROM-CHAR", &[&wide, &semicolon]);
+    lisp.first("SET-SYNTAX-FROM-CHAR", &[&bang, &wide]);
+    let found = lisp.call("GET-MACRO-CHARACTER", &[&bang]).unwrap();
+    assert_eq!(found.first(), Some(&Word::NIL));
+}
+
+#[test]
+fn the_dispatch_function_of_a_character_can_be_called_directly() {
+    let mut lisp = Lisp::new();
+    let lambda_list = LambdaList::with_optional(PARAMETERS, &[NUMBER]);
+    let function = lisp.install("ARGUMENT-NUMBER", lambda_list, argument_number);
+    let hash = lisp.character('#');
+    let bang = lisp.character('!');
+    let question = lisp.character('?');
+    lisp.first("MAKE-DISPATCH-MACRO-CHARACTER", &[&bang]);
+    lisp.first(
+        "SET-DISPATCH-MACRO-CHARACTER",
+        &[&bang, &question, &function],
+    );
+    let dispatcher = lisp.first("GET-MACRO-CHARACTER", &[&bang]);
+    let call = |lisp: &mut Lisp, text: &str, character: &HeapRootedWord| {
+        let stream = lisp.stream(text);
+        let arguments = [stream.get(), character.get()];
+        let mut values = MultipleValues::default();
+        BuiltinFunctionCaller.call_function(
+            &mut lisp.ctx,
+            &lisp.runtime,
+            FunctionDesignator::Function(dispatcher.get()),
+            FunctionArguments::new(&arguments),
+            &mut values,
+        )
+    };
+    assert_eq!(call(&mut lisp, "7?", &bang), Ok(Word::fixnum(7)));
+    assert_eq!(call(&mut lisp, "x1F", &hash), Ok(Word::fixnum(31)));
+    let letter = lisp.character('a');
+    assert!(call(&mut lisp, "?", &letter).is_err());
+}
+
+#[test]
+fn read_reports_a_terminal_designator_and_malformed_input() {
+    let mut lisp = Lisp::new();
+    let stream = lisp.stream("8");
+    let variable = lisp.symbol("COMMON-LISP", "*TERMINAL-IO*");
+    set_symbol_value(&mut lisp.ctx, variable, stream.get()).unwrap();
+    let truth = lisp.root(Word::TRUE);
+    assert_eq!(lisp.first("READ", &[&truth]).get(), Word::fixnum(8));
+    let stream = lisp.stream(")");
+    assert!(lisp.call("READ", &[&stream]).is_err());
+}
+
+#[test]
+fn the_rust_macro_api_installs_and_removes_entries() {
+    let mut lisp = Lisp::new();
+    let lambda_list = LambdaList::fixed(PARAMETERS);
+    let function = lisp.install("NEXT-FORM", lambda_list, next_form);
+    let ctx = &mut lisp.ctx;
+    let runtime = &lisp.runtime;
+    let options = ncl_reader::ReadOptions::standard(ctx, runtime).unwrap();
+    let table = options.readtable();
+    let kind = ncl_reader::CustomMacroKind::NonTerminating;
+    for ch in ['(', 'a', 'λ'] {
+        assert_eq!(get_macro_character(ctx, table, ch), Ok(None));
+    }
+    set_macro_character(ctx, runtime, table, '!', Some(function.get()), kind).unwrap();
+    assert_eq!(
+        get_macro_character(ctx, table, '!'),
+        Ok(Some(function.get()))
+    );
+    set_macro_character(ctx, runtime, table, '!', None, kind).unwrap();
+    assert_eq!(get_macro_character(ctx, table, '!'), Ok(None));
+    set_macro_character(ctx, runtime, table, 'λ', None, kind).unwrap();
+    make_dispatch_macro_character(ctx, runtime, table, 'λ', kind).unwrap();
+    make_dispatch_macro_character(ctx, runtime, table, '#', kind).unwrap();
+    assert_eq!(
+        get_dispatch_macro_character(ctx, table, '(', '?'),
+        Err(ncl_reader::ReadError::NotDispatchMacro('('))
+    );
+    set_dispatch_macro_character(ctx, runtime, table, '#', '?', function.get()).unwrap();
+    assert_eq!(
+        get_dispatch_macro_character(ctx, table, '#', '?'),
+        Ok(Some(function.get()))
+    );
+    set_dispatch_macro_character(ctx, runtime, table, '#', '?', Word::NIL).unwrap();
+    assert_eq!(get_dispatch_macro_character(ctx, table, '#', '?'), Ok(None));
+    set_dispatch_macro_character(ctx, runtime, table, '#', 'λ', function.get()).unwrap();
+    assert_eq!(get_dispatch_macro_character(ctx, table, '#', 'λ'), Ok(None));
+    set_syntax_from_char(ctx, runtime, 'λ', 'a', table, table).unwrap();
 }

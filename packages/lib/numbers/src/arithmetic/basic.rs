@@ -31,16 +31,27 @@ pub fn mul(ctx: &mut ThreadContext, runtime: &Runtime, args: &[Word]) -> Result<
 pub fn div(ctx: &mut ThreadContext, runtime: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
     let ns = args_numbers(ctx, args)?;
     let first = ns.first().cloned().ok_or(ObjectError::TypeError)?;
-    if ns.iter().skip(1).any(Number::is_zero) || (ns.len() == 1 && first.is_zero()) {
-        ctx.set_pending_lisp_error(LispError::ArithmeticError(ArithmeticError::DivisionByZero));
-        return Err(ObjectError::TypeError);
-    }
+    ns.iter()
+        .skip(usize::from(ns.len() > 1))
+        .try_for_each(|divisor| require_nonzero_divisor(ctx, divisor))?;
     let value = if ns.len() == 1 {
         div_pair(Number::Integer(1), first)?
     } else {
         ns.iter().skip(1).cloned().try_fold(first, div_pair)?
     };
     word(ctx, runtime, value)
+}
+
+/// Signal `DIVISION-BY-ZERO` when `divisor` is zero.
+pub fn require_nonzero_divisor(
+    ctx: &mut ThreadContext,
+    divisor: &Number,
+) -> Result<(), ObjectError> {
+    if divisor.is_zero() {
+        ctx.set_pending_lisp_error(LispError::ArithmeticError(ArithmeticError::DivisionByZero));
+        return Err(ObjectError::TypeError);
+    }
+    Ok(())
 }
 
 pub fn one_plus(

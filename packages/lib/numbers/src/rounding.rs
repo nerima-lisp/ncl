@@ -4,7 +4,9 @@ use ncl_object::{BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContex
 use ncl_sys::RootSlot;
 use std::cell::Cell;
 
-use crate::arithmetic::{Integer, Number, exact_parts, from_parts, real_number, word};
+use crate::arithmetic::{
+    Integer, Number, exact_parts, from_parts, real_number, require_nonzero_divisor, word,
+};
 
 fn with_rooted_word<T>(
     ctx: &mut ThreadContext,
@@ -71,9 +73,6 @@ fn exact_round(
     else {
         return Ok(None);
     };
-    if divisor_n.is_zero() {
-        return Ok(None);
-    }
     // value / divisor = numerator / denominator, and the remainder of that
     // integer division is scaled back by the product of both denominators.
     let numerator = value_n.mul(&divisor_d).ok_or(ObjectError::TypeError)?;
@@ -152,6 +151,7 @@ fn round(
         Some(value) => real_number(ctx, value)?,
         None => Number::Integer(1),
     };
+    require_nonzero_divisor(ctx, &divisor)?;
     let (quotient, remainder) = if let Some(result) = exact_round(&value, &divisor, mode)? {
         result
     } else {

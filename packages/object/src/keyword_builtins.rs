@@ -83,7 +83,7 @@ pub fn make_rest_list_builtin(
         .as_slice()
         .get(2..)
         .ok_or(ObjectError::TypeError)?;
-    if start > argc || argc > values.len() {
+    if argc > values.len() {
         return Err(ObjectError::TypeError);
     }
     // check-added-lines: allow(index) bounded above by the `argc > values.len()` guard.
@@ -91,8 +91,7 @@ pub fn make_rest_list_builtin(
         let mut list = Word::NIL;
         with_root(ctx, &mut list, |ctx, list| {
             let mut list_word = *list;
-            // check-added-lines: allow(index) bounded above by the `start > argc` guard.
-            for value in values[start..].iter().rev() {
+            for value in values.iter().skip(start).rev() {
                 list_word = make_cons(ctx, runtime, **value, list_word)?;
             }
             Ok(list_word)

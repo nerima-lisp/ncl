@@ -43,6 +43,58 @@ fn optional_arguments_distinguish_supplied_and_omitted_values() {
 }
 
 #[test]
+fn omitted_optional_arguments_leave_rest_and_keys_empty() {
+    for (source, expected) in [
+        (
+            "(multiple-value-bind (a b) (values 1) (list a b))",
+            "(1 NIL)",
+        ),
+        (
+            "(multiple-value-bind (a b c) (values) (list a b c))",
+            "(NIL NIL NIL)",
+        ),
+        ("(multiple-value-bind (a) (values 1 2) a)", "1"),
+        ("(multiple-value-bind () (values 1) 2)", "2"),
+        (
+            "(block nil (multiple-value-bind (a b) (values 1) (return (list a b))))",
+            "(1 NIL)",
+        ),
+        (
+            "(funcall (lambda (&optional a &key b) (list a b)))",
+            "(NIL NIL)",
+        ),
+        (
+            "(funcall (lambda (&optional a &rest r) (list a r)))",
+            "(NIL NIL)",
+        ),
+        (
+            "(funcall (lambda (x &optional (a 2 ap) b &rest r) (list x a ap b r)) 1)",
+            "(1 2 NIL NIL NIL)",
+        ),
+        (
+            "(funcall (lambda (&optional a b &key (c 3 cp)) (list a b c cp)) 1)",
+            "(1 NIL 3 NIL)",
+        ),
+        (
+            "(funcall (lambda (&optional a b &rest r &key c) (list a b r c)))",
+            "(NIL NIL NIL NIL)",
+        ),
+        (
+            "(funcall (lambda (&optional a &rest r) (list a r)) 1)",
+            "(1 NIL)",
+        ),
+        (
+            "(funcall (lambda (&optional a &rest r) (list a r)) 1 2 3)",
+            "(1 (2 3))",
+        ),
+    ] {
+        let output = run_ncl(source);
+        assert!(output.status.success(), "{source}: {output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    }
+}
+
+#[test]
 fn rest_arguments_preserve_six_values() {
     let source = "(progn (defun rest (&rest values) values) (rest 1 2 3 4 5 6))";
     let output = run_ncl(source);

@@ -68,6 +68,7 @@ impl Heap {
             forwarded_to: None,
         });
         drop(state);
+        self.pacing.charge_page_tail(bytes);
         thread.bytes_cons = thread.bytes_cons.saturating_add(bytes);
         Ok(Word::pointer(address, crate::LowTag::OtherPointer))
     }
@@ -131,12 +132,7 @@ fn find_free_page_run(pages: &[super::super::PageMetadata], count: usize) -> Opt
     if count == 0 {
         return None;
     }
-    pages.windows(count).position(|run| {
-        run.iter().all(|page| {
-            page.kind.is_none()
-                && page.owner.is_none()
-                && page.extent_owner.is_none()
-                && !page.pinned
-        })
-    })
+    pages
+        .windows(count)
+        .position(|run| run.iter().all(super::super::PageMetadata::is_free))
 }

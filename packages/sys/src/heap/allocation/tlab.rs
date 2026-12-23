@@ -161,12 +161,11 @@ impl Heap {
         } else {
             thread.header_tlab_page = None;
         }
-        let Some(page) = state.pages.iter().position(|metadata| {
-            metadata.kind.is_none()
-                && metadata.owner.is_none()
-                && metadata.extent_owner.is_none()
-                && !metadata.pinned
-        }) else {
+        let Some(page) = state
+            .pages
+            .iter()
+            .position(crate::heap_state::PageMetadata::is_free)
+        else {
             return Err(StorageCondition::CapacityExceeded);
         };
         state.retire_page_forwardings(page);

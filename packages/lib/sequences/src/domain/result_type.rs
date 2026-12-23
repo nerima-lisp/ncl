@@ -66,9 +66,8 @@ impl ResultType {
         values: &[Word],
     ) -> Result<Word, ObjectError> {
         match self {
-            Self::List => super::list_from(ctx, runtime, values),
             Self::Cons if values.is_empty() => type_error(ctx, runtime, Word::NIL, "CONS", None),
-            Self::Cons => super::list_from(ctx, runtime, values),
+            Self::List | Self::Cons => super::list_from(ctx, runtime, values),
             Self::Null if values.is_empty() => Ok(Word::NIL),
             Self::Null => {
                 let list = super::list_from(ctx, runtime, values)?;

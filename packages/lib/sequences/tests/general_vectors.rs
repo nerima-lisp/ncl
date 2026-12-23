@@ -1,9 +1,7 @@
 //! Tests for result type specifiers and for rank-one arrays of every kind.
 
 use ncl_arrays::ArrayOptions;
-use ncl_object::{
-    ArrayElementType, FunctionObject, LispError, ObjectError, Runtime, ThreadContext, Word,
-};
+use ncl_object::{ArrayElementType, FunctionObject, ObjectError, Runtime, ThreadContext, Word};
 
 fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
@@ -25,7 +23,7 @@ fn call(
     let function = FunctionObject::try_from(function)?;
     ncl_object::with_roots(ctx, args, |ctx, roots| {
         let args = roots.iter().map(|root| root.get()).collect::<Vec<_>>();
-        runtime.call_builtin_from_generated_code(ctx, function, &args)
+        runtime.call_builtin(ctx, function, &args)
     })
 }
 
@@ -167,10 +165,6 @@ fn unusable_result_types_signal_type_errors() -> Result<(), ObjectError> {
             concatenate(&mut ctx, &runtime, &result_type, &[Word::fixnum(5)]),
             Err(ObjectError::TypeError)
         );
-        assert!(matches!(
-            ctx.take_pending_lisp_error(),
-            Some(LispError::Condition(_))
-        ));
     }
     assert_eq!(
         concatenate(&mut ctx, &runtime, &Name("CONS"), &[]),

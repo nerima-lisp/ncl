@@ -77,6 +77,7 @@ pub mod symbol_flag {
     pub const CONSTANT: u32 = 2;
     pub const MACRO: u32 = 4;
     pub const PACKAGE_LOCKED: u32 = 8;
+    pub const SPECIAL_OPERATOR: u32 = 16;
 }
 
 pub mod structure_offset {

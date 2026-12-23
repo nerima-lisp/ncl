@@ -14,8 +14,8 @@ use ncl_object::{
     BuiltinPackage, CellError, LambdaList, LispError, MultipleValues, ObjectError, ObjectRef,
     ObjectType, Package, Parameter, ParameterType, Runtime, ThreadContext, Word, bignum_limbs,
     bignum_sign, car, cdr, make_bignum_from_i128, make_bignum_from_limbs, make_string, make_symbol,
-    set_symbol_special, set_symbol_value, symbol_function, symbol_name, symbol_package,
-    symbol_plist, symbol_value,
+    set_symbol_plist, set_symbol_special, set_symbol_value, symbol_function,
+    symbol_is_special_operator, symbol_name, symbol_package, symbol_plist, symbol_value,
 };
 
 fn with_rooted_words<T>(
@@ -78,8 +78,20 @@ fn fboundp(
     }
     let symbol = symbol_arg(ctx, args)?;
     Ok(predicates::bool_word(
-        symbol_function(ctx, symbol)? != Word::UNBOUND, // check-added-lines: allow(unbound) unbound cell test
+        symbol_is_special_operator(ctx, symbol)? || symbol_function(ctx, symbol)? != Word::UNBOUND, // check-added-lines: allow(unbound) unbound cell test
     ))
+}
+
+fn special_operator_p(
+    ctx: &mut ThreadContext,
+    _: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let symbol = symbol_arg(ctx, args)?;
+    Ok(predicates::bool_word(symbol_is_special_operator(
+        ctx, symbol,
+    )?))
 }
 
 fn copy_symbol(
@@ -218,6 +230,18 @@ fn symbol_plist_builtin(
 ) -> Result<Word, ObjectError> {
     let symbol = symbol_arg(ctx, args)?;
     symbol_plist(ctx, symbol)
+}
+
+fn set_symbol_plist_builtin(
+    ctx: &mut ThreadContext,
+    _: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let value = args.required(0)?;
+    let symbol = symbol(ctx, args.required(1)?)?;
+    set_symbol_plist(ctx, symbol, value)?;
+    Ok(value)
 }
 
 fn symbol_value_builtin(

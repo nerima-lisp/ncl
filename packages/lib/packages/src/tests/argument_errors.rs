@@ -75,6 +75,7 @@ fn symbol_operators_report_the_rejected_symbol() -> Result<(), ObjectError> {
         ("MAKUNBOUND", vec![datum]),
         ("FMAKUNBOUND", vec![datum]),
         ("SET", vec![datum, Word::NIL]),
+        ("SPECIAL-OPERATOR-P", vec![datum]),
         ("SYMBOL-FUNCTION", vec![datum]),
         ("SYMBOL-NAME", vec![datum]),
         ("SYMBOL-PACKAGE", vec![datum]),

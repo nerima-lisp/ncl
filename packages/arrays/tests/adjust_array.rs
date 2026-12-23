@@ -262,5 +262,6 @@ fn vector_push_extend_rejects_an_element_of_another_type() -> Result<(), ObjectE
         Err(ObjectError::TypeError)
     );
     assert_eq!(fill_pointer(&ctx, string), Ok(1));
+    assert_eq!(array_dimensions(&ctx, string), Ok(vec![1]));
     Ok(())
 }

@@ -1,7 +1,7 @@
 use super::{
     AdjustOptions, ObjectError, Runtime, ThreadContext, Word, adjust_array, adjustable_array_p,
-    array_dimensions, array_row_major_ref, array_row_major_set, fill_pointer, set_fill_pointer,
-    with_roots,
+    array_dimensions, array_element_type, array_row_major_ref, array_row_major_set, fill_pointer,
+    set_fill_pointer, validate_element, with_roots,
 };
 
 /// Push an element into a vector with a fill pointer, returning its old pointer.
@@ -49,6 +49,7 @@ pub fn vector_push_extend(
     if !adjustable_array_p(ctx, object)? {
         return Err(ObjectError::TypeError);
     }
+    validate_element(ctx, array_element_type(ctx, object)?, value)?;
     // `extension` is a minimum; doubling keeps repeated pushes linear overall.
     let new_length = size
         .checked_add(extension.max(size))

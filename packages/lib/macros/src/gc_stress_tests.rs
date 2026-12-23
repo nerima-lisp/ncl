@@ -212,6 +212,8 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
     root!(&mut declaim_specifier);
     let mut declaim_declarations = list(&mut ctx, &runtime, &[declaim_specifier])?;
     root!(&mut declaim_declarations);
+    let mut format_control = ncl_object::make_string(&mut ctx, &runtime, &['~', 'A'])?;
+    root!(&mut format_control);
     let nil = Word::NIL;
     let mut cases: Vec<(&str, Box<Word>)> = Vec::with_capacity(MACROS.len());
     macro_rules! case {
@@ -272,6 +274,7 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
     );
     case!("ECASE", "ECASE", [x, clause]);
     case!("ETYPECASE", "ETYPECASE", [x, type_clause]);
+    case!("FORMATTER", "FORMATTER", [format_control]);
     case!("IN-PACKAGE", "IN-PACKAGE", [x]);
     case!("INCF", "INCF", [x, one]);
     case!("HANDLER-BIND", "HANDLER-BIND", [handler_clauses, x]);

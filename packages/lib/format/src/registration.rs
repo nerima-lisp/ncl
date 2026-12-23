@@ -5,11 +5,12 @@ use ncl_object::typed::{
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, FunctionObject, LambdaList, MultipleValues, ObjectError, ObjectRef, Parameter,
-    ParameterType, Runtime, ThreadContext, Word, classify_object, make_cons, make_string,
+    ParameterType, Runtime, ThreadContext, Word, car, cdr, classify_object, make_cons, make_string,
     string_length, string_ref, symbol_name, symbol_value, with_root,
 };
 use ncl_printer::{PrintError, StringSink};
 
+use crate::control::{apply_to_stream, apply_to_string};
 use crate::{FormatError, FormatErrorKind, ParseErrorKind, execute, parse};
 
 const DESTINATION: Parameter = Parameter {
@@ -18,14 +19,22 @@ const DESTINATION: Parameter = Parameter {
 };
 const CONTROL: Parameter = Parameter {
     name: BuiltinName::new("CONTROL"),
-    ty: ParameterType::StringDesignator,
+    ty: ParameterType::Any,
+};
+const STREAM: Parameter = Parameter {
+    name: BuiltinName::new("STREAM"),
+    ty: ParameterType::Any,
+};
+const ARGUMENTS: Parameter = Parameter {
+    name: BuiltinName::new("ARGUMENTS"),
+    ty: ParameterType::List,
 };
 const ARGUMENT: Parameter = Parameter {
     name: BuiltinName::new("ARGUMENT"),
     ty: ParameterType::Any,
 };
 
-/// Register the Common Lisp FORMAT builtin.
+/// Register the Common Lisp FORMAT builtin and the runtime half of FORMATTER.
 ///
 /// # Errors
 ///
@@ -46,6 +55,18 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             pass_arguments,
         ),
     )?;
+    runtime.register_builtin(
+        &mut ctx,
+        BuiltinIdentifier::new(BuiltinPackage::NclExt, BuiltinName::new("%FORMATTER")),
+        BuiltinImplementation::adapted(
+            Builtin {
+                lambda_list: LambdaList::fixed(&[STREAM, CONTROL, ARGUMENTS]),
+                convention: BuiltinConvention::Adapted,
+            },
+            formatter_builtin,
+            pass_arguments,
+        ),
+    )?;
     Ok(())
 }
 
@@ -62,89 +83,190 @@ fn format_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let mut destination = args.required(0)?;
-    let format_control = args.required(1)?;
-    let control = string_value(ctx, format_control)?;
+    let mut format_control = args.required(1)?;
     let arguments = (2..args.len())
         .map(|index| args.get(index).ok_or(ObjectError::TypeError))
         .collect::<Result<Vec<_>, _>>()?;
 
-    ncl_object::with_root(ctx, &mut destination, |ctx, destination| {
-        ncl_object::with_rooted_slice(ctx, &arguments, |ctx, arguments| {
-            let parsed = match parse(&control) {
-                Ok(parsed) => parsed,
-                Err(error) => {
-                    let format_error = FormatError::new(
-                        error.offset,
-                        error.directive,
-                        FormatErrorKind::Parse(error.kind),
+    with_root(ctx, &mut destination, |ctx, destination| {
+        with_root(ctx, &mut format_control, |ctx, format_control| {
+            ncl_object::with_rooted_slice(ctx, &arguments, |ctx, arguments| {
+                if matches!(
+                    classify_object(ctx, *format_control),
+                    ObjectRef::Function(_) | ObjectRef::Closure(_)
+                ) {
+                    return format_with_function(
+                        ctx,
+                        runtime,
+                        *destination,
+                        *format_control,
+                        arguments,
                     );
-                    let stream = target_stream_for_error(ctx, runtime, *destination)?;
-                    return Err(format_error_to_object_error(
-                        ctx,
-                        runtime,
-                        &format_error,
-                        format_control,
-                        arguments,
-                        stream,
-                    ));
                 }
-            };
-
-            if *destination == Word::NIL {
-                let mut sink = StringSink::new();
-                execute(&parsed, arguments, ctx, runtime, &mut sink).map_err(|error| {
-                    format_error_to_object_error(
+                let control = string_value(ctx, *format_control)?;
+                if *destination == Word::NIL {
+                    let (output, _) =
+                        render(ctx, runtime, &control, *format_control, arguments, None)?;
+                    return make_string(ctx, runtime, &output.chars().collect::<Vec<_>>());
+                }
+                let mut stream = output_stream(ctx, runtime, *destination)?;
+                with_root(ctx, &mut stream, |ctx, stream| {
+                    let (output, _) = render(
                         ctx,
                         runtime,
-                        &error,
-                        format_control,
-                        arguments,
-                        None,
-                    )
-                })?;
-                return make_string(
-                    ctx,
-                    runtime,
-                    &sink.into_string().chars().collect::<Vec<_>>(),
-                );
-            }
-
-            let mut stream = if *destination == Word::TRUE {
-                standard_output(ctx, runtime)?
-            } else if matches!(classify_object(ctx, *destination), ObjectRef::Stream(_)) {
-                *destination
-            } else {
-                return Err(ObjectError::TypeError);
-            };
-            ncl_object::with_root(ctx, &mut stream, |ctx, stream| {
-                let mut sink = StringSink::new();
-                execute(&parsed, arguments, ctx, runtime, &mut sink).map_err(|error| {
-                    format_error_to_object_error(
-                        ctx,
-                        runtime,
-                        &error,
-                        format_control,
+                        &control,
+                        *format_control,
                         arguments,
                         Some(*stream),
-                    )
-                })?;
-                let output = sink.into_string();
-                let write_error = {
-                    let mut writer = WriteCharSink::new(ctx, runtime, *stream)?;
-                    let mut error = None;
-                    for character in output.chars() {
-                        if let Err(failure) = writer.write_char(character) {
-                            error = Some(failure);
-                            break;
-                        }
-                    }
-                    error
-                };
-                if let Some(error) = write_error {
-                    return Err(stream_write_error_to_object_error(ctx, *stream, error));
-                }
-                Ok(Word::NIL)
+                    )?;
+                    write_output(ctx, runtime, *stream, &output)?;
+                    Ok(Word::NIL)
+                })
             })
+        })
+    })
+}
+
+fn format_with_function(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    destination: Word,
+    function: Word,
+    arguments: &[Word],
+) -> Result<Word, ObjectError> {
+    if destination == Word::NIL {
+        let output = apply_to_string(ctx, runtime, function, arguments)?;
+        return make_string(ctx, runtime, &output.chars().collect::<Vec<_>>());
+    }
+    let stream = output_stream(ctx, runtime, destination)?;
+    apply_to_stream(ctx, runtime, function, stream, arguments)?;
+    Ok(Word::NIL)
+}
+
+/// The function built by FORMATTER: run the control string on `arguments`,
+/// write to `stream`, and return the tail of arguments left unconsumed.
+fn formatter_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let mut stream = args.required(0)?;
+    let mut format_control = args.required(1)?;
+    let mut list = args.required(2)?;
+    with_root(ctx, &mut stream, |ctx, stream| {
+        with_root(ctx, &mut format_control, |ctx, format_control| {
+            with_root(ctx, &mut list, |ctx, list| {
+                let mut arguments = Vec::new();
+                let mut cursor = *list;
+                while cursor != Word::NIL {
+                    arguments.push(car(ctx, cursor)?);
+                    cursor = cdr(ctx, cursor)?;
+                }
+                let control = string_value(ctx, *format_control)?;
+                let mut target = output_stream(ctx, runtime, *stream)?;
+                let consumed = with_root(ctx, &mut target, |ctx, target| {
+                    ncl_object::with_rooted_slice(ctx, &arguments, |ctx, arguments| {
+                        let (output, consumed) = render(
+                            ctx,
+                            runtime,
+                            &control,
+                            *format_control,
+                            arguments,
+                            Some(*target),
+                        )?;
+                        write_output(ctx, runtime, *target, &output)?;
+                        Ok::<_, ObjectError>(consumed)
+                    })
+                })?;
+                let mut tail = *list;
+                for _ in 0..consumed {
+                    tail = cdr(ctx, tail)?;
+                }
+                Ok(tail)
+            })
+        })
+    })
+}
+
+fn render(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    control: &str,
+    format_control: Word,
+    arguments: &[Word],
+    stream: Option<Word>,
+) -> Result<(String, usize), ObjectError> {
+    let words = [format_control, stream.unwrap_or(Word::NIL)];
+    ncl_object::with_roots(ctx, &words, |ctx, roots| {
+        let [format_control, rooted_stream] = roots else {
+            return Err(ObjectError::Layout);
+        };
+        let error_stream = || stream.map(|_| **rooted_stream);
+        let parsed = match parse(control) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                let format_error = FormatError::new(
+                    error.offset,
+                    error.directive,
+                    FormatErrorKind::Parse(error.kind),
+                );
+                return Err(format_error_to_object_error(
+                    ctx,
+                    runtime,
+                    &format_error,
+                    **format_control,
+                    arguments,
+                    error_stream(),
+                ));
+            }
+        };
+        let mut sink = StringSink::new();
+        let consumed = execute(&parsed, arguments, ctx, runtime, &mut sink).map_err(|error| {
+            format_error_to_object_error(
+                ctx,
+                runtime,
+                &error,
+                **format_control,
+                arguments,
+                error_stream(),
+            )
+        })?;
+        Ok((sink.into_string(), consumed))
+    })
+}
+
+fn output_stream(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    destination: Word,
+) -> Result<Word, ObjectError> {
+    if destination == Word::TRUE {
+        standard_output(ctx, runtime)
+    } else if matches!(classify_object(ctx, destination), ObjectRef::Stream(_)) {
+        Ok(destination)
+    } else {
+        Err(ObjectError::TypeError)
+    }
+}
+
+fn write_output(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Word,
+    output: &str,
+) -> Result<(), ObjectError> {
+    let mut stream = stream;
+    with_root(ctx, &mut stream, |ctx, stream| {
+        let failure = {
+            let mut writer = WriteCharSink::new(ctx, runtime, *stream)?;
+            output
+                .chars()
+                .try_for_each(|character| writer.write_char(character))
+                .err()
+        };
+        failure.map_or(Ok(()), |error| {
+            Err(stream_write_error_to_object_error(ctx, *stream, error))
         })
     })
 }
@@ -174,22 +296,6 @@ fn standard_output(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, O
             ncl_object::Package::from_word(*package).intern(ctx, runtime, "*STANDARD-OUTPUT*")?;
         with_root(ctx, &mut symbol, |ctx, symbol| symbol_value(ctx, *symbol))
     })
-}
-
-fn target_stream_for_error(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    destination: Word,
-) -> Result<Option<Word>, ObjectError> {
-    if destination == Word::NIL {
-        Ok(None)
-    } else if destination == Word::TRUE {
-        standard_output(ctx, runtime).map(Some)
-    } else if matches!(classify_object(ctx, destination), ObjectRef::Stream(_)) {
-        Ok(Some(destination))
-    } else {
-        Err(ObjectError::TypeError)
-    }
 }
 
 fn format_error_to_object_error(

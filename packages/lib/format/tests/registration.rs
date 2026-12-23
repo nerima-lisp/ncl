@@ -434,3 +434,74 @@ fn format_propagates_errors_while_formatting_to_a_stream() {
     );
     assert_pending_stream_error(&mut ctx, &runtime, stream.get());
 }
+
+fn builtin(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    package: &str,
+    name: &str,
+) -> FunctionObject {
+    let function = runtime.function(ctx, package, name).expect("builtin");
+    FunctionObject::try_from(function).expect("function")
+}
+
+#[test] // CLHS 22.3 and FORMAT: a function is a format control
+fn format_applies_a_function_control_to_a_stream_and_the_arguments() {
+    let (runtime, mut ctx, format) = setup();
+    let control = string(&runtime, &mut ctx, "<~A>");
+    let control = HeapRootedWord::new(&ctx, control).expect("root control");
+
+    let result = runtime
+        .call_builtin(
+            &mut ctx,
+            format,
+            &[Word::NIL, format.as_word(), control.get(), Word::fixnum(7)],
+        )
+        .expect("function control");
+
+    assert_eq!(read_string(&ctx, result), "<7>");
+}
+
+#[test] // CLHS FORMATTER: returns the tail of unconsumed arguments
+fn formatter_runtime_writes_to_the_stream_and_returns_the_unused_tail() {
+    let (runtime, mut ctx, _) = setup();
+    let formatter = builtin(&runtime, &mut ctx, "NCL-EXT", "%FORMATTER");
+    let make_stream = builtin(
+        &runtime,
+        &mut ctx,
+        "COMMON-LISP",
+        "MAKE-STRING-OUTPUT-STREAM",
+    );
+    let stream = runtime
+        .call_builtin(&mut ctx, make_stream, &[])
+        .expect("stream");
+    let stream = HeapRootedWord::new(&ctx, stream).expect("root stream");
+    let control = string(&runtime, &mut ctx, "~A+~A");
+    let control = HeapRootedWord::new(&ctx, control).expect("root control");
+    let list = HeapRootedWord::new(&ctx, Word::NIL).expect("root list");
+    for value in [3, 2, 1] {
+        list.set(make_cons(&mut ctx, &runtime, Word::fixnum(value), list.get()).expect("cons"));
+    }
+
+    let tail = runtime
+        .call_builtin(
+            &mut ctx,
+            formatter,
+            &[stream.get(), control.get(), list.get()],
+        )
+        .expect("formatter");
+    let tail = HeapRootedWord::new(&ctx, tail).expect("root tail");
+    let get_output = builtin(
+        &runtime,
+        &mut ctx,
+        "COMMON-LISP",
+        "GET-OUTPUT-STREAM-STRING",
+    );
+    let output = runtime
+        .call_builtin(&mut ctx, get_output, &[stream.get()])
+        .expect("output");
+
+    assert_eq!(read_string(&ctx, output), "1+2");
+    assert_eq!(ncl_object::car(&ctx, tail.get()), Ok(Word::fixnum(3)));
+    assert_eq!(ncl_object::cdr(&ctx, tail.get()), Ok(Word::NIL));
+}

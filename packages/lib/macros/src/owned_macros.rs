@@ -34,6 +34,7 @@ pub const MACROS: &[&str] = &[
     "DOTIMES",
     "ECASE",
     "ETYPECASE",
+    "FORMATTER",
     "IN-PACKAGE",
     "INCF",
     "HANDLER-BIND",

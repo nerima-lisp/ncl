@@ -75,6 +75,12 @@ impl RestartRecord {
         simple_vector_ref(ctx, self.0, RESTART_FUNCTION)
     }
 
+    /// The conditions `WITH-CONDITION-RESTARTS` associates with this restart,
+    /// innermost first.
+    pub(crate) fn conditions(self, ctx: &ThreadContext) -> Result<Word, ObjectError> {
+        simple_vector_ref(ctx, self.0, RESTART_CONDITIONS)
+    }
+
     /// Read this record's previous handler-cluster record.
     pub(crate) fn previous(self, ctx: &ThreadContext) -> Result<Word, ObjectError> {
         simple_vector_ref(ctx, self.0, RESTART_PREVIOUS)
@@ -125,10 +131,14 @@ pub(crate) const HANDLER_DEPTH: usize = 4;
 pub(crate) const RESTART_NAME: usize = 1;
 /// Index of the restart record's function slot.
 pub(crate) const RESTART_FUNCTION: usize = 2;
+/// Index of the restart record's interactive-function slot.
+pub(crate) const RESTART_INTERACTIVE: usize = 4;
 /// Index of the restart record's previous slot.
 pub(crate) const RESTART_PREVIOUS: usize = 6;
 /// Index of the restart record's depth slot.
 pub(crate) const RESTART_DEPTH: usize = 7;
+/// Index of the restart record's associated-condition list.
+pub(crate) const RESTART_CONDITIONS: usize = 8;
 
 /// Index of the cleanup record's previous slot.
 pub(crate) const CLEANUP_PREVIOUS: usize = 1;

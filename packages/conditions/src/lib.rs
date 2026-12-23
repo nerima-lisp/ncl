@@ -19,6 +19,7 @@ mod builtin_slot_specs;
 mod class;
 mod condition_builtins;
 mod conversion;
+mod debugger_builtins;
 mod define_condition;
 mod error;
 mod handler;

@@ -81,7 +81,7 @@ fn to_type_form(ctx: &mut ThreadContext, word: Word) -> Result<TypeForm, TypeErr
 
 /// The operands of these specifiers are objects, not type specifiers.
 fn names_objects(operator: &str) -> bool {
-    matches!(operator, "MEMBER" | "EQL")
+    matches!(operator, "MEMBER" | "EQL" | "SATISFIES")
 }
 
 fn to_type_form_with_runtime(

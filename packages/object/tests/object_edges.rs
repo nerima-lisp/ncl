@@ -8,13 +8,7 @@ use ncl_sys::{LowTag, StorageCondition, Word};
 
 #[test]
 fn classify_covers_immediate_and_pointer_lowtags() {
-    assert_eq!(
-        classify(Word::TRUE),
-        ObjectRef::Other {
-            word: Word::TRUE,
-            widetag: 0,
-        }
-    );
+    assert_eq!(classify(Word::TRUE), ObjectRef::Symbol(Word::TRUE));
     let function = Word::pointer(0x1000, LowTag::Function);
     let instance = Word::pointer(0x2000, LowTag::Instance);
     assert_eq!(classify(function), ObjectRef::Function(function));

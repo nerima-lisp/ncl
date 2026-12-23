@@ -19,20 +19,8 @@ use crate::invoke::CompiledForm;
 use crate::{Runtime, RuntimeError};
 
 /// Operators the compiler may open-code instead of calling the global function.
-const OPEN_CODED: [&str; 13] = [
-    "+",
-    "*",
-    "-",
-    "<",
-    "1+",
-    "1-",
-    "CAR",
-    "CDR",
-    "CONS",
-    "FUNCALL",
-    "SYMBOL-VALUE",
-    "symbol-value",
-    "set-symbol-value",
+const OPEN_CODED: [&str; 10] = [
+    "+", "*", "-", "<", "1+", "1-", "CAR", "CDR", "CONS", "FUNCALL",
 ];
 
 /// Fewest argument slots a direct call provides; shorter lists are padded with

@@ -20,13 +20,13 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-pub type NilMetadata = Arc<Mutex<Option<(RootedWord, RootedWord)>>>;
+pub use crate::symbol_extensions::SharedCanonicalSymbols;
 
 /// Shared runtime heap and registries.
 #[derive(Debug)]
 pub struct Runtime {
     pub(crate) heap: Arc<Heap>,
-    pub(crate) nil_metadata: NilMetadata,
+    pub(crate) canonical_symbols: SharedCanonicalSymbols,
     functions: Mutex<Option<RootedTable>>,
     setf_functions: Mutex<Option<RootedTable>>,
     pub(crate) packages: Mutex<Option<RootedTable>>,
@@ -91,7 +91,7 @@ impl Runtime {
         Heap::validate_address_space().map_err(ObjectError::from)?;
         let runtime = Self {
             heap: Arc::new(Heap::new(config)),
-            nil_metadata: Arc::new(Mutex::new(None)),
+            canonical_symbols: Arc::new(Mutex::new(None)),
             functions: Mutex::new(None),
             setf_functions: Mutex::new(None),
             packages: Mutex::new(None),
@@ -113,7 +113,7 @@ impl Runtime {
         let mut context = ThreadContext::new();
         ncl_sys::register_thread(&runtime.heap, &mut context.thread).map_err(ObjectError::from)?;
         context.registered = true;
-        context.nil_metadata = Some(Arc::clone(&runtime.nil_metadata));
+        context.canonical_symbols = Some(Arc::clone(&runtime.canonical_symbols));
         for target in [&runtime.functions, &runtime.packages, &runtime.classes] {
             let table =
                 HashTable::new(&mut context, &runtime, HashTest::Equal, Weakness::None)?.as_word();
@@ -139,7 +139,7 @@ impl Runtime {
         context
             .ensure_standard_packages(&runtime)
             .and_then(|()| {
-                crate::symbol_extensions::initialize_nil_metadata(&mut context, &runtime)
+                crate::symbol_extensions::initialize_canonical_symbols(&mut context, &runtime)
             })
             .and_then(|()| runtime.register_keyword_builtins(&mut context))?;
         Ok(runtime)

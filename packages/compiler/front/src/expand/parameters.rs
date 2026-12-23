@@ -139,7 +139,7 @@ impl FormExpander<'_> {
                     });
                 };
                 index += 1;
-                let name = self.symbol(argument.get())?;
+                let name = self.variable(argument.get())?;
                 if keyword == "&WHOLE" {
                     list.whole = Some(name);
                 } else {
@@ -217,7 +217,7 @@ impl FormExpander<'_> {
         word: Word,
     ) -> Result<ParamName, FrontError> {
         if !word.is_cons() {
-            return Ok(ParamName::Symbol(self.symbol(word)?));
+            return Ok(ParamName::Symbol(self.variable(word)?));
         }
         if kind != LambdaListKind::Macro {
             return Err(FrontError::UnknownLambdaListKeyword {
@@ -313,7 +313,7 @@ impl FormExpander<'_> {
         word: Word,
     ) -> Result<(SymbolRef, ParamName), FrontError> {
         if !word.is_cons() {
-            let name = self.symbol(word)?;
+            let name = self.variable(word)?;
             return Ok((
                 SymbolRef::keyword(name.name.clone()),
                 ParamName::Symbol(name),

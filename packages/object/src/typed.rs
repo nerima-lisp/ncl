@@ -233,9 +233,6 @@ impl From<ObjectRef> for WordView {
             ObjectRef::Readtable(value) => Self::Readtable(value),
             ObjectRef::Stream(value) => Self::Stream(value),
             ObjectRef::Code(value) => Self::Code(crate::CodeObject::from_word(value)),
-            ObjectRef::Other { word, widetag } if word == Word::TRUE && widetag == 0 => {
-                Self::Immediate(word)
-            }
             ObjectRef::Other { word, widetag } => Self::Other { word, widetag },
             ObjectRef::Immediate(value) => Self::Immediate(value),
         }

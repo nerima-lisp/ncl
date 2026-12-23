@@ -680,7 +680,7 @@ fn slot_exists_p_recognizes_direct_and_inherited_slots() {
     );
     assert_eq!(
         runtime.call_builtin(&mut ctx, slot_exists, &[Word::NIL, inherited_name]),
-        Err(ncl_object::ObjectError::TypeError)
+        Ok(Word::NIL)
     );
 }
 

@@ -164,7 +164,7 @@ fn setq(
         let [place, value] = pair else {
             return Err(special::arity(kind, "an even number of forms", pair.len()));
         };
-        let name = expander.symbol(place.get())?;
+        let name = expander.variable(place.get())?;
         if expander.env().lookup_symbol_macro(&name).is_some() {
             return Err(FrontError::MalformedForm {
                 operator: kind.symbol(),

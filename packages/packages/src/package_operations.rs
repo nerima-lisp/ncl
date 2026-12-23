@@ -134,12 +134,7 @@ impl PackageOperations for Package {
             ncl_object::with_root(ctx, &mut name, |ctx, name| {
                 let mut symbol = symbol;
                 ncl_object::with_root(ctx, &mut symbol, |ctx, symbol| {
-                    let home = get(
-                        ctx,
-                        *symbol,
-                        widetag::SYMBOL,
-                        ncl_object::layout::symbol_offset::PACKAGE,
-                    )?;
+                    let home = ncl_object::symbol_package(ctx, *symbol)?;
                     if let Some((existing, status)) =
                         Self::from_word(*package).find_symbol(ctx, *name)?
                     {

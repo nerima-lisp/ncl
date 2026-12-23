@@ -111,7 +111,7 @@ fn binding(
 ) -> Result<(SymbolRef, bool, Option<HeapRootedWord>), FrontError> {
     if !specification.is_cons() {
         let is_special = symbol_is_special(expander.ctx(), specification).unwrap_or(false);
-        let name = expander.symbol(specification)?;
+        let name = expander.variable(specification)?;
         return Ok((name, is_special, None));
     }
     let elements = expander.elements(specification)?;
@@ -128,7 +128,7 @@ fn binding(
         });
     }
     let is_special = symbol_is_special(expander.ctx(), name.get()).unwrap_or(false);
-    let name = expander.symbol(name.get())?;
+    let name = expander.variable(name.get())?;
     let init_form = rest
         .first()
         .map(|init| HeapRootedWord::new(expander.ctx(), init.get()))
@@ -283,7 +283,7 @@ fn symbol_macrolet(
                 detail: "a symbol macro takes a name and one expansion".to_owned(),
             });
         };
-        let name = expander.symbol(name.get())?;
+        let name = expander.variable(name.get())?;
         let expansion = expander.expand(expansion.get())?;
         definitions.push(SymbolMacro { name, expansion });
     }

@@ -336,7 +336,7 @@ fn symbol_value_cell_store_returns_the_stored_value() {
         "(progn
            (defparameter *ncl-symbol-cell-store* 1)
            (list
-             (|set-symbol-value| '*ncl-symbol-cell-store* 17)
+             (setf (symbol-value '*ncl-symbol-cell-store*) 17)
              (symbol-value '*ncl-symbol-cell-store*)))",
         "(17 17)",
         "symbol value cell store",

@@ -74,7 +74,7 @@ fn leaf_character(ctx: &mut ThreadContext, stream: Stream) -> Result<Option<char
             set_position(ctx, state, POSITION, pos.saturating_add(1))?;
             Ok(Some(char::from(byte)))
         }
-        StreamKind::Data => {
+        StreamKind::Data | StreamKind::FileInput => {
             let pos = position(ctx, state, POSITION)?;
             let length = simple_vector_length(ctx, state)?.saturating_sub(DATA);
             if pos >= length {
@@ -137,7 +137,7 @@ pub fn leaf_peek(ctx: &mut ThreadContext, stream: Stream) -> Result<Peeked, Obje
 pub fn leaf_unread(ctx: &mut ThreadContext, stream: Stream) -> Result<(), ObjectError> {
     let state = stream_state(ctx, stream)?;
     match state_kind(ctx, state)? {
-        StreamKind::StringInput | StreamKind::Data | StreamKind::FileIo => {
+        StreamKind::StringInput | StreamKind::Data | StreamKind::FileInput | StreamKind::FileIo => {
             let pos = position(ctx, state, POSITION)?;
             let previous = pos.checked_sub(1).ok_or(ObjectError::TypeError)?;
             set_position(ctx, state, POSITION, previous)

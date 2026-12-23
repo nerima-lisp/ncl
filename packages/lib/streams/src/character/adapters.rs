@@ -43,7 +43,7 @@ pub fn bounds(
     let mut index = first_option;
     if let Some(value) = args.get(index).and_then(Word::as_fixnum) {
         start = usize::try_from(value).map_err(|_| ObjectError::TypeError)?;
-        if let Some(value) = args.get(index + 1) {
+        if let Some(value) = args.get(index + 1).filter(|value| *value != Word::NIL) {
             let value = value.as_fixnum().ok_or(ObjectError::TypeError)?;
             end = usize::try_from(value).map_err(|_| ObjectError::TypeError)?;
         }

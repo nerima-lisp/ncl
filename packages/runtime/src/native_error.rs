@@ -212,111 +212,16 @@ pub fn signal_native_load_error(
     Ok(())
 }
 #[cfg(test)]
+#[path = "native_error_tests.rs"]
+mod failure_reason_tests;
+
+#[cfg(test)]
 mod tests {
     use ncl_object::{LispError, ObjectError, ObjectType};
     use ncl_sys::{NativeError, NativeOperation, OverflowSemantics, Word};
 
-    use super::{
-        NativeCondition, native_failure, pending_object_error, runtime_error_to_object_error,
-        signal_native_load_error,
-    };
+    use super::{NativeCondition, native_failure, pending_object_error, signal_native_load_error};
     use crate::{Runtime, RuntimeError};
-
-    fn pending_report(runtime: &mut Runtime) -> Result<Option<String>, ObjectError> {
-        let (ctx, object) = (&mut runtime.context, &runtime.object);
-        let Some(error) = ctx.take_pending_lisp_error() else {
-            return Ok(None);
-        };
-        assert!(matches!(error, LispError::SimpleError { .. }));
-        let converter = object.lisp_error_converter().ok_or(ObjectError::Layout)?;
-        let condition = converter(ctx, object, error)?;
-        Ok(ncl_conditions::condition_report(ctx, condition))
-    }
-
-    #[test]
-    fn failures_without_a_condition_keep_their_reason() -> Result<(), Box<dyn std::error::Error>> {
-        let verifier = "IR verification before optimization failed: function f: []";
-        let invalid = NativeError::Invalid {
-            operation: NativeOperation::Car,
-            value: Word::fixnum(7),
-        };
-        for (error, expected) in [
-            (RuntimeError::Native(verifier.to_owned()), verifier),
-            (
-                RuntimeError::Read(ncl_reader::ReadError::UnmatchedRightParen),
-                "read error: UnmatchedRightParen",
-            ),
-            (
-                RuntimeError::Front(ncl_compiler_front::FrontError::ImproperList),
-                "front-end error: ImproperList",
-            ),
-            (
-                RuntimeError::Lower(ncl_compiler_front::LowerError::Ir {
-                    detail: "bad block".to_owned(),
-                }),
-                "lowering error: Ir { detail: \"bad block\" }",
-            ),
-            (native_failure(invalid), "native failure Invalid"),
-        ] {
-            let mut runtime = Runtime::new()?;
-            runtime.context.set_gc_stress(true);
-            runtime.context.set_strict_forwarding(true);
-            let converted =
-                runtime_error_to_object_error(&mut runtime.context, &runtime.object, error, None);
-
-            assert_eq!(converted, ObjectError::TypeError);
-            let report = pending_report(&mut runtime)?;
-            assert!(
-                report
-                    .as_deref()
-                    .is_some_and(|report| report.starts_with(expected)),
-                "{expected}: {report:?}"
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn object_errors_pass_through_without_a_pending_condition()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mut runtime = Runtime::new()?;
-        for error in [
-            RuntimeError::Object(ObjectError::NonLocalExit),
-            RuntimeError::Read(ncl_reader::ReadError::Object(ObjectError::NonLocalExit)),
-            RuntimeError::Front(ncl_compiler_front::FrontError::Object(
-                ObjectError::NonLocalExit,
-            )),
-        ] {
-            let converted =
-                runtime_error_to_object_error(&mut runtime.context, &runtime.object, error, None);
-
-            assert_eq!(converted, ObjectError::NonLocalExit);
-            assert_eq!(pending_report(&mut runtime)?, None);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn a_reason_too_large_to_allocate_reports_the_storage_failure() {
-        let object = ncl_object::Runtime::with_config(ncl_sys::HeapConfig {
-            dynamic_space_size: 128 * 1024,
-            bytes_considered_between_gcs: 128 * 1024,
-        })
-        .unwrap_or_else(|error| panic!("small heap creation failed: {error}"));
-        let mut context = ncl_object::ThreadContext::new();
-        context
-            .register(&object)
-            .unwrap_or_else(|error| panic!("thread registration failed: {error}"));
-
-        let reason = RuntimeError::Native("x".repeat(64 * 1024));
-        let converted = runtime_error_to_object_error(&mut context, &object, reason, None);
-
-        assert!(
-            matches!(converted, ObjectError::Storage(_)),
-            "{converted:?}"
-        );
-        assert!(context.take_pending_lisp_error().is_none());
-    }
 
     #[test]
     fn native_failures_are_typed_with_stress_modes_enabled() {

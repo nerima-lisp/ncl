@@ -185,16 +185,37 @@ fn sequence_structures_reject_duplicate_and_unknown_slots() {
 }
 
 #[test]
-fn a_failed_redefinition_keeps_the_sequence_layout() -> Result<(), ObjectError> {
+fn a_failed_redefinition_keeps_the_sequence_layout() {
     let list = list_type();
     let parent_header = [S("P"), L(&list)];
     let parent = [L(&parent_header), S("A")];
-    let missing = [K("INCLUDE"), S("NOPE")];
-    let broken_header = [S("P"), L(&missing)];
-    let broken = [L(&broken_header), S("A")];
     let include = [K("INCLUDE"), S("P")];
     let child = [S("S"), L(&list), L(&include)];
-    let names = expansions_after_rejected("DEFUN", &[&parent], &[&broken], &[L(&child), S("B")])?;
-    assert!(names.iter().any(|(name, _)| name == "S-A"));
-    Ok(())
+    // Each redefinition fails at a different stage of the expansion.
+    let missing = [K("INCLUDE"), S("NOPE")];
+    let predicate = [K("PREDICATE"), S("PP")];
+    let constructor = [K("CONSTRUCTOR"), S("BUILD"), number(5)];
+    let rejected: [(&str, &[Datum<'_>]); 4] = [
+        ("class, missing parent", &[S("P"), L(&missing)]),
+        ("class, bad constructor", &[S("P"), L(&constructor)]),
+        (
+            "sequence, unnamed predicate",
+            &[S("P"), L(&list), L(&predicate)],
+        ),
+        (
+            "sequence, bad constructor",
+            &[S("P"), L(&list), L(&constructor)],
+        ),
+    ];
+    let mut lost = Vec::new();
+    for (stage, header) in rejected {
+        let broken = [L(header), S("X")];
+        let tail = [L(&child), S("B")];
+        let kept = expansions_after_rejected("DEFUN", &[&parent], &[&broken], &tail)
+            .is_ok_and(|functions| functions.iter().any(|(name, _)| name == "S-A"));
+        if !kept {
+            lost.push(stage);
+        }
+    }
+    assert_eq!(lost, Vec::<&str>::new());
 }

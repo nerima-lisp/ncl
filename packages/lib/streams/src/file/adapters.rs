@@ -90,6 +90,30 @@ pub fn open_adapter(
             },
         );
     }
+    if direction.eq_ignore_ascii_case("PROBE") {
+        // PROBE yields a closed stream, and NIL for a missing file by default.
+        if !exists {
+            match missing_policy(ctx, args, MissingPolicy::Nil)? {
+                MissingPolicy::Nil => return Ok(Word::NIL),
+                MissingPolicy::Error => return Err(ObjectError::Layout),
+                MissingPolicy::Create => {
+                    fs::File::create(&path).map_err(|_| ObjectError::Layout)?;
+                }
+            }
+        }
+        let spec = OpenFileSpec {
+            path_word,
+            direction: direction_word,
+            format,
+            element_type,
+            path: &path,
+            exists: true,
+        };
+        let stream = Stream::from_word(open_input_adapter(ctx, runtime, args, spec)?);
+        let state = stream_state(ctx, stream)?;
+        simple_vector_set(ctx, state, 0, Word::fixnum(CLOSED))?;
+        return Ok(stream.into());
+    }
     Err(ObjectError::TypeError)
 }
 
@@ -129,7 +153,7 @@ fn open_input_adapter(
         file.read_to_end(&mut data)
             .map_err(|_| ObjectError::Layout)?;
     }
-    let state_values = std::iter::once(Word::fixnum(StreamKind::Data.code()))
+    let state_values = std::iter::once(Word::fixnum(StreamKind::FileInput.code()))
         .chain(std::iter::once(Word::fixnum(0)))
         .chain(data.into_iter().map(|byte| Word::fixnum(i64::from(byte))))
         .collect::<Vec<_>>();
@@ -323,7 +347,7 @@ pub fn file_length_adapter(
             .len()
             .try_into()
             .map_err(|_| ObjectError::Layout)?
-    } else if kind == StreamKind::Data {
+    } else if matches!(kind, StreamKind::Data | StreamKind::FileInput) {
         simple_vector_length(ctx, state)?.saturating_sub(DATA)
     } else {
         return Err(ObjectError::TypeError);

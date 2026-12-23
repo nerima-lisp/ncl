@@ -8,6 +8,8 @@ const FILE_IO: i64 = -5;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StreamKind {
     Data,
+    /// A file opened for input; its contents are buffered like [`Self::Data`].
+    FileInput,
     StringInput,
     StringOutput,
     FileOutput,
@@ -28,6 +30,7 @@ impl StreamKind {
     pub(crate) const fn code(self) -> i64 {
         match self {
             Self::Data => 0,
+            Self::FileInput => -15,
             Self::StringInput => STRING_INPUT,
             Self::StringOutput => STRING_OUTPUT,
             Self::FileOutput => super::FILE_OUTPUT,
@@ -73,6 +76,7 @@ pub fn stream_or_default(
 pub fn state_kind(ctx: &ThreadContext, state: Word) -> Result<StreamKind, ObjectError> {
     match simple_vector_ref(ctx, state, 0)?.as_fixnum() {
         Some(0) => Ok(StreamKind::Data),
+        Some(value) if value == StreamKind::FileInput.code() => Ok(StreamKind::FileInput),
         Some(value) if value == STRING_INPUT => Ok(StreamKind::StringInput),
         Some(value) if value == STRING_OUTPUT => Ok(StreamKind::StringOutput),
         Some(value) if value == super::FILE_OUTPUT => Ok(StreamKind::FileOutput),

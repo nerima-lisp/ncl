@@ -86,6 +86,7 @@ pub fn each_sink(
         }
         StreamKind::Concatenated | StreamKind::Synonym => Err(ObjectError::TypeError),
         StreamKind::Data
+        | StreamKind::FileInput
         | StreamKind::StringInput
         | StreamKind::StringOutput
         | StreamKind::FileOutput
@@ -201,6 +202,7 @@ fn take(
         }
         StreamKind::Broadcast | StreamKind::Synonym => Err(ObjectError::TypeError),
         StreamKind::Data
+        | StreamKind::FileInput
         | StreamKind::StringInput
         | StreamKind::StringOutput
         | StreamKind::FileOutput
@@ -239,6 +241,7 @@ pub fn peek_unit(ctx: &mut ThreadContext, stream: Stream) -> Result<Peeked, Obje
         StreamKind::Concatenated => first_available(ctx, stream, &mut peek_unit),
         StreamKind::Broadcast | StreamKind::Synonym => Err(ObjectError::TypeError),
         StreamKind::Data
+        | StreamKind::FileInput
         | StreamKind::StringInput
         | StreamKind::StringOutput
         | StreamKind::FileOutput
@@ -274,6 +277,7 @@ pub fn unread(ctx: &mut ThreadContext, stream: Stream) -> Result<(), ObjectError
         }
         StreamKind::Broadcast | StreamKind::Synonym => Err(ObjectError::TypeError),
         StreamKind::Data
+        | StreamKind::FileInput
         | StreamKind::StringInput
         | StreamKind::StringOutput
         | StreamKind::FileOutput
@@ -336,6 +340,7 @@ pub fn element_type_of(
             }
         }
         StreamKind::Data
+        | StreamKind::FileInput
         | StreamKind::StringInput
         | StreamKind::StringOutput
         | StreamKind::FileOutput

@@ -31,11 +31,13 @@ pub enum Leaf {
     Instance,
     ComplexRational,
     ComplexFloat,
+    /// `-0.0`, which `eql` tells apart from the `0.0` on the float line.
+    NegativeZero,
     #[expect(dead_code, reason = "reached only through the universal type")]
     Other,
 }
 
-const LEAVES: usize = 16;
+const LEAVES: usize = 17;
 
 /// Upgraded array element types. Types that are equivalent share one entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -321,6 +323,7 @@ fn leaf_index(leaf: Leaf) -> usize {
         Leaf::ComplexRational => 13,
         Leaf::ComplexFloat => 14,
         Leaf::Other => 15,
+        Leaf::NegativeZero => 16,
     }
 }
 

@@ -22,6 +22,10 @@ const CLASS_DIRECT_SUPERCLASS: usize = 1;
 const CLASS_SLOTS: usize = 2;
 const CLASS_KIND: usize = 3;
 const CLASS_EFFECTIVE_SLOTS: usize = 4;
+/// `CLASS-NAME`; field `CLASS_NAME` keeps the name the class was defined with.
+const CLASS_PROPER_NAME: usize = 5;
+/// Fixnum naming the registry entry that identifies this vector as a class.
+const CLASS_IDENTITY: usize = 6;
 const METHOD_REGISTRY_KEY_NAME: &str = "%CLOS-METHODS";
 const METHOD_COMBINATION_KEY_NAME: &str = "%CLOS-METHOD-COMBINATION";
 const DEFGENERIC_PLIST_NAMES: [(&str, &str); 4] = [

@@ -3,7 +3,8 @@ use super::{
     STRING_OUTPUT, Stream, StreamKind, ThreadContext, Word, call_gray, car, cdr, classify_object,
     each_sink, is_gray, kind_of, make_simple_vector, make_stream, make_string, simple_vector_ref,
     simple_vector_set, state_kind, stream_from_args, stream_or_default, string_length,
-    string_output_at_line_start, string_ref, with_root, write_character_to_leaf, write_to_stream,
+    string_output_at_line_start, terpri_stream, with_root, write_character_to_leaf,
+    write_string_to_stream,
 };
 use ncl_object::{symbol_package, with_roots};
 use ncl_streams::stream_state;

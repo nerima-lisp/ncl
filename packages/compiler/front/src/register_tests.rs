@@ -88,3 +88,23 @@ fn constant_without_a_value_is_only_flagged() -> Result<(), ObjectError> {
     assert_eq!(symbol_value(&ctx, symbol)?, Word::UNBOUND);
     Ok(())
 }
+
+#[test]
+fn flag_failures_propagate_for_variables_and_macros() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let kinds: [&'static [SymbolKind]; 2] = [&[SymbolKind::Variable], &[SymbolKind::Macro]];
+    for kinds in kinds {
+        let owned = OwnedSymbol {
+            package: "COMMON-LISP",
+            name: "NOT-A-SYMBOL",
+            kinds,
+        };
+        assert_eq!(
+            apply_kinds(&mut ctx, &runtime, Word::fixnum(0), &owned),
+            Err(ObjectError::TypeError)
+        );
+    }
+    Ok(())
+}

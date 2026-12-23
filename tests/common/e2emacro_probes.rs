@@ -270,7 +270,7 @@ pub const PROBES: &[Probe] = &[
     },
     Probe {
         name: "ccase-no-match-is-a-catchable-type-error",
-        source: "(handler-case (ccase 5 (1 'a) (2 'b)) (type-error (c) (type-error-datum c)))",
+        source: "(let ((x 5)) (handler-case (ccase x (1 'a) (2 'b)) (type-error (c) (type-error-datum c))))",
         expected: "5",
     },
     Probe {

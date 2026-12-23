@@ -25,8 +25,10 @@ char_comparison!(char_not_greater_ci_builtin, Chain, true, |x, y| x <= y);
 char_comparison!(char_not_less_ci_builtin, Chain, true, |x, y| x >= y);
 
 fn string_designator(ctx: &mut ThreadContext, value: Word) -> Result<Word, ObjectError> {
+    if is_string(ctx, value) {
+        return Ok(value);
+    }
     match ncl_object::classify_object(ctx, value) {
-        ncl_object::ObjectRef::String(_) => Ok(value),
         ncl_object::ObjectRef::Symbol(_) => ncl_object::symbol_name(ctx, value),
         // check-added-lines: allow(wildcard) every other object is not a string designator.
         _ => Err(type_error(ctx, value, ObjectType::String)),
@@ -34,10 +36,26 @@ fn string_designator(ctx: &mut ThreadContext, value: Word) -> Result<Word, Objec
 }
 
 fn read_string(ctx: &ThreadContext, string: Word) -> Result<Vec<char>, ObjectError> {
-    let length = ncl_object::string_length(ctx, string)?;
-    (0..length)
-        .map(|index| ncl_object::string_ref(ctx, string, index))
+    (0..vector_length(ctx, string)?)
+        .map(|index| element_character(ctx, string, index))
         .collect()
+}
+
+/// Read one character of a string, ignoring its fill pointer.
+fn element_character(ctx: &ThreadContext, string: Word, index: usize) -> Result<char, ObjectError> {
+    array_row_major_ref(ctx, string, index)?
+        .as_character()
+        .and_then(char::from_u32)
+        .ok_or(ObjectError::TypeError)
+}
+
+fn set_element_character(
+    ctx: &mut ThreadContext,
+    string: Word,
+    index: usize,
+    value: char,
+) -> Result<(), ObjectError> {
+    array_row_major_set(ctx, string, index, Word::character(u32::from(value)))
 }
 
 fn string_chars(ctx: &mut ThreadContext, value: Word) -> Result<Vec<char>, ObjectError> {

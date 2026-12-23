@@ -4,12 +4,12 @@ mod unicode_data;
 
 mod builtins {
     use crate::unicode_data;
+    use ncl_arrays::{array_row_major_ref, array_row_major_set, is_string, vector_length};
     use ncl_object::{
         Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
         BuiltinName, BuiltinPackage, Character, LambdaList, LispError, MultipleValues, ObjectError,
         ObjectType, Package, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word,
         set_symbol_constant, set_symbol_value, simple_vector_length, simple_vector_ref,
-        string_length, string_ref, string_set,
     };
 
     include!("builtins/character.rs");

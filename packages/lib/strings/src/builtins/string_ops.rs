@@ -6,9 +6,9 @@ fn char_builtin(
 ) -> Result<Word, ObjectError> {
     let string = string_designator(ctx, args.required(0)?)?;
     let index = string_index(ctx, args)?;
-    Ok(Word::character(
-        u32::from(string_ref(ctx, string, index)?),
-    ))
+    Ok(Word::character(u32::from(element_character(
+        ctx, string, index,
+    )?)))
 }
 
 fn schar_builtin(
@@ -30,7 +30,10 @@ fn char_set_builtin(
     let index = string_index(ctx, args)?;
     let value = args.required(2)?;
     let element = character(ctx, value)?;
-    string_set(ctx, string, index, element)?;
+    if !is_string(ctx, string) {
+        return Err(type_error(ctx, string, ObjectType::String));
+    }
+    set_element_character(ctx, string, index, element)?;
     Ok(value)
 }
 
@@ -171,10 +174,7 @@ fn nstring_case_builtin(
     mapping: CaseMapping,
 ) -> Result<Word, ObjectError> {
     let string = args.required(0)?;
-    if !matches!(
-        ncl_object::classify_object(ctx, string),
-        ncl_object::ObjectRef::String(_)
-    ) {
+    if !is_string(ctx, string) {
         return Err(type_error(ctx, string, ObjectType::String));
     }
     let mut scope = ncl_object::Scope::new(ctx);
@@ -186,7 +186,7 @@ fn nstring_case_builtin(
     map_case(chars.iter_mut().take(end).skip(start), mapping);
     for (index, &value) in chars.iter().enumerate().take(end).skip(start) {
         let string = scope.get(string_handle).as_word();
-        string_set(scope.context_mut(), string, index, value)?;
+        set_element_character(scope.context_mut(), string, index, value)?;
     }
     Ok(scope.get(string_handle).as_word())
 }
@@ -252,16 +252,11 @@ fn stringp_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    Ok(
-        if matches!(
-            ncl_object::classify_object(ctx, args.required(0)?),
-            ncl_object::ObjectRef::String(_)
-        ) {
-            Word::TRUE
-        } else {
-            Word::NIL
-        },
-    )
+    Ok(if is_string(ctx, args.required(0)?) {
+        Word::TRUE
+    } else {
+        Word::NIL
+    })
 }
 
 fn character_builtin(
@@ -289,8 +284,11 @@ fn string_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let value = args.required(0)?;
+    if is_string(ctx, value) {
+        return Ok(value);
+    }
     match ncl_object::classify_object(ctx, value) {
-        ncl_object::ObjectRef::String(_) | ncl_object::ObjectRef::Symbol(_) => {
+        ncl_object::ObjectRef::Symbol(_) => {
             Ok(string_designator(ctx, value)?)
         }
         ncl_object::ObjectRef::Character(_) => {

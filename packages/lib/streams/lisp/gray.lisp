@@ -66,6 +66,26 @@
 (defmethod ncl-gray::stream-clear-output ((stream ncl-gray::fundamental-output-stream))
   nil)
 
+(defmethod ncl-gray::stream-write-string
+    ((stream ncl-gray::fundamental-character-output-stream) string &optional start end)
+  (do ((index (or start 0) (+ index 1)))
+      ((>= index (or end (length string))) string)
+    (ncl-gray::stream-write-char stream (char string index))))
+
+(defmethod ncl-gray::stream-terpri ((stream ncl-gray::fundamental-character-output-stream))
+  (ncl-gray::stream-write-char stream #\Newline)
+  nil)
+
+(defgeneric ncl-gray::%streamp (object))
+(defmethod ncl-gray::%streamp ((object t)) nil)
+(defmethod ncl-gray::%streamp ((object ncl-gray::fundamental-stream)) t)
+(defgeneric ncl-gray::%input-stream-p (stream))
+(defmethod ncl-gray::%input-stream-p ((stream ncl-gray::fundamental-stream)) nil)
+(defmethod ncl-gray::%input-stream-p ((stream ncl-gray::fundamental-input-stream)) t)
+(defgeneric ncl-gray::%output-stream-p (stream))
+(defmethod ncl-gray::%output-stream-p ((stream ncl-gray::fundamental-stream)) nil)
+(defmethod ncl-gray::%output-stream-p ((stream ncl-gray::fundamental-output-stream)) t)
+
 (export '(ncl-gray::fundamental-stream
           ncl-gray::fundamental-input-stream
           ncl-gray::fundamental-output-stream

@@ -88,3 +88,7 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "macroexpand_tests.rs"]
+mod tests;

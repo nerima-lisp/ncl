@@ -14,6 +14,7 @@ ncl-conditions = { path = "../../conditions" }
 
 [dev-dependencies]
 ncl-clos = { path = "../../clos" }
+ncl-sys = { path = "../../sys", features = ["test-support"] }
 
 [lints]
 workspace = true

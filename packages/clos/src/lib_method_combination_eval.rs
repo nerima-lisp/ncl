@@ -369,3 +369,7 @@ fn make_eval_form<'ctx>(
     }
     scope.make_list(runtime, &values)
 }
+
+#[cfg(test)]
+#[path = "tests/method_form_gc_tests.rs"]
+mod method_form_gc_tests;

@@ -14,6 +14,7 @@ ncl-conditions = { path = "../conditions" }
 ncl-packages = { path = "../packages" }
 
 [dev-dependencies]
+ncl-sys = { path = "../sys", features = ["test-support"] }
 ncl-readtables = { path = "../readtables" }
 
 [lints]

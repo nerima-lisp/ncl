@@ -36,6 +36,7 @@ dependencies = [
  "ncl-object",
  "ncl-packages",
  "ncl-readtables",
+ "ncl-sys",
  "ncl-types",
 ]
 
@@ -191,6 +192,7 @@ dependencies = [
  "ncl-conditions",
  "ncl-hash-tables",
  "ncl-object",
+ "ncl-sys",
  "ncl-types",
 ]
 

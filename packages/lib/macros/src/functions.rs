@@ -156,5 +156,6 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
         BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new("VALUES-LIST")),
         direct(values_list_builtin),
     )?;
+    super::constantp::register(runtime, ctx)?;
     Ok(())
 }

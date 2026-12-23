@@ -418,6 +418,18 @@ pub fn compile_file_pathname_builtin(
     pathname_from_path(ctx, runtime, &path)
 }
 
+/// `USER-HOMEDIR-PATHNAME`. Host file systems have no host component, so the
+/// optional `host` argument does not select a different directory.
+pub fn user_homedir_pathname_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    _args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let home = std::env::home_dir().ok_or(ObjectError::Layout)?;
+    pathname_from_path(ctx, runtime, &with_trailing_separator(home))
+}
+
 pub fn path_name(path: &Path) -> Option<String> {
     let namestring = path.to_string_lossy();
     if namestring.ends_with(std::path::MAIN_SEPARATOR) {

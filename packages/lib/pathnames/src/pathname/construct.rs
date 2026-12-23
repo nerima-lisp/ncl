@@ -26,11 +26,16 @@ pub fn make_pathname_builtin(
             .ok_or(ObjectError::TypeError)?;
         if !matches!(
             key.as_str(),
-            "CASE" | "DEFAULTS" | "DIRECTORY" | "NAME" | "TYPE" | "VERSION"
+            "CASE" | "DEFAULTS" | "DEVICE" | "DIRECTORY" | "HOST" | "NAME" | "TYPE" | "VERSION"
         ) {
             return Err(ObjectError::TypeError);
         }
         options.entry(key).or_insert(index + 1);
+    }
+    let absent = ["HOST", "DEVICE"];
+    for index in absent.iter().filter_map(|key| options.get(*key)) {
+        let word = args.get(*index).ok_or(ObjectError::Layout)?;
+        require_absent_component(ctx, runtime, word)?;
     }
     let common_case = if let Some(index) = options.get("CASE") {
         let case = keyword_name(ctx, runtime, args.get(*index).ok_or(ObjectError::Layout)?)?
@@ -101,6 +106,20 @@ pub fn make_pathname_builtin(
         Word::NIL
     };
     pathname_from_path_with_version(ctx, runtime, &path, version)
+}
+
+/// Host pathnames have neither a host nor a device, so only the values that
+/// name no component are accepted for them.
+fn require_absent_component(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    word: Word,
+) -> Result<(), ObjectError> {
+    if word == Word::NIL || keyword_name(ctx, runtime, word)?.as_deref() == Some("UNSPECIFIC") {
+        Ok(())
+    } else {
+        Err(ObjectError::TypeError)
+    }
 }
 
 pub fn common_case_to_local(component: String, common_case: bool) -> String {

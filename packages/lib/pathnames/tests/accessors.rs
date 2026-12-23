@@ -299,3 +299,33 @@ fn common_case_keeps_logical_components() {
         assert_eq!(actual, expected, "{name}");
     }
 }
+
+#[test]
+fn user_homedir_pathname_names_the_home_directory() {
+    let (runtime, mut ctx) = runtime_and_context();
+    let pathname = invoke(&runtime, &mut ctx, "USER-HOMEDIR-PATHNAME", &[]);
+    let namestring = invoke(&runtime, &mut ctx, "DIRECTORY-NAMESTRING", &[pathname]);
+    let home = std::env::home_dir().unwrap_or_else(|| panic!("no home directory"));
+    assert_eq!(
+        text(&ctx, namestring).trim_end_matches(std::path::MAIN_SEPARATOR),
+        home.to_string_lossy()
+    );
+}
+
+#[test]
+fn make_pathname_accepts_only_an_absent_host_and_device() {
+    let (runtime, mut ctx) = runtime_and_context();
+    for key in ["HOST", "DEVICE"] {
+        for (value, accepted) in [("UNSPECIFIC", true), ("NEWEST", false)] {
+            let mut scope = Scope::new(&mut ctx);
+            let handles = [key, value].map(|name| checked(scope.intern(&runtime, "KEYWORD", name)));
+            let function = lookup(&runtime, scope.context_mut(), "MAKE-PATHNAME");
+            let args = handles.map(|handle| scope.get(handle).as_word());
+            let mut values = MultipleValues::new();
+            let result = runtime
+                .call_builtin_if_registered(scope.context_mut(), function, &args, &mut values)
+                .unwrap_or_else(|| panic!("not a builtin"));
+            assert_eq!(result.is_ok(), accepted, "{key} {value}");
+        }
+    }
+}

@@ -109,7 +109,9 @@
                       (ncl-gray::stream-read-byte stream)
                       (ncl-gray::stream-read-char stream)))
       (if (not (eq value :eof))
-          (progn (setf (elt sequence index) value)
+          (progn (if (listp sequence)
+                     (rplaca (nthcdr index sequence) value)
+                     (setf (aref sequence index) value))
                  (setq index (+ index 1)))))))
 
 (defmethod ncl-gray::stream-write-sequence

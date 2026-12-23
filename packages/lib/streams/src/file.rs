@@ -11,8 +11,10 @@ use ncl_streams::{Stream, stream_external_format, stream_state};
 mod adapters;
 mod core;
 mod io;
+mod predicates;
 
 pub use adapters::open_adapter;
 pub(crate) use adapters::*;
 pub(crate) use core::*;
 pub(crate) use io::*;
+pub(crate) use predicates::*;

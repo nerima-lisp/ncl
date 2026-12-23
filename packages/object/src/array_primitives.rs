@@ -19,6 +19,16 @@ pub enum ArrayElementType {
 }
 
 impl ArrayElementType {
+    /// The value new elements take when the caller supplies no initial element.
+    #[must_use]
+    pub const fn default_initial_element(self) -> Word {
+        match self {
+            Self::Bit | Self::Fixnum | Self::Signed | Self::Unsigned => Word::fixnum(0),
+            Self::Character | Self::BaseChar => Word::character(0),
+            Self::T | Self::SingleFloat | Self::DoubleFloat => Word::NIL,
+        }
+    }
+
     /// Decode an array element type tag stored as a fixnum.
     ///
     /// # Errors

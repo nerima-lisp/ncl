@@ -81,7 +81,7 @@ pub fn vector_push_extend(
         .checked_add(extension)
         .ok_or(ObjectError::Layout)?;
     with_roots(ctx, &[value], |ctx, rooted_values| {
-        let adjusted = adjust_array(ctx, runtime, object, &[new_length], Word::NIL)?;
+        let adjusted = adjust_array(ctx, runtime, object, &[new_length], None)?;
         let index = fill_pointer(ctx, adjusted)?;
         array_row_major_set(ctx, adjusted, index, *rooted_values[0])?;
         set_fill_pointer(ctx, adjusted, index + 1)?;

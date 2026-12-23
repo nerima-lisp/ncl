@@ -398,7 +398,7 @@ pub fn adjust_array(
     runtime: &Runtime,
     object: Word,
     dimensions: &[usize],
-    initial_element: Word,
+    initial_element: Option<Word>,
 ) -> Result<Word, ObjectError> {
     if !adjustable_array_p(ctx, object)?
         || array_has_fill_pointer_p(ctx, object)? && dimensions.len() != 1
@@ -417,13 +417,16 @@ pub fn adjust_array(
     let fill = array_has_fill_pointer_p(ctx, object)?
         .then(|| fill_pointer(ctx, object))
         .transpose()?;
+    let element_type = array_element_type(ctx, object)?;
+    let default_element = element_type.default_initial_element();
+    let initial_element = initial_element.unwrap_or(default_element);
     with_roots(ctx, &[object, initial_element], |ctx, rooted| {
         let adjusted = make_array(
             ctx,
             runtime,
             dimensions,
             ArrayOptions {
-                element_type: array_element_type(ctx, *rooted[0])?,
+                element_type,
                 initial_element: *rooted[1],
                 adjustable: true,
                 fill_pointer: fill.map(|value| value.min(new_total)),

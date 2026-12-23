@@ -18,7 +18,7 @@ pub(super) fn adjust_array_builtin(
 ) -> Result<Word, ObjectError> {
     let dimensions = dimension_values(ctx, args.required(1)?)?;
     let object = args.required(0)?;
-    let mut initial = Word::NIL;
+    let mut initial = None;
     let mut fill_pointer_value = None;
     let mut displaced_to = None;
     let mut displaced_index_offset = 0;
@@ -31,7 +31,7 @@ pub(super) fn adjust_array_builtin(
             .to_ascii_uppercase()
             .trim_start_matches(':')
         {
-            "INITIAL-ELEMENT" => initial = value,
+            "INITIAL-ELEMENT" => initial = Some(value),
             "FILL-POINTER" => fill_pointer_value = fill_pointer_option(value, &dimensions)?,
             "DISPLACED-TO" => displaced_to = (value != Word::NIL).then_some(value),
             "DISPLACED-INDEX-OFFSET" => {
@@ -67,7 +67,7 @@ pub(super) fn adjust_array_builtin(
 struct AdjustArrayOptions<'a> {
     // check-added-lines: allow(index) this is a slice type, not indexing.
     dimensions: &'a [usize],
-    initial: Word,
+    initial: Option<Word>,
     fill_pointer: Option<usize>,
     displaced_to: Option<Word>,
     displaced_index_offset: usize,
@@ -88,7 +88,9 @@ fn adjust_array_with_options(
     } = options;
     let mut rooted_object = object;
     let object_token = push_root(ctx, &mut rooted_object);
-    let mut rooted_initial = initial;
+    let element_type = array_element_type(ctx, object)?;
+    let default_element = element_type.default_initial_element();
+    let mut rooted_initial = initial.unwrap_or(default_element);
     let initial_token = push_root(ctx, &mut rooted_initial);
     let mut rooted_displaced = displaced_to.unwrap_or(Word::NIL);
     let displaced_token = displaced_to.map(|_| push_root(ctx, &mut rooted_displaced));
@@ -96,7 +98,6 @@ fn adjust_array_with_options(
         let object = rooted_object;
         let initial = rooted_initial;
         let displaced_to = displaced_to.map(|_| rooted_displaced);
-        let element_type = array_element_type(ctx, object)?;
         let had_fill_pointer = array_has_fill_pointer_p(ctx, object)?;
         if requested_fill_pointer.is_some() && dimensions.len() != 1 {
             return Err(ObjectError::TypeError);

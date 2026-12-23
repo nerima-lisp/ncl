@@ -36,7 +36,7 @@ fn multidimensional_displaced_and_adjusted_arrays_preserve_values() -> Result<()
         Err(ObjectError::TypeError)
     );
 
-    let adjusted = adjust_array(&mut ctx, &runtime, array, &[3, 2], Word::fixnum(7))?;
+    let adjusted = adjust_array(&mut ctx, &runtime, array, &[3, 2], Some(Word::fixnum(7)))?;
     assert_ne!(adjusted, array, "adjust-array returns a distinct array");
     assert_eq!(array_dimensions(&ctx, array)?, vec![2, 2]);
     assert_eq!(array_row_major_ref(&ctx, array, 3)?, Word::fixnum(9));
@@ -47,7 +47,7 @@ fn multidimensional_displaced_and_adjusted_arrays_preserve_values() -> Result<()
     assert_eq!(array_row_major_ref(&ctx, adjusted, 5)?, Word::fixnum(7));
 
     // CLHS ADJUST-ARRAY preserves old elements that remain in bounds.
-    let reduced = adjust_array(&mut ctx, &runtime, adjusted, &[1, 2], Word::fixnum(6))?;
+    let reduced = adjust_array(&mut ctx, &runtime, adjusted, &[1, 2], Some(Word::fixnum(6)))?;
     assert_eq!(array_dimensions(&ctx, reduced)?, vec![1, 2]);
     assert_eq!(array_row_major_ref(&ctx, reduced, 0)?, Word::fixnum(0));
     assert_eq!(array_row_major_ref(&ctx, reduced, 1)?, Word::fixnum(0));
@@ -103,7 +103,7 @@ fn assert_adjust_array_preserves_fill_pointer(
             displaced_index_offset: 0,
         },
     )?;
-    let adjusted = adjust_array(ctx, runtime, vector, &[3], Word::fixnum(9))?;
+    let adjusted = adjust_array(ctx, runtime, vector, &[3], Some(Word::fixnum(9)))?;
     assert_eq!(array_dimensions(ctx, adjusted)?, vec![3]);
     assert_eq!(fill_pointer(ctx, adjusted), Ok(1));
     assert_eq!(array_row_major_ref(ctx, adjusted, 0)?, Word::fixnum(5));
@@ -134,7 +134,7 @@ fn vector_push_pop_and_invalid_array_operations_return_values() -> Result<(), Ob
     assert!(array_has_fill_pointer_p(&ctx, vector)?);
     assert_eq!(fill_pointer(&ctx, vector), Ok(0));
     assert_eq!(
-        adjust_array(&mut ctx, &runtime, vector, &[1, 1], Word::NIL),
+        adjust_array(&mut ctx, &runtime, vector, &[1, 1], None),
         Err(ObjectError::TypeError)
     );
     assert_eq!(
@@ -171,7 +171,7 @@ fn vector_push_pop_and_invalid_array_operations_return_values() -> Result<(), Ob
         Err(ObjectError::TypeError)
     );
     assert_eq!(
-        adjust_array(&mut ctx, &runtime, fixed, &[2], Word::NIL),
+        adjust_array(&mut ctx, &runtime, fixed, &[2], None),
         Err(ObjectError::TypeError)
     );
 
@@ -212,5 +212,48 @@ fn vector_push_pop_and_invalid_array_operations_return_values() -> Result<(), Ob
         Err(ObjectError::TypeError)
     );
     assert_adjust_array_preserves_fill_pointer(&runtime, &mut ctx)?;
+    Ok(())
+}
+
+#[test]
+fn growth_without_an_initial_element_uses_the_element_type_default() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    for (element_type, element) in [
+        (ArrayElementType::Character, Word::character(u32::from('a'))),
+        (ArrayElementType::Signed, Word::fixnum(3)),
+        (ArrayElementType::T, Word::fixnum(4)),
+    ] {
+        let vector = make_array(
+            &mut ctx,
+            &runtime,
+            &[1],
+            ArrayOptions {
+                element_type,
+                initial_element: element,
+                adjustable: true,
+                fill_pointer: Some(0),
+                displaced_to: None,
+                displaced_index_offset: 0,
+            },
+        )?;
+        // The second push fills the spare capacity and the third outgrows it.
+        vector_push_extend(&mut ctx, &runtime, vector, element, 1)?;
+        vector_push_extend(&mut ctx, &runtime, vector, element, 1)?;
+        let (index, grown) = vector_push_extend(&mut ctx, &runtime, vector, element, 4)?;
+        assert_eq!(index, 2);
+        assert_eq!(array_row_major_ref(&ctx, grown, 2)?, element);
+        assert_eq!(
+            array_row_major_ref(&ctx, grown, 3)?,
+            element_type.default_initial_element()
+        );
+        if element_type != ArrayElementType::T {
+            assert_eq!(
+                adjust_array(&mut ctx, &runtime, grown, &[8], Some(Word::NIL)),
+                Err(ObjectError::TypeError)
+            );
+        }
+    }
     Ok(())
 }

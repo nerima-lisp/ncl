@@ -73,3 +73,38 @@ fn function_entry_constants_resolve_pending_and_registered_functions() -> Result
     ));
     Ok(())
 }
+
+#[test]
+fn a_failed_constant_table_leaves_no_roots() -> Result<(), String> {
+    let mut runtime = Runtime::new().map_err(|error| format!("runtime: {error:?}"))?;
+    let function = Function {
+        id: FunctionId(0),
+        name: "failing-constant-table".to_owned(),
+        params: Vec::new(),
+        return_types: Vec::new(),
+        blocks: Vec::new(),
+        locals: Vec::new(),
+        constants: vec![
+            Constant::Fixnum(1),
+            Constant::FunctionEntry(FunctionId(u32::MAX)),
+        ],
+        handler_regions: Vec::new(),
+        debug: Vec::new(),
+    };
+    let mut word = Word::NIL;
+    let before = ncl_object::push_root(&mut runtime.context, &mut word);
+    assert!(ncl_object::pop_root(&mut runtime.context, before));
+
+    let result = runtime.make_constants(
+        &function,
+        &BTreeMap::new(),
+        &mut HashMap::new(),
+        &mut HashMap::new(),
+    );
+
+    assert!(result.is_err());
+    let after = ncl_object::push_root(&mut runtime.context, &mut word);
+    assert!(ncl_object::pop_root(&mut runtime.context, after));
+    assert_eq!(after, before);
+    Ok(())
+}

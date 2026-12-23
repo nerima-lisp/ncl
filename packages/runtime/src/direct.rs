@@ -2,19 +2,20 @@
 //!
 //! A `load`ed form that is only a call of a global function on constants and
 //! further such calls is evaluated by calling those functions' entries, the same
-//! entries compiled code would call. Every other form is compiled.
+//! entries compiled code would call. Every other form is compiled. As in
+//! compiled code, every name and literal of the form is resolved, and every
+//! compiled part is compiled, before any part runs.
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use ncl_compiler_front::ast::{Expr, Operator};
-use ncl_compiler_front::{
-    Literal, NumberLiteral, SymbolRef, lower_literal_constants, lower_toplevel_for_eval,
-};
+use ncl_compiler_front::{Literal, NumberLiteral, SymbolRef, lower_literal_constants};
 use ncl_object::{
     Function, FunctionObject, HeapRootedWord, ObjectError, Word, function_code, function_entry,
     symbol_function, symbol_is_macro,
 };
 
+use crate::invoke::CompiledForm;
 use crate::{Runtime, RuntimeError};
 
 /// Operators the compiler may open-code instead of calling the global function.
@@ -45,6 +46,20 @@ pub struct SharedLiterals {
     pub literal_objects: HashMap<u32, HeapRootedWord>,
 }
 
+/// A form that is ready to run.
+enum Step {
+    Value(HeapRootedWord),
+    Call {
+        symbol: HeapRootedWord,
+        /// The definition seen before the form ran.
+        function: HeapRootedWord,
+        arguments: Vec<Self>,
+    },
+    Progn(Vec<Self>),
+    /// An index into the forms compiled while preparing.
+    Compiled(usize),
+}
+
 impl Runtime {
     /// Evaluate a form read by `load`, directly when it is simple enough.
     pub(crate) fn load_form(&mut self, form: Word) -> Result<Word, RuntimeError> {
@@ -53,42 +68,93 @@ impl Runtime {
             return self.eval_form(form);
         }
         let expr = self.expand_form(form)?;
-        self.evaluate_expr(&expr, &mut SharedLiterals::default())
-            .map(|(value, _)| value)
+        let mut compiled = Vec::new();
+        let result = self
+            .prepare(&expr, &mut SharedLiterals::default(), &mut compiled)
+            .and_then(|step| self.run_step(&step, &compiled));
+        // Keep the code of forms an earlier failure left unrun, too: their
+        // functions are already published.
+        for form in compiled {
+            self.keep_code(form);
+        }
+        result.map(|(value, _)| value)
     }
 
-    fn evaluate_expr(
+    fn prepare(
         &mut self,
         expr: &Expr,
         literals: &mut SharedLiterals,
-    ) -> Result<(Word, Vec<Word>), RuntimeError> {
+        compiled: &mut Vec<CompiledForm>,
+    ) -> Result<Step, RuntimeError> {
         if let Some((name, arguments)) = self.direct_call(expr, literals) {
-            return self.call_directly(name, arguments, literals);
+            return self.prepare_call(name, arguments, literals, compiled);
         }
         match expr {
             Expr::Progn(forms) if self.has_direct_part(expr, literals) => {
-                // A child that cannot be lowered has to fail before an earlier
-                // child runs, as it does when the whole form is compiled.
-                lower_toplevel_for_eval(expr)?;
-                self.evaluate_progn(forms, literals)
+                self.prepare_progn(forms, literals, compiled)
             }
             // check-added-lines: allow(wildcard) every other expression is compiled.
-            _ => self.compile_expr(expr, literals),
+            _ => self.prepare_compiled(expr, literals, compiled),
         }
     }
 
-    /// Evaluate the children of a `progn` in order. Each run of children that
-    /// cannot be evaluated directly is compiled as one `progn`.
-    fn evaluate_progn(
+    fn prepare_compiled(
+        &mut self,
+        expr: &Expr,
+        literals: &mut SharedLiterals,
+        compiled: &mut Vec<CompiledForm>,
+    ) -> Result<Step, RuntimeError> {
+        let index = compiled.len();
+        compiled.push(self.compile_form(expr, literals)?);
+        Ok(Step::Compiled(index))
+    }
+
+    fn prepare_call(
+        &mut self,
+        name: &SymbolRef,
+        arguments: &[Expr],
+        literals: &mut SharedLiterals,
+        compiled: &mut Vec<CompiledForm>,
+    ) -> Result<Step, RuntimeError> {
+        let symbol = self
+            .operator_symbol(name, literals)
+            .ok_or(ObjectError::UndefinedFunction)?;
+        let symbol = HeapRootedWord::new(&self.context, symbol)?;
+        let function = self
+            .function_cell(symbol.get())
+            .ok_or(ObjectError::UndefinedFunction)?;
+        let function = HeapRootedWord::new(&self.context, function.as_word())?;
+        let mut prepared = Vec::with_capacity(arguments.len());
+        for argument in arguments {
+            prepared.push(match argument {
+                Expr::Constant(literal) => {
+                    let value = self.literal_value(literal, literals)?;
+                    Step::Value(HeapRootedWord::new(&self.context, value)?)
+                }
+                // check-added-lines: allow(wildcard) `direct_call` admits only calls here.
+                _ => self.prepare(argument, literals, compiled)?,
+            });
+        }
+        Ok(Step::Call {
+            symbol,
+            function,
+            arguments: prepared,
+        })
+    }
+
+    /// Prepare the children of a `progn`. Each run of children that cannot be
+    /// evaluated directly is compiled as one `progn`.
+    fn prepare_progn(
         &mut self,
         forms: &[Expr],
         literals: &mut SharedLiterals,
-    ) -> Result<(Word, Vec<Word>), RuntimeError> {
-        let mut result = (Word::NIL, vec![Word::NIL]);
+        compiled: &mut Vec<CompiledForm>,
+    ) -> Result<Step, RuntimeError> {
+        let mut steps = Vec::new();
         let mut rest = forms;
         while let Some((first, tail)) = rest.split_first() {
             if self.has_direct_part(first, literals) {
-                result = self.evaluate_expr(first, literals)?;
+                steps.push(self.prepare(first, literals, compiled)?);
                 rest = tail;
                 continue;
             }
@@ -97,14 +163,39 @@ impl Runtime {
                 .take_while(|form| !self.has_direct_part(form, literals))
                 .count();
             let (run, after) = rest.split_at(length);
-            result = match run {
-                [form] => self.compile_expr(form, literals)?,
+            steps.push(match run {
+                [form] => self.prepare_compiled(form, literals, compiled)?,
                 // check-added-lines: allow(wildcard) longer runs stay together.
-                _ => self.compile_expr(&Expr::Progn(run.to_vec()), literals)?,
-            };
+                _ => self.prepare_compiled(&Expr::Progn(run.to_vec()), literals, compiled)?,
+            });
             rest = after;
         }
-        Ok(result)
+        Ok(Step::Progn(steps))
+    }
+
+    fn run_step(
+        &mut self,
+        step: &Step,
+        compiled: &[CompiledForm],
+    ) -> Result<(Word, Vec<Word>), RuntimeError> {
+        match step {
+            Step::Value(value) => Ok((value.get(), vec![value.get()])),
+            Step::Call {
+                symbol,
+                function,
+                arguments,
+            } => self.call_directly(symbol, function, arguments, compiled),
+            Step::Progn(steps) => {
+                let mut result = (Word::NIL, vec![Word::NIL]);
+                for step in steps {
+                    result = self.run_step(step, compiled)?;
+                }
+                Ok(result)
+            }
+            Step::Compiled(index) => {
+                self.run_compiled(compiled.get(*index).ok_or(ObjectError::Layout)?)
+            }
+        }
     }
 
     /// Whether `expr` or a child of this `progn` can be evaluated directly.
@@ -219,17 +310,14 @@ impl Runtime {
     /// Evaluate the arguments left to right, then call the function's entry.
     fn call_directly(
         &mut self,
-        name: &SymbolRef,
-        arguments: &[Expr],
-        literals: &mut SharedLiterals,
+        symbol: &HeapRootedWord,
+        former: &HeapRootedWord,
+        arguments: &[Step],
+        compiled: &[CompiledForm],
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
         let mut roots = Vec::with_capacity(arguments.len());
         for argument in arguments {
-            let value = match argument {
-                Expr::Constant(literal) => self.literal_value(literal, literals)?,
-                // check-added-lines: allow(wildcard) `direct_call` admits only calls here.
-                _ => self.evaluate_expr(argument, literals)?.0,
-            };
+            let value = self.run_step(argument, compiled)?.0;
             roots.push(HeapRootedWord::new(&self.context, value)?);
         }
         #[cfg(test)]
@@ -237,17 +325,9 @@ impl Runtime {
             self.direct_calls += 1;
         }
         // The cell is read after the arguments, as compiled code reads it.
-        let function = self
-            .operator_symbol(name, literals)
-            .and_then(|symbol| self.function_cell(symbol));
-        let Some(function) = function else {
-            // An argument removed the definition. A compiled call of the same
-            // name signals the same condition.
-            let call = Expr::Call {
-                operator: Operator::Name(name.clone()),
-                arguments: Vec::new(),
-            };
-            return self.compile_expr(&call, literals);
+        let Some(function) = self.function_cell(symbol.get()) else {
+            // An argument removed the definition.
+            return self.call_undefined(symbol.get(), former.get());
         };
         let function = function.as_word();
         let mut values = roots.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
@@ -257,6 +337,22 @@ impl Runtime {
         ncl_object::with_heap_rooted_mut_slice(&object, &values, |arguments| {
             Ok(self.enter_function(function, arguments, count))
         })?
+    }
+
+    /// Signal what a compiled call of the unbound `symbol` signals. `former`
+    /// supplies the code object the native context requires.
+    fn call_undefined(
+        &mut self,
+        symbol: Word,
+        former: Word,
+    ) -> Result<(Word, Vec<Word>), RuntimeError> {
+        let code_object = function_code(&self.context, Function::from_word(former))?;
+        let thread = self.context.thread_access().as_non_null().as_ptr().addr();
+        let thread = u64::try_from(thread).map_err(|_| ObjectError::Layout)?;
+        self.context.set_multiple_value_area(&[Word::NIL])?;
+        self.invoke_native(code_object, |_| {
+            crate::builtin_trampoline::call_undefined(symbol.bits(), thread)
+        })
     }
 
     fn enter_function(

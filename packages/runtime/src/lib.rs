@@ -248,6 +248,17 @@ impl Runtime {
         expr: &ncl_compiler_front::ast::Expr,
         literals: &mut direct::SharedLiterals,
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
+        let form = self.compile_form(expr, literals)?;
+        let result = self.run_compiled(&form);
+        self.keep_code(form);
+        result
+    }
+    /// Compile and publish a form without running it.
+    fn compile_form(
+        &mut self,
+        expr: &ncl_compiler_front::ast::Expr,
+        literals: &mut direct::SharedLiterals,
+    ) -> Result<invoke::CompiledForm, RuntimeError> {
         let lowered = lower_toplevel_for_eval(expr)?;
         let mut module = ncl_opt::Module {
             functions: std::iter::once(lowered.entry)
@@ -305,7 +316,7 @@ impl Runtime {
             &mut literals.uninterned_symbols,
             &mut literals.literal_objects,
         )?;
-        let entry_function_word = entry_function.get();
+        let function = ncl_object::HeapRootedWord::new(&self.context, entry_function.get())?;
         function_roots.push(entry_function);
         let mut published_entry = (entry, entry_native.into_metadata()?);
         let mut published = compiled
@@ -328,16 +339,13 @@ impl Runtime {
             self.evaluator
                 .root_entry_code(&self.context, entry, code.get())?;
         }
-        let result = self.invoke_compiled(
-            &published_entry.1.0,
-            &published_entry.1.1,
-            entry_function_word,
-        );
-        self.evaluator.push_code(published_entry.1.0);
-        for (_, (code, _)) in published {
-            self.evaluator.push_code(code);
-        }
-        result
+        let (code, metadata) = published_entry.1;
+        Ok(invoke::CompiledForm {
+            code,
+            metadata,
+            function,
+            nested: published.into_iter().map(|(_, (code, _))| code).collect(),
+        })
     }
     /// Format a result for the command-line frontend.
     pub fn format_result(&mut self, value: Word) -> String {

@@ -150,6 +150,55 @@ fn an_operator_unbound_by_its_arguments_fails_as_compiled_code_does() -> Result<
 }
 
 #[test]
+fn names_resolve_before_the_first_call_of_the_form() -> Result<(), RuntimeError> {
+    let cases: [(&[&str], &str); 6] = [
+        (
+            &[],
+            "(list (unintern 'zap) (eq 'zap (find-symbol \"ZAP\")))",
+        ),
+        (
+            &["(make-package \"P1\")"],
+            "(length (list (rename-package \"P1\" \"Q1\") 'p1::x))",
+        ),
+        (
+            &["(make-package \"P2\")", "(defun p2::f (x) x :called)"],
+            "(p2::f (rename-package \"P2\" \"Q2\"))",
+        ),
+        (&["(defun gone (x) x :called)"], "(gone (unintern 'gone))"),
+        (
+            &["(defmacro uninterning () \
+                 '(progn (unintern 'qq) (null (symbol-package 'qq))))"],
+            "(uninterning)",
+        ),
+        (
+            &[
+                "(make-package \"P3\")",
+                "(defmacro renaming () \
+                   '(progn (rename-package \"P3\" \"Q3\") (length (list 'p3::x))))",
+            ],
+            "(renaming)",
+        ),
+    ];
+    for (setup, form) in cases {
+        let mut results = Vec::new();
+        for source in [form.to_owned(), format!("(let () {form})")] {
+            let mut runtime = runtime()?;
+            for definition in setup {
+                runtime.eval(definition)?;
+            }
+            results.push(run(&mut runtime, &source));
+        }
+        let [(direct, calls), (compiled, _)] = &results[..] else {
+            continue;
+        };
+        assert!(compiled.is_ok(), "{form}: {compiled:?}");
+        assert_eq!(direct, compiled, "{form}");
+        assert!(*calls > 0, "{form} was compiled");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_child_that_cannot_be_lowered_stops_the_whole_progn() -> Result<(), RuntimeError> {
     let mut runtime = runtime()?;
     runtime.eval("(defmacro broken () '(progn (note) (go missing)))")?;

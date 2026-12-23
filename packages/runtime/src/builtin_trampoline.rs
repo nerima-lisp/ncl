@@ -279,6 +279,11 @@ fn call_keyword_builtin(thread_ptr: *mut Thread, name: &str, words: &[u64]) -> u
     };
     result
 }
+/// Signal the condition a compiled call of the unbound `symbol` signals.
+pub fn call_undefined(symbol: u64, thread: u64) -> (u64, u64) {
+    let result = undefined_function_dispatch(0, 0, 0, 0, 0, 0, symbol, thread);
+    (result.value, result.count)
+}
 extern "C" fn undefined_function_dispatch(
     _argc: u64,
     _a0: u64,

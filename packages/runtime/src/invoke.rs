@@ -1,14 +1,40 @@
 //! Entering native code from Rust and collecting what it left behind.
 use std::ptr::NonNull;
 
-use ncl_object::{CodeObject, Function, ObjectError, ThreadContext, Word, function_code};
+use ncl_object::{
+    CodeObject, Function, HeapRootedWord, ObjectError, ThreadContext, Word, function_code,
+};
 use ncl_sys::{CodeObjectMetadata, CodePtr, invoke_entry_with_function};
 
 use crate::native_error::{self, native_failure};
 use crate::support::NativeInvocation;
 use crate::{Runtime, RuntimeError};
 
+/// A form that has been compiled and published but has not run.
+pub struct CompiledForm {
+    pub code: CodePtr,
+    pub metadata: CodeObjectMetadata,
+    pub function: HeapRootedWord,
+    pub nested: Vec<CodePtr>,
+}
+
 impl Runtime {
+    /// Run the entry of a compiled form.
+    pub(crate) fn run_compiled(
+        &mut self,
+        form: &CompiledForm,
+    ) -> Result<(Word, Vec<Word>), RuntimeError> {
+        self.invoke_compiled(&form.code, &form.metadata, form.function.get())
+    }
+
+    /// Keep the code of a compiled form for as long as the runtime.
+    pub(crate) fn keep_code(&self, form: CompiledForm) {
+        self.evaluator.push_code(form.code);
+        for code in form.nested {
+            self.evaluator.push_code(code);
+        }
+    }
+
     /// Run the entry of a freshly compiled function.
     pub(crate) fn invoke_compiled(
         &mut self,

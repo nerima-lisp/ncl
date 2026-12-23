@@ -2,9 +2,9 @@
 
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, LambdaList, LispError, ObjectError, ObjectRef, ObjectType, Runtime,
-    ThreadContext, Word,
-    car, cdr, classify_object, set_symbol_special, string_length, string_ref, symbol_name,
+    BuiltinName, BuiltinPackage, LambdaList, LispError, ObjectError, ObjectRef, ObjectType,
+    Runtime, ThreadContext, Word, car, cdr, classify_object, set_symbol_special, string_length,
+    string_ref, symbol_name,
 };
 
 const VALUE: ncl_object::Parameter = ncl_object::Parameter {

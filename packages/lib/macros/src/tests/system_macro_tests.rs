@@ -63,9 +63,8 @@ fn time_keeps_the_values_of_its_form() -> Result<(), ObjectError> {
 #[test]
 fn trace_and_untrace_expand_each_name() -> Result<(), ObjectError> {
     for name in ["TRACE", "UNTRACE"] {
-        let heads = expand_under_stress(name, |ctx, runtime| {
-            Ok(vec![symbol(ctx, runtime, "CAR")?])
-        })?;
+        let heads =
+            expand_under_stress(name, |ctx, runtime| Ok(vec![symbol(ctx, runtime, "CAR")?]))?;
         assert_eq!(heads.len(), 3, "{name}: {heads:?}");
     }
     Ok(())

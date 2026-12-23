@@ -8,7 +8,6 @@ use ncl_object::{
 
 mod accessors;
 mod components;
-mod wild_operations;
 /// Typed failures from pathname and file operations.
 pub mod error;
 mod file_operations;
@@ -17,6 +16,7 @@ mod keywords;
 mod logical;
 mod parse_namestring;
 mod pathname;
+mod wild_operations;
 
 use accessors::{
     directory_namestring_builtin, file_namestring_builtin, host_namestring_builtin,

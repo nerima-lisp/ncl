@@ -97,10 +97,7 @@ fn invoke_restart_interactively(
 }
 
 /// The function `designator` names, when it names one.
-fn function_designated(
-    ctx: &ThreadContext,
-    designator: Word,
-) -> Result<Option<Word>, ObjectError> {
+fn function_designated(ctx: &ThreadContext, designator: Word) -> Result<Option<Word>, ObjectError> {
     let function = if matches!(classify_object(ctx, designator), ObjectRef::Symbol(_)) {
         symbol_function(ctx, designator)?
     } else {
@@ -164,13 +161,8 @@ fn break_builtin(
     };
     let control = HeapRootedWord::new(ctx, control)?;
     let arguments = rest_arguments(ctx, args, 1)?;
-    let condition = condition_argument(
-        ctx,
-        runtime,
-        control.get(),
-        "SIMPLE-CONDITION",
-        &arguments,
-    )?;
+    let condition =
+        condition_argument(ctx, runtime, control.get(), "SIMPLE-CONDITION", &arguments)?;
     let condition = HeapRootedWord::new(ctx, condition)?;
     let report = crate::condition_report(ctx, condition.get());
     Err(abort_unhandled(
@@ -255,6 +247,8 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
         runtime,
         BuiltinPackage::CommonLisp,
         "BREAK",
-        BuiltinImplementation::adapted(variadic, break_builtin, |args| Ok(args.as_slice().to_vec())),
+        BuiltinImplementation::adapted(variadic, break_builtin, |args| {
+            Ok(args.as_slice().to_vec())
+        }),
     )
 }

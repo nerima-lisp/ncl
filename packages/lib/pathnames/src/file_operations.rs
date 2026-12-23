@@ -2,20 +2,19 @@
 
 use std::path::PathBuf;
 
-
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinFunctionCaller, BuiltinIdentifier,
     BuiltinImplementation, BuiltinName, BuiltinPackage, FunctionArguments, FunctionCaller,
-    FunctionDesignator, FunctionObject, Instance, LambdaList, LispError, Local, MultipleValues, ObjectError, ObjectRef,
-    ObjectType, Parameter, ParameterType, Runtime, RustBuiltin, Scope, ThreadContext, Word,
-    classify_object, make_string, slot_ref, with_root,
+    FunctionDesignator, FunctionObject, Instance, LambdaList, LispError, Local, MultipleValues,
+    ObjectError, ObjectRef, ObjectType, Parameter, ParameterType, Runtime, RustBuiltin, Scope,
+    ThreadContext, Word, classify_object, make_string, slot_ref, with_root,
 };
 
 use crate::error::PathnameError;
 use crate::keywords::keyword_arguments;
 use crate::pathname::{
-    base_directory, is_pathname, merge_paths, path_from_word, pathname_from_path,
-    resolve_pathname, with_trailing_separator,
+    base_directory, is_pathname, merge_paths, path_from_word, pathname_from_path, resolve_pathname,
+    with_trailing_separator,
 };
 use crate::wild_operations::designator_components;
 

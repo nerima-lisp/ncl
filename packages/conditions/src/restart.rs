@@ -1,8 +1,8 @@
 //! Restart and cleanup records, and non-local exit.
 
 use ncl_object::{
-    FunctionObject, HeapRootedWord, Runtime, ThreadContext, Word, car, cdr, make_cons, make_simple_vector,
-    pop_root, push_root, rplaca,
+    FunctionObject, HeapRootedWord, Runtime, ThreadContext, Word, car, cdr, make_cons,
+    make_simple_vector, pop_root, push_root, rplaca,
 };
 
 use crate::class::string_words_equal;
@@ -106,11 +106,7 @@ pub fn find_restart_for(
 }
 
 /// Whether `restart` is visible to a search for `condition`.
-fn applies_to(
-    ctx: &ThreadContext,
-    restart: Word,
-    condition: Word,
-) -> Result<bool, ConditionError> {
+fn applies_to(ctx: &ThreadContext, restart: Word, condition: Word) -> Result<bool, ConditionError> {
     let mut associated = records::RestartRecord::from_word(restart).conditions(ctx)?;
     if condition == Word::NIL || associated == Word::NIL {
         return Ok(true);

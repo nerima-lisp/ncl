@@ -210,6 +210,46 @@ const CASES: &[(&str, &str, &str)] = &[
          (catch 'k (if (progv nil nil (unwind-protect (throw 'k 2))) 3 4)))",
         "(1 2)",
     ),
+    (
+        "cleanup-exit-in-multiple-value-prog1",
+        "(let ((x 0)) (block b (unwind-protect (multiple-value-prog1 (return-from b)) (setq x 7))) x)",
+        "7",
+    ),
+    (
+        "cleanup-inside-multiple-value-prog1",
+        "(block b (multiple-value-prog1 (unwind-protect (return-from b 1) (print 'cleanup))) 2)",
+        "COMMON-LISP-USER:CLEANUP\n1",
+    ),
+    (
+        "cleanup-exit-in-multiple-value-call",
+        "(let ((x 0)) (block b (unwind-protect (multiple-value-call #'list (return-from b)) (setq x 7))) x)",
+        "7",
+    ),
+    (
+        "cleanup-exit-in-the",
+        "(let ((x 0)) (block b (unwind-protect (the t (return-from b)) (setq x 7))) x)",
+        "7",
+    ),
+    (
+        "cleanup-exit-in-eval-when",
+        "(let ((x 0)) (block b (unwind-protect (eval-when (:execute) (return-from b)) (setq x 7))) x)",
+        "7",
+    ),
+    (
+        "cleanup-exit-in-throw-value",
+        "(let ((x 0)) (block b (unwind-protect (catch 'k (throw 'k (return-from b))) (setq x 7))) x)",
+        "7",
+    ),
+    (
+        "cleanup-exit-in-return-value",
+        "(let ((x 0)) (block b (block c (unwind-protect (return-from c (return-from b)) (setq x 7)))) x)",
+        "7",
+    ),
+    (
+        "cleanup-inside-the",
+        "(let ((x 0)) (list (block b (the t (unwind-protect (return-from b 1) (setq x 7))) 2) x))",
+        "(1 7)",
+    ),
 ];
 
 #[test]

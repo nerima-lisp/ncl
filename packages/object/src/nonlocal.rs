@@ -142,25 +142,16 @@ impl ThreadContext {
 
     /// Read and clear the pending exit where Rust ends it, dropping the exits
     /// that cleanups suspended above `depth`: the call that entered them has
-    /// returned, so none of them resumes. Each iteration pops one frame.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ObjectError::RootStackCorrupted`] if a saved payload root
-    /// cannot be released from the heap registry.
-    pub fn finish_non_local_exit(&mut self, depth: usize) -> Result<bool, ObjectError> {
+    /// returned, so none of them resumes. Each iteration pops one frame, and
+    /// dropping it releases the roots of its saved values.
+    pub fn finish_non_local_exit(&mut self, depth: usize) -> bool {
         let pending = self.take_non_local_exit();
-        let mut result = Ok(pending);
         while self.frames.len() > depth
             && matches!(self.frames.last(), Some(DynamicFrame::Cleanup { .. }))
         {
-            if let Some(DynamicFrame::Cleanup { values, .. }) = self.pop_frame()
-                && let Err(error) = release_values(values)
-            {
-                result = Err(error);
-            }
+            drop(self.pop_frame());
         }
-        result
+        pending
     }
 
     fn restore_pending_unwind(&mut self, values: &[HeapRootedWord]) {

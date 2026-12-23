@@ -168,7 +168,7 @@ mod tests {
         ctx.throw(tag, Word::fixnum(2)).expect("inner throw"); // check-added-lines: allow(panic)
         ctx.leave_unwind_protect(0).expect("inner save"); // check-added-lines: allow(panic)
         ctx.throw(tag, Word::fixnum(3)).expect("cleanup throw"); // check-added-lines: allow(panic)
-        assert!(ctx.finish_non_local_exit(depth).expect("finish")); // check-added-lines: allow(panic)
+        assert!(ctx.finish_non_local_exit(depth)); // check-added-lines: allow(panic)
         assert_eq!(ctx.dynamic_frame_depth(), depth); // check-added-lines: allow(panic)
         ctx.leave_unwind_protect(0).expect("resume outer exit"); // check-added-lines: allow(panic)
         assert!(ctx.thread.pending()); // check-added-lines: allow(panic)

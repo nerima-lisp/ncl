@@ -1,7 +1,7 @@
 use super::{
-    ObjectError, Runtime, ThreadContext, Word, adjust_array, adjustable_array_p, array_dimensions,
-    array_row_major_ref, array_row_major_set, fill_pointer, layout, length, metadata_offset,
-    set_fill_pointer, with_roots, write,
+    AdjustOptions, ObjectError, Runtime, ThreadContext, Word, adjust_array, adjustable_array_p,
+    array_dimensions, array_row_major_ref, array_row_major_set, fill_pointer, set_fill_pointer,
+    with_roots,
 };
 
 /// Push an element into a vector with a fill pointer, returning its old pointer.
@@ -43,49 +43,29 @@ pub fn vector_push_extend(
         return Ok((index, object));
     }
     let dimensions = array_dimensions(ctx, object)?;
-    if dimensions.len() != 1 || !adjustable_array_p(ctx, object)? {
+    let &[size] = dimensions.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    if !adjustable_array_p(ctx, object)? {
         return Err(ObjectError::TypeError);
     }
-    let pointer = fill_pointer(ctx, object)?;
-    let capacity = length(
-        ctx,
-        object,
-        layout::widetag::NON_SIMPLE_ARRAY,
-        metadata_offset(1, 4),
-    )?;
-    if pointer < capacity {
-        write(
-            ctx,
-            object,
-            metadata_offset(1, 5) + pointer,
-            value,
-            layout::widetag::NON_SIMPLE_ARRAY,
-        )?;
-        write(
-            ctx,
-            object,
-            metadata_offset(1, 0),
-            Word::fixnum(i64::try_from(pointer + 1).map_err(|_| ObjectError::Layout)?),
-            layout::widetag::NON_SIMPLE_ARRAY,
-        )?;
-        write(
-            ctx,
-            object,
-            2,
-            Word::fixnum(i64::try_from(pointer + 1).map_err(|_| ObjectError::Layout)?),
-            layout::widetag::NON_SIMPLE_ARRAY,
-        )?;
-        return Ok((pointer, object));
-    }
-    let new_length = dimensions[0]
-        .checked_add(extension)
+    // `extension` is a minimum; doubling keeps repeated pushes linear overall.
+    let new_length = size
+        .checked_add(extension.max(size))
         .ok_or(ObjectError::Layout)?;
-    with_roots(ctx, &[value], |ctx, rooted_values| {
-        let adjusted = adjust_array(ctx, runtime, object, &[new_length], Word::NIL)?;
-        let index = fill_pointer(ctx, adjusted)?;
-        array_row_major_set(ctx, adjusted, index, *rooted_values[0])?;
-        set_fill_pointer(ctx, adjusted, index + 1)?;
-        Ok((index, adjusted))
+    with_roots(ctx, &[object, value], |ctx, rooted| {
+        let [object, value] = rooted else {
+            return Err(ObjectError::Layout);
+        };
+        adjust_array(
+            ctx,
+            runtime,
+            **object,
+            &[new_length],
+            AdjustOptions::default(),
+        )?;
+        let index = vector_push(ctx, **object, **value)?.ok_or(ObjectError::Layout)?;
+        Ok((index, **object))
     })
 }
 
@@ -150,7 +130,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("grow: {error:?}"));
         assert_eq!(next_index, 2);
         vector = grown;
-        assert_eq!(crate::array_dimensions(&ctx, vector), Ok(vec![3]));
+        assert_eq!(crate::array_dimensions(&ctx, vector), Ok(vec![4]));
         let stored = crate::array_row_major_ref(&ctx, vector, 2)
             .unwrap_or_else(|error| panic!("read grown value: {error:?}"));
         assert_eq!(ncl_object::string_ref(&ctx, stored, 0), Ok('w'));

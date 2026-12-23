@@ -5,7 +5,7 @@ use super::{
 };
 use ncl_object::{
     BuiltinFunctionCaller, FunctionArguments, FunctionCaller, FunctionDesignator, MultipleValues,
-    with_roots,
+    with_root, with_roots,
 };
 
 /// Whether `stream` is a standard object, which only the Gray protocol can operate.
@@ -34,6 +34,32 @@ pub fn call_gray(
             FunctionArguments::new(&arguments),
             &mut MultipleValues::new(),
         )
+    })
+}
+
+/// Whether the standard object `stream` belongs to the Gray stream classes.
+pub fn is_gray_stream(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Word,
+) -> Result<bool, ObjectError> {
+    Ok(call_gray(ctx, runtime, "%STREAMP", &[stream])? != Word::NIL)
+}
+
+/// Whether the Gray stream `stream` supports `direction`, `"INPUT"` or `"OUTPUT"`.
+pub fn gray_direction_matches(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Word,
+    direction: &str,
+) -> Result<bool, ObjectError> {
+    let mut stream = stream;
+    with_root(ctx, &mut stream, |ctx, stream| {
+        if !is_gray_stream(ctx, runtime, *stream)? {
+            return Err(ObjectError::TypeError);
+        }
+        let name = format!("%{direction}-STREAM-P");
+        Ok(call_gray(ctx, runtime, &name, &[*stream])? != Word::NIL)
     })
 }
 

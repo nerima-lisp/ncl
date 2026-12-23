@@ -28,7 +28,7 @@ fn defstruct_macro_builtin(
             .map(|index| ncl_object::string_ref(scope.context(), package_name, index))
             .collect::<Result<String, _>>()?
     };
-    let mut options = DefstructOptions::new();
+    let mut options = DefstructOptions::new(&name_text);
     for option in header.as_slice().iter().copied().skip(1) {
         let fields = if scope.get(option).as_word().is_cons() {
             macro_list_to_handles(&mut scope, option)?
@@ -104,7 +104,6 @@ fn defstruct_macro_builtin(
         named,
         initial_offset,
     } = options;
-    let conc_name = conc_name.map_or_else(|| format!("{name_text}-"), |prefix| prefix);
     if !constructor_specified {
         constructors.push((Some(format!("MAKE-{name_text}")), None));
     }

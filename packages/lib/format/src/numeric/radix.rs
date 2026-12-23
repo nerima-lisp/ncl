@@ -29,7 +29,11 @@ fn radix(
     output: &mut FormatOutput<'_>,
     parameters: &[ResolvedParameter],
 ) -> Result<(), FormatError> {
-    if directive.parameters.is_empty() {
+    // CLHS 22.3.2.1: with no prefix parameter, including a `v` given NIL, ~R spells the number.
+    if parameters
+        .iter()
+        .all(|parameter| matches!(parameter, ResolvedParameter::Unsupplied))
+    {
         let value = state.take_argument(directive)?;
         if !is_integer(state, value) {
             return Err(wrong_type(directive));

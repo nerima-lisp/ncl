@@ -187,6 +187,13 @@ mod tests {
     }
 
     #[test]
+    fn a_zero_divisor_has_no_exact_remainder() {
+        for floor in [false, true] {
+            assert!(exact_remainder(&Number::Integer(1), &Number::Integer(0), floor).is_none());
+        }
+    }
+
+    #[test]
     fn remainder_handles_division_overflow_without_panicking() {
         assert!(matches!(
             exact_remainder(&Number::Integer(i128::MIN), &Number::Integer(-1), false),

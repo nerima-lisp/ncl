@@ -5,7 +5,7 @@ use super::{
     Atoms, CHAR_MAX, ELEMENTS, Element, FIXNUM_MAX, FIXNUM_MIN, Leaf, TypeSet, character_range,
 };
 use crate::interval::{Bound, Domain, Intervals, Num, Openness};
-use crate::{IntegerBound, NamedType, NumberKind, RealBound, TypeSpecifier, Value};
+use crate::{IntegerBound, NamedType, NumberKind, ObjectKind, RealBound, TypeSpecifier, Value};
 
 fn integers(low: Bound, high: Bound) -> TypeSet {
     let mut set = TypeSet::empty();
@@ -347,9 +347,22 @@ fn value_bounds(value: &Value) -> Bounds {
             set
         }
         Value::Character(code) => characters(&[(i128::from(*code), i128::from(*code))]),
-        Value::Symbol(_) | Value::SymbolObject { keyword: false, .. } => atom(Leaf::Symbol),
-        Value::Keyword(_) | Value::SymbolObject { keyword: true, .. } => atom(Leaf::Keyword),
-        Value::String(_) | Value::Opaque(_) => return Bounds::unknown(),
+        Value::Symbol(_)
+        | Value::Object {
+            kind: ObjectKind::Symbol,
+            ..
+        } => atom(Leaf::Symbol),
+        Value::Keyword(_)
+        | Value::Object {
+            kind: ObjectKind::Keyword,
+            ..
+        } => atom(Leaf::Keyword),
+        Value::String(_)
+        | Value::Opaque(_)
+        | Value::Object {
+            kind: ObjectKind::Other,
+            ..
+        } => return Bounds::unknown(),
     })
 }
 
@@ -377,7 +390,7 @@ pub fn real_bound(bound: &RealBound) -> Option<Bound> {
         | Value::String(_)
         | Value::Symbol(_)
         | Value::Keyword(_)
-        | Value::SymbolObject { .. }
+        | Value::Object { .. }
         | Value::Opaque(_) => None,
     }
 }

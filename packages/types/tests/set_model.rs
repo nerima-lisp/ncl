@@ -484,13 +484,18 @@ fn member_and_eql_tell_symbols_apart_by_identity() {
 #[test]
 fn member_operands_survive_a_collection_during_parsing() {
     let mut lisp = Lisp::new();
+    // A stale word on the native stack would pin the symbol in place.
+    let thread = lisp.ctx.thread_access();
+    thread.set_conservative_scan_for_test(false);
     let symbol = lisp.atom("MOVABLE-SYMBOL");
     let symbol = HeapRootedWord::new(&lisp.ctx, symbol).unwrap();
     let form = lisp.form("(OR (EQL MOVABLE-SYMBOL) NOT-A-CLASS)");
     let form = HeapRootedWord::new(&lisp.ctx, form).unwrap();
+    let address = symbol.get();
     // Looking `NOT-A-CLASS` up allocates, after the operand has been read.
     lisp.ctx.set_gc_stress(true);
     let spec = parse_type_specifier_with_runtime(&mut lisp.ctx, &lisp.runtime, form.get()).unwrap();
     lisp.ctx.set_gc_stress(false);
+    assert_ne!(symbol.get(), address, "the symbol did not move");
     assert!(typep(&mut lisp.ctx, symbol.get(), &spec).unwrap());
 }

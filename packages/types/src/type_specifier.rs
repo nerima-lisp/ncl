@@ -1,5 +1,6 @@
 //! Value types representing parsed Common Lisp type specifiers.
 
+use crate::ObjectRoot;
 /// A parsed Common Lisp type specifier.
 ///
 /// [`TypeSpecifier`] is a value object produced by
@@ -146,6 +147,17 @@ pub enum ArrayDimension {
     Exclusive(usize),
 }
 
+/// What a [`Value::Object`] refers to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ObjectKind {
+    /// A symbol outside the keyword package.
+    Symbol,
+    /// A keyword.
+    Keyword,
+    /// An object whose domain shape is not modeled by this crate.
+    Other,
+}
+
 /// Object values that can occur in a type specifier.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
@@ -164,12 +176,13 @@ pub enum Value {
     Symbol(String),
     /// A keyword name.
     Keyword(String),
-    /// A symbol of the object layer, told apart by identity as `eql` does.
-    SymbolObject {
-        /// The symbol's word.
-        bits: u64,
-        /// Whether it is a keyword.
-        keyword: bool,
+    /// A heap object written as a `member` or `eql` operand, told apart by
+    /// identity as `eql` does.
+    Object {
+        /// The object, kept current across collections.
+        root: ObjectRoot,
+        /// Which kind of object it is.
+        kind: ObjectKind,
     },
     /// The bit pattern of a double float.
     Float(u64),

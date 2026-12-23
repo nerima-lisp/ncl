@@ -26,10 +26,10 @@ pub use parse::{parse_type_specifier, parse_type_specifier_with_runtime};
 pub use register::register;
 pub use subtypep::subtypep;
 pub use type_specifier::{
-    ArrayDimension, ArrayDimensions, IntegerBound, NamedType, NumberKind, RealBound, TypeSpecifier,
-    Value,
+    ArrayDimension, ArrayDimensions, IntegerBound, NamedType, NumberKind, ObjectKind, RealBound,
+    TypeSpecifier, Value,
 };
 pub use typep::typep;
 
 /// Serialize a type-specifier value at the object-layer boundary.
-pub use adapter::serialize_value;
+pub use adapter::{ObjectRoot, serialize_value};

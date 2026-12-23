@@ -79,10 +79,15 @@ fn closed_integer(bound: Bound, lower: bool) -> Option<Bound> {
         Num::Float(float) => {
             let rounded = if lower { float.ceil() } else { float.floor() };
             let Ok(value) = format!("{rounded:.0}").parse::<i128>() else {
-                // Beyond every representable integer: on the far side of them
-                // all it does not constrain, otherwise it excludes them all.
-                let excludes = if lower { rounded > 0.0 } else { rounded < 0.0 };
-                return (!excludes).then_some(None);
+                if rounded.is_infinite() {
+                    // No integer is beyond an infinity, and every one is
+                    // within the opposite one.
+                    let excludes = lower == (rounded > 0.0);
+                    return (!excludes).then_some(None);
+                }
+                // Every double this large is an integer and bignums reach
+                // past it, so it stays as the endpoint. NaN orders nothing.
+                return Some((!rounded.is_nan()).then_some((Num::Float(rounded), openness)));
             };
             let exact = rounded.total_cmp(&float) == Ordering::Equal;
             if openness == Openness::Open && exact {

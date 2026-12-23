@@ -93,3 +93,38 @@ fn evaluated_specializers_survive_collection() {
         "(:NEW T NIL)",
     );
 }
+
+#[test]
+fn eql_and_class_methods_on_one_parameter_stay_distinct() {
+    check(
+        &mut runtime(),
+        "(progn (defgeneric eql-mixed (x)) \
+                (defmethod eql-mixed ((x integer)) :class) \
+                (defmethod eql-mixed ((x (eql 1))) :eql) \
+                (defmethod eql-mixed ((x integer)) :class-again) \
+                (list (eql-mixed 1) (eql-mixed 2) \
+                      (eq (find-method #'eql-mixed nil (list '(eql 1))) \
+                          (find-method #'eql-mixed nil (list (find-class 'integer))))))",
+        "(:EQL :CLASS-AGAIN NIL)",
+    );
+}
+
+#[test]
+fn malformed_eql_specializers_are_rejected() {
+    let mut runtime = runtime();
+    check(
+        &mut runtime,
+        "(progn (defgeneric eql-malformed (x)) \
+                (defmethod eql-malformed ((x (eql 1))) :one) \
+                t)",
+        "T",
+    );
+    for source in [
+        "(defmethod eql-malformed ((x (eql))) :none)",
+        "(defmethod eql-malformed ((x (eql 1 2))) :two)",
+        "(find-method #'eql-malformed nil (list '(eql)))",
+    ] {
+        assert!(runtime.eval(source).is_err(), "{source}");
+    }
+    check(&mut runtime, "(eql-malformed 1)", ":ONE");
+}

@@ -1,8 +1,8 @@
 //! Calling convention metadata and the safe Rust builtin boundary.
 
 use crate::{
-    BuiltinPackage, LispError, ObjectError, Package, Runtime, ThreadContext, make_code_object,
-    make_simple_fun, with_root,
+    BuiltinPackage, LispError, ObjectError, Package, ProgramError, Runtime, ThreadContext,
+    make_code_object, make_simple_fun, with_root,
 };
 use ncl_sys::{RootSlot, Word};
 
@@ -76,17 +76,28 @@ impl LambdaList {
             Some(self.required.len() + self.optional.len())
         }
     }
-    /// Whether a call with `count` arguments matches the shape of this list.
+    /// Check that a call with `count` arguments matches the shape of this list.
     /// Keyword names are checked by the builtin that parses them.
-    #[must_use]
-    pub const fn accepts(self, count: usize) -> bool {
+    ///
+    /// # Errors
+    ///
+    /// Returns the program error that `count` violates.
+    pub const fn check_count(self, count: usize) -> Result<(), ProgramError> {
         let positional = self.required.len() + self.optional.len();
-        if count < self.min_arity() {
-            false
-        } else if self.rest.is_some() || count <= positional {
-            true
+        let in_range = count >= self.min_arity()
+            && (self.rest.is_some() || self.has_keys() || count <= positional);
+        if !in_range {
+            Err(ProgramError::WrongNumberOfArguments {
+                minimum: self.min_arity(),
+                maximum: self.max_arity(),
+            })
+        } else if self.rest.is_none()
+            && count > positional
+            && !(count - positional).is_multiple_of(2)
+        {
+            Err(ProgramError::OddKeywordArguments)
         } else {
-            self.has_keys() && (count - positional).is_multiple_of(2)
+            Ok(())
         }
     }
     const fn has_keys(self) -> bool {

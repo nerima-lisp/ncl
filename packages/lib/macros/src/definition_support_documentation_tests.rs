@@ -206,3 +206,35 @@ fn setf_documentation_reads_short_and_long_definition_forms() -> Result<(), Obje
     );
     Ok(())
 }
+
+#[test]
+fn setting_documentation_keeps_its_name_and_value_across_allocations() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    ctx.set_strict_forwarding(true);
+    let mut roots = ncl_object::HeapRootedWords::default();
+    for name in ["YOUNG-DOCUMENTED-SYMBOL", "FUNCTION"] {
+        let word = symbol(&mut ctx, &runtime, name)?;
+        roots.push(&ctx, word)?;
+    }
+    let word = string(&mut ctx, &runtime, "young docs")?;
+    roots.push(&ctx, word)?;
+    let [name, kind, documentation] = roots.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    ctx.thread_access().set_conservative_scan_for_test(false);
+    ctx.set_gc_stress(true);
+
+    let result = set_documentation(
+        &mut ctx,
+        &runtime,
+        &[name.get(), kind.get(), documentation.get()],
+    )?;
+    ctx.set_gc_stress(false);
+
+    assert_eq!(result, documentation.get());
+    assert_eq!(
+        call_documentation(&mut ctx, &runtime, &[name.get(), kind.get()])?,
+        documentation.get()
+    );
+    Ok(())
+}

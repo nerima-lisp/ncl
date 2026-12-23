@@ -92,3 +92,33 @@ fn pushnew_keeps_its_temporaries_current_across_allocations() -> Result<(), Obje
     }
     Ok(())
 }
+
+#[test]
+fn setf_of_the_keeps_its_store_variable_current() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    crate::register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ctx.set_strict_forwarding(true);
+    let registry = PlaceRegistry::new(&runtime);
+    let mut roots = ncl_object::HeapRootedWords::default();
+    for name in ["THE", "INTEGER", "PLACE-VARIABLE"] {
+        let word = symbol(&mut ctx, &runtime, name)?;
+        roots.push(&ctx, word)?;
+    }
+    let words = roots.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
+    let place_form = list(&mut ctx, &runtime, &words)?;
+    ctx.thread_access().set_conservative_scan_for_test(false);
+    ctx.set_gc_stress(true);
+
+    let expansion = expand_get_setf_expansion(&mut ctx, &runtime, &registry, place_form)?;
+    ctx.set_gc_stress(false);
+
+    let store = *expansion
+        .store_variables
+        .first()
+        .ok_or(ObjectError::TypeError)?;
+    ncl_object::symbol_name(&ctx, store)?;
+    assert!(mentions(&ctx, expansion.store_form, store)?);
+    Ok(())
+}

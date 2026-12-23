@@ -79,3 +79,123 @@ fn macro_lambda_keeps_its_whole_form_variable_across_destructuring() -> Result<(
     assert!(mentions(&ctx, lambda[2], parameters[0])?);
     Ok(())
 }
+
+/// How often `wanted` appears in `form`, in car or cdr position.
+fn occurrences(ctx: &ThreadContext, form: Word, wanted: Word) -> Result<usize, ObjectError> {
+    if form == wanted {
+        return Ok(1);
+    }
+    if !form.is_cons() {
+        return Ok(0);
+    }
+    Ok(occurrences(ctx, ncl_object::car(ctx, form)?, wanted)?
+        + occurrences(ctx, ncl_object::cdr(ctx, form)?, wanted)?)
+}
+
+/// Expands `(operator NAME rest...)` for a young `NAME`, first normally and then
+/// under precise GC stress, and checks that no reference to `NAME` was lost.
+fn expansion_keeps_its_name(operator: &str, rest: &[Word]) -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = precise_gc_fixture()?;
+    let mut roots = ncl_object::HeapRootedWords::default();
+    for name in [operator, "YOUNG-DEFINITION-NAME"] {
+        let word = symbol(&mut ctx, &runtime, name)?;
+        roots.push(&ctx, word)?;
+    }
+    let [head, name] = roots.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    let mut parts = vec![head.get(), name.get()];
+    parts.extend_from_slice(rest);
+    let form = list(&mut ctx, &runtime, &parts)?;
+    let form = ncl_object::HeapRootedWord::new(&ctx, form)?;
+    let callback = crate::callback_for(operator).ok_or(ObjectError::UndefinedFunction)?;
+    let expand = |ctx: &mut ThreadContext| {
+        callback(
+            ctx,
+            &runtime,
+            &ncl_object::BuiltinArgs::new(&[form.get()]),
+            &mut ncl_object::MultipleValues::new(),
+        )
+    };
+    let expected = expand(&mut ctx)?;
+    let expected = occurrences(&ctx, expected, name.get())?;
+    ctx.thread_access().set_conservative_scan_for_test(false);
+    ctx.set_gc_stress(true);
+
+    let expansion = expand(&mut ctx)?;
+    ctx.set_gc_stress(false);
+
+    assert_eq!(
+        occurrences(&ctx, expansion, name.get())?,
+        expected,
+        "{operator}"
+    );
+    Ok(())
+}
+
+#[test]
+fn defvar_keeps_its_name_across_allocations() -> Result<(), ObjectError> {
+    expansion_keeps_its_name("DEFVAR", &[Word::fixnum(1)])
+}
+
+#[test]
+fn defparameter_keeps_its_name_across_allocations() -> Result<(), ObjectError> {
+    expansion_keeps_its_name("DEFPARAMETER", &[Word::fixnum(1)])
+}
+
+#[test]
+fn defmacro_keeps_its_name_across_allocations() -> Result<(), ObjectError> {
+    expansion_keeps_its_name("DEFMACRO", &[Word::NIL, Word::fixnum(1)])
+}
+
+#[test]
+fn deftype_keeps_its_name_across_allocations() -> Result<(), ObjectError> {
+    expansion_keeps_its_name("DEFTYPE", &[Word::NIL, Word::fixnum(1)])
+}
+
+#[test]
+fn etypecase_keeps_its_types_across_allocations() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = precise_gc_fixture()?;
+    let mut roots = ncl_object::HeapRootedWords::default();
+    for name in [
+        "ETYPECASE",
+        "YOUNG-TYPE-NAME",
+        "FIRST-FORM",
+        "SECOND-FORM",
+        "SUBJECT",
+    ] {
+        let word = symbol(&mut ctx, &runtime, name)?;
+        roots.push(&ctx, word)?;
+    }
+    let [head, type_name, first, second, subject] = roots.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    let clause = list(
+        &mut ctx,
+        &runtime,
+        &[type_name.get(), first.get(), second.get()],
+    )?;
+    let form = list(&mut ctx, &runtime, &[head.get(), subject.get(), clause])?;
+    let form = ncl_object::HeapRootedWord::new(&ctx, form)?;
+    let callback = crate::callback_for("ETYPECASE").ok_or(ObjectError::UndefinedFunction)?;
+    ctx.thread_access().set_conservative_scan_for_test(false);
+    ctx.set_gc_stress(true);
+
+    let expansion = callback(
+        &mut ctx,
+        &runtime,
+        &ncl_object::BuiltinArgs::new(&[form.get()]),
+        &mut ncl_object::MultipleValues::new(),
+    )?;
+    ctx.set_gc_stress(false);
+
+    // (let (binding) (if (typep tmp 'type) body (error ... :expected-type '(or type))))
+    let expansion = elements(&mut ctx, expansion)?;
+    let branch = elements(&mut ctx, expansion[2])?;
+    let test = elements(&mut ctx, branch[1])?;
+    assert_eq!(elements(&mut ctx, test[2])?[1], type_name.get());
+    let fallback = elements(&mut ctx, branch[3])?;
+    let expected = elements(&mut ctx, fallback[5])?;
+    assert_eq!(elements(&mut ctx, expected[1])?[1], type_name.get());
+    Ok(())
+}

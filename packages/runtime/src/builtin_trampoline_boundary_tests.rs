@@ -71,7 +71,10 @@ fn helpers_reject_a_missing_thread_and_context() -> Result<(), Box<dyn std::erro
         assert_eq!(keyword_check_native(thread, 0, 0, 0, 0, 0, 0, 0), nil);
         assert_eq!(keyword_value_native(thread, 0, 0, 0, 0, 0, 0, 0), nil);
         assert_eq!(keyword_supplied_native(thread, 0, 0, 0, 0, 0, 0, 0), nil);
-        assert_eq!(wrong_argument_count_native(thread, 0, 0, 0, 0, 0, 0, 0), nil);
+        assert_eq!(
+            wrong_argument_count_native(thread, 0, 0, 0, 0, 0, 0, 0),
+            nil
+        );
     }
     for address in [0, u64::try_from(registered.addr())?] {
         assert_eq!(call_undefined(nil, address), (nil, 0));

@@ -29,13 +29,6 @@ use ncl_sys::ControlFrameKind;
 use crate::roots::HeapRootedWord;
 use crate::{ObjectError, ThreadContext, Word, car, cdr, set_symbol_value, symbol_value};
 
-#[derive(Debug)]
-pub struct PendingExit {
-    region: u64,
-    frame_depth: usize,
-    values: Vec<HeapRootedWord>,
-}
-
 /// One `progv` binding: the special variable symbol and the value it held
 /// before this frame rebound it.
 #[derive(Debug)]
@@ -51,6 +44,13 @@ pub enum DynamicFrame {
     Catch { tag: HeapRootedWord },
     /// An `unwind-protect` frame; always runs its cleanup when unwound past.
     UnwindProtect { region: u64 },
+    /// The exit that an `unwind-protect` suspended while its cleanup runs.
+    /// Its position in the chain ties it to that activation, because region
+    /// numbers repeat across functions and recursive calls.
+    Cleanup {
+        region: u64,
+        values: Vec<HeapRootedWord>,
+    },
     /// A `progv` frame; always restores its bindings when unwound past.
     Progv { bindings: Vec<ProgvBinding> },
 }
@@ -78,24 +78,56 @@ fn restore_progv_bindings(
     result
 }
 
+fn release_values(values: Vec<HeapRootedWord>) -> Result<(), ObjectError> {
+    let mut result = Ok(());
+    for value in values.into_iter().rev() {
+        if let Err(error) = value.release() {
+            result = Err(error);
+        }
+    }
+    result
+}
+
 impl DynamicFrame {
-    const fn kind(&self) -> ControlFrameKind {
+    /// The control frame this entry counts as; a suspended exit is not one.
+    const fn kind(&self) -> Option<ControlFrameKind> {
         match self {
-            Self::Catch { .. } => ControlFrameKind::Catch,
-            Self::UnwindProtect { .. } => ControlFrameKind::UnwindProtect,
-            Self::Progv { .. } => ControlFrameKind::Progv,
+            Self::Catch { .. } => Some(ControlFrameKind::Catch),
+            Self::UnwindProtect { .. } => Some(ControlFrameKind::UnwindProtect),
+            Self::Cleanup { .. } => None,
+            Self::Progv { .. } => Some(ControlFrameKind::Progv),
         }
     }
 }
 
 impl ThreadContext {
-    fn discard_pending_unwind(&mut self) -> Result<(), ObjectError> {
+    fn push_frame(&mut self, frame: DynamicFrame) {
+        if let Some(kind) = frame.kind() {
+            self.thread.push_control_depth(kind);
+        }
+        self.frames.push(frame);
+    }
+
+    fn pop_frame(&mut self) -> Option<DynamicFrame> {
+        let frame = self.frames.pop()?;
+        if let Some(kind) = frame.kind() {
+            self.thread.pop_control_depth(kind);
+        }
+        Some(frame)
+    }
+
+    /// Drop the suspended exits that a new exit abandons: a cleanup that is
+    /// itself left non-locally never resumes the exit it interrupted. Each
+    /// iteration pops one frame.
+    fn discard_abandoned_cleanups(&mut self) -> Result<(), ObjectError> {
         let mut result = Ok(());
-        while let Some(PendingExit { values, .. }) = self.pending_unwind.pop() {
-            for value in values.into_iter().rev() {
-                if let Err(error) = value.release() {
-                    result = Err(error);
-                }
+        while self.thread.pending()
+            && matches!(self.frames.last(), Some(DynamicFrame::Cleanup { .. }))
+        {
+            if let Some(DynamicFrame::Cleanup { values, .. }) = self.pop_frame()
+                && let Err(error) = release_values(values)
+            {
+                result = Err(error);
             }
         }
         result
@@ -115,9 +147,7 @@ impl ThreadContext {
     /// Returns an object error if this context is not registered with a runtime.
     pub fn enter_catch(&mut self, tag: Word) -> Result<(), ObjectError> {
         let tag = HeapRootedWord::new(self, tag)?;
-        let frame = DynamicFrame::Catch { tag };
-        self.thread.push_control_depth(frame.kind());
-        self.frames.push(frame);
+        self.push_frame(DynamicFrame::Catch { tag });
         Ok(())
     }
 
@@ -131,35 +161,17 @@ impl ThreadContext {
     /// Returns [`ObjectError::RootStackCorrupted`] if the catch tag root cannot
     /// be released from the heap registry.
     pub fn leave_catch(&mut self) -> Result<(), ObjectError> {
+        let mut result = self.discard_abandoned_cleanups();
         let pending_tag = self
             .thread
             .pending()
             .then(|| self.thread.multiple_values().first().copied())
             .flatten();
         let mut handled = pending_tag.is_none();
-        let mut result = Ok(());
-        if let Some(frame) = self.frames.pop() {
-            self.thread.pop_control_depth(frame.kind());
-            if let DynamicFrame::Catch { tag } = frame {
-                handled = pending_tag.is_none() || pending_tag == Some(tag.get());
-                let discard_before_tag = pending_tag.is_some()
-                    && self
-                        .pending_unwind
-                        .last()
-                        .is_some_and(|saved| self.frames.len() < saved.frame_depth);
-                if discard_before_tag && let Err(error) = self.discard_pending_unwind() {
-                    result = Err(error);
-                }
-                if let Err(error) = tag.release() {
-                    result = Err(error);
-                }
-                if pending_tag.is_some()
-                    && !discard_before_tag
-                    && !handled
-                    && let Err(error) = self.discard_pending_unwind()
-                {
-                    result = Err(error);
-                }
+        if let Some(DynamicFrame::Catch { tag }) = self.pop_frame() {
+            handled = pending_tag.is_none() || pending_tag == Some(tag.get());
+            if let Err(error) = tag.release() {
+                result = Err(error);
             }
         }
         if handled {
@@ -170,64 +182,54 @@ impl ThreadContext {
 
     /// Establish an `unwind-protect` frame.
     pub fn enter_unwind_protect(&mut self, region: u64) {
-        let frame = DynamicFrame::UnwindProtect { region };
-        self.thread.push_control_depth(frame.kind());
-        self.frames.push(frame);
+        self.push_frame(DynamicFrame::UnwindProtect { region });
     }
 
     /// Leave the innermost `unwind-protect` frame.
     ///
-    /// The first leave pops the dynamic frame, snapshots any pending payload,
-    /// and clears `pending` so cleanup can run. The second leave restores the
-    /// saved payload after cleanup and releases its roots.
+    /// The first leave pops the dynamic frame and, when an exit is pending,
+    /// suspends its payload in the chain and clears `pending` so cleanup can
+    /// run. The second leave restores that payload after cleanup and releases
+    /// its roots.
     ///
     /// # Errors
     ///
     /// Returns [`ObjectError::RootStackCorrupted`] if a saved payload root
     /// cannot be released from the heap registry.
     pub fn leave_unwind_protect(&mut self, region: u64) -> Result<(), ObjectError> {
-        if matches!(
-            self.frames.last(),
-            Some(DynamicFrame::UnwindProtect { region: frame_region })
-                if *frame_region == region
-        ) {
-            let Some(frame) = self.frames.pop() else {
-                return Ok(());
-            };
-            self.thread.pop_control_depth(frame.kind());
-            if self.thread.pending() {
-                let count = self.thread.mv_count();
-                let mut values = Vec::with_capacity(count);
-                for index in 0..count {
-                    let Some(value) = self.thread.multiple_values().get(index).copied() else {
-                        return Err(ObjectError::Layout);
-                    };
-                    values.push(HeapRootedWord::new(self, value)?);
+        let discarded = self.discard_abandoned_cleanups();
+        match self.frames.last() {
+            Some(DynamicFrame::UnwindProtect { region: top }) if *top == region => {
+                self.pop_frame();
+                if self.thread.pending() {
+                    let count = self.thread.mv_count();
+                    let mut values = Vec::with_capacity(count);
+                    for index in 0..count {
+                        let Some(value) = self.thread.multiple_values().get(index).copied() else {
+                            return Err(ObjectError::Layout);
+                        };
+                        values.push(HeapRootedWord::new(self, value)?);
+                    }
+                    self.push_frame(DynamicFrame::Cleanup { region, values });
+                    self.thread.set_pending(false);
                 }
-                self.pending_unwind.push(PendingExit {
-                    region,
-                    frame_depth: self.frames.len(),
-                    values,
-                });
-                self.thread.set_pending(false);
+                discarded
             }
-            return Ok(());
-        }
-        if self.pending_unwind.last().map(|saved| saved.region) != Some(region) {
-            return Ok(());
-        }
-        let Some(saved) = self.pending_unwind.pop() else {
-            return Ok(());
-        };
-        let PendingExit { values, .. } = saved;
-        self.restore_pending_unwind(&values);
-        let mut result = Ok(());
-        for value in values.into_iter().rev() {
-            if let Err(error) = value.release() {
-                result = Err(error);
+            Some(DynamicFrame::Cleanup { region: top, .. }) if *top == region => {
+                if let Some(DynamicFrame::Cleanup { values, .. }) = self.pop_frame() {
+                    self.restore_pending_unwind(&values);
+                    release_values(values)?;
+                }
+                discarded
             }
+            Some(
+                DynamicFrame::Catch { .. }
+                | DynamicFrame::UnwindProtect { .. }
+                | DynamicFrame::Cleanup { .. }
+                | DynamicFrame::Progv { .. },
+            )
+            | None => discarded,
         }
-        result
     }
 
     /// Establish a `progv` frame, dynamically rebinding each symbol in the
@@ -268,9 +270,7 @@ impl ThreadContext {
                 Err(rollback_error) => Err(rollback_error),
             };
         }
-        let frame = DynamicFrame::Progv { bindings };
-        self.thread.push_control_depth(frame.kind());
-        self.frames.push(frame);
+        self.push_frame(DynamicFrame::Progv { bindings });
         Ok(())
     }
 
@@ -281,27 +281,9 @@ impl ThreadContext {
     /// Returns an object error if a bound symbol's value cell can no longer
     /// be written.
     pub fn leave_progv(&mut self) -> Result<(), ObjectError> {
-        let mut result = Ok(());
-        let Some(frame) = self.frames.pop() else {
-            return result;
-        };
-        self.thread.pop_control_depth(frame.kind());
-        let discard_before_bindings = self.thread.pending()
-            && self
-                .pending_unwind
-                .last()
-                .is_some_and(|saved| self.frames.len() < saved.frame_depth);
-        if discard_before_bindings && let Err(error) = self.discard_pending_unwind() {
-            result = Err(error);
-        }
-        if let DynamicFrame::Progv { bindings } = frame
+        let mut result = self.discard_abandoned_cleanups();
+        if let Some(DynamicFrame::Progv { bindings }) = self.pop_frame()
             && let Err(error) = restore_progv_bindings(self, bindings)
-        {
-            result = Err(error);
-        }
-        if self.thread.pending()
-            && !discard_before_bindings
-            && let Err(error) = self.discard_pending_unwind()
         {
             result = Err(error);
         }

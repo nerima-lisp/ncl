@@ -26,6 +26,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     runtime.register_lisp_error_converter(crate::condition_from_lisp_error);
     crate::condition_builtins::register(runtime, &mut ctx)?;
     crate::restart_builtins::register(runtime, &mut ctx)?;
+    crate::debugger_builtins::register(runtime, &mut ctx)?;
     crate::define_condition::register(runtime, &mut ctx)?;
     crate::builtin_slot_specs::install(runtime, &mut ctx)?;
     Ok(())

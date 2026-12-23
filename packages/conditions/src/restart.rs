@@ -1,7 +1,7 @@
 //! Restart and cleanup records, and non-local exit.
 
 use ncl_object::{
-    FunctionObject, Runtime, ThreadContext, Word, car, cdr, make_cons, make_simple_vector,
+    FunctionObject, HeapRootedWord, Runtime, ThreadContext, Word, car, cdr, make_cons, make_simple_vector,
     pop_root, push_root, rplaca,
 };
 
@@ -60,6 +60,7 @@ pub fn push_restart(
             test,
             previous,
             depth,
+            Word::NIL,
         ],
     )
     .map_err(ConditionError::from)?;
@@ -80,18 +81,47 @@ pub fn pop_restart(ctx: &mut ThreadContext, record: RestartRecord) {
 /// # Errors
 /// Returns an object-layer error when a record or name is malformed.
 pub fn find_restart(ctx: &ThreadContext, name: Word) -> Result<Option<Word>, ConditionError> {
+    find_restart_for(ctx, name, Word::NIL)
+}
+
+/// Like [`find_restart`], skipping restarts associated only with conditions
+/// other than `condition`. A `NIL` condition skips none.
+pub fn find_restart_for(
+    ctx: &ThreadContext,
+    name: Word,
+    condition: Word,
+) -> Result<Option<Word>, ConditionError> {
     let mut head = records::cluster_head(ctx);
     while head != Word::NIL {
         let record = records::ClusterRecord::from_word(ctx, head).map_err(ConditionError::from)?;
         if let records::ClusterRecord::Restart(restart) = record {
             let restart_name = restart.name(ctx).map_err(ConditionError::from)?;
-            if string_words_equal(ctx, restart_name, name)? {
+            if string_words_equal(ctx, restart_name, name)? && applies_to(ctx, head, condition)? {
                 return Ok(Some(head));
             }
         }
         head = records::record_previous(ctx, head)?;
     }
     Ok(None)
+}
+
+/// Whether `restart` is visible to a search for `condition`.
+fn applies_to(
+    ctx: &ThreadContext,
+    restart: Word,
+    condition: Word,
+) -> Result<bool, ConditionError> {
+    let mut associated = records::RestartRecord::from_word(restart).conditions(ctx)?;
+    if condition == Word::NIL || associated == Word::NIL {
+        return Ok(true);
+    }
+    while associated != Word::NIL {
+        if car(ctx, associated)? == condition {
+            return Ok(true);
+        }
+        associated = cdr(ctx, associated)?;
+    }
+    Ok(false)
 }
 
 /// Collect every active restart into a Lisp list, innermost first.
@@ -102,11 +132,23 @@ pub fn compute_restarts(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
 ) -> Result<Word, ConditionError> {
+    compute_restarts_for(ctx, runtime, Word::NIL)
+}
+
+/// Like [`compute_restarts`], restricted as [`find_restart_for`] is.
+pub fn compute_restarts_for(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    condition: Word,
+) -> Result<Word, ConditionError> {
+    let condition = HeapRootedWord::new(ctx, condition)?;
     let mut list = Word::NIL;
     let mut head = records::cluster_head(ctx);
     while head != Word::NIL {
         let record = records::ClusterRecord::from_word(ctx, head).map_err(ConditionError::from)?;
-        if matches!(record, records::ClusterRecord::Restart(_)) {
+        if matches!(record, records::ClusterRecord::Restart(_))
+            && applies_to(ctx, head, condition.get())?
+        {
             let token_head = push_root(ctx, &mut head);
             let token_list = push_root(ctx, &mut list);
             list = make_cons(ctx, runtime, head, list).map_err(ConditionError::from)?;
@@ -226,3 +268,7 @@ pub fn unwind(ctx: &mut ThreadContext) {
     records::set_cleanup_head(ctx, Word::NIL);
     ctx.set_non_local_exit(true);
 }
+
+#[cfg(test)]
+#[path = "tests_restart.rs"]
+mod tests;

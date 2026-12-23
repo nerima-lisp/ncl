@@ -8,6 +8,13 @@ fn filled_with(value: i64) -> AdjustOptions<'static> {
     }
 }
 
+fn filled_with_nil() -> AdjustOptions<'static> {
+    AdjustOptions {
+        initial_element: Some(Word::NIL),
+        ..AdjustOptions::default()
+    }
+}
+
 #[test]
 fn multidimensional_displaced_and_adjusted_arrays_preserve_values() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
@@ -279,5 +286,49 @@ fn adjust_array_displaces_only_without_cycles() -> Result<(), ObjectError> {
     assert_eq!(array_displacement(&ctx, view)?, (Word::NIL, 0));
     array_row_major_set(&mut ctx, base, 1, Word::fixnum(6))?;
     assert_eq!(array_row_major_ref(&ctx, view, 1)?, Word::fixnum(5));
+    Ok(())
+}
+
+#[test]
+fn growth_without_an_initial_element_uses_the_element_type_default() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    for (element_type, element) in [
+        (ArrayElementType::Character, Word::character(u32::from('a'))),
+        (ArrayElementType::Signed, Word::fixnum(3)),
+        (ArrayElementType::T, Word::fixnum(4)),
+    ] {
+        let vector = make_array(
+            &mut ctx,
+            &runtime,
+            &[1],
+            ArrayOptions {
+                element_type,
+                initial_element: element,
+                adjustable: true,
+                fill_pointer: Some(0),
+                displaced_to: None,
+                displaced_index_offset: 0,
+            },
+        )?;
+        vector_push_extend(&mut ctx, &runtime, vector, element, 1)?;
+        vector_push_extend(&mut ctx, &runtime, vector, element, 1)?;
+        // The third push outgrows two elements and leaves spare ones behind.
+        let (index, grown) = vector_push_extend(&mut ctx, &runtime, vector, element, 4)?;
+        assert_eq!(index, 2);
+        assert_eq!(grown, vector);
+        assert_eq!(array_row_major_ref(&ctx, grown, 2)?, element);
+        assert_eq!(
+            array_row_major_ref(&ctx, grown, 3)?,
+            element_type.default_initial_element()
+        );
+        if element_type != ArrayElementType::T {
+            assert_eq!(
+                adjust_array(&mut ctx, &runtime, grown, &[8], filled_with_nil()),
+                Err(ObjectError::TypeError)
+            );
+        }
+    }
     Ok(())
 }

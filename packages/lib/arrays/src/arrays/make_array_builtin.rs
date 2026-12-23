@@ -394,16 +394,7 @@ pub(super) fn make_array_builtin(
         return Err(ObjectError::TypeError);
     }
     if !initial_element_set {
-        initial_element = match element_type {
-            ArrayElementType::Bit
-            | ArrayElementType::Fixnum
-            | ArrayElementType::Signed
-            | ArrayElementType::Unsigned => Word::fixnum(0),
-            ArrayElementType::Character | ArrayElementType::BaseChar => Word::character(0),
-            ArrayElementType::T | ArrayElementType::SingleFloat | ArrayElementType::DoubleFloat => {
-                initial_element
-            }
-        };
+        initial_element = element_type.default_initial_element();
     }
     // Flatten the nested `:initial-contents` structure before allocating so
     // that every referenced Lisp object is rooted across the allocation.

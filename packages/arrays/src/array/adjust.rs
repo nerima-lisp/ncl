@@ -30,19 +30,6 @@ fn total_size(dimensions: &[usize]) -> Result<usize, ObjectError> {
         .ok_or(ObjectError::Layout)
 }
 
-const fn default_element(element_type: ArrayElementType) -> Word {
-    match element_type {
-        ArrayElementType::Bit
-        | ArrayElementType::Fixnum
-        | ArrayElementType::Signed
-        | ArrayElementType::Unsigned => Word::fixnum(0),
-        ArrayElementType::Character | ArrayElementType::BaseChar => Word::character(0),
-        ArrayElementType::T | ArrayElementType::SingleFloat | ArrayElementType::DoubleFloat => {
-            Word::NIL
-        }
-    }
-}
-
 /// The row-major index in `old` of the element whose subscripts are those of
 /// row-major `index` in `new`, or `None` when `old` has no such element.
 fn same_subscripts(old: &[usize], new: &[usize], mut index: usize) -> Option<usize> {
@@ -147,8 +134,8 @@ pub fn adjust_array(
     let old_dimensions = array_dimensions(ctx, object)?;
     let total = total_size(dimensions)?;
     let Shape { fill, adjustable } = check_options(ctx, object, dimensions, &options)?;
-    let default = default_element(element_type);
-    let initial = options.initial_element.unwrap_or(default);
+    let default_element = element_type.default_initial_element();
+    let initial = options.initial_element.unwrap_or(default_element);
     let roots = [object, initial, options.displaced_to.unwrap_or(Word::NIL)];
     with_roots(ctx, &roots, |ctx, rooted| {
         let [object, initial, target] = rooted else {

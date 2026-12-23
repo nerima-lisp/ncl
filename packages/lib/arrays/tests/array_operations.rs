@@ -2728,3 +2728,35 @@ fn bit_operations_allocate_matrices_and_fill_a_given_result() -> Result<(), Obje
         })
     })
 }
+
+#[test]
+fn adjust_array_without_an_initial_element_keeps_a_character_array_well_typed()
+-> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let vector = make_array(
+        &mut ctx,
+        &runtime,
+        &[1],
+        ArrayOptions {
+            element_type: ArrayElementType::Character,
+            initial_element: Word::character(u32::from('a')),
+            adjustable: true,
+            fill_pointer: Some(1),
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )?;
+    let fill_pointer = intern_keyword(&runtime, &mut ctx, "FILL-POINTER")?;
+    for args in [
+        vec![vector, Word::fixnum(3)],
+        vec![vector, Word::fixnum(3), fill_pointer, Word::fixnum(2)],
+    ] {
+        let adjusted = call(&runtime, &mut ctx, "ADJUST-ARRAY", &args)?;
+        assert_eq!(
+            array_row_major_ref(&ctx, adjusted, 0)?,
+            Word::character(u32::from('a'))
+        );
+        assert_eq!(array_row_major_ref(&ctx, adjusted, 2)?, Word::character(0));
+    }
+    Ok(())
+}

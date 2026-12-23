@@ -19,6 +19,7 @@ const fn empty() -> LambdaList {
         optional: Vec::new(),
         rest: None,
         keys: Vec::new(),
+        key_section: false,
         allow_other_keys: false,
         aux: Vec::new(),
         whole: None,

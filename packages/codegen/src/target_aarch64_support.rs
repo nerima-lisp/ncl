@@ -112,9 +112,16 @@ pub(super) fn initialize_arguments(
         } else {
             index.saturating_add(1)
         };
-        let source = if register_index < 5 {
-            let register =
-                Reg(u8::try_from(register_index).map_err(|_| CodegenError::FrameOverflow)?);
+        let register = (register_index < 5)
+            .then(|| u8::try_from(register_index).map(Reg))
+            .transpose()
+            .map_err(|_| CodegenError::FrameOverflow)?;
+        let optional_position = (generated_lambda && index > 0).then_some(index);
+        if let (Some(register), None) = (register, optional_position) {
+            super::lowering::store_value(assembler, allocation, value, register)?;
+            continue;
+        }
+        let source = if let Some(register) = register {
             Inst::Mov {
                 rd: RegOrSp::Reg(Reg(16)),
                 rn: RegOrSp::Reg(register),
@@ -133,8 +140,8 @@ pub(super) fn initialize_arguments(
                 },
             }
         };
-        if generated_lambda && index > 0 {
-            load_argument_or_nil(assembler, index, &source)?;
+        if let Some(position) = optional_position {
+            load_argument_or_nil(assembler, position, &source)?;
         } else {
             emit(assembler, &source)?;
         }

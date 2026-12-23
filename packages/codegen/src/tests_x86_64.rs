@@ -436,7 +436,13 @@ fn x86_64_prologue_spills_argc_from_rdi_before_arguments() {
         compiled
             .code
             .windows(3)
-            .any(|bytes| bytes == [0x49, 0x89, 0xf5])
+            .any(|bytes| bytes == [0x49, 0x89, 0xf3])
+    );
+    assert!(
+        compiled
+            .code
+            .windows(3)
+            .any(|bytes| bytes == [0x4d, 0x89, 0xdd])
     );
 }
 

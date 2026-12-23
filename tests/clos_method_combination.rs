@@ -24,7 +24,7 @@ fn qualifier_groups_chain_around_and_primary_methods_in_specificity_order() {
             (let ((around (car around-methods)))
               (list 'call-method around primary-methods)))
           (defgeneric chain-probe (value)
-            (:method-combination chain-cases :most-specific-first))
+            (:method-combination chain-cases))
           (defmethod chain-probe :around ((value integer))
             (list :around (call-next-method)))
           (defmethod chain-probe ((value integer))

@@ -9,9 +9,9 @@ use super::adapters::{
     input_stream_p_adapter, interactive_stream_p_adapter, make_string_input_adapter,
     make_string_output_adapter, open_adapter, open_stream_p_adapter, output_stream_p_adapter,
     pass_arguments, peek_char_adapter, read_byte_adapter, read_char_adapter, read_line_adapter,
-    stream_element_type_adapter, stream_error_stream_adapter, stream_external_format_adapter, streamp_adapter, terpri_adapter,
-    unread_char_adapter, write_byte_adapter, write_char_adapter, write_line_adapter,
-    write_string_adapter,
+    stream_element_type_adapter, stream_error_stream_adapter, stream_external_format_adapter,
+    streamp_adapter, terpri_adapter, unread_char_adapter, write_byte_adapter, write_char_adapter,
+    write_line_adapter, write_string_adapter,
 };
 use super::{
     ARGUMENTS_PARAMETER, CHARACTER_AND_STREAM, CHARACTER_REQUIRED, OPEN_PARAMETERS,

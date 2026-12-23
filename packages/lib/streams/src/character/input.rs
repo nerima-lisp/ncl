@@ -1,11 +1,11 @@
-use ncl_object::LispError;
-use ncl_object::typed::ConditionErrorData;
 use super::{
     BuiltinArgs, DATA, MultipleValues, ObjectError, ObjectRef, POSITION, Runtime, Stream,
     StreamKind, ThreadContext, Word, car, classify_object, ensure_open, make_string, position,
     set_position, simple_vector_length, simple_vector_ref, state_kind, stream_from_args,
     stream_or_default, stream_state, string_length, string_ref,
 };
+use ncl_object::LispError;
+use ncl_object::typed::ConditionErrorData;
 
 pub fn string_output_at_line_start(
     ctx: &ThreadContext,
@@ -209,16 +209,16 @@ pub fn read_char_adapter(
     )
 }
 
-fn end_of_file(ctx: &mut ThreadContext, stream: Word) -> ObjectError {
+fn end_of_file(ctx: &mut ThreadContext, stream: Stream) -> ObjectError {
     ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::EndOfFile {
-        stream,
+        stream: stream.into(),
     }));
     ObjectError::TypeError
 }
 
 fn eof_result(
     ctx: &mut ThreadContext,
-    stream: Word,
+    stream: Stream,
     eof_error_p: Word,
     eof_value: Word,
 ) -> Result<Word, ObjectError> {

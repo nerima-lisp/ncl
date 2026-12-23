@@ -298,8 +298,11 @@ impl<'a> Context<'a> {
         Ok(())
     }
 
-    fn token(name: &SymbolRef, kind: &str, id: HandlerRegionId) -> SymbolRef {
-        SymbolRef::interned("NCL-NLX", format!("{kind}:{}:{}", name.name, id.0))
+    /// Name the hidden variable that holds one exit's token. A nested function
+    /// captures these variables by name, so the name is unique in the module.
+    fn token(&mut self, name: &SymbolRef, kind: &str) -> SymbolRef {
+        let number = self.module.fresh_exit_token();
+        SymbolRef::interned("NCL-NLX", format!("{kind}:{}:{number}", name.name))
     }
 
     fn target(&self, name: &ExitName) -> Option<NonLocalTarget> {

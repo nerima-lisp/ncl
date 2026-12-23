@@ -205,67 +205,130 @@ impl BigInteger {
         })
     }
 
+    /// Divide one magnitude by another, a limb at a time (Knuth, TAOCP 4.3.1,
+    /// Algorithm D). Both inputs must be canonical: no leading zero limb.
     pub(super) fn div_rem_abs(
         numerator: &[u32],
         denominator: &[u32],
     ) -> Option<(Vec<u32>, Vec<u32>)> {
-        if denominator.is_empty() {
-            return None;
-        }
+        let (&top, rest) = denominator.split_last()?;
         if Self::cmp_abs(numerator, denominator) == Ordering::Less {
             return Some((Vec::new(), numerator.to_vec()));
         }
-        let last = numerator.len().checked_sub(1)?;
-        let top = *numerator.get(last)?;
-        let bits = last
-            .checked_mul(32)?
-            .checked_add(usize::try_from(32 - top.leading_zeros()).ok()?)?;
-        let quotient_len = bits.checked_add(31)?.checked_div(32)?;
+        if rest.is_empty() {
+            return Self::div_rem_limb(numerator, top);
+        }
+        let bits = top.leading_zeros();
+        let divisor = Self::shifted_up(denominator, bits, denominator.len())?;
+        let mut window = Self::shifted_up(numerator, bits, numerator.len().checked_add(1)?)?;
+        let quotient_len = window.len().checked_sub(divisor.len())?;
         let mut quotient = Vec::new();
         quotient.try_reserve_exact(quotient_len).ok()?;
         quotient.resize(quotient_len, 0);
-        let mut remainder = Vec::new();
-        remainder
-            .try_reserve_exact(denominator.len().checked_add(1)?)
-            .ok()?;
-        for bit in (0..bits).rev() {
-            Self::shift_left_one(&mut remainder)?;
-            if Self::bit(numerator, bit) {
-                if remainder.is_empty() {
-                    remainder.push(1);
-                } else {
-                    *remainder.get_mut(0)? |= 1;
-                }
-            }
-            if Self::cmp_abs(&remainder, denominator) != Ordering::Less {
-                remainder = Self::sub_abs(&remainder, denominator)?;
-                let limb = quotient.get_mut(bit / 32)?;
-                *limb |= 1_u32.checked_shl(u32::try_from(bit % 32).ok()?)?;
+        for (position, digit) in quotient.iter_mut().enumerate().rev() {
+            let end = position.checked_add(divisor.len())?;
+            *digit = Self::div_step(window.get_mut(position..=end)?, &divisor)?;
+        }
+        window.truncate(divisor.len());
+        if bits != 0 {
+            let mut carry = 0_u32;
+            for limb in window.iter_mut().rev() {
+                let next = *limb << (32 - bits);
+                *limb = (*limb >> bits) | carry;
+                carry = next;
             }
         }
         Self::normalize(&mut quotient);
+        Self::normalize(&mut window);
+        Some((quotient, window))
+    }
+
+    fn div_rem_limb(numerator: &[u32], divisor: u32) -> Option<(Vec<u32>, Vec<u32>)> {
+        let divisor = u64::from(divisor);
+        let mut quotient = Vec::new();
+        quotient.try_reserve_exact(numerator.len()).ok()?;
+        quotient.resize(numerator.len(), 0);
+        let mut remainder = 0_u64;
+        for (digit, limb) in quotient.iter_mut().zip(numerator).rev() {
+            let current = (remainder << 32) | u64::from(*limb);
+            *digit = Self::low_limb(current.checked_div(divisor)?);
+            remainder = current.checked_rem(divisor)?;
+        }
+        Self::normalize(&mut quotient);
+        let mut remainder = vec![Self::low_limb(remainder)];
         Self::normalize(&mut remainder);
         Some((quotient, remainder))
     }
 
-    fn bit(limbs: &[u32], index: usize) -> bool {
-        limbs
-            .get(index / 32)
-            .is_some_and(|limb| limb & (1_u32 << (index % 32)) != 0)
+    /// One quotient digit. `window` is one limb longer than `divisor`, its value
+    /// is below `divisor << 32`, and the divisor's top bit is set, so the digit
+    /// estimate is at most two too large before the correction loop and at most
+    /// one too large after it.
+    fn div_step(window: &mut [u32], divisor: &[u32]) -> Option<u32> {
+        let [.., second, first] = *divisor else {
+            return None;
+        };
+        let [.., third_limb, second_limb, top_limb] = *window else {
+            return None;
+        };
+        let head = (u64::from(top_limb) << 32) | u64::from(second_limb);
+        let mut estimate = head.checked_div(u64::from(first))?;
+        let mut rest = head.checked_rem(u64::from(first))?;
+        while estimate > u64::from(u32::MAX)
+            || estimate * u64::from(second) > ((rest << 32) | u64::from(third_limb))
+        {
+            estimate -= 1;
+            rest += u64::from(first);
+            if rest > u64::from(u32::MAX) {
+                break;
+            }
+        }
+        let (last, low) = window.split_last_mut()?;
+        let mut carry = 0_u64;
+        let mut borrow = false;
+        for (limb, factor) in low.iter_mut().zip(divisor) {
+            let product = estimate * u64::from(*factor) + carry;
+            carry = product >> 32;
+            let (difference, first_borrow) = limb.overflowing_sub(Self::low_limb(product));
+            let (difference, second_borrow) = difference.overflowing_sub(u32::from(borrow));
+            *limb = difference;
+            borrow = first_borrow || second_borrow;
+        }
+        let (difference, first_borrow) = last.overflowing_sub(Self::low_limb(carry));
+        let (difference, second_borrow) = difference.overflowing_sub(u32::from(borrow));
+        *last = difference;
+        if first_borrow || second_borrow {
+            estimate -= 1;
+            let mut carry = false;
+            for (limb, addend) in low.iter_mut().zip(divisor) {
+                let (sum, first_carry) = limb.overflowing_add(*addend);
+                let (sum, second_carry) = sum.overflowing_add(u32::from(carry));
+                *limb = sum;
+                carry = first_carry || second_carry;
+            }
+            *last = last.wrapping_add(u32::from(carry));
+        }
+        u32::try_from(estimate).ok()
     }
 
-    fn shift_left_one(limbs: &mut Vec<u32>) -> Option<()> {
-        let mut carry = 0_u32;
-        for limb in limbs.iter_mut() {
-            let next = *limb >> 31;
-            *limb = (*limb << 1) | carry;
-            carry = next;
+    /// `limbs << bits` in exactly `len` limbs, for `bits < 32` and a `len` that
+    /// is `limbs.len()` (nothing carried out) or one more.
+    fn shifted_up(limbs: &[u32], bits: u32, len: usize) -> Option<Vec<u32>> {
+        let mut result = Vec::new();
+        result.try_reserve_exact(len).ok()?;
+        let mut carry = 0_u64;
+        for limb in limbs {
+            let value = (u64::from(*limb) << bits) | carry;
+            result.push(Self::low_limb(value));
+            carry = value >> 32;
         }
-        if carry != 0 {
-            limbs.try_reserve(1).ok()?;
-            limbs.push(carry);
-        }
-        Some(())
+        result.resize(len, Self::low_limb(carry));
+        Some(result)
+    }
+
+    const fn low_limb(value: u64) -> u32 {
+        let [a, b, c, d, ..] = value.to_le_bytes();
+        u32::from_le_bytes([a, b, c, d])
     }
 
     pub(super) fn shift_left(&self, shift: usize) -> Option<Self> {
@@ -354,3 +417,6 @@ impl BigInteger {
         Some(())
     }
 }
+
+#[cfg(test)]
+mod tests_division;

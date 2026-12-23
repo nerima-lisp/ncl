@@ -14,5 +14,8 @@ ncl-hash-tables = { path = "../../hash-tables" }
 ncl-lib-strings = { path = "../strings" }
 ncl-sys = { path = "../../sys" }
 
+[dev-dependencies]
+ncl-sys = { path = "../../sys", features = ["test-support"] }
+
 [lints]
 workspace = true

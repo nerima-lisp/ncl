@@ -184,6 +184,10 @@ fn a_source_failure_propagates_from_a_delimited_list() {
 }
 
 /// A macro function that leaves its stream alone and returns `NIL`.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "RustBuiltin requires a Result-returning callback."
+)]
 fn ignore(
     _ctx: &mut ThreadContext,
     _runtime: &Runtime,

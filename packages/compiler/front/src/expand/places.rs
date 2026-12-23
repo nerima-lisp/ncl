@@ -69,7 +69,7 @@ impl FormExpander<'_> {
         place: &HeapRootedWord,
         value: &HeapRootedWord,
     ) -> Result<Expr, FrontError> {
-        let setf = self
+        let setf_symbol = self
             .runtime
             .find_package(self.ctx, "COMMON-LISP")
             .and_then(|package| {
@@ -78,7 +78,8 @@ impl FormExpander<'_> {
                     .ok()
                     .flatten()
             });
-        let Some((operator, _)) = setf.filter(|_| self.assignment_depth < SYMBOL_MACRO_LIMIT)
+        let Some((operator, _)) =
+            setf_symbol.filter(|_| self.assignment_depth < SYMBOL_MACRO_LIMIT)
         else {
             return Err(FrontError::MalformedForm {
                 operator: SymbolRef::interned("COMMON-LISP", "SETQ"),

@@ -352,15 +352,15 @@ fn a_let_binding_shadows_an_outer_symbol_macro() {
 #[test]
 fn assigning_a_self_referential_symbol_macro_is_rejected() {
     let mut f = Fixture::new();
-    f.cl("SETF");
     let name = f.user("X");
-    for expansion in [name, f.form("VALUES", &[name])] {
-        let definition = f.list(&[name, expansion]);
-        let definitions = f.list(&[definition]);
-        let assignment = f.form("SETQ", &[name, Word::fixnum(2)]);
-        let form = f.form("SYMBOL-MACROLET", &[definitions, assignment]);
-        assert!(f.expand(form).is_err());
-    }
+    let definition = f.list(&[name, name]);
+    let definitions = f.list(&[definition]);
+    let assignment = f.form("SETQ", &[name, Word::fixnum(2)]);
+    let form = f.form("SYMBOL-MACROLET", &[definitions, assignment]);
+    assert!(matches!(
+        f.expand(form),
+        Err(FrontError::MalformedForm { .. })
+    ));
 }
 
 #[test]

@@ -97,3 +97,16 @@ fn symbol_macro_places_evaluate_each_subform_once() {
         ),
     ]);
 }
+
+#[test]
+fn an_expansion_that_assigns_itself_again_is_rejected() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let Err(error) = runtime.eval("(symbol-macrolet ((x (the t x))) (setq x 1))") else {
+        panic!("a cyclic place was assigned");
+    };
+    let report = error.to_string();
+    assert!(
+        report.contains("a symbol macro expansion cannot be assigned"),
+        "{report}"
+    );
+}

@@ -159,61 +159,89 @@ fn parse_arguments(
 ) -> Result<ReadArguments, ObjectError> {
     let eof_error_p = arguments.get(1).map_or(Word::TRUE, HeapRootedWord::get) != Word::NIL;
     let eof_value_index = arguments.get(2).map(|_| 2);
-    let mut start = None;
-    let mut end = None;
-    let mut preserve_whitespace = None;
-    let mut allow_other_keys = None;
-    let mut unknown_keyword = false;
-    let keyword_args = arguments.get(3..).unwrap_or_default();
-    if !keyword_args.len().is_multiple_of(2) {
+    let [start, end, preserve_whitespace] = keyword_values(
+        ctx,
+        runtime,
+        arguments.get(3..).unwrap_or_default(),
+        ["START", "END", "PRESERVE-WHITESPACE"],
+    )?;
+    let (start, end) = bounded_range(ctx, runtime, start, end, string_length)?;
+    Ok(ReadArguments {
+        eof_error_p,
+        eof_value_index,
+        start,
+        end,
+        preserve_whitespace: preserve_whitespace.is_some_and(|value| value != Word::NIL),
+    })
+}
+
+/// The values of `names` in a keyword argument tail; the leftmost occurrence
+/// wins (CLHS 3.4.1.4). The words are not rooted: consume them before the next
+/// allocation.
+pub fn keyword_values<const N: usize>(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    arguments: &[HeapRootedWord],
+    names: [&str; N],
+) -> Result<[Option<Word>; N], ObjectError> {
+    if !arguments.len().is_multiple_of(2) {
         ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::OddKeywordArguments));
         return Err(ObjectError::TypeError);
     }
+    let mut found = [None; N];
+    let mut allow_other_keys = None;
+    let mut unknown_keyword = false;
     // check-added-lines: allow(index) Array destructuring does not index a slice.
-    for [key, value] in keyword_args.as_chunks::<2>().0 {
-        let key = key.get();
+    for [key, value] in arguments.as_chunks::<2>().0 {
         let value = value.get();
-        match keyword_name(ctx, runtime, key)?.as_deref() {
-            Some("START") if start.is_none() => start = Some(value),
-            Some("END") if end.is_none() => end = Some(value),
-            Some("PRESERVE-WHITESPACE") if preserve_whitespace.is_none() => {
-                preserve_whitespace = Some(value != Word::NIL);
+        let name = keyword_name(ctx, runtime, key.get())?;
+        if name.as_deref() == Some("ALLOW-OTHER-KEYS") {
+            allow_other_keys.get_or_insert(value != Word::NIL);
+            continue;
+        }
+        let slot = name
+            .and_then(|name| names.iter().position(|candidate| *candidate == name))
+            .and_then(|position| found.get_mut(position));
+        match slot {
+            Some(slot) => {
+                slot.get_or_insert(value);
             }
-            Some("ALLOW-OTHER-KEYS") if allow_other_keys.is_none() => {
-                allow_other_keys = Some(value != Word::NIL);
-            }
-            Some("START" | "END" | "PRESERVE-WHITESPACE" | "ALLOW-OTHER-KEYS") => {}
-            Some(_) | None => unknown_keyword = true,
+            None => unknown_keyword = true,
         }
     }
     if unknown_keyword && allow_other_keys != Some(true) {
         ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
         return Err(ObjectError::TypeError);
     }
+    Ok(found)
+}
+
+/// The `:START` and `:END` bounding indices of a string of `length` characters.
+pub fn bounded_range(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    start: Option<Word>,
+    end: Option<Word>,
+    length: usize,
+) -> Result<(usize, usize), ObjectError> {
     let start = match start {
-        Some(value) => bounded_index(ctx, runtime, value, string_length)?,
+        Some(value) => bounded_index(ctx, runtime, value, length)?,
         None => 0,
     };
     let end = match end {
-        Some(value) if value != Word::NIL => bounded_index(ctx, runtime, value, string_length)?,
-        Some(_) | None => string_length,
+        Some(value) if value != Word::NIL => bounded_index(ctx, runtime, value, length)?,
+        Some(_) | None => length,
     };
     if start > end {
         pending_index_type_error(
             ctx,
             runtime,
             Word::fixnum(i64::try_from(start).map_err(|_| ObjectError::Layout)?),
-            string_length,
+            length,
         )?;
         return Err(ObjectError::TypeError);
     }
-    Ok(ReadArguments {
-        eof_error_p,
-        eof_value_index,
-        start,
-        end,
-        preserve_whitespace: preserve_whitespace.unwrap_or(false),
-    })
+    Ok((start, end))
 }
 
 #[expect(
@@ -353,7 +381,7 @@ fn dynamic_read_options(
     Ok((options, readtable))
 }
 
-fn pending_integer_range_type_error(
+pub fn pending_integer_range_type_error(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     datum: Word,
@@ -399,7 +427,7 @@ fn pending_float_type_error(
     Ok(())
 }
 
-fn live_special_value(
+pub fn live_special_value(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     name: &str,
@@ -435,7 +463,7 @@ fn float_format(ctx: &ThreadContext, word: Word) -> Result<FloatFormat, ReadErro
     }
 }
 
-fn pending_type_error(
+pub fn pending_type_error(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     datum: Word,
@@ -458,7 +486,7 @@ const fn signal_end_of_file(ctx: &mut ThreadContext) -> Result<Word, ObjectError
     Err(ObjectError::TypeError)
 }
 
-const fn signal_reader_error(
+pub const fn signal_reader_error(
     ctx: &mut ThreadContext,
     error: &ReadError,
 ) -> Result<Word, ObjectError> {

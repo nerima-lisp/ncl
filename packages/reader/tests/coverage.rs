@@ -67,14 +67,12 @@ fn registration_survives_gc_and_does_not_install_unbound_builtins() {
         "GET-DISPATCH-MACRO-CHARACTER",
         "GET-MACRO-CHARACTER",
         "MAKE-DISPATCH-MACRO-CHARACTER",
-        "PARSE-INTEGER",
         "READ",
         "READ-DELIMITED-LIST",
         "READ-PRESERVING-WHITESPACE",
         "READTABLEP",
         "SET-DISPATCH-MACRO-CHARACTER",
         "SET-MACRO-CHARACTER",
-        "SET-SYNTAX-FROM-CHAR",
     ] {
         assert_eq!(runtime.function(&mut ctx, "COMMON-LISP", name), None);
     }
@@ -93,5 +91,8 @@ fn registration_survives_gc_and_does_not_install_unbound_builtins() {
             .function(&mut ctx, "COMMON-LISP", "READTABLE-CASE")
             .is_some()
     );
+    for name in ["PARSE-INTEGER", "SET-SYNTAX-FROM-CHAR"] {
+        assert!(runtime.function(&mut ctx, "COMMON-LISP", name).is_some());
+    }
     assert_eq!(runtime.class(&mut ctx, "READTABLE"), None);
 }

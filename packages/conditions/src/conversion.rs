@@ -114,6 +114,9 @@ fn condition_from_data(
         ConditionErrorData::EndOfFile { stream } => {
             condition_with_word_slots(ctx, runtime, ConditionIdentifier::EndOfFile, &[stream])
         }
+        ConditionErrorData::ParseError => {
+            condition_with_word_slots(ctx, runtime, ConditionIdentifier::ParseError, &[])
+        }
         ConditionErrorData::ReaderError { stream } => {
             condition_with_word_slots(ctx, runtime, ConditionIdentifier::ReaderError, &[stream])
         }

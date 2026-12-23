@@ -312,14 +312,16 @@ fn collect(token: &[char]) -> String {
     token.iter().collect()
 }
 
-/// Parse an integer from `string` within `[start, end)` in `radix` (default 10).
+/// `(parse-integer string :start start :end end :radix radix)`.
 ///
-/// Returns the integer and the index just past the last digit consumed. This
-/// mirrors the Common Lisp `parse-integer` without the `:junk-allowed` option.
+/// Returns the integer and an index into `string`: `end`, or, with
+/// `junk_allowed`, the index of the character that stopped the parse. The
+/// integer is `None` only when `junk_allowed` admits input without digits.
 ///
 /// # Errors
 /// Returns [`ReadError::InvalidBase`] for an out-of-range radix and
-/// [`ReadError::InvalidNumber`] when no digit is present.
+/// [`ReadError::InvalidNumber`] when `junk_allowed` is false and the bounded
+/// text is not an integer surrounded by optional whitespace.
 pub fn parse_integer(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -327,40 +329,37 @@ pub fn parse_integer(
     radix: Option<u32>,
     start: Option<usize>,
     end: Option<usize>,
-) -> Result<(Word, usize), ReadError> {
+    junk_allowed: bool,
+) -> Result<(Option<Word>, usize), ReadError> {
     let radix = radix.unwrap_or(10);
     if !(2..=36).contains(&radix) {
         return Err(ReadError::InvalidBase(radix));
     }
     let chars: Vec<char> = string.chars().collect();
-    let mut index = start.unwrap_or(0).min(chars.len());
     let end = end.unwrap_or(chars.len()).min(chars.len());
+    let skip = |mut index: usize, accepts: &dyn Fn(char) -> bool| {
+        while index < end && chars.get(index).is_some_and(|ch| accepts(*ch)) {
+            index += 1;
+        }
+        index
+    };
+    let is_whitespace = |ch: char| matches!(ch, ' ' | '\t' | '\n' | '\x0c' | '\r');
+    let is_digit = |ch: char| digit_value(ch, radix).is_some();
 
-    while chars.get(index).is_some_and(|ch| ch.is_whitespace()) {
-        index += 1;
-    }
-    if matches!(chars.get(index), Some('+' | '-')) {
-        index += 1;
-    }
-    let digits_start = index;
-    while index < end
-        && chars
-            .get(index)
-            .and_then(|ch| digit_value(*ch, radix))
-            .is_some()
-    {
-        index += 1;
-    }
-    if index == digits_start {
+    let sign_start = skip(start.unwrap_or(0).min(end), &is_whitespace);
+    let signed = sign_start < end && matches!(chars.get(sign_start), Some('+' | '-'));
+    let digits_start = sign_start + usize::from(signed);
+    let digits_end = skip(digits_start, &is_digit);
+    let found = digits_end > digits_start;
+    if !junk_allowed && (!found || skip(digits_end, &is_whitespace) < end) {
         return Err(ReadError::InvalidNumber(string.to_owned()));
     }
-    let integer = parse_integer_chars(
-        ctx,
-        runtime,
-        chars
-            .get(..index)
-            .ok_or_else(|| ReadError::InvalidNumber(string.to_owned()))?,
-        radix,
-    )?;
-    Ok((integer, index))
+    if !found {
+        return Ok((None, digits_end));
+    }
+    let token = chars
+        .get(sign_start..digits_end)
+        .ok_or_else(|| ReadError::InvalidNumber(string.to_owned()))?;
+    let integer = parse_integer_chars(ctx, runtime, token, radix)?;
+    Ok((Some(integer), if junk_allowed { digits_end } else { end }))
 }

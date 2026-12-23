@@ -23,10 +23,12 @@ mod error;
 mod features;
 mod input;
 mod number;
+mod parse_integer_builtin;
 mod read_from_string_builtin;
 mod reader;
 mod readtable;
 mod readtable_case_builtin;
+mod set_syntax_builtin;
 mod string_argument;
 pub(crate) mod token;
 
@@ -121,7 +123,8 @@ fn set_common_lisp_variable_value(
 
 /// Intern every owned symbol and install metadata for implemented entries.
 ///
-/// `COPY-READTABLE`, `READ-FROM-STRING`, and `READTABLE-CASE` are callable.
+/// `COPY-READTABLE`, `PARSE-INTEGER`, `READ-FROM-STRING`, `READTABLE-CASE`, and
+/// `SET-SYNTAX-FROM-CHAR` are callable.
 /// Other reader functions and the `READTABLE` class remain interned until implemented.
 ///
 /// # Errors
@@ -191,4 +194,6 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     copy_readtable_builtin::register(&mut ctx, runtime)?;
     read_from_string_builtin::register(&mut ctx, runtime)
         .and_then(|()| readtable_case_builtin::register(&mut ctx, runtime))
+        .and_then(|()| parse_integer_builtin::register(&mut ctx, runtime))
+        .and_then(|()| set_syntax_builtin::register(&mut ctx, runtime))
 }

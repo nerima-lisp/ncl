@@ -119,12 +119,23 @@ fn parse_integer_reads_digits_and_stops() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    let (value, index) =
-        ncl_reader::parse_integer(&mut ctx, &runtime, "42 rest", None, None, None).unwrap();
-    assert_eq!(classify(value), ObjectRef::Fixnum(42));
-    assert_eq!(index, 2);
-    let (value, index) =
-        ncl_reader::parse_integer(&mut ctx, &runtime, "ff", Some(16), None, None).unwrap();
-    assert_eq!(classify(value), ObjectRef::Fixnum(255));
-    assert_eq!(index, 2);
+    let mut parse = |string, radix, start, junk_allowed| {
+        ncl_reader::parse_integer(
+            &mut ctx,
+            &runtime,
+            string,
+            radix,
+            start,
+            None,
+            junk_allowed,
+        )
+        .map(|(value, index)| (value.and_then(Word::as_fixnum), index))
+    };
+    assert_eq!(parse("42 rest", None, None, true), Ok((Some(42), 2)));
+    assert_eq!(parse("ff", Some(16), None, false), Ok((Some(255), 2)));
+    assert_eq!(parse(" -17 ", None, None, false), Ok((Some(-17), 5)));
+    assert_eq!(parse("a1234", None, Some(2), false), Ok((Some(234), 5)));
+    assert_eq!(parse("abc", None, None, true), Ok((None, 0)));
+    assert!(parse("42 rest", None, None, false).is_err());
+    assert!(parse("-", None, None, false).is_err());
 }

@@ -5,6 +5,7 @@
 )]
 
 mod backquote;
+mod constantp;
 mod control;
 mod declaim;
 mod defining;

@@ -46,7 +46,7 @@ fn types_and_array_builtins_run_through_compiled_code() {
         ("(make-array 3 :initial-contents (list 1 2 3))", "#(1 2 3)"),
         (
             "(make-array '(2 2) :initial-contents (list (list 1 2) (list 3 4)))",
-            "#2A(1 2 3 4)",
+            "#2A((1 2) (3 4))",
         ),
         (
             "(aref (make-array '(2 2) :initial-contents (list (list 1 2) (list 3 4))) 1 0)",

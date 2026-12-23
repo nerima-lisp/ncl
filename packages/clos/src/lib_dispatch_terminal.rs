@@ -75,16 +75,13 @@ fn lookup_class_designator(
             let package_name = string_word_to_string(ctx, package)?;
             Some(format!("{package_name}::{name}"))
         };
-        return Ok(qualified_name
-            .as_deref()
-            .and_then(|qualified| runtime.class(ctx, qualified))
-            .or_else(|| {
-                package_qualified_name
-                    .as_deref()
-                    .and_then(|qualified| runtime.class(ctx, qualified))
-            })
-            .or_else(|| runtime.class(ctx, &name))
-            .filter(|class| !is_class_placeholder(*class))); // check-added-lines: allow(unbound) sentinel check
+        // A removed name leaves a placeholder that must not hide the next key.
+        let keys = [qualified_name, package_qualified_name, Some(name)]; // check-added-lines: allow(index) Array literal, not indexing.
+        return Ok(keys.into_iter().flatten().find_map(|key| {
+            runtime
+                .class(ctx, &key)
+                .filter(|class| !is_class_placeholder(*class))
+        }));
     }
     Err(ObjectError::TypeError)
 }

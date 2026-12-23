@@ -6,7 +6,9 @@ use crate::keyword_builtins::{
     check_keywords_builtin, keyword_supplied_p_builtin, keyword_value_builtin,
     make_rest_list_builtin,
 };
-use crate::structure_registry::{StructureDescription, StructureRegistry, StructureSymbol};
+use crate::structure_registry::{
+    StructureDescription, StructureRegistry, StructureSymbol, structure_layout_key,
+};
 use crate::{
     BuiltinIdentifier, BuiltinImplementation, BuiltinName, BuiltinPackage, LispErrorConverter,
     ObjectError, PlaceExpander, ThreadContext, Word, make_string, with_root,
@@ -141,12 +143,10 @@ impl Runtime {
             .and_then(|()| runtime.register_keyword_builtins(&mut context))?;
         Ok(runtime)
     }
-    /// Associate a structure layout with its rooted structure class.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Layout` if the runtime registry lock is poisoned.
     /// Associate a structure layout with its parent layout and rooted class.
+    ///
+    /// The class is registered under the layout, not under `name`, so that
+    /// rebinding or removing the name leaves existing instances their class.
     ///
     /// The parent relation is kept as numeric layout metadata so structure
     /// predicates do not need to retain or compare class names.
@@ -155,23 +155,18 @@ impl Runtime {
     /// Returns `Layout` if a runtime registry lock is poisoned.
     pub fn register_structure_class_with_parent(
         &self,
-        ctx: &ThreadContext,
+        ctx: &mut ThreadContext,
         layout: crate::StructureLayout,
         parent: Option<crate::StructureLayout>,
         name: Word,
+        class: Word,
     ) -> Result<(), ObjectError> {
         let name = StructureSymbol::from_word(ctx, name)?;
+        self.define_class(ctx, structure_layout_key(layout), class)?;
         self.structure_registry
             .lock()
             .map_err(|_| ObjectError::Layout)?
-            .register(
-                name.clone(),
-                StructureDescription {
-                    layout,
-                    parent,
-                    name,
-                },
-            );
+            .register(name, StructureDescription { layout, parent });
         Ok(())
     }
 
@@ -239,13 +234,7 @@ impl Runtime {
         ctx: &mut ThreadContext,
         layout: crate::StructureLayout,
     ) -> Option<Word> {
-        let registry = self.structure_registry.lock().ok()?;
-        let name = registry
-            .by_layout
-            .get(&layout.into())
-            .map(|description| description.name.qualified_name())?;
-        drop(registry);
-        self.class(ctx, &name)
+        self.class(ctx, &structure_layout_key(layout))
     }
 
     /// Install the evaluator service used by the Common Lisp `LOAD` builtin.

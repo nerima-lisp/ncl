@@ -11,7 +11,6 @@ pub struct StructureRegistry {
 pub struct StructureDescription {
     pub layout: crate::StructureLayout,
     pub parent: Option<crate::StructureLayout>,
-    pub name: StructureSymbol,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -41,6 +40,11 @@ impl StructureRegistry {
         self.by_symbol.insert(symbol, layout);
         self.by_layout.insert(layout, description);
     }
+}
+
+/// The class registry key of a layout's class. No symbol name is spelled this way.
+pub fn structure_layout_key(layout: crate::StructureLayout) -> String {
+    format!("\u{1}STRUCTURE-LAYOUT/{}", u32::from(layout))
 }
 
 fn symbol_text(ctx: &ThreadContext, string: Word) -> Result<String, ObjectError> {

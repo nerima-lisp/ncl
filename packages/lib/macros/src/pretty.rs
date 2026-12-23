@@ -53,7 +53,7 @@ fn keyword_name(ctx: &ThreadContext, word: Word) -> Result<String> {
         .collect()
 }
 
-fn unknown_keyword(ctx: &mut ThreadContext) -> ObjectError {
+const fn unknown_keyword(ctx: &mut ThreadContext) -> ObjectError {
     ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
     ObjectError::TypeError
 }

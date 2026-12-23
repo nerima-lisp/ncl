@@ -333,6 +333,17 @@ fn bignum_ratio_and_complex_literals_compile() {
 }
 
 #[test]
+fn boole_constants_select_the_operation_they_name() {
+    assert_eval_cases(&[(
+        "(mapcar (lambda (op) (boole op 5 3))
+                 (list boole-clr boole-1 boole-2 boole-c1 boole-c2 boole-and boole-ior boole-xor
+                       boole-eqv boole-nand boole-nor boole-andc1 boole-andc2 boole-orc1
+                       boole-orc2 boole-set))",
+        "(0 5 3 -6 -4 1 7 6 -7 -2 -8 2 4 -5 -3 -1)",
+    )]);
+}
+
+#[test]
 fn logical_operations_accept_integers_wider_than_128_bits() {
     assert_eval_cases(&[
         (

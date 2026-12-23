@@ -177,7 +177,7 @@ fn defstruct_macro_builtin(
             slot,
         )?);
     }
-    keep_inherited_read_only(&mut scope, &inherited, &mut include_overrides)?;
+    keep_inherited_read_only(&scope, &inherited, &mut include_overrides)?;
     direct_specs.extend(include_overrides);
     let descriptors = defstruct_descriptors(&mut scope, runtime, &direct_specs)?;
     let descriptor_values = descriptors

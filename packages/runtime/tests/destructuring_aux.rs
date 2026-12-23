@@ -138,5 +138,14 @@ fn deftype_keeps_aux_init_forms_unchanged() -> TestResult {
                (eval '(typep 1 'aux-quoted-probe)))",
             "T",
         ),
+        (
+            "(progn \
+               (eval '(deftype aux-default-probe \
+                        ((head &optional second) &optional (third) \
+                         &aux (all (list head second third))) \
+                        (if (equal all '(1 * *)) t nil))) \
+               (eval '(typep 0 '(aux-default-probe (1)))))",
+            "T",
+        ),
     ])
 }

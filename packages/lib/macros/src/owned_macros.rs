@@ -77,6 +77,11 @@ pub const MACROS: &[&str] = &[
     "WITH-OPEN-STREAM",
     "WITH-OUTPUT-TO-STRING",
     "WITH-STANDARD-IO-SYNTAX",
+    "TIME",
+    "TRACE",
+    "UNTRACE",
+    "WITH-COMPILATION-UNIT",
+    "WITH-CONDITION-RESTARTS",
 ];
 
 pub const OWNED_MACROS: &[&str] = &[

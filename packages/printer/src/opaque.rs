@@ -1,6 +1,10 @@
 //! Opaque `#<...>` printing for objects without a reader syntax.
 
-use ncl_object::Word;
+use ncl_object::{
+    Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
+    BuiltinName, BuiltinPackage, LambdaList, MultipleValues, ObjectError, Parameter, ParameterType,
+    Runtime, ThreadContext, Word, make_string,
+};
 
 use crate::error::PrintError;
 use crate::print::Printer;
@@ -19,8 +23,46 @@ impl Printer<'_> {
         self.write_str("#<")?;
         self.write_str(label)?;
         self.write_char(' ')?;
-        let address = format!("{:#x}", word.address());
-        self.write_str(&address)?;
+        self.write_str(&identity(word))?;
         self.write_char('>')
     }
+}
+
+/// The identity text that follows the label in `#<...>`.
+fn identity(word: Word) -> String {
+    format!("{:#x}", word.address())
+}
+
+/// Register `NCL-EXT:OBJECT-IDENTITY`, which gives Lisp-defined printing the
+/// same identity text as [`Printer::print_opaque`].
+pub(crate) fn register_object_identity(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<(), ObjectError> {
+    const OBJECT: Parameter = Parameter {
+        name: BuiltinName::new("OBJECT"),
+        ty: ParameterType::Any,
+    };
+    runtime.register_builtin(
+        ctx,
+        BuiltinIdentifier::new(BuiltinPackage::NclExt, BuiltinName::new("OBJECT-IDENTITY")),
+        BuiltinImplementation::direct(
+            Builtin {
+                lambda_list: LambdaList::fixed(&[OBJECT]),
+                convention: BuiltinConvention::Direct(Arity::exact(1)),
+            },
+            object_identity,
+        ),
+    )?;
+    Ok(())
+}
+
+fn object_identity(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let text = identity(args.required(0)?).chars().collect::<Vec<_>>();
+    make_string(ctx, runtime, &text)
 }

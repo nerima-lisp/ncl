@@ -92,3 +92,23 @@ fn nested_backquote_splices_into_unquote() {
         "(9 (B X Y C) (B C))",
     );
 }
+
+#[test]
+fn print_unreadable_object_writes_the_type_and_identity() {
+    assert_prints(
+        r##"(progn
+             (defclass widget () ())
+             (let* ((widget (make-instance 'widget))
+                    (stream (make-string-output-stream))
+                    (result (print-unreadable-object (widget stream :type t)
+                              (write-string "body" stream)))
+                    (typed (get-output-stream-string stream))
+                    (identified (with-output-to-string (s)
+                                  (print-unreadable-object (widget s :identity t)))))
+               (list result
+                     typed
+                     (subseq identified 0 5)
+                     (subseq identified (- (length identified) 1)))))"##,
+        r##"(NIL "#<WIDGET body>" "#< 0x" ">")"##,
+    );
+}

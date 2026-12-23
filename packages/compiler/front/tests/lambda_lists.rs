@@ -225,3 +225,20 @@ fn an_empty_lambda_list_is_empty() {
     let parsed = f.lambda_list(Word::NIL, LambdaListKind::Ordinary).unwrap();
     assert!(parsed.is_empty());
 }
+
+#[test]
+fn a_parameter_that_is_not_a_symbol_is_rejected_wherever_it_is_bound() {
+    for prefix in [None, Some("&REST"), Some("&OPTIONAL"), Some("&KEY")] {
+        let mut f = Fixture::new();
+        let mut elements = prefix
+            .map(|keyword| f.cl(keyword))
+            .into_iter()
+            .collect::<Vec<_>>();
+        elements.push(Word::fixnum(1));
+        let form = lambda_list(&mut f, &elements);
+        assert!(
+            f.lambda_list(form, LambdaListKind::Ordinary).is_err(),
+            "{prefix:?}"
+        );
+    }
+}

@@ -208,3 +208,59 @@ fn pathname_instances_survive_collection_in_designator_checks() {
         }
     }
 }
+
+fn extension(runtime: &Runtime, ctx: &mut ThreadContext, name: &str) -> FunctionObject {
+    let function = runtime
+        .function(ctx, "NCL-EXT", name)
+        .unwrap_or_else(|| panic!("missing function: {name}"));
+    checked(FunctionObject::try_from(function))
+}
+
+#[test]
+fn logical_namestring_components() {
+    let (runtime, mut ctx) = runtime_and_context();
+    let mut scope = Scope::new(&mut ctx);
+    let host = checked(scope.make_string(&runtime, &['H']));
+    let set = extension(
+        &runtime,
+        scope.context_mut(),
+        "LOGICAL-PATHNAME-TRANSLATIONS-SET",
+    );
+    let host = scope.get(host).as_word();
+    apply(&runtime, scope.context_mut(), set, &[host, Word::NIL]);
+
+    for (namestring, name, expected) in [
+        ("H:A;B;C.D", "PATHNAME-HOST", "\"H\""),
+        ("H:A;B;C.D", "PATHNAME-DEVICE", ":UNSPECIFIC"),
+        ("H:A;B;C.D", "PATHNAME-DIRECTORY", "(:ABSOLUTE \"A\" \"B\")"),
+        ("H:A;B;C.D", "PATHNAME-NAME", "\"C\""),
+        ("H:A;B;C.D", "PATHNAME-TYPE", "\"D\""),
+        ("H:A;B;C.D", "HOST-NAMESTRING", "\"H\""),
+        ("H:A;B;C.D", "DIRECTORY-NAMESTRING", "\"A;B;\""),
+        ("H:A;B;C.D", "FILE-NAMESTRING", "\"C.D\""),
+        ("H:;A;C", "PATHNAME-DIRECTORY", "(:RELATIVE \"A\")"),
+        ("H:C", "PATHNAME-DIRECTORY", "(:ABSOLUTE)"),
+        ("H:C", "PATHNAME-TYPE", "NIL"),
+        ("H:A;", "PATHNAME-NAME", "NIL"),
+    ] {
+        let string = checked(scope.make_string(&runtime, &namestring.chars().collect::<Vec<_>>()));
+        let string = scope.get(string).as_word();
+        let pathname = invoke(&runtime, scope.context_mut(), "LOGICAL-PATHNAME", &[string]);
+        let pathname = scope.root::<Word>(Local::from_word(pathname));
+        let function = lookup(&runtime, scope.context_mut(), name);
+        let arg = scope.get(pathname).as_word();
+        let result = apply(&runtime, scope.context_mut(), function, &[arg]);
+        let actual = show(scope.context_mut(), result);
+        assert_eq!(actual, expected, "{name} {namestring}");
+    }
+}
+
+#[test]
+fn logical_translations_reject_a_non_string_host() {
+    let (runtime, mut ctx) = runtime_and_context();
+    let function = lookup(&runtime, &mut ctx, "LOGICAL-PATHNAME-TRANSLATIONS");
+    let mut values = MultipleValues::new();
+    let result =
+        runtime.call_builtin_if_registered(&mut ctx, function, &[Word::fixnum(1)], &mut values);
+    assert_eq!(result, Some(Err(ObjectError::TypeError)));
+}

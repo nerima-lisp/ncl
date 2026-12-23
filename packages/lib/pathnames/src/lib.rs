@@ -110,20 +110,13 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
             ONE_PATH,
             parse_namestring::parse_namestring_builtin,
         ),
+        ("PATHNAME-HOST", ONE_PATH, pathname_host_builtin),
+        ("PATHNAME-DEVICE", ONE_PATH, pathname_device_builtin),
+        ("PATHNAME-DIRECTORY", ONE_PATH, pathname_directory_builtin),
+        ("PATHNAME-NAME", ONE_PATH, pathname_name_builtin),
+        ("PATHNAME-TYPE", ONE_PATH, pathname_type_builtin),
     ] {
         register_rest(ctx, runtime, name, required, callback)?;
-    }
-    for (name, callback) in [
-        (
-            "PATHNAME-HOST",
-            pathname_host_builtin as ncl_object::RustBuiltin,
-        ),
-        ("PATHNAME-DEVICE", pathname_device_builtin),
-        ("PATHNAME-DIRECTORY", pathname_directory_builtin),
-        ("PATHNAME-NAME", pathname_name_builtin),
-        ("PATHNAME-TYPE", pathname_type_builtin),
-    ] {
-        register_rest(ctx, runtime, name, ONE_PATH, callback)?;
     }
     logical::register(ctx, runtime)?;
     Ok(())

@@ -106,10 +106,9 @@ fn component_word(
     component: Option<String>,
     common: bool,
 ) -> Result<Word, ObjectError> {
-    match component {
-        None => Ok(Word::NIL),
-        Some(component) => string_word(ctx, runtime, &common_case_to_local(component, common)),
-    }
+    component.map_or(Ok(Word::NIL), |component| {
+        string_word(ctx, runtime, &common_case_to_local(component, common))
+    })
 }
 
 pub fn pathname_name_builtin(

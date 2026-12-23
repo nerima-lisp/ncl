@@ -314,6 +314,27 @@ fn rounding_rejects_zero_divisor() {
 }
 
 #[test]
+fn rounding_rejects_a_ratio_divisor_that_underflows_to_zero() {
+    let (runtime, mut ctx) = setup();
+    let mut limbs = [0; 35];
+    limbs[34] = 1 << 12;
+    let huge = ncl_object::make_bignum_from_limbs(&mut ctx, &runtime, false, &limbs)
+        .unwrap()
+        .into();
+    let divisor = call(&runtime, &mut ctx, "/", &[Word::fixnum(1), huge]).unwrap();
+    let dividend = ncl_object::make_double(&mut ctx, &runtime, 1.0)
+        .unwrap()
+        .into();
+    for name in ["FLOOR", "FFLOOR"] {
+        assert_eq!(
+            call(&runtime, &mut ctx, name, &[dividend, divisor]),
+            Err(ObjectError::TypeError),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn rounding_preserves_i128_min_without_negation_overflow() {
     let (runtime, mut ctx) = setup();
     let min = ncl_object::make_bignum_from_i128(&mut ctx, &runtime, i128::MIN)

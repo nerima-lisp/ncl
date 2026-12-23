@@ -32,11 +32,10 @@ fn result_type_specifiers_survive_gc_stress_and_strict_forwarding() {
         ),
     ]
     .map(|(form, expected)| {
-        let actual = runtime
+        let value = runtime
             .eval(form)
-            .map(|value| runtime.format_result(value))
             .unwrap_or_else(|error| panic!("{form}: {error}"));
-        (form, actual, expected)
+        (form, runtime.format_result(value), expected)
     });
     runtime.set_gc_stress(false);
     for (form, actual, expected) in results {

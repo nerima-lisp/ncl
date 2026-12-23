@@ -175,6 +175,17 @@ fn invalid_result_types_report_the_offending_value() {
         ("(concatenate '(vector * 3) '(1 2))", "2"),
         ("(map 'symbol #'identity '(1))", "SYMBOL"),
         ("(concatenate 'fixnum '(1))", "FIXNUM"),
+        ("(concatenate 1 #(5))", "1"),
+        ("(concatenate 'sequence #(5))", "SEQUENCE"),
+        ("(concatenate '(1) #(5))", "1"),
+        ("(concatenate '(vector no-such) #(5))", "VECTOR"),
+        ("(concatenate '(vector 1) #(5))", "VECTOR"),
+        ("(concatenate '(vector * no-size) #(5))", "VECTOR"),
+        ("(concatenate '(string -1) #(5))", "STRING"),
+        ("(concatenate '(string 1 1) #(5))", "STRING"),
+        ("(concatenate '(array * *) #(5))", "ARRAY"),
+        ("(concatenate '(array * (1 1)) #(5))", "ARRAY"),
+        ("(concatenate '(simple-vector 2) #(5))", "1"),
     ]
     .map(|(form, expected)| CliEvalCase::new(form, datum(form), expected));
     assert_ncl_eval_cases(&cases);

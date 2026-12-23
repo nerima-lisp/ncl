@@ -257,7 +257,7 @@ fn sequences_check_their_shape_and_element_type() {
     lisp.rejects("WRITE-SEQUENCE", &[text, output, start]);
     lisp.rejects("WRITE-SEQUENCE", &[text, output, one, one, one]);
     lisp.rejects("WRITE-SEQUENCE", &[text, output, one, nine]);
-    lisp.apply("WRITE-SEQUENCE", &[text, output, one, one]);
+    lisp.apply("WRITE-SEQUENCE", &[text, output, start, one]);
     lisp.rejects("WRITE-SEQUENCE", &[output, output]);
 
     let array = make_specialized_array(

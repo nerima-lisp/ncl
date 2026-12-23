@@ -239,6 +239,47 @@ jobs:
             report="$(find "$RUNNER_TEMP/previous-scoreboard" -type f -name "*-$PREVIOUS_RUN_SHA.json" -print -quit)"
           fi
           printf 'path=%s\n' "$report" >> "$GITHUB_OUTPUT"
+      - name: Install pinned SBCL
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("conformance/sbcl-pin.toml", "rb"))["version"])')"
+          url="$(python3 -c 'import os,tomllib; print(tomllib.load(open("conformance/sbcl-pin.toml", "rb"))[os.environ["PLATFORM"]]["url"])')"
+          digest="$(python3 -c 'import os,tomllib; print(tomllib.load(open("conformance/sbcl-pin.toml", "rb"))[os.environ["PLATFORM"]]["sha256"])')"
+          archive="$RUNNER_TEMP/sbcl.tar.bz2"
+          curl --fail --location --retry 3 --output "$archive" "$url"
+          printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
+          tar -xjf "$archive" -C "$RUNNER_TEMP"
+          arch=x86-64-linux
+          sbcl_dir="$RUNNER_TEMP/sbcl-$version-$arch"
+          sbcl_prefix="$RUNNER_TEMP/sbcl"
+          (cd "$sbcl_dir" && sh ./install.sh --prefix="$sbcl_prefix")
+          sbcl_bin="$sbcl_prefix/bin/sbcl"
+          case "$("$sbcl_bin" --version)" in
+            "SBCL $version") ;;
+            *) exit 1 ;;
+          esac
+          printf 'SBCL_BIN=%s\n' "$sbcl_bin" >> "$GITHUB_ENV"
+      - name: Measure SBCL cl-bench
+        timeout-minutes: 60
+        run: |
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench-sbcl")"
+          results="$RUNNER_TEMP/cl-bench-sbcl.json"
+          set +e
+          python3 conformance/cl-bench/driver_supervisor.py \
+            --engine sbcl \
+            --runner "$SBCL_BIN" \
+            --driver conformance/cl-bench/sbcl-driver.lisp \
+            --cwd "$corpus" \
+            --minimum-sample-seconds 0.000001 \
+            --child-timeout-seconds 300 > "$results"
+          status=$?
+          set -e
+          if [ "$status" -gt 1 ]; then
+            exit "$status"
+          fi
+          test -s "$results"
+          printf 'NCL_CL_BENCH_SBCL_RESULTS=%s\n' "$results" >> "$GITHUB_ENV"
       - name: Run scoreboard harness
         env:
           PREVIOUS_REPORT: ${{ steps.previous_report.outputs.path }}
@@ -251,7 +292,7 @@ jobs:
           commit_date="$(git log -1 --format=%cs "$GITHUB_SHA")"
           python3 scripts/conformance_scoreboard.py \
             --cache-dir "$RUNNER_TEMP/ncl-conformance-scoreboard" \
-            --timeout 21000 \
+            --timeout 17400 \
             --ansi-report "safety-3=$RUNNER_TEMP/ansi-test-ncl-report-safety-3.json" \
             --ansi-report "speed-3-safety-1=$RUNNER_TEMP/ansi-test-ncl-report-speed-3-safety-1.json" \
             --commit-sha "$GITHUB_SHA" \
@@ -268,6 +309,7 @@ jobs:
           name: conformance-scoreboard-${{ matrix.platform }}
           path: |
             conformance/scoreboard/
+            ${{ runner.temp }}/cl-bench-sbcl.json
             ${{ runner.temp }}/ansi-test-sbcl-*.*
             ${{ runner.temp }}/ansi-test-sbcl-report-*.json
             ${{ runner.temp }}/ansi-test-ncl-report-*.json

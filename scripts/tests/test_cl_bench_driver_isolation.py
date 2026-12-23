@@ -91,6 +91,23 @@ class DriverCommandTests(unittest.TestCase):
             driver_supervisor.CHILD_TIMEOUT_SECONDS,
         )
         self.assertFalse(run.call_args.kwargs["include_sample_metadata"])
+        self.assertIsNone(run.call_args.kwargs["sbcl_medians"])
+
+    def test_cli_passes_the_sbcl_report_medians_to_the_supervisor(self) -> None:
+        row = {"status": "passed", "stage": "finish", "condition": None, "times": [2.0]}
+        report = {"status": "passed", "times": [2.0], "benchmarks": {"FIB": row}}
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "sbcl.json"
+            path.write_text(json.dumps(report), encoding="utf-8")
+            with (
+                patch.dict(os.environ, {driver_supervisor.SBCL_RESULTS_ENV: str(path)}),
+                patch.object(driver_supervisor, "run_supervisor", return_value=0) as run,
+            ):
+                driver_supervisor.main(
+                    ["--engine", "ncl", "--runner", "ncl", "--driver", "driver.lisp"]
+                )
+
+        self.assertEqual(run.call_args.kwargs["sbcl_medians"], {"fib": 2.0})
 
     def test_configured_child_timeout_bounds_each_subprocess(self) -> None:
         class Child:
@@ -148,6 +165,10 @@ class CompletionTimeoutTests(unittest.TestCase):
             "benchmarks": {
                 "Fib": {**passed, "times": [1.0, 2.0, 9.0]},
                 "WALK-LIST/MESS": {**passed, "status": "disabled", "times": []},
+                "BOYER": {
+                    "status": "failed", "stage": "execute",
+                    "condition": "second run failed", "times": [100.0],
+                },
             },
         }
         with tempfile.TemporaryDirectory() as temporary:
@@ -191,9 +212,9 @@ class CompletionTimeoutTests(unittest.TestCase):
             timeouts[name] = timeout_seconds
             if name == "preflight":
                 return subprocess.CompletedProcess(command, 0, "", "")
-            if name == "slow":
+            if name == "SLOW":
                 return subprocess.CompletedProcess(command, None, "", "")
-            if name == "crash":
+            if name == "CRASH":
                 raise RuntimeError("synthetic")
             row = {"status": "passed", "stage": "finish", "times": [0.5], "condition": None}
             report = {"status": "passed", "times": [0.5], "benchmarks": {name: row}}
@@ -202,7 +223,7 @@ class CompletionTimeoutTests(unittest.TestCase):
         def command(**kwargs):
             return ["preflight"] if kwargs.get("preflight_file") else [kwargs["selection"][0]]
 
-        names = ("fast", "slow", "crash")
+        names = ("FAST", "SLOW", "CRASH")
         stdout = io.StringIO()
         with tempfile.TemporaryDirectory() as temporary:
             checkpoint = Path(temporary) / "checkpoint.jsonl"
@@ -226,14 +247,14 @@ class CompletionTimeoutTests(unittest.TestCase):
     def test_each_row_reports_the_timeout_applied_to_it(self) -> None:
         rows, saved, timeouts = self._run({"slow": 2.0})
 
-        self.assertEqual(timeouts, {"preflight": 20.0, "fast": 20.0, "slow": 100.0, "crash": 20.0})
-        expected = {"fast": (20.0, None), "slow": (100.0, 2.0), "crash": (20.0, None)}
+        self.assertEqual(timeouts, {"preflight": 20.0, "FAST": 20.0, "SLOW": 100.0, "CRASH": 20.0})
+        expected = {"FAST": (20.0, None), "SLOW": (100.0, 2.0), "CRASH": (20.0, None)}
         for name, values in expected.items():
             for row in (rows[name], saved[name]):
                 self.assertEqual(
                     (row["applied_timeout_seconds"], row["sbcl_median_seconds"]), values
                 )
-        self.assertIn("100 second timeout", rows["slow"]["condition"])
+        self.assertIn("100 second timeout", rows["SLOW"]["condition"])
 
     def test_rows_keep_the_scoreboard_shape_without_sbcl_results(self) -> None:
         rows, saved, timeouts = self._run(None)

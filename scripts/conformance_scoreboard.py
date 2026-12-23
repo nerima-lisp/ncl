@@ -36,6 +36,8 @@ DEFAULT_SOURCE_RETRIES = 2
 MAX_STDERR_TAIL_CHARS = 4000
 CL_BENCH_STAGES = frozenset({"load", "register", "execute", "finish"})
 CL_BENCH_STATUSES = frozenset({"passed", "failed", "disabled", "timeout"})
+CL_BENCH_ROW_KEYS = frozenset({"status", "stage", "times", "condition", "wall_time_seconds"})
+CL_BENCH_TIMEOUT_KEYS = ("applied_timeout_seconds", "sbcl_median_seconds")
 CL_BENCH_CHECKPOINT_ENV = "NCL_CL_BENCH_CHECKPOINT"
 ANSI_POLICIES = ("safety-3", "speed-3-safety-1")
 SBCL_BASELINE_VERSION = "SBCL " + tomllib.loads(
@@ -365,14 +367,30 @@ def _driver_wall_time(value: Any, *, field: str) -> float:
     return normalized
 
 
+def _cl_bench_timeout_inputs(name: str, record: Mapping[str, Any]) -> dict[str, float | None]:
+    inputs: dict[str, float | None] = {}
+    for key in CL_BENCH_TIMEOUT_KEYS:
+        if key not in record:
+            continue
+        value = record[key]
+        if value is None and key == "sbcl_median_seconds":
+            inputs[key] = None
+            continue
+        inputs[key] = _driver_wall_time(value, field=f"{name} {key}")
+        if inputs[key] == 0:
+            raise ValueError(f"cl-bench {name} {key} must be positive")
+    return inputs
+
+
 def _validate_cl_bench_benchmark(
     name: str, record: Any
 ) -> tuple[dict[str, Any], list[float]]:
     if not isinstance(name, str) or not name:
         raise ValueError("cl-bench benchmark names must be non-empty strings")
-    if not isinstance(record, dict) or set(record) != {
-        "status", "stage", "times", "condition", "wall_time_seconds",
-    }:
+    if not isinstance(record, dict) or set(record) not in (
+        CL_BENCH_ROW_KEYS,
+        CL_BENCH_ROW_KEYS | set(CL_BENCH_TIMEOUT_KEYS),
+    ):
         raise ValueError(f"cl-bench benchmark {name} has an unexpected shape")
     row_status = record.get("status")
     if not isinstance(row_status, str) or row_status not in CL_BENCH_STATUSES:
@@ -413,6 +431,7 @@ def _validate_cl_bench_benchmark(
         "times": row_times,
         "condition": condition,
         "wall_time_seconds": wall_time_seconds,
+        **_cl_bench_timeout_inputs(name, record),
     }, passed_times
 
 
@@ -748,6 +767,7 @@ def make_scoreboard(
                     else None
                 ),
                 "wall_time_seconds": row["wall_time_seconds"],
+                **{key: row[key] for key in CL_BENCH_TIMEOUT_KEYS if key in row},
             }
             for name, row in bench_report["benchmarks"].items()
         }

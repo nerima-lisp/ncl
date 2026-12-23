@@ -259,13 +259,7 @@ fn emit_bound(
         if function != Word::NIL {
             let function = HeapRootedWord::new(ctx, function)?;
             return with_specials(ctx, runtime, &[("*PRINT-PRETTY*", Word::TRUE)], |ctx| {
-                funcall(
-                    ctx,
-                    runtime,
-                    function.get(),
-                    &[stream.get(), object.get()],
-                )
-                .map(drop)
+                funcall(ctx, runtime, function.get(), &[stream.get(), object.get()]).map(drop)
             });
         }
     }
@@ -441,4 +435,3 @@ fn initialise_variable(
     };
     set_symbol_value(ctx, symbol, value)
 }
-

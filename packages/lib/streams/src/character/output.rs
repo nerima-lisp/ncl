@@ -1,3 +1,4 @@
+use super::pass_arguments;
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, Stream, StreamKind,
     ThreadContext, Word, call_gray, classify_object, each_sink, ensure_open, is_gray, make_cons,
@@ -5,7 +6,6 @@ use super::{
     simple_vector_set, state_kind, stream_or_default, stream_state, write_byte_to_stream,
     write_to_stream,
 };
-use super::pass_arguments;
 use crate::{DATA, POSITION};
 use ncl_object::FunctionObject;
 

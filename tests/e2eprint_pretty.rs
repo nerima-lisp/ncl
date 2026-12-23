@@ -30,10 +30,7 @@ fn assert_cases(cases: &[(&str, &str)]) {
 #[test]
 fn write_binds_its_keyword_arguments() {
     assert_cases(&[
-        (
-            "(with-output-to-string (s) (write 5 :stream s))",
-            "\"5\"",
-        ),
+        ("(with-output-to-string (s) (write 5 :stream s))", "\"5\""),
         (
             "(with-output-to-string (s) (write 31 :stream s :base 16))",
             "\"1F\"",
@@ -54,8 +51,8 @@ fn write_binds_its_keyword_arguments() {
 fn list_printers_break_at_the_right_margin() {
     assert_ncl_eval_cases(&[
         pretty(80, "(pprint-fill s '(1 2 3))", "\"(1 2 3)\""),
-        pretty(4, "(pprint-linear s '(aa bb cc))", "\"(AA\n BB\n CC)\""),
-        pretty(7, "(pprint-fill s '(aa bb cc dd))", "\"(AA BB\n CC DD)\""),
+        pretty(4, "(pprint-linear s '(11 22 33))", "\"(11\n 22\n 33)\""),
+        pretty(7, "(pprint-fill s '(11 22 33 44))", "\"(11 22\n 33 44)\""),
         pretty(80, "(pprint-tabular s '(1 2) t nil 4)", "\"(1   2)\""),
         pretty(80, "(pprint-linear s '(1 2) nil)", "\"1 2\""),
         pretty(80, "(pprint-linear s nil)", "\"()\""),
@@ -148,7 +145,11 @@ fn logical_blocks_apply_newlines_indentation_and_tabs() {
                  (write (pprint-pop) :stream s)))",
             "\"[2]\"",
         ),
-        pretty(80, "(pprint-logical-block (s 5) (write-string \"x\" s))", "\"5\""),
+        pretty(
+            80,
+            "(pprint-logical-block (s 5) (write-string \"x\" s))",
+            "\"5\"",
+        ),
     ]);
 }
 

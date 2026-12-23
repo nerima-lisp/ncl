@@ -306,8 +306,8 @@ impl Runtime {
         let implementation = implementation.ok_or(ObjectError::Unbound)?;
         values.clear();
         let lambda_list = implementation.descriptor.lambda_list;
-        if !lambda_list.accepts(args.len()) {
-            return Err(self.reject_argument_count(ctx, lambda_list));
+        if let Err(error) = lambda_list.check_count(args.len()) {
+            return Err(self.reject_argument_count(ctx, error));
         }
         if implementation.nested_evaluation {
             return call_nested_builtin(ctx, self, args, values, implementation);
@@ -356,15 +356,8 @@ impl Runtime {
         result
     }
 
-    fn reject_argument_count(
-        &self,
-        ctx: &mut ThreadContext,
-        lambda_list: crate::LambdaList,
-    ) -> ObjectError {
-        let error = LispError::ProgramError(ProgramError::WrongNumberOfArguments {
-            minimum: lambda_list.min_arity(),
-            maximum: lambda_list.max_arity(),
-        });
+    fn reject_argument_count(&self, ctx: &mut ThreadContext, error: ProgramError) -> ObjectError {
+        let error = LispError::ProgramError(error);
         let signalled = self.lisp_error_converter().map_or(Ok(()), |converter| {
             signal_lisp_error(ctx, self, converter, error)
         });

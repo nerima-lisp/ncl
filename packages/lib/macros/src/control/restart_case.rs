@@ -259,17 +259,11 @@ pub(super) fn expand_restart_case(
     for clause in &clauses {
         let args_variable = fresh(&mut scope, runtime)?;
         let clause_tag = fresh(&mut scope, runtime)?;
-        let body_form = if clause.body.is_empty() {
-            word_handle(&mut scope, Word::NIL)
-        } else {
-            form(&mut scope, runtime, "PROGN", &clause.body)?
-        };
-        let inner_lambda = form(
-            &mut scope,
-            runtime,
-            "LAMBDA",
-            &[clause.lambda_list, body_form],
-        )?;
+        // The clause body is spliced into the `LAMBDA` so that its declarations
+        // stay at the head of a body.
+        let mut lambda_items = vec![clause.lambda_list];
+        lambda_items.extend_from_slice(&clause.body);
+        let inner_lambda = form(&mut scope, runtime, "LAMBDA", &lambda_items)?;
         let applied = form(
             &mut scope,
             runtime,

@@ -56,6 +56,7 @@ impl Pacing {
     pub(super) fn charge_page_tail(&self, bytes: usize) {
         let taken = bytes.next_multiple_of(LOGICAL_PAGE_SIZE);
         self.page_tails.fetch_add(taken - bytes, Ordering::AcqRel);
+        super::probe::LARGE_PAGES.fetch_add(taken / LOGICAL_PAGE_SIZE, Ordering::Relaxed);
     }
 
     pub(super) fn record(&self, available: usize, pages: &[PageMetadata], objects: &[Object]) {
@@ -72,7 +73,14 @@ impl Pacing {
         self.available_after_collection
             .store(available, Ordering::Release);
         self.budget.store(
-            budget_for(available.min(free_page_bytes), young),
+            budget_for(
+                if super::probe::pacing() == "bytes" {
+                    available
+                } else {
+                    available.min(free_page_bytes)
+                },
+                young,
+            ),
             Ordering::Release,
         );
         self.page_tails.store(0, Ordering::Release);
@@ -85,19 +93,30 @@ impl super::Heap {
     /// Intervals above the default ask to collect less often than the budget
     /// allows and are left as configured.
     pub(super) fn collection_due(&self, thread: &Thread, bytes: usize) -> bool {
-        let interval = self.config.bytes_considered_between_gcs;
+        let mode = super::probe::pacing();
+        let interval = if mode == "main" {
+            4 * 1024 * 1024
+        } else {
+            self.config.bytes_considered_between_gcs
+        };
         let over_debt = thread
             .bytes_cons
             .checked_add(bytes)
             .is_none_or(|debt| debt > interval);
         over_debt
-            || (interval <= DEFAULT_COLLECTION_INTERVAL
+            || (mode != "main"
+                && mode != "fixed16"
+                && interval <= DEFAULT_COLLECTION_INTERVAL
                 && self
                     .pacing
                     .available_after_collection
                     .load(Ordering::Acquire)
                     .saturating_sub(self.available_bytes.load(Ordering::Acquire))
-                    .saturating_add(self.pacing.page_tails.load(Ordering::Acquire))
+                    .saturating_add(if mode == "bytes" {
+                        0
+                    } else {
+                        self.pacing.page_tails.load(Ordering::Acquire)
+                    })
                     > self.pacing.budget.load(Ordering::Acquire))
     }
 }

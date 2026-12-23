@@ -1,359 +1,166 @@
-name: CI
+name: Probe W1-LOAD capacity (temporary)
 
 on:
   push:
-  pull_request:
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+    branches: [probe/w1-load-cap]
 
 permissions:
-  actions: read
   contents: read
 
-env:
-  CARGO_TERM_COLOR: always
-  RUST_BACKTRACE: 1
-
 jobs:
-  fast-checks:
-    name: Fast checks (${{ matrix.name }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: x86-64 Linux
-            runner: ubuntu-24.04
-          - name: aarch64 Linux
-            runner: ubuntu-24.04-arm
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          fetch-depth: 0
-      - name: Check added Rust lines
-        if: matrix.name == 'x86-64 Linux'
-        env:
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          set -euo pipefail
-          if [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
-            BASE_SHA="HEAD^"
-          else
-            git fetch --no-tags origin "$BASE_SHA"
-          fi
-          python3 scripts/check_added_lines.py --base "$BASE_SHA"
-      - name: Verify toolchain version consistency
-        if: matrix.name == 'x86-64 Linux'
-        run: |
-          set -euo pipefail
-          expected="$(grep -m1 '^channel' rust-toolchain.toml | perl -pe 's/channel = "(.*)"/\1/')"
-          tool_versions="$(grep -m1 '^rust ' .tool-versions | perl -lane 'print $F[1]')"
-          cargo_toml="$(grep -m1 '^rust-version' Cargo.toml | perl -pe 's/.*"(.*)".*/\1/')"
-          flake_versions="$(grep -o 'rust-bin\.stable\."[0-9.]*"' flake.nix | perl -pe 's/.*"(.*)"/\1/' | sort -u)"
-          ci_versions="$(grep -A2 '^ *- uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1' .github/workflows/ci.yml | grep 'toolchain:' | perl -lane 'print $F[1]' | sort -u)"
-          fail=0
-          if [ "$tool_versions" != "$expected" ]; then
-            echo "::error::.tool-versions rust=$tool_versions does not match rust-toolchain.toml channel=$expected"
-            fail=1
-          fi
-          if [ "${expected%.*}" != "$cargo_toml" ]; then
-            echo "::error::Cargo.toml rust-version=$cargo_toml does not match rust-toolchain.toml channel=$expected (expected prefix ${expected%.*})"
-            fail=1
-          fi
-          if [ "$(printf '%s\n' "$flake_versions" | wc -l | tr -d ' ')" != "1" ] || [ "$flake_versions" != "$expected" ]; then
-            echo "::error::flake.nix rust-bin version(s) [$flake_versions] do not all match rust-toolchain.toml channel=$expected"
-            fail=1
-          fi
-          if [ "$(printf '%s\n' "$ci_versions" | wc -l | tr -d ' ')" != "1" ] || [ "$ci_versions" != "$expected" ]; then
-            echo "::error::ci.yml dtolnay/rust-toolchain toolchain(s) [$ci_versions] do not all match rust-toolchain.toml channel=$expected"
-            fail=1
-          fi
-          exit $fail
-      - run: python3 scripts/reachability.py --self-test
-        if: matrix.name == 'x86-64 Linux'
-      - run: python3 scripts/reachability.py
-        if: matrix.name == 'x86-64 Linux'
-      - run: python3 scripts/check_standards.py
-        if: matrix.name == 'x86-64 Linux'
-      - run: python3 conformance/ownership/check.py
-        if: matrix.name == 'x86-64 Linux'
-      - name: Run Python script tests
-        if: matrix.name == 'x86-64 Linux'
-        run: cd scripts/tests && python3 -m unittest
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.98.0
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          prefix-key: v1-rust
-          cache-workspace-crates: true
-      - run: cargo fmt --all -- --check
-        if: matrix.name == 'x86-64 Linux'
-      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-
-  check:
-    name: Check and test (${{ matrix.name }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: x86-64 Linux
-            runner: ubuntu-24.04
-          - name: aarch64 Linux
-            runner: ubuntu-24.04-arm
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.98.0
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c
-        with:
-          tool: nextest@0.9.151
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          prefix-key: v1-rust
-          cache-workspace-crates: true
-      - run: cargo check --locked --workspace --all-targets --all-features
-      - run: cargo nextest run --locked --workspace --all-features --all-targets --no-fail-fast --no-tests=fail
-
-  release-check:
-    name: Release check (${{ matrix.name }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: x86-64 Linux
-            runner: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      CARGO_BUILD_JOBS: "6"
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.98.0
-      - uses: taiki-e/install-action@b0013d5f9f4b093e7dd137e15df19632d52d6b6a
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-      - name: Run optimized release tests
-        run: cargo nextest run --locked --workspace --all-features --all-targets --cargo-profile release-test --no-tests=fail
-
-  gc-stress:
-    name: GC stress and strict forwarding
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.98.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-      - name: Run GC stress tests
-        run: cargo test --locked --workspace --all-features --all-targets gc_stress -- --nocapture
-      - name: Run strict forwarding tests
-        run: cargo test --locked --workspace --all-features --all-targets strict_forwarding -- --nocapture
-
-  release-smoke:
-    name: Release smoke
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.98.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-      - run: cargo build --locked --release
-      - name: Exercise release CLI
-        shell: bash
-        run: |
-          set -euo pipefail
-          eval_literal="$(target/release/ncl --eval '42')"
-          test "$eval_literal" = 42
-          eval_add="$(target/release/ncl --eval '(+ 1 2)')"
-          test "$eval_add" = 3
-          load_file="$RUNNER_TEMP/ncl-release-smoke.lisp"
-          printf '43\n' > "$load_file"
-          loaded="$(target/release/ncl --load "$load_file")"
-          test "$loaded" = 43
-      # These features are currently covered by the native pipeline tests rather
-      # than the CLI, because nested functions are not publishable yet.
-      - run: cargo test --locked --release -p ncl-codegen executes_recursive_fib_twenty_five -- --exact
-      - run: cargo test --locked --release -p ncl-compiler-front lowers_lambda_to_function_entry_closure_and_closure_call -- --exact
-      - run: cargo test --locked --release -p ncl-compiler-front lowers_catch_throw_with_a_handler_region -- --exact
-
-  docs:
-    name: Documentation
+  mixed:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569
-        with:
-          primary-key: nix-${{ runner.os }}-${{ github.sha }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-
-      - run: nix flake check --all-systems --no-build
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.98.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-      - run: RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --all-features --no-deps
-      - run: nix build .#docs
-
-  nix-default:
-    name: Nix check (default, x86-64 Linux)
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569
-        with:
-          primary-key: nix-${{ runner.os }}-${{ github.sha }}-default
-          restore-prefixes-first-match: nix-${{ runner.os }}-
-      - run: nix build --no-link .#checks.x86_64-linux.default
-
-  coverage:
-    name: Coverage report
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
-      CARGO_PROFILE_TEST_OPT_LEVEL: "0"
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
-        with:
-          toolchain: 1.98.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          cache-workspace-crates: true
-          cache-on-failure: true
-      - uses: taiki-e/install-action@d4ce87473e2fdf9536e9dd9596103a05b6c0b656
-      - uses: taiki-e/install-action@b0013d5f9f4b093e7dd137e15df19632d52d6b6a
-      # Region coverage keeps untaken branches visible. The 95% workspace
-      # figure is a reported goal; changed source paths use the blocking ratchet below.
-      - run: cargo llvm-cov clean --locked --workspace
-      - run: cargo llvm-cov --locked --workspace --all-features --all-targets --no-report nextest --no-fail-fast --no-tests=fail
-      - run: cargo llvm-cov report --locked --workspace --lcov --output-path lcov.info
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Build
+        run: cargo test --locked --release -p ncl-sys --all-features --all-targets --no-run
+      - name: Existing ncl-sys tests with refill on
+        run: |
+          rc=0
+          PROBE_REFILL=1 timeout 1500 cargo test --locked --release --no-fail-fast -p ncl-sys --all-features --all-targets -- --skip mixed_row > "$RUNNER_TEMP/sys.log" 2>&1 || rc=$?
+          grep -E '^test result|FAILED|failed|panicked' "$RUNNER_TEMP/sys.log" || true
+          echo "SYSTESTS refill rc=$rc"
+      - name: Full-size rows
+        run: |
+          nproc; lscpu | grep 'Model name'
+          bin=$(ls -t target/release/deps/zz_mixed-* | grep -v '\.d$' | head -1)
+          one() {
+            local label=$1 row=$2; shift 2
+            env MIXED_ROW=$row PROBE_TRACE=1 "$@" timeout 5400 "$bin" --nocapture > "$RUNNER_TEMP/$label-$row.out" 2> "$RUNNER_TEMP/$label-$row.err"
+            echo "$label $row rc=$? $(grep -h -o 'RESULT.*' "$RUNNER_TEMP/$label-$row.out") | gcs=$(grep -c '^GC' "$RUNNER_TEMP/$label-$row.err") | $(grep '^GC' "$RUNNER_TEMP/$label-$row.err" | tail -1)"
+          }
+          one main 800,16,16 PROBE_PACING=main &
+          one cand 800,16,16 &
+          one refill 800,16,16 PROBE_REFILL=1 &
+          one both 800,16,16 PROBE_REFILL=1 PROBE_ESCALATE=1 &
+          wait
+          one refill 1200,16,16 PROBE_REFILL=1 &
+          one both 1200,16,16 PROBE_REFILL=1 PROBE_ESCALATE=1 &
+          one refill 1600,0,16 PROBE_REFILL=1 &
+          wait
+          mkdir -p "$RUNNER_TEMP/traces"
+          for f in "$RUNNER_TEMP"/*.err; do awk 'NR%20==1' "$f" > "$RUNNER_TEMP/traces/$(basename "$f")"; tail -3 "$f" >> "$RUNNER_TEMP/traces/$(basename "$f")"; done
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: coverage-lcov
-          path: lcov.info
-          if-no-files-found: error
-      - run: cargo llvm-cov report --locked --workspace --json --summary-only --output-path coverage-summary.json
-      - name: Summarize region coverage
-        if: always()
-        run: |
-          set -euo pipefail
-          if [ -s coverage-summary.json ]; then
-            jq -r '"Workspace regions: \(.data[0].totals.regions.covered)/\(.data[0].totals.regions.count) (\(.data[0].totals.regions.percent)%; 95.00% goal)"' coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
-            if jq -e '.data[0].totals.regions.percent < 95.0' coverage-summary.json >/dev/null; then
-              percent="$(jq -r '.data[0].totals.regions.percent' coverage-summary.json)"
-              echo "::warning title=Workspace coverage goal::Region coverage is ${percent}%; the goal is 95.00%."
-            fi
-          else
-            echo "Workspace regions: summary unavailable" >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Find changed paths from merge base
-        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
-        id: coverage_paths
-        env:
-          BASE_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.event.repository.default_branch }}
-          PR_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
-          PATHS_FILE: ${{ runner.temp }}/coverage-changed-paths
-        run: |
-          set -euo pipefail
-          if [[ -n "$PR_BASE_SHA" ]]; then
-            git fetch --no-tags origin "$PR_BASE_SHA"
-            base_sha="$PR_BASE_SHA"
-          else
-            git fetch --no-tags origin "$BASE_BRANCH"
-            base_sha="$(git rev-parse FETCH_HEAD)"
-          fi
-          merge_base="$(git merge-base HEAD "$base_sha")"
-          git diff --no-ext-diff --name-status --find-renames -z "$merge_base" HEAD > "$PATHS_FILE"
-          printf 'merge_base=%s\n' "$merge_base" >> "$GITHUB_OUTPUT"
-          printf 'paths_file=%s\n' "$PATHS_FILE" >> "$GITHUB_OUTPUT"
-      - name: Find parent coverage artifact
-        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
-        id: coverage_parent
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE_BRANCH: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.event.repository.default_branch }}
-          MERGE_BASE: ${{ steps.coverage_paths.outputs.merge_base }}
-          ARTIFACTS_FILE: ${{ runner.temp }}/coverage-artifacts.json
-        run: |
-          set -euo pipefail
-          gh api --paginate --slurp \
-            "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-summary&per_page=100" \
-            > "$ARTIFACTS_FILE"
-          python3 scripts/find_parent_coverage.py \
-            --merge-base "$MERGE_BASE" \
-            --base-branch "$BASE_BRANCH" \
-            --artifacts "$ARTIFACTS_FILE" \
-            --github-output "$GITHUB_OUTPUT"
-      - name: Record parent coverage baseline
-        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
-        env:
-          PARENT_SHA: ${{ steps.coverage_parent.outputs.sha }}
-          FALLBACK: ${{ steps.coverage_parent.outputs.fallback }}
-        run: |
-          set -euo pipefail
-          baseline_note="exact merge-base"
-          if [[ "$FALLBACK" == "true" ]]; then
-            baseline_note="nearest ancestor with an available artifact"
-          fi
-          printf 'Parent coverage baseline: %s (%s).\n' "$PARENT_SHA" "$baseline_note" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
-        with:
-          name: coverage-summary
-          run-id: ${{ steps.coverage_parent.outputs.run_id }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/coverage-parent
-      - name: Check changed-path coverage
-        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
-        env:
-          PATHS_FILE: ${{ steps.coverage_paths.outputs.paths_file }}
-          PARENT_SUMMARY: ${{ runner.temp }}/coverage-parent/coverage-summary.json
-        run: |
-          set -euo pipefail
-          python3 scripts/check_changed_path_coverage.py \
-            --candidate coverage-summary.json \
-            --parent "$PARENT_SUMMARY" \
-            --changed-paths "$PATHS_FILE" \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: coverage-summary
-          path: coverage-summary.json
-          if-no-files-found: warn
-
-  security:
-    # cargo audit scans every dependency reachable via Cargo.lock, which includes
-    # dev-only dependencies (e.g. criterion) alongside release-binary dependencies.
-    name: Dependency audit (full lockfile, incl. dev-only deps)
+          name: probe-w1-load-cap-traces
+          path: ${{ runner.temp }}/traces/
+  load:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: taiki-e/install-action@edc66f659937b25053eb3c2c7df64ad723da45a4
-      - run: cargo audit
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: |
+          cargo build --locked --release
+          cp target/release/ncl "$RUNNER_TEMP/ncl"
+      - name: probe-keep 1500
+        run: |
+          cat > "$RUNNER_TEMP/keep.lisp" <<'EOF'
+          (defun probe-keep (count)
+            (let ((acc nil))
+              (dotimes (i count acc)
+                (setq acc (cons (make-array 1023) acc)))))
+          (defun probe-churn (count)
+            (let ((kept nil))
+              (dotimes (i count kept)
+                (let ((cell (cons i nil)))
+                  (when (= 0 (mod i 256))
+                    (rplacd cell kept)
+                    (setq kept cell))))))
+          (defvar *probe-keep* (probe-keep 1500))
+          (probe-churn 3000000)
+          (print (length *probe-keep*))
+          EOF
+          for v in cand refill both; do
+            case $v in cand) set -- X=1;; refill) set -- PROBE_REFILL=1;; both) set -- PROBE_REFILL=1 PROBE_ESCALATE=1;; esac
+            out=$(env "$@" timeout 1200 "$RUNNER_TEMP/ncl" --load "$RUNNER_TEMP/keep.lisp" 2>&1 | tail -2 | tr '\n' ' '; echo "exit=${PIPESTATUS[0]}")
+            echo "KEEP $v $out"
+          done
+      - name: Prepare the pinned suite
+        run: |
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/scripts"
+          cat > "$RUNNER_TEMP/scripts/prep.py" <<'EOF'
+          import pathlib, re, shutil, sys
+          sys.path.insert(0, sys.argv[1])
+          from conformance_scoreboard import checkout_source
+          root = pathlib.Path(sys.argv[2])
+          suite = root / "suite"
+          shutil.copytree(checkout_source("ansi-test", root / "src"), suite,
+                          ignore=shutil.ignore_patterns(".git", "*.fasl"))
+          for name in ("gclload1.lsp", "gclload2.lsp"):
+              path = suite / name
+              out = []
+              for line in path.read_text().split("\n"):
+                  m = re.match(r'\s*\((load|compile-and-load\*?) "([^"]+)"', line)
+                  if m:
+                      out.append(f'(progn (format t "MARK {name}:{m[2]}~%") (finish-output))')
+                  out.append(line)
+              path.write_text("\n".join(out))
+          for policy, safety, speed in (("safety-3", 3, 1), ("speed-3-safety-1", 1, 3)):
+              (suite / f"driver-{policy}.lsp").write_text(f'''(defvar *root-path*
+            (make-pathname :name nil :type nil :version nil :defaults (truename "init.lsp")))
+          (declaim (optimize (safety {safety}) (speed {speed})))
+          (format t "MARK begin-gclload1~%") (finish-output)
+          (let ((*default-pathname-defaults* *root-path*))
+            (load "gclload1.lsp"))
+          (format t "MARK begin-gclload2~%") (finish-output)
+          (let ((*default-pathname-defaults* *root-path*))
+            (load "gclload2.lsp"))
+          (format t "MARK end~%") (finish-output)
+          ''')
+          EOF
+          cat > "$RUNNER_TEMP/scripts/stamp.py" <<'EOF'
+          import os, subprocess, sys, time
+          log, cwd, *cmd = sys.argv[1:]
+          start = time.monotonic()
+          child = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+          with open(log, "w") as out:
+              for raw in child.stdout:
+                  line = raw.decode("utf-8", "replace").rstrip("\n")
+                  out.write(f"{time.monotonic() - start:9.3f} {line}\n")
+              _, status, usage = os.wait4(child.pid, 0)
+              out.write(f"{time.monotonic() - start:9.3f} EXIT {os.waitstatus_to_exitcode(status)} "
+                        f"user={usage.ru_utime:.2f} sys={usage.ru_stime:.2f} maxrss_kib={usage.ru_maxrss}\n")
+          EOF
+          python3 "$RUNNER_TEMP/scripts/prep.py" "$GITHUB_WORKSPACE/scripts" "$RUNNER_TEMP"
+      - name: Load times, one binary, switched by environment
+        run: |
+          out="$RUNNER_TEMP/out"
+          nproc; lscpu | grep 'Model name'
+          for round in 1 2 3; do
+            for v in cand refill both; do
+              case $v in cand) set -- X=1;; refill) set -- PROBE_REFILL=1;; both) set -- PROBE_REFILL=1 PROBE_ESCALATE=1;; esac
+              for index in 0 1 2 3 4; do cp -r "$RUNNER_TEMP/suite" "$RUNNER_TEMP/$v-$round-$index"; done
+              env "$@" python3 "$RUNNER_TEMP/scripts/stamp.py" "$out/$v-single-$round.log" "$RUNNER_TEMP/$v-$round-0" timeout 900 "$RUNNER_TEMP/ncl" --load driver-safety-3.lsp
+              for index in 1 2 3 4; do
+                env "$@" python3 "$RUNNER_TEMP/scripts/stamp.py" "$out/$v-parallel-$round-$index.log" "$RUNNER_TEMP/$v-$round-$index" timeout 900 "$RUNNER_TEMP/ncl" --load driver-safety-3.lsp &
+              done
+              wait
+              for log in "$out/$v"-*-"$round"*.log; do echo "LOAD $(basename "$log") $(tail -n 1 "$log")"; done
+            done
+          done
+          for v in cand refill both; do
+            case $v in cand) set -- X=1;; refill) set -- PROBE_REFILL=1;; both) set -- PROBE_REFILL=1 PROBE_ESCALATE=1;; esac
+            cp -r "$RUNNER_TEMP/suite" "$RUNNER_TEMP/$v-trace"
+            (cd "$RUNNER_TEMP/$v-trace" && env "$@" PROBE_TRACE=1 timeout 900 "$RUNNER_TEMP/ncl" --load driver-safety-3.lsp > /dev/null 2> "$out/$v-trace.err")
+            echo "TRACE $v gcs=$(grep -c '^GC' "$out/$v-trace.err") $(grep '^GC' "$out/$v-trace.err" | tail -1)"
+            cut -c11- "$out/$v-single-1.log" | grep -v '^EXIT' | sed "s#$RUNNER_TEMP/$v-1-0#SUITE#g" > "$out/$v-output.txt"
+          done
+          for v in refill both; do diff -q "$out/cand-output.txt" "$out/$v-output.txt" && echo "OUTPUT $v same"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-w1-load-cap-load
+          path: ${{ runner.temp }}/out/

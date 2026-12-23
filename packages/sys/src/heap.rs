@@ -15,6 +15,8 @@ mod collect;
 mod lookup;
 #[path = "heap/pacing.rs"]
 mod pacing;
+#[path = "heap/probe.rs"]
+mod probe;
 #[path = "heap/pages.rs"]
 mod pages;
 use pacing::Pacing;

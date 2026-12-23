@@ -67,6 +67,8 @@ impl super::Heap {
         self.available_bytes
             .store(available, std::sync::atomic::Ordering::Release);
         self.pacing.record(available, &state.pages, &state.objects);
+        super::probe::LARGE_PAGES.store(0, std::sync::atomic::Ordering::Relaxed);
+        super::probe::trace(&state, full, false);
         #[cfg(feature = "test-support")]
         test_support::record_root_slot_status(
             self,

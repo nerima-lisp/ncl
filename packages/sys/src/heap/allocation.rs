@@ -235,8 +235,11 @@ impl Heap {
         let mut full_collected = false;
 
         if self.collection_due(thread, bytes) {
-            self.collect_for_allocation(thread, false)?;
+            let full = super::probe::escalate()
+                && super::probe::LARGE_PAGES.load(Ordering::Relaxed) >= 64;
+            self.collect_for_allocation(thread, full)?;
             minor_collected = true;
+            full_collected = full;
         }
 
         loop {
@@ -285,6 +288,7 @@ impl Heap {
             } else if !full_collected {
                 true
             } else {
+                super::probe::trace(&self.lock_state(), false, true);
                 return Err(error);
             };
             self.collect_for_allocation(thread, full)?;

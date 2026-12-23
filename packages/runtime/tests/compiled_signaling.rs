@@ -221,3 +221,17 @@ fn compiled_cerror_can_be_caught() {
         ":CAUGHT",
     );
 }
+
+#[test]
+fn compiled_handler_bind_rejects_a_handler_that_is_not_a_function() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for bindings in ["((error 5))", "((error #'car) (error 5))"] {
+        let lambda =
+            format!("(lambda () (handler-case (handler-bind {bindings} 1) (type-error () :te)))");
+        assert_eq!(
+            eval_compiled_zero_arg(&mut runtime, &lambda),
+            ":TE",
+            "{bindings}",
+        );
+    }
+}

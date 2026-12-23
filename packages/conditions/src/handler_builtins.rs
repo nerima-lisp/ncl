@@ -2,8 +2,9 @@
 
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, LambdaList, MultipleValues,
-    ObjectError, Parameter, ParameterType, Runtime, ThreadContext, Word,
+    BuiltinName, BuiltinPackage, FunctionDesignator, HeapRootedWord, HeapRootedWords, LambdaList,
+    LispError, MultipleValues, ObjectError, ObjectType, Parameter, ParameterType, Runtime,
+    ThreadContext, Word,
 };
 
 use crate::condition_builtins::{ONE_ANY, condition_object_error, symbol_text};
@@ -63,6 +64,19 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
     Ok(())
 }
 
+/// Reject a handler that is neither a function nor a symbol with a
+/// `TYPE-ERROR`. A symbol stays a symbol and is resolved when it is called.
+fn require_function_designator(ctx: &mut ThreadContext, handler: Word) -> Result<(), ObjectError> {
+    if let Err(error) = FunctionDesignator::try_from_word(ctx, handler) {
+        ctx.set_pending_lisp_error(LispError::TypeError {
+            datum: handler,
+            expected: ObjectType::Function,
+        });
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn push_handler_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -71,8 +85,10 @@ fn push_handler_builtin(
 ) -> Result<Word, ObjectError> {
     let class_name = symbol_text(ctx, args.required(0)?)?;
     let class = crate::condition_class(ctx, runtime, &class_name).ok_or(ObjectError::Layout)?;
-    let chain = crate::push_handler(ctx, runtime, class, args.required(1)?)
-        .map_err(condition_object_error)?;
+    let handler = args.required(1)?;
+    require_function_designator(ctx, handler)?;
+    let chain =
+        crate::push_handler(ctx, runtime, class, handler).map_err(condition_object_error)?;
     Ok(chain.as_word())
 }
 
@@ -112,6 +128,9 @@ fn push_handler_group_builtin(
     }
     if condition_names.len() != handler_values.len() {
         return Err(ObjectError::TypeError);
+    }
+    for handler in handler_values.iter() {
+        require_function_designator(ctx, handler.get())?;
     }
     let mut condition_classes = HeapRootedWords::default();
     for name in condition_names.iter() {

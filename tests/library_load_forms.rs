@@ -57,7 +57,7 @@ fn method_body_keeps_declarations_and_names_a_block() {
 #[test]
 fn setf_names_define_generic_functions() {
     assert_prints(
-        r#"(progn
+        r"(progn
              (defclass cell () ((value :initform 0)))
              (defvar *returned* (defgeneric (setf slot-of) (new object)))
              (defmethod (setf slot-of) (new (object cell))
@@ -69,7 +69,7 @@ fn setf_names_define_generic_functions() {
                (list (equal *returned* '(setf slot-of))
                      (setf (slot-of cell) 5)
                      (slot-value cell 'value)
-                     (progn (setf (implicit cell) 8) (slot-value cell 'value)))))"#,
+                     (progn (setf (implicit cell) 8) (slot-value cell 'value)))))",
         "(T 5 5 9)",
     );
 }
@@ -77,7 +77,7 @@ fn setf_names_define_generic_functions() {
 #[test]
 fn nested_backquote_splices_into_unquote() {
     assert_prints(
-        r#"(progn
+        r"(progn
              (defmacro once-only (specs &body forms)
                (let ((gensyms (mapcar (lambda (s) (declare (ignore s)) (gensym)) specs))
                      (names specs))
@@ -88,7 +88,7 @@ fn nested_backquote_splices_into_unquote() {
              (defmacro square (x) (once-only (x) `(* ,x ,x)))
              (list (square 3)
                    (let ((forms '(:x :y))) (eval ``(:b ,,@forms :c)))
-                   (let ((none nil)) (eval ``(:b ,,@none :c)))))"#,
+                   (let ((none nil)) (eval ``(:b ,,@none :c)))))",
         "(9 (:B :X :Y :C) (:B :C))",
     );
 }
@@ -96,7 +96,7 @@ fn nested_backquote_splices_into_unquote() {
 #[test]
 fn print_unreadable_object_writes_the_type_and_identity() {
     assert_prints(
-        r##"(progn
+        r#"(progn
              (defclass widget () ())
              (let* ((widget (make-instance 'widget))
                     (stream (make-string-output-stream))
@@ -108,7 +108,7 @@ fn print_unreadable_object_writes_the_type_and_identity() {
                (list result
                      typed
                      (subseq identified 0 5)
-                     (subseq identified (- (length identified) 1)))))"##,
+                     (subseq identified (- (length identified) 1)))))"#,
         r##"(NIL "#<WIDGET body>" "#< 0x" ">")"##,
     );
 }
@@ -126,12 +126,12 @@ fn string_stream_macros_accept_declarations() {
 #[test]
 fn declarations_accept_function_references() {
     assert_prints(
-        r#"(progn
+        r"(progn
              (defun call-local ()
                (flet ((g () 1) (h () 2))
                  (declare (dynamic-extent #'g) (ignore #'h))
                  (g)))
-             (call-local))"#,
+             (call-local))",
         "1",
     );
 }
@@ -139,7 +139,7 @@ fn declarations_accept_function_references() {
 #[test]
 fn make_sequence_builds_each_sequence_type() {
     assert_prints(
-        r#"(progn
+        r"(progn
              (list (make-sequence 'list 2 :initial-element 1)
                    (make-sequence 'simple-string 0)
                    (make-sequence '(string 2) 2 :initial-element #\a)
@@ -152,7 +152,7 @@ fn make_sequence_builds_each_sequence_type() {
                    (handler-case (make-sequence 'cons 0) (type-error () :cons))
                    (handler-case (make-sequence 'null 1) (type-error () :null))
                    (handler-case (make-sequence '(array t 2) 2) (type-error () :rank))
-                   (handler-case (make-sequence 'hash-table 0) (type-error () :unknown))))"#,
+                   (handler-case (make-sequence 'hash-table 0) (type-error () :unknown))))",
         r#"((1 1) "" "aa" "z" #(7 7) #(0 0 0) #(4) NIL :SIZE :CONS :NULL :RANK :UNKNOWN)"#,
     );
 }

@@ -128,7 +128,11 @@ impl Runtime {
         runtime.install_standard_functions(options)
     }
     fn install_standard_functions(mut self, options: RuntimeOptions) -> Result<Self, RuntimeError> {
-        let function = self.eval(include_str!("../../lib/macros/lisp/functions.lisp"))?;
+        // The last form of functions.lisp yields CONSTANTLY, so it stays last.
+        let function = self.eval(concat!(
+            include_str!("../../lib/streams/lisp/gray.lisp"),
+            include_str!("../../lib/macros/lisp/functions.lisp"),
+        ))?;
         self.object
             .define_function(&mut self.context, "COMMON-LISP", "CONSTANTLY", function)?;
         for source in [
@@ -138,7 +142,6 @@ impl Runtime {
         ] {
             self.eval(source)?;
         }
-        self.eval(include_str!("../../lib/streams/lisp/gray.lisp"))?;
         self.context.set_values(&[]);
         let _ = self.context.set_multiple_value_area(&[]);
         self.options = options;

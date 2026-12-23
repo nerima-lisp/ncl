@@ -69,9 +69,14 @@ jobs:
             done
           done
           sudo apt-get update -qq
-          sudo apt-get install -y -qq "linux-tools-$(uname -r)" || sudo apt-get install -y -qq linux-tools-azure
-          perf="$(find /usr/lib -path '*linux*tools*' -name perf \( -type f -o -type l \) | sort | tail -n 1)"
-          "$perf" --version
+          for package in linux-perf "linux-tools-$(uname -r)" linux-tools-azure linux-tools-generic; do
+            sudo apt-get install -y -qq "$package" || echo "not installed: $package"
+          done
+          perf=""
+          for candidate in $(command -v perf || true) $(find /usr/lib /usr/bin /usr/sbin -name 'perf*' \( -type f -o -type l \) -executable | sort); do
+            if "$candidate" --version; then perf="$candidate"; break; fi
+          done
+          test -n "$perf"
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           for name in before after; do
             "$perf" record -F 199 -o "$RUNNER_TEMP/perf-$name.data" "$RUNNER_TEMP/ncl-$name" --load driver.lsp > "$out/$name-perf.log" 2>&1

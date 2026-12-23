@@ -6,9 +6,20 @@ use ncl_object::{Handle, HeapRootedWord, Local, ObjectError, Runtime, Scope, Thr
 
 type Result<T = Word> = std::result::Result<T, ObjectError>;
 
-/// Expand `case`, and, when `errorp` (`ecase`/`ccase`), signal a
-/// `type-error` naming the accepted keys as a `(member ...)` type instead of
-/// silently returning `nil` when nothing matches.
+/// What a `case` form does when no clause matches.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Mismatch {
+    /// `case`: return `nil`.
+    Nil,
+    /// `ecase`: signal a `type-error`.
+    Signal,
+    /// `ccase`: signal a `type-error` with a `STORE-VALUE` restart that stores
+    /// into the keyplace and tests again.
+    Correct,
+}
+
+/// Expand `case`, `ecase` or `ccase`. The `type-error` of the last two names
+/// the accepted keys as a `(member ...)` type.
 ///
 /// Only `case` has a default clause, headed by `t` or `otherwise`; `ecase` and
 /// `ccase` treat both as ordinary keys (CLHS `case`).
@@ -16,7 +27,7 @@ pub(super) fn case(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     values: &[HeapRootedWord],
-    errorp: bool,
+    mismatch: Mismatch,
 ) -> Result {
     let (value, clauses) = values.split_first().ok_or(ObjectError::TypeError)?;
     let mut scope = Scope::new(ctx);
@@ -30,12 +41,23 @@ pub(super) fn case(
     )?;
     let let_bindings = scope.root(Local::<Word>::from_word(let_bindings));
 
+    let errorp = mismatch != Mismatch::Nil;
     let (all_keys, parsed_clauses) = prescan_clauses(&mut scope, runtime, clauses, errorp)?;
 
     let branches = if errorp {
         type_error_branch(&mut scope, runtime, "MEMBER", temporary, &all_keys)?
     } else {
         scope.root(Local::<Word>::from_word(Word::NIL))
+    };
+    let retry = if mismatch == Mismatch::Correct {
+        let retry = Retry::new(&mut scope, runtime)?;
+        let keyplace = scope.root(Local::<Word>::from_word(value.get()));
+        let restarted = retry.offer_store_value(&mut scope, runtime, keyplace, branches)?;
+        let restarted_word = scope.get(restarted).as_word();
+        scope.set(branches, Local::<Word>::from_word(restarted_word));
+        Some(retry)
+    } else {
+        None
     };
 
     for clause in parsed_clauses.iter().rev() {
@@ -93,12 +115,94 @@ pub(super) fn case(
 
     let let_bindings_word = scope.get(let_bindings).as_word();
     let branches_word = scope.get(branches).as_word();
-    form(
+    let tested = form(
         scope.context_mut(),
         runtime,
         "LET",
         &[let_bindings_word, branches_word],
-    )
+    )?;
+    let Some(retry) = retry else {
+        return Ok(tested);
+    };
+    let tested = scope.root(Local::<Word>::from_word(tested));
+    retry.wrap(&mut scope, runtime, tested)
+}
+
+/// The block and tag through which `ccase` tests its keyplace again.
+struct Retry<'scope> {
+    done: Handle<'scope, Word>,
+    again: Handle<'scope, Word>,
+}
+
+impl<'scope> Retry<'scope> {
+    fn new(scope: &mut Scope<'scope>, runtime: &Runtime) -> Result<Self> {
+        let done = fresh(scope, runtime)?;
+        let again = fresh(scope, runtime)?;
+        Ok(Self { done, again })
+    }
+
+    /// `(restart-case signal (store-value (new) (setf keyplace new) (go again)))`.
+    fn offer_store_value(
+        &self,
+        scope: &mut Scope<'scope>,
+        runtime: &Runtime,
+        keyplace: Handle<'scope, Word>,
+        signal: Handle<'scope, Word>,
+    ) -> Result<Handle<'scope, Word>> {
+        let new_value = fresh(scope, runtime)?;
+        let store = node(scope, runtime, "SETF", &[keyplace, new_value])?;
+        let transfer = node(scope, runtime, "GO", &[self.again])?;
+        let lambda_list = rooted_list(scope, runtime, &[new_value])?;
+        let name = symbol(scope.context_mut(), runtime, "STORE-VALUE")?;
+        let name = scope.root(Local::<Word>::from_word(name));
+        let clause = rooted_list(scope, runtime, &[name, lambda_list, store, transfer])?;
+        node(scope, runtime, "RESTART-CASE", &[signal, clause])
+    }
+
+    /// `(block done (tagbody again (return-from done tested)))`.
+    fn wrap(
+        &self,
+        scope: &mut Scope<'scope>,
+        runtime: &Runtime,
+        tested: Handle<'scope, Word>,
+    ) -> Result {
+        let leave = node(scope, runtime, "RETURN-FROM", &[self.done, tested])?;
+        let tagbody = node(scope, runtime, "TAGBODY", &[self.again, leave])?;
+        let block = node(scope, runtime, "BLOCK", &[self.done, tagbody])?;
+        Ok(scope.get(block).as_word())
+    }
+}
+
+fn fresh<'scope>(scope: &mut Scope<'scope>, runtime: &Runtime) -> Result<Handle<'scope, Word>> {
+    let word = fresh_symbol(scope.context_mut(), runtime)?;
+    Ok(scope.root(Local::<Word>::from_word(word)))
+}
+
+fn rooted_list<'scope>(
+    scope: &mut Scope<'scope>,
+    runtime: &Runtime,
+    items: &[Handle<'scope, Word>],
+) -> Result<Handle<'scope, Word>> {
+    let words = items
+        .iter()
+        .map(|item| scope.get(*item).as_word())
+        .collect::<Vec<_>>();
+    let word = list(scope.context_mut(), runtime, &words)?;
+    Ok(scope.root(Local::<Word>::from_word(word)))
+}
+
+fn node<'scope>(
+    scope: &mut Scope<'scope>,
+    runtime: &Runtime,
+    operator: &str,
+    args: &[Handle<'scope, Word>],
+) -> Result<Handle<'scope, Word>> {
+    let words = args
+        .iter()
+        .map(|arg| scope.get(*arg).as_word())
+        .collect::<Vec<_>>();
+    let word = form(scope.context_mut(), runtime, operator, &words)?;
+    Ok(scope.root(Local::<Word>::from_word(word)))
 }
 
 fn prescan_clauses<'scope>(

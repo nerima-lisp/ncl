@@ -83,7 +83,7 @@ fn write_to_string_builtin(
     _values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
     let object = HeapRootedWord::new(ctx, args.required(0)?)?;
-    let options = write_options(ctx, runtime, args)?;
+    let options = write_options(ctx, runtime, args, false)?;
     let bindings = bindings(ctx, runtime, args)?;
     with_specials(ctx, runtime, &bindings, |ctx| {
         if !options.pretty() || current_dispatch(ctx, runtime, object.get())? == Word::NIL {
@@ -105,7 +105,7 @@ pub fn write_builtin(
     _values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
     let object = HeapRootedWord::new(ctx, args.required(0)?)?;
-    write_options(ctx, runtime, args)?;
+    write_options(ctx, runtime, args, true)?;
     let stream = output_stream(ctx, runtime, keyword_value(ctx, runtime, args, "STREAM")?)?;
     let stream = HeapRootedWord::new(ctx, stream)?;
     let bindings = bindings(ctx, runtime, args)?;
@@ -187,6 +187,7 @@ fn write_options(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
+    accepts_stream: bool,
 ) -> Result<PrintOptions, ObjectError> {
     let Some(option_count) = args.len().checked_sub(1) else {
         return Err(ObjectError::TypeError);
@@ -248,12 +249,13 @@ fn write_options(
             options.with_radix(value != Word::NIL)
         } else if name == "READABLY" {
             options.with_readably(value != Word::NIL)
-        } else if matches!(
-            name.as_str(),
-            "LINES" | "MISER-WIDTH" | "PPRINT-DISPATCH" | "RIGHT-MARGIN" | "STREAM"
-        ) {
-            options
-        } else if allow_other_keys {
+        } else if allow_other_keys
+            || (accepts_stream && name == "STREAM")
+            || matches!(
+                name.as_str(),
+                "LINES" | "MISER-WIDTH" | "PPRINT-DISPATCH" | "RIGHT-MARGIN"
+            )
+        {
             options
         } else {
             return Err(ObjectError::TypeError); // check-added-lines: allow(wildcard) reject unknown WRITE-TO-STRING keys unless allowed

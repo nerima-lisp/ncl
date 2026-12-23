@@ -194,6 +194,17 @@ const CASES: &[(&str, &str, &str)] = &[
         "1",
     ),
     (
+        "arms-assign-then-exit",
+        "(defun f (p) (let ((x 0)) (block b (if p (progn (setq x 1) (return-from b x)) \
+         (progn (setq x 2) (return-from b x)))))) (list (f t) (f nil))",
+        "(1 2)",
+    ),
+    (
+        "setq-of-exit",
+        "(defun f () (let ((x 0)) (block b (setq x (return-from b 5))) x)) (f)",
+        "0",
+    ),
+    (
         "consumers-of-unreached-join",
         "(list (catch 'k (list (progv nil nil (unwind-protect (throw 'k 1))))) \
          (catch 'k (if (progv nil nil (unwind-protect (throw 'k 2))) 3 4)))",

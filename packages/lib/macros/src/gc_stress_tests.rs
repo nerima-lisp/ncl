@@ -76,8 +76,12 @@ fn loop_clause_expansion_survives_gc_stress_and_strict_forwarding() -> Result<()
     };
     ctx.set_gc_stress(true);
     let mut expansion = r#loop::expand_loop_ast(&mut ctx, &runtime, &ast)?;
-    let moved_before_gc = ctx.thread_access().forwarded_object_count_for_test();
     let root = ncl_object::push_root(&mut ctx, &mut expansion);
+    // A stale stack alias would pin the expansion's page and keep it in place.
+    ctx.thread_access().set_conservative_scan_for_test(false);
+    // Inverted so that the saved word is not itself a reference to the expansion.
+    let inverted_before_gc = !expansion.bits();
+    let length_before_gc = elements(&mut ctx, expansion)?.len();
     ctx.collect(true)?;
     // Conservative aliases may be pinned; verify each registered slot after collection.
     // check-added-lines: allow(panic) test-only assertion
@@ -85,11 +89,12 @@ fn loop_clause_expansion_survives_gc_stress_and_strict_forwarding() -> Result<()
         ctx.thread_access()
             .registered_root_slots_are_live_and_forwarded_for_test()
     );
-    let moved_after_gc = ctx.thread_access().forwarded_object_count_for_test();
     // check-added-lines: allow(panic) test-only assertion
-    assert!(moved_after_gc > moved_before_gc);
+    assert_ne!(!expansion.bits(), inverted_before_gc);
     // check-added-lines: allow(panic) test-only assertion
-    assert!(!elements(&mut ctx, expansion)?.is_empty());
+    assert!(length_before_gc > 0);
+    // check-added-lines: allow(panic) test-only assertion
+    assert_eq!(elements(&mut ctx, expansion)?.len(), length_before_gc);
     // check-added-lines: allow(panic) test-only assertion
     assert!(ncl_object::pop_root(&mut ctx, root));
     Ok(())
@@ -341,8 +346,8 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
     assert_eq!(cases.len(), MACROS.len());
     ctx.set_gc_stress(true);
     let case_words: Vec<_> = cases.iter().map(|(_, input)| **input).collect();
-    let moved_before_expansions = ctx.thread_access().forwarded_object_count_for_test();
     let result = ncl_object::with_roots(&mut ctx, &case_words, |ctx, roots| {
+        let mut moved_objects = 0;
         for ((name, _), input_root) in cases.iter().zip(roots) {
             let mut values = ncl_object::MultipleValues::new();
             let arg_words = [**input_root];
@@ -356,6 +361,7 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
             let mut expanded = expanded;
             let expanded_root = ncl_object::push_root(ctx, &mut expanded);
             ctx.collect(true)?;
+            moved_objects += ctx.thread_access().moved_objects_last_gc_for_test();
             // Conservative aliases may be pinned; verify each registered slot after collection.
             // check-added-lines: allow(panic) test-only assertion
             assert!(
@@ -366,11 +372,10 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
             assert!(!expanded_elements.is_empty(), "{name}");
             assert!(ncl_object::pop_root(ctx, expanded_root));
         }
-        let moved_after_expansions = ctx.thread_access().forwarded_object_count_for_test();
         // Conservative pinning and generational aging can leave one collection with nothing movable.
         // check-added-lines: allow(panic) test-only assertion
         assert!(
-            moved_after_expansions > moved_before_expansions,
+            moved_objects > 0,
             "GC stress moved no objects across registered macro expansions"
         );
         Ok(())

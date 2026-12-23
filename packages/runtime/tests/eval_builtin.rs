@@ -765,3 +765,17 @@ fn compile_file_signals_file_error_for_a_missing_source_and_a_blocked_output() {
     std::fs::remove_dir(&output).unwrap_or_else(|error| panic!("cleanup: {error}"));
     std::fs::remove_file(&source).unwrap_or_else(|error| panic!("cleanup: {error}"));
 }
+
+#[test]
+fn read_time_throw_under_compile_file_reaches_an_outer_catch_and_restores_bindings() {
+    assert_escapes_compile_file(
+        "compile-file-read-eval",
+        "(in-package :common-lisp) #.(funcall (lambda () (throw :k 5)))",
+        "nil",
+        "(let ((package *package*)) \
+           (list (catch :k (compile-file FILE) :missed) \
+                 *compile-file-pathname* \
+                 (eq *package* package)))",
+        "(5 NIL T)",
+    );
+}

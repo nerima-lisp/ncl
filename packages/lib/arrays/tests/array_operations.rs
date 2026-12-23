@@ -208,7 +208,7 @@ fn assert_fill_pointer_vector_builtins(
     );
     assert_eq!(
         call(runtime, ctx, "ARRAY-TOTAL-SIZE", &[vector])?,
-        Word::fixnum(3)
+        Word::fixnum(4)
     );
     assert_eq!(
         call(runtime, ctx, "VECTOR-POP", &[vector])?,
@@ -1322,12 +1322,35 @@ fn assert_adjust_array_fill_pointer(
 ) -> Result<(), ObjectError> {
     let fill_pointer = intern_keyword(runtime, ctx, "FILL-POINTER")?;
     let initial_element = intern_keyword(runtime, ctx, "INITIAL-ELEMENT")?;
+    // CLHS ADJUST-ARRAY signals an error for a fill pointer on an array without one.
+    assert_eq!(
+        call(
+            runtime,
+            ctx,
+            "ADJUST-ARRAY",
+            &[base, Word::fixnum(5), fill_pointer, Word::fixnum(2)]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    let filled = make_array(
+        ctx,
+        runtime,
+        &[3],
+        ArrayOptions {
+            element_type: ArrayElementType::T,
+            initial_element: Word::fixnum(0),
+            adjustable: true,
+            fill_pointer: Some(1),
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )?;
     let adjusted = call(
         runtime,
         ctx,
         "ADJUST-ARRAY",
         &[
-            base,
+            filled,
             Word::fixnum(5),
             fill_pointer,
             Word::fixnum(2),

@@ -1,8 +1,10 @@
 //! The `typep` predicate.
 
 use ncl_object::{
-    ArrayElementType, Complex, ObjectRef, Package, ThreadContext, Word, array_dimensions, car, cdr,
-    classify_object, complex_real, get, layout, specialized_array_element_type, symbol_package,
+    ArrayElementType, BuiltinFunctionCaller, Complex, FunctionArguments, FunctionCaller,
+    FunctionDesignator, HeapRootedWord, MultipleValues, ObjectRef, Package, Runtime, ThreadContext,
+    Word, array_dimensions, car, cdr, classify_object, complex_real, get, layout,
+    specialized_array_element_type, symbol_package,
 };
 
 use crate::adapter::from_word;
@@ -17,25 +19,29 @@ use integer_range::typep_integer_range;
 
 /// Test whether `object` satisfies the type specifier.
 ///
+/// A `satisfies` specifier calls its predicate, so the call may collect.
+///
 /// # Errors
 ///
-/// Returns [`TypeError::CannotInvoke`] for a `satisfies` specifier and
-/// [`TypeError::UnexpandedDeftype`] for an unexpanded `deftype`; propagates
-/// object-layer errors as [`TypeError::Object`].
+/// Returns [`TypeError::CannotInvoke`] for a `satisfies` specifier that holds
+/// no predicate object and [`TypeError::UnexpandedDeftype`] for an unexpanded
+/// `deftype`; propagates object-layer errors, including those of a predicate,
+/// as [`TypeError::Object`].
 pub fn typep(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     object: Word,
     spec: &TypeSpecifier,
 ) -> Result<bool, TypeError> {
     match spec {
         TypeSpecifier::Named(named) => typep_named(ctx, object, *named),
         TypeSpecifier::IntegerRange { low, high } => typep_integer_range(ctx, object, *low, *high),
-        TypeSpecifier::Or(specs) => any_match(ctx, object, specs),
-        TypeSpecifier::And(specs) => all_match(ctx, object, specs),
-        TypeSpecifier::Not(inner) => Ok(!typep(ctx, object, inner)?),
+        TypeSpecifier::Or(specs) => any_match(ctx, runtime, object, specs),
+        TypeSpecifier::And(specs) => all_match(ctx, runtime, object, specs),
+        TypeSpecifier::Not(inner) => Ok(!typep(ctx, runtime, object, inner)?),
         TypeSpecifier::Member(items) => member_match(ctx, object, items),
         TypeSpecifier::Eql(item) => value_matches(ctx, object, item),
-        TypeSpecifier::Satisfies(predicate) => Err(TypeError::CannotInvoke(predicate.clone())),
+        TypeSpecifier::Satisfies(predicate) => call_predicate(ctx, runtime, object, predicate),
         TypeSpecifier::Array { .. } | TypeSpecifier::Vector { .. } => {
             array_in(ctx, object, &bounds(spec).upper)
         }
@@ -43,7 +49,7 @@ pub fn typep(
         TypeSpecifier::NumberRange { kind, low, high } => {
             number_range::typep_number_range(ctx, object, *kind, low, high)
         }
-        TypeSpecifier::Cons { car, cdr } => typep_cons(ctx, object, car, cdr),
+        TypeSpecifier::Cons { car, cdr } => typep_cons(ctx, runtime, object, car, cdr),
         TypeSpecifier::Function { .. } => Ok(is_function(ctx, object)),
         TypeSpecifier::Values(_) => Ok(true),
         TypeSpecifier::Deftype { name, .. } => Err(TypeError::UnexpandedDeftype(name.clone())),
@@ -66,9 +72,7 @@ fn typep_named(ctx: &ThreadContext, object: Word, named: NamedType) -> Result<bo
             matches!(classify_object(ctx, object), ObjectRef::Character(code) if is_standard_char(code)),
         ),
         NamedType::Boolean => Ok(object == Word::NIL || object == Word::TRUE),
-        NamedType::Symbol => Ok(object == Word::NIL
-            || object == Word::TRUE
-            || matches!(classify_object(ctx, object), ObjectRef::Symbol(_))),
+        NamedType::Symbol => Ok(matches!(classify_object(ctx, object), ObjectRef::Symbol(_))),
         NamedType::Keyword => is_keyword(ctx, object),
         NamedType::Package => Ok(matches!(
             classify_object(ctx, object),
@@ -134,13 +138,35 @@ fn typep_named(ctx: &ThreadContext, object: Word, named: NamedType) -> Result<bo
     }
 }
 
+fn call_predicate(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+    predicate: &Value,
+) -> Result<bool, TypeError> {
+    let Value::Object { root, .. } = predicate else {
+        return Err(TypeError::CannotInvoke(predicate.clone()));
+    };
+    let designator = FunctionDesignator::try_from_word(ctx, root.get())?;
+    let result = BuiltinFunctionCaller.call_function(
+        ctx,
+        runtime,
+        designator,
+        FunctionArguments::new(&[object]),
+        &mut MultipleValues::default(),
+    )?;
+    Ok(result != Word::NIL)
+}
+
 fn any_match(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     object: Word,
     specs: &[TypeSpecifier],
 ) -> Result<bool, TypeError> {
+    let object = HeapRootedWord::new(ctx, object)?;
     for spec in specs {
-        if typep(ctx, object, spec)? {
+        if typep(ctx, runtime, object.get(), spec)? {
             return Ok(true);
         }
     }
@@ -149,11 +175,13 @@ fn any_match(
 
 fn all_match(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     object: Word,
     specs: &[TypeSpecifier],
 ) -> Result<bool, TypeError> {
+    let object = HeapRootedWord::new(ctx, object)?;
     for spec in specs {
-        if !typep(ctx, object, spec)? {
+        if !typep(ctx, runtime, object.get(), spec)? {
             return Ok(false);
         }
     }
@@ -175,6 +203,7 @@ fn member_match(ctx: &ThreadContext, object: Word, items: &[Value]) -> Result<bo
 )]
 fn typep_cons(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     object: Word,
     car_spec: &TypeSpecifier,
     cdr_spec: &TypeSpecifier,
@@ -182,9 +211,13 @@ fn typep_cons(
     if !object.is_cons() {
         return Ok(false);
     }
-    let car_object = car(ctx, object)?;
-    let cdr_object = cdr(ctx, object)?;
-    Ok(typep(ctx, car_object, car_spec)? && typep(ctx, cdr_object, cdr_spec)?)
+    let object = HeapRootedWord::new(ctx, object)?;
+    let car_object = car(ctx, object.get())?;
+    if !typep(ctx, runtime, car_object, car_spec)? {
+        return Ok(false);
+    }
+    let cdr_object = cdr(ctx, object.get())?;
+    typep(ctx, runtime, cdr_object, cdr_spec)
 }
 
 /// Whether `object` is a complex number that `set` contains.

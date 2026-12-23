@@ -2,7 +2,7 @@
 
 //! Representative `subtypep` cases, including uncertain ones.
 
-use ncl_types::{IntegerBound, NamedType, TypeSpecifier, subtypep};
+use ncl_types::{IntegerBound, NamedType, TypeSpecifier, Value, subtypep};
 
 const fn named(name: NamedType) -> TypeSpecifier {
     TypeSpecifier::Named(name)
@@ -104,7 +104,7 @@ fn deftype_and_satisfies_error() {
         Err(ncl_types::TypeError::UnexpandedDeftype(_))
     ));
 
-    let satisfies = TypeSpecifier::Satisfies("PREDICATE".to_owned());
+    let satisfies = TypeSpecifier::Satisfies(Value::Symbol("PREDICATE".to_owned()));
     assert!(matches!(
         subtypep(&satisfies, &named(NamedType::T)),
         Err(ncl_types::TypeError::CannotInvoke(_))

@@ -44,11 +44,14 @@ fn is_of_type(
     type_word: Word,
     spec: &TypeSpecifier,
 ) -> Result<bool, ObjectError> {
-    if let Ok(answer) = typep(ctx, object, spec) {
-        return Ok(answer);
+    let object = HeapRootedWord::new(ctx, object)?;
+    let type_word = HeapRootedWord::new(ctx, type_word)?;
+    match typep(ctx, runtime, object.get(), spec) {
+        Ok(answer) => Ok(answer),
+        Err(crate::TypeError::Object(error)) => Err(error),
+        Err(_) => call_common_lisp(ctx, runtime, "TYPEP", &[object.get(), type_word.get()])
+            .map(|answer| answer.is_some_and(|answer| answer != Word::NIL)),
     }
-    call_common_lisp(ctx, runtime, "TYPEP", &[object, type_word])
-        .map(|answer| answer.is_some_and(|answer| answer != Word::NIL))
 }
 
 /// Call a `COMMON-LISP` function that another crate defines, or `None` when

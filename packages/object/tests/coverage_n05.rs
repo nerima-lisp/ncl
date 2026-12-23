@@ -220,6 +220,10 @@ fn symbols_registry_and_control_state_report_mutations() {
     assert_eq!(context.control_pointers(), (Some(1), Some(2), None));
     assert_eq!(
         context.write_object_slot(Word::NIL, 0, Word::NIL),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        context.write_object_slot(Word::fixnum(1), 0, Word::NIL),
         Err(ObjectError::Storage(
             ncl_sys::StorageCondition::ThreadNotRegistered
         ))

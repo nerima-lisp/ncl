@@ -103,6 +103,7 @@ fn assert_declares(
 
 fn assert_initial_binding_matches_type(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     expansion: Word,
     variable: Word,
     type_spec: Word,
@@ -111,7 +112,7 @@ fn assert_initial_binding_matches_type(
     let specifier =
         ncl_types::parse_type_specifier(ctx, type_spec).map_err(|_| ObjectError::TypeError)?;
     assert!(
-        ncl_types::typep(ctx, value, &specifier).map_err(|_| ObjectError::TypeError)?,
+        ncl_types::typep(ctx, runtime, value, &specifier).map_err(|_| ObjectError::TypeError)?,
         "generated placeholder does not satisfy the declared LOOP type"
     );
     Ok(())
@@ -414,7 +415,13 @@ fn typed_with_defaults_match_type_specs() -> Result<(), ObjectError> {
             }] if *parsed == type_spec
         ));
         let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
-        assert_initial_binding_matches_type(&mut ctx, expansion, with_variable, type_spec)?;
+        assert_initial_binding_matches_type(
+            &mut ctx,
+            &runtime,
+            expansion,
+            with_variable,
+            type_spec,
+        )?;
         match type_name {
             "FIXNUM" => assert_eq!(
                 initial_binding(&mut ctx, expansion, with_variable)?,
@@ -458,6 +465,7 @@ fn typed_with_defaults_match_type_specs() -> Result<(), ObjectError> {
     let complex_expansion = expand_loop_ast(&mut ctx, &runtime, &complex_ast)?;
     assert_initial_binding_matches_type(
         &mut ctx,
+        &runtime,
         complex_expansion,
         complex_variable,
         integer_range,
@@ -672,7 +680,13 @@ fn typed_equals_then_and_numeric_defaults_match_type_specs() -> Result<(), Objec
         ],
     )?;
     let equals_then_expansion = expand_loop_ast(&mut ctx, &runtime, &equals_then_ast)?;
-    assert_initial_binding_matches_type(&mut ctx, equals_then_expansion, equals_variable, fixnum)?;
+    assert_initial_binding_matches_type(
+        &mut ctx,
+        &runtime,
+        equals_then_expansion,
+        equals_variable,
+        fixnum,
+    )?;
     assert_eq!(
         initial_binding(&mut ctx, equals_then_expansion, equals_variable)?,
         Word::fixnum(0)
@@ -700,7 +714,13 @@ fn typed_equals_then_and_numeric_defaults_match_type_specs() -> Result<(), Objec
         })] if *parsed_type == float_type
     ));
     let float_expansion = expand_loop_ast(&mut ctx, &runtime, &float_ast)?;
-    assert_initial_binding_matches_type(&mut ctx, float_expansion, float_variable, float_type)?;
+    assert_initial_binding_matches_type(
+        &mut ctx,
+        &runtime,
+        float_expansion,
+        float_variable,
+        float_type,
+    )?;
 
     let truth_variable = symbol(&mut ctx, &runtime, "TRUTH-VALUE")?;
     let truth_type = symbol(&mut ctx, &runtime, "T")?;
@@ -716,7 +736,13 @@ fn typed_equals_then_and_numeric_defaults_match_type_specs() -> Result<(), Objec
         ],
     )?;
     let truth_expansion = expand_loop_ast(&mut ctx, &runtime, &truth_ast)?;
-    assert_initial_binding_matches_type(&mut ctx, truth_expansion, truth_variable, truth_type)?;
+    assert_initial_binding_matches_type(
+        &mut ctx,
+        &runtime,
+        truth_expansion,
+        truth_variable,
+        truth_type,
+    )?;
     assert_eq!(
         initial_binding(&mut ctx, truth_expansion, truth_variable)?,
         Word::fixnum(0)
@@ -793,7 +819,13 @@ fn typed_sequence_across_and_package_bindings_match_types() -> Result<(), Object
         &[for_word, sequence_variable, fixnum, in_word, sequence],
     )?;
     let sequence_expansion = expand_loop_ast(&mut ctx, &runtime, &sequence_ast)?;
-    assert_initial_binding_matches_type(&mut ctx, sequence_expansion, sequence_variable, fixnum)?;
+    assert_initial_binding_matches_type(
+        &mut ctx,
+        &runtime,
+        sequence_expansion,
+        sequence_variable,
+        fixnum,
+    )?;
 
     let on_variable = symbol(&mut ctx, &runtime, "ON-VALUE")?;
     let list_type = symbol(&mut ctx, &runtime, "LIST")?;
@@ -824,7 +856,13 @@ fn typed_sequence_across_and_package_bindings_match_types() -> Result<(), Object
         &[for_word, across_variable, fixnum, across_word, vector],
     )?;
     let across_expansion = expand_loop_ast(&mut ctx, &runtime, &across_ast)?;
-    assert_initial_binding_matches_type(&mut ctx, across_expansion, across_variable, fixnum)?;
+    assert_initial_binding_matches_type(
+        &mut ctx,
+        &runtime,
+        across_expansion,
+        across_variable,
+        fixnum,
+    )?;
 
     let package_variable = symbol(&mut ctx, &runtime, "PACKAGE-VALUE")?;
     let symbol_type = symbol(&mut ctx, &runtime, "SYMBOL")?;
@@ -846,6 +884,7 @@ fn typed_sequence_across_and_package_bindings_match_types() -> Result<(), Object
     let package_expansion = expand_loop_ast(&mut ctx, &runtime, &package_ast)?;
     assert_initial_binding_matches_type(
         &mut ctx,
+        &runtime,
         package_expansion,
         package_variable,
         symbol_type,

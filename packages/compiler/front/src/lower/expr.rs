@@ -1,8 +1,5 @@
 //! Expression lowering for the IR v2 path.
 
-#[path = "expr/symbol_cell.rs"]
-mod symbol_cell;
-
 use ncl_ir::{Constant, Convert, FunctionId, OpKind, Prim, Ty, ValueId};
 
 use crate::ast::{EvalSituation, Expr, FunctionDesignator, LambdaExpr, Operator};
@@ -232,11 +229,6 @@ impl Context<'_> {
                 },
                 Ty::Word,
             );
-        }
-        if let Operator::Name(name) = operator
-            && let Some(result) = self.lower_symbol_cell_call(f, name, &values)?
-        {
-            return self.apply_function_hint(f, operator, result);
         }
         if let Operator::Name(name) = operator
             && ((matches!(name.name.as_str(), "+" | "*" | "-" | "<") && values.len() == 2)

@@ -694,3 +694,34 @@ fn unhandled_expander_error_under_eval_keeps_its_report() {
     assert!(error.contains("boom"), "{error}");
     assert_eq!(eval_text(&mut runtime, "(if t 1 2)"), "1");
 }
+
+fn assert_escapes_compile_file(name: &str, expander_body: &str, form: &str, expected: &str) {
+    let path = std::env::temp_dir().join(format!("ncl-{name}-{}.lisp", std::process::id()));
+    std::fs::write(&path, "(m)").unwrap_or_else(|error| panic!("fixture: {error}"));
+    let source = form.replace("FILE", &format!("\"{}\"", path.display()));
+    let mut runtime = new_runtime();
+    eval_text(&mut runtime, &format!("(defmacro m () {expander_body})"));
+    assert_eq!(eval_text(&mut runtime, &source), expected, "{source}");
+    assert_eq!(eval_text(&mut runtime, "(if t 1 2)"), "1");
+    std::fs::remove_file(&path).unwrap_or_else(|error| panic!("cleanup: {error}"));
+}
+
+#[test]
+fn expander_throw_under_compile_file_reaches_an_outer_catch() {
+    assert_escapes_compile_file(
+        "compile-file-throw",
+        "(throw 'k 5)",
+        "(catch 'k (compile-file FILE) :missed)",
+        "5",
+    );
+}
+
+#[test]
+fn expander_error_under_compile_file_reaches_an_outer_handler_case() {
+    assert_escapes_compile_file(
+        "compile-file-error",
+        "(error \"boom\")",
+        "(handler-case (compile-file FILE) (file-error () :file) (error () :caught))",
+        ":CAUGHT",
+    );
+}

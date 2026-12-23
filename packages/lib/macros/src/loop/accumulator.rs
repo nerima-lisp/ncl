@@ -2,7 +2,7 @@
 
 use super::destructure::Variables;
 use super::driver::declare_type;
-use super::held::Emit;
+use super::held::{Emit, Form};
 use super::typed::typed_numeric_placeholder;
 use super::{AccumulatorKind, Result, symbol_name};
 
@@ -115,18 +115,35 @@ impl Accumulators {
 
     /// Attach the list made by `list` after the current last cons.
     fn splice(emit: &mut Emit<'_>, (head, tail): (usize, usize), list: usize) -> Result<usize> {
+        use Form::{At, Call, List, Set};
         let piece = emit.gensym()?;
-        let binding = emit.list(&[piece, list])?;
-        let bindings = emit.list(&[binding])?;
-        let link = emit.form("RPLACD", &[tail, piece])?;
-        let start = emit.assign(&[(head, piece)])?;
-        let attach = emit.form("IF", &[tail, link, start])?;
-        let consp = emit.form("CONSP", &[piece])?;
-        let end = emit.form("LAST", &[piece])?;
-        let advance = emit.assign(&[(tail, end)])?;
-        let advance = emit.form("WHEN", &[consp, advance])?;
-        let when = emit.form("WHEN", &[piece, attach, advance])?;
-        emit.form("LET", &[bindings, when])
+        emit.build(&Call(
+            "LET",
+            &[
+                List(&[List(&[At(piece), At(list)])]),
+                Call(
+                    "WHEN",
+                    &[
+                        At(piece),
+                        Call(
+                            "IF",
+                            &[
+                                At(tail),
+                                Call("RPLACD", &[At(tail), At(piece)]),
+                                Set(head, &At(piece)),
+                            ],
+                        ),
+                        Call(
+                            "WHEN",
+                            &[
+                                Call("CONSP", &[At(piece)]),
+                                Set(tail, &Call("LAST", &[At(piece)])),
+                            ],
+                        ),
+                    ],
+                ),
+            ],
+        ))
     }
 
     pub fn expand(&mut self, emit: &mut Emit<'_>, clause: &Accumulate) -> Result<usize> {
@@ -150,37 +167,51 @@ impl Accumulators {
         (variable, tail): (usize, usize),
         value: usize,
     ) -> Result<usize> {
+        use Form::{At, Call, List, Set};
         match kind {
-            AccumulatorKind::Collect => {
-                let cell = emit.form("LIST", &[value])?;
-                let link = emit.form("RPLACD", &[tail, cell])?;
-                let link = emit.form("CDR", &[link])?;
-                let extend = emit.assign(&[(tail, link)])?;
-                let cell = emit.form("LIST", &[value])?;
-                let begin = emit.assign(&[(tail, cell)])?;
-                let begin = emit.assign(&[(variable, begin)])?;
-                emit.form("IF", &[tail, extend, begin])
-            }
+            AccumulatorKind::Collect => emit.build(&Call(
+                "IF",
+                &[
+                    At(tail),
+                    Set(
+                        tail,
+                        &Call(
+                            "CDR",
+                            &[Call("RPLACD", &[At(tail), Call("LIST", &[At(value)])])],
+                        ),
+                    ),
+                    Set(variable, &Set(tail, &Call("LIST", &[At(value)]))),
+                ],
+            )),
             AccumulatorKind::Append => {
                 let piece = emit.gensym()?;
-                let binding = emit.list(&[piece, value])?;
-                let bindings = emit.list(&[binding])?;
-                let consp = emit.form("CONSP", &[piece])?;
-                let copy = emit.form("COPY-LIST", &[piece])?;
-                let fresh = emit.form("IF", &[consp, copy, piece])?;
+                let fresh = emit.build(&Call(
+                    "IF",
+                    &[
+                        Call("CONSP", &[At(piece)]),
+                        Call("COPY-LIST", &[At(piece)]),
+                        At(piece),
+                    ],
+                ))?;
                 let splice = Self::splice(emit, (variable, tail), fresh)?;
-                emit.form("LET", &[bindings, splice])
+                emit.build(&Call(
+                    "LET",
+                    &[List(&[List(&[At(piece), At(value)])]), At(splice)],
+                ))
             }
             AccumulatorKind::Nconc => Self::splice(emit, (variable, tail), value),
             AccumulatorKind::Count => {
                 let one = emit.fixnum(1);
-                let next = emit.form("+", &[variable, one])?;
-                let increment = emit.assign(&[(variable, next)])?;
-                emit.form("WHEN", &[value, increment])
+                emit.build(&Call(
+                    "WHEN",
+                    &[
+                        At(value),
+                        Set(variable, &Call("+", &[At(variable), At(one)])),
+                    ],
+                ))
             }
             AccumulatorKind::Sum => {
-                let next = emit.form("+", &[variable, value])?;
-                emit.assign(&[(variable, next)])
+                emit.build(&Set(variable, &Call("+", &[At(variable), At(value)])))
             }
             AccumulatorKind::Maximize | AccumulatorKind::Minimize => {
                 let operator = if kind == AccumulatorKind::Maximize {
@@ -188,10 +219,14 @@ impl Accumulators {
                 } else {
                     "MIN"
                 };
-                let selected = emit.form(operator, &[variable, value])?;
-                let select = emit.assign(&[(variable, selected)])?;
-                let initialize = emit.assign(&[(variable, value)])?;
-                emit.form("IF", &[variable, select, initialize])
+                emit.build(&Call(
+                    "IF",
+                    &[
+                        At(variable),
+                        Set(variable, &Call(operator, &[At(variable), At(value)])),
+                        Set(variable, &At(value)),
+                    ],
+                ))
             }
         }
     }

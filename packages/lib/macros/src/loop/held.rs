@@ -10,7 +10,38 @@ pub(super) struct Emit<'a> {
     pub held: Vec<Word>,
 }
 
+/// The shape of a form to build from words that are already held.
+pub(super) enum Form<'f> {
+    At(usize),
+    List(&'f [Self]),
+    Call(&'f str, &'f [Self]),
+    Set(usize, &'f Self),
+}
+
 impl<'a> Emit<'a> {
+    /// The held index of the form that `shape` describes.
+    pub fn build(&mut self, shape: &Form<'_>) -> Result<usize> {
+        match *shape {
+            Form::At(index) => Ok(index),
+            Form::List(items) => {
+                let items = self.build_all(items)?;
+                self.list(&items)
+            }
+            Form::Call(name, arguments) => {
+                let arguments = self.build_all(arguments)?;
+                self.form(name, &arguments)
+            }
+            Form::Set(variable, value) => {
+                let value = self.build(value)?;
+                self.assign(&[(variable, value)])
+            }
+        }
+    }
+
+    fn build_all(&mut self, shapes: &[Form<'_>]) -> Result<Vec<usize>> {
+        shapes.iter().map(|shape| self.build(shape)).collect()
+    }
+
     pub const fn new(ctx: &'a mut ThreadContext, runtime: &'a Runtime) -> Self {
         Self {
             ctx,

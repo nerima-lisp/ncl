@@ -1,3 +1,5 @@
+use ncl_object::LispError;
+use ncl_object::typed::ConditionErrorData;
 use super::{
     BuiltinArgs, DATA, MultipleValues, ObjectError, ObjectRef, POSITION, Runtime, Stream,
     StreamKind, ThreadContext, Unit, Word, call_gray, call_gray_values, car, classify_object,
@@ -215,6 +217,40 @@ fn peek_until(
     })
 }
 
+/// Apply `eof-error-p` and `eof-value`, read after input so that collection cannot stale them.
+fn eof_from_args(
+    ctx: &mut ThreadContext,
+    args: &BuiltinArgs<'_>,
+    first: usize,
+    stream: Word,
+) -> Result<Word, ObjectError> {
+    if args.get(first).unwrap_or(Word::TRUE) == Word::NIL {
+        return Ok(args.get(first + 1).unwrap_or(Word::NIL));
+    }
+    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::EndOfFile {
+        stream,
+    }));
+    Err(ObjectError::TypeError)
+}
+
+/// Run `read` with `stream` rooted, so that an end of file reports the stream where
+/// a collection during the read left it.
+fn read_or_eof(
+    ctx: &mut ThreadContext,
+    args: &BuiltinArgs<'_>,
+    first: usize,
+    stream: Stream,
+    read: impl FnOnce(&mut ThreadContext, Stream) -> Result<Option<Word>, ObjectError>,
+) -> Result<Word, ObjectError> {
+    let mut word = stream.into();
+    with_root(ctx, &mut word, |ctx, word| {
+        match read(ctx, Stream::from_word(*word))? {
+            Some(value) => Ok(value),
+            None => eof_from_args(ctx, args, first, *word),
+        }
+    })
+}
+
 pub fn read_char_adapter(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -222,22 +258,9 @@ pub fn read_char_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
-    next_unit(ctx, runtime, stream, Unit::Character)?
-        .map_or_else(|| eof_from_args(ctx, args, 1), Ok)
-}
-
-/// Apply `eof-error-p` and `eof-value`, read after input so that collection cannot stale them.
-fn eof_from_args(
-    ctx: &mut ThreadContext,
-    args: &BuiltinArgs<'_>,
-    first: usize,
-) -> Result<Word, ObjectError> {
-    if args.get(first).unwrap_or(Word::TRUE) == Word::NIL {
-        Ok(args.get(first + 1).unwrap_or(Word::NIL))
-    } else {
-        ctx.set_pending_lisp_error(ncl_object::LispError::EndOfFile);
-        Err(ObjectError::TypeError)
-    }
+    read_or_eof(ctx, args, 1, stream, |ctx, stream| {
+        next_unit(ctx, runtime, stream, Unit::Character)
+    })
 }
 
 pub fn read_char_no_hang_adapter(
@@ -251,12 +274,15 @@ pub fn read_char_no_hang_adapter(
     if !is_gray(ctx, leaf) {
         return read_char_adapter(ctx, runtime, args, values);
     }
-    let value = call_gray(ctx, runtime, "STREAM-READ-CHAR-NO-HANG", &[leaf.into()])?;
-    match gray_input(ctx, value) {
-        Peeked::Eof => eof_from_args(ctx, args, 1),
-        Peeked::Unit(value) => Ok(value),
-        Peeked::Unavailable => Ok(Word::NIL),
-    }
+    let mut word = stream.into();
+    with_root(ctx, &mut word, |ctx, word| {
+        let value = call_gray(ctx, runtime, "STREAM-READ-CHAR-NO-HANG", &[leaf.into()])?;
+        match gray_input(ctx, value) {
+            Peeked::Eof => eof_from_args(ctx, args, 1, *word),
+            Peeked::Unit(value) => Ok(value),
+            Peeked::Unavailable => Ok(Word::NIL),
+        }
+    })
 }
 
 pub fn unread_char_adapter(
@@ -279,8 +305,9 @@ pub fn peek_char_adapter(
 ) -> Result<Word, ObjectError> {
     let peek_type_value = args.get(0).unwrap_or(Word::NIL);
     let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-INPUT*")?;
-    peek_until(ctx, runtime, stream, peek_type_value)?
-        .map_or_else(|| eof_from_args(ctx, args, 2), Ok)
+    read_or_eof(ctx, args, 2, stream, |ctx, stream| {
+        peek_until(ctx, runtime, stream, peek_type_value)
+    })
 }
 
 pub fn read_line_adapter(
@@ -291,22 +318,24 @@ pub fn read_line_adapter(
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
     let leaf = resolve(ctx, stream)?;
+    let mut word = stream.into();
     if is_gray(ctx, leaf) {
-        let arguments = [leaf.into()];
-        let line = call_gray_values(ctx, runtime, "STREAM-READ-LINE", &arguments, values)?;
-        let missing = values.as_slice().get(1).copied().unwrap_or(Word::NIL);
-        if missing != Word::NIL && string_length(ctx, line)? == 0 {
-            let value = eof_from_args(ctx, args, 1)?;
-            values.set(&[value, Word::TRUE]);
-            return Ok(value);
-        }
-        values.set(&[line, missing]);
-        return Ok(line);
+        return with_root(ctx, &mut word, |ctx, word| {
+            let arguments = [leaf.into()];
+            let line = call_gray_values(ctx, runtime, "STREAM-READ-LINE", &arguments, values)?;
+            let missing = values.as_slice().get(1).copied().unwrap_or(Word::NIL);
+            if missing != Word::NIL && string_length(ctx, line)? == 0 {
+                let value = eof_from_args(ctx, args, 1, *word)?;
+                values.set(&[value, Word::TRUE]);
+                return Ok(value);
+            }
+            values.set(&[line, missing]);
+            Ok(line)
+        });
     }
     let mut characters = Vec::new();
     let mut ended = false;
-    let mut word = stream.into();
-    with_root(ctx, &mut word, |ctx, word| {
+    let current = with_root(ctx, &mut word, |ctx, word| {
         while let Some(value) = next_unit(ctx, runtime, Stream::from_word(*word), Unit::Character)?
         {
             let character = value
@@ -319,10 +348,10 @@ pub fn read_line_adapter(
             }
             characters.push(character);
         }
-        Ok(())
+        Ok(*word)
     })?;
     if characters.is_empty() && !ended {
-        let value = eof_from_args(ctx, args, 1)?;
+        let value = eof_from_args(ctx, args, 1, current)?;
         values.set(&[value, Word::TRUE]);
         return Ok(value);
     }
@@ -338,5 +367,7 @@ pub fn read_byte_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
-    next_unit(ctx, runtime, stream, Unit::Byte)?.map_or_else(|| eof_from_args(ctx, args, 1), Ok)
+    read_or_eof(ctx, args, 1, stream, |ctx, stream| {
+        next_unit(ctx, runtime, stream, Unit::Byte)
+    })
 }

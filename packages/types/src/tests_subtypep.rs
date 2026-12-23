@@ -1,0 +1,108 @@
+#![expect(clippy::unwrap_used, reason = "tests assert on type query results")]
+
+use ncl_object::{Runtime, ThreadContext, Word, make_cons, make_simple_vector};
+
+use super::subtypep_with_class_graph;
+use crate::{NamedType, TypeSpecifier};
+
+/// Register a class descriptor: name, direct superclasses, one more slot.
+fn define(ctx: &mut ThreadContext, runtime: &Runtime, name: &str, supers: Word) -> Word {
+    let symbol = runtime.find_package(ctx, "COMMON-LISP").unwrap();
+    let symbol = ncl_object::Package::from_word(symbol)
+        .intern(ctx, runtime, name)
+        .unwrap()
+        .0;
+    let class = make_simple_vector(ctx, runtime, &[symbol, supers, Word::NIL]).unwrap();
+    runtime.define_class(ctx, name, class).unwrap();
+    class
+}
+
+fn class(name: &str) -> TypeSpecifier {
+    TypeSpecifier::Class(name.to_owned())
+}
+
+#[test]
+fn class_operands_follow_the_class_graph_through_compound_forms() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    let base = define(&mut ctx, &runtime, "BASE", Word::NIL);
+    let supers = make_cons(&mut ctx, &runtime, base, Word::NIL).unwrap();
+    define(&mut ctx, &runtime, "DERIVED", supers);
+
+    let derived = || class("DERIVED");
+    let base = || class("BASE");
+    let integer = || TypeSpecifier::Named(NamedType::Integer);
+    let or = TypeSpecifier::Or;
+    let and = TypeSpecifier::And;
+    let cases = [
+        (derived(), base(), (true, true)),
+        (base(), derived(), (false, true)),
+        (or(vec![derived(), base()]), base(), (true, true)),
+        (or(vec![base(), derived()]), derived(), (false, true)),
+        (or(vec![class("MISSING")]), base(), (false, false)),
+        (derived(), or(vec![integer(), base()]), (true, true)),
+        (base(), or(vec![derived()]), (false, true)),
+        (base(), or(vec![derived(), integer()]), (false, false)),
+        (and(vec![derived(), integer()]), base(), (true, true)),
+        (and(vec![base()]), derived(), (false, false)),
+        (derived(), and(vec![base(), derived()]), (true, true)),
+        (base(), and(vec![derived()]), (false, true)),
+        (base(), and(vec![integer()]), (false, false)),
+    ];
+    for (sub, sup, expected) in cases {
+        let actual = subtypep_with_class_graph(&mut ctx, &runtime, &sub, &sup).unwrap();
+        assert_eq!(actual, expected, "{sub:?} {sup:?}");
+    }
+}
+
+#[test]
+fn every_named_type_can_be_compared_with_a_class() {
+    use NamedType::{
+        Array, BaseChar, BaseString, Bignum, BitVector, Character, CompiledFunction, Complex,
+        DoubleFloat, ExtendedChar, Float, Function, HashTable, LongFloat, Package, RandomState,
+        Ratio, Rational, Real, Restart, Sequence, ShortFloat, SimpleArray, SimpleBaseString,
+        SimpleBitVector, SimpleString, SimpleVector, SingleFloat, StandardChar, Structure, Vector,
+    };
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    define(&mut ctx, &runtime, "BASE", Word::NIL);
+    for named in [
+        Array,
+        BaseChar,
+        BaseString,
+        Bignum,
+        BitVector,
+        Character,
+        CompiledFunction,
+        Complex,
+        DoubleFloat,
+        ExtendedChar,
+        Float,
+        Function,
+        HashTable,
+        LongFloat,
+        Package,
+        RandomState,
+        Ratio,
+        Rational,
+        Real,
+        Restart,
+        Sequence,
+        ShortFloat,
+        SimpleArray,
+        SimpleBaseString,
+        SimpleBitVector,
+        SimpleString,
+        SimpleVector,
+        SingleFloat,
+        StandardChar,
+        Structure,
+        Vector,
+    ] {
+        let sup = TypeSpecifier::Named(named);
+        let answer = subtypep_with_class_graph(&mut ctx, &runtime, &class("BASE"), &sup).unwrap();
+        assert!(!answer.0, "{named:?}");
+    }
+}

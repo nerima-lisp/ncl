@@ -199,6 +199,10 @@ fn subtypep_builtin(
 
 include!("builtins_subtypep.rs");
 
+#[cfg(test)]
+#[path = "tests_subtypep.rs"]
+mod subtypep_tests;
+
 fn coerce_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

@@ -6,6 +6,7 @@ use ncl_object::{
     Word, make_cons, with_root, with_rooted_slice,
 };
 
+use crate::error::PathnameError;
 use crate::pathname::{common_case_to_local, pathname_from_path, resolve_pathname};
 
 pub fn probe_file_builtin(
@@ -15,6 +16,12 @@ pub fn probe_file_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let path = resolve_pathname(ctx, runtime, args.required(0)?)?;
+    if crate::components::is_wild(&path.to_string_lossy()) {
+        ctx.set_pending_lisp_error(LispError::from(PathnameError::InvalidPath {
+            pathname: args.required(0)?,
+        }));
+        return Err(ObjectError::TypeError);
+    }
     if !path.exists() {
         return Ok(Word::NIL);
     }
@@ -186,7 +193,7 @@ fn expand_pattern_components(
     Ok(())
 }
 
-fn wildcard_match(pattern: &str, value: &str) -> bool {
+pub fn wildcard_match(pattern: &str, value: &str) -> bool {
     let pattern = pattern.chars().collect::<Vec<_>>();
     let value = value.chars().collect::<Vec<_>>();
     let mut previous = vec![false; value.len() + 1];

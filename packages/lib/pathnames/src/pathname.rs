@@ -238,7 +238,7 @@ pub fn base_directory(path: &Path) -> PathBuf {
     }
 }
 
-fn merge_paths(path: PathBuf, defaults: &Path) -> PathBuf {
+pub fn merge_paths(path: PathBuf, defaults: &Path) -> PathBuf {
     let inherits_type =
         path.extension().is_none() && !path.to_string_lossy().ends_with(std::path::MAIN_SEPARATOR);
     let merged = if path.is_absolute() {

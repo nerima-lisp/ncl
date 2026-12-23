@@ -2,7 +2,7 @@
 
 use ncl_object::{Runtime, ThreadContext, Word};
 
-use crate::ast::LocalMacro;
+use crate::ast::Expr;
 use crate::error::FrontError;
 use crate::symbols::SymbolRef;
 
@@ -50,29 +50,72 @@ pub trait MacroCaller {
         Ok(specifier)
     }
 
-    /// Expand a call of a `macrolet` definition.
+    /// Build the expander of a `macrolet` definition as a lambda expression.
     ///
-    /// A local macro body is a Lisp form that must be evaluated at expansion
-    /// time, which the front end cannot do alone. A runtime that compiles the
-    /// definition's body overrides this method; the default reports that the
-    /// capability is unavailable, so a `macrolet` call without such a runtime
-    /// fails loudly instead of silently mis-expanding.
+    /// `definition` is `(name lambda-list . body)`. The lambda takes the whole
+    /// macro call and the lexical environment object of the call. The front end
+    /// expands it where the `macrolet` form stands and hands the result to
+    /// [`Self::compile_local_macro`].
+    ///
+    /// The three local macro methods belong together. Their defaults report
+    /// that the capability is unavailable, so a `macrolet` form fails loudly
+    /// under a caller that cannot run its expanders.
     ///
     /// # Errors
     ///
-    /// Returns [`FrontError::MacroExpansion`] by default.
+    /// Returns [`FrontError::MacroExpansion`] when the definition is malformed,
+    /// and by default.
+    fn local_macro_lambda(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        name: &SymbolRef,
+        definition: Word,
+    ) -> Result<Word, FrontError> {
+        let _ = (ctx, runtime, definition);
+        Err(local_macros_unavailable(name))
+    }
+
+    /// Compile the expanded lambda of a `macrolet` definition to a function.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FrontError::MacroExpansion`] when the expander cannot be
+    /// compiled, and by default.
+    fn compile_local_macro(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        name: &SymbolRef,
+        expander: &Expr,
+    ) -> Result<Word, FrontError> {
+        let _ = (ctx, runtime, expander);
+        Err(local_macros_unavailable(name))
+    }
+
+    /// Expand a call of a `macrolet` macro with its compiled `function`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FrontError`] when the expander signals or the runtime cannot
+    /// call it, and [`FrontError::MacroExpansion`] by default.
     fn call_local_macro(
         &mut self,
         ctx: &mut ThreadContext,
         runtime: &Runtime,
-        definition: &LocalMacro,
+        name: &SymbolRef,
+        function: Word,
         form: Word,
         environment: Word,
     ) -> Result<Word, FrontError> {
-        let _ = (ctx, runtime, form, environment);
-        Err(FrontError::MacroExpansion {
-            name: definition.name.clone(),
-            detail: "local macro expansion is not available".to_owned(),
-        })
+        let _ = (ctx, runtime, function, form, environment);
+        Err(local_macros_unavailable(name))
+    }
+}
+
+fn local_macros_unavailable(name: &SymbolRef) -> FrontError {
+    FrontError::MacroExpansion {
+        name: name.clone(),
+        detail: "local macro expansion is not available".to_owned(),
     }
 }

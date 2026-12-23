@@ -143,6 +143,7 @@ ncl-runtime	ncl-conditions	normal
 ncl-runtime	ncl-ffi	normal	
 ncl-runtime	ncl-image	normal	
 ncl-runtime	ncl-ir	normal	
+ncl-runtime	ncl-lib-macros	normal	
 ncl-runtime	ncl-lib-pathnames	normal	
 ncl-runtime	ncl-object	normal	
 ncl-runtime	ncl-objfile	normal	

@@ -22,9 +22,13 @@ pub use crate::evaluator::NativeInvocation;
 mod macro_caller;
 mod write_barrier;
 
-pub use macro_caller::{RuntimeMacroCaller, call_builtin_natively, call_macro_function};
 #[cfg(test)]
-use macro_caller::{expansion_boundary, pending_condition_message};
+use crate::macro_error::pending_condition_message;
+pub use macro_caller::RuntimeMacroCaller;
+#[cfg(test)]
+pub use macro_caller::call_macro_function;
+#[cfg(test)]
+use macro_caller::expansion_boundary;
 
 #[cfg(test)]
 static MAKE_CLOSURE_FAILURE_THREAD: AtomicUsize = AtomicUsize::new(0);

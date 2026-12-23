@@ -34,6 +34,7 @@ mod system_macros;
 
 use owned_macros::{MACROS, OWNED_MACROS};
 
+pub use defining::local_macro_lambda;
 pub use form::{elements, fresh_symbol, list, symbol};
 pub use place::{PlaceExpander, PlaceRegistry, SetfExpansion, register_place};
 pub use setf::{

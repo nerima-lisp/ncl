@@ -237,19 +237,11 @@ pub struct LocalFunction {
     pub lambda: LambdaExpr,
 }
 
-/// One `macrolet` definition.
-#[derive(Clone, Debug, PartialEq)]
+/// One `macrolet` definition, whose calls are already expanded in the tree.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LocalMacro {
     /// The macro name.
     pub name: SymbolRef,
-    /// The macro lambda list.
-    pub lambda_list: LambdaList,
-    /// The declarations that open the expander body.
-    pub declarations: Vec<Declaration>,
-    /// The documentation string, if present.
-    pub docstring: Option<String>,
-    /// The expansion forms.
-    pub body: Vec<Expr>,
 }
 
 /// One `symbol-macrolet` definition.

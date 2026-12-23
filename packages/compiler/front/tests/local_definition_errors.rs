@@ -5,7 +5,7 @@ mod forms;
 
 use forms::{Fixture, list};
 
-use ncl_compiler_front::{FrontError, MacroCaller, SymbolRef};
+use ncl_compiler_front::{Expr, FrontError, MacroCaller, SymbolRef};
 use ncl_object::{Runtime, ThreadContext, Word};
 
 /// A caller that expands global macros only.
@@ -21,6 +21,52 @@ impl MacroCaller for GlobalOnly {
         _environment: Word,
     ) -> Result<Word, FrontError> {
         Ok(list(ctx, runtime, &[]))
+    }
+}
+
+/// A caller that leaves one step of a local macro to the default methods.
+struct UpTo(Step);
+
+#[derive(PartialEq, PartialOrd)]
+enum Step {
+    Lambda,
+    Compile,
+}
+
+impl MacroCaller for UpTo {
+    fn call_macro(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        name: &SymbolRef,
+        form: Word,
+        environment: Word,
+    ) -> Result<Word, FrontError> {
+        GlobalOnly.call_macro(ctx, runtime, name, form, environment)
+    }
+
+    fn local_macro_lambda(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        _name: &SymbolRef,
+        _definition: Word,
+    ) -> Result<Word, FrontError> {
+        let lambda = forms::intern(ctx, runtime, "COMMON-LISP", "LAMBDA");
+        Ok(list(ctx, runtime, &[lambda, Word::NIL]))
+    }
+
+    fn compile_local_macro(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        name: &SymbolRef,
+        expander: &Expr,
+    ) -> Result<Word, FrontError> {
+        if self.0 >= Step::Compile {
+            return Ok(Word::NIL);
+        }
+        GlobalOnly.compile_local_macro(ctx, runtime, name, expander)
     }
 }
 
@@ -46,6 +92,19 @@ fn a_local_macro_call_needs_a_caller_that_expands_it() {
         f.expand_with(form, &mut GlobalOnly),
         Err(FrontError::MacroExpansion { .. })
     ));
+}
+
+#[test]
+fn every_local_macro_step_is_unavailable_by_default() {
+    let mut f = Fixture::new();
+    for step in [Step::Lambda, Step::Compile] {
+        let form = local_macro_call(&mut f);
+        assert!(matches!(
+            f.expand_with(form, &mut UpTo(step)),
+            Err(FrontError::MacroExpansion { detail, .. })
+                if detail == "local macro expansion is not available"
+        ));
+    }
 }
 
 #[test]

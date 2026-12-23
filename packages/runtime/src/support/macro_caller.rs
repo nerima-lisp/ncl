@@ -1,9 +1,8 @@
 //! Calling macro, type and local-macro expanders for the front end.
 
-use std::collections::BTreeMap;
 use std::ptr::NonNull;
 
-use ncl_compiler_front::{FrontError, MacroCaller, SymbolRef};
+use ncl_compiler_front::{Expr, FrontError, MacroCaller, SymbolRef};
 use ncl_object::{
     Function, FunctionObject, HeapRootedWord, ObjectError, Package, Runtime as ObjectRuntime,
     ThreadContext, Word, cdr, function_code, function_entry, make_cons, symbol_function,
@@ -12,18 +11,15 @@ use ncl_sys::{invoke_entry_with_function_address, replace_native_context};
 
 use super::{EntryCodeLookup, NativeInvocation};
 use crate::evaluator::EvaluatorService;
+use crate::macro_error::{expansion, pending_condition_message};
 
 pub struct RuntimeMacroCaller {
     evaluator: EvaluatorService,
-    entry_codes: BTreeMap<usize, (Box<Word>, ncl_sys::RootToken)>, // check-added-lines: allow(word-table) empty compatibility map for unchanged local_macro calls
 }
 
 impl RuntimeMacroCaller {
     pub(crate) const fn new(evaluator: EvaluatorService) -> Self {
-        Self {
-            evaluator,
-            entry_codes: BTreeMap::new(),
-        }
+        Self { evaluator }
     }
 }
 
@@ -161,28 +157,48 @@ impl MacroCaller for RuntimeMacroCaller {
         })
     }
 
+    fn local_macro_lambda(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &ObjectRuntime,
+        name: &SymbolRef,
+        definition: Word,
+    ) -> Result<Word, FrontError> {
+        ncl_lib_macros::local_macro_lambda(ctx, runtime, definition)
+            .map_err(|error| expansion(name, &error.to_string()))
+    }
+
+    fn compile_local_macro(
+        &mut self,
+        ctx: &mut ThreadContext,
+        _runtime: &ObjectRuntime,
+        name: &SymbolRef,
+        expander: &Expr,
+    ) -> Result<Word, FrontError> {
+        crate::local_macro::compile(ctx.evaluator_runtime(), name, expander)
+    }
+
     fn call_local_macro(
         &mut self,
         ctx: &mut ThreadContext,
         runtime: &ObjectRuntime,
-        definition: &ncl_compiler_front::ast::LocalMacro,
+        name: &SymbolRef,
+        function: Word,
         form: Word,
         environment: Word,
-    ) -> Result<Word, ncl_compiler_front::FrontError> {
+    ) -> Result<Word, FrontError> {
         expansion_boundary(
             ctx,
             |ctx| {
-                crate::local_macro::call_local_macro(
-                    ctx,
-                    runtime,
-                    &self.entry_codes,
-                    definition,
-                    form,
-                    environment,
-                )
+                FunctionObject::try_from(function)
+                    .and_then(|function| {
+                        let arguments = [form, environment];
+                        call_macro_function(ctx, runtime, function, &arguments, &self.evaluator)
+                    })
+                    .map_err(|error| call_failure(ctx, name, error))
             },
             &FrontError::Object(ObjectError::NonLocalExit),
-            || expansion(&definition.name, &ObjectError::ControlError.to_string()),
+            || expansion(name, &ObjectError::ControlError.to_string()),
         )
     }
 }
@@ -330,30 +346,4 @@ fn call_failure(ctx: &mut ThreadContext, name: &SymbolRef, error: ObjectError) -
     }
     let detail = pending_condition_message(ctx, || error.to_string());
     expansion(name, &detail)
-}
-
-fn expansion(name: &ncl_compiler_front::SymbolRef, detail: &str) -> ncl_compiler_front::FrontError {
-    ncl_compiler_front::FrontError::MacroExpansion {
-        name: name.clone(),
-        detail: detail.to_owned(),
-    }
-}
-
-#[expect(
-    clippy::option_if_let_else,
-    reason = "The match avoids the unwrap_or_else form rejected by the added-lines gate."
-)]
-pub fn pending_condition_message(
-    ctx: &mut ThreadContext,
-    fallback: impl FnOnce() -> String,
-) -> String {
-    let Some(condition) = ctx.take_pending_condition() else {
-        return fallback();
-    };
-    let report = ncl_conditions::condition_report(ctx, condition);
-    ctx.set_pending_condition(condition);
-    match report {
-        Some(report) => report,
-        None => fallback(),
-    }
 }

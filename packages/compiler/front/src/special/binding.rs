@@ -221,9 +221,7 @@ fn macrolet(
         return Err(special::arity(kind, "a definition list", 0));
     };
     let definition_forms = expander.elements(definitions_word.get())?;
-    expander.env_mut().push_scope();
-    let mark = expander.local_definition_mark();
-    let mut definitions = Vec::with_capacity(definition_forms.len());
+    let mut compiled = Vec::with_capacity(definition_forms.len());
     for definition in definition_forms.iter() {
         let elements = expander.elements(definition.get())?;
         let Some((name, rest)) = elements.split_first() else {
@@ -233,24 +231,19 @@ fn macrolet(
             });
         };
         let name = expander.symbol(name.get())?;
-        let Some((lambda_list_form, expander_forms)) = rest.split_first() else {
+        if rest.is_empty() {
             return Err(special::arity(kind, "a macro lambda list", 0));
-        };
-        let lambda = expander.expand_rooted_lambda_body(
-            lambda_list_form,
-            expander_forms,
-            LambdaListKind::Macro,
-        )?;
-        let local = LocalMacro {
-            name: name.clone(),
-            lambda_list: lambda.lambda_list,
-            declarations: lambda.declarations,
-            docstring: lambda.docstring,
-            body: lambda.body,
-        };
-        expander.env_mut().bind_macro(local.clone());
-        expander.define_local(LocalKind::Macro, definition.get())?;
-        definitions.push(local);
+        }
+        let function = expander.compile_local_macro(&name, definition.get())?;
+        compiled.push((name, function));
+    }
+    // The macros of one `macrolet` are not visible in its own definitions.
+    expander.env_mut().push_scope();
+    let mark = expander.local_definition_mark();
+    let mut definitions = Vec::with_capacity(compiled.len());
+    for ((name, function), source) in compiled.into_iter().zip(definition_forms.iter()) {
+        expander.define_local_macro(name.clone(), source.get(), function)?;
+        definitions.push(LocalMacro { name });
     }
     let body = expander.expand_rooted_declared_body(body_forms)?;
     expander.apply_declarations(&body.declarations);

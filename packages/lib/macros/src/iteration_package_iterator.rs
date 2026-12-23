@@ -9,9 +9,9 @@ use ncl_object::{ObjectError, Runtime, ThreadContext, Word, symbol_name};
 ///     . body))
 /// ```
 ///
-/// The iterator is a local function, not a local macro: an uninterned symbol
-/// quoted inside a `MACROLET` expander is replaced by a keyword, so a macro
-/// could not reach the `#:state` variable.
+/// The iterator is a local function, not a local macro: compiling a `MACROLET`
+/// expander replaces an uninterned symbol quoted inside it by another one, so a
+/// macro could not reach the `#:state` variable.
 pub(super) fn expand_with_package_iterator(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

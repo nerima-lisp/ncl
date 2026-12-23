@@ -43,7 +43,7 @@ pub use ast::{
 };
 pub use compiler_macro::{ArityPattern, CompilerMacro, MacroExpander, MacroRegistry};
 pub use declaration::{Declaration, OptimizeQuality, Quality, parse_declare_form};
-pub use env::{LexicalEnv, VariableBinding};
+pub use env::{LexicalEnv, MacroBinding, VariableBinding};
 pub use error::FrontError;
 pub use expand::{Body, FormExpander, LambdaListKind};
 pub use lambda_list::{AuxParam, KeyParam, LambdaList, OptionalParam, ParamName};

@@ -9,8 +9,12 @@
 //! whether a reference is dynamic does not change its shape. A lowering lane
 //! re-derives special-ness from the declaration nodes the AST keeps.
 
+use std::rc::Rc;
+
+use ncl_object::HeapRootedWord;
+
 use crate::ast::GoTag;
-use crate::ast::{LocalMacro, SymbolMacro};
+use crate::ast::SymbolMacro;
 use crate::symbols::SymbolRef;
 use crate::types::TypeSpecifier;
 
@@ -54,12 +58,21 @@ impl VariableBinding {
     }
 }
 
+/// A `macrolet` macro in scope.
+#[derive(Clone, Debug)]
+pub struct MacroBinding {
+    /// The macro name.
+    pub name: SymbolRef,
+    /// The compiled expander, absent when no macro caller could compile it.
+    pub function: Option<Rc<HeapRootedWord>>,
+}
+
 /// One lexical scope.
 #[derive(Clone, Debug, Default)]
 struct Frame {
     variables: Vec<VariableBinding>,
     functions: Vec<SymbolRef>,
-    macros: Vec<LocalMacro>,
+    macros: Vec<MacroBinding>,
     symbol_macros: Vec<SymbolMacro>,
     blocks: Vec<SymbolRef>,
     tags: Vec<GoTag>,
@@ -133,8 +146,8 @@ impl LexicalEnv {
     }
 
     /// Bind a local macro in the innermost scope.
-    pub fn bind_macro(&mut self, definition: LocalMacro) {
-        self.current().macros.push(definition);
+    pub fn bind_macro(&mut self, binding: MacroBinding) {
+        self.current().macros.push(binding);
     }
 
     /// Bind a symbol macro in the innermost scope.
@@ -193,11 +206,11 @@ impl LexicalEnv {
             .any(|frame| frame.functions.iter().any(|bound| bound == name))
     }
 
-    /// Find the innermost local macro definition for `name`.
+    /// Find the innermost local macro binding for `name`.
     ///
     /// A local function of the same name in an inner scope hides the macro.
     #[must_use]
-    pub fn lookup_macro(&self, name: &SymbolRef) -> Option<&LocalMacro> {
+    pub fn lookup_macro(&self, name: &SymbolRef) -> Option<&MacroBinding> {
         self.frames
             .iter()
             .rev()

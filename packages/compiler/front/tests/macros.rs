@@ -10,12 +10,12 @@ mod forms;
 
 use forms::{Fixture, intern, list};
 
-use ncl_compiler_front::ast::{LocalMacro, SymbolMacro};
+use ncl_compiler_front::ast::SymbolMacro;
 use ncl_compiler_front::{
-    Declaration, Expr, FrontError, LambdaList, LexicalEnv, Literal, MacroCaller, SymbolRef,
-    TypeSpecifier,
+    Declaration, Expr, FrontError, LexicalEnv, Literal, MacroBinding, MacroCaller, SymbolRef,
+    TypeSpecifier, form,
 };
-use ncl_object::{Runtime, ThreadContext, Word, set_symbol_macro};
+use ncl_object::{Runtime, ThreadContext, Word, cdr, set_symbol_macro};
 
 /// A macro caller that returns `:GLOBAL` from a global macro and `:LOCAL` from
 /// a local one, so a test can tell which path the expander took.
@@ -41,11 +41,33 @@ impl MacroCaller for Marker {
         Ok(Self::marker(ctx, runtime, "GLOBAL"))
     }
 
+    fn local_macro_lambda(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        _name: &SymbolRef,
+        _definition: Word,
+    ) -> Result<Word, FrontError> {
+        let lambda = intern(ctx, runtime, "COMMON-LISP", "LAMBDA");
+        Ok(list(ctx, runtime, &[lambda, Word::NIL]))
+    }
+
+    fn compile_local_macro(
+        &mut self,
+        _ctx: &mut ThreadContext,
+        _runtime: &Runtime,
+        _name: &SymbolRef,
+        _expander: &Expr,
+    ) -> Result<Word, FrontError> {
+        Ok(Word::NIL)
+    }
+
     fn call_local_macro(
         &mut self,
         ctx: &mut ThreadContext,
         runtime: &Runtime,
-        _definition: &ncl_compiler_front::LocalMacro,
+        _name: &SymbolRef,
+        _function: Word,
         _form: Word,
         _environment: Word,
     ) -> Result<Word, FrontError> {
@@ -93,17 +115,6 @@ impl MacroCaller for TrueMarker {
         _ctx: &mut ThreadContext,
         _runtime: &Runtime,
         _name: &SymbolRef,
-        _form: Word,
-        _environment: Word,
-    ) -> Result<Word, FrontError> {
-        Ok(Word::TRUE)
-    }
-
-    fn call_local_macro(
-        &mut self,
-        _ctx: &mut ThreadContext,
-        _runtime: &Runtime,
-        _definition: &ncl_compiler_front::LocalMacro,
         _form: Word,
         _environment: Word,
     ) -> Result<Word, FrontError> {
@@ -289,12 +300,9 @@ fn an_inner_binding_hides_an_outer_local_definition() {
         name: name.clone(),
         expansion: Expr::Constant(Literal::T),
     });
-    env.bind_macro(LocalMacro {
+    env.bind_macro(MacroBinding {
         name: name.clone(),
-        lambda_list: LambdaList::new(),
-        declarations: Vec::new(),
-        docstring: None,
-        body: Vec::new(),
+        function: None,
     });
     env.push_scope();
     assert!(env.lookup_symbol_macro(&name).is_some());
@@ -350,40 +358,6 @@ fn a_let_binding_shadows_an_outer_symbol_macro() {
 }
 
 #[test]
-fn a_macro_lambda_list_shadows_a_symbol_macro_in_its_defaults() {
-    let mut f = Fixture::new();
-    let name = f.user("X");
-    let whole = f.cl("&WHOLE");
-    let pattern = f.list(&[name]);
-    for binder in [vec![pattern], vec![whole, name]] {
-        let optional = f.cl("&OPTIONAL");
-        let other = f.user("Y");
-        let parameter = f.list(&[other, name]);
-        let mut elements = binder;
-        elements.extend([optional, parameter]);
-        let lambda_list = f.list(&elements);
-        let macro_name = f.user("M");
-        let macro_definition = f.list(&[macro_name, lambda_list, Word::NIL]);
-        let macro_definitions = f.list(&[macro_definition]);
-        let inner = f.form("MACROLET", &[macro_definitions, Word::NIL]);
-        let definition = f.list(&[name, Word::fixnum(1)]);
-        let definitions = f.list(&[definition]);
-        let form = f.form("SYMBOL-MACROLET", &[definitions, inner]);
-        let expanded = f.expand(form).unwrap();
-        let Expr::SymbolMacrolet { body, .. } = expanded else {
-            panic!("expected SymbolMacrolet, got {expanded:?}");
-        };
-        let [Expr::Macrolet { definitions, .. }] = body.as_slice() else {
-            panic!("expected MACROLET, got {body:?}");
-        };
-        assert_eq!(
-            definitions[0].lambda_list.optional[0].default,
-            Some(Expr::Variable(SymbolRef::interned("COMMON-LISP-USER", "X")))
-        );
-    }
-}
-
-#[test]
 fn assigning_a_self_referential_symbol_macro_is_rejected() {
     let mut f = Fixture::new();
     let name = f.user("X");
@@ -422,4 +396,141 @@ fn setq_keeps_order_across_variables_and_symbol_macros() {
         forms.as_slice(),
         [Expr::Setq(_), Expr::Call { .. }, Expr::Setq(_)]
     ));
+}
+
+/// Records what the front end asks of the caller, and expands every local
+/// macro to its own compiled function, a fixnum.
+#[derive(Default)]
+struct Recorder {
+    compiled: Vec<(String, Expr)>,
+    environments: Vec<Vec<Word>>,
+}
+
+impl MacroCaller for Recorder {
+    fn call_macro(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        _name: &SymbolRef,
+        _form: Word,
+        _environment: Word,
+    ) -> Result<Word, FrontError> {
+        Ok(Marker::marker(ctx, runtime, "GLOBAL"))
+    }
+
+    fn local_macro_lambda(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        _name: &SymbolRef,
+        definition: Word,
+    ) -> Result<Word, FrontError> {
+        let body = form::list(ctx, definition)?;
+        let lambda = intern(ctx, runtime, "COMMON-LISP", "LAMBDA");
+        Ok(list(ctx, runtime, &[lambda, Word::NIL, body[2]]))
+    }
+
+    fn compile_local_macro(
+        &mut self,
+        _ctx: &mut ThreadContext,
+        _runtime: &Runtime,
+        name: &SymbolRef,
+        expander: &Expr,
+    ) -> Result<Word, FrontError> {
+        self.compiled.push((name.name.clone(), expander.clone()));
+        Ok(Word::fixnum(i64::try_from(self.compiled.len()).unwrap()))
+    }
+
+    fn call_local_macro(
+        &mut self,
+        ctx: &mut ThreadContext,
+        _runtime: &Runtime,
+        _name: &SymbolRef,
+        function: Word,
+        _form: Word,
+        environment: Word,
+    ) -> Result<Word, FrontError> {
+        let mut functions = Vec::new();
+        for entry in form::list(ctx, environment)? {
+            let tail = cdr(ctx, entry)?;
+            functions.push(cdr(ctx, tail)?);
+        }
+        self.environments.push(functions);
+        Ok(function)
+    }
+}
+
+fn compiled_body(recorder: &Recorder, index: usize) -> &Expr {
+    match &recorder.compiled[index].1 {
+        Expr::Lambda(lambda) => &lambda.body[0],
+        other => panic!("expected a lambda, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_expander_is_compiled_once_for_every_call() {
+    let mut f = Fixture::new();
+    let name = f.user("M");
+    let definition = f.list(&[name, Word::NIL, Word::NIL]);
+    let definitions = f.list(&[definition]);
+    let call = f.list(&[name]);
+    let form = f.form("MACROLET", &[definitions, call, call]);
+    let mut caller = Recorder::default();
+    match f.expand_with(form, &mut caller).unwrap() {
+        Expr::Macrolet { body, .. } => {
+            assert_eq!(body, vec![Expr::Constant(Literal::fixnum(1)); 2]);
+        }
+        other => panic!("expected Macrolet, got {other:?}"),
+    }
+    assert_eq!(caller.compiled.len(), 1);
+    assert_eq!(caller.environments, vec![vec![Word::fixnum(1)]; 2]);
+}
+
+#[test]
+fn an_expander_sees_outer_local_macros_but_not_its_siblings() {
+    let mut f = Fixture::new();
+    let (a, b) = (f.user("A"), f.user("B"));
+    let call_a = f.list(&[a]);
+    let outer = f.list(&[a, Word::NIL, Word::NIL]);
+    let outer = f.list(&[outer]);
+    let inner_a = f.list(&[a, Word::NIL, Word::NIL]);
+    let inner_b = f.list(&[b, Word::NIL, call_a]);
+    let inner = f.list(&[inner_a, inner_b]);
+    let inner = f.form("MACROLET", &[inner, call_a]);
+    let form = f.form("MACROLET", &[outer, inner]);
+    let mut caller = Recorder::default();
+    f.expand_with(form, &mut caller).unwrap();
+
+    let names = caller.compiled.iter().map(|(name, _)| name.as_str());
+    assert_eq!(names.collect::<Vec<_>>(), ["A", "A", "B"]);
+    // B's expander called the outer A, the first function compiled.
+    assert_eq!(
+        compiled_body(&caller, 2),
+        &Expr::Constant(Literal::fixnum(1))
+    );
+    assert_eq!(
+        caller.environments,
+        [
+            vec![Word::fixnum(1)],
+            vec![Word::fixnum(3), Word::fixnum(2), Word::fixnum(1)],
+        ]
+    );
+}
+
+#[test]
+fn an_expander_is_expanded_among_the_symbol_macros_around_it() {
+    let mut f = Fixture::new();
+    let (x, m) = (f.user("X"), f.user("M"));
+    let symbol_macro = f.list(&[x, Word::fixnum(7)]);
+    let symbol_macros = f.list(&[symbol_macro]);
+    let definition = f.list(&[m, Word::NIL, x]);
+    let definitions = f.list(&[definition]);
+    let inner = f.form("MACROLET", &[definitions]);
+    let form = f.form("SYMBOL-MACROLET", &[symbol_macros, inner]);
+    let mut caller = Recorder::default();
+    f.expand_with(form, &mut caller).unwrap();
+    assert_eq!(
+        compiled_body(&caller, 0),
+        &Expr::Constant(Literal::fixnum(7))
+    );
 }

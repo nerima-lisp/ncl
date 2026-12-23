@@ -24,7 +24,7 @@ mod macro_definition;
 use defmacro_like::defmacro_like;
 use defsetf::defsetf;
 use expander_lambda::block_expander_lambda;
-pub(crate) use expander_lambda::local_macro_lambda;
+pub use expander_lambda::local_macro_lambda;
 mod setf_expander;
 use deftype::deftype;
 use macro_definition::{

@@ -20,6 +20,7 @@ mod function_call;
 mod invoke;
 pub(crate) mod load;
 mod local_macro;
+mod macro_error;
 #[cfg(test)]
 mod makeclosure_tests;
 mod native_error;

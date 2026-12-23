@@ -21,6 +21,7 @@ ncl-packages = { path = "../packages" }
 ncl-arrays = { path = "../arrays" }
 ncl-readtables = { path = "../readtables" }
 ncl-types = { path = "../types" }
+ncl-lib-macros = { path = "../lib/macros" }
 ncl-lib-pathnames = { path = "../lib/pathnames" }
 ncl-printer = { path = "../printer" }
 ncl-reader = { path = "../reader" }

@@ -38,7 +38,7 @@ pub(super) const SYMBOL_MACRO_LIMIT: usize = 64;
 pub enum LambdaListKind {
     /// An ordinary lambda list, as used by `lambda`, `flet`, and `labels`.
     Ordinary,
-    /// A macro lambda list, as used by `macrolet`.
+    /// A macro lambda list, as used by nested destructuring patterns.
     Macro,
 }
 
@@ -337,8 +337,8 @@ impl<'a> FormExpander<'a> {
 
     /// Expand a lambda list and body into a lambda expression.
     ///
-    /// This is the shared body of `lambda`, `flet`/`labels` definitions, and
-    /// `macrolet` expanders; the caller supplies the lambda-list kind.
+    /// This is the shared body of `lambda` and `flet`/`labels` definitions; the
+    /// caller supplies the lambda-list kind.
     ///
     /// # Errors
     ///

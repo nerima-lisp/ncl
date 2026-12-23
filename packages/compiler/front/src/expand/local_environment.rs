@@ -2,15 +2,20 @@
 //!
 //! The environment is a list of `(kind name . definition)` entries, innermost
 //! first, where `kind` is `:FUNCTION`, `:MACRO`, or `:SYMBOL-MACRO`. A macro
-//! entry holds `(lambda-list . body)` and a symbol-macro entry `(expansion)`,
-//! both as source forms. It is `NIL` when no such definition is in scope.
+//! entry holds the compiled expander, which takes the macro call and its
+//! environment object, and a symbol-macro entry holds `(expansion)` as source.
+//! It is `NIL` when no such definition is in scope.
+
+use std::rc::Rc;
 
 use ncl_object::{
     HeapRootedWord, ObjectError, Package, Word, car, cdr, make_cons, with_heap_rooted_slice,
 };
 
 use super::FormExpander;
+use crate::env::MacroBinding;
 use crate::error::FrontError;
+use crate::symbols::SymbolRef;
 
 /// What a local definition makes of its name.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -71,6 +76,46 @@ impl FormExpander<'_> {
         let environment = make_cons(self.ctx, self.runtime, entry.get(), outer)?;
         self.local_definitions
             .push(HeapRootedWord::new(self.ctx, environment)?);
+        Ok(())
+    }
+
+    /// Compile the expander of the `macrolet` definition
+    /// `(name lambda-list . body)` in the current lexical environment.
+    ///
+    /// Without a macro caller there is nothing to compile it with, and only a
+    /// call of the macro fails.
+    pub(crate) fn compile_local_macro(
+        &mut self,
+        name: &SymbolRef,
+        definition: Word,
+    ) -> Result<Option<HeapRootedWord>, FrontError> {
+        let Some(caller) = self.caller.as_mut() else {
+            return Ok(None);
+        };
+        let lambda = caller.local_macro_lambda(self.ctx, self.runtime, name, definition)?;
+        let expander = self.expand(lambda)?;
+        let Some(caller) = self.caller.as_mut() else {
+            return Ok(None);
+        };
+        let function = caller.compile_local_macro(self.ctx, self.runtime, name, &expander)?;
+        Ok(Some(HeapRootedWord::new(self.ctx, function)?))
+    }
+
+    /// Bind a `macrolet` macro and record its environment entry.
+    pub(crate) fn define_local_macro(
+        &mut self,
+        name: SymbolRef,
+        definition: Word,
+        function: Option<HeapRootedWord>,
+    ) -> Result<(), FrontError> {
+        let symbol = car(self.ctx, definition)?;
+        let expander = function.as_ref().map_or(Word::NIL, HeapRootedWord::get);
+        let entry = make_cons(self.ctx, self.runtime, symbol, expander)?;
+        self.define_local(LocalKind::Macro, entry)?;
+        self.env.bind_macro(MacroBinding {
+            name,
+            function: function.map(Rc::new),
+        });
         Ok(())
     }
 

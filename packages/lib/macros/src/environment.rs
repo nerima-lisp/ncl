@@ -2,7 +2,7 @@
 //!
 //! `ncl-compiler-front` builds the object: a list of `(kind name . definition)`
 //! entries, innermost first, where `kind` is `:FUNCTION`, `:MACRO`, or
-//! `:SYMBOL-MACRO`. A macro's definition is `(lambda-list . body)` and a symbol
+//! `:SYMBOL-MACRO`. A macro's definition is its compiled expander and a symbol
 //! macro's is `(expansion)`. `NIL` is the global environment.
 
 use ncl_object::{
@@ -10,20 +10,14 @@ use ncl_object::{
     symbol_function, symbol_is_macro, symbol_name,
 };
 
-use crate::form::{list, symbol};
 use crate::function_call::call_designator;
 
 /// The innermost local definition of a name in the function namespace.
 pub enum LocalOperator {
     /// An `flet` or `labels` function.
     Function,
-    /// A `macrolet` macro.
-    Macro {
-        /// Its `(lambda-list . body)`.
-        definition: Word,
-        /// The entries outside its own.
-        outer: Word,
-    },
+    /// A `macrolet` macro, with its compiled expander.
+    Macro(Word),
 }
 
 fn keyword(ctx: &mut ThreadContext, runtime: &Runtime, name: &str) -> Result<Word, ObjectError> {
@@ -38,8 +32,6 @@ struct Entry {
     /// The index of its kind among the kinds asked for.
     kind: usize,
     definition: Word,
-    /// The entries outside it.
-    outer: Word,
 }
 
 /// Find the innermost entry for `name` whose kind is one of `kinds`.
@@ -70,7 +62,6 @@ fn find(
             return Ok(Some(Entry {
                 kind: index,
                 definition: cdr(ctx, tail)?,
-                outer: cdr(ctx, environment.get())?,
             }));
         }
         let next = cdr(ctx, environment.get())?;
@@ -91,89 +82,9 @@ pub fn local_operator(
             if entry.kind == 0 {
                 LocalOperator::Function
             } else {
-                LocalOperator::Macro {
-                    definition: entry.definition,
-                    outer: entry.outer,
-                }
+                LocalOperator::Macro(entry.definition)
             }
         }),
-    )
-}
-
-/// Wrap `form` in the `macrolet` and `symbol-macrolet` definitions of the
-/// entries in `outer`, so evaluating it sees them.
-fn enclose(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    outer: Word,
-    form: Word,
-) -> Result<Word, ObjectError> {
-    let outer = HeapRootedWord::new(ctx, outer)?;
-    let result = HeapRootedWord::new(ctx, form)?;
-    let macro_kind = keyword(ctx, runtime, "MACRO")?;
-    let macro_kind = HeapRootedWord::new(ctx, macro_kind)?;
-    let symbol_macro_kind = keyword(ctx, runtime, "SYMBOL-MACRO")?;
-    let symbol_macro_kind = HeapRootedWord::new(ctx, symbol_macro_kind)?;
-    while outer.get().is_cons() {
-        let entry = car(ctx, outer.get())?;
-        let kind = car(ctx, entry)?;
-        let operator = if kind == macro_kind.get() {
-            Some("MACROLET")
-        } else if kind == symbol_macro_kind.get() {
-            Some("SYMBOL-MACROLET")
-        } else {
-            None
-        };
-        if let Some(operator) = operator {
-            // The rest of an entry is `(name . definition)`, one binding.
-            let binding = cdr(ctx, entry)?;
-            let bindings = list(ctx, runtime, &[binding])?;
-            let bindings = HeapRootedWord::new(ctx, bindings)?;
-            let operator = symbol(ctx, runtime, operator)?;
-            let wrapped = list(ctx, runtime, &[operator, bindings.get(), result.get()])?;
-            result.set(wrapped);
-        }
-        let next = cdr(ctx, outer.get())?;
-        outer.set(next);
-    }
-    Ok(result.get())
-}
-
-/// Call the expander of a `macrolet` definition on `form`.
-fn expand_local_macro(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    environment: &HeapRootedWord,
-    definition: Word,
-    outer: Word,
-    form: &HeapRootedWord,
-) -> Result<Word, ObjectError> {
-    let definition = HeapRootedWord::new(ctx, definition)?;
-    let outer = HeapRootedWord::new(ctx, outer)?;
-    let name = car(ctx, form.get())?;
-    let lambda_list = car(ctx, definition.get())?;
-    let body = cdr(ctx, definition.get())?;
-    let lambda = crate::defining::local_macro_lambda(ctx, runtime, name, lambda_list, body)?;
-    let lambda = HeapRootedWord::new(ctx, lambda)?;
-    let function = symbol(ctx, runtime, "FUNCTION")?;
-    let function_form = list(ctx, runtime, &[function, lambda.get()])?;
-    let function_form = enclose(ctx, runtime, outer.get(), function_form)?;
-    let function_form = HeapRootedWord::new(ctx, function_form)?;
-    let eval = symbol(ctx, runtime, "EVAL")?;
-    let eval = symbol_function(ctx, eval)?;
-    let expander = call_designator(
-        ctx,
-        runtime,
-        eval,
-        &[function_form.get()],
-        &mut MultipleValues::new(),
-    )?;
-    call_designator(
-        ctx,
-        runtime,
-        expander,
-        &[form.get(), environment.get()],
-        &mut MultipleValues::new(),
     )
 }
 
@@ -202,25 +113,23 @@ pub fn expand_once(
     if symbol_name(ctx, head).is_err() {
         return Ok(None);
     }
-    match local_operator(ctx, runtime, environment.get(), head)? {
-        Some(LocalOperator::Function) => Ok(None),
-        Some(LocalOperator::Macro { definition, outer }) => {
-            expand_local_macro(ctx, runtime, &environment, definition, outer, &form).map(Some)
-        }
+    let expander = match local_operator(ctx, runtime, environment.get(), head)? {
+        Some(LocalOperator::Function) => return Ok(None),
+        Some(LocalOperator::Macro(expander)) => expander,
         None => {
             let head = car(ctx, form.get())?;
             if !symbol_is_macro(ctx, head)? {
                 return Ok(None);
             }
-            let function = symbol_function(ctx, head)?;
-            call_designator(
-                ctx,
-                runtime,
-                function,
-                &[form.get(), environment.get()],
-                &mut MultipleValues::new(),
-            )
-            .map(Some)
+            symbol_function(ctx, head)?
         }
-    }
+    };
+    call_designator(
+        ctx,
+        runtime,
+        expander,
+        &[form.get(), environment.get()],
+        &mut MultipleValues::new(),
+    )
+    .map(Some)
 }

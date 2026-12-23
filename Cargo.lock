@@ -382,6 +382,7 @@ dependencies = [
  "ncl-ffi",
  "ncl-image",
  "ncl-ir",
+ "ncl-lib-macros",
  "ncl-lib-pathnames",
  "ncl-object",
  "ncl-objfile",

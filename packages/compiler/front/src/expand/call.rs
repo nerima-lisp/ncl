@@ -7,7 +7,8 @@ use ncl_object::{
     HeapRootedWord, ObjectRef, Package, Runtime, ThreadContext, Word, car, symbol_is_macro,
 };
 
-use crate::ast::{Expr, FunctionDesignator, LocalMacro, Operator};
+use crate::ast::{Expr, FunctionDesignator, Operator};
+use crate::env::MacroBinding;
 use crate::error::FrontError;
 use crate::expand::{FormExpander, SYMBOL_MACRO_LIMIT};
 use crate::form::classify_form;
@@ -117,14 +118,14 @@ impl<'a> FormExpander<'a> {
         if let Some(kind) = SpecialForm::from_symbol(&name) {
             return Ok(Step::Done(special::parse(self, kind, form.get())?));
         }
-        if let Some(definition) = self.env.lookup_macro(&name) {
-            let definition = definition.clone();
+        if let Some(binding) = self.env.lookup_macro(&name) {
+            let binding = binding.clone();
             let environment = self.environment_object()?;
             let replacement = Self::call_local_macro(
                 &mut self.caller,
                 self.ctx,
                 self.runtime,
-                &definition,
+                &binding,
                 form.get(),
                 environment,
             )?;
@@ -253,18 +254,23 @@ impl<'a> FormExpander<'a> {
         caller: &mut Option<&'a mut dyn MacroCaller>,
         ctx: &mut ThreadContext,
         runtime: &Runtime,
-        definition: &LocalMacro,
+        binding: &MacroBinding,
         form: Word,
         environment: Word,
     ) -> Result<Word, FrontError> {
-        caller.as_mut().map_or_else(
-            || {
-                Err(FrontError::MacroExpansion {
-                    name: definition.name.clone(),
-                    detail: "no macro caller is installed".to_owned(),
-                })
-            },
-            |caller| caller.call_local_macro(ctx, runtime, definition, form, environment),
+        let (Some(caller), Some(function)) = (caller.as_mut(), binding.function.as_ref()) else {
+            return Err(FrontError::MacroExpansion {
+                name: binding.name.clone(),
+                detail: "no macro caller is installed".to_owned(),
+            });
+        };
+        caller.call_local_macro(
+            ctx,
+            runtime,
+            &binding.name,
+            function.get(),
+            form,
+            environment,
         )
     }
 }

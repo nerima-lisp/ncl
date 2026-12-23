@@ -26,6 +26,8 @@ jobs:
         with:
           toolchain: 1.98.0
       - uses: Swatinem/rust-cache@v2
+      - run: rustup component add rustfmt && cargo fmt --all -- --check --color never
+        continue-on-error: true
       - name: Install pinned SBCL
         env:
           PLATFORM: linux
@@ -63,6 +65,9 @@ jobs:
               print("SBCL-ROW", name, row["status"], row["stage"], row["times"][:1], str(row["condition"])[:300])
           sys.exit(0 if len(rows) == 12 and all(r["status"] == "passed" for r in rows.values()) else 1)
           PY
+      - name: Driver tests with SBCL
+        if: ${{ !cancelled() }}
+        run: cd scripts/tests && env -u NCL_CL_BENCH_SBCL_RESULTS PATH="$(dirname "$SBCL_BIN"):$PATH" python3 -m unittest test_cl_bench_driver_isolation
       - name: Build NCL
         if: ${{ !cancelled() }}
         run: cargo build --locked --release -p ncl --bins
@@ -72,7 +77,12 @@ jobs:
           corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench-ncl")"
           root="$PWD"
           set +e
-          (cd "$corpus" && "$root/conformance/cl-bench/ncl-driver.sh" "$root/target/release/ncl" default $ROWS) > "$RUNNER_TEMP/cl-bench-ncl.json"
+          python3 conformance/cl-bench/driver_supervisor.py \
+            --engine ncl \
+            --runner "$root/target/release/ncl" \
+            --driver "$root/conformance/cl-bench/ncl-driver.lisp" \
+            --cwd "$corpus" \
+            --minimum-sample-seconds 0.000001 $ROWS > "$RUNNER_TEMP/cl-bench-ncl.json"
           set -e
           python3 - "$RUNNER_TEMP/cl-bench-ncl.json" <<'PY'
           import json, sys

@@ -38,11 +38,7 @@ fn rooted_list(
     HeapRootedWord::new(ctx, list_word)
 }
 
-fn rooted_symbol(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    name: &str,
-) -> Result<HeapRootedWord> {
+fn rooted_symbol(ctx: &mut ThreadContext, runtime: &Runtime, name: &str) -> Result<HeapRootedWord> {
     let word = symbol(ctx, runtime, name)?;
     HeapRootedWord::new(ctx, word)
 }
@@ -57,6 +53,11 @@ fn keyword_name(ctx: &ThreadContext, word: Word) -> Result<String> {
         .collect()
 }
 
+fn unknown_keyword(ctx: &mut ThreadContext) -> ObjectError {
+    ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
+    ObjectError::TypeError
+}
+
 /// `(pprint-logical-block (stream-symbol object &key prefix per-line-prefix suffix) . body)`
 /// becomes a call of the runtime block over `(lambda (stream) body)`, with the
 /// stream variable rebound and `%PPRINT-BLOCK` around the body.
@@ -69,10 +70,8 @@ fn expand_logical_block(
     let spec = HeapRootedWords::new(ctx, &spec)?;
     let designator = spec.first().ok_or(ObjectError::TypeError)?;
     let object = spec.get(1).ok_or(ObjectError::TypeError)?;
-    if !matches!(
-        classify_object(ctx, designator.get()),
-        ObjectRef::Symbol(_)
-    ) && designator.get() != Word::NIL
+    if !matches!(classify_object(ctx, designator.get()), ObjectRef::Symbol(_))
+        && designator.get() != Word::NIL
         && designator.get() != Word::TRUE
     {
         return Err(ObjectError::TypeError);
@@ -99,10 +98,7 @@ fn expand_logical_block(
                 per_line.set(value);
             }
             "SUFFIX" => suffix.set(value),
-            _ => { // check-added-lines: allow(wildcard) reject unknown keywords
-                ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
-                return Err(ObjectError::TypeError);
-            }
+            _ => return Err(unknown_keyword(ctx)), // check-added-lines: allow(wildcard) reject them
         }
         cursor += 2;
     }

@@ -44,7 +44,10 @@ pub(super) fn pretty_builtin(
         ),
         "PPRINT-DISPATCH" => (
             "PPRINT-DISPATCH",
-            LambdaList::with_optional(const { &[parameter("OBJECT")] }, const { &[parameter("TABLE")] }),
+            LambdaList::with_optional(
+                const { &[parameter("OBJECT")] },
+                const { &[parameter("TABLE")] },
+            ),
             dispatch::lookup_builtin,
         ),
         "SET-PPRINT-DISPATCH" => (
@@ -57,7 +60,10 @@ pub(super) fn pretty_builtin(
         ),
         "PPRINT" => (
             "PPRINT",
-            LambdaList::with_optional(const { &[parameter("OBJECT")] }, const { &[parameter("STREAM")] }),
+            LambdaList::with_optional(
+                const { &[parameter("OBJECT")] },
+                const { &[parameter("STREAM")] },
+            ),
             pretty::pprint,
         ),
         "PPRINT-FILL" => (
@@ -77,7 +83,10 @@ pub(super) fn pretty_builtin(
         ),
         "PPRINT-NEWLINE" => (
             "PPRINT-NEWLINE",
-            LambdaList::with_optional(const { &[parameter("KIND")] }, const { &[parameter("STREAM")] }),
+            LambdaList::with_optional(
+                const { &[parameter("KIND")] },
+                const { &[parameter("STREAM")] },
+            ),
             pretty::pprint_newline,
         ),
         "PPRINT-INDENT" => (
@@ -91,11 +100,7 @@ pub(super) fn pretty_builtin(
         "PPRINT-TAB" => (
             "PPRINT-TAB",
             LambdaList::with_optional(
-                const { &[
-                    parameter("KIND"),
-                    parameter("COLNUM"),
-                    parameter("COLINC"),
-                ] },
+                const { &[parameter("KIND"), parameter("COLNUM"), parameter("COLINC")] },
                 const { &[parameter("STREAM")] },
             ),
             pretty::pprint_tab,

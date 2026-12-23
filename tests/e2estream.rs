@@ -205,6 +205,11 @@ const CASES: &[Case] = &[
         expected: "\"x/\\\"y\\\"/12\n\"",
     },
     Case {
+        builtin: "WRITE",
+        source: "(with-output-to-string (s) (write \"x\" :stream s))",
+        expected: "\"\\\"x\\\"\"",
+    },
+    Case {
         builtin: "WITH-OUTPUT-TO-STRING",
         source: "(with-output-to-string (s) (write-string \"x\" s))",
         expected: "\"x\"",
@@ -232,8 +237,8 @@ fn stream_case_requires_process_stdout(builtin: &str) -> bool {
 
 #[test]
 fn registered_stream_builtins_have_compiled_probes() {
-    assert_eq!(REGISTERED_BUILTINS.len(), 28);
-    assert_eq!(CASES.len(), 38);
+    assert_eq!(REGISTERED_BUILTINS.len(), 29);
+    assert_eq!(CASES.len(), 39);
     assert_eq!(
         REGISTERED_BUILTINS
             .iter()

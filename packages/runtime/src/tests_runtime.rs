@@ -325,6 +325,10 @@ fn load_file_executes_source_and_reports_missing_files() {
 }
 
 #[test]
+#[expect(
+    clippy::expect_used,
+    reason = "The regression test expects valid source files and runtime setup."
+)]
 fn load_file_restores_its_bindings_after_an_exit_from_a_cleanup() {
     let path = std::env::temp_dir().join(format!(
         "ncl-runtime-cleanup-exit-{}.lisp",
@@ -334,17 +338,15 @@ fn load_file_restores_its_bindings_after_an_exit_from_a_cleanup() {
         "(unwind-protect (error \"first\") (error \"second\"))",
         "(defmacro m () (unwind-protect (error \"first\") (error \"second\"))) (m)",
     ] {
-        fs::write(&path, source)
-            .unwrap_or_else(|error| panic!("source file creation failed: {error}"));
-        let mut runtime =
-            Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+        fs::write(&path, source).expect("source file creation");
+        let mut runtime = Runtime::new().expect("runtime initialization");
         assert!(runtime.load_file(&path).is_err(), "{source}");
         let restored = runtime
             .eval("(and (null *load-pathname*) (eq *package* (find-package \"COMMON-LISP-USER\")))")
-            .unwrap_or_else(|error| panic!("eval failed: {error}"));
+            .expect("binding check");
         assert_eq!(runtime.format_result(restored), "T", "{source}");
     }
-    fs::remove_file(path).unwrap_or_else(|error| panic!("source file cleanup failed: {error}"));
+    fs::remove_file(path).expect("source file cleanup");
 }
 
 #[test]

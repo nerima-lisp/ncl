@@ -15,3 +15,17 @@ fn truename_missing_path_is_caught_by_ignore_errors() {
     let result = runtime.eval(&source).expect("ignore-errors evaluation");
     assert_eq!(runtime.format_result(result), "NIL");
 }
+
+#[test]
+fn malformed_pathname_calls_signal_program_errors() {
+    let mut runtime = Runtime::new().expect("runtime");
+    for form in [
+        "(merge-pathnames \"a\" \"b\" :newest 1)",
+        "(make-pathname :bad 1)",
+        "(make-pathname :name)",
+    ] {
+        let source = format!("(handler-case {form} (program-error () 1))");
+        let result = runtime.eval(&source).expect("handler-case evaluation");
+        assert_eq!(runtime.format_result(result), "1", "{source}");
+    }
+}

@@ -2,7 +2,8 @@
 
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, LambdaList, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
+    BuiltinName, BuiltinPackage, LambdaList, LispError, ObjectError, ObjectRef, ObjectType, Runtime,
+    ThreadContext, Word,
     car, cdr, classify_object, set_symbol_special, string_length, string_ref, symbol_name,
 };
 
@@ -61,6 +62,29 @@ fn values_builtin(
         .collect::<Vec<_>>();
     values.set(&words);
     Ok(words.first().copied().unwrap_or(Word::NIL))
+}
+
+/// No function keeps its source, which `FUNCTION-LAMBDA-EXPRESSION` may report
+/// as `NIL`, a true closure flag, and no name.
+fn function_lambda_expression_builtin(
+    ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut ncl_object::MultipleValues,
+) -> Result<Word, ObjectError> {
+    let function = args.required(0)?;
+    if !matches!(
+        classify_object(ctx, function),
+        ObjectRef::Function(_) | ObjectRef::Closure(_)
+    ) {
+        ctx.set_pending_lisp_error(LispError::TypeError {
+            datum: function,
+            expected: ObjectType::Function,
+        });
+        return Err(ObjectError::TypeError);
+    }
+    values.set(&[Word::NIL, Word::TRUE, Word::NIL]);
+    Ok(Word::NIL)
 }
 
 fn values_list_builtin(
@@ -128,6 +152,10 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
         ("FUNCTIONP", functionp_builtin),
         ("COMPILED-FUNCTION-P", functionp_builtin),
         ("PROCLAIM", proclaim_builtin),
+        (
+            "FUNCTION-LAMBDA-EXPRESSION",
+            function_lambda_expression_builtin,
+        ),
     ] {
         runtime.register_builtin(
             ctx,

@@ -476,3 +476,61 @@ fn form_less_macros_at_the_end_of_input_keep_their_end_of_input_meaning() {
     let error = read_from_string(&mut ctx, &runtime, "(item . #|ignored|# )", &opts).unwrap_err();
     assert!(matches!(error, ncl_reader::ReadError::DotWithoutCdr));
 }
+
+#[test]
+fn malformed_dispatch_syntax_is_rejected() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    let opts = standard(&runtime, &mut ctx);
+    for input in ["#+5 1", "#+(5) 1", "#+(frob) 1", "#+"] {
+        assert!(
+            matches!(
+                read_from_string(&mut ctx, &runtime, input, &opts),
+                Err(ncl_reader::ReadError::InvalidFeatureExpression)
+            ),
+            "{input}"
+        );
+    }
+    for input in ["#", "#'", "#+(and)", "#-(or)", "#+(or)"] {
+        assert!(
+            matches!(
+                read_from_string(&mut ctx, &runtime, input, &opts),
+                Err(ncl_reader::ReadError::UnexpectedEof)
+            ),
+            "{input}"
+        );
+    }
+    for input in [
+        "#+(not . 1) 2",
+        "#+(and . 1) 2",
+        "#+(or . 1) 2",
+        "#c1",
+        "#c(1 2",
+        "#r1",
+        "#40r1",
+        "#x",
+        "#b2",
+        "#:",
+        "#\\",
+        "#p1",
+        "#=1",
+        "#1#",
+        "#<x>",
+        "#)",
+    ] {
+        assert!(
+            read_from_string(&mut ctx, &runtime, input, &opts).is_err(),
+            "{input}"
+        );
+    }
+    for (input, expected) in [("#x-1f", -31), ("#x+10", 16), ("(#b101)", 5)] {
+        let word = read_one(&runtime, &mut ctx, input);
+        let word = if word.is_cons() {
+            car(&ctx, word).unwrap()
+        } else {
+            word
+        };
+        assert_eq!(word, Word::fixnum(expected), "{input}");
+    }
+}

@@ -123,7 +123,8 @@ pub(super) fn register(ctx: &mut ThreadContext, object: &ObjectRuntime) -> Resul
     register_features(ctx, object)
 }
 
-/// Publish the host's features to the reader and as the value of `*FEATURES*`.
+/// Record the host's features in the object registry and as the value of
+/// `*FEATURES*`, which `#+` and `#-` read.
 fn register_features(ctx: &mut ThreadContext, object: &ObjectRuntime) -> Result<(), ObjectError> {
     for feature in [
         IMPLEMENTATION_TYPE,

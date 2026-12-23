@@ -4,8 +4,8 @@ use super::{find_restart_for, push_restart};
 use crate::ConditionError;
 
 #[test]
-fn a_restart_is_hidden_only_from_conditions_it_is_not_associated_with()
--> Result<(), ConditionError> {
+fn a_restart_is_hidden_only_from_conditions_it_is_not_associated_with() -> Result<(), ConditionError>
+{
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;

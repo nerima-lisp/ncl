@@ -5,13 +5,13 @@ use ncl_object::{
     BuiltinPackage, LambdaList, ObjectError, Parameter, Runtime, ThreadContext,
 };
 
-use crate::adapters::{finish_output_adapter, pass_arguments};
+use crate::adapters::pass_arguments;
 use crate::character::{
     broadcast_streams_adapter, clear_input_adapter, clear_output_adapter,
-    concatenated_streams_adapter, echo_input_adapter, echo_output_adapter, listen_adapter,
-    make_broadcast_adapter, make_concatenated_adapter, make_echo_adapter, make_synonym_adapter,
-    make_two_way_adapter, read_sequence_adapter, synonym_symbol_adapter, two_way_input_adapter,
-    two_way_output_adapter, write_sequence_adapter,
+    concatenated_streams_adapter, echo_input_adapter, echo_output_adapter, force_output_adapter,
+    listen_adapter, make_broadcast_adapter, make_concatenated_adapter, make_echo_adapter,
+    make_synonym_adapter, make_two_way_adapter, read_sequence_adapter, synonym_symbol_adapter,
+    two_way_input_adapter, two_way_output_adapter, write_sequence_adapter,
 };
 use crate::{ARGUMENTS_PARAMETER, STREAM_PARAMETERS, STRING_PARAMETER, STRING_PARAMETERS};
 
@@ -67,7 +67,7 @@ pub fn register_extended_builtins(
         (optional, listen_adapter),
         (optional, clear_input_adapter),
         (optional, clear_output_adapter),
-        (optional, finish_output_adapter),
+        (optional, force_output_adapter),
     ];
     for (name, (lambda_list, function)) in EXTENDED_BUILTINS.iter().zip(registrations) {
         runtime.register_builtin(

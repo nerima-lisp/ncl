@@ -200,8 +200,8 @@ fn call_native(
     );
     let pending_errors = ctx.take_pending_runtime_errors();
     let count = usize::try_from(count).map_err(|_| ObjectError::Layout)?;
-    let non_local_exit = ctx.take_non_local_exit();
-    if non_local_exit {
+    // An unhandled error also unwinds. Its pending error must outlive this call.
+    if pending_errors.object.is_none() && ctx.take_non_local_exit() {
         let non_local_values = {
             let thread = ctx.thread_access();
             thread

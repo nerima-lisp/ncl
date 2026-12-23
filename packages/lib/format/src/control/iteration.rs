@@ -1,12 +1,39 @@
-use ncl_object::{ObjectRef, Runtime, StringObject, ThreadContext, Word, classify_object};
+use std::borrow::Cow;
+
+use ncl_object::{
+    HeapRootedWord, ObjectRef, Runtime, StringObject, ThreadContext, Word, classify_object,
+};
 
 use crate::executor::{ControlFrame, ExecutionState, Flow, FormatError, execute_control};
 use crate::model::{Directive, DirectiveBody, FormatControl, TerminatorKind};
 
-use super::recursive::parse_control_argument;
+use super::recursive::{consume_with_function, parse_control_argument};
 use super::{
-    FlowResult, Output, State, invalid_use, iteration_limit, list_elements, with_rooted_words,
+    FlowResult, Output, State, invalid_use, iteration_limit, list_elements, object_error,
+    with_rooted_words,
 };
+
+/// What one iteration step runs: the body between the braces, or the control
+/// that an empty body takes from the arguments.
+enum Body<'a> {
+    Control(Cow<'a, FormatControl>),
+    Function(HeapRootedWord),
+}
+
+fn run_body(
+    directive: &Directive,
+    state: &mut State<'_>,
+    body: &Body<'_>,
+    output: &mut Output<'_>,
+) -> FlowResult {
+    match body {
+        Body::Control(control) => execute_control(state, control, output),
+        Body::Function(function) => {
+            consume_with_function(directive, state, output, function.get())?;
+            Ok(Flow::Continue)
+        }
+    }
+}
 
 pub(super) fn execute(
     directive: &Directive,
@@ -31,13 +58,12 @@ pub(super) fn execute(
         return Err(invalid_use(directive));
     };
     let force_once = terminator.colon && limit != Some(0);
-    let supplied;
     let body = if body.parts.is_empty() {
-        supplied = argument_body(directive, state)?;
-        &supplied
+        argument_body(directive, state)?
     } else {
-        body
+        Body::Control(Cow::Borrowed(body))
     };
+    let body = &body;
     match (directive.colon, directive.at_sign) {
         (false, false) => list_iteration(directive, state, output, body, limit, force_once),
         (false, true) => rest_iteration(directive, state, output, body, limit, force_once),
@@ -46,26 +72,33 @@ pub(super) fn execute(
     }
 }
 
-/// The control string an empty `~{~}` body takes from the arguments.
+/// The control string or function an empty `~{~}` body takes from the arguments.
 fn argument_body(
     directive: &Directive,
     state: &mut State<'_>,
-) -> Result<FormatControl, FormatError> {
+) -> Result<Body<'static>, FormatError> {
     let word = state.take_argument(directive)?;
-    let ObjectRef::String(word) = classify_object(state.ctx, word) else {
-        return Err(FormatError::at(
+    let control_type = classify_object(state.ctx, word);
+    if let ObjectRef::String(word) = control_type {
+        parse_control_argument(state.ctx, StringObject::from_word(word), directive)
+            .map(|control| Body::Control(Cow::Owned(control)))
+    } else if matches!(control_type, ObjectRef::Function(_) | ObjectRef::Closure(_)) {
+        HeapRootedWord::new(state.ctx, word)
+            .map(Body::Function)
+            .map_err(|error| object_error(directive, error))
+    } else {
+        Err(FormatError::at(
             directive,
             crate::executor::FormatErrorKind::WrongArgumentType,
-        ));
-    };
-    parse_control_argument(state.ctx, StringObject::from_word(word), directive)
+        ))
+    }
 }
 
 fn list_iteration(
     d: &Directive,
     s: &mut State<'_>,
     o: &mut Output<'_>,
-    body: &FormatControl,
+    body: &Body<'_>,
     limit: Option<usize>,
     force: bool,
 ) -> FlowResult {
@@ -95,7 +128,7 @@ fn list_iteration(
             }
             let index = local.index;
             repetitions += 1;
-            match execute_control(&mut local, body, o)? {
+            match run_body(d, &mut local, body, o)? {
                 Flow::Continue if local.remaining() == 0 => {
                     break Ok(Flow::Continue);
                 }
@@ -114,7 +147,7 @@ fn rest_iteration(
     d: &Directive,
     s: &mut State<'_>,
     o: &mut Output<'_>,
-    body: &FormatControl,
+    body: &Body<'_>,
     limit: Option<usize>,
     force: bool,
 ) -> FlowResult {
@@ -133,7 +166,7 @@ fn rest_iteration(
             }
             let index = s.index;
             repetitions += 1;
-            match execute_control(s, body, o)? {
+            match run_body(d, s, body, o)? {
                 Flow::Continue if s.remaining() == 0 => break Ok(Flow::Continue),
                 Flow::Continue if s.index == index => break Err(invalid_use(d)),
                 Flow::Continue => {}
@@ -150,7 +183,7 @@ fn sublist_iteration(
     d: &Directive,
     s: &mut State<'_>,
     o: &mut Output<'_>,
-    body: &FormatControl,
+    body: &Body<'_>,
     limit: Option<usize>,
     force: bool,
 ) -> FlowResult {
@@ -204,7 +237,7 @@ fn rest_sublist_iteration(
     d: &Directive,
     s: &mut State<'_>,
     o: &mut Output<'_>,
-    body: &FormatControl,
+    body: &Body<'_>,
     limit: Option<usize>,
     force: bool,
 ) -> FlowResult {
@@ -246,7 +279,7 @@ fn rest_sublist_iteration(
 fn rest_sublist_body(
     d: &Directive,
     s: &mut State<'_>,
-    body: &FormatControl,
+    body: &Body<'_>,
     o: &mut Output<'_>,
     args: &[Word],
     last_sublist: bool,
@@ -271,7 +304,7 @@ struct SublistRequest<'a> {
     runtime: &'a Runtime,
     arguments: &'a [Word],
     frames: &'a [ControlFrame],
-    body: &'a FormatControl,
+    body: &'a Body<'a>,
     directive: &'a Directive,
     at_sign: bool,
     last_sublist: bool,
@@ -296,6 +329,6 @@ fn sublist_body(
             ctx,
             runtime: request.runtime,
         };
-        execute_control(&mut local, request.body, output)
+        run_body(request.directive, &mut local, request.body, output)
     })
 }

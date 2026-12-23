@@ -1,5 +1,10 @@
 //! Non-simple arrays seen through `STRINGP`, `ADJUST-ARRAY` and `VECTOR-PUSH-EXTEND`.
 
+use ncl_arrays::{
+    AdjustOptions, ArrayElementType, ArrayOptions, adjust_array, array_dimensions, make_array,
+    vector_push_extend,
+};
+use ncl_object::{HeapRootedWord, ObjectError, StorageCondition, ThreadContext, Word};
 use ncl_runtime::Runtime;
 
 fn assert_forms(forms: &[(&str, &str)]) -> Result<(), Box<dyn std::error::Error>> {
@@ -16,6 +21,18 @@ fn assert_forms(forms: &[(&str, &str)]) -> Result<(), Box<dyn std::error::Error>
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
+}
+
+fn assert_errors(forms: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+    let sources = forms
+        .iter()
+        .map(|form| format!("(handler-case {form} (error () :bad))"))
+        .collect::<Vec<_>>();
+    let forms = sources
+        .iter()
+        .map(|source| (source.as_str(), ":BAD"))
+        .collect::<Vec<_>>();
+    assert_forms(&forms)
 }
 
 #[test]
@@ -150,5 +167,191 @@ fn coerce_converts_the_missing_types() -> Result<(), Box<dyn std::error::Error>>
             "(handler-case (coerce #(1 2 3) '(vector * 4)) (type-error () :mismatch))",
             ":MISMATCH",
         ),
+    ])
+}
+
+#[test]
+fn adjust_array_rejects_malformed_options() -> Result<(), Box<dyn std::error::Error>> {
+    assert_errors(&[
+        "(adjust-array (make-array 1) 'x)",
+        "(adjust-array (make-array 1) 3 5 6)",
+        "(adjust-array (make-array 1) 2 :element-type 'no-such-type)",
+        "(adjust-array (make-array 1) 2 :element-type 'bit)",
+        "(adjust-array (make-array 1 :fill-pointer 1) 2 :fill-pointer 'x)",
+        "(adjust-array (make-array 1) 1 :displaced-to (make-array 3) :displaced-index-offset 'x)",
+        "(adjust-array (make-array 1) 1 :displaced-to (make-array 3) :displaced-index-offset -1)",
+        "(adjust-array (make-array 1) 2 :initial-contents '(1 2 3))",
+        "(adjust-array \"ab\" 3 :initial-element 1)",
+        "(adjust-array \"ab\" 2 :initial-contents '(1 2))",
+        "(adjust-array (make-array 1 :element-type 'bit :adjustable t) 2 :initial-element 5)",
+    ])
+}
+
+#[test]
+fn adjust_array_accepts_neutral_options() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(length (adjust-array (make-array 1 :element-type 'bit) 2 :element-type 'bit))",
+            "2",
+        ),
+        (
+            "(adjust-array (make-array 1 :initial-element 0) 2 :displaced-to nil \
+              :initial-element 5)",
+            "#(0 5)",
+        ),
+        (
+            "(let ((v (make-array 4 :fill-pointer 2 :initial-element 0))) \
+              (list (fill-pointer (adjust-array v 5 :fill-pointer nil)) \
+                    (fill-pointer (adjust-array v 5 :fill-pointer t))))",
+            "(2 5)",
+        ),
+    ])
+}
+
+type Growth = fn(&mut ThreadContext, &ncl_object::Runtime, Word) -> Result<Word, ObjectError>;
+
+#[test]
+fn a_failed_allocation_leaves_the_array_alone() -> Result<(), ObjectError> {
+    let adjust: Growth =
+        |ctx, runtime, array| adjust_array(ctx, runtime, array, &[4], AdjustOptions::default());
+    let extend: Growth = |ctx, runtime, array| {
+        vector_push_extend(ctx, runtime, array, Word::NIL, 1).map(|(_, array)| array)
+    };
+    let runtime = ncl_object::Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_arrays::register_layouts(&runtime)?;
+    for (grow, adjustable, fill_pointer) in [
+        (adjust, false, None),
+        (adjust, true, Some(2)),
+        (extend, true, Some(2)),
+    ] {
+        let options = ArrayOptions {
+            element_type: ArrayElementType::T,
+            initial_element: Word::fixnum(1),
+            adjustable,
+            fill_pointer,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        };
+        let array = make_array(&mut ctx, &runtime, &[2], options)?;
+        let array = HeapRootedWord::new(&ctx, array)?;
+        let mut failures = 0;
+        loop {
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(failures)?;
+            let result = grow(&mut ctx, &runtime, array.get());
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(usize::MAX)?;
+            if result.is_ok() {
+                break;
+            }
+            assert_eq!(
+                result,
+                Err(ObjectError::Storage(StorageCondition::CapacityExceeded))
+            );
+            assert_eq!(array_dimensions(&ctx, array.get()), Ok(vec![2]));
+            failures += 1;
+            assert!(failures < 16, "the array never grew");
+        }
+        assert!(failures > 0, "nothing was allocated");
+    }
+    Ok(())
+}
+
+#[test]
+fn string_functions_check_non_simple_arguments() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(string= (string-trim (make-array 1 :element-type 'character :fill-pointer 1 \
+              :initial-contents \"x\") \"xax\") \"a\")",
+            "T",
+        ),
+        (
+            "(stringp (make-array '(1 1) :element-type 'character))",
+            "NIL",
+        ),
+    ])?;
+    assert_errors(&[
+        "(string-trim #*1 \"xax\")",
+        "(string-trim (make-array '(1 1) :element-type 'character) \"xax\")",
+        "(setf (char (vector 1) 0) #\\a)",
+        "(setf (char (make-array 1 :element-type 'character :adjustable t) 5) #\\a)",
+    ])
+}
+
+#[test]
+fn coerce_rejects_objects_outside_the_type() -> Result<(), Box<dyn std::error::Error>> {
+    assert_errors(&[
+        "(coerce 1 '(integer x))",
+        "(coerce 1 '(satisfies evenp))",
+        "(coerce 1 '(or symbol cons))",
+        "(coerce 3 '(integer 10 20))",
+        "(coerce #(1 2) '(array t (2 2)))",
+        "(coerce '(1 2 3) '(array t 2))",
+        "(coerce 1 'symbol)",
+        "(coerce (make-array '(1 1)) 'list)",
+        "(coerce 3 'list)",
+        "(coerce '(1 . 2) 'vector)",
+        "(coerce '(1) 'string)",
+        "(coerce '(2) 'bit-vector)",
+        "(coerce '(a) '(vector fixnum))",
+        "(coerce '(1) '(vector double-float))",
+        "(coerce nil 'character)",
+        "(coerce \"ab\" 'character)",
+        "(coerce 5 'character)",
+        "(coerce '(foo) 'function)",
+        "(coerce 3 'function)",
+        "(coerce '((a) b) 'function)",
+        "(coerce 'no-such-function-xyz 'function)",
+        "(coerce #c(1.0 2.0) '(complex rational))",
+        "(coerce 'a 'complex)",
+        "(coerce 'a 'float)",
+    ])
+}
+
+#[test]
+fn coerce_reaches_each_target_representation() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        ("(eq (coerce 'car '(function (t) t)) #'car)", "T"),
+        ("(eq (coerce 'car 'function) #'car)", "T"),
+        (
+            "(let ((f (lambda () 1))) (eq f (coerce f 'compiled-function)))",
+            "T",
+        ),
+        ("(coerce '(1 2) '(array t 1))", "#(1 2)"),
+        (
+            "(string= (coerce '(#\\a) '(array character (1))) \"a\")",
+            "T",
+        ),
+        ("(coerce '(1) '(simple-array * (*)))", "#(1)"),
+        ("(length (coerce nil 'vector))", "0"),
+        ("(coerce '(1 2) '(vector fixnum))", "#(1 2)"),
+        ("(coerce '(1 2) '(vector integer))", "#(1 2)"),
+        (
+            "(= (aref (coerce '(1.5) '(vector double-float)) 0) 1.5)",
+            "T",
+        ),
+        ("(coerce \"a\" 'character)", "#\\a"),
+        (
+            "(let ((z (coerce 1 '(complex double-float)))) \
+              (list (= (realpart z) 1.0) (= (imagpart z) 0.0)))",
+            "(T T)",
+        ),
+        ("(complexp (coerce 1 '(complex (float 0.0 9.0))))", "T"),
+        ("(coerce 1 '(complex (integer 0 5)))", "1"),
+        ("(coerce 1 '(complex (rational 0 5)))", "1"),
+        ("(coerce 1 '(complex real))", "1"),
+        (
+            "(let ((z (coerce #c(1 2) '(complex double-float)))) \
+              (list (= (realpart z) 1.0) (= (imagpart z) 2.0)))",
+            "(T T)",
+        ),
+        ("(= (coerce -3 'float) -3.0)", "T"),
+        (
+            "(= (/ (coerce (expt 2 64) 'float) (coerce (expt 2 63) 'float)) 2.0)",
+            "T",
+        ),
+        ("(< (coerce (- (expt 2 64)) 'float) 0)", "T"),
     ])
 }

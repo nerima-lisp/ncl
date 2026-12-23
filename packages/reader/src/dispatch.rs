@@ -1,6 +1,7 @@
 //! Dispatch macro character (`#`) handling.
 
 mod array;
+mod numbered;
 mod read_eval;
 mod user;
 mod vector;
@@ -13,9 +14,10 @@ use ncl_object::{
     cdr, classify_object, make_complex, make_cons, make_string, make_structure, make_symbol,
     simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_name,
 };
+use numbered::read_numeric_dispatch;
 pub use user::read_user_dispatch;
-use user::{call_sub_function, read_label_number, user_sub_function};
-use vector::{read_bit_vector, read_vector, sized_length};
+use user::{call_sub_function, user_sub_function};
+use vector::{read_bit_vector, read_vector};
 
 use crate::error::ReadError;
 use crate::features::{current_features, eval_feature_expr};
@@ -41,6 +43,13 @@ pub fn read_sharp(
     {
         return call_sub_function(ctx, runtime, source, function, sub, Word::NIL);
     }
+    if matches!(
+        sub,
+        'p' | 'P' | 's' | 'S' | 'b' | 'B' | 'o' | 'O' | 'x' | 'X' | 'd' | 'D'
+    ) && crate::reader::is_read_suppressed(ctx, runtime, opts)?
+    {
+        return skip_object(ctx, runtime, source, opts, rt, labels, sub).map(Some);
+    }
     match sub {
         '\'' => {
             let form = read_form(ctx, runtime, source, opts, rt, labels)?;
@@ -64,7 +73,14 @@ pub fn read_sharp(
             read_block_comment(ctx, runtime, source)?;
             Ok(None)
         }
-        '\\' => read_character(ctx, runtime, source).map(Some),
+        '\\' => match read_character(ctx, runtime, source) {
+            Err(ReadError::UnknownCharacterName(_))
+                if crate::reader::is_read_suppressed(ctx, runtime, opts)? =>
+            {
+                Ok(Some(Word::NIL))
+            }
+            character => character.map(Some),
+        },
         'b' | 'B' => read_radix(ctx, runtime, source, 2).map(Some),
         'o' | 'O' => read_radix(ctx, runtime, source, 8).map(Some),
         'x' | 'X' => read_radix(ctx, runtime, source, 16).map(Some),
@@ -84,8 +100,10 @@ pub fn read_sharp(
     }
 }
 
-/// Handle `#` followed by a numeric argument, starting at its first digit `sub`.
-fn read_numeric_dispatch(
+/// Consume what follows a dispatch character without building its value, as
+/// `*read-suppress*` requires (CLHS 2.4.8): a form for `#P` and `#S`, and a
+/// token for the radix macros.
+fn skip_object(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     source: &mut dyn CharSource,
@@ -93,62 +111,15 @@ fn read_numeric_dispatch(
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
     sub: char,
-) -> Result<Option<Word>, ReadError> {
-    source.unread_char(sub);
-    let number = match read_label_number(ctx, runtime, source) {
-        Ok(number) => number,
-        Err(error) => {
-            if matches!(source.peek_char(ctx, runtime)?, Some('a' | 'A'))
-                && crate::reader::is_read_suppressed(ctx, runtime, opts)?
-            {
-                source.read_char(ctx, runtime)?;
-                return read_array(ctx, runtime, source, opts, rt, labels, 0).map(Some);
-            }
-            return Err(error);
+) -> Result<Word, ReadError> {
+    if matches!(sub, 'p' | 'P' | 's' | 'S') {
+        if read_form(ctx, runtime, source, opts, rt, labels)?.is_none() {
+            return Err(ReadError::UnexpectedEof);
         }
-    };
-    let next = source.peek_char(ctx, runtime)?;
-    if let Some(next) = next
-        && let Some(function) = user_sub_function(ctx, rt, next)?
-    {
-        let function = HeapRootedWord::new(ctx, function)?;
-        source.read_char(ctx, runtime)?;
-        let number = Word::fixnum(number);
-        return call_sub_function(ctx, runtime, source, function.get(), next, number);
+    } else {
+        read_token_chars(ctx, runtime, source, rt)?;
     }
-    match next {
-        Some('=') => {
-            source.read_char(ctx, runtime)?;
-            read_label(ctx, runtime, source, opts, rt, labels, number)
-        }
-        Some('#') => {
-            source.read_char(ctx, runtime)?;
-            read_label_ref(labels, number)
-        }
-        Some('r' | 'R') => {
-            source.read_char(ctx, runtime)?;
-            let base = u32::try_from(number)
-                .map_err(|_| ReadError::InvalidNumber("radix out of range".to_owned()))?;
-            read_radix(ctx, runtime, source, base).map(Some)
-        }
-        Some('a' | 'A') => {
-            source.read_char(ctx, runtime)?;
-            read_array(ctx, runtime, source, opts, rt, labels, number).map(Some)
-        }
-        Some('(') => {
-            source.read_char(ctx, runtime)?;
-            let length = sized_length(number)?;
-            read_vector(ctx, runtime, source, opts, rt, labels, Some(length)).map(Some)
-        }
-        Some('*') => {
-            source.read_char(ctx, runtime)?;
-            let length = sized_length(number)?;
-            read_bit_vector(ctx, runtime, source, opts, rt, Some(length)).map(Some)
-        }
-        Some(_) | None => Err(ReadError::InvalidNumber(
-            "expected '=', '#', or 'r' after a radix or label number".to_owned(),
-        )),
-    }
+    Ok(Word::NIL)
 }
 
 /// Read a `#P` pathname literal from its namestring.
@@ -434,31 +405,4 @@ fn read_complex(
     };
     let imag = HeapRootedWord::new(ctx, imag)?;
     Ok(make_complex(ctx, runtime, real.get(), imag.get())?.into())
-}
-
-/// Read a `#n=` label definition and store the form for `#n#` references.
-fn read_label(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    source: &mut dyn CharSource,
-    opts: &ReadOptions,
-    rt: &ncl_object::HeapRootedWord,
-    labels: &mut ReaderLabels,
-    label: i64,
-) -> Result<Option<Word>, ReadError> {
-    let form = read_form(ctx, runtime, source, opts, rt, labels)?;
-    let Some(form) = form else {
-        return Err(ReadError::UnexpectedEof);
-    };
-    let rooted_form = HeapRootedWord::new(ctx, form)?;
-    labels.insert(label, rooted_form);
-    Ok(Some(form))
-}
-
-/// Read a `#n#` reference to a previously read labelled form.
-fn read_label_ref(labels: &ReaderLabels, label: i64) -> Result<Option<Word>, ReadError> {
-    labels
-        .get(&label)
-        .map(|value| Some(value.get()))
-        .ok_or_else(|| ReadError::InvalidNumber(format!("undefined label #{label}")))
 }

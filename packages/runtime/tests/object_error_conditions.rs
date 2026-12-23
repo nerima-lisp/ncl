@@ -152,3 +152,51 @@ fn handler_bind_handler_body_sees_a_group_established_there()
     assert_eq!(runtime.format_result(result), ":INNER");
     Ok(())
 }
+
+#[test]
+fn restart_case_clause_body_sees_the_handlers_of_the_restart_case_form()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (source, expected) in [
+        (
+            "(handler-bind ((error (lambda (c) (invoke-restart 'r))))
+               (handler-case (restart-case (error \"x\") (r () (signal 'type-error) :not-caught))
+                 (type-error () :inner-caught)))",
+            ":INNER-CAUGHT",
+        ),
+        (
+            "(handler-bind ((simple-error (lambda (c) (invoke-restart 'r))))
+               (handler-case (restart-case (error \"x\") (r () (car 'a)))
+                 (type-error () :inner-caught)))",
+            ":INNER-CAUGHT",
+        ),
+        (
+            "(handler-case
+                 (handler-bind ((simple-error (lambda (c) (invoke-restart 'r))))
+                   (handler-case (restart-case (error \"x\") (r () (error 'type-error :datum 1 :expected-type 'cons)))
+                     (type-error () :inner-caught)))
+               (error () :outer-caught))",
+            ":INNER-CAUGHT",
+        ),
+        (
+            "(let ((n 0))
+               (handler-bind ((simple-error (lambda (c) (invoke-restart 'skip))))
+                 (dotimes (i 2)
+                   (handler-bind ((warning (lambda (w) (incf n) (muffle-warning w))))
+                     (restart-case (error \"x\") (skip () (warn \"skipped\"))))))
+               n)",
+            "2",
+        ),
+        (
+            "(multiple-value-list
+               (restart-case (invoke-restart 'second 1 2)
+                 (first () :first)
+                 (second (a b) (values b a))))",
+            "(2 1)",
+        ),
+    ] {
+        let mut runtime = Runtime::new()?;
+        let result = runtime.eval(source)?;
+        assert_eq!(runtime.format_result(result), expected, "{source}");
+    }
+    Ok(())
+}

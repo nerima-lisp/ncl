@@ -64,8 +64,10 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
     let mut initialized_accumulators = Vec::new();
     let mut hash_iteration = None;
     let mut has_iteration_driver = false;
+    let mut follows_test = false;
 
     for clause in &clauses {
+        let mut stepped_in_place = false;
         let test_start = tests.len();
         let body_start = body.len();
         match *clause {
@@ -213,6 +215,7 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
             } => {
                 has_iteration_driver = true;
                 let next = then.unwrap_or(init);
+                stepped_in_place = ordered_tests && follows_test && !parallel;
                 let init = if parallel {
                     let temporary = held_fresh_symbol(ctx, runtime, &mut held)?;
                     bindings.push(held_list(ctx, runtime, &mut held, &[temporary, init])?);
@@ -226,6 +229,7 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                         runtime,
                         &mut held,
                         (variable, type_spec, init, next, nil, parallel),
+                        then.is_some(),
                         &mut super::conditional::EqualsPatternState {
                             bindings: &mut bindings,
                             initial_settings: &mut initial_settings,
@@ -233,6 +237,7 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                             update_forms: &mut update_forms,
                             parallel_assignments: &mut parallel_assignments,
                             declarations: &mut type_declarations,
+                            in_place: stepped_in_place.then_some(&mut body),
                         },
                     )?;
                 } else {
@@ -252,14 +257,24 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                             ctx, runtime, &mut held, type_spec, variable,
                         )?);
                     }
-                    initial_settings.push(held_form(
-                        ctx,
-                        runtime,
-                        &mut held,
-                        "SETQ",
-                        &[variable, init],
-                    )?);
-                    updates.extend([variable, next]);
+                    if stepped_in_place {
+                        super::conditional::step_in_place(
+                            ctx,
+                            runtime,
+                            &mut held,
+                            (variable, init, next, nil, then.is_some()),
+                            (&mut bindings, &mut body),
+                        )?;
+                    } else {
+                        initial_settings.push(held_form(
+                            ctx,
+                            runtime,
+                            &mut held,
+                            "SETQ",
+                            &[variable, init],
+                        )?);
+                        updates.extend([variable, next]);
+                    }
                 }
             }
             HeldLoopClause::In {
@@ -380,9 +395,13 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                 ]);
             }
             HeldLoopClause::While(test) => {
+                follows_test = true;
                 tests.push(held_form(ctx, runtime, &mut held, "NOT", &[test])?);
             }
-            HeldLoopClause::Until(test) => tests.push(test),
+            HeldLoopClause::Until(test) => {
+                follows_test = true;
+                tests.push(test);
+            }
             HeldLoopClause::Always(test) => {
                 let target = name.unwrap_or(nil);
                 let stop = held_form(ctx, runtime, &mut held, "RETURN-FROM", &[target, nil])?;
@@ -431,15 +450,17 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
             )?;
             if parallel {
                 parallel_prelude.extend(prelude);
-            } else if matches!(
-                clause,
-                HeldLoopClause::For { .. }
-                    | HeldLoopClause::EqualsThen { .. }
-                    | HeldLoopClause::In { .. }
-                    | HeldLoopClause::Across { .. }
-                    | HeldLoopClause::Package { .. }
-                    | HeldLoopClause::Repeat(_)
-            ) {
+            } else if !stepped_in_place
+                && matches!(
+                    clause,
+                    HeldLoopClause::For { .. }
+                        | HeldLoopClause::EqualsThen { .. }
+                        | HeldLoopClause::In { .. }
+                        | HeldLoopClause::Across { .. }
+                        | HeldLoopClause::Package { .. }
+                        | HeldLoopClause::Repeat(_)
+                )
+            {
                 let first = held_fresh_symbol(ctx, runtime, &mut held)?;
                 let truth = held_symbol(ctx, runtime, &mut held, "T")?;
                 bindings.push(held_list(ctx, runtime, &mut held, &[first, truth])?);

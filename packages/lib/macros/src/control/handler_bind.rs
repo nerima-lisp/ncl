@@ -136,13 +136,7 @@ pub(super) fn expand(
     if handler_bindings.is_empty() {
         return Ok(result.get());
     }
-    let handler_words = flattened
-        .iter()
-        .skip(1)
-        .step_by(2)
-        .map(HeapRootedWord::get)
-        .collect::<Vec<_>>();
-    let push = if handler_words.len() == 1 {
+    let push = if flattened.len() == 2 {
         let condition = flattened.first().ok_or(ObjectError::Layout)?;
         let quoted_condition = form(ctx, runtime, "QUOTE", &[condition.get()])?;
         let quoted_condition = HeapRootedWord::new(ctx, quoted_condition)?;
@@ -163,6 +157,12 @@ pub(super) fn expand(
         let conditions = HeapRootedWord::new(ctx, conditions)?;
         let quoted_conditions = form(ctx, runtime, "QUOTE", &[conditions.get()])?;
         let quoted_conditions = HeapRootedWord::new(ctx, quoted_conditions)?;
+        let handler_words = flattened
+            .iter()
+            .skip(1)
+            .step_by(2)
+            .map(HeapRootedWord::get)
+            .collect::<Vec<_>>();
         let handlers = form(ctx, runtime, "LIST", &handler_words)?;
         let handlers = HeapRootedWord::new(ctx, handlers)?;
         form(

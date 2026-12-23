@@ -1431,6 +1431,7 @@ fn equals_then_expansion_uses_then_or_initial_value_for_updates() -> Result<(), 
                 "{case_id}: equals prelude flag"
             );
             let package_update = elements(&mut ctx, tagbody[5])?;
+            assert_eq!(package_update.len(), 5, "{case_id}: package update form");
             assert_eq!(
                 &package_update[..2],
                 &[setq, cursor],

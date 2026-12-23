@@ -156,3 +156,15 @@ fn make_sequence_builds_each_sequence_type() {
         r#"((1 1) "" "aa" "z" #(7 7) #(0 0 0) #(4) NIL :SIZE :CONS :NULL :RANK :UNKNOWN)"#,
     );
 }
+
+#[test]
+fn setf_documentation_accepts_nil() {
+    assert_prints(
+        r#"(progn
+             (list (setf (documentation 'copied 'function) (documentation 'car 'function))
+                   (progn (setf (documentation 'copied 'function) "text")
+                          (setf (documentation 'copied 'function) nil)
+                          (documentation 'copied 'function))))"#,
+        "(NIL NIL)",
+    );
+}

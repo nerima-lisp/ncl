@@ -124,7 +124,7 @@ pub(super) fn set_documentation_builtin(
     let name = args.required(0)?;
     let kind = args.required(1)?;
     let value = args.required(2)?;
-    if !matches!(classify_object(ctx, value), ObjectRef::String(_)) {
+    if value != Word::NIL && !matches!(classify_object(ctx, value), ObjectRef::String(_)) {
         return Err(ObjectError::TypeError);
     }
     if matches!(classify_object(ctx, name), ObjectRef::Package(_)) {

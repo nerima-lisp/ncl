@@ -151,10 +151,8 @@ impl Expander<'_, '_> {
                 }
                 WithVariable::Pattern(pattern) => {
                     let value = self.emit.gensym()?;
-                    let initial = match initial {
-                        Some(initial) => initial,
-                        None => self.emit.nil(),
-                    };
+                    let nil = self.emit.nil();
+                    let initial = initial.unwrap_or(nil);
                     scope.variables.bind(self.emit, value, initial)?;
                     let assignments = scope
                         .variables

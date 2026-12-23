@@ -83,8 +83,45 @@ fn open_honors_existence_policies() {
         let options = [("DIRECTION", "OUTPUT"), (key, value)];
         assert!(lisp.open(path, &options).is_err(), "{key} {value}");
     }
-    assert!(lisp.open(path, &[("DIRECTION", "PROBE")]).is_err());
+    let probe = lisp.open(path, &[("DIRECTION", "PROBE")]).unwrap();
+    let probe = lisp.keep(probe);
+    assert_eq!(lisp.apply("OPEN-STREAM-P", &[probe]), Word::NIL);
+    assert!(lisp.open(path, &[("DIRECTION", "BOGUS")]).is_err());
     assert!(lisp.open(path, &[("ELEMENT-TYPE", "DEFAULT")]).is_ok());
+    std::fs::remove_file(&file).unwrap();
+
+    assert_eq!(lisp.open(path, &[("DIRECTION", "PROBE")]), Ok(Word::NIL));
+    let options = [("DIRECTION", "PROBE"), ("IF-DOES-NOT-EXIST", "ERROR")];
+    assert!(lisp.open(path, &options).is_err());
+    let options = [("DIRECTION", "PROBE"), ("IF-DOES-NOT-EXIST", "CREATE")];
+    assert!(lisp.open(path, &options).is_ok());
+    std::fs::remove_file(&file).unwrap();
+}
+
+#[test]
+fn input_files_are_read_only_file_streams_and_accept_a_nil_end() {
+    let mut lisp = Lisp::new();
+    let file = temporary("input-class");
+    std::fs::write(&file, "abc").unwrap();
+    let path = lisp.string(file.to_str().unwrap());
+    let stream = lisp.open(path, &[]).unwrap();
+    let stream = lisp.keep(stream);
+    let class = ncl_lib_streams::character::stream_class(
+        &lisp.ctx,
+        ncl_streams::Stream::from_word(lisp.get(stream)),
+    )
+    .unwrap();
+    assert_eq!(class, ncl_lib_streams::character::StreamClass::File);
+    let letter = lisp.word(character('x'));
+    lisp.rejects("WRITE-CHAR", &[letter, stream]);
+    assert_eq!(lisp.apply("READ-CHAR", &[stream]), character('a'));
+    assert_eq!(lisp.apply("FILE-LENGTH", &[stream]), Word::fixnum(3));
+
+    let text = lisp.string("abc");
+    let start = lisp.word(Word::fixnum(1));
+    let end = lisp.word(Word::NIL);
+    let input = lisp.make("MAKE-STRING-INPUT-STREAM", &[text, start, end]);
+    assert_eq!(lisp.apply("READ-CHAR", &[input]), character('b'));
     std::fs::remove_file(&file).unwrap();
 }
 

@@ -44,7 +44,7 @@ pub fn stream_class(ctx: &ThreadContext, stream: Stream) -> Result<StreamClass, 
     let kind = state_kind(ctx, stream_state(ctx, stream)?)?;
     Ok(match kind {
         StreamKind::StringInput | StreamKind::StringOutput => StreamClass::String,
-        StreamKind::FileOutput | StreamKind::FileIo => StreamClass::File,
+        StreamKind::FileInput | StreamKind::FileOutput | StreamKind::FileIo => StreamClass::File,
         StreamKind::Data
         | StreamKind::Closed
         | StreamKind::StandardInput

@@ -158,6 +158,18 @@ fn subtypep_compares_types_as_sets() {
         ("(FLOAT 0.0)", "(OR (FLOAT (0.0)) (MEMBER 0.0 -0.0))", YES),
         ("(MEMBER -0.0)", "(FLOAT 0.0 1.0)", YES),
         ("(MEMBER -0.0)", "(MEMBER 0.0)", NO),
+        ("INTEGER", "(REAL 1e300)", NO),
+        ("(INTEGER 0 10)", "(REAL 1e39)", NO),
+        ("INTEGER", "(REAL * -1e300)", NO),
+        ("(INTEGER 0 10)", "(REAL * 1e39)", YES),
+        ("(REAL 1.0 1.0)", "(OR INTEGER FLOAT)", YES),
+        ("(RATIONAL 1.0 1.0)", "INTEGER", YES),
+        ("(AND (RATIONAL 0 1) (RATIONAL 1.0 2))", "INTEGER", YES),
+        ("(ARRAY STANDARD-CHAR)", "(ARRAY T)", YES),
+        ("(ARRAY (INTEGER 0 1))", "(ARRAY (UNSIGNED-BYTE 8))", YES),
+        ("(ARRAY BIT)", "(ARRAY (INTEGER 0 1))", NO),
+        ("(ARRAY (MOD 2))", "(ARRAY BIT)", YES),
+        ("BIT-VECTOR", "(VECTOR BIT)", YES),
         ("(FLOAT (1.0) 2.0)", "(FLOAT 1.0 *)", YES),
         ("(FLOAT 1.0 2.0)", "(FLOAT (1.0) *)", NO),
         ("(DOUBLE-FLOAT 0.5 1.5)", "(REAL 0 2)", YES),
@@ -435,4 +447,33 @@ fn a_runtime_parse_keeps_unregistered_descriptors_and_rejects_a_non_symbol_head(
         matches!(spec, Err(TypeError::InvalidSpecifier(_))),
         "{spec:?}"
     );
+}
+
+#[test]
+fn a_rank_at_or_above_the_limit_is_rejected_instead_of_allocated() {
+    let mut lisp = Lisp::new();
+    lisp.spec("(ARRAY * 7)");
+    for text in [
+        "(ARRAY * 8)",
+        "(ARRAY * 1000000000000000)",
+        "(SIMPLE-ARRAY T (1 1 1 1 1 1 1 1))",
+    ] {
+        let form = lisp.form(text);
+        assert!(parse_type_specifier(&mut lisp.ctx, form).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn member_and_eql_tell_symbols_apart_by_identity() {
+    let mut lisp = Lisp::new();
+    let lower = lisp.atom("a");
+    let upper = lisp.atom("A");
+    let other = lisp.symbol("KEYWORD", "A");
+    let spec = lisp.spec("(MEMBER A)");
+    assert!(typep(&mut lisp.ctx, upper, &spec).unwrap());
+    assert!(!typep(&mut lisp.ctx, lower, &spec).unwrap());
+    assert!(!typep(&mut lisp.ctx, other, &spec).unwrap());
+    let lower_eql = lisp.spec("(EQL a)");
+    let answer = subtypep(&lower_eql, &spec).unwrap();
+    assert_eq!(answer, (false, true));
 }

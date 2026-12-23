@@ -5,7 +5,7 @@ use ncl_object::{
     simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_name,
 };
 
-use crate::adapter::from_word;
+use crate::adapter::{from_word, operand_value};
 use crate::text::string_to_upper;
 use crate::{TypeError, TypeSpecifier};
 
@@ -62,7 +62,7 @@ fn to_type_form(ctx: &mut ThreadContext, word: Word) -> Result<TypeForm, TypeErr
                 Some(TypeForm::Symbol(operator)) if names_objects(operator)
             );
             forms.push(if takes_objects {
-                TypeForm::Value(from_word(ctx, item)?)
+                TypeForm::Value(operand_value(ctx, item)?)
             } else {
                 to_type_form(ctx, item)?
             });
@@ -138,7 +138,7 @@ fn to_type_form_with_runtime(
             } else if type_position {
                 to_type_form_with_runtime(scope.context_mut(), runtime, item_value)?
             } else if operator.as_deref().is_some_and(names_objects) {
-                TypeForm::Value(from_word(scope.context(), item_value)?)
+                TypeForm::Value(operand_value(scope.context(), item_value)?)
             } else {
                 to_type_form(scope.context_mut(), item_value)?
             };

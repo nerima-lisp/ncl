@@ -41,6 +41,24 @@ fn class_operands_follow_the_class_graph_through_compound_forms() {
         (or(vec![derived(), base()]), base(), (true, true)),
         (or(vec![base(), derived()]), derived(), (false, true)),
         (or(vec![class("MISSING")]), base(), (false, false)),
+        (
+            TypeSpecifier::Named(NamedType::List),
+            or(vec![
+                TypeSpecifier::Named(NamedType::Cons),
+                TypeSpecifier::Named(NamedType::Null),
+                and(vec![base(), TypeSpecifier::Named(NamedType::Symbol)]),
+            ]),
+            (true, true),
+        ),
+        (
+            integer(),
+            or(vec![
+                TypeSpecifier::Named(NamedType::Fixnum),
+                TypeSpecifier::Named(NamedType::Bignum),
+                and(vec![base(), TypeSpecifier::Named(NamedType::Symbol)]),
+            ]),
+            (true, true),
+        ),
         (derived(), or(vec![integer(), base()]), (true, true)),
         (base(), or(vec![derived()]), (false, true)),
         (base(), or(vec![derived(), integer()]), (false, false)),

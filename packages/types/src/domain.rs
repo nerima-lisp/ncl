@@ -88,8 +88,8 @@ fn parse_list(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
             let element = TypeSpecifier::Named(NamedType::Character);
             parse_sized_vector(tail, element, operator.starts_with("SIMPLE"))
         }
-        "BIT-VECTOR" => parse_sized_vector(tail, integer_range(0, Some(1)), false),
-        "SIMPLE-BIT-VECTOR" => parse_sized_vector(tail, integer_range(0, Some(1)), true),
+        "BIT-VECTOR" => parse_sized_vector(tail, TypeSpecifier::Named(NamedType::Bit), false),
+        "SIMPLE-BIT-VECTOR" => parse_sized_vector(tail, TypeSpecifier::Named(NamedType::Bit), true),
         "SIMPLE-VECTOR" => parse_sized_vector(tail, TypeSpecifier::Named(NamedType::T), true),
         "COMPLEX" => parse_complex(tail),
         "OR" => parse_many(tail, TypeSpecifier::Or),
@@ -311,11 +311,30 @@ fn parse_optional_element(
             let element = if is_star(first) {
                 None
             } else {
-                Some(Box::new(parse_type_form(first.clone())?))
+                Some(Box::new(parse_element_type(first)?))
             };
             Ok((rest, element))
         },
     )
+}
+
+/// An element type. `bit`, `(mod 1)` and `(mod 2)` make bit arrays, unlike
+/// other spellings of the same integers, so they keep a name of their own.
+fn parse_element_type(form: &TypeForm) -> Result<TypeSpecifier, TypeError> {
+    let bit = match form {
+        TypeForm::Symbol(name) => name == "BIT",
+        TypeForm::List(items) => matches!(
+            items.as_slice(),
+            [TypeForm::Symbol(operator), TypeForm::Value(Value::Integer(1 | 2))]
+                if operator == "MOD"
+        ),
+        TypeForm::Class(_) | TypeForm::Value(_) => false,
+    };
+    if bit {
+        Ok(TypeSpecifier::Named(NamedType::Bit))
+    } else {
+        parse_type_form(form.clone())
+    }
 }
 
 fn parse_dimensions(items: &[TypeForm]) -> Result<Option<ArrayDimensions>, TypeError> {
@@ -327,19 +346,30 @@ fn parse_dimensions(items: &[TypeForm]) -> Result<Option<ArrayDimensions>, TypeE
         return Ok(Some(ArrayDimensions::Wild));
     }
     if let Some(rank) = as_integer(first) {
-        return Ok(Some(ArrayDimensions::Rank(
-            usize::try_from(rank).map_err(|_| TypeError::InvalidForm)?,
-        )));
+        let rank = usize::try_from(rank).map_err(|_| TypeError::InvalidForm)?;
+        return Ok(Some(ArrayDimensions::Rank(checked_rank(rank)?)));
     }
     let TypeForm::List(values) = first else {
         return Err(TypeError::InvalidForm);
     };
+    checked_rank(values.len())?;
     Ok(Some(ArrayDimensions::Ranks(
         values
             .iter()
             .map(parse_array_dimension)
             .collect::<Result<_, _>>()?,
     )))
+}
+
+/// `array-rank-limit`: the type set holds one axis per rank.
+const ARRAY_RANK_LIMIT: usize = 8;
+
+fn checked_rank(rank: usize) -> Result<usize, TypeError> {
+    if rank < ARRAY_RANK_LIMIT {
+        Ok(rank)
+    } else {
+        Err(TypeError::InvalidForm)
+    }
 }
 
 fn parse_array_dimension(form: &TypeForm) -> Result<ArrayDimension, TypeError> {

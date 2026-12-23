@@ -164,6 +164,13 @@ pub enum Value {
     Symbol(String),
     /// A keyword name.
     Keyword(String),
+    /// A symbol of the object layer, told apart by identity as `eql` does.
+    SymbolObject {
+        /// The symbol's word.
+        bits: u64,
+        /// Whether it is a keyword.
+        keyword: bool,
+    },
     /// The bit pattern of a double float.
     Float(u64),
     /// An object whose identity is meaningful but whose domain shape is not
@@ -230,6 +237,8 @@ pub enum NamedType {
     LongFloat,
     /// `complex`.
     Complex,
+    /// `bit` written as an array element type, which makes a bit array.
+    Bit,
     /// `character`.
     Character,
     /// `base-char`.

@@ -42,19 +42,24 @@ fn subtypep_with_class_graph(
             Ok((all_reported_subtypes, definite))
         }
         (sub, TypeSpecifier::Or(sups)) => {
-            let mut uncertain = false;
+            let mut every_no_is_definite = true;
             for sup in sups {
-                let (is_sub, is_definite) = subtypep_with_class_graph(ctx, runtime, sub, sup)?;
-                if is_sub {
-                    if is_definite {
-                        return Ok((true, true));
-                    }
-                    uncertain = true;
-                } else if !is_definite {
-                    uncertain = true;
+                let answer = subtypep_with_class_graph(ctx, runtime, sub, sup)?;
+                if answer == (true, true) {
+                    return Ok(answer);
                 }
+                every_no_is_definite &= answer == (false, true);
             }
-            Ok((false, !uncertain))
+            // The members may cover `sub` together without any one doing so.
+            let whole = subtypep(sub, &TypeSpecifier::Or(sups.clone()))?;
+            if whole.1 {
+                return Ok(whole);
+            }
+            // Only for classes does "in none of them" mean "not in the union".
+            let classes = std::iter::once(sub)
+                .chain(sups)
+                .all(|spec| matches!(spec, TypeSpecifier::Class(_)));
+            Ok((false, classes && every_no_is_definite))
         }
         (TypeSpecifier::And(subs), sup) => {
             let mut reported_subtype = false;
@@ -131,6 +136,7 @@ fn class_name_for_type(spec: &TypeSpecifier) -> Option<&str> {
             NamedType::Complex => "COMPLEX",
             NamedType::Character => "CHARACTER",
             NamedType::BaseChar => "BASE-CHAR",
+            NamedType::Bit => "BIT",
             NamedType::StandardChar => "STANDARD-CHAR",
             NamedType::ExtendedChar => "EXTENDED-CHAR",
             NamedType::String => "STRING",

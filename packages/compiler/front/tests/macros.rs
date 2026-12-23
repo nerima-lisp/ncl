@@ -350,6 +350,40 @@ fn a_let_binding_shadows_an_outer_symbol_macro() {
 }
 
 #[test]
+fn a_macro_lambda_list_shadows_a_symbol_macro_in_its_defaults() {
+    let mut f = Fixture::new();
+    let name = f.user("X");
+    let whole = f.cl("&WHOLE");
+    let pattern = f.list(&[name]);
+    for binder in [vec![pattern], vec![whole, name]] {
+        let optional = f.cl("&OPTIONAL");
+        let other = f.user("Y");
+        let parameter = f.list(&[other, name]);
+        let mut elements = binder;
+        elements.extend([optional, parameter]);
+        let lambda_list = f.list(&elements);
+        let macro_name = f.user("M");
+        let macro_definition = f.list(&[macro_name, lambda_list, Word::NIL]);
+        let macro_definitions = f.list(&[macro_definition]);
+        let inner = f.form("MACROLET", &[macro_definitions, Word::NIL]);
+        let definition = f.list(&[name, Word::fixnum(1)]);
+        let definitions = f.list(&[definition]);
+        let form = f.form("SYMBOL-MACROLET", &[definitions, inner]);
+        let expanded = f.expand(form).unwrap();
+        let Expr::SymbolMacrolet { body, .. } = expanded else {
+            panic!("expected SymbolMacrolet, got {expanded:?}");
+        };
+        let [Expr::Macrolet { definitions, .. }] = body.as_slice() else {
+            panic!("expected MACROLET, got {body:?}");
+        };
+        assert_eq!(
+            definitions[0].lambda_list.optional[0].default,
+            Some(Expr::Variable(SymbolRef::interned("COMMON-LISP-USER", "X")))
+        );
+    }
+}
+
+#[test]
 fn assigning_a_self_referential_symbol_macro_is_rejected() {
     let mut f = Fixture::new();
     let name = f.user("X");

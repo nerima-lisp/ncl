@@ -13,7 +13,6 @@ use crate::declaration::Declaration;
 use crate::env::LexicalEnv;
 use crate::error::FrontError;
 use crate::form::{self, UninternedTable, classify_form};
-use crate::lambda_list::{LambdaList, ParamName};
 use crate::literal::Literal;
 use crate::macro_caller::MacroCaller;
 use crate::symbols::SymbolRef;
@@ -362,9 +361,8 @@ impl<'a> FormExpander<'a> {
         body_forms: &[HeapRootedWord],
         kind: LambdaListKind,
     ) -> Result<LambdaExpr, FrontError> {
-        let lambda_list = self.expand_lambda_list(lambda_list_form.get(), kind)?;
         self.env.push_scope();
-        self.bind_parameters(&lambda_list);
+        let lambda_list = self.expand_lambda_list(lambda_list_form.get(), kind)?;
         let body = self.expand_rooted_body(body_forms)?;
         self.apply_declarations(&body.declarations);
         self.env.pop_scope();
@@ -416,34 +414,6 @@ impl<'a> FormExpander<'a> {
         Ok(self.symbol(word)?.name == name)
     }
 
-    /// Bind every parameter name of a lambda list as a lexical variable.
-    pub fn bind_parameters(&mut self, lambda_list: &LambdaList) {
-        for name in &lambda_list.required {
-            self.bind_parameter(name);
-        }
-        for optional in &lambda_list.optional {
-            self.bind_parameter(&optional.name);
-            if let Some(supplied) = &optional.supplied_p {
-                self.bind_parameter(supplied);
-            }
-        }
-        if let Some(rest) = &lambda_list.rest {
-            self.bind_parameter(rest);
-        }
-        for key in &lambda_list.keys {
-            self.bind_parameter(&key.name);
-            if let Some(supplied) = &key.supplied_p {
-                self.bind_parameter(supplied);
-            }
-        }
-        for aux in &lambda_list.aux {
-            self.bind_parameter(&aux.name);
-        }
-        if let Some(body) = &lambda_list.body {
-            self.bind_parameter(body);
-        }
-    }
-
     /// Whether a form is a `(declare ...)` form.
     fn is_declare_form(&mut self, form: Word) -> Result<bool, FrontError> {
         if !form.is_cons() {
@@ -458,13 +428,6 @@ impl<'a> FormExpander<'a> {
         match classify_form(self.ctx, word) {
             ObjectRef::String(_) => Ok(Some(form::word_string(self.ctx, word)?)),
             _ => Ok(None),
-        }
-    }
-
-    /// Bind one parameter name, if it is a symbol rather than a pattern.
-    fn bind_parameter(&mut self, name: &ParamName) {
-        if let ParamName::Symbol(symbol) = name {
-            self.env.bind_variable(symbol.clone(), None);
         }
     }
 }

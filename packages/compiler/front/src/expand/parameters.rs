@@ -67,7 +67,10 @@ impl Section {
 }
 
 impl FormExpander<'_> {
-    /// Parse a lambda list.
+    /// Parse a lambda list and bind its names in the innermost scope.
+    ///
+    /// Each name is bound as it is read, so a default form sees the parameters
+    /// to its left and not its own (CLHS 3.4.1). The caller opens the scope.
     ///
     /// # Errors
     ///
@@ -136,7 +139,7 @@ impl FormExpander<'_> {
                     });
                 };
                 index += 1;
-                let name = self.symbol(argument.get())?;
+                let name = self.bind_parameter(argument.get())?;
                 if keyword == "&WHOLE" {
                     list.whole = Some(name);
                 } else {
@@ -207,14 +210,21 @@ impl FormExpander<'_> {
         Ok(name.starts_with('&').then_some(name))
     }
 
-    /// Parse a required, rest, or body parameter.
+    /// Bind the symbol `word` as a lexical variable and return its name.
+    fn bind_parameter(&mut self, word: Word) -> Result<SymbolRef, FrontError> {
+        let name = self.symbol(word)?;
+        self.env.bind_variable(name.clone(), None);
+        Ok(name)
+    }
+
+    /// Parse and bind a parameter name or destructuring pattern.
     fn parameter_name(
         &mut self,
         kind: LambdaListKind,
         word: Word,
     ) -> Result<ParamName, FrontError> {
         if !word.is_cons() {
-            return Ok(ParamName::Symbol(self.symbol(word)?));
+            return Ok(ParamName::Symbol(self.bind_parameter(word)?));
         }
         if kind != LambdaListKind::Macro {
             return Err(FrontError::UnknownLambdaListKeyword {
@@ -232,6 +242,10 @@ impl FormExpander<'_> {
         word: Word,
     ) -> Result<OptionalParam, FrontError> {
         let parts = self.parameter_parts(word)?;
+        let default = parts
+            .get(1)
+            .map(|form| self.expand(form.get()))
+            .transpose()?;
         let name = self.parameter_name(
             kind,
             parts
@@ -241,10 +255,6 @@ impl FormExpander<'_> {
                 })?
                 .get(),
         )?;
-        let default = parts
-            .get(1)
-            .map(|form| self.expand(form.get()))
-            .transpose()?;
         let supplied_p = parts
             .get(2)
             .map(|form| self.parameter_name(kind, form.get()))
@@ -259,6 +269,10 @@ impl FormExpander<'_> {
     /// Parse an `&aux` parameter.
     fn aux_parameter(&mut self, kind: LambdaListKind, word: Word) -> Result<AuxParam, FrontError> {
         let parts = self.parameter_parts(word)?;
+        let default = parts
+            .get(1)
+            .map(|form| self.expand(form.get()))
+            .transpose()?;
         let name = self.parameter_name(
             kind,
             parts
@@ -268,16 +282,16 @@ impl FormExpander<'_> {
                 })?
                 .get(),
         )?;
-        let default = parts
-            .get(1)
-            .map(|form| self.expand(form.get()))
-            .transpose()?;
         Ok(AuxParam { name, default })
     }
 
     /// Parse a `&key` parameter.
     fn key_parameter(&mut self, kind: LambdaListKind, word: Word) -> Result<KeyParam, FrontError> {
         let parts = self.parameter_parts(word)?;
+        let default = parts
+            .get(1)
+            .map(|form| self.expand(form.get()))
+            .transpose()?;
         let (keyword, name) = self.key_names(
             kind,
             parts
@@ -287,10 +301,6 @@ impl FormExpander<'_> {
                 })?
                 .get(),
         )?;
-        let default = parts
-            .get(1)
-            .map(|form| self.expand(form.get()))
-            .transpose()?;
         let supplied_p = parts
             .get(2)
             .map(|form| self.parameter_name(kind, form.get()))
@@ -310,7 +320,7 @@ impl FormExpander<'_> {
         word: Word,
     ) -> Result<(SymbolRef, ParamName), FrontError> {
         if !word.is_cons() {
-            let name = self.symbol(word)?;
+            let name = self.bind_parameter(word)?;
             return Ok((
                 SymbolRef::keyword(name.name.clone()),
                 ParamName::Symbol(name),

@@ -152,4 +152,27 @@ mod tests {
         assert!(!ctx.thread.pending()); // check-added-lines: allow(panic)
         assert!(ctx.frames.is_empty()); // check-added-lines: allow(panic)
     }
+
+    #[test]
+    fn finishing_an_exit_drops_only_the_suspensions_above_the_call() {
+        let runtime = Runtime::new().expect("runtime"); // check-added-lines: allow(panic)
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime).expect("register"); // check-added-lines: allow(panic)
+        let tag = Word::fixnum(15);
+        ctx.enter_catch(tag).expect("enter catch"); // check-added-lines: allow(panic)
+        ctx.enter_unwind_protect(0);
+        ctx.throw(tag, Word::fixnum(1)).expect("throw"); // check-added-lines: allow(panic)
+        ctx.leave_unwind_protect(0).expect("save"); // check-added-lines: allow(panic)
+        let depth = ctx.dynamic_frame_depth();
+        ctx.enter_unwind_protect(0);
+        ctx.throw(tag, Word::fixnum(2)).expect("inner throw"); // check-added-lines: allow(panic)
+        ctx.leave_unwind_protect(0).expect("inner save"); // check-added-lines: allow(panic)
+        ctx.throw(tag, Word::fixnum(3)).expect("cleanup throw"); // check-added-lines: allow(panic)
+        assert!(ctx.finish_non_local_exit(depth).expect("finish")); // check-added-lines: allow(panic)
+        assert_eq!(ctx.dynamic_frame_depth(), depth); // check-added-lines: allow(panic)
+        ctx.leave_unwind_protect(0).expect("resume outer exit"); // check-added-lines: allow(panic)
+        assert!(ctx.thread.pending()); // check-added-lines: allow(panic)
+        ctx.leave_catch().expect("consume the outer exit"); // check-added-lines: allow(panic)
+        assert!(ctx.frames.is_empty()); // check-added-lines: allow(panic)
+    }
 }

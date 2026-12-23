@@ -133,6 +133,36 @@ impl ThreadContext {
         result
     }
 
+    /// The length of the dynamic frame chain, to be passed to
+    /// [`Self::finish_non_local_exit`] after a call into Lisp returns.
+    #[must_use]
+    pub const fn dynamic_frame_depth(&self) -> usize {
+        self.frames.len()
+    }
+
+    /// Read and clear the pending exit where Rust ends it, dropping the exits
+    /// that cleanups suspended above `depth`: the call that entered them has
+    /// returned, so none of them resumes. Each iteration pops one frame.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ObjectError::RootStackCorrupted`] if a saved payload root
+    /// cannot be released from the heap registry.
+    pub fn finish_non_local_exit(&mut self, depth: usize) -> Result<bool, ObjectError> {
+        let pending = self.take_non_local_exit();
+        let mut result = Ok(pending);
+        while self.frames.len() > depth
+            && matches!(self.frames.last(), Some(DynamicFrame::Cleanup { .. }))
+        {
+            if let Some(DynamicFrame::Cleanup { values, .. }) = self.pop_frame()
+                && let Err(error) = release_values(values)
+            {
+                result = Err(error);
+            }
+        }
+        result
+    }
+
     fn restore_pending_unwind(&mut self, values: &[HeapRootedWord]) {
         if !self.thread.pending() {
             let restored = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();

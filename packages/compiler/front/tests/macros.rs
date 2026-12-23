@@ -307,3 +307,85 @@ fn an_inner_binding_hides_an_outer_local_definition() {
     assert!(env.lookup_symbol_macro(&name).is_some());
     assert!(env.lookup_macro(&name).is_some());
 }
+
+#[test]
+fn setq_of_a_symbol_macro_assigns_through_its_expansion() {
+    let mut f = Fixture::new();
+    f.cl("SETF");
+    let name = f.user("X");
+    let cell = f.user("CELL");
+    let place = f.form("CAR", &[cell]);
+    let definition = f.list(&[name, place]);
+    let definitions = f.list(&[definition]);
+    let assignment = f.form("SETQ", &[name, Word::fixnum(2)]);
+    let form = f.form("SYMBOL-MACROLET", &[definitions, assignment]);
+    let expanded = f.expand(form).unwrap();
+    let Expr::SymbolMacrolet { body, .. } = expanded else {
+        panic!("expected SymbolMacrolet, got {expanded:?}");
+    };
+    assert!(
+        matches!(body.as_slice(), [Expr::Progn(forms)] if matches!(forms.as_slice(), [Expr::Call { .. }]))
+    );
+}
+
+#[test]
+fn a_let_binding_shadows_an_outer_symbol_macro() {
+    let mut f = Fixture::new();
+    let name = f.user("X");
+    let definition = f.list(&[name, Word::fixnum(1)]);
+    let definitions = f.list(&[definition]);
+    let binding = f.list(&[name, Word::fixnum(10)]);
+    let bindings = f.list(&[binding]);
+    let assignment = f.form("SETQ", &[name, Word::fixnum(2)]);
+    let inner = f.form("LET", &[bindings, assignment]);
+    let form = f.form("SYMBOL-MACROLET", &[definitions, inner]);
+    let expanded = f.expand(form).unwrap();
+    let Expr::SymbolMacrolet { body, .. } = expanded else {
+        panic!("expected SymbolMacrolet, got {expanded:?}");
+    };
+    let [Expr::Let { body, .. }] = body.as_slice() else {
+        panic!("expected LET, got {body:?}");
+    };
+    assert!(matches!(body.as_slice(), [Expr::Setq(_)]));
+}
+
+#[test]
+fn assigning_a_self_referential_symbol_macro_is_rejected() {
+    let mut f = Fixture::new();
+    f.cl("SETF");
+    let name = f.user("X");
+    for expansion in [name, f.form("VALUES", &[name])] {
+        let definition = f.list(&[name, expansion]);
+        let definitions = f.list(&[definition]);
+        let assignment = f.form("SETQ", &[name, Word::fixnum(2)]);
+        let form = f.form("SYMBOL-MACROLET", &[definitions, assignment]);
+        assert!(f.expand(form).is_err());
+    }
+}
+
+#[test]
+fn setq_keeps_order_across_variables_and_symbol_macros() {
+    let mut f = Fixture::new();
+    f.cl("SETF");
+    let name = f.user("X");
+    let cell = f.user("CELL");
+    let place = f.form("CAR", &[cell]);
+    let definition = f.list(&[name, place]);
+    let definitions = f.list(&[definition]);
+    let before = f.user("A");
+    let after = f.user("B");
+    let one = Word::fixnum(1);
+    let assignment = f.form("SETQ", &[before, one, name, one, after, one]);
+    let form = f.form("SYMBOL-MACROLET", &[definitions, assignment]);
+    let expanded = f.expand(form).unwrap();
+    let Expr::SymbolMacrolet { body, .. } = expanded else {
+        panic!("expected SymbolMacrolet, got {expanded:?}");
+    };
+    let [Expr::Progn(forms)] = body.as_slice() else {
+        panic!("expected PROGN, got {body:?}");
+    };
+    assert!(matches!(
+        forms.as_slice(),
+        [Expr::Setq(_), Expr::Call { .. }, Expr::Setq(_)]
+    ));
+}

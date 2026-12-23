@@ -56,7 +56,7 @@ pub fn write_character_to_leaf(
             }
             result?;
         }
-        StreamKind::StringInput | StreamKind::Data | StreamKind::Closed => {
+        StreamKind::StringInput | StreamKind::Data | StreamKind::FileInput | StreamKind::Closed => {
             if kind != StreamKind::Data {
                 return Err(ObjectError::TypeError);
             }
@@ -131,6 +131,7 @@ pub fn write_byte_to_leaf(
         | StreamKind::StringInput
         | StreamKind::StringOutput
         | StreamKind::Data
+        | StreamKind::FileInput
         | StreamKind::Closed
         | StreamKind::Broadcast
         | StreamKind::TwoWay
@@ -167,7 +168,8 @@ fn finish_leaf(ctx: &ThreadContext, stream: Stream) -> Result<(), ObjectError> {
         StreamKind::StandardInput
         | StreamKind::StringInput
         | StreamKind::StringOutput
-        | StreamKind::Data => Ok(()),
+        | StreamKind::Data
+        | StreamKind::FileInput => Ok(()),
         StreamKind::Closed
         | StreamKind::Broadcast
         | StreamKind::TwoWay

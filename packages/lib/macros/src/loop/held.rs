@@ -96,9 +96,10 @@ impl<'a> Emit<'a> {
 
     /// The single form that evaluates `forms` in order.
     pub fn progn(&mut self, forms: &[usize]) -> Result<usize> {
-        match forms {
-            [only] => Ok(*only),
-            _ => self.form("PROGN", forms),
+        if let [only] = forms {
+            Ok(*only)
+        } else {
+            self.form("PROGN", forms)
         }
     }
 

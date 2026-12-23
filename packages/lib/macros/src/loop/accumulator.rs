@@ -4,7 +4,7 @@ use super::destructure::Variables;
 use super::driver::declare_type;
 use super::held::Emit;
 use super::typed::typed_numeric_placeholder;
-use super::{AccumulatorKind, Result, Word, symbol_name};
+use super::{AccumulatorKind, Result, symbol_name};
 
 /// Kinds that may share one variable.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -15,8 +15,8 @@ enum Category {
 }
 
 struct Accumulator {
-    /// The `INTO` symbol, or `None` for the value the loop returns.
-    into: Option<Word>,
+    /// Whether the loop returns this value, which is so without `INTO`.
+    returned: bool,
     category: Category,
     variable: usize,
     /// The last cons of a list accumulator.
@@ -26,8 +26,9 @@ struct Accumulator {
 #[derive(Default)]
 pub(super) struct Accumulators {
     entries: Vec<Accumulator>,
-    /// `T` once `ALWAYS`/`NEVER` appears, `NIL` once `THEREIS` does.
-    quantified: Option<Word>,
+    /// The truth a quantified loop returns: true once `ALWAYS`/`NEVER`
+    /// appears, false once `THEREIS` does.
+    quantified: Option<bool>,
     /// Set when the clauses cannot be combined, a `program-error` in CL.
     pub invalid: bool,
     pub variables: Variables,
@@ -41,24 +42,21 @@ pub(super) struct Accumulate {
 }
 
 impl Accumulators {
-    pub fn quantify(&mut self, value: Word) {
-        self.invalid |= self
-            .entries
-            .iter()
-            .any(|accumulator| accumulator.into.is_none());
+    pub fn quantify(&mut self, value: bool) {
+        self.invalid |= self.entries.iter().any(|accumulator| accumulator.returned);
         self.quantified = Some(value);
     }
 
     /// The held index of the value the loop returns when it runs to its end.
-    pub fn result(&self, emit: &mut Emit<'_>) -> usize {
-        let value = self.quantified;
-        self.entries
-            .iter()
-            .find(|accumulator| accumulator.into.is_none())
-            .map_or_else(
-                || emit.word(value.unwrap_or(Word::NIL)),
-                |accumulator| accumulator.variable,
-            )
+    pub fn result(&self, emit: &mut Emit<'_>) -> Result<usize> {
+        if let Some(accumulator) = self.entries.iter().find(|accumulator| accumulator.returned) {
+            return Ok(accumulator.variable);
+        }
+        if self.quantified == Some(true) {
+            emit.sym("T")
+        } else {
+            Ok(emit.nil())
+        }
     }
 
     fn target(
@@ -67,20 +65,19 @@ impl Accumulators {
         category: Category,
         clause: &Accumulate,
     ) -> Result<(usize, usize)> {
-        let into = clause.into.map(|into| emit.get(into)).transpose()?;
-        // `into` is re-read through its held index, which collections forward.
         for accumulator in &self.entries {
-            let same = match (accumulator.into, clause.into) {
-                (None, None) => true,
-                (Some(_), Some(into)) => emit.get(accumulator.variable)? == emit.get(into)?,
-                _ => false,
+            let same = match clause.into {
+                None => accumulator.returned,
+                Some(into) => {
+                    !accumulator.returned && emit.get(accumulator.variable)? == emit.get(into)?
+                }
             };
             if same {
                 self.invalid |= accumulator.category != category;
                 return Ok((accumulator.variable, accumulator.tail));
             }
         }
-        self.invalid |= into.is_none() && self.quantified.is_some();
+        self.invalid |= clause.into.is_none() && self.quantified.is_some();
         let variable = match clause.into {
             Some(into) => {
                 symbol_name(emit.ctx, emit.get(into)?)?;
@@ -108,7 +105,7 @@ impl Accumulators {
             variable
         };
         self.entries.push(Accumulator {
-            into,
+            returned: clause.into.is_none(),
             category,
             variable,
             tail,

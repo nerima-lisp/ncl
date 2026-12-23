@@ -237,6 +237,6 @@ fn uncaught_callback_exit_remains_a_control_error() {
     let output = run("(mapcar (lambda (v) (throw 'nope v)) '(1))");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("ControlError"), "{stderr}");
+    assert!(stderr.contains("CONTROL-ERROR condition"), "{stderr}");
     assert!(!stderr.contains("NonLocalExit"), "{stderr}");
 }

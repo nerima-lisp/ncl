@@ -101,7 +101,8 @@ fn expired_closure_reports_control_error_through_the_cli() {
         let output = run_ncl(source);
         assert_eq!(output.status.code(), Some(1), "{source}: {output:?}");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("ControlError"),
+            String::from_utf8_lossy(&output.stderr)
+                .contains("ncl: native error: CONTROL-ERROR condition"),
             "{source}: stderr={:?}",
             String::from_utf8_lossy(&output.stderr)
         );
@@ -314,7 +315,7 @@ fn nested_closure_return_from_after_block_extent_reports_control_error_through_e
             Ok(value) => panic!("{path} unexpectedly returned {value} for {source}"),
         };
         assert!(
-            format!("{error:?}").contains("ControlError"),
+            error.to_string().contains("CONTROL-ERROR condition"),
             "{path}: expected CONTROL-ERROR for {source}, got {error:?}"
         );
     }

@@ -307,10 +307,12 @@ fn numeric_operators_reject_arguments_outside_their_domain() {
         "+", "-", "*", "/", "=", "/=", "<", ">", "<=", ">=", "MAX", "MIN", "1+", "1-", "ABS",
         "SIGNUM", "ZEROP", "PLUSP", "MINUSP",
     ] {
+        test_value(try_call(&runtime, &mut ctx, name, &[Word::fixnum(1)]));
         let result = try_call(&runtime, &mut ctx, name, &[Word::TRUE]);
         assert_eq!(result, Err(ObjectError::TypeError), "{name}");
     }
     for name in ["EVENP", "ODDP"] {
+        test_value(try_call(&runtime, &mut ctx, name, &[Word::fixnum(1)]));
         let result = try_call(&runtime, &mut ctx, name, &[float]);
         assert_eq!(result, Err(ObjectError::TypeError), "{name}");
     }
@@ -319,6 +321,14 @@ fn numeric_operators_reject_arguments_outside_their_domain() {
         let result = try_call(&runtime, &mut ctx, name, &[non_real]);
         assert_eq!(result, Err(ObjectError::TypeError), "{name}");
     }
+    assert!(matches!(
+        real_number(&ctx, Word::fixnum(1)),
+        Ok(Number::Integer(1))
+    ));
+    assert!(matches!(
+        real_number(&ctx, Word::TRUE),
+        Err(ObjectError::TypeError)
+    ));
     assert!(matches!(
         real_number(&ctx, non_real),
         Err(ObjectError::TypeError)
@@ -329,10 +339,13 @@ fn numeric_operators_reject_arguments_outside_their_domain() {
 fn predicates_and_comparisons_reject_missing_or_non_numeric_arguments() {
     let (runtime, mut ctx) = context();
     let none: &[Word] = &[];
+    let one: &[Word] = &[Word::fixnum(1)];
     for predicate in [numberp, integerp, rationalp, floatp, realp, complexp] {
+        test_value(predicate(&ctx, &runtime, one));
         assert_eq!(predicate(&ctx, &runtime, none), Err(ObjectError::TypeError));
     }
     for predicate in [zerop, plusp, minusp, evenp, oddp, max, min] {
+        test_value(predicate(&mut ctx, &runtime, one));
         assert_eq!(
             predicate(&mut ctx, &runtime, none),
             Err(ObjectError::TypeError)
@@ -512,4 +525,122 @@ fn number_conversion_propagates_allocation_failures() {
         type_error(&mut ctx, &runtime, Word::NIL, "NUMBER"),
         ObjectError::TypeError
     );
+}
+
+#[test]
+fn comparisons_return_truth_values_for_every_outcome() {
+    let (runtime, mut ctx) = context();
+    let one = Word::fixnum(1);
+    let two = Word::fixnum(2);
+    let nan = test_value(word(&mut ctx, &runtime, Number::Float(f64::NAN)));
+    let non_real = complex(&mut ctx, &runtime, 1.0, 1.0);
+
+    for (args, expected) in [
+        ([one, two], Word::TRUE),
+        ([two, one], Word::NIL),
+        ([nan, one], Word::NIL),
+    ] {
+        assert_eq!(test_value(less(&mut ctx, &runtime, &args)), expected);
+    }
+    assert_eq!(
+        less(&mut ctx, &runtime, &[non_real]),
+        Err(ObjectError::TypeError)
+    );
+    for (args, equality) in [([one, one], Word::TRUE), ([one, two], Word::NIL)] {
+        assert_eq!(test_value(equal(&ctx, &runtime, &args)), equality);
+        assert_eq!(test_value(eq(&ctx, &runtime, &args)), equality);
+        assert_eq!(test_value(eql(&ctx, &runtime, &args)), equality);
+        assert_ne!(test_value(not_equal(&ctx, &runtime, &args)), equality);
+    }
+    for extremum in [max, min] {
+        test_value(extremum(&mut ctx, &runtime, &[two, one, two]));
+        test_value(extremum(&mut ctx, &runtime, &[one, two, one]));
+        assert_eq!(
+            extremum(&mut ctx, &runtime, &[non_real]),
+            Err(ObjectError::TypeError)
+        );
+    }
+}
+
+#[test]
+fn eql_distinguishes_numeric_types_and_representations() {
+    let (runtime, mut ctx) = context();
+    let huge = test_value(Integer::from_i128(1).ash(200).ok_or(ObjectError::Layout));
+    let mut object = |value: Number| test_value(word(&mut ctx, &runtime, value));
+    let big = object(Number::BigInteger(huge.clone()));
+    let big_copy = object(Number::BigInteger(huge));
+    let float = object(Number::Float(1.0));
+    let float_copy = object(Number::Float(1.0));
+    let non_real = object(Number::Complex(1.0, 1.0));
+    let non_real_copy = object(Number::Complex(1.0, 1.0));
+    let one = Word::fixnum(1);
+
+    for (left, right) in [
+        (one, one),
+        (big, big_copy),
+        (float, float_copy),
+        (non_real, non_real_copy),
+    ] {
+        assert!(eql_words(&ctx, left, right));
+    }
+    for (left, right) in [
+        (one, Word::fixnum(2)),
+        (big, one),
+        (one, big),
+        (one, float),
+        (Word::TRUE, Word::NIL),
+    ] {
+        assert!(!eql_words(&ctx, left, right));
+    }
+}
+
+#[test]
+fn numbers_round_trip_through_every_object_representation() {
+    let (runtime, mut ctx) = context();
+    let int = Integer::from_i128;
+    let huge = test_value(int(1).ash(200).ok_or(ObjectError::Layout));
+    for value in [
+        Number::Integer(1),
+        Number::Integer(i128::MAX),
+        Number::BigInteger(huge),
+        Number::Ratio(int(1), int(2)),
+        Number::Float(0.5),
+        Number::Complex(1.0, 2.0),
+    ] {
+        let magnitude = test_value(value.to_f64());
+        let object = test_value(word(&mut ctx, &runtime, value));
+        let read = test_value(number(&ctx, object));
+        assert!(
+            (test_value(read.to_f64()) - magnitude).abs() <= 0.0,
+            "{read:?}"
+        );
+    }
+    assert!(matches!(
+        number(&ctx, Word::TRUE),
+        Err(ObjectError::TypeError)
+    ));
+    let undefined: Word = test_value(ncl_object::make_ratio(
+        &mut ctx,
+        &runtime,
+        Word::fixnum(1),
+        Word::fixnum(0),
+    ))
+    .into();
+    assert!(matches!(
+        number(&ctx, undefined),
+        Err(ObjectError::TypeError)
+    ));
+    assert_eq!(integer(&ctx, Word::fixnum(1)), Ok(1));
+    assert_eq!(integer(&ctx, Word::TRUE), Err(ObjectError::TypeError));
+    for value in [
+        Number::Integer(1),
+        Number::BigInteger(int(1)),
+        Number::Ratio(int(1), int(2)),
+    ] {
+        assert!(exact_parts(&value).is_some(), "{value:?}");
+    }
+    assert!(exact_parts(&Number::Complex(1.0, 1.0)).is_none());
+    for (numerator, denominator) in [(2, 4), (4, 2), (3, 1)] {
+        test_value(from_parts(int(numerator), int(denominator)));
+    }
 }

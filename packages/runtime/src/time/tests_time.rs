@@ -131,12 +131,6 @@ fn time_builtins_reject_values_outside_their_domains() {
         "(handler-case (progn (decode-universal-time 0 1/7) nil) \
            (type-error (c) (typep 11/2 (type-error-expected-type c))))",
     );
-    for form in [
-        "(decode-universal-time 0)",
-        "(encode-universal-time 0 0 0 1 1 2000)",
-    ] {
-        assert_true(&format!("(handler-case (progn {form} nil) (error () t))"));
-    }
 }
 
 #[test]
@@ -164,9 +158,29 @@ fn time_builtins_accept_every_rational_representation() {
 }
 
 #[test]
-fn a_missing_time_zone_is_reported_for_both_conversions() {
-    assert_true("(handler-case (progn (decode-universal-time 0) nil) (error () t))");
-    assert_true("(handler-case (progn (encode-universal-time 0 0 0 1 1 2000) nil) (error () t))");
+fn an_omitted_time_zone_is_utc() {
+    assert_true(
+        "(equal (multiple-value-list (decode-universal-time 2208988800)) \
+                '(0 0 0 1 1 1970 3 nil 0))",
+    );
+    assert_true("(= (encode-universal-time 0 0 0 1 1 1970) 2208988800)");
+}
+
+#[test]
+fn get_decoded_time_decodes_the_current_time_in_utc() {
+    assert_true(
+        "(let* ((before (get-universal-time)) \
+                (values (multiple-value-list (get-decoded-time))) \
+                (after (get-universal-time))) \
+           (and (= (length values) 9) \
+                (equal (nthcdr 7 values) '(nil 0)) \
+                (<= before \
+                    (encode-universal-time (first values) (second values) (third values) \
+                                           (fourth values) (fifth values) (sixth values)) \
+                    after) \
+                (= (seventh values) \
+                   (nth-value 6 (decode-universal-time before)))))",
+    );
 }
 
 #[test]

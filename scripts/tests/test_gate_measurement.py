@@ -96,6 +96,28 @@ class GateMeasurementTests(unittest.TestCase):
         self.assertEqual({row["name"]: row["status"] for row in report["tests"]},
                          {"A": "failed", "B": "passed"})
 
+    def test_ncl_attempt_count_never_changes_a_verdict(self):
+        for statuses in itertools.product(("passed", "failed", "harness_error"), repeat=3):
+            verdicts = {}
+            for attempts in (1, 3):
+                rows = [{"name": "A", "chapter": "c", "status": status} for status in statuses]
+                with tempfile.TemporaryDirectory() as directory, \
+                     patch.object(ansi, "_run_test", side_effect=rows) as runner, \
+                     patch.object(ansi, "_runtime_version", return_value="test"):
+                    report = ansi.measure_tests(
+                        ["ncl"], Path(directory), {"A": "c"}, 60, "ncl",
+                        source_revision="revision", ncl_attempts=attempts,
+                    )
+                self.assertEqual(runner.call_count, 1 if statuses[0] == "passed" else attempts)
+                verdicts[attempts] = report["tests"][0]["status"]
+            with self.subTest(statuses=statuses):
+                self.assertEqual(verdicts, {1: statuses[0], 3: statuses[0]})
+
+    def test_ncl_attempt_count_must_be_positive(self):
+        with self.assertRaisesRegex(ValueError, "attempts"):
+            ansi.measure_tests(["ncl"], Path("."), {}, 60, "ncl",
+                               source_revision="revision", ncl_attempts=0)
+
     def test_scoreboard_excludes_named_test_from_denominator(self):
         tests = [
             {"name": "A", "chapter": "c", "status": "passed"},

@@ -260,3 +260,34 @@ fn symbol_function_of_an_unbound_symbol_is_an_undefined_function() -> Result<(),
     );
     Ok(())
 }
+
+#[test]
+fn symbol_list_operators_accept_a_lone_designator() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let package_name = string(&mut ctx, &runtime, "LONE-DESIGNATOR")?;
+    let name = string(&mut ctx, &runtime, "SHADOWED")?;
+    let package = runtime.ensure_package(&mut ctx, "LONE-DESIGNATOR")?;
+    let symbol = Package::from_word(package)
+        .intern(&mut ctx, &runtime, "ALONE")?
+        .0;
+    for (operator, designator) in [
+        ("EXPORT", symbol),
+        ("UNEXPORT", symbol),
+        ("IMPORT", symbol),
+        ("SHADOWING-IMPORT", symbol),
+        ("SHADOW", name),
+        ("EXPORT", Word::NIL),
+    ] {
+        let function = FunctionObject::try_from(
+            runtime
+                .function(&mut ctx, "COMMON-LISP", operator)
+                .ok_or(ObjectError::Layout)?,
+        )?;
+        assert_eq!(
+            runtime.call_builtin(&mut ctx, function, &[designator, package_name]),
+            Ok(Word::TRUE),
+            "{operator}"
+        );
+    }
+    Ok(())
+}

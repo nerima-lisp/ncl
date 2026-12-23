@@ -287,7 +287,7 @@ fn mutate_symbols(
     args: &BuiltinArgs<'_>,
     operation: fn(Package, &mut ThreadContext, &Runtime, Word) -> Result<bool, ObjectError>,
 ) -> Result<Word, ObjectError> {
-    let mut symbols = list_items(ctx, args.required(0)?)?;
+    let mut symbols = designated_list(ctx, args.required(0)?)?;
     with_rooted_words(ctx, &mut symbols, |ctx, symbols| {
         let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
         with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {
@@ -343,7 +343,7 @@ fn import(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut symbols = list_items(ctx, args.required(0)?)?;
+    let mut symbols = designated_list(ctx, args.required(0)?)?;
     let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
     with_rooted_words(ctx, &mut symbols, |ctx, symbols| {
         with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {
@@ -365,7 +365,7 @@ fn shadow(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut names = list_items(ctx, args.required(0)?)?;
+    let mut names = designated_list(ctx, args.required(0)?)?;
     with_rooted_words(ctx, &mut names, |ctx, names| {
         let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
         with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {
@@ -421,18 +421,22 @@ fn unuse_package(
     })
 }
 
+/// The elements named by a designator for a list: a list stands for itself and
+/// any other object for the list holding only that object.
+fn designated_list(ctx: &ThreadContext, word: Word) -> Result<Vec<Word>, ObjectError> {
+    if word == Word::NIL || word.is_cons() {
+        list_items(ctx, word)
+    } else {
+        Ok(vec![word])
+    }
+}
+
 fn package_designator_list(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     word: Word,
 ) -> Result<Vec<Word>, ObjectError> {
-    let designators = if word == Word::NIL {
-        Vec::new()
-    } else if word.is_cons() {
-        list_items(ctx, word)?
-    } else {
-        vec![word]
-    };
+    let designators = designated_list(ctx, word)?;
     for designator in designators.iter().copied() {
         package_designator(ctx, runtime, designator)?;
     }

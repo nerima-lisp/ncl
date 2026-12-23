@@ -31,7 +31,7 @@ struct DefstructOptions<'a> {
         ncl_object::Handle<'a, Word>,
         bool,
     )>,
-    conc_name: Option<String>,
+    conc_name: String,
     constructors: Vec<(Option<String>, Option<ncl_object::Handle<'a, Word>>)>,
     constructor_specified: bool,
     predicate: DefstructName,
@@ -43,11 +43,11 @@ struct DefstructOptions<'a> {
 }
 
 impl<'a> DefstructOptions<'a> {
-    const fn new() -> Self {
+    fn new(struct_name: &str) -> Self {
         Self {
             include: None,
             include_overrides: Vec::new(),
-            conc_name: None,
+            conc_name: format!("{struct_name}-"),
             constructors: Vec::new(),
             constructor_specified: false,
             predicate: DefstructName::Default,
@@ -70,10 +70,10 @@ impl<'a> DefstructOptions<'a> {
         let key_name = symbol_name_string(scope.context(), scope.get(key).as_word())?;
         let argument = fields.as_slice().get(1).copied();
         match (key_name.trim_start_matches(':'), argument) {
-            ("CONC-NAME", None) => self.conc_name = Some(String::new()),
+            ("CONC-NAME", None) => self.conc_name = String::new(),
             ("CONC-NAME", Some(value)) => {
                 let prefix = defstruct_conc_name(scope, scope.get(value).as_word())?;
-                self.conc_name = Some(prefix.unwrap_or_default());
+                self.conc_name = prefix.unwrap_or_default();
             }
             ("CONSTRUCTOR", None) => {
                 self.constructors

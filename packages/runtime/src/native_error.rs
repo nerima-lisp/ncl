@@ -297,6 +297,28 @@ mod tests {
     }
 
     #[test]
+    fn a_reason_too_large_to_allocate_reports_the_storage_failure() {
+        let object = ncl_object::Runtime::with_config(ncl_sys::HeapConfig {
+            dynamic_space_size: 128 * 1024,
+            bytes_considered_between_gcs: 128 * 1024,
+        })
+        .unwrap_or_else(|error| panic!("small heap creation failed: {error}"));
+        let mut context = ncl_object::ThreadContext::new();
+        context
+            .register(&object)
+            .unwrap_or_else(|error| panic!("thread registration failed: {error}"));
+
+        let reason = RuntimeError::Native("x".repeat(64 * 1024));
+        let converted = runtime_error_to_object_error(&mut context, &object, reason, None);
+
+        assert!(
+            matches!(converted, ObjectError::Storage(_)),
+            "{converted:?}"
+        );
+        assert!(context.take_pending_lisp_error().is_none());
+    }
+
+    #[test]
     fn native_failures_are_typed_with_stress_modes_enabled() {
         let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("{error}"));
         runtime.context.set_gc_stress(true);

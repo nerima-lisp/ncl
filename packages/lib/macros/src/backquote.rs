@@ -61,32 +61,42 @@ fn held_call(
     Ok(held.len() - 1)
 }
 
-/// Whether `held[index]` is `(marker arg)`, a proper two-element list headed
-/// by the symbol at `held[marker]`. Reads only; performs no allocation.
-fn heading(
+/// A `(marker . arguments)` form. A marker read from source has one argument;
+/// expanding an outer backquote over `,,@` or `,@,@` leaves any number.
+struct MarkerForm {
+    arguments: usize,
+    items: Vec<usize>,
+}
+
+/// Whether `held[index]` is a proper list headed by the symbol at
+/// `held[marker]`. Reads only; performs no allocation.
+fn marker_form(
     ctx: &ThreadContext,
     held: &mut Vec<Word>,
     index: usize,
     marker: usize,
-) -> Result<Option<usize>> {
+) -> Result<Option<MarkerForm>> {
     let word = held_get(held, index)?;
-    if !word.is_cons() {
+    if !word.is_cons() || car(ctx, word)? != held_get(held, marker)? {
         return Ok(None);
     }
-    let car_word = car(ctx, word)?;
-    if car_word != held_get(held, marker)? {
+    let arguments = cdr(ctx, word)?;
+    let mut rest = arguments;
+    let mut values = Vec::new();
+    while rest.is_cons() {
+        values.push(car(ctx, rest)?);
+        rest = cdr(ctx, rest)?;
+    }
+    if rest != Word::NIL {
         return Ok(None);
     }
-    let rest = cdr(ctx, word)?;
-    if !rest.is_cons() {
-        return Ok(None);
-    }
-    let arg = car(ctx, rest)?;
-    if cdr(ctx, rest)? != Word::NIL {
-        return Ok(None);
-    }
-    held.push(arg);
-    Ok(Some(held.len() - 1))
+    let first = held.len();
+    held.push(arguments);
+    held.extend(values);
+    Ok(Some(MarkerForm {
+        arguments: first,
+        items: (first + 1..held.len()).collect(),
+    }))
 }
 
 /// The three reader-produced backquote marker symbols, resolved once.
@@ -96,17 +106,11 @@ struct Markers {
     quasiquote: usize,
 }
 
-/// Build code that reconstructs `(marker arg)` as data, for a marker form
-/// nested inside a deeper backquote than the one currently expanding.
-fn reconstruct(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    marker: usize,
-    arg: usize,
-) -> Result {
-    let quoted_marker = held_call(ctx, runtime, held, "QUOTE", &[marker])?;
-    held_call(ctx, runtime, held, "LIST", &[quoted_marker, arg])
+impl Markers {
+    /// `,` and `,@`, which share every rule below the outermost level.
+    fn comma_forms(&self) -> impl Iterator<Item = usize> {
+        std::iter::once(self.unquote).chain(std::iter::once(self.splice))
+    }
 }
 
 /// Expand one backquoted datum at nesting `depth` (starting at 1) into code
@@ -119,25 +123,30 @@ fn qq(
     depth: u32,
     markers: &Markers,
 ) -> Result {
-    if let Some(inner) = heading(ctx, held, index, markers.unquote)? {
-        if depth == 1 {
-            return Ok(inner);
+    for marker in markers.comma_forms() {
+        let Some(form) = marker_form(ctx, held, index, marker)? else {
+            continue;
+        };
+        if depth > 1 {
+            let arguments = qq(ctx, runtime, held, form.arguments, depth - 1, markers)?;
+            let quoted_marker = held_call(ctx, runtime, held, "QUOTE", &[marker])?;
+            return held_call(ctx, runtime, held, "CONS", &[quoted_marker, arguments]);
         }
-        let reconstructed = qq(ctx, runtime, held, inner, depth - 1, markers)?;
-        return reconstruct(ctx, runtime, held, markers.unquote, reconstructed);
-    }
-    if let Some(inner) = heading(ctx, held, index, markers.splice)? {
-        if depth == 1 {
+        if let [single] = form.items.as_slice() {
             // `,@` (or `,.`) is only meaningful as a list or vector element;
             // CLHS 2.4.6 treats a bare splice at this depth as an error.
-            return Err(ObjectError::TypeError);
+            if marker == markers.splice {
+                return Err(ObjectError::TypeError);
+            }
+            return Ok(*single);
         }
-        let reconstructed = qq(ctx, runtime, held, inner, depth - 1, markers)?;
-        return reconstruct(ctx, runtime, held, markers.splice, reconstructed);
     }
-    if let Some(inner) = heading(ctx, held, index, markers.quasiquote)? {
-        let reconstructed = qq(ctx, runtime, held, inner, depth + 1, markers)?;
-        return reconstruct(ctx, runtime, held, markers.quasiquote, reconstructed);
+    if let Some(form) = marker_form(ctx, held, index, markers.quasiquote)?
+        && let [inner] = form.items.as_slice()
+    {
+        let reconstructed = qq(ctx, runtime, held, *inner, depth + 1, markers)?;
+        let quoted_marker = held_call(ctx, runtime, held, "QUOTE", &[markers.quasiquote])?;
+        return held_call(ctx, runtime, held, "LIST", &[quoted_marker, reconstructed]);
     }
     let word = held_get(held, index)?;
     match classify_object(ctx, word) {
@@ -167,14 +176,19 @@ fn qq_list(
     let car_index = held.len() - 1;
     held.push(tail);
     let tail_index = held.len() - 1;
-    if let Some(spliced) = heading(ctx, held, car_index, markers.splice)? {
-        let tail_code = qq(ctx, runtime, held, tail_index, depth, markers)?;
-        if depth == 1 {
-            return held_call(ctx, runtime, held, "APPEND", &[spliced, tail_code]);
+    if depth == 1 {
+        if let Some(form) = marker_form(ctx, held, car_index, markers.splice)? {
+            let mut operands = form.items;
+            operands.push(qq(ctx, runtime, held, tail_index, depth, markers)?);
+            return held_call(ctx, runtime, held, "APPEND", &operands);
         }
-        let inner_code = qq(ctx, runtime, held, spliced, depth - 1, markers)?;
-        let reconstructed_car = reconstruct(ctx, runtime, held, markers.splice, inner_code)?;
-        return held_call(ctx, runtime, held, "CONS", &[reconstructed_car, tail_code]);
+        if let Some(form) = marker_form(ctx, held, car_index, markers.unquote)?
+            && form.items.len() != 1
+        {
+            let tail_code = qq(ctx, runtime, held, tail_index, depth, markers)?;
+            let listed = held_call(ctx, runtime, held, "LIST", &form.items)?;
+            return held_call(ctx, runtime, held, "APPEND", &[listed, tail_code]);
+        }
     }
     let car_code = qq(ctx, runtime, held, car_index, depth, markers)?;
     let tail_code = qq(ctx, runtime, held, tail_index, depth, markers)?;

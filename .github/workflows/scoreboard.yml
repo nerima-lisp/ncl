@@ -281,6 +281,7 @@ jobs:
           test -s "$results"
           printf 'NCL_CL_BENCH_SBCL_RESULTS=%s\n' "$results" >> "$GITHUB_ENV"
       - name: Run scoreboard harness
+        if: ${{ !cancelled() }}
         env:
           PREVIOUS_REPORT: ${{ steps.previous_report.outputs.path }}
         run: |

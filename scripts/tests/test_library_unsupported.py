@@ -41,6 +41,21 @@ UNSUPPORTED = {
             "(bt:with-timeout (1) t)",
         )),
     ],
+    "cffi": [(form, "does not support") for form in (
+        '(cffi:foreign-funcall "getpid" :int)',
+        "(cffi:foreign-alloc :int)",
+        '(cffi:load-foreign-library "libc.so.6")',
+        '(cffi:foreign-symbol-pointer "getpid")',
+        "(cffi:defcallback probe :int () 0)",
+        "(cffi:with-pointer-to-vector-data (p (cffi:make-shareable-byte-vector 1)) p)",
+    )],
+    "static-vectors": [(form, "not supported") for form in (
+        "(static-vectors:make-static-vector 8)",
+        "(static-vectors:static-vector-pointer (make-array 1))",
+        "(static-vectors:free-static-vector (make-array 1))",
+    )],
+    # usocket is not patched: the error is the undefined backend function.
+    "usocket": [('(usocket:socket-connect "127.0.0.1" 1)', "SOCKET-CONNECT-INTERNAL")],
 }
 
 # Forms that must be true, so that an error above is not a library that is broken.
@@ -58,6 +73,12 @@ SUPPORTED = {
         "(let ((l (bt2:make-recursive-lock))) (and (bt2:acquire-recursive-lock l)"
         " (bt2:acquire-recursive-lock l)))",
     ],
+    "cffi": [
+        "(= 8 (cffi:foreign-type-size :pointer))",
+        "(not (cffi:pointerp 0))",
+    ],
+    "static-vectors": [],
+    "usocket": [],
 }
 
 
@@ -105,6 +126,15 @@ class Unsupported(unittest.TestCase):
 
     def test_bordeaux_threads(self):
         self.check("bordeaux-threads")
+
+    def test_cffi(self):
+        self.check("cffi")
+
+    def test_static_vectors(self):
+        self.check("static-vectors")
+
+    def test_usocket(self):
+        self.check("usocket")
 
 
 if __name__ == "__main__":

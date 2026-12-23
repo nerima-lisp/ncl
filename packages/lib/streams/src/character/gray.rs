@@ -31,8 +31,9 @@ pub fn call_gray_values(
     arguments: &[Word],
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    // Interning can collect, so the arguments stay rooted across it.
+    // Loading the protocol and interning can collect, so the arguments stay rooted across them.
     with_roots(ctx, arguments, |ctx, roots| {
+        runtime.load_gray_protocol(ctx)?;
         let package = runtime.ensure_package(ctx, "NCL-GRAY")?;
         let (symbol, _) = Package::from_word(package).intern(ctx, runtime, name)?;
         let designator = FunctionDesignator::try_from_word(ctx, symbol)
@@ -49,12 +50,15 @@ pub fn call_gray_values(
 }
 
 /// Whether the standard object `stream` belongs to the Gray stream classes.
+///
+/// This does not load the protocol: without its classes the answer is no.
 pub fn is_gray_stream(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     stream: Word,
 ) -> Result<bool, ObjectError> {
-    Ok(call_gray(ctx, runtime, "%STREAMP", &[stream])? != Word::NIL)
+    Ok(!runtime.gray_protocol_unloaded()
+        && call_gray(ctx, runtime, "%STREAMP", &[stream])? != Word::NIL)
 }
 
 /// Whether the Gray stream `stream` supports `direction`, `"INPUT"` or `"OUTPUT"`.

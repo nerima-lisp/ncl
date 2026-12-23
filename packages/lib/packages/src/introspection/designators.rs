@@ -44,6 +44,45 @@ pub fn string_designator_word(
     }
 }
 
+/// Whether `word` designates `NCL-GRAY` while its definitions are not evaluated yet.
+fn awaits_gray_protocol(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    word: Word,
+) -> Result<bool, ObjectError> {
+    let package = match classify_object(ctx, word) {
+        ObjectRef::Package(package) => Some(package),
+        ObjectRef::String(_) | ObjectRef::Symbol(_) | ObjectRef::Character(_) => {
+            let name = string_designator_text(ctx, word)?;
+            runtime.find_package(ctx, &name)
+        }
+        _ => None, // check-added-lines: allow(wildcard) the builtin reports every other object as no designator
+    };
+    package.map_or(Ok(false), |package| {
+        runtime.awaits_gray_protocol(ctx, Package::from_word(package))
+    })
+}
+
+/// Evaluate the `NCL-GRAY` definitions if one of `designators` names that package and they are
+/// still missing.
+///
+/// The evaluation can collect, so a builtin calls this before it copies an argument.
+pub fn load_designated_packages(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    designators: &[Word],
+) -> Result<(), ObjectError> {
+    if !runtime.gray_protocol_unloaded() {
+        return Ok(());
+    }
+    for designator in designators.iter().copied() {
+        if awaits_gray_protocol(ctx, runtime, designator)? {
+            return runtime.load_gray_protocol(ctx);
+        }
+    }
+    Ok(())
+}
+
 pub fn package_designator(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

@@ -1,6 +1,6 @@
 use super::{
-    designated_list, list_items, package_arg, package_designator, string_designator_text,
-    string_designator_word, with_rooted_words,
+    designated_list, list_items, load_designated_packages, load_package_arg, package_arg,
+    package_designator, string_designator_text, string_designator_word, with_rooted_words,
 };
 use crate::argument_errors::type_error;
 use ncl_object::{
@@ -34,6 +34,7 @@ pub(super) fn delete_package(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    load_package_arg(ctx, runtime, args, 0)?;
     let package = package_arg(ctx, runtime, args, 0)?;
     Ok(if runtime.delete_package(ctx, package)? {
         Word::TRUE
@@ -48,6 +49,7 @@ pub(super) fn rename_package(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    load_package_arg(ctx, runtime, args, 0)?;
     let package = package_arg(ctx, runtime, args, 0)?.as_word();
     let mut roots = [package, Word::NIL];
     with_rooted_words(ctx, &mut roots, |ctx, roots| {
@@ -81,6 +83,7 @@ pub(super) fn shadowing_import(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    load_package_arg(ctx, runtime, args, 1)?;
     let mut symbols = designated_list(ctx, args.required(0)?)?;
     let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
     with_rooted_words(ctx, &mut symbols, |ctx, symbols| {
@@ -117,6 +120,9 @@ pub(super) fn make_package(
             };
             let key = string_designator_text(ctx, key)?;
             if key == "USE" {
+                let designators = list_items(ctx, value)?;
+                load_designated_packages(ctx, runtime, &designators)?;
+                let value = args.get(index + 1).ok_or(ObjectError::TypeError)?;
                 let mut used_words = list_items(ctx, value)?;
                 with_rooted_words(ctx, &mut used_words, |ctx, used_words| {
                     for used in used_words.iter().copied() {

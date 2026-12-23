@@ -135,7 +135,6 @@ impl Runtime {
             include_str!("../../lib/macros/lisp/define-modify-macro.lisp"),
             include_str!("../../lib/macros/lisp/print-unreadable-object.lisp"),
             include_str!("../../lib/sequences/lisp/make-sequence.lisp"),
-            include_str!("../../lib/streams/lisp/gray.lisp"),
         ] {
             self.eval(source)?;
         }

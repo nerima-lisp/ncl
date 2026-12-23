@@ -353,6 +353,11 @@ fn intern_symbol(
     let mut package = resolver
         .resolve_package(ctx, &package_name_value, opts.current_package())?
         .ok_or_else(|| ReadError::PackageNotFound(package_name.clone()))?;
+    if runtime.awaits_gray_protocol(ctx, Package::from_word(package))? {
+        let root = ncl_object::HeapRootedWord::new(ctx, package)?;
+        runtime.load_gray_protocol(ctx)?;
+        package = root.get();
+    }
     let package_token = push_root(ctx, &mut package);
     let result = Package::from_word(package)
         .intern(ctx, runtime, &symbol_name)

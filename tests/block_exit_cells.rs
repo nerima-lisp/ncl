@@ -193,6 +193,12 @@ const CASES: &[(&str, &str, &str)] = &[
          (return-from b)) (setq x 2)) x)) (f)",
         "1",
     ),
+    (
+        "consumers-of-unreached-join",
+        "(list (catch 'k (list (progv nil nil (unwind-protect (throw 'k 1))))) \
+         (catch 'k (if (progv nil nil (unwind-protect (throw 'k 2))) 3 4)))",
+        "(1 2)",
+    ),
 ];
 
 #[test]

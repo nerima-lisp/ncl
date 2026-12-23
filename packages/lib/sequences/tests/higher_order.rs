@@ -347,6 +347,13 @@ fn call(
     call_result(runtime, ctx, name, args)
 }
 
+fn type_name(ctx: &mut ThreadContext, runtime: &Runtime, name: &str) -> Result<Word, ObjectError> {
+    let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
+    Ok(ncl_object::Package::from_word(package)
+        .intern(ctx, runtime, name)?
+        .0)
+}
+
 fn list(ctx: &mut ThreadContext, runtime: &Runtime, values: &[Word]) -> Result<Word, ObjectError> {
     let mut result = Word::NIL;
     for value in values.iter().rev().copied() {
@@ -408,11 +415,12 @@ fn registered_map_into_accepts_bit_vector_sources_and_destinations() -> Result<(
             )?;
             ncl_object::with_roots(ctx, &[destination], |ctx, destinations| {
                 let destination = destinations.first().ok_or(ObjectError::Layout)?;
+                let bit_vector = type_name(ctx, &runtime, "BIT-VECTOR")?;
                 let mapped = call(
                     &runtime,
                     ctx,
                     "MAP",
-                    &[destination.get(), identity.get(), source.get()],
+                    &[bit_vector, identity.get(), source.get()],
                 )?;
                 assert_eq!(
                     ncl_arrays::array_element_type(ctx, mapped)?,
@@ -462,11 +470,12 @@ fn map_uses_active_bit_vector_length() -> Result<(), ObjectError> {
         },
     )?;
     ncl_object::with_roots(&mut ctx, &[source, functions.identity], |ctx, roots| {
+        let bit_vector = type_name(ctx, &runtime, "BIT-VECTOR")?;
         let mapped = call(
             &runtime,
             ctx,
             "MAP",
-            &[roots[0].get(), roots[1].get(), roots[0].get()],
+            &[bit_vector, roots[1].get(), roots[0].get()],
         )?;
         assert_eq!(ncl_object::array_dimensions(ctx, mapped)?, [2]);
         assert_eq!(
@@ -483,7 +492,14 @@ fn map_uses_active_bit_vector_length() -> Result<(), ObjectError> {
             ncl_object::ArrayElementType::Bit,
             &[],
         )?;
-        let mapped = call(&runtime, ctx, "MAP", &[empty, roots[1].get(), empty])?;
+        let empty = ncl_object::HeapRootedWord::new(ctx, empty)?;
+        let bit_vector = type_name(ctx, &runtime, "BIT-VECTOR")?;
+        let mapped = call(
+            &runtime,
+            ctx,
+            "MAP",
+            &[bit_vector, roots[1].get(), empty.get()],
+        )?;
         assert_eq!(ncl_object::array_dimensions(ctx, mapped)?, [0]);
         Ok(())
     })
@@ -577,8 +593,9 @@ fn registered_map_builds_vectors_and_propagates_callback_errors() -> Result<(), 
         &mut ctx,
         &[source, functions.identity, functions.positive],
         |ctx, roots| {
+            let vector = type_name(ctx, &runtime, "VECTOR")?;
             let source = roots[0].get();
-            let result = call(&runtime, ctx, "MAP", &[source, roots[1].get(), source])?;
+            let result = call(&runtime, ctx, "MAP", &[vector, roots[1].get(), source])?;
             assert_eq!(ncl_object::simple_vector_length(ctx, result)?, 2);
             assert_eq!(
                 ncl_object::simple_vector_ref(ctx, result, 0)?,
@@ -590,29 +607,32 @@ fn registered_map_builds_vectors_and_propagates_callback_errors() -> Result<(), 
             );
             let text = ncl_object::make_string(ctx, &runtime, &['a'])?;
             ncl_object::with_roots(ctx, &[text], |ctx, text_roots| {
+                let string = type_name(ctx, &runtime, "STRING")?;
                 let mapped = call(
                     &runtime,
                     ctx,
                     "MAP",
-                    &[text_roots[0].get(), roots[1].get(), text_roots[0].get()],
+                    &[string, roots[1].get(), text_roots[0].get()],
                 )?;
                 assert_eq!(ncl_object::string_length(ctx, mapped)?, 1);
                 assert_eq!(ncl_object::string_ref(ctx, mapped, 0)?, 'a');
+                let string = type_name(ctx, &runtime, "STRING")?;
                 assert_eq!(
                     call(
                         &runtime,
                         ctx,
                         "MAP",
-                        &[text_roots[0].get(), roots[1].get(), roots[0].get()]
+                        &[string, roots[1].get(), roots[0].get()]
                     ),
                     Err(ObjectError::TypeError)
                 );
+                let vector = type_name(ctx, &runtime, "VECTOR")?;
                 assert_eq!(
                     call(
                         &runtime,
                         ctx,
                         "MAP",
-                        &[roots[0].get(), roots[2].get(), text_roots[0].get()]
+                        &[vector, roots[2].get(), text_roots[0].get()]
                     ),
                     Err(ObjectError::TypeError)
                 );

@@ -1,8 +1,10 @@
 use ncl_object::{
-    BuiltinArgs, Handle, LispError, List, Local, ObjectError, ObjectRef, Runtime, Scope, Sequence,
+    BuiltinArgs, Handle, LispError, List, Local, ObjectError, Runtime, Scope, Sequence,
     ThreadContext, Word, car as object_car, cdr as object_cdr, rplaca as object_rplaca,
     rplacd as object_rplacd, simple_vector_length, simple_vector_ref, string_length, string_ref,
 };
+
+use super::result_type::ResultType;
 
 #[path = "list_last_butlast.rs"]
 mod last_butlast;
@@ -105,43 +107,37 @@ pub fn list(
 pub fn concatenate(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    destination_type: Word,
-    sequences: &[Word],
-) -> Result<Word, LispError> {
-    let ObjectRef::Symbol(_) = ncl_object::classify_object(ctx, destination_type) else {
-        return Err(LispError::TypeError {
-            datum: destination_type,
-            expected: ncl_object::ObjectType::Symbol,
-        });
+    arguments: &[Word],
+) -> Result<Word, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let locals = arguments
+        .iter()
+        .copied()
+        .map(Local::<Word>::from_word)
+        .collect::<Vec<_>>();
+    let arguments = scope.root_many(&locals);
+    let (&specifier, sequences) = arguments
+        .as_slice()
+        .split_first()
+        .ok_or(ObjectError::TypeError)?;
+    let specifier = scope.get(specifier).as_word();
+    let result_type = if specifier == Word::NIL {
+        None
+    } else {
+        Some(ResultType::resolve(
+            scope.context_mut(),
+            runtime,
+            specifier,
+        )?)
     };
-    let name = ncl_object::symbol_name(ctx, destination_type)?;
-    let name = (0..string_length(ctx, name)?)
-        .map(|index| string_ref(ctx, name, index))
-        .collect::<Result<String, _>>()?;
     let mut values = Vec::new();
     for &sequence in sequences {
-        values.extend(sequence_values(ctx, super::sequence_value(ctx, sequence)?)?);
+        let sequence = super::sequence_value(scope.context(), scope.get(sequence).as_word())?;
+        values.extend(sequence_values(scope.context(), sequence)?);
     }
-    match name.as_str() {
-        "NIL" => Ok(Word::NIL),
-        "LIST" => super::list_from(ctx, runtime, &values).map_err(LispError::from),
-        "VECTOR" => {
-            let mut scope = Scope::new(ctx);
-            let result = sequence_result_scope(
-                &mut scope,
-                runtime,
-                Sequence::Vector(ncl_object::SimpleVector::from_word(Word::NIL)),
-                &values,
-            )?;
-            Ok(scope.get(result).as_word())
-        }
-        "STRING" => super::make_text(ctx, runtime, &values).map_err(LispError::from),
-        "BIT-VECTOR" => super::make_bits(ctx, runtime, &values).map_err(LispError::from),
-        _ => Err(LispError::TypeError {
-            datum: destination_type,
-            expected: ncl_object::ObjectType::Symbol,
-        }),
-    }
+    result_type.map_or(Ok(Word::NIL), |result_type| {
+        result_type.build(scope.context_mut(), runtime, &values)
+    })
 }
 pub fn list_star(
     ctx: &mut ThreadContext,
@@ -339,7 +335,7 @@ fn sequence_values(ctx: &ThreadContext, value: Sequence) -> Result<Vec<Word>, Ob
                 .map(|i| simple_vector_ref(ctx, word, i))
                 .collect()
         }
-        Sequence::BitVector(word) => super::bit_values(ctx, word),
+        Sequence::Array { object, .. } => super::array_values(ctx, object),
     }
 }
 #[cfg(test)]
@@ -376,8 +372,8 @@ fn sequence_result_scope<'ctx>(
             .map(|value| character(*value))
             .collect::<Result<Vec<_>, _>>()
             .and_then(|chars| scope.make_string(runtime, &chars)),
-        Sequence::BitVector(_) => {
-            let result = super::make_bits(scope.context_mut(), runtime, values)?;
+        Sequence::Array { element_type, .. } => {
+            let result = super::vector_from(scope.context_mut(), runtime, element_type, values)?;
             Ok(scope.root(Local::from_word(result)))
         }
     }
@@ -395,7 +391,7 @@ fn sequence_word(value: Sequence) -> Word {
         Sequence::List(list) => list_word(list),
         Sequence::String(string) => string.into(),
         Sequence::Vector(vector) => vector.into(),
-        Sequence::BitVector(word) => word,
+        Sequence::Array { object, .. } => object,
     }
 }
 
@@ -475,7 +471,7 @@ fn sequence_nreverse(
             }
             Ok(previous)
         }
-        Sequence::String(_) | Sequence::Vector(_) | Sequence::BitVector(_) => {
+        Sequence::String(_) | Sequence::Vector(_) | Sequence::Array { .. } => {
             sequence_reverse(ctx, runtime, value)
         }
     }

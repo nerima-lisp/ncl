@@ -2,7 +2,6 @@ use super::{
     BuiltinArgs, BuiltinFunctionCaller, MultipleValues, ObjectError, Runtime, Scope, Sequence,
     ThreadContext, Word, domain, keep_result, root_args, word_at, words,
 };
-use ncl_object::Local;
 
 pub(super) fn sequence_from_values(
     ctx: &mut ThreadContext,
@@ -13,23 +12,12 @@ pub(super) fn sequence_from_values(
     match sequence {
         Sequence::List(_) => domain::selection::list_from_values(ctx, runtime, values),
         Sequence::Vector(_) => {
-            let mut scope = Scope::new(ctx);
-            let locals = values
-                .iter()
-                .copied()
-                .map(Local::from_word)
-                .collect::<Vec<_>>();
-            let handles = scope.root_many(&locals);
-            let result = scope.make_simple_vector(runtime, &handles)?;
-            Ok(scope.get(result).as_word())
+            domain::vector_from(ctx, runtime, ncl_object::ArrayElementType::T, values)
         }
         Sequence::String(_) => domain::make_text(ctx, runtime, values),
-        Sequence::BitVector(_) => ncl_object::make_specialized_array(
-            ctx,
-            runtime,
-            ncl_object::ArrayElementType::Bit,
-            values,
-        ),
+        Sequence::Array { element_type, .. } => {
+            domain::vector_from(ctx, runtime, element_type, values)
+        }
     }
 }
 

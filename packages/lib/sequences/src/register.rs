@@ -137,8 +137,9 @@ fn concatenate_builtin(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let result = domain::list::concatenate(ctx, runtime, args.required(0)?, &args.as_slice()[1..]);
-    finish(ctx, values, result)
+    let result = domain::list::concatenate(ctx, runtime, args.as_slice())?;
+    values.clear();
+    Ok(result)
 }
 fn append_builtin(
     ctx: &mut ThreadContext,
@@ -249,8 +250,7 @@ fn copy_seq_builtin(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let result = domain::copy_seq::copy_seq_object(ctx, runtime, args.required(0)?);
-    finish(ctx, values, result)
+    sequence_builtin(ctx, runtime, args, values, domain::list::copy_seq)
 }
 fn reverse_builtin(
     ctx: &mut ThreadContext,

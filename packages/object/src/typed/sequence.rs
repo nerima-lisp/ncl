@@ -1,6 +1,8 @@
 //! Sequence, list, and designator typed views over the tagged-word ABI.
 
-use crate::{FunctionObject, ObjectError, ObjectRef, ThreadContext, classify_object};
+use crate::{
+    ArrayElementType, FunctionObject, ObjectError, ObjectRef, ThreadContext, classify_object,
+};
 use ncl_sys::Word;
 
 crate::word_newtype!(Cons);
@@ -25,7 +27,11 @@ pub enum Sequence {
     List(List),
     String(StringObject),
     Vector(SimpleVector),
-    BitVector(Word),
+    /// Any other rank-one array, including one with a fill pointer.
+    Array {
+        object: Word,
+        element_type: ArrayElementType,
+    },
 }
 /// A string designator view.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

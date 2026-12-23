@@ -87,7 +87,7 @@ pub fn sequence_values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Wo
                 values.push(Word::character(u32::from(string_ref(ctx, word, index)?)));
             }
         }
-        Sequence::BitVector(word) => values.extend(super::bit_values(ctx, word)?),
+        Sequence::Array { object, .. } => values.extend(super::array_values(ctx, object)?),
     }
     Ok(values)
 }

@@ -68,7 +68,7 @@ fn values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Word>, ObjectEr
                 result.push(Word::character(u32::from(code)));
             }
         }
-        Sequence::BitVector(word) => result.extend(super::bit_values(ctx, word)?),
+        Sequence::Array { object, .. } => result.extend(super::array_values(ctx, object)?),
     }
     Ok(result)
 }
@@ -134,7 +134,7 @@ fn character(value: Word) -> Result<char, ObjectError> {
         .ok_or(ObjectError::TypeError)
 }
 
-fn set_value(
+pub(super) fn set_value(
     ctx: &mut ThreadContext,
     sequence: Sequence,
     index: usize,
@@ -154,7 +154,9 @@ fn set_value(
         Sequence::String(string) => {
             ncl_object::string_set(ctx, string.into(), index, character(value)?)?;
         }
-        Sequence::BitVector(word) => ncl_arrays::array_row_major_set(ctx, word, index, value)?,
+        Sequence::Array { object, .. } => {
+            ncl_arrays::array_row_major_set(ctx, object, index, value)?;
+        }
     }
     Ok(())
 }

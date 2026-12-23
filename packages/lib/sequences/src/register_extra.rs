@@ -148,7 +148,16 @@ pub(super) fn map_entry(
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let handles = root_args(&mut scope, args)?;
-    let destination = word_at(&scope, &handles, 0)?;
+    let specifier = word_at(&scope, &handles, 0)?;
+    let result_type = if specifier == Word::NIL {
+        None
+    } else {
+        Some(domain::result_type::ResultType::resolve(
+            scope.context_mut(),
+            runtime,
+            specifier,
+        )?)
+    };
     let function = word_at(&scope, &handles, 1)?;
     callback_word(scope.context(), function)?;
     let rooted = words(&scope, &handles);
@@ -156,12 +165,6 @@ pub(super) fn map_entry(
         scope.context(),
         rooted.get(2..).ok_or(ObjectError::TypeError)?,
     )?;
-    let discard_result = destination == Word::NIL;
-    let result_type = if discard_result {
-        Sequence::List(ncl_object::List::Nil)
-    } else {
-        domain::selection::object_sequence(scope.context(), destination)?
-    };
     let mut caller = BuiltinFunctionCaller;
     let result = domain::higher_order::map(
         scope.context_mut(),
@@ -172,10 +175,6 @@ pub(super) fn map_entry(
         &mut caller,
     );
     values.clear();
-    if discard_result {
-        result?;
-        return Ok(Word::NIL);
-    }
     keep_result(&mut scope, result)
 }
 pub(super) fn predicate_entry(

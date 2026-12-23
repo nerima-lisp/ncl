@@ -3,6 +3,17 @@ chapter, ncl, root, tsv, out = sys.argv[1:6]
 tag = chapter.replace('/', '-')
 names = [r['name'] for r in csv.DictReader(open(tsv), delimiter='\t') if r['chapter'] == chapter]
 def lit(s): return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+def load_forms():
+    parent, leaf = os.path.split(chapter)
+    if not parent:
+        return '(load "%s/load.lsp")\n' % chapter
+    # A nested chapter's load.lsp names files relative to its parent, whose own
+    # load.lsp loads the auxiliary files and binds the defaults to that directory.
+    with open(os.path.join(root, parent, 'load.lsp')) as f:
+        aux = ''.join(line for line in f if line.startswith('(compile-and-load* '))
+    return aux + ('(let ((*default-pathname-defaults* (make-pathname :name nil :type nil :version nil\n'
+                  '                                      :defaults (truename "%s/load.lsp"))))\n'
+                  '  (load "%s/load.lsp"))\n') % (parent, leaf)
 results = {}
 todo = names[:]
 runs = 0
@@ -10,7 +21,7 @@ while todo:
     runs += 1
     drv = os.path.join(out, f'driver-{tag}.lsp')
     with open(drv, 'w') as f:
-        f.write('(declaim (optimize (safety 3)))\n(load "gclload1.lsp")\n(in-package :cl-test)\n(load "%s/load.lsp")\n' % chapter)
+        f.write('(declaim (optimize (safety 3)))\n(load "gclload1.lsp")\n(in-package :cl-test)\n' + load_forms())
         f.write('(format t "~&@@LOADED~%")\n')
         for n in todo:
             f.write('(progn (format t "~&@@BEGIN ~A~%%" %s) (finish-output)\n' % lit(n))

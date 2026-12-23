@@ -14,9 +14,9 @@ use super::adapters::{
     make_string_output_adapter, open_adapter, open_stream_p_adapter, output_stream_p_adapter,
     pass_arguments, peek_char_adapter, read_byte_adapter, read_char_adapter,
     read_char_no_hang_adapter, read_line_adapter, stream_column_adapter,
-    stream_element_type_adapter, stream_external_format_adapter, streamp_adapter, terpri_adapter,
-    unread_char_adapter, write_adapter, write_byte_adapter, write_char_adapter, write_line_adapter,
-    write_string_adapter,
+    stream_element_type_adapter, stream_error_stream_adapter, stream_external_format_adapter,
+    streamp_adapter, terpri_adapter, unread_char_adapter, write_adapter, write_byte_adapter,
+    write_char_adapter, write_line_adapter, write_string_adapter,
 };
 use super::{
     ARGUMENTS_PARAMETER, CHARACTER_REQUIRED, OPEN_PARAMETERS, STREAM_PARAMETERS, STRING_PARAMETER,
@@ -92,6 +92,7 @@ const OPEN_STREAM_P_NAME: &str = "OPEN-STREAM-P";
 const INTERACTIVE_STREAM_P_NAME: &str = "INTERACTIVE-STREAM-P";
 const STREAM_ELEMENT_TYPE_NAME: &str = "STREAM-ELEMENT-TYPE";
 const STREAM_EXTERNAL_FORMAT_NAME: &str = "STREAM-EXTERNAL-FORMAT";
+const STREAM_ERROR_STREAM_NAME: &str = "STREAM-ERROR-STREAM";
 const READ_CHAR_NAME: &str = "READ-CHAR";
 const READ_CHAR_NO_HANG_NAME: &str = "READ-CHAR-NO-HANG";
 const UNREAD_CHAR_NAME: &str = "UNREAD-CHAR";
@@ -124,6 +125,7 @@ pub const REGISTERED_BUILTINS: &[&str] = &[
     INTERACTIVE_STREAM_P_NAME,
     STREAM_ELEMENT_TYPE_NAME,
     STREAM_EXTERNAL_FORMAT_NAME,
+    STREAM_ERROR_STREAM_NAME,
     READ_CHAR_NAME,
     READ_CHAR_NO_HANG_NAME,
     UNREAD_CHAR_NAME,
@@ -275,6 +277,7 @@ pub fn register_with_context(
             STREAM_EXTERNAL_FORMAT_NAME,
             stream_external_format_adapter as _,
         ),
+        (STREAM_ERROR_STREAM_NAME, stream_error_stream_adapter as _),
     ] {
         runtime.register_builtin(
             ctx,

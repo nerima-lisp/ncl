@@ -6,7 +6,8 @@
 )]
 
 use ncl_object::{
-    FunctionObject, ObjectError, ObjectRef, Runtime, ThreadContext, Word, classify_object,
+    Bignum, FunctionObject, ObjectError, ObjectRef, Runtime, ThreadContext, Word, bignum_limbs,
+    bignum_sign, classify_object, make_bignum_from_limbs,
 };
 
 fn setup() -> (Runtime, ThreadContext) {
@@ -109,6 +110,76 @@ fn gcd_lcm_and_isqrt_cover_identity_and_boundaries() {
     assert_integer_call(&runtime, &mut ctx, "ISQRT", &[Word::fixnum(16)], 4);
     assert_eq!(
         call(&runtime, &mut ctx, "ISQRT", &[Word::fixnum(-1)]),
+        Err(ObjectError::TypeError)
+    );
+}
+
+fn big(runtime: &Runtime, ctx: &mut ThreadContext, negative: bool, limbs: &[u32]) -> Word {
+    make_bignum_from_limbs(ctx, runtime, negative, limbs)
+        .unwrap()
+        .into()
+}
+fn assert_bignum(ctx: &ThreadContext, word: Word, limbs: &[u32]) {
+    let bignum = Bignum::from_word(word);
+    assert!(!bignum_sign(ctx, bignum).unwrap());
+    assert_eq!(bignum_limbs(ctx, bignum).unwrap(), limbs);
+}
+
+#[test]
+fn gcd_and_lcm_accept_integers_wider_than_128_bits() {
+    let (runtime, mut ctx) = setup();
+    // -3 * 2^200 and 5 * 2^199.
+    let left = big(&runtime, &mut ctx, true, &[0, 0, 0, 0, 0, 0, 0x300]);
+    let right = big(&runtime, &mut ctx, false, &[0, 0, 0, 0, 0, 0, 0x280]);
+    let divisor = call(&runtime, &mut ctx, "GCD", &[left, right]).unwrap();
+    assert_bignum(&ctx, divisor, &[0, 0, 0, 0, 0, 0, 0x80]);
+    let left = big(&runtime, &mut ctx, true, &[0, 0, 0, 0, 0, 0, 0x300]);
+    let right = big(&runtime, &mut ctx, false, &[0, 0, 0, 0, 0, 0, 0x280]);
+    let multiple = call(&runtime, &mut ctx, "LCM", &[left, right]).unwrap();
+    assert_bignum(&ctx, multiple, &[0, 0, 0, 0, 0, 0, 0xf00]);
+    let wide = big(&runtime, &mut ctx, false, &[0, 0, 0, 0, 0, 0, 1]);
+    assert_integer_call(&runtime, &mut ctx, "LCM", &[wide, Word::fixnum(0)], 0);
+}
+
+#[test]
+fn gcd_of_the_most_negative_i128_is_its_magnitude() {
+    let (runtime, mut ctx) = setup();
+    let minimum = big(&runtime, &mut ctx, true, &[0, 0, 0, 0x8000_0000]);
+    let result = call(&runtime, &mut ctx, "GCD", &[minimum]).unwrap();
+    assert_bignum(&ctx, result, &[0, 0, 0, 0x8000_0000]);
+}
+
+#[test]
+fn isqrt_rounds_down_on_both_sides_of_a_wide_square() {
+    let (runtime, mut ctx) = setup();
+    // 2^400 has the exact root 2^200, and 2^400 - 1 the root 2^200 - 1.
+    let mut square = [0; 13];
+    square[12] = 0x1_0000;
+    let square = big(&runtime, &mut ctx, false, &square);
+    let root = call(&runtime, &mut ctx, "ISQRT", &[square]).unwrap();
+    assert_bignum(&ctx, root, &[0, 0, 0, 0, 0, 0, 0x100]);
+    let mut below = [u32::MAX; 13];
+    below[12] = 0xffff;
+    let below = big(&runtime, &mut ctx, false, &below);
+    let root = call(&runtime, &mut ctx, "ISQRT", &[below]).unwrap();
+    assert_bignum(
+        &ctx,
+        root,
+        &[
+            u32::MAX,
+            u32::MAX,
+            u32::MAX,
+            u32::MAX,
+            u32::MAX,
+            u32::MAX,
+            0xff,
+        ],
+    );
+    assert_integer_call(&runtime, &mut ctx, "ISQRT", &[Word::fixnum(0)], 0);
+    assert_integer_call(&runtime, &mut ctx, "ISQRT", &[Word::fixnum(1)], 1);
+    let negative = big(&runtime, &mut ctx, true, &[0, 0, 0, 0, 1]);
+    assert_eq!(
+        call(&runtime, &mut ctx, "ISQRT", &[negative]),
         Err(ObjectError::TypeError)
     );
 }

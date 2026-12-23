@@ -33,16 +33,14 @@ pub fn make_pathname_builtin(
     keyword_arguments(ctx, runtime, args, 0, KEYWORDS)?;
     let mut options = std::collections::HashMap::new();
     for index in (0..args.len()).step_by(2) {
-        let key = keyword_name(ctx, runtime, args.required(index)?)?;
-        match key.as_deref() {
-            Some("DEVICE" | "HOST") => return Err(ObjectError::TypeError),
-            Some(_) => {
-                options
-                    .entry(key.ok_or(ObjectError::Layout)?)
-                    .or_insert(index + 1);
-            }
-            None => {}
+        if let Some(key) = keyword_name(ctx, runtime, args.required(index)?)? {
+            options.entry(key).or_insert(index + 1);
         }
+    }
+    let absent = ["HOST", "DEVICE"];
+    for index in absent.iter().filter_map(|key| options.get(*key)) {
+        let word = args.get(*index).ok_or(ObjectError::Layout)?;
+        require_absent_component(ctx, runtime, word)?;
     }
     let common_case = if let Some(index) = options.get("CASE") {
         let case = keyword_name(ctx, runtime, args.get(*index).ok_or(ObjectError::Layout)?)?
@@ -113,6 +111,20 @@ pub fn make_pathname_builtin(
         Word::NIL
     };
     pathname_from_path_with_version(ctx, runtime, &path, version)
+}
+
+/// Host pathnames have neither a host nor a device, so only the values that
+/// name no component are accepted for them.
+fn require_absent_component(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    word: Word,
+) -> Result<(), ObjectError> {
+    if word == Word::NIL || keyword_name(ctx, runtime, word)?.as_deref() == Some("UNSPECIFIC") {
+        Ok(())
+    } else {
+        Err(ObjectError::TypeError)
+    }
 }
 
 pub fn common_case_to_local(component: String, common_case: bool) -> String {

@@ -30,7 +30,8 @@ use filesystem::{
 };
 use pathname::{
     compile_file_pathname_builtin, make_pathname_builtin, merge_pathnames_builtin,
-    pathname_builtin, pathname_version_builtin, pathnamep_builtin, with_trailing_separator,
+    pathname_builtin, pathname_version_builtin, pathnamep_builtin, user_homedir_pathname_builtin,
+    with_trailing_separator,
 };
 pub use pathname::{from_host_path, namestring_builtin, path_from_word, resolve_pathname};
 
@@ -52,6 +53,10 @@ const OPTIONS: Parameter = Parameter {
     name: BuiltinName::new("OPTIONS"),
     ty: ParameterType::Any,
 };
+const HOST: &[Parameter] = &[Parameter {
+    name: BuiltinName::new("HOST"),
+    ty: ParameterType::Any,
+}];
 
 /// Register the host pathname class, variables, and startup file operations.
 ///
@@ -145,10 +150,34 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     ] {
         register_variable(ctx, runtime, name, lambda_list, callback)?;
     }
+    register_user_homedir_pathname(ctx, runtime)?;
     logical::register(ctx, runtime)?;
     file_operations::register(ctx, runtime)?;
     wild_operations::register(ctx, runtime)?;
     Ok(())
+}
+
+fn register_user_homedir_pathname(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<(), ObjectError> {
+    runtime
+        .register_builtin(
+            ctx,
+            BuiltinIdentifier::new(
+                BuiltinPackage::CommonLisp,
+                BuiltinName::new("USER-HOMEDIR-PATHNAME"),
+            ),
+            BuiltinImplementation::adapted(
+                Builtin {
+                    lambda_list: LambdaList::with_optional(&[], HOST),
+                    convention: BuiltinConvention::Adapted,
+                },
+                user_homedir_pathname_builtin,
+                |args| Ok(args.as_slice().to_vec()),
+            ),
+        )
+        .map(|_| ())
 }
 
 fn register_pathname_class(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {

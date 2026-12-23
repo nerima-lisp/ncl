@@ -205,8 +205,9 @@ impl Context<'_> {
             // A non-tail argument transferred control away for good
             // (`return-from`/`go`/`throw`); the call itself is unreachable,
             // so there is nothing left to lower. The result is never
-            // observed by whatever terminator already ran.
-            return f.nil();
+            // observed by whatever terminator already ran. Emitting it would
+            // open an unreachable block that the enclosing join jumps from.
+            return Ok(f.fresh_value());
         }
         if let Operator::Name(name) = operator
             && name.name.eq_ignore_ascii_case("FUNCALL")

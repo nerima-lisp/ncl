@@ -168,7 +168,14 @@ impl Package {
     ) -> Result<Option<(Word, FindStatus)>, ObjectError> {
         self.find_symbol_with(ctx, |ctx, table| table.get(ctx, name))
     }
-    fn find_symbol_by_name(
+    /// Find an accessible symbol by name without allocating.
+    ///
+    /// Prefer this over [`Self::find_symbol`] when the name is not already a
+    /// Lisp string: allocating one can move the caller's objects.
+    ///
+    /// # Errors
+    /// Returns a layout error when an accessible symbol or package list is malformed.
+    pub fn find_symbol_by_name(
         self,
         ctx: &mut ThreadContext,
         name: &str,

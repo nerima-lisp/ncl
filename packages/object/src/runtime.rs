@@ -473,13 +473,12 @@ impl Runtime {
             })
         })
     }
-    /// Look up a registered function object.
+    /// Look up a registered function object, without allocating.
     #[must_use]
     pub fn function(&self, ctx: &mut ThreadContext, package: &str, name: &str) -> Option<Word> {
         let key = format!("{package}::{name}");
-        let key = make_string(ctx, self, &key.chars().collect::<Vec<_>>()).ok()?;
-        let table = Self::table(&self.functions).ok()?;
-        HashTable::from_word(table).get(ctx, key).ok().flatten()
+        let table = HashTable::from_word(Self::table(&self.functions).ok()?);
+        table.get_string(ctx, &key).ok().flatten()
     }
 
     /// Install the higher-layer converter for typed builtin failures.

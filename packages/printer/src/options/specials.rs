@@ -1,6 +1,6 @@
 use ncl_object::{
-    ObjectRef, Package, Runtime, ThreadContext, Word, classify, make_string, pop_root, push_root,
-    symbol_is_special, symbol_name, symbol_value,
+    ObjectRef, Package, Runtime, ThreadContext, Word, classify, symbol_is_special, symbol_name,
+    symbol_value,
 };
 
 use super::{NonNegative, PrintBase, PrintCase};
@@ -18,15 +18,10 @@ fn find_special(ctx: &mut ThreadContext, runtime: &Runtime, qualified: &str) -> 
         .split_once("::")
         .unwrap_or(("COMMON-LISP", qualified));
     let package = runtime.find_package(ctx, package_name)?;
-    let mut name = make_string(ctx, runtime, &symbol_name.chars().collect::<Vec<char>>()).ok()?;
-    let token = push_root(ctx, &mut name);
-    let found = Package::from_word(package)
-        .find_symbol(ctx, name)
+    let (symbol, _status) = Package::from_word(package)
+        .find_symbol_by_name(ctx, symbol_name)
         .ok()
-        .flatten()
-        .map(|(symbol, _status)| symbol);
-    let _ = pop_root(ctx, token);
-    let symbol = found?;
+        .flatten()?;
     symbol_is_special(ctx, symbol)
         .ok()
         .filter(|is_special| *is_special)

@@ -209,14 +209,49 @@ fn zone_seconds(
         })
 }
 
-fn missing_time_zone(ctx: &mut ThreadContext, runtime: &Runtime) -> ObjectError {
-    crate::native_error::signal_native_load_error(
-        ctx,
-        runtime,
-        "the default time zone is not available; pass a time zone",
-    )
-    .err()
-    .unwrap_or(ObjectError::TypeError)
+/// An omitted time zone is UTC: zone 0 without daylight saving time.
+const DEFAULT_TIME_ZONE: Word = Word::fixnum(0);
+
+/// Return the nine decoded time values for `zone`, `seconds_west` of GMT.
+fn set_decoded_time(
+    values: &mut MultipleValues,
+    universal_time: i64,
+    seconds_west: i64,
+    zone: Word,
+) -> Word {
+    let decoded = calendar::decode(universal_time, seconds_west);
+    let second = Word::fixnum(decoded.second);
+    values.set(&[
+        second,
+        Word::fixnum(decoded.minute),
+        Word::fixnum(decoded.hour),
+        Word::fixnum(decoded.date),
+        Word::fixnum(decoded.month),
+        Word::fixnum(decoded.year),
+        Word::fixnum(decoded.day_of_week),
+        // Daylight saving time never applies to a numeric zone.
+        Word::NIL,
+        zone,
+    ]);
+    second
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "RustBuiltin callbacks require the Result<Word, ObjectError> signature."
+)]
+fn get_decoded_time(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    _args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    Ok(set_decoded_time(
+        values,
+        current_universal_time(),
+        0,
+        DEFAULT_TIME_ZONE,
+    ))
 }
 
 fn decode_universal_time(
@@ -229,25 +264,9 @@ fn decode_universal_time(
         return Err(ObjectError::Layout);
     };
     let universal_time = integer_argument(ctx, runtime, universal_time, 0, MAX_FIXNUM)?;
-    let Some(&zone) = options.first() else {
-        return Err(missing_time_zone(ctx, runtime));
-    };
+    let zone = options.first().copied().unwrap_or(DEFAULT_TIME_ZONE);
     let seconds_west = zone_seconds(ctx, runtime, zone)?;
-    let decoded = calendar::decode(universal_time, seconds_west);
-    let second = Word::fixnum(decoded.second);
-    values.set(&[
-        second,
-        Word::fixnum(decoded.minute),
-        Word::fixnum(decoded.hour),
-        Word::fixnum(decoded.date),
-        Word::fixnum(decoded.month),
-        Word::fixnum(decoded.year),
-        Word::fixnum(decoded.day_of_week),
-        // Daylight saving time never applies to an explicit zone.
-        Word::NIL,
-        zone,
-    ]);
-    Ok(second)
+    Ok(set_decoded_time(values, universal_time, seconds_west, zone))
 }
 
 fn encode_universal_time(
@@ -276,9 +295,7 @@ fn encode_universal_time(
     let current_year = calendar::decode(current_universal_time(), 0).year;
     let year = calendar::full_year(year, current_year);
     let date = integer_argument(ctx, runtime, date, 1, calendar::days_in_month(year, month))?;
-    let Some(&zone) = options.first() else {
-        return Err(missing_time_zone(ctx, runtime));
-    };
+    let zone = options.first().copied().unwrap_or(DEFAULT_TIME_ZONE);
     let seconds_west = zone_seconds(ctx, runtime, zone)?;
     let Some(universal_time) =
         calendar::encode(second, minute, hour, date, month, year, seconds_west)
@@ -328,7 +345,8 @@ pub fn register_builtins(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(
         lambda_list: LambdaList::fixed(NO_PARAMETERS),
         convention: BuiltinConvention::Direct(Arity::exact(0)),
     };
-    let clocks: [(&str, ncl_object::RustBuiltin); 3] = [
+    let clocks: [(&str, ncl_object::RustBuiltin); 4] = [
+        ("GET-DECODED-TIME", get_decoded_time),
         ("GET-INTERNAL-REAL-TIME", get_internal_time),
         ("GET-INTERNAL-RUN-TIME", get_internal_time),
         ("GET-UNIVERSAL-TIME", get_universal_time),

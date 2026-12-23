@@ -491,11 +491,14 @@ fn member_operands_survive_a_collection_during_parsing() {
     let symbol = HeapRootedWord::new(&lisp.ctx, symbol).unwrap();
     let form = lisp.form("(OR (EQL MOVABLE-SYMBOL) NOT-A-CLASS)");
     let form = HeapRootedWord::new(&lisp.ctx, form).unwrap();
-    let address = symbol.get();
+    // Saved registers are scanned too, so the old address is kept inverted.
+    let inverted = std::hint::black_box(!symbol.get().bits());
     // Looking `NOT-A-CLASS` up allocates, after the operand has been read.
     lisp.ctx.set_gc_stress(true);
     let spec = parse_type_specifier_with_runtime(&mut lisp.ctx, &lisp.runtime, form.get()).unwrap();
     lisp.ctx.set_gc_stress(false);
-    assert_ne!(symbol.get(), address, "the symbol did not move");
+    // A register in the parser may have pinned the symbol until here.
+    lisp.ctx.collect(true).unwrap();
+    assert_ne!(!symbol.get().bits(), inverted, "the symbol did not move");
     assert!(typep(&mut lisp.ctx, symbol.get(), &spec).unwrap());
 }

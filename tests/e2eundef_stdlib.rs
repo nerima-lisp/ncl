@@ -203,11 +203,7 @@ fn file_operations_on_a_scratch_directory() -> std::io::Result<()> {
             "(handler-case (file-error-pathname 3) (type-error () :type-error))".to_owned(),
             ":TYPE-ERROR",
         ),
-        (
-            "home",
-            "(if (user-homedir-pathname) t nil)".to_owned(),
-            "T",
-        ),
+        ("home", "(if (user-homedir-pathname) t nil)".to_owned(), "T"),
     ];
     let cases = table
         .into_iter()

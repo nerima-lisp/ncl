@@ -10,10 +10,10 @@ mod tests_declaim;
 mod tests_environment;
 
 /// Unwraps a setup step through the one failure path all tests share.
-fn must<T, E: std::fmt::Display>(result: Result<T, E>, step: &str) -> T {
+fn must<T, E: std::fmt::Debug>(result: Result<T, E>, step: &str) -> T {
     match result {
         Ok(value) => value,
-        Err(error) => panic!("{step}: {error}"),
+        Err(error) => panic!("{step}: {error:?}"),
     }
 }
 

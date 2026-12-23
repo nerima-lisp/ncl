@@ -1,9 +1,3 @@
-fn unicode_string_chars(ctx: &ThreadContext, value: Word) -> Result<Vec<char>, ObjectError> {
-    (0..string_length(ctx, value)?)
-        .map(|index| string_ref(ctx, value, index))
-        .collect()
-}
-
 fn make_text(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -116,7 +110,7 @@ where
     make_text(
         ctx,
         runtime,
-        &map(&unicode_string_chars(ctx, args.required(0)?)?),
+        &map(&read_string(ctx, args.required(0)?)?),
     )
 }
 
@@ -200,7 +194,7 @@ fn string_to_utf8_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let bytes = unicode_string_chars(ctx, args.required(0)?)?
+    let bytes = read_string(ctx, args.required(0)?)?
         .iter()
         .collect::<String>()
         .into_bytes();
@@ -239,7 +233,7 @@ fn grapheme_boundaries_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let chars = unicode_string_chars(ctx, args.required(0)?)?;
+    let chars = read_string(ctx, args.required(0)?)?;
     let mut boundaries = vec![Word::fixnum(0)];
     let mut regional_count = 0usize;
     for (index, &current) in chars.iter().enumerate() {

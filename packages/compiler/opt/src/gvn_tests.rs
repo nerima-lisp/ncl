@@ -57,6 +57,9 @@ fn binary_duplicate() -> ncl_ir::Function {
 #[path = "gvn_handler_tests.rs"]
 mod handler;
 
+#[path = "gvn_unreachable_tests.rs"]
+mod unreachable;
+
 #[test]
 fn removes_redundant_pure_computation() {
     let mut function = binary_duplicate();

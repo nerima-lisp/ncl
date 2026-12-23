@@ -92,12 +92,10 @@ pub fn write_string_adapter(
     })?;
     let string = args.required(0)?;
     with_roots(ctx, &[string, stream], |ctx, roots| {
-        for index in start..end {
-            let string = roots.first().ok_or(ObjectError::Layout)?;
-            let stream = roots.get(1).ok_or(ObjectError::Layout)?;
-            let character = string_ref(ctx, **string, index)?;
-            write_to_stream(ctx, runtime, Stream::from_word(**stream), character)?;
-        }
+        let string = roots.first().ok_or(ObjectError::Layout)?;
+        let stream = roots.get(1).ok_or(ObjectError::Layout)?;
+        let target = Stream::from_word(**stream);
+        write_string_to_stream(ctx, runtime, target, **string, start, end)?;
         roots.first().map(|root| **root).ok_or(ObjectError::Layout)
     })
 }
@@ -115,14 +113,11 @@ pub fn write_line_adapter(
     })?;
     let string = args.required(0)?;
     with_roots(ctx, &[string, stream], |ctx, roots| {
-        for index in start..end {
-            let string = roots.first().ok_or(ObjectError::Layout)?;
-            let stream = roots.get(1).ok_or(ObjectError::Layout)?;
-            let character = string_ref(ctx, **string, index)?;
-            write_to_stream(ctx, runtime, Stream::from_word(**stream), character)?;
-        }
+        let string = roots.first().ok_or(ObjectError::Layout)?;
         let stream = roots.get(1).ok_or(ObjectError::Layout)?;
-        write_to_stream(ctx, runtime, Stream::from_word(**stream), '\n')?;
+        let target = Stream::from_word(**stream);
+        write_string_to_stream(ctx, runtime, target, **string, start, end)?;
+        terpri_stream(ctx, runtime, Stream::from_word(**stream))?;
         roots.first().map(|root| **root).ok_or(ObjectError::Layout)
     })
 }
@@ -134,7 +129,7 @@ pub fn terpri_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-OUTPUT*")?;
-    write_to_stream(ctx, runtime, stream, '\n')?;
+    terpri_stream(ctx, runtime, stream)?;
     Ok(Word::NIL)
 }
 

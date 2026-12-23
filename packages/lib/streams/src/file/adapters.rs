@@ -5,7 +5,10 @@ use super::{
     format_word, make_file_stream, missing_policy, simple_vector_ref, simple_vector_set,
     state_kind, stream_external_format, stream_from_args, stream_state, symbol_text, text,
 };
-use crate::character::{attribute_source, element_type_of, external_format_of};
+use crate::character::{
+    attribute_source, element_type_of, external_format_of, gray_direction_matches, is_gray,
+    is_gray_stream,
+};
 use ncl_object::{make_simple_vector, simple_vector_length, with_roots};
 use ncl_streams::{make_stream, stream_direction};
 use std::fs;
@@ -383,28 +386,29 @@ pub fn file_string_length_adapter(
 
 pub fn streamp_adapter(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    Ok(
-        if matches!(
-            classify_object(ctx, args.required(0)?),
-            ObjectRef::Stream(_)
-        ) {
-            Word::TRUE
-        } else {
-            Word::NIL
-        },
-    )
+    let word = args.required(0)?;
+    let stream = match classify_object(ctx, word) {
+        ObjectRef::Stream(_) => true,
+        ObjectRef::Instance(_) => is_gray_stream(ctx, runtime, word)?,
+        _ => false, // check-added-lines: allow(wildcard) every other object is not a stream
+    };
+    Ok(if stream { Word::TRUE } else { Word::NIL })
 }
 
 pub fn stream_direction_matches(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
     stream: Word,
     expected: &str,
 ) -> Result<bool, ObjectError> {
     let stream = crate::character::resolve(ctx, Stream::from_word(stream))?;
+    if is_gray(ctx, stream) {
+        return gray_direction_matches(ctx, runtime, stream.into(), expected);
+    }
     let direction = stream_direction(ctx, stream)?;
     if direction == Word::NIL {
         return Ok(expected == "INPUT");
@@ -415,12 +419,12 @@ pub fn stream_direction_matches(
 
 pub fn input_stream_p_adapter(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     Ok(
-        if stream_direction_matches(ctx, args.required(0)?, "INPUT")? {
+        if stream_direction_matches(ctx, runtime, args.required(0)?, "INPUT")? {
             Word::TRUE
         } else {
             Word::NIL
@@ -430,12 +434,12 @@ pub fn input_stream_p_adapter(
 
 pub fn output_stream_p_adapter(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     Ok(
-        if stream_direction_matches(ctx, args.required(0)?, "OUTPUT")? {
+        if stream_direction_matches(ctx, runtime, args.required(0)?, "OUTPUT")? {
             Word::TRUE
         } else {
             Word::NIL

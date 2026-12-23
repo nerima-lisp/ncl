@@ -1,9 +1,12 @@
 use super::*;
-use ncl_object::{FindStatus, FunctionObject, LoadPort};
+use ncl_object::{FindStatus, FunctionObject, HeapRootedWord, LoadPort};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Stands in for the evaluator: exports `PROBE`, then moves every movable object.
-#[derive(Debug)]
-struct CollectingPort;
+#[derive(Debug, Default)]
+struct CollectingPort {
+    fail_next: AtomicBool,
+}
 
 impl LoadPort for CollectingPort {
     fn load(
@@ -21,6 +24,9 @@ impl LoadPort for CollectingPort {
         ctx: &mut ThreadContext,
         runtime: &Runtime,
     ) -> Result<(), ObjectError> {
+        if self.fail_next.swap(false, Ordering::Relaxed) {
+            return Err(ObjectError::ControlError);
+        }
         let gray = runtime.ensure_package(ctx, "NCL-GRAY")?;
         ncl_object::with_heap_rooted_slice(ctx, &[gray], |ctx, gray| {
             let gray = gray.first().ok_or(ObjectError::Layout)?;
@@ -33,13 +39,17 @@ impl LoadPort for CollectingPort {
 }
 
 fn start() -> Result<(Runtime, ThreadContext), ObjectError> {
+    start_with(CollectingPort::default())
+}
+
+fn start_with(port: CollectingPort) -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     register(&runtime)?;
     runtime.ensure_package(&mut ctx, "NCL-GRAY")?;
     runtime.ensure_package(&mut ctx, "GRAY-USER")?;
-    runtime.set_load_port(Box::new(CollectingPort));
+    runtime.set_load_port(Box::new(port));
     ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
     ctx.set_strict_forwarding(true);
     ctx.thread_access().set_conservative_scan_for_test(false);
@@ -165,13 +175,13 @@ fn symbol_changes_keep_their_arguments_across_the_evaluation() -> Result<(), Obj
 fn using_the_package_inherits_the_definitions() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = start()?;
     let used = text(&mut ctx, &runtime, "NCL-GRAY")?;
-    let user = text(&mut ctx, &runtime, "GRAY-USER")?;
+    let client = text(&mut ctx, &runtime, "GRAY-USER")?;
     call(
         &mut ctx,
         &runtime,
         "COMMON-LISP",
         "USE-PACKAGE",
-        &[used, user],
+        &[used, client],
     )?;
     assert_eq!(
         status(&mut ctx, &runtime, "GRAY-USER")?,
@@ -271,5 +281,175 @@ fn renaming_or_deleting_the_package_happens_after_the_evaluation() -> Result<(),
         &[package],
     )?;
     assert!(!runtime.gray_protocol_unloaded());
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Argument {
+    Nil,
+    Text(&'static str),
+    Symbol(&'static str),
+    TextList(&'static str),
+    SymbolList(&'static str),
+    DottedList(&'static str),
+    Package(&'static str),
+}
+
+fn argument(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    argument: Argument,
+) -> Result<Word, ObjectError> {
+    let user = |ctx: &mut ThreadContext, name: &str| {
+        let user = runtime
+            .find_package(ctx, "GRAY-USER")
+            .ok_or(ObjectError::Layout)?;
+        Package::from_word(user)
+            .intern(ctx, runtime, name)
+            .map(|(symbol, _)| symbol)
+    };
+    let (element, tail) = match argument {
+        Argument::Nil => return Ok(Word::NIL),
+        Argument::Text(value) => return text(ctx, runtime, value),
+        Argument::Symbol(name) => return user(ctx, name),
+        Argument::Package(name) => {
+            return runtime.find_package(ctx, name).ok_or(ObjectError::Layout);
+        }
+        Argument::TextList(value) => (text(ctx, runtime, value)?, Word::NIL),
+        Argument::SymbolList(name) => (user(ctx, name)?, Word::NIL),
+        Argument::DottedList(value) => (text(ctx, runtime, value)?, Word::fixnum(1)),
+    };
+    ncl_object::make_cons(ctx, runtime, element, tail)
+}
+
+fn apply(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    home: &str,
+    operation: &str,
+    arguments: &[Argument],
+) -> Result<Word, ObjectError> {
+    let mut roots = Vec::new();
+    for value in arguments {
+        let word = argument(ctx, runtime, *value)?;
+        roots.push(HeapRootedWord::new(ctx, word)?);
+    }
+    let words = roots.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
+    call(ctx, runtime, home, operation, &words)
+}
+
+#[test]
+fn a_failed_evaluation_fails_the_operation_and_the_next_call_tries_again() -> Result<(), ObjectError>
+{
+    use Argument::{Nil, Package, Symbol, SymbolList, Text, TextList};
+    for (home, operation, arguments) in [
+        (
+            "COMMON-LISP",
+            "FIND-SYMBOL",
+            &[Text("PROBE"), Text("NCL-GRAY")][..],
+        ),
+        (
+            "COMMON-LISP",
+            "INTERN",
+            &[Text("PROBE"), Text("NCL-GRAY")][..],
+        ),
+        ("COMMON-LISP", "EXPORT", &[Nil, Text("NCL-GRAY")][..]),
+        ("COMMON-LISP", "UNEXPORT", &[Nil, Text("NCL-GRAY")][..]),
+        ("COMMON-LISP", "IMPORT", &[Nil, Text("NCL-GRAY")][..]),
+        (
+            "COMMON-LISP",
+            "SHADOWING-IMPORT",
+            &[Nil, Text("NCL-GRAY")][..],
+        ),
+        ("COMMON-LISP", "SHADOW", &[Nil, Text("NCL-GRAY")][..]),
+        (
+            "COMMON-LISP",
+            "UNINTERN",
+            &[Symbol("MOVED"), Text("NCL-GRAY")][..],
+        ),
+        ("COMMON-LISP", "USE-PACKAGE", &[Nil, Text("NCL-GRAY")][..]),
+        (
+            "COMMON-LISP",
+            "USE-PACKAGE",
+            &[Text("NCL-GRAY"), Text("GRAY-USER")][..],
+        ),
+        (
+            "COMMON-LISP",
+            "MAKE-PACKAGE",
+            &[Text("GRAY-CLIENT"), Text("USE"), TextList("NCL-GRAY")][..],
+        ),
+        (
+            "COMMON-LISP",
+            "RENAME-PACKAGE",
+            &[Text("NCL-GRAY"), Text("OLD-GRAY")][..],
+        ),
+        ("COMMON-LISP", "DELETE-PACKAGE", &[Text("NCL-GRAY")][..]),
+        ("COMMON-LISP", "FIND-ALL-SYMBOLS", &[Text("PROBE")][..]),
+        (
+            "NCL-EXT",
+            "%PACKAGE-ITERATION-SYMBOLS",
+            &[Symbol("ALL"), Symbol("GRAY-USER")][..],
+        ),
+        (
+            "NCL-EXT",
+            "%PACKAGE-ITERATION-SYMBOLS",
+            &[Symbol("EXTERNAL"), Symbol("NCL-GRAY")][..],
+        ),
+        (
+            "NCL-EXT",
+            "%PACKAGE-ITERATOR-STATE",
+            &[Symbol("NCL-GRAY"), SymbolList("EXTERNAL")][..],
+        ),
+        ("NCL-EXT", "LOCK-PACKAGE", &[Package("NCL-GRAY")][..]),
+    ] {
+        let (runtime, mut ctx) = start_with(CollectingPort {
+            fail_next: AtomicBool::new(true),
+        })?;
+        crate::register(&runtime)?;
+
+        assert_eq!(
+            apply(&mut ctx, &runtime, home, operation, arguments),
+            Err(ObjectError::ControlError),
+            "{operation} {arguments:?}"
+        );
+        assert!(runtime.gray_protocol_unloaded(), "{operation}");
+        apply(&mut ctx, &runtime, home, operation, arguments)?;
+        assert!(!runtime.gray_protocol_unloaded(), "{operation}");
+    }
+    Ok(())
+}
+
+#[test]
+fn rejected_arguments_leave_the_definitions_unloaded() -> Result<(), ObjectError> {
+    use Argument::{DottedList, Nil, SymbolList, Text};
+    for (home, operation, arguments) in [
+        (
+            "COMMON-LISP",
+            "USE-PACKAGE",
+            &[DottedList("NCL-GRAY"), Text("GRAY-USER")][..],
+        ),
+        (
+            "COMMON-LISP",
+            "MAKE-PACKAGE",
+            &[Text("GRAY-CLIENT"), Text("USE"), DottedList("NCL-GRAY")][..],
+        ),
+        (
+            "NCL-EXT",
+            "%PACKAGE-ITERATOR-STATE",
+            &[DottedList("NCL-GRAY"), SymbolList("EXTERNAL")][..],
+        ),
+        ("NCL-EXT", "LOCK-PACKAGE", &[Nil][..]),
+        ("NCL-EXT", "UNLOCK-PACKAGE", &[Nil][..]),
+        ("NCL-EXT", "PACKAGE-LOCKED-P", &[Nil][..]),
+    ] {
+        let (runtime, mut ctx) = start()?;
+        crate::register(&runtime)?;
+
+        assert!(
+            apply(&mut ctx, &runtime, home, operation, arguments).is_err(),
+            "{operation} {arguments:?}"
+        );
+        assert!(runtime.gray_protocol_unloaded(), "{operation}");
+    }
     Ok(())
 }

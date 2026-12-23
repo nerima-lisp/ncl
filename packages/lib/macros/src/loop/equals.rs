@@ -3,7 +3,7 @@
 use super::conditional::bind_for_variable;
 use super::held::{held_form, held_fresh_symbol, held_get, held_list, held_symbol};
 use super::typed::{type_declaration, typed_placeholder};
-use super::{ObjectError, Result, Runtime, ThreadContext, Word};
+use super::{Result, Runtime, ThreadContext, Word};
 
 pub(super) fn expand_equals(
     ctx: &mut ThreadContext,

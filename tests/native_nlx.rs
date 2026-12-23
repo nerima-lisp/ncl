@@ -59,6 +59,16 @@ const CASES: &[Case] = &[
         expected: "3",
     },
     Case {
+        name: "merge predicate throw",
+        source: "(catch 'x (merge 'list (list 1) (list 2) (lambda (a b) (throw 'x 5))))",
+        expected: "5",
+    },
+    Case {
+        name: "merge key throw",
+        source: "(catch 'x (merge 'list (list 1) (list 2) #'< :key (lambda (v) (throw 'x v))))",
+        expected: "2",
+    },
+    Case {
         name: "maphash throw",
         source: "(catch 'x (let ((h (make-hash-table))) (setf (gethash 1 h) 2) (maphash (lambda (k v) (throw 'x v)) h)))",
         expected: "2",
@@ -182,7 +192,7 @@ fn native_case_requires_process(name: &str) -> bool {
 fn native_non_local_exit_cli_cases() {
     assert_eq!(
         CASES.len(),
-        28,
+        30,
         "native NLX case table changed unexpectedly"
     );
     let batch = CASES
@@ -190,7 +200,7 @@ fn native_non_local_exit_cli_cases() {
         .filter(|case| !native_case_requires_process(case.name))
         .map(|case| CliEvalCase::new(case.name, case.source, case.expected))
         .collect::<Vec<_>>();
-    assert_eq!(batch.len(), 21);
+    assert_eq!(batch.len(), 23);
     assert_ncl_eval_cases(&batch);
 
     for case in CASES

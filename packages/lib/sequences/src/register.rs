@@ -42,6 +42,21 @@ const REST: Parameter = Parameter {
 };
 const ONE_OBJECT: &[Parameter] = &[OBJECT];
 const TWO_OBJECTS: &[Parameter] = &[OBJECT, OBJECT];
+/// A builtin taking `required` arguments followed by keyword arguments. The
+/// builtin that parses them checks the names.
+const fn keyed(required: &'static [Parameter]) -> Builtin {
+    Builtin {
+        lambda_list: LambdaList::with_keys(required, &[REST], false),
+        convention: BuiltinConvention::Adapted,
+    }
+}
+/// A builtin taking `required` arguments followed by any number of arguments.
+const fn spread(required: &'static [Parameter]) -> Builtin {
+    Builtin {
+        lambda_list: LambdaList::with_rest(required, REST),
+        convention: BuiltinConvention::Adapted,
+    }
+}
 fn direct_descriptor(required: &'static [Parameter]) -> Builtin {
     Builtin {
         lambda_list: LambdaList::fixed(required),
@@ -372,7 +387,12 @@ fn selection_entry(
     values: &mut MultipleValues,
     operation: SelectionOperation,
 ) -> Result<Word, ObjectError> {
-    let (positional, options) = domain::selection::parse_options(ctx, runtime, args.as_slice())?;
+    let (positional, options) = domain::selection::parse_options(
+        ctx,
+        runtime,
+        args.as_slice(),
+        domain::selection::SelectionOptionMode::Item,
+    )?;
     let sequence = *positional.get(1).ok_or(ObjectError::TypeError)?;
     let mut scope = Scope::new(ctx);
     let sequence_handle = scope.root::<Word>(Local::from_word(sequence));
@@ -427,13 +447,6 @@ pub use register_selection_if::{
     position_if_not_entry,
 };
 
-fn selection_parse(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &[Word],
-) -> Result<(Vec<Word>, domain::selection::SelectionOptions), ObjectError> {
-    domain::selection::parse_options(ctx, runtime, args)
-}
 fn selection_pair_parse(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

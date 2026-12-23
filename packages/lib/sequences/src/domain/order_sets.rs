@@ -7,8 +7,7 @@ pub use extra::{adjoin, intersection, set_difference, set_exclusive_or, subsetp,
 use ncl_object::typed::FunctionDesignator;
 use ncl_object::{
     BuiltinFunctionCaller, FunctionArguments, FunctionCaller, Handle, HandleVec, Local,
-    MultipleValues, ObjectError, ObjectRef, Runtime, Scope, Sequence, ThreadContext, Word,
-    classify_object,
+    MultipleValues, ObjectError, Runtime, Scope, Sequence, ThreadContext, Word,
 };
 use std::ops::Range;
 
@@ -114,64 +113,6 @@ pub(super) fn row_value(
         .filter(|offset| *offset < range.end)
         .ok_or(ObjectError::Layout)?;
     roots.get(offset).copied().ok_or(ObjectError::Layout)
-}
-fn symbol_name(ctx: &ThreadContext, word: Word) -> Result<String, ObjectError> {
-    let ObjectRef::Symbol(symbol) = classify_object(ctx, word) else {
-        return Err(ObjectError::TypeError);
-    };
-    let name = ncl_object::symbol_name(ctx, symbol)?;
-    (0..ncl_object::string_length(ctx, name)?)
-        .map(|i| ncl_object::string_ref(ctx, name, i))
-        .collect()
-}
-fn options(
-    ctx: &ThreadContext,
-    args: &[Word],
-    required: usize,
-) -> Result<(Vec<Word>, Options), ObjectError> {
-    let mut positional = Vec::new();
-    let mut out = Options {
-        key: Word::NIL,
-        test: Word::NIL,
-        test_not: Word::NIL,
-    };
-    let mut i = 0;
-    while i < args.len() {
-        let argument = *args.get(i).ok_or(ObjectError::Layout)?;
-        let name = if argument != Word::NIL
-            && matches!(classify_object(ctx, argument), ObjectRef::Symbol(_))
-        {
-            Some(symbol_name(ctx, argument)?)
-        } else {
-            None
-        };
-        let keyword = name.as_deref().map(str::to_ascii_uppercase);
-        if matches!(keyword.as_deref(), Some("KEY" | "TEST" | "TEST-NOT")) {
-            let value = *args.get(i + 1).ok_or(ObjectError::TypeError)?;
-            if keyword.as_deref() == Some("KEY") {
-                out.key = value;
-            } else if keyword.as_deref() == Some("TEST") {
-                out.test = value;
-            } else if keyword.as_deref() == Some("TEST-NOT") {
-                out.test_not = value;
-            }
-            i += 2;
-        } else {
-            positional.push(argument);
-            i += 1;
-        }
-    }
-    if positional.len() < required || (out.test != Word::NIL && out.test_not != Word::NIL) {
-        return Err(ObjectError::TypeError);
-    }
-    Ok((positional, out))
-}
-pub fn parse_options(
-    ctx: &ThreadContext,
-    args: &[Word],
-    required: usize,
-) -> Result<(Vec<Word>, Options), ObjectError> {
-    options(ctx, args, required)
 }
 pub(super) fn sequence_values(
     ctx: &ThreadContext,

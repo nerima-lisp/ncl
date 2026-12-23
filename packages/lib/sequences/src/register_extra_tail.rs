@@ -1,55 +1,38 @@
 use super::{
     BuiltinArgs, BuiltinFunctionCaller, MultipleValues, ObjectError, Runtime, Scope, ThreadContext,
     Word, callback_word, domain, keep_result, list_map_entry, order_set_entry, root_args,
-    selection_parse, sequence_arg, word_at, words,
+    sequence_arg, word_at, words,
 };
-use ncl_object::{ObjectRef, classify_object, string_length, string_ref, symbol_name};
+use crate::domain::keywords::parse_keywords;
 
 /// Parse the `:key`, `:initial-value`, `:from-end`, `:start`, and `:end`
 /// keyword arguments that trail REDUCE's required function and sequence.
 fn parse_reduce_options(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
     args: &[Word],
 ) -> Result<domain::higher_order::ReduceOptions, ObjectError> {
-    let mut options = domain::higher_order::ReduceOptions::default();
-    if !args.len().is_multiple_of(2) {
-        return Err(ObjectError::TypeError);
-    }
-    let mut index = 0;
-    while index < args.len() {
-        let key_word = *args.get(index).ok_or(ObjectError::Layout)?;
-        let ObjectRef::Symbol(symbol) = classify_object(ctx, key_word) else {
-            return Err(ObjectError::TypeError);
-        };
-        let name = symbol_name(ctx, symbol)?;
-        let name = (0..string_length(ctx, name)?)
-            .map(|i| string_ref(ctx, name, i))
-            .collect::<Result<String, _>>()?
-            .to_ascii_uppercase();
-        let value = *args.get(index + 1).ok_or(ObjectError::TypeError)?;
-        match name.as_str() {
-            "KEY" => options.key = (value != Word::NIL).then_some(value),
-            "INITIAL-VALUE" => options.initial_value = Some(value),
-            "FROM-END" => options.from_end = value != Word::NIL,
-            "START" => {
-                options.start = usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
-                    .map_err(|_| ObjectError::TypeError)?;
-            }
-            "END" => {
-                options.end = if value == Word::NIL {
-                    None
-                } else {
-                    Some(
-                        usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
-                            .map_err(|_| ObjectError::TypeError)?,
-                    )
-                };
-            }
-            _ => return Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown REDUCE keywords
-        }
-        index += 2;
-    }
-    Ok(options)
+    let keywords = parse_keywords(
+        ctx,
+        runtime,
+        args,
+        &["KEY", "INITIAL-VALUE", "FROM-END", "START", "END"],
+    )?;
+    let index = |value: Word| {
+        usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
+            .map_err(|_| ObjectError::TypeError)
+    };
+    Ok(domain::higher_order::ReduceOptions {
+        key: keywords.get("KEY").filter(|key| *key != Word::NIL),
+        initial_value: keywords.get("INITIAL-VALUE"),
+        from_end: keywords.get("FROM-END").is_some_and(|v| v != Word::NIL),
+        start: keywords.get("START").map(index).transpose()?.unwrap_or(0),
+        end: keywords
+            .get("END")
+            .filter(|end| *end != Word::NIL)
+            .map(index)
+            .transpose()?,
+    })
 }
 #[derive(Clone, Copy)]
 enum SelectionMatcher {
@@ -64,6 +47,7 @@ fn selection_transform(
     values: &mut MultipleValues,
     has_replacement: bool,
     matcher: SelectionMatcher,
+    destructive: bool,
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let handles = root_args(&mut scope, args)?;
@@ -72,7 +56,15 @@ fn selection_transform(
     let (positional, options) = rooted
         .get(offset..)
         .ok_or(ObjectError::TypeError)
-        .and_then(|args| selection_parse(scope.context_mut(), runtime, args))?;
+        .and_then(|args| {
+            let mode = match matcher {
+                SelectionMatcher::Item => domain::selection::SelectionOptionMode::ItemCount,
+                SelectionMatcher::Predicate { .. } => {
+                    domain::selection::SelectionOptionMode::PredicateCount
+                }
+            };
+            domain::selection::parse_options(scope.context_mut(), runtime, args, mode)
+        })?;
     let [probe, sequence, ..] = positional.as_slice() else {
         return Err(ObjectError::TypeError);
     };
@@ -102,6 +94,12 @@ fn selection_transform(
         .into_iter()
         .collect::<std::collections::HashSet<_>>();
     let sequence = word_at(&scope, &handles, offset + 1)?;
+    if destructive {
+        let replacement = word_at(&scope, &handles, 0)?;
+        values.clear();
+        domain::filter::replace_selected(scope.context_mut(), sequence, &selected, replacement)?;
+        return keep_result(&mut scope, Ok(sequence));
+    }
     let sequence_type = domain::selection::object_sequence(scope.context(), sequence)?;
     let items = domain::selection::sequence_values(scope.context(), sequence_type)?;
     let replacement = if has_replacement {
@@ -136,6 +134,7 @@ pub(super) fn selection_transform_entry(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
     replacement: Option<Word>,
+    destructive: bool,
 ) -> Result<Word, ObjectError> {
     selection_transform(
         ctx,
@@ -144,6 +143,7 @@ pub(super) fn selection_transform_entry(
         values,
         replacement.is_some(),
         SelectionMatcher::Item,
+        destructive,
     )
 }
 pub fn reduce_entry(
@@ -160,7 +160,8 @@ pub fn reduce_entry(
     callback_word(scope.context(), function)?;
     let rooted = words(&scope, &handles);
     let options = parse_reduce_options(
-        scope.context(),
+        scope.context_mut(),
+        runtime,
         rooted.get(2..).ok_or(ObjectError::TypeError)?,
     )?;
     let mut caller = BuiltinFunctionCaller;
@@ -183,6 +184,7 @@ pub fn selection_transform_if_entry(
     values: &mut MultipleValues,
     has_replacement: bool,
     negate: bool,
+    destructive: bool,
 ) -> Result<Word, ObjectError> {
     selection_transform(
         ctx,
@@ -191,6 +193,7 @@ pub fn selection_transform_if_entry(
         values,
         has_replacement,
         SelectionMatcher::Predicate { negate },
+        destructive,
     )
 }
 pub fn remove_if_entry(
@@ -199,7 +202,7 @@ pub fn remove_if_entry(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    selection_transform_if_entry(ctx, runtime, args, values, false, false)
+    selection_transform_if_entry(ctx, runtime, args, values, false, false, false)
 }
 pub fn remove_if_not_entry(
     ctx: &mut ThreadContext,
@@ -207,7 +210,7 @@ pub fn remove_if_not_entry(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    selection_transform_if_entry(ctx, runtime, args, values, false, true)
+    selection_transform_if_entry(ctx, runtime, args, values, false, true, false)
 }
 pub fn substitute_if_entry(
     ctx: &mut ThreadContext,
@@ -215,7 +218,7 @@ pub fn substitute_if_entry(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    selection_transform_if_entry(ctx, runtime, args, values, true, false)
+    selection_transform_if_entry(ctx, runtime, args, values, true, false, false)
 }
 pub fn substitute_if_not_entry(
     ctx: &mut ThreadContext,
@@ -223,7 +226,24 @@ pub fn substitute_if_not_entry(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    selection_transform_if_entry(ctx, runtime, args, values, true, true)
+    selection_transform_if_entry(ctx, runtime, args, values, true, true, false)
+}
+
+pub fn nsubstitute_if_entry(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    selection_transform_if_entry(ctx, runtime, args, values, true, false, true)
+}
+pub fn nsubstitute_if_not_entry(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    selection_transform_if_entry(ctx, runtime, args, values, true, true, true)
 }
 
 pub fn set_difference_entry(

@@ -207,6 +207,7 @@ fn invalid_result_types_report_the_offending_value() {
         ("(map 'null #'identity '(1))", "(1)"),
         ("(map 'cons #'identity nil)", "NIL"),
         ("(concatenate '(vector * 3) '(1 2))", "2"),
+        ("(merge '(vector * 8) (list 1) (list 2) #'<)", "2"),
         ("(map 'symbol #'identity '(1))", "SYMBOL"),
         ("(concatenate 'fixnum '(1))", "FIXNUM"),
         ("(concatenate 1 #(5))", "1"),
@@ -313,4 +314,163 @@ fn fill_rejects_unknown_keywords_unless_the_first_allow_other_keys_is_true() {
             "#(1)",
         ),
     ]);
+}
+
+fn assert_pairs(cases: &[(&str, &str)]) {
+    let cases = cases
+        .iter()
+        .map(|(source, expected)| CliEvalCase::new(*source, *source, *expected))
+        .collect::<Vec<_>>();
+    assert_ncl_eval_cases(&cases);
+}
+
+#[test]
+fn count_bounds_nsubstitute_merge_and_delete_duplicates() {
+    assert_pairs(&[
+        ("(substitute-if 9 #'evenp '(1 2 3 4) :count 0)", "(1 2 3 4)"),
+        (
+            "(substitute-if-not 9 #'evenp '(1 2 3) :count -1)",
+            "(1 2 3)",
+        ),
+        ("(let ((x (list 1 2 1))) (nsubstitute 9 1 x) x)", "(9 2 9)"),
+        (
+            "(let ((x (list 1 2 3 4))) (nsubstitute-if 9 #'evenp x :count 1) x)",
+            "(1 9 3 4)",
+        ),
+        (
+            "(let ((x (vector 1 2 3))) (nsubstitute-if-not 9 #'evenp x :from-end t :count 1) x)",
+            "#(1 2 9)",
+        ),
+        ("(merge 'list (list 1 3 5) (list 2 4) #'<)", "(1 2 3 4 5)"),
+        ("(merge 'vector #(1 3) '(2) #'<)", "#(1 2 3)"),
+        (
+            "(merge 'list (list 12) (list 11) #'< :key (lambda (x) (floor x 10)))",
+            "(12 11)",
+        ),
+        ("(delete-duplicates (list 1 2 1))", "(2 1)"),
+    ]);
+}
+
+#[test]
+fn leftmost_keyword_wins_and_nil_bounds_mean_the_end() {
+    assert_pairs(&[
+        (
+            "(find-if #'evenp '(1 2 3 4 5) :key #'identity :key #'1+)",
+            "2",
+        ),
+        ("(count 1 '(1 1 1) :start 2 :start 0)", "1"),
+        ("(reduce #'+ '(1 2 3) :start 1 :start 0)", "5"),
+        ("(fill (list 1 2 3 4) 9 :start 1 :end nil)", "(1 9 9 9)"),
+        ("(find 1 '(1) :bad t :allow-other-keys t)", "1"),
+    ]);
+}
+
+#[test]
+fn malformed_builtin_calls_signal_program_errors() {
+    let cases = [
+        "(cons 1)",
+        "(position 1)",
+        "(subseq '(1))",
+        "(remove 1 nil :key)",
+        "(find 1 '(1) :bad t)",
+        "(find-if #'evenp nil :test #'eq)",
+        "(count 1 nil :count 1)",
+        "(mapcar #'car)",
+        "(merge 'list nil nil)",
+        "(fill (list 1) 0 :bad 1)",
+        "(replace (list 1) (list 2) :bad 1)",
+        "(member-if #'evenp nil :test #'eq)",
+        "(union nil nil :bad 1)",
+        "(subst-if 1 #'evenp nil :test #'eq)",
+        "(sort (list 1) #'< :bad 1)",
+        "(make-list 1 :bad 1)",
+    ]
+    .map(|form| format!("(handler-case {form} (program-error () 1))"));
+    assert_pairs(&cases.each_ref().map(|form| (form.as_str(), "1")));
+}
+
+#[test]
+fn invalid_sequence_arguments_signal_errors() {
+    let cases = [
+        "(fill 5 0)",
+        "(fill (cons 1 2) 0)",
+        "(fill (list 1) 0 :start 'a)",
+        "(fill (list 1) 0 :end 'a)",
+        "(fill (list 1) 0 :start -1)",
+        "(fill (list 1) 0 :start 2)",
+        "(fill (make-string 1) 5)",
+        "(replace 5 (list 1))",
+        "(replace (list 1) 5)",
+        "(replace (list 1) (list 2) :start1 'a)",
+        "(replace (list 1) (list 2) :end1 'a)",
+        "(replace (list 1) (list 2) :start2 'a)",
+        "(replace (list 1) (list 2) :end2 'a)",
+        "(replace (list 1) (list 2) :start1 5)",
+        "(replace (list 1) (list 2) :start2 5)",
+        "(replace (make-string 1) (list 5))",
+        "(mapcar 5 (list 1))",
+        "(mapcar (function car) 5)",
+        "(mapc 5 (list 1))",
+        "(mapc (function car) 5)",
+        "(maplist 5 (list 1))",
+        "(mapcan 5 (list 1))",
+        "(map 'list 5 (list 1))",
+        "(map 5 (function car) (list 1))",
+        "(map 'list (function car) 5)",
+        "(map nil (function car) (list 1))",
+        "(every 5 (list 1))",
+        "(every (function car) 5)",
+        "(some (function car) (list 1))",
+        "(map-into (list 1) 5)",
+        "(map-into (list 1) (function car) 5)",
+        "(map-into 5 (function car))",
+        "(sort 5 (function <))",
+        "(sort (list 2 1) 5)",
+        "(stable-sort 5 (function <))",
+        "(union 5 nil)",
+        "(union nil 5)",
+        "(merge 'list 5 nil (function <))",
+        "(merge 'list nil 5 (function <))",
+        "(merge 5 nil nil (function <))",
+        "(merge 'list (list 2) (list 1) 5)",
+        "(merge 'list nil nil (function <) :bad 1)",
+        "(nsubstitute 1 2 5)",
+        "(nsubstitute 5 #\\a (make-string 1 :initial-element #\\a))",
+        "(nsubstitute-if 1 5 (list 1))",
+        "(nsubstitute-if-not 1 (function evenp) 5)",
+    ]
+    .map(|form| format!("(handler-case {form} (error () 1))"));
+    let cases = cases
+        .iter()
+        .map(|source| CliEvalCase::new(source, source, "1"))
+        .collect::<Vec<_>>();
+    assert_ncl_eval_cases(&cases);
+}
+
+#[test]
+fn destructive_selection_and_merge_follow_non_simple_vectors() {
+    let cases = [
+        (
+            "(let ((v (make-array 4 :fill-pointer 3 :initial-element 1))) (nsubstitute 2 1 v) (list (aref v 0) (aref v 2) (aref v 3)))",
+            "(2 2 1)",
+        ),
+        (
+            "(aref (nsubstitute-if 2 (lambda (x) (= x 1)) (make-array 2 :adjustable t :initial-element 1)) 1)",
+            "2",
+        ),
+        (
+            "(let* ((base (make-array 4 :initial-element 1)) (view (make-array 2 :displaced-to base :displaced-index-offset 1))) (nsubstitute 2 1 view) (list (aref base 0) (aref base 1) (aref base 2) (aref base 3)))",
+            "(1 2 2 1)",
+        ),
+        (
+            "(let ((s (make-string 2 :initial-element #\\a))) (nsubstitute #\\b #\\a s) s)",
+            "\"bb\"",
+        ),
+        (
+            "(merge 'list (make-array 3 :fill-pointer 2 :initial-contents '(1 3 9)) (list 2) #'<)",
+            "(1 2 3)",
+        ),
+    ]
+    .map(|(source, expected)| CliEvalCase::new(source, source, expected));
+    assert_ncl_eval_cases(&cases);
 }

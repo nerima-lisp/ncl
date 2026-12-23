@@ -3,7 +3,7 @@ use ncl_object::{
     symbol_value,
 };
 
-use super::{apply_kinds, lambda_list_keywords};
+use super::{apply_kinds, lambda_list_keywords, register};
 use crate::owned_symbols::{OWNED_SYMBOLS, OwnedSymbol, SymbolKind};
 
 fn owned() -> Result<&'static OwnedSymbol, ObjectError> {
@@ -102,5 +102,19 @@ fn flag_failures_propagate_for_variables_and_macros() -> Result<(), ObjectError>
             Err(ObjectError::TypeError)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn register_flags_lambda_list_keywords_as_constant() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let package = runtime.ensure_package(&mut ctx, "COMMON-LISP")?;
+    let (symbol, _) =
+        Package::from_word(package).intern(&mut ctx, &runtime, "LAMBDA-LIST-KEYWORDS")?;
+    assert!(symbol_is_constant(&ctx, symbol)?);
+    assert_ne!(symbol_value(&ctx, symbol)?, Word::UNBOUND);
     Ok(())
 }

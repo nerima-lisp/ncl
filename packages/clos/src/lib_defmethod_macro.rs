@@ -58,8 +58,13 @@ fn defmethod_macro_expansion<'ctx>(
     let [rest, optional, key, allow_other_keys, aux] = intern_names(
         scope,
         runtime,
-        [(COMMON_LISP, "&REST"), (COMMON_LISP, "&OPTIONAL"), (COMMON_LISP, "&KEY"),
-         (COMMON_LISP, "&ALLOW-OTHER-KEYS"), (COMMON_LISP, "&AUX")],
+        [
+            (COMMON_LISP, "&REST"),
+            (COMMON_LISP, "&OPTIONAL"),
+            (COMMON_LISP, "&KEY"),
+            (COMMON_LISP, "&ALLOW-OTHER-KEYS"),
+            (COMMON_LISP, "&AUX"),
+        ],
     )?;
     let mut user_lambda = scope.root_many(&[]);
     let mut dispatch_specializers = scope.root_many(&[]);
@@ -142,8 +147,23 @@ fn defmethod_macro_expansion<'ctx>(
     )?;
     let next_methods = gensym(scope, runtime)?;
     let current_arguments = gensym(scope, runtime)?;
-    let method_body =
-        rewrite_method_body(scope, runtime, &body_forms, next_methods, current_arguments)?;
+    let prefix_length = method_body_prefix_length(scope, runtime, &body_forms)?;
+    let block_forms = scope.root_many(
+        &body_forms
+            .iter()
+            .skip(prefix_length)
+            .map(|handle| ncl_object::Local::from_word(scope.get(*handle).as_word()))
+            .collect::<Vec<_>>(),
+    );
+    let progn_body = rewrite_method_body(
+        scope,
+        runtime,
+        &block_forms,
+        next_methods,
+        current_arguments,
+    )?;
+    let block = scope.intern(runtime, COMMON_LISP, "BLOCK")?;
+    let method_block = make_form(scope, runtime, &[block, name, progn_body])?;
     let method_lambda_list = method_lambda_list(
         scope,
         runtime,
@@ -151,11 +171,15 @@ fn defmethod_macro_expansion<'ctx>(
         current_arguments,
         &user_lambda,
     )?;
-    let method_definition = make_form(
-        scope,
-        runtime,
-        &[defun, method_name, method_lambda_list, method_body],
-    )?;
+    let mut method_definition = scope.root_many(&[]);
+    macro_push_handle(scope, &mut method_definition, defun);
+    macro_push_handle(scope, &mut method_definition, method_name);
+    macro_push_handle(scope, &mut method_definition, method_lambda_list);
+    for declaration in body_forms.iter().take(prefix_length).copied() {
+        macro_push_handle(scope, &mut method_definition, declaration);
+    }
+    macro_push_handle(scope, &mut method_definition, method_block);
+    let method_definition = scope.make_list(runtime, &method_definition)?;
     let dispatch_call = make_form(scope, runtime, &[dispatch, quoted_name, args_symbol])?;
     let wrapper_lambda = make_form(scope, runtime, &[rest, args_symbol])?;
     let wrapper = make_form(
@@ -226,6 +250,33 @@ fn defmethod_macro_expansion<'ctx>(
     macro_push_handle(scope, &mut result, method_definition);
     macro_push_handle(scope, &mut result, registration);
     scope.make_list(runtime, &result)
+}
+
+/// Counts the leading declarations and docstring that `DEFUN` keeps outside its block.
+fn method_body_prefix_length<'ctx>(
+    scope: &mut ncl_object::Scope<'ctx>,
+    runtime: &Runtime,
+    forms: &ncl_object::HandleVec<'ctx>,
+) -> Result<usize, ObjectError> {
+    let declare = scope.intern(runtime, COMMON_LISP, "DECLARE")?;
+    let mut elements = Vec::with_capacity(forms.len());
+    for form in forms.iter().copied() {
+        let word = scope.get(form).as_word();
+        let element = if word.is_cons()
+            && ncl_object::car(scope.context_mut(), word)? == scope.get(declare).as_word()
+        {
+            LambdaBodyElement::Declaration
+        } else if matches!(
+            ncl_object::classify_object(scope.context(), word),
+            ncl_object::ObjectRef::String(_)
+        ) {
+            LambdaBodyElement::String
+        } else {
+            LambdaBodyElement::Form
+        };
+        elements.push(element);
+    }
+    Ok(split_lambda_body_prefix(&elements).len())
 }
 
 fn gensym<'ctx>(

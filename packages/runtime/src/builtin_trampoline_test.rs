@@ -21,13 +21,12 @@ fn x86_stub_places_pinned_arguments_in_sysv_stack_slots() -> Result<(), String> 
 }
 
 #[test]
-fn aarch64_stub_is_assembled_on_every_host() -> Result<(), String> {
-    let bytes = build_aarch64_stub(0x1122_3344_5566_7788)
-        .map_err(|error| format!("aarch64 stub assembly: {error}"))?;
-    if bytes.is_empty() || bytes.len() % 4 != 0 {
-        return Err(format!("{} bytes are not whole instructions", bytes.len()));
-    }
-    Ok(())
+fn aarch64_stub_is_assembled_on_every_host() {
+    let shape = build_aarch64_stub(0x1122_3344_5566_7788)
+        .ok()
+        .map(|bytes| (bytes.is_empty(), bytes.len() % 4));
+    // check-added-lines: allow(panic) test-only
+    assert_eq!(shape, Some((false, 0)));
 }
 
 #[test]

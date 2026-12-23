@@ -1,6 +1,6 @@
 use super::body_requires_escaping_go;
 use crate::ast::{
-    Expr, FunctionDesignator, LambdaExpr, LetBinding, LocalFunction, Operator, TagbodyItem,
+    Expr, FunctionDesignator, GoTag, LambdaExpr, LetBinding, LocalFunction, Operator, TagbodyItem,
 };
 use crate::lambda_list::LambdaList;
 use crate::literal::Literal;
@@ -113,7 +113,7 @@ fn forms_control(child: &Expr) -> Vec<(&'static str, Expr)> {
         (
             "tagbody",
             Expr::Tagbody(vec![
-                TagbodyItem::Tag(name),
+                TagbodyItem::Tag(GoTag::Symbol(name)),
                 TagbodyItem::Form(child.clone()),
             ]),
         ),
@@ -302,8 +302,8 @@ fn forms_with_child(child: &Expr) -> Vec<(&'static str, Expr)> {
 
 #[test]
 fn go_analysis_follows_expression_children_and_respects_target() {
-    let target = SymbolRef::interned("COMMON-LISP-USER", "TARGET");
-    let other = SymbolRef::interned("COMMON-LISP-USER", "OTHER");
+    let target = GoTag::Symbol(SymbolRef::interned("COMMON-LISP-USER", "TARGET"));
+    let other = GoTag::Symbol(SymbolRef::interned("COMMON-LISP-USER", "OTHER"));
     for (tag, expected) in [(target.clone(), true), (other, false)] {
         let direct = Expr::Go { tag };
         for (case, form) in forms_with_child(&direct) {
@@ -326,8 +326,8 @@ fn go_analysis_follows_expression_children_and_respects_target() {
 
 #[test]
 fn nested_tagbody_shadows_outer_go_target() {
-    let target = SymbolRef::interned("COMMON-LISP-USER", "START");
-    let other = SymbolRef::interned("COMMON-LISP-USER", "OTHER");
+    let target = GoTag::Symbol(SymbolRef::interned("COMMON-LISP-USER", "START"));
+    let other = GoTag::Symbol(SymbolRef::interned("COMMON-LISP-USER", "OTHER"));
     let nested = Expr::Lambda(Box::new(LambdaExpr {
         lambda_list: LambdaList::new(),
         declarations: Vec::new(),

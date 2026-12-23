@@ -9,6 +9,7 @@
 //! whether a reference is dynamic does not change its shape. A lowering lane
 //! re-derives special-ness from the declaration nodes the AST keeps.
 
+use crate::ast::GoTag;
 use crate::ast::{LocalMacro, SymbolMacro};
 use crate::symbols::SymbolRef;
 use crate::types::TypeSpecifier;
@@ -61,7 +62,7 @@ struct Frame {
     macros: Vec<LocalMacro>,
     symbol_macros: Vec<SymbolMacro>,
     blocks: Vec<SymbolRef>,
-    tags: Vec<SymbolRef>,
+    tags: Vec<GoTag>,
 }
 
 /// A stack of lexical scopes.
@@ -147,7 +148,7 @@ impl LexicalEnv {
     }
 
     /// Bind a tag in the innermost scope.
-    pub fn bind_tag(&mut self, name: SymbolRef) {
+    pub fn bind_tag(&mut self, name: GoTag) {
         self.current().tags.push(name);
     }
 
@@ -238,7 +239,7 @@ impl LexicalEnv {
 
     /// Whether `name` is an enclosing tag.
     #[must_use]
-    pub fn find_tag(&self, name: &SymbolRef) -> bool {
+    pub fn find_tag(&self, name: &GoTag) -> bool {
         self.frames
             .iter()
             .rev()

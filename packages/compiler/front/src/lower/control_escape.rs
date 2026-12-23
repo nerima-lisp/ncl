@@ -2,13 +2,14 @@
 
 use ncl_ir::{Convert, OpKind, Terminator, Ty, ValueId};
 
+use crate::ast::GoTag;
 use crate::symbols::SymbolRef;
 
 use super::super::env::Slot;
 use super::super::error::LowerError;
 use super::super::function::FunctionLowerer;
 use super::Context;
-use super::NonLocalTarget;
+use super::{ExitName, NonLocalTarget};
 
 impl Context<'_> {
     pub(super) fn fresh_token(f: &mut FunctionLowerer) -> Result<ValueId, LowerError> {
@@ -58,7 +59,7 @@ impl Context<'_> {
     pub(super) fn lower_go(
         &mut self,
         f: &mut FunctionLowerer,
-        tag: &SymbolRef,
+        tag: &GoTag,
     ) -> Result<ValueId, LowerError> {
         if let Some(entry) = f.env().lookup_tag(tag) {
             let value = f.nil()?;
@@ -80,11 +81,13 @@ impl Context<'_> {
             }
             return Ok(value);
         }
-        let target = self
-            .target(tag)
-            .ok_or_else(|| LowerError::EscapingControl { name: tag.clone() })?;
+        let target = self.target(&ExitName::Tag(tag.clone())).ok_or_else(|| {
+            LowerError::EscapingControl {
+                name: tag.as_symbol(),
+            }
+        })?;
         let value = f.nil()?;
-        let token = Self::target_value(f, &target, tag)?;
+        let token = Self::target_value(f, &target, &tag.as_symbol())?;
         f.safepoint()?;
         let thrown = f.one(
             OpKind::Builtin {

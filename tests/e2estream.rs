@@ -320,3 +320,64 @@ fn format_t_writes_to_standard_output() {
     assert!(output.stderr.is_empty());
     assert_eq!(String::from_utf8_lossy(&output.stdout), "hi\nNIL\n");
 }
+
+#[test]
+fn malformed_stream_calls_signal_program_errors() {
+    let cases = [
+        "(read-line nil nil nil nil nil)",
+        "(write-string \"a\" nil :bad 1)",
+        "(write-line \"a\" nil :start)",
+    ]
+    .map(|form| format!("(handler-case {form} (program-error () 1))"));
+    let cases = cases
+        .iter()
+        .map(|source| CliEvalCase::new(source, source, "1"))
+        .collect::<Vec<_>>();
+    assert_ncl_eval_cases(&cases);
+}
+
+#[test]
+fn invalid_line_output_bounds_signal_errors() {
+    let cases = [
+        "(write-string \"a\" nil 2 1)",
+        "(write-string \"a\" nil 0 1 2)",
+        "(write-string \"a\" nil 0 'a)",
+        "(write-string \"a\" nil \"x\" 1)",
+        "(write-string \"a\" nil :start 'a)",
+        "(write-string \"a\" nil :end 'a)",
+        "(write-line \"a\" nil :start 2)",
+    ]
+    .map(|form| format!("(handler-case {form} (error () 1))"));
+    let cases = cases
+        .iter()
+        .map(|source| CliEvalCase::new(source, source, "1"))
+        .collect::<Vec<_>>();
+    assert_ncl_eval_cases(&cases);
+}
+
+#[test]
+fn line_output_accepts_other_keys_when_allowed() {
+    let output = run("(progn (write-string \"ab\" nil :start 1 :bad 2 :allow-other-keys t) 1)");
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "b1\n");
+}
+
+#[test]
+fn stream_bounds_are_keywords_except_for_make_string_input_stream() {
+    let cases = [
+        "(write-string \"abc\" nil 1 2)",
+        "(write-line \"abc\" nil 1)",
+        "(read-sequence (make-string 1) (make-string-input-stream \"a\") :bad 1)",
+        "(read-sequence (make-string 1) (make-string-input-stream \"a\") :start)",
+        "(write-sequence \"a\" (make-string-output-stream) :bad 1)",
+        "(write-sequence \"a\" (make-string-output-stream) :start)",
+    ]
+    .map(|form| format!("(handler-case {form} (program-error () 1))"));
+    let mut cases = cases
+        .iter()
+        .map(|source| CliEvalCase::new(source, source, "1"))
+        .collect::<Vec<_>>();
+    let positional = "(read-char (make-string-input-stream \"abc\" 1 2))";
+    cases.push(CliEvalCase::new(positional, positional, "#\\b"));
+    assert_ncl_eval_cases(&cases);
+}

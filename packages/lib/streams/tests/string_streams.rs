@@ -34,6 +34,14 @@ fn make_string(ctx: &mut ThreadContext, runtime: &Runtime, value: &str) -> Word 
     ncl_object::make_string(ctx, runtime, &value.chars().collect::<Vec<_>>()).unwrap()
 }
 
+fn keyword(ctx: &mut ThreadContext, runtime: &Runtime, name: &str) -> Word {
+    let package = runtime.find_package(ctx, "KEYWORD").unwrap();
+    ncl_object::Package::from_word(package)
+        .intern(ctx, runtime, name)
+        .unwrap()
+        .0
+}
+
 #[test]
 fn input_stream_honors_bounds_peek_unread_and_read_line() {
     let (runtime, mut ctx) = setup(false);
@@ -92,6 +100,8 @@ fn output_stream_round_trips_write_operations_and_resets() {
     let stream = runtime.call_builtin(&mut ctx, make_output, &[]).unwrap();
     let text = make_string(&mut ctx, &runtime, "bcde");
     let line = make_string(&mut ctx, &runtime, "f");
+    let start = keyword(&mut ctx, &runtime, "START");
+    let end = keyword(&mut ctx, &runtime, "END");
 
     assert_eq!(
         runtime.call_builtin(
@@ -105,7 +115,7 @@ fn output_stream_round_trips_write_operations_and_resets() {
         runtime.call_builtin(
             &mut ctx,
             write_string,
-            &[text, stream, Word::fixnum(1), Word::fixnum(3)]
+            &[text, stream, start, Word::fixnum(1), end, Word::fixnum(3)]
         ),
         Ok(text)
     );
@@ -122,11 +132,7 @@ fn output_stream_round_trips_write_operations_and_resets() {
         .unwrap();
     assert_eq!(string(&ctx, empty), "");
     assert_eq!(
-        runtime.call_builtin(
-            &mut ctx,
-            write_string,
-            &[text, stream, Word::fixnum(1), Word::TRUE]
-        ),
+        runtime.call_builtin(&mut ctx, write_string, &[text, stream, start, Word::TRUE]),
         Err(ncl_object::ObjectError::TypeError)
     );
 }

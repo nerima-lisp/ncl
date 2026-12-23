@@ -5,12 +5,12 @@
 //! registers the standard type names, class names, and type-related functions
 //! it owns ([`register()`]) into a [`ncl_object::Runtime`].
 
-mod instance_type;
 mod adapter;
 pub mod builtins;
 mod deftype;
 mod domain;
 pub mod error;
+mod instance_type;
 mod interval;
 pub mod lambda_body;
 pub mod parse;

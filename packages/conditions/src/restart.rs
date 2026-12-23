@@ -120,16 +120,13 @@ pub fn compute_restarts(
 
 /// Make a function-slot marker that records whether its own restart was
 /// invoked. Lisp code cannot build a cons whose cdr is the unbound word.
-pub(crate) fn make_marker(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-) -> Result<Word, ConditionError> {
+pub fn make_marker(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ConditionError> {
     // check-added-lines: allow(unbound) tags the marker so no user cons matches it.
     make_cons(ctx, runtime, Word::NIL, Word::UNBOUND).map_err(ConditionError::from)
 }
 
 /// Whether the restart carrying `marker` was invoked.
-pub(crate) fn marker_invoked(ctx: &ThreadContext, marker: Word) -> Result<bool, ConditionError> {
+pub fn marker_invoked(ctx: &ThreadContext, marker: Word) -> Result<bool, ConditionError> {
     Ok(car(ctx, marker)? != Word::NIL)
 }
 

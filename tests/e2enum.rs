@@ -359,3 +359,14 @@ fn bignum_producing_arithmetic_survives_gc_stress_and_strict_forwarding() {
         assert_eval_with_stress(&mut runtime, source, expected);
     }
 }
+
+#[test]
+fn variadic_numeric_builtins_require_their_first_argument() {
+    let cases = ["-", "/", "=", "/=", "<", ">", "<=", ">=", "max", "min"]
+        .map(|name| format!("(handler-case (funcall #'{name}) (program-error () 1))"));
+    let cases = cases
+        .iter()
+        .map(|source| CliEvalCase::new(source, source, "1"))
+        .collect::<Vec<_>>();
+    assert_ncl_eval_cases(&cases);
+}

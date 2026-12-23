@@ -1,10 +1,10 @@
 //! NCL-GC garbage-collection symbol ownership.
 
-use crate::hash_table::{INDEX, KV, MARKER, REHASH_SIZE, REHASH_THRESHOLD};
+use crate::hash_table::{HashTable, INDEX, KV, MARKER, REHASH_SIZE, REHASH_THRESHOLD, Weakness};
 use crate::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, LambdaList, MultipleValues, ObjectError, Package, Parameter,
-    Runtime, ThreadContext, Word,
+    ParameterType, Runtime, ThreadContext, Word,
     layout::{
         code_offset, function_offset, instance_offset, number_offset, readtable_offset,
         reference_words, simple_vector_offset, stream_offset, structure_offset, symbol_offset,
@@ -28,6 +28,27 @@ fn package_layout() -> ncl_sys::ReferenceLayout {
 }
 
 const NO_PARAMETERS: &[Parameter] = &[];
+const HASH_TABLE_PARAMETERS: &[Parameter] = &[Parameter {
+    name: BuiltinName::new("HASH-TABLE"),
+    ty: ParameterType::Any,
+}];
+
+fn hash_table_weakness_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let name = match HashTable::from_word(args.required(0)?).weakness(ctx)? {
+        Weakness::None => return Ok(Word::NIL),
+        Weakness::Key => "KEY",
+        Weakness::Value => "VALUE",
+        Weakness::KeyAndValue => "KEY-AND-VALUE",
+        Weakness::KeyOrValue => "KEY-OR-VALUE",
+    };
+    let keyword = runtime.ensure_package(ctx, "KEYWORD")?;
+    Ok(Package::from_word(keyword).intern(ctx, runtime, name)?.0)
+}
 fn gc_builtin(
     ctx: &mut ThreadContext,
     _runtime: &Runtime,
@@ -213,28 +234,35 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     let (weak_pointer, _) = package.intern(ctx, runtime, "WEAK-POINTER")?;
     runtime.define_class(ctx, "WEAK-POINTER", Word::UNBOUND)?;
     let _ = weak_pointer;
-    let descriptor = Builtin {
+    let nullary = Builtin {
         lambda_list: LambdaList::fixed(NO_PARAMETERS),
         convention: BuiltinConvention::Direct(Arity::exact(0)),
     };
-    runtime.register_builtin(
-        ctx,
-        BuiltinIdentifier::new(BuiltinPackage::NclGc, BuiltinName::new("GC")),
-        BuiltinImplementation::direct(descriptor, gc_builtin),
-    )?;
-    runtime.register_builtin(
-        ctx,
-        BuiltinIdentifier::new(
-            BuiltinPackage::NclGc,
-            BuiltinName::new("BYTES-CONSED-SINCE-GC"),
+    let unary_on_a_hash_table = Builtin {
+        lambda_list: LambdaList::fixed(HASH_TABLE_PARAMETERS),
+        convention: BuiltinConvention::Direct(Arity::exact(1)),
+    };
+    let builtins: [(&str, Builtin, crate::RustBuiltin); 4] = [
+        ("GC", nullary, gc_builtin),
+        (
+            "BYTES-CONSED-SINCE-GC",
+            nullary,
+            bytes_consed_since_gc_builtin,
         ),
-        BuiltinImplementation::direct(descriptor, bytes_consed_since_gc_builtin),
-    )?;
-    runtime.register_builtin(
-        ctx,
-        BuiltinIdentifier::new(BuiltinPackage::NclGc, BuiltinName::new("GC-COUNT")),
-        BuiltinImplementation::direct(descriptor, gc_count_builtin),
-    )?;
+        ("GC-COUNT", nullary, gc_count_builtin),
+        (
+            "HASH-TABLE-WEAKNESS",
+            unary_on_a_hash_table,
+            hash_table_weakness_builtin,
+        ),
+    ];
+    for (name, descriptor, function) in builtins {
+        runtime.register_builtin(
+            ctx,
+            BuiltinIdentifier::new(BuiltinPackage::NclGc, BuiltinName::new(name)),
+            BuiltinImplementation::direct(descriptor, function),
+        )?;
+    }
     Ok(())
 }
 

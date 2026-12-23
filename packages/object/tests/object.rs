@@ -118,7 +118,6 @@ fn gc_extensions_register_the_owned_symbols() {
         "CANCEL-FINALIZATION",
         "FINALIZE",
         "GENERATION-BYTES-ALLOCATED",
-        "HASH-TABLE-WEAKNESS",
         "MAKE-WEAK-POINTER",
         "MAKE-WEAK-VECTOR",
         "WEAK-POINTER-P",
@@ -130,10 +129,14 @@ fn gc_extensions_register_the_owned_symbols() {
             Some(Word::UNBOUND)
         );
     }
-    assert_ne!(
-        runtime.function(&mut ctx, "NCL-GC", "GC"),
-        Some(Word::UNBOUND)
-    );
+    for name in ["GC", "HASH-TABLE-WEAKNESS"] {
+        assert!(
+            runtime
+                .function(&mut ctx, "NCL-GC", name)
+                .is_some_and(|function| function != Word::UNBOUND),
+            "NCL-GC:{name}"
+        );
+    }
     assert_eq!(runtime.class(&mut ctx, "WEAK-POINTER"), Some(Word::UNBOUND));
 }
 

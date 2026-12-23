@@ -16,6 +16,8 @@
                          (if rest (list rest) '())))
            (body (list 'multiple-value-bind (list vars vals stores setter getter)
                        (list 'get-setf-expansion place)
+                       (list 'unless (list 'and stores (list 'null (list 'cdr stores)))
+                             (list 'error ''type-error :datum stores :expected-type ''(cons t null)))
                        (list 'list ''let*
                              (list 'append
                                    (list 'mapcar '(function list) vars vals)

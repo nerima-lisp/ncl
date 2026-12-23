@@ -353,6 +353,39 @@ fn malformed_places_are_type_errors() {
 }
 
 #[test]
+fn defined_modify_macros_accept_only_places_with_one_store_variable() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    eval(
+        &mut runtime,
+        "(progn
+           (define-modify-macro n3-increment () 1+)
+           (defparameter *n3-a* 1)
+           (defparameter *n3-b* 2)
+           t)",
+    );
+    for form in [
+        "(n3-increment (values *n3-a* *n3-b*))",
+        "(n3-increment (values))",
+    ] {
+        let source = format!("(handler-case (macroexpand-1 '{form}) (type-error () :type-error))");
+        assert_eq!(eval(&mut runtime, &source), ":TYPE-ERROR", "{form}");
+        assert!(runtime.eval(form).is_err(), "{form}");
+        assert_eq!(
+            eval(&mut runtime, "(list *n3-a* *n3-b*)"),
+            "(1 2)",
+            "{form}"
+        );
+    }
+    assert_eq!(
+        eval(
+            &mut runtime,
+            "(list (n3-increment (values *n3-a*)) *n3-a* *n3-b*)",
+        ),
+        "(2 2 2)"
+    );
+}
+
+#[test]
 fn setters_reject_values_that_the_place_cannot_hold() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     for form in [

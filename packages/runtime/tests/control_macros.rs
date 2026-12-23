@@ -68,13 +68,13 @@ fn nth_value_evaluates_its_index() -> Result<(), Box<dyn std::error::Error>> {
 fn only_case_has_a_default_clause() -> Result<(), Box<dyn std::error::Error>> {
     assert_forms(&[
         ("(ecase 'otherwise (otherwise 1))", "1"),
-        ("(ccase 'otherwise (otherwise 1))", "1"),
+        ("(let ((k 'otherwise)) (ccase k (otherwise 1)))", "1"),
         (
             "(handler-case (ecase 2 (otherwise 1)) (type-error () :te))",
             ":TE",
         ),
         (
-            "(handler-case (ccase 2 (otherwise 1)) (type-error () :te))",
+            "(let ((k 2)) (handler-case (ccase k (otherwise 1)) (type-error () :te)))",
             ":TE",
         ),
         ("(handler-case (ecase 2 (t 1)) (type-error () :te))", ":TE"),
@@ -112,5 +112,107 @@ fn etypecase_survives_moving_collection() -> Result<(), Box<dyn std::error::Erro
         "(handler-case (etypecase (list 5) (symbol (list 1)) (string (list 2))) (type-error (c) (type-error-datum c)))",
     )?;
     assert_eq!(runtime.format_result(value), "(5)");
+    Ok(())
+}
+
+#[test]
+fn handler_case_clauses_run_after_the_protected_form_unwinds()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(let ((log nil)) (handler-case (unwind-protect (error \"a\") (push :cleanup log)) (error () (push :clause log))) log)",
+            "(:CLAUSE :CLEANUP)",
+        ),
+        (
+            "(progn (defvar *depth* 0) (handler-case (let ((*depth* 1)) (error \"a\")) (error () *depth*)))",
+            "0",
+        ),
+        (
+            "(list 1 (handler-case (error \"a\") (error () 2)) 3)",
+            "(1 2 3)",
+        ),
+        (
+            "(multiple-value-list (handler-case (error \"a\") (error () (values 1 2))))",
+            "(1 2)",
+        ),
+        (
+            "(multiple-value-list (handler-case (values 1 2) (error () 3)))",
+            "(1 2)",
+        ),
+    ])
+}
+
+#[test]
+fn handler_case_no_error_runs_outside_the_handlers() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(handler-case (values 1 2) (error () :clause) (:no-error (a b) (list b a)))",
+            "(2 1)",
+        ),
+        (
+            "(handler-case (error \"a\") (error () :clause) (:no-error (a) a))",
+            ":CLAUSE",
+        ),
+        (
+            "(handler-case (handler-case 1 (error () :inner) (:no-error (a) (declare (ignore a)) (error \"b\"))) (error () :outer))",
+            ":OUTER",
+        ),
+    ])
+}
+
+#[test]
+fn clause_bodies_accept_declarations() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(handler-case (error \"a\") (error (c) (declare (ignore c)) :done))",
+            ":DONE",
+        ),
+        (
+            "(handler-case (error \"a\") (error (c) (declare (ignore c))))",
+            "NIL",
+        ),
+        (
+            "(handler-case (error \"a\") (error () (declare (optimize speed)) :done))",
+            ":DONE",
+        ),
+        (
+            "(restart-case (invoke-restart 'r 1) (r (x) (declare (special x)) (symbol-value 'x)))",
+            "1",
+        ),
+        (
+            "(restart-case (invoke-restart 'r 1) (r (x) (declare (ignore x))))",
+            "NIL",
+        ),
+    ])
+}
+
+#[test]
+fn ccase_stores_the_value_into_its_place_and_tests_again() -> Result<(), Box<dyn std::error::Error>>
+{
+    assert_forms(&[
+        (
+            "(let ((x 1)) (handler-bind ((type-error (lambda (c) (store-value 7 c)))) (list (ccase x (7 :good)) x)))",
+            "(:GOOD 7)",
+        ),
+        (
+            "(let ((x (list 1)) (seen nil)) (handler-bind ((type-error (lambda (c) (push (type-error-datum c) seen) (store-value (+ (type-error-datum c) 1) c)))) (list (ccase (car x) (3 :three)) x (reverse seen))))",
+            "(:THREE (3) (1 2))",
+        ),
+        (
+            "(let ((x 1)) (handler-case (ccase x (7 :good)) (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))",
+            "(1 (MEMBER 7))",
+        ),
+    ])
+}
+
+#[test]
+fn ccase_correction_survives_gc_stress() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+    let value = runtime.eval(
+        "(let ((x (list 1))) (handler-bind ((type-error (lambda (c) (store-value 7 c)))) (list (ccase (car x) (7 (handler-case (error \"a\") (error (e) (declare (ignore e)) :good)))) x)))",
+    )?;
+    assert_eq!(runtime.format_result(value), "(:GOOD (7))");
     Ok(())
 }

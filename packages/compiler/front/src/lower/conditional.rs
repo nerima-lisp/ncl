@@ -1,6 +1,6 @@
 //! `if` lowering for the IR v2 path.
 
-use ncl_ir::{Compare, OpKind, Terminator, Ty, ValueId};
+use ncl_ir::{BlockId, Compare, OpKind, Terminator, Ty, ValueId};
 
 use crate::ast::Expr;
 use crate::symbols::SymbolRef;
@@ -71,18 +71,7 @@ impl Context<'_> {
         f.position(then_block)?;
         let then_value = self.lower_expr(f, then)?;
         if !f.is_terminated() {
-            let mut args = vec![then_value];
-            args.extend(
-                live.iter()
-                    .filter_map(|(name, _)| match f.env().lookup_variable(name) {
-                        Some(Slot::Value(value) | Slot::Cell(value)) => Some(value),
-                        None => None,
-                    }),
-            );
-            f.terminate(Terminator::Jump {
-                target: merge,
-                args,
-            })?;
+            jump_with_live(f, merge, then_value, &live)?;
         }
         // Undo whatever the then arm did before lowering the mutually exclusive
         // else arm.
@@ -96,18 +85,7 @@ impl Context<'_> {
             None => f.nil()?,
         };
         if !f.is_terminated() {
-            let mut args = vec![else_value];
-            args.extend(
-                live.iter()
-                    .filter_map(|(name, _)| match f.env().lookup_variable(name) {
-                        Some(Slot::Value(value) | Slot::Cell(value)) => Some(value),
-                        None => None,
-                    }),
-            );
-            f.terminate(Terminator::Jump {
-                target: merge,
-                args,
-            })?;
+            jump_with_live(f, merge, else_value, &live)?;
         }
         self.active.clone_from(&branch_active);
         if !f.enter_join(merge)? {
@@ -125,4 +103,22 @@ impl Context<'_> {
         }
         Ok(result)
     }
+}
+
+/// Jump to the merge block with an arm's value and its live variables.
+fn jump_with_live(
+    f: &mut FunctionLowerer,
+    target: BlockId,
+    value: ValueId,
+    live: &[(SymbolRef, Slot)],
+) -> Result<(), LowerError> {
+    let mut args = vec![value];
+    args.extend(
+        live.iter()
+            .filter_map(|(name, _)| f.env().lookup_variable(name))
+            .map(|slot| match slot {
+                Slot::Value(value) | Slot::Cell(value) => value,
+            }),
+    );
+    f.terminate(Terminator::Jump { target, args })
 }

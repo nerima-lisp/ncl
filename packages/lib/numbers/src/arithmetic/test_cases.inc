@@ -381,7 +381,7 @@ fn number_parts_cover_every_representation() {
     let (runtime, mut ctx) = context();
     let int = Integer::from_i128;
     let huge = test_value(int(1).ash(200).ok_or(ObjectError::Layout));
-    let big = Number::from_integer(huge.clone());
+    let big = Number::from_integer(huge);
     assert!((test_value(big.to_f64()) - 2_f64.powi(200)).abs() <= 0.0);
     assert!((test_value(Number::Complex(2.5, 1.0).to_f64()) - 2.5).abs() <= 0.0);
 
@@ -445,7 +445,7 @@ fn real_comparison_orders_floats_against_exact_values() {
             float(f64::NEG_INFINITY),
             Some(Ordering::Greater),
         ),
-        (float(1e300), exact.clone(), Some(Ordering::Greater)),
+        (float(1e300), exact, Some(Ordering::Greater)),
         (float(-2.5), Number::Integer(-2), Some(Ordering::Less)),
         (float(0.0), Number::Integer(0), Some(Ordering::Equal)),
         (
@@ -479,7 +479,7 @@ fn numeric_equality_compares_both_complex_components() {
         (complex(2.0, 0.0), one.clone(), false),
         (complex(1.0, 2.0), one.clone(), false),
         (complex(f64::NAN, 0.0), one.clone(), false),
-        (complex(1.0, f64::NAN), one.clone(), false),
+        (complex(1.0, f64::NAN), one, false),
     ] {
         assert_eq!(
             test_value(numbers_equal(&left, &right)),

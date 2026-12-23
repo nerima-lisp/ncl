@@ -392,6 +392,6 @@ fn nil_is_a_string_designator() {
     let mut runtime = runtime();
     assert_true(
         &mut runtime,
-        "(if (member nil (apropos-list nil \"COMMON-LISP\")) t nil)",
+        "(progn (provide nil) (if (member \"NIL\" *modules* :test (function equal)) t nil))",
     );
 }

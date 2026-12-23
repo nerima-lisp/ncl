@@ -609,3 +609,25 @@ fn defstruct_accessor_is_a_setf_place() {
         .unwrap_or_else(|error| panic!("DEFSTRUCT accessor SETF failed: {error}"));
     assert_eq!(runtime.format_result(value), "(42 42)");
 }
+
+#[test]
+fn a_throw_written_directly_in_eval_reaches_the_outer_catch() {
+    let mut runtime = match Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(error) => panic!("runtime initialization failed: {error}"),
+    };
+    for (form, expected) in [
+        ("(catch 'k (eval '(throw 'k 1)))", "1"),
+        ("(catch 'k (eval '(progn (throw 'k 1) 2)))", "1"),
+        (
+            "(handler-case (eval '(throw 'nosuch 1)) (control-error () 2))",
+            "2",
+        ),
+    ] {
+        let value = match runtime.eval(form) {
+            Ok(value) => value,
+            Err(error) => panic!("{form}: {error}"),
+        };
+        assert_eq!(runtime.format_result(value), expected, "{form}");
+    }
+}

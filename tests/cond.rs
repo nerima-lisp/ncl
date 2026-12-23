@@ -264,13 +264,12 @@ fn simple_condition_catches_a_simple_error_via_multiple_inheritance() {
 }
 
 #[test]
-fn cerror_prints_its_report_and_continues_when_unhandled() {
+fn cerror_prints_its_report_and_stops_when_unhandled() {
     let output = Command::new(env!("CARGO_BIN_EXE_ncl"))
         .args(["--eval", "(cerror \"continue anyway\" \"problem: ~a\" 5)"])
         .output()
         .expect("ncl executable");
-    assert!(output.status.success());
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim_end(), "NIL");
+    assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("problem: 5"));
 }
 

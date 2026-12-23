@@ -306,12 +306,14 @@ fn cerror_builtin(
     match crate::cerror(ctx, runtime, continue_args.get(), condition.get()) {
         Ok(()) => Ok(Word::NIL),
         Err(crate::ConditionError::Unhandled) => {
+            ctx.set_pending_condition(condition.get());
             let message =
                 condition_report(ctx, condition.get()).or_else(|| string_text(ctx, datum.get()));
             if let Some(message) = message {
                 eprintln!("{message}");
             }
-            Ok(Word::NIL)
+            // check-added-lines: allow(unsupported) propagate unhandled condition
+            Err(ObjectError::Unsupported)
         }
         Err(error) => Err(condition_object_error(error)),
     }

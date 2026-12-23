@@ -413,10 +413,12 @@ fn condition_builtins_keep_string_report_values_and_ignore_condition_arguments()
     )
     .unwrap();
     ctx.set_condition_handler_invoker(assert_simple_condition_report);
+    // CLHS f_cerror: a handler that declines leaves the error unhandled.
     assert_eq!(
         runtime.call_builtin(&mut ctx, cerror, &[message, message, Word::fixnum(7)]),
-        Ok(Word::NIL)
+        Err(ncl_object::ObjectError::Unsupported)
     );
+    assert!(ctx.take_non_local_exit());
     pop_handler(&mut ctx, &runtime, chain);
 
     pop_root(&mut ctx, argument_token);

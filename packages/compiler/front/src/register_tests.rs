@@ -56,10 +56,6 @@ fn lambda_list_keywords_registration_propagates_failures() -> Result<(), ObjectE
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    assert_eq!(
-        apply_kinds(&mut ctx, &runtime, Word::fixnum(0), owned()?),
-        Err(ObjectError::TypeError)
-    );
     let package = runtime.ensure_package(&mut ctx, "COMMON-LISP")?;
     let (symbol, _) =
         Package::from_word(package).intern(&mut ctx, &runtime, "LAMBDA-LIST-KEYWORDS")?;

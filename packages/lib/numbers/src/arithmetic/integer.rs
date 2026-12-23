@@ -177,6 +177,28 @@ impl Integer {
         }
     }
 
+    /// The largest integer whose square does not exceed `self`.
+    pub(crate) fn isqrt(&self) -> Option<Self> {
+        if self.is_negative() {
+            return None;
+        }
+        if self.is_zero() {
+            return Some(Self::ZERO);
+        }
+        // A value below 2^(32 n) has a root below 2^(16 n), so Newton's method
+        // starts above the root and decreases until it reaches it.
+        let bits = self.to_big().limbs.len().checked_mul(16)?;
+        let mut root = Self::Small(1).ash(i128::try_from(bits).ok()?)?;
+        loop {
+            let (quotient, _) = self.div_trunc_rem(&root)?;
+            let next = root.add(&quotient)?.ash(-1)?;
+            if next.cmp(&root) != Ordering::Less {
+                return Some(root);
+            }
+            root = next;
+        }
+    }
+
     pub(crate) fn ash(&self, shift: i128) -> Option<Self> {
         if shift < 0 {
             let magnitude = shift.unsigned_abs();

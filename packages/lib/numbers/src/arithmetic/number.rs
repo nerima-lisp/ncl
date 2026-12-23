@@ -56,7 +56,8 @@ impl Number {
     }
 }
 
-fn gcd(mut a: Integer, mut b: Integer) -> Option<Integer> {
+/// The non-negative greatest common divisor.
+pub fn gcd(mut a: Integer, mut b: Integer) -> Option<Integer> {
     a = a.abs();
     b = b.abs();
     while !b.is_zero() {

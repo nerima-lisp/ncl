@@ -18,6 +18,7 @@ pub use basic::*;
 pub use comparison::*;
 use core::{add_pair, div_pair, mul_pair, sub_pair};
 pub use integer::Integer;
+pub use number::gcd;
 #[cfg(test)]
 use number::integer;
 pub use number::type_error;

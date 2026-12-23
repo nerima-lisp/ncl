@@ -89,10 +89,11 @@ pub fn signal_rooted_condition(
     ctx: &mut ThreadContext,
     condition: Word,
 ) -> Result<(), ObjectError> {
-    match ncl_conditions::error(ctx, condition) {
+    let condition = HeapRootedWord::new(ctx, condition)?;
+    match ncl_conditions::error(ctx, condition.get()) {
         Ok(()) => Ok(()),
         Err(ncl_conditions::ConditionError::Unhandled) => {
-            ctx.set_pending_condition(condition);
+            ctx.set_pending_condition(condition.get());
             ctx.set_pending(ObjectError::TypeError);
             Ok(())
         }

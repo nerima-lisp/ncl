@@ -4,8 +4,8 @@
 //! Every clause's handler performs the transfer itself (`return-from` to the
 //! enclosing block), exactly like a hand-written
 //! `(block b (handler-bind ((type (function (lambda (c) (return-from b ...))))) form))`,
-//! so `HANDLER-BIND`'s existing first-match semantics are exactly what is
-//! needed; no new runtime machinery is required.
+//! so the first applicable handler `HANDLER-BIND`'s search reaches transfers
+//! and thereby ends the search; no new runtime machinery is required.
 
 use super::handler_bind::symbol_named;
 use ncl_object::{Handle, Local, ObjectError, Runtime, Scope, ThreadContext, Word};

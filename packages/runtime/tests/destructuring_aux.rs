@@ -120,3 +120,23 @@ fn malformed_aux_specs_signal_an_error() -> TestResult {
         ),
     ])
 }
+
+#[test]
+fn deftype_keeps_aux_init_forms_unchanged() -> TestResult {
+    assert_forms(&[
+        (
+            "(progn \
+               (eval '(deftype aux-optional-probe \
+                        (&aux (x ((lambda (&optional a) (if a 'integer 'string))))) x)) \
+               (eval '(typep \"s\" 'aux-optional-probe)))",
+            "T",
+        ),
+        (
+            "(progn \
+               (eval '(deftype aux-quoted-probe (&aux (x '(string &optional integer))) \
+                        (if (equal x '(string &optional integer)) t nil))) \
+               (eval '(typep 1 'aux-quoted-probe)))",
+            "T",
+        ),
+    ])
+}

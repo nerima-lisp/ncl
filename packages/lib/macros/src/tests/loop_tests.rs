@@ -605,6 +605,29 @@ fn typed_type_errors_distinguish_invalid_specs_from_unsupported_defaults() -> Re
 }
 
 #[test]
+fn satisfies_type_without_an_initial_value_is_rejected() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let with_word = symbol(&mut ctx, &runtime, "WITH")?;
+    let variable = symbol(&mut ctx, &runtime, "SATISFIES-TYPE")?;
+    let of_type = symbol(&mut ctx, &runtime, "OF-TYPE")?;
+    let satisfies = symbol(&mut ctx, &runtime, "SATISFIES")?;
+    let predicate = symbol(&mut ctx, &runtime, "EVENP")?;
+    let specifier = list(&mut ctx, &runtime, &[satisfies, predicate])?;
+    let ast = parse_loop(
+        &mut ctx,
+        &runtime,
+        &[with_word, variable, of_type, specifier],
+    )?;
+
+    assert!(matches!(
+        expand_loop_ast(&mut ctx, &runtime, &ast),
+        Err(ObjectError::TypeError)
+    ));
+    assert!(ctx.take_pending_lisp_error().is_some());
+    Ok(())
+}
+
+#[test]
 fn typed_equals_then_and_numeric_defaults_match_type_specs() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     let for_word = symbol(&mut ctx, &runtime, "FOR")?;

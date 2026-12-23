@@ -166,6 +166,40 @@ fn map_and_concatenate_resolve_result_type_specifiers() {
 }
 
 #[test]
+fn compound_result_types_resolve_to_a_list_or_a_vector() {
+    assert_sequence_cases(&[
+        ("(map '(cons) #'identity '(1 2))", "(1 2)"),
+        ("(map '(cons t t) #'identity '(1 2))", "(1 2)"),
+        ("(map '(cons t list) #'identity '(1 2 3))", "(1 2 3)"),
+        (
+            "(map '(cons integer (cons integer null)) #'identity '(1 2))",
+            "(1 2)",
+        ),
+        ("(map '(or null cons) #'identity '(1 2))", "(1 2)"),
+        ("(map '(or null cons) #'identity nil)", "NIL"),
+        ("(map '(and list (not null)) #'identity '(1 2))", "(1 2)"),
+        ("(map '(member nil) #'identity nil)", "NIL"),
+        ("(map '(eql nil) #'identity nil)", "NIL"),
+        (
+            "(map '(and vector (satisfies vectorp)) #'identity '(1 2))",
+            "#(1 2)",
+        ),
+        ("(map '(and string (not null)) #'identity '(#\\a))", "\"a\""),
+        (
+            "(map '(or (vector t 10) (vector t 2)) #'identity '(1 2))",
+            "#(1 2)",
+        ),
+        (
+            "(progn (deftype e2eseq-end () 'null) (map '(cons t (cons t e2eseq-end)) #'1+ '(1 2)))",
+            "(2 3)",
+        ),
+        ("(concatenate '(cons t (cons t null)) '(1) #(2))", "(1 2)"),
+        ("(concatenate '(or null cons) '(1 2))", "(1 2)"),
+        ("(concatenate '(and list (not null)) '(1 2))", "(1 2)"),
+    ]);
+}
+
+#[test]
 fn invalid_result_types_report_the_offending_value() {
     let datum = |form: &str| format!("(handler-case {form} (type-error (c) (type-error-datum c)))");
     let cases = [
@@ -186,6 +220,18 @@ fn invalid_result_types_report_the_offending_value() {
         ("(concatenate '(array * *) #(5))", "ARRAY"),
         ("(concatenate '(array * (1 1)) #(5))", "ARRAY"),
         ("(concatenate '(simple-vector 2) #(5))", "1"),
+        ("(map '(cons t t) #'identity nil)", "NIL"),
+        ("(map '(cons t (cons t null)) #'identity '(1 2 3))", "3"),
+        ("(concatenate '(cons t (cons t null)) '(1))", "1"),
+        (
+            "(concatenate '(or (vector t 10) (vector t 5)) '(1 2 3 4 5 6))",
+            "6",
+        ),
+        ("(concatenate '(and (vector t 1) (vector t 2)) '(1))", "AND"),
+        ("(map '(or list vector) #'identity '(1))", "OR"),
+        ("(map '(or list integer) #'identity '(1))", "OR"),
+        ("(map '(and integer symbol) #'identity '(1))", "AND"),
+        ("(map '(not integer) #'identity '(1))", "NOT"),
     ]
     .map(|(form, expected)| CliEvalCase::new(form, datum(form), expected));
     assert_ncl_eval_cases(&cases);

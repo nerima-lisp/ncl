@@ -220,3 +220,96 @@ fn gc_builtin_runs_a_full_collection() {
         "NCL-GC:GC did not advance the collection epoch"
     );
 }
+
+#[test]
+fn hash_table_weakness_builtin_names_the_mode_of_a_table() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = crate::ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    register(&mut ctx, &runtime).unwrap_or_else(|error| panic!("gc register: {error:?}"));
+    let keyword = runtime
+        .ensure_package(&mut ctx, "KEYWORD")
+        .unwrap_or_else(|error| panic!("keyword package: {error:?}"));
+
+    for (weakness, expected) in [
+        (Weakness::None, None),
+        (Weakness::Key, Some("KEY")),
+        (Weakness::Value, Some("VALUE")),
+        (Weakness::KeyAndValue, Some("KEY-AND-VALUE")),
+        (Weakness::KeyOrValue, Some("KEY-OR-VALUE")),
+    ] {
+        let table = HashTable::new(
+            &mut ctx,
+            &runtime,
+            crate::hash_table::HashTest::Eq,
+            weakness,
+        )
+        .unwrap_or_else(|error| panic!("table: {error:?}"));
+        let function = function_word(&mut ctx, &runtime, "HASH-TABLE-WEAKNESS");
+        let function = crate::FunctionObject::try_from(function)
+            .unwrap_or_else(|error| panic!("function word: {error:?}"));
+        let actual = runtime
+            .call_builtin(&mut ctx, function, &[table.as_word()])
+            .unwrap_or_else(|error| panic!("weakness call: {error:?}"));
+        let expected = expected.map_or(Word::NIL, |name| {
+            Package::from_word(keyword)
+                .intern(&mut ctx, &runtime, name)
+                .unwrap_or_else(|error| panic!("intern: {error:?}"))
+                .0
+        });
+        assert_eq!(actual, expected, "{weakness:?}");
+    }
+}
+
+#[test]
+fn hash_table_weakness_builtin_rejects_what_it_cannot_answer() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = crate::ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    let mut values = MultipleValues::new();
+
+    for args in [&[][..], &[Word::fixnum(1)][..]] {
+        assert_eq!(
+            hash_table_weakness_builtin(&mut ctx, &runtime, &BuiltinArgs::new(args), &mut values),
+            Err(ObjectError::TypeError)
+        );
+    }
+
+    let keyword = runtime
+        .ensure_package(&mut ctx, "KEYWORD")
+        .unwrap_or_else(|error| panic!("keyword package: {error:?}"));
+    Package::from_word(keyword)
+        .set_locked(&mut ctx, true)
+        .unwrap_or_else(|error| panic!("lock KEYWORD: {error:?}"));
+    let table = HashTable::new(
+        &mut ctx,
+        &runtime,
+        crate::hash_table::HashTest::Eq,
+        Weakness::Key,
+    )
+    .unwrap_or_else(|error| panic!("table: {error:?}"));
+    assert_eq!(
+        hash_table_weakness_builtin(
+            &mut ctx,
+            &runtime,
+            &BuiltinArgs::new(&[table.as_word()]),
+            &mut values,
+        ),
+        Err(ObjectError::TypeError)
+    );
+}
+
+#[test]
+fn a_bignum_counter_needs_a_registered_context() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut unregistered = crate::ThreadContext::new();
+
+    assert_eq!(
+        counter_word(&mut unregistered, &runtime, MAX_FIXNUM + 1),
+        Err(ObjectError::Storage(
+            ncl_sys::StorageCondition::ThreadNotRegistered
+        ))
+    );
+}

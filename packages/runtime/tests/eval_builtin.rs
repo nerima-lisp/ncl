@@ -746,3 +746,22 @@ fn compile_time_throw_under_compile_file_reaches_an_outer_catch() {
         "7",
     );
 }
+
+#[test]
+fn compile_file_signals_file_error_for_a_missing_source_and_a_blocked_output() {
+    let stem = std::env::temp_dir().join(format!("ncl-compile-file-io-{}", std::process::id()));
+    let source = stem.with_extension("lisp");
+    let output = stem.with_extension("fasl");
+    std::fs::write(&source, "1").unwrap_or_else(|error| panic!("fixture: {error}"));
+    std::fs::create_dir(&output).unwrap_or_else(|error| panic!("fixture: {error}"));
+    let mut runtime = new_runtime();
+    for path in [stem.with_extension("absent"), source.clone()] {
+        let form = format!(
+            "(handler-case (compile-file \"{}\") (file-error () :file-error))",
+            path.display()
+        );
+        assert_eq!(eval_text(&mut runtime, &form), ":FILE-ERROR", "{form}");
+    }
+    std::fs::remove_dir(&output).unwrap_or_else(|error| panic!("cleanup: {error}"));
+    std::fs::remove_file(&source).unwrap_or_else(|error| panic!("cleanup: {error}"));
+}

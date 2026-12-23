@@ -1,5 +1,5 @@
 use crate::{destructuring::expand_destructuring_bind, elements, list, symbol};
-use ncl_object::{ObjectError, Runtime, ThreadContext, Word};
+use ncl_object::{ObjectError, Runtime, ThreadContext, Word, make_cons};
 
 fn fixture() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
@@ -301,14 +301,38 @@ fn key_values_can_bind_a_nested_pattern() -> Result<(), ObjectError> {
 }
 
 #[test]
-fn malformed_key_specs_and_unsupported_aux_marker_return_type_errors() -> Result<(), ObjectError> {
+fn malformed_key_and_aux_specs_return_type_errors() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     let key_marker = symbol(&mut ctx, &runtime, "&KEY")?;
     let aux_marker = symbol(&mut ctx, &runtime, "&AUX")?;
-    let malformed = list(&mut ctx, &runtime, &[key_marker, aux_marker])?;
     let value = symbol(&mut ctx, &runtime, "INPUT-PLIST")?;
+    let variable = symbol(&mut ctx, &runtime, "AUXILIARY")?;
+    let (one, two) = (Word::fixnum(1), Word::fixnum(2));
+    let too_long = list(&mut ctx, &runtime, &[variable, one, two])?;
+    let dotted = make_cons(&mut ctx, &runtime, variable, one)?;
+    let constant_name = list(&mut ctx, &runtime, &[one])?;
+    let nil_name = list(&mut ctx, &runtime, &[Word::NIL])?;
+    for spec in [
+        too_long,
+        dotted,
+        constant_name,
+        nil_name,
+        one,
+        Word::NIL,
+        key_marker,
+        aux_marker,
+    ] {
+        for markers in [vec![aux_marker, spec], vec![key_marker, aux_marker, spec]] {
+            let malformed = list(&mut ctx, &runtime, &markers)?;
+            assert_eq!(
+                expand_destructuring_bind(&mut ctx, &runtime, malformed, value, &[]),
+                Err(ObjectError::TypeError)
+            );
+        }
+    }
+    let dotted_section = make_cons(&mut ctx, &runtime, aux_marker, variable)?;
     assert_eq!(
-        expand_destructuring_bind(&mut ctx, &runtime, malformed, value, &[]),
+        expand_destructuring_bind(&mut ctx, &runtime, dotted_section, value, &[]),
         Err(ObjectError::TypeError)
     );
 

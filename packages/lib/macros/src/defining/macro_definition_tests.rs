@@ -137,8 +137,8 @@ fn malformed_macro_pattern_propagates_destructuring_error() -> Result<()> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     let name = symbol(&mut ctx, &runtime, "BAD-PATTERN")?;
-    let aux = symbol(&mut ctx, &runtime, "&AUX")?;
-    let pattern = list(&mut ctx, &runtime, &[aux])?;
+    let misplaced = symbol(&mut ctx, &runtime, "&ALLOW-OTHER-KEYS")?;
+    let pattern = list(&mut ctx, &runtime, &[misplaced])?;
     for parameters in [
         MacroParameters::Form,
         MacroParameters::FormAndEnvironment,

@@ -83,13 +83,44 @@ pub fn make_class(
     let class_values = [name_handle, superclass_handle, slots_handle, kind_handle]
         .into_iter()
         .map(|handle| ncl_object::Local::from_word(scope.get(handle).as_word()))
-        .chain(std::iter::once(ncl_object::Local::from_word(
-            scope.get(effective_slots).as_word(),
-        )))
+        .chain([
+            ncl_object::Local::from_word(scope.get(effective_slots).as_word()),
+            ncl_object::Local::from_word(scope.get(name_handle).as_word()),
+            ncl_object::Local::from_word(Word::fixnum(
+                NEXT_CLASS_IDENTITY.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            )),
+        ])
         .collect::<Vec<_>>();
     let class_handles = scope.root_many(&class_values);
     let class = scope.make_simple_vector(runtime, &class_handles)?;
+    let identity = simple_vector_ref(scope.context(), scope.get(class).as_word(), CLASS_IDENTITY)?;
+    let class_word = scope.get(class).as_word();
+    runtime.define_class(scope.context_mut(), class_identity_key(identity)?, class_word)?;
     Ok(scope.get(class).as_word())
+}
+
+static NEXT_CLASS_IDENTITY: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// The registry key of a class object. No symbol name is spelled this way, so
+/// `(SETF FIND-CLASS)` and class redefinition cannot replace the entry.
+fn class_identity_key(identity: Word) -> Result<String, ObjectError> {
+    let identity = identity.as_fixnum().ok_or(ObjectError::Layout)?;
+    Ok(format!("\u{1}CLASS-OBJECT/{identity}"))
+}
+
+/// Whether `object` is the very vector that `make_class` allocated, rather than
+/// a copy or an unrelated vector.
+fn has_class_identity(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+) -> Result<bool, ObjectError> {
+    if simple_vector_length(ctx, object)? <= CLASS_IDENTITY {
+        return Ok(false);
+    }
+    let identity = simple_vector_ref(ctx, object, CLASS_IDENTITY)?;
+    Ok(identity.is_fixnum()
+        && runtime.class(ctx, &class_identity_key(identity)?) == Some(object))
 }
 
 fn slot_key(ctx: &ThreadContext, slot: Word) -> Result<Word, ObjectError> {
@@ -118,29 +149,18 @@ fn class_effective_slots(ctx: &ThreadContext, class: Word) -> Result<Vec<Word>, 
         .collect()
 }
 
-/// Return the name stored in a class descriptor.
+/// Return `CLASS-NAME` of a class descriptor.
 ///
 /// # Errors
 ///
 /// Returns an object layout or storage error when `class` is not a vector.
 pub fn class_name(ctx: &ThreadContext, class: Word) -> Result<Word, ObjectError> {
-    let stored = simple_vector_ref(ctx, class, CLASS_NAME)?;
-    if stored.is_cons() {
-        car(ctx, stored)
+    let field = if simple_vector_length(ctx, class)? > CLASS_PROPER_NAME {
+        CLASS_PROPER_NAME
     } else {
-        Ok(stored)
-    }
-}
-
-/// The name under which a class was registered. `(SETF CLASS-NAME)` stores
-/// `(proper-name . registered-name)` so that the class keeps its identity.
-fn class_registered_name(ctx: &ThreadContext, class: Word) -> Result<Word, ObjectError> {
-    let stored = simple_vector_ref(ctx, class, CLASS_NAME)?;
-    if stored.is_cons() {
-        cdr(ctx, stored)
-    } else {
-        Ok(stored)
-    }
+        CLASS_NAME
+    };
+    simple_vector_ref(ctx, class, field)
 }
 
 fn class_object_metaclass(
@@ -158,20 +178,24 @@ fn class_object_metaclass(
     if length < 3 {
         return Ok(None);
     }
-    let name_word = class_registered_name(scope.context(), object_word)?;
-    let name = match classify_object(scope.context(), name_word) {
-        ObjectRef::Symbol(_) => symbol_name_string(scope.context(), name_word)?,
-        ObjectRef::String(_) => {
-            let length = ncl_object::string_length(scope.context(), name_word)?;
-            (0..length)
-                .map(|index| ncl_object::string_ref(scope.context(), name_word, index))
-                .collect::<Result<String, _>>()?
+    if !has_class_identity(scope.context_mut(), runtime, object_word)? {
+        // Descriptors built outside `make_class` are identified by their name.
+        let object_word = scope.get(object).as_word();
+        let name_word = simple_vector_ref(scope.context(), object_word, CLASS_NAME)?;
+        let name = match classify_object(scope.context(), name_word) {
+            ObjectRef::Symbol(_) => symbol_name_string(scope.context(), name_word)?,
+            ObjectRef::String(_) => {
+                let length = ncl_object::string_length(scope.context(), name_word)?;
+                (0..length)
+                    .map(|index| ncl_object::string_ref(scope.context(), name_word, index))
+                    .collect::<Result<String, _>>()?
+            }
+            _ => return Ok(None), // check-added-lines: allow(wildcard) a class name must be a symbol or string
+        };
+        let registered = runtime.class(scope.context_mut(), &name);
+        if registered != Some(scope.get(object).as_word()) {
+            return Ok(None);
         }
-        _ => return Ok(None), // check-added-lines: allow(wildcard) a class name must be a symbol or string
-    };
-    let registered = runtime.class(scope.context_mut(), &name);
-    if registered != Some(scope.get(object).as_word()) {
-        return Ok(None);
     }
     let object_word = scope.get(object).as_word();
     let metaclass_name = if length <= CLASS_EFFECTIVE_SLOTS {

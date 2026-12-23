@@ -18,12 +18,13 @@ pub(crate) fn instance_class_type(
     if ncl_object::simple_vector_length(ctx, class)? <= 4 {
         return Ok(None);
     }
-    let stored = ncl_object::simple_vector_ref(ctx, class, 0)?;
-    let proper = if stored.is_cons() {
-        ncl_object::car(ctx, stored)?
+    // ncl-clos keeps CLASS-NAME in field 5, apart from the defining name.
+    let field = if ncl_object::simple_vector_length(ctx, class)? > 5 {
+        5
     } else {
-        stored
+        0
     };
+    let proper = ncl_object::simple_vector_ref(ctx, class, field)?;
     if proper == Word::NIL {
         return Ok(Some(class));
     }

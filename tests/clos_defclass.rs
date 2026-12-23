@@ -126,3 +126,64 @@ fn type_of_and_find_class_accept_objects_without_a_named_class() {
         "(T T NIL)",
     );
 }
+
+#[test]
+fn a_renamed_structure_class_still_prints_its_instances() {
+    assert_eval(
+        "(progn (defstruct s)
+           (setf (class-name (find-class 's)) 'x)
+           (list (class-name (find-class 's))
+                 (with-output-to-string (out) (prin1 (make-s) out))))",
+        "(COMMON-LISP-USER:X \"#S(S)\")",
+    );
+}
+
+#[test]
+fn setf_find_class_replaces_and_removes_a_structure_class() {
+    // CLHS FIND-CLASS: NIL removes the association.
+    assert_eval(
+        "(progn (defstruct s)
+           (setf (find-class 's) nil)
+           (find-class 's nil))",
+        "NIL",
+    );
+    assert_eval(
+        "(progn (defstruct s)
+           (defclass other () ())
+           (setf (find-class 's) (find-class 'other))
+           (eq (find-class 's) (find-class 'other)))",
+        "T",
+    );
+}
+
+#[test]
+fn a_class_object_outlives_its_name() {
+    // CLHS FIND-CLASS: removing the association leaves the class object usable.
+    assert_eval(
+        "(progn (defclass k () ())
+           (let* ((c (find-class 'k))
+                  (i (make-instance c)))
+             (setf (find-class 'k) nil)
+             (let ((typed (typep i c)))
+               (setf (find-class 'k2) c)
+               (setf (class-name c) 'z)
+               (list typed (eq (find-class 'k2) c) (class-name c)))))",
+        "(T T COMMON-LISP-USER:Z)",
+    );
+}
+
+#[test]
+fn subtypep_follows_renamed_and_aliased_classes() {
+    assert_eval(
+        "(progn (defclass k () ())
+           (setf (class-name (find-class 'k)) 'z)
+           (multiple-value-list (subtypep 'k 'standard-object)))",
+        "(T T)",
+    );
+    assert_eval(
+        "(progn (defclass k () ())
+           (setf (find-class 'k2) (find-class 'k))
+           (multiple-value-list (subtypep 'k2 'k)))",
+        "(T T)",
+    );
+}

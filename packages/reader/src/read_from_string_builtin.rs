@@ -1,20 +1,19 @@
-use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, HeapRootedWord, LambdaList, LispError, MultipleValues, ObjectError, ObjectRef,
-    Package, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word, bignum_limbs,
-    bignum_sign, classify_object, make_cons, string_length, string_ref, symbol_name,
-    symbol_package, symbol_value, with_heap_rooted_slice,
+    Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word, bignum_limbs,
+    bignum_sign, classify_object, string_length, string_ref, symbol_name, symbol_package,
+    with_heap_rooted_slice,
 };
 
-use crate::reader::read_with_token_kind;
-use crate::readtable::{SyntaxKind, readtablep, syntax_kind};
-use crate::string_argument::string_characters;
-use crate::token::intern_common_lisp;
-use crate::{
-    CharSource, FloatFormat, ReadBase, ReadError, ReadEvaluation, ReadOptions, ReadSuppression,
-    StringSource,
+use crate::builtin_support::{
+    dynamic_read_options, pending_integer_range_type_error, pending_type_error, signal_end_of_file,
+    signal_reader_error,
 };
+use crate::reader::read_with_token_kind;
+use crate::readtable::{SyntaxKind, syntax_kind};
+use crate::string_argument::string_characters;
+use crate::{CharSource, StringSource};
 
 const REQUIRED: &[Parameter] = &[Parameter {
     name: BuiltinName::new("STRING"),
@@ -115,7 +114,7 @@ fn read_from_string_rooted(
     };
     let (result, token) = match read_with_token_kind(ctx, runtime, &mut source, &read_options) {
         Ok((Some(value), token)) => (value, token),
-        Ok((None, _)) if options.eof_error_p => return signal_end_of_file(ctx),
+        Ok((None, _)) if options.eof_error_p => return signal_end_of_file(ctx, Word::NIL),
         Ok((None, _)) => (
             options
                 .eof_value_index
@@ -127,7 +126,7 @@ fn read_from_string_rooted(
     };
     if !options.preserve_whitespace
         && token
-        && let Some(ch) = source.peek_char()
+        && let Ok(Some(ch)) = source.peek_char(ctx, runtime)
     {
         // dynamic_read_options rejected NIL; this root is not replaced while reading.
         let readtable = crate::Readtable::from_object(ncl_readtables::Readtable::from_word(
@@ -135,7 +134,9 @@ fn read_from_string_rooted(
         ));
         match syntax_kind(ctx, readtable, ch) {
             Ok(SyntaxKind::Whitespace) => {
-                source.read_char();
+                if let Err(error) = source.read_char(ctx, runtime) {
+                    return signal_reader_error(ctx, &error);
+                }
             }
             Ok(_) => {}
             Err(error) => return signal_reader_error(ctx, &error),
@@ -297,179 +298,4 @@ fn keyword_name(
         .map(|index| string_ref(ctx, name, index))
         .collect::<Result<String, _>>()
         .map(Some)
-}
-
-fn dynamic_read_options(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-) -> Result<(ReadOptions, HeapRootedWord), ReadError> {
-    let readtable = live_special_value(ctx, runtime, "*READTABLE*")?;
-    let package = live_special_value(ctx, runtime, "*PACKAGE*")?;
-    let float_word = live_special_value(ctx, runtime, "*READ-DEFAULT-FLOAT-FORMAT*")?;
-    let ObjectRef::Package(package_word) = classify_object(ctx, package.get()) else {
-        pending_type_error(ctx, runtime, package.get(), "PACKAGE")?;
-        return Err(ReadError::Object(ObjectError::TypeError));
-    };
-    let current_package = package_name(ctx, Package::from_word(package_word))?;
-    let float_format = match float_format(ctx, float_word.get()) {
-        Ok(format) => format,
-        Err(ReadError::Object(ObjectError::TypeError)) => {
-            pending_float_type_error(ctx, runtime, float_word.get())?;
-            return Err(ReadError::Object(ObjectError::TypeError));
-        }
-        Err(error) => return Err(error),
-    };
-    let read_base_word = live_special_value(ctx, runtime, "*READ-BASE*")?;
-    let read_base = if let ObjectRef::Fixnum(value) = classify_object(ctx, read_base_word.get()) {
-        u32::try_from(value)
-            .ok()
-            .and_then(|value| ReadBase::new(value).ok())
-    } else {
-        None
-    };
-    let Some(read_base) = read_base else {
-        pending_integer_range_type_error(
-            ctx,
-            runtime,
-            read_base_word.get(),
-            Word::fixnum(2),
-            Word::fixnum(36),
-        )?;
-        return Err(ReadError::Object(ObjectError::TypeError));
-    };
-    let mut options = ReadOptions::standard(ctx, runtime)?;
-    if !readtablep(ctx, readtable.get()) {
-        pending_type_error(ctx, runtime, readtable.get(), "READTABLE")?;
-        return Err(ReadError::Object(ObjectError::TypeError));
-    }
-    let current_readtable =
-        crate::Readtable::from_object(ncl_readtables::Readtable::from_word(readtable.get()));
-    options.set_readtable(current_readtable);
-    options.set_read_base(read_base.dynamic());
-    options.set_read_evaluation(ReadEvaluation::Dynamic);
-    options.set_read_suppression(ReadSuppression::Dynamic);
-    options.set_default_float_format(float_format);
-    options.set_current_package(current_package)?;
-    Ok((options, readtable))
-}
-
-fn pending_integer_range_type_error(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    datum: Word,
-    lower: Word,
-    upper: Word,
-) -> Result<(), ReadError> {
-    let datum = HeapRootedWord::new(ctx, datum)?;
-    let symbol = intern_common_lisp(ctx, runtime, "INTEGER")?;
-    let symbol = HeapRootedWord::new(ctx, symbol)?;
-    let tail = make_cons(ctx, runtime, upper, Word::NIL)?;
-    let tail = HeapRootedWord::new(ctx, tail)?;
-    let next = make_cons(ctx, runtime, lower, tail.get())?;
-    tail.set(next);
-    let expected = make_cons(ctx, runtime, symbol.get(), tail.get())?;
-    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
-        datum: datum.get(),
-        expected_type: expected,
-    }));
-    Ok(())
-}
-
-fn pending_float_type_error(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    datum: Word,
-) -> Result<(), ReadError> {
-    let datum = HeapRootedWord::new(ctx, datum)?;
-    let list = HeapRootedWord::new(ctx, Word::NIL)?;
-    for name in [
-        "LONG-FLOAT",
-        "DOUBLE-FLOAT",
-        "SINGLE-FLOAT",
-        "SHORT-FLOAT",
-        "MEMBER",
-    ] {
-        let symbol = intern_common_lisp(ctx, runtime, name)?;
-        list.set(make_cons(ctx, runtime, symbol, list.get())?);
-    }
-    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
-        datum: datum.get(),
-        expected_type: list.get(),
-    }));
-    Ok(())
-}
-
-fn live_special_value(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    name: &str,
-) -> Result<HeapRootedWord, ReadError> {
-    let symbol = intern_common_lisp(ctx, runtime, name)?;
-    let symbol = HeapRootedWord::new(ctx, symbol)?;
-    let value = symbol_value(ctx, symbol.get())?;
-    HeapRootedWord::new(ctx, value).map_err(ReadError::from)
-}
-
-fn package_name(ctx: &ThreadContext, package: Package) -> Result<String, ReadError> {
-    let name = package.name(ctx)?;
-    (0..string_length(ctx, name)?)
-        .map(|index| string_ref(ctx, name, index))
-        .collect::<Result<String, _>>()
-        .map_err(ReadError::from)
-}
-
-fn float_format(ctx: &ThreadContext, word: Word) -> Result<FloatFormat, ReadError> {
-    let ObjectRef::Symbol(_) = classify_object(ctx, word) else {
-        return Err(ReadError::Object(ObjectError::TypeError));
-    };
-    let name = symbol_name(ctx, word)?;
-    let name = (0..string_length(ctx, name)?)
-        .map(|index| string_ref(ctx, name, index))
-        .collect::<Result<String, _>>()?;
-    if matches!(name.as_str(), "SHORT-FLOAT" | "SINGLE-FLOAT") {
-        Ok(FloatFormat::SingleFloat)
-    } else if matches!(name.as_str(), "DOUBLE-FLOAT" | "LONG-FLOAT") {
-        Ok(FloatFormat::DoubleFloat)
-    } else {
-        Err(ReadError::Object(ObjectError::TypeError))
-    }
-}
-
-fn pending_type_error(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    datum: Word,
-    expected_name: &str,
-) -> Result<(), ObjectError> {
-    let datum = HeapRootedWord::new(ctx, datum)?;
-    let expected = intern_common_lisp(ctx, runtime, expected_name)
-        .or_else(|error| signal_reader_error(ctx, &error))?;
-    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
-        datum: datum.get(),
-        expected_type: expected,
-    }));
-    Ok(())
-}
-
-const fn signal_end_of_file(ctx: &mut ThreadContext) -> Result<Word, ObjectError> {
-    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::EndOfFile {
-        stream: Word::NIL,
-    }));
-    Err(ObjectError::TypeError)
-}
-
-const fn signal_reader_error(
-    ctx: &mut ThreadContext,
-    error: &ReadError,
-) -> Result<Word, ObjectError> {
-    if matches!(error, ReadError::UnexpectedEof) {
-        return signal_end_of_file(ctx);
-    }
-    if let ReadError::Object(error) = error {
-        return Err(*error);
-    }
-    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::ReaderError {
-        stream: Word::NIL,
-    }));
-    Err(ObjectError::TypeError)
 }

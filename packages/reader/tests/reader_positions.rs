@@ -40,7 +40,7 @@ fn preserving_whitespace_leaves_the_delimiter_after_a_token() {
         read_preserving_whitespace(&mut ctx, &runtime, &mut source, &options).unwrap(),
         Some(Word::fixnum(12))
     );
-    assert_eq!(source.peek_char(), Some(' '));
+    assert_eq!(source.peek_char(&mut ctx, &runtime).unwrap(), Some(' '));
     assert_eq!(
         read(&mut ctx, &runtime, &mut source, &options).unwrap(),
         Some(Word::fixnum(34))
@@ -59,7 +59,7 @@ fn delimited_list_consumes_its_closing_parenthesis() {
     let tail = cdr(&ctx, list).unwrap();
     assert_eq!(car(&ctx, tail).unwrap(), Word::fixnum(2));
     assert_eq!(cdr(&ctx, tail).unwrap(), Word::NIL);
-    assert_eq!(source.peek_char(), Some('t'));
+    assert_eq!(source.peek_char(&mut ctx, &runtime).unwrap(), Some('t'));
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn delimited_list_rejects_a_nil_readtable_without_consuming_input() {
         read_delimited_list(&mut ctx, &runtime, &mut source, &options),
         Err(ReadError::Object(ncl_object::ObjectError::TypeError))
     );
-    assert_eq!(source.peek_char(), Some('1'));
+    assert_eq!(source.peek_char(&mut ctx, &runtime).unwrap(), Some('1'));
 }
 
 #[test]

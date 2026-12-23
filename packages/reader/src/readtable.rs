@@ -1,8 +1,8 @@
 //! Readtables: syntax tables, dispatch tables, and case modes.
 
 use ncl_object::{
-    ObjectError, ObjectRef, Runtime, ThreadContext, Word, classify_object, make_cons,
-    make_simple_vector, pop_root, push_root, simple_vector_ref, simple_vector_set,
+    ObjectError, ObjectRef, Runtime, ThreadContext, Word, classify_object, make_simple_vector,
+    pop_root, push_root, simple_vector_ref,
 };
 use ncl_readtables::{
     Readtable as ObjectReadtable, make_readtable, readtable_case as object_readtable_case,
@@ -12,7 +12,7 @@ use ncl_readtables::{
 use crate::error::ReadError;
 
 /// Number of entries in a syntax or dispatch table (one per base character).
-const TABLE_SIZE: usize = 256;
+pub(crate) const TABLE_SIZE: usize = 256;
 const TABLE_SIZE_U32: u32 = 256;
 
 /// Fixnum encoding of the [`ReadtableCase::Upcase`] mode.
@@ -25,13 +25,12 @@ const CASE_PRESERVE: i64 = 2;
 const CASE_INVERT: i64 = 3;
 
 /// Fixnum encoding of a constituent syntax entry.
-const SYNTAX_CONSTITUENT: i64 = 0;
+pub(crate) const SYNTAX_CONSTITUENT: i64 = 0;
 /// Fixnum encoding of a whitespace syntax entry.
 const SYNTAX_WHITESPACE: i64 = 1;
-/// Fixnum encoding of a terminating macro character entry.
-const SYNTAX_TERMINATING_MACRO: i64 = 2;
-/// Fixnum encoding of a non-terminating macro character entry.
-const SYNTAX_NON_TERMINATING_MACRO: i64 = 3;
+/// Offset of a standard macro entry: the fixnum is this plus the code of the
+/// standard character whose behaviour it has, so a copied entry keeps it.
+const SYNTAX_STANDARD_MACRO: i64 = 0x100;
 /// Fixnum encoding of a single-escape entry (`\`).
 const SYNTAX_SINGLE_ESCAPE: i64 = 4;
 /// Fixnum encoding of a multiple-escape entry (`|`).
@@ -104,6 +103,12 @@ impl Readtable {
     #[must_use]
     pub const fn from_object(object: ObjectReadtable) -> Self {
         Self { object }
+    }
+
+    /// Wrap a word the caller already knows to be a readtable.
+    #[must_use]
+    pub(crate) const fn from_word(word: Word) -> Self {
+        Self::from_object(ObjectReadtable::from_word(word))
     }
 
     /// The readtable case mode.
@@ -181,18 +186,16 @@ pub fn standard_readtable_object(
             *slot = Word::fixnum(SYNTAX_WHITESPACE);
         }
     }
-    for ch in ['(', ')', '\'', '`', ',', '"', ';'] {
+    let macro_characters = ['(', ')', '\'', '`', ',', '"', ';', '#'];
+    for ch in macro_characters {
         if let Some(index) = table_index(ch)
             && let Some(slot) = syntax.get_mut(index)
         {
-            *slot = Word::fixnum(SYNTAX_TERMINATING_MACRO);
+            *slot = Word::fixnum(SYNTAX_STANDARD_MACRO + i64::from(u32::from(ch)));
         }
     }
-    for (ch, value) in [
-        ('#', SYNTAX_NON_TERMINATING_MACRO),
-        ('\\', SYNTAX_SINGLE_ESCAPE),
-        ('|', SYNTAX_MULTIPLE_ESCAPE),
-    ] {
+    let escapes = [('\\', SYNTAX_SINGLE_ESCAPE), ('|', SYNTAX_MULTIPLE_ESCAPE)];
+    for (ch, value) in escapes {
         if let Some(index) = table_index(ch)
             && let Some(slot) = syntax.get_mut(index)
         {
@@ -218,7 +221,16 @@ pub fn standard_readtable_object(
     Ok(Readtable::from_object(object))
 }
 
-fn table_index(ch: char) -> Option<usize> {
+/// The standard macro character a fixnum syntax entry stands for.
+pub(crate) fn standard_origin(entry: i64) -> Option<char> {
+    let code = entry.checked_sub(SYNTAX_STANDARD_MACRO)?;
+    u32::try_from(code)
+        .ok()
+        .filter(|&code| code < TABLE_SIZE_U32)
+        .and_then(char::from_u32)
+}
+
+pub(crate) fn table_index(ch: char) -> Option<usize> {
     let code = u32::from(ch);
     if code < TABLE_SIZE_U32 {
         usize::try_from(code).ok()
@@ -246,11 +258,13 @@ fn classify_entry(ctx: &ThreadContext, entry: Word) -> SyntaxKind {
         return match kind {
             SYNTAX_CONSTITUENT => SyntaxKind::Constituent,
             SYNTAX_WHITESPACE => SyntaxKind::Whitespace,
-            SYNTAX_TERMINATING_MACRO => SyntaxKind::TerminatingMacro,
-            SYNTAX_NON_TERMINATING_MACRO => SyntaxKind::NonTerminatingMacro,
             SYNTAX_SINGLE_ESCAPE => SyntaxKind::SingleEscape,
             SYNTAX_MULTIPLE_ESCAPE => SyntaxKind::MultipleEscape,
-            _ => SyntaxKind::Invalid,
+            code => match standard_origin(code) {
+                Some('#') => SyntaxKind::NonTerminatingMacro,
+                Some(_) => SyntaxKind::TerminatingMacro,
+                None => SyntaxKind::Invalid,
+            },
         };
     }
     if entry.is_cons() {
@@ -262,161 +276,6 @@ fn classify_entry(ctx: &ThreadContext, entry: Word) -> SyntaxKind {
         });
     }
     SyntaxKind::Invalid
-}
-
-/// Return the reader macro function for `ch`, if one is installed.
-///
-/// # Errors
-/// Returns an object-layer failure when the table is malformed.
-pub fn get_macro_character(
-    ctx: &mut ThreadContext,
-    readtable: Readtable,
-    ch: char,
-) -> Result<Option<Word>, ReadError> {
-    let Some(index) = table_index(ch) else {
-        return Ok(None);
-    };
-    let entry = simple_vector_ref(ctx, readtable.syntax_table(ctx)?, index)?;
-    if entry.is_cons() {
-        Ok(Some(ncl_object::car(ctx, entry)?))
-    } else {
-        Ok(None)
-    }
-}
-
-/// Install a reader macro function for `ch`.
-///
-/// The function word is stored as `(function . non-terminating-p)`. A `None`
-/// function removes the macro status and makes `ch` a constituent. Invocation
-/// of a user function is deferred until a callable function ABI exists, so a
-/// non-standard macro character signals
-/// [`ReadError::UninvocableMacroFunction`] when read.
-///
-/// # Errors
-/// Returns an object-layer failure when the table is malformed.
-pub fn set_macro_character(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    readtable: Readtable,
-    ch: char,
-    function: Option<Word>,
-    termination: CustomMacroKind,
-) -> Result<(), ReadError> {
-    let Some(index) = table_index(ch) else {
-        return Ok(());
-    };
-    let entry = match function {
-        Some(function) => {
-            let mut function = function;
-            let token = push_root(ctx, &mut function);
-            let flag = match termination {
-                CustomMacroKind::NonTerminating => Word::fixnum(1),
-                CustomMacroKind::Terminating => Word::NIL,
-            };
-            let entry = make_cons(ctx, runtime, function, flag)?;
-            let _ = pop_root(ctx, token);
-            entry
-        }
-        None => Word::fixnum(SYNTAX_CONSTITUENT),
-    };
-    simple_vector_set(ctx, readtable.syntax_table(ctx)?, index, entry)?;
-    Ok(())
-}
-
-/// Return the dispatch reader macro function for `ch` sub-char `sub`, if any.
-///
-/// # Errors
-/// Returns an object-layer failure when the table is malformed.
-pub fn get_dispatch_macro_character(
-    ctx: &mut ThreadContext,
-    readtable: Readtable,
-    ch: char,
-    sub: char,
-) -> Result<Option<Word>, ReadError> {
-    if ch != '#' {
-        return Err(ReadError::NotDispatchMacro(ch));
-    }
-    let Some(index) = table_index(sub) else {
-        return Ok(None);
-    };
-    let entry = simple_vector_ref(ctx, readtable.dispatch_table(ctx)?, index)?;
-    if entry.is_cons() {
-        Ok(Some(ncl_object::car(ctx, entry)?))
-    } else {
-        Ok(None)
-    }
-}
-
-/// Install a dispatch reader macro function for `ch` sub-char `sub`.
-///
-/// # Errors
-/// Returns an object-layer failure when the table is malformed.
-pub fn set_dispatch_macro_character(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    readtable: Readtable,
-    ch: char,
-    sub: char,
-    function: Word,
-) -> Result<(), ReadError> {
-    if ch != '#' {
-        return Err(ReadError::NotDispatchMacro(ch));
-    }
-    let Some(index) = table_index(sub) else {
-        return Ok(());
-    };
-    let mut function = function;
-    let token = push_root(ctx, &mut function);
-    let entry = make_cons(ctx, runtime, function, Word::NIL)?;
-    let _ = pop_root(ctx, token);
-    simple_vector_set(ctx, readtable.dispatch_table(ctx)?, index, entry)?;
-    Ok(())
-}
-
-/// Make `ch` a dispatch macro character with an error-signalling default.
-///
-/// # Errors
-/// Returns an object-layer failure when the table is malformed.
-pub fn make_dispatch_macro_character(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    readtable: Readtable,
-    ch: char,
-) -> Result<(), ReadError> {
-    if ch != '#' {
-        return Err(ReadError::NotDispatchMacro(ch));
-    }
-    let entry = make_cons(ctx, runtime, Word::NIL, Word::NIL)?;
-    for sub in 0..TABLE_SIZE {
-        let slot = simple_vector_ref(ctx, readtable.dispatch_table(ctx)?, sub)?;
-        if slot == Word::NIL {
-            simple_vector_set(ctx, readtable.dispatch_table(ctx)?, sub, entry)?;
-        }
-    }
-    Ok(())
-}
-
-/// Copy the syntax of `from` in `from_table` onto `to` in `to_table`.
-///
-/// # Errors
-/// Returns an object-layer failure when a table is malformed.
-pub fn set_syntax_from_char(
-    ctx: &mut ThreadContext,
-    to: char,
-    from: char,
-    to_table: Readtable,
-    from_table: Readtable,
-) -> Result<(), ReadError> {
-    let Some(to_index) = table_index(to) else {
-        return Ok(());
-    };
-    let entry = if let Some(from_index) = table_index(from) {
-        simple_vector_ref(ctx, from_table.syntax_table(ctx)?, from_index)?
-    } else {
-        Word::fixnum(SYNTAX_CONSTITUENT)
-    };
-    simple_vector_set(ctx, to_table.syntax_table(ctx)?, to_index, entry)?;
-    Ok(())
 }
 
 /// Return the readtable case mode of `readtable`.

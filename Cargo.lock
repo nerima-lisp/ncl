@@ -346,6 +346,7 @@ dependencies = [
  "ncl-arrays",
  "ncl-lib-packages",
  "ncl-lib-pathnames",
+ "ncl-lib-streams",
  "ncl-object",
  "ncl-ownership",
  "ncl-packages",

@@ -27,7 +27,7 @@ fn defstruct_descriptors<'a>(
 
 /// An included slot that is read-only stays read-only when overridden.
 fn keep_inherited_read_only<'a>(
-    scope: &mut ncl_object::Scope<'a>,
+    scope: &ncl_object::Scope<'a>,
     inherited: &[Word],
     overrides: &mut [DefstructSlotSpec<'a>],
 ) -> Result<(), ObjectError> {

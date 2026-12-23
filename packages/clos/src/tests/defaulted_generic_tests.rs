@@ -25,3 +25,13 @@ fn default_methods_reject_missing_arguments() -> Result<(), ObjectError> {
     assert!(result.is_err());
     Ok(())
 }
+
+#[test]
+fn defaulted_generic_functions_require_their_registered_builtins() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register_method_combination_packages(&mut ctx, &runtime)?;
+    assert!(initialize_defaulted_generic_functions(&mut ctx, &runtime).is_err());
+    Ok(())
+}

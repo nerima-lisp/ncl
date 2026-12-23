@@ -67,16 +67,8 @@ fn lookup_class_designator(
     if matches!(classify_object(ctx, value), ObjectRef::Symbol(_)) {
         let name = symbol_name_string(ctx, value)?;
         let qualified_name = runtime.structure_class_name(ctx, value).ok();
-        let home = ncl_object::symbol_package(ctx, value)?;
-        let package_qualified_name = if home == Word::NIL {
-            None
-        } else {
-            let package = Package::from_word(home).name(ctx)?;
-            let package_name = string_word_to_string(ctx, package)?;
-            Some(format!("{package_name}::{name}"))
-        };
         // A removed name leaves a placeholder that must not hide the next key.
-        let keys = [qualified_name, package_qualified_name, Some(name)]; // check-added-lines: allow(index) Array literal, not indexing.
+        let keys = [qualified_name, Some(name)]; // check-added-lines: allow(index) Array literal, not indexing.
         return Ok(keys.into_iter().flatten().find_map(|key| {
             runtime
                 .class(ctx, &key)

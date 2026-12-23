@@ -13,6 +13,7 @@ ncl-readtables = { path = "../readtables" }
 ncl-lib-pathnames = { path = "../lib/pathnames" }
 
 [dev-dependencies]
+ncl-sys = { path = "../sys", features = ["test-support"] }
 ncl-lib-packages = { path = "../lib/packages" }
 ncl-ownership = { path = "../ownership" }
 

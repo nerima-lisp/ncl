@@ -33,7 +33,7 @@ fn compiler_macro_expansion_propagates_heap_exhaustion() -> Result<(), ObjectErr
         let result = ncl_object::with_rooted_slice(&mut ctx, &roots, |ctx, roots| {
             standard_io_reserve_heap_cells(ctx, &runtime, roots, 1, released)?;
             prepared = true;
-            let words = [roots[0]];
+            let words = [roots[0].get()];
             let callback =
                 callback_for("DEFINE-COMPILER-MACRO").ok_or(ObjectError::UndefinedFunction)?;
             callback(
@@ -87,7 +87,7 @@ fn condition_report_expansion_propagates_heap_exhaustion() -> Result<(), ObjectE
         let result = ncl_object::with_rooted_slice(&mut ctx, &roots, |ctx, roots| {
             standard_io_reserve_heap_cells(ctx, &runtime, roots, 1, released)?;
             prepared = true;
-            let words = [roots[0]];
+            let words = [roots[0].get()];
             let callback =
                 callback_for("DEFINE-CONDITION").ok_or(ObjectError::UndefinedFunction)?;
             callback(

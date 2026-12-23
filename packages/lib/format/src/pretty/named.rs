@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use ncl_object::{
     BuiltinFunctionCaller, FindStatus, FunctionArguments, FunctionCaller, FunctionDesignator,
     FunctionObject, MultipleValues, ObjectError, Package, Runtime, ThreadContext, Word,
@@ -69,7 +71,7 @@ fn write_named_result(
     runtime: &Runtime,
     symbol: Word,
     value: Word,
-    parameters: &[Word],
+    parameters: &[Cell<Word>],
     output: &mut FormatOutput<'_>,
 ) -> Result<(), FormatError> {
     let stream = call_stream_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])
@@ -93,7 +95,8 @@ fn write_named_result(
                 Word::NIL
             },
         ]);
-        arguments.extend_from_slice(parameters);
+        // Read after the stream was made, which can move bignum parameters.
+        arguments.extend(parameters.iter().map(Cell::get));
         let mut caller = BuiltinFunctionCaller;
         let mut values = MultipleValues::new();
         caller.call_function(
@@ -135,7 +138,7 @@ fn with_parameter_words<T>(
     runtime: &Runtime,
     parameters: &[ResolvedParameter],
     directive: &Directive,
-    execute: impl FnOnce(&mut ThreadContext, &[Word]) -> Result<T, FormatError>,
+    execute: impl FnOnce(&mut ThreadContext, &[Cell<Word>]) -> Result<T, FormatError>,
 ) -> Result<T, FormatError> {
     let mut words = Vec::with_capacity(parameters.len());
     let mut roots = Vec::new();

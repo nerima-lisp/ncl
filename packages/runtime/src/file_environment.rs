@@ -114,26 +114,26 @@ fn enter(
             .ok_or(ncl_object::ObjectError::Layout)?;
         let mut common_lisp = common_lisp;
         with_root(context, &mut common_lisp, |context, common_lisp| {
-            let pairs = roots.as_chunks_mut::<2>().0;
-            for ((name, path), pair) in path_bindings.iter().zip(pairs.iter_mut()) {
+            let pairs = roots.as_chunks::<2>().0;
+            for ((name, path), pair) in path_bindings.iter().zip(pairs) {
                 let [symbol_root, pathname_root] = pair;
                 let (symbol, _) =
                     Package::from_word(common_lisp.get()).intern(context, object, name)?;
-                *symbol_root = symbol;
-                *pathname_root = match path {
+                symbol_root.set(symbol);
+                pathname_root.set(match path {
                     Some(path) => ncl_lib_pathnames::from_host_path(context, object, path)?,
                     None => Word::NIL,
-                };
+                });
             }
             for (name, pair) in value_bindings
                 .iter()
-                .zip(pairs.iter_mut().skip(path_bindings.len()))
+                .zip(pairs.iter().skip(path_bindings.len()))
             {
                 let [symbol_root, value_root] = pair;
                 let (symbol, _) =
                     Package::from_word(common_lisp.get()).intern(context, object, name)?;
-                *symbol_root = symbol;
-                *value_root = symbol_value(context, *symbol_root)?;
+                symbol_root.set(symbol);
+                value_root.set(symbol_value(context, symbol_root.get())?);
             }
             with_rooted_slice(context, &[Word::NIL, Word::NIL], |context, lists| {
                 let [variables, values] = lists else {
@@ -141,10 +141,10 @@ fn enter(
                 };
                 for pair in roots.as_chunks::<2>().0.iter().rev() {
                     let [symbol, pathname] = pair;
-                    *variables = make_cons(context, object, *symbol, *variables)?;
-                    *values = make_cons(context, object, *pathname, *values)?;
+                    variables.set(make_cons(context, object, symbol.get(), variables.get())?);
+                    values.set(make_cons(context, object, pathname.get(), values.get())?);
                 }
-                context.enter_progv(*variables, *values)
+                context.enter_progv(variables.get(), values.get())
             })
         })
     })?;

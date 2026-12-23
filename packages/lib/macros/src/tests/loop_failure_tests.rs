@@ -77,7 +77,7 @@ fn sweep_expansion_failure(case: ExpansionCase) -> Result<(), ObjectError> {
             }
         };
         let success = ncl_object::with_rooted_slice(&mut ctx, &input, |ctx, roots| {
-            let ast = parse_loop(ctx, &runtime, roots)?;
+            let ast = parse_loop(ctx, &runtime, &ncl_object::current_words(roots))?;
             ctx.thread_access()
                 .set_fail_allocation_after_for_test(count)?;
             let result = expand_loop_ast(ctx, &runtime, &ast);
@@ -366,7 +366,7 @@ fn sweep_extra_expansion_failure(case: ExtraExpansionCase) -> Result<(), ObjectE
         ctx.register(&runtime)?;
         let input = extra_expansion_input(case, &mut ctx, &runtime)?;
         let success = ncl_object::with_rooted_slice(&mut ctx, &input, |ctx, roots| {
-            let ast = parse_loop(ctx, &runtime, roots)?;
+            let ast = parse_loop(ctx, &runtime, &ncl_object::current_words(roots))?;
             ctx.thread_access()
                 .set_fail_allocation_after_for_test(count)?;
             let result = expand_loop_ast(ctx, &runtime, &ast);
@@ -440,7 +440,8 @@ fn sweep_handler_bind_failure(or_specifier: bool) -> Result<(), ObjectError> {
         let form = list(&mut ctx, &runtime, &[operator, clauses, Word::fixnum(1)])?;
         let callback = crate::callback_for("HANDLER-BIND").ok_or(ObjectError::UndefinedFunction)?;
         let success = ncl_object::with_rooted_slice(&mut ctx, &[form], |ctx, roots| {
-            let args = ncl_object::BuiltinArgs::new(roots);
+            let words = ncl_object::current_words(roots);
+            let args = ncl_object::BuiltinArgs::new(&words);
             ctx.thread_access()
                 .set_fail_allocation_after_for_test(count)?;
             let result = callback(ctx, &runtime, &args, &mut ncl_object::MultipleValues::new());
@@ -500,7 +501,8 @@ fn handler_bind_group_expansion_keeps_handler_variables_current_across_collectio
             while ctx.thread_access().bytes_cons_since_gc() < THRESHOLD - headroom {
                 list(ctx, &runtime, &[Word::NIL])?;
             }
-            let args = ncl_object::BuiltinArgs::new(roots);
+            let words = ncl_object::current_words(roots);
+            let args = ncl_object::BuiltinArgs::new(&words);
             let expansion = callback(ctx, &runtime, &args, &mut ncl_object::MultipleValues::new())?;
             let let_form = elements(ctx, expansion)?;
             let bindings = elements(ctx, let_form[1])?;

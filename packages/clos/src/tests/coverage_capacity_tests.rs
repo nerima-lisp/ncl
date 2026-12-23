@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use super::*;
 
 #[path = "coverage_capacity_more_tests.rs"]
@@ -36,11 +38,18 @@ mod long_groups_capacity_tests;
 #[path = "method_combination_package_lock_tests.rs"]
 mod method_combination_package_lock_tests;
 
+/// Builtin arguments that reread the rooted cells, so a collection cannot stale them.
+fn with_rooted_args<T>(input: &[Cell<Word>], body: impl FnOnce(&BuiltinArgs<'_>) -> T) -> T {
+    let words = ncl_object::current_words(input);
+    let slots: Vec<_> = input.iter().map(ncl_object::RootSlot::new).collect();
+    body(&BuiltinArgs::from_rooted(&words, &slots))
+}
+
 fn check_capacity_recovery(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     inputs: &[Word],
-    mut attempt: impl FnMut(&mut ThreadContext, &[Word]) -> Result<bool, ObjectError>,
+    mut attempt: impl FnMut(&mut ThreadContext, &[Cell<Word>]) -> Result<bool, ObjectError>,
 ) -> Result<(), ObjectError> {
     let mut initial = vec![Word::NIL; 1024];
     initial
@@ -53,7 +62,7 @@ fn check_capacity_recovery(
             loop {
                 match ncl_object::allocate(ctx, runtime, 0x7f, size) {
                     Ok(value) => {
-                        *roots.get_mut(next).ok_or(ObjectError::Layout)? = value;
+                        roots.get(next).ok_or(ObjectError::Layout)?.set(value);
                         next += 1;
                     }
                     Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
@@ -65,7 +74,10 @@ fn check_capacity_recovery(
         }
         let mut exhausted = false;
         for position in (inputs.len()..next).rev() {
-            *roots.get_mut(position).ok_or(ObjectError::Layout)? = Word::NIL;
+            roots
+                .get(position)
+                .ok_or(ObjectError::Layout)?
+                .set(Word::NIL);
             ctx.collect(true)?;
             let input = roots.get(..inputs.len()).ok_or(ObjectError::Layout)?;
             match attempt(ctx, input) {
@@ -104,12 +116,9 @@ fn method_combination_expansion_recovers_after_capacity_exhaustion() -> Result<(
     let input = [scope.get(form).as_word()];
     drop(scope);
     check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
-        let expansion = define_method_combination_macro_builtin(
-            ctx,
-            &runtime,
-            &BuiltinArgs::new(input),
-            &mut MultipleValues::new(),
-        )?;
+        let expansion = with_rooted_args(input, |args| {
+            define_method_combination_macro_builtin(ctx, &runtime, args, &mut MultipleValues::new())
+        })?;
         assert!(expansion.is_cons());
         Ok(true)
     })
@@ -149,8 +158,12 @@ fn generic_method_forms_recover_after_capacity_exhaustion() -> Result<(), Object
     drop(scope);
     check_capacity_recovery(&mut ctx, &runtime, &inputs, |ctx, input| {
         let mut scope = Scope::new(ctx);
-        let name = scope.root(Local::from_word(*input.first().ok_or(ObjectError::Layout)?));
-        let option = scope.root(Local::from_word(*input.get(1).ok_or(ObjectError::Layout)?));
+        let name = scope.root(Local::from_word(
+            input.first().ok_or(ObjectError::Layout)?.get(),
+        ));
+        let option = scope.root(Local::from_word(
+            input.get(1).ok_or(ObjectError::Layout)?.get(),
+        ));
         Ok(defgeneric_method_forms(&mut scope, &runtime, name, &[option])?.is_some())
     })
 }

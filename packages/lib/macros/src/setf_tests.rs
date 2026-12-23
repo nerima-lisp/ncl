@@ -25,9 +25,9 @@ fn typed_setf_expansion_propagates_allocation_failures() -> Result<(), ObjectErr
                 ctx.thread_access()
                     .set_fail_allocation_after_for_test(count)?;
                 let result = if parallel {
-                    expand_psetf(ctx, &runtime, &registry, roots)
+                    expand_psetf(ctx, &runtime, &registry, &ncl_object::current_words(roots))
                 } else {
-                    expand_setf(ctx, &runtime, &registry, roots)
+                    expand_setf(ctx, &runtime, &registry, &ncl_object::current_words(roots))
                 };
                 ctx.thread_access()
                     .set_fail_allocation_after_for_test(usize::MAX)?;

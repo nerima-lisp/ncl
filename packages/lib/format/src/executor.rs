@@ -1,5 +1,7 @@
 //! Shared execution state and control traversal.
 
+use std::cell::Cell;
+
 use ncl_object::{
     Bignum, ObjectRef, Runtime, ThreadContext, Word, bignum_limbs, bignum_sign, classify_object,
 };
@@ -101,7 +103,7 @@ pub enum ControlFrame {
 }
 
 pub struct ExecutionState<'a> {
-    pub(crate) arguments: &'a [Word],
+    pub(crate) arguments: &'a [Cell<Word>],
     pub(crate) index: usize,
     pub(crate) frames: Vec<ControlFrame>,
     pub(crate) ctx: &'a mut ThreadContext,
@@ -128,7 +130,7 @@ impl ExecutionState<'_> {
         let value = self
             .arguments
             .get(self.index)
-            .copied()
+            .map(Cell::get)
             .ok_or_else(|| FormatError::at(directive, FormatErrorKind::MissingArgument))?;
         self.index += 1;
         Ok(value)
@@ -278,6 +280,20 @@ impl FormatOutput<'_> {
 pub fn execute(
     control: &FormatControl,
     arguments: &[Word],
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    sink: &mut dyn CharSink,
+) -> Result<usize, FormatError> {
+    ncl_object::with_rooted_slice(ctx, arguments, |ctx, arguments| {
+        Ok(execute_rooted(control, arguments, ctx, runtime, sink))
+    })
+    .map_err(|_| FormatError::new(0, Some('~'), FormatErrorKind::InvalidDirectiveUse))?
+}
+
+/// [`execute`] over arguments the caller has already rooted.
+pub fn execute_rooted(
+    control: &FormatControl,
+    arguments: &[Cell<Word>],
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     sink: &mut dyn CharSink,

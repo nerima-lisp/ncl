@@ -31,12 +31,14 @@ fn long_combination_groups_recover_after_capacity_exhaustion() -> Result<(), Obj
         let input = [scope.get(form).as_word()];
         drop(scope);
         check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
-            let expansion = define_method_combination_macro_builtin(
-                ctx,
-                &runtime,
-                &BuiltinArgs::new(input),
-                &mut MultipleValues::new(),
-            )?;
+            let expansion = with_rooted_args(input, |args| {
+                define_method_combination_macro_builtin(
+                    ctx,
+                    &runtime,
+                    args,
+                    &mut MultipleValues::new(),
+                )
+            })?;
             assert_eq!(symbol_name_string(ctx, car(ctx, expansion)?)?, "PROGN");
             Ok(true)
         })?;

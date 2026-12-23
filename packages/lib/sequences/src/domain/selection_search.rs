@@ -2,6 +2,7 @@ use super::{PairSelectionOptions, bounds_from, call_one, fixed_roots, function, 
 use ncl_object::{
     FunctionArguments, FunctionCaller, MultipleValues, ObjectError, Runtime, ThreadContext, Word,
 };
+use std::cell::Cell;
 
 const fn end1_bound(options: PairSelectionOptions) -> Option<usize> {
     match options.end1 {
@@ -45,25 +46,25 @@ fn matches_sequence_pair<C: FunctionCaller>(
         options.selection.test_not.unwrap_or(Word::NIL),
     ];
     fixed_roots(ctx, &roots, |ctx, roots| {
-        let [left, _, key, _, _] = *roots;
+        let [left, _, key, _, _] = roots.each_ref().map(Cell::get);
         let left_keyed = if has_key {
             call_one(caller, ctx, runtime, key, left)?
         } else {
             left
         };
-        let [_, right, key, test, test_not] = *roots;
+        let [_, right, key, test, test_not] = roots.each_ref().map(Cell::get);
         let keyed_roots = [left_keyed, right, key, test, test_not];
         fixed_roots(ctx, &keyed_roots, |ctx, roots| {
-            let [_, right, key, _, _] = *roots;
+            let [_, right, key, _, _] = roots.each_ref().map(Cell::get);
             let right_keyed = if has_key {
                 call_one(caller, ctx, runtime, key, right)?
             } else {
                 right
             };
-            let [left_keyed, _, _, test, test_not] = *roots;
+            let [left_keyed, _, _, test, test_not] = roots.each_ref().map(Cell::get);
             let comparison_roots = [left_keyed, right_keyed, test, test_not];
             fixed_roots(ctx, &comparison_roots, |ctx, roots| {
-                let [left, right, test, test_not] = *roots;
+                let [left, right, test, test_not] = roots.each_ref().map(Cell::get);
                 let result = if has_test {
                     let mut values = MultipleValues::new();
                     caller.call_function(
@@ -147,9 +148,15 @@ pub fn search_pair<C: FunctionCaller>(
                             caller,
                             ctx,
                             runtime,
-                            rooted_options(options, option_roots),
-                            *left_roots.get(start1 + index).ok_or(ObjectError::Layout)?,
-                            *right_roots.get(offset + index).ok_or(ObjectError::Layout)?,
+                            rooted_options(options, &option_roots.each_ref().map(Cell::get)),
+                            left_roots
+                                .get(start1 + index)
+                                .ok_or(ObjectError::Layout)?
+                                .get(),
+                            right_roots
+                                .get(offset + index)
+                                .ok_or(ObjectError::Layout)?
+                                .get(),
                         )? {
                             equal = false;
                             break;
@@ -203,9 +210,12 @@ pub fn mismatch_pair<C: FunctionCaller>(
                             caller,
                             ctx,
                             runtime,
-                            rooted_options(options, option_roots),
-                            *left_roots.get(left_index).ok_or(ObjectError::Layout)?,
-                            *right_roots.get(right_index).ok_or(ObjectError::Layout)?,
+                            rooted_options(options, &option_roots.each_ref().map(Cell::get)),
+                            left_roots.get(left_index).ok_or(ObjectError::Layout)?.get(),
+                            right_roots
+                                .get(right_index)
+                                .ok_or(ObjectError::Layout)?
+                                .get(),
                         )? {
                             return index_word(left_index + 1);
                         }
@@ -222,9 +232,12 @@ pub fn mismatch_pair<C: FunctionCaller>(
                         caller,
                         ctx,
                         runtime,
-                        rooted_options(options, option_roots),
-                        *left_roots.get(left_index).ok_or(ObjectError::Layout)?,
-                        *right_roots.get(right_index).ok_or(ObjectError::Layout)?,
+                        rooted_options(options, &option_roots.each_ref().map(Cell::get)),
+                        left_roots.get(left_index).ok_or(ObjectError::Layout)?.get(),
+                        right_roots
+                            .get(right_index)
+                            .ok_or(ObjectError::Layout)?
+                            .get(),
                     )? {
                         return index_word(left_index);
                     }

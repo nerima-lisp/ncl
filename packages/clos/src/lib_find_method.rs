@@ -82,10 +82,6 @@ fn find_method_builtin(
     if supplied_specializers.len() != required_arity {
         return Err(wrong_specializer_count(scope.context_mut(), required_arity));
     }
-    let supplied_words = supplied_specializers
-        .iter()
-        .map(|specializer| scope.get(*specializer).as_word())
-        .collect::<Vec<_>>();
     let registry = method_registry(&mut scope, runtime, name)?;
     let entries = dispatch_list_to_handles(&mut scope, registry)?;
     for entry in entries.iter().copied() {
@@ -102,6 +98,11 @@ fn find_method_builtin(
         )? {
             continue;
         }
+        // Matching the previous entry allocated, so read the values now.
+        let supplied_words = supplied_specializers
+            .iter()
+            .map(|specializer| scope.get(*specializer).as_word())
+            .collect::<Vec<_>>();
         let method_specializers_word = scope.get(method_specializers).as_word();
         if specializers_match(
             scope.context_mut(),
@@ -136,29 +137,29 @@ fn specializers_match(
     stored: Word,
     supplied: &[Word],
 ) -> Result<bool, ObjectError> {
-    let stored = form_elements(ctx, stored)?;
-    if stored.len() != supplied.len() {
-        return Ok(false);
-    }
-    for (stored, supplied) in stored.iter().zip(supplied.iter().copied()) {
-        let fields = form_elements(ctx, *stored)?;
-        let designator = *fields.get(1).ok_or(ObjectError::TypeError)?;
-        if let Some(stored_value) = dispatch_eql_specializer(ctx, designator)? {
-            let Some(supplied_value) = eql_specializer_object(ctx, supplied)? else {
-                return Ok(false);
-            };
-            if !ncl_lib_numbers::eql_words(ctx, stored_value, supplied_value) {
+    // Finding a class allocates, so every value is read from its root again.
+    ncl_object::with_rooted_slice(ctx, supplied, |ctx, supplied| {
+        let mut stored = stored;
+        ncl_object::with_root(ctx, &mut stored, |ctx, stored| {
+            if form_elements(ctx, stored.get())?.len() != supplied.len() {
                 return Ok(false);
             }
-        } else {
-            let stored_class = class_designator(ctx, runtime, designator)?;
-            let supplied_class = class_designator(ctx, runtime, supplied)?;
-            if stored_class != supplied_class {
-                return Ok(false);
+            for (index, supplied) in supplied.iter().enumerate() {
+                let designator = specializer_designator(ctx, stored.get(), index)?;
+                if let Some(stored_value) = dispatch_eql_specializer(ctx, designator)? {
+                    let Some(supplied_value) = eql_specializer_object(ctx, supplied.get())? else {
+                        return Ok(false);
+                    };
+                    if !ncl_lib_numbers::eql_words(ctx, stored_value, supplied_value) {
+                        return Ok(false);
+                    }
+                } else if !same_class(ctx, runtime, designator, supplied.get())? {
+                    return Ok(false);
+                }
             }
-        }
-    }
-    Ok(true)
+            Ok(true)
+        })
+    })
 }
 
 fn method_specializers_equal(
@@ -167,32 +168,65 @@ fn method_specializers_equal(
     left: Word,
     right: Word,
 ) -> Result<bool, ObjectError> {
-    let left = form_elements(ctx, left)?;
-    let right = form_elements(ctx, right)?;
-    if left.len() != right.len() {
-        return Ok(false);
-    }
-    for (left, right) in left.iter().zip(&right) {
-        let left = form_elements(ctx, *left)?;
-        let right = form_elements(ctx, *right)?;
-        let left_designator = *left.get(1).ok_or(ObjectError::TypeError)?;
-        let right_designator = *right.get(1).ok_or(ObjectError::TypeError)?;
-        match (
-            dispatch_eql_specializer(ctx, left_designator)?,
-            dispatch_eql_specializer(ctx, right_designator)?,
-        ) {
-            (Some(left), Some(right)) if ncl_lib_numbers::eql_words(ctx, left, right) => {}
-            (Some(_), _) | (_, Some(_)) => return Ok(false),
-            (None, None) => {
-                if class_designator(ctx, runtime, left_designator)?
-                    != class_designator(ctx, runtime, right_designator)?
-                {
-                    return Ok(false);
+    // Finding a class allocates, so every value is read from its root again.
+    let mut left = left;
+    let mut right = right;
+    ncl_object::with_root(ctx, &mut left, |ctx, left| {
+        ncl_object::with_root(ctx, &mut right, |ctx, right| {
+            let count = form_elements(ctx, left.get())?.len();
+            if count != form_elements(ctx, right.get())?.len() {
+                return Ok(false);
+            }
+            for index in 0..count {
+                let left_designator = specializer_designator(ctx, left.get(), index)?;
+                let right_designator = specializer_designator(ctx, right.get(), index)?;
+                match (
+                    dispatch_eql_specializer(ctx, left_designator)?,
+                    dispatch_eql_specializer(ctx, right_designator)?,
+                ) {
+                    (Some(left), Some(right)) if ncl_lib_numbers::eql_words(ctx, left, right) => {}
+                    (Some(_), _) | (_, Some(_)) => return Ok(false),
+                    (None, None) => {
+                        if !same_class(ctx, runtime, left_designator, right_designator)? {
+                            return Ok(false);
+                        }
+                    }
                 }
             }
-        }
-    }
-    Ok(true)
+            Ok(true)
+        })
+    })
+}
+
+/// The designator of the `index`th parameter specializer in `specializers`.
+fn specializer_designator(
+    ctx: &ThreadContext,
+    specializers: Word,
+    index: usize,
+) -> Result<Word, ObjectError> {
+    let specializer = *form_elements(ctx, specializers)?
+        .get(index)
+        .ok_or(ObjectError::Layout)?;
+    form_elements(ctx, specializer)?
+        .get(1)
+        .copied()
+        .ok_or(ObjectError::TypeError)
+}
+
+fn same_class(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    left: Word,
+    right: Word,
+) -> Result<bool, ObjectError> {
+    let mut right = right;
+    ncl_object::with_root(ctx, &mut right, |ctx, right| {
+        let mut left = class_designator(ctx, runtime, left)?;
+        ncl_object::with_root(ctx, &mut left, |ctx, left| {
+            let right = class_designator(ctx, runtime, right.get())?;
+            Ok(left.get() == right)
+        })
+    })
 }
 
 fn eql_specializer_object(ctx: &ThreadContext, value: Word) -> Result<Option<Word>, ObjectError> {

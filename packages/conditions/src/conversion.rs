@@ -73,9 +73,14 @@ fn condition_with_word_slots(
     slots: &[Word],
 ) -> Result<Word, ObjectError> {
     ncl_object::with_rooted_slice(ctx, slots, |ctx, slots| {
-        make_typed_condition(ctx, runtime, identifier, &words(slots))
-            .map(ConditionRecord::as_word)
-            .map_err(object_error)
+        make_typed_condition(
+            ctx,
+            runtime,
+            identifier,
+            &words(&ncl_object::current_words(slots)),
+        )
+        .map(ConditionRecord::as_word)
+        .map_err(object_error)
     })
 }
 

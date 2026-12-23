@@ -73,6 +73,10 @@ include!("lib_registration.rs");
 mod defclass_generic_tests;
 
 #[cfg(test)]
+#[path = "tests/gc_root_leak_tests.rs"]
+mod gc_root_leak_tests;
+
+#[cfg(test)]
 #[path = "tests/defmethod_macro_tests.rs"]
 mod defmethod_macro_tests;
 

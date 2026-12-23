@@ -21,12 +21,9 @@ fn defgeneric_expansion_recovers_after_capacity_exhaustion() -> Result<(), Objec
     let input = [scope.get(form).as_word()];
     drop(scope);
     check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
-        let expansion = defgeneric_macro_builtin(
-            ctx,
-            &runtime,
-            &BuiltinArgs::new(input),
-            &mut MultipleValues::new(),
-        )?;
+        let expansion = with_rooted_args(input, |args| {
+            defgeneric_macro_builtin(ctx, &runtime, args, &mut MultipleValues::new())
+        })?;
         assert_eq!(symbol_name_string(ctx, car(ctx, expansion)?)?, "PROGN");
         Ok(true)
     })
@@ -102,12 +99,9 @@ fn setf_method_expansions_recover_after_capacity_exhaustion() -> Result<(), Obje
     {
         let input = [*inputs.get(position).ok_or(ObjectError::Layout)?];
         check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
-            let expansion = builtin(
-                ctx,
-                &runtime,
-                &BuiltinArgs::new(input),
-                &mut MultipleValues::new(),
-            )?;
+            let expansion = with_rooted_args(input, |args| {
+                builtin(ctx, &runtime, args, &mut MultipleValues::new())
+            })?;
             Ok(symbol_name_string(ctx, car(ctx, expansion)?)? == "PROGN")
         })?;
     }

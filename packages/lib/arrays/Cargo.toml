@@ -11,5 +11,8 @@ ncl-object = { path = "../../object" }
 ncl-types = { path = "../../types" }
 ncl-conditions = { path = "../../conditions" }
 
+[dev-dependencies]
+ncl-sys = { path = "../../sys", features = ["test-support"] }
+
 [lints]
 workspace = true

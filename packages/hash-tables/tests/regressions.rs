@@ -105,7 +105,7 @@ fn hash_table_default_threshold_failure_releases_all_roots() {
         loop {
             match allocate(ctx, &runtime, 0x7f, page_words - 1) {
                 Ok(value) => {
-                    roots[allocated] = value;
+                    roots[allocated].set(value);
                     allocated += 1;
                 }
                 Err(ObjectError::Storage(_)) => break,
@@ -117,7 +117,7 @@ fn hash_table_default_threshold_failure_releases_all_roots() {
         while allocated < roots.len() {
             match allocate(ctx, &runtime, 0x7f, 64) {
                 Ok(value) => {
-                    roots[allocated] = value;
+                    roots[allocated].set(value);
                     allocated += 1;
                 }
                 Err(ObjectError::Storage(_)) => break,
@@ -126,17 +126,19 @@ fn hash_table_default_threshold_failure_releases_all_roots() {
         }
         assert!(allocated > 0);
         assert!(allocated < roots.len());
-        roots[reserved_page] = Word::NIL;
+        roots[reserved_page].set(Word::NIL);
         ctx.collect(true)?;
 
         let doubles_per_page = page_words / 2;
         for (index, root) in roots[allocated..allocated + doubles_per_page - 1]
-            .iter_mut()
+            .iter()
             .enumerate()
         {
-            *root = ncl_object::make_double(ctx, &runtime, 2.0)
-                .unwrap_or_else(|error| panic!("double {index}: {error:?}"))
-                .as_word();
+            root.set(
+                ncl_object::make_double(ctx, &runtime, 2.0)
+                    .unwrap_or_else(|error| panic!("double {index}: {error:?}"))
+                    .as_word(),
+            );
         }
 
         Ok(new_with_options(

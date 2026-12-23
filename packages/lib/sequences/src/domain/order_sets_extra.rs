@@ -46,7 +46,7 @@ pub fn intersection(
                     let mut duplicate = false;
                     for index in 0..result_len {
                         let value = row_value(row_roots, row_ranges, 0, value_index)?;
-                        let candidate = *rooted_result.get(index).ok_or(ObjectError::Layout)?;
+                        let candidate = rooted_result.get(index).ok_or(ObjectError::Layout)?.get();
                         if matches(
                             ctx,
                             runtime,
@@ -59,18 +59,17 @@ pub fn intersection(
                         }
                     }
                     if found && !duplicate {
-                        *rooted_result
-                            .get_mut(result_len)
-                            .ok_or(ObjectError::Layout)? =
-                            row_value(row_roots, row_ranges, 0, value_index)?;
+                        rooted_result
+                            .get(result_len)
+                            .ok_or(ObjectError::Layout)?
+                            .set(row_value(row_roots, row_ranges, 0, value_index)?);
                         result_len += 1;
                     }
                 }
-                list_from(
-                    ctx,
-                    runtime,
+                let result = ncl_object::current_words(
                     rooted_result.get(..result_len).ok_or(ObjectError::Layout)?,
-                )
+                );
+                list_from(ctx, runtime, &result)
             })
         })
     })
@@ -142,7 +141,7 @@ pub fn adjoin(
     ncl_object::with_rooted_slice(ctx, &list_root, |ctx, list_root| {
         let rows = vec![
             vec![item],
-            sequence_values(ctx, *list_root.first().ok_or(ObjectError::Layout)?)?,
+            sequence_values(ctx, list_root.first().ok_or(ObjectError::Layout)?.get())?,
         ];
         scoped_rows(ctx, &rows, |ctx, row_roots, row_ranges| {
             with_options(ctx, opts, |ctx, option_roots| {
@@ -157,7 +156,7 @@ pub fn adjoin(
                     }
                 }
                 if found {
-                    return Ok(*list_root.first().ok_or(ObjectError::Layout)?);
+                    return Ok(list_root.first().ok_or(ObjectError::Layout)?.get());
                 }
                 let mut values = Vec::with_capacity(row_len(row_ranges, 1)? + 1);
                 values.push(item);

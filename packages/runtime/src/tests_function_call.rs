@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use super::RuntimeFunctionCaller;
 use crate::Runtime;
 use crate::support::NativeInvocation;
@@ -94,7 +96,7 @@ fn call_builtin_through_native_trampoline(
     runtime: &mut Runtime,
     function: FunctionObject,
     code: ncl_object::CodeObject,
-    args: &mut [Word],
+    args: &[Cell<Word>],
     values: &mut MultipleValues,
 ) -> Result<Word, ncl_object::ObjectError> {
     let object = &runtime.object;
@@ -129,14 +131,14 @@ fn native_builtin_trampoline_publishes_values_within_the_abi_limit() {
     let callback = register_empty_values_builtin(&mut runtime);
     let callback_code = function_code(&runtime.context, Function::from_word(callback.as_word()))
         .unwrap_or_else(|error| panic!("empty-values code object: {error:?}"));
-    let mut callback_args = [Word::NIL];
+    let callback_args = [Cell::new(Word::NIL)];
     let mut values = MultipleValues::new();
     assert_eq!(
         call_builtin_through_native_trampoline(
             &mut runtime,
             callback,
             callback_code,
-            &mut callback_args,
+            &callback_args,
             &mut values,
         ),
         Ok(Word::fixnum(7))
@@ -144,13 +146,13 @@ fn native_builtin_trampoline_publishes_values_within_the_abi_limit() {
     assert_eq!(values.as_slice(), &[Word::fixnum(7)]);
     assert!(values.is_explicit());
 
-    callback_args[0] = Word::TRUE;
+    callback_args[0].set(Word::TRUE);
     assert_eq!(
         call_builtin_through_native_trampoline(
             &mut runtime,
             callback,
             callback_code,
-            &mut callback_args,
+            &callback_args,
             &mut values,
         ),
         Ok(Word::NIL)
@@ -172,14 +174,15 @@ fn native_builtin_trampoline_publishes_values_within_the_abi_limit() {
     let code = function_code(&runtime.context, Function::from_word(function_word))
         .unwrap_or_else(|error| panic!("VALUES code object: {error:?}"));
 
-    let mut twenty = (1..=20).map(Word::fixnum).collect::<Vec<_>>();
+    let twenty = (1..=20).map(Word::fixnum).collect::<Vec<_>>();
+    let twenty_cells = twenty.iter().copied().map(Cell::new).collect::<Vec<_>>();
     values.clear();
     assert_eq!(
         call_builtin_through_native_trampoline(
             &mut runtime,
             function,
             code,
-            &mut twenty,
+            &twenty_cells,
             &mut values,
         ),
         Ok(Word::fixnum(1))
@@ -187,13 +190,15 @@ fn native_builtin_trampoline_publishes_values_within_the_abi_limit() {
     assert_eq!(values.as_slice(), twenty);
     assert!(values.is_explicit());
 
-    let mut twenty_one = (1..=21).map(Word::fixnum).collect::<Vec<_>>();
+    let twenty_one = (1..=21)
+        .map(|value| Cell::new(Word::fixnum(value)))
+        .collect::<Vec<_>>();
     assert_eq!(
         call_builtin_through_native_trampoline(
             &mut runtime,
             function,
             code,
-            &mut twenty_one,
+            &twenty_one,
             &mut values,
         ),
         Err(ncl_object::ObjectError::Layout)

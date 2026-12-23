@@ -1,13 +1,12 @@
 use super::{
-    MethodCombination, ObjectError, Runtime, Scope, Word, dispatch_list_to_handles,
-    dispatch_method_match,
+    MethodCombination, ObjectError, Runtime, Scope, dispatch_list_to_handles, dispatch_method_match,
 };
 
-pub struct ApplicableMethods {
-    pub before: Vec<Word>,
-    pub primary: Vec<Word>,
-    pub after: Vec<Word>,
-    pub around: Vec<Word>,
+pub struct ApplicableMethods<'ctx> {
+    pub before: Vec<ncl_object::Handle<'ctx>>,
+    pub primary: Vec<ncl_object::Handle<'ctx>>,
+    pub after: Vec<ncl_object::Handle<'ctx>>,
+    pub around: Vec<ncl_object::Handle<'ctx>>,
 }
 
 pub fn collect_applicable_methods<'ctx>(
@@ -18,23 +17,24 @@ pub fn collect_applicable_methods<'ctx>(
     order: ncl_object::Handle<'ctx>,
     arguments: &ncl_object::HandleVec<'ctx>,
     entries: &ncl_object::HandleVec<'ctx>,
-) -> Result<ApplicableMethods, ObjectError> {
+) -> Result<ApplicableMethods<'ctx>, ObjectError> {
     let around_qualifier = scope.intern(runtime, "KEYWORD", "AROUND")?;
     let before_qualifier = scope.intern(runtime, "KEYWORD", "BEFORE")?;
     let after_qualifier = scope.intern(runtime, "KEYWORD", "AFTER")?;
-    let argument_words = arguments
-        .iter()
-        .map(|handle| scope.get(*handle).as_word())
-        .collect::<Vec<_>>();
     let mut matches = Vec::new();
     for entry in entries.iter().copied() {
         let fields = dispatch_list_to_handles(scope, entry)?;
         let [specializers, _, function, _, qualifier_list, ..] = fields.as_slice() else {
             return Err(ObjectError::TypeError);
         };
-        let specializers = scope.get(*specializers).as_word();
-        let function = scope.get(*function).as_word();
+        let function = *function;
         let qualifier_list = *qualifier_list;
+        // Matching the previous entry allocated, so read the values now.
+        let argument_words = arguments
+            .iter()
+            .map(|handle| scope.get(*handle).as_word())
+            .collect::<Vec<_>>();
+        let specializers = scope.get(*specializers).as_word();
         if let Some(specificity) =
             dispatch_method_match(scope.context_mut(), runtime, specializers, &argument_words)?
         {

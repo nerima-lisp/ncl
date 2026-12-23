@@ -34,9 +34,10 @@ pub fn current_read_options(
         return Err(RuntimeError::Object(ObjectError::TypeError));
     }
     options.set_current_package(package_name)?;
-    options.set_readtable(Readtable::from_object(ObjectReadtable::from_word(
-        readtable_word,
-    )));
+    options.set_readtable(
+        &runtime.context,
+        Readtable::from_object(ObjectReadtable::from_word(readtable_word)),
+    )?;
     Ok(options)
 }
 

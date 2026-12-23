@@ -336,6 +336,10 @@ pub(super) fn fill_pointer_option(
         .map_err(|_| ObjectError::TypeError)
 }
 
+fn option_at(args: &BuiltinArgs<'_>, at: Option<usize>) -> Result<Option<Word>, ObjectError> {
+    at.map(|at| args.required(at)).transpose()
+}
+
 pub(super) fn make_array_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -345,18 +349,21 @@ pub(super) fn make_array_builtin(
     let dimensions = dimension_values(ctx, args.required(0)?)?;
     let mut element_type = ArrayElementType::T;
     let mut modulus = None;
-    let mut initial_element = Word::NIL;
-    let mut initial_element_set = false;
-    let mut initial_contents = None;
+    // Expanding `:element-type` allocates, so the options that hold objects are
+    // kept as argument positions and read after the loop.
+    let mut initial_element_at = None;
+    let mut initial_contents_at = None;
     let mut adjustable = false;
     let mut fill_pointer = None;
-    let mut displaced_to = None;
+    let mut displaced_to_at = None;
     let mut displaced_index_offset = 0;
-    let options = &args.as_slice()[1..]; // check-added-lines: allow(index) options trail the dimensions argument
-    if !options.len().is_multiple_of(2) {
+    if args.len().is_multiple_of(2) {
         return Err(ObjectError::TypeError);
     }
-    for &[key, value] in options.as_chunks::<2>().0 {
+    for index in (1..args.len()).step_by(2) {
+        let key = args.required(index)?;
+        let value_at = index + 1;
+        let value = args.required(value_at)?;
         match symbol_text(ctx, key)?
             .to_ascii_uppercase()
             .trim_start_matches(':')
@@ -364,14 +371,11 @@ pub(super) fn make_array_builtin(
             "ELEMENT-TYPE" => {
                 (element_type, modulus) = element_type_designator(ctx, runtime, value)?;
             }
-            "INITIAL-ELEMENT" => {
-                initial_element = value;
-                initial_element_set = true;
-            }
-            "INITIAL-CONTENTS" => initial_contents = Some(value),
+            "INITIAL-ELEMENT" => initial_element_at = Some(value_at),
+            "INITIAL-CONTENTS" => initial_contents_at = Some(value_at),
             "ADJUSTABLE" => adjustable = value != Word::NIL,
             "FILL-POINTER" => fill_pointer = fill_pointer_option(value, &dimensions)?,
-            "DISPLACED-TO" => displaced_to = (value != Word::NIL).then_some(value),
+            "DISPLACED-TO" => displaced_to_at = (value != Word::NIL).then_some(value_at),
             "DISPLACED-INDEX-OFFSET" => {
                 displaced_index_offset =
                     usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
@@ -380,6 +384,10 @@ pub(super) fn make_array_builtin(
             _ => return Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown options
         }
     }
+    let initial_element_set = initial_element_at.is_some();
+    let mut initial_element = option_at(args, initial_element_at)?.unwrap_or(Word::NIL);
+    let initial_contents = option_at(args, initial_contents_at)?;
+    let displaced_to = option_at(args, displaced_to_at)?;
     // CLHS 7.2 for MAKE-ARRAY: it is an error to supply both :initial-element
     // and :initial-contents.
     if initial_element_set && initial_contents.is_some() {
@@ -440,7 +448,7 @@ pub(super) fn make_array_builtin(
     with_rooted_slice(ctx, &contents, |ctx, rooted| {
         let array = make_array(ctx, runtime, &dimensions, array_options)?;
         for (index, value) in rooted.iter().enumerate() {
-            array_row_major_set(ctx, array, index, *value)?;
+            array_row_major_set(ctx, array, index, value.get())?;
         }
         Ok(array)
     })

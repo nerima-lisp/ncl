@@ -71,7 +71,7 @@ pub fn call_designator(
             });
     }
     ncl_object::with_heap_rooted_mut_slice(runtime, &rooted, |rooted| {
-        let designator_word = *rooted.first().ok_or(ObjectError::Layout)?;
+        let designator_word = rooted.first().ok_or(ObjectError::Layout)?.get();
         ctx.validate_forwarding(designator_word)?;
         let designator = match function_designator(ctx, designator_word) {
             Ok(designator) => designator,
@@ -83,21 +83,21 @@ pub fn call_designator(
                 return Err(error);
             }
         };
-        let arguments = rooted.get(1..).ok_or(ObjectError::Layout)?;
+        let arguments = ncl_object::current_words(rooted.get(1..).ok_or(ObjectError::Layout)?);
         let mut caller = BuiltinFunctionCaller;
         caller
             .call_function(
                 ctx,
                 runtime,
                 designator,
-                FunctionArguments::new(arguments),
+                FunctionArguments::new(&arguments),
                 values,
             )
             .map_err(|error| {
                 if matches!(error, ObjectError::Unbound | ObjectError::UndefinedFunction) {
                     ctx.set_pending_lisp_error(LispError::CellError(
                         ncl_object::CellError::UndefinedFunction {
-                            name: designator_word,
+                            name: rooted.first().map_or(designator_word, std::cell::Cell::get),
                         },
                     ));
                     ObjectError::UndefinedFunction

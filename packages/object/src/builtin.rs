@@ -266,7 +266,10 @@ impl<'a> BuiltinArgs<'a> {
         }
     }
 
-    pub(crate) const fn from_rooted(words: &'a [Word], rooted: &'a [RootSlot<'a>]) -> Self {
+    /// Arguments whose `get` reads the rooted slot. `words` is the value of
+    /// each slot at construction and is what `as_slice` returns.
+    #[must_use]
+    pub const fn from_rooted(words: &'a [Word], rooted: &'a [RootSlot<'a>]) -> Self {
         Self {
             words,
             rooted: Some(rooted),

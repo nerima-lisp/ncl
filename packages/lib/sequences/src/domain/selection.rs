@@ -10,6 +10,7 @@ use ncl_object::{
     Runtime, Sequence, ThreadContext, Word, car, cdr, simple_vector_length, simple_vector_ref,
     string_length, string_ref,
 };
+use std::cell::Cell;
 #[path = "selection_options.rs"]
 mod selection_options;
 #[path = "selection_values.rs"]
@@ -35,7 +36,7 @@ pub fn object_sequence(ctx: &ThreadContext, word: Word) -> Result<Sequence, Obje
 fn scope_roots<T>(
     ctx: &mut ThreadContext,
     values: &[Word],
-    f: impl FnOnce(&mut ThreadContext, &mut [Word]) -> Result<T, ObjectError>, // check-added-lines: allow(index) slice type
+    f: impl FnOnce(&mut ThreadContext, &[Cell<Word>]) -> Result<T, ObjectError>, // check-added-lines: allow(index) slice type
 ) -> Result<T, ObjectError> {
     ncl_object::with_rooted_slice(ctx, values, f)
 }
@@ -43,10 +44,10 @@ fn scope_roots<T>(
 fn fixed_roots<const N: usize, T>(
     ctx: &mut ThreadContext,
     values: &[Word; N],
-    f: impl FnOnce(&mut ThreadContext, &mut [Word; N]) -> Result<T, ObjectError>,
+    f: impl FnOnce(&mut ThreadContext, &[Cell<Word>; N]) -> Result<T, ObjectError>,
 ) -> Result<T, ObjectError> {
     scope_roots(ctx, values, |ctx, roots| {
-        let roots = roots.try_into().map_err(|_| ObjectError::Layout)?;
+        let roots = <&[Cell<Word>; N]>::try_from(roots).map_err(|_| ObjectError::Layout)?;
         f(ctx, roots)
     })
 }
@@ -54,7 +55,7 @@ fn fixed_roots<const N: usize, T>(
 fn scope_rooted_slice<T>(
     ctx: &mut ThreadContext,
     values: &[Word],
-    f: impl FnOnce(&mut ThreadContext, &mut [Word]) -> Result<T, ObjectError>, // check-added-lines: allow(index) slice type
+    f: impl FnOnce(&mut ThreadContext, &[Cell<Word>]) -> Result<T, ObjectError>, // check-added-lines: allow(index) slice type
 ) -> Result<T, ObjectError> {
     ncl_object::with_rooted_slice(ctx, values, f)
 }
@@ -105,7 +106,7 @@ fn call_one<C: FunctionCaller>(
 ) -> Result<Word, ObjectError> {
     let roots = [designator, argument];
     fixed_roots(ctx, &roots, |ctx, roots| {
-        let [designator, argument] = *roots;
+        let [designator, argument] = roots.each_ref().map(Cell::get);
         let mut values = MultipleValues::new();
         caller.call_function(
             ctx,
@@ -136,16 +137,16 @@ fn matches<C: FunctionCaller>(
         options.test_not.unwrap_or(Word::NIL),
     ];
     fixed_roots(ctx, &roots, |ctx, roots| {
-        let [item, _, key, _, _] = *roots;
+        let [item, _, key, _, _] = roots.each_ref().map(Cell::get);
         let keyed = if has_key {
             call_one(caller, ctx, runtime, key, item)?
         } else {
             item
         };
-        let [_, object, key, test, test_not] = *roots;
+        let [_, object, key, test, test_not] = roots.each_ref().map(Cell::get);
         let predicate_roots = [keyed, object, key, test, test_not];
         fixed_roots(ctx, &predicate_roots, |ctx, roots| {
-            let [keyed, object, _, test, test_not] = *roots;
+            let [keyed, object, _, test, test_not] = roots.each_ref().map(Cell::get);
             let result = if has_test {
                 let designator = function(ctx, test)?;
                 let mut values = MultipleValues::new();
@@ -171,7 +172,7 @@ fn matches<C: FunctionCaller>(
             } else {
                 Word::NIL
             };
-            let [keyed, object, _, _, _] = *roots;
+            let [keyed, object, _, _, _] = roots.each_ref().map(Cell::get);
             let truth = result != Word::NIL;
             Ok(if has_test_not {
                 !truth
@@ -231,7 +232,7 @@ pub fn matching_indices<C: FunctionCaller>(
             }
             let mut found = Vec::new();
             for index in indices {
-                let [object, key, test, test_not] = *option_roots;
+                let [object, key, test, test_not] = option_roots.each_ref().map(Cell::get);
                 let rooted_options = SelectionOptions {
                     key: (key != Word::NIL).then_some(key),
                     test: (test != Word::NIL).then_some(test),
@@ -243,7 +244,7 @@ pub fn matching_indices<C: FunctionCaller>(
                     ctx,
                     runtime,
                     rooted_options,
-                    *roots.get(index).ok_or(ObjectError::Layout)?,
+                    roots.get(index).ok_or(ObjectError::Layout)?.get(),
                     object,
                 )? {
                     found.push(index);

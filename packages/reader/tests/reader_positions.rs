@@ -68,9 +68,12 @@ fn delimited_list_rejects_a_nil_readtable_without_consuming_input() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     let mut options = ReadOptions::standard(&mut ctx, &runtime).unwrap();
-    options.set_readtable(ncl_reader::Readtable::from_object(
-        ncl_readtables::Readtable::from_word(Word::NIL),
-    ));
+    options
+        .set_readtable(
+            &ctx,
+            ncl_reader::Readtable::from_object(ncl_readtables::Readtable::from_word(Word::NIL)),
+        )
+        .unwrap();
     let mut source = StringSource::new("1)");
     assert_eq!(
         read_delimited_list(&mut ctx, &runtime, &mut source, &options),
@@ -239,4 +242,53 @@ fn read_from_string_builtin_rejects_invalid_live_reader_options() {
             "{name}={value:?}"
         );
     }
+}
+
+#[test]
+fn set_readtable_requires_a_registered_context() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    let mut options = ReadOptions::standard(&mut ctx, &runtime).unwrap();
+    let readtable = options.readtable();
+
+    assert_eq!(
+        options.set_readtable(&ThreadContext::new(), readtable),
+        Err(ncl_object::ObjectError::Layout)
+    );
+}
+
+#[test]
+fn read_from_string_builtin_rejects_a_start_past_the_end() {
+    use ncl_object::{FunctionObject, ObjectError, make_string};
+
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    ncl_reader::register(&runtime).unwrap();
+    let keyword = runtime.find_package(&ctx, "KEYWORD").unwrap();
+    let keyword = Package::from_word(keyword);
+    let (start, _) = keyword.intern(&mut ctx, &runtime, "START").unwrap();
+    let (end, _) = keyword.intern(&mut ctx, &runtime, "END").unwrap();
+    let input = make_string(&mut ctx, &runtime, &['1']).unwrap();
+    let function = runtime
+        .function(&mut ctx, "COMMON-LISP", "READ-FROM-STRING")
+        .unwrap();
+
+    assert_eq!(
+        runtime.call_builtin(
+            &mut ctx,
+            FunctionObject::try_from(function).unwrap(),
+            &[
+                input,
+                Word::NIL,
+                Word::NIL,
+                start,
+                Word::fixnum(1),
+                end,
+                Word::fixnum(0),
+            ]
+        ),
+        Err(ObjectError::TypeError)
+    );
 }

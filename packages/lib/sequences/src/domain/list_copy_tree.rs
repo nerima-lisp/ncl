@@ -5,10 +5,12 @@ use ncl_object::{
     LispError, ObjectError, Runtime, ThreadContext, Word, car as object_car, cdr as object_cdr,
 };
 
+use std::cell::Cell;
+
 use super::make_cons_rooted;
 
-fn rooted_slot(rooted: &[Word], index: usize) -> Result<Word, ObjectError> {
-    rooted.get(index).copied().ok_or(ObjectError::Layout)
+fn rooted_slot(rooted: &[Cell<Word>], index: usize) -> Result<Word, ObjectError> {
+    rooted.get(index).map(Cell::get).ok_or(ObjectError::Layout)
 }
 
 /// Recursively copy every cons cell of `value`, including cons cells found
@@ -40,17 +42,19 @@ fn copy_tree_inner(
     ncl_object::with_rooted_slice(ctx, &elements, |ctx, rooted| {
         let tail = rooted_slot(rooted, tail_index)?;
         let copied_tail = copy_tree_inner(ctx, runtime, tail)?;
-        *rooted
-            .get_mut(accumulator_index)
-            .ok_or(ObjectError::Layout)? = copied_tail;
+        rooted
+            .get(accumulator_index)
+            .ok_or(ObjectError::Layout)?
+            .set(copied_tail);
         for index in (0..tail_index).rev() {
             let car_value = rooted_slot(rooted, index)?;
             let new_car = copy_tree_inner(ctx, runtime, car_value)?;
             let accumulator = rooted_slot(rooted, accumulator_index)?;
             let new_pair = make_cons_rooted(ctx, runtime, new_car, accumulator)?;
-            *rooted
-                .get_mut(accumulator_index)
-                .ok_or(ObjectError::Layout)? = new_pair;
+            rooted
+                .get(accumulator_index)
+                .ok_or(ObjectError::Layout)?
+                .set(new_pair);
         }
         rooted_slot(rooted, accumulator_index)
     })

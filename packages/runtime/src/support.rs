@@ -333,15 +333,15 @@ pub fn call_macro_function(
             let mut registers = [0_u64; 4];
             for (register, argument) in rooted.iter().take(4).enumerate() {
                 let slot = registers.get_mut(register).ok_or(ObjectError::Layout)?;
-                *slot = argument.bits();
+                *slot = argument.get().bits();
             }
             let argument_count =
                 Word::fixnum(i64::try_from(rooted.len()).map_err(|_| ObjectError::Layout)?).bits();
             let rest = rooted
-                .get_mut(4..)
+                .get(4..)
                 .filter(|rest| !rest.is_empty())
                 .map_or(Ok(0), |rest| {
-                    u64::try_from(rest.as_mut_ptr().addr()).map_err(|_| ObjectError::Layout)
+                    u64::try_from(rest.as_ptr().addr()).map_err(|_| ObjectError::Layout)
                 })?;
             let thread = ctx.thread_access().as_non_null();
             let mut native_context = NativeInvocation {

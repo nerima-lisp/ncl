@@ -153,11 +153,12 @@ fn bounded_heap_failure_propagates_from_read_eval_form() {
     ncl_object::with_rooted_slice(&mut ctx, &roots, |ctx, roots| {
         let root_count = fill_heap_with_rooted_objects(ctx, &runtime, roots)?;
         assert!(root_count > 1);
-        opts.set_readtable(ncl_reader::Readtable::from_object(
-            ncl_readtables::Readtable::from_word(
-                *roots.first().ok_or(ncl_object::ObjectError::Layout)?,
-            ),
-        ));
+        opts.set_readtable(
+            ctx,
+            ncl_reader::Readtable::from_object(ncl_readtables::Readtable::from_word(
+                roots.first().ok_or(ncl_object::ObjectError::Layout)?.get(),
+            )),
+        )?;
 
         let error = read_from_string(ctx, &runtime, "#.(1)", &opts).unwrap_err();
         assert!(matches!(
@@ -190,11 +191,12 @@ fn bounded_heap_failure_propagates_from_read_eval_symbol_lookup() {
     ncl_object::with_rooted_slice(&mut ctx, &roots, |ctx, roots| {
         let root_count = fill_heap_with_rooted_objects(ctx, &runtime, roots)?;
         assert!(root_count > 1);
-        opts.set_readtable(ncl_reader::Readtable::from_object(
-            ncl_readtables::Readtable::from_word(
-                *roots.first().ok_or(ncl_object::ObjectError::Layout)?,
-            ),
-        ));
+        opts.set_readtable(
+            ctx,
+            ncl_reader::Readtable::from_object(ncl_readtables::Readtable::from_word(
+                roots.first().ok_or(ncl_object::ObjectError::Layout)?.get(),
+            )),
+        )?;
 
         let error = read_from_string(ctx, &runtime, "#.41", &opts).unwrap_err();
         assert!(matches!(
@@ -220,11 +222,12 @@ fn bounded_heap_failure_propagates_from_dynamic_read_eval_lookup() {
     ncl_object::with_rooted_slice(&mut ctx, &roots, |ctx, roots| {
         let root_count = fill_heap_with_rooted_objects(ctx, &runtime, roots)?;
         assert!(root_count > 1);
-        opts.set_readtable(ncl_reader::Readtable::from_object(
-            ncl_readtables::Readtable::from_word(
-                *roots.first().ok_or(ncl_object::ObjectError::Layout)?,
-            ),
-        ));
+        opts.set_readtable(
+            ctx,
+            ncl_reader::Readtable::from_object(ncl_readtables::Readtable::from_word(
+                roots.first().ok_or(ncl_object::ObjectError::Layout)?.get(),
+            )),
+        )?;
 
         let error = read_from_string(ctx, &runtime, "#.41", &opts).unwrap_err();
         assert!(matches!(
@@ -250,11 +253,12 @@ fn bounded_heap_failure_propagates_from_dynamic_read_suppression_lookup() {
     ncl_object::with_rooted_slice(&mut ctx, &roots, |ctx, roots| {
         let root_count = fill_heap_with_rooted_objects(ctx, &runtime, roots)?;
         assert!(root_count > 1);
-        opts.set_readtable(ncl_reader::Readtable::from_object(
-            ncl_readtables::Readtable::from_word(
-                *roots.first().ok_or(ncl_object::ObjectError::Layout)?,
-            ),
-        ));
+        opts.set_readtable(
+            ctx,
+            ncl_reader::Readtable::from_object(ncl_readtables::Readtable::from_word(
+                roots.first().ok_or(ncl_object::ObjectError::Layout)?.get(),
+            )),
+        )?;
 
         let error = read_from_string(ctx, &runtime, "41", &opts).unwrap_err();
         assert!(matches!(
@@ -280,11 +284,12 @@ fn bounded_heap_failure_propagates_from_suppression_lookup_in_read_eval() {
     ncl_object::with_rooted_slice(&mut ctx, &roots, |ctx, roots| {
         let root_count = fill_heap_with_rooted_objects(ctx, &runtime, roots)?;
         assert!(root_count > 1);
-        opts.set_readtable(ncl_reader::Readtable::from_object(
-            ncl_readtables::Readtable::from_word(
-                *roots.first().ok_or(ncl_object::ObjectError::Layout)?,
-            ),
-        ));
+        opts.set_readtable(
+            ctx,
+            ncl_reader::Readtable::from_object(ncl_readtables::Readtable::from_word(
+                roots.first().ok_or(ncl_object::ObjectError::Layout)?.get(),
+            )),
+        )?;
 
         let error = read_from_string(ctx, &runtime, "#.41", &opts).unwrap_err();
         assert!(matches!(

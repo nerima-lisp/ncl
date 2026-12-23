@@ -113,8 +113,9 @@ pub(super) fn consume_with_function(
     output: &mut Output<'_>,
     function: Word,
 ) -> Result<(), FormatError> {
-    let arguments = state.arguments.get(state.index..).unwrap_or_default();
-    let (text, tail) = apply_to_string(state.ctx, state.runtime, function, arguments)
+    let arguments =
+        ncl_object::current_words(state.arguments.get(state.index..).unwrap_or_default());
+    let (text, tail) = apply_to_string(state.ctx, state.runtime, function, &arguments)
         .map_err(|error| object_error(directive, error))?;
     let unused = list_elements(state.ctx, tail, directive)?.len();
     state.index += state.remaining().saturating_sub(unused);
@@ -134,7 +135,13 @@ pub fn apply_to_string(
         with_rooted_slice(ctx, arguments, |ctx, rooted_arguments| {
             let mut stream = call_stream_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])?;
             with_root(ctx, &mut stream, |ctx, stream| {
-                let mut tail = apply_to_stream(ctx, runtime, *function, *stream, rooted_arguments)?;
+                let mut tail = apply_to_stream(
+                    ctx,
+                    runtime,
+                    *function,
+                    *stream,
+                    &ncl_object::current_words(rooted_arguments),
+                )?;
                 with_root(ctx, &mut tail, |ctx, tail| {
                     let text =
                         call_stream_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[*stream])?;
@@ -160,14 +167,14 @@ pub fn apply_to_stream(
     words.extend_from_slice(arguments);
     with_rooted_slice(ctx, &words, |ctx, words| {
         let (function, call_arguments) = words.split_first().ok_or(ObjectError::TypeError)?;
-        let designator = FunctionDesignator::try_from_word(ctx, *function)?;
+        let designator = FunctionDesignator::try_from_word(ctx, function.get())?;
         let mut caller = BuiltinFunctionCaller;
         let mut values = MultipleValues::new();
         caller.call_function(
             ctx,
             runtime,
             designator,
-            FunctionArguments::new(call_arguments),
+            FunctionArguments::new(&ncl_object::current_words(call_arguments)),
             &mut values,
         )
     })

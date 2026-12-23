@@ -5,6 +5,7 @@
 //! entries compiled code would call. Every other form is compiled. As in
 //! compiled code, every name and literal of the form is resolved, and every
 //! compiled part is compiled, before any part runs.
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -358,7 +359,7 @@ impl Runtime {
     fn enter_function(
         &mut self,
         function: Word,
-        arguments: &mut [Word],
+        arguments: &[Cell<Word>],
         count: usize,
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
         let designated = Function::from_word(function);
@@ -368,13 +369,13 @@ impl Runtime {
         }
         let code_object = function_code(&self.context, designated)?;
         let mut registers = [0_u64; 4];
-        for (register, argument) in registers.iter_mut().zip(arguments.iter()) {
-            *register = argument.bits();
+        for (register, argument) in registers.iter_mut().zip(arguments) {
+            *register = argument.get().bits();
         }
         let count = i64::try_from(count).map_err(|_| ObjectError::Layout)?;
         let count = Word::fixnum(count).bits();
-        let rest = arguments.get_mut(4..).ok_or(ObjectError::Layout)?;
-        let rest = u64::try_from(rest.as_mut_ptr().addr()).map_err(|_| ObjectError::Layout)?;
+        let rest = arguments.get(4..).ok_or(ObjectError::Layout)?;
+        let rest = u64::try_from(rest.as_ptr().addr()).map_err(|_| ObjectError::Layout)?;
         // Compiled code publishes one value before the call.
         self.context.set_multiple_value_area(&[Word::NIL])?;
         self.invoke_native(code_object, |context| {

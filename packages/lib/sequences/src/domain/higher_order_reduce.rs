@@ -2,6 +2,7 @@
 //! project's line-count limit.
 
 use ncl_object::{FunctionCaller, ObjectError, Runtime, Sequence, ThreadContext, Word};
+use std::cell::Cell;
 
 use super::{call, callback, fixed_roots, scope_rooted_slice, values};
 
@@ -64,29 +65,29 @@ pub fn reduce<C: FunctionCaller>(
         if from_end {
             items.reverse();
         }
-        let [function, _, _] = *roots;
+        let [function, _, _] = roots.each_ref().map(Cell::get);
         callback(ctx, function)?;
         if items.is_empty() && initial.is_none() {
             // CLHS 17.2.1: an empty subsequence with no :initial-value calls
             // the reducing function with zero arguments.
-            let [function, _, _] = *roots;
+            let [function, _, _] = roots.each_ref().map(Cell::get);
             let function_callback = callback(ctx, function)?;
             return Ok(call(ctx, runtime, caller, function_callback, &[])?.0);
         }
         if key.is_some() {
-            let [_, _, key] = *roots;
+            let [_, _, key] = roots.each_ref().map(Cell::get);
             callback(ctx, key)?;
         }
         scope_rooted_slice(ctx, &items, |ctx, items| {
             let mut index = 0;
             let accumulator = if initial.is_some() {
-                let [_, initial, _] = *roots;
+                let [_, initial, _] = roots.each_ref().map(Cell::get);
                 initial
             } else {
-                let first = *items.first().ok_or(ObjectError::TypeError)?;
+                let first = items.first().ok_or(ObjectError::TypeError)?.get();
                 index = 1;
                 let key_callback = if key.is_some() {
-                    let [_, _, key] = *roots;
+                    let [_, _, key] = roots.each_ref().map(Cell::get);
                     Some(key)
                 } else {
                     None
@@ -97,7 +98,7 @@ pub fn reduce<C: FunctionCaller>(
             fixed_roots(ctx, &accumulator_root, |ctx, accumulator| {
                 while index < items.len() {
                     let key_callback = if key.is_some() {
-                        let [_, _, key] = *roots;
+                        let [_, _, key] = roots.each_ref().map(Cell::get);
                         Some(key)
                     } else {
                         None
@@ -107,22 +108,22 @@ pub fn reduce<C: FunctionCaller>(
                         runtime,
                         caller,
                         key_callback,
-                        *items.get(index).ok_or(ObjectError::Layout)?,
+                        items.get(index).ok_or(ObjectError::Layout)?.get(),
                     )?;
-                    let [accumulated] = *accumulator;
+                    let [accumulated] = accumulator.each_ref().map(Cell::get);
                     let args = if from_end {
                         [element, accumulated]
                     } else {
                         [accumulated, element]
                     };
-                    let [function, _, _] = *roots;
+                    let [function, _, _] = roots.each_ref().map(Cell::get);
                     let function_callback = callback(ctx, function)?;
                     let next = call(ctx, runtime, caller, function_callback, &args)?.0;
-                    let [slot] = &mut *accumulator;
-                    *slot = next;
+                    let [slot] = accumulator;
+                    slot.set(next);
                     index += 1;
                 }
-                let [value] = *accumulator;
+                let [value] = accumulator.each_ref().map(Cell::get);
                 Ok(value)
             })
         })

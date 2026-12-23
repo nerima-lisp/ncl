@@ -238,10 +238,10 @@ fn printer_registration_propagates_heap_capacity_failure() {
                 let value = vec!['x'; words - 1];
                 match make_string(ctx, &runtime, &value) {
                     Ok(object) => {
-                        let Some(root) = roots.get_mut(next_root) else {
+                        let Some(root) = roots.get(next_root) else {
                             return Err(ObjectError::Layout);
                         };
-                        *root = object;
+                        root.set(object);
                         next_root += 1;
                     }
                     Err(error) => {
@@ -255,8 +255,8 @@ fn printer_registration_propagates_heap_capacity_failure() {
         let registration_error = ncl_printer::register(ctx, &runtime).unwrap_err();
         assert_capacity_exceeded(registration_error, "printer registration");
 
-        for root in roots.iter_mut().skip(2) {
-            *root = Word::NIL;
+        for root in roots.iter().skip(2) {
+            root.set(Word::NIL);
         }
         ctx.collect(true)?;
         assert!(

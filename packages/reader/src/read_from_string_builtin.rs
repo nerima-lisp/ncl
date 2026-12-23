@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
@@ -302,7 +304,7 @@ fn keyword_name(
 fn dynamic_read_options(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-) -> Result<(ReadOptions, HeapRootedWord), ReadError> {
+) -> Result<(ReadOptions, Rc<HeapRootedWord>), ReadError> {
     let readtable = live_special_value(ctx, runtime, "*READTABLE*")?;
     let package = live_special_value(ctx, runtime, "*PACKAGE*")?;
     let float_word = live_special_value(ctx, runtime, "*READ-DEFAULT-FLOAT-FORMAT*")?;
@@ -342,9 +344,8 @@ fn dynamic_read_options(
         pending_type_error(ctx, runtime, readtable.get(), "READTABLE")?;
         return Err(ReadError::Object(ObjectError::TypeError));
     }
-    let current_readtable =
-        crate::Readtable::from_object(ncl_readtables::Readtable::from_word(readtable.get()));
-    options.set_readtable(current_readtable);
+    let readtable = Rc::new(readtable);
+    options.share_readtable(Rc::clone(&readtable));
     options.set_read_base(read_base.dynamic());
     options.set_read_evaluation(ReadEvaluation::Dynamic);
     options.set_read_suppression(ReadSuppression::Dynamic);

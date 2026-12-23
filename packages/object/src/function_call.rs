@@ -136,24 +136,27 @@ impl FunctionCaller for BuiltinFunctionCaller {
         rooted_values.extend_from_slice(args.as_slice());
         crate::with_heap_rooted_mut_slice(runtime, &rooted_values, |rooted_values| {
             let function = match designator {
-                FunctionDesignator::Function(_) => {
-                    FunctionObject::try_from(*rooted_values.first().ok_or(ObjectError::Layout)?)
-                        .map_err(|_| ObjectError::UndefinedFunction)?
-                }
+                FunctionDesignator::Function(_) => FunctionObject::try_from(
+                    rooted_values.first().ok_or(ObjectError::Layout)?.get(),
+                )
+                .map_err(|_| ObjectError::UndefinedFunction)?,
                 FunctionDesignator::Symbol(_) => {
                     let designator = rooted_values.first().ok_or(ObjectError::Layout)?;
-                    if symbol_is_macro(ctx, *designator)? {
+                    if symbol_is_macro(ctx, designator.get())? {
                         return Err(ObjectError::UndefinedFunction);
                     }
-                    let word = crate::symbol_function(ctx, *designator)?;
+                    let word = crate::symbol_function(ctx, designator.get())?;
                     ctx.validate_forwarding(word)?;
                     FunctionObject::try_from(word).map_err(|_| ObjectError::UndefinedFunction)?
                 }
             };
-            let current_args = rooted_values.get_mut(1..).ok_or(ObjectError::Layout)?;
-            let result = if let Some(result) =
-                runtime.call_builtin_if_registered(ctx, function, current_args, values)
-            {
+            let current_args = rooted_values.get(1..).ok_or(ObjectError::Layout)?;
+            let result = if let Some(result) = runtime.call_builtin_if_registered(
+                ctx,
+                function,
+                &crate::current_words(current_args),
+                values,
+            ) {
                 result?
             } else {
                 call_native(ctx, runtime, function, current_args, values)?
@@ -172,7 +175,7 @@ fn call_native(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     function: FunctionObject,
-    args: &mut [Word],
+    args: &[core::cell::Cell<Word>],
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let entry = function_entry(ctx, Function::from_word(function.as_word()))?;
@@ -180,16 +183,16 @@ fn call_native(
         return Err(ObjectError::Layout);
     }
     let mut registers = [0_u64; 4];
-    for (register, argument) in args.iter().take(4).enumerate() {
-        registers[register] = argument.bits();
+    for (register, argument) in registers.iter_mut().zip(args) {
+        *register = argument.get().bits();
     }
     let argument_count =
         Word::fixnum(i64::try_from(args.len()).map_err(|_| ObjectError::Layout)?).bits();
     let rest = args
-        .get_mut(4..)
+        .get(4..)
         .filter(|rest| !rest.is_empty())
         .map_or(Ok(0), |rest| {
-            u64::try_from(rest.as_mut_ptr().addr()).map_err(|_| ObjectError::Layout)
+            u64::try_from(rest.as_ptr().addr()).map_err(|_| ObjectError::Layout)
         })?;
     let (result, count) = ctx.thread_access().invoke_entry_with_function_address(
         entry,

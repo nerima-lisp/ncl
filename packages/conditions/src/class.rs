@@ -301,10 +301,15 @@ pub fn make_typed_condition(
     identifier: ConditionIdentifier,
     slots: &[ConditionSlotValue],
 ) -> Result<ConditionRecord, ConditionError> {
-    let class = identifier
-        .class(ctx, runtime)
-        .ok_or(ConditionError::Object(ObjectError::Layout))?;
-    make_condition_record(ctx, runtime, class, slots)
+    let values: Vec<_> = slots.iter().map(|slot| slot.0).collect();
+    // Finding the class allocates, so the slot values are rooted first.
+    ncl_object::with_roots(ctx, &values, |ctx, values| {
+        let class = identifier.class(ctx, runtime);
+        let slots: Vec<_> = values.iter().map(|v| ConditionSlotValue(v.get())).collect();
+        Ok(class
+            .ok_or(ConditionError::Object(ObjectError::Layout))
+            .and_then(|class| make_condition_record(ctx, runtime, class, &slots)))
+    })?
 }
 /// Return the class of a condition instance.
 ///

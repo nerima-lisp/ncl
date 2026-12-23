@@ -98,7 +98,7 @@ fn provide(
         with_rooted_slice(ctx, &[module], |ctx, roots| {
             let symbol = modules_symbol(ctx, object)?;
             let modules = symbol_value(ctx, symbol)?;
-            let module = *roots.first().ok_or(ObjectError::Layout)?;
+            let module = roots.first().ok_or(ObjectError::Layout)?.get();
             let modules = make_cons(ctx, object, module, modules)?;
             let symbol = modules_symbol(ctx, object)?;
             set_symbol_value(ctx, symbol, modules)

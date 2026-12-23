@@ -31,7 +31,7 @@ pub(super) fn execute(
         let argument = state
             .arguments
             .get(state.index)
-            .copied()
+            .map(std::cell::Cell::get)
             .ok_or_else(|| missing_argument(directive))?;
         if argument == Word::NIL {
             state.take_argument(directive)?;

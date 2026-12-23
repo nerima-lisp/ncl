@@ -74,7 +74,7 @@ fn call_native(
     ctx: &mut ThreadContext,
     runtime: &ObjectRuntime,
     function: FunctionObject,
-    args: &mut [Word],
+    args: &[core::cell::Cell<Word>],
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let function = Function::from_word(function.as_word());
@@ -84,16 +84,16 @@ fn call_native(
     }
 
     let mut registers = [0_u64; 4];
-    for (register, argument) in args.iter().take(4).enumerate() {
-        registers[register] = argument.bits();
+    for (register, argument) in registers.iter_mut().zip(args) {
+        *register = argument.get().bits();
     }
     let argument_count =
         Word::fixnum(i64::try_from(args.len()).map_err(|_| ObjectError::Layout)?).bits();
     let rest = args
-        .get_mut(4..)
+        .get(4..)
         .filter(|rest| !rest.is_empty())
         .map_or(Ok(0), |rest| {
-            u64::try_from(rest.as_mut_ptr().addr()).map_err(|_| ObjectError::Layout)
+            u64::try_from(rest.as_ptr().addr()).map_err(|_| ObjectError::Layout)
         })?;
     let (result, count) = ctx.thread_access().invoke_entry_with_function_address(
         entry,
@@ -206,6 +206,8 @@ mod tests;
 
 #[cfg(test)]
 mod pending_native_error_tests {
+    use std::cell::Cell;
+
     use ncl_object::{
         Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
         BuiltinName, BuiltinPackage, Function, FunctionObject, LambdaList, MultipleValues,
@@ -254,7 +256,7 @@ mod pending_native_error_tests {
         runtime: &mut Runtime,
         function: FunctionObject,
         code: ncl_object::CodeObject,
-        args: &mut [Word],
+        args: &[Cell<Word>],
         values: &mut MultipleValues,
     ) -> Result<Word, ObjectError> {
         let object = &runtime.object;
@@ -293,7 +295,7 @@ mod pending_native_error_tests {
             &mut runtime,
             function,
             code,
-            &mut [Word::fixnum(1)],
+            &[Cell::new(Word::fixnum(1))],
             &mut values,
         );
 

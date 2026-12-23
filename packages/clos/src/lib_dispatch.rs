@@ -411,38 +411,10 @@ fn clos_dispatch_builtin(
             &mut scope, runtime, name, &arguments, &groups, values,
         );
     }
-    let before = scope.root_many(
-        &groups
-            .before
-            .iter()
-            .copied()
-            .map(Local::from_word)
-            .collect::<Vec<_>>(),
-    );
-    let primary = scope.root_many(
-        &groups
-            .primary
-            .iter()
-            .copied()
-            .map(Local::from_word)
-            .collect::<Vec<_>>(),
-    );
-    let after = scope.root_many(
-        &groups
-            .after
-            .iter()
-            .copied()
-            .map(Local::from_word)
-            .collect::<Vec<_>>(),
-    );
-    let around = scope.root_many(
-        &groups
-            .around
-            .iter()
-            .copied()
-            .map(Local::from_word)
-            .collect::<Vec<_>>(),
-    );
+    let before = root_group(&mut scope, &groups.before);
+    let primary = root_group(&mut scope, &groups.primary);
+    let after = root_group(&mut scope, &groups.after);
+    let around = root_group(&mut scope, &groups.around);
     let mut caller = BuiltinFunctionCaller;
     let result = invoke_dispatch(
         &mut scope,
@@ -460,12 +432,23 @@ fn clos_dispatch_builtin(
     Ok(scope.get(result).as_word())
 }
 
+fn root_group<'ctx>(
+    scope: &mut Scope<'ctx>,
+    group: &[ncl_object::Handle<'ctx>],
+) -> ncl_object::HandleVec<'ctx> {
+    let locals = group
+        .iter()
+        .map(|handle| Local::from_word(scope.get(*handle).as_word()))
+        .collect::<Vec<_>>();
+    scope.root_many(&locals)
+}
+
 fn invoke_without_primary_method<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     generic_name: ncl_object::Handle<'ctx>,
     arguments: &ncl_object::HandleVec<'ctx>,
-    groups: &lib_dispatch_selection::ApplicableMethods,
+    groups: &lib_dispatch_selection::ApplicableMethods<'ctx>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     if !groups.before.is_empty() || !groups.after.is_empty() || !groups.around.is_empty() {

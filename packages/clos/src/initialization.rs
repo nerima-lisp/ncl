@@ -358,18 +358,17 @@ fn make_instance_builtin(
     let mut scope = Scope::new(ctx);
     let class: Handle<'_, Word> = scope.root(Local::from_word(args.required(0)?));
     let requested_class = scope.get(class).as_word();
-    let class_word = resolve_class(scope.context_mut(), runtime, requested_class)?;
-    let class: Handle<'_, Word> = scope.root(Local::from_word(class_word));
-    let initarg_words = args
+    // Resolving the class allocates, so the initargs are rooted first.
+    let initarg_locals: Vec<Local<'_, Word>> = args
         .as_slice()
-        .get(1..)
-        .ok_or_else(|| type_error(scope.context_mut(), class_word, ObjectType::SimpleVector))?;
-    let initarg_locals: Vec<Local<'_, Word>> = initarg_words
         .iter()
+        .skip(1)
         .copied()
         .map(Local::from_word)
         .collect::<Vec<_>>();
     let initargs = scope.root_many(&initarg_locals);
+    let class_word = resolve_class(scope.context_mut(), runtime, requested_class)?;
+    let class: Handle<'_, Word> = scope.root(Local::from_word(class_word));
     let slot_count = class_slots(scope.context(), scope.get(class).as_word())?.len();
     let class_word = scope.get(class).as_word();
     let instance = allocate_instance(

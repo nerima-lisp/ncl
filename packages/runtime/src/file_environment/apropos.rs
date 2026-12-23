@@ -131,12 +131,15 @@ fn matching_symbols(
     matches.push(Word::NIL);
     with_rooted_slice(ctx, &matches, |ctx, roots| {
         for index in (0..list_index).rev() {
-            let symbol = *roots.get(index).ok_or(ObjectError::Layout)?;
-            let tail = *roots.get(list_index).ok_or(ObjectError::Layout)?;
+            let symbol = roots.get(index).ok_or(ObjectError::Layout)?.get();
+            let tail = roots.get(list_index).ok_or(ObjectError::Layout)?.get();
             let list = make_cons(ctx, object, symbol, tail)?;
-            *roots.get_mut(list_index).ok_or(ObjectError::Layout)? = list;
+            roots.get(list_index).ok_or(ObjectError::Layout)?.set(list);
         }
-        roots.get(list_index).copied().ok_or(ObjectError::Layout)
+        roots
+            .get(list_index)
+            .map(std::cell::Cell::get)
+            .ok_or(ObjectError::Layout)
     })
 }
 

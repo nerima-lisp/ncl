@@ -3,34 +3,20 @@
 use ncl_object::{
     FunctionArguments, FunctionCaller, FunctionDesignator, List, MultipleValues, ObjectError,
     Runtime, Sequence, ThreadContext, Word, simple_vector_length, simple_vector_ref,
+    with_rooted_slice as scope_rooted_slice,
 };
+use std::cell::Cell;
 use std::collections::HashSet;
 
 use super::result_type::ResultType;
 
-fn scope_roots<T>(
-    ctx: &mut ThreadContext,
-    values: &[Word],
-    f: impl FnOnce(&mut ThreadContext, &mut [Word]) -> Result<T, ObjectError>, // check-added-lines: allow(index) slice type
-) -> Result<T, ObjectError> {
-    ncl_object::with_rooted_slice(ctx, values, f)
-}
-
-fn scope_rooted_slice<T>(
-    ctx: &mut ThreadContext,
-    values: &[Word],
-    f: impl FnOnce(&mut ThreadContext, &mut [Word]) -> Result<T, ObjectError>, // check-added-lines: allow(index) slice type
-) -> Result<T, ObjectError> {
-    ncl_object::with_rooted_slice(ctx, values, f)
-}
-
 fn fixed_roots<const N: usize, T>(
     ctx: &mut ThreadContext,
     values: &[Word; N],
-    f: impl FnOnce(&mut ThreadContext, &mut [Word; N]) -> Result<T, ObjectError>,
+    f: impl FnOnce(&mut ThreadContext, &[Cell<Word>; N]) -> Result<T, ObjectError>,
 ) -> Result<T, ObjectError> {
-    scope_roots(ctx, values, |ctx, roots| {
-        let roots = roots.try_into().map_err(|_| ObjectError::Layout)?;
+    scope_rooted_slice(ctx, values, |ctx, roots| {
+        let roots = <&[Cell<Word>; N]>::try_from(roots).map_err(|_| ObjectError::Layout)?;
         f(ctx, roots)
     })
 }
@@ -86,12 +72,12 @@ fn list_values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Word>, Obj
 }
 
 struct RootedNested<'a> {
-    values: &'a mut [Word], // check-added-lines: allow(index) slice type
+    values: &'a [Cell<Word>], // check-added-lines: allow(index) slice type
     ranges: Vec<Range<usize>>,
 }
 
 impl RootedNested<'_> {
-    fn iter(&self) -> impl Iterator<Item = &[Word]> {
+    fn iter(&self) -> impl Iterator<Item = &[Cell<Word>]> {
         self.ranges.iter().map(|range| &self.values[range.clone()]) // check-added-lines: allow(index) slice type
     }
 }
@@ -153,7 +139,7 @@ pub fn map<C: FunctionCaller>(
     let callback_word = function;
     let callback_roots = [callback_word];
     fixed_roots(ctx, &callback_roots, |ctx, rooted_callback| {
-        let [function] = *rooted_callback;
+        let [function] = rooted_callback.each_ref().map(Cell::get);
         callback(ctx, function)?;
         let sources = sequences
             .iter()
@@ -163,17 +149,17 @@ pub fn map<C: FunctionCaller>(
         rooted_nested(ctx, &sources, |ctx, sources| {
             let result = vec![Word::NIL; length];
             scope_rooted_slice(ctx, &result, |ctx, rooted_result| {
-                for (index, value) in rooted_result.iter_mut().enumerate() {
+                for (index, value) in rooted_result.iter().enumerate() {
                     let args = sources
                         .iter()
-                        .map(|source| source.get(index).copied().ok_or(ObjectError::Layout))
+                        .map(|source| source.get(index).map(Cell::get).ok_or(ObjectError::Layout))
                         .collect::<Result<Vec<_>, _>>()?;
-                    let [function] = *rooted_callback;
+                    let [function] = rooted_callback.each_ref().map(Cell::get);
                     let callback = callback(ctx, function)?;
-                    *value = call(ctx, runtime, caller, callback, &args)?.0;
+                    value.set(call(ctx, runtime, caller, callback, &args)?.0);
                 }
                 result_type.map_or(Ok(Word::NIL), |result_type| {
-                    result_type.build(ctx, runtime, rooted_result)
+                    result_type.build(ctx, runtime, &ncl_object::current_words(rooted_result))
                 })
             })
         })
@@ -194,7 +180,7 @@ pub fn map_into<C: FunctionCaller>(
 ) -> Result<Word, ObjectError> {
     let roots = [destination, function];
     fixed_roots(ctx, &roots, |ctx, roots| {
-        let [destination, _] = *roots;
+        let [destination, _] = roots.each_ref().map(Cell::get);
         let destination_sequence = super::sequence_value(ctx, destination)?;
         let capacity = match destination_sequence {
             Sequence::Array { object, .. } => super::array_capacity(ctx, object)?,
@@ -213,24 +199,24 @@ pub fn map_into<C: FunctionCaller>(
         rooted_nested(ctx, &sources, |ctx, sources| {
             let results = vec![Word::NIL; length];
             scope_rooted_slice(ctx, &results, |ctx, results| {
-                for (index, result) in results.iter_mut().enumerate() {
+                for (index, result) in results.iter().enumerate() {
                     let args = sources
                         .iter()
-                        .map(|source| source.get(index).copied().ok_or(ObjectError::Layout))
+                        .map(|source| source.get(index).map(Cell::get).ok_or(ObjectError::Layout))
                         .collect::<Result<Vec<_>, _>>()?;
-                    let [_, function] = *roots;
-                    *result = call(ctx, runtime, caller, callback(ctx, function)?, &args)?.0;
+                    let [_, function] = roots.each_ref().map(Cell::get);
+                    result.set(call(ctx, runtime, caller, callback(ctx, function)?, &args)?.0);
                 }
-                let [destination, _] = *roots;
+                let [destination, _] = roots.each_ref().map(Cell::get);
                 let destination_sequence = super::sequence_value(ctx, destination)?;
                 if let Sequence::List(list) = destination_sequence {
                     let mut cursor = list_word(list);
-                    for value in results.iter().copied() {
+                    for value in results.iter().map(Cell::get) {
                         ncl_object::rplaca(ctx, cursor, value)?;
                         cursor = ncl_object::cdr(ctx, cursor)?;
                     }
                 } else {
-                    for (index, value) in results.iter().copied().enumerate() {
+                    for (index, value) in results.iter().map(Cell::get).enumerate() {
                         super::filter::set_value(ctx, destination_sequence, index, value)?;
                     }
                 }
@@ -239,7 +225,7 @@ pub fn map_into<C: FunctionCaller>(
                 {
                     ncl_arrays::set_fill_pointer(ctx, object, length)?;
                 }
-                let [destination, _] = *roots;
+                let [destination, _] = roots.each_ref().map(Cell::get);
                 Ok(destination)
             })
         })
@@ -264,22 +250,26 @@ pub fn predicate<C: FunctionCaller>(
     }
     let callback_root = [function];
     fixed_roots(ctx, &callback_root, |ctx, root| {
-        let [function] = *root;
+        let [function] = root.each_ref().map(Cell::get);
         callback(ctx, function)?;
         let source_values = sequences
             .iter()
             .map(|sequence| values(ctx, *sequence))
             .collect::<Result<Vec<_>, _>>()?;
         rooted_nested(ctx, &source_values, |ctx, source_values| {
-            let length = source_values.iter().map(<[Word]>::len).min().unwrap_or(0);
+            let length = source_values
+                .iter()
+                .map(<[Cell<Word>]>::len)
+                .min()
+                .unwrap_or(0);
             let mut result = matches!(kind, Predicate::Every | Predicate::NotAny);
             let mut some_result = Word::NIL;
             for index in 0..length {
                 let args = source_values
                     .iter()
-                    .map(|source| source.get(index).copied().ok_or(ObjectError::Layout))
+                    .map(|source| source.get(index).map(Cell::get).ok_or(ObjectError::Layout))
                     .collect::<Result<Vec<_>, _>>()?;
-                let [function] = *root;
+                let [function] = root.each_ref().map(Cell::get);
                 let callback = callback(ctx, function)?;
                 let predicate_result = call(ctx, runtime, caller, callback, &args)?.0;
                 let truth = predicate_result != Word::NIL;
@@ -327,36 +317,38 @@ fn list_map<C: FunctionCaller>(
         return Err(ObjectError::TypeError);
     }
     let list_roots = lists.to_vec();
-    scope_roots(ctx, &list_roots, |ctx, lists| {
+    scope_rooted_slice(ctx, &list_roots, |ctx, lists| {
         let function_root = [function];
         fixed_roots(ctx, &function_root, |ctx, function_root| {
             let sources = lists
                 .iter()
-                .map(|list| list_values(ctx, super::sequence_value(ctx, *list)?))
+                .map(|list| list_values(ctx, super::sequence_value(ctx, list.get())?))
                 .collect::<Result<Vec<_>, _>>()?;
             let length = sources.iter().map(Vec::len).min().unwrap_or(0);
             rooted_nested(ctx, &sources, |ctx, sources| {
                 let result = vec![Word::NIL; length];
                 scope_rooted_slice(ctx, &result, |ctx, rooted_result| {
-                    let [function] = *function_root;
+                    let [function] = function_root.each_ref().map(Cell::get);
                     callback(ctx, function)?;
-                    for (index, value) in rooted_result.iter_mut().enumerate() {
+                    for (index, value) in rooted_result.iter().enumerate() {
                         let args = if tails {
                             lists
                                 .iter()
-                                .map(|list| nth_tail(ctx, *list, index))
+                                .map(|list| nth_tail(ctx, list.get(), index))
                                 .collect::<Result<Vec<_>, _>>()?
                         } else {
                             sources
                                 .iter()
-                                .map(|source| source.get(index).copied().ok_or(ObjectError::Layout))
+                                .map(|source| {
+                                    source.get(index).map(Cell::get).ok_or(ObjectError::Layout)
+                                })
                                 .collect::<Result<Vec<_>, _>>()?
                         };
-                        let [function] = *function_root;
+                        let [function] = function_root.each_ref().map(Cell::get);
                         let callback = callback(ctx, function)?;
-                        *value = call(ctx, runtime, caller, callback, &args)?.0;
+                        value.set(call(ctx, runtime, caller, callback, &args)?.0);
                     }
-                    Ok(rooted_result.to_vec())
+                    Ok(ncl_object::current_words(rooted_result))
                 })
             })
         })
@@ -389,9 +381,9 @@ pub fn mapc<C: FunctionCaller>(
     caller: &mut C,
 ) -> Result<Word, ObjectError> {
     let list_roots = lists.to_vec();
-    scope_roots(ctx, &list_roots, |ctx, rooted_lists| {
+    scope_rooted_slice(ctx, &list_roots, |ctx, rooted_lists| {
         list_map(ctx, runtime, function, lists, caller, false)?;
-        Ok(*rooted_lists.first().ok_or(ObjectError::TypeError)?)
+        Ok(rooted_lists.first().ok_or(ObjectError::TypeError)?.get())
     })
 }
 
@@ -403,9 +395,7 @@ pub fn maplist<C: FunctionCaller>(
     caller: &mut C,
 ) -> Result<Word, ObjectError> {
     let result = list_map(ctx, runtime, function, lists, caller, true)?;
-    scope_rooted_slice(ctx, &result, |ctx, rooted_result| {
-        super::list_from(ctx, runtime, rooted_result)
-    })
+    super::list_from(ctx, runtime, &result)
 }
 
 pub fn mapl<C: FunctionCaller>(
@@ -416,9 +406,9 @@ pub fn mapl<C: FunctionCaller>(
     caller: &mut C,
 ) -> Result<Word, ObjectError> {
     let list_roots = lists.to_vec();
-    scope_roots(ctx, &list_roots, |ctx, rooted_lists| {
+    scope_rooted_slice(ctx, &list_roots, |ctx, rooted_lists| {
         list_map(ctx, runtime, function, lists, caller, true)?;
-        Ok(*rooted_lists.first().ok_or(ObjectError::TypeError)?)
+        Ok(rooted_lists.first().ok_or(ObjectError::TypeError)?.get())
     })
 }
 
@@ -449,10 +439,8 @@ fn flatten_results(
     runtime: &Runtime,
     results: &[Word],
 ) -> Result<Word, ObjectError> {
-    scope_rooted_slice(ctx, results, |ctx, rooted_results| {
-        super::list::nconc(ctx, runtime, rooted_results).map_err(|error| {
-            ctx.set_pending_lisp_error(error);
-            ObjectError::TypeError
-        })
+    super::list::nconc(ctx, runtime, results).map_err(|error| {
+        ctx.set_pending_lisp_error(error);
+        ObjectError::TypeError
     })
 }

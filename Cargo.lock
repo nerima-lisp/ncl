@@ -36,6 +36,7 @@ dependencies = [
  "ncl-object",
  "ncl-packages",
  "ncl-readtables",
+ "ncl-sys",
  "ncl-types",
 ]
 
@@ -166,6 +167,7 @@ dependencies = [
  "ncl-arrays",
  "ncl-conditions",
  "ncl-object",
+ "ncl-sys",
  "ncl-types",
 ]
 
@@ -351,6 +353,7 @@ dependencies = [
  "ncl-ownership",
  "ncl-packages",
  "ncl-readtables",
+ "ncl-sys",
 ]
 
 [[package]]

@@ -202,7 +202,7 @@ fn standard_io_syntax_expansion_binds_standard_values() -> Result<(), ObjectErro
 fn standard_io_fill_until_capacity(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    roots: &mut [Word],
+    roots: &[std::cell::Cell<Word>],
     start: usize,
     words: usize,
 ) -> Result<usize, ObjectError> {
@@ -213,7 +213,7 @@ fn standard_io_fill_until_capacity(
         }
         match ncl_object::allocate(ctx, runtime, 0x7f, words) {
             Ok(value) => {
-                roots[next_root] = value;
+                roots[next_root].set(value);
                 next_root += 1;
             }
             Err(error) => {
@@ -229,7 +229,7 @@ fn standard_io_fill_until_capacity(
 pub(super) fn standard_io_reserve_heap_cells(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    roots: &mut [Word],
+    roots: &[std::cell::Cell<Word>],
     initial_root: usize,
     released_cells: usize,
 ) -> Result<(), ObjectError> {
@@ -247,7 +247,7 @@ pub(super) fn standard_io_reserve_heap_cells(
     }
 
     let reserve_root = reserve_root.ok_or(ObjectError::Layout)?;
-    roots[reserve_root] = Word::NIL;
+    roots[reserve_root].set(Word::NIL);
     ctx.collect(true)?;
 
     let single_cell_start = next_root;
@@ -256,8 +256,8 @@ pub(super) fn standard_io_reserve_heap_cells(
         return Err(ObjectError::Layout);
     }
 
-    for root in &mut roots[next_root - released_cells..next_root] {
-        *root = Word::NIL;
+    for root in &roots[next_root - released_cells..next_root] {
+        root.set(Word::NIL);
     }
     ctx.collect(true)
 }
@@ -333,7 +333,7 @@ fn standard_io_expansion(
             )?;
         }
 
-        let input_args = [roots[1]];
+        let input_args = [roots[1].get()];
         let args = ncl_object::BuiltinArgs::new(&input_args);
         let expand =
             callback_for("WITH-STANDARD-IO-SYNTAX").ok_or(ObjectError::UndefinedFunction)?;
@@ -343,7 +343,11 @@ fn standard_io_expansion(
             return Err(ObjectError::TypeError);
         }
         // check-added-lines: allow(panic) test-only assertion
-        assert_eq!(form[2], roots[0], "the macro body remains inside the LET");
+        assert_eq!(
+            form[2],
+            roots[0].get(),
+            "the macro body remains inside the LET"
+        );
         Ok(())
     })
 }
@@ -428,7 +432,7 @@ fn define_setf_expander_propagates_heap_capacity_failures() -> Result<(), Object
         roots[1..][..names.len()].copy_from_slice(&names);
         let result = ncl_object::with_rooted_slice(&mut ctx, &roots, |ctx, roots| {
             standard_io_reserve_heap_cells(ctx, &runtime, roots, 1 + names.len(), released_cells)?;
-            let args = [roots[0]];
+            let args = [roots[0].get()];
             let callback =
                 callback_for("DEFINE-SETF-EXPANDER").ok_or(ObjectError::UndefinedFunction)?;
             callback(

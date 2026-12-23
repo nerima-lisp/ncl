@@ -172,29 +172,27 @@ fn random_builtin(
         return Err(ObjectError::TypeError);
     }
     let mut rooted_state = state;
-    let token = ncl_object::push_root(ctx, &mut rooted_state);
-    let result = match classify_object(ctx, limit) {
-        ObjectRef::DoubleFloat(value) => {
-            let bound = ncl_object::double_value(ctx, ncl_object::DoubleFloat::from_word(value))?;
-            if !bound.is_finite() || bound <= 0.0 {
-                return Err(ObjectError::TypeError);
+    ncl_object::with_root(ctx, &mut rooted_state, |ctx, state| {
+        match classify_object(ctx, limit) {
+            ObjectRef::DoubleFloat(value) => {
+                let bound =
+                    ncl_object::double_value(ctx, ncl_object::DoubleFloat::from_word(value))?;
+                if !bound.is_finite() || bound <= 0.0 {
+                    return Err(ObjectError::TypeError);
+                }
+                let modulus = u64::try_from(MOST_POSITIVE_FIXNUM)
+                    .ok()
+                    .and_then(|value| value.checked_add(1))
+                    .ok_or(ObjectError::TypeError)?;
+                let fraction = u64_to_f64(next_word(ctx, state.get())?)? / u64_to_f64(modulus)?;
+                make_double(ctx, runtime, bound * fraction).map(Into::into)
             }
-            let modulus = u64::try_from(MOST_POSITIVE_FIXNUM)
-                .ok()
-                .and_then(|value| value.checked_add(1))
-                .ok_or(ObjectError::TypeError)?;
-            let fraction = u64_to_f64(next_word(ctx, rooted_state)?)? / u64_to_f64(modulus)?;
-            make_double(ctx, runtime, bound * fraction).map(Into::into)
+            ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => {
+                random_integer(ctx, runtime, state.get(), limit)
+            }
+            _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive.
         }
-        ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => {
-            random_integer(ctx, runtime, rooted_state, limit)
-        }
-        _ => Err(ObjectError::TypeError),
-    };
-    if !ncl_object::pop_root(ctx, token) {
-        return Err(ObjectError::Layout);
-    }
-    result
+    })
 }
 
 fn make_random_state_builtin(

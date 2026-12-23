@@ -100,7 +100,7 @@ fn set_read_base_to_form(
 fn fill_heap_with_rooted_objects(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    roots: &mut [Word],
+    roots: &[std::cell::Cell<Word>],
 ) -> Result<usize, ncl_object::ObjectError> {
     let mut next_root = 1;
     for words in [65_536, 4_096, 256, 16, 1] {
@@ -110,10 +110,10 @@ fn fill_heap_with_rooted_objects(
             }
             match ncl_object::allocate(ctx, runtime, 0x7f, words) {
                 Ok(value) => {
-                    let root = roots
-                        .get_mut(next_root)
-                        .ok_or(ncl_object::ObjectError::Layout)?;
-                    *root = value;
+                    roots
+                        .get(next_root)
+                        .ok_or(ncl_object::ObjectError::Layout)?
+                        .set(value);
                     next_root += 1;
                 }
                 Err(error) if format!("{error:?}") == "Storage(CapacityExceeded)" => break,

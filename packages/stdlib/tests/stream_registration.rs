@@ -61,7 +61,7 @@ fn register_with_released_pages(setup: Setup, released_pages: usize) -> Result<(
             loop {
                 match ncl_object::allocate(ctx, &runtime, 0x7f, words) {
                     Ok(value) => {
-                        roots[next_root] = value;
+                        roots[next_root].set(value);
                         next_root += 1;
                         if words == PAGE_WORDS - 1 {
                             page_roots += 1;
@@ -75,8 +75,8 @@ fn register_with_released_pages(setup: Setup, released_pages: usize) -> Result<(
             }
         }
 
-        for root in &mut roots[page_roots - released_pages..page_roots] {
-            *root = Word::NIL;
+        for root in &roots[page_roots - released_pages..page_roots] {
+            root.set(Word::NIL);
         }
         ctx.collect(true)?;
         ncl_lib_streams::register_with_context(&runtime, ctx)

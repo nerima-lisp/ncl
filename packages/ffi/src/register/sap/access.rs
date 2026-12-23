@@ -146,12 +146,13 @@ fn place_expander(
         ncl_object::with_root(ctx, &mut package, |ctx, package| {
             let variables = [Word::NIL; 3];
             ncl_object::with_rooted_slice(ctx, &variables, |ctx, variables| {
-                for variable in variables.iter_mut() {
-                    *variable = ncl_object::Package::from_word(*package).gensym(ctx, runtime)?;
+                for variable in variables {
+                    variable.set(ncl_object::Package::from_word(*package).gensym(ctx, runtime)?);
                 }
-                let base_variable = *variables.first().ok_or(ObjectError::TypeError)?;
-                let offset_variable = *variables.get(1).ok_or(ObjectError::TypeError)?;
-                let value_variable = *variables.get(2).ok_or(ObjectError::TypeError)?;
+                // Each use reads its cell again: the forms below allocate.
+                let [base_variable, offset_variable, value_variable] = variables else {
+                    return Err(ObjectError::TypeError);
+                };
                 let mut accessor = intern(ctx, runtime, "NCL-FFI", accessor_name)?;
                 ncl_object::with_root(ctx, &mut accessor, |ctx, accessor| {
                     let mut setter = intern(ctx, runtime, "NCL-FFI", setter_name)?;
@@ -159,21 +160,26 @@ fn place_expander(
                         let mut store_form = make_list(
                             ctx,
                             runtime,
-                            &[*setter, base_variable, offset_variable, value_variable],
+                            &[
+                                *setter,
+                                base_variable.get(),
+                                offset_variable.get(),
+                                value_variable.get(),
+                            ],
                         )?;
                         ncl_object::with_root(ctx, &mut store_form, |ctx, store_form| {
                             let access_form = make_list(
                                 ctx,
                                 runtime,
-                                &[*accessor, base_variable, offset_variable],
+                                &[*accessor, base_variable.get(), offset_variable.get()],
                             )?;
                             Ok(SetfExpansion {
-                                temporary_variables: variables
-                                    .get(..2)
-                                    .ok_or(ObjectError::TypeError)?
-                                    .to_vec(),
+                                temporary_variables: vec![
+                                    base_variable.get(),
+                                    offset_variable.get(),
+                                ],
                                 value_forms: roots.iter().map(|value| **value).collect(),
-                                store_variables: vec![value_variable],
+                                store_variables: vec![value_variable.get()],
                                 store_form: *store_form,
                                 access_form,
                             })
@@ -204,7 +210,7 @@ fn make_list(
         let mut list = Word::NIL;
         for word in words.iter().rev() {
             list = ncl_object::with_root(ctx, &mut list, |ctx, list| {
-                make_cons(ctx, runtime, *word, *list)
+                make_cons(ctx, runtime, word.get(), *list)
             })?;
         }
         Ok(list)

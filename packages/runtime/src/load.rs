@@ -9,8 +9,7 @@ use ncl_object::{
     Parameter, ParameterType, Runtime as ObjectRuntime, ThreadContext, Word, classify_object,
     make_string, symbol_name, symbol_package,
 };
-use ncl_reader::{ReadOptions, Readtable, StringSource, read};
-use ncl_readtables::Readtable as ObjectReadtable;
+use ncl_reader::{ReadOptions, StringSource, read};
 
 mod keywords;
 mod modules;
@@ -439,14 +438,7 @@ fn source_forms_with_print(
                 }
             };
             if !use_dynamic_reader {
-                let readtable_root = HeapRootedWord::new(
-                    &runtime.context,
-                    current_options.readtable().object().as_word(),
-                )?;
                 apply_current_read_flags(runtime, &mut current_options)?;
-                current_options.set_readtable(Readtable::from_object(ObjectReadtable::from_word(
-                    readtable_root.get(),
-                )));
             }
             let Some(form) = read(
                 &mut runtime.context,
@@ -462,7 +454,7 @@ fn source_forms_with_print(
             } else {
                 in_package_name(&runtime.context, form)?
             };
-            result_root.set(eval_top_level(runtime, &mut current_options, form, mode)?);
+            result_root.set(eval_top_level(runtime, form, mode)?);
             if let Some(package) = package {
                 current_options.set_current_package(package)?;
             }

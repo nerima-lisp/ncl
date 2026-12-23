@@ -5,17 +5,14 @@ use ncl_object::{
     HeapRootedWord, ObjectRef, Runtime as ObjectRuntime, Word, classify_object, make_cons,
     symbol_name, symbol_package,
 };
-use ncl_reader::{ReadOptions, Readtable};
-use ncl_readtables::Readtable as ObjectReadtable;
 
 pub(super) fn eval_top_level(
     runtime: &mut Runtime,
-    options: &mut ReadOptions,
     form: Word,
     mode: TopLevelMode,
 ) -> Result<Word, RuntimeError> {
     let rooted_form = HeapRootedWord::new(&runtime.context, form)?;
-    let result = eval_top_level_inner(runtime, options, rooted_form.get(), mode);
+    let result = eval_top_level_inner(runtime, rooted_form.get(), mode);
     rooted_form.release().map_err(|_| {
         RuntimeError::Native("load: top-level form root stack corrupted".to_owned())
     })?;
@@ -24,19 +21,18 @@ pub(super) fn eval_top_level(
 
 fn eval_top_level_inner(
     runtime: &mut Runtime,
-    options: &mut ReadOptions,
     form: Word,
     mode: TopLevelMode,
 ) -> Result<Word, RuntimeError> {
     if !matches!(classify_object(&runtime.context, form), ObjectRef::Cons(_)) {
-        return eval_rooted(runtime, options, form);
+        return eval_rooted(runtime, form);
     }
     let elements = ncl_compiler_front::form::list(&mut runtime.context, form)?;
     let Some((head, arguments)) = elements.split_first() else {
-        return eval_rooted(runtime, options, form);
+        return eval_rooted(runtime, form);
     };
     let Some(name) = top_level_name(&runtime.context, &runtime.object, *head)? else {
-        return eval_rooted(runtime, options, form);
+        return eval_rooted(runtime, form);
     };
     let (body_start, eval_when_active) = if name == "PROGN" {
         (0, true)
@@ -50,20 +46,20 @@ fn eval_top_level_inner(
         (body_start, active)
     } else if name == "MACROLET" || name == "SYMBOL-MACROLET" {
         let Some(rest) = arguments.get(1..) else {
-            return eval_rooted(runtime, options, form);
+            return eval_rooted(runtime, form);
         };
         (
             1 + leading_declarations(&mut runtime.context, &runtime.object, rest),
             true,
         )
     } else {
-        return eval_rooted(runtime, options, form);
+        return eval_rooted(runtime, form);
     };
     if name == "EVAL-WHEN" && !eval_when_active {
         return Ok(Word::NIL);
     }
     if body_start >= arguments.len() {
-        return eval_rooted(runtime, options, form);
+        return eval_rooted(runtime, form);
     }
     let rooted_elements = elements
         .iter()
@@ -93,9 +89,9 @@ fn eval_top_level_inner(
                 wrap_top_level_form(runtime, &prefix, body)?
             };
             let result = if name == "PROGN" || name == "EVAL-WHEN" {
-                eval_top_level(runtime, options, body_form, mode)?
+                eval_top_level(runtime, body_form, mode)?
             } else {
-                eval_rooted(runtime, options, body_form)?
+                eval_rooted(runtime, body_form)?
             };
             result_root.set(result);
         }
@@ -204,31 +200,15 @@ fn wrap_top_level_form(
 /// does not touch, so bracketing `eval_form` with that pair stays balanced
 /// regardless of how much the per-thread stack grows underneath it.
 ///
-/// Both roots are read back from their (possibly forwarded) post-call value
-/// before being released, and the readtable stored in `options` is refreshed
-/// from that value: `eval_form` can allocate and collect, which would
-/// otherwise leave the previously-cached readtable word pointing at a stale
-/// address on the next `read` call.
-fn eval_rooted(
-    runtime: &mut Runtime,
-    options: &mut ReadOptions,
-    form: Word,
-) -> Result<Word, RuntimeError> {
+/// `options` holds its readtable in a root of its own, so nothing about it
+/// needs refreshing after the call.
+fn eval_rooted(runtime: &mut Runtime, form: Word) -> Result<Word, RuntimeError> {
     let form_root = HeapRootedWord::new(&runtime.context, form)?;
-    let readtable_root =
-        HeapRootedWord::new(&runtime.context, options.readtable().object().as_word())?;
 
     let evaluated = runtime.load_form(form_root.get());
 
-    let readtable = readtable_root.get();
-    readtable_root
-        .release()
-        .map_err(|_| RuntimeError::Native("load: form root stack corrupted".to_owned()))?;
     form_root
         .release()
         .map_err(|_| RuntimeError::Native("load: form root stack corrupted".to_owned()))?;
-    options.set_readtable(Readtable::from_object(ObjectReadtable::from_word(
-        readtable,
-    )));
     evaluated
 }

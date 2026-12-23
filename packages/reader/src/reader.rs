@@ -2,12 +2,13 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, make_string};
 
 use crate::error::ReadError;
 use crate::input::{CharSource, StringSource};
-use crate::readtable::{Readtable, SyntaxKind, readtable_from_word, syntax_kind};
+use crate::readtable::{SyntaxKind, readtable_from_word, syntax_kind};
 use crate::token::read_token;
 
 mod list;
@@ -127,7 +128,8 @@ impl PackageName {
 /// so the readtable is passed explicitly.
 #[derive(Clone, Debug)]
 pub struct ReadOptions {
-    readtable: Readtable,
+    // A heap root: the options outlive allocations, which can move the table.
+    readtable: Rc<HeapRootedWord>,
     read_base: ReadBase,
     dynamic_read_base: Cell<Option<u32>>,
     read_eval: ReadEvaluation,
@@ -143,8 +145,9 @@ impl ReadOptions {
     /// # Errors
     /// Returns an object-layer failure when the readtable cannot be built.
     pub fn standard(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Self, ReadError> {
+        let readtable = crate::readtable::standard_readtable(ctx, runtime)?;
         Ok(Self {
-            readtable: crate::readtable::standard_readtable(ctx, runtime)?,
+            readtable: options::root_readtable(ctx, readtable)?,
             read_base: ReadBase {
                 value: 10,
                 dynamic: false,
@@ -156,11 +159,6 @@ impl ReadOptions {
             read_default_float_format: FloatFormat::SingleFloat,
             current_package: None,
         })
-    }
-
-    /// Set the active readtable.
-    pub const fn set_readtable(&mut self, readtable: Readtable) {
-        self.readtable = readtable;
     }
 
     /// Set the integer radix.
@@ -195,12 +193,6 @@ impl ReadOptions {
     pub fn set_current_package(&mut self, package: impl Into<String>) -> Result<(), ReadError> {
         self.current_package = Some(PackageName::new(package)?);
         Ok(())
-    }
-
-    /// Return the active readtable.
-    #[must_use]
-    pub const fn readtable(&self) -> Readtable {
-        self.readtable
     }
 
     /// Return the configured radix.
@@ -274,7 +266,7 @@ pub fn read_with_token_kind(
     if opts.read_base().is_dynamic() {
         opts.cache_read_base(opts.read_base().value());
     }
-    let rt = ncl_object::HeapRootedWord::new(ctx, opts.readtable.object().as_word())?;
+    let rt = ncl_object::HeapRootedWord::new(ctx, opts.readtable.get())?;
     let mut labels = ReaderLabels::new();
     read_form_with_token_kind(ctx, runtime, source, opts, &rt, &mut labels).and_then(
         |(form, token)| {
@@ -327,7 +319,7 @@ pub fn read_delimited_list(
     source: &mut dyn CharSource,
     opts: &ReadOptions,
 ) -> Result<Word, ReadError> {
-    let rt = ncl_object::HeapRootedWord::new(ctx, opts.readtable.object().as_word())?;
+    let rt = ncl_object::HeapRootedWord::new(ctx, opts.readtable.get())?;
     let mut labels = ReaderLabels::new();
     read_list(ctx, runtime, source, opts, &rt, &mut labels)
 }

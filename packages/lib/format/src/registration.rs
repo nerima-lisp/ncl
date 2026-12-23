@@ -2,16 +2,19 @@ use ncl_object::typed::{
     ConditionErrorData, FormatErrorCause, FormatErrorData, FormatParseError, FormatPrintError,
     LispError, StreamError,
 };
+use std::cell::Cell;
+
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, FunctionObject, LambdaList, MultipleValues, ObjectError, ObjectRef, Parameter,
-    ParameterType, Runtime, ThreadContext, Word, car, cdr, classify_object, make_cons, make_string,
-    string_length, string_ref, symbol_name, symbol_value, with_root,
+    ParameterType, Runtime, ThreadContext, Word, car, cdr, classify_object, current_words,
+    make_cons, make_string, string_length, string_ref, symbol_name, symbol_value, with_root,
 };
 use ncl_printer::{PrintError, StringSink};
 
 use crate::control::{apply_to_stream, apply_to_string};
-use crate::{FormatError, FormatErrorKind, ParseErrorKind, execute, parse};
+use crate::executor::execute_rooted;
+use crate::{FormatError, FormatErrorKind, ParseErrorKind, parse};
 
 const DESTINATION: Parameter = Parameter {
     name: BuiltinName::new("DESTINATION"),
@@ -100,7 +103,7 @@ fn format_builtin(
                         runtime,
                         *destination,
                         *format_control,
-                        arguments,
+                        &current_words(arguments),
                     );
                 }
                 let control = string_value(ctx, *format_control)?;
@@ -194,7 +197,7 @@ fn render(
     runtime: &Runtime,
     control: &str,
     format_control: Word,
-    arguments: &[Word],
+    arguments: &[Cell<Word>],
     stream: Option<Word>,
 ) -> Result<(String, usize), ObjectError> {
     let words = [format_control, stream.unwrap_or(Word::NIL)];
@@ -216,22 +219,23 @@ fn render(
                     runtime,
                     &format_error,
                     **format_control,
-                    arguments,
+                    &current_words(arguments),
                     error_stream(),
                 ));
             }
         };
         let mut sink = StringSink::new();
-        let consumed = execute(&parsed, arguments, ctx, runtime, &mut sink).map_err(|error| {
-            format_error_to_object_error(
-                ctx,
-                runtime,
-                &error,
-                **format_control,
-                arguments,
-                error_stream(),
-            )
-        })?;
+        let consumed =
+            execute_rooted(&parsed, arguments, ctx, runtime, &mut sink).map_err(|error| {
+                format_error_to_object_error(
+                    ctx,
+                    runtime,
+                    &error,
+                    **format_control,
+                    &current_words(arguments),
+                    error_stream(),
+                )
+            })?;
         Ok((sink.into_string(), consumed))
     })
 }
@@ -377,7 +381,7 @@ fn format_argument_list(
     ncl_object::with_rooted_slice(ctx, arguments, |ctx, arguments| {
         let list = ncl_object::HeapRootedWord::new(ctx, Word::NIL)?;
         for argument in arguments.iter().rev() {
-            list.set(make_cons(ctx, runtime, *argument, list.get())?);
+            list.set(make_cons(ctx, runtime, argument.get(), list.get())?);
         }
         Ok(list.get())
     })

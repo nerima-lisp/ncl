@@ -192,7 +192,7 @@ fn sublist_iteration(
     let runtime = s.runtime;
     let frames = s.frames.clone();
     with_rooted_words(s.ctx, &sublists, d, |ctx, rooted| {
-        for (index, sublist) in rooted.iter().copied().enumerate() {
+        for (index, sublist) in rooted.iter().map(std::cell::Cell::get).enumerate() {
             if limit.is_some_and(|max| index >= max) {
                 break;
             }

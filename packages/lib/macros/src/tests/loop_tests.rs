@@ -1568,7 +1568,7 @@ fn package_iteration_expansion_propagates_heap_capacity_failures() -> Result<(),
                 }
                 match ncl_object::allocate(ctx, &runtime, 0x7f, words) {
                     Ok(value) => {
-                        roots[next_root] = value;
+                        roots[next_root].set(value);
                         next_root += 1;
                     }
                     Err(error) => {
@@ -1587,7 +1587,7 @@ fn package_iteration_expansion_propagates_heap_capacity_failures() -> Result<(),
                 name: None,
                 simple_body: None,
                 clauses: vec![LoopClause::Package(PackageClause {
-                    variable: roots[0],
+                    variable: roots[0].get(),
                     type_spec: None,
                     kind: PackageIterationKind::Symbols,
                     package: Some(Word::NIL),

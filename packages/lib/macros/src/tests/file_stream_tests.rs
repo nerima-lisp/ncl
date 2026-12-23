@@ -191,7 +191,7 @@ fn file_stream_expansions_propagate_allocation_failures() -> std::result::Result
             let success = ncl_object::with_rooted_slice(&mut ctx, &[form], |ctx, roots| {
                 ctx.thread_access()
                     .set_fail_allocation_after_for_test(count)?;
-                let result = expand(ctx, &runtime, name, roots[0]);
+                let result = expand(ctx, &runtime, name, roots[0].get());
                 ctx.thread_access()
                     .set_fail_allocation_after_for_test(usize::MAX)?;
                 match result {

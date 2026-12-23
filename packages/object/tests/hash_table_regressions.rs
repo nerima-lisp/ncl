@@ -46,7 +46,7 @@ fn package_failure_releases_all_roots_before_collection() {
             loop {
                 match allocate(ctx, &runtime, 0x7f, words) {
                     Ok(value) => {
-                        roots[allocated] = value;
+                        roots[allocated].set(value);
                         allocated += 1;
                     }
                     Err(ncl_object::ObjectError::Storage(StorageCondition::CapacityExceeded)) => {
@@ -93,14 +93,14 @@ fn hash_table_default_threshold_failure_releases_all_roots() {
     let result = ncl_object::with_rooted_slice(&mut ctx, &roots, |ctx, roots| {
         let mut allocated = 0;
         for _ in 0..large_objects_per_page {
-            roots[allocated] = allocate(ctx, &runtime, 0x7f, large_object_words)?;
+            roots[allocated].set(allocate(ctx, &runtime, 0x7f, large_object_words)?);
             allocated += 1;
         }
         ctx.collect(true)?;
 
         let mut doubles = 0;
         while doubles < large_objects_per_page * 2 {
-            roots[allocated] = ncl_object::make_double(ctx, &runtime, 2.0)?.as_word();
+            roots[allocated].set(ncl_object::make_double(ctx, &runtime, 2.0)?.as_word());
             allocated += 1;
             doubles += 1;
         }
@@ -109,7 +109,7 @@ fn hash_table_default_threshold_failure_releases_all_roots() {
         while allocated < roots.len() {
             match allocate(ctx, &runtime, 0x7f, large_object_words) {
                 Ok(value) => {
-                    roots[allocated] = value;
+                    roots[allocated].set(value);
                     allocated += 1;
                 }
                 Err(ncl_object::ObjectError::Storage(StorageCondition::CapacityExceeded)) => break,

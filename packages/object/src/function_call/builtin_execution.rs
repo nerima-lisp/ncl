@@ -10,14 +10,35 @@ pub(super) fn call_nested_builtin(
     values: &mut MultipleValues,
     implementation: BuiltinImplementation,
 ) -> Result<Word, ObjectError> {
-    let original = args.to_vec();
-    let callback_args = if let Some(adapter) = implementation.keyword_adapter {
-        adapter(&BuiltinArgs::new(&original))?
-    } else {
-        original
-    };
-    let callback_args = BuiltinArgs::new(&callback_args);
-    let result = (implementation.function)(ctx, runtime, &callback_args, values);
+    // Heap roots, because a nested evaluation leaves newer roots on the thread stack.
+    let result = crate::with_heap_rooted_slice(ctx, args, |ctx, rooted| {
+        let original: Vec<Word> = rooted.iter().map(crate::HeapRootedWord::get).collect();
+        let slots: Vec<_> = rooted.iter().map(crate::HeapRootedWord::slot).collect();
+        let builtin_args = BuiltinArgs::from_rooted(&original, &slots);
+        let adapted = if let Some(adapter) = implementation.keyword_adapter {
+            adapter(&builtin_args)?
+        } else {
+            original
+        };
+        crate::with_heap_rooted_slice(ctx, &adapted, |ctx, rooted_adapted| {
+            let callback_args: Vec<Word> = rooted_adapted
+                .iter()
+                .map(crate::HeapRootedWord::get)
+                .collect();
+            let slots: Vec<_> = rooted_adapted
+                .iter()
+                .map(crate::HeapRootedWord::slot)
+                .collect();
+            let callback_args = BuiltinArgs::from_rooted(&callback_args, &slots);
+            Ok((implementation.function)(
+                ctx,
+                runtime,
+                &callback_args,
+                values,
+            ))
+        })
+    })
+    .and_then(|result| result);
     let pending_errors = ctx.take_pending_runtime_errors();
     if pending_errors.native.is_some() {
         values.clear();

@@ -136,19 +136,19 @@ fn register_features(ctx: &mut ThreadContext, object: &ObjectRuntime) -> Result<
         object.add_feature(feature);
     }
     with_rooted_slice(ctx, &[Word::NIL], |ctx, roots| {
-        let list = roots.first_mut().ok_or(ObjectError::Layout)?;
+        let list = roots.first().ok_or(ObjectError::Layout)?;
         for feature in object.features().iter().rev() {
             let keyword_package = object
                 .find_package(ctx, "KEYWORD")
                 .ok_or(ObjectError::Layout)?;
             let (keyword, _) = Package::from_word(keyword_package).intern(ctx, object, feature)?;
-            *list = make_cons(ctx, object, keyword, *list)?;
+            list.set(make_cons(ctx, object, keyword, list.get())?);
         }
         let common_lisp = object
             .find_package(ctx, "COMMON-LISP")
             .ok_or(ObjectError::Layout)?;
         let (symbol, _) = Package::from_word(common_lisp).intern(ctx, object, "*FEATURES*")?;
         set_symbol_special(ctx, symbol, true)?;
-        set_symbol_value(ctx, symbol, *list)
+        set_symbol_value(ctx, symbol, list.get())
     })
 }

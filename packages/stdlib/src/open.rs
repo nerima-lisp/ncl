@@ -1,7 +1,7 @@
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, LambdaList, MultipleValues, ObjectError, ObjectRef, Parameter, ParameterType,
-    Runtime, ThreadContext, Word, classify_object, with_rooted_slice,
+    RootSlot, Runtime, ThreadContext, Word, classify_object, with_rooted_slice,
 };
 
 pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
@@ -39,26 +39,28 @@ fn open(
     pass_arguments(args).and_then(|arguments| {
         with_rooted_slice(ctx, &arguments, |ctx, roots| {
             roots
-                .iter_mut()
+                .iter()
                 .take(1)
                 .try_for_each(|first| {
-                    if matches!(classify_object(ctx, *first), ObjectRef::Instance(_)) {
+                    if matches!(classify_object(ctx, first.get()), ObjectRef::Instance(_)) {
                         ncl_lib_pathnames::namestring_builtin(
                             ctx,
                             runtime,
-                            &BuiltinArgs::new(&[*first]),
+                            &BuiltinArgs::new(&[first.get()]),
                             values,
                         )
-                        .map(|namestring| *first = namestring)
+                        .map(|namestring| first.set(namestring))
                     } else {
                         Ok(())
                     }
                 })
                 .and_then(|()| {
+                    let words = ncl_object::current_words(roots);
+                    let slots: Vec<_> = roots.iter().map(RootSlot::new).collect();
                     ncl_lib_streams::file::open_adapter(
                         ctx,
                         runtime,
-                        &BuiltinArgs::new(roots),
+                        &BuiltinArgs::from_rooted(&words, &slots),
                         values,
                     )
                 })

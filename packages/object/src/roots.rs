@@ -79,6 +79,12 @@ impl HeapRootedWord {
         self.slot.set(value);
     }
 
+    /// Borrow this root as a slot, for APIs that take rooted arguments.
+    #[must_use]
+    pub fn slot(&self) -> RootSlot<'_> {
+        RootSlot::new(&self.slot)
+    }
+
     /// Remove this word from the heap-level root registry.
     ///
     /// # Errors
@@ -154,6 +160,27 @@ pub fn with_roots<T>(
     values: &[Word],
     f: impl FnOnce(&mut ThreadContext, &[RootSlot<'_>]) -> Result<T, ObjectError>,
 ) -> Result<T, ObjectError> {
+    with_rooted_slice(ctx, values, |ctx, cells| {
+        let slots: Vec<RootSlot<'_>> = cells.iter().map(RootSlot::new).collect();
+        f(ctx, &slots)
+    })
+}
+
+/// Run a callback with a contiguous slice of word cells registered as roots.
+///
+/// The slice allocation is kept alive for the complete callback, so a native
+/// caller may pass a pointer into it as the rest-argument area. The elements
+/// are cells because the collector rewrites them in place: a callee must read
+/// a value again after anything that can allocate.
+///
+/// # Errors
+/// Returns an object-layer error from the callback or a root-stack error.
+///
+pub fn with_rooted_slice<T>(
+    ctx: &mut ThreadContext,
+    values: &[Word],
+    f: impl FnOnce(&mut ThreadContext, &[Cell<Word>]) -> Result<T, ObjectError>,
+) -> Result<T, ObjectError> {
     let mut cells: Vec<Cell<Word>> = values.iter().copied().map(Cell::new).collect();
     let mut tokens = Vec::with_capacity(cells.len());
     for cell in &mut cells {
@@ -169,8 +196,7 @@ pub fn with_roots<T>(
             }
         }
     }
-    let slots: Vec<RootSlot<'_>> = cells.iter().map(RootSlot::new).collect();
-    let result = f(ctx, &slots);
+    let result = f(ctx, &cells);
     for token in tokens.into_iter().rev() {
         if !try_pop_root(ctx, token).is_ok_and(|popped| popped) {
             return Err(ObjectError::RootStackCorrupted);
@@ -179,27 +205,11 @@ pub fn with_roots<T>(
     result
 }
 
-/// Run a callback with a contiguous mutable word slice registered as roots.
-///
-/// The slice allocation is kept alive and its elements remain mutable for the
-/// complete callback, so a native caller may safely pass a pointer into it as
-/// the rest-argument area.
-///
-/// # Errors
-/// Returns an object-layer error from the callback or a root-stack error.
-///
-pub fn with_rooted_slice<T>(
-    ctx: &mut ThreadContext,
-    values: &[Word],
-    f: impl FnOnce(&mut ThreadContext, &mut [Word]) -> Result<T, ObjectError>,
-) -> Result<T, ObjectError> {
-    let mut rooted = values.to_vec();
-    let token = ncl_sys::register_root_set(&mut ctx.thread, &mut rooted);
-    let result = f(ctx, &mut rooted);
-    if !ncl_sys::pop_root(&mut ctx.thread, token) {
-        return Err(ObjectError::RootStackCorrupted);
-    }
-    result
+/// Copy the current values of rooted cells, for a callee that roots its own
+/// input before it allocates. The copy is stale after any allocation.
+#[must_use]
+pub fn current_words(cells: &[Cell<Word>]) -> Vec<Word> {
+    cells.iter().map(Cell::get).collect()
 }
 
 /// Keep words rooted independently of the per-thread root stack.
@@ -226,26 +236,26 @@ pub fn with_heap_rooted_slice<T>(
     result
 }
 
-/// Run a callback with a contiguous mutable slice held in the heap root registry.
+/// Run a callback with a contiguous slice of cells held in the heap root registry.
 ///
 /// # Errors
 /// Returns the callback error or `ObjectError::RootStackCorrupted` if a root cannot be removed.
 pub fn with_heap_rooted_mut_slice<T>(
     runtime: &crate::Runtime,
     values: &[Word],
-    f: impl FnOnce(&mut [Word]) -> Result<T, ObjectError>,
+    f: impl FnOnce(&[Cell<Word>]) -> Result<T, ObjectError>,
 ) -> Result<T, ObjectError> {
     let mut rooted = HeapRootedMutSlice {
         heap: Arc::clone(&runtime.heap),
-        values: values.to_vec(),
+        values: values.iter().copied().map(Cell::new).collect(),
         tokens: Vec::with_capacity(values.len()),
     };
-    for value in &mut rooted.values {
+    for value in &rooted.values {
         rooted
             .tokens
-            .push(ncl_sys::push_heap_root(&rooted.heap, value));
+            .push(ncl_sys::push_heap_root_cell(&rooted.heap, value));
     }
-    let result = f(&mut rooted.values);
+    let result = f(&rooted.values);
     if !rooted.unregister_all() {
         rooted.preserve_failed_roots();
         return Err(ObjectError::RootStackCorrupted);
@@ -255,7 +265,7 @@ pub fn with_heap_rooted_mut_slice<T>(
 
 struct HeapRootedMutSlice {
     heap: Arc<Heap>,
-    values: Vec<Word>,
+    values: Vec<Cell<Word>>,
     tokens: Vec<RootToken>,
 }
 

@@ -58,7 +58,7 @@ fn register_with_released_cells(setup: Setup, released_cells: usize) -> Result<(
             loop {
                 match ncl_object::allocate(ctx, &runtime, 0x7f, words) {
                     Ok(value) => {
-                        roots[next_root] = value;
+                        roots[next_root].set(value);
                         next_root += 1;
                     }
                     Err(ObjectError::Storage(ncl_sys::StorageCondition::CapacityExceeded)) => break,
@@ -67,8 +67,8 @@ fn register_with_released_cells(setup: Setup, released_cells: usize) -> Result<(
             }
         }
 
-        for root in &mut roots[next_root - released_cells..next_root] {
-            *root = Word::NIL;
+        for root in &roots[next_root - released_cells..next_root] {
+            root.set(Word::NIL);
         }
         ctx.collect(true)?;
         register_print_control_variables(&runtime, ctx)

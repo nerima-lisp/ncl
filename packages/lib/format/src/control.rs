@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::HashSet;
 
 use ncl_object::{
@@ -94,7 +95,7 @@ pub fn with_rooted_words<T>(
     ctx: &mut ThreadContext,
     words: &[Word],
     directive: &Directive,
-    body: impl FnOnce(&mut ThreadContext, &mut [Word]) -> Result<T, FormatError>,
+    body: impl FnOnce(&mut ThreadContext, &[Cell<Word>]) -> Result<T, FormatError>,
 ) -> Result<T, FormatError> {
     ncl_object::with_rooted_slice(ctx, words, |ctx, rooted| Ok(body(ctx, rooted)))
         .map_err(|error| object_error(directive, error))?

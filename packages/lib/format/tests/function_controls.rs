@@ -135,13 +135,13 @@ fn take_one(
             .function(ctx, "COMMON-LISP", "FORMAT")
             .ok_or(ObjectError::UndefinedFunction)
             .and_then(FunctionObject::try_from)?;
-        let [stream, first, ..] = *words else {
+        let [stream, first, ..] = words else {
             return Err(ObjectError::TypeError);
         };
-        runtime.call_builtin(ctx, format, &[stream, control, first])?;
+        runtime.call_builtin(ctx, format, &[stream.get(), control, first.get()])?;
         let mut tail = Word::NIL;
         for index in (2..words.len()).rev() {
-            let value = *words.get(index).ok_or(ObjectError::Layout)?;
+            let value = words.get(index).ok_or(ObjectError::Layout)?.get();
             tail = ncl_object::with_root(ctx, &mut tail, |ctx, tail| {
                 make_cons(ctx, runtime, value, *tail)
             })?;

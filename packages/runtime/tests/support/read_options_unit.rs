@@ -129,3 +129,23 @@ fn current_read_options_rejects_a_deleted_common_lisp_package() {
         "missing COMMON-LISP returned the wrong error: {error:?}"
     );
 }
+
+#[test]
+fn current_read_options_rejects_an_empty_current_package_name() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    runtime
+        .eval("(setq *package* (make-package \"\"))")
+        .unwrap_or_else(|error| panic!("empty package setup should succeed: {error}"));
+
+    let Err(error) = current_read_options(&mut runtime, None) else {
+        panic!("an empty package name should not supply reader options");
+    };
+    assert!(
+        matches!(
+            error,
+            RuntimeError::Read(ncl_reader::ReadError::InvalidSymbolToken(_))
+        ),
+        "empty *PACKAGE* name returned the wrong error: {error:?}"
+    );
+}

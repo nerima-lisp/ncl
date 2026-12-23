@@ -133,7 +133,7 @@ fn downcase_readtable_case_folds_symbols() {
     )
     .unwrap();
     let mut opts = standard(&runtime, &mut ctx);
-    opts.set_readtable(table);
+    opts.set_readtable(&ctx, table).unwrap();
     let mut source = ncl_reader::StringSource::new("HELLO");
     let word = read(&mut ctx, &runtime, &mut source, &opts)
         .unwrap()

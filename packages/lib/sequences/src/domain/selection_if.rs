@@ -2,6 +2,7 @@
 //! `selection.rs` to keep that file under the project's line-count limit.
 
 use ncl_object::{FunctionCaller, ObjectError, Runtime, ThreadContext, Word};
+use std::cell::Cell;
 
 use super::{SelectionOptions, bounds, call_one, fixed_roots, scope_roots};
 
@@ -34,14 +35,14 @@ pub fn matching_indices_if<C: FunctionCaller>(
             }
             let mut found = Vec::new();
             for index in indices {
-                let item = *roots.get(index).ok_or(ObjectError::Layout)?;
-                let [_, key] = *option_roots;
+                let item = roots.get(index).ok_or(ObjectError::Layout)?.get();
+                let [_, key] = option_roots.each_ref().map(Cell::get);
                 let keyed = if key == Word::NIL {
                     item
                 } else {
                     call_one(caller, ctx, runtime, key, item)?
                 };
-                let [predicate, _] = *option_roots;
+                let [predicate, _] = option_roots.each_ref().map(Cell::get);
                 let truth = call_one(caller, ctx, runtime, predicate, keyed)? != Word::NIL;
                 let matched = if negate { !truth } else { truth };
                 if matched {

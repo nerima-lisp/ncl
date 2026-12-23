@@ -31,6 +31,8 @@ mod support;
 mod tests_file_environment;
 #[cfg(test)]
 mod tests_function_call_drain;
+#[cfg(test)]
+mod tests_gc_roots;
 mod time;
 mod uninterned_symbols;
 pub use error::RuntimeError;

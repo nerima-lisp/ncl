@@ -11,7 +11,9 @@ fn dispatch_short_descriptor_recovers_after_capacity_exhaustion() -> Result<(), 
     drop(scope);
     check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
         let mut scope = Scope::new(ctx);
-        let name = scope.root(Local::from_word(*input.first().ok_or(ObjectError::Layout)?));
+        let name = scope.root(Local::from_word(
+            input.first().ok_or(ObjectError::Layout)?.get(),
+        ));
         assert!(short_combination_descriptor(&mut scope, &runtime, name)?.is_none());
         Ok(true)
     })

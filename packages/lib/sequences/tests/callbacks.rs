@@ -25,7 +25,7 @@ fn call(
             .unwrap_or_else(|| panic!("missing builtin {name}"));
         let function = FunctionObject::try_from(function)
             .unwrap_or_else(|_| panic!("{name} is not a function"));
-        runtime.call_builtin(ctx, function, args)
+        runtime.call_builtin(ctx, function, &ncl_object::current_words(args))
     })
     .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
 }

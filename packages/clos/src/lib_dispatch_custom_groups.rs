@@ -41,13 +41,14 @@ pub fn collect_custom_method_group_selection<'ctx, C: ncl_object::FunctionCaller
     values: &mut MultipleValues,
 ) -> Result<CustomMethodGroupSelection<'ctx>, ObjectError> {
     let specs = dispatch_list_to_handles(scope, group_specs)?;
-    let argument_words = arguments
-        .iter()
-        .map(|argument| scope.get(*argument).as_word())
-        .collect::<Vec<_>>();
     let mut method_specificities = Vec::with_capacity(entries.len());
     for entry in entries.iter().copied() {
         let method = dispatch_list_to_handles(scope, entry)?;
+        // Matching the previous entry allocated, so read the values now.
+        let argument_words = arguments
+            .iter()
+            .map(|argument| scope.get(*argument).as_word())
+            .collect::<Vec<_>>();
         let specializers = scope
             .get(*method.as_slice().first().ok_or(ObjectError::TypeError)?)
             .as_word();

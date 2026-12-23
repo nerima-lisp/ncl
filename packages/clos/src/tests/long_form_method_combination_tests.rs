@@ -376,7 +376,7 @@ fn expand_long_form_with_heap_pressure(released_cells: usize) -> Result<(), Obje
                 }
                 match ncl_object::allocate(context, &runtime, 0x7f, words) {
                     Ok(value) => {
-                        roots[next_root] = value;
+                        roots[next_root].set(value);
                         next_root += 1;
                     }
                     Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
@@ -388,10 +388,13 @@ fn expand_long_form_with_heap_pressure(released_cells: usize) -> Result<(), Obje
         }
 
         let end = 1 + released_cells.min(next_root - 1);
-        roots[1..end].fill(Word::NIL);
+        for root in &roots[1..end] {
+            root.set(Word::NIL);
+        }
         context.collect(true)?;
 
-        let args = BuiltinArgs::new(&roots[..1]);
+        let words = [roots[0].get()];
+        let args = BuiltinArgs::new(&words);
         let mut values = MultipleValues::new();
         let mut expansion =
             crate::define_method_combination_macro_builtin(context, &runtime, &args, &mut values)?;

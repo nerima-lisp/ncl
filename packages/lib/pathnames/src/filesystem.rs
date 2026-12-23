@@ -60,14 +60,17 @@ pub fn directory_builtin(
             let pathname = pathname_from_path(ctx, runtime, path)?;
             let mut pathname = pathname;
             with_root(ctx, &mut pathname, |ctx, pathname| {
-                let Some(root) = roots.first_mut() else {
+                let Some(root) = roots.first() else {
                     return Err(ObjectError::Layout);
                 };
-                *root = make_cons(ctx, runtime, pathname.get(), *root)?;
+                root.set(make_cons(ctx, runtime, pathname.get(), root.get())?);
                 Ok(())
             })?;
         }
-        roots.first().copied().ok_or(ObjectError::Layout)
+        roots
+            .first()
+            .map(std::cell::Cell::get)
+            .ok_or(ObjectError::Layout)
     })
 }
 

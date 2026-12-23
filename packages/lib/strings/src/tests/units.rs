@@ -30,7 +30,7 @@ fn call_with_gc_stress(
             .unwrap_or_else(|| panic!("missing builtin {name}"));
         ctx.set_gc_stress(true);
         ctx.set_strict_forwarding(true);
-        runtime.call_builtin(ctx, function, args)
+        runtime.call_builtin(ctx, function, &ncl_object::current_words(args))
     })
     .unwrap_or_else(|error| panic!("{name} failed: {error:?}"))
 }
@@ -94,7 +94,7 @@ fn assert_case_result(
             .unwrap_or_else(|error| panic!("collect input: {error:?}"));
         let mut args = Vec::with_capacity(range.len() + 1);
         args.push(scope.get(input).as_word());
-        args.extend_from_slice(range);
+        args.extend(range.iter().map(std::cell::Cell::get));
         scope.context_mut().set_gc_stress(true);
         let result = call_with_gc_stress(runtime, scope.context_mut(), name, &args);
         let result = scope.root::<Word>(ncl_object::Local::from_word(result));

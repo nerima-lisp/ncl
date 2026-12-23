@@ -52,8 +52,8 @@ fn make_type_error(
             object,
             ConditionIdentifier::TypeError,
             &[
-                ConditionSlotValue::from_word(*datum),
-                ConditionSlotValue::from_word(*expected),
+                ConditionSlotValue::from_word(datum.get()),
+                ConditionSlotValue::from_word(expected.get()),
             ],
         )
         .map(ncl_conditions::ConditionRecord::as_word)
@@ -80,11 +80,14 @@ fn make_specifier(
                 TypeAtom::List(inner) => make_specifier(ctx, object, datum, inner)?,
                 TypeAtom::Datum => datum.get(),
             };
-            let tail = *roots.first().ok_or(ObjectError::Layout)?;
+            let tail = roots.first().ok_or(ObjectError::Layout)?.get();
             let list = make_cons(ctx, object, element, tail)?;
-            *roots.first_mut().ok_or(ObjectError::Layout)? = list;
+            roots.first().ok_or(ObjectError::Layout)?.set(list);
         }
-        roots.first().copied().ok_or(ObjectError::Layout)
+        roots
+            .first()
+            .map(std::cell::Cell::get)
+            .ok_or(ObjectError::Layout)
     })
 }
 

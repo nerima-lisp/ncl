@@ -119,34 +119,45 @@ fn dispatch_method_match(
     if specializers.len() > arguments.len() {
         return Ok(None);
     }
-    let mut specificity = Vec::with_capacity(specializers.len());
-    for (specializer, argument) in specializers.iter().zip(arguments) {
-        let fields = form_elements(ctx, *specializer)?;
-        let designator = *fields.get(1).ok_or(ObjectError::TypeError)?;
-        if let Some(value) = dispatch_eql_specializer(ctx, designator)? {
-            if !ncl_lib_numbers::eql_words(ctx, *argument, value) {
-                return Ok(None);
+    // Finding a class allocates, so every value is read from its root again.
+    ncl_object::with_rooted_slice(ctx, arguments, |ctx, arguments| {
+        ncl_object::with_rooted_slice(ctx, &specializers, |ctx, specializers| {
+            let mut specificity = Vec::with_capacity(specializers.len());
+            for (specializer, argument) in specializers.iter().zip(arguments) {
+                let fields = form_elements(ctx, specializer.get())?;
+                let designator = *fields.get(1).ok_or(ObjectError::TypeError)?;
+                if let Some(value) = dispatch_eql_specializer(ctx, designator)? {
+                    if !ncl_lib_numbers::eql_words(ctx, argument.get(), value) {
+                        return Ok(None);
+                    }
+                    specificity.push(usize::MAX);
+                    continue;
+                }
+                if designator == Word::TRUE || symbol_name_string(ctx, designator)? == "T" {
+                    specificity.push(0);
+                    continue;
+                }
+                let mut expected = class_designator(ctx, runtime, designator)?;
+                let rank = ncl_object::with_root(ctx, &mut expected, |ctx, expected| {
+                    let actual = class_of(ctx, runtime, argument.get())?;
+                    if !class_is_subclass(ctx, actual, expected.get())? {
+                        return Ok(None);
+                    }
+                    let precedence = mop::class_precedence_order(ctx, actual)?;
+                    let rank = precedence
+                        .iter()
+                        .position(|class| *class == expected.get())
+                        .ok_or(ObjectError::Layout)?;
+                    Ok(Some(precedence.len() - rank))
+                })?;
+                let Some(rank) = rank else {
+                    return Ok(None);
+                };
+                specificity.push(rank);
             }
-            specificity.push(usize::MAX);
-            continue;
-        }
-        if designator == Word::TRUE || symbol_name_string(ctx, designator)? == "T" {
-            specificity.push(0);
-            continue;
-        }
-        let expected = class_designator(ctx, runtime, designator)?;
-        let actual = class_of(ctx, runtime, *argument)?;
-        if !class_is_subclass(ctx, actual, expected)? {
-            return Ok(None);
-        }
-        let precedence = mop::class_precedence_order(ctx, actual)?;
-        let rank = precedence
-            .iter()
-            .position(|class| *class == expected)
-            .ok_or(ObjectError::Layout)?;
-        specificity.push(precedence.len() - rank);
-    }
-    Ok(Some(specificity))
+            Ok(Some(specificity))
+        })
+    })
 }
 
 fn dispatch_eql_specializer(

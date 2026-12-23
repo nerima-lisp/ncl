@@ -12,7 +12,7 @@ pub fn list_from_values(
 ) -> Result<Word, ObjectError> {
     scope_rooted_slice(ctx, values, |ctx, rooted_values| {
         let mut result = Word::NIL;
-        for value in rooted_values.iter().rev().copied() {
+        for value in rooted_values.iter().rev().map(std::cell::Cell::get) {
             result = make_cons(ctx, runtime, value, result)?;
         }
         Ok(result)

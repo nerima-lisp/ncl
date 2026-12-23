@@ -10,6 +10,7 @@ use ncl_object::{
     MultipleValues, ObjectError, ObjectRef, Runtime, Scope, Sequence, ThreadContext, Word,
     classify_object,
 };
+use std::cell::Cell;
 use std::ops::Range;
 
 pub(super) fn with_scope<'ctx, T>(
@@ -50,7 +51,7 @@ pub(super) fn list_from(
 pub(super) fn scoped_rows<T>(
     ctx: &mut ThreadContext,
     words: &[Vec<Word>], // check-added-lines: allow(index) slice type
-    f: impl FnOnce(&mut ThreadContext, &mut [Word], &[Range<usize>]) -> Result<T, ObjectError>,
+    f: impl FnOnce(&mut ThreadContext, &[Cell<Word>], &[Range<usize>]) -> Result<T, ObjectError>,
 ) -> Result<T, ObjectError> {
     let values = words.iter().flatten().copied().collect::<Vec<_>>();
     let mut start = 0;
@@ -82,16 +83,16 @@ impl Default for Options {
 pub(super) fn with_options<T>(
     ctx: &mut ThreadContext,
     opts: Options,
-    f: impl FnOnce(&mut ThreadContext, &mut [Word; 3]) -> Result<T, ObjectError>,
+    f: impl FnOnce(&mut ThreadContext, &[Cell<Word>; 3]) -> Result<T, ObjectError>,
 ) -> Result<T, ObjectError> {
     let root_values = [opts.key, opts.test, opts.test_not];
     ncl_object::with_rooted_slice(ctx, &root_values, |ctx, roots| {
-        let roots = roots.try_into().map_err(|_| ObjectError::Layout)?;
+        let roots = <&[Cell<Word>; 3]>::try_from(roots).map_err(|_| ObjectError::Layout)?;
         f(ctx, roots)
     })
 }
-pub(super) const fn options_from_roots(roots: &[Word; 3]) -> Options {
-    let [key, test, test_not] = *roots;
+pub(super) fn options_from_roots(roots: &[Cell<Word>; 3]) -> Options {
+    let [key, test, test_not] = roots.each_ref().map(Cell::get);
     Options {
         key,
         test,
@@ -102,7 +103,7 @@ pub(super) fn row_len(ranges: &[Range<usize>], row: usize) -> Result<usize, Obje
     Ok(ranges.get(row).ok_or(ObjectError::Layout)?.len())
 }
 pub(super) fn row_value(
-    roots: &[Word],
+    roots: &[Cell<Word>],
     ranges: &[Range<usize>],
     row: usize,
     index: usize,
@@ -113,7 +114,7 @@ pub(super) fn row_value(
         .checked_add(index)
         .filter(|offset| *offset < range.end)
         .ok_or(ObjectError::Layout)?;
-    roots.get(offset).copied().ok_or(ObjectError::Layout)
+    roots.get(offset).map(Cell::get).ok_or(ObjectError::Layout)
 }
 fn symbol_name(ctx: &ThreadContext, word: Word) -> Result<String, ObjectError> {
     let ObjectRef::Symbol(symbol) = classify_object(ctx, word) else {
@@ -420,7 +421,7 @@ pub(super) fn set_operation(
                     for index in 0..result_len {
                         let value =
                             row_value(row_roots, row_ranges, candidate_row, candidate_index)?;
-                        let candidate = *rooted_result.get(index).ok_or(ObjectError::Layout)?;
+                        let candidate = rooted_result.get(index).ok_or(ObjectError::Layout)?.get();
                         let row = *result_rows.get(index).ok_or(ObjectError::Layout)?;
                         let (first, second) = if row == 0 && candidate_row == 1 {
                             (candidate, value)
@@ -441,19 +442,19 @@ pub(super) fn set_operation(
                     if include && !duplicate {
                         let value =
                             row_value(row_roots, row_ranges, candidate_row, candidate_index)?;
-                        *rooted_result
-                            .get_mut(result_len)
-                            .ok_or(ObjectError::Layout)? = value;
+                        rooted_result
+                            .get(result_len)
+                            .ok_or(ObjectError::Layout)?
+                            .set(value);
                         *result_rows.get_mut(result_len).ok_or(ObjectError::Layout)? =
                             candidate_row;
                         result_len += 1;
                     }
                 }
-                list_from(
-                    ctx,
-                    runtime,
+                let result = ncl_object::current_words(
                     rooted_result.get(..result_len).ok_or(ObjectError::Layout)?,
-                )
+                );
+                list_from(ctx, runtime, &result)
             })
         })
     })

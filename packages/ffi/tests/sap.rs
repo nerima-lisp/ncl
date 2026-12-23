@@ -628,7 +628,7 @@ fn call_builtin(
             .function(ctx, "NCL-FFI", name)
             .ok_or(ObjectError::UndefinedFunction)?;
         let function = FunctionObject::try_from(function).map_err(|_| ObjectError::TypeError)?;
-        runtime.call_builtin(ctx, function, args)
+        runtime.call_builtin(ctx, function, &ncl_object::current_words(args))
     })
 }
 

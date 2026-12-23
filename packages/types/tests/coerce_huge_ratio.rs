@@ -12,6 +12,7 @@ fn coerce_rounds_a_ratio_with_huge_parts_to_a_double() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ncl_types::register(&runtime).unwrap();
+    ncl_types::builtins::register(&runtime).unwrap();
     // 3 * 2^1100 / 2^1101
     let mut limbs = vec![0; 34];
     limbs.push(3 << 12);

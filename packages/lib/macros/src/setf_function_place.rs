@@ -53,7 +53,7 @@ pub(in crate::setf) fn function_place(
         &scope,
         &arguments,
         &temporaries,
-        store,
+        &[store],
         call,
         access,
     ))

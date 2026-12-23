@@ -152,58 +152,19 @@ fn setf_documentation_reads_short_and_long_definition_forms() -> Result<(), Obje
         Word::NIL
     );
 
-    let variable = symbol(&mut ctx, &runtime, "X")?;
-    let declare = symbol(&mut ctx, &runtime, "DECLARE")?;
-    let special = symbol(&mut ctx, &runtime, "SPECIAL")?;
-    let declaration_body = list(&mut ctx, &runtime, &[special, variable])?;
-    let declaration = list(&mut ctx, &runtime, &[declare, declaration_body])?;
     let long_doc = string(&mut ctx, &runtime, "long definition docs")?;
-    let long_definition = list(
-        &mut ctx,
-        &runtime,
-        &[Word::NIL, Word::NIL, declaration, long_doc],
-    )?;
-    super::super::set_property(&mut ctx, &runtime, name, definition_key, long_definition)?;
-    assert_eq!(
-        call_documentation(&mut ctx, &runtime, &[name, setf_kind])?,
-        long_doc
-    );
-
-    let long_definition_without_doc = list(
-        &mut ctx,
-        &runtime,
-        &[Word::NIL, Word::NIL, declaration, declaration],
-    )?;
-    super::super::set_property(
-        &mut ctx,
-        &runtime,
-        name,
-        definition_key,
-        long_definition_without_doc,
-    )?;
-    assert_eq!(
-        call_documentation(&mut ctx, &runtime, &[name, setf_kind])?,
-        Word::NIL
-    );
-
-    let non_declaration = symbol(&mut ctx, &runtime, "NOT-A-DECLARATION")?;
-    let ignored_doc = string(&mut ctx, &runtime, "not leading")?;
-    let trailing_definition = list(
-        &mut ctx,
-        &runtime,
-        &[Word::NIL, Word::NIL, non_declaration, ignored_doc],
-    )?;
-    super::super::set_property(
-        &mut ctx,
-        &runtime,
-        name,
-        definition_key,
-        trailing_definition,
-    )?;
-    assert_eq!(
-        call_documentation(&mut ctx, &runtime, &[name, setf_kind])?,
-        Word::NIL
-    );
+    for documentation in [long_doc, Word::NIL] {
+        let long_definition = list(
+            &mut ctx,
+            &runtime,
+            &[expander, documentation, Word::fixnum(1)],
+        )?;
+        super::super::set_property(&mut ctx, &runtime, name, definition_key, long_definition)?;
+        assert_eq!(
+            call_documentation(&mut ctx, &runtime, &[name, setf_kind])?,
+            documentation
+        );
+    }
     Ok(())
 }
 

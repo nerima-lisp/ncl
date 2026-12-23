@@ -56,6 +56,11 @@ impl Parts {
         })
     }
 
+    /// Logical pathname words are stored in the customary case, so `:COMMON` keeps them.
+    const fn converts_case(&self, common: bool) -> bool {
+        common && self.logical_host.is_none()
+    }
+
     fn name_and_type(&self) -> (Option<String>, Option<String>) {
         if self.logical_host.is_some() {
             let mut fields = self.file.split('.');
@@ -118,7 +123,9 @@ pub fn pathname_name_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let common = common_case(ctx, runtime, args)?;
-    let (name, _) = Parts::read(ctx, runtime, args.required(0)?)?.name_and_type();
+    let parts = Parts::read(ctx, runtime, args.required(0)?)?;
+    let common = parts.converts_case(common);
+    let (name, _) = parts.name_and_type();
     component_word(ctx, runtime, name, common)
 }
 
@@ -129,7 +136,9 @@ pub fn pathname_type_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let common = common_case(ctx, runtime, args)?;
-    let (_, kind) = Parts::read(ctx, runtime, args.required(0)?)?.name_and_type();
+    let parts = Parts::read(ctx, runtime, args.required(0)?)?;
+    let common = parts.converts_case(common);
+    let (_, kind) = parts.name_and_type();
     component_word(ctx, runtime, kind, common)
 }
 
@@ -141,7 +150,9 @@ pub fn pathname_directory_builtin(
 ) -> Result<Word, ObjectError> {
     let common = common_case(ctx, runtime, args)?;
     let parts = Parts::read(ctx, runtime, args.required(0)?)?;
-    let directory = if parts.logical_host.is_some() {
+    let common = parts.converts_case(common);
+    let logical = parts.logical_host.is_some();
+    let directory = if logical {
         let separator = std::path::MAIN_SEPARATOR.to_string();
         parts.directory.strip_prefix(';').map_or_else(
             || format!("{separator}{}", parts.directory.replace(';', &separator)),
@@ -150,7 +161,7 @@ pub fn pathname_directory_builtin(
     } else {
         parts.directory
     };
-    if directory.is_empty() {
+    if directory.is_empty() && !logical {
         return Ok(Word::NIL);
     }
     directory_list(ctx, runtime, Path::new(&directory), common)
@@ -164,6 +175,7 @@ pub fn pathname_host_builtin(
 ) -> Result<Word, ObjectError> {
     let common = common_case(ctx, runtime, args)?;
     let parts = Parts::read(ctx, runtime, args.required(0)?)?;
+    let common = parts.converts_case(common);
     component_word(ctx, runtime, parts.logical_host, common)
 }
 

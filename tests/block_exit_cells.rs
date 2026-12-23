@@ -250,6 +250,51 @@ const CASES: &[(&str, &str, &str)] = &[
         "(let ((x 0)) (list (block b (the t (unwind-protect (return-from b 1) (setq x 7))) 2) x))",
         "(1 7)",
     ),
+    (
+        "exit-nested-in-return-value",
+        "(block c (block b (return-from c (funcall (lambda () (return-from b 1))))))",
+        "1",
+    ),
+    (
+        "integer-tags",
+        "(defun f () (let ((n 0)) (tagbody 1 (setq n (+ n 1)) (if (< n 3) (go 1))) n)) (f)",
+        "3",
+    ),
+    (
+        "escaping-integer-tag",
+        "(let ((n 0)) (tagbody (funcall (lambda () (go 10))) (setq n 1) 10) n)",
+        "0",
+    ),
+    (
+        "bignum-tag",
+        "(let ((n 0)) (tagbody (go 100000000000000000000) (setq n 1) 100000000000000000000) n)",
+        "0",
+    ),
+    (
+        "block-and-tag-share-a-name",
+        "(block a (tagbody (funcall (lambda () (return-from a 5))) a) 6)",
+        "5",
+    ),
+    (
+        "cleanup-after-callee-with-its-own-cleanup",
+        "(defvar *n* 0) (defun g () (unwind-protect (throw 'k 1) (setq *n* (+ *n* 1)))) (defun f () (unwind-protect (g) (setq *n* (+ *n* 10)))) (list (catch 'k (f)) *n*)",
+        "(1 11)",
+    ),
+    (
+        "cleanup-in-every-recursive-activation",
+        "(defvar *n* 0) (defun r (d) (unwind-protect (if (= d 0) (throw 'k d) (r (- d 1))) (setq *n* (+ *n* 1)))) (list (catch 'k (r 3)) *n*)",
+        "(0 4)",
+    ),
+    (
+        "cleanup-around-closure-with-its-own-cleanups",
+        "(let ((l 0)) (block b (unwind-protect (funcall (lambda () (unwind-protect nil) (unwind-protect (return-from b)))) (setq l 7))) l)",
+        "7",
+    ),
+    (
+        "later-exit-does-not-replace-earlier-one",
+        "(block b0 (funcall (lambda (b a) (unwind-protect (progn (funcall (lambda () (unwind-protect (return-from b0)))) (return-from b0 87)))) 12 92))",
+        "NIL",
+    ),
 ];
 
 #[test]

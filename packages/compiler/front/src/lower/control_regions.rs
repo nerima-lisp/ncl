@@ -9,7 +9,7 @@ use super::super::env::Slot;
 use super::super::error::LowerError;
 use super::super::function::FunctionLowerer;
 use super::Context;
-use super::NonLocalTarget;
+use super::{ExitName, NonLocalTarget};
 
 impl Context<'_> {
     fn lower_escaping_block_handler(
@@ -89,7 +89,7 @@ impl Context<'_> {
         f.env()
             .bind_variable(token_name.clone(), Slot::Value(token));
         self.targets.push(NonLocalTarget {
-            name: name.clone(),
+            name: ExitName::Block(name.clone()),
             capture: token_name,
         });
         let value = self.lower_body(f, body)?;

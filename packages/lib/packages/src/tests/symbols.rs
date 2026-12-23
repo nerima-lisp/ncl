@@ -39,6 +39,28 @@ fn symbol_cells_and_plist_round_trip() {
 }
 
 #[test]
+fn fmakunbound_removes_the_macro_definition() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let symbol = Package::from_word(runtime.ensure_package(&mut ctx, "FMAKUNBOUND-MACRO")?)
+        .intern(&mut ctx, &runtime, "M")?
+        .0;
+    ncl_object::set_symbol_macro(&mut ctx, symbol, true)?;
+    let function = FunctionObject::try_from(
+        runtime
+            .function(&mut ctx, "COMMON-LISP", "FMAKUNBOUND")
+            .ok_or(ObjectError::Layout)?,
+    )?;
+    for name in [symbol, symbol] {
+        assert_eq!(runtime.call_builtin(&mut ctx, function, &[name]), Ok(name));
+        assert!(!ncl_object::symbol_is_macro(&ctx, name)?);
+    }
+    Ok(())
+}
+
+#[test]
 fn make_symbol_builtin_creates_uninterned_symbol_and_checks_designator() -> Result<(), ObjectError>
 {
     let runtime = Runtime::new()?;

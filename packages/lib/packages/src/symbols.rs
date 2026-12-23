@@ -136,12 +136,16 @@ fn fmakunbound(
             Ok(*name)
         });
     }
-    cell_set(
+    let symbol = cell_set(
         ctx,
         args,
         ncl_object::symbol_offset::FUNCTION,
         Word::UNBOUND,
-    )
+    )?;
+    if ncl_object::symbol_is_macro(ctx, symbol)? {
+        ncl_object::set_symbol_macro(ctx, symbol, false)?;
+    }
+    Ok(symbol)
 }
 
 fn makunbound(

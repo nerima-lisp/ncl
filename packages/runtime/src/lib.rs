@@ -130,6 +130,9 @@ impl Runtime {
         self.eval(include_str!(
             "../../lib/macros/lisp/define-modify-macro.lisp"
         ))?;
+        self.eval(include_str!(
+            "../../lib/macros/lisp/print-unreadable-object.lisp"
+        ))?;
         self.context.set_values(&[]);
         let _ = self.context.set_multiple_value_area(&[]);
         self.options = options;

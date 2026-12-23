@@ -16,7 +16,7 @@ mod structure;
 use structure::invoke_structure_print_function;
 
 /// The `(package, name)` functions `ncl-printer` owns.
-const FUNCTIONS: [(&str, &str); 20] = [
+const FUNCTIONS: [(&str, &str); 21] = [
     ("COMMON-LISP", "COPY-PPRINT-DISPATCH"),
     ("COMMON-LISP", "PPRINT"),
     ("COMMON-LISP", "PPRINT-DISPATCH"),
@@ -35,6 +35,7 @@ const FUNCTIONS: [(&str, &str); 20] = [
     ("COMMON-LISP", "PRINT-OBJECT"),
     ("COMMON-LISP", "SET-PPRINT-DISPATCH"),
     ("COMMON-LISP", "WRITE-TO-STRING"),
+    ("NCL-EXT", "OBJECT-IDENTITY"),
     ("NCL-EXT", "PRINT-SYMBOL-WITH-PREFIX"),
     ("NCL-EXT", "PRINT-UNREADABLY"),
 ];
@@ -89,6 +90,8 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
             )
         {
             crate::to_string::register(ctx, runtime, name)?;
+        } else if name == "OBJECT-IDENTITY" {
+            crate::opaque::register_object_identity(ctx, runtime)?;
         } else {
             runtime.define_function(ctx, package, name, Word::UNBOUND)?; // check-added-lines: allow(unbound) placeholder for unimplemented printer surface
         }

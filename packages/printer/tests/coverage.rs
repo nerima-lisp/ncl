@@ -20,7 +20,11 @@ fn registers_ncl_ext_printer_extensions() {
     ctx.register(&runtime).unwrap();
     ncl_printer::register(&mut ctx, &runtime).unwrap();
 
-    for name in ["PRINT-SYMBOL-WITH-PREFIX", "PRINT-UNREADABLY"] {
+    for name in [
+        "PRINT-SYMBOL-WITH-PREFIX",
+        "PRINT-UNREADABLY",
+        "OBJECT-IDENTITY",
+    ] {
         assert!(
             runtime.function(&mut ctx, "NCL-EXT", name).is_some(),
             "{name}"

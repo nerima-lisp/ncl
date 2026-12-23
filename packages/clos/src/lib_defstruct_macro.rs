@@ -149,9 +149,13 @@ fn defstruct_macro_builtin(
         let qualified_name = runtime
             .structure_class_name(scope.context(), include_word)
             .ok();
-        qualified_name
-            .as_deref()
-            .and_then(|name| runtime.class(scope.context_mut(), name))
+        parent_layout
+            .and_then(|layout| runtime.structure_class(scope.context_mut(), layout))
+            .or_else(|| {
+                qualified_name
+                    .as_deref()
+                    .and_then(|name| runtime.class(scope.context_mut(), name))
+            })
             .or_else(|| runtime.class(scope.context_mut(), include_name))
             .ok_or(ObjectError::TypeError)?
     } else {

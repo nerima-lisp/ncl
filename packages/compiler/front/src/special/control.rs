@@ -118,9 +118,9 @@ fn go(expander: &mut FormExpander<'_>, kind: SpecialForm, form: Word) -> Result<
 fn go_tag(expander: &mut FormExpander<'_>, word: Word) -> Result<GoTag, FrontError> {
     match classify_form(expander.ctx(), word) {
         ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => {
-            Ok(GoTag::Integer(number_literal(expander.ctx(), word)?))
+            number_literal(expander.ctx(), word).map(GoTag::Integer)
         }
-        _other => Ok(GoTag::Symbol(expander.symbol(word)?)),
+        _other => expander.symbol(word).map(GoTag::Symbol),
     }
 }
 

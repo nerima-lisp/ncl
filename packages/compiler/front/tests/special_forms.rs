@@ -68,6 +68,14 @@ fn go_parses_a_tag() {
 }
 
 #[test]
+fn go_refuses_a_tag_that_is_neither_a_symbol_nor_an_integer() {
+    let mut f = Fixture::new();
+    let tag = f.form("TAGBODY", &[]);
+    let form = f.form("GO", &[tag]);
+    assert!(f.expand(form).is_err());
+}
+
+#[test]
 fn catch_parses_a_tag_and_body() {
     let mut f = Fixture::new();
     let tag = f.keyword("TAG");

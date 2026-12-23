@@ -42,12 +42,23 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
     let mut updates = Vec::new();
     let mut update_forms = Vec::new();
     let mut parallel = false;
+    // `IN`, `ON` and `ACROSS` assign their variable in the body, so a later
+    // `FOR =` has to take its first value there too.
+    let binds_in_body = |clause: &HeldLoopClause| {
+        matches!(
+            clause,
+            HeldLoopClause::In { .. } | HeldLoopClause::Across { .. }
+        )
+    };
     let ordered_tests = clauses.iter().any(|clause| {
         matches!(
             clause,
             HeldLoopClause::ParallelStart | HeldLoopClause::EqualsThen { then: None, .. }
         )
-    });
+    }) || clauses
+        .iter()
+        .skip_while(|clause| !binds_in_body(clause))
+        .any(|clause| matches!(clause, HeldLoopClause::EqualsThen { .. }));
     let mut parallel_prelude = Vec::new();
     let mut parallel_assignments = Vec::new();
     let mut initial_settings = Vec::new();
@@ -66,11 +77,13 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
     let mut hash_iteration = None;
     let mut has_iteration_driver = false;
     let mut follows_test = false;
+    let mut follows_body_binding = false;
 
     for clause in &clauses {
         let mut stepped_in_place = false;
         let test_start = tests.len();
         let body_start = body.len();
+        let settings_start = initial_settings.len();
         match *clause {
             HeldLoopClause::WithEnd => {
                 scope_boundaries.push((
@@ -394,6 +407,7 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                 )?;
             }
         }
+        follows_body_binding |= binds_in_body(clause);
         if ordered_tests && !matches!(clause, HeldLoopClause::ParallelStart) {
             let prelude = super::finish::ordered_prelude(
                 ctx,
@@ -423,10 +437,21 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
                     update_forms.push(held_form(ctx, runtime, &mut held, "SETQ", &updates)?);
                     updates.clear();
                 }
+                // A preceding driver that binds in the body may end the loop
+                // there, so `FOR =` takes its first value behind it, once.
+                let (forms, repeats) = if follows_body_binding
+                    && matches!(clause, HeldLoopClause::EqualsThen { .. })
+                {
+                    (initial_settings.split_off(settings_start), false)
+                } else {
+                    (prelude, true)
+                };
                 let (initial, subsequent) =
-                    super::finish::parallel_prelude(ctx, runtime, &mut held, first, nil, &prelude)?;
+                    super::finish::parallel_prelude(ctx, runtime, &mut held, first, nil, &forms)?;
                 body.push(initial);
-                update_forms.push(subsequent);
+                if repeats {
+                    update_forms.push(subsequent);
+                }
             } else {
                 body.extend(prelude);
             }

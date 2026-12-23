@@ -54,11 +54,12 @@ pub const fn owned_symbol_count() -> usize {
 
 /// Register the object each kind implies.
 ///
-/// `macro`, `variable`, `constant`, and `special-operator` set a symbol flag bit; the flag bits are
-/// applied before any registry call so no allocation can move `symbol` while it
-/// is still in use. `function` and `class`/`condition` register an object in the
-/// runtime registry, because the ownership gate looks those up by name; the
-/// value is `Word::UNBOUND` until the owning lane supplies the real object.
+/// `macro`, `variable`, `constant`, and `special-operator` set a symbol flag bit, and `constant`
+/// also sets the value of each constant this crate defines. Building a value can
+/// allocate and move `symbol`, so the constant branch roots it. All updates to
+/// `symbol` happen before any registry call. `function` and `class`/`condition`
+/// register an object in the runtime registry, because the ownership gate
+/// looks those up by name; the value is `Word::UNBOUND` until the owning lane supplies the real object.
 /// `other` and `type` are interned only.
 fn apply_kinds(
     ctx: &mut ThreadContext,

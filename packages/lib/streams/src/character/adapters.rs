@@ -6,7 +6,7 @@ use super::{
     string_output_at_line_start, terpri_stream, with_root, write_character_to_leaf,
     write_string_to_stream,
 };
-use ncl_object::{symbol_package, with_roots};
+use ncl_object::{LispError, ProgramError, symbol_package, with_roots};
 use ncl_streams::stream_state;
 
 pub fn character_type(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
@@ -32,52 +32,90 @@ fn keyword_name(ctx: &ThreadContext, runtime: &Runtime, word: Word) -> Result<St
         .collect()
 }
 
+const fn program_error(ctx: &mut ThreadContext, error: ProgramError) -> ObjectError {
+    ctx.set_pending_lisp_error(LispError::ProgramError(error));
+    ObjectError::TypeError
+}
+
+fn index_value(value: Word) -> Result<usize, ObjectError> {
+    value
+        .as_fixnum()
+        .and_then(|value| usize::try_from(value).ok())
+        .ok_or(ObjectError::TypeError)
+}
+
+const fn checked_range(
+    start: usize,
+    end: usize,
+    length: usize,
+) -> Result<(usize, usize), ObjectError> {
+    if start > end || end > length {
+        return Err(ObjectError::TypeError);
+    }
+    Ok((start, end))
+}
+
+/// The `[start, end)` range named by the `:START` and `:END` pairs from `first_option`.
 pub fn bounds(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     first_option: usize,
     length: usize,
 ) -> Result<(usize, usize), ObjectError> {
-    let mut start = 0;
-    let mut end = length;
     let mut index = first_option;
-    if let Some(value) = args.get(index).and_then(Word::as_fixnum) {
-        start = usize::try_from(value).map_err(|_| ObjectError::TypeError)?;
-        if let Some(value) = args.get(index + 1).filter(|value| *value != Word::NIL) {
-            let value = value.as_fixnum().ok_or(ObjectError::TypeError)?;
-            end = usize::try_from(value).map_err(|_| ObjectError::TypeError)?;
-        }
-        if args.len() > index + 2 {
-            return Err(ObjectError::TypeError);
-        }
-        return if start > end || end > length {
-            Err(ObjectError::TypeError)
-        } else {
-            Ok((start, end))
-        };
+    if !args.len().saturating_sub(index).is_multiple_of(2) {
+        return Err(program_error(ctx, ProgramError::OddKeywordArguments));
     }
+    let (mut supplied_start, mut supplied_end) = (None, None);
+    let mut allow_other_keys = None;
+    let mut unknown = false;
     while index < args.len() {
-        let name = keyword_name(ctx, runtime, args.get(index).ok_or(ObjectError::Layout)?)?;
-        let value = args.get(index + 1).ok_or(ObjectError::TypeError)?;
-        if name == "END" && value == Word::NIL {
-            end = length;
-            index += 2;
-            continue;
+        let key = args.required(index)?;
+        if !matches!(classify_object(ctx, key), ObjectRef::Symbol(_)) {
+            return Err(program_error(ctx, ProgramError::UnknownKeyword));
         }
-        let number = usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
-            .map_err(|_| ObjectError::TypeError)?;
-        match name.as_str() {
-            "START" => start = number,
-            "END" => end = number,
-            _ => return Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown keyword
+        let name = keyword_name(ctx, runtime, key).ok();
+        let value = args.required(index + 1)?;
+        match name.as_deref() {
+            Some("START") => {
+                supplied_start.get_or_insert(value);
+            }
+            Some("END") => {
+                supplied_end.get_or_insert(value);
+            }
+            Some("ALLOW-OTHER-KEYS") => {
+                allow_other_keys.get_or_insert(value != Word::NIL);
+            }
+            Some(_) | None => unknown = true,
         }
         index += 2;
     }
-    if start > end || end > length {
+    if unknown && allow_other_keys != Some(true) {
+        return Err(program_error(ctx, ProgramError::UnknownKeyword));
+    }
+    let start = supplied_start.map(index_value).transpose()?.unwrap_or(0);
+    let end = supplied_end
+        .filter(|value| *value != Word::NIL)
+        .map(index_value)
+        .transpose()?
+        .unwrap_or(length);
+    checked_range(start, end, length)
+}
+
+/// The `&optional start end` range of `MAKE-STRING-INPUT-STREAM`.
+fn optional_bounds(args: &BuiltinArgs<'_>, length: usize) -> Result<(usize, usize), ObjectError> {
+    if args.len() > 3 {
         return Err(ObjectError::TypeError);
     }
-    Ok((start, end))
+    let start = index_value(args.required(1)?)?;
+    let end = args
+        .get(2)
+        .filter(|value| *value != Word::NIL)
+        .map(index_value)
+        .transpose()?
+        .unwrap_or(length);
+    checked_range(start, end, length)
 }
 
 pub fn write_string_adapter(
@@ -166,7 +204,11 @@ pub fn make_string_input_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let length = string_length(ctx, args.required(0)?)?;
-    let (start, end) = bounds(ctx, runtime, args, 1, length)?;
+    let (start, end) = if args.get(1).and_then(Word::as_fixnum).is_some() {
+        optional_bounds(args, length)?
+    } else {
+        bounds(ctx, runtime, args, 1, length)?
+    };
     let string = args.required(0)?;
     with_root(ctx, &mut string.clone(), |ctx, string| {
         let mut element_type = character_type(ctx, runtime)?;

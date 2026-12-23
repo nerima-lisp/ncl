@@ -27,6 +27,24 @@ const BYTE_PARAMETER: Parameter = Parameter {
     ty: ParameterType::Integer,
 };
 
+const READ_LINE_PARAMETERS: &[Parameter] = &[
+    Parameter {
+        name: BuiltinName::new("input-stream"),
+        ty: ParameterType::Any,
+    },
+    Parameter {
+        name: BuiltinName::new("eof-error-p"),
+        ty: ParameterType::Any,
+    },
+    Parameter {
+        name: BuiltinName::new("eof-value"),
+        ty: ParameterType::Any,
+    },
+    Parameter {
+        name: BuiltinName::new("recursive-p"),
+        ty: ParameterType::Any,
+    },
+];
 const PEEK_CHAR_PARAMETERS: &[Parameter] = &[
     Parameter {
         name: BuiltinName::new("peek-type"),
@@ -323,13 +341,7 @@ fn register_character_builtins(
         (
             READ_LINE_NAME,
             Builtin {
-                lambda_list: LambdaList::with_rest(
-                    &[],
-                    Parameter {
-                        name: BuiltinName::new("arguments"),
-                        ty: ParameterType::Any,
-                    },
-                ),
+                lambda_list: LambdaList::with_optional(&[], READ_LINE_PARAMETERS),
                 convention: BuiltinConvention::Adapted,
             },
             read_line_adapter,

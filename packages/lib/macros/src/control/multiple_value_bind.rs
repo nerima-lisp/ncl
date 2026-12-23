@@ -1,10 +1,45 @@
 use crate::{elements, fresh_symbol, list, symbol};
 use ncl_object::{
-    HeapRootedWords, Local, ObjectError, ObjectRef, Runtime, Scope, ThreadContext, Word,
-    classify_object,
+    Handle, HandleVec, HeapRootedWords, Local, ObjectError, ObjectRef, Runtime, Scope,
+    ThreadContext, Word, classify_object,
 };
 
 type Result<T = Word> = std::result::Result<T, ObjectError>;
+
+/// Build the `&optional` receiver lambda list and the `LET` bindings that give
+/// each variable its value, so `LET` decides between lexical and dynamic binding.
+fn parameters<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    variables: &HandleVec<'ctx, Word>,
+) -> Result<(Vec<Handle<'ctx, Word>>, Handle<'ctx, Word>)> {
+    let optional_marker = symbol(scope.context_mut(), runtime, "&OPTIONAL")?;
+    let mut lambda_handles = vec![scope.root(Local::<Word>::from_word(optional_marker))];
+    let mut binding_handles = Vec::new();
+    for variable in variables.iter() {
+        let parameter = fresh_symbol(scope.context_mut(), runtime)?;
+        let parameter = scope.root(Local::<Word>::from_word(parameter));
+        lambda_handles.push(parameter);
+        let pair = [
+            scope.get(*variable).as_word(),
+            scope.get(parameter).as_word(),
+        ];
+        let binding = list(scope.context_mut(), runtime, &pair)?;
+        binding_handles.push(scope.root(Local::<Word>::from_word(binding)));
+    }
+    let rest_marker = symbol(scope.context_mut(), runtime, "&REST")?;
+    lambda_handles.push(scope.root(Local::<Word>::from_word(rest_marker)));
+    let rest = fresh_symbol(scope.context_mut(), runtime)?;
+    lambda_handles.push(scope.root(Local::<Word>::from_word(rest)));
+
+    let binding_words = binding_handles
+        .iter()
+        .map(|handle| scope.get(*handle).as_word())
+        .collect::<Vec<_>>();
+    let bindings = list(scope.context_mut(), runtime, &binding_words)?;
+    let bindings = scope.root(Local::<Word>::from_word(bindings));
+    Ok((lambda_handles, bindings))
+}
 
 pub(super) fn expand(
     ctx: &mut ThreadContext,
@@ -39,29 +74,26 @@ pub(super) fn expand(
             .map(|form| Local::<Word>::from_word(form.get()))
             .collect::<Vec<_>>(),
     );
-    let rest = fresh_symbol(scope.context_mut(), runtime)?;
-    let rest_handle = scope.root(Local::<Word>::from_word(rest));
-    let rest_marker = symbol(scope.context_mut(), runtime, "&REST")?;
-    let rest_marker_handle = scope.root(Local::<Word>::from_word(rest_marker));
-    let optional_marker = symbol(scope.context_mut(), runtime, "&OPTIONAL")?;
-    let optional_marker_handle = scope.root(Local::<Word>::from_word(optional_marker));
-    let mut lambda_values = vec![scope.get(optional_marker_handle).as_word()];
-    lambda_values.extend(
-        variable_handles
+    let (lambda_handles, bindings_handle) = parameters(&mut scope, runtime, &variable_handles)?;
+    let mut let_body = vec![scope.get(bindings_handle).as_word()];
+    let_body.extend(
+        body_handles
             .iter()
             .map(|handle| scope.get(*handle).as_word()),
     );
-    lambda_values.push(scope.get(rest_marker_handle).as_word());
-    lambda_values.push(scope.get(rest_handle).as_word());
-    let lambda = list(scope.context_mut(), runtime, &lambda_values)?;
-    let lambda_handle = scope.root(Local::<Word>::from_word(lambda));
-    let body_values = body_handles
+    let let_form = super::form(scope.context_mut(), runtime, "LET", &let_body)?;
+    let let_handle = scope.root(Local::<Word>::from_word(let_form));
+
+    let lambda_words = lambda_handles
         .iter()
         .map(|handle| scope.get(*handle).as_word())
         .collect::<Vec<_>>();
-    let lambda = scope.get(lambda_handle).as_word();
-    let mut lambda_body = vec![lambda];
-    lambda_body.extend(body_values);
+    let lambda_list = list(scope.context_mut(), runtime, &lambda_words)?;
+    let lambda_list_handle = scope.root(Local::<Word>::from_word(lambda_list));
+    let lambda_body = [
+        scope.get(lambda_list_handle).as_word(),
+        scope.get(let_handle).as_word(),
+    ];
     let lambda_form = super::form(scope.context_mut(), runtime, "LAMBDA", &lambda_body)?;
     let value = scope.get(value_handle).as_word();
     super::form(

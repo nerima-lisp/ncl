@@ -2,6 +2,7 @@
 
 mod array;
 mod read_eval;
+mod user;
 mod vector;
 
 use std::path::Path;
@@ -12,6 +13,8 @@ use ncl_object::{
     cdr, classify_object, make_complex, make_cons, make_string, make_structure, make_symbol,
     simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_name,
 };
+pub use user::read_user_dispatch;
+use user::{call_sub_function, read_label_number, user_sub_function};
 use vector::{read_bit_vector, read_vector, sized_length};
 
 use crate::error::ReadError;
@@ -30,9 +33,14 @@ pub fn read_sharp(
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
 ) -> Result<Option<Word>, ReadError> {
-    let Some(sub) = source.read_char() else {
+    let Some(sub) = source.read_char(ctx, runtime)? else {
         return Err(ReadError::UnexpectedEof);
     };
+    if !sub.is_ascii_digit()
+        && let Some(function) = user_sub_function(ctx, rt, sub)?
+    {
+        return call_sub_function(ctx, runtime, source, function, sub, Word::NIL);
+    }
     match sub {
         '\'' => {
             let form = read_form(ctx, runtime, source, opts, rt, labels)?;
@@ -53,10 +61,10 @@ pub fn read_sharp(
         '+' => read_feature_conditional(ctx, runtime, source, opts, rt, labels, true),
         '-' => read_feature_conditional(ctx, runtime, source, opts, rt, labels, false),
         '|' => {
-            read_block_comment(source)?;
+            read_block_comment(ctx, runtime, source)?;
             Ok(None)
         }
-        '\\' => read_character(source).map(Some),
+        '\\' => read_character(ctx, runtime, source).map(Some),
         'b' | 'B' => read_radix(ctx, runtime, source, 2).map(Some),
         'o' | 'O' => read_radix(ctx, runtime, source, 8).map(Some),
         'x' | 'X' => read_radix(ctx, runtime, source, 16).map(Some),
@@ -73,44 +81,52 @@ pub fn read_sharp(
         'p' | 'P' => read_pathname(ctx, runtime, source, opts, rt, labels).map(Some),
         '0'..='9' => {
             source.unread_char(sub);
-            let number = match read_label_number(source) {
+            let number = match read_label_number(ctx, runtime, source) {
                 Ok(number) => number,
                 Err(error) => {
-                    if matches!(source.peek_char(), Some('a' | 'A'))
+                    if matches!(source.peek_char(ctx, runtime)?, Some('a' | 'A'))
                         && crate::reader::is_read_suppressed(ctx, runtime, opts)?
                     {
-                        source.read_char();
+                        source.read_char(ctx, runtime)?;
                         return read_array(ctx, runtime, source, opts, rt, labels, 0).map(Some);
                     }
                     return Err(error);
                 }
             };
-            match source.peek_char() {
+            let next = source.peek_char(ctx, runtime)?;
+            if let Some(next) = next
+                && let Some(function) = user_sub_function(ctx, rt, next)?
+            {
+                source.read_char(ctx, runtime)?;
+                let number = Word::fixnum(number);
+                return call_sub_function(ctx, runtime, source, function, next, number);
+            }
+            match next {
                 Some('=') => {
-                    source.read_char();
+                    source.read_char(ctx, runtime)?;
                     read_label(ctx, runtime, source, opts, rt, labels, number)
                 }
                 Some('#') => {
-                    source.read_char();
+                    source.read_char(ctx, runtime)?;
                     read_label_ref(labels, number)
                 }
                 Some('r' | 'R') => {
-                    source.read_char();
+                    source.read_char(ctx, runtime)?;
                     let base = u32::try_from(number)
                         .map_err(|_| ReadError::InvalidNumber("radix out of range".to_owned()))?;
                     read_radix(ctx, runtime, source, base).map(Some)
                 }
                 Some('a' | 'A') => {
-                    source.read_char();
+                    source.read_char(ctx, runtime)?;
                     read_array(ctx, runtime, source, opts, rt, labels, number).map(Some)
                 }
                 Some('(') => {
-                    source.read_char();
+                    source.read_char(ctx, runtime)?;
                     let length = sized_length(number)?;
                     read_vector(ctx, runtime, source, opts, rt, labels, Some(length)).map(Some)
                 }
                 Some('*') => {
-                    source.read_char();
+                    source.read_char(ctx, runtime)?;
                     let length = sized_length(number)?;
                     read_bit_vector(ctx, runtime, source, opts, rt, Some(length)).map(Some)
                 }
@@ -153,7 +169,7 @@ fn read_structure(
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
 ) -> Result<Word, ReadError> {
-    if source.read_char() != Some('(') {
+    if source.read_char(ctx, runtime)? != Some('(') {
         return Err(ReadError::StructureSyntax);
     }
     let form = read_list(ctx, runtime, source, opts, rt, labels)?;
@@ -247,7 +263,7 @@ fn read_uninterned(
     source: &mut dyn CharSource,
     rt: &ncl_object::HeapRootedWord,
 ) -> Result<Word, ReadError> {
-    let Some(token) = read_token_chars(ctx, source, rt)? else {
+    let Some(token) = read_token_chars(ctx, runtime, source, rt)? else {
         return Err(ReadError::UnexpectedEof);
     };
     let case = readtable_from_word(rt.get())?.case_mode(ctx)?;
@@ -290,17 +306,21 @@ fn read_feature_conditional(
 }
 
 /// Skip a (possibly nested) `#| ... |#` block comment.
-fn read_block_comment(source: &mut dyn CharSource) -> Result<(), ReadError> {
+fn read_block_comment(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn CharSource,
+) -> Result<(), ReadError> {
     let mut depth = 1_u32;
     while depth > 0 {
-        let Some(c) = source.read_char() else {
+        let Some(c) = source.read_char(ctx, runtime)? else {
             return Err(ReadError::UnexpectedEof);
         };
-        if c == '#' && source.peek_char() == Some('|') {
-            source.read_char();
+        if c == '#' && source.peek_char(ctx, runtime)? == Some('|') {
+            source.read_char(ctx, runtime)?;
             depth += 1;
-        } else if c == '|' && source.peek_char() == Some('#') {
-            source.read_char();
+        } else if c == '|' && source.peek_char(ctx, runtime)? == Some('#') {
+            source.read_char(ctx, runtime)?;
             depth -= 1;
         }
     }
@@ -308,8 +328,12 @@ fn read_block_comment(source: &mut dyn CharSource) -> Result<(), ReadError> {
 }
 
 /// Read a `#\` character literal.
-fn read_character(source: &mut dyn CharSource) -> Result<Word, ReadError> {
-    let Some(first) = source.read_char() else {
+fn read_character(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn CharSource,
+) -> Result<Word, ReadError> {
+    let Some(first) = source.read_char(ctx, runtime)? else {
         return Err(ReadError::InvalidCharacter);
     };
     if !first.is_alphabetic() {
@@ -317,10 +341,10 @@ fn read_character(source: &mut dyn CharSource) -> Result<Word, ReadError> {
     }
     let mut name = String::new();
     name.push(first);
-    while let Some(c) = source.peek_char() {
+    while let Some(c) = source.peek_char(ctx, runtime)? {
         if c.is_alphanumeric() || c == '-' {
             name.push(c);
-            source.read_char();
+            source.read_char(ctx, runtime)?;
         } else {
             break;
         }
@@ -357,16 +381,16 @@ fn read_radix(
         return Err(ReadError::InvalidBase(base));
     }
     let mut chars: Vec<char> = Vec::new();
-    if let Some(c) = source.peek_char()
+    if let Some(c) = source.peek_char(ctx, runtime)?
         && (c == '+' || c == '-')
     {
         chars.push(c);
-        source.read_char();
+        source.read_char(ctx, runtime)?;
     }
-    while let Some(c) = source.peek_char() {
+    while let Some(c) = source.peek_char(ctx, runtime)? {
         if digit_value(c, base).is_some() {
             chars.push(c);
-            source.read_char();
+            source.read_char(ctx, runtime)?;
         } else {
             break;
         }
@@ -383,7 +407,7 @@ fn read_complex(
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
 ) -> Result<Word, ReadError> {
-    if source.read_char() != Some('(') {
+    if source.read_char(ctx, runtime)? != Some('(') {
         return Err(ReadError::InvalidNumber(
             "expected '(' in complex literal".to_owned(),
         ));
@@ -425,23 +449,4 @@ fn read_label_ref(labels: &ReaderLabels, label: i64) -> Result<Option<Word>, Rea
         .get(&label)
         .map(|value| Some(value.get()))
         .ok_or_else(|| ReadError::InvalidNumber(format!("undefined label #{label}")))
-}
-
-/// Read an unsigned decimal label number.
-fn read_label_number(source: &mut dyn CharSource) -> Result<i64, ReadError> {
-    let mut digits = String::new();
-    while let Some(c) = source.peek_char() {
-        if c.is_ascii_digit() {
-            digits.push(c);
-            source.read_char();
-        } else {
-            break;
-        }
-    }
-    if digits.is_empty() {
-        return Err(ReadError::InvalidNumber("missing label number".to_owned()));
-    }
-    digits
-        .parse::<i64>()
-        .map_err(|_| ReadError::NumberOutOfRange)
 }

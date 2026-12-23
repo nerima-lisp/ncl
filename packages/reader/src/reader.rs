@@ -1,254 +1,27 @@
 //! The recursive reader and its public entry points.
 
-use std::cell::Cell;
 use std::collections::HashMap;
 
 use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, make_string};
 
 use crate::error::ReadError;
 use crate::input::{CharSource, StringSource};
-use crate::readtable::{Readtable, SyntaxKind, readtable_from_word, syntax_kind};
+use crate::macro_call::call_macro_function;
+use crate::macro_table::{MacroEntry, macro_entry};
+use crate::readtable::{SyntaxKind, readtable_from_word, syntax_kind};
 use crate::token::read_token;
 
+mod config;
 mod list;
 mod options;
-pub use list::read_list;
+pub use config::{
+    FloatFormat, PackageName, ReadBase, ReadEvaluation, ReadOptions, ReadSuppression,
+};
 use list::read_quoted;
+pub use list::{read_list, read_list_until};
 pub use options::{current_read_suppression, is_read_suppressed};
 
 pub type ReaderLabels = HashMap<i64, HeapRootedWord>;
-
-/// The float format used when a token has no explicit float marker.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[non_exhaustive]
-pub enum FloatFormat {
-    /// Single-float (the default).
-    SingleFloat,
-    /// Double-float.
-    DoubleFloat,
-}
-
-/// The radix used to interpret integer tokens.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ReadBase {
-    value: u32,
-    dynamic: bool,
-}
-
-impl ReadBase {
-    /// Construct a radix in the Common Lisp range `2..=36`.
-    ///
-    /// # Errors
-    /// Returns [`ReadError::InvalidBase`] when `base` is outside the range.
-    pub const fn new(base: u32) -> Result<Self, ReadError> {
-        if base < 2 || base > 36 {
-            Err(ReadError::InvalidBase(base))
-        } else {
-            Ok(Self {
-                value: base,
-                dynamic: false,
-            })
-        }
-    }
-
-    /// Read the runtime's live `*READ-BASE*` value for each token.
-    #[must_use]
-    pub const fn dynamic(self) -> Self {
-        Self {
-            dynamic: true,
-            ..self
-        }
-    }
-
-    /// Return the numeric radix for the object-layer parser boundary.
-    #[must_use]
-    pub const fn value(self) -> u32 {
-        self.value
-    }
-
-    /// Whether the radix comes from the runtime's live `*READ-BASE*` value.
-    #[must_use]
-    pub const fn is_dynamic(self) -> bool {
-        self.dynamic
-    }
-}
-
-/// Whether `#.` reader evaluation is permitted.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReadEvaluation {
-    /// Permit the `#.` syntax, subject to evaluator availability.
-    Enabled,
-    /// Reject the `#.` syntax.
-    Disabled,
-    /// Read the live `*READ-EVAL*` value at each runtime `#.` dispatch.
-    Dynamic,
-}
-
-/// Whether forms are constructed or discarded while reading.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReadSuppression {
-    /// Construct and return the form.
-    Keep,
-    /// Read the form for syntax only and return `NIL`.
-    Discard,
-    /// Read the live `*READ-SUPPRESS*` value at each form boundary.
-    Dynamic,
-}
-
-/// A package name selected as the current reader package.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PackageName(String);
-
-impl PackageName {
-    /// Construct a non-empty package name.
-    ///
-    /// # Errors
-    /// Returns [`ReadError::InvalidSymbolToken`] when `name` is empty.
-    pub fn new(name: impl Into<String>) -> Result<Self, ReadError> {
-        let name = name.into();
-        if name.is_empty() {
-            Err(ReadError::InvalidSymbolToken(name))
-        } else {
-            Ok(Self(name))
-        }
-    }
-
-    /// Borrow the package name at the runtime lookup boundary.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// Options controlling a single [`read`] call.
-///
-/// Runtime reads the live `*read-eval*`, `*read-base*`, and `*read-suppress*`
-/// values at their use sites. `*readtable*` dynamic rebinding is not wired yet,
-/// so the readtable is passed explicitly.
-#[derive(Clone, Debug)]
-pub struct ReadOptions {
-    readtable: Readtable,
-    read_base: ReadBase,
-    dynamic_read_base: Cell<Option<u32>>,
-    read_eval: ReadEvaluation,
-    read_suppress: ReadSuppression,
-    dynamic_read_suppression: Cell<Option<bool>>,
-    read_default_float_format: FloatFormat,
-    current_package: Option<PackageName>,
-}
-
-impl ReadOptions {
-    /// Options with the standard readtable and default dynamic-variable values.
-    ///
-    /// # Errors
-    /// Returns an object-layer failure when the readtable cannot be built.
-    pub fn standard(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Self, ReadError> {
-        Ok(Self {
-            readtable: crate::readtable::standard_readtable(ctx, runtime)?,
-            read_base: ReadBase {
-                value: 10,
-                dynamic: false,
-            },
-            dynamic_read_base: Cell::new(None),
-            read_eval: ReadEvaluation::Enabled,
-            read_suppress: ReadSuppression::Keep,
-            dynamic_read_suppression: Cell::new(None),
-            read_default_float_format: FloatFormat::SingleFloat,
-            current_package: None,
-        })
-    }
-
-    /// Set the active readtable.
-    pub const fn set_readtable(&mut self, readtable: Readtable) {
-        self.readtable = readtable;
-    }
-
-    /// Set the integer radix.
-    pub const fn set_read_base(&mut self, base: ReadBase) {
-        self.read_base = base;
-    }
-
-    /// Set whether reader evaluation is enabled.
-    pub const fn set_read_evaluation(&mut self, evaluation: ReadEvaluation) {
-        self.read_eval = evaluation;
-    }
-
-    /// Set whether forms are suppressed.
-    pub const fn set_read_suppression(&mut self, suppression: ReadSuppression) {
-        self.read_suppress = suppression;
-    }
-
-    /// Set the current value used when suppression is dynamic.
-    pub fn set_dynamic_read_suppression(&mut self, suppressed: bool) {
-        self.dynamic_read_suppression.set(Some(suppressed));
-    }
-
-    /// Set the default float format.
-    pub const fn set_default_float_format(&mut self, format: FloatFormat) {
-        self.read_default_float_format = format;
-    }
-
-    /// Set the current package used for unqualified symbols.
-    ///
-    /// # Errors
-    /// Returns [`ReadError::InvalidSymbolToken`] for an empty package name.
-    pub fn set_current_package(&mut self, package: impl Into<String>) -> Result<(), ReadError> {
-        self.current_package = Some(PackageName::new(package)?);
-        Ok(())
-    }
-
-    /// Return the active readtable.
-    #[must_use]
-    pub const fn readtable(&self) -> Readtable {
-        self.readtable
-    }
-
-    /// Return the configured radix.
-    #[must_use]
-    pub const fn read_base(&self) -> ReadBase {
-        self.read_base
-    }
-
-    /// Return the reader evaluation mode.
-    #[must_use]
-    pub const fn read_evaluation(&self) -> ReadEvaluation {
-        self.read_eval
-    }
-
-    /// Return the suppression mode.
-    #[must_use]
-    pub const fn read_suppression(&self) -> ReadSuppression {
-        self.read_suppress
-    }
-
-    pub(crate) const fn cached_read_base(&self) -> Option<u32> {
-        self.dynamic_read_base.get()
-    }
-
-    pub(crate) fn cache_read_base(&self, base: u32) {
-        self.dynamic_read_base.set(Some(base));
-    }
-
-    pub(crate) const fn cached_read_suppression(&self) -> Option<bool> {
-        self.dynamic_read_suppression.get()
-    }
-
-    pub(crate) fn cache_read_suppression(&self, suppressed: bool) {
-        self.dynamic_read_suppression.set(Some(suppressed));
-    }
-
-    /// Return the default float format.
-    #[must_use]
-    pub const fn default_float_format(&self) -> FloatFormat {
-        self.read_default_float_format
-    }
-
-    /// Return the current package, if one was configured.
-    #[must_use]
-    pub const fn current_package(&self) -> Option<&PackageName> {
-        self.current_package.as_ref()
-    }
-}
 
 /// Read the next form from `source` using the supplied reader options.
 ///
@@ -274,11 +47,11 @@ pub fn read_with_token_kind(
     if opts.read_base().is_dynamic() {
         opts.cache_read_base(opts.read_base().value());
     }
-    let rt = ncl_object::HeapRootedWord::new(ctx, opts.readtable.object().as_word())?;
+    let rt = ncl_object::HeapRootedWord::new(ctx, opts.readtable().object().as_word())?;
     let mut labels = ReaderLabels::new();
     read_form_with_token_kind(ctx, runtime, source, opts, &rt, &mut labels).and_then(
         |(form, token)| {
-            if form.is_none() && source.peek_char() == Some(')') {
+            if form.is_none() && source.peek_char(ctx, runtime)? == Some(')') {
                 Err(ReadError::UnmatchedRightParen)
             } else {
                 Ok((form, token))
@@ -289,7 +62,7 @@ pub fn read_with_token_kind(
 
 /// Read the next form, preserving any trailing whitespace.
 ///
-/// This reader never consumes trailing whitespace, so the behavior is the same
+/// This entry point never consumes trailing whitespace, so the behavior is the same
 /// as [`read`].
 ///
 /// # Errors
@@ -327,7 +100,7 @@ pub fn read_delimited_list(
     source: &mut dyn CharSource,
     opts: &ReadOptions,
 ) -> Result<Word, ReadError> {
-    let rt = ncl_object::HeapRootedWord::new(ctx, opts.readtable.object().as_word())?;
+    let rt = ncl_object::HeapRootedWord::new(ctx, opts.readtable().object().as_word())?;
     let mut labels = ReaderLabels::new();
     read_list(ctx, runtime, source, opts, &rt, &mut labels)
 }
@@ -357,8 +130,8 @@ fn read_form_with_token_kind(
 ) -> Result<(Option<Word>, bool), ReadError> {
     let mut after_formless_macro = false;
     loop {
-        skip_whitespace(ctx, source, opts, rt)?;
-        let Some(c) = source.peek_char() else {
+        skip_whitespace(ctx, runtime, source, opts, rt)?;
+        let Some(c) = source.peek_char(ctx, runtime)? else {
             return Ok((None, false));
         };
         // A form-less macro such as `#|...|#` leaves a closing paren to the caller,
@@ -366,26 +139,43 @@ fn read_form_with_token_kind(
         if after_formless_macro && c == ')' {
             return Ok((None, false));
         }
-        let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, c)?;
-        match kind {
-            SyntaxKind::Constituent | SyntaxKind::SingleEscape | SyntaxKind::MultipleEscape => {
-                let form = read_token(ctx, runtime, source, opts, rt)?;
-                return apply_suppress(ctx, runtime, form, opts).map(|form| (form, true));
-            }
-            SyntaxKind::TerminatingMacro | SyntaxKind::NonTerminatingMacro => {
-                source.read_char();
-                if let Some(word) = read_macro_char(ctx, runtime, source, opts, rt, labels, c)? {
-                    return apply_suppress(ctx, runtime, Some(word), opts)
-                        .map(|form| (form, false));
-                }
-                after_formless_macro = true;
-            }
-            SyntaxKind::CustomMacro(_) | SyntaxKind::Invalid => {
-                return Err(ReadError::UninvocableMacroFunction(c));
-            }
-            SyntaxKind::Whitespace => {}
+        if let Some(read) = read_step(ctx, runtime, source, opts, rt, labels, c)? {
+            return Ok(read);
         }
+        after_formless_macro = true;
     }
+}
+
+/// Read what starts at the peeked character `c`: a form and whether it was a
+/// token, or `None` when a macro character produced nothing.
+fn read_step(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn CharSource,
+    opts: &ReadOptions,
+    rt: &ncl_object::HeapRootedWord,
+    labels: &mut ReaderLabels,
+    c: char,
+) -> Result<Option<(Option<Word>, bool)>, ReadError> {
+    let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, c)?;
+    let (form, token) = match kind {
+        SyntaxKind::Constituent | SyntaxKind::SingleEscape | SyntaxKind::MultipleEscape => {
+            (read_token(ctx, runtime, source, opts, rt)?, true)
+        }
+        SyntaxKind::TerminatingMacro
+        | SyntaxKind::NonTerminatingMacro
+        | SyntaxKind::CustomMacro(_) => {
+            source.read_char(ctx, runtime)?;
+            let form = read_macro_char(ctx, runtime, source, opts, rt, labels, c)?;
+            if form.is_none() {
+                return Ok(None);
+            }
+            (form, false)
+        }
+        SyntaxKind::Invalid => return Err(ReadError::UninvocableMacroFunction(c)),
+        SyntaxKind::Whitespace => return Ok(None),
+    };
+    apply_suppress(ctx, runtime, form, opts).map(|form| Some((form, token)))
 }
 
 fn apply_suppress(
@@ -403,40 +193,42 @@ fn apply_suppress(
 
 /// Skip whitespace and `;` line comments.
 fn skip_whitespace(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
     source: &mut dyn CharSource,
     _opts: &ReadOptions,
     rt: &ncl_object::HeapRootedWord,
 ) -> Result<(), ReadError> {
     loop {
-        let Some(c) = source.peek_char() else {
+        let Some(c) = source.peek_char(ctx, runtime)? else {
             return Ok(());
         };
-        let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, c)?;
-        match kind {
-            SyntaxKind::Whitespace => {
-                source.read_char();
-            }
-            SyntaxKind::TerminatingMacro if c == ';' => {
-                source.read_char();
-                while let Some(ch) = source.read_char() {
-                    if ch == '\n' {
-                        break;
-                    }
-                }
-            }
-            SyntaxKind::Constituent
-            | SyntaxKind::TerminatingMacro
-            | SyntaxKind::NonTerminatingMacro
-            | SyntaxKind::SingleEscape
-            | SyntaxKind::MultipleEscape
-            | SyntaxKind::Invalid
-            | SyntaxKind::CustomMacro(_) => return Ok(()),
+        let table = readtable_from_word(rt.get())?;
+        if syntax_kind(ctx, table, c)? == SyntaxKind::Whitespace {
+            source.read_char(ctx, runtime)?;
+        } else if macro_entry(ctx, table, c)? == MacroEntry::Standard(';') {
+            source.read_char(ctx, runtime)?;
+            skip_line(ctx, runtime, source)?;
+        } else {
+            return Ok(());
         }
     }
 }
 
-/// Dispatch a terminating or non-terminating macro character.
+fn skip_line(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn CharSource,
+) -> Result<(), ReadError> {
+    while let Some(ch) = source.read_char(ctx, runtime)? {
+        if ch == '\n' {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Run the macro character `c`, which has just been consumed.
 fn read_macro_char(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -446,38 +238,69 @@ fn read_macro_char(
     labels: &mut ReaderLabels,
     c: char,
 ) -> Result<Option<Word>, ReadError> {
-    match c {
+    match macro_entry(ctx, readtable_from_word(rt.get())?, c)? {
+        MacroEntry::Standard(origin) => {
+            read_standard_macro(ctx, runtime, source, opts, rt, labels, origin, c)
+        }
+        MacroEntry::Function(function) => call_macro_function(
+            ctx,
+            runtime,
+            source,
+            function,
+            &[Word::character(u32::from(c))],
+        ),
+        MacroEntry::Dispatch(table) => {
+            crate::dispatch::read_user_dispatch(ctx, runtime, source, table)
+        }
+        MacroEntry::None => Err(ReadError::UninvocableMacroFunction(c)),
+    }
+}
+
+/// The behaviour of the standard macro character `origin`, invoked as `c`.
+pub fn read_standard_macro(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn CharSource,
+    opts: &ReadOptions,
+    rt: &ncl_object::HeapRootedWord,
+    labels: &mut ReaderLabels,
+    origin: char,
+    c: char,
+) -> Result<Option<Word>, ReadError> {
+    match origin {
         '(' => read_list(ctx, runtime, source, opts, rt, labels).map(Some),
         ')' => Err(ReadError::UnmatchedRightParen),
         '\'' => read_quoted(ctx, runtime, source, opts, rt, labels, "QUOTE").map(Some),
         '`' => read_quoted(ctx, runtime, source, opts, rt, labels, "QUASIQUOTE").map(Some),
         ',' => {
-            if matches!(source.peek_char(), Some('@' | '.')) {
-                source.read_char();
+            if matches!(source.peek_char(ctx, runtime)?, Some('@' | '.')) {
+                source.read_char(ctx, runtime)?;
                 read_quoted(ctx, runtime, source, opts, rt, labels, "UNQUOTE-SPLICING").map(Some)
             } else {
                 read_quoted(ctx, runtime, source, opts, rt, labels, "UNQUOTE").map(Some)
             }
         }
-        '"' => read_string(ctx, runtime, source).map(Some),
+        '"' => read_string(ctx, runtime, source, c).map(Some),
+        ';' => skip_line(ctx, runtime, source).map(|()| None),
         '#' => crate::dispatch::read_sharp(ctx, runtime, source, opts, rt, labels),
         _ => Err(ReadError::UninvocableMacroFunction(c)),
     }
 }
 
-/// Read a `"..."` string literal.
+/// Read a string literal closed by `terminator`.
 fn read_string(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     source: &mut dyn CharSource,
+    terminator: char,
 ) -> Result<Word, ReadError> {
     let mut chars: Vec<char> = Vec::new();
     loop {
-        match source.read_char() {
+        match source.read_char(ctx, runtime)? {
             None => return Err(ReadError::UnexpectedEof),
-            Some('"') => break,
+            Some(ch) if ch == terminator => break,
             Some('\\') => {
-                let Some(escaped) = source.read_char() else {
+                let Some(escaped) = source.read_char(ctx, runtime)? else {
                     return Err(ReadError::UnexpectedEof);
                 };
                 chars.push(escaped);

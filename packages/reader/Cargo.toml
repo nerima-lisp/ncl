@@ -14,6 +14,7 @@ ncl-lib-pathnames = { path = "../lib/pathnames" }
 
 [dev-dependencies]
 ncl-lib-packages = { path = "../lib/packages" }
+ncl-lib-streams = { path = "../lib/streams" }
 ncl-ownership = { path = "../ownership" }
 
 [lints.rust]

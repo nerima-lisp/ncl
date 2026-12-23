@@ -1,6 +1,7 @@
 use ncl_object::{
-    ObjectError, Runtime, ThreadContext, Word, make_simple_vector, readtable_offset,
-    simple_vector_ref, with_roots,
+    HeapRootedWord, HeapRootedWords, ObjectError, ObjectRef, Runtime, ThreadContext, Word, car,
+    cdr, classify_object, make_cons, make_simple_vector, readtable_offset, simple_vector_ref,
+    with_roots,
 };
 use ncl_readtables::{
     Readtable as ObjectReadtable, make_readtable, readtable_case as object_readtable_case,
@@ -101,11 +102,33 @@ fn copy_vector(
     runtime: &Runtime,
     source: Word,
 ) -> Result<Word, ObjectError> {
-    let mut entries = [Word::NIL; TABLE_SIZE];
-    for (index, slot) in entries.iter_mut().enumerate() {
-        *slot = simple_vector_ref(ctx, source, index)?;
+    let source = HeapRootedWord::new(ctx, source)?;
+    let mut entries = HeapRootedWords::default();
+    for index in 0..TABLE_SIZE {
+        let entry = simple_vector_ref(ctx, source.get(), index)?;
+        let entry = copy_entry(ctx, runtime, entry)?;
+        entries.push(ctx, entry)?;
     }
+    let entries = entries.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
     make_simple_vector(ctx, runtime, &entries)
+}
+
+/// Copy a table entry, giving a dispatch macro character its own sub-table.
+pub fn copy_entry(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    entry: Word,
+) -> Result<Word, ObjectError> {
+    if !entry.is_cons() {
+        return Ok(entry);
+    }
+    let head = car(ctx, entry)?;
+    if !matches!(classify_object(ctx, head), ObjectRef::SimpleVector(_)) {
+        return Ok(entry);
+    }
+    let flag = HeapRootedWord::new(ctx, cdr(ctx, entry)?)?;
+    let table = copy_vector(ctx, runtime, head)?;
+    make_cons(ctx, runtime, table, flag.get())
 }
 
 #[cfg(test)]

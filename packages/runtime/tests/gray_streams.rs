@@ -188,3 +188,81 @@ fn composite_streams_and_predicates_accept_gray_streams() {
         assert_eq!(value.as_fixnum(), Some(1), "{source}");
     }
 }
+
+#[test]
+fn sequence_line_and_state_functions_use_the_gray_protocol() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for source in [
+        "(progn (defclass chars (ncl-gray:fundamental-character-io-stream) ())
+                (defvar *written* nil)
+                (defvar *pending* (list #\\a #\\b #\\Newline #\\c #\\d))
+                (defmethod ncl-gray:stream-write-char ((stream chars) character)
+                  (push character *written*)
+                  character)
+                (defmethod ncl-gray:stream-read-char ((stream chars))
+                  (if *pending* (pop *pending*) :eof))
+                (defclass wide (ncl-gray:fundamental-binary-output-stream) ())
+                (defmethod ncl-gray:stream-write-byte ((stream wide) integer)
+                  (push integer *written*)
+                  integer)
+                1)",
+        "(let ((stream (make-instance 'chars))
+               (buffer (make-array 2 :initial-element #\\z)))
+           (if (and (equal (read-line stream) \"ab\")
+                    (eql (read-sequence buffer stream) 2)
+                    (eql (aref buffer 0) #\\c)
+                    (eql (aref buffer 1) #\\d)
+                    (eq (read-line stream nil :done) :done))
+               1
+               0))",
+        "(let ((stream (make-instance 'chars)))
+           (setq *written* nil)
+           (write-sequence (make-array 3 :initial-element #\\q) stream)
+           (if (and (equal *written* '(#\\q #\\q #\\q))
+                    (null (file-position stream))
+                    (eq (stream-element-type stream) 'character)
+                    (open-stream-p stream)
+                    (not (interactive-stream-p stream))
+                    (close stream)
+                    (not (open-stream-p stream)))
+               1
+               0))",
+        "(progn (setq *written* nil)
+                (write-byte 300 (make-instance 'wide))
+                (if (equal *written* '(300)) 1 0))",
+        "(let ((out (make-string-output-stream)))
+           (write-sequence (make-array 3 :element-type 'character :initial-element #\\a) out)
+           (write-sequence (make-array 4 :element-type 'character :fill-pointer 2
+                                         :initial-element #\\z)
+                           out)
+           (write-sequence (list #\\x #\\y #\\w) out :start 1)
+           (if (equal (get-output-stream-string out) \"aaazzyw\") 1 0))",
+        "(let ((in (make-string-input-stream \"abcdef\" 2)))
+           (if (and (eql (file-position in) 0)
+                    (file-position in 2)
+                    (eql (read-char in) #\\e)
+                    (file-position in :start)
+                    (eql (read-char in) #\\c)
+                    (file-position in :end)
+                    (eq (read-char in nil :done) :done))
+               1
+               0))",
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(value.as_fixnum(), Some(1), "{source}");
+    }
+}
+
+#[test]
+fn a_composite_stream_that_contains_itself_signals_an_error() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .eval("(defvar *loop* (make-string-output-stream))")
+        .unwrap_or_else(|error| panic!("defvar: {error}"));
+    runtime
+        .eval("(setq *loop* (make-broadcast-stream (make-synonym-stream '*loop*)))")
+        .unwrap_or_else(|error| panic!("setq: {error}"));
+    assert!(runtime.eval("(write-char #\\a *loop*)").is_err());
+}

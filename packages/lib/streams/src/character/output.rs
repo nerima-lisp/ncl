@@ -1,7 +1,7 @@
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, Stream, StreamKind,
     ThreadContext, Word, call_gray, classify_object, each_sink, ensure_open, is_gray, make_cons,
-    pop_root, position, push_root, set_position, simple_vector_length, simple_vector_ref,
+    pop_root, position, push_root, resolve, set_position, simple_vector_length, simple_vector_ref,
     simple_vector_set, state_kind, stream_or_default, stream_state, write_byte_to_stream,
     write_to_stream,
 };
@@ -99,12 +99,18 @@ pub fn write_byte_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?;
+    let leaf = resolve(ctx, stream)?;
+    if is_gray(ctx, leaf) {
+        let arguments = [leaf.into(), args.required(0)?];
+        call_gray(ctx, runtime, "STREAM-WRITE-BYTE", &arguments)?;
+        return args.required(0);
+    }
     let byte = args
         .required(0)?
         .as_fixnum()
+        .and_then(|byte| u8::try_from(byte).ok())
         .ok_or(ObjectError::TypeError)?;
-    let byte = u8::try_from(byte).map_err(|_| ObjectError::TypeError)?;
-    let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?;
     write_byte_to_stream(ctx, runtime, stream, byte)?;
     args.required(0)
 }

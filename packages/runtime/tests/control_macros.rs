@@ -84,3 +84,33 @@ fn only_case_has_a_default_clause() -> Result<(), Box<dyn std::error::Error>> {
         ("(eval (list 'case 2 (list 't 1)))", "1"),
     ])
 }
+
+#[test]
+fn etypecase_and_ctypecase_signal_type_error() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(handler-case (etypecase 5 (symbol 1)) (type-error (c) (type-error-datum c)))",
+            "5",
+        ),
+        (
+            "(handler-case (ctypecase 5 (symbol 1)) (type-error (c) (type-error-datum c)))",
+            "5",
+        ),
+        (
+            "(handler-case (etypecase 5 (symbol 1) (string 2)) (type-error (c) (type-error-expected-type c)))",
+            "(OR SYMBOL STRING)",
+        ),
+    ])
+}
+
+#[test]
+fn etypecase_survives_moving_collection() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+    let value = runtime.eval(
+        "(handler-case (etypecase (list 5) (symbol (list 1)) (string (list 2))) (type-error (c) (type-error-datum c)))",
+    )?;
+    assert_eq!(runtime.format_result(value), "(5)");
+    Ok(())
+}

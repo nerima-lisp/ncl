@@ -19,7 +19,8 @@ impl Printer<'_> {
         self.write_str("#(")?;
         let indent = self.column;
         self.print_elements(indent, length, |printer, index| {
-            simple_vector_ref(&*printer.ctx, vector, index).map_err(PrintError::from)
+            let value = simple_vector_ref(&*printer.ctx, vector, index)?;
+            printer.print(value)
         })?;
         self.write_char(')')
     }
@@ -36,40 +37,66 @@ impl Printer<'_> {
         self.write_str("#(")?;
         let indent = self.column;
         self.print_elements(indent, length, |printer, index| {
-            specialized_array_ref(&*printer.ctx, array, index).map_err(PrintError::from)
+            let value = specialized_array_ref(&*printer.ctx, array, index)?;
+            printer.print(value)
         })?;
         self.write_char(')')
     }
 
-    /// Print a non-simple array as `#(element ...)` or `#nA(element ...)`.
+    /// Print a non-simple array as `#(element ...)`, `#0Aelement`, or `#nA`
+    /// followed by one nested list per dimension (CLHS 22.1.3.8).
     pub fn print_array(&mut self, array: Word) -> Result<(), PrintError> {
         if !self.options.array() {
             return self.print_opaque("ARRAY", array);
         }
         let dimensions = array_dimensions(&*self.ctx, array)?;
-        let rank = dimensions.len();
-        if rank == 1 {
-            self.write_str("#(")?;
-        } else {
-            self.write_str(&format!("#{rank}A("))?;
+        match dimensions.len() {
+            1 => self.write_char('#')?,
+            rank => self.write_str(&format!("#{rank}A"))?,
         }
+        self.print_array_contents(array, &dimensions, 0)
+    }
+
+    /// Print the contents spanned by `dimensions`, starting at the row-major
+    /// index `offset`. Each nested list counts as one `*print-level*` level.
+    fn print_array_contents(
+        &mut self,
+        array: Word,
+        dimensions: &[usize],
+        offset: usize,
+    ) -> Result<(), PrintError> {
+        let Some((&length, inner)) = dimensions.split_first() else {
+            let value = array_row_major_ref(&*self.ctx, array, offset)?;
+            return self.print(value);
+        };
+        let stride: usize = inner.iter().product();
+        self.write_char('(')?;
         let indent = self.column;
-        let total: usize = dimensions.iter().product();
-        self.print_elements(indent, total, |printer, index| {
-            array_row_major_ref(&*printer.ctx, array, index).map_err(PrintError::from)
+        self.print_elements(indent, length, |printer, index| {
+            let offset = offset + index * stride;
+            if inner.is_empty() {
+                return printer.print_array_contents(array, inner, offset);
+            }
+            if printer.level_reached() {
+                return printer.write_char('#');
+            }
+            printer.depth += 1;
+            let result = printer.print_array_contents(array, inner, offset);
+            printer.depth -= 1;
+            result
         })?;
         self.write_char(')')
     }
 
     /// Print `length` elements separated by spaces or pretty line breaks.
     ///
-    /// `element` reads the element at an index. `*print-length*` and
+    /// `element` prints the element at an index. `*print-length*` and
     /// `NCL-EXT:*PRINT-VECTOR-LENGTH*` print `...` once their limit is reached.
     pub fn print_elements(
         &mut self,
         indent: usize,
         length: usize,
-        mut element: impl FnMut(&mut Self, usize) -> Result<Word, PrintError>,
+        mut element: impl FnMut(&mut Self, usize) -> Result<(), PrintError>,
     ) -> Result<(), PrintError> {
         let limit = self
             .options
@@ -88,8 +115,7 @@ impl Printer<'_> {
             if index > 0 {
                 self.separator(indent)?;
             }
-            let value = element(self, index)?;
-            self.print(value)?;
+            element(self, index)?;
         }
         Ok(())
     }

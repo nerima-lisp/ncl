@@ -113,10 +113,7 @@ impl<'a> Printer<'a> {
         if object == Word::TRUE {
             return self.write_str("T");
         }
-        if let Some(level) = self.options.level().map(crate::options::NonNegative::get)
-            && self.depth >= level
-            && self.has_components(object)
-        {
+        if self.level_reached() && self.has_components(object) {
             return self.write_char('#');
         }
         let labelled = labelable(self.ctx, object);
@@ -148,6 +145,13 @@ impl<'a> Printer<'a> {
             self.active.remove(&object.address());
         }
         result
+    }
+
+    /// Whether the current depth is at or past `*print-level*`.
+    pub fn level_reached(&self) -> bool {
+        self.options
+            .level()
+            .is_some_and(|level| self.depth >= level.get())
     }
 
     /// Whether `*print-level*` applies to `object`. Atoms print at any depth.

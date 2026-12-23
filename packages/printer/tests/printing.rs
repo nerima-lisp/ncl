@@ -341,7 +341,10 @@ fn prints_non_simple_arrays_by_rank() {
         },
     )
     .unwrap();
-    assert_eq!(print(&runtime, &mut ctx, array, &options), "#2A(0 0 0 0)");
+    assert_eq!(
+        print(&runtime, &mut ctx, array, &options),
+        "#2A((0 0) (0 0))"
+    );
 }
 
 #[test]
@@ -542,6 +545,84 @@ fn ratio_printing_reports_a_sink_failure_at_every_position() {
             let mut sink = LimitedSink { remaining };
             assert_eq!(
                 write(&mut ctx, &runtime, ratio.as_word(), &mut sink, &options),
+                Err(PrintError::Sink("full".to_string()))
+            );
+        }
+    }
+}
+
+fn array_of(runtime: &Runtime, ctx: &mut ThreadContext, dimensions: &[usize], fill: Word) -> Word {
+    make_array(
+        ctx,
+        runtime,
+        dimensions,
+        ArrayOptions {
+            element_type: ArrayElementType::T,
+            initial_element: fill,
+            adjustable: false,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn multidimensional_arrays_nest_one_list_per_dimension() {
+    let (runtime, mut ctx) = context();
+    let options = PrintOptions::new();
+    let cases: [(&[usize], &str); 4] = [
+        (&[], "#0A7"),
+        (&[2, 1, 2], "#3A(((7 7)) ((7 7)))"),
+        (&[2, 0], "#2A(() ())"),
+        (&[0, 2], "#2A()"),
+    ];
+    for (dimensions, expected) in cases {
+        let array = array_of(&runtime, &mut ctx, dimensions, Word::fixnum(7));
+        assert_eq!(print(&runtime, &mut ctx, array, &options), expected);
+    }
+}
+
+#[test]
+fn array_dimensions_count_toward_print_level_and_length() {
+    let (runtime, mut ctx) = context();
+    let options = PrintOptions::new();
+    let element = list(&runtime, &mut ctx, &[Word::fixnum(3)]);
+    let array = array_of(&runtime, &mut ctx, &[2, 2], element);
+    for (level, expected) in [(0, "#"), (1, "#2A(# #)"), (2, "#2A((# #) (# #))")] {
+        assert_eq!(
+            print(&runtime, &mut ctx, array, &options.with_level(Some(level))),
+            expected
+        );
+    }
+    assert_eq!(
+        print(&runtime, &mut ctx, array, &options.with_length(Some(1))),
+        "#2A(((3) ...) ...)"
+    );
+    let scalar = array_of(&runtime, &mut ctx, &[], element);
+    assert_eq!(
+        print(&runtime, &mut ctx, scalar, &options.with_level(Some(1))),
+        "#0A#"
+    );
+    let outer = list(&runtime, &mut ctx, &[array, Word::fixnum(1)]);
+    assert_eq!(
+        print(&runtime, &mut ctx, outer, &options.with_level(Some(2))),
+        "(#2A(# #) 1)"
+    );
+}
+
+#[test]
+fn nested_array_printing_reports_a_sink_failure_at_every_position() {
+    let (runtime, mut ctx) = context();
+    let array = array_of(&runtime, &mut ctx, &[2, 2], Word::fixnum(7));
+    for level in [None, Some(1)] {
+        let options = PrintOptions::new().with_level(level);
+        let length = print(&runtime, &mut ctx, array, &options).len();
+        for remaining in 0..length {
+            let mut sink = LimitedSink { remaining };
+            assert_eq!(
+                write(&mut ctx, &runtime, array, &mut sink, &options),
                 Err(PrintError::Sink("full".to_string()))
             );
         }

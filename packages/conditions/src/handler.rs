@@ -241,11 +241,12 @@ pub fn signal_muffleable(
         Word::NIL,
     )?;
     let restart = HeapRootedWord::new(ctx, restart.as_word())?;
+    let depth = ctx.dynamic_frame_depth();
     let matched = signal_matched(ctx, condition.get());
     let restart = crate::restart::RestartRecord::from_word(restart.get());
     crate::restart::pop_restart(ctx, restart);
     if crate::restart::marker_invoked(ctx, marker.get())? {
-        ctx.take_non_local_exit();
+        ctx.finish_non_local_exit(depth)?;
     }
     matched
 }
@@ -284,8 +285,9 @@ pub fn cerror(
             // needs to distinguish "a handler ran" from "unhandled" to know
             // whether to print the default report, and `ConditionError`
             // does not survive this closure's `ObjectError` boundary.
+            let depth = ctx.dynamic_frame_depth();
             let result = signal_matched(ctx, condition.get());
-            let non_local_exit = ctx.take_non_local_exit();
+            let non_local_exit = ctx.finish_non_local_exit(depth)?;
             let continued = non_local_exit
                 && ctx
                     .values()

@@ -325,6 +325,21 @@ const CASES: &[(&str, &str, &str)] = &[
         "(block c (block b (return-from c (funcall (lambda () (return-from b 1))))))",
         "1",
     ),
+    (
+        "muffle-again-from-cleanup-restores-special",
+        "(let ((v 0)) (declare (special v)) (let ((v 1)) (declare (special v)) (handler-bind ((warning (lambda (c) (unwind-protect (muffle-warning c) (muffle-warning c))))) (warn \"w\"))) v)",
+        "0",
+    ),
+    (
+        "continue-again-from-cleanup-restores-special",
+        "(let ((v 0)) (declare (special v)) (let ((v 1)) (declare (special v)) (handler-bind ((error (lambda (c) (unwind-protect (continue c) (continue c))))) (cerror \"go on\" \"e\"))) v)",
+        "0",
+    ),
+    (
+        "muffle-inside-cleanup-keeps-the-outer-exit",
+        "(catch 'k (unwind-protect (throw 'k 1) (handler-bind ((warning (function muffle-warning))) (warn \"w\"))) 2)",
+        "1",
+    ),
 ];
 
 #[test]

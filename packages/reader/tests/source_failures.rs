@@ -188,7 +188,7 @@ fn a_source_failure_propagates_from_a_delimited_list() {
     clippy::unnecessary_wraps,
     reason = "RustBuiltin requires a Result-returning callback."
 )]
-fn ignore(
+const fn ignore(
     _ctx: &mut ThreadContext,
     _runtime: &Runtime,
     _args: &BuiltinArgs<'_>,

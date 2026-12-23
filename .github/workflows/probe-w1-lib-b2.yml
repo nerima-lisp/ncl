@@ -62,5 +62,26 @@ jobs:
           direct = prefix.replace("(funcall 'ensure-package ", "(ensure-package ").replace("(apply 'ensure-package ", "(cl:apply #'ensure-package ")
           print("== same prefix with a direct call", direct != prefix)
           print(load(direct))
+          base = "\n".join(lines[:good]) + "\n(in-package :cl-user)\n"
+          names = [
+              "",
+              ":use '(:common-lisp)",
+              ":use '(:uiop/package)",
+              ":reexport '(:uiop/package)",
+              ":import-from '((:uiop/package #:package-designator))",
+              ":export '(#:package-designator)",
+              ":use '(:uiop/package) :export '(#:package-designator)",
+          ]
+          for n, keys in enumerate(names):
+              print("== ensure-package", keys, load(base + f"(uiop/package::ensure-package :probe{n} {keys})\n"))
+          make = '(make-package "A" :use nil) (make-package "B" :use nil) (export (intern "X" "A") "A") '
+          plain = {
+              "use then export inherited": make + '(use-package "A" "B") (export (find-symbol "X" "B") "B")',
+              "import then export": make + '(import (find-symbol "X" "A") "B") (export (find-symbol "X" "B") "B")',
+              "use-package twice": make + '(use-package "A" "B") (use-package "A" "B")',
+              "export twice": make + '(export (find-symbol "X" "A") "A")',
+          }
+          for label, text in plain.items():
+              print("== plain", label, load(text + "\n"))
           PY
           python3 -I "$scripts/first_failure.py" "$PWD/target/release/ncl" "$asdf" "$work"

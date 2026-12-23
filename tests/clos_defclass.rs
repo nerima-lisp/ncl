@@ -218,3 +218,28 @@ fn subtypep_follows_renamed_and_aliased_classes() {
         "(T T)",
     );
 }
+
+#[test]
+fn a_structure_includes_a_structure_whose_name_was_rebound() {
+    // CLHS DEFSTRUCT :INCLUDE names a structure, whatever FIND-CLASS now says.
+    assert_eval(
+        "(progn (defstruct s a)
+           (setf (find-class 's) nil)
+           (defstruct (c (:include s)))
+           (s-a (make-c :a 1)))",
+        "1",
+    );
+    assert_eval(
+        "(handler-case (macroexpand-1 '(defstruct (c (:include missing))))
+           (type-error () :rejected))",
+        ":REJECTED",
+    );
+    assert_eval(
+        "(progn (defstruct s a)
+           (defclass other () ())
+           (setf (find-class 's) (find-class 'other))
+           (defstruct (c (:include s)))
+           (s-a (make-c :a 1)))",
+        "1",
+    );
+}

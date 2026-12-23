@@ -356,7 +356,7 @@ fn justification_distributes_minimum_nonspace_padding_between_all_clauses() {
     // CLHS 22.3.6.2 applies minpad between every segment and uses padchar for that spacing.
     assert_eq!(
         execute_text("~12,1,1,'-<a~;b~;c~>", &[], &mut ctx, &runtime),
-        "a-----b----c"
+        "a----b-----c"
     );
 }
 

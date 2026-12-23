@@ -71,6 +71,7 @@ const fn directive(
         function_name: None,
         body,
         terminator,
+        layout_conflict: false,
     }
 }
 

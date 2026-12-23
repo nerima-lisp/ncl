@@ -42,9 +42,93 @@ pub fn parse(control: &str) -> Result<FormatControl, ParseError> {
         terminator: None,
         allow_separator: false,
     })?;
-    Ok(FormatControl {
+    let mut control = FormatControl {
         parts: parsed.parts,
+    };
+    let string_uses_layout = uses_layout(&control);
+    mark_layout_conflicts(&mut control, string_uses_layout);
+    Ok(control)
+}
+
+/// Whether `control` holds, at any depth, a directive that drives the pretty
+/// printer: `~W`, `~_`, `~I`, `~:T`, or `~<...~:>`.
+fn uses_layout(control: &FormatControl) -> bool {
+    control.parts.iter().any(|part| {
+        let ControlPart::Directive(directive) = part else {
+            return false;
+        };
+        is_layout(directive)
+            || match &directive.body {
+                DirectiveBody::None => false,
+                DirectiveBody::Sequence(body) => uses_layout(body),
+                DirectiveBody::Clauses(segments) => {
+                    segments.iter().any(|segment| uses_layout(&segment.control))
+                }
+            }
     })
+}
+
+const fn is_layout(directive: &Directive) -> bool {
+    match directive.kind {
+        DirectiveKind::W
+        | DirectiveKind::Underscore
+        | DirectiveKind::Indent
+        | DirectiveKind::LogicalBlock => true,
+        DirectiveKind::Tab => directive.colon,
+        DirectiveKind::A
+        | DirectiveKind::S
+        | DirectiveKind::C
+        | DirectiveKind::R
+        | DirectiveKind::D
+        | DirectiveKind::B
+        | DirectiveKind::O
+        | DirectiveKind::X
+        | DirectiveKind::F
+        | DirectiveKind::E
+        | DirectiveKind::G
+        | DirectiveKind::Dollar
+        | DirectiveKind::Percent
+        | DirectiveKind::Ampersand
+        | DirectiveKind::Bar
+        | DirectiveKind::Tilde
+        | DirectiveKind::Newline
+        | DirectiveKind::Star
+        | DirectiveKind::Conditional
+        | DirectiveKind::Iteration
+        | DirectiveKind::Recursive
+        | DirectiveKind::CaseConversion
+        | DirectiveKind::Justification
+        | DirectiveKind::Slash
+        | DirectiveKind::Plural
+        | DirectiveKind::UpArrow => false,
+    }
+}
+
+/// A justification conflicts when a layout directive is nested in it, or when
+/// it has a `~:;` clause and the control string uses one anywhere.
+fn mark_layout_conflicts(control: &mut FormatControl, string_uses_layout: bool) {
+    for part in &mut control.parts {
+        let ControlPart::Directive(directive) = part else {
+            continue;
+        };
+        match &mut directive.body {
+            DirectiveBody::None => {}
+            DirectiveBody::Sequence(body) => mark_layout_conflicts(body, string_uses_layout),
+            DirectiveBody::Clauses(segments) => {
+                for segment in &mut *segments {
+                    mark_layout_conflicts(&mut segment.control, string_uses_layout);
+                }
+                if directive.kind == DirectiveKind::Justification {
+                    let overflow_clause = segments
+                        .get(1)
+                        .and_then(|segment| segment.separator.as_ref())
+                        .is_some_and(|separator| separator.colon);
+                    directive.layout_conflict = (overflow_clause && string_uses_layout)
+                        || segments.iter().any(|segment| uses_layout(&segment.control));
+                }
+            }
+        }
+    }
 }
 
 struct Parser {
@@ -81,6 +165,14 @@ impl Parser {
             }
             Self::push_literal(&mut parts, &mut literal);
             let header = self.parse_header()?;
+            // A `~[` selector beyond i64 selects no clause; elsewhere it is unusable.
+            if header.saturated && header.character != '[' {
+                return Err(Self::error(
+                    header.modifiers.position,
+                    None,
+                    ParseErrorKind::InvalidParameter,
+                ));
+            }
             if header.character == ';' {
                 if boundary.allow_separator {
                     return Ok(ParsedParts {
@@ -132,10 +224,11 @@ impl Parser {
         })
     }
 
+    /// The parameter, and whether it was too large and became `i64::MAX`.
     fn parse_integer_parameter(
         &mut self,
         directive_position: usize,
-    ) -> Result<Parameter, ParseError> {
+    ) -> Result<(Parameter, bool), ParseError> {
         let sign = if self.characters.get(self.index) == Some(&'-') {
             -1_i128
         } else {
@@ -167,9 +260,9 @@ impl Parser {
             ));
         }
         let signed = if sign < 0 { -value } else { value };
-        let value = i64::try_from(signed.max(i128::from(i64::MIN)))
-            .map_err(|_| Self::error(directive_position, None, ParseErrorKind::InvalidParameter))?;
-        Ok(Parameter::Integer(value))
+        let saturated = signed > i128::from(i64::MAX);
+        let value = i64::try_from(signed.max(i128::from(i64::MIN))).unwrap_or(i64::MAX);
+        Ok((Parameter::Integer(value), saturated))
     }
 
     fn parse_directive(&mut self, header: Header) -> Result<Directive, ParseError> {
@@ -264,6 +357,7 @@ impl Parser {
             function_name,
             body,
             terminator,
+            layout_conflict: false,
         })
     }
 

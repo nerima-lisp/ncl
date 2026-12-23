@@ -73,7 +73,20 @@
     },
     "cffi": {
       "url": "https://beta.quicklisp.org/archive/cffi/2026-01-01/cffi-20260101-git.tgz",
-      "sha256": "c4935fbb8ed96a062e9f2315f6566b53d3ec90a1d00c001cac908d242a8d84e6"
+      "sha256": "c4935fbb8ed96a062e9f2315f6566b53d3ec90a1d00c001cac908d242a8d84e6",
+      "patch": {
+        "path": "libraries/cffi/ncl.patch",
+        "files": {
+          "cffi-20260101-git/cffi.asd": {
+            "before": "bfe9f60ba8f15340a142f4bb27db5c02f3b47830cc3003a62ff77e3b151548df",
+            "after": "d41d78676ba152ad98eb6b0c14197c7c3975591eaa97bc6aab2a8ad96d4c3155"
+          },
+          "cffi-20260101-git/src/cffi-ncl.lisp": {
+            "before": null,
+            "after": "dab5fd0e5cc922d14fb4be73964a1c2e5c79d672bbf374ed54fa2c8be607ce50"
+          }
+        }
+      }
     },
     "usocket": {
       "url": "https://github.com/usocket/usocket/archive/d492f746d33fed32283143394c7ead1cce59ba37.tar.gz",
@@ -81,7 +94,20 @@
     },
     "static-vectors": {
       "url": "https://github.com/sionescu/static-vectors/archive/3d9d89b4950b72e0e5bdacfcdfd366bde72386d2.tar.gz",
-      "sha256": "2932f62cfb93c8f5dd73f5cb584b775d90ee6ed6d5b400807c61940563f00014"
+      "sha256": "2932f62cfb93c8f5dd73f5cb584b775d90ee6ed6d5b400807c61940563f00014",
+      "patch": {
+        "path": "libraries/static-vectors/ncl.patch",
+        "files": {
+          "static-vectors-3d9d89b4950b72e0e5bdacfcdfd366bde72386d2/static-vectors.asd": {
+            "before": "752a632db1d3acfccb4653a3e34bf6fa4e24e0648c439c832bf1f804de0285f5",
+            "after": "0f27a37898f8c0f104d29dca4d6816017bd9638e100e9f9db25cfe2502908a5f"
+          },
+          "static-vectors-3d9d89b4950b72e0e5bdacfcdfd366bde72386d2/src/impl-ncl.lisp": {
+            "before": null,
+            "after": "59b99cc546d62417d12d8f428a0e6c1761dfa9e73ce4abaeabaaaceef8a22ca5"
+          }
+        }
+      }
     }
   },
   "dependencies": {

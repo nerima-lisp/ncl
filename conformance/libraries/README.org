@@ -44,6 +44,8 @@ The results for these libraries are measured on a patched copy of the pinned sou
 |----------------------+-------------------------------------------+---------------------------------------------------------------------------------------|
 | trivial-features     | =libraries/trivial-features/ncl.patch=     | the =.asd= signals an error on reading it unless =*features*= names a listed implementation |
 | trivial-gray-streams | =libraries/trivial-gray-streams/ncl.patch= | =package.lisp= reads =...= as the package to import from on an unlisted implementation |
+| cffi                 | =libraries/cffi/ncl.patch=                 | the =.asd= signals an error on an unlisted implementation                              |
+| static-vectors       | =libraries/static-vectors/ncl.patch=       | the =.asd= signals an error on an unlisted implementation                              |
 
 * Unsupported operations
 
@@ -55,7 +57,7 @@ The goal for these libraries is that =load-system= succeeds. An operation NCL ca
 | static-vectors | every static vector operation                                                                                                                  |
 | usocket        | every socket operation; the library is not patched, so =socket-connect= fails on the undefined backend function rather than a usocket condition |
 
-The NCL backends of =cffi= (=libraries/cffi/cffi-ncl.lisp=) and =static-vectors= (=libraries/static-vectors/impl-ncl.lisp=) are not yet wired into a patch, so neither library loads on NCL yet. In the =cffi= backend, =mem-ref= goes through =NCL-FFI=, which only accesses memory the runtime tracks; without allocation, Lisp code has no pointer it can dereference.
+=load-system= has not yet succeeded on NCL for =cffi= or =static-vectors=. In the =cffi= backend, =mem-ref= goes through =NCL-FFI=, which only accesses memory the runtime tracks; without allocation, Lisp code has no pointer it can dereference.
 
 #+begin_src sh
 python3 -B conformance/libraries/load.py unsupported --cache <cache> --ncl target/release/ncl

@@ -1,7 +1,9 @@
 //! `EQUAL` and `EQUALP`.
 //!
 //! Both predicates are pure and read-only: they never allocate, so no
-//! GC rooting is required around the comparisons themselves.
+//! GC rooting is required around the comparisons themselves. The pairs still to
+//! compare live on a heap worklist, so length and nesting depth are unbounded;
+//! distinct circular structures do not terminate.
 
 use ncl_arrays::{array_element_type, array_has_fill_pointer_p, array_row_major_ref, fill_pointer};
 use ncl_hash_tables::HashTable;
@@ -12,16 +14,15 @@ use ncl_object::{
     simple_vector_length, simple_vector_ref, specialized_array_ref, string_length, string_ref,
 };
 
-/// Recursion depth limit shared with the hash-table content-equality helper,
-/// guarding against circular structures.
-const MAX_DEPTH: usize = 64;
+type Pairs = Vec<(Word, Word)>;
+type Step = fn(&ThreadContext, Word, Word, &mut Pairs) -> Result<bool, ObjectError>;
 
 /// `(equal x y)`.
 ///
 /// # Errors
 /// Propagates object-layer errors from reading either operand.
 pub fn equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
-    equal_at(ctx, left, right, 0)
+    every_pair(ctx, left, right, equal_step)
 }
 
 /// `(equalp x y)`.
@@ -29,7 +30,7 @@ pub fn equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, Objec
 /// # Errors
 /// Propagates object-layer errors from reading either operand.
 pub fn equalp(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
-    equalp_at(ctx, left, right, 0)
+    every_pair(ctx, left, right, equalp_step)
 }
 
 /// Builtin entry point for `(equal x y)`.
@@ -74,23 +75,47 @@ pub fn equalp_predicate(
     })
 }
 
-fn equal_at(
+/// Applies `step` to `(left, right)` and to every pair it defers, stopping at
+/// the first mismatch.
+fn every_pair(
     ctx: &ThreadContext,
     left: Word,
     right: Word,
-    depth: usize,
+    step: Step,
 ) -> Result<bool, ObjectError> {
-    if depth > MAX_DEPTH {
+    let mut pending = Pairs::new();
+    let mut next = Some((left, right));
+    while let Some((left, right)) = next.take().or_else(|| pending.pop()) {
+        if left != right && !step(ctx, left, right, &mut pending)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Defers the parts of two conses, the CAR on top.
+fn defer_conses(
+    ctx: &ThreadContext,
+    left: Word,
+    right: Word,
+    pending: &mut Pairs,
+) -> Result<bool, ObjectError> {
+    if !left.is_cons() || !right.is_cons() {
         return Ok(false);
     }
-    if left == right {
-        return Ok(true);
-    }
+    pending.push((cdr(ctx, left)?, cdr(ctx, right)?));
+    pending.push((car(ctx, left)?, car(ctx, right)?));
+    Ok(true)
+}
+
+fn equal_step(
+    ctx: &ThreadContext,
+    left: Word,
+    right: Word,
+    pending: &mut Pairs,
+) -> Result<bool, ObjectError> {
     if left.is_cons() || right.is_cons() {
-        return Ok(left.is_cons()
-            && right.is_cons()
-            && equal_at(ctx, car(ctx, left)?, car(ctx, right)?, depth + 1)?
-            && equal_at(ctx, cdr(ctx, left)?, cdr(ctx, right)?, depth + 1)?);
+        return defer_conses(ctx, left, right, pending);
     }
     match (classify_object(ctx, left), classify_object(ctx, right)) {
         (
@@ -108,7 +133,7 @@ fn equal_at(
             if (character_vector(ctx, left)? && character_vector(ctx, right)?)
                 || (bit_vector(ctx, left)? && bit_vector(ctx, right)?)
             {
-                arrays_equal(ctx, left, right, false, depth)
+                defer_elements(ctx, left, right, pending)
             } else {
                 Ok(false)
             }
@@ -129,26 +154,17 @@ fn equal_at(
     }
 }
 
-fn equalp_at(
+fn equalp_step(
     ctx: &ThreadContext,
     left: Word,
     right: Word,
-    depth: usize,
+    pending: &mut Pairs,
 ) -> Result<bool, ObjectError> {
-    if depth > MAX_DEPTH {
-        return Ok(false);
-    }
-    if left == right {
-        return Ok(true);
-    }
     if is_number(ctx, left) && is_number(ctx, right) {
         return numeric_equal_loose(ctx, left, right);
     }
     if left.is_cons() || right.is_cons() {
-        return Ok(left.is_cons()
-            && right.is_cons()
-            && equalp_at(ctx, car(ctx, left)?, car(ctx, right)?, depth + 1)?
-            && equalp_at(ctx, cdr(ctx, left)?, cdr(ctx, right)?, depth + 1)?);
+        return defer_conses(ctx, left, right, pending);
     }
     if let (ObjectRef::Character(a), ObjectRef::Character(b)) =
         (classify_object(ctx, left), classify_object(ctx, right))
@@ -166,9 +182,9 @@ fn equalp_at(
             | ObjectRef::SimpleVector(_)
             | ObjectRef::Array(_)
             | ObjectRef::String(_),
-        ) => arrays_equal(ctx, left, right, true, depth),
+        ) => defer_elements(ctx, left, right, pending),
         (ObjectRef::HashTable(_), ObjectRef::HashTable(_)) => {
-            hash_tables_equal(ctx, left, right, depth)
+            defer_values(ctx, left, right, pending)
         }
         _ => Ok(false), // check-added-lines: allow(wildcard) ObjectRef is non_exhaustive; remaining kinds compare by eq only.
     }
@@ -275,42 +291,37 @@ fn element_of(ctx: &ThreadContext, word: Word, index: usize) -> Result<Word, Obj
     }
 }
 
-fn arrays_equal(
+/// Defers the elements of two arrays of the same shape.
+fn defer_elements(
     ctx: &ThreadContext,
     left: Word,
     right: Word,
-    fold: bool,
-    depth: usize,
+    pending: &mut Pairs,
 ) -> Result<bool, ObjectError> {
     let left_shape = shape_of(ctx, left)?;
-    let right_shape = shape_of(ctx, right)?;
-    if left_shape != right_shape {
+    if left_shape != shape_of(ctx, right)? {
         return Ok(false);
     }
     let total = left_shape
         .iter()
         .try_fold(1_usize, |size, dimension| size.checked_mul(*dimension))
         .ok_or(ObjectError::Layout)?;
-    for index in 0..total {
+    for index in (0..total).rev() {
         let a = element_of(ctx, left, index)?;
         let b = element_of(ctx, right, index)?;
-        let matches = if fold {
-            equalp_at(ctx, a, b, depth + 1)?
-        } else {
-            equal_at(ctx, a, b, depth + 1)?
-        };
-        if !matches {
-            return Ok(false);
+        if a != b {
+            pending.push((a, b));
         }
     }
     Ok(true)
 }
 
-fn hash_tables_equal(
+/// Defers the values that two hash tables hold under matching keys.
+fn defer_values(
     ctx: &ThreadContext,
     left: Word,
     right: Word,
-    depth: usize,
+    pending: &mut Pairs,
 ) -> Result<bool, ObjectError> {
     let left = HashTable::from_word(left);
     let right = HashTable::from_word(right);
@@ -324,24 +335,19 @@ fn hash_tables_equal(
         // signature; equality only reads, so a short-lived mutable borrow of
         // a throwaway clone would be unsound. Instead we linearly scan
         // `right`'s entries, which keeps this to a read-only pass.
-        let mut found = false;
-        let mut matched = false;
+        let mut matched = None;
         right.for_each_entry(ctx, |other_key, other_value| {
-            if !found {
-                // Best-effort equality: two keys are treated as the same
-                // entry when they are `eq`, `eql`, or content-equal, which
-                // covers every standard hash-table test.
-                let same_key =
-                    other_key == key || equal_at(ctx, other_key, key, depth + 1).unwrap_or(false);
-                if same_key {
-                    found = true;
-                    matched = equalp_at(ctx, other_value, value, depth + 1).unwrap_or(false);
-                }
+            // Best-effort equality: two keys are treated as the same entry
+            // when they are `eq`, `eql`, or content-equal, which covers every
+            // standard hash-table test.
+            if matched.is_none() && equal(ctx, other_key, key).unwrap_or(false) {
+                matched = Some(other_value);
             }
         })?;
-        if !found || !matched {
+        let Some(other_value) = matched else {
             return Ok(false);
-        }
+        };
+        pending.push((other_value, value));
     }
     Ok(true)
 }

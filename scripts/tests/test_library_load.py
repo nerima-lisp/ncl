@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import pathlib
+import re
 import sys
 import tarfile
 import tempfile
@@ -55,6 +56,23 @@ class Pins(unittest.TestCase):
             self.assertIn(row.split("=")[1], pin["url"], name)
         self.assertIn(pins["asdf"]["sha256"], readme)
 
+    def test_every_patch_is_named_in_the_readme_and_changes_only_ncl_branches(self):
+        readme = (HERE / "README.org").read_text(encoding="utf-8")
+        for name, pin in load.manifest()["libraries"].items():
+            if "patch" not in pin:
+                continue
+            self.assertIn(f"={pin['patch']['path']}=", readme, name)
+            lines = (ROOT / pin["patch"]["path"]).read_text(encoding="utf-8").splitlines()
+            existing = "\n".join(lines).split("--- /dev/null")[0].splitlines()
+            removed = "".join(l[1:] for l in existing if l.startswith("-") and not l.startswith("---"))
+            added = "".join(l[1:] for l in existing if l.startswith("+") and not l.startswith("+++"))
+            without_ncl = re.sub(r'#\+ncl :[a-z-]+|\(:file "[a-z-]+" :if-feature :ncl\)| ncl(?=\))', "", added)
+            self.assertEqual("".join(without_ncl.split()), "".join(removed.split()), name)
+            for path, file in pin["patch"]["files"].items():
+                if file["before"] is None:
+                    component = f'(:file "{pathlib.Path(path).stem}" :if-feature :ncl)'
+                    self.assertIn(component, added, path)
+
 
 class Runner(unittest.TestCase):
     def setUp(self):
@@ -82,6 +100,52 @@ class Runner(unittest.TestCase):
         return {"asdf": {"version": "3.3.7", **self.pin(asdf)},
                 "libraries": {name: self.archive(name) for name in names},
                 "dependencies": {name: self.archive(name) for name in dependencies}}
+
+    def patched(self, member="pkg/a.lisp", before=b"(a)\n", after=b"(a)\n(b)\n", pinned="pkg/a.lisp"):
+        """Pins for one library holding `before`, with a patch that appends `(b)`."""
+        path = self.root / "lib.tar.gz"
+        with tarfile.open(path, "w:gz") as tar:
+            info = tarfile.TarInfo(member)
+            info.size = len(b"(a)\n")
+            tar.addfile(info, io.BytesIO(b"(a)\n"))
+        diff = self.root / "ncl.patch"
+        diff.write_text(f"--- a/{member}\n+++ b/{member}\n@@ -1 +1,2 @@\n (a)\n+(b)\n", encoding="utf-8")
+        pins = self.pins()
+        pins["libraries"]["lib"] = {**self.pin(path), "patch": {"path": str(diff), "files": {pinned: {
+            "before": hashlib.sha256(before).hexdigest(), "after": hashlib.sha256(after).hexdigest()}}}}
+        load.fetch(self.cache, pins)
+        tree = self.root / "tree"
+        tree.mkdir()
+        return pins, tree
+
+    def test_patch_is_applied_to_the_unpacked_source(self):
+        pins, tree = self.patched()
+        load.unpack(self.cache, pins, tree)
+        self.assertEqual((tree / "lib/pkg/a.lisp").read_bytes(), b"(a)\n(b)\n")
+
+    def test_patch_rejects_a_source_that_differs_from_its_pin(self):
+        pins, tree = self.patched(before=b"other")
+        with self.assertRaisesRegex(ValueError, "differs from pinned"):
+            load.unpack(self.cache, pins, tree)
+        self.assertEqual((tree / "lib/pkg/a.lisp").read_bytes(), b"(a)\n")
+
+    def test_patch_rejects_a_result_that_differs_from_its_pin(self):
+        pins, tree = self.patched(after=b"other")
+        with self.assertRaisesRegex(ValueError, "differs from pinned"):
+            load.unpack(self.cache, pins, tree)
+
+    def test_patch_does_not_overwrite_a_file_it_is_pinned_to_add(self):
+        pins, tree = self.patched()
+        pins["libraries"]["lib"]["patch"]["files"]["pkg/a.lisp"]["before"] = None
+        with self.assertRaisesRegex(ValueError, "exists"):
+            load.unpack(self.cache, pins, tree)
+        self.assertEqual((tree / "lib/pkg/a.lisp").read_bytes(), b"(a)\n")
+
+    def test_patch_rejects_an_unpinned_file(self):
+        pins, tree = self.patched(pinned="pkg/b.lisp")
+        with self.assertRaisesRegex(ValueError, "changes"):
+            load.unpack(self.cache, pins, tree)
+        self.assertEqual((tree / "lib/pkg/a.lisp").read_bytes(), b"(a)\n")
 
     def test_records_each_outcome(self):
         pins = self.pins("good", "bad", "silent", "slow")

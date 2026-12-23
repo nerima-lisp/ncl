@@ -18,6 +18,7 @@ import tempfile
 import urllib.request
 
 MANIFEST = pathlib.Path(__file__).with_name("sources.json")
+ROOT = MANIFEST.resolve().parents[2]
 
 
 def manifest():
@@ -63,6 +64,27 @@ def fetch(cache, pins):
         download(pin["url"], pin["sha256"], archive_path(cache, name, pin))
 
 
+def apply_patch(tree, patch):
+    """Apply one pinned patch, refusing any file that differs before or after it."""
+    diff = str(ROOT / patch["path"])
+
+    def git_apply(*options):
+        return subprocess.run(["git", "apply", *options, diff], cwd=tree, capture_output=True,
+                              text=True, check=True).stdout
+
+    touched = {line.split("\t", 2)[2] for line in git_apply("--numstat").splitlines()}
+    if touched != set(patch["files"]):
+        raise ValueError(f"{diff}: changes {sorted(touched)}, pinned {sorted(patch['files'])}")
+    for name, pin in patch["files"].items():
+        if pin["before"] is not None:
+            verified(tree / name, pin["before"])
+        elif (tree / name).exists():
+            raise ValueError(f"{tree / name}: exists, pinned as added by {diff}")
+    git_apply()
+    for name, pin in patch["files"].items():
+        verified(tree / name, pin["after"])
+
+
 def unpack(cache, pins, tree):
     """Fill the empty directory `tree` from the cache, checking every pin again."""
     needed = [asdf_path(cache, pins), *(archive_path(cache, n, p) for n, p in archives(pins).items())]
@@ -76,6 +98,8 @@ def unpack(cache, pins, tree):
         data = verified(archive_path(cache, name, pin), pin["sha256"])
         with tarfile.open(fileobj=io.BytesIO(data)) as tar:
             tar.extractall(tree / name, filter="data")
+        if "patch" in pin:
+            apply_patch(tree / name, pin["patch"])
         registry.append(tree / name)
     return asdf, registry
 

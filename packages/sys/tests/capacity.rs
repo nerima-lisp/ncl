@@ -20,6 +20,8 @@ struct Load {
     large_objects: usize,
     /// Conses allocated afterwards, one in `KEEP_EVERY` of them kept.
     churn_mebibytes: usize,
+    /// Allocate one unreachable large object every this many conses; 0 for none.
+    large_every: usize,
 }
 
 fn large(thread: &mut Thread, heap: &Heap) -> Result<Word, StorageCondition> {
@@ -49,12 +51,18 @@ fn churn(heap: &Heap, load: Load) -> Result<(), StorageCondition> {
             let list = if index < dense_count { &dense } else { &kept };
             let keep = index < dense_count || index % KEEP_EVERY == 0;
             let tail = if keep { list.get() } else { Word::NIL };
-            let cons = alloc_cons(&mut thread, heap, Word::NIL, tail)?;
-            if keep {
-                list.set(cons);
-            }
-            poll_safepoint(&mut thread);
-            Ok(())
+            alloc_cons(&mut thread, heap, Word::NIL, tail)
+                .and_then(|cons| {
+                    if keep {
+                        list.set(cons);
+                    }
+                    if index.checked_rem(load.large_every) == Some(0) {
+                        large(&mut thread, heap).map(drop)
+                    } else {
+                        Ok(())
+                    }
+                })
+                .map(|()| poll_safepoint(&mut thread))
         })
     });
 
@@ -82,6 +90,18 @@ fn large_objects_are_budgeted_by_the_pages_they_take() {
     let load = Load {
         large_objects: 1700,
         churn_mebibytes: 24,
+        ..Load::default()
+    };
+    assert_eq!(churn(&heap, load), Ok(()));
+}
+
+#[test]
+fn survivors_beside_large_garbage_do_not_use_up_free_pages() {
+    let heap = Heap::new(HeapConfig::default());
+    let load = Load {
+        large_objects: 1312,
+        churn_mebibytes: 32,
+        large_every: 16,
         ..Load::default()
     };
     assert_eq!(churn(&heap, load), Ok(()));

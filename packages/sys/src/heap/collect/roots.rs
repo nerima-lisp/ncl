@@ -13,7 +13,7 @@ impl super::super::Heap {
         state.gc_epoch = state.gc_epoch.wrapping_add(1);
         for page in &mut state.pages {
             page.pinned = false;
-            page.evacuation = false;
+            page.evacuation &= page.generation == 2;
         }
         for object in &mut state.objects {
             object.pinned = false;

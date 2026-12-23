@@ -756,3 +756,49 @@ fn unregistering_a_thread_remembers_invalid_pending_records() {
         Some(PageError::InvalidAllocationRecord)
     );
 }
+
+#[test]
+fn repeated_collections_share_old_pages_between_their_survivors() {
+    const ROUNDS: usize = 100;
+    const KEPT_PER_ROUND: usize = 8;
+
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    assert_eq!(heap.register_thread(&mut thread), Ok(()));
+    let kept = std::cell::Cell::new(Word::NIL);
+    let token = thread.push_root_cell(&kept);
+    for round in 0..ROUNDS + 2 {
+        if round < ROUNDS {
+            for index in 0..KEPT_PER_ROUND {
+                let value = i64::try_from(round * KEPT_PER_ROUND + index).unwrap_or(-1);
+                let cons = crate::alloc_cons(&mut thread, &heap, Word::fixnum(value), kept.get());
+                assert!(cons.is_ok());
+                kept.set(cons.unwrap_or(Word::NIL));
+            }
+        }
+        assert_eq!(heap.collect(false), Ok(()));
+        assert_object_start_metadata_is_consistent(&heap);
+    }
+    let old_pages = {
+        let state = heap.lock_state();
+        let objects = state.objects.iter().filter(|object| object.alive);
+        assert_eq!(objects.count(), ROUNDS * KEPT_PER_ROUND);
+        state
+            .pages
+            .iter()
+            .filter(|page| page.kind == Some(PageKind::Cons) && page.generation == 2)
+            .count()
+    };
+    assert_eq!(old_pages, 1);
+    let mut cell = kept.get();
+    for expected in (0..ROUNDS * KEPT_PER_ROUND).rev() {
+        assert_eq!(
+            heap.read_word(cell, 0).and_then(Word::as_fixnum),
+            i64::try_from(expected).ok()
+        );
+        cell = heap.read_word(cell, 1).unwrap_or(Word::NIL);
+    }
+    assert_eq!(cell, Word::NIL);
+    assert!(thread.pop_root(token));
+    heap.unregister_thread(&thread);
+}

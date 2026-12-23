@@ -7,7 +7,7 @@ pub(super) enum Datum<'a> {
     Text(&'a str),
     Uninterned(&'a str),
     Word(Word),
-    List(&'a [Datum<'a>]),
+    List(&'a [Self]),
 }
 
 use Datum::{Keyword as K, Text};

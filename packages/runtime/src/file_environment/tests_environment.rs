@@ -194,6 +194,27 @@ fn compile_file_writes_the_requested_output_file() {
 }
 
 #[test]
+fn compile_file_rejects_a_logical_output_file() {
+    let source = Scratch::new("compile-logical-output", "(defvar *compiled-logical* t)");
+    let mut runtime = runtime();
+    assert_true(
+        &mut runtime,
+        "(progn (setf (logical-pathname-translations \"H\") \
+                  '((\"**;*.*.*\" \"/no/such/directory/**/*.*\"))) t)",
+    );
+    assert_true(
+        &mut runtime,
+        &format!(
+            "(handler-case \
+               (progn (compile-file {} :output-file (logical-pathname \"H:LOGOUT.FASL\")) nil) \
+               (type-error () t))",
+            source.lisp()
+        ),
+    );
+    assert!(!source.0.with_file_name("H:LOGOUT.FASL").exists());
+}
+
+#[test]
 fn compile_file_keeps_the_condition_of_a_failing_form() {
     let source = Scratch::new(
         "compile-type-error",

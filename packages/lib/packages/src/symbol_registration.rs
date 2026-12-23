@@ -2,9 +2,9 @@ use super::{
     Arity, Builtin, BuiltinIdentifier, BuiltinImplementation, BuiltinName, BuiltinPackage,
     LambdaList, ObjectError, Package, Parameter, ParameterType, Runtime, ThreadContext, Word,
     boundp, copy_symbol, fboundp, fmakunbound, gensym, gentemp, get, make_symbol, makunbound,
-    predicates, remprop, set, set_symbol_special, set_symbol_value, symbol_function_builtin,
-    symbol_name_builtin, symbol_package_builtin, symbol_plist_builtin, symbol_value,
-    symbol_value_builtin,
+    predicates, remprop, set, set_symbol_plist_builtin, set_symbol_special, set_symbol_value,
+    special_operator_p, symbol_function_builtin, symbol_name_builtin, symbol_package_builtin,
+    symbol_plist_builtin, symbol_value, symbol_value_builtin,
 };
 
 const SYMBOL: Parameter = Parameter {
@@ -88,6 +88,7 @@ pub(super) fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ("FMAKUNBOUND", direct(one, 1), fmakunbound),
         ("MAKUNBOUND", direct(one, 1), makunbound),
         ("SET", direct(two, 2), set),
+        ("SPECIAL-OPERATOR-P", direct(one, 1), special_operator_p),
         ("SYMBOL-FUNCTION", direct(one, 1), symbol_function_builtin),
         ("SYMBOL-NAME", direct(one, 1), symbol_name_builtin),
         ("SYMBOL-PACKAGE", direct(one, 1), symbol_package_builtin),
@@ -139,7 +140,32 @@ pub(super) fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         ),
         BuiltinImplementation::direct(direct(one, 1), symbol_value_builtin),
     )?;
-    Ok(())
+    register_setf_symbol_plist(&mut ctx, runtime, two)
+}
+
+fn register_setf_symbol_plist(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    lambda_list: LambdaList,
+) -> Result<(), ObjectError> {
+    runtime.register_builtin(
+        ctx,
+        BuiltinIdentifier::new(
+            BuiltinPackage::NclExt,
+            BuiltinName::new("SETF-SYMBOL-PLIST-FUNCTION"),
+        ),
+        BuiltinImplementation::direct(direct(lambda_list, 2), set_symbol_plist_builtin),
+    )?;
+    let mut setter = runtime
+        .function(ctx, "NCL-EXT", "SETF-SYMBOL-PLIST-FUNCTION")
+        .ok_or(ObjectError::Layout)?;
+    ncl_object::with_root(ctx, &mut setter, |ctx, setter| {
+        let common = runtime
+            .find_package(ctx, "COMMON-LISP")
+            .ok_or(ObjectError::Layout)?;
+        let (place, _) = Package::from_word(common).intern(ctx, runtime, "SYMBOL-PLIST")?;
+        runtime.set_setf_function(ctx, place, *setter)
+    })
 }
 
 const fn direct(lambda_list: LambdaList, arity: u8) -> Builtin {

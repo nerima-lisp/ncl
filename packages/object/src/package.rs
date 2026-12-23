@@ -209,6 +209,8 @@ impl Package {
     }
     /// Intern a symbol by name, returning its symbol and status.
     ///
+    /// A symbol newly interned in KEYWORD is external, constant, and its own value.
+    ///
     /// # Errors
     /// Returns an allocation or layout error when the symbol tables are malformed.
     ///
@@ -236,7 +238,9 @@ impl Package {
                         crate::layout::symbol_offset::PACKAGE,
                         *package,
                     )?;
-                    let external = runtime.find_package(ctx, "COMMON-LISP") == Some(*package);
+                    let keyword = runtime.find_package(ctx, "KEYWORD") == Some(*package);
+                    let external =
+                        keyword || runtime.find_package(ctx, "COMMON-LISP") == Some(*package);
                     let table_slot = if external { EXTERNAL } else { INTERNAL };
                     let status = if table_slot == EXTERNAL {
                         FindStatus::External
@@ -245,6 +249,10 @@ impl Package {
                     };
                     HashTable::from_word(get(ctx, *package, widetag::PACKAGE, table_slot)?)
                         .insert(ctx, runtime, *name_word, *symbol)?;
+                    if keyword {
+                        crate::set_symbol_value(ctx, *symbol, *symbol)?;
+                        crate::set_symbol_constant(ctx, *symbol, true)?;
+                    }
                     Ok((*symbol, status))
                 })
             })

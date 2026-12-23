@@ -2,14 +2,14 @@
 //!
 //! `register` interns every Phase 1 symbol the ownership table assigns to
 //! `ncl-compiler-front` and registers the object each kind implies: the
-//! `macro`, `constant`, and `special` flag bits, a function object for each
+//! `macro`, `constant`, `special`, and `special-operator` flag bits, a function object for each
 //! `function`-kind row, and the `FUNCTION` class. The function and class
 //! entries are `Word::UNBOUND` placeholders until `ncl-runtime` (L23) supplies
 //! the real function objects and `ncl-clos` (L18) the real class.
 
 use ncl_object::{
     ObjectError, Package, Runtime, ThreadContext, Word, set_symbol_constant, set_symbol_macro,
-    set_symbol_special, set_symbol_value,
+    set_symbol_special, set_symbol_special_operator, set_symbol_value,
 };
 
 use crate::owned_symbols::{OWNED_SYMBOLS, OwnedSymbol, SymbolKind};
@@ -43,12 +43,12 @@ pub const fn owned_symbol_count() -> usize {
 
 /// Register the object each kind implies.
 ///
-/// `macro`, `variable`, and `constant` set a symbol flag bit; the flag bits are
+/// `macro`, `variable`, `constant`, and `special-operator` set a symbol flag bit; the flag bits are
 /// applied before any registry call so no allocation can move `symbol` while it
 /// is still in use. `function` and `class`/`condition` register an object in the
 /// runtime registry, because the ownership gate looks those up by name; the
 /// value is `Word::UNBOUND` until the owning lane supplies the real object.
-/// `other`, `special-operator`, and `type` are interned only.
+/// `other` and `type` are interned only.
 fn apply_kinds(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -79,8 +79,8 @@ fn apply_kinds(
             | SymbolKind::Class
             | SymbolKind::Condition
             | SymbolKind::Other
-            | SymbolKind::SpecialOperator
             | SymbolKind::Type => {}
+            SymbolKind::SpecialOperator => set_symbol_special_operator(ctx, symbol, true)?,
         }
     }
     for kind in owned.kinds {

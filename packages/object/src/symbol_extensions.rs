@@ -122,7 +122,7 @@ pub fn set_symbol_value(
 pub fn symbol_function(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectError> {
     validate_symbol(ctx, symbol)?;
     if symbol == Word::NIL {
-        return Ok(Word::NIL);
+        return Ok(Word::UNBOUND); // check-added-lines: allow(unbound) NIL names no function
     }
     ncl_sys::load_object_word_acquire(
         &ctx.thread,
@@ -228,6 +228,26 @@ pub fn symbol_is_macro(ctx: &ThreadContext, symbol: Word) -> Result<bool, Object
 /// Returns a type or storage error when the word is not a symbol.
 pub fn symbol_is_package_locked(ctx: &ThreadContext, symbol: Word) -> Result<bool, ObjectError> {
     Ok(symbol_flags(ctx, symbol)? & symbol_flag::PACKAGE_LOCKED != 0)
+}
+
+/// Whether a symbol names a special operator.
+///
+/// # Errors
+/// Returns a type or storage error when the word is not a symbol.
+pub fn symbol_is_special_operator(ctx: &ThreadContext, symbol: Word) -> Result<bool, ObjectError> {
+    Ok(symbol_flags(ctx, symbol)? & symbol_flag::SPECIAL_OPERATOR != 0)
+}
+
+/// Set or clear a symbol's special-operator bit.
+///
+/// # Errors
+/// Returns a type or storage error when the word is not a mutable symbol.
+pub fn set_symbol_special_operator(
+    ctx: &mut ThreadContext,
+    symbol: Word,
+    value: bool,
+) -> Result<(), ObjectError> {
+    set_symbol_flag(ctx, symbol, symbol_flag::SPECIAL_OPERATOR, value)
 }
 
 /// Set or clear a symbol's special bit.

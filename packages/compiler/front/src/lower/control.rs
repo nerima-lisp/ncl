@@ -38,7 +38,7 @@ impl Context<'_> {
         let live = capture::analyze(body)
             .assigned_names()
             .into_iter()
-            .filter(|name| matches!(f.env().lookup_variable(name), Some(Slot::Value(_))))
+            .filter_map(|name| f.env().lookup_variable(&name).map(|slot| (name, slot)))
             .collect::<Vec<_>>();
         let live_values = live.iter().map(|_| f.fresh_value()).collect::<Vec<_>>();
         let start = f.current_block();
@@ -49,12 +49,14 @@ impl Context<'_> {
                 .collect(),
         );
         f.position(start)?;
+        let scope_depth = f.env().depth();
         f.env().push();
         f.env().bind_block(BlockEntry {
             name: name.clone(),
             target: exit,
             active_depth: self.active_len(),
-            live: live.clone(),
+            scope_depth,
+            live: live.iter().map(|(name, _)| name.clone()).collect(),
         });
         let value = self.lower_body(f, body)?;
         f.env().pop();
@@ -62,17 +64,22 @@ impl Context<'_> {
             let mut args = vec![value];
             args.extend(
                 live.iter()
-                    .filter_map(|name| match f.env().lookup_variable(name) {
-                        Some(Slot::Value(value)) => Some(value),
-                        // check-added-lines: allow(wildcard) slots may be values or cells.
-                        _ => None,
+                    .filter_map(|(name, _)| match f.env().lookup_variable(name) {
+                        Some(Slot::Value(value) | Slot::Cell(value)) => Some(value),
+                        None => None,
                     }),
             );
             f.terminate(Terminator::Jump { target: exit, args })?;
         }
-        f.position(exit)?;
-        for (name, value) in live.into_iter().zip(live_values) {
-            f.env().rebind_variable(&name, Slot::Value(value));
+        if !f.enter_join(exit)? {
+            return Ok(result);
+        }
+        for ((name, slot), value) in live.into_iter().zip(live_values) {
+            let slot = match slot {
+                Slot::Value(_) => Slot::Value(value),
+                Slot::Cell(_) => Slot::Cell(value),
+            };
+            f.env().rebind_variable(&name, slot);
         }
         Ok(result)
     }
@@ -92,13 +99,12 @@ impl Context<'_> {
             }
             if !f.is_terminated() {
                 let mut args = vec![value];
-                args.extend(entry.live.iter().filter_map(
-                    |name| match f.env().lookup_variable(name) {
-                        Some(Slot::Value(value)) => Some(value),
-                        // check-added-lines: allow(wildcard) only cell slots are live here.
-                        _ => None,
-                    },
-                ));
+                args.extend(entry.live.iter().filter_map(|name| {
+                    match f.env().lookup_variable_within(entry.scope_depth, name) {
+                        Some(Slot::Value(value) | Slot::Cell(value)) => Some(value),
+                        None => None,
+                    }
+                }));
                 f.terminate(Terminator::Jump {
                     target: entry.target,
                     args,
@@ -183,6 +189,7 @@ impl Context<'_> {
                 .collect(),
         );
         f.position(start)?;
+        let scope_depth = f.env().depth();
         f.env().push();
         let mut targets = Vec::new();
         for item in items {
@@ -206,6 +213,7 @@ impl Context<'_> {
                 name: name.clone(),
                 target: *target,
                 active_depth: tag_depth,
+                scope_depth,
                 live: live.iter().map(|(name, _)| name.clone()).collect(),
             });
         }

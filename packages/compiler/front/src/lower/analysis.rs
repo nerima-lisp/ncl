@@ -10,7 +10,7 @@ mod unwind;
 use crate::ast::Expr;
 use crate::symbols::SymbolRef;
 
-pub(super) fn body_has_nested_return(forms: &[Expr], name: &SymbolRef) -> bool {
+pub(in crate::lower) fn body_has_nested_return(forms: &[Expr], name: &SymbolRef) -> bool {
     forms.iter().any(|form| returns::nested_return(form, name))
         || (forms
             .iter()
@@ -18,7 +18,7 @@ pub(super) fn body_has_nested_return(forms: &[Expr], name: &SymbolRef) -> bool {
             && forms.iter().any(unwind::has_unwind_protect))
 }
 
-pub(super) fn body_requires_escaping_go(forms: &[Expr], name: &SymbolRef) -> bool {
+pub(in crate::lower) fn body_requires_escaping_go(forms: &[Expr], name: &SymbolRef) -> bool {
     forms.iter().any(|form| go::nested_go(form, name))
         || forms
             .iter()

@@ -14,7 +14,7 @@ use super::error::LowerError;
 use super::function::{FunctionLowerer, Lowerer};
 
 #[path = "analysis.rs"]
-mod analysis;
+pub(super) mod analysis;
 #[path = "bindings.rs"]
 mod bindings;
 #[path = "conditional.rs"]

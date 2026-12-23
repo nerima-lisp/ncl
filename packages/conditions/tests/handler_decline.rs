@@ -9,8 +9,8 @@
 use std::cell::RefCell;
 
 use ncl_conditions::{
-    ConditionError, condition_class, error, make_condition, push_handler, push_restart, signal,
-    signal_matched,
+    ConditionError, condition_class, error, make_condition, push_handler, push_handler_group,
+    push_restart, signal, signal_matched,
 };
 use ncl_object::{ObjectError, Runtime, ThreadContext, Word};
 
@@ -192,4 +192,24 @@ fn a_collection_in_a_declining_handler_does_not_strand_the_search() {
 
     assert_eq!(signal(&mut ctx, condition), Err(ConditionError::Unhandled));
     assert_eq!(calls(), [3, 2, 1]);
+}
+
+#[test]
+fn a_decline_reaches_the_next_handler_of_the_same_group_and_then_outer_ones() {
+    let (runtime, mut ctx) = setup();
+    install(&runtime, &mut ctx, &[("ERROR", DECLINE, 1)]);
+    let class = condition_class(&mut ctx, &runtime, "ERROR").unwrap();
+    push_handler_group(
+        &mut ctx,
+        &runtime,
+        &[
+            (class, Word::fixnum(DECLINE * 10 + 2)),
+            (class, Word::fixnum(DECLINE * 10 + 3)),
+        ],
+    )
+    .unwrap();
+    let condition = condition(&runtime, &mut ctx, "SIMPLE-ERROR");
+
+    assert_eq!(signal(&mut ctx, condition), Err(ConditionError::Unhandled));
+    assert_eq!(calls(), [2, 3, 1]);
 }

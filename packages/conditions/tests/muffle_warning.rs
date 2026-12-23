@@ -57,7 +57,7 @@ fn warn_under(scenario: &str) -> bool {
     ctx.set_condition_handler_invoker(handler);
 
     let restart_name = string(&mut ctx, &runtime, "MUFFLE-WARNING");
-    let restart_name = HeapRootedWord::new(&mut ctx, restart_name).unwrap();
+    let restart_name = HeapRootedWord::new(&ctx, restart_name).unwrap();
     let behaviour = match scenario {
         "muffle" => restart_name.get(),
         "transfer" => Word::fixnum(TRANSFER),
@@ -67,7 +67,7 @@ fn warn_under(scenario: &str) -> bool {
     push_handler(&mut ctx, &runtime, class, behaviour).unwrap();
 
     let message = string(&mut ctx, &runtime, "noisy");
-    let message = HeapRootedWord::new(&mut ctx, message).unwrap();
+    let message = HeapRootedWord::new(&ctx, message).unwrap();
     let package = runtime.ensure_package(&mut ctx, "COMMON-LISP").unwrap();
     let (symbol, _) = Package::from_word(package)
         .intern(&mut ctx, &runtime, "WARN")

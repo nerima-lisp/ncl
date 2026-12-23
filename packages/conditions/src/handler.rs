@@ -218,7 +218,7 @@ pub fn warn(ctx: &mut ThreadContext, condition: Word) -> Result<(), ConditionErr
 ///
 /// # Errors
 /// Returns the failures of [`signal_matched`] and of allocating the restart.
-pub(crate) fn signal_muffleable(
+pub fn signal_muffleable(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     condition: Word,

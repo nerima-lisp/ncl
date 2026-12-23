@@ -248,6 +248,21 @@ pub fn logical_host_registered(
         .is_some())
 }
 
+/// The translation list stored for `host`, if the host is defined.
+pub fn host_translations(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    host: &str,
+) -> Result<Option<Word>, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let key = scope.make_string(runtime, &host.to_uppercase().chars().collect::<Vec<_>>())?;
+    let table = registry_table(scope.context_mut(), runtime)?.as_word();
+    let table = scope.root::<Word>(ncl_object::Local::from_word(table));
+    let key = scope.get(key).as_word();
+    let table = HashTable::from_word(scope.get(table).as_word());
+    table.get(scope.context_mut(), key)
+}
+
 fn word_to_string(ctx: &ThreadContext, word: Word) -> Result<String, ObjectError> {
     (0..string_length(ctx, word)?)
         .map(|index| string_ref(ctx, word, index))

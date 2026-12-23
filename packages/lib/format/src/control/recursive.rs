@@ -112,33 +112,57 @@ fn call_formatter(
     control_word: Word,
     arguments: &[Word],
 ) -> Result<String, FormatError> {
-    let mut control_word = control_word;
-    with_root(ctx, &mut control_word, |ctx, control| {
+    apply_to_string(ctx, runtime, control_word, arguments)
+        .map_err(|error| object_error(directive, error))
+}
+
+/// Call a format function on a fresh string output stream and return its output.
+pub fn apply_to_string(
+    ctx: &mut ncl_object::ThreadContext,
+    runtime: &ncl_object::Runtime,
+    function: Word,
+    arguments: &[Word],
+) -> Result<String, ObjectError> {
+    let mut function = function;
+    with_root(ctx, &mut function, |ctx, function| {
         with_rooted_slice(ctx, arguments, |ctx, rooted_arguments| {
             let mut stream = call_stream_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])?;
             with_root(ctx, &mut stream, |ctx, stream| {
-                let mut call_arguments = Vec::with_capacity(rooted_arguments.len() + 1);
-                call_arguments.push(*stream);
-                call_arguments.extend_from_slice(rooted_arguments);
-                with_rooted_slice(ctx, &call_arguments, |ctx, rooted_call_arguments| {
-                    let designator = FunctionDesignator::try_from_word(ctx, *control)?;
-                    let mut caller = BuiltinFunctionCaller;
-                    let mut values = MultipleValues::new();
-                    caller.call_function(
-                        ctx,
-                        runtime,
-                        designator,
-                        FunctionArguments::new(rooted_call_arguments),
-                        &mut values,
-                    )
-                })?;
+                apply_to_stream(ctx, runtime, *function, *stream, rooted_arguments)?;
                 let text =
                     call_stream_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[*stream])?;
                 string_value(ctx, StringObject::from_word(text))
             })
         })
     })
-    .map_err(|error| object_error(directive, error))
+}
+
+/// Apply a format function to `stream` followed by `arguments`.
+pub fn apply_to_stream(
+    ctx: &mut ncl_object::ThreadContext,
+    runtime: &ncl_object::Runtime,
+    function: Word,
+    stream: Word,
+    arguments: &[Word],
+) -> Result<(), ObjectError> {
+    let mut words = Vec::with_capacity(arguments.len() + 2);
+    words.push(function);
+    words.push(stream);
+    words.extend_from_slice(arguments);
+    with_rooted_slice(ctx, &words, |ctx, words| {
+        let (function, call_arguments) = words.split_first().ok_or(ObjectError::TypeError)?;
+        let designator = FunctionDesignator::try_from_word(ctx, *function)?;
+        let mut caller = BuiltinFunctionCaller;
+        let mut values = MultipleValues::new();
+        caller.call_function(
+            ctx,
+            runtime,
+            designator,
+            FunctionArguments::new(call_arguments),
+            &mut values,
+        )?;
+        Ok(())
+    })
 }
 
 fn call_stream_builtin(

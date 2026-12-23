@@ -18,6 +18,8 @@ mod iteration;
 mod recursive;
 mod selection;
 
+pub use recursive::{apply_to_stream, apply_to_string};
+
 pub type State<'a> = ExecutionState<'a>;
 pub type Output<'a> = FormatOutput<'a>;
 pub type FlowResult = Result<Flow, FormatError>;

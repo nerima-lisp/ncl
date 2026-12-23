@@ -12,6 +12,7 @@ mod definition_support;
 pub(crate) mod destructuring;
 mod file_stream;
 mod form;
+mod formatter;
 mod function_call;
 mod functions;
 mod iteration;
@@ -342,6 +343,7 @@ fn callback_for(name: &str) -> Option<ncl_object::RustBuiltin> {
         "WITH-PACKAGE-ITERATOR" => Some(iteration::expand_with_package_iterator_adapter),
         "DOLIST" => Some(iteration::expand_dolist_adapter),
         "DOTIMES" => Some(iteration::expand_dotimes_adapter),
+        "FORMATTER" => Some(formatter::expand_formatter_adapter),
         "LOOP" => Some(r#loop::expand_loop_callback),
         "QUASIQUOTE" => Some(backquote::expand_quasiquote_adapter),
         _ => None,
@@ -415,6 +417,10 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
 )]
 #[path = "tests/registration.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/formatter_tests.rs"]
+mod formatter_tests;
 
 #[cfg(test)]
 #[path = "tests/coverage.rs"]

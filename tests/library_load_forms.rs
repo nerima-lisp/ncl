@@ -38,3 +38,18 @@ fn define_modify_macro_rejects_other_lambda_list_keywords() {
         ":REJECTED",
     );
 }
+
+#[test]
+fn method_body_keeps_declarations_and_names_a_block() {
+    assert_prints(
+        r#"(progn
+             (defgeneric pick (x y))
+             (defmethod pick ((x integer) y)
+               "Return X early, ignoring Y."
+               (declare (ignore y))
+               (return-from pick (* x 2))
+               0)
+             (pick 21 nil))"#,
+        "42",
+    );
+}

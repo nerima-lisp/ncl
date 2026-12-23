@@ -13,6 +13,7 @@ use ncl_object::{
     Word, car, cdr, classify_object, instance_class, make_instance as allocate_instance,
     simple_vector_length, simple_vector_ref, slot_ref, slot_set, symbol_function,
 };
+use ncl_types::lambda_body::{LambdaBodyElement, split_lambda_body_prefix};
 
 const COMMON_LISP: &str = "COMMON-LISP";
 const NCL_MOP: &str = "NCL-MOP";

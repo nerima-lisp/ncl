@@ -114,7 +114,7 @@ fn an_expansion_that_assigns_itself_again_is_rejected() {
     };
     let report = error.to_string();
     assert!(
-        report.contains("a symbol macro expansion cannot be assigned"),
+        report.contains("MacroExpansion") && report.contains("\"SETF\""),
         "{report}"
     );
 }

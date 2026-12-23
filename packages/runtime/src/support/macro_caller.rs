@@ -190,7 +190,7 @@ impl MacroCaller for RuntimeMacroCaller {
 /// Run one expansion, consuming a non-local exit that it left behind when no
 /// compiled caller can receive it. `exit` is the error that only reports such
 /// an exit; it is replaced too, so the caller sees why the expansion failed.
-pub fn expansion_boundary<T, E: PartialEq + From<ObjectError>>(
+pub fn expansion_boundary<T, E: PartialEq>(
     ctx: &mut ThreadContext,
     expand: impl FnOnce(&mut ThreadContext) -> Result<T, E>,
     exit: &E,
@@ -204,7 +204,7 @@ pub fn expansion_boundary<T, E: PartialEq + From<ObjectError>>(
     if caller.is_some() {
         return result;
     }
-    let left_exit = ctx.finish_non_local_exit(depth)?;
+    let left_exit = ctx.finish_non_local_exit(depth);
     match result {
         Err(error) if error == *exit => Err(escaped()),
         Ok(_) if left_exit => Err(escaped()),

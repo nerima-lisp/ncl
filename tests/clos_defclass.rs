@@ -157,6 +157,37 @@ fn setf_find_class_replaces_and_removes_a_structure_class() {
 }
 
 #[test]
+fn a_structure_instance_keeps_its_class_when_the_name_is_rebound() {
+    assert_eval(
+        "(progn (defstruct s)
+           (let ((i (make-s)))
+             (setf (find-class 's) nil)
+             (list (class-name (class-of i))
+                   (with-output-to-string (out) (prin1 i out)))))",
+        "(COMMON-LISP-USER:S \"#S(S)\")",
+    );
+    assert_eval(
+        "(progn (defstruct s)
+           (defclass other () ())
+           (let ((i (make-s)))
+             (setf (find-class 's) (find-class 'other))
+             (class-name (class-of i))))",
+        "COMMON-LISP-USER:S",
+    );
+}
+
+#[test]
+fn defclass_redefines_a_removed_structure_name() {
+    assert_eval(
+        "(progn (defstruct s)
+           (setf (find-class 's) nil)
+           (defclass s () ())
+           (eq (class-of (make-instance 's)) (find-class 's)))",
+        "T",
+    );
+}
+
+#[test]
 fn a_class_object_outlives_its_name() {
     // CLHS FIND-CLASS: removing the association leaves the class object usable.
     assert_eval(

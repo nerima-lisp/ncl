@@ -104,7 +104,7 @@ impl Runtime {
             && let Some(error) = context.take_pending()
         {
             let mut pending = self.evaluator.pending_undefined_function_condition_mut();
-            context.finish_non_local_exit(depth)?;
+            context.finish_non_local_exit(depth);
             return Err(native_error::pending_object_error(
                 context,
                 error,
@@ -131,11 +131,11 @@ impl Runtime {
                 native_error::pending_object_error(context, error, &mut pending)?
             };
             if previous.is_none() {
-                context.finish_non_local_exit(depth)?;
+                context.finish_non_local_exit(depth);
             }
             return Err(mapped_error);
         }
-        if context.finish_non_local_exit(depth)? {
+        if context.finish_non_local_exit(depth) {
             // Nested evaluation can pass the exit to its compiled caller.
             if previous.is_some() {
                 context.set_non_local_exit(true);

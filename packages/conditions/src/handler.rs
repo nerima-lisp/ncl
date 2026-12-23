@@ -246,7 +246,7 @@ pub fn signal_muffleable(
     let restart = crate::restart::RestartRecord::from_word(restart.get());
     crate::restart::pop_restart(ctx, restart);
     if crate::restart::marker_invoked(ctx, marker.get())? {
-        ctx.finish_non_local_exit(depth)?;
+        ctx.finish_non_local_exit(depth);
     }
     matched
 }
@@ -287,7 +287,7 @@ pub fn cerror(
             // does not survive this closure's `ObjectError` boundary.
             let depth = ctx.dynamic_frame_depth();
             let result = signal_matched(ctx, condition.get());
-            let non_local_exit = ctx.finish_non_local_exit(depth)?;
+            let non_local_exit = ctx.finish_non_local_exit(depth);
             let continued = non_local_exit
                 && ctx
                     .values()

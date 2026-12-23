@@ -1,0 +1,40 @@
+//! Forms that ASDF libraries evaluate while loading.
+
+use std::process::Command;
+
+fn assert_prints(source: &str, expected: &str) {
+    let output = Command::new(env!("CARGO_BIN_EXE_ncl"))
+        .args(["--eval", source])
+        .output()
+        .unwrap_or_else(|error| panic!("failed to run {source}: {error}"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{source}: {stderr}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        expected,
+        "{source}"
+    );
+}
+
+#[test]
+fn define_modify_macro_evaluates_the_place_once() {
+    assert_prints(
+        "(define-modify-macro appendf (&rest lists) append \"Append to a place.\") \
+         (define-modify-macro addf (n &optional (m 10)) +) \
+         (let ((tail (list 1)) (numbers (vector 1 2)) (index 0) (n 1)) \
+           (appendf tail '(2) '(3)) \
+           (addf (aref numbers (progn (incf index) 0)) 5) \
+           (addf n 2 3) \
+           (list tail numbers index n))",
+        "((1 2 3) #(16 2) 1 6)",
+    );
+}
+
+#[test]
+fn define_modify_macro_rejects_other_lambda_list_keywords() {
+    assert_prints(
+        "(handler-case (macroexpand-1 '(define-modify-macro bad (&key k) +)) \
+           (error () :rejected))",
+        ":REJECTED",
+    );
+}

@@ -12,6 +12,7 @@ use super::super::function::FunctionLowerer;
 use super::Context;
 use super::NonLocalTarget;
 use super::analysis::{body_has_nested_return, body_requires_escaping_go, mentions_exit};
+use super::control_escape::rebind_values;
 
 impl Context<'_> {
     pub(super) fn terminate_jump(
@@ -31,27 +32,29 @@ impl Context<'_> {
         name: &SymbolRef,
         body: &[Expr],
     ) -> Result<ValueId, LowerError> {
-        // Without an exit there is one way out, so no exit block is needed.
-        if !mentions_exit(body, name) {
-            return self.lower_body(f, body);
-        }
-        if body_has_nested_return(body, name) {
+        let exits = mentions_exit(body, name);
+        if exits && body_has_nested_return(body, name) {
             return self.lower_escaping_block(f, name, body);
         }
-        let result = f.fresh_value();
         let live = capture::analyze(body)
             .assigned_names()
             .into_iter()
             .filter(|name| matches!(f.env().lookup_variable(name), Some(Slot::Value(_))))
             .collect::<Vec<_>>();
-        let live_values = live.iter().map(|_| f.fresh_value()).collect::<Vec<_>>();
+        if !exits {
+            // One way out needs no exit block. A body that never returns still
+            // needs one, so that later forms lower into a block owning its values.
+            let value = self.lower_body(f, body)?;
+            if !f.is_terminated() {
+                return Ok(value);
+            }
+            let (exit, result, live_values) = self.exit_block(f, live.len());
+            f.position(exit)?;
+            rebind_values(f, live, live_values);
+            return Ok(result);
+        }
         let start = f.current_block();
-        let exit = self.block(
-            f,
-            std::iter::once((Ty::Word, result))
-                .chain(live_values.iter().copied().map(|value| (Ty::Word, value)))
-                .collect(),
-        );
+        let (exit, result, live_values) = self.exit_block(f, live.len());
         f.position(start)?;
         f.env().push();
         f.env().bind_block(BlockEntry {
@@ -75,11 +78,10 @@ impl Context<'_> {
             f.terminate(Terminator::Jump { target: exit, args })?;
         }
         f.position(exit)?;
-        for (name, value) in live.into_iter().zip(live_values) {
-            f.env().rebind_variable(&name, Slot::Value(value));
-        }
+        rebind_values(f, live, live_values);
         Ok(result)
     }
+
     pub(super) fn lower_return_from(
         &mut self,
         f: &mut FunctionLowerer,

@@ -1,6 +1,6 @@
 //! Escaping control transfer lowering for the IR v2 path.
 
-use ncl_ir::{Convert, OpKind, Terminator, Ty, ValueId};
+use ncl_ir::{BlockId, Convert, OpKind, Terminator, Ty, ValueId};
 
 use crate::symbols::SymbolRef;
 
@@ -11,6 +11,23 @@ use super::Context;
 use super::NonLocalTarget;
 
 impl Context<'_> {
+    /// A block taking the result and `live` variable values as parameters.
+    pub(super) fn exit_block(
+        &mut self,
+        f: &mut FunctionLowerer,
+        live: usize,
+    ) -> (BlockId, ValueId, Vec<ValueId>) {
+        let result = f.fresh_value();
+        let live_values = (0..live).map(|_| f.fresh_value()).collect::<Vec<_>>();
+        let exit = self.block(
+            f,
+            std::iter::once((Ty::Word, result))
+                .chain(live_values.iter().copied().map(|value| (Ty::Word, value)))
+                .collect(),
+        );
+        (exit, result, live_values)
+    }
+
     pub(super) fn fresh_token(f: &mut FunctionLowerer) -> Result<ValueId, LowerError> {
         let symbol = f.symbol(&SymbolRef::interned("COMMON-LISP", "GENSYM"))?;
         let function = f.one(
@@ -97,5 +114,11 @@ impl Context<'_> {
             f.terminate(Terminator::Throw { condition: thrown })?;
         }
         Ok(value)
+    }
+}
+
+pub(super) fn rebind_values(f: &mut FunctionLowerer, names: Vec<SymbolRef>, values: Vec<ValueId>) {
+    for (name, value) in names.into_iter().zip(values) {
+        f.env().rebind_variable(&name, Slot::Value(value));
     }
 }

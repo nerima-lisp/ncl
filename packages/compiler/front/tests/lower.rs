@@ -1611,6 +1611,7 @@ fn a_lowering_error_in_any_subform_is_reported() {
     let leave = fx.form("RETURN-FROM", &[block]);
     let thunk = fx.form("LAMBDA", &[Word::NIL, leave]);
     let escape = fx.form("FUNCALL", &[thunk]);
+    let leave_with_exit = fx.form("RETURN-FROM", &[block, exit]);
 
     let forms = [
         fx.form("IF", &[exit, one]),
@@ -1632,6 +1633,8 @@ fn a_lowering_error_in_any_subform_is_reported() {
         fx.form("FLET", &[Word::NIL, exit]),
         fx.form("LABELS", &[Word::NIL, exit]),
         fx.form("LOCALLY", &[exit]),
+        fx.form("BLOCK", &[block, exit]),
+        fx.form("BLOCK", &[block, leave_with_exit]),
     ];
     for (index, form) in forms.into_iter().enumerate() {
         let expr = fx.expand(form).expect("expand");
@@ -1656,5 +1659,47 @@ fn a_toplevel_throw_lowers_without_a_block_after_the_exit() {
     let expr = fx.expand(form).expect("expand");
     for lowered in [lower_toplevel(&expr), lower_toplevel_for_eval(&expr)] {
         assert_verifies(&lowered.expect("lower").entry);
+    }
+}
+
+/// Forms after a `BLOCK` that never returns still lower to verifiable IR.
+#[test]
+fn a_block_that_never_returns_can_be_an_operand() {
+    let mut fx = Fixture::new();
+    let quote = fx.cl("QUOTE");
+    let symbol = fx.user("K");
+    let tag = fx.list(&[quote, symbol]);
+    let one = Word::fixnum(1);
+    let two = Word::fixnum(2);
+
+    let throw = fx.form("THROW", &[tag, one]);
+    let thrown = fx.form("BLOCK", &[Word::NIL, throw]);
+    let branch = fx.form("IF", &[thrown, two, Word::fixnum(3)]);
+    let caught = fx.form("CATCH", &[tag, branch]);
+
+    let outer = fx.user("OUT");
+    let variable = fx.user("S");
+    let top = fx.user("TOP");
+    let assign = fx.form("SETQ", &[variable, one]);
+    let leave = fx.form("RETURN-FROM", &[outer, variable]);
+    let test = fx.form("IF", &[variable, leave]);
+    let again = fx.form("GO", &[top]);
+    let tagbody = fx.form("TAGBODY", &[top, assign, test, again]);
+    let looping = fx.form("BLOCK", &[Word::NIL, tagbody]);
+    let chosen = fx.form("IF", &[looping, one, two]);
+    let after = fx.form("BLOCK", &[outer, chosen]);
+    let binding = fx.list(&[variable, Word::fixnum(0)]);
+    let bindings = fx.list(&[binding]);
+    let looped = fx.form("LET", &[bindings, after]);
+
+    for (index, form) in [caught, looped].into_iter().enumerate() {
+        let expr = fx.expand(form).expect("expand");
+        let lowered = lower_toplevel_for_eval(&expr).expect("lower");
+        if let Err(errors) = verify(&lowered.entry) {
+            panic!(
+                "form {index} does not verify: {errors:?}\n{}",
+                lowered.entry
+            );
+        }
     }
 }

@@ -11,7 +11,6 @@ use ncl_object::{
     Scope, ThreadContext, Word, bignum_limbs, bignum_sign, car, cdr, classify_object, double_value,
     make_double, make_simple_vector, make_string, ratio_denominator, ratio_numerator,
     simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_function,
-    symbol_name,
 };
 
 use crate::{NamedType, TypeSpecifier, parse_type_specifier, subtypep, typep};

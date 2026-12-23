@@ -47,20 +47,14 @@ fn set_class_name_builtin(
     if !is_class_metaobject(ctx, runtime, args.required(0)?)? {
         return Err(ObjectError::TypeError);
     }
-    let mut scope = Scope::new(ctx);
-    let class: ncl_object::Handle<'_> = scope.root(Local::from_word(args.required(0)?));
-    let new_name = scope.root(Local::from_word(args.required(1)?));
-    let registered = class_registered_name(scope.context(), scope.get(class).as_word())?;
-    let registered = scope.root(Local::from_word(registered));
-    let stored = if scope.get(registered).as_word() == scope.get(new_name).as_word() {
-        new_name
-    } else {
-        scope.make_cons(runtime, new_name, registered)?
-    };
-    let class_word = scope.get(class).as_word();
-    let stored = scope.get(stored).as_word();
-    ncl_object::simple_vector_set(scope.context_mut(), class_word, CLASS_NAME, stored)?;
-    Ok(scope.get(new_name).as_word())
+    let class = args.required(0)?;
+    let new_name = args.required(1)?;
+    // Descriptors built outside `make_class` have no field for a new name.
+    if simple_vector_length(ctx, class)? <= CLASS_PROPER_NAME {
+        return Err(ObjectError::TypeError);
+    }
+    ncl_object::simple_vector_set(ctx, class, CLASS_PROPER_NAME, new_name)?;
+    Ok(new_name)
 }
 
 /// `(%FIND-CLASS-SET name [errorp [environment]] new-class)`.
@@ -85,13 +79,20 @@ fn set_find_class_builtin(
         return Err(ObjectError::TypeError);
     }
     let class_name = symbol_name_string(ctx, name)?;
-    let entry = if new_class == Word::NIL {
-        Word::UNBOUND // check-added-lines: allow(unbound) class registry placeholder
-    } else {
-        new_class
-    };
+    // DEFSTRUCT also registers `PACKAGE::NAME`, which lookup consults first.
+    let qualified_name = runtime
+        .structure_class_name(ctx, name)
+        .ok()
+        .filter(|qualified| runtime.class(ctx, qualified).is_some());
     let mut scope = Scope::new(ctx);
     let new_class: ncl_object::Handle<'_> = scope.root(Local::from_word(new_class));
-    runtime.define_class(scope.context_mut(), class_name, entry)?;
+    for key in std::iter::once(class_name).chain(qualified_name) {
+        let entry = if scope.get(new_class).as_word() == Word::NIL {
+            Word::UNBOUND // check-added-lines: allow(unbound) class registry placeholder
+        } else {
+            scope.get(new_class).as_word()
+        };
+        runtime.define_class(scope.context_mut(), key, entry)?;
+    }
     Ok(scope.get(new_class).as_word())
 }

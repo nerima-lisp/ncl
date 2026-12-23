@@ -187,31 +187,13 @@ fn registered_class_descriptor(
     {
         return Ok(None);
     }
+    // The registry entry is what makes `name` denote the class: an alias made by
+    // (SETF FIND-CLASS) need not match the name stored in the descriptor.
     let name_word = simple_vector_ref(ctx, class, 0)?;
-    let name_word = match classify_object(ctx, name_word) {
-        ObjectRef::Symbol(_) => symbol_name(ctx, name_word)?,
-        ObjectRef::String(_) => name_word,
-        _ => return Ok(None), // check-added-lines: allow(wildcard) class names must be symbols or strings
-    };
-    if string_matches(ctx, name_word, name)? {
-        Ok(Some(class))
-    } else {
-        Ok(None)
+    match classify_object(ctx, name_word) {
+        ObjectRef::Symbol(_) | ObjectRef::String(_) => Ok(Some(class)),
+        _ => Ok(None), // check-added-lines: allow(wildcard) class names must be symbols or strings
     }
-}
-
-fn string_matches(ctx: &ThreadContext, word: Word, expected: &str) -> Result<bool, ObjectError> {
-    let chars = expected.chars().collect::<Vec<_>>();
-    let length = string_length(ctx, word)?;
-    if length != chars.len() {
-        return Ok(false);
-    }
-    for (index, expected) in chars.iter().enumerate() {
-        if string_ref(ctx, word, index)? != *expected {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
 
 fn class_is_subclass(

@@ -37,21 +37,28 @@ fn macro_call_rejects_a_closure_without_an_entry() -> Result<(), Box<dyn std::er
 #[test]
 fn expansion_boundary_consumes_an_exit_only_without_a_compiled_caller()
 -> Result<(), Box<dyn std::error::Error>> {
+    use ncl_object::ObjectError;
     let mut runtime = crate::Runtime::new()?;
-    let mut leave_exit = |result: Result<u8, &'static str>| {
+    let mut leave_exit = |result: Result<u8, ObjectError>| {
         super::super::expansion_boundary(
             &mut runtime.context,
             |ctx| {
                 ctx.set_non_local_exit(true);
                 result
             },
-            &"exit",
-            || "escaped",
+            &ObjectError::NonLocalExit,
+            || ObjectError::ControlError,
         )
     };
-    assert_eq!(leave_exit(Ok(1)), Err("escaped"));
-    assert_eq!(leave_exit(Err("signaled")), Err("signaled"));
-    assert_eq!(leave_exit(Err("exit")), Err("escaped"));
+    assert_eq!(leave_exit(Ok(1)), Err(ObjectError::ControlError));
+    assert_eq!(
+        leave_exit(Err(ObjectError::TypeError)),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        leave_exit(Err(ObjectError::NonLocalExit)),
+        Err(ObjectError::ControlError)
+    );
     assert!(!runtime.context.take_non_local_exit());
 
     let thread = runtime.context.thread_access().as_non_null();
@@ -60,10 +67,10 @@ fn expansion_boundary_consumes_an_exit_only_without_a_compiled_caller()
         &mut runtime.context,
         |ctx| {
             ctx.set_non_local_exit(true);
-            Ok::<u8, &'static str>(1)
+            Ok::<u8, ObjectError>(1)
         },
-        &"exit",
-        || "escaped",
+        &ObjectError::NonLocalExit,
+        || ObjectError::ControlError,
     );
     let _ = ncl_sys::replace_native_context(thread, previous);
     assert_eq!(nested, Ok(1));

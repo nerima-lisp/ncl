@@ -1405,7 +1405,7 @@ fn escaping_block_return_preserves_multiple_values_and_live_cells() {
 }
 
 #[test]
-fn escaping_block_excludes_value_slots_from_handler_bindings() {
+fn escaping_block_restores_an_uncaptured_assigned_variable_through_the_handler() {
     let mut fx = Fixture::new();
     let block = fx.cl("BLOCK");
     let let_name = fx.cl("LET");
@@ -1437,9 +1437,10 @@ fn escaping_block_excludes_value_slots_from_handler_bindings() {
         .iter()
         .find(|region| region.kind == HandlerKind::Catch)
         .expect("escaping block catch region");
-    assert!(
-        handler_region.binding_targets.is_empty(),
-        "an uncaptured value slot is not restored through the handler"
+    assert_eq!(
+        handler_region.binding_targets.len(),
+        1,
+        "a variable assigned inside the region is a cell the handler restores"
     );
     let handler = lowered
         .entry
@@ -1449,7 +1450,7 @@ fn escaping_block_excludes_value_slots_from_handler_bindings() {
         .expect("escaping block handler");
     assert_eq!(
         handler.params.len(),
-        1,
-        "handler receives only return value"
+        2,
+        "handler receives the return value and the cell"
     );
 }

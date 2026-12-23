@@ -30,7 +30,13 @@ impl Context<'_> {
         body: &[Expr],
     ) -> Result<ValueId, LowerError> {
         let symbols = self.lower_expr(f, symbols)?;
+        if f.is_terminated() {
+            return Ok(symbols);
+        }
         let values = self.lower_expr(f, values)?;
+        if f.is_terminated() {
+            return Ok(values);
+        }
         let result = f.fresh_value();
         let region_id = HandlerRegionId(self.next_region);
         self.next_region += 1;
@@ -67,7 +73,7 @@ impl Context<'_> {
             depth: 0,
             parent: None,
         });
-        f.position(merge)?;
+        f.enter_join(merge)?;
         Ok(result)
     }
 

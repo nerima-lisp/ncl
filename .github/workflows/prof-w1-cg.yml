@@ -1,0 +1,89 @@
+name: Compare gclload hotspots (temporary)
+
+on:
+  push:
+    branches: [prof/w1-cg]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Build before and after with line tables
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: 'false'
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+          RUSTFLAGS: -C force-unwind-tables=yes
+        run: |
+          set -euo pipefail
+          git worktree add "$RUNNER_TEMP/before-tree" fac3c7924b2e
+          (cd "$RUNNER_TEMP/before-tree" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --locked --release)
+          cp target/release/ncl "$RUNNER_TEMP/ncl-before"
+          cargo build --locked --release
+          cp target/release/ncl "$RUNNER_TEMP/ncl-after"
+      - name: Prepare the pinned suite
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out"
+          cat > "$RUNNER_TEMP/prep.py" <<'EOF'
+          import pathlib, shutil, sys
+          sys.path.insert(0, sys.argv[1])
+          from conformance_scoreboard import checkout_source
+          root = pathlib.Path(sys.argv[2])
+          suite = root / "suite"
+          shutil.copytree(checkout_source("ansi-test", root / "src"), suite,
+                          ignore=shutil.ignore_patterns(".git", "*.fasl"))
+          (suite / "driver.lsp").write_text('''(defvar *root-path*
+            (make-pathname :name nil :type nil :version nil :defaults (truename "init.lsp")))
+          (let ((*default-pathname-defaults* *root-path*))
+            (load "gclload1.lsp"))
+          (let ((*default-pathname-defaults* *root-path*))
+            (load "gclload2.lsp"))
+          (format t "MARK end~%") (finish-output)
+          ''')
+          EOF
+          python3 "$RUNNER_TEMP/prep.py" "$GITHUB_WORKSPACE/scripts" "$RUNNER_TEMP"
+      - name: Time and profile both binaries
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/out"
+          cd "$RUNNER_TEMP/suite"
+          for round in 1 2 3; do
+            for name in before after; do
+              /usr/bin/time -f "$name round $round: %es %MKiB exit %x" -a -o "$out/time.txt" \
+                timeout 900 "$RUNNER_TEMP/ncl-$name" --load driver.lsp > "$out/$name-$round.log" 2>&1
+              grep -q 'MARK end' "$out/$name-$round.log"
+            done
+          done
+          perf=""
+          for candidate in $(find /usr/lib/linux-tools* /usr/lib/linux-azure* -name perf -type f 2>/dev/null); do
+            if "$candidate" --version; then perf="$candidate"; break; fi
+          done
+          test -n "$perf"
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          for name in before after; do
+            "$perf" record -F 199 -o "$RUNNER_TEMP/perf-$name.data" "$RUNNER_TEMP/ncl-$name" --load driver.lsp > "$out/$name-perf.log" 2>&1
+            "$perf" report -i "$RUNNER_TEMP/perf-$name.data" --no-children -g none --percent-limit 0.1 > "$out/self-$name.txt"
+            echo "== $name"
+            grep -E 'root_locations|RootIndex|gvn|GlobalValueNumbering|Dominators|dominance' "$out/self-$name.txt" || true
+          done
+          cat "$out/time.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prof-w1-cg
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error

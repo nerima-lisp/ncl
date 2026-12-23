@@ -310,3 +310,16 @@ fn compiled_hash_array_matrix_reports_every_registered_builtin() {
         .collect::<Vec<_>>();
     assert_ncl_eval_cases(&batch);
 }
+
+#[test]
+fn malformed_make_hash_table_calls_signal_program_errors() {
+    let cases = [
+        "(handler-case (make-hash-table :bad 1) (program-error () 1))",
+        "(handler-case (make-hash-table :test) (program-error () 1))",
+        "(progn (make-hash-table :bad 1 :allow-other-keys t) 1)",
+        "(handler-case (make-hash-table 1 2) (program-error () 1))",
+        "(handler-case (make-hash-table 'test 'equal) (program-error () 1))",
+    ]
+    .map(|source| CliEvalCase::new(source, source, "1"));
+    assert_ncl_eval_cases(&cases);
+}

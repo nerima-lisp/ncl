@@ -4,8 +4,8 @@ use ncl_object::typed::FunctionDesignator;
 use ncl_object::{
     BuiltinArgs, BuiltinFunctionCaller, BuiltinName, Function, FunctionArguments, FunctionCaller,
     LambdaList, LispError, MultipleValues, ObjectError, ObjectRef, ObjectType, Package, Parameter,
-    ParameterType, Runtime, RustBuiltin, ThreadContext, Word, classify_object, function_name,
-    pop_root, push_root,
+    ParameterType, ProgramError, Runtime, RustBuiltin, ThreadContext, Word, classify_object,
+    function_name, pop_root, push_root, symbol_package,
 };
 
 use super::similarity::similarity_hash;
@@ -76,6 +76,28 @@ fn decode_weakness(ctx: &ThreadContext, word: Word) -> Result<Weakness, ObjectEr
     }
 }
 
+const fn program_error(ctx: &mut ThreadContext, error: ProgramError) -> ObjectError {
+    ctx.set_pending_lisp_error(LispError::ProgramError(error));
+    ObjectError::TypeError
+}
+
+/// The name of `key` when it is a keyword, and an empty name for any other symbol.
+fn keyword_name(
+    ctx: &ThreadContext,
+    keyword_package: Option<Word>,
+    key: Word,
+) -> Result<String, ObjectError> {
+    if key == Word::NIL {
+        return Ok(String::new());
+    }
+    let name = symbol_text(ctx, key)?;
+    Ok(if keyword_package == Some(symbol_package(ctx, key)?) {
+        name.to_ascii_uppercase()
+    } else {
+        String::new()
+    })
+}
+
 fn make_hash_table_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -93,21 +115,37 @@ fn make_hash_table_builtin(
     let mut rehash_size = None;
     let mut rehash_threshold = None;
     let result = (|| {
-        if !rooted_args.len().is_multiple_of(2) {
-            return Err(ObjectError::TypeError);
-        }
-        for &[key, value] in rooted_args.as_chunks::<2>().0 {
-            match symbol_text(ctx, key)?
-                .to_ascii_uppercase()
-                .trim_start_matches(':')
-            {
+        let (pairs, []) = rooted_args.as_chunks::<2>() else {
+            return Err(program_error(ctx, ProgramError::OddKeywordArguments));
+        };
+        let keyword_package = runtime.find_package(ctx, "KEYWORD");
+        let Ok(names) = pairs
+            .iter()
+            .map(|&[key, _]| keyword_name(ctx, keyword_package, key))
+            .collect::<Result<Vec<_>, _>>()
+        else {
+            return Err(program_error(ctx, ProgramError::UnknownKeyword));
+        };
+        let allow_other_keys = names
+            .iter()
+            .zip(pairs)
+            .find(|(name, _)| *name == "ALLOW-OTHER-KEYS")
+            .is_some_and(|(_, &[_, value])| value != Word::NIL);
+        // Reverse order leaves the leftmost duplicate in effect (CLHS 3.4.1.4).
+        for (name, &[_, value]) in names.iter().zip(pairs).rev() {
+            match name.as_str() {
                 "TEST" => test = decode_test(ctx, value)?,
                 "WEAKNESS" => weak = decode_weakness(ctx, value)?,
                 "SIZE" => size = value,
                 "REHASH-SIZE" => rehash_size = Some(value),
                 "REHASH-THRESHOLD" => rehash_threshold = Some(value),
+                "ALLOW-OTHER-KEYS" => {}
                 // check-added-lines: allow(wildcard) unknown keyword names are rejected explicitly.
-                _ => return Err(ObjectError::TypeError),
+                _ if !allow_other_keys => {
+                    return Err(program_error(ctx, ProgramError::UnknownKeyword));
+                }
+                // check-added-lines: allow(wildcard) :ALLOW-OTHER-KEYS permits the other names.
+                _ => {}
             }
         }
         Ok(new_with_options(

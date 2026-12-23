@@ -105,7 +105,7 @@ fn equal_at(
         ) => {
             // CLHS limits EQUAL's elementwise array handling to strings and bit
             // vectors; other arrays fall back to identity.
-            if (character_vector(ctx, left)? && character_vector(ctx, right)?)
+            if (ncl_arrays::is_string(ctx, left) && ncl_arrays::is_string(ctx, right))
                 || (bit_vector(ctx, left)? && bit_vector(ctx, right)?)
             {
                 arrays_equal(ctx, left, right, false, depth)
@@ -223,23 +223,6 @@ fn bit_vector(ctx: &ThreadContext, word: Word) -> Result<bool, ObjectError> {
     }
     Ok(array_dimensions(ctx, word)?.len() == 1
         && array_element_type(ctx, word)? == ArrayElementType::Bit)
-}
-
-fn character_vector(ctx: &ThreadContext, word: Word) -> Result<bool, ObjectError> {
-    if matches!(classify_object(ctx, word), ObjectRef::String(_)) {
-        return Ok(true);
-    }
-    if !matches!(
-        classify_object(ctx, word),
-        ObjectRef::SpecializedArray(_) | ObjectRef::Array(_)
-    ) {
-        return Ok(false);
-    }
-    Ok(array_dimensions(ctx, word)?.len() == 1
-        && matches!(
-            array_element_type(ctx, word)?,
-            ArrayElementType::Character | ArrayElementType::BaseChar
-        ))
 }
 
 /// Shape (dimensions) of any array-like object: string, simple vector,

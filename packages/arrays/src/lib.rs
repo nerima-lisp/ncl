@@ -36,6 +36,10 @@ pub use queries::{is_string, vector_length};
 mod construction;
 pub use construction::{make_array, make_filled_vector};
 
+#[path = "array/strings.rs"]
+mod strings;
+pub use strings::string_text;
+
 #[path = "array/vector_ops.rs"]
 mod vector_ops;
 pub use vector_ops::{vector_pop, vector_push, vector_push_extend};

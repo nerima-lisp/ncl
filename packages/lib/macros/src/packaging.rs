@@ -18,10 +18,13 @@
     reason = "items stay crate-visible; workspace will enable unreachable_pub, which conflicts with this nursery lint"
 )]
 
-use ncl_object::{MultipleValues, ObjectError, ObjectRef, Runtime, ThreadContext, Word};
+use ncl_object::{MultipleValues, ObjectError, Runtime, ThreadContext, Word};
 
 use crate::defining::{form_elements, required};
 use crate::form::{list, symbol};
+
+mod options;
+use options::{designator_text, ensure_disjoint_names, single_option};
 
 type Result<T = Word> = std::result::Result<T, ObjectError>;
 
@@ -180,18 +183,6 @@ fn held_string(
     Ok(held.len() - 1)
 }
 
-/// The uppercase text of a symbol or string designator.
-fn designator_text(ctx: &ThreadContext, word: Word) -> Result<String> {
-    let text_word = match ncl_object::classify_object(ctx, word) {
-        ObjectRef::Symbol(_) => ncl_object::symbol_name(ctx, word)?,
-        ObjectRef::String(_) => word,
-        _ => return Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) explicit error, not a swallow
-    };
-    (0..ncl_object::string_length(ctx, text_word)?)
-        .map(|index| ncl_object::string_ref(ctx, text_word, index))
-        .collect()
-}
-
 /// `(DEFPACKAGE name options...)`.
 ///
 /// Expands to a `PROGN` that creates the package (if it does not already
@@ -251,21 +242,29 @@ pub(crate) fn defpackage(
                     shadowing_import_from_clauses
                         .push((package, indexes.into_iter().skip(1).collect()));
                 }
-                "DOCUMENTATION" => {
-                    let index = indexes.first().copied().ok_or(ObjectError::TypeError)?;
-                    if indexes.len() != 1 || documentation_index.replace(index).is_some() {
-                        return Err(ObjectError::TypeError);
-                    }
-                }
-                "SIZE" => {
-                    let index = indexes.first().copied().ok_or(ObjectError::TypeError)?;
-                    if indexes.len() != 1 || size_index.replace(index).is_some() {
-                        return Err(ObjectError::TypeError);
-                    }
-                }
+                "DOCUMENTATION" => single_option(ctx, &mut documentation_index, &indexes)?,
+                "SIZE" => single_option(ctx, &mut size_index, &indexes)?,
                 _ => return Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown defpackage options instead of ignoring them
             }
         }
+
+        let clause_names = |clauses: &[(usize, Vec<usize>)]| {
+            clauses
+                .iter()
+                .flat_map(|(_, names)| names.iter().copied())
+                .collect::<Vec<_>>()
+        };
+        ensure_disjoint_names(
+            ctx,
+            &held,
+            [
+                &shadow_indexes,
+                &intern_indexes,
+                &clause_names(&import_from_clauses),
+                &clause_names(&shadowing_import_from_clauses),
+            ],
+            &export_indexes,
+        )?;
 
         let name_designator = held_designator_string(ctx, runtime, &mut held, name_index)?;
         let find_existing = held_form(ctx, runtime, &mut held, "FIND-PACKAGE", &[name_designator])?;

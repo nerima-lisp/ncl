@@ -80,25 +80,51 @@ pub fn bounds(
     Ok((start, end))
 }
 
+/// `source` as a simple string, which is what the stream layer reads.
+fn simple_string(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: Word,
+) -> Result<Word, ObjectError> {
+    if matches!(classify_object(ctx, source), ObjectRef::String(_)) {
+        return Ok(source);
+    }
+    let characters = ncl_arrays::string_text(ctx, source)?.ok_or(ObjectError::TypeError)?;
+    make_string(ctx, runtime, &characters)
+}
+
+/// Write the designated part of the string argument, returning the argument.
+fn write_string_argument(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    newline: bool,
+) -> Result<Word, ObjectError> {
+    let mut stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?.into();
+    let (text, start, end) = with_root(ctx, &mut stream, |ctx, _| {
+        let text = simple_string(ctx, runtime, args.required(0)?)?;
+        let (start, end) = bounds(ctx, runtime, args, 2, string_length(ctx, text)?)?;
+        Ok((text, start, end))
+    })?;
+    with_roots(ctx, &[args.required(0)?, stream, text], |ctx, roots| {
+        let stream = roots.get(1).ok_or(ObjectError::Layout)?;
+        let text = roots.get(2).ok_or(ObjectError::Layout)?;
+        let target = Stream::from_word(**stream);
+        write_string_to_stream(ctx, runtime, target, **text, start, end)?;
+        if newline {
+            terpri_stream(ctx, runtime, Stream::from_word(**stream))?;
+        }
+        roots.first().map(|root| **root).ok_or(ObjectError::Layout)
+    })
+}
+
 pub fn write_string_adapter(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?.into();
-    let (start, end) = with_root(ctx, &mut stream, |ctx, _| {
-        let length = string_length(ctx, args.required(0)?)?;
-        bounds(ctx, runtime, args, 2, length)
-    })?;
-    let string = args.required(0)?;
-    with_roots(ctx, &[string, stream], |ctx, roots| {
-        let string = roots.first().ok_or(ObjectError::Layout)?;
-        let stream = roots.get(1).ok_or(ObjectError::Layout)?;
-        let target = Stream::from_word(**stream);
-        write_string_to_stream(ctx, runtime, target, **string, start, end)?;
-        roots.first().map(|root| **root).ok_or(ObjectError::Layout)
-    })
+    write_string_argument(ctx, runtime, args, false)
 }
 
 pub fn write_line_adapter(
@@ -107,20 +133,7 @@ pub fn write_line_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?.into();
-    let (start, end) = with_root(ctx, &mut stream, |ctx, _| {
-        let length = string_length(ctx, args.required(0)?)?;
-        bounds(ctx, runtime, args, 2, length)
-    })?;
-    let string = args.required(0)?;
-    with_roots(ctx, &[string, stream], |ctx, roots| {
-        let string = roots.first().ok_or(ObjectError::Layout)?;
-        let stream = roots.get(1).ok_or(ObjectError::Layout)?;
-        let target = Stream::from_word(**stream);
-        write_string_to_stream(ctx, runtime, target, **string, start, end)?;
-        terpri_stream(ctx, runtime, Stream::from_word(**stream))?;
-        roots.first().map(|root| **root).ok_or(ObjectError::Layout)
-    })
+    write_string_argument(ctx, runtime, args, true)
 }
 
 pub fn terpri_adapter(
@@ -165,10 +178,9 @@ pub fn make_string_input_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let length = string_length(ctx, args.required(0)?)?;
-    let (start, end) = bounds(ctx, runtime, args, 1, length)?;
-    let string = args.required(0)?;
-    with_root(ctx, &mut string.clone(), |ctx, string| {
+    let mut string = simple_string(ctx, runtime, args.required(0)?)?;
+    let (start, end) = bounds(ctx, runtime, args, 1, string_length(ctx, string)?)?;
+    with_root(ctx, &mut string, |ctx, string| {
         let mut element_type = character_type(ctx, runtime)?;
         with_root(ctx, &mut element_type, |ctx, element_type| {
             let state = make_simple_vector(

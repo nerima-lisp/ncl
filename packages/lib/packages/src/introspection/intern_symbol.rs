@@ -2,7 +2,7 @@ use ncl_object::{
     BuiltinArgs, FindStatus, MultipleValues, ObjectError, Package, Runtime, ThreadContext, Word,
 };
 
-use super::{package_arg, string_designator, with_rooted_words};
+use super::{package_arg, string_designator_text, with_rooted_words};
 
 pub(super) fn status_word(
     ctx: &mut ThreadContext,
@@ -28,14 +28,9 @@ pub(super) fn intern(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let name = string_designator(ctx, args.required(0)?)?;
+    let name = string_designator_text(ctx, args.required(0)?)?;
     let package = package_arg(ctx, runtime, args, 1)?;
-    let name_word = name.as_word();
-    let was_accessible = package.find_symbol(ctx, name_word)?.is_some();
-    let length = ncl_object::string_length(ctx, name_word)?;
-    let name = (0..length)
-        .map(|index| ncl_object::string_ref(ctx, name_word, index))
-        .collect::<Result<String, _>>()?;
+    let was_accessible = package.find_symbol_by_name(ctx, &name)?.is_some();
     let (symbol, status) = package.intern(ctx, runtime, &name)?;
     let mut symbol = symbol;
     let status = with_rooted_words(ctx, std::slice::from_mut(&mut symbol), |ctx, _| {

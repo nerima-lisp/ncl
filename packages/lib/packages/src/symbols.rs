@@ -8,7 +8,6 @@ mod predicates;
 mod symbol_registration;
 
 use crate::argument_errors::type_error;
-use crate::introspection::string_designator_text;
 use ncl_object::{
     Arity, Bignum, Builtin, BuiltinArgs, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, CellError, LambdaList, LispError, MultipleValues, ObjectError, ObjectRef,
@@ -307,10 +306,6 @@ fn gensym(
     let (prefix, suffix) = match args.get(0) {
         None => ("G".to_owned(), next_gensym_counter(ctx, runtime)?),
         Some(word) => match ncl_object::classify_object(ctx, word) {
-            ObjectRef::String(_) => (
-                string_designator_text(ctx, word)?,
-                next_gensym_counter(ctx, runtime)?,
-            ),
             ObjectRef::Fixnum(value) if value >= 0 => ("G".to_owned(), value.to_string()),
             ObjectRef::Bignum(value) => {
                 let value = Bignum::from_word(value);
@@ -319,7 +314,14 @@ fn gensym(
                 }
                 ("G".to_owned(), nonnegative_bignum_decimal(ctx, value)?)
             }
-            _ => return Err(type_error(ctx, word, ObjectType::String)), // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive.
+            // check-added-lines: allow(wildcard) the remaining accepted argument is a string.
+            _ => match ncl_arrays::string_text(ctx, word)? {
+                Some(prefix) => (
+                    prefix.into_iter().collect(),
+                    next_gensym_counter(ctx, runtime)?,
+                ),
+                None => return Err(type_error(ctx, word, ObjectType::String)),
+            },
         },
     };
     let name = make_string(
@@ -419,10 +421,10 @@ fn gentemp(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let prefix = if let Some(word) = args.get(0) {
-        if !matches!(ncl_object::classify_object(ctx, word), ObjectRef::String(_)) {
+        let Some(prefix) = ncl_arrays::string_text(ctx, word)? else {
             return Err(type_error(ctx, word, ObjectType::String));
-        }
-        string_designator_text(ctx, word)?
+        };
+        prefix.into_iter().collect()
     } else {
         "T".to_owned()
     };

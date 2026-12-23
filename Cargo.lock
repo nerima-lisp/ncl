@@ -198,6 +198,7 @@ dependencies = [
 name = "ncl-lib-macros"
 version = "0.1.1"
 dependencies = [
+ "ncl-arrays",
  "ncl-conditions",
  "ncl-lib-sequences",
  "ncl-object",
@@ -220,6 +221,7 @@ dependencies = [
 name = "ncl-lib-packages"
 version = "0.1.1"
 dependencies = [
+ "ncl-arrays",
  "ncl-conditions",
  "ncl-object",
  "ncl-packages",

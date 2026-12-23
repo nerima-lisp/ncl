@@ -70,6 +70,7 @@ ncl-lib-hash-tables	ncl-conditions	normal
 ncl-lib-hash-tables	ncl-hash-tables	normal	
 ncl-lib-hash-tables	ncl-object	normal	
 ncl-lib-hash-tables	ncl-types	normal	
+ncl-lib-macros	ncl-arrays	normal	
 ncl-lib-macros	ncl-conditions	normal	
 ncl-lib-macros	ncl-lib-sequences	normal	
 ncl-lib-macros	ncl-object	normal	
@@ -79,6 +80,7 @@ ncl-lib-numbers	ncl-conditions	normal
 ncl-lib-numbers	ncl-object	normal	
 ncl-lib-numbers	ncl-sys	normal	
 ncl-lib-numbers	ncl-types	normal	
+ncl-lib-packages	ncl-arrays	normal	
 ncl-lib-packages	ncl-conditions	normal	
 ncl-lib-packages	ncl-object	normal	
 ncl-lib-packages	ncl-packages	normal	
@@ -97,6 +99,7 @@ ncl-lib-sequences	ncl-hash-tables	normal
 ncl-lib-sequences	ncl-lib-numbers	normal	
 ncl-lib-sequences	ncl-object	normal	
 ncl-lib-sequences	ncl-types	normal	
+ncl-lib-streams	ncl-arrays	normal	
 ncl-lib-streams	ncl-conditions	normal	
 ncl-lib-streams	ncl-object	normal	
 ncl-lib-streams	ncl-streams	normal	

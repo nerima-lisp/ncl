@@ -43,18 +43,19 @@ pub fn register_object_identity(
         name: BuiltinName::new("OBJECT"),
         ty: ParameterType::Any,
     };
-    runtime.register_builtin(
-        ctx,
-        BuiltinIdentifier::new(BuiltinPackage::NclExt, BuiltinName::new("OBJECT-IDENTITY")),
-        BuiltinImplementation::direct(
-            Builtin {
-                lambda_list: LambdaList::fixed(&[OBJECT]),
-                convention: BuiltinConvention::Direct(Arity::exact(1)),
-            },
-            object_identity,
-        ),
-    )?;
-    Ok(())
+    runtime
+        .register_builtin(
+            ctx,
+            BuiltinIdentifier::new(BuiltinPackage::NclExt, BuiltinName::new("OBJECT-IDENTITY")),
+            BuiltinImplementation::direct(
+                Builtin {
+                    lambda_list: LambdaList::fixed(&[OBJECT]),
+                    convention: BuiltinConvention::Direct(Arity::exact(1)),
+                },
+                object_identity,
+            ),
+        )
+        .map(|_| ())
 }
 
 fn object_identity(
@@ -63,6 +64,8 @@ fn object_identity(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let text = identity(args.required(0)?).chars().collect::<Vec<_>>();
-    make_string(ctx, runtime, &text)
+    args.required(0).and_then(|object| {
+        let text = identity(object).chars().collect::<Vec<_>>();
+        make_string(ctx, runtime, &text)
+    })
 }

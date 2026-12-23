@@ -8,7 +8,7 @@
 use ncl_compiler_front::{owned_symbol_count, register};
 use ncl_object::{
     Package, Runtime, ThreadContext, symbol_is_constant, symbol_is_macro, symbol_is_special,
-    symbol_value,
+    symbol_is_special_operator, symbol_value,
 };
 
 /// Look up a symbol word by package and name.
@@ -33,6 +33,7 @@ fn registration_covers_the_owned_symbols() {
     // A special operator and a lambda-list keyword from COMMON-LISP.
     let block = find(&runtime, &mut ctx, "COMMON-LISP", "BLOCK");
     assert!(!symbol_is_macro(&ctx, block).unwrap());
+    assert!(symbol_is_special_operator(&ctx, block).unwrap());
     let key = find(&runtime, &mut ctx, "COMMON-LISP", "&KEY");
     assert!(!symbol_is_macro(&ctx, key).unwrap());
 

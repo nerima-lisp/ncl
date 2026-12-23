@@ -127,13 +127,13 @@ impl Runtime {
         let function = self.eval(include_str!("../../lib/macros/lisp/functions.lisp"))?;
         self.object
             .define_function(&mut self.context, "COMMON-LISP", "CONSTANTLY", function)?;
-        self.eval(include_str!(
-            "../../lib/macros/lisp/define-modify-macro.lisp"
-        ))?;
-        self.eval(include_str!(
-            "../../lib/macros/lisp/print-unreadable-object.lisp"
-        ))?;
-        self.eval(include_str!("../../lib/sequences/lisp/make-sequence.lisp"))?;
+        for source in [
+            include_str!("../../lib/macros/lisp/define-modify-macro.lisp"),
+            include_str!("../../lib/macros/lisp/print-unreadable-object.lisp"),
+            include_str!("../../lib/sequences/lisp/make-sequence.lisp"),
+        ] {
+            self.eval(source)?;
+        }
         self.context.set_values(&[]);
         let _ = self.context.set_multiple_value_area(&[]);
         self.options = options;

@@ -71,17 +71,17 @@ fn apply_kinds(
                     .map_or(Ok(()), |value| {
                         set_symbol_value(ctx, symbol, Word::fixnum(value))
                     })
-                    .and_then(|()| set_symbol_constant(ctx, symbol, true))?;
+                    .and_then(|()| set_symbol_constant(ctx, symbol, true))
             }
-            SymbolKind::Variable => set_symbol_special(ctx, symbol, true)?,
-            SymbolKind::Macro => set_symbol_macro(ctx, symbol, true)?,
+            SymbolKind::Variable => set_symbol_special(ctx, symbol, true),
+            SymbolKind::Macro => set_symbol_macro(ctx, symbol, true),
             SymbolKind::Function
             | SymbolKind::Class
             | SymbolKind::Condition
             | SymbolKind::Other
-            | SymbolKind::Type => {}
-            SymbolKind::SpecialOperator => set_symbol_special_operator(ctx, symbol, true)?,
-        }
+            | SymbolKind::Type => Ok(()),
+            SymbolKind::SpecialOperator => set_symbol_special_operator(ctx, symbol, true),
+        }?;
     }
     for kind in owned.kinds {
         match kind {

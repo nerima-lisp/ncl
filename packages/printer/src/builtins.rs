@@ -79,22 +79,23 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     for (package, name) in FUNCTIONS {
         let package_word = runtime.ensure_package(ctx, package)?;
         Package::from_word(package_word).intern(ctx, runtime, name)?;
-        if package == "COMMON-LISP" && name == "COPY-PPRINT-DISPATCH" {
-            register_copy_pprint_dispatch_builtin(ctx, runtime)?;
+        let registered = if package == "COMMON-LISP" && name == "COPY-PPRINT-DISPATCH" {
+            register_copy_pprint_dispatch_builtin(ctx, runtime)
         } else if package == "COMMON-LISP" && matches!(name, "PRINC" | "PRIN1" | "PRINT") {
-            register_print_builtin(ctx, runtime, name)?;
+            register_print_builtin(ctx, runtime, name)
         } else if package == "COMMON-LISP"
             && matches!(
                 name,
                 "PRINC-TO-STRING" | "PRIN1-TO-STRING" | "WRITE-TO-STRING"
             )
         {
-            crate::to_string::register(ctx, runtime, name)?;
+            crate::to_string::register(ctx, runtime, name)
         } else if name == "OBJECT-IDENTITY" {
-            crate::opaque::register_object_identity(ctx, runtime)?;
+            crate::opaque::register_object_identity(ctx, runtime)
         } else {
-            runtime.define_function(ctx, package, name, Word::UNBOUND)?; // check-added-lines: allow(unbound) placeholder for unimplemented printer surface
-        }
+            runtime.define_function(ctx, package, name, Word::UNBOUND) // check-added-lines: allow(unbound) placeholder for unimplemented printer surface
+        };
+        registered?;
     }
     for (package, name) in VARIABLES {
         let package = runtime.ensure_package(ctx, package)?;

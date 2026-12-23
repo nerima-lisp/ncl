@@ -249,11 +249,13 @@ impl Package {
                     };
                     HashTable::from_word(get(ctx, *package, widetag::PACKAGE, table_slot)?)
                         .insert(ctx, runtime, *name_word, *symbol)?;
-                    if keyword {
-                        crate::set_symbol_value(ctx, *symbol, *symbol)?;
-                        crate::set_symbol_constant(ctx, *symbol, true)?;
-                    }
-                    Ok((*symbol, status))
+                    let keyword_bound = if keyword {
+                        crate::set_symbol_value(ctx, *symbol, *symbol)
+                            .and_then(|()| crate::set_symbol_constant(ctx, *symbol, true))
+                    } else {
+                        Ok(())
+                    };
+                    keyword_bound.map(|()| (*symbol, status))
                 })
             })
         })

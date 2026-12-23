@@ -132,15 +132,16 @@ pub(super) fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     // bound case and falls back to an ordinary call here only when a
     // symbol's value cell holds `Word::UNBOUND`, so it can signal
     // `UNBOUND-VARIABLE` through the same path `SYMBOL-VALUE` uses.
-    runtime.register_builtin(
-        &mut ctx,
-        BuiltinIdentifier::new(
-            BuiltinPackage::NclExt,
-            BuiltinName::new("BOUND-SYMBOL-VALUE"),
-        ),
-        BuiltinImplementation::direct(direct(one, 1), symbol_value_builtin),
-    )?;
-    register_setf_symbol_plist(&mut ctx, runtime, two)
+    runtime
+        .register_builtin(
+            &mut ctx,
+            BuiltinIdentifier::new(
+                BuiltinPackage::NclExt,
+                BuiltinName::new("BOUND-SYMBOL-VALUE"),
+            ),
+            BuiltinImplementation::direct(direct(one, 1), symbol_value_builtin),
+        )
+        .and_then(|_| register_setf_symbol_plist(&mut ctx, runtime, two))
 }
 
 fn register_setf_symbol_plist(
@@ -148,24 +149,31 @@ fn register_setf_symbol_plist(
     runtime: &Runtime,
     lambda_list: LambdaList,
 ) -> Result<(), ObjectError> {
-    runtime.register_builtin(
-        ctx,
-        BuiltinIdentifier::new(
-            BuiltinPackage::NclExt,
-            BuiltinName::new("SETF-SYMBOL-PLIST-FUNCTION"),
-        ),
-        BuiltinImplementation::direct(direct(lambda_list, 2), set_symbol_plist_builtin),
-    )?;
-    let mut setter = runtime
-        .function(ctx, "NCL-EXT", "SETF-SYMBOL-PLIST-FUNCTION")
-        .ok_or(ObjectError::Layout)?;
-    ncl_object::with_root(ctx, &mut setter, |ctx, setter| {
-        let common = runtime
-            .find_package(ctx, "COMMON-LISP")
-            .ok_or(ObjectError::Layout)?;
-        let (place, _) = Package::from_word(common).intern(ctx, runtime, "SYMBOL-PLIST")?;
-        runtime.set_setf_function(ctx, place, *setter)
-    })
+    runtime
+        .register_builtin(
+            ctx,
+            BuiltinIdentifier::new(
+                BuiltinPackage::NclExt,
+                BuiltinName::new("SETF-SYMBOL-PLIST-FUNCTION"),
+            ),
+            BuiltinImplementation::direct(direct(lambda_list, 2), set_symbol_plist_builtin),
+        )
+        .and_then(|_| {
+            runtime
+                .function(ctx, "NCL-EXT", "SETF-SYMBOL-PLIST-FUNCTION")
+                .ok_or(ObjectError::Layout)
+        })
+        .and_then(|mut setter| {
+            ncl_object::with_root(ctx, &mut setter, |ctx, setter| {
+                runtime
+                    .find_package(ctx, "COMMON-LISP")
+                    .ok_or(ObjectError::Layout)
+                    .and_then(|common| {
+                        Package::from_word(common).intern(ctx, runtime, "SYMBOL-PLIST")
+                    })
+                    .and_then(|(place, _)| runtime.set_setf_function(ctx, place, *setter))
+            })
+        })
 }
 
 const fn direct(lambda_list: LambdaList, arity: u8) -> Builtin {

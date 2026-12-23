@@ -9,7 +9,7 @@ mod forms;
 
 use forms::Fixture;
 
-use ncl_compiler_front::{Declaration, Expr, LexicalEnv, Quality, TypeSpecifier};
+use ncl_compiler_front::{Declaration, Expr, FrontError, LexicalEnv, Quality, TypeSpecifier};
 use ncl_object::Word;
 
 /// Build a `(declare specifier*)` form.
@@ -226,4 +226,66 @@ fn the_environment_reports_special_and_typed_variables() {
 
     env.pop_scope();
     assert!(env.lookup_variable(&x).is_none());
+}
+
+#[test]
+fn ignore_declarations_drop_function_references_and_keep_variables() {
+    let mut f = Fixture::new();
+    let function = f.cl("FUNCTION");
+    let setf = f.cl("SETF");
+    let name = f.user("F");
+    let place = f.user("G");
+    let variable = f.user("X");
+    let plain = f.list(&[function, name]);
+    let setf_name = f.list(&[setf, place]);
+    let setf_reference = f.list(&[function, setf_name]);
+    for keyword in ["DYNAMIC-EXTENT", "IGNORE", "IGNORABLE"] {
+        let head = f.cl(keyword);
+        let specifier = f.list(&[head, plain, setf_reference, variable]);
+        match parse_one(&mut f, specifier) {
+            Declaration::DynamicExtent(names)
+            | Declaration::Ignore(names)
+            | Declaration::Ignorable(names) => {
+                assert_eq!(names.len(), 1, "{keyword}");
+                assert_eq!(names[0].name, "X", "{keyword}");
+            }
+            other => panic!("{keyword} produced {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn ignore_declarations_reject_data_that_name_no_variable_or_function() {
+    let mut f = Fixture::new();
+    let function = f.cl("FUNCTION");
+    let quote = f.cl("QUOTE");
+    let setf = f.cl("SETF");
+    let name = f.user("F");
+    let one = Word::fixnum(1);
+    let not_setf = f.list(&[quote, name]);
+    let short_setf = f.list(&[setf]);
+    let setf_number = f.list(&[setf, one]);
+    let malformed = [
+        one,
+        f.list(&[function]),
+        f.list(&[quote, name]),
+        f.list(&[function, one]),
+        f.list(&[function, not_setf]),
+        f.list(&[function, short_setf]),
+        f.list(&[function, setf_number]),
+    ];
+    for keyword in ["DYNAMIC-EXTENT", "IGNORE", "IGNORABLE"] {
+        for datum in malformed {
+            let head = f.cl(keyword);
+            let specifier = f.list(&[head, datum]);
+            let form = declare(&mut f, &[specifier]);
+            assert!(
+                matches!(
+                    f.declarations(form),
+                    Err(FrontError::MalformedDeclaration { .. })
+                ),
+                "{keyword} accepted a malformed argument"
+            );
+        }
+    }
 }

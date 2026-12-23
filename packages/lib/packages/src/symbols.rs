@@ -89,9 +89,7 @@ fn special_operator_p(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let symbol = symbol_arg(ctx, args)?;
-    Ok(predicates::bool_word(symbol_is_special_operator(
-        ctx, symbol,
-    )?))
+    symbol_is_special_operator(ctx, symbol).map(predicates::bool_word)
 }
 
 fn copy_symbol(
@@ -240,8 +238,7 @@ fn set_symbol_plist_builtin(
 ) -> Result<Word, ObjectError> {
     let value = args.required(0)?;
     let symbol = symbol(ctx, args.required(1)?)?;
-    set_symbol_plist(ctx, symbol, value)?;
-    Ok(value)
+    set_symbol_plist(ctx, symbol, value).map(|()| value)
 }
 
 fn symbol_value_builtin(

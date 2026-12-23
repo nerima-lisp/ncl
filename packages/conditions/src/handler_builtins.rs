@@ -83,7 +83,8 @@ fn push_handler_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    require_function_designator(ctx, args.required(1)?)?;
+    args.required(1)
+        .and_then(|handler| require_function_designator(ctx, handler))?;
     let class_name = symbol_text(ctx, args.required(0)?)?;
     let class = crate::condition_class(ctx, runtime, &class_name).ok_or(ObjectError::Layout)?;
     let chain = crate::push_handler(ctx, runtime, class, args.required(1)?)

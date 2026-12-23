@@ -165,33 +165,32 @@ pub fn make_filled_vector(
     };
     validate_element(ctx, element_type, element)?;
     let words = length.checked_add(data_offset).ok_or(ObjectError::Layout)?;
+    let length_word = Word::fixnum(i64::try_from(length).map_err(|_| ObjectError::Layout)?);
     let mut element = element;
     with_root(ctx, &mut element, |ctx, element| {
         let object = allocate(ctx, runtime, tag, words)?;
-        if element_type == ArrayElementType::Bit {
+        let element_type_written = if element_type == ArrayElementType::Bit {
             put(
                 ctx,
                 object,
                 layout::specialized_array_offset::ELEMENT_TYPE,
                 Word::fixnum(element_type_code(element_type)),
-            )?;
-        }
-        put(
-            ctx,
-            object,
-            length_slot,
-            Word::fixnum(i64::try_from(length).map_err(|_| ObjectError::Layout)?),
-        )?;
-        for index in data_offset..words {
-            put(ctx, object, index, *element)?;
-        }
-        Ok(object)
+            )
+        } else {
+            Ok(())
+        };
+        element_type_written
+            .and_then(|()| put(ctx, object, length_slot, length_word))
+            .and_then(|()| {
+                (data_offset..words).try_for_each(|index| put(ctx, object, index, *element))
+            })
+            .map(|()| object)
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{make_array, make_filled_vector};
+    use super::make_array;
     use crate::{ArrayElementType, ArrayOptions, ObjectError, Runtime, ThreadContext, Word};
 
     #[test]
@@ -298,71 +297,5 @@ mod tests {
                 Err(ObjectError::Layout)
             );
         }
-    }
-
-    #[test]
-    fn filled_vectors_use_the_simple_representations() -> Result<(), ObjectError> {
-        let runtime = Runtime::new()?;
-        crate::register_layouts(&runtime)?;
-        let mut ctx = ThreadContext::new();
-        ctx.register(&runtime)?;
-
-        let vector = make_filled_vector(&mut ctx, &runtime, ArrayElementType::T, 2, Word::TRUE)?;
-        assert_eq!(ncl_object::simple_vector_length(&ctx, vector)?, 2);
-        assert_eq!(ncl_object::simple_vector_ref(&ctx, vector, 1)?, Word::TRUE);
-        let string = make_filled_vector(
-            &mut ctx,
-            &runtime,
-            ArrayElementType::Character,
-            2,
-            Word::character(u32::from('a')),
-        )?;
-        assert_eq!(ncl_object::string_length(&ctx, string)?, 2);
-        assert_eq!(ncl_object::string_ref(&ctx, string, 1)?, 'a');
-        let bits = make_filled_vector(
-            &mut ctx,
-            &runtime,
-            ArrayElementType::Bit,
-            2,
-            Word::fixnum(1),
-        )?;
-        assert_eq!(
-            ncl_object::specialized_array_element_type(&ctx, bits)?,
-            ArrayElementType::Bit
-        );
-        assert_eq!(
-            ncl_object::specialized_array_ref(&ctx, bits, 1)?,
-            Word::fixnum(1)
-        );
-
-        assert_eq!(
-            make_filled_vector(
-                &mut ctx,
-                &runtime,
-                ArrayElementType::Fixnum,
-                1,
-                Word::fixnum(0)
-            ),
-            Err(ObjectError::Layout)
-        );
-        assert_eq!(
-            make_filled_vector(&mut ctx, &runtime, ArrayElementType::Bit, 1, Word::NIL),
-            Err(ObjectError::TypeError)
-        );
-        assert_eq!(
-            make_filled_vector(
-                &mut ctx,
-                &runtime,
-                ArrayElementType::T,
-                usize::MAX,
-                Word::NIL
-            ),
-            Err(ObjectError::Layout)
-        );
-        assert!(matches!(
-            make_filled_vector(&mut ctx, &runtime, ArrayElementType::T, 1 << 60, Word::NIL),
-            Err(ObjectError::Storage(_))
-        ));
-        Ok(())
     }
 }

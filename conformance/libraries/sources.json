@@ -11,7 +11,20 @@
     },
     "trivial-features": {
       "url": "https://beta.quicklisp.org/archive/trivial-features/2025-06-22/trivial-features-20250622-git.tgz",
-      "sha256": "d8c9686e0425ea6f2cc8e18139a80bb082c44a23ac68fd455e5c74848b42257a"
+      "sha256": "d8c9686e0425ea6f2cc8e18139a80bb082c44a23ac68fd455e5c74848b42257a",
+      "patch": {
+        "path": "libraries/trivial-features/ncl.patch",
+        "files": {
+          "trivial-features-20250622-git/trivial-features.asd": {
+            "before": "1c11491d5d17f55b868ae7aa769282ebabeb01c3736d7d313525f523d78cea46",
+            "after": "255900671853ba7518746951f3101db4fa403ef5f26f810750d73d36db6eaec4"
+          },
+          "trivial-features-20250622-git/src/tf-ncl.lisp": {
+            "before": null,
+            "after": "f87aadff0513ab7f887462a95b7870c137d2424d8d968d612def542791456450"
+          }
+        }
+      }
     },
     "closer-mop": {
       "url": "https://beta.quicklisp.org/archive/closer-mop/2026-01-01/closer-mop-20260101-git.tgz",
@@ -19,7 +32,16 @@
     },
     "trivial-gray-streams": {
       "url": "https://beta.quicklisp.org/archive/trivial-gray-streams/2024-10-12/trivial-gray-streams-20241012-git.tgz",
-      "sha256": "be7c33e82fdc8f4834b93b697df98a3b06486e6492928841dc26bb824d091cca"
+      "sha256": "be7c33e82fdc8f4834b93b697df98a3b06486e6492928841dc26bb824d091cca",
+      "patch": {
+        "path": "libraries/trivial-gray-streams/ncl.patch",
+        "files": {
+          "trivial-gray-streams-20241012-git/package.lisp": {
+            "before": "0a0a0cef0c34f23eb519e3e8339c1c502ac312fea206152ac376925764ff0ac0",
+            "after": "7991da776c8e558fef22a91ac84803aa1afb5a09ae399c635fe7f5af957b4bb2"
+          }
+        }
+      }
     },
     "trivial-backtrace": {
       "url": "https://beta.quicklisp.org/archive/trivial-backtrace/2023-02-14/trivial-backtrace-20230214-git.tgz",

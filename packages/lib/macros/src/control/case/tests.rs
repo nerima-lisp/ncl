@@ -1,4 +1,4 @@
-use super::case;
+use super::{Mismatch, case};
 use crate::{elements, list, symbol};
 use ncl_object::{HeapRootedWord, HeapRootedWords, ObjectError, Runtime, ThreadContext, Word};
 
@@ -27,7 +27,7 @@ fn case_roots_multiple_keys_and_otherwise_clause_under_gc_stress() -> Result<(),
 
     ctx.set_gc_stress(true);
     ctx.set_strict_forwarding(true);
-    let expansion = case(&mut ctx, &runtime, values.as_slice(), false)?;
+    let expansion = case(&mut ctx, &runtime, values.as_slice(), Mismatch::Nil)?;
     let expansion = HeapRootedWord::new(&ctx, expansion)?;
     let parts = elements(&mut ctx, expansion.get())?;
     assert_eq!(parts.first().copied(), Some(let_operator.get()));
@@ -59,7 +59,7 @@ fn ecase_builds_a_type_error_for_unmatched_keys() -> Result<(), ObjectError> {
 
     ctx.set_gc_stress(true);
     ctx.set_strict_forwarding(true);
-    let expansion = case(&mut ctx, &runtime, values.as_slice(), true)?;
+    let expansion = case(&mut ctx, &runtime, values.as_slice(), Mismatch::Signal)?;
     let expansion = HeapRootedWord::new(&ctx, expansion)?;
     let parts = elements(&mut ctx, expansion.get())?;
     assert_eq!(parts.first().copied(), Some(let_operator.get()));
@@ -87,7 +87,7 @@ fn case_rejects_a_clause_without_a_key() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     let values = HeapRootedWords::new(&ctx, &[Word::fixnum(99), Word::NIL])?;
     assert_eq!(
-        case(&mut ctx, &runtime, values.as_slice(), false),
+        case(&mut ctx, &runtime, values.as_slice(), Mismatch::Nil),
         Err(ObjectError::TypeError)
     );
     Ok(())

@@ -305,8 +305,9 @@ fn named(
         Kind::And => logical::and(ctx, runtime, values),
         Kind::Or => logical::or(ctx, runtime, values),
         Kind::Cond => cond(ctx, runtime, values),
-        Kind::Case => case::case(ctx, runtime, values, false),
-        Kind::Ecase => case::case(ctx, runtime, values, true),
+        Kind::Case => case::case(ctx, runtime, values, case::Mismatch::Nil),
+        Kind::Ecase => case::case(ctx, runtime, values, case::Mismatch::Signal),
+        Kind::Ccase => case::case(ctx, runtime, values, case::Mismatch::Correct),
         Kind::Prog1 => prog1(ctx, runtime, values),
         Kind::Prog2 => {
             let first = values.first().ok_or(ObjectError::TypeError)?;
@@ -372,6 +373,7 @@ enum Kind {
     Cond,
     Case,
     Ecase,
+    Ccase,
     Typecase,
     Etypecase,
     Prog,
@@ -414,7 +416,7 @@ expand_or, expand_or_adapter, Kind::Or;
 expand_cond, expand_cond_adapter, Kind::Cond;
 expand_case, expand_case_adapter, Kind::Case;
 expand_ecase, expand_ecase_adapter, Kind::Ecase;
-expand_ccase, expand_ccase_adapter, Kind::Ecase;
+expand_ccase, expand_ccase_adapter, Kind::Ccase;
 expand_typecase, expand_typecase_adapter, Kind::Typecase;
 expand_etypecase, expand_etypecase_adapter, Kind::Etypecase;
 expand_ctypecase, expand_ctypecase_adapter, Kind::Etypecase;

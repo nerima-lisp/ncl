@@ -12,6 +12,7 @@ use ncl_object::{
 use ncl_reader::{ReadOptions, Readtable, StringSource, read};
 use ncl_readtables::Readtable as ObjectReadtable;
 
+mod gray;
 mod keywords;
 mod modules;
 mod read_options;
@@ -162,6 +163,19 @@ impl ncl_object::LoadPort for RuntimeLoadPort {
         // is cleared before that Runtime can be moved or dropped.
         ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
             load_with_runtime(ctx, object, runtime, args, values)
+        })
+    }
+
+    fn load_gray_protocol(
+        &self,
+        ctx: &mut ThreadContext,
+        object: &ObjectRuntime,
+    ) -> Result<(), ObjectError> {
+        let Some(pointer) = ctx.evaluator_runtime() else {
+            return Err(ObjectError::Layout);
+        };
+        ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
+            gray::load(ctx, object, runtime)
         })
     }
 }

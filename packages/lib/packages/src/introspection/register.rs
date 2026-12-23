@@ -1,9 +1,10 @@
 use super::{
     NAME, ONE_FIND_PACKAGE_NAME, ONE_NAME, ONE_OBJECT, ONE_PACKAGE, ONE_SYMBOLS, export,
     find_all_symbols, find_package, find_symbol, import, intern, list_all_packages, list_items,
-    package_arg, package_error_package, package_iterator, package_management, package_name,
-    package_nicknames, package_shadowing_symbols, package_use_list, package_used_by_list, packagep,
-    shadow, unexport, unintern, unuse_package, use_package, with_rooted_words,
+    load_package_arg, package_arg, package_error_package, package_iterator, package_management,
+    package_name, package_nicknames, package_shadowing_symbols, package_use_list,
+    package_used_by_list, packagep, shadow, unexport, unintern, unuse_package, use_package,
+    with_rooted_words,
 };
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
@@ -74,6 +75,7 @@ fn all_package_iteration_symbols(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
 ) -> Result<Word, ObjectError> {
+    runtime.load_gray_protocol(ctx)?;
     let mut symbols = Vec::new();
     for package in runtime.all_packages(ctx)? {
         Package::from_word(package).for_each_symbol(ctx, |symbol| symbols.push(symbol))?;
@@ -171,6 +173,7 @@ pub(super) fn package_iteration_symbols(
     } else {
         return Err(ObjectError::TypeError);
     };
+    load_package_arg(ctx, runtime, args, 1)?;
     let package = package_arg(ctx, runtime, args, 1)?;
     package_iteration_symbols_for(ctx, runtime, package, iteration_mode)
 }

@@ -10,7 +10,8 @@ use ncl_object::{
 
 use super::register::{PackageIterationMode, collect_package_symbols};
 use super::{
-    list_items, package_designator, status_word, string_designator_text, with_rooted_words,
+    designated_list, list_items, load_designated_packages, package_designator, status_word,
+    string_designator_text, with_rooted_words,
 };
 
 const fn program_error(ctx: &mut ThreadContext) -> ObjectError {
@@ -52,12 +53,7 @@ fn matching_entries(
     designators: Word,
     wanted: &[FindStatus],
 ) -> Result<(Vec<Word>, Vec<FindStatus>), ObjectError> {
-    let packages = if designators.is_cons() || designators == Word::NIL {
-        list_items(ctx, designators)
-    } else {
-        Ok(vec![designators])
-    };
-    packages.and_then(|packages| {
+    designated_list(ctx, designators).and_then(|packages| {
         let mut roots = Vec::new();
         let mut statuses = Vec::new();
         packages
@@ -140,6 +136,8 @@ pub(super) fn package_iterator_state(
     args.required(1)
         .and_then(|types| wanted_statuses(ctx, types))
         .and_then(|wanted| {
+            let designators = designated_list(ctx, args.required(0)?)?;
+            load_designated_packages(ctx, runtime, &designators)?;
             args.required(0)
                 .and_then(|designators| matching_entries(ctx, runtime, designators, &wanted))
         })

@@ -2,7 +2,7 @@ use ncl_object::{
     BuiltinArgs, FindStatus, MultipleValues, ObjectError, Package, Runtime, ThreadContext, Word,
 };
 
-use super::{package_arg, string_designator, with_rooted_words};
+use super::{load_package_arg, package_arg, string_designator, with_rooted_words};
 
 pub(super) fn status_word(
     ctx: &mut ThreadContext,
@@ -28,6 +28,7 @@ pub(super) fn intern(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    load_package_arg(ctx, runtime, args, 1)?;
     let name = string_designator(ctx, args.required(0)?)?;
     let package = package_arg(ctx, runtime, args, 1)?;
     let name_word = name.as_word();

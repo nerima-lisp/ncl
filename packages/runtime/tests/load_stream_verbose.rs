@@ -71,3 +71,33 @@ fn failed_verbose_stream_load_does_not_report_completion() -> Result<(), Box<dyn
     );
     Ok(())
 }
+
+#[test]
+fn verbose_stream_load_signals_when_a_progress_line_cannot_be_written()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(
+        printed(
+            "(list (handler-case \
+                       (with-input-from-string (input \"(setq progress-probe t)\") \
+                         (let ((*standard-output* (make-string-input-stream \"\"))) \
+                           (load input :verbose t))) \
+                       (error () :rejected)) \
+                     (boundp 'progress-probe))"
+        )?,
+        "(:REJECTED NIL)"
+    );
+    assert_eq!(
+        printed(
+            "(list (handler-case \
+                       (with-input-from-string \
+                           (input \"(setq *standard-output* (make-string-input-stream \\\"\\\")) \
+                                    (setq progress-probe t)\") \
+                         (let ((*standard-output* (make-string-output-stream))) \
+                           (load input :verbose t))) \
+                       (error () :rejected)) \
+                     (boundp 'progress-probe))"
+        )?,
+        "(:REJECTED T)"
+    );
+    Ok(())
+}

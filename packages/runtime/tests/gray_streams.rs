@@ -213,6 +213,7 @@ fn sequence_line_and_state_functions_use_the_gray_protocol() {
         "(if (eql (read-sequence *buffer* *stream*) 2) 1 0)",
         "(if (and (eql (aref *buffer* 0) #\\c) (eql (aref *buffer* 1) #\\d)) 1 0)",
         "(if (eq (read-line *stream* nil :done) :done) 1 0)",
+        "(if (eq (read-char-no-hang *stream* nil :done) :done) 1 0)",
         "(let ((stream (make-instance 'chars)))
            (setq *written* nil)
            (write-sequence (make-array 3 :initial-element #\\q) stream)

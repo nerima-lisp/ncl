@@ -206,3 +206,120 @@ fn adjustable_vectors_keep_their_element_type() -> Result<(), ObjectError> {
     assert_eq!(ncl_object::array_dimensions(&ctx, rest)?, [1]);
     Ok(())
 }
+
+fn dotted(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+    ncl_object::make_cons(ctx, runtime, Word::fixnum(1), Word::fixnum(2))
+}
+
+fn builtin(ctx: &mut ThreadContext, runtime: &Runtime, name: &str) -> Result<Word, ObjectError> {
+    runtime
+        .function(ctx, "COMMON-LISP", name)
+        .ok_or(ObjectError::UndefinedFunction)
+}
+
+#[test]
+fn every_sequence_argument_rejects_atoms_and_dotted_lists() -> Result<(), ObjectError> {
+    use Form::Name;
+    let (runtime, mut ctx) = setup()?;
+    let dotted = dotted(&mut ctx, &runtime)?;
+    let dotted = ncl_object::HeapRootedWord::new(&ctx, dotted)?;
+    let atom = builtin(&mut ctx, &runtime, "ATOM")?;
+    let atom = ncl_object::HeapRootedWord::new(&ctx, atom)?;
+    let list_type = build(&mut ctx, &runtime, &Name("LIST"))?;
+    let list_type = ncl_object::HeapRootedWord::new(&ctx, list_type)?;
+    for use_dotted in [true, false] {
+        let invalid = || {
+            if use_dotted {
+                dotted.get()
+            } else {
+                Word::fixnum(5)
+            }
+        };
+        for name in ["LENGTH", "COPY-SEQ", "REVERSE", "NREVERSE"] {
+            assert_eq!(
+                call(&mut ctx, &runtime, name, &[invalid()]),
+                Err(ObjectError::TypeError),
+                "{name}"
+            );
+        }
+        for name in ["ELT", "SUBSEQ"] {
+            assert_eq!(
+                call(&mut ctx, &runtime, name, &[invalid(), Word::fixnum(0)]),
+                Err(ObjectError::TypeError),
+                "{name}"
+            );
+        }
+        for name in ["SEARCH", "MISMATCH", "UNION", "SUBSETP"] {
+            for arguments in [[invalid(), Word::NIL], [Word::NIL, invalid()]] {
+                assert_eq!(
+                    call(&mut ctx, &runtime, name, &arguments),
+                    Err(ObjectError::TypeError),
+                    "{name}"
+                );
+            }
+        }
+        for name in ["EVERY", "SOME", "SORT", "STABLE-SORT"] {
+            let arguments = if name.ends_with("SORT") {
+                [invalid(), atom.get()]
+            } else {
+                [atom.get(), invalid()]
+            };
+            assert_eq!(
+                call(&mut ctx, &runtime, name, &arguments),
+                Err(ObjectError::TypeError),
+                "{name}"
+            );
+        }
+        for name in ["MAP", "MAP-INTO"] {
+            let first = if name == "MAP" {
+                list_type.get()
+            } else {
+                Word::NIL
+            };
+            assert_eq!(
+                call(&mut ctx, &runtime, name, &[first, atom.get(), invalid()]),
+                Err(ObjectError::TypeError),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            call(
+                &mut ctx,
+                &runtime,
+                "CONCATENATE",
+                &[list_type.get(), invalid()]
+            ),
+            Err(ObjectError::TypeError)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn incomplete_sequence_calls_signal_errors() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    for (name, arguments) in [
+        ("CONCATENATE", vec![]),
+        ("FILL", vec![Word::NIL]),
+        ("REPLACE", vec![Word::NIL]),
+        ("REPLACE", vec![Word::NIL, Word::NIL, Word::NIL]),
+        ("REMOVE-DUPLICATES", vec![Word::NIL, Word::NIL]),
+    ] {
+        assert!(
+            call(&mut ctx, &runtime, name, &arguments).is_err(),
+            "{name}"
+        );
+    }
+    let atom = builtin(&mut ctx, &runtime, "ATOM")?;
+    for (name, arguments) in [
+        ("CONCATENATE", vec![Word::NIL, Word::NIL]),
+        ("MAP", vec![Word::NIL, atom, Word::NIL]),
+    ] {
+        assert_eq!(call(&mut ctx, &runtime, name, &arguments)?, Word::NIL);
+    }
+    assert_eq!(
+        call(&mut ctx, &runtime, "FILL", &[Word::NIL, Word::fixnum(0)])?,
+        Word::NIL
+    );
+    Ok(())
+}

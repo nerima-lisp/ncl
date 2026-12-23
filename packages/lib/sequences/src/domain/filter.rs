@@ -6,6 +6,8 @@ use ncl_object::{
     ThreadContext, Word,
 };
 
+use super::selection::sequence_values;
+
 const fn parameter(name: &'static str, ty: ParameterType) -> Parameter {
     Parameter {
         name: BuiltinName::new(name),
@@ -40,37 +42,6 @@ fn list_word(list: ncl_object::List) -> Word {
 
 fn sequence(ctx: &ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
     super::sequence_value(ctx, word)
-}
-
-fn values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Word>, ObjectError> {
-    let mut result = Vec::new();
-    match sequence {
-        Sequence::List(list) => {
-            let mut cursor = list_word(list);
-            while cursor != Word::NIL {
-                if !cursor.is_cons() {
-                    return Err(ObjectError::TypeError);
-                }
-                result.push(ncl_object::car(ctx, cursor)?);
-                cursor = ncl_object::cdr(ctx, cursor)?;
-            }
-        }
-        Sequence::Vector(vector) => {
-            let word: Word = vector.into();
-            for index in 0..ncl_object::simple_vector_length(ctx, word)? {
-                result.push(ncl_object::simple_vector_ref(ctx, word, index)?);
-            }
-        }
-        Sequence::String(string) => {
-            let word: Word = string.into();
-            for index in 0..ncl_object::string_length(ctx, word)? {
-                let code = ncl_object::string_ref(ctx, word, index)?;
-                result.push(Word::character(u32::from(code)));
-            }
-        }
-        Sequence::Array { object, .. } => result.extend(super::array_values(ctx, object)?),
-    }
-    Ok(result)
 }
 
 fn keyword_name(ctx: &ThreadContext, word: Word) -> Result<String, ObjectError> {
@@ -164,7 +135,7 @@ pub(super) fn set_value(
 fn fill_callback(ctx: &mut ThreadContext, args: &BuiltinArgs<'_>) -> Result<Word, ObjectError> {
     let (positional, options) = parse_options(ctx, args.as_slice(), 2)?;
     let sequence = sequence(ctx, positional[0])?;
-    let length = values(ctx, sequence)?.len();
+    let length = sequence_values(ctx, sequence)?.len();
     let (start, end) = bounds(options, length)?;
     for index in start..end {
         set_value(ctx, sequence, index, positional[1])?;
@@ -215,8 +186,8 @@ fn replace_callback(ctx: &mut ThreadContext, args: &BuiltinArgs<'_>) -> Result<W
         end: end2.flatten(),
     };
     let destination = sequence(ctx, *destination_word)?;
-    let source = sequence(ctx, *source_word).and_then(|source| values(ctx, source))?;
-    let length = values(ctx, destination)?.len();
+    let source = sequence(ctx, *source_word).and_then(|source| sequence_values(ctx, source))?;
+    let length = sequence_values(ctx, destination)?.len();
     let (start, end) = bounds(destination_options, length)?;
     let (source_start, source_end) = bounds(source_options, source.len())?;
     for (offset, value) in source

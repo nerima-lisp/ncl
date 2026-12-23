@@ -1,10 +1,10 @@
 use ncl_object::{
     BuiltinArgs, Handle, LispError, List, Local, ObjectError, Runtime, Scope, Sequence,
     ThreadContext, Word, car as object_car, cdr as object_cdr, rplaca as object_rplaca,
-    rplacd as object_rplacd, simple_vector_length, simple_vector_ref, string_length, string_ref,
+    rplacd as object_rplacd,
 };
 
-use super::result_type::ResultType;
+use super::{result_type::ResultType, selection::sequence_values};
 
 #[path = "list_last_butlast.rs"]
 mod last_butlast;
@@ -309,35 +309,6 @@ pub fn subseq(
     .map_err(LispError::from)
 }
 
-fn sequence_values(ctx: &ThreadContext, value: Sequence) -> Result<Vec<Word>, ObjectError> {
-    match value {
-        Sequence::List(list) => {
-            let mut out = Vec::new();
-            let mut cursor = list_word(list);
-            while cursor != Word::NIL {
-                if !cursor.is_cons() {
-                    return Err(ObjectError::TypeError);
-                }
-                out.push(object_car(ctx, cursor)?);
-                cursor = object_cdr(ctx, cursor)?;
-            }
-            Ok(out)
-        }
-        Sequence::String(string) => {
-            let word: Word = string.into();
-            (0..string_length(ctx, word)?)
-                .map(|i| Ok(Word::character(u32::from(string_ref(ctx, word, i)?))))
-                .collect()
-        }
-        Sequence::Vector(vector) => {
-            let word: Word = vector.into();
-            (0..simple_vector_length(ctx, word)?)
-                .map(|i| simple_vector_ref(ctx, word, i))
-                .collect()
-        }
-        Sequence::Array { object, .. } => super::array_values(ctx, object),
-    }
-}
 #[cfg(test)]
 fn sequence_result(
     ctx: &mut ThreadContext,

@@ -71,7 +71,7 @@ pub(super) fn read_bit_vector(
     rt: &ncl_object::HeapRootedWord,
     length: Option<usize>,
 ) -> Result<Word, ReadError> {
-    let token = read_token_chars(ctx, source, rt)?;
+    let token = read_token_chars(ctx, runtime, source, rt)?;
     if is_read_suppressed(ctx, runtime, opts)? {
         return Ok(Word::NIL);
     }

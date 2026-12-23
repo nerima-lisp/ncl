@@ -481,3 +481,19 @@ fn colon_up_arrow_escapes_the_local_logical_block_body() {
         ("a!b!Q".to_owned(), 1),
     );
 }
+
+#[test] // CLHS 22.3.7.2
+fn a_conditional_selector_beyond_i64_selects_only_the_default_clause() {
+    let (runtime, mut ctx) = context();
+    for (control, expected) in [
+        ("~100000000000000000000000000000000[a~;b~]", ""),
+        ("~99999999999999999999[a~:;other~]", "other"),
+    ] {
+        assert_eq!(
+            run(control, &[], &mut ctx, &runtime).0,
+            expected,
+            "{control:?}"
+        );
+    }
+    assert!(parse("~99999999999999999999;").is_err());
+}

@@ -21,6 +21,9 @@ pub struct Directive {
     pub function_name: Option<String>,
     pub body: DirectiveBody,
     pub terminator: Option<Terminator>,
+    /// Set by `parse` on a `~<...~>` justification that CLHS 22.3.5.2 forbids
+    /// combining with the pretty printer directives used in the control string.
+    pub layout_conflict: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

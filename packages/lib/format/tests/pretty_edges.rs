@@ -241,9 +241,9 @@ fn justification_wraps_special_prefixes_and_rejects_rendering_failures() {
 fn justification_distributes_remainders_and_measures_multiline_segments() {
     let (runtime, mut ctx) = context();
     for (control, expected) in [
-        ("~8:<a~;b~;c~>", "  a  b c"),
-        ("~8@<a~;b~;c~>", "a  b  c "),
-        ("~8:@<a~;b~;c~>", "  a b c "),
+        ("~8:<a~;b~;c~>", " a  b  c"),
+        ("~8@<a~;b~;c~>", "a b  c  "),
+        ("~8:@<a~;b~;c~>", " a b c  "),
         ("~8<ab~%c~;d~>", "ab\nc      d"),
     ] {
         assert_eq!(

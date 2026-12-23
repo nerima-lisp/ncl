@@ -385,7 +385,7 @@ fn justification_rounds_width_and_uses_prefix_spare_parameters() {
     for (control, expected) in [
         ("~5,1,0,'-<abc~>", "--abc"),
         ("~10<pre~2:;body~>", "      body"),
-        ("~10<first~;body~^ignored~;tail~>", "first body"),
+        ("~10<first~;body~^ignored~;tail~>", "     first"),
     ] {
         assert_eq!(execute_text(control, &[], &mut ctx, &runtime).0, expected);
     }

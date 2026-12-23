@@ -160,9 +160,8 @@ fn star_captures(pattern: &str, value: &str) -> Option<Vec<String>> {
         let mut boundaries = value
             .char_indices()
             .map(|(index, _)| index)
-            .collect::<Vec<_>>();
-        boundaries.push(value.len());
-        return boundaries.into_iter().find_map(|boundary| {
+            .chain([value.len()]);
+        return boundaries.find_map(|boundary| {
             let (head, tail) = value.split_at(boundary);
             star_captures(rest, tail).map(|mut captures| {
                 captures.insert(0, head.to_owned());

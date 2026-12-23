@@ -163,6 +163,14 @@ fn translate_logical(
     Ok(None)
 }
 
+fn not_a_field(ctx: &mut ThreadContext, field: Word) -> ObjectError {
+    ctx.set_pending_lisp_error(LispError::TypeError {
+        datum: field,
+        expected: ObjectType::Symbol,
+    });
+    ObjectError::TypeError
+}
+
 fn wild_pathname_p(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -180,14 +188,7 @@ fn wild_pathname_p(
             Some("NAME") => components.has_wild_name(),
             Some("TYPE") => components.has_wild_type(),
             Some("VERSION") => components.has_wild_version(),
-            _ => {
-                // check-added-lines: allow(wildcard) reject values that name no pathname field
-                ctx.set_pending_lisp_error(LispError::TypeError {
-                    datum: field,
-                    expected: ObjectType::Symbol,
-                });
-                return Err(ObjectError::TypeError);
-            }
+            _ => return Err(not_a_field(ctx, field)), // check-added-lines: allow(wildcard) reject values that name no pathname field
         }
     };
     Ok(if wild { Word::TRUE } else { Word::NIL })

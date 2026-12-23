@@ -25,6 +25,11 @@ const ANCILLARY_BUILTINS: &[&str] = &[
 
 const CASES: &[Case] = &[
     Case {
+        builtin: "STREAM-ERROR-STREAM",
+        source: "(handler-case (read-char (make-string-input-stream \"\")) (end-of-file (c) (streamp (stream-error-stream c))))",
+        expected: "T",
+    },
+    Case {
         builtin: "OPEN",
         source: "(let ((s (open \"/dev/null\" :direction :input))) (prog1 (open-stream-p s) (close s)))",
         expected: "T",
@@ -232,8 +237,8 @@ fn stream_case_requires_process_stdout(builtin: &str) -> bool {
 
 #[test]
 fn registered_stream_builtins_have_compiled_probes() {
-    assert_eq!(REGISTERED_BUILTINS.len(), 28);
-    assert_eq!(CASES.len(), 38);
+    assert_eq!(REGISTERED_BUILTINS.len(), 29);
+    assert_eq!(CASES.len(), 39);
     assert_eq!(
         REGISTERED_BUILTINS
             .iter()

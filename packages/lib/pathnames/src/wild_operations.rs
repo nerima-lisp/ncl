@@ -44,11 +44,7 @@ fn version_text(
         return Ok(None);
     }
     if let Some(name) = keyword_name(ctx, runtime, version)? {
-        return Ok(Some(if name == "WILD" {
-            "*".to_owned()
-        } else {
-            name
-        }));
+        return Ok(Some(if name == "WILD" { "*".to_owned() } else { name }));
     }
     Ok(Some(version.as_fixnum().map_or_else(
         || version.bits().to_string(),
@@ -74,8 +70,10 @@ fn logical_text(
         let Some((host, _)) = text.split_once(':') else {
             return Ok(None);
         };
-        Ok((valid_logical_namestring(&text) && logical_host_registered(ctx, runtime, host)?)
-            .then_some(text))
+        Ok(
+            (valid_logical_namestring(&text) && logical_host_registered(ctx, runtime, host)?)
+                .then_some(text),
+        )
     })
 }
 
@@ -182,7 +180,8 @@ fn wild_pathname_p(
             Some("NAME") => components.has_wild_name(),
             Some("TYPE") => components.has_wild_type(),
             Some("VERSION") => components.has_wild_version(),
-            _ => { // check-added-lines: allow(wildcard) reject values that name no pathname field
+            _ => {
+                // check-added-lines: allow(wildcard) reject values that name no pathname field
                 ctx.set_pending_lisp_error(LispError::TypeError {
                     datum: field,
                     expected: ObjectType::Symbol,
@@ -313,7 +312,12 @@ fn load_logical_pathname_translations(
 /// Register the builtins of this module.
 pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
     let fixed: [(&str, &'static [Parameter], u8, RustBuiltin); 2] = [
-        ("PATHNAME-MATCH-P", PATHNAME_AND_WILDCARD, 2, pathname_match_p),
+        (
+            "PATHNAME-MATCH-P",
+            PATHNAME_AND_WILDCARD,
+            2,
+            pathname_match_p,
+        ),
         (
             "LOAD-LOGICAL-PATHNAME-TRANSLATIONS",
             HOST,

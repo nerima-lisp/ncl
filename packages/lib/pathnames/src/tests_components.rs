@@ -10,7 +10,10 @@ fn logical(text: &str) -> Components {
 
 #[test]
 fn star_captures_return_the_text_behind_each_star() {
-    assert_eq!(star_captures("a*c*", "abbcd"), Some(vec!["bb".into(), "d".into()]));
+    assert_eq!(
+        star_captures("a*c*", "abbcd"),
+        Some(vec!["bb".into(), "d".into()])
+    );
     assert_eq!(star_captures("f?o", "foo"), Some(Vec::new()));
     assert_eq!(star_captures("*", ""), Some(vec![String::new()]));
     assert_eq!(star_captures("a", "ab"), None);

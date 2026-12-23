@@ -37,9 +37,7 @@ fn segments(text: &str, separator: char) -> Vec<String> {
 
 impl Components {
     pub fn from_physical(text: &str, version: Option<String>) -> Self {
-        let (directory, file) = text
-            .rsplit_once(MAIN_SEPARATOR)
-            .unwrap_or(("", text));
+        let (directory, file) = text.rsplit_once(MAIN_SEPARATOR).unwrap_or(("", text));
         let file = Path::new(file);
         let named = !file.as_os_str().is_empty();
         Self {
@@ -56,9 +54,7 @@ impl Components {
     pub fn from_logical(host: &str, body: &str) -> Self {
         let body = body.to_ascii_uppercase();
         let relative = body.starts_with(';');
-        let (directory, file) = body
-            .rsplit_once(';')
-            .unwrap_or(("", body.as_str()));
+        let (directory, file) = body.rsplit_once(';').unwrap_or(("", body.as_str()));
         let mut fields = file.split('.');
         let name = fields.next().and_then(specified);
         let kind = fields.next().and_then(specified);
@@ -190,11 +186,7 @@ struct DirectoryCaptures {
 }
 
 /// Match directory segments. Each recursive call drops one pattern segment.
-fn match_directory(
-    pattern: &[String],
-    value: &[String],
-    captures: &mut DirectoryCaptures,
-) -> bool {
+fn match_directory(pattern: &[String], value: &[String], captures: &mut DirectoryCaptures) -> bool {
     let Some((segment, rest)) = pattern.split_first() else {
         return value.is_empty();
     };

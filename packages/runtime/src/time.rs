@@ -75,9 +75,9 @@ fn get_universal_time(
 
 /// `value` rounded to the nearest `f64`; both halves convert exactly.
 fn fixnum_to_f64(value: i64) -> f64 {
-    let [a, b, c, d, e, f, g, h] = value.to_le_bytes();
-    let low = u32::from_le_bytes([a, b, c, d]);
-    let high = i32::from_le_bytes([e, f, g, h]);
+    let [byte0, byte1, byte2, byte3, byte4, byte5, byte6, byte7] = value.to_le_bytes();
+    let low = u32::from_le_bytes([byte0, byte1, byte2, byte3]);
+    let high = i32::from_le_bytes([byte4, byte5, byte6, byte7]);
     f64::from(high).mul_add(4_294_967_296.0, f64::from(low))
 }
 

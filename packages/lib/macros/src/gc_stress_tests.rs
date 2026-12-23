@@ -215,6 +215,8 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
     let mut format_control = ncl_object::make_string(&mut ctx, &runtime, &['~', 'A'])?;
     root!(&mut format_control);
     let nil = Word::NIL;
+    let mut logical_block_spec = list(&mut ctx, &runtime, &[x, nil])?;
+    root!(&mut logical_block_spec);
     let mut cases: Vec<(&str, Box<Word>)> = Vec::with_capacity(MACROS.len());
     macro_rules! case {
         ($name:literal, $operator:literal, [$($arg:expr),* $(,)?]) => {{
@@ -322,6 +324,17 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
     case!("NTH-VALUE", "NTH-VALUE", [Word::fixnum(0), x]);
     case!("OR", "OR", [x, y]);
     case!("POP", "POP", [x]);
+    case!(
+        "PPRINT-EXIT-IF-LIST-EXHAUSTED",
+        "PPRINT-EXIT-IF-LIST-EXHAUSTED",
+        []
+    );
+    case!(
+        "PPRINT-LOGICAL-BLOCK",
+        "PPRINT-LOGICAL-BLOCK",
+        [logical_block_spec, x]
+    );
+    case!("PPRINT-POP", "PPRINT-POP", []);
     case!("PROG", "PROG", [prog_variables, x]);
     case!("PROG*", "PROG*", [prog_variables, x]);
     case!("PROG1", "PROG1", [x, y]);

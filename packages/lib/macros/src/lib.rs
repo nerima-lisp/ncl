@@ -23,6 +23,7 @@ mod macroexpand;
 mod owned_macros;
 mod packaging;
 mod place;
+mod pretty;
 mod psetq;
 mod setf;
 mod setf_places;
@@ -345,6 +346,9 @@ fn callback_for(name: &str) -> Option<ncl_object::RustBuiltin> {
         "DOTIMES" => Some(iteration::expand_dotimes_adapter),
         "FORMATTER" => Some(formatter::expand_formatter_adapter),
         "LOOP" => Some(r#loop::expand_loop_callback),
+        "PPRINT-EXIT-IF-LIST-EXHAUSTED" => Some(pretty::expand_exit_adapter),
+        "PPRINT-LOGICAL-BLOCK" => Some(pretty::expand_logical_block_adapter),
+        "PPRINT-POP" => Some(pretty::expand_pop_adapter),
         "QUASIQUOTE" => Some(backquote::expand_quasiquote_adapter),
         _ => None,
     }

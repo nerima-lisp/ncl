@@ -44,7 +44,7 @@ impl<'a> Printer<'a> {
             runtime,
             sink,
             options,
-            depth: 0,
+            depth: crate::pretty::depth(),
             column: 0,
             margin: DEFAULT_MARGIN,
             circle: None,

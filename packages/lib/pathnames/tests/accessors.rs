@@ -26,6 +26,41 @@ fn text(ctx: &ThreadContext, word: Word) -> String {
         .collect()
 }
 
+fn lookup(runtime: &Runtime, ctx: &mut ThreadContext, name: &str) -> FunctionObject {
+    let function = runtime
+        .function(ctx, "COMMON-LISP", name)
+        .unwrap_or_else(|| panic!("missing function: {name}"));
+    checked(FunctionObject::try_from(function))
+}
+
+fn apply(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    function: FunctionObject,
+    args: &[Word],
+) -> Word {
+    let mut values = MultipleValues::new();
+    checked(
+        runtime
+            .call_builtin_if_registered(ctx, function, args, &mut values)
+            .unwrap_or_else(|| panic!("not a builtin")),
+    )
+}
+
+fn invoke(runtime: &Runtime, ctx: &mut ThreadContext, name: &str, args: &[Word]) -> Word {
+    let mut scope = Scope::new(ctx);
+    let handles = args
+        .iter()
+        .map(|word| scope.root::<Word>(Local::from_word(*word)))
+        .collect::<Vec<_>>();
+    let function = lookup(runtime, scope.context_mut(), name);
+    let args = handles
+        .iter()
+        .map(|handle| scope.get(*handle).as_word())
+        .collect::<Vec<_>>();
+    apply(runtime, scope.context_mut(), function, &args)
+}
+
 /// Call `name` on a string designator plus keyword/value pairs and print the result.
 fn call(
     runtime: &Runtime,
@@ -41,20 +76,19 @@ fn call(
         handles.push(checked(scope.intern(runtime, "KEYWORD", key)));
         handles.push(checked(scope.intern(runtime, "KEYWORD", value)));
     }
-    let args = handles
-        .iter()
-        .map(|handle| scope.get(*handle).as_word())
-        .collect::<Vec<_>>();
     let function = runtime
         .function(scope.context_mut(), "COMMON-LISP", name)
         .unwrap_or_else(|| panic!("missing function: {name}"));
     let function = checked(FunctionObject::try_from(function));
+    // Read the arguments after the lookup: it allocates, and stress mode moves them.
+    let args = handles
+        .iter()
+        .map(|handle| scope.get(*handle).as_word())
+        .collect::<Vec<_>>();
     let mut values = MultipleValues::new();
     let result = runtime
         .call_builtin_if_registered(scope.context_mut(), function, &args, &mut values)
         .unwrap_or_else(|| panic!("not a builtin: {name}"))?;
-    let result = scope.root::<Word>(Local::from_word(result));
-    let result = scope.get(result).as_word();
     Ok(show(scope.context_mut(), result))
 }
 
@@ -146,4 +180,31 @@ fn keyword_arguments_are_checked() {
         &[("ALLOW-OTHER-KEYS", "T"), ("FOO", "LOCAL")],
     ));
     assert_eq!(allowed, "\"b\"");
+}
+
+/// Designator checks allocate, so instance arguments must survive a moving collection.
+#[test]
+fn pathname_instances_survive_collection_in_designator_checks() {
+    let (runtime, mut ctx) = runtime_and_context();
+    let mut scope = Scope::new(&mut ctx);
+    let path = checked(scope.make_string(&runtime, &['a', '.', 'b']));
+    let namestring = scope.get(path).as_word();
+    let pathname = invoke(&runtime, scope.context_mut(), "PATHNAME", &[namestring]);
+    let pathname = scope.root::<Word>(Local::from_word(pathname));
+    for (name, expected) in [
+        ("PATHNAMEP", None),
+        ("PATHNAME", None),
+        ("NAMESTRING", Some("a.b")),
+        ("PARSE-NAMESTRING", None),
+        ("MERGE-PATHNAMES", None),
+    ] {
+        let function = lookup(&runtime, scope.context_mut(), name);
+        let arg = scope.get(pathname).as_word();
+        let result = apply(&runtime, scope.context_mut(), function, &[arg]);
+        if let Some(expected) = expected {
+            assert_eq!(text(scope.context(), result), expected, "{name}");
+        } else {
+            assert_ne!(result, Word::NIL, "{name}");
+        }
+    }
 }

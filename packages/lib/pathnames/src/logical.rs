@@ -75,10 +75,17 @@ pub fn is_logical_pathname(
     if !matches!(classify_object(ctx, word), ObjectRef::Instance(_)) {
         return Ok(false);
     }
-    let class = runtime
-        .class(ctx, "LOGICAL-PATHNAME")
-        .ok_or(ObjectError::Layout)?;
-    class_is_subclass(ctx, instance_class(ctx, Instance::from_word(word))?, class)
+    let mut word = word;
+    with_root(ctx, &mut word, |ctx, word| {
+        let class = runtime
+            .class(ctx, "LOGICAL-PATHNAME")
+            .ok_or(ObjectError::Layout)?;
+        class_is_subclass(
+            ctx,
+            instance_class(ctx, Instance::from_word(word.get()))?,
+            class,
+        )
+    })
 }
 
 fn class_is_subclass(
@@ -140,8 +147,9 @@ fn logical_pathname_builtin(
 ) -> Result<Word, ObjectError> {
     let pathspec = args.required(0)?;
     if is_logical_pathname(ctx, runtime, pathspec)? {
-        return Ok(pathspec);
+        return args.required(0);
     }
+    let pathspec = args.required(0)?;
     if !matches!(classify_object(ctx, pathspec), ObjectRef::String(_)) {
         let expected = if matches!(classify_object(ctx, pathspec), ObjectRef::Stream(_)) {
             ObjectType::Instance
@@ -323,7 +331,7 @@ fn logical_pathname_translations_builtin(
             scope
                 .context_mut()
                 .set_pending_lisp_error(LispError::TypeError {
-                    datum: host_word,
+                    datum: args.required(0)?,
                     expected: ObjectType::String,
                 });
             Err(ObjectError::TypeError)

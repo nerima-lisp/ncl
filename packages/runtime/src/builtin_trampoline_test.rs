@@ -1,4 +1,4 @@
-use super::{build_x86_64_stub, record_boundary_error, unregister_heap_roots};
+use super::{build_aarch64_stub, build_x86_64_stub, record_boundary_error, unregister_heap_roots};
 use ncl_object::{ObjectError, ThreadContext, Word, push_heap_root, unregister_heap_root};
 
 #[test]
@@ -16,6 +16,16 @@ fn x86_stub_places_pinned_arguments_in_sysv_stack_slots() -> Result<(), String> 
         .any(|window| window == [0x4c, 0x89, 0x7c, 0x24])
     {
         return Err("thread context is not stored in the eighth argument slot".to_owned());
+    }
+    Ok(())
+}
+
+#[test]
+fn aarch64_stub_is_assembled_on_every_host() -> Result<(), String> {
+    let bytes = build_aarch64_stub(0x1122_3344_5566_7788)
+        .map_err(|error| format!("aarch64 stub assembly: {error}"))?;
+    if bytes.is_empty() || bytes.len() % 4 != 0 {
+        return Err(format!("{} bytes are not whole instructions", bytes.len()));
     }
     Ok(())
 }

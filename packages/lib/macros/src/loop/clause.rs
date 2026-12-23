@@ -1,6 +1,6 @@
 use super::{
-    AccumulatorKind, ConditionalKind, HashIterationKind, LimitDirection, PackageIterationKind,
-    StepDirection,
+    AccumulatorKind, ArithmeticPart, ConditionalKind, HashIterationKind, LimitDirection,
+    PackageIterationKind, StepDirection,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -28,6 +28,7 @@ pub(super) enum HeldLoopClause {
         step: Option<usize>,
         direction: Option<StepDirection>,
         limit: Option<(LimitDirection, usize)>,
+        order: [ArithmeticPart; 3],
     },
     Hash {
         variable: usize,
@@ -70,6 +71,7 @@ pub(super) enum HeldLoopClause {
         kind: AccumulatorKind,
         form: usize,
         variable: Option<usize>,
+        type_spec: Option<usize>,
     },
     Always(usize),
     Never(usize),

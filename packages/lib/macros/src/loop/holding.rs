@@ -3,7 +3,7 @@
 //! GC-safe indices.
 
 use super::clause::{HeldLoopClause, WithVariable};
-use super::{LoopClause, Result, ThreadContext, Word, symbol_name};
+use super::{LoopClause, Word};
 
 fn hold_type_spec(held: &mut Vec<Word>, type_spec: Word) -> usize {
     let index = held.len();
@@ -18,12 +18,8 @@ fn hold_type_spec(held: &mut Vec<Word>, type_spec: Word) -> usize {
     clippy::too_many_lines,
     reason = "the helper roots each LOOP clause field while mapping all clause variants"
 )]
-fn hold_clause(
-    ctx: &mut ThreadContext,
-    held: &mut Vec<Word>,
-    clause: &LoopClause,
-) -> Result<HeldLoopClause> {
-    Ok(match *clause {
+fn hold_clause(held: &mut Vec<Word>, clause: &LoopClause) -> HeldLoopClause {
+    match *clause {
         LoopClause::ParallelStart => HeldLoopClause::ParallelStart,
         LoopClause::ParallelEnd => HeldLoopClause::ParallelEnd,
         LoopClause::WithEnd => HeldLoopClause::WithEnd,
@@ -76,10 +72,10 @@ fn hold_clause(
                 step,
                 direction: spec.direction,
                 limit,
+                order: spec.order,
             }
         }
         LoopClause::Hash(spec) => {
-            symbol_name(ctx, spec.variable)?;
             let variable = held.len();
             held.push(spec.variable);
             let type_spec = spec
@@ -101,7 +97,6 @@ fn hold_clause(
             }
         }
         LoopClause::Package(spec) => {
-            symbol_name(ctx, spec.variable)?;
             let variable = held.len();
             held.push(spec.variable);
             let type_spec = spec
@@ -175,7 +170,6 @@ fn hold_clause(
             type_spec,
             vector,
         } => {
-            symbol_name(ctx, variable)?;
             let variable_index = held.len();
             held.push(variable);
             let type_spec = type_spec.map(|type_spec| hold_type_spec(held, type_spec));
@@ -236,6 +230,7 @@ fn hold_clause(
             kind,
             form,
             variable,
+            type_spec,
         } => {
             let form_index = held.len();
             held.push(form);
@@ -244,10 +239,12 @@ fn hold_clause(
                 held.push(variable);
                 index
             });
+            let type_spec = type_spec.map(|type_spec| hold_type_spec(held, type_spec));
             HeldLoopClause::Accumulate {
                 kind,
                 form: form_index,
                 variable,
+                type_spec,
             }
         }
         LoopClause::Return(value) => {
@@ -278,8 +275,8 @@ fn hold_clause(
         } => {
             let test_index = held.len();
             held.push(test);
-            let then = hold_clauses(ctx, held, then)?;
-            let otherwise = hold_clauses(ctx, held, otherwise)?;
+            let then = hold_clauses(held, then);
+            let otherwise = hold_clauses(held, otherwise);
             HeldLoopClause::Conditional {
                 kind,
                 test: test_index,
@@ -287,18 +284,13 @@ fn hold_clause(
                 otherwise,
             }
         }
-    })
+    }
 }
 
 /// Convert every top-level or nested-conditional clause in `clauses`.
-pub(super) fn hold_clauses(
-    ctx: &mut ThreadContext,
-    held: &mut Vec<Word>,
-    clauses: &[LoopClause],
-) -> Result<Vec<HeldLoopClause>> {
-    let mut result = Vec::with_capacity(clauses.len());
-    for clause in clauses {
-        result.push(hold_clause(ctx, held, clause)?);
-    }
-    Ok(result)
+pub(super) fn hold_clauses(held: &mut Vec<Word>, clauses: &[LoopClause]) -> Vec<HeldLoopClause> {
+    clauses
+        .iter()
+        .map(|clause| hold_clause(held, clause))
+        .collect()
 }

@@ -40,6 +40,9 @@ pub fn classify(word: Word) -> ObjectRef {
     if word.is_unbound() {
         return ObjectRef::Immediate(word);
     }
+    if word == Word::TRUE {
+        return ObjectRef::Symbol(word);
+    }
     if let Some(value) = word.as_character() {
         return ObjectRef::Character(value);
     }

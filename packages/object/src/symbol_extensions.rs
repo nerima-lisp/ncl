@@ -1,58 +1,121 @@
 use crate::layout::{symbol_flag, symbol_offset, widetag};
+use crate::runtime::RootedWord;
 use crate::{CellError, LispError, ObjectError, ThreadContext, Word};
 use ncl_sys::{LowTag, StorageCondition};
+use std::sync::{Arc, Mutex};
 
-pub fn initialize_nil_metadata(
+/// Names and home package of the immediate symbols NIL and T.
+#[derive(Debug)]
+pub struct CanonicalSymbols {
+    nil_name: RootedWord,
+    true_name: RootedWord,
+    package: RootedWord,
+    nil_cells: RootedWord,
+    true_cells: RootedWord,
+}
+pub type SharedCanonicalSymbols = Arc<Mutex<Option<CanonicalSymbols>>>;
+
+/// NIL and T are immediate words rather than heap symbols. Make those words the
+/// symbols `COMMON-LISP` holds, and keep the names their accessors report.
+pub fn initialize_canonical_symbols(
     ctx: &mut ThreadContext,
     runtime: &crate::Runtime,
 ) -> Result<(), ObjectError> {
-    crate::make_string(ctx, runtime, &['N', 'I', 'L']).and_then(|name| {
-        let name = crate::runtime::RootedWord::new(&runtime.heap, name);
-        runtime
-            .find_package(ctx, "COMMON-LISP")
-            .ok_or(ObjectError::Layout)
-            .and_then(|package| {
-                let package = crate::runtime::RootedWord::new(&runtime.heap, package);
-                runtime
-                    .nil_metadata
-                    .lock()
-                    .map_err(|_| ObjectError::Layout)
-                    .map(|mut metadata| {
-                        *metadata = Some((name, package));
-                    })
-            })
-    })
+    let package = runtime
+        .find_package(ctx, "COMMON-LISP")
+        .ok_or(ObjectError::Layout)?;
+    let package = RootedWord::new(&runtime.heap, package);
+    let nil_name = export_canonical_symbol(ctx, runtime, &package, &['N', 'I', 'L'], Word::NIL)?;
+    let true_name = export_canonical_symbol(ctx, runtime, &package, &['T'], Word::TRUE)?;
+    let nil_cells = make_cell_symbol(ctx, runtime, &nil_name)?;
+    let true_cells = make_cell_symbol(ctx, runtime, &true_name)?;
+    *runtime
+        .canonical_symbols
+        .lock()
+        .map_err(|_| ObjectError::Layout)? = Some(CanonicalSymbols {
+        nil_name,
+        true_name,
+        package,
+        nil_cells,
+        true_cells,
+    });
+    Ok(())
 }
 
-fn nil_metadata(ctx: &ThreadContext, name: bool) -> Result<Word, ObjectError> {
-    ctx.nil_metadata
+fn make_cell_symbol(
+    ctx: &mut ThreadContext,
+    runtime: &crate::Runtime,
+    name: &RootedWord,
+) -> Result<RootedWord, ObjectError> {
+    let symbol = crate::make_symbol(ctx, runtime, name.get())?;
+    Ok(RootedWord::new(&runtime.heap, symbol))
+}
+
+/// The heap symbol whose cells compiled code addresses for `symbol`.
+///
+/// Compiled code loads a named symbol's value and function cells directly, which
+/// the immediate words NIL and T do not have.
+///
+/// # Errors
+/// Returns a layout error before the canonical symbols are initialized.
+pub fn cell_symbol(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectError> {
+    if symbol == Word::NIL {
+        return canonical_symbols(ctx, |symbols| symbols.nil_cells.get());
+    }
+    if symbol == Word::TRUE {
+        return canonical_symbols(ctx, |symbols| symbols.true_cells.get());
+    }
+    Ok(symbol)
+}
+
+fn export_canonical_symbol(
+    ctx: &mut ThreadContext,
+    runtime: &crate::Runtime,
+    package: &RootedWord,
+    name: &[char],
+    symbol: Word,
+) -> Result<RootedWord, ObjectError> {
+    let name = crate::make_string(ctx, runtime, name)?;
+    let name = RootedWord::new(&runtime.heap, name);
+    crate::Package::from_word(package.get()).insert_external(ctx, runtime, name.get(), symbol)?;
+    Ok(name)
+}
+
+const fn is_canonical(symbol: Word) -> bool {
+    matches!(symbol, Word::NIL | Word::TRUE)
+}
+
+fn canonical_symbols<T>(
+    ctx: &ThreadContext,
+    read: impl FnOnce(&CanonicalSymbols) -> T,
+) -> Result<T, ObjectError> {
+    ctx.canonical_symbols
         .as_ref()
+        .ok_or(ObjectError::Layout)?
+        .lock()
+        .map_err(|_| ObjectError::Layout)?
+        .as_ref()
+        .map(read)
         .ok_or(ObjectError::Layout)
-        .and_then(|metadata| metadata.lock().map_err(|_| ObjectError::Layout))
-        .and_then(|metadata| {
-            metadata
-                .as_ref()
-                .map_or(Err(ObjectError::Layout), |(symbol_name, package)| {
-                    Ok(if name {
-                        symbol_name.get()
-                    } else {
-                        package.get()
-                    })
-                })
-        })
 }
 
 fn symbol_slot(ctx: &ThreadContext, symbol: Word, slot: usize) -> Result<Word, ObjectError> {
     validate_symbol(ctx, symbol)?;
-    if symbol == Word::NIL {
-        return Ok(Word::NIL);
+    if is_canonical(symbol) {
+        return Ok(if slot == symbol_offset::VALUE {
+            symbol
+        } else if slot == symbol_offset::FLAGS {
+            Word::fixnum(i64::from(symbol_flag::CONSTANT))
+        } else {
+            Word::NIL
+        });
     }
     ncl_sys::read_object_word(&ctx.thread, symbol, slot)
         .ok_or(ObjectError::Storage(StorageCondition::ThreadNotRegistered))
 }
 
 fn validate_symbol(ctx: &ThreadContext, symbol: Word) -> Result<(), ObjectError> {
-    if symbol != Word::NIL
+    if !is_canonical(symbol)
         && (symbol.lowtag() != LowTag::OtherPointer as u8
             || ncl_sys::object_widetag(&ctx.thread, symbol) != Some(widetag::SYMBOL))
     {
@@ -102,7 +165,7 @@ pub fn set_symbol_value(
     value: Word,
 ) -> Result<(), ObjectError> {
     symbol_slot(ctx, symbol, symbol_offset::VALUE)?;
-    if symbol == Word::NIL
+    if is_canonical(symbol)
         || !ncl_sys::write_object_word(&mut ctx.thread, symbol, symbol_offset::VALUE, value)
     {
         return Err(ObjectError::TypeError);
@@ -121,8 +184,8 @@ pub fn set_symbol_value(
 /// Returns a type or storage error when the word is not a symbol.
 pub fn symbol_function(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectError> {
     validate_symbol(ctx, symbol)?;
-    if symbol == Word::NIL {
-        return Ok(Word::UNBOUND); // check-added-lines: allow(unbound) NIL names no function
+    if is_canonical(symbol) {
+        return Ok(Word::UNBOUND); // check-added-lines: allow(unbound) NIL and T name no function
     }
     ncl_sys::load_object_word_acquire(
         &ctx.thread,
@@ -150,7 +213,7 @@ pub fn set_symbol_plist(
     plist: Word,
 ) -> Result<(), ObjectError> {
     symbol_slot(ctx, symbol, symbol_offset::PLIST)?;
-    if symbol == Word::NIL
+    if is_canonical(symbol)
         || !ncl_sys::write_object_word(&mut ctx.thread, symbol, symbol_offset::PLIST, plist)
     {
         return Err(ObjectError::TypeError);
@@ -169,7 +232,10 @@ pub fn set_symbol_plist(
 /// Returns a type or storage error when the word is not a symbol.
 pub fn symbol_name(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectError> {
     if symbol == Word::NIL {
-        return nil_metadata(ctx, true);
+        return canonical_symbols(ctx, |symbols| symbols.nil_name.get());
+    }
+    if symbol == Word::TRUE {
+        return canonical_symbols(ctx, |symbols| symbols.true_name.get());
     }
     symbol_slot(ctx, symbol, symbol_offset::NAME)
 }
@@ -179,15 +245,15 @@ pub fn symbol_name(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectErro
 /// # Errors
 /// Returns a type or storage error when the word is not a symbol.
 pub fn symbol_package(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectError> {
-    if symbol == Word::NIL {
-        return nil_metadata(ctx, false);
+    if is_canonical(symbol) {
+        return canonical_symbols(ctx, |symbols| symbols.package.get());
     }
     symbol_slot(ctx, symbol, symbol_offset::PACKAGE)
 }
 
 /// Read a symbol's flags word as a raw bitmask.
 ///
-/// NIL carries no flag bits in this layer and reads as `0`.
+/// NIL and T read as constants.
 ///
 /// # Errors
 /// Returns a type or storage error when the word is not a symbol.
@@ -305,7 +371,7 @@ fn set_symbol_flag(
     value: bool,
 ) -> Result<(), ObjectError> {
     let current = symbol_slot(ctx, symbol, symbol_offset::FLAGS)?;
-    if symbol == Word::NIL {
+    if is_canonical(symbol) {
         return Err(ObjectError::TypeError);
     }
     let bits = current.as_fixnum().ok_or(ObjectError::TypeError)?;

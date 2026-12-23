@@ -56,62 +56,69 @@ fn make_non_simple_array(ctx: &mut ThreadContext, runtime: &Runtime, dimensions:
 #[test]
 fn top_bottom_and_boolean() {
     let (runtime, mut ctx) = setup();
-    let _ = &runtime;
-    assert!(typep(&mut ctx, Word::NIL, &named(NamedType::T)).unwrap());
-    assert!(!typep(&mut ctx, Word::NIL, &named(NamedType::Nil)).unwrap());
-    assert!(typep(&mut ctx, Word::NIL, &named(NamedType::Boolean)).unwrap());
-    assert!(typep(&mut ctx, Word::TRUE, &named(NamedType::Boolean)).unwrap());
-    assert!(!typep(&mut ctx, Word::fixnum(1), &named(NamedType::Boolean)).unwrap());
+    assert!(typep(&mut ctx, &runtime, Word::NIL, &named(NamedType::T)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, Word::NIL, &named(NamedType::Nil)).unwrap());
+    assert!(typep(&mut ctx, &runtime, Word::NIL, &named(NamedType::Boolean)).unwrap());
+    assert!(typep(&mut ctx, &runtime, Word::TRUE, &named(NamedType::Boolean)).unwrap());
+    assert!(
+        !typep(
+            &mut ctx,
+            &runtime,
+            Word::fixnum(1),
+            &named(NamedType::Boolean)
+        )
+        .unwrap()
+    );
 }
 
 #[test]
 fn fixnum_and_numeric_tower() {
     let (runtime, mut ctx) = setup();
     let five = Word::fixnum(5);
-    assert!(typep(&mut ctx, five, &named(NamedType::Fixnum)).unwrap());
-    assert!(typep(&mut ctx, five, &named(NamedType::Integer)).unwrap());
-    assert!(typep(&mut ctx, five, &named(NamedType::Rational)).unwrap());
-    assert!(typep(&mut ctx, five, &named(NamedType::Real)).unwrap());
-    assert!(typep(&mut ctx, five, &named(NamedType::Number)).unwrap());
-    assert!(!typep(&mut ctx, five, &named(NamedType::Float)).unwrap());
-    assert!(!typep(&mut ctx, five, &named(NamedType::Complex)).unwrap());
-    assert!(!typep(&mut ctx, five, &named(NamedType::String)).unwrap());
+    assert!(typep(&mut ctx, &runtime, five, &named(NamedType::Fixnum)).unwrap());
+    assert!(typep(&mut ctx, &runtime, five, &named(NamedType::Integer)).unwrap());
+    assert!(typep(&mut ctx, &runtime, five, &named(NamedType::Rational)).unwrap());
+    assert!(typep(&mut ctx, &runtime, five, &named(NamedType::Real)).unwrap());
+    assert!(typep(&mut ctx, &runtime, five, &named(NamedType::Number)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, five, &named(NamedType::Float)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, five, &named(NamedType::Complex)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, five, &named(NamedType::String)).unwrap());
 
     let big = ncl_object::make_bignum_from_i128(&mut ctx, &runtime, 1_i128 << 70)
         .unwrap()
         .into();
-    assert!(typep(&mut ctx, big, &named(NamedType::Integer)).unwrap());
-    assert!(!typep(&mut ctx, big, &named(NamedType::Fixnum)).unwrap());
+    assert!(typep(&mut ctx, &runtime, big, &named(NamedType::Integer)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, big, &named(NamedType::Fixnum)).unwrap());
 }
 
 #[test]
 fn double_float_and_complex() {
     let (runtime, mut ctx) = setup();
     let double = make_double(&mut ctx, &runtime, 1.5).unwrap().into();
-    assert!(typep(&mut ctx, double, &named(NamedType::DoubleFloat)).unwrap());
-    assert!(typep(&mut ctx, double, &named(NamedType::Float)).unwrap());
-    assert!(typep(&mut ctx, double, &named(NamedType::Real)).unwrap());
-    assert!(!typep(&mut ctx, double, &named(NamedType::Integer)).unwrap());
+    assert!(typep(&mut ctx, &runtime, double, &named(NamedType::DoubleFloat)).unwrap());
+    assert!(typep(&mut ctx, &runtime, double, &named(NamedType::Float)).unwrap());
+    assert!(typep(&mut ctx, &runtime, double, &named(NamedType::Real)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, double, &named(NamedType::Integer)).unwrap());
 
     let complex = ncl_object::make_complex(&mut ctx, &runtime, Word::fixnum(1), Word::fixnum(2))
         .unwrap()
         .into();
-    assert!(typep(&mut ctx, complex, &named(NamedType::Complex)).unwrap());
-    assert!(typep(&mut ctx, complex, &named(NamedType::Number)).unwrap());
-    assert!(!typep(&mut ctx, complex, &named(NamedType::Real)).unwrap());
+    assert!(typep(&mut ctx, &runtime, complex, &named(NamedType::Complex)).unwrap());
+    assert!(typep(&mut ctx, &runtime, complex, &named(NamedType::Number)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, complex, &named(NamedType::Real)).unwrap());
 }
 
 #[test]
 fn cons_list_and_null() {
     let (runtime, mut ctx) = setup();
     let cons = make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::NIL).unwrap();
-    assert!(typep(&mut ctx, cons, &named(NamedType::Cons)).unwrap());
-    assert!(typep(&mut ctx, cons, &named(NamedType::List)).unwrap());
-    assert!(typep(&mut ctx, cons, &named(NamedType::Sequence)).unwrap());
-    assert!(typep(&mut ctx, Word::NIL, &named(NamedType::List)).unwrap());
-    assert!(typep(&mut ctx, Word::NIL, &named(NamedType::Null)).unwrap());
-    assert!(typep(&mut ctx, Word::NIL, &named(NamedType::Symbol)).unwrap());
-    assert!(!typep(&mut ctx, Word::NIL, &named(NamedType::Cons)).unwrap());
+    assert!(typep(&mut ctx, &runtime, cons, &named(NamedType::Cons)).unwrap());
+    assert!(typep(&mut ctx, &runtime, cons, &named(NamedType::List)).unwrap());
+    assert!(typep(&mut ctx, &runtime, cons, &named(NamedType::Sequence)).unwrap());
+    assert!(typep(&mut ctx, &runtime, Word::NIL, &named(NamedType::List)).unwrap());
+    assert!(typep(&mut ctx, &runtime, Word::NIL, &named(NamedType::Null)).unwrap());
+    assert!(typep(&mut ctx, &runtime, Word::NIL, &named(NamedType::Symbol)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, Word::NIL, &named(NamedType::Cons)).unwrap());
 }
 
 #[test]
@@ -124,8 +131,8 @@ fn symbol_and_keyword() {
             .unwrap()
             .0
     };
-    assert!(typep(&mut ctx, symbol, &named(NamedType::Symbol)).unwrap());
-    assert!(!typep(&mut ctx, symbol, &named(NamedType::Keyword)).unwrap());
+    assert!(typep(&mut ctx, &runtime, symbol, &named(NamedType::Symbol)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, symbol, &named(NamedType::Keyword)).unwrap());
 
     let keyword = {
         let package = runtime.find_package(&ctx, "KEYWORD").unwrap();
@@ -134,23 +141,23 @@ fn symbol_and_keyword() {
             .unwrap()
             .0
     };
-    assert!(typep(&mut ctx, keyword, &named(NamedType::Symbol)).unwrap());
-    assert!(typep(&mut ctx, keyword, &named(NamedType::Keyword)).unwrap());
+    assert!(typep(&mut ctx, &runtime, keyword, &named(NamedType::Symbol)).unwrap());
+    assert!(typep(&mut ctx, &runtime, keyword, &named(NamedType::Keyword)).unwrap());
 }
 
 #[test]
 fn string_vector_array_and_bit_vector() {
     let (runtime, mut ctx) = setup();
     let string = make_string(&mut ctx, &runtime, &['a', 'b']).unwrap();
-    assert!(typep(&mut ctx, string, &named(NamedType::String)).unwrap());
-    assert!(typep(&mut ctx, string, &named(NamedType::Vector)).unwrap());
-    assert!(typep(&mut ctx, string, &named(NamedType::Array)).unwrap());
-    assert!(typep(&mut ctx, string, &named(NamedType::Sequence)).unwrap());
+    assert!(typep(&mut ctx, &runtime, string, &named(NamedType::String)).unwrap());
+    assert!(typep(&mut ctx, &runtime, string, &named(NamedType::Vector)).unwrap());
+    assert!(typep(&mut ctx, &runtime, string, &named(NamedType::Array)).unwrap());
+    assert!(typep(&mut ctx, &runtime, string, &named(NamedType::Sequence)).unwrap());
 
     let vector = make_simple_vector(&mut ctx, &runtime, &[Word::fixnum(1)]).unwrap();
-    assert!(typep(&mut ctx, vector, &named(NamedType::SimpleVector)).unwrap());
-    assert!(typep(&mut ctx, vector, &named(NamedType::Vector)).unwrap());
-    assert!(typep(&mut ctx, vector, &named(NamedType::Array)).unwrap());
+    assert!(typep(&mut ctx, &runtime, vector, &named(NamedType::SimpleVector)).unwrap());
+    assert!(typep(&mut ctx, &runtime, vector, &named(NamedType::Vector)).unwrap());
+    assert!(typep(&mut ctx, &runtime, vector, &named(NamedType::Array)).unwrap());
 
     let bits = make_specialized_array(
         &mut ctx,
@@ -159,12 +166,12 @@ fn string_vector_array_and_bit_vector() {
         &[Word::fixnum(0), Word::fixnum(1)],
     )
     .unwrap();
-    assert!(typep(&mut ctx, bits, &named(NamedType::BitVector)).unwrap());
-    assert!(typep(&mut ctx, bits, &named(NamedType::Vector)).unwrap());
+    assert!(typep(&mut ctx, &runtime, bits, &named(NamedType::BitVector)).unwrap());
+    assert!(typep(&mut ctx, &runtime, bits, &named(NamedType::Vector)).unwrap());
 
     let array = make_non_simple_array(&mut ctx, &runtime, &[2, 3]);
-    assert!(typep(&mut ctx, array, &named(NamedType::Array)).unwrap());
-    assert!(!typep(&mut ctx, array, &named(NamedType::SimpleArray)).unwrap());
+    assert!(typep(&mut ctx, &runtime, array, &named(NamedType::Array)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, array, &named(NamedType::SimpleArray)).unwrap());
 }
 
 #[test]
@@ -177,48 +184,46 @@ fn hash_table() {
         1,
     )
     .unwrap();
-    assert!(typep(&mut ctx, table, &named(NamedType::HashTable)).unwrap());
+    assert!(typep(&mut ctx, &runtime, table, &named(NamedType::HashTable)).unwrap());
 }
 
 #[test]
 fn integer_range() {
     let (runtime, mut ctx) = setup();
-    let _ = &runtime;
     let spec = TypeSpecifier::IntegerRange {
         low: IntegerBound::Inclusive(0),
         high: IntegerBound::Inclusive(10),
     };
-    assert!(typep(&mut ctx, Word::fixnum(5), &spec).unwrap());
-    assert!(typep(&mut ctx, Word::fixnum(0), &spec).unwrap());
-    assert!(typep(&mut ctx, Word::fixnum(10), &spec).unwrap());
-    assert!(!typep(&mut ctx, Word::fixnum(11), &spec).unwrap());
-    assert!(!typep(&mut ctx, Word::fixnum(-1), &spec).unwrap());
+    assert!(typep(&mut ctx, &runtime, Word::fixnum(5), &spec).unwrap());
+    assert!(typep(&mut ctx, &runtime, Word::fixnum(0), &spec).unwrap());
+    assert!(typep(&mut ctx, &runtime, Word::fixnum(10), &spec).unwrap());
+    assert!(!typep(&mut ctx, &runtime, Word::fixnum(11), &spec).unwrap());
+    assert!(!typep(&mut ctx, &runtime, Word::fixnum(-1), &spec).unwrap());
 }
 
 #[test]
 fn compound_and_or_not_member_eql() {
     let (runtime, mut ctx) = setup();
-    let _ = &runtime;
     let one = Word::fixnum(1);
     let integer = named(NamedType::Integer);
     let string = named(NamedType::String);
 
     let or = TypeSpecifier::Or(vec![integer, string]);
-    assert!(typep(&mut ctx, one, &or).unwrap());
+    assert!(typep(&mut ctx, &runtime, one, &or).unwrap());
 
     let and = TypeSpecifier::And(vec![named(NamedType::Number), named(NamedType::Integer)]);
-    assert!(typep(&mut ctx, one, &and).unwrap());
+    assert!(typep(&mut ctx, &runtime, one, &and).unwrap());
 
     let not = TypeSpecifier::Not(Box::new(named(NamedType::Cons)));
-    assert!(typep(&mut ctx, one, &not).unwrap());
+    assert!(typep(&mut ctx, &runtime, one, &not).unwrap());
 
     let member = TypeSpecifier::Member(vec![Value::Integer(1), Value::Integer(2)]);
-    assert!(typep(&mut ctx, one, &member).unwrap());
-    assert!(!typep(&mut ctx, Word::fixnum(3), &member).unwrap());
+    assert!(typep(&mut ctx, &runtime, one, &member).unwrap());
+    assert!(!typep(&mut ctx, &runtime, Word::fixnum(3), &member).unwrap());
 
     let eql = TypeSpecifier::Eql(Value::Integer(1));
-    assert!(typep(&mut ctx, one, &eql).unwrap());
-    assert!(!typep(&mut ctx, Word::fixnum(2), &eql).unwrap());
+    assert!(typep(&mut ctx, &runtime, one, &eql).unwrap());
+    assert!(!typep(&mut ctx, &runtime, Word::fixnum(2), &eql).unwrap());
 }
 
 #[test]
@@ -230,13 +235,13 @@ fn array_and_vector_dimension_checks() {
         element_type: None,
         size: Some(ArrayDimension::Exact(2)),
     };
-    assert!(typep(&mut ctx, vector, &sized).unwrap());
+    assert!(typep(&mut ctx, &runtime, vector, &sized).unwrap());
 
     let wrong = TypeSpecifier::Vector {
         element_type: None,
         size: Some(ArrayDimension::Exact(3)),
     };
-    assert!(!typep(&mut ctx, vector, &wrong).unwrap());
+    assert!(!typep(&mut ctx, &runtime, vector, &wrong).unwrap());
 
     let array = make_non_simple_array(&mut ctx, &runtime, &[2, 3]);
     let dims = TypeSpecifier::Array {
@@ -247,13 +252,12 @@ fn array_and_vector_dimension_checks() {
         ])),
         simple: false,
     };
-    assert!(typep(&mut ctx, array, &dims).unwrap());
+    assert!(typep(&mut ctx, &runtime, array, &dims).unwrap());
 }
 
 #[test]
 fn satisfies_and_deftype_error() {
     let (runtime, mut ctx) = setup();
-    let _ = &runtime;
     let _predicate = {
         let package = runtime.find_package(&ctx, "COMMON-LISP").unwrap();
         Package::from_word(package)
@@ -261,10 +265,10 @@ fn satisfies_and_deftype_error() {
             .unwrap()
             .0
     };
-    let satisfies = TypeSpecifier::Satisfies("PREDICATE".to_owned());
+    let satisfies = TypeSpecifier::Satisfies(Value::Symbol("PREDICATE".to_owned()));
     assert!(matches!(
-        typep(&mut ctx, Word::NIL, &satisfies),
-        Err(ncl_types::TypeError::CannotInvoke(word)) if word == "PREDICATE"
+        typep(&mut ctx, &runtime, Word::NIL, &satisfies),
+        Err(ncl_types::TypeError::CannotInvoke(Value::Symbol(word))) if word == "PREDICATE"
     ));
 
     let deftype = TypeSpecifier::Deftype {
@@ -272,7 +276,7 @@ fn satisfies_and_deftype_error() {
         args: vec![],
     };
     assert!(matches!(
-        typep(&mut ctx, Word::NIL, &deftype),
+        typep(&mut ctx, &runtime, Word::NIL, &deftype),
         Err(ncl_types::TypeError::UnexpandedDeftype(word)) if word == "PREDICATE"
     ));
 }
@@ -280,15 +284,22 @@ fn satisfies_and_deftype_error() {
 #[test]
 fn character_typep_recognizes_the_character_family() {
     let (runtime, mut ctx) = setup();
-    let _ = &runtime;
     let graphic = Word::character(u32::from(b'a'));
     let control = Word::character(1);
-    assert!(typep(&mut ctx, graphic, &named(NamedType::Character)).unwrap());
-    assert!(typep(&mut ctx, graphic, &named(NamedType::BaseChar)).unwrap());
-    assert!(typep(&mut ctx, graphic, &named(NamedType::StandardChar)).unwrap());
-    assert!(!typep(&mut ctx, graphic, &named(NamedType::ExtendedChar)).unwrap());
+    assert!(typep(&mut ctx, &runtime, graphic, &named(NamedType::Character)).unwrap());
+    assert!(typep(&mut ctx, &runtime, graphic, &named(NamedType::BaseChar)).unwrap());
+    assert!(typep(&mut ctx, &runtime, graphic, &named(NamedType::StandardChar)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, graphic, &named(NamedType::ExtendedChar)).unwrap());
     // A control character is still a character/base-char, but not standard.
-    assert!(typep(&mut ctx, control, &named(NamedType::Character)).unwrap());
-    assert!(!typep(&mut ctx, control, &named(NamedType::StandardChar)).unwrap());
-    assert!(!typep(&mut ctx, Word::fixnum(1), &named(NamedType::Character)).unwrap());
+    assert!(typep(&mut ctx, &runtime, control, &named(NamedType::Character)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, control, &named(NamedType::StandardChar)).unwrap());
+    assert!(
+        !typep(
+            &mut ctx,
+            &runtime,
+            Word::fixnum(1),
+            &named(NamedType::Character)
+        )
+        .unwrap()
+    );
 }

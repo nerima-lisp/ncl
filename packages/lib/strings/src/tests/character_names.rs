@@ -68,10 +68,8 @@ fn character_names_and_string_designators_cover_remaining_cases() {
         call_result(&runtime, &mut ctx, "CHARACTER", &[two_characters]),
         Err(ncl_object::ObjectError::TypeError)
     );
-    assert_eq!(
-        call_result(&runtime, &mut ctx, "STRING", &[Word::TRUE]),
-        Err(ncl_object::ObjectError::TypeError)
-    );
+    let true_name = call(&runtime, &mut ctx, "STRING", &[Word::TRUE]);
+    assert_eq!(string_value(&ctx, true_name), "T");
     let input = ncl_object::make_string(&mut ctx, &runtime, &['a', 'b'])
         .unwrap_or_else(|error| panic!("string: {error:?}"));
     let start = keyword(&mut ctx, &runtime, "START");

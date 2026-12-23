@@ -218,7 +218,7 @@ impl FormExpander<'_> {
     /// does for its bindings.
     fn bind_parameter(&mut self, word: Word) -> Result<SymbolRef, FrontError> {
         let is_special = symbol_is_special(self.ctx(), word).unwrap_or(false);
-        let name = self.symbol(word)?;
+        let name = self.variable(word)?;
         if is_special {
             self.env.bind_special(name.clone());
             self.parameter_specials.push(name.clone());

@@ -184,7 +184,12 @@ fn character_and_mutating_string_builtins_cover_boundaries() {
         Err(ncl_object::ObjectError::TypeError)
     );
     assert_eq!(
-        call_result(&runtime, &mut ctx, "CHAR", &[Word::TRUE, Word::fixnum(0)]),
+        call_result(
+            &runtime,
+            &mut ctx,
+            "CHAR",
+            &[Word::fixnum(1), Word::fixnum(0)]
+        ),
         Err(ncl_object::ObjectError::TypeError)
     );
 

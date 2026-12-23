@@ -112,7 +112,7 @@ fn typed_candidate_matches(
                 .get(candidate_index)
                 .map(|root| **root)
                 .ok_or(ObjectError::TypeError)?;
-            ncl_types::typep(ctx, candidate, &specifier).map_err(|_| ObjectError::TypeError)
+            ncl_types::typep(ctx, runtime, candidate, &specifier).map_err(ObjectError::from)
         })();
         let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
         Ok((check, refreshed))
@@ -130,7 +130,9 @@ fn typed_candidate_matches(
         Ok(true) => Ok(Some(candidate)),
         Ok(false) => Ok(None),
         Err(ObjectError::TypeError) if invalid_type => Err(invalid_type_specifier(ctx, runtime)),
-        Err(ObjectError::TypeError) => Err(unsupported_type_default(ctx, runtime)),
+        Err(ObjectError::TypeError | ObjectError::UndefinedFunction) => {
+            Err(unsupported_type_default(ctx, runtime))
+        }
         Err(error) => Err(error),
     }
 }

@@ -13,6 +13,8 @@ use ncl_object::{
 
 use crate::{NamedType, TypeSpecifier, subtypep};
 
+mod upgraded_complex_part_type;
+
 const OBJECT: Parameter = Parameter {
     name: BuiltinName::new("object"),
     ty: ParameterType::Any,
@@ -66,6 +68,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             coerce_builtin,
         ),
     )?;
+    upgraded_complex_part_type::register(runtime, &mut ctx)?;
     runtime.register_builtin(
         &mut ctx,
         BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new("SUBTYPEP")),

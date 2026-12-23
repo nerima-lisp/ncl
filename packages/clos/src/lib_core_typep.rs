@@ -56,7 +56,7 @@ fn typep_with_class_designators(
         if matches!(classify_object(ctx, operator), ObjectRef::Symbol(_)) {
             let name = symbol_name_string(ctx, operator)?;
             if matches!(name.as_str(), "AND" | "OR" | "NOT") {
-                let mut forms = cdr(ctx, type_specifier)?;
+                let forms = cdr(ctx, type_specifier)?;
                 if name == "NOT" {
                     if !forms.is_cons() {
                         return Ok(false);
@@ -68,24 +68,32 @@ fn typep_with_class_designators(
                     return Ok(!typep_with_class_designators(ctx, runtime, object, form)?);
                 }
                 let conjunction = name == "AND";
-                while forms != Word::NIL {
-                    if !forms.is_cons() {
+                let object = HeapRootedWord::new(ctx, object)?;
+                let mut forms = HeapRootedWord::new(ctx, forms)?;
+                while forms.get() != Word::NIL {
+                    if !forms.get().is_cons() {
                         return Ok(false);
                     }
-                    let form = car(ctx, forms)?;
-                    let matches = typep_with_class_designators(ctx, runtime, object, form)?;
-                    if (conjunction && !matches) || (!conjunction && matches) {
+                    let form = car(ctx, forms.get())?;
+                    if typep_with_class_designators(ctx, runtime, object.get(), form)?
+                        != conjunction
+                    {
                         return Ok(!conjunction);
                     }
-                    forms = cdr(ctx, forms)?;
+                    forms = HeapRootedWord::new(ctx, cdr(ctx, forms.get())?)?;
                 }
                 return Ok(conjunction);
             }
         }
     }
-    Ok(ncl_types::parse_type_specifier(ctx, type_specifier)
-        .and_then(|specifier| ncl_types::typep(ctx, object, &specifier))
-        .unwrap_or(false))
+    let object = HeapRootedWord::new(ctx, object)?;
+    match ncl_types::parse_type_specifier(ctx, type_specifier)
+        .and_then(|specifier| ncl_types::typep(ctx, runtime, object.get(), &specifier))
+    {
+        Ok(matches) => Ok(matches),
+        Err(ncl_types::TypeError::Object(error)) => Err(error),
+        Err(_) => Ok(false),
+    }
 }
 
 fn class_name_builtin(

@@ -2554,7 +2554,6 @@ fn simple_character_vector_errors_are_reported() -> Result<(), ObjectError> {
         ),
         (1, ("INITIAL-CONTENTS", numbers), ObjectError::TypeError),
         (2, ("INITIAL-CONTENTS", numbers), ObjectError::TypeError),
-        (1 << 60, ("ADJUSTABLE", Word::NIL), ObjectError::Layout),
     ] {
         assert_eq!(
             call_make_array(
@@ -2566,15 +2565,17 @@ fn simple_character_vector_errors_are_reported() -> Result<(), ObjectError> {
             Err(expected)
         );
     }
-    assert!(matches!(
-        call_make_array(
-            &runtime,
-            &mut ctx,
-            Word::fixnum(1 << 20),
-            &[("ELEMENT-TYPE", character)],
-        ),
-        Err(ObjectError::Storage(_))
-    ));
+    for length in [1 << 20, 1 << 60] {
+        assert!(matches!(
+            call_make_array(
+                &runtime,
+                &mut ctx,
+                Word::fixnum(length),
+                &[("ELEMENT-TYPE", character)],
+            ),
+            Err(ObjectError::Storage(_))
+        ));
+    }
     Ok(())
 }
 

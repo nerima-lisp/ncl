@@ -26,7 +26,7 @@ pub use ncl_object::{ArrayElementType, array_dimensions, specialized_array_eleme
 
 #[path = "array/construction.rs"]
 mod construction;
-pub use construction::make_array;
+pub use construction::{make_array, make_filled_vector};
 
 #[path = "array/vector_ops.rs"]
 mod vector_ops;

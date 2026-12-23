@@ -2,6 +2,7 @@
 
 use ncl_ir::{Compare, Constant, Convert, OpKind, Param, Terminator, Ty, ValueId};
 
+use crate::ast::LambdaExpr;
 use crate::lambda_list::{LambdaList, ParamName};
 use crate::symbols::SymbolRef;
 
@@ -17,6 +18,7 @@ impl Context<'_> {
         f: &mut FunctionLowerer,
         list: &LambdaList,
         base: usize,
+        analysis: &capture::Analysis,
     ) -> Result<(), LowerError> {
         let names = list
             .required
@@ -30,7 +32,7 @@ impl Context<'_> {
                 },
                 Ty::Word,
             )?;
-            f.env().bind_variable(name.clone(), Slot::Value(loaded));
+            bind_let(f, name, loaded, analysis)?;
         }
         self.push_declarations_shadowing(&[], &names);
         Ok(())
@@ -41,6 +43,7 @@ impl Context<'_> {
         f: &mut FunctionLowerer,
         list: &LambdaList,
         base: usize,
+        analysis: &capture::Analysis,
     ) -> Result<(), LowerError> {
         for (offset, optional) in list.optional.iter().enumerate() {
             let name = param_name(&optional.name)?;
@@ -101,11 +104,11 @@ impl Context<'_> {
             })?;
             f.position(merge)?;
             let mut shadowed = vec![name.clone()];
-            f.env().bind_variable(name, Slot::Value(value_slot));
+            bind_let(f, &name, value_slot, analysis)?;
             if let Some(supplied_p) = &optional.supplied_p {
                 let supplied_name = param_name(supplied_p)?;
                 shadowed.push(supplied_name.clone());
-                f.env().bind_variable(supplied_name, Slot::Value(flag_slot));
+                bind_let(f, &supplied_name, flag_slot, analysis)?;
             }
             self.push_declarations_shadowing(&[], &shadowed);
         }
@@ -116,6 +119,7 @@ impl Context<'_> {
         &mut self,
         f: &mut FunctionLowerer,
         list: &LambdaList,
+        analysis: &capture::Analysis,
     ) -> Result<(), LowerError> {
         let rest = if list.rest.is_some() || !list.keys.is_empty() {
             Some(Self::make_rest_list(f, list)?)
@@ -124,12 +128,10 @@ impl Context<'_> {
         };
         if let Some(rest_name) = &list.rest {
             let rest_name = param_name(rest_name)?;
-            f.env().bind_variable(
-                rest_name.clone(),
-                Slot::Value(rest.ok_or_else(|| LowerError::Ir {
-                    detail: "rest parameter has no argument list".to_owned(),
-                })?),
-            );
+            let value = rest.ok_or_else(|| LowerError::Ir {
+                detail: "rest parameter has no argument list".to_owned(),
+            })?;
+            bind_let(f, &rest_name, value, analysis)?;
             self.push_declarations_shadowing(&[], std::slice::from_ref(&rest_name));
         }
         if !list.keys.is_empty() {
@@ -193,11 +195,11 @@ impl Context<'_> {
                 )?;
                 let value = self.bind_keyword_default(f, key, value, supplied)?;
                 let mut shadowed = vec![name.clone()];
-                f.env().bind_variable(name, Slot::Value(value));
+                bind_let(f, &name, value, analysis)?;
                 if let Some(supplied_p) = &key.supplied_p {
                     let supplied_name = param_name(supplied_p)?;
                     shadowed.push(supplied_name.clone());
-                    f.env().bind_variable(supplied_name, Slot::Value(supplied));
+                    bind_let(f, &supplied_name, supplied, analysis)?;
                 }
                 self.push_declarations_shadowing(&[], &shadowed);
             }
@@ -209,6 +211,7 @@ impl Context<'_> {
         &mut self,
         f: &mut FunctionLowerer,
         list: &LambdaList,
+        analysis: &capture::Analysis,
     ) -> Result<(), LowerError> {
         for aux in &list.aux {
             let value = match aux.default.as_ref() {
@@ -218,9 +221,8 @@ impl Context<'_> {
             if f.is_terminated() {
                 return Ok(());
             }
-            f.env()
-                .bind_variable(param_name(&aux.name)?, Slot::Value(value));
             let name = param_name(&aux.name)?;
+            bind_let(f, &name, value, analysis)?;
             self.push_declarations_shadowing(&[], std::slice::from_ref(&name));
         }
         Ok(())
@@ -300,6 +302,21 @@ impl Context<'_> {
         f.position(merge)?;
         Ok(result)
     }
+}
+
+/// Analyze every form of a lambda that can see its parameters.
+pub(super) fn analyze_lambda(lambda: &LambdaExpr) -> capture::Analysis {
+    let list = &lambda.lambda_list;
+    let forms = list
+        .optional
+        .iter()
+        .filter_map(|optional| optional.default.as_ref())
+        .chain(list.keys.iter().filter_map(|key| key.default.as_ref()))
+        .chain(list.aux.iter().filter_map(|aux| aux.default.as_ref()))
+        .chain(&lambda.body)
+        .cloned()
+        .collect::<Vec<_>>();
+    capture::analyze(&forms)
 }
 
 fn param_name(name: &ParamName) -> Result<SymbolRef, LowerError> {

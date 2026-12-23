@@ -13,6 +13,7 @@ fn declaration_stays_in_lambda_body() -> Result<()> {
     let expansion = expand(&mut ctx, &runtime, values.as_slice())?;
     let call = elements(&mut ctx, expansion)?;
     let lambda = elements(&mut ctx, call[1])?;
-    assert_eq!(&lambda[2..], &[declaration, variable]);
+    let let_form = elements(&mut ctx, lambda[2])?;
+    assert_eq!(&let_form[2..], &[declaration, variable]);
     Ok(())
 }

@@ -164,6 +164,20 @@ fn integer_argument(
     }
 }
 
+/// `(and (rational -24 24) (not (eql datum)))`.
+const TIME_ZONE_TYPE: &[TypeAtom] = &[
+    TypeAtom::Symbol("AND"),
+    TypeAtom::List(&[
+        TypeAtom::Symbol("RATIONAL"),
+        TypeAtom::Integer(-24),
+        TypeAtom::Integer(24),
+    ]),
+    TypeAtom::List(&[
+        TypeAtom::Symbol("NOT"),
+        TypeAtom::List(&[TypeAtom::Symbol("EQL"), TypeAtom::Datum]),
+    ]),
+];
+
 /// Convert a time zone, in hours west of GMT, to seconds.
 fn zone_seconds(
     ctx: &mut ThreadContext,
@@ -189,16 +203,9 @@ fn zone_seconds(
         })
         .filter(|seconds| (-86_400..=86_400).contains(seconds))
         .ok_or_else(|| {
-            type_error(
-                ctx,
-                runtime,
-                zone,
-                &[
-                    TypeAtom::Symbol("RATIONAL"),
-                    TypeAtom::Integer(-24),
-                    TypeAtom::Integer(24),
-                ],
-            )
+            // A zone such as 1/7 lies in the range without being a multiple
+            // of 1/3600, so the expected type also rules out the datum.
+            type_error(ctx, runtime, zone, TIME_ZONE_TYPE)
         })
 }
 

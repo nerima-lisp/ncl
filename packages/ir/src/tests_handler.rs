@@ -221,3 +221,79 @@ fn verifier_rejects_kind_without_required_payload() {
     );
     verify_has(&function, &VerifyError::HandlerMismatch(BlockId(0)));
 }
+
+/// A catch whose handler reads value 2, defined before or after the entry.
+fn catch_with_binding_target(define_after_entry: bool) -> Function {
+    let constant = |value| {
+        op(
+            &[(value, Ty::Word)],
+            OpKind::Const {
+                result: ConstantIndex(0),
+            },
+        )
+    };
+    let enter = || {
+        op(
+            &[],
+            OpKind::EnterHandler {
+                region: HandlerRegionId(0),
+            },
+        )
+    };
+    let leave = || {
+        op(
+            &[],
+            OpKind::LeaveHandler {
+                region: HandlerRegionId(0),
+            },
+        )
+    };
+    let mut entry_ops = vec![constant(1), constant(2), enter()];
+    if define_after_entry {
+        entry_ops.swap(1, 2);
+    }
+    let mut handler = block(2, Vec::new(), Terminator::Return { values: Vec::new() });
+    handler.params = [3, 4]
+        .map(|value| BlockParam {
+            value: ValueId(value),
+            ty: Ty::Word,
+        })
+        .to_vec();
+    finish(
+        "handler-binding-target",
+        Vec::new(),
+        Vec::new(),
+        vec![Constant::Nil],
+        vec![
+            block(
+                0,
+                entry_ops,
+                Terminator::Jump {
+                    target: BlockId(1),
+                    args: Vec::new(),
+                },
+            ),
+            block(1, vec![leave()], Terminator::Return { values: Vec::new() }),
+            handler,
+            block(3, vec![enter()], Terminator::Return { values: Vec::new() }),
+        ],
+        vec![HandlerRegion {
+            handler: BlockId(2),
+            binding_targets: vec![ValueId(2)],
+            ..catch_region(vec![BlockId(0), BlockId(1)])
+        }],
+    )
+}
+
+#[test]
+fn verifier_accepts_binding_targets_that_dominate_every_reachable_entry() {
+    assert_eq!(verify(&catch_with_binding_target(false)), Ok(()));
+}
+
+#[test]
+fn verifier_rejects_binding_target_defined_after_the_handler_entry() {
+    verify_has(
+        &catch_with_binding_target(true),
+        &VerifyError::UndefinedValue(ValueId(2)),
+    );
+}

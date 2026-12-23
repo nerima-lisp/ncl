@@ -222,9 +222,27 @@ pub(super) fn check_op(
             }
             require_results(op, &[], block.id, errors);
         }
-        OpKind::Safepoint => require_results(op, &[], block.id, errors),
-        OpKind::EnterHandler { .. } | OpKind::LeaveHandler { .. } => {
+        OpKind::Safepoint | OpKind::LeaveHandler { .. } => {
             require_results(op, &[], block.id, errors);
+        }
+        OpKind::EnterHandler { region } => {
+            require_results(op, &[], block.id, errors);
+            // The landing reads these values through the region table, so no
+            // operand check sees them. Unreachable blocks never enter.
+            if function
+                .blocks
+                .first()
+                .is_some_and(|entry| dominators.dominates(entry.id, block.id))
+            {
+                for value in function
+                    .handler_regions
+                    .iter()
+                    .filter(|candidate| candidate.id == *region)
+                    .flat_map(|region| region.catch_tag.iter().chain(&region.binding_targets))
+                {
+                    use_one(*value, errors);
+                }
+            }
         }
     }
 }

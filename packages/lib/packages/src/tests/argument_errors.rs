@@ -237,3 +237,26 @@ fn package_operators_reject_bad_arguments() -> Result<(), ObjectError> {
     }
     Ok(())
 }
+
+#[test]
+fn symbol_function_of_an_unbound_symbol_is_an_undefined_function() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let symbol = common_symbol(&mut ctx, &runtime, "NO-SUCH-FUNCTION")?;
+    let function = FunctionObject::try_from(
+        runtime
+            .function(&mut ctx, "COMMON-LISP", "SYMBOL-FUNCTION")
+            .ok_or(ObjectError::Layout)?,
+    )?;
+    RECORDED.set(None);
+    assert_eq!(
+        runtime.call_builtin(&mut ctx, function, &[symbol]),
+        Err(ObjectError::UndefinedFunction)
+    );
+    assert_eq!(
+        RECORDED.take(),
+        Some(LispError::CellError(
+            ncl_object::CellError::UndefinedFunction { name: symbol }
+        ))
+    );
+    Ok(())
+}

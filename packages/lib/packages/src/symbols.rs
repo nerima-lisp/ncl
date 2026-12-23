@@ -11,10 +11,11 @@ use crate::argument_errors::type_error;
 use crate::introspection::string_designator_text;
 use ncl_object::{
     Arity, Bignum, Builtin, BuiltinArgs, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
-    BuiltinPackage, LambdaList, MultipleValues, ObjectError, ObjectRef, ObjectType, Package,
-    Parameter, ParameterType, Runtime, ThreadContext, Word, bignum_limbs, bignum_sign, car, cdr,
-    make_bignum_from_i128, make_bignum_from_limbs, make_string, make_symbol, set_symbol_special,
-    set_symbol_value, symbol_function, symbol_name, symbol_package, symbol_plist, symbol_value,
+    BuiltinPackage, CellError, LambdaList, LispError, MultipleValues, ObjectError, ObjectRef,
+    ObjectType, Package, Parameter, ParameterType, Runtime, ThreadContext, Word, bignum_limbs,
+    bignum_sign, car, cdr, make_bignum_from_i128, make_bignum_from_limbs, make_string, make_symbol,
+    set_symbol_special, set_symbol_value, symbol_function, symbol_name, symbol_package,
+    symbol_plist, symbol_value,
 };
 
 fn with_rooted_words<T>(
@@ -178,7 +179,15 @@ fn symbol_function_builtin(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let symbol = symbol_arg(ctx, args)?;
-    symbol_function(ctx, symbol)
+    let function = symbol_function(ctx, symbol)?;
+    // check-added-lines: allow(unbound) unbound cell test
+    if function == Word::UNBOUND {
+        ctx.set_pending_lisp_error(LispError::CellError(CellError::UndefinedFunction {
+            name: symbol,
+        }));
+        return Err(ObjectError::UndefinedFunction);
+    }
+    Ok(function)
 }
 
 fn symbol_name_builtin(

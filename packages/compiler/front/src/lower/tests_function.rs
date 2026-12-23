@@ -7,6 +7,7 @@
 use ncl_ir::{BlockId, Terminator, Ty};
 
 use super::FunctionLowerer;
+use crate::symbols::SymbolRef;
 
 #[test]
 fn a_switch_records_every_case_and_the_default_as_successors() {
@@ -44,4 +45,15 @@ fn an_operation_after_a_terminator_opens_an_unreached_block() {
         .expect("operation");
     assert_ne!(f.current_block(), BlockId(0));
     assert!(!f.is_terminated());
+}
+
+#[test]
+fn a_symbol_with_neither_a_package_nor_an_identity_is_refused() {
+    let mut f = FunctionLowerer::entry("symbol");
+    let symbol = SymbolRef {
+        package: None,
+        name: "X".to_owned(),
+        uninterned: None,
+    };
+    assert!(f.symbol(&symbol).is_err());
 }

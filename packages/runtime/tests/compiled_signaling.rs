@@ -177,3 +177,19 @@ fn compiled_type_error_preserves_heap_datum_under_gc_stress() {
         .unwrap_or_else(|error| panic!("compiled type-error: {error}"));
     assert_eq!(runtime.format_result(value), "(\"datum\" LIST)");
 }
+
+#[test]
+fn compiled_handler_case_selects_the_first_applicable_clause() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+
+    // CLHS m_hand_1.htm: clauses are searched in textual order.
+    for protected in ["(car 1)", "(sleep -1)"] {
+        let lambda =
+            format!("(lambda () (handler-case {protected} (type-error () :te) (error () :other)))");
+        assert_eq!(
+            eval_compiled_zero_arg(&mut runtime, &lambda),
+            ":TE",
+            "{protected}",
+        );
+    }
+}

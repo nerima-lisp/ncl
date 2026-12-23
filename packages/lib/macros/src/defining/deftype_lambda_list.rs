@@ -1,4 +1,7 @@
-use ncl_object::{ObjectError, ObjectRef, Runtime, ThreadContext, Word, classify_object};
+use ncl_object::{
+    HeapRootedWord, HeapRootedWords, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
+    classify_object,
+};
 
 use crate::form::{list, symbol};
 
@@ -17,32 +20,28 @@ pub(super) fn deftype_lambda_list(
             let default_form = quote(ctx, runtime, *default_star)?;
             ncl_object::with_root(ctx, &mut default_form.clone(), |ctx, default_form| {
                 let mut section = None;
-                let mut values = Vec::with_capacity(roots.len());
+                let mut values = HeapRootedWords::default();
                 for part in roots {
                     let word = part.get();
-                    if symbol_named(ctx, word, "&OPTIONAL")? {
+                    let value = if symbol_named(ctx, word, "&OPTIONAL")? {
                         section = Some(false);
-                        values.push(word);
+                        word
                     } else if symbol_named(ctx, word, "&KEY")? {
                         section = Some(true);
-                        values.push(word);
+                        word
                     } else if is_lambda_list_marker(ctx, word)? {
                         section = None;
-                        values.push(word);
+                        word
                     } else if let Some(is_key) = section {
-                        values.push(defaulted_parameter(
-                            ctx,
-                            runtime,
-                            word,
-                            default_form.get(),
-                            is_key,
-                        )?);
+                        defaulted_parameter(ctx, runtime, word, default_form.get(), is_key)?
                     } else if word.is_cons() {
-                        values.push(deftype_lambda_list(ctx, runtime, word)?);
+                        deftype_lambda_list(ctx, runtime, word)?
                     } else {
-                        values.push(word);
-                    }
+                        word
+                    };
+                    values.push(ctx, value)?;
                 }
+                let values = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
                 list_with_tail(ctx, runtime, &values, tail.get())
             })
         })

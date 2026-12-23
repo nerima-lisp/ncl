@@ -39,6 +39,7 @@ fn held_call(
     indexes: &[usize],
 ) -> Result {
     let (value, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
+        let operator = symbol(ctx, runtime, name)?;
         let args = indexes
             .iter()
             .map(|index| {
@@ -48,7 +49,6 @@ fn held_call(
                     .ok_or(ObjectError::TypeError)
             })
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let operator = symbol(ctx, runtime, name)?;
         let mut values = Vec::with_capacity(args.len() + 1);
         values.push(operator);
         values.extend(args);

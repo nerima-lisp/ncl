@@ -238,12 +238,11 @@ pub fn expand_push(
         add_place_bindings(ctx, runtime, &expansion, &mut bindings)?;
 
         let operator = if new_only { "ADJOIN" } else { "CONS" };
-        let mut values = vec![item_variable.get(), expansion.access_form.get()];
+        let mut option_variables = Vec::new();
         for (keyword_index, value_index) in option_pairs {
-            let keyword = option_arguments[keyword_index].get(); // check-added-lines: allow(index) indices are emitted from validated option pairs.
-            let value_form = option_arguments[value_index].get(); // check-added-lines: allow(index) indices are emitted from validated option pairs.
             let value_variable = fresh_symbol(ctx, runtime)?;
             let value_variable = HeapRootedWord::new(ctx, value_variable)?;
+            let value_form = option_arguments[value_index].get(); // check-added-lines: allow(index) indices are emitted from validated option pairs.
             add_binding(
                 ctx,
                 runtime,
@@ -251,7 +250,11 @@ pub fn expand_push(
                 value_variable.get(),
                 value_form,
             )?;
-            values.push(keyword);
+            option_variables.push((keyword_index, value_variable));
+        }
+        let mut values = vec![item_variable.get(), expansion.access_form.get()];
+        for (keyword_index, value_variable) in &option_variables {
+            values.push(option_arguments[*keyword_index].get()); // check-added-lines: allow(index) indices are emitted from validated option pairs.
             values.push(value_variable.get());
         }
         let value = form(ctx, runtime, operator, &values)?;

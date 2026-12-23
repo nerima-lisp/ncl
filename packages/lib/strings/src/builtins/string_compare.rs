@@ -251,8 +251,10 @@ fn check_element_type(
     let initial = initial
         .map(|word| ncl_object::HeapRootedWord::new(ctx, word))
         .transpose()?;
-    let Ok(expanded) = ncl_types::expand_deftype_specifier(ctx, runtime, specifier.get()) else {
-        return Err(type_error(ctx, specifier.get(), ObjectType::Character));
+    let expanded = match ncl_types::expand_deftype_specifier(ctx, runtime, specifier.get()) {
+        Ok(expanded) => expanded,
+        Err(ncl_types::TypeError::Object(error)) if ctx.is_unwinding() => return Err(error),
+        Err(_) => return Err(type_error(ctx, specifier.get(), ObjectType::Character)),
     };
     if matches!(
         ncl_object::classify_object(ctx, expanded),

@@ -775,3 +775,49 @@ fn unhandled_error_in_a_function_called_by_an_expander_keeps_its_report() {
     assert!(error.contains("bang"), "{error}");
     assert_eq!(eval_text(&mut runtime, "(if t 1 2)"), "1");
 }
+
+/// Each form asks for the expansion of the type `w1-type` at run time.
+const DEFTYPE_QUERIES: [&str; 5] = [
+    "(typep 1 'w1-type)",
+    "(make-array 1 :element-type 'w1-type)",
+    "(make-string 1 :element-type 'w1-type)",
+    "(subtypep 'w1-type 'integer)",
+    "(subtypep 'integer 'w1-type)",
+];
+
+#[test]
+fn run_time_deftype_expander_error_reaches_an_outer_handler_case() {
+    for query in DEFTYPE_QUERIES {
+        assert_evaluates_to(
+            &format!(
+                "(progn (deftype w1-type () (error \"boom\"))
+                        (handler-case (eval '{query}) (error () :caught)))"
+            ),
+            ":CAUGHT",
+        );
+    }
+}
+
+#[test]
+fn run_time_deftype_expander_throw_reaches_an_outer_catch() {
+    for query in DEFTYPE_QUERIES {
+        assert_evaluates_to(
+            &format!(
+                "(progn (deftype w1-type () (throw 'k 5))
+                        (catch 'k (eval '{query}) :missed))"
+            ),
+            "5",
+        );
+    }
+}
+
+#[test]
+fn subtypep_does_not_expand_the_second_type_after_the_first_one_escapes() {
+    assert_evaluates_to(
+        "(progn (defparameter *ran* nil)
+                (deftype w1-first () (throw 'k 5))
+                (deftype w1-second () (setq *ran* t) 'integer)
+                (list (catch 'k (subtypep 'w1-first 'w1-second)) *ran*))",
+        "(5 NIL)",
+    );
+}

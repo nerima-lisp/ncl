@@ -25,8 +25,7 @@ fn typep_builtin(
 ) -> Result<Word, ObjectError> {
     let object = HeapRootedWord::new(ctx, args.required(0)?)?;
     let type_specifier = HeapRootedWord::new(ctx, args.required(1)?)?;
-    let expanded = ncl_types::expand_deftype_specifier(ctx, runtime, type_specifier.get())
-        .map_err(|_| ObjectError::TypeError)?;
+    let expanded = ncl_types::expand_deftype_specifier(ctx, runtime, type_specifier.get())?;
     let expanded = HeapRootedWord::new(ctx, expanded)?;
     Ok(
         if typep_with_class_designators(ctx, runtime, object.get(), expanded.get())? {

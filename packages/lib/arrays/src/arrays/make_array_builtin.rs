@@ -180,8 +180,7 @@ fn element_type_designator(
     if let Ok(element_type) = fast_element_type_designator(ctx, designator.get()) {
         return Ok(element_type);
     }
-    let expanded = ncl_types::expand_deftype_specifier(ctx, runtime, designator.get())
-        .map_err(|_| ObjectError::TypeError)?;
+    let expanded = ncl_types::expand_deftype_specifier(ctx, runtime, designator.get())?;
     let expanded = ncl_object::HeapRootedWord::new(ctx, expanded)?;
     if let Ok(element_type) = fast_element_type_designator(ctx, expanded.get()) {
         return Ok(element_type);

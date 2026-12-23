@@ -51,6 +51,21 @@ pub(crate) fn from_word(ctx: &ThreadContext, word: Word) -> Result<Value, TypeEr
     }
 }
 
+/// Convert a `member` or `eql` operand, keeping the identity of a symbol.
+pub(crate) fn operand_value(ctx: &ThreadContext, word: Word) -> Result<Value, TypeError> {
+    Ok(match from_word(ctx, word)? {
+        Value::Symbol(_) => Value::SymbolObject {
+            bits: word.bits(),
+            keyword: false,
+        },
+        Value::Keyword(_) => Value::SymbolObject {
+            bits: word.bits(),
+            keyword: true,
+        },
+        other => other,
+    })
+}
+
 /// Convert a value object back to a runtime word.
 ///
 /// The runtime and package are required for allocating strings and symbols;

@@ -87,6 +87,10 @@ fn named_set(named: NamedType) -> TypeSet {
         NamedType::Complex => TypeSet::leaf(&[Leaf::ComplexRational, Leaf::ComplexFloat]),
         NamedType::Character | NamedType::BaseChar => characters(&[(0, CHAR_MAX)]),
         NamedType::StandardChar => characters(&[(10, 10), (32, 126)]),
+        NamedType::Bit => integers(
+            Some((Num::Int(0), Openness::Closed)),
+            Some((Num::Int(1), Openness::Closed)),
+        ),
         NamedType::String | NamedType::BaseString => vectors(&[Element::Character], false),
         NamedType::SimpleString | NamedType::SimpleBaseString => {
             vectors(&[Element::Character], true)
@@ -262,36 +266,57 @@ fn array_bounds(element_type: Option<&TypeSpecifier>, shapes: &Shapes, simple: b
     }
 }
 
-/// The element type an array declared with `spec` stores, or `None` when an
-/// unexpanded name leaves it open. Mirrors `UPGRADED-ARRAY-ELEMENT-TYPE`.
+/// The element type `make-array` gives an array declared with `spec`, or
+/// `None` when an unexpanded name leaves it open. The array builtins choose by
+/// the spelling of the specifier rather than by the objects it describes.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "Every other specifier makes a general array."
+)]
 fn upgraded_element(spec: &TypeSpecifier) -> Option<Element> {
-    if matches!(spec, TypeSpecifier::Class(_)) {
-        return Some(Element::T);
-    }
-    let Bounds { lower, upper } = bounds(spec);
-    if !upper.is_subset(&lower) {
-        return None;
-    }
-    if upper.is_empty() {
-        return Some(Element::T);
-    }
-    let zero = Some((Num::Int(0), Openness::Closed));
-    let one = Some((Num::Int(1), Openness::Closed));
-    let fixnum = named_set(NamedType::Fixnum);
-    let narrowest = [
-        (Element::Bit, integers(zero, one)),
-        (Element::Character, named_set(NamedType::Character)),
-    ]
-    .into_iter()
-    .find(|(_, set)| upper.is_subset(set));
-    Some(match narrowest {
-        Some((element, _)) => element,
-        None if upper.is_subset(&fixnum) && fixnum.is_subset(&upper) => Element::Fixnum,
-        None if upper.is_subset(&integers(zero, None)) => Element::Unsigned,
-        None if upper.is_subset(&named_set(NamedType::Integer)) => Element::Signed,
-        None if upper.is_subset(&named_set(NamedType::Float)) => Element::Float,
-        None => Element::T,
+    Some(match spec {
+        TypeSpecifier::Named(named) => match named {
+            NamedType::Bit => Element::Bit,
+            NamedType::Character | NamedType::BaseChar => Element::Character,
+            NamedType::Fixnum => Element::Fixnum,
+            NamedType::Integer => Element::Signed,
+            NamedType::Float
+            | NamedType::ShortFloat
+            | NamedType::SingleFloat
+            | NamedType::DoubleFloat
+            | NamedType::LongFloat => Element::Float,
+            _ => Element::T, // check-added-lines: allow(wildcard) other names upgrade to T
+        },
+        TypeSpecifier::IntegerRange { low, .. } => match low {
+            IntegerBound::Inclusive(low) | IntegerBound::Exclusive(low) if *low >= 0 => {
+                Element::Unsigned
+            }
+            IntegerBound::Unbounded | IntegerBound::Inclusive(_) | IntegerBound::Exclusive(_) => {
+                Element::Signed
+            }
+        },
+        _ if names_unexpanded(spec) => return None,
+        _ => Element::T, // check-added-lines: allow(wildcard) compound specifiers make general arrays
     })
+}
+
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "Only compound specifiers nest others."
+)]
+fn names_unexpanded(spec: &TypeSpecifier) -> bool {
+    match spec {
+        TypeSpecifier::Deftype { .. } => true,
+        TypeSpecifier::Or(specs) | TypeSpecifier::And(specs) | TypeSpecifier::Values(specs) => {
+            specs.iter().any(names_unexpanded)
+        }
+        TypeSpecifier::Not(inner) => names_unexpanded(inner),
+        TypeSpecifier::Array { element_type, .. } | TypeSpecifier::Vector { element_type, .. } => {
+            element_type.as_deref().is_some_and(names_unexpanded)
+        }
+        TypeSpecifier::Cons { car, cdr } => names_unexpanded(car) || names_unexpanded(cdr),
+        _ => false, // check-added-lines: allow(wildcard) the other forms nest no specifier
+    }
 }
 
 fn value_bounds(value: &Value) -> Bounds {
@@ -322,8 +347,8 @@ fn value_bounds(value: &Value) -> Bounds {
             set
         }
         Value::Character(code) => characters(&[(i128::from(*code), i128::from(*code))]),
-        Value::Symbol(_) => atom(Leaf::Symbol),
-        Value::Keyword(_) => atom(Leaf::Keyword),
+        Value::Symbol(_) | Value::SymbolObject { keyword: false, .. } => atom(Leaf::Symbol),
+        Value::Keyword(_) | Value::SymbolObject { keyword: true, .. } => atom(Leaf::Keyword),
         Value::String(_) | Value::Opaque(_) => return Bounds::unknown(),
     })
 }
@@ -352,6 +377,7 @@ pub fn real_bound(bound: &RealBound) -> Option<Bound> {
         | Value::String(_)
         | Value::Symbol(_)
         | Value::Keyword(_)
+        | Value::SymbolObject { .. }
         | Value::Opaque(_) => None,
     }
 }

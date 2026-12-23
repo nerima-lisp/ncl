@@ -21,6 +21,13 @@ fn compare_int_float(int: i128, float: f64) -> Ordering {
 }
 
 impl Num {
+    fn is_integral(self) -> bool {
+        match self {
+            Self::Int(_) => true,
+            Self::Float(float) => float.fract() == 0.0,
+        }
+    }
+
     pub fn compare(self, other: Self) -> Ordering {
         match (self, other) {
             (Self::Int(a), Self::Int(b)) => a.cmp(&b),
@@ -59,17 +66,24 @@ pub struct Intervals {
     parts: Vec<(Bound, Bound)>,
 }
 
-/// Turn an integer-domain endpoint into a closed integer one.
-fn closed_integer(bound: Bound, lower: bool) -> Bound {
-    let (num, openness) = bound?;
+/// Turn an integer-domain endpoint into a closed integer one, or `None` when
+/// no integer lies on the inner side of it.
+fn closed_integer(bound: Bound, lower: bool) -> Option<Bound> {
+    let Some((num, openness)) = bound else {
+        return Some(None);
+    };
     let step = if lower { 1 } else { -1 };
     let value = match num {
         Num::Int(value) if openness == Openness::Open => value.saturating_add(step),
         Num::Int(value) => value,
         Num::Float(float) => {
             let rounded = if lower { float.ceil() } else { float.floor() };
-            // An infinite or astronomically large endpoint does not constrain.
-            let value = format!("{rounded:.0}").parse::<i128>().ok()?;
+            let Ok(value) = format!("{rounded:.0}").parse::<i128>() else {
+                // Beyond every representable integer: on the far side of them
+                // all it does not constrain, otherwise it excludes them all.
+                let excludes = if lower { rounded > 0.0 } else { rounded < 0.0 };
+                return (!excludes).then_some(None);
+            };
             let exact = rounded.total_cmp(&float) == Ordering::Equal;
             if openness == Openness::Open && exact {
                 value.saturating_add(step)
@@ -78,7 +92,7 @@ fn closed_integer(bound: Bound, lower: bool) -> Bound {
             }
         }
     };
-    Some((Num::Int(value), Openness::Closed))
+    Some(Some((Num::Int(value), Openness::Closed)))
 }
 
 /// The tighter of two endpoints on the same side.
@@ -132,15 +146,19 @@ impl Intervals {
 
     fn push(&mut self, mut low: Bound, mut high: Bound) {
         if self.domain == Domain::Discrete {
-            low = closed_integer(low, true);
-            high = closed_integer(high, false);
+            let (Some(closed_low), Some(closed_high)) =
+                (closed_integer(low, true), closed_integer(high, false))
+            else {
+                return;
+            };
+            (low, high) = (closed_low, closed_high);
         }
         if let (Some((a, a_open)), Some((b, b_open))) = (low, high) {
             match a.compare(b) {
                 Ordering::Greater => return,
                 Ordering::Equal => {
                     let open = a_open == Openness::Open || b_open == Openness::Open;
-                    if open || (self.domain == Domain::Ratio && matches!(a, Num::Int(_))) {
+                    if open || (self.domain == Domain::Ratio && a.is_integral()) {
                         return;
                     }
                 }

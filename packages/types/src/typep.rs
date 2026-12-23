@@ -61,6 +61,7 @@ fn typep_named(ctx: &ThreadContext, object: Word, named: NamedType) -> Result<bo
             classify_object(ctx, object),
             ObjectRef::Character(_)
         )),
+        NamedType::Bit => Ok(matches!(object.as_fixnum(), Some(0 | 1))),
         NamedType::StandardChar => Ok(
             matches!(classify_object(ctx, object), ObjectRef::Character(code) if is_standard_char(code)),
         ),
@@ -297,7 +298,10 @@ pub(crate) fn is_keyword(ctx: &ThreadContext, object: Word) -> Result<bool, Type
 }
 
 fn value_matches(ctx: &ThreadContext, object: Word, value: &Value) -> Result<bool, TypeError> {
-    if matches!(value, Value::Opaque(bits) if *bits == object.bits()) {
+    if matches!(
+        value,
+        Value::Opaque(bits) | Value::SymbolObject { bits, .. } if *bits == object.bits()
+    ) {
         return Ok(true);
     }
     Ok(from_word(ctx, object)? == *value)

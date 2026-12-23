@@ -1,0 +1,81 @@
+name: W1-BENCH control (temporary)
+
+on:
+  push:
+    branches: ["lane/w1-bench"]
+
+permissions:
+  contents: read
+
+jobs:
+  control:
+    name: cl-bench SBCL control and NCL check
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ROWS: >-
+        DEFLATE-FILE CLOS/defmethod CLOS/instantiate CLOS/methodcalls CLOS/method+after
+        CLOS/complex-methods BIGNUM/ELEM-100-1000 BIGNUM/ELEM-1000-100 BIGNUM/ELEM-10000-1
+        BIGNUM/PARI-100-10 BIGNUM/PARI-200-5 fill-strings/adjustable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Install pinned SBCL
+        env:
+          PLATFORM: linux
+        run: |
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("conformance/sbcl-pin.toml", "rb"))["version"])')"
+          url="$(python3 -c 'import os,tomllib; print(tomllib.load(open("conformance/sbcl-pin.toml", "rb"))[os.environ["PLATFORM"]]["url"])')"
+          digest="$(python3 -c 'import os,tomllib; print(tomllib.load(open("conformance/sbcl-pin.toml", "rb"))[os.environ["PLATFORM"]]["sha256"])')"
+          archive="$RUNNER_TEMP/sbcl.tar.bz2"
+          curl --fail --location --retry 3 --output "$archive" "$url"
+          printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
+          tar -xjf "$archive" -C "$RUNNER_TEMP"
+          arch=x86-64-linux
+          sbcl_dir="$RUNNER_TEMP/sbcl-$version-$arch"
+          sbcl_prefix="$RUNNER_TEMP/sbcl"
+          (cd "$sbcl_dir" && sh ./install.sh --prefix="$sbcl_prefix")
+          printf 'SBCL_BIN=%s\n' "$sbcl_prefix/bin/sbcl" >> "$GITHUB_ENV"
+      - name: SBCL control
+        run: |
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench-sbcl")"
+          results="$RUNNER_TEMP/cl-bench-sbcl.json"
+          set +e
+          python3 conformance/cl-bench/driver_supervisor.py \
+            --engine sbcl \
+            --runner "$SBCL_BIN" \
+            --driver conformance/cl-bench/sbcl-driver.lisp \
+            --cwd "$corpus" \
+            --minimum-sample-seconds 0.000001 \
+            --child-timeout-seconds 300 $ROWS > "$results"
+          set -e
+          printf 'NCL_CL_BENCH_SBCL_RESULTS=%s\n' "$results" >> "$GITHUB_ENV"
+          python3 - "$results" <<'PY'
+          import json, sys
+          rows = json.load(open(sys.argv[1]))["benchmarks"]
+          for name, row in rows.items():
+              print("SBCL-ROW", name, row["status"], row["stage"], row["times"][:1], str(row["condition"])[:300])
+          sys.exit(0 if len(rows) == 12 and all(r["status"] == "passed" for r in rows.values()) else 1)
+          PY
+      - name: Build NCL
+        if: ${{ !cancelled() }}
+        run: cargo build --locked --release -p ncl --bins
+      - name: NCL check
+        if: ${{ !cancelled() }}
+        run: |
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench-ncl")"
+          root="$PWD"
+          set +e
+          (cd "$corpus" && "$root/conformance/cl-bench/ncl-driver.sh" "$root/target/release/ncl" default $ROWS) > "$RUNNER_TEMP/cl-bench-ncl.json"
+          set -e
+          python3 - "$RUNNER_TEMP/cl-bench-ncl.json" <<'PY'
+          import json, sys
+          for name, row in json.load(open(sys.argv[1]))["benchmarks"].items():
+              print("NCL-ROW", name, row["status"], row["stage"], row["times"][:1], str(row["condition"])[:600])
+          PY

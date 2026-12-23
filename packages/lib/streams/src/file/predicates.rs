@@ -3,13 +3,13 @@
 use super::{
     BuiltinArgs, CLOSED, DATA, MultipleValues, ObjectError, ObjectRef, POSITION, Runtime, Stream,
     StreamKind, ThreadContext, Word, classify_object, ensure_open, file_path, flush_file_stream,
-    simple_vector_length, simple_vector_ref, simple_vector_set, state_kind, stream_from_args,
-    stream_state, symbol_text,
+    simple_vector_ref, simple_vector_set, state_kind, stream_from_args, stream_state, symbol_text,
 };
 use crate::character::{
     attribute_source, call_gray, element_type_of, external_format_of, gray_direction_matches,
     is_gray, is_gray_stream, position, resolve, set_position,
 };
+use ncl_object::simple_vector_length;
 use ncl_streams::stream_direction;
 
 fn file_byte_length(ctx: &ThreadContext, state: Word) -> Result<usize, ObjectError> {
@@ -44,7 +44,7 @@ pub fn file_position_adapter(
 ) -> Result<Word, ObjectError> {
     let leaf = resolve(ctx, stream_from_args(args, 0)?)?;
     if is_gray(ctx, leaf) {
-        let mut arguments = vec![leaf.into()];
+        let mut arguments: Vec<Word> = vec![leaf.into()];
         arguments.extend(args.get(1));
         return call_gray(ctx, runtime, "STREAM-FILE-POSITION", &arguments);
     }

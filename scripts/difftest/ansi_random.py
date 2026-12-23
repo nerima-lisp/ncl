@@ -134,11 +134,28 @@ def _runner_prelude(seed_start: int) -> str:
           (ncl-ansi-random-emit "FALLBACK" name "compile-and-load unavailable; loaded source")
           (load name)))))
 
+(defun ncl-ansi-random-resolve-auxiliary-files ()
+  (let* ((symbol (find-symbol "COMPILE-AND-LOAD" "CL-TEST"))
+         (compile-and-load (symbol-function symbol))
+         (aux-directory (symbol-value (find-symbol "*AUX-DIR*" "COMMON-LISP-USER"))))
+    (setf (fdefinition symbol)
+          (lambda (pathspec &key force)
+            (let ((requested (if *load-pathname*
+                                 (merge-pathnames pathspec *load-pathname*)
+                                 (pathname pathspec)))
+                  (auxiliary (merge-pathnames pathspec aux-directory)))
+              (funcall compile-and-load
+                       (if (and (not (probe-file requested)) (probe-file auxiliary))
+                           auxiliary
+                           pathspec)
+                       :force force))))))
+
 (defun ncl-ansi-random-load-base ()
   (ncl-ansi-random-emit "PHASE" "gclload1:start")
   (let ((*default-pathname-defaults* *ncl-ansi-random-root*))
     (load "gclload1.lsp"))
   (ncl-ansi-random-emit "PHASE" "gclload1:complete")
+  (ncl-ansi-random-resolve-auxiliary-files)
   (ncl-ansi-random-emit "PHASE" "random-int-form:start")
   (let ((*default-pathname-defaults* *ncl-ansi-random-directory*))
     (ncl-ansi-random-load-file "random-int-form.lsp"))

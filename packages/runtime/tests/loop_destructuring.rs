@@ -101,31 +101,35 @@ fn loop_rejects_malformed_destructuring_clauses() {
 }
 
 #[test]
-fn with_initializers_follow_preceding_for_clauses() {
+fn with_initializers_run_before_for_equals_takes_its_first_value() {
     let cases = [
         (
             "(let ((x 100)) (loop for x = 1 with (a b) = (list x 2) repeat 1 collect (list x a b)))",
-            "((1 1 2))",
+            "((1 NIL 2))",
         ),
         (
             "(let ((x 100)) (loop for x = 1 with y = x repeat 1 collect (list x y)))",
-            "((1 1))",
+            "((1 NIL))",
         ),
         (
             "(loop for x = 1 with (a b) = (list x 2) repeat 1 collect (list a b))",
-            "((1 2))",
+            "((NIL 2))",
         ),
         (
             "(let ((a 100)) (loop for (a b) = '(1 2) with (c d) = (list a b) repeat 1 collect (list a b c d)))",
-            "((1 2 1 2))",
+            "((1 2 NIL NIL))",
         ),
         (
             "(let ((a 100)) (loop for (a b) = '(1 2) with c = a repeat 1 collect (list a b c)))",
-            "((1 2 1))",
+            "((1 2 NIL))",
         ),
         (
             "(let ((a 9)) (loop for x = 1 with (a b) = (list x 2) and c = a repeat 1 collect (list a b c)))",
-            "((1 2 9))",
+            "((NIL 2 9))",
+        ),
+        (
+            "(let ((n 0)) (loop for x = (incf n) with y = (incf n) repeat 1 collect (list x y)))",
+            "((2 1))",
         ),
         ("(loop with x = 3 for y from x repeat 1 collect y)", "(3)"),
         ("(loop for x from 3 with y = x repeat 1 collect y)", "(3)"),

@@ -4,11 +4,13 @@ use super::held::Emit;
 use super::typed::{type_declaration, typed_placeholder};
 use super::{Result, Word, symbol_name};
 
-/// The bindings of one scope and the assignments that fill them.
+/// One level of `LET`.
 #[derive(Default)]
 pub(super) struct Variables {
     pub bindings: Vec<usize>,
     pub declarations: Vec<usize>,
+    /// Assignments that run right after the variables are bound.
+    pub setup: Vec<usize>,
     /// Every user variable bound so far in this loop, as held indices.
     pub names: Vec<usize>,
 }

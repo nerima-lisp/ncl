@@ -210,13 +210,13 @@ fn pop(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> 
     let buffer = HeapRootedWord::new(ctx, buffer)?;
     let list = HeapRootedWord::new(ctx, list)?;
     let options = PrintOptions::from_specials(ctx, runtime);
-    if options.length().is_some_and(|length| count >= length.get()) {
-        write_text(ctx, runtime, &buffer, "...")?;
-        return exit_marker(ctx, runtime);
-    }
     if list.get() != Word::NIL && !list.get().is_cons() {
         write_text(ctx, runtime, &buffer, ". ")?;
         emit(ctx, runtime, list.get(), buffer.get(), options)?;
+        return exit_marker(ctx, runtime);
+    }
+    if options.length().is_some_and(|length| count >= length.get()) {
+        write_text(ctx, runtime, &buffer, "...")?;
         return exit_marker(ctx, runtime);
     }
     let (element, rest) = if list.get() == Word::NIL {

@@ -4,8 +4,9 @@
 //! first, ending in the standard entry `(T)` that names no function.
 
 use ncl_object::{
-    BuiltinArgs, HeapRootedWord, MultipleValues, ObjectError, Runtime, ThreadContext, Word, car,
-    cdr, classify_object, make_cons, rplaca, rplacd,
+    BuiltinArgs, DoubleFloat, HeapRootedWord, MultipleValues, ObjectError, ObjectRef, Ratio,
+    Runtime, ThreadContext, Word, car, cdr, classify_object, double_value, make_cons,
+    ratio_denominator, ratio_numerator, rplaca, rplacd,
 };
 
 use crate::builtins::{funcall, variable_value};
@@ -21,15 +22,23 @@ pub fn default_table(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word,
     make_cons(ctx, runtime, entry.get(), Word::NIL)
 }
 
-fn priority_value(ctx: &ThreadContext, priority: Word) -> f64 {
-    if let ncl_object::ObjectRef::DoubleFloat(number) = classify_object(ctx, priority) {
-        return ncl_object::double_value(ctx, ncl_object::DoubleFloat::from_word(number))
-            .unwrap_or(0.0);
+/// The value of a fixnum, double float or ratio as a float.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "ObjectRef is non-exhaustive; other object kinds are not reals"
+)]
+pub fn real_value(ctx: &ThreadContext, value: Word) -> Option<f64> {
+    match classify_object(ctx, value) {
+        ObjectRef::Fixnum(number) => i32::try_from(number).ok().map(f64::from),
+        ObjectRef::DoubleFloat(number) => double_value(ctx, DoubleFloat::from_word(number)).ok(),
+        ObjectRef::Ratio(number) => {
+            let ratio = Ratio::from_word(number);
+            let numerator = real_value(ctx, ratio_numerator(ctx, ratio).ok()?)?;
+            let denominator = real_value(ctx, ratio_denominator(ctx, ratio).ok()?)?;
+            Some(numerator / denominator)
+        }
+        _ => None, // check-added-lines: allow(wildcard) only these are priorities and indentations
     }
-    priority
-        .as_fixnum()
-        .and_then(|number| i32::try_from(number).ok())
-        .map_or(0.0, f64::from)
 }
 
 /// Whether `object` is of the type `specifier`. A word that cannot be a type
@@ -40,7 +49,9 @@ fn matches(
     object: &HeapRootedWord,
     specifier: Word,
 ) -> Result<bool, ObjectError> {
-    if specifier == Word::TRUE || specifier == object.get() {
+    let is_specifier =
+        specifier.is_cons() || matches!(classify_object(ctx, specifier), ObjectRef::Symbol(_));
+    if specifier == Word::TRUE || (!is_specifier && specifier == object.get()) {
         return Ok(true);
     }
     let Some(typep) = runtime.function(ctx, "COMMON-LISP", "TYPEP") else {
@@ -72,7 +83,7 @@ pub fn pprint_dispatch(
         let rest = cdr(ctx, entry)?;
         if rest.is_cons() {
             let priority = car(ctx, rest)?;
-            let priority = priority_value(ctx, priority);
+            let priority = real_value(ctx, priority).unwrap_or(0.0);
             let specifier = car(ctx, entry)?;
             let function = HeapRootedWord::new(ctx, cdr(ctx, rest)?)?;
             if priority > best_priority && matches(ctx, runtime, &object, specifier)? {

@@ -139,7 +139,7 @@ impl Layout<'_> {
             Event::Open { prefix, per_line } => {
                 let start = self.column + prefix;
                 let end = self.block_end(index);
-                let broken = !self.fits(index, position, end);
+                let broken = self.has_mandatory(index) || !self.fits(index, position, end);
                 let miser = self
                     .limits
                     .miser
@@ -239,6 +239,21 @@ impl Layout<'_> {
         self.text.len()
     }
 
+    /// Whether the block opened at `index` contains a mandatory newline.
+    fn has_mandatory(&self, index: usize) -> bool {
+        let mut depth = 0_usize;
+        for (_, event) in self.events.iter().skip(index + 1) {
+            match event {
+                Event::Open { .. } => depth += 1,
+                Event::Close if depth == 0 => break,
+                Event::Close => depth -= 1,
+                Event::Newline(NewlineKind::Mandatory) => return true,
+                Event::Newline(_) | Event::Indent { .. } | Event::Tab { .. } => {}
+            }
+        }
+        false
+    }
+
     /// Whether the text from `from` to `to` fits on the current line.
     fn fits(&self, index: usize, from: usize, to: usize) -> bool {
         let mut column = self.column;
@@ -333,6 +348,17 @@ mod tests {
     fn a_newline_outside_a_block_is_ignored() {
         let events = [(1, Event::Newline(NewlineKind::Mandatory))];
         assert_eq!(run("ab", &events, WIDE), "ab");
+    }
+
+    #[test]
+    fn a_mandatory_newline_breaks_the_linear_newlines_of_its_block() {
+        let events = [
+            (0, open()),
+            (1, Event::Newline(NewlineKind::Linear)),
+            (2, Event::Newline(NewlineKind::Mandatory)),
+            (2, Event::Close),
+        ];
+        assert_eq!(run("ab", &events, WIDE), "a\nb\n");
     }
 
     #[test]

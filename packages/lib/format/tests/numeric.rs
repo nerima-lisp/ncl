@@ -104,7 +104,7 @@ fn formats_radices_with_flags_grouping_and_padding() {
     );
     assert_eq!(
         output,
-        "-1234|+1234|1,234,567|00042|00-42|12|34|56|A,BCD|377|-1,234,567|42|MMMM"
+        "-1234|+1234|1,234,567|00042|00-42|12|34|56|A,BCD|377|-1,234,567|forty-two|MMMM"
     );
 }
 
@@ -494,6 +494,24 @@ fn rejects_float_parameter_and_precision_boundaries() {
             control,
             &[cycle.get()],
             &FormatErrorKind::Print(PrintError::Circularity),
+        );
+    }
+}
+
+#[test] // CLHS 22.3.2.1
+fn radix_without_a_prefix_parameter_spells_the_number() {
+    let (runtime, mut ctx) = context();
+    let five = Word::fixnum(5);
+    for (control, arguments, expected) in [
+        ("~vr", &[Word::NIL, five][..], "five"),
+        ("~v:r", &[Word::NIL, five][..], "fifth"),
+        ("~v@r", &[Word::NIL, five][..], "V"),
+        ("~,3r", &[five][..], "  5"),
+    ] {
+        assert_eq!(
+            run_format(&runtime, &mut ctx, control, arguments),
+            expected,
+            "{control:?}"
         );
     }
 }

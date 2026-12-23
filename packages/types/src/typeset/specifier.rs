@@ -21,6 +21,12 @@ fn reals(kind: NumberKind, low: Bound, high: Bound) -> TypeSet {
     }
     if kind != NumberKind::Rational {
         set.floats = Intervals::range(Domain::Dense, low, high);
+        // A range is numeric, so one that holds zero holds both signed zeros.
+        let zero = Some((Num::Float(0.0), Openness::Closed));
+        let zero = Intervals::range(Domain::Dense, zero, zero);
+        if !set.floats.intersect(&zero).is_empty() {
+            set.set_atoms(Leaf::NegativeZero, Atoms::all());
+        }
     }
     set
 }
@@ -308,6 +314,7 @@ fn value_bounds(value: &Value) -> Bounds {
             let end = point(Num::Int(i128::from(*int)));
             integers(end, end)
         }
+        Value::Float(bits) if *bits == (-0.0_f64).to_bits() => TypeSet::leaf(&[Leaf::NegativeZero]),
         Value::Float(bits) => {
             let end = point(Num::Float(f64::from_bits(*bits)));
             let mut set = TypeSet::empty();

@@ -174,7 +174,7 @@ fn subtypep_compares_types_as_sets() {
         ("CONS", "LIST", YES),
         ("(CONS INTEGER INTEGER)", "(CONS NUMBER T)", YES),
         ("(CONS NUMBER T)", "(CONS INTEGER *)", NO),
-        ("(CONS INTEGER NIL)", "NIL", NO),
+        ("(CONS INTEGER NIL)", "NIL", YES),
         ("(CONS NIL T)", "NIL", YES),
         ("(CONS (NOT CONS) T)", "(CONS ATOM T)", YES),
         ("(CONS T T)", "(CONS ATOM T)", NO),

@@ -124,7 +124,23 @@ fn class_effective_slots(ctx: &ThreadContext, class: Word) -> Result<Vec<Word>, 
 ///
 /// Returns an object layout or storage error when `class` is not a vector.
 pub fn class_name(ctx: &ThreadContext, class: Word) -> Result<Word, ObjectError> {
-    simple_vector_ref(ctx, class, CLASS_NAME)
+    let stored = simple_vector_ref(ctx, class, CLASS_NAME)?;
+    if stored.is_cons() {
+        car(ctx, stored)
+    } else {
+        Ok(stored)
+    }
+}
+
+/// The name under which a class was registered. `(SETF CLASS-NAME)` stores
+/// `(proper-name . registered-name)` so that the class keeps its identity.
+fn class_registered_name(ctx: &ThreadContext, class: Word) -> Result<Word, ObjectError> {
+    let stored = simple_vector_ref(ctx, class, CLASS_NAME)?;
+    if stored.is_cons() {
+        cdr(ctx, stored)
+    } else {
+        Ok(stored)
+    }
 }
 
 fn class_object_metaclass(
@@ -142,7 +158,7 @@ fn class_object_metaclass(
     if length < 3 {
         return Ok(None);
     }
-    let name_word = simple_vector_ref(scope.context(), object_word, CLASS_NAME)?;
+    let name_word = class_registered_name(scope.context(), object_word)?;
     let name = match classify_object(scope.context(), name_word) {
         ObjectRef::Symbol(_) => symbol_name_string(scope.context(), name_word)?,
         ObjectRef::String(_) => {
@@ -218,7 +234,7 @@ pub fn class_of(
         } else if matches!(object_ref, ObjectRef::SimpleVector(_)) {
             "SIMPLE-VECTOR"
         } else if matches!(object_ref, ObjectRef::Array(_)) {
-            "ARRAY"
+            non_simple_array_class_name(ctx, object)?
         } else if matches!(object_ref, ObjectRef::SpecializedArray(_)) {
             if ncl_object::specialized_array_element_type(ctx, object)?
                 == ncl_object::ArrayElementType::Bit
@@ -280,6 +296,20 @@ pub fn class_of(
         .ok_or(ObjectError::Layout)
 }
 
+fn non_simple_array_class_name(
+    ctx: &ThreadContext,
+    array: Word,
+) -> Result<&'static str, ObjectError> {
+    if ncl_object::array_dimensions(ctx, array)?.len() != 1 {
+        return Ok("ARRAY");
+    }
+    Ok(match ncl_arrays::array_element_type(ctx, array)? {
+        ncl_object::ArrayElementType::Character => "STRING",
+        ncl_object::ArrayElementType::Bit => "BIT-VECTOR",
+        _ => "VECTOR", // check-added-lines: allow(wildcard) every other element type is a plain vector
+    })
+}
+
 /// Allocate an instance with an already finalized slot vector.
 ///
 /// # Errors
@@ -327,80 +357,6 @@ fn instance_arg(ctx: &mut ThreadContext, word: Word) -> Result<Instance, ObjectE
             },
         )),
     }
-}
-
-fn slot_index(
-    ctx: &ThreadContext,
-    instance: Instance,
-    designator: Word,
-) -> Result<usize, ObjectError> {
-    if let Ok(index) = Fixnum::try_from_word(designator) {
-        return usize::try_from(index.value()).map_err(|_| ObjectError::TypeError);
-    }
-    let class = instance_class(ctx, instance)?;
-    let slots = simple_vector_ref(ctx, class, CLASS_EFFECTIVE_SLOTS)?;
-    for index in 0..simple_vector_length(ctx, slots)? {
-        let descriptor = simple_vector_ref(ctx, slots, index)?;
-        let name = if matches!(classify_object(ctx, descriptor), ObjectRef::SimpleVector(_)) {
-            simple_vector_ref(ctx, descriptor, 0)?
-        } else {
-            descriptor
-        };
-        if name == designator {
-            return Ok(index);
-        }
-    }
-    Err(ObjectError::TypeError)
-}
-
-fn slot_value_builtin(
-    ctx: &mut ThreadContext,
-    _runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let instance = instance_arg(ctx, args.required(0)?)?;
-    let index = slot_index(ctx, instance, args.required(1)?)?;
-    slot_ref(ctx, instance, index)
-}
-
-fn slot_set_builtin(
-    ctx: &mut ThreadContext,
-    _runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let instance = instance_arg(ctx, args.required(0)?)?;
-    let index = slot_index(ctx, instance, args.required(1)?)?;
-    let value = args.required(2)?;
-    slot_set(ctx, instance, index, value)?;
-    Ok(value)
-}
-
-fn slot_boundp_builtin(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let value = slot_value_builtin(ctx, runtime, args, values)?;
-    Ok(if value == Word::UNBOUND {
-        Word::NIL
-    } else {
-        Word::TRUE
-    })
-}
-
-fn slot_makunbound_builtin(
-    ctx: &mut ThreadContext,
-    _runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let instance = instance_arg(ctx, args.required(0)?)?;
-    let index = slot_index(ctx, instance, args.required(1)?)?;
-    slot_set(ctx, instance, index, Word::UNBOUND)?; // check-added-lines: allow(unbound) SLOT-MAKUNBOUND stores the marker
-    Ok(instance.as_word())
 }
 
 /// Decode a raw direct-superclass slot value into its direct parents: empty

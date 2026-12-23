@@ -156,6 +156,9 @@ fn type_of_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let object = args.required(0)?;
+    if let Some(class_type) = crate::instance_type::instance_class_type(ctx, runtime, object)? {
+        return Ok(class_type);
+    }
     let name = type_of_name(ctx, object)?;
     intern_common_lisp(ctx, runtime, name)
 }

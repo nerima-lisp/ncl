@@ -8,145 +8,6 @@ const MACRO_ENV: ncl_object::Parameter = ncl_object::Parameter {
     ty: ncl_object::ParameterType::Any,
 };
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "The DEFCLASS expansion builds its class definition and registration forms together."
-)]
-fn defclass_macro_builtin(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let mut scope = ncl_object::Scope::new(ctx);
-    let form = scope.root(ncl_object::Local::from_word(args.required(0)?));
-    let parts = macro_list_to_handles(&mut scope, form)?;
-    let name = *parts.as_slice().get(1).ok_or(ObjectError::TypeError)?;
-    let supers = parts
-        .as_slice()
-        .get(2)
-        .copied()
-        .map(|handle| macro_list_to_handles(&mut scope, handle))
-        .transpose()?
-        .unwrap_or_else(|| scope.root_many(&[])); // check-added-lines: allow(panic) empty default
-    let mut direct_superclasses = scope.root_many(&[]);
-    for superclass in supers.iter().copied() {
-        let superclass_word = scope.get(superclass).as_word();
-        let class = class_designator(scope.context_mut(), runtime, superclass_word)?;
-        let class = scope.root(ncl_object::Local::from_word(class));
-        macro_push_handle(&mut scope, &mut direct_superclasses, class);
-    }
-    let superclass = if direct_superclasses.is_empty() {
-        let standard_object = scope.intern(runtime, COMMON_LISP, "STANDARD-OBJECT")?;
-        let standard_object_word = scope.get(standard_object).as_word();
-        let standard_object_class =
-            class_designator(scope.context_mut(), runtime, standard_object_word)?;
-        scope.root(ncl_object::Local::from_word(standard_object_class))
-    } else if direct_superclasses.len() == 1 {
-        let parent_handle = *direct_superclasses
-            .as_slice()
-            .first()
-            .ok_or(ObjectError::Layout)?;
-        let parent = scope.get(parent_handle).as_word();
-        scope.root(ncl_object::Local::from_word(parent))
-    } else {
-        scope.make_list(runtime, &direct_superclasses)?
-    };
-    let class_name = symbol_name_string(scope.context(), scope.get(name).as_word())?;
-    let slot_forms = parts.as_slice().get(3).copied();
-    let slot_forms = slot_forms
-        .map(|handle| macro_list_to_handles(&mut scope, handle))
-        .transpose()?
-        .unwrap_or_else(|| scope.root_many(&[])); // check-added-lines: allow(panic) empty default
-    let mut slot_specs = Vec::new();
-    let mut accessors = Vec::new();
-    for slot_form in slot_forms.iter().copied() {
-        let slot_word = scope.get(slot_form).as_word();
-        let fields = if matches!(
-            classify_object(scope.context(), slot_word),
-            ObjectRef::Symbol(_)
-        ) {
-            scope.root_many(&[ncl_object::Local::from_word(slot_word)])
-        } else {
-            macro_list_to_handles(&mut scope, slot_form)?
-        };
-        let slot_name = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
-        let mut initarg = scope.root(ncl_object::Local::from_word(Word::NIL));
-        let mut initform = scope.root(ncl_object::Local::from_word(Word::UNBOUND)); // check-added-lines: allow(unbound) sentinel check
-        let mut index = 1;
-        while index + 1 < fields.len() {
-            let key = fields.as_slice()[index]; // check-added-lines: allow(index) validated pair
-            let key_name = symbol_name_string(scope.context(), scope.get(key).as_word())?;
-            let value = fields.as_slice()[index + 1]; // check-added-lines: allow(index) validated pair
-            if key_name == ":INITARG" || key_name == "INITARG" {
-                initarg = value;
-            }
-            if key_name == ":INITFORM" || key_name == "INITFORM" {
-                initform = value;
-            }
-            if (key_name == ":ACCESSOR"
-                || key_name == "ACCESSOR"
-                || key_name == ":READER"
-                || key_name == "READER")
-                && scope.get(value).as_word() != Word::NIL
-            {
-                accessors.push((value, slot_name));
-            }
-            index += 2;
-        }
-        slot_specs.push((slot_name, initarg, initform));
-    }
-    let mut descriptors = Vec::new();
-    for (slot_name, initarg, initform) in slot_specs {
-        let mut values = scope.root_many(&[]);
-        macro_push_handle(&mut scope, &mut values, slot_name);
-        macro_push_handle(&mut scope, &mut values, initarg);
-        macro_push_handle(&mut scope, &mut values, initform);
-        descriptors.push(scope.make_simple_vector(runtime, &values)?);
-    }
-    let mut descriptor_values = scope.root_many(&[]);
-    for descriptor in descriptors {
-        macro_push_handle(&mut scope, &mut descriptor_values, descriptor);
-    }
-    let slots = scope.make_simple_vector(runtime, &descriptor_values)?;
-    let name_word = scope.get(name).as_word();
-    let slots_word = scope.get(slots).as_word();
-    let superclass_word = scope.get(superclass).as_word();
-    let class = make_class(
-        scope.context_mut(),
-        runtime,
-        name_word,
-        superclass_word,
-        slots_word,
-        Word::NIL,
-    )?;
-    let class: ncl_object::Handle<'_, Word> = scope.root(ncl_object::Local::from_word(class));
-    let class_word = scope.get(class).as_word();
-    runtime.define_class(scope.context_mut(), class_name, class_word)?;
-    let mut definitions = Vec::new();
-    for (accessor, slot) in accessors {
-        definitions.push(make_accessor_definition(
-            &mut scope, runtime, accessor, slot,
-        )?);
-    }
-    if definitions.is_empty() {
-        return Ok(Word::NIL);
-    }
-    let definition_words = definitions
-        .iter()
-        .map(|handle| scope.get(*handle).as_word())
-        .collect::<Vec<_>>();
-    let definitions = scope.root_many(
-        &definition_words
-            .iter()
-            .copied()
-            .map(ncl_object::Local::from_word)
-            .collect::<Vec<_>>(),
-    );
-    let result = make_progn(&mut scope, runtime, &definitions)?;
-    Ok(scope.get(result).as_word())
-}
-
 fn defgeneric_method_combination<'ctx>(
     scope: &mut ncl_object::Scope<'ctx>,
     runtime: &Runtime,
@@ -267,23 +128,23 @@ fn defgeneric_macro_builtin(
         .as_ref()
         .map_or(written_name, |setf_name| setf_name.proxy);
     let Some(generic_lambda_list) = parts.as_slice().get(2).copied() else {
-        return defgeneric_error_expansion(&mut scope, runtime, name);
+        return definition_error_expansion(&mut scope, runtime, name);
     };
     if macro_list_to_handles(&mut scope, generic_lambda_list).is_err() {
-        return defgeneric_error_expansion(&mut scope, runtime, name);
+        return definition_error_expansion(&mut scope, runtime, name);
     }
 
     let options = parts.iter().skip(3).copied().collect::<Vec<_>>();
     let Ok(method_combination) = defgeneric_method_combination(&mut scope, runtime, &options)
     else {
-        return defgeneric_error_expansion(&mut scope, runtime, name);
+        return definition_error_expansion(&mut scope, runtime, name);
     };
     let (progn, quoted_name, ensure_generic) =
         defgeneric_setup(&mut scope, runtime, name, generic_lambda_list)?;
 
     let Some(method_forms) = defgeneric_method_forms(&mut scope, runtime, written_name, &options)?
     else {
-        return defgeneric_error_expansion(&mut scope, runtime, name);
+        return definition_error_expansion(&mut scope, runtime, name);
     };
 
     let [setf, get, combination_key, generic_lambda_key] =
@@ -432,12 +293,12 @@ fn defgeneric_method_forms<'ctx>(
     Ok(Some(method_forms))
 }
 
-fn defgeneric_error_expansion<'ctx>(
+fn definition_error_expansion<'ctx>(
     scope: &mut ncl_object::Scope<'ctx>,
     runtime: &Runtime,
     name: ncl_object::Handle<'ctx>,
 ) -> Result<Word, ObjectError> {
-    let error = scope.intern(runtime, COMMON_LISP, "%CLOS-DEFGENERIC-ERROR")?;
+    let error = scope.intern(runtime, COMMON_LISP, "%CLOS-DEFINITION-ERROR")?;
     let quoted_name = quoted(scope, runtime, name)?;
     let expansion = make_form(scope, runtime, &[error, quoted_name])?;
     Ok(scope.get(expansion).as_word())

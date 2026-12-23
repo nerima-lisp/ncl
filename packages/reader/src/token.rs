@@ -14,7 +14,9 @@ use crate::number::parse_number;
 use crate::reader::{
     ReadBase, ReadOptions, ReadSuppression, current_read_suppression, is_read_suppressed,
 };
-use crate::readtable::{ReadtableCase, SyntaxKind, readtable_from_word, syntax_kind};
+use crate::readtable::{
+    CustomMacroKind, ReadtableCase, SyntaxKind, readtable_from_word, syntax_kind,
+};
 use package_marker::{Marker, TokenParts, split_marker};
 
 /// One character in a token and whether it was introduced by an escape.
@@ -135,34 +137,37 @@ impl Token {
 /// before every use so a collection that moves the readtable cannot leave a
 /// stale value.
 pub fn read_token_chars(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
     source: &mut dyn crate::input::CharSource,
     rt: &ncl_object::HeapRootedWord,
 ) -> Result<Option<Token>, ReadError> {
     let mut chars: Vec<char> = Vec::new();
     let mut escaped: Vec<bool> = Vec::new();
     let mut empty_multiple_escape_position = None;
-    while let Some(next) = source.peek_char() {
+    while let Some(next) = source.peek_char(ctx, runtime)? {
         let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, next)?;
         match kind {
-            SyntaxKind::Constituent | SyntaxKind::NonTerminatingMacro => {
-                source.read_char();
+            SyntaxKind::Constituent
+            | SyntaxKind::NonTerminatingMacro
+            | SyntaxKind::CustomMacro(CustomMacroKind::NonTerminating) => {
+                source.read_char(ctx, runtime)?;
                 chars.push(next);
                 escaped.push(false);
             }
             SyntaxKind::SingleEscape => {
-                source.read_char();
-                let Some(esc) = source.read_char() else {
+                source.read_char(ctx, runtime)?;
+                let Some(esc) = source.read_char(ctx, runtime)? else {
                     return Err(ReadError::UnexpectedEof);
                 };
                 chars.push(esc);
                 escaped.push(true);
             }
             SyntaxKind::MultipleEscape => {
-                source.read_char();
+                source.read_char(ctx, runtime)?;
                 let mut had_escaped_character = false;
                 loop {
-                    match source.read_char() {
+                    match source.read_char(ctx, runtime)? {
                         Some('|') => {
                             if !had_escaped_character {
                                 empty_multiple_escape_position = Some(chars.len());
@@ -181,7 +186,7 @@ pub fn read_token_chars(
             SyntaxKind::Whitespace
             | SyntaxKind::TerminatingMacro
             | SyntaxKind::Invalid
-            | SyntaxKind::CustomMacro(_) => break,
+            | SyntaxKind::CustomMacro(CustomMacroKind::Terminating) => break,
         }
     }
     let ends_with_empty_multiple_escape = empty_multiple_escape_position == Some(chars.len());
@@ -204,7 +209,7 @@ pub fn read_token(
     opts: &ReadOptions,
     rt: &ncl_object::HeapRootedWord,
 ) -> Result<Option<Word>, ReadError> {
-    let Some(token) = read_token_chars(ctx, source, rt)? else {
+    let Some(token) = read_token_chars(ctx, runtime, source, rt)? else {
         return Ok(None);
     };
     if is_read_suppressed(ctx, runtime, opts)? {

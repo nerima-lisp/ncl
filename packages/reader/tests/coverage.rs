@@ -64,34 +64,28 @@ fn registration_survives_gc_and_does_not_install_unbound_builtins() {
     ncl_reader::register(&runtime).unwrap();
 
     for name in [
+        "COPY-READTABLE",
         "GET-DISPATCH-MACRO-CHARACTER",
         "GET-MACRO-CHARACTER",
         "MAKE-DISPATCH-MACRO-CHARACTER",
-        "PARSE-INTEGER",
         "READ",
         "READ-DELIMITED-LIST",
+        "READ-FROM-STRING",
         "READ-PRESERVING-WHITESPACE",
+        "READTABLE-CASE",
         "READTABLEP",
         "SET-DISPATCH-MACRO-CHARACTER",
         "SET-MACRO-CHARACTER",
         "SET-SYNTAX-FROM-CHAR",
     ] {
-        assert_eq!(runtime.function(&mut ctx, "COMMON-LISP", name), None);
+        assert!(
+            runtime.function(&mut ctx, "COMMON-LISP", name).is_some(),
+            "{name}"
+        );
     }
-    assert!(
-        runtime
-            .function(&mut ctx, "COMMON-LISP", "COPY-READTABLE")
-            .is_some()
-    );
-    assert!(
-        runtime
-            .function(&mut ctx, "COMMON-LISP", "READ-FROM-STRING")
-            .is_some()
-    );
-    assert!(
-        runtime
-            .function(&mut ctx, "COMMON-LISP", "READTABLE-CASE")
-            .is_some()
+    assert_eq!(
+        runtime.function(&mut ctx, "COMMON-LISP", "PARSE-INTEGER"),
+        None
     );
     assert_eq!(runtime.class(&mut ctx, "READTABLE"), None);
 }

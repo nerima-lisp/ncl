@@ -16,17 +16,24 @@
     clippy::too_many_arguments,
     reason = "the reader threads ctx, runtime, source, options, and its rooted slots"
 )]
+mod builtin_support;
+mod call;
 mod copy_readtable;
 mod copy_readtable_builtin;
 mod dispatch;
 mod error;
 mod features;
 mod input;
+mod macro_builtin;
+mod macro_call;
+mod macro_table;
 mod number;
+mod read_builtin;
 mod read_from_string_builtin;
 mod reader;
 mod readtable;
 mod readtable_case_builtin;
+mod standard_macro_builtin;
 mod string_argument;
 pub(crate) mod token;
 
@@ -34,17 +41,17 @@ use ncl_object::{ObjectError, Package, Runtime, ThreadContext, set_symbol_value,
 
 pub use copy_readtable::{copy_readtable, copy_readtable_to};
 pub use error::ReadError;
-pub use input::{CharSource, StringSource};
+pub use input::{CharSource, LispStreamSource, StringSource};
+pub use macro_table::{
+    get_dispatch_macro_character, get_macro_character, make_dispatch_macro_character,
+    set_dispatch_macro_character, set_macro_character, set_syntax_from_char,
+};
 pub use number::parse_integer;
 pub use reader::{
     FloatFormat, PackageName, ReadBase, ReadEvaluation, ReadOptions, ReadSuppression, read,
     read_delimited_list, read_from_string, read_preserving_whitespace,
 };
-pub use readtable::{
-    Readtable, ReadtableCase, get_dispatch_macro_character, get_macro_character,
-    make_dispatch_macro_character, readtable_case, readtablep, set_dispatch_macro_character,
-    set_macro_character, set_syntax_from_char, standard_readtable,
-};
+pub use readtable::{Readtable, ReadtableCase, readtable_case, readtablep, standard_readtable};
 
 /// The package, name, and registration kind of one owned symbol.
 #[derive(Clone, Copy)]
@@ -121,8 +128,8 @@ fn set_common_lisp_variable_value(
 
 /// Intern every owned symbol and install metadata for implemented entries.
 ///
-/// `COPY-READTABLE`, `READ-FROM-STRING`, and `READTABLE-CASE` are callable.
-/// Other reader functions and the `READTABLE` class remain interned until implemented.
+/// Every owned function except `PARSE-INTEGER` is callable. It and the
+/// `READTABLE` class remain interned until implemented.
 ///
 /// # Errors
 /// Returns an object-layer failure when a package or symbol cannot be created.
@@ -191,4 +198,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     copy_readtable_builtin::register(&mut ctx, runtime)?;
     read_from_string_builtin::register(&mut ctx, runtime)
         .and_then(|()| readtable_case_builtin::register(&mut ctx, runtime))
+        .and_then(|()| read_builtin::register(&mut ctx, runtime))
+        .and_then(|()| macro_builtin::register(&mut ctx, runtime))
+        .and_then(|()| standard_macro_builtin::register(&mut ctx, runtime))
 }

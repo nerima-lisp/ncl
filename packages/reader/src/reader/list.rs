@@ -2,10 +2,10 @@ use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, make_cons, rplacd
 
 use crate::error::ReadError;
 use crate::input::CharSource;
-use crate::readtable::{SyntaxKind, readtable_from_word, syntax_kind};
+use crate::readtable::{CustomMacroKind, SyntaxKind, readtable_from_word, syntax_kind};
 use crate::token::intern_common_lisp;
 
-use super::{ReadOptions, ReaderLabels, read_form, skip_whitespace};
+use super::{ReadOptions, ReaderLabels, read_form, read_step, skip_whitespace};
 
 /// Read a `'x`, `` `x ``, `,x`, or `,@x` form, expanding to a cons.
 pub(super) fn read_quoted(
@@ -37,34 +37,33 @@ pub fn read_list(
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
 ) -> Result<Word, ReadError> {
-    let head = ncl_object::HeapRootedWord::new(ctx, Word::NIL)?;
-    let tail = ncl_object::HeapRootedWord::new(ctx, Word::NIL)?;
-    read_list_inner(ctx, runtime, source, opts, rt, labels, &head, &tail)
+    read_list_until(ctx, runtime, source, opts, rt, labels, ')')
 }
 
-/// Parse list elements into the caller-rooted head and tail slots.
-fn read_list_inner(
+/// Read list elements through the closing character `closer`.
+pub fn read_list_until(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     source: &mut dyn CharSource,
     opts: &ReadOptions,
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
-    head: &ncl_object::HeapRootedWord,
-    tail: &ncl_object::HeapRootedWord,
+    closer: char,
 ) -> Result<Word, ReadError> {
+    let head = ncl_object::HeapRootedWord::new(ctx, Word::NIL)?;
+    let tail = ncl_object::HeapRootedWord::new(ctx, Word::NIL)?;
     loop {
-        skip_whitespace(ctx, source, opts, rt)?;
-        let Some(c) = source.peek_char() else {
+        skip_whitespace(ctx, runtime, source, opts, rt)?;
+        let Some(c) = source.peek_char(ctx, runtime)? else {
             return Err(ReadError::UnexpectedEof);
         };
-        if c == ')' {
-            source.read_char();
+        if c == closer {
+            source.read_char(ctx, runtime)?;
             break;
         }
         if c == '.' {
-            source.read_char();
-            let follower = source.peek_char();
+            source.read_char(ctx, runtime)?;
+            let follower = source.peek_char(ctx, runtime)?;
             if ends_token(ctx, rt, follower)? {
                 if head.get() == Word::NIL {
                     return Err(ReadError::DotWithoutCdr);
@@ -79,8 +78,9 @@ fn read_list_inner(
             }
             source.unread_char('.');
         }
-        let form = read_form(ctx, runtime, source, opts, rt, labels)?;
-        let Some(form) = form else { continue };
+        let Some((Some(form), _)) = read_step(ctx, runtime, source, opts, rt, labels, c)? else {
+            continue;
+        };
         let cell = make_cons(ctx, runtime, form, Word::NIL)?;
         if head.get() == Word::NIL {
             head.set(cell);
@@ -103,7 +103,14 @@ fn ends_token(
     };
     readtable_from_word(rt.get())
         .and_then(|table| syntax_kind(ctx, table, follower))
-        .map(|kind| matches!(kind, SyntaxKind::Whitespace | SyntaxKind::TerminatingMacro))
+        .map(|kind| {
+            matches!(
+                kind,
+                SyntaxKind::Whitespace
+                    | SyntaxKind::TerminatingMacro
+                    | SyntaxKind::CustomMacro(CustomMacroKind::Terminating)
+            )
+        })
 }
 
 /// Consume the `)` after a dotted cdr, allowing form-less macros before it.
@@ -116,11 +123,11 @@ fn close_after_cdr(
     labels: &mut ReaderLabels,
 ) -> Result<(), ReadError> {
     loop {
-        skip_whitespace(ctx, source, opts, rt)?;
-        match source.peek_char() {
+        skip_whitespace(ctx, runtime, source, opts, rt)?;
+        match source.peek_char(ctx, runtime)? {
             None => return Err(ReadError::UnexpectedEof),
             Some(')') => {
-                source.read_char();
+                source.read_char(ctx, runtime)?;
                 return Ok(());
             }
             Some(_) => {

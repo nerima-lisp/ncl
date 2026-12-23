@@ -48,7 +48,7 @@ fn set_class_name_builtin(
         return Err(ObjectError::TypeError);
     }
     let mut scope = Scope::new(ctx);
-    let class = scope.root(Local::from_word(args.required(0)?));
+    let class: ncl_object::Handle<'_> = scope.root(Local::from_word(args.required(0)?));
     let new_name = scope.root(Local::from_word(args.required(1)?));
     let registered = class_registered_name(scope.context(), scope.get(class).as_word())?;
     let registered = scope.root(Local::from_word(registered));
@@ -91,7 +91,7 @@ fn set_find_class_builtin(
         new_class
     };
     let mut scope = Scope::new(ctx);
-    let new_class = scope.root(Local::from_word(new_class));
+    let new_class: ncl_object::Handle<'_> = scope.root(Local::from_word(new_class));
     runtime.define_class(scope.context_mut(), class_name, entry)?;
     Ok(scope.get(new_class).as_word())
 }

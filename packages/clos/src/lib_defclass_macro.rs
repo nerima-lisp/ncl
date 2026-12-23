@@ -199,7 +199,7 @@ fn defclass_register<'ctx>(
         slots_word,
         Word::NIL,
     )?;
-    let class = scope.root(Local::from_word(class));
+    let class: ncl_object::Handle<'_> = scope.root(Local::from_word(class));
     let class_word = scope.get(class).as_word();
     runtime.define_class(scope.context_mut(), class_name, class_word)
 }

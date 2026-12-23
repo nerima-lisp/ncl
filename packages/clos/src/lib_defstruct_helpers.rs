@@ -62,6 +62,9 @@ fn defstruct_is_nil(ctx: &ThreadContext, value: Word) -> Result<bool, ObjectErro
         return Ok(false);
     }
     let package = ncl_object::symbol_package(ctx, value)?;
+    if package == Word::NIL {
+        return Ok(false);
+    }
     let package_name_word = ncl_object::Package::from_word(package).name(ctx)?;
     let package_name = (0..ncl_object::string_length(ctx, package_name_word)?)
         .map(|index| ncl_object::string_ref(ctx, package_name_word, index))
@@ -118,6 +121,18 @@ fn defstruct_boa_parameter(
     }
 }
 
+/// Whether a lambda list item is `(variable value ...)`.
+fn defstruct_boa_has_value(
+    scope: &mut ncl_object::Scope<'_>,
+    value: Word,
+) -> Result<bool, ObjectError> {
+    Ok(value.is_cons()
+        && scope
+            .list_to_handle_vec(ncl_object::Local::from_word(value))?
+            .len()
+            > 1)
+}
+
 fn defstruct_boa_slot_parameters<'a>(
     scope: &mut ncl_object::Scope<'a>,
     lambda: Word,
@@ -139,7 +154,7 @@ fn defstruct_boa_slot_parameters<'a>(
             aux = name == "&AUX";
             continue;
         }
-        if aux {
+        if aux && !defstruct_boa_has_value(scope, value)? {
             continue;
         }
         let Some(parameter) = defstruct_boa_parameter(scope, value)? else {

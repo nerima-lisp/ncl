@@ -1,10 +1,41 @@
 //! Feature-expression evaluation for `#+` and `#-`.
 
-use ncl_object::{Runtime, ThreadContext, Word, car, cdr, string_length, string_ref, symbol_name};
+use ncl_object::{
+    Package, Runtime, ThreadContext, Word, car, cdr, string_length, string_ref, symbol_name,
+    symbol_value,
+};
 
 use crate::error::ReadError;
 
-/// Evaluate a read feature expression against the runtime's `*features*` list.
+/// The feature names `#+` and `#-` test: the current value of `*features*`, or
+/// the object runtime's registry when no `*features*` variable is bound.
+pub fn current_features(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<Vec<String>, ReadError> {
+    let mut cursor = runtime
+        .find_package(ctx, "COMMON-LISP")
+        // check-added-lines: allow(unbound) a runtime without the package has no variable
+        .map_or(Ok(Word::UNBOUND), |common_lisp| {
+            Package::from_word(common_lisp)
+                .intern(ctx, runtime, "*FEATURES*")
+                .and_then(|(symbol, _)| symbol_value(ctx, symbol))
+        })?;
+    // check-added-lines: allow(unbound) a runtime without the variable has no value to read
+    if cursor == Word::UNBOUND {
+        return Ok(runtime.features());
+    }
+    let mut names = Vec::new();
+    while cursor != Word::NIL {
+        if let Some(name) = symbol_name_string(ctx, car(ctx, cursor)?)? {
+            names.push(name);
+        }
+        cursor = cdr(ctx, cursor)?;
+    }
+    Ok(names)
+}
+
+/// Evaluate a read feature expression against a list of feature names.
 ///
 /// A symbol is present when its name matches a feature; `(and ...)`,
 /// `(or ...)`, and `(not ...)` combine sub-expressions per CLHS 24.1.2.1.

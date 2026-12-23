@@ -15,7 +15,7 @@ use ncl_object::{
 use vector::{read_bit_vector, read_vector, sized_length};
 
 use crate::error::ReadError;
-use crate::features::eval_feature_expr;
+use crate::features::{current_features, eval_feature_expr};
 use crate::input::CharSource;
 use crate::number::{digit_value, parse_integer_chars};
 use crate::reader::{ReadOptions, ReadSuppression, ReaderLabels, read_form, read_list};
@@ -268,7 +268,7 @@ fn read_feature_conditional(
     labels: &mut ReaderLabels,
     positive: bool,
 ) -> Result<Option<Word>, ReadError> {
-    let features = runtime.features();
+    let features = current_features(ctx, runtime)?;
     let mut feature_options = opts.clone();
     feature_options.set_read_suppression(ReadSuppression::Keep);
     let Some(expression) = read_form(ctx, runtime, source, &feature_options, rt, labels)? else {

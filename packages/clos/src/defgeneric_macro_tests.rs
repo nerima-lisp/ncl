@@ -397,24 +397,20 @@ fn assert_valid_inline_method_expansion(
         symbol_name_string(scope.context(), quoted_name[1])?,
         "INLINE-GENERIC"
     );
-    let quoted_definition = list_words(scope, registration[2])?;
-    assert_eq!(
-        symbol_name_string(scope.context(), quoted_definition[0])?,
-        "QUOTE"
-    );
-    let definition = list_words(scope, quoted_definition[1])?;
-    assert_eq!(
-        symbol_name_string(scope.context(), definition[1])?,
-        "BEFORE"
-    );
-    let qualifiers = list_words(scope, definition[2])?;
+    let definition = list_words(scope, registration[2])?;
+    assert_eq!(symbol_name_string(scope.context(), definition[0])?, "LIST");
+    let qualifier = list_words(scope, definition[2])?;
+    assert_eq!(symbol_name_string(scope.context(), qualifier[1])?, "BEFORE");
+    let quoted_qualifiers = list_words(scope, definition[3])?;
+    let qualifiers = list_words(scope, quoted_qualifiers[1])?;
     assert_eq!(qualifiers.len(), 1);
     assert_eq!(
         symbol_name_string(scope.context(), qualifiers[0])?,
         "BEFORE"
     );
-    let specializers = list_words(scope, definition[3])?;
-    let specializer = list_words(scope, specializers[0])?;
+    let specializers = list_words(scope, definition[4])?;
+    let quoted_specializer = list_words(scope, specializers[1])?;
+    let specializer = list_words(scope, quoted_specializer[1])?;
     assert_eq!(
         symbol_name_string(scope.context(), specializer[0])?,
         "VALUE"
@@ -423,7 +419,7 @@ fn assert_valid_inline_method_expansion(
         symbol_name_string(scope.context(), specializer[1])?,
         "INTEGER"
     );
-    assert_eq!(definition[4], Word::fixnum(1));
+    assert_eq!(list_words(scope, definition[5])?[1], Word::fixnum(1));
     let final_name = list_words(scope, forms[5])?;
     assert_eq!(symbol_name_string(scope.context(), final_name[0])?, "QUOTE");
     assert_eq!(

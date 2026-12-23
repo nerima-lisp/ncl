@@ -82,10 +82,6 @@ fn find_method_builtin(
     if supplied_specializers.len() != required_arity {
         return Err(wrong_specializer_count(scope.context_mut(), required_arity));
     }
-    let supplied_words = supplied_specializers
-        .iter()
-        .map(|specializer| scope.get(*specializer).as_word())
-        .collect::<Vec<_>>();
     let registry = method_registry(&mut scope, runtime, name)?;
     let entries = dispatch_list_to_handles(&mut scope, registry)?;
     for entry in entries.iter().copied() {
@@ -103,11 +99,12 @@ fn find_method_builtin(
             continue;
         }
         let method_specializers_word = scope.get(method_specializers).as_word();
+        let supplied_specializers_word = scope.get(specializers).as_word();
         if specializers_match(
             scope.context_mut(),
             runtime,
             method_specializers_word,
-            &supplied_words,
+            supplied_specializers_word,
         )? {
             let method = *fields.as_slice().get(3).ok_or(ObjectError::Layout)?;
             return Ok(scope.get(method).as_word());
@@ -130,32 +127,24 @@ const fn wrong_specializer_count(ctx: &mut ThreadContext, expected: usize) -> Ob
     ObjectError::TypeError
 }
 
+/// Matches a registry specializer list against the specializers given to `FIND-METHOD`, which
+/// name classes, eql specializer objects, or `(eql value)` lists holding an evaluated value.
 fn specializers_match(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     stored: Word,
-    supplied: &[Word],
+    supplied: Word,
 ) -> Result<bool, ObjectError> {
     let stored = form_elements(ctx, stored)?;
+    let supplied = form_elements(ctx, supplied)?;
     if stored.len() != supplied.len() {
         return Ok(false);
     }
-    for (stored, supplied) in stored.iter().zip(supplied.iter().copied()) {
+    for (stored, supplied) in stored.iter().zip(supplied) {
         let fields = form_elements(ctx, *stored)?;
         let designator = *fields.get(1).ok_or(ObjectError::TypeError)?;
-        if let Some(stored_value) = dispatch_eql_specializer(ctx, designator)? {
-            let Some(supplied_value) = eql_specializer_object(ctx, supplied)? else {
-                return Ok(false);
-            };
-            if !ncl_lib_numbers::eql_words(ctx, stored_value, supplied_value) {
-                return Ok(false);
-            }
-        } else {
-            let stored_class = class_designator(ctx, runtime, designator)?;
-            let supplied_class = class_designator(ctx, runtime, supplied)?;
-            if stored_class != supplied_class {
-                return Ok(false);
-            }
+        if !specializer_equal(ctx, runtime, designator, supplied)? {
+            return Ok(false);
         }
     }
     Ok(true)
@@ -175,34 +164,31 @@ fn method_specializers_equal(
     for (left, right) in left.iter().zip(&right) {
         let left = form_elements(ctx, *left)?;
         let right = form_elements(ctx, *right)?;
-        let left_designator = *left.get(1).ok_or(ObjectError::TypeError)?;
-        let right_designator = *right.get(1).ok_or(ObjectError::TypeError)?;
-        match (
-            dispatch_eql_specializer(ctx, left_designator)?,
-            dispatch_eql_specializer(ctx, right_designator)?,
-        ) {
-            (Some(left), Some(right)) if ncl_lib_numbers::eql_words(ctx, left, right) => {}
-            (Some(_), _) | (_, Some(_)) => return Ok(false),
-            (None, None) => {
-                if class_designator(ctx, runtime, left_designator)?
-                    != class_designator(ctx, runtime, right_designator)?
-                {
-                    return Ok(false);
-                }
-            }
+        let left = *left.get(1).ok_or(ObjectError::TypeError)?;
+        let right = *right.get(1).ok_or(ObjectError::TypeError)?;
+        if !specializer_equal(ctx, runtime, left, right)? {
+            return Ok(false);
         }
     }
     Ok(true)
 }
 
-fn eql_specializer_object(ctx: &ThreadContext, value: Word) -> Result<Option<Word>, ObjectError> {
-    if !matches!(classify_object(ctx, value), ObjectRef::SimpleVector(_))
-        || simple_vector_length(ctx, value)? != 2
-        || simple_vector_ref(ctx, value, 0)? != Word::fixnum(1)
-    {
-        return Ok(None);
+fn specializer_equal(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    left: Word,
+    right: Word,
+) -> Result<bool, ObjectError> {
+    match (
+        dispatch_eql_specializer(ctx, left)?,
+        dispatch_eql_specializer(ctx, right)?,
+    ) {
+        (Some(left), Some(right)) => Ok(ncl_lib_numbers::eql_words(ctx, left, right)),
+        (Some(_), None) | (None, Some(_)) => Ok(false),
+        (None, None) => {
+            Ok(class_designator(ctx, runtime, left)? == class_designator(ctx, runtime, right)?)
+        }
     }
-    Ok(Some(simple_vector_ref(ctx, value, 1)?))
 }
 
 fn lisp_equal_word(

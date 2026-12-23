@@ -214,11 +214,12 @@ fn defmethod_macro_preserves_non_symbol_and_multiple_qualifiers() -> Result<(), 
         symbol_name_string(scope.context(), registration[0])?,
         "%CLOS-ADD-METHOD"
     );
-    let quoted_definition = list_words(&mut scope, registration[2])?;
-    let definition = list_words(&mut scope, quoted_definition[1])?;
-    assert_eq!(definition[1], Word::fixnum(41));
+    let definition = list_words(&mut scope, registration[2])?;
+    assert_eq!(symbol_name_string(scope.context(), definition[0])?, "LIST");
+    assert_eq!(list_words(&mut scope, definition[2])?[1], Word::fixnum(41));
+    let qualifiers = list_words(&mut scope, definition[3])?;
     assert_eq!(
-        list_words(&mut scope, definition[2])?,
+        list_words(&mut scope, qualifiers[1])?,
         [Word::fixnum(41), Word::fixnum(42)]
     );
     Ok(())
@@ -264,9 +265,9 @@ fn defmethod_macro_expands_unspecialized_parameters_with_the_t_specializer()
 
     let registration = list_words(&mut scope, expansion[4])?;
     let definition_form = list_words(&mut scope, registration[2])?;
-    let definition = list_words(&mut scope, definition_form[1])?;
-    let dispatch_specializers = list_words(&mut scope, definition[3])?;
-    let value_specializer = list_words(&mut scope, dispatch_specializers[0])?;
+    let dispatch_specializers = list_words(&mut scope, definition_form[4])?;
+    let quoted_specializer = list_words(&mut scope, dispatch_specializers[1])?;
+    let value_specializer = list_words(&mut scope, quoted_specializer[1])?;
     assert_eq!(value_specializer[0], value_word);
     assert_eq!(
         symbol_name_string(scope.context(), value_specializer[1])?,

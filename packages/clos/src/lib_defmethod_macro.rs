@@ -91,7 +91,8 @@ fn defmethod_macro_expansion<'ctx>(
             let fields = macro_list_to_handles(scope, field)?;
             let parameter = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
             macro_push_handle(scope, &mut user_lambda, parameter);
-            macro_push_handle(scope, &mut dispatch_specializers, field);
+            let entry = specializer_entry_form(scope, runtime, field, &fields)?;
+            macro_push_handle(scope, &mut dispatch_specializers, entry);
         } else {
             macro_push_handle(scope, &mut user_lambda, field);
             let t = scope.intern(runtime, COMMON_LISP, "T")?;
@@ -99,10 +100,10 @@ fn defmethod_macro_expansion<'ctx>(
             macro_push_handle(scope, &mut specializer, field);
             macro_push_handle(scope, &mut specializer, t);
             let specializer = scope.make_list(runtime, &specializer)?;
-            macro_push_handle(scope, &mut dispatch_specializers, specializer);
+            let entry = quoted(scope, runtime, specializer)?;
+            macro_push_handle(scope, &mut dispatch_specializers, entry);
         }
     }
-    let dispatch_specializers = scope.make_list(runtime, &dispatch_specializers)?;
     let [
         defun,
         dispatch,
@@ -112,6 +113,7 @@ fn defmethod_macro_expansion<'ctx>(
         add_method,
         block,
         progn,
+        list,
     ] = intern_names(
         scope,
         runtime,
@@ -124,8 +126,10 @@ fn defmethod_macro_expansion<'ctx>(
             (COMMON_LISP, "%CLOS-ADD-METHOD"),
             (COMMON_LISP, "BLOCK"),
             (COMMON_LISP, "PROGN"),
+            (COMMON_LISP, "LIST"),
         ],
     )?;
+    let dispatch_specializers = list_form(scope, runtime, list, &dispatch_specializers)?;
     let body_start = specializer_index + 1;
     let body_forms = scope.root_many(
         &parts
@@ -145,18 +149,22 @@ fn defmethod_macro_expansion<'ctx>(
     } else {
         Word::NIL
     }));
+    let quoted_tag = quoted(scope, runtime, tag)?;
+    let quoted_qualifier = quoted(scope, runtime, qualifier)?;
+    let quoted_qualifier_list = quoted(scope, runtime, qualifier_list)?;
+    let quoted_origin = quoted(scope, runtime, origin)?;
     let definition = make_form(
         scope,
         runtime,
         &[
-            tag,
-            qualifier,
-            qualifier_list,
+            list,
+            quoted_tag,
+            quoted_qualifier,
+            quoted_qualifier_list,
             dispatch_specializers,
-            origin,
+            quoted_origin,
         ],
     )?;
-    let quoted_specializers = quoted(scope, runtime, definition)?;
     let quoted_name = quoted(scope, runtime, name)?;
     let registration = make_form(
         scope,
@@ -164,7 +172,7 @@ fn defmethod_macro_expansion<'ctx>(
         &[
             add_method,
             quoted_name,
-            quoted_specializers,
+            definition,
             method_function,
         ],
     )?;

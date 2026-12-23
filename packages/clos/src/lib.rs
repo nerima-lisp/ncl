@@ -66,6 +66,7 @@ include!("lib_find_method.rs");
 include!("lib_macros.rs");
 include!("lib_defclass_macro.rs");
 include!("lib_defmethod_macro.rs");
+include!("lib_defmethod_specializers.rs");
 include!("lib_setf_generic_names.rs");
 include!("lib_defstruct.rs");
 include!("lib_structures.rs");

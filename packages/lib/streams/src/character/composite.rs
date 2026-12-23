@@ -4,7 +4,7 @@ use super::{
     simple_vector_ref, simple_vector_set, stream_state, write_byte_to_leaf,
     write_character_to_leaf,
 };
-use ncl_object::{symbol_value, with_root};
+use ncl_object::{string_ref, symbol_value, with_root};
 use ncl_streams::{stream_element_type, stream_external_format};
 
 const SYNONYM_DEPTH_LIMIT: usize = 1024;
@@ -56,6 +56,17 @@ pub fn resolve(ctx: &ThreadContext, stream: Stream) -> Result<Stream, ObjectErro
         current = require_stream(ctx, value)?;
     }
     Err(ObjectError::TypeError)
+}
+
+/// Follow synonym, two-way, and echo streams to the stream that supplies input.
+pub fn input_leaf(ctx: &ThreadContext, stream: Stream) -> Result<Stream, ObjectError> {
+    let stream = resolve(ctx, stream)?;
+    if !is_gray(ctx, stream)
+        && matches!(kind_of(ctx, stream)?, StreamKind::TwoWay | StreamKind::Echo)
+    {
+        return input_leaf(ctx, component(ctx, stream, 1)?);
+    }
+    Ok(stream)
 }
 
 pub type Sink<'a> = dyn FnMut(&mut ThreadContext, &Runtime, Stream) -> Result<(), ObjectError> + 'a;
@@ -115,6 +126,53 @@ pub fn write_to_stream(
             return call_gray(ctx, runtime, "STREAM-WRITE-CHAR", &arguments).map(|_| ());
         }
         write_character_to_leaf(ctx, runtime, leaf, character)
+    })
+}
+
+/// Write the characters `start..end` of `string` to every sink of `stream`.
+pub fn write_string_to_stream(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Stream,
+    mut string: Word,
+    start: usize,
+    end: usize,
+) -> Result<(), ObjectError> {
+    let bound = |index| {
+        i64::try_from(index)
+            .map(Word::fixnum)
+            .map_err(|_| ObjectError::Layout)
+    };
+    let [first, last] = [bound(start)?, bound(end)?];
+    with_root(ctx, &mut string, |ctx, string| {
+        each_sink(ctx, runtime, stream, &mut |ctx, runtime, leaf| {
+            if is_gray(ctx, leaf) {
+                let arguments = [leaf.into(), *string, first, last];
+                return call_gray(ctx, runtime, "STREAM-WRITE-STRING", &arguments).map(|_| ());
+            }
+            let mut leaf = leaf.into();
+            with_root(ctx, &mut leaf, |ctx, leaf| {
+                for index in start..end {
+                    let character = string_ref(ctx, *string, index)?;
+                    let leaf = Stream::from_word(*leaf);
+                    write_character_to_leaf(ctx, runtime, leaf, character)?;
+                }
+                Ok(())
+            })
+        })
+    })
+}
+
+pub fn terpri_stream(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Stream,
+) -> Result<(), ObjectError> {
+    each_sink(ctx, runtime, stream, &mut |ctx, runtime, leaf| {
+        if is_gray(ctx, leaf) {
+            return call_gray(ctx, runtime, "STREAM-TERPRI", &[leaf.into()]).map(|_| ());
+        }
+        write_character_to_leaf(ctx, runtime, leaf, '\n')
     })
 }
 
@@ -302,12 +360,16 @@ pub fn unread(
             unread(ctx, runtime, input, character)
         }
         StreamKind::Echo => {
-            let input = component(ctx, stream, 1)?;
-            unread(ctx, runtime, input, character)?;
-            let count = slot(ctx, stream, 3)?
-                .as_fixnum()
-                .ok_or(ObjectError::Layout)?;
-            set_slot(ctx, stream, 3, Word::fixnum(count.saturating_add(1)))
+            let mut word = stream.into();
+            with_root(ctx, &mut word, |ctx, word| {
+                let input = component(ctx, Stream::from_word(*word), 1)?;
+                unread(ctx, runtime, input, character)?;
+                let stream = Stream::from_word(*word);
+                let count = slot(ctx, stream, 3)?
+                    .as_fixnum()
+                    .ok_or(ObjectError::Layout)?;
+                set_slot(ctx, stream, 3, Word::fixnum(count.saturating_add(1)))
+            })
         }
         StreamKind::Concatenated => {
             let list = slot(ctx, stream, 1)?;

@@ -11,23 +11,12 @@ use super::{
     string_ref, symbol_name,
 };
 
-/// One level of `LET`: its variables, then the assignments that destructure
-/// their initial values, then everything inside.
-#[derive(Default)]
-struct Scope {
-    variables: Variables,
-    setup: Vec<usize>,
-}
-
 struct Expander<'a, 'b> {
     emit: &'a mut Emit<'b>,
     name: usize,
     state: Loop,
-    scopes: Vec<Scope>,
+    scopes: Vec<Variables>,
     accumulators: Accumulators,
-    /// Whether nothing has run in the loop body yet, apart from `FOR =`
-    /// clauses that were assigned at binding time.
-    leading: bool,
     body: Vec<usize>,
     initially: Vec<usize>,
     finally: Vec<usize>,
@@ -131,7 +120,7 @@ impl Expander<'_, '_> {
 
     /// `WITH` clauses joined by `AND` share one scope.
     fn with(&mut self, clauses: &[HeldLoopClause]) -> Result<()> {
-        let mut scope = Scope::default();
+        let mut scope = Variables::default();
         for clause in clauses {
             let HeldLoopClause::With {
                 variable,
@@ -145,18 +134,14 @@ impl Expander<'_, '_> {
             let initial = has_init.then_some(init);
             match variable {
                 WithVariable::Simple(variable) => {
-                    scope
-                        .variables
-                        .declare(self.emit, variable, type_spec, initial)?;
+                    scope.declare(self.emit, variable, type_spec, initial)?;
                 }
                 WithVariable::Pattern(pattern) => {
                     let value = self.emit.gensym()?;
                     let nil = self.emit.nil();
                     let initial = initial.unwrap_or(nil);
-                    scope.variables.bind(self.emit, value, initial)?;
-                    let assignments = scope
-                        .variables
-                        .destructure(self.emit, pattern, type_spec, value)?;
+                    scope.bind(self.emit, value, initial)?;
+                    let assignments = scope.destructure(self.emit, pattern, type_spec, value)?;
                     if has_init {
                         scope.setup.extend(assignments);
                     }
@@ -167,21 +152,12 @@ impl Expander<'_, '_> {
         Ok(())
     }
 
-    fn iterate(
-        &mut self,
-        clauses: &[HeldLoopClause],
-        parallel: bool,
-        assign_at_binding: bool,
-    ) -> Result<()> {
-        let mut scope = Scope::default();
+    /// One `FOR` clause, or the clauses of a group joined by `AND`.
+    fn iterate(&mut self, clauses: &[HeldLoopClause]) -> Result<()> {
+        let mut scope = Variables::default();
         let mut drivers = Vec::with_capacity(clauses.len());
         for clause in clauses {
-            drivers.push(driver(self.emit, &mut scope.variables, clause, parallel)?);
-        }
-        if assign_at_binding {
-            for driver in &mut drivers {
-                scope.setup.extend(driver.take_first(self.emit)?);
-            }
+            drivers.push(driver(self.emit, &mut scope, self.state.end, clause)?);
         }
         let forms = emit_group(
             self.emit,
@@ -197,8 +173,8 @@ impl Expander<'_, '_> {
     fn clause(&mut self, clause: &HeldLoopClause) -> Result<()> {
         match *clause {
             HeldLoopClause::Repeat(count) => {
-                let mut scope = Scope::default();
-                let form = repeat(self.emit, &mut scope.variables, &self.state, count)?;
+                let mut scope = Variables::default();
+                let form = repeat(self.emit, &mut scope, &self.state, count)?;
                 self.body.push(form);
                 self.scopes.push(scope);
             }
@@ -282,8 +258,7 @@ impl Expander<'_, '_> {
                         .position(|clause| matches!(clause, HeldLoopClause::ParallelEnd))
                         .ok_or(ObjectError::TypeError)?;
                     let (group, after) = after.split_at(length);
-                    self.leading = false;
-                    self.iterate(group, true, false)?;
+                    self.iterate(group)?;
                     rest = after.get(1..).unwrap_or_default();
                 }
                 HeldLoopClause::WithEnd => {}
@@ -291,25 +266,11 @@ impl Expander<'_, '_> {
                 | HeldLoopClause::Hash { .. }
                 | HeldLoopClause::Package { .. }
                 | HeldLoopClause::In { .. }
-                | HeldLoopClause::Across { .. } => {
-                    self.leading = false;
-                    self.iterate(std::slice::from_ref(clause), false, false)?;
+                | HeldLoopClause::Across { .. }
+                | HeldLoopClause::EqualsThen { .. } => {
+                    self.iterate(std::slice::from_ref(clause))?;
                 }
-                HeldLoopClause::EqualsThen { .. } => {
-                    // A leading `FOR =` gives its first value to a later
-                    // `WITH`, so it is assigned before that variable is bound.
-                    self.leading &= after
-                        .iter()
-                        .any(|clause| matches!(clause, HeldLoopClause::With { .. }));
-                    self.iterate(std::slice::from_ref(clause), false, self.leading)?;
-                }
-                other @ (HeldLoopClause::Initially(_) | HeldLoopClause::Finally(_)) => {
-                    self.clause(other)?;
-                }
-                other => {
-                    self.leading = false;
-                    self.clause(other)?;
-                }
+                other => self.clause(other)?,
             }
         }
         Ok(())
@@ -321,7 +282,6 @@ impl Expander<'_, '_> {
         for &index in self
             .scopes
             .iter()
-            .map(|scope| &scope.variables)
             .chain(std::iter::once(&self.accumulators.variables))
             .flat_map(|variables| &variables.names)
         {
@@ -369,30 +329,25 @@ impl Expander<'_, '_> {
         // same-named outer variable when the binding is inside that block too,
         // so the loop's variables are bound outside a second block.
         let binds = !self.accumulators.variables.bindings.is_empty()
-            || self
-                .scopes
-                .iter()
-                .any(|scope| !scope.variables.bindings.is_empty());
+            || self.scopes.iter().any(|scope| !scope.bindings.is_empty());
         if binds {
             nested = self.emit.form("BLOCK", &[self.name, nested])?;
         }
 
         // Accumulators are visible to every clause, so they are outermost.
-        let accumulators = Scope {
-            variables: std::mem::take(&mut self.accumulators.variables),
-            setup: Vec::new(),
-        };
+        let accumulators = std::mem::take(&mut self.accumulators.variables);
         for scope in self
             .scopes
             .into_iter()
             .rev()
             .chain(std::iter::once(accumulators))
         {
-            if scope.variables.bindings.is_empty() && scope.setup.is_empty() {
+            // Every setup form assigns a variable of its own scope.
+            if scope.bindings.is_empty() {
                 continue;
             }
-            let mut body = vec![self.emit.list(&scope.variables.bindings)?];
-            body.extend(scope.variables.declarations);
+            let mut body = vec![self.emit.list(&scope.bindings)?];
+            body.extend(scope.declarations);
             body.extend(scope.setup);
             body.push(nested);
             nested = self.emit.form("LET", &body)?;
@@ -431,7 +386,6 @@ pub fn expand_loop_ast(ctx: &mut ThreadContext, runtime: &Runtime, ast: &LoopAst
             state: Loop { end, first: None },
             scopes: Vec::new(),
             accumulators: Accumulators::default(),
-            leading: true,
             body: Vec::new(),
             initially: Vec::new(),
             finally: Vec::new(),

@@ -811,7 +811,11 @@ fn typed_sequence_across_and_package_bindings_match_types() -> Result<(), Object
         }] if *parsed_type == list_type
     ));
     let on_expansion = expand_loop_ast(&mut ctx, &runtime, &on_ast)?;
-    assert_initial_binding_matches_type(&mut ctx, on_expansion, on_variable, list_type)?;
+    assert_declares(&mut ctx, &runtime, on_expansion, list_type, on_variable)?;
+    assert_eq!(
+        initial_binding(&mut ctx, on_expansion, on_variable)?,
+        sequence
+    );
 
     let across_variable = symbol(&mut ctx, &runtime, "ACROSS-VALUE")?;
     let across_ast = parse_loop(

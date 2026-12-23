@@ -10,35 +10,28 @@ use super::{
     StepDirection, Word,
 };
 
-/// New values computed together, then the tests that guard the assignments,
-/// then those assignments, then the arithmetic bounds.
+/// One pass over a clause, in evaluation order. Clauses joined by `AND` finish
+/// each stage together before the next one starts.
 #[derive(Clone, Default)]
 struct Phase {
+    /// Hidden cursors and their next values.
     advance: Vec<(usize, usize)>,
-    tests: Vec<usize>,
+    /// Exits taken before any new value is computed.
+    guards: Vec<usize>,
+    /// Variables and their new values, all computed before any is assigned.
+    steps: Vec<(usize, usize)>,
+    /// Assignments that destructure the new values.
     assigns: Vec<usize>,
+    /// Exits that test the new values.
     bounds: Vec<usize>,
+    /// Assignments made only when no exit was taken.
+    settles: Vec<usize>,
 }
 
 pub(super) struct Driver {
     first: Phase,
     /// `None` when later iterations do what the first one does.
     later: Option<Phase>,
-}
-
-impl Driver {
-    /// Remove the first step, which the caller runs itself, and return its
-    /// forms. Only for drivers without termination tests.
-    pub fn take_first(&mut self, emit: &mut Emit<'_>) -> Result<Vec<usize>> {
-        let first = std::mem::take(&mut self.first);
-        let mut forms = Vec::new();
-        if !first.advance.is_empty() {
-            forms.push(emit.assign(&first.advance)?);
-        }
-        forms.extend_from_slice(&first.assigns);
-        self.later.get_or_insert(first);
-        Ok(forms)
-    }
 }
 
 pub(super) struct Loop {
@@ -48,28 +41,29 @@ pub(super) struct Loop {
     pub first: Option<usize>,
 }
 
-fn emit_phase(emit: &mut Emit<'_>, phases: &[&Phase], end: usize) -> Result<Vec<usize>> {
-    let mut forms = Vec::new();
-    let advance = phases
+/// What `pick` selects from every phase, in clause order.
+fn stage<T: Copy>(phases: &[&Phase], pick: fn(&Phase) -> &Vec<T>) -> Vec<T> {
+    phases
         .iter()
-        .flat_map(|phase| phase.advance.iter().copied())
-        .collect::<Vec<_>>();
+        .flat_map(|phase| pick(phase).iter().copied())
+        .collect()
+}
+
+fn emit_phase(emit: &mut Emit<'_>, phases: &[&Phase]) -> Result<Vec<usize>> {
+    let advance = stage(phases, |phase| &phase.advance);
+    let steps = stage(phases, |phase| &phase.steps);
+    let mut body = Vec::new();
     if !advance.is_empty() {
-        forms.push(emit.assign(&advance)?);
+        body.push(emit.assign(&advance)?);
     }
-    for &test in phases.iter().flat_map(|phase| &phase.tests) {
-        forms.push(exit_when(emit, test, end)?);
+    body.extend(stage(phases, |phase| &phase.guards));
+    if !steps.is_empty() {
+        body.push(emit.assign(&steps)?);
     }
-    forms.extend(
-        phases
-            .iter()
-            .flat_map(|phase| phase.assigns.iter().copied()),
-    );
-    // A finished arithmetic clause still lets the rest of its group step.
-    for &bound in phases.iter().flat_map(|phase| &phase.bounds) {
-        forms.push(exit_when(emit, bound, end)?);
-    }
-    Ok(forms)
+    body.extend(stage(phases, |phase| &phase.assigns));
+    body.extend(stage(phases, |phase| &phase.bounds));
+    body.extend(stage(phases, |phase| &phase.settles));
+    Ok(body)
 }
 
 /// `(when test (go end))`.
@@ -89,7 +83,7 @@ pub(super) fn emit_group(
         .iter()
         .map(|driver| &driver.first)
         .collect::<Vec<_>>();
-    let first_forms = emit_phase(emit, &first, state.end)?;
+    let first_forms = emit_phase(emit, &first)?;
     if drivers.iter().all(|driver| driver.later.is_none()) {
         return Ok(first_forms);
     }
@@ -97,7 +91,7 @@ pub(super) fn emit_group(
         .iter()
         .map(|driver| driver.later.as_ref().unwrap_or(&driver.first))
         .collect::<Vec<_>>();
-    let later_forms = emit_phase(emit, &later, state.end)?;
+    let later_forms = emit_phase(emit, &later)?;
     let flag = if let Some(flag) = state.first {
         flag
     } else {
@@ -119,29 +113,61 @@ fn temporary(emit: &mut Emit<'_>, variables: &mut Variables, value: usize) -> Re
     Ok(temporary)
 }
 
-/// A `FOR` over a list held in a cursor that advances by `next`.
-fn cursor_driver(
+fn is_simple(emit: &Emit<'_>, variable: usize) -> Result<bool> {
+    let word = emit.get(variable)?;
+    Ok(!word.is_cons() && word != Word::NIL)
+}
+
+/// A pass that gives `pattern` the value of the form `source`.
+fn assignment(
     emit: &mut Emit<'_>,
-    cursor: usize,
-    next: usize,
-    test: &str,
-    assigns: Vec<usize>,
-) -> Result<Driver> {
-    let test = emit.form(test, &[cursor])?;
-    let first = Phase {
-        advance: Vec::new(),
-        tests: vec![test],
-        assigns,
-        bounds: Vec::new(),
-    };
+    variables: &mut Variables,
+    (pattern, type_spec): (usize, Option<usize>),
+    source: usize,
+) -> Result<Phase> {
+    if is_simple(emit, pattern)? {
+        variables.declare(emit, pattern, type_spec, None)?;
+        return Ok(Phase {
+            steps: vec![(pattern, source)],
+            ..Phase::default()
+        });
+    }
+    let nil = emit.nil();
+    let value = temporary(emit, variables, nil)?;
+    Ok(Phase {
+        steps: vec![(value, source)],
+        assigns: variables.destructure(emit, pattern, type_spec, value)?,
+        ..Phase::default()
+    })
+}
+
+/// A driver whose hidden `cursor` moves to `next` before every later pass.
+fn cursor_driver(first: Phase, cursor: usize, next: usize) -> Driver {
     let later = Phase {
         advance: vec![(cursor, next)],
         ..first.clone()
     };
-    Ok(Driver {
+    Driver {
         first,
         later: Some(later),
-    })
+    }
+}
+
+/// A driver whose `variable` is bound to its first value and then steps to
+/// `next`, leaving the loop when a bound rejects the value.
+fn stepping_driver(variable: usize, next: usize, bounds: Vec<usize>) -> Driver {
+    let first = Phase {
+        bounds,
+        ..Phase::default()
+    };
+    let later = Phase {
+        steps: vec![(variable, next)],
+        ..first.clone()
+    };
+    Driver {
+        first,
+        later: Some(later),
+    }
 }
 
 struct Arithmetic {
@@ -154,7 +180,12 @@ struct Arithmetic {
     order: [ArithmeticPart; 3],
 }
 
-fn arithmetic(emit: &mut Emit<'_>, variables: &mut Variables, spec: &Arithmetic) -> Result<Driver> {
+fn arithmetic(
+    emit: &mut Emit<'_>,
+    variables: &mut Variables,
+    end: usize,
+    spec: &Arithmetic,
+) -> Result<Driver> {
     let variable = if emit.get(spec.variable)? == Word::NIL {
         emit.gensym()?
     } else {
@@ -200,55 +231,25 @@ fn arithmetic(emit: &mut Emit<'_>, variables: &mut Variables, spec: &Arithmetic)
             (true, LimitDirection::Above) => "<=",
             (true, _) => "<",
         };
-        bounds.push(emit.form(operator, &[variable, value])?);
+        let done = emit.form(operator, &[variable, value])?;
+        bounds.push(exit_when(emit, done, end)?);
     }
-    let first = Phase {
-        bounds,
-        ..Phase::default()
-    };
-    let later = Phase {
-        advance: vec![(variable, next)],
-        ..first.clone()
-    };
-    Ok(Driver {
-        first,
-        later: Some(later),
-    })
+    Ok(stepping_driver(variable, next, bounds))
 }
 
 fn equals(
     emit: &mut Emit<'_>,
     variables: &mut Variables,
-    (variable, type_spec, init, then): (usize, Option<usize>, usize, Option<usize>),
-    parallel: bool,
+    target: (usize, Option<usize>),
+    (init, then): (usize, Option<usize>),
 ) -> Result<Driver> {
-    let word = emit.get(variable)?;
-    if !parallel && !word.is_cons() && word != Word::NIL {
-        let first = Phase {
-            assigns: variables.destructure(emit, variable, type_spec, init)?,
-            ..Phase::default()
-        };
-        let later = then
-            .map(|then| {
-                Ok::<_, ObjectError>(Phase {
-                    assigns: vec![emit.assign(&[(variable, then)])?],
-                    ..Phase::default()
-                })
-            })
-            .transpose()?;
-        return Ok(Driver { first, later });
-    }
-    // The value is computed with every other new value of this step, before
-    // any variable of the group changes.
-    let nil = emit.nil();
-    let value = temporary(emit, variables, nil)?;
-    let first = Phase {
-        advance: vec![(value, init)],
-        assigns: variables.destructure(emit, variable, type_spec, value)?,
-        ..Phase::default()
-    };
+    let first = assignment(emit, variables, target, init)?;
     let later = then.map(|then| Phase {
-        advance: vec![(value, then)],
+        steps: first
+            .steps
+            .iter()
+            .map(|&(variable, _)| (variable, then))
+            .collect(),
         ..first.clone()
     });
     Ok(Driver { first, later })
@@ -277,35 +278,47 @@ fn hash_entries(emit: &mut Emit<'_>, table: usize) -> Result<usize> {
 fn list_driver(
     emit: &mut Emit<'_>,
     variables: &mut Variables,
-    (variable, type_spec): (usize, Option<usize>),
+    end: usize,
+    target: (usize, Option<usize>),
     (sequence, on, by): (usize, bool, Option<usize>),
 ) -> Result<Driver> {
-    let cursor = temporary(emit, variables, sequence)?;
-    let step = by.map(|by| temporary(emit, variables, by)).transpose()?;
+    let (variable, type_spec) = target;
+    // `ON` a simple variable steps that variable through the tails itself.
+    let visible = on && is_simple(emit, variable)?;
+    let cursor = if visible {
+        variables.declare(emit, variable, type_spec, Some(sequence))?;
+        variable
+    } else {
+        temporary(emit, variables, sequence)?
+    };
+    let next = match by {
+        Some(by) => {
+            let step = temporary(emit, variables, by)?;
+            emit.form("FUNCALL", &[step, cursor])?
+        }
+        None => emit.form("CDR", &[cursor])?,
+    };
+    let done = emit.form(if on { "ATOM" } else { "ENDP" }, &[cursor])?;
+    let exit = exit_when(emit, done, end)?;
+    if visible {
+        return Ok(stepping_driver(cursor, next, vec![exit]));
+    }
     let current = if on {
         cursor
     } else {
         emit.form("CAR", &[cursor])?
     };
-    let assigns = variables.destructure(emit, variable, type_spec, current)?;
-    let next = match step {
-        Some(step) => emit.form("FUNCALL", &[step, cursor])?,
-        None => emit.form("CDR", &[cursor])?,
-    };
-    cursor_driver(
-        emit,
-        cursor,
-        next,
-        if on { "ATOM" } else { "ENDP" },
-        assigns,
-    )
+    let mut first = assignment(emit, variables, target, current)?;
+    first.guards.push(exit);
+    Ok(cursor_driver(first, cursor, next))
 }
 
 /// `FOR ACROSS`.
 fn vector_driver(
     emit: &mut Emit<'_>,
     variables: &mut Variables,
-    (variable, type_spec): (usize, Option<usize>),
+    end: usize,
+    target: (usize, Option<usize>),
     vector: usize,
 ) -> Result<Driver> {
     let vector = temporary(emit, variables, vector)?;
@@ -315,32 +328,59 @@ fn vector_driver(
     let size = emit.form("ARRAY-TOTAL-SIZE", &[vector])?;
     let length = emit.form("IF", &[filled, fill, size])?;
     let zero = emit.fixnum(0);
+    let limit = temporary(emit, variables, zero)?;
+    let measure = emit.assign(&[(limit, length)])?;
+    variables.setup.push(measure);
     let index = temporary(emit, variables, zero)?;
     let element = emit.form("AREF", &[vector, index])?;
-    let assigns = variables.destructure(emit, variable, type_spec, element)?;
-    let test = emit.form(">=", &[index, length])?;
+    let done = emit.form(">=", &[index, limit])?;
+    let exit = exit_when(emit, done, end)?;
     let one = emit.fixnum(1);
     let next = emit.form("+", &[index, one])?;
-    let first = Phase {
-        advance: Vec::new(),
-        tests: vec![test],
-        assigns,
-        bounds: Vec::new(),
-    };
-    let later = Phase {
-        advance: vec![(index, next)],
-        ..first.clone()
-    };
-    Ok(Driver {
-        first,
-        later: Some(later),
-    })
+    let mut first = assignment(emit, variables, target, element)?;
+    first.guards.push(exit);
+    Ok(cursor_driver(first, index, next))
+}
+
+/// A variable of a hash or package clause and the form that reads its value.
+struct Reader {
+    pattern: usize,
+    type_spec: Option<usize>,
+    source: usize,
+    /// Whether the variable also takes the NIL read from the exhausted cursor.
+    reads_end: bool,
+}
+
+/// A driver over a snapshot list. The clauses joined to it have computed and
+/// assigned their new values when it finds the list exhausted.
+fn snapshot_driver(
+    emit: &mut Emit<'_>,
+    variables: &mut Variables,
+    end: usize,
+    cursor: usize,
+    readers: &[Reader],
+) -> Result<Driver> {
+    let mut first = Phase::default();
+    for reader in readers {
+        let assigns =
+            variables.destructure(emit, reader.pattern, reader.type_spec, reader.source)?;
+        if reader.reads_end {
+            first.bounds.extend(assigns);
+        } else {
+            first.settles.extend(assigns);
+        }
+    }
+    let done = emit.form("ENDP", &[cursor])?;
+    first.bounds.push(exit_when(emit, done, end)?);
+    let next = emit.form("CDR", &[cursor])?;
+    Ok(cursor_driver(first, cursor, next))
 }
 
 /// Hash iteration walks a snapshot of the table as a list.
 fn hash_driver(
     emit: &mut Emit<'_>,
     variables: &mut Variables,
+    end: usize,
     (variable, type_spec): (usize, Option<usize>),
     (kind, table, using): (HashIterationKind, usize, Option<(HashIterationKind, usize)>),
 ) -> Result<Driver> {
@@ -353,18 +393,28 @@ fn hash_driver(
         HashIterationKind::Key => (key, value),
         HashIterationKind::Value => (value, key),
     };
-    let mut assigns = variables.destructure(emit, variable, type_spec, main)?;
+    let mut readers = vec![Reader {
+        pattern: variable,
+        type_spec,
+        source: main,
+        reads_end: type_spec.is_none() && is_simple(emit, variable)?,
+    }];
     if let Some((_, using)) = using {
-        assigns.extend(variables.destructure(emit, using, None, other)?);
+        readers.push(Reader {
+            pattern: using,
+            type_spec: None,
+            source: other,
+            reads_end: type_spec.is_none() && is_simple(emit, using)?,
+        });
     }
-    let next = emit.form("CDR", &[cursor])?;
-    cursor_driver(emit, cursor, next, "ENDP", assigns)
+    snapshot_driver(emit, variables, end, cursor, &readers)
 }
 
 /// Package iteration walks the list of its symbols.
 fn package_driver(
     emit: &mut Emit<'_>,
     variables: &mut Variables,
+    end: usize,
     (variable, type_spec): (usize, Option<usize>),
     (kind, package): (PackageIterationKind, Option<usize>),
 ) -> Result<Driver> {
@@ -381,18 +431,21 @@ fn package_driver(
         emit.form("NCL-EXT::%PACKAGE-ITERATION-SYMBOLS", &[mode, package])
     })?;
     let cursor = temporary(emit, variables, symbols)?;
-    let current = emit.form("CAR", &[cursor])?;
-    let assigns = variables.destructure(emit, variable, type_spec, current)?;
-    let next = emit.form("CDR", &[cursor])?;
-    cursor_driver(emit, cursor, next, "ENDP", assigns)
+    let reader = Reader {
+        pattern: variable,
+        type_spec,
+        source: emit.form("CAR", &[cursor])?,
+        reads_end: is_simple(emit, variable)?,
+    };
+    snapshot_driver(emit, variables, end, cursor, &[reader])
 }
 
 /// Lower one `FOR` clause, adding its variables to the current scope.
 pub(super) fn driver(
     emit: &mut Emit<'_>,
     variables: &mut Variables,
+    end: usize,
     clause: &HeldLoopClause,
-    parallel: bool,
 ) -> Result<Driver> {
     match *clause {
         HeldLoopClause::For {
@@ -407,6 +460,7 @@ pub(super) fn driver(
         } => arithmetic(
             emit,
             variables,
+            end,
             &Arithmetic {
                 variable,
                 type_spec,
@@ -422,32 +476,44 @@ pub(super) fn driver(
             type_spec,
             init,
             then,
-        } => equals(emit, variables, (variable, type_spec, init, then), parallel),
+        } => equals(emit, variables, (variable, type_spec), (init, then)),
         HeldLoopClause::In {
             variable,
             type_spec,
             sequence,
             on,
             by,
-        } => list_driver(emit, variables, (variable, type_spec), (sequence, on, by)),
+        } => list_driver(
+            emit,
+            variables,
+            end,
+            (variable, type_spec),
+            (sequence, on, by),
+        ),
         HeldLoopClause::Across {
             variable,
             type_spec,
             vector,
-        } => vector_driver(emit, variables, (variable, type_spec), vector),
+        } => vector_driver(emit, variables, end, (variable, type_spec), vector),
         HeldLoopClause::Hash {
             variable,
             type_spec,
             kind,
             table,
             using,
-        } => hash_driver(emit, variables, (variable, type_spec), (kind, table, using)),
+        } => hash_driver(
+            emit,
+            variables,
+            end,
+            (variable, type_spec),
+            (kind, table, using),
+        ),
         HeldLoopClause::Package {
             variable,
             type_spec,
             kind,
             package,
-        } => package_driver(emit, variables, (variable, type_spec), (kind, package)),
+        } => package_driver(emit, variables, end, (variable, type_spec), (kind, package)),
         // check-added-lines: allow(wildcard) only FOR clauses reach here.
         _ => Err(ObjectError::TypeError),
     }

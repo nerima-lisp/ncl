@@ -365,3 +365,154 @@ fn repeated_variables_and_incompatible_accumulations_are_program_errors() {
         )]);
     }
 }
+
+#[test]
+fn across_reads_the_length_once_before_the_loop_starts() {
+    check(&[
+        (
+            "(let ((v (make-array 4 :fill-pointer 1 :initial-contents '(1 2 3 4)))) (loop for x across v do (vector-push 9 v) collect x))",
+            "(1)",
+        ),
+        (
+            "(let ((v (make-array 4 :fill-pointer 1 :initial-contents '(1 2 3 4)))) (loop for x across v initially (vector-push 9 v) collect x))",
+            "(1)",
+        ),
+    ]);
+}
+
+#[test]
+fn a_parallel_group_stops_before_stepping_past_an_exhausted_sequence() {
+    check(&[
+        (
+            "(loop for x in '(a b) and i from 5 to 2 finally (return (list i x)))",
+            "(5 COMMON-LISP-USER:A)",
+        ),
+        (
+            "(let ((n 0)) (list (loop for x in '(a b) and y = (incf n) collect y) n))",
+            "((1 2) 2)",
+        ),
+        (
+            "(let ((n 0)) (list (loop for y = (incf n) and x in '(a b) collect y) n))",
+            "((1 2) 2)",
+        ),
+        (
+            "(let ((n 0)) (list (loop for x in '() and y = (incf n) collect y) n))",
+            "(NIL 0)",
+        ),
+        (
+            "(let ((n 0)) (list (loop for x across #(a b) and y = (incf n) collect y) n))",
+            "((1 2) 2)",
+        ),
+        (
+            "(let ((n 0)) (list (loop for (x) on '(a b) and y = (incf n) collect y) n))",
+            "((1 2) 2)",
+        ),
+        (
+            "(let ((n 0)) (list (loop for x in '(a b) and y = 0 then (incf n) collect y) n))",
+            "((0 1) 1)",
+        ),
+        (
+            "(let ((n 0)) (list (loop for x in '(a b) and (y) = (list (incf n)) collect y) n))",
+            "((1 2) 2)",
+        ),
+        (
+            "(loop for i from 1 to 5 and x in '(a b) finally (return (list i x)))",
+            "(2 COMMON-LISP-USER:B)",
+        ),
+        (
+            "(loop for x across #(a b) and i from 1 finally (return (list i x)))",
+            "(2 COMMON-LISP-USER:B)",
+        ),
+        (
+            "(loop for x in '(a b) and y on '(1 2) and z = 0 then (1+ z) finally (return (list x y z)))",
+            "(COMMON-LISP-USER:B (2) 1)",
+        ),
+    ]);
+}
+
+#[test]
+fn clauses_tested_after_the_step_let_their_parallel_group_step() {
+    check(&[
+        (
+            "(let ((n 0)) (list (loop for x on '(a b) and y = (incf n) collect y) n))",
+            "((1 2) 3)",
+        ),
+        (
+            "(let ((n 0)) (list (loop for x on '() and y = (incf n) collect y) n))",
+            "(NIL 1)",
+        ),
+        (
+            "(let ((n 0)) (list (loop for i from 1 to 2 and y = (incf n) collect y) n))",
+            "((1 2) 3)",
+        ),
+        (
+            "(let ((h (make-hash-table)) (n 0)) (setf (gethash 1 h) 2) (list (loop for k being the hash-keys of h and y = (incf n) collect (list k y)) n))",
+            "(((1 1)) 2)",
+        ),
+        (
+            "(let ((h (make-hash-table)) (n 0)) (setf (gethash 1 h) 2) (list (loop for k of-type fixnum being the hash-keys of h and y = (incf n) collect (list k y)) n))",
+            "(((1 1)) 2)",
+        ),
+        (
+            "(let ((h (make-hash-table))) (setf (gethash 1 h) 2) (loop for k being the hash-keys of h and i from 5 to 2 finally (return (list i k))))",
+            "(5 1)",
+        ),
+        (
+            "(let ((h (make-hash-table))) (setf (gethash 1 h) 2) (loop for i from 5 to 2 and k being the hash-keys of h finally (return (list i k))))",
+            "(5 NIL)",
+        ),
+        (
+            "(let ((h (make-hash-table))) (setf (gethash 1 h) 2) (loop for k being the hash-keys of h using (hash-value v) and i from 1 to 5 finally (return (list i k v))))",
+            "(2 NIL NIL)",
+        ),
+        (
+            "(let ((p (make-package \"LOOP-EMPTY\" :use nil)) (n 0)) (loop for s being the present-symbols of p and y = (incf n) collect y) n)",
+            "1",
+        ),
+    ]);
+}
+
+#[test]
+fn on_steps_a_simple_variable_through_the_tails_itself() {
+    check(&[
+        ("(loop for x on '(a b) finally (return x))", "NIL"),
+        (
+            "(loop for x on '(1 2) and y = x collect (list x y))",
+            "(((1 2) (1 2)) ((2) (1 2)))",
+        ),
+        (
+            "(loop for x on '(1 2) with y = x collect y)",
+            "((1 2) (1 2))",
+        ),
+    ]);
+}
+
+#[test]
+fn for_equals_takes_its_first_value_after_the_clauses_before_it() {
+    check(&[
+        (
+            "(loop for p in '(1 2) for a = (1+ p) and b = 0 collect (list a b))",
+            "((2 0) (3 0))",
+        ),
+        (
+            "(loop for p in '() for a = (error \"evaluated\") and b = 0 collect (list a b))",
+            "NIL",
+        ),
+        (
+            "(let ((h (make-hash-table))) (setf (gethash 1 h) 2) (loop for k being the hash-keys of h for v = (1+ k) collect v))",
+            "(2)",
+        ),
+        (
+            "(let ((h (make-hash-table))) (setf (gethash 1 h) 2) (loop for k being the hash-keys of h for v = (1+ k) then (- k) collect v))",
+            "(2)",
+        ),
+        (
+            "(loop for i from 1 to 0 for x = (error \"evaluated\") collect x)",
+            "NIL",
+        ),
+        (
+            "(loop repeat 0 for x = (error \"evaluated\") collect x)",
+            "NIL",
+        ),
+    ]);
+}

@@ -18,6 +18,9 @@ pub fn expand(
     if !values.len().is_multiple_of(2) {
         return Err(ObjectError::TypeError);
     }
+    if values.is_empty() {
+        return Ok(Word::NIL);
+    }
     let mut scope = Scope::new(ctx);
     let mut temporaries = Vec::with_capacity(values.len() / 2);
     let mut variables = Vec::with_capacity(values.len() / 2);
@@ -65,7 +68,7 @@ pub fn expand(
         scope.context_mut(),
         runtime,
         "LET",
-        &[binding_list, assignment],
+        &[binding_list, assignment, Word::NIL],
     )
 }
 

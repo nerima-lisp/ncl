@@ -9,6 +9,9 @@ type Result<T = Word> = std::result::Result<T, ObjectError>;
 /// Expand `case`, and, when `errorp` (`ecase`/`ccase`), signal a
 /// `type-error` naming the accepted keys as a `(member ...)` type instead of
 /// silently returning `nil` when nothing matches.
+///
+/// Only `case` has a default clause, headed by `t` or `otherwise`; `ecase` and
+/// `ccase` treat both as ordinary keys (CLHS `case`).
 pub(super) fn case(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -27,9 +30,9 @@ pub(super) fn case(
     )?;
     let let_bindings = scope.root(Local::<Word>::from_word(let_bindings));
 
-    let (all_keys, parsed_clauses, has_otherwise) = prescan_clauses(&mut scope, clauses)?;
+    let (all_keys, parsed_clauses) = prescan_clauses(&mut scope, runtime, clauses, errorp)?;
 
-    let branches = if errorp && !has_otherwise {
+    let branches = if errorp {
         type_error_branch(&mut scope, runtime, temporary, &all_keys)?
     } else {
         scope.root(Local::<Word>::from_word(Word::NIL))
@@ -43,21 +46,13 @@ pub(super) fn case(
             .collect::<Vec<_>>();
         let body_word = progn(scope.context_mut(), runtime, &body_values)?;
         let body = scope.root(Local::<Word>::from_word(body_word));
-        let key_word = scope.get(clause.keys).as_word();
-        if is_otherwise(scope.context(), key_word)? {
-            let true_symbol = symbol(scope.context_mut(), runtime, "T")?;
+        if clause.is_default {
             let body_word = scope.get(body).as_word();
-            let branches_word = scope.get(branches).as_word();
-            let branch = form(
-                scope.context_mut(),
-                runtime,
-                "IF",
-                &[true_symbol, body_word, branches_word],
-            )?;
-            scope.set(branches, Local::<Word>::from_word(branch));
+            scope.set(branches, Local::<Word>::from_word(body_word));
             continue;
         }
 
+        let key_word = scope.get(clause.keys).as_word();
         let key_values = if key_word.is_cons() {
             elements(scope.context_mut(), key_word)?
         } else {
@@ -108,12 +103,15 @@ pub(super) fn case(
 
 fn prescan_clauses<'scope>(
     scope: &mut Scope<'scope>,
+    runtime: &Runtime,
     clauses: &[HeapRootedWord],
-) -> Result<(Vec<Handle<'scope, Word>>, Vec<ParsedClause<'scope>>, bool)> {
+    errorp: bool,
+) -> Result<(Vec<Handle<'scope, Word>>, Vec<ParsedClause<'scope>>)> {
     // Keep parsed values rooted while the remaining clauses are inspected.
+    let true_symbol = symbol(scope.context_mut(), runtime, "T")?;
+    let true_symbol = scope.root(Local::<Word>::from_word(true_symbol));
     let mut all_keys = Vec::new();
     let mut parsed_clauses = Vec::with_capacity(clauses.len());
-    let mut has_otherwise = false;
     for clause in clauses {
         let parts = elements(scope.context_mut(), clause.get())?;
         let (key_word, body_words) = parts.split_first().ok_or(ObjectError::TypeError)?;
@@ -124,18 +122,27 @@ fn prescan_clauses<'scope>(
             .map(|word| scope.root(Local::<Word>::from_word(word)))
             .collect::<Vec<_>>();
         let key_word = scope.get(keys).as_word();
-        if is_otherwise(scope.context(), key_word)? {
-            has_otherwise = true;
-        } else if key_word.is_cons() {
-            for key in elements(scope.context_mut(), key_word)? {
-                all_keys.push(scope.root(Local::<Word>::from_word(key)));
+        // Source forms carry the symbol T; forms built from values carry `Word::TRUE`.
+        let is_default = !errorp
+            && (key_word == Word::TRUE
+                || key_word == scope.get(true_symbol).as_word()
+                || is_otherwise(scope.context(), key_word)?);
+        if !is_default {
+            if key_word.is_cons() {
+                for key in elements(scope.context_mut(), key_word)? {
+                    all_keys.push(scope.root(Local::<Word>::from_word(key)));
+                }
+            } else {
+                all_keys.push(scope.root(Local::<Word>::from_word(key_word)));
             }
-        } else {
-            all_keys.push(scope.root(Local::<Word>::from_word(key_word)));
         }
-        parsed_clauses.push(ParsedClause { keys, body });
+        parsed_clauses.push(ParsedClause {
+            keys,
+            body,
+            is_default,
+        });
     }
-    Ok((all_keys, parsed_clauses, has_otherwise))
+    Ok((all_keys, parsed_clauses))
 }
 
 fn or_tests<'scope>(
@@ -183,6 +190,7 @@ fn or_tests<'scope>(
 struct ParsedClause<'scope> {
     keys: Handle<'scope, Word>,
     body: Vec<Handle<'scope, Word>>,
+    is_default: bool,
 }
 
 fn type_error_branch<'scope>(

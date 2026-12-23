@@ -5,9 +5,8 @@
 )]
 use crate::{elements, fresh_symbol, list, symbol};
 use ncl_object::{
-    BuiltinArgs, Handle, HeapRootedWord, HeapRootedWords, Local, MultipleValues, ObjectError,
-    ObjectRef, Runtime, Scope, ThreadContext, Word, classify_object, string_length, string_ref,
-    symbol_name,
+    BuiltinArgs, HeapRootedWord, HeapRootedWords, MultipleValues, ObjectError, ObjectRef, Runtime,
+    ThreadContext, Word, classify_object, string_length, string_ref, symbol_name,
 };
 
 mod case;
@@ -119,76 +118,10 @@ fn prog1(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRootedWord]) 
 }
 
 fn nth_value(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRootedWord]) -> Result {
-    let index = usize::try_from(
-        values
-            .first()
-            .and_then(|value| value.get().as_fixnum())
-            .filter(|index| *index >= 0)
-            .ok_or(ObjectError::TypeError)?,
-    )
-    .map_err(|_| ObjectError::TypeError)?;
-    let mut scope = Scope::new(ctx);
-    let form_value: Handle<'_, Word> = scope.root(Local::from_word(
-        values.get(1).ok_or(ObjectError::TypeError)?.get(),
-    ));
-    let optional = symbol(scope.context_mut(), runtime, "&OPTIONAL")?;
-    let optional: Handle<'_, Word> = scope.root(Local::from_word(optional));
-    let rest = symbol(scope.context_mut(), runtime, "&REST")?;
-    let rest: Handle<'_, Word> = scope.root(Local::from_word(rest));
-    let rest_variable = fresh_symbol(scope.context_mut(), runtime)?;
-    let rest_variable: Handle<'_, Word> = scope.root(Local::from_word(rest_variable));
-    let optional_word = scope.get(optional).as_word();
-    let rest_word = scope.get(rest).as_word();
-    let rest_variable_word = scope.get(rest_variable).as_word();
-    let lambda_list = list(
-        scope.context_mut(),
-        runtime,
-        &[optional_word, rest_word, rest_variable_word],
-    )?;
-    let lambda_list: Handle<'_, Word> = scope.root(Local::from_word(lambda_list));
-    let mut current = rest_variable;
-    let mut selected_body = None;
-    for position in 0..=index {
-        let test_current = scope.get(current).as_word();
-        let test = form(scope.context_mut(), runtime, "CONSP", &[test_current])?;
-        let test: Handle<'_, Word> = scope.root(Local::from_word(test));
-        let head_current = scope.get(current).as_word();
-        let head = form(scope.context_mut(), runtime, "CAR", &[head_current])?;
-        let head: Handle<'_, Word> = scope.root(Local::from_word(head));
-        let test_word = scope.get(test).as_word();
-        let head_word = scope.get(head).as_word();
-        let selected = form(
-            scope.context_mut(),
-            runtime,
-            "IF",
-            &[test_word, head_word, Word::NIL],
-        )?;
-        let selected_handle: Handle<'_, Word> = scope.root(Local::from_word(selected));
-        if position == index {
-            selected_body = Some(selected_handle);
-            break;
-        }
-        let next_current = scope.get(current).as_word();
-        let next = form(scope.context_mut(), runtime, "CDR", &[next_current])?;
-        current = scope.root(Local::from_word(next));
-    }
-    let selected = selected_body.ok_or(ObjectError::TypeError)?;
-    let lambda_list_word = scope.get(lambda_list).as_word();
-    let selected_word = scope.get(selected).as_word();
-    let lambda = form(
-        scope.context_mut(),
-        runtime,
-        "LAMBDA",
-        &[lambda_list_word, selected_word],
-    )?;
-    let lambda: Handle<'_, Word> = scope.root(Local::from_word(lambda));
-    let call_args = [scope.get(lambda).as_word(), scope.get(form_value).as_word()];
-    form(
-        scope.context_mut(),
-        runtime,
-        "MULTIPLE-VALUE-CALL",
-        &call_args,
-    )
+    let index = values.first().ok_or(ObjectError::TypeError)?;
+    let value = values.get(1).ok_or(ObjectError::TypeError)?;
+    let list = form(ctx, runtime, "MULTIPLE-VALUE-LIST", &[value.get()])?;
+    form(ctx, runtime, "NTH", &[index.get(), list])
 }
 
 fn do_macro(
@@ -312,18 +245,31 @@ fn prog_macro(
         let binding = binding(ctx, runtime, name.get(), initial)?;
         bindings.push(ctx, binding)?;
     }
-    let body_values = values
-        .get(1..)
-        .ok_or(ObjectError::TypeError)?
+    let body_forms = values.get(1..).ok_or(ObjectError::TypeError)?;
+    let declaration_count = crate::iteration::leading_declaration_count(
+        ctx,
+        runtime,
+        body_forms.iter().map(HeapRootedWord::get),
+    )?;
+    let statements = body_forms
         .iter()
+        .skip(declaration_count)
         .map(HeapRootedWord::get)
         .collect::<Vec<_>>();
-    let tagbody = form(ctx, runtime, "TAGBODY", &body_values)?;
+    let tagbody = form(ctx, runtime, "TAGBODY", &statements)?;
     let tagbody = HeapRootedWord::new(ctx, tagbody)?;
     let binding_form = if sequential { "LET*" } else { "LET" };
     let binding_values = bindings.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
     let binding_list = list(ctx, runtime, &binding_values)?;
-    let body = form(ctx, runtime, binding_form, &[binding_list, tagbody.get()])?;
+    let mut binding_body = vec![binding_list];
+    binding_body.extend(
+        body_forms
+            .iter()
+            .take(declaration_count)
+            .map(HeapRootedWord::get),
+    );
+    binding_body.push(tagbody.get());
+    let body = form(ctx, runtime, binding_form, &binding_body)?;
     form(ctx, runtime, "BLOCK", &[Word::NIL, body])
 }
 

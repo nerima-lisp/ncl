@@ -10,13 +10,14 @@ use super::{
     StepDirection, Word,
 };
 
-/// New values computed together, then the termination tests, then the
-/// assignments that read those values.
+/// New values computed together, then the tests that guard the assignments,
+/// then those assignments, then the arithmetic bounds.
 #[derive(Clone, Default)]
 struct Phase {
     advance: Vec<(usize, usize)>,
     tests: Vec<usize>,
     assigns: Vec<usize>,
+    bounds: Vec<usize>,
 }
 
 pub(super) struct Driver {
@@ -57,15 +58,24 @@ fn emit_phase(emit: &mut Emit<'_>, phases: &[&Phase], end: usize) -> Result<Vec<
         forms.push(emit.assign(&advance)?);
     }
     for &test in phases.iter().flat_map(|phase| &phase.tests) {
-        let go = emit.form("GO", &[end])?;
-        forms.push(emit.form("WHEN", &[test, go])?);
+        forms.push(exit_when(emit, test, end)?);
     }
     forms.extend(
         phases
             .iter()
             .flat_map(|phase| phase.assigns.iter().copied()),
     );
+    // A finished arithmetic clause still lets the rest of its group step.
+    for &bound in phases.iter().flat_map(|phase| &phase.bounds) {
+        forms.push(exit_when(emit, bound, end)?);
+    }
     Ok(forms)
+}
+
+/// `(when test (go end))`.
+fn exit_when(emit: &mut Emit<'_>, test: usize, end: usize) -> Result<usize> {
+    let go = emit.form("GO", &[end])?;
+    emit.form("WHEN", &[test, go])
 }
 
 /// The body forms for one clause, or for clauses joined by `AND`.
@@ -122,6 +132,7 @@ fn cursor_driver(
         advance: Vec::new(),
         tests: vec![test],
         assigns,
+        bounds: Vec::new(),
     };
     let later = Phase {
         advance: vec![(cursor, next)],
@@ -181,7 +192,7 @@ fn arithmetic(emit: &mut Emit<'_>, variables: &mut Variables, spec: &Arithmetic)
             Some((LimitDirection::DownTo | LimitDirection::Above, _))
         );
     let next = emit.form(if down { "-" } else { "+" }, &[variable, step])?;
-    let mut tests = Vec::new();
+    let mut bounds = Vec::new();
     if let Some((kind, value)) = limit {
         let operator = match (down, kind) {
             (false, LimitDirection::Below) => ">=",
@@ -189,12 +200,11 @@ fn arithmetic(emit: &mut Emit<'_>, variables: &mut Variables, spec: &Arithmetic)
             (true, LimitDirection::Above) => "<=",
             (true, _) => "<",
         };
-        tests.push(emit.form(operator, &[variable, value])?);
+        bounds.push(emit.form(operator, &[variable, value])?);
     }
     let first = Phase {
-        advance: Vec::new(),
-        tests,
-        assigns: Vec::new(),
+        bounds,
+        ..Phase::default()
     };
     let later = Phase {
         advance: vec![(variable, next)],
@@ -234,8 +244,8 @@ fn equals(
     let value = temporary(emit, variables, nil)?;
     let first = Phase {
         advance: vec![(value, init)],
-        tests: Vec::new(),
         assigns: variables.destructure(emit, variable, type_spec, value)?,
+        ..Phase::default()
     };
     let later = then.map(|then| Phase {
         advance: vec![(value, then)],
@@ -315,6 +325,7 @@ fn vector_driver(
         advance: Vec::new(),
         tests: vec![test],
         assigns,
+        bounds: Vec::new(),
     };
     let later = Phase {
         advance: vec![(index, next)],

@@ -212,3 +212,13 @@ fn compiled_entry_returns_after_a_transferring_native_car_handler()
     assert!(!runtime.context.thread_access().runtime_error_pending());
     Ok(())
 }
+
+#[test]
+fn signalling_a_value_that_is_not_a_condition_is_rejected() -> Result<(), crate::RuntimeError> {
+    let mut runtime = crate::Runtime::new()?;
+    assert_eq!(
+        crate::signal::signal_rooted_condition(&mut runtime.context, ncl_object::Word::fixnum(1)),
+        Err(ncl_object::ObjectError::Layout)
+    );
+    Ok(())
+}

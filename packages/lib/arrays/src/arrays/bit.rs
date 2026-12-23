@@ -7,7 +7,10 @@ use ncl_arrays::{
     adjustable_array_p, array_displacement, array_element_type, array_has_fill_pointer_p,
     make_array,
 };
+use ncl_object::package::truth;
 use ncl_object::with_roots;
+
+use super::make_array_builtin::make_simple_representation;
 
 fn bit_value(ctx: &ThreadContext, array: Word, index: usize) -> Result<u8, ObjectError> {
     match array_row_major_ref(ctx, array, index)?.as_fixnum() {
@@ -21,11 +24,23 @@ fn bit_result(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     dimensions: &[usize],
-    result: Option<Word>,
+    first: Word,
+    requested: Word,
 ) -> Result<Word, ObjectError> {
-    let result = match result {
-        Some(result) => result,
-        None => make_array(
+    // CLHS: a nil result argument allocates, and t overwrites the first array.
+    let result = if requested == truth() {
+        first
+    } else if requested != Word::NIL {
+        requested
+    } else if let &[length] = dimensions {
+        make_simple_representation(
+            ctx,
+            runtime,
+            ArrayElementType::Bit,
+            &vec![Word::fixnum(0); length],
+        )?
+    } else {
+        make_array(
             ctx,
             runtime,
             dimensions,
@@ -37,7 +52,7 @@ fn bit_result(
                 displaced_to: None,
                 displaced_index_offset: 0,
             },
-        )?,
+        )?
     };
     if array_element_type(ctx, result)? != ArrayElementType::Bit
         || array_shape(ctx, result)? != dimensions
@@ -58,7 +73,6 @@ fn bit_binary_builtin(
         args.required(1)?,
         args.get(2).unwrap_or(Word::NIL),
     ];
-    let has_result = args.get(2).is_some();
     with_roots(ctx, &roots, |ctx, roots| {
         let Some(left) = roots.first() else {
             return Err(ObjectError::Layout);
@@ -76,12 +90,7 @@ fn bit_binary_builtin(
         {
             return Err(ObjectError::TypeError);
         }
-        let result = bit_result(
-            ctx,
-            runtime,
-            &dimensions,
-            has_result.then_some(**result_arg),
-        )?;
+        let result = bit_result(ctx, runtime, &dimensions, **left, **result_arg)?;
         with_roots(ctx, &[result], |ctx, result| {
             let Some(result) = result.first() else {
                 return Err(ObjectError::Layout);
@@ -113,7 +122,6 @@ pub(super) fn bit_not_builtin(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let roots = [args.required(0)?, args.get(1).unwrap_or(Word::NIL)];
-    let has_result = args.get(1).is_some();
     with_roots(ctx, &roots, |ctx, roots| {
         let Some(source) = roots.first() else {
             return Err(ObjectError::Layout);
@@ -125,12 +133,7 @@ pub(super) fn bit_not_builtin(
         if array_element_type(ctx, **source)? != ArrayElementType::Bit {
             return Err(ObjectError::TypeError);
         }
-        let result = bit_result(
-            ctx,
-            runtime,
-            &dimensions,
-            has_result.then_some(**result_arg),
-        )?;
+        let result = bit_result(ctx, runtime, &dimensions, **source, **result_arg)?;
         with_roots(ctx, &[result], |ctx, result| {
             let Some(result) = result.first() else {
                 return Err(ObjectError::Layout);

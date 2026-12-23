@@ -7,6 +7,7 @@ use ncl_object::{
 };
 
 use super::helpers::{array_shape, dimension_values};
+use super::make_array_builtin::fill_pointer_option;
 use super::symbol_text;
 
 pub(super) fn adjust_array_builtin(
@@ -31,12 +32,7 @@ pub(super) fn adjust_array_builtin(
             .trim_start_matches(':')
         {
             "INITIAL-ELEMENT" => initial = value,
-            "FILL-POINTER" => {
-                fill_pointer_value = Some(
-                    usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
-                        .map_err(|_| ObjectError::TypeError)?,
-                );
-            }
+            "FILL-POINTER" => fill_pointer_value = fill_pointer_option(value, &dimensions)?,
             "DISPLACED-TO" => displaced_to = (value != Word::NIL).then_some(value),
             "DISPLACED-INDEX-OFFSET" => {
                 displaced_index_offset =

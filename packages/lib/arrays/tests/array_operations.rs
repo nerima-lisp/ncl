@@ -1909,7 +1909,7 @@ fn make_array_specialized_types_without_initial_element_are_constructible()
         )?;
         let constructed = match classify_object(&ctx, array) {
             ObjectRef::String(_) => matches!(type_name, "CHARACTER" | "BASE-CHAR"),
-            ObjectRef::Array(_) => !matches!(type_name, "CHARACTER" | "BASE-CHAR"),
+            ObjectRef::SpecializedArray(_) => !matches!(type_name, "CHARACTER" | "BASE-CHAR"),
             _ => false,
         };
         assert!(
@@ -2612,5 +2612,72 @@ fn non_simple_character_arrays_stay_arrays_and_can_share_strings() -> Result<(),
         array_row_major_set(&mut ctx, shared, 0, Word::fixnum(1)),
         Err(ObjectError::TypeError)
     );
+    Ok(())
+}
+
+#[test]
+fn vectors_without_array_features_use_the_simple_representation() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let general = call_make_array(&runtime, &mut ctx, Word::fixnum(2), &[])?;
+    assert!(matches!(
+        classify_object(&ctx, general),
+        ObjectRef::SimpleVector(_)
+    ));
+    let bit = common_lisp_symbol(&runtime, &mut ctx, "BIT")?;
+    let bits = call_make_array(
+        &runtime,
+        &mut ctx,
+        Word::fixnum(2),
+        &[("ELEMENT-TYPE", bit), ("FILL-POINTER", Word::NIL)],
+    )?;
+    assert!(matches!(
+        classify_object(&ctx, bits),
+        ObjectRef::SpecializedArray(_)
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_true_fill_pointer_is_the_vector_length() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let vector = call_make_array(
+        &runtime,
+        &mut ctx,
+        Word::fixnum(3),
+        &[("FILL-POINTER", Word::TRUE)],
+    )?;
+    assert_eq!(ncl_arrays::fill_pointer(&ctx, vector), Ok(3));
+    assert_eq!(
+        call_make_array(
+            &runtime,
+            &mut ctx,
+            Word::NIL,
+            &[("FILL-POINTER", Word::TRUE)]
+        ),
+        Err(ObjectError::TypeError)
+    );
+    Ok(())
+}
+
+#[test]
+fn bit_operations_honor_nil_and_t_result_arguments() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    for (name, sources) in [("BIT-AND", 2), ("BIT-NOT", 1)] {
+        for (result_argument, overwrites) in [(Word::NIL, false), (Word::TRUE, true)] {
+            let mut first = make_specialized_array(
+                &mut ctx,
+                &runtime,
+                ArrayElementType::Bit,
+                &[Word::fixnum(1), Word::fixnum(0)],
+            )?;
+            ncl_object::with_root(&mut ctx, &mut first, |ctx, first| {
+                let mut arguments = vec![*first; sources];
+                arguments.push(result_argument);
+                let result = call(&runtime, ctx, name, &arguments)?;
+                assert_eq!(result == *first, overwrites, "{name}");
+                Ok(())
+            })?;
+        }
+    }
     Ok(())
 }

@@ -36,9 +36,11 @@ fn cerror_reads_its_condition_and_restart_again_after_allocating() -> Result<(),
     ncl_conditions::register(&runtime)?;
     ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
     ctx.set_condition_handler_invoker(declining_handler);
-    let class = condition_class(&mut ctx, &runtime, "ERROR")?;
+    let class =
+        condition_class(&mut ctx, &runtime, "ERROR").ok_or(ConditionError::NotACondition)?;
     push_handler(&mut ctx, &runtime, class, Word::fixnum(1))?;
-    let class = condition_class(&mut ctx, &runtime, "SIMPLE-ERROR")?;
+    let class =
+        condition_class(&mut ctx, &runtime, "SIMPLE-ERROR").ok_or(ConditionError::NotACondition)?;
     let condition = make_condition(&mut ctx, &runtime, class, &[])?;
     let condition = HeapRootedWord::new(&ctx, condition)?;
     CONDITION.set(Some(HeapRootedWord::new(&ctx, condition.get())?));

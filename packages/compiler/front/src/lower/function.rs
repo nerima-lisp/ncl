@@ -105,11 +105,12 @@ impl FunctionLowerer {
     pub(super) fn enter_join(&mut self, join: BlockId) -> Result<bool, LowerError> {
         self.position(join)?;
         let reached = self.successors.values().any(|next| next.contains(&join));
-        if !reached {
-            let condition = self.nil()?;
-            self.terminate(Terminator::Throw { condition })?;
+        if reached {
+            return Ok(true);
         }
-        Ok(reached)
+        self.nil()
+            .and_then(|condition| self.terminate(Terminator::Throw { condition }))
+            .map(|()| false)
     }
 
     /// Whether the current block already has a terminator.

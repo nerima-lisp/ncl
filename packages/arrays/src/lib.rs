@@ -377,19 +377,7 @@ pub fn array_row_major_set(
         )
         .map_err(|_| ObjectError::Layout)?;
         let target = offset.checked_add(index).ok_or(ObjectError::Layout)?;
-        return match widetag(ctx, displaced) {
-            Some(layout::widetag::SIMPLE_VECTOR) => {
-                simple_vector_set(ctx, displaced, target, value)
-            }
-            Some(layout::widetag::SPECIALIZED_ARRAY) => {
-                specialized_array_set(ctx, displaced, target, value)
-            }
-            Some(layout::widetag::STRING) => string_element_set(ctx, displaced, target, value),
-            Some(layout::widetag::NON_SIMPLE_ARRAY) => {
-                array_row_major_set(ctx, displaced, target, value)
-            }
-            _ => Err(ObjectError::TypeError),
-        };
+        return array_row_major_set(ctx, displaced, target, value);
     }
     write(
         ctx,

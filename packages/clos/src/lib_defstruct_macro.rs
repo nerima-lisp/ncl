@@ -203,7 +203,6 @@ fn defstruct_macro_builtin(
     let qualified_class_name = runtime.structure_class_name(scope.context(), name_word)?;
     let class_word = scope.get(class).as_word();
     runtime.define_class(scope.context_mut(), qualified_class_name, class_word)?;
-    clear_sequence_layout(&mut scope, runtime, name)?;
     if let Some(print_function) = print_function {
         let key = scope.intern(runtime, "NCL", "%STRUCTURE-PRINT-FUNCTION")?;
         set_symbol_plist_property(&mut scope, runtime, name, key, print_function)?;
@@ -282,5 +281,8 @@ fn defstruct_macro_builtin(
     // variable of that name, which `defstruct` never binds).
     let quoted_name = quoted(&mut scope, runtime, name)?;
     macro_push_handle(&mut scope, &mut forms, quoted_name);
-    make_progn(&mut scope, runtime, &forms).map(|result| scope.get(result).as_word())
+    let expansion = make_progn(&mut scope, runtime, &forms)?;
+    // Cleared last, so that a rejected definition keeps the sequence layout.
+    clear_sequence_layout(&mut scope, runtime, name)?;
+    Ok(scope.get(expansion).as_word())
 }

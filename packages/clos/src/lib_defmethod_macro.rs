@@ -103,9 +103,29 @@ fn defmethod_macro_expansion<'ctx>(
         }
     }
     let dispatch_specializers = scope.make_list(runtime, &dispatch_specializers)?;
-    let defun = scope.intern(runtime, COMMON_LISP, "DEFUN")?;
-    let dispatch = scope.intern(runtime, COMMON_LISP, "%CLOS-DISPATCH")?;
-    let args_symbol = scope.intern(runtime, COMMON_LISP, "ARGS")?;
+    let [
+        defun,
+        dispatch,
+        args_symbol,
+        function_operator,
+        tag,
+        add_method,
+        block,
+        progn,
+    ] = intern_names(
+        scope,
+        runtime,
+        [
+            (COMMON_LISP, "DEFUN"),
+            (COMMON_LISP, "%CLOS-DISPATCH"),
+            (COMMON_LISP, "ARGS"),
+            (COMMON_LISP, "FUNCTION"),
+            ("NCL", "*CLOS-METHOD-DEFINITION*"),
+            (COMMON_LISP, "%CLOS-ADD-METHOD"),
+            (COMMON_LISP, "BLOCK"),
+            (COMMON_LISP, "PROGN"),
+        ],
+    )?;
     let body_start = specializer_index + 1;
     let body_forms = scope.root_many(
         &parts
@@ -119,9 +139,7 @@ fn defmethod_macro_expansion<'ctx>(
         let id = METHOD_FUNCTION_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         scope.intern(runtime, "NCL", &format!("%CLOS-METHOD-{id}"))?
     };
-    let function_operator = scope.intern(runtime, COMMON_LISP, "FUNCTION")?;
     let method_function = make_form(scope, runtime, &[function_operator, method_name])?;
-    let tag = scope.intern(runtime, "NCL", "*CLOS-METHOD-DEFINITION*")?;
     let origin = scope.root(ncl_object::Local::from_word(if is_defgeneric_method {
         Word::fixnum(1)
     } else {
@@ -139,7 +157,6 @@ fn defmethod_macro_expansion<'ctx>(
         ],
     )?;
     let quoted_specializers = quoted(scope, runtime, definition)?;
-    let add_method = scope.intern(runtime, COMMON_LISP, "%CLOS-ADD-METHOD")?;
     let quoted_name = quoted(scope, runtime, name)?;
     let registration = make_form(
         scope,
@@ -168,7 +185,6 @@ fn defmethod_macro_expansion<'ctx>(
         next_methods,
         current_arguments,
     )?;
-    let block = scope.intern(runtime, COMMON_LISP, "BLOCK")?;
     let method_block = make_form(scope, runtime, &[block, block_name, progn_body])?;
     let method_lambda_list = method_lambda_list(
         scope,
@@ -194,7 +210,6 @@ fn defmethod_macro_expansion<'ctx>(
         &[defun, name, wrapper_lambda, dispatch_call],
     )?;
     let initialization_base = initialization_base(scope, runtime, name, quoted_name)?;
-    let progn = scope.intern(runtime, COMMON_LISP, "PROGN")?;
     let generic_initialization = if is_defgeneric_method || initialization_base.is_some() {
         None
     } else {

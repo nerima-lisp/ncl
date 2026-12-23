@@ -66,7 +66,7 @@ impl super::Heap {
         let available = self.config.dynamic_space_size.saturating_sub(state.used);
         self.available_bytes
             .store(available, std::sync::atomic::Ordering::Release);
-        self.pacing.record(available, &state.objects);
+        self.pacing.record(available, &state.pages, &state.objects);
         #[cfg(feature = "test-support")]
         test_support::record_root_slot_status(
             self,

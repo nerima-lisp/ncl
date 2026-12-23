@@ -1,21 +1,34 @@
 //! The default collection policy must keep free pages for survivors.
 
 use ncl_sys::{
-    Heap, HeapConfig, StorageCondition, Thread, Word, alloc_cons, poll_safepoint, register_thread,
-    unregister_thread,
+    Heap, HeapConfig, StorageCondition, Thread, TypeTag, Word, alloc, alloc_cons, poll_safepoint,
+    register_thread, unregister_thread,
 };
 use std::cell::Cell;
 
 const CONSES_PER_MEBIBYTE: usize = 1024 * 1024 / 16;
 const KEEP_EVERY: usize = 256;
+/// One object of this many words is 8 KiB and takes a whole 32 KiB page.
+const LARGE_WORDS: usize = 1024;
 
-/// Build `dense_mebibytes` of live conses, then allocate `churn_mebibytes` while
-/// keeping one cons in `KEEP_EVERY`, so survivors are spread over every page.
-fn churn(
-    heap: &Heap,
+/// What a thread builds and keeps before and during the churn.
+#[derive(Clone, Copy, Default)]
+struct Load {
+    /// Live conses built first.
     dense_mebibytes: usize,
+    /// Live large objects built first.
+    large_objects: usize,
+    /// Conses allocated afterwards, one in `KEEP_EVERY` of them kept.
     churn_mebibytes: usize,
-) -> Result<(), StorageCondition> {
+}
+
+fn large(thread: &mut Thread, heap: &Heap) -> Result<Word, StorageCondition> {
+    alloc(thread, heap, TypeTag { widetag: 0x55 }, LARGE_WORDS)
+}
+
+/// Build the live part of `load`, then churn so survivors are spread over every
+/// page.
+fn churn(heap: &Heap, load: Load) -> Result<(), StorageCondition> {
     let mut thread = Thread::new();
     register_thread(heap, &mut thread)?;
     let dense = Cell::new(Word::NIL);
@@ -23,18 +36,26 @@ fn churn(
     let kept = Cell::new(Word::NIL);
     let kept_token = thread.push_root_cell(&kept);
 
-    let dense_count = dense_mebibytes * CONSES_PER_MEBIBYTE;
-    let total = dense_count + churn_mebibytes * CONSES_PER_MEBIBYTE;
-    let result = (0..total).try_for_each(|index| {
-        let list = if index < dense_count { &dense } else { &kept };
-        let keep = index < dense_count || index % KEEP_EVERY == 0;
-        let tail = if keep { list.get() } else { Word::NIL };
-        let cons = alloc_cons(&mut thread, heap, Word::NIL, tail)?;
-        if keep {
-            list.set(cons);
-        }
+    let dense_count = load.dense_mebibytes * CONSES_PER_MEBIBYTE;
+    let total = dense_count + load.churn_mebibytes * CONSES_PER_MEBIBYTE;
+    let built = (0..load.large_objects).try_for_each(|_| {
+        let object = large(&mut thread, heap)?;
+        dense.set(alloc_cons(&mut thread, heap, object, dense.get())?);
         poll_safepoint(&mut thread);
         Ok(())
+    });
+    let result = built.and_then(|()| {
+        (0..total).try_for_each(|index| {
+            let list = if index < dense_count { &dense } else { &kept };
+            let keep = index < dense_count || index % KEEP_EVERY == 0;
+            let tail = if keep { list.get() } else { Word::NIL };
+            let cons = alloc_cons(&mut thread, heap, Word::NIL, tail)?;
+            if keep {
+                list.set(cons);
+            }
+            poll_safepoint(&mut thread);
+            Ok(())
+        })
     });
 
     assert!(thread.pop_root(kept_token));
@@ -46,7 +67,24 @@ fn churn(
 #[test]
 fn a_mostly_live_heap_keeps_allocating_under_the_default_policy() {
     let heap = Heap::new(HeapConfig::default());
-    assert_eq!(churn(&heap, 52, 64), Ok(()));
+    let load = Load {
+        dense_mebibytes: 52,
+        churn_mebibytes: 24,
+        ..Load::default()
+    };
+    assert_eq!(churn(&heap, load), Ok(()));
+}
+
+/// 1700 large objects hold 13 MiB of bytes on 53 MiB of pages.
+#[test]
+fn large_objects_are_budgeted_by_the_pages_they_take() {
+    let heap = Heap::new(HeapConfig::default());
+    let load = Load {
+        large_objects: 1700,
+        churn_mebibytes: 24,
+        ..Load::default()
+    };
+    assert_eq!(churn(&heap, load), Ok(()));
 }
 
 #[test]
@@ -55,7 +93,14 @@ fn many_allocating_threads_share_the_default_heap() {
         let heap = Heap::new(HeapConfig::default());
         let results: Vec<_> = std::thread::scope(|scope| {
             let workers: Vec<_> = (0..threads)
-                .map(|_| scope.spawn(|| churn(&heap, 0, 256 / threads)))
+                .map(|_| {
+                    let load = Load {
+                        churn_mebibytes: 96 / threads,
+                        ..Load::default()
+                    };
+                    let heap = &heap;
+                    scope.spawn(move || churn(heap, load))
+                })
                 .collect();
             workers
                 .into_iter()

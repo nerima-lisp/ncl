@@ -62,7 +62,7 @@ fn go_parses_a_tag() {
     let tag = f.user("TAG");
     let form = f.form("GO", &[tag]);
     match f.expand(form).unwrap() {
-        Expr::Go { tag } => assert_eq!(tag.name, "TAG"),
+        Expr::Go { tag } => assert_eq!(tag.as_symbol().name, "TAG"),
         other => panic!("expected Go, got {other:?}"),
     }
 }

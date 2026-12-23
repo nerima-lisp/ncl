@@ -1,5 +1,7 @@
-use crate::ast::{EvalSituation, Expr, FunctionDesignator, Operator, TagbodyItem};
+use crate::ast::{Expr, FunctionDesignator, Operator};
 use crate::symbols::SymbolRef;
+
+use super::unwind::{any_subform, mentions_return_from};
 
 pub(super) fn lambda_forms(lambda: &crate::ast::LambdaExpr) -> impl Iterator<Item = &Expr> {
     lambda
@@ -24,198 +26,37 @@ pub(super) fn lambda_forms(lambda: &crate::ast::LambdaExpr) -> impl Iterator<Ite
         .chain(lambda.body.iter())
 }
 
-pub(super) fn contains_return(expr: &Expr, name: &SymbolRef) -> bool {
-    match expr {
-        Expr::ReturnFrom {
-            name: target,
-            value,
-        } => {
-            target == name
-                || value
-                    .as_deref()
-                    .is_some_and(|form| contains_return(form, name))
-        }
-        Expr::Progn(forms)
-        | Expr::Locally { body: forms, .. }
-        | Expr::Macrolet { body: forms, .. }
-        | Expr::SymbolMacrolet { body: forms, .. } => {
-            forms.iter().any(|form| contains_return(form, name))
-        }
-        Expr::Let { bindings, body, .. } => {
-            bindings
-                .iter()
-                .filter_map(|binding| binding.value.as_ref())
-                .any(|form| contains_return(form, name))
-                || body.iter().any(|form| contains_return(form, name))
-        }
-        Expr::UnwindProtect { protected, cleanup } => {
-            contains_return(protected, name)
-                || cleanup.iter().any(|form| contains_return(form, name))
-        }
-        Expr::Catch { tag, body } => {
-            contains_return(tag, name) || body.iter().any(|form| contains_return(form, name))
-        }
-        Expr::Progv {
-            symbols,
-            values,
-            body,
-        } => {
-            contains_return(symbols, name)
-                || contains_return(values, name)
-                || body.iter().any(|form| contains_return(form, name))
-        }
-        Expr::If {
-            test,
-            then,
-            otherwise,
-        } => {
-            contains_return(test, name)
-                || contains_return(then, name)
-                || otherwise
-                    .as_deref()
-                    .is_some_and(|form| contains_return(form, name))
-        }
-        Expr::Block { body, .. } => body.iter().any(|form| contains_return(form, name)),
-        Expr::Tagbody(items) => items.iter().any(|item| match item {
-            TagbodyItem::Tag(_) => false,
-            TagbodyItem::Form(form) => contains_return(form, name),
-        }),
-        Expr::Call {
-            operator,
-            arguments,
-        } => {
-            let in_lambda = matches!(operator, Operator::Lambda(lambda) if lambda_forms(lambda).any(|form| contains_return(form, name)));
-            in_lambda || arguments.iter().any(|form| contains_return(form, name))
-        }
-        Expr::MultipleValueCall {
-            function,
-            arguments,
-        } => {
-            nested_return(function, name)
-                || contains_return(function, name)
-                || arguments.iter().any(|form| contains_return(form, name))
-        }
-        Expr::Throw { tag, value } => contains_return(tag, name) || contains_return(value, name),
-        Expr::MultipleValueProg1 { first, forms } => {
-            contains_return(first, name) || forms.iter().any(|form| contains_return(form, name))
-        }
-        Expr::The { value, .. } => contains_return(value, name),
-        Expr::Setq(bindings) => bindings.iter().any(|(_, form)| contains_return(form, name)),
-        Expr::Flet { body, .. } | Expr::Labels { body, .. } => {
-            body.iter().any(|form| contains_return(form, name))
-        }
-        Expr::EvalWhen { situations, body } => {
-            situations
-                .iter()
-                .any(|situation| matches!(situation, EvalSituation::Execute | EvalSituation::Eval))
-                && body.iter().any(|form| contains_return(form, name))
-        }
-        Expr::Constant(_)
-        | Expr::Variable(_)
-        | Expr::Lambda(_)
-        | Expr::Function(_)
-        | Expr::LoadTimeValue { .. }
-        | Expr::Go { .. } => false,
-    }
-}
+/// Whether `expr` contains a `(return-from name ...)` inside a nested function,
+/// which forces the block onto the native non-local exit.
 pub(super) fn nested_return(expr: &Expr, name: &SymbolRef) -> bool {
+    let exits = |lambda: &crate::ast::LambdaExpr| {
+        lambda_forms(lambda).any(|form| mentions_return_from(form, name))
+    };
+    let nested = |form: &Expr| nested_return(form, name);
     match expr {
-        Expr::Lambda(lambda) => lambda_forms(lambda)
-            .any(|form| contains_return(form, name) || nested_return(form, name)),
+        Expr::Lambda(lambda) | Expr::Function(FunctionDesignator::Lambda(lambda)) => exits(lambda),
         Expr::Call {
-            operator,
+            operator: Operator::Lambda(lambda),
             arguments,
-        } => {
-            matches!(operator, Operator::Lambda(lambda) if lambda_forms(lambda).any(|form| contains_return(form, name) || nested_return(form, name)))
-                || arguments.iter().any(|form| nested_return(form, name))
-        }
-        Expr::Function(FunctionDesignator::Lambda(lambda)) => lambda_forms(lambda)
-            .any(|form| contains_return(form, name) || nested_return(form, name)),
-        Expr::Let { bindings, body, .. } => {
-            bindings
-                .iter()
-                .filter_map(|binding| binding.value.as_ref())
-                .any(|form| nested_return(form, name))
-                || body.iter().any(|form| nested_return(form, name))
-        }
-        Expr::Progn(forms)
-        | Expr::Locally { body: forms, .. }
-        | Expr::Macrolet { body: forms, .. }
-        | Expr::SymbolMacrolet { body: forms, .. } => {
-            forms.iter().any(|form| nested_return(form, name))
-        }
-        Expr::If {
-            test,
-            then,
-            otherwise,
-        } => {
-            nested_return(test, name)
-                || nested_return(then, name)
-                || otherwise
-                    .as_deref()
-                    .is_some_and(|form| nested_return(form, name))
-        }
-        Expr::Block { body, .. } => body.iter().any(|form| nested_return(form, name)),
-        Expr::Catch { tag, body } => {
-            nested_return(tag, name) || body.iter().any(|form| nested_return(form, name))
-        }
-        Expr::Progv {
-            symbols,
-            values,
-            body,
-        } => {
-            nested_return(symbols, name)
-                || nested_return(values, name)
-                || body.iter().any(|form| nested_return(form, name))
-        }
-        Expr::Tagbody(items) => items.iter().any(|item| match item {
-            TagbodyItem::Tag(_) => false,
-            TagbodyItem::Form(form) => nested_return(form, name),
-        }),
-        Expr::Setq(bindings) => bindings.iter().any(|(_, form)| nested_return(form, name)),
+        } => exits(lambda) || arguments.iter().any(nested),
         Expr::Flet {
             definitions, body, ..
         }
         | Expr::Labels {
             definitions, body, ..
         } => {
-            definitions.iter().any(|definition| {
-                lambda_forms(&definition.lambda)
-                    .any(|form| contains_return(form, name) || nested_return(form, name))
-            }) || body.iter().any(|form| nested_return(form, name))
-        }
-        Expr::MultipleValueCall {
-            function,
-            arguments,
-        } => {
-            nested_return(function, name) || arguments.iter().any(|form| nested_return(form, name))
-        }
-        Expr::Throw { tag, value } => nested_return(tag, name) || nested_return(value, name),
-        Expr::MultipleValueProg1 { first, forms } => {
-            nested_return(first, name) || forms.iter().any(|form| nested_return(form, name))
-        }
-        Expr::The { value, .. } => nested_return(value, name),
-        Expr::Constant(_)
-        | Expr::Variable(_)
-        | Expr::Function(_)
-        | Expr::LoadTimeValue { .. }
-        | Expr::ReturnFrom { .. }
-        | Expr::Go { .. } => false,
-        Expr::EvalWhen { situations, body } => {
-            situations
+            definitions
                 .iter()
-                .any(|situation| matches!(situation, EvalSituation::Execute | EvalSituation::Eval))
-                && body.iter().any(|form| nested_return(form, name))
+                .any(|definition| exits(&definition.lambda))
+                || body.iter().any(nested)
         }
-        Expr::UnwindProtect { protected, cleanup } => {
-            nested_return(protected, name) || cleanup.iter().any(|form| nested_return(form, name))
-        }
+        other => any_subform(other, &nested),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{contains_return, nested_return};
+    use super::{mentions_return_from, nested_return};
     use crate::ast::{Expr, LambdaExpr, Operator};
     use crate::lambda_list::LambdaList;
     use crate::symbols::SymbolRef;
@@ -261,7 +102,7 @@ mod tests {
             }),
             arguments: Vec::new(),
         };
-        assert!(contains_return(&direct_return_in_function, &target));
+        assert!(mentions_return_from(&direct_return_in_function, &target));
 
         let direct_return_in_argument = Expr::MultipleValueCall {
             function: Box::new(Expr::Variable(SymbolRef::interned(
@@ -270,6 +111,16 @@ mod tests {
             ))),
             arguments: vec![return_from(&target)],
         };
-        assert!(contains_return(&direct_return_in_argument, &target));
+        assert!(mentions_return_from(&direct_return_in_argument, &target));
+    }
+
+    #[test]
+    fn nested_return_analysis_scans_the_value_of_another_return() {
+        let target = SymbolRef::interned("COMMON-LISP-USER", "B");
+        let outer = Expr::ReturnFrom {
+            name: SymbolRef::interned("COMMON-LISP-USER", "C"),
+            value: Some(Box::new(lambda_returning(&target))),
+        };
+        assert!(nested_return(&outer, &target));
     }
 }

@@ -1,7 +1,6 @@
-use crate::ast::{Expr, FunctionDesignator, Operator, TagbodyItem};
-use crate::symbols::SymbolRef;
+use crate::ast::{Expr, FunctionDesignator, GoTag, Operator, TagbodyItem};
 
-pub(super) fn contains_go(expr: &Expr, name: &SymbolRef) -> bool {
+pub(super) fn contains_go(expr: &Expr, name: &GoTag) -> bool {
     match expr {
         Expr::Go { tag } => tag == name,
         Expr::Lambda(lambda) | Expr::Function(FunctionDesignator::Lambda(lambda)) => {
@@ -93,7 +92,7 @@ pub(super) fn contains_go(expr: &Expr, name: &SymbolRef) -> bool {
         }
     }
 }
-pub(super) fn nested_go(expr: &Expr, name: &SymbolRef) -> bool {
+pub(super) fn nested_go(expr: &Expr, name: &GoTag) -> bool {
     match expr {
         Expr::Lambda(lambda) | Expr::Function(FunctionDesignator::Lambda(lambda)) => {
             super::returns::lambda_forms(lambda).any(|form| contains_go(form, name))

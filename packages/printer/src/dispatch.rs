@@ -4,9 +4,9 @@
 //! first, ending in the standard entry `(T)` that names no function.
 
 use ncl_object::{
-    BuiltinArgs, DoubleFloat, HeapRootedWord, MultipleValues, ObjectError, ObjectRef, Ratio,
-    Runtime, ThreadContext, Word, car, cdr, classify_object, double_value, make_cons,
-    ratio_denominator, ratio_numerator, rplaca, rplacd,
+    Bignum, BuiltinArgs, DoubleFloat, HeapRootedWord, MultipleValues, ObjectError, ObjectRef,
+    Ratio, Runtime, ThreadContext, Word, bignum_limbs, bignum_sign, car, cdr, classify_object,
+    double_value, make_cons, ratio_denominator, ratio_numerator, rplaca, rplacd,
 };
 
 use crate::builtins::{funcall, variable_value};
@@ -22,14 +22,30 @@ pub fn default_table(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word,
     make_cons(ctx, runtime, entry.get(), Word::NIL)
 }
 
-/// The value of a fixnum, double float or ratio as a float.
+/// `2^32`, the radix of a bignum limb.
+const LIMB_RADIX: f64 = 4_294_967_296.0;
+
+/// The value of an integer, double float or ratio as a float.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "ObjectRef is non-exhaustive; other object kinds are not reals"
 )]
 pub fn real_value(ctx: &ThreadContext, value: Word) -> Option<f64> {
     match classify_object(ctx, value) {
-        ObjectRef::Fixnum(number) => i32::try_from(number).ok().map(f64::from),
+        ObjectRef::Fixnum(number) => {
+            let high = i32::try_from(number >> u32::BITS).ok()?;
+            let low = u32::try_from(number & i64::from(u32::MAX)).ok()?;
+            Some(f64::from(high).mul_add(LIMB_RADIX, f64::from(low)))
+        }
+        ObjectRef::Bignum(number) => {
+            let number = Bignum::from_word(number);
+            let limbs = bignum_limbs(ctx, number).ok()?;
+            let magnitude = limbs.into_iter().rev().fold(0.0, |value: f64, limb| {
+                value.mul_add(LIMB_RADIX, f64::from(limb))
+            });
+            let negative = bignum_sign(ctx, number).ok()?;
+            Some(if negative { -magnitude } else { magnitude })
+        }
         ObjectRef::DoubleFloat(number) => double_value(ctx, DoubleFloat::from_word(number)).ok(),
         ObjectRef::Ratio(number) => {
             let ratio = Ratio::from_word(number);
@@ -250,7 +266,8 @@ pub fn copy_builtin(
     copy_pprint_dispatch(ctx, runtime, table)
 }
 
-/// `PPRINT-DISPATCH`: the function and whether an entry was found.
+/// `PPRINT-DISPATCH`: the function and whether an entry was found. Without one,
+/// the function prints its object as `PRINT-OBJECT` would.
 pub fn lookup_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -263,12 +280,14 @@ pub fn lookup_builtin(
         Some(table) => table,
         None => current_table(ctx, runtime)?,
     };
-    let function = pprint_dispatch(ctx, runtime, object.get(), table)?;
-    let found = if function == Word::NIL {
-        Word::NIL
-    } else {
-        Word::TRUE
-    };
+    let mut function = pprint_dispatch(ctx, runtime, object.get(), table)?;
+    let mut found = Word::TRUE;
+    if function == Word::NIL {
+        found = Word::NIL;
+        function = runtime
+            .function(ctx, "NCL-EXT", "%PPRINT-DEFAULT")
+            .ok_or(ObjectError::UndefinedFunction)?;
+    }
     values.set(&[function, found]);
     Ok(function)
 }
@@ -283,6 +302,9 @@ pub fn set_builtin(
     let specifier = args.required(0)?;
     let function = args.required(1)?;
     let priority = args.get(2).unwrap_or(Word::fixnum(0));
+    if real_value(ctx, priority).is_none() {
+        return Err(ObjectError::TypeError);
+    }
     let table = match args.get(3) {
         Some(table) => table,
         None => current_table(ctx, runtime)?,

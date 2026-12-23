@@ -4,7 +4,7 @@ use ncl_object::{
     Bignum, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, HeapRootedWord, LambdaList, ObjectError, ObjectRef, Parameter,
     ParameterType, Runtime, RustBuiltin, ThreadContext, Word, bignum_limbs, bignum_sign,
-    classify_object, symbol_name, symbol_package, with_root,
+    classify_object, symbol_name, symbol_package,
 };
 
 use crate::builtins::{call_builtin, emit, output_stream, with_specials};
@@ -86,15 +86,26 @@ fn write_to_string_builtin(
     let options = write_options(ctx, runtime, args, false)?;
     let bindings = bindings(ctx, runtime, args)?;
     with_specials(ctx, runtime, &bindings, |ctx| {
-        if !options.pretty() || current_dispatch(ctx, runtime, object.get())? == Word::NIL {
-            return write_to_string(ctx, runtime, object.get(), &options)
-                .map_err(|error| print_error(&error));
-        }
-        let stream = call_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])?;
-        let stream = HeapRootedWord::new(ctx, stream)?;
-        emit(ctx, runtime, object.get(), stream.get(), options)?;
-        call_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[stream.get()])
+        render(ctx, runtime, &object, options)
     })
+}
+
+/// The string `object` prints as. An entry of the pretty dispatch table writes
+/// to a string stream; everything else is printer text.
+fn render(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: &HeapRootedWord,
+    options: PrintOptions,
+) -> Result<Word, ObjectError> {
+    if !options.pretty() || current_dispatch(ctx, runtime, object.get())? == Word::NIL {
+        return write_to_string(ctx, runtime, object.get(), &options)
+            .map_err(|error| print_error(&error));
+    }
+    let stream = call_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])?;
+    let stream = HeapRootedWord::new(ctx, stream)?;
+    emit(ctx, runtime, object.get(), stream.get(), options)?;
+    call_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[stream.get()])
 }
 
 /// `WRITE`, which `ncl-lib-streams` registers over this builtin.
@@ -173,14 +184,12 @@ fn to_string_builtin(
     escape: bool,
     readably: Option<bool>,
 ) -> Result<Word, ObjectError> {
-    let mut object = args.required(0)?;
-    with_root(ctx, &mut object, |ctx, object| {
-        let mut options = PrintOptions::from_specials(ctx, runtime).with_escape(escape);
-        if let Some(readably) = readably {
-            options = options.with_readably(readably);
-        }
-        write_to_string(ctx, runtime, object.get(), &options).map_err(|error| print_error(&error))
-    })
+    let object = HeapRootedWord::new(ctx, args.required(0)?)?;
+    let mut options = PrintOptions::from_specials(ctx, runtime).with_escape(escape);
+    if let Some(readably) = readably {
+        options = options.with_readably(readably);
+    }
+    render(ctx, runtime, &object, options)
 }
 
 fn write_options(

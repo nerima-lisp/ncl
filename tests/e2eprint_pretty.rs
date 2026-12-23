@@ -211,10 +211,15 @@ fn the_dispatch_table_selects_by_type_and_priority() {
             "(let ((table (copy-pprint-dispatch nil))) \
                (set-pprint-dispatch 'integer (lambda (s x) (write x :stream s)) 0 table) \
                (set-pprint-dispatch 'integer nil 0 table) \
-               (multiple-value-list (pprint-dispatch 5 table)))",
-            "(NIL NIL)",
+               (multiple-value-bind (function found) (pprint-dispatch 5 table) \
+                 (list (with-output-to-string (s) (funcall function s 5)) found)))",
+            "(\"5\" NIL)",
         ),
-        ("(multiple-value-list (pprint-dispatch 5 nil))", "(NIL NIL)"),
+        (
+            "(multiple-value-bind (function found) (pprint-dispatch \"a\" nil) \
+               (list (with-output-to-string (s) (funcall function s \"a\")) found))",
+            "(\"\\\"a\\\"\" NIL)",
+        ),
         (
             "(let ((table (copy-pprint-dispatch nil))) \
                (set-pprint-dispatch 'integer \
@@ -232,6 +237,93 @@ fn the_dispatch_table_selects_by_type_and_priority() {
                (let ((*print-pretty* t) (*print-pprint-dispatch* table)) \
                  (with-output-to-string (s) (princ 5 s))))",
             "\"NIL\"",
+        ),
+    ]);
+}
+
+#[test]
+fn the_dispatch_table_takes_function_designators_and_real_priorities() {
+    assert_cases(&[
+        (
+            "(progn \
+               (defun dispatch-by-name (s x) (declare (ignore x)) (write-string \"named\" s)) \
+               (let ((table (copy-pprint-dispatch nil))) \
+                 (set-pprint-dispatch 'integer 'dispatch-by-name 0 table) \
+                 (write-to-string 1 :pretty t :pprint-dispatch table)))",
+            "\"named\"",
+        ),
+        (
+            "(handler-case \
+               (set-pprint-dispatch 'integer #'car 'high (copy-pprint-dispatch nil)) \
+               (error () :rejected))",
+            ":REJECTED",
+        ),
+        (
+            "(let ((table (copy-pprint-dispatch nil))) \
+               (set-pprint-dispatch 'fixnum \
+                 (lambda (s x) (declare (ignore x)) (write-string \"one\" s)) 1 table) \
+               (set-pprint-dispatch 'integer \
+                 (lambda (s x) (declare (ignore x)) (write-string \"large\" s)) \
+                 3000000000 table) \
+               (write-to-string 5 :pretty t :pprint-dispatch table))",
+            "\"large\"",
+        ),
+        (
+            "(let ((table (copy-pprint-dispatch nil))) \
+               (set-pprint-dispatch 'fixnum \
+                 (lambda (s x) (declare (ignore x)) (write-string \"low\" s)) \
+                 -1180591620717411303424 table) \
+               (set-pprint-dispatch 'integer \
+                 (lambda (s x) (declare (ignore x)) (write-string \"top\" s)) \
+                 1180591620717411303424 table) \
+               (write-to-string 5 :pretty t :pprint-dispatch table))",
+            "\"top\"",
+        ),
+        (
+            "(let ((table (copy-pprint-dispatch nil))) \
+               (set-pprint-dispatch 'integer \
+                 (lambda (s x) (declare (ignore x)) (write-string \"int\" s)) 0 table) \
+               (let ((*print-pretty* t) (*print-pprint-dispatch* table)) \
+                 (list (prin1-to-string 1) (princ-to-string 1) (write-to-string 1))))",
+            "(\"int\" \"int\" \"int\")",
+        ),
+        (
+            "(progn \
+               (defstruct (tabled (:print-function \
+                 (lambda (o s d) (declare (ignore o d)) (write-string \"struct\" s))))) \
+               (let ((table (copy-pprint-dispatch nil))) \
+                 (set-pprint-dispatch 'tabled \
+                   (lambda (s x) (declare (ignore x)) (write-string \"table\" s)) 0 table) \
+                 (with-output-to-string (s) \
+                   (let ((*print-pretty* t) (*print-pprint-dispatch* table)) \
+                     (prin1 (make-tabled) s)))))",
+            "\"table\"",
+        ),
+    ]);
+}
+
+#[test]
+fn logical_blocks_start_at_the_stream_column_and_accept_declarations() {
+    assert_ncl_eval_cases(&[
+        pretty(
+            80,
+            "(pprint-logical-block (s nil) (declare (ignorable s)) (write 7 :stream s))",
+            "\"7\"",
+        ),
+        pretty(
+            80,
+            "(progn (write-string \"abc\" s) \
+               (pprint-logical-block (s nil) \
+                 (write-string \"d\" s) (pprint-newline :mandatory s) \
+                 (write-string \"e\" s)))",
+            "\"abcd\n   e\"",
+        ),
+        pretty(
+            80,
+            "(pprint-logical-block (s nil) \
+               (write-string \"aaa\" s) (pprint-newline :linear s) (write-string \"b\" s) \
+               (pprint-tab :section 4 1 s) (write-string \"c\" s))",
+            "\"aaab   c\"",
         ),
     ]);
 }

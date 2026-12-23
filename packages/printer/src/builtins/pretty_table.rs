@@ -110,6 +110,11 @@ pub(super) fn pretty_builtin(
             LambdaList::fixed(BLOCK_PARAMETERS),
             pretty::logical_block_builtin,
         ),
+        "%PPRINT-DEFAULT" => (
+            "%PPRINT-DEFAULT",
+            LambdaList::fixed(const { &[parameter("STREAM"), parameter("OBJECT")] }),
+            crate::builtins::default_dispatch_builtin,
+        ),
         "%PPRINT-POP" => ("%PPRINT-POP", LambdaList::fixed(&[]), pretty::pop_builtin),
         "%PPRINT-EXHAUSTED-P" => (
             "%PPRINT-EXHAUSTED-P",

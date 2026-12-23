@@ -289,3 +289,27 @@ fn ignore_declarations_reject_data_that_name_no_variable_or_function() {
         }
     }
 }
+
+#[test]
+fn an_ftype_without_a_function_type_gives_no_result_hint() {
+    let mut f = Fixture::new();
+    let fixnum = f.cl("FIXNUM");
+    let values = f.cl("VALUES");
+    let not_function = f.list(&[values, Word::NIL, fixnum]);
+    for function_type in [fixnum, not_function] {
+        let ftype_name = f.cl("FTYPE");
+        let function_name = f.user("F");
+        let ftype = f.list(&[ftype_name, function_type, function_name]);
+        let declaration = declare(&mut f, &[ftype]);
+        let call = f.list(&[function_name]);
+        let locally = f.form("LOCALLY", &[declaration, call]);
+        let expanded = f.expand(locally).unwrap();
+        let lowered = ncl_compiler_front::lower_toplevel(&expanded).unwrap();
+        assert!(!lowered.entry.blocks.iter().any(|block| {
+            block
+                .ops
+                .iter()
+                .any(|op| matches!(op.kind, ncl_ir::OpKind::TypeHint { .. }))
+        }));
+    }
+}

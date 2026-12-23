@@ -61,6 +61,8 @@ fn default_keyword(
     held_symbol(ctx, runtime, held, &format!("KEYWORD::{text}"))
 }
 
+/// Walk the specs that follow `&key`, returning the held index of the specs
+/// after `&aux` when the pattern has them.
 pub(super) fn walk_key(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -68,11 +70,11 @@ pub(super) fn walk_key(
     mut remaining: usize,
     cursor: usize,
     bindings: &mut Vec<(usize, usize)>,
-) -> std::result::Result<(), ObjectError> {
+) -> Result<Option<usize>> {
     loop {
         let word = held_get(held, remaining)?;
         if word == Word::NIL {
-            return Ok(());
+            return Ok(None);
         }
         if !word.is_cons() {
             return Err(ObjectError::TypeError);
@@ -84,7 +86,7 @@ pub(super) fn walk_key(
             continue;
         }
         if is_marker(ctx, held, element, "&AUX")? {
-            return Err(ObjectError::TypeError);
+            return Ok(Some(tail));
         }
         // A key spec is `name`, `(name)`, `(name default)`,
         // `(name default supplied-p)`, or with an explicit keyword,

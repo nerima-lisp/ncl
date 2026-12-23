@@ -257,7 +257,6 @@ impl Layout<'_> {
     /// Whether the text from `from` to `to` fits on the current line.
     fn fits(&self, index: usize, from: usize, to: usize) -> bool {
         let mut column = self.column;
-        let mut used = column;
         let mut events = self.events.iter().skip(index + 1).peekable();
         for offset in from..to {
             while let Some((position, event)) = events.peek()
@@ -279,15 +278,11 @@ impl Layout<'_> {
             }
             match self.text.get(offset) {
                 Some('\n') => return false,
-                Some(' ') => column += 1,
-                Some(_) => {
-                    column += 1;
-                    used = column;
-                }
+                Some(_) => column += 1,
                 None => {}
             }
         }
-        used <= self.limits.margin
+        column <= self.limits.margin
     }
 
     fn tab_width(&self, column: usize, kind: TabKind, target: usize, increment: usize) -> usize {
@@ -359,6 +354,24 @@ mod tests {
             (2, Event::Close),
         ];
         assert_eq!(run("ab", &events, WIDE), "a\nb\n");
+    }
+
+    #[test]
+    fn a_fill_section_must_fit_with_its_trailing_space() {
+        let narrow = Limits {
+            margin: 7,
+            miser: None,
+        };
+        let fill = Event::Newline(NewlineKind::Fill);
+        let events = [
+            (0, open()),
+            (2, fill.clone()),
+            (4, fill.clone()),
+            (6, fill.clone()),
+            (8, fill),
+            (8, Event::Close),
+        ];
+        assert_eq!(run("A A A A ", &events, narrow), "A A A\nA ");
     }
 
     #[test]

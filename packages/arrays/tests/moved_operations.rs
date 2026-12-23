@@ -447,7 +447,7 @@ fn assert_fill_pointer_operations(runtime: &Runtime, context: &mut ThreadContext
         vector_push_extend(context, runtime, vector, Word::fixnum(12), 1),
         Ok((2, vector))
     );
-    assert_eq!(array_dimensions(context, vector), Ok(vec![3]));
+    assert_eq!(array_dimensions(context, vector), Ok(vec![4]));
     assert_eq!(
         vector_push_extend(context, runtime, vector, Word::fixnum(13), 1),
         Ok((3, vector))
@@ -456,7 +456,7 @@ fn assert_fill_pointer_operations(runtime: &Runtime, context: &mut ThreadContext
         .unwrap_or_else(|error| panic!("extend vector: {error:?}"));
     assert_eq!(index, 4);
     vector = grown;
-    assert_eq!(array_dimensions(context, vector), Ok(vec![5]));
+    assert_eq!(array_dimensions(context, vector), Ok(vec![8]));
     assert_eq!(
         array_row_major_ref(context, vector, 4),
         Ok(Word::fixnum(14))

@@ -102,7 +102,8 @@
 
 (defmethod ncl-gray::stream-read-sequence
     ((stream ncl-gray::fundamental-input-stream) sequence start end)
-  (let ((index start))
+  (let ((index start)
+        (tail (if (listp sequence) (nthcdr start sequence) nil)))
     (do ((value nil))
         ((or (>= index end) (eq value :eof)) index)
       (setq value (if (typep stream 'ncl-gray::fundamental-binary-stream)
@@ -110,15 +111,17 @@
                       (ncl-gray::stream-read-char stream)))
       (if (not (eq value :eof))
           (progn (if (listp sequence)
-                     (rplaca (nthcdr index sequence) value)
+                     (progn (rplaca tail value)
+                            (setq tail (cdr tail)))
                      (setf (aref sequence index) value))
                  (setq index (+ index 1)))))))
 
 (defmethod ncl-gray::stream-write-sequence
     ((stream ncl-gray::fundamental-output-stream) sequence start end)
-  (do ((index start (+ index 1)))
+  (do ((index start (+ index 1))
+       (tail (if (listp sequence) (nthcdr start sequence) nil) (cdr tail)))
       ((>= index end) sequence)
-    (let ((value (elt sequence index)))
+    (let ((value (if (listp sequence) (car tail) (aref sequence index))))
       (if (characterp value)
           (ncl-gray::stream-write-char stream value)
           (ncl-gray::stream-write-byte stream value)))))

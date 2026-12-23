@@ -52,6 +52,22 @@ fn the_index_counts_from_the_start_of_the_string() -> TestResult {
 }
 
 #[test]
+fn one_variable_serves_as_both_start_and_index() -> TestResult {
+    check(&[
+        (
+            "(let ((i 1)) (with-input-from-string (s \"abcdef\" :start i :index i) (read-char s)) i)",
+            "2",
+        ),
+        (
+            "(let ((i 1)) \
+               (with-input-from-string (s \"abcdef\" :start i :index i) (read-char s) (setq i 40)) \
+               i)",
+            "2",
+        ),
+    ])
+}
+
+#[test]
 fn the_arguments_are_evaluated_once_and_in_order() -> TestResult {
     check(&[(
         "(let ((order '()) (i nil)) \
@@ -82,4 +98,20 @@ fn a_nonlocal_exit_leaves_the_index_place_alone() -> TestResult {
            i)",
         ":UNSET",
     )])
+}
+
+#[test]
+fn a_start_and_an_index_survive_collection() -> TestResult {
+    let mut runtime = Runtime::new()?;
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+    let value = runtime.eval(
+        "(let ((i (list nil))) \
+           (list (with-input-from-string (s \"abcdef\" :start 1 :index (car i)) \
+                   (read-char s) \
+                   (read-char s)) \
+                 i))",
+    )?;
+    assert_eq!(runtime.format_result(value), "(#\\c (3))");
+    Ok(())
 }

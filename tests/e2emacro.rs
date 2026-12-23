@@ -51,7 +51,7 @@ const ERROR_CASES: &[ErrorCase] = &[
     // B7: CCASE gets the same treatment as ECASE.
     ErrorCase {
         name: "ccase-no-match-signals",
-        source: "(ccase 5 (1 'a) (2 'b))",
+        source: "(let ((x 5)) (ccase x (1 'a) (2 'b)))",
         stderr: "The value 5 is not of type ",
         exit_code: 1,
     },

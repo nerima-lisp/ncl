@@ -176,7 +176,7 @@ fn clause_bodies_accept_declarations() -> Result<(), Box<dyn std::error::Error>>
             ":DONE",
         ),
         (
-            "(restart-case (invoke-restart 'r 1) (r (x) (declare (special x)) (symbol-value 'x)))",
+            "(restart-case (invoke-restart 'r 1) (r (x) (declare (type integer x)) x))",
             "1",
         ),
         (

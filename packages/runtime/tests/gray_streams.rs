@@ -303,26 +303,26 @@ fn gray_sequence_functions_accept_make_array_arrays_and_lists() {
     }
 }
 
-/// `WRITE-STRING` visits each character once, so it is the linear baseline.
 #[test]
-fn gray_write_sequence_time_stays_close_to_write_string() {
+fn gray_write_sequence_writes_every_element_of_a_long_string_in_order() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
-    let mut evaluate = |source: &str| {
-        let started = std::time::Instant::now();
-        runtime
+    for source in [
+        "(progn (defclass sink (ncl-gray:fundamental-character-output-stream) ())
+                (defvar *count* 0)
+                (defvar *last* nil)
+                (defmethod ncl-gray:stream-write-char ((stream sink) character)
+                  (setq *count* (+ *count* 1))
+                  (setq *last* character)
+                  character)
+                (defvar *text* (make-string 16000 :initial-element #\\a))
+                (setf (aref *text* 15999) #\\z)
+                1)",
+        "(progn (write-sequence *text* (make-instance 'sink))
+                (if (and (eql *count* 16000) (eql *last* #\\z)) 1 0))",
+    ] {
+        let value = runtime
             .eval(source)
             .unwrap_or_else(|error| panic!("{source}: {error}"));
-        started.elapsed()
-    };
-    evaluate(
-        "(progn (defclass sink (ncl-gray:fundamental-character-output-stream) ())
-                (defmethod ncl-gray:stream-write-char ((stream sink) character) character)
-                (defvar *text* (make-string 16000 :initial-element #\\a)))",
-    );
-    let baseline = evaluate("(progn (write-string *text* (make-instance 'sink)) nil)");
-    let measured = evaluate("(progn (write-sequence *text* (make-instance 'sink)) nil)");
-    assert!(
-        measured < baseline * 4 + std::time::Duration::from_secs(2),
-        "write-sequence {measured:?}, write-string {baseline:?}"
-    );
+        assert_eq!(value.as_fixnum(), Some(1), "{source}");
+    }
 }

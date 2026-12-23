@@ -25,6 +25,29 @@ fn defstruct_descriptors<'a>(
     Ok(descriptors)
 }
 
+/// An included slot that is read-only stays read-only when overridden.
+fn keep_inherited_read_only<'a>(
+    scope: &mut ncl_object::Scope<'a>,
+    inherited: &[Word],
+    overrides: &mut [DefstructSlotSpec<'a>],
+) -> Result<(), ObjectError> {
+    for (slot, _, read_only) in overrides {
+        let name = symbol_name_string(scope.context(), scope.get(*slot).as_word())?;
+        for descriptor in inherited.iter().copied() {
+            if !defstruct_is_slot_cell(scope.context(), descriptor) {
+                continue;
+            }
+            let inherited_slot = ncl_object::simple_vector_ref(scope.context(), descriptor, 0)?;
+            if symbol_name_string(scope.context(), inherited_slot)? == name
+                && ncl_object::simple_vector_ref(scope.context(), descriptor, 2)? != Word::NIL
+            {
+                *read_only = true;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Forget the sequence layout of a name redefined as a `STRUCTURE-OBJECT`.
 fn clear_sequence_layout<'a>(
     scope: &mut ncl_object::Scope<'a>,
@@ -97,8 +120,10 @@ impl<'a> TypedDefstruct<'a> {
             runtime,
             &self.definition_package,
             self.constructors,
-            access,
-            element_type,
+            DefstructStorage {
+                access,
+                element_type,
+            },
             &cells,
             &mut forms,
         )?;
@@ -163,7 +188,13 @@ impl<'a> TypedDefstruct<'a> {
         if scope.get(*parent_kind).as_word() != scope.get(kind).as_word() {
             return Err(ObjectError::TypeError);
         }
-        let overrides = defstruct_descriptors(scope, runtime, &self.include_overrides)?;
+        let mut specs = self.include_overrides.clone();
+        let words = inherited
+            .iter()
+            .map(|cell| scope.get(*cell).as_word())
+            .collect::<Vec<_>>();
+        keep_inherited_read_only(scope, &words, &mut specs)?;
+        let overrides = defstruct_descriptors(scope, runtime, &specs)?;
         for cell in inherited.iter().copied() {
             let word = scope.get(cell).as_word();
             let mut chosen = cell;

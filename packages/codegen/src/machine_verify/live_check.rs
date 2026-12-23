@@ -22,6 +22,10 @@ struct Flow<'a> {
     /// Position of the first op of each block.
     starts: Vec<u32>,
     predecessors: Vec<Vec<usize>>,
+    /// The first op of each block that writes each value, by block index.
+    written: Vec<HashMap<ValueId, usize>>,
+    /// The positions at which each value is written.
+    writes: HashMap<ValueId, Vec<u32>>,
 }
 
 impl<'a> Flow<'a> {
@@ -57,11 +61,69 @@ impl<'a> Flow<'a> {
                 }
             }
         }
+        let written = function
+            .blocks
+            .iter()
+            .map(|block| {
+                let mut written = HashMap::new();
+                for (at, op) in block.ops.iter().enumerate() {
+                    for (result, _) in &op.results {
+                        written.entry(*result).or_insert(at);
+                    }
+                }
+                written
+            })
+            .collect();
+        let writes = Self::writes(function, &starts);
         Self {
             function,
             starts,
             predecessors,
+            written,
+            writes,
         }
+    }
+
+    fn writes(function: &Function, starts: &[u32]) -> HashMap<ValueId, Vec<u32>> {
+        let mut params = HashMap::<BlockId, Vec<ValueId>>::new();
+        for block in &function.blocks {
+            params
+                .entry(block.id)
+                .or_default()
+                .extend(block.params.iter().map(|param| param.value));
+        }
+        let mut writes = HashMap::<ValueId, Vec<u32>>::new();
+        let mut write = |value: ValueId, position: u32| {
+            writes.entry(value).or_default().push(position);
+        };
+        for value in (0u32..).take(function.params.len()) {
+            write(ValueId(value), 0);
+        }
+        for (block, &start) in function.blocks.iter().zip(starts) {
+            for param in &block.params {
+                write(param.value, start);
+            }
+            for (index, op) in block.ops.iter().enumerate() {
+                if let Ok(index) = u32::try_from(index) {
+                    for (result, _) in &op.results {
+                        write(*result, start.saturating_add(index));
+                    }
+                }
+            }
+            // A branch or switch writes params before choosing a successor,
+            // where a value only another successor reads is still live. A
+            // jump's writes are covered by liveness at its target.
+            if matches!(block.terminator, Terminator::Jump { .. }) {
+                continue;
+            }
+            let end = start.saturating_add(u32::try_from(block.ops.len()).unwrap_or(u32::MAX));
+            for target in crate::regalloc::successors(&block.terminator) {
+                for &value in params.get(&target).into_iter().flatten() {
+                    write(value, end);
+                }
+            }
+        }
+        writes
     }
 
     fn reads(&self) -> HashMap<ValueId, Vec<Read>> {
@@ -105,28 +167,25 @@ impl<'a> Flow<'a> {
         reads
     }
 
-    /// The positions before which `value` holds something that is read later.
-    fn live_positions(&self, value: ValueId, reads: &[Read]) -> HashSet<u32> {
-        let mut positions = HashSet::new();
+    /// The positions before which `value` holds something that is read later,
+    /// as at most one inclusive range per block.
+    fn live_ranges(&self, value: ValueId, reads: &[Read]) -> Vec<(u32, u32)> {
+        // Per block: its first position, its first live op, and its last.
+        let mut blocks = HashMap::<usize, (u32, usize, usize)>::new();
         let mut entered = HashSet::new();
         let mut pending = reads.to_vec();
         while let Some(Read { block, index }) = pending.pop() {
-            let (Some(source), Some(&start)) =
-                (self.function.blocks.get(block), self.starts.get(block))
-            else {
+            let (Some(source), Some(written), Some(&start)) = (
+                self.function.blocks.get(block),
+                self.written.get(block),
+                self.starts.get(block),
+            ) else {
                 continue;
             };
-            let written = source
-                .ops
-                .iter()
-                .position(|op| op.results.iter().any(|(result, _)| *result == value));
+            let written = written.get(&value).copied();
             let first = written.map_or(0, |at| at.saturating_add(1));
-            let last = index.min(source.ops.len());
-            for at in first..=last {
-                if let Ok(at) = u32::try_from(at) {
-                    positions.insert(start.saturating_add(at));
-                }
-            }
+            let (_, _, last) = blocks.entry(block).or_insert((start, first, 0));
+            *last = (*last).max(index.min(source.ops.len()));
             let param = source.params.iter().any(|param| param.value == value);
             if written.is_some_and(|at| at < index) || param {
                 continue;
@@ -142,43 +201,14 @@ impl<'a> Flow<'a> {
                 }
             }
         }
-        positions
-    }
-
-    /// The positions at which `value` is written.
-    fn write_positions(&self, value: ValueId) -> Vec<u32> {
-        let mut positions = Vec::new();
-        if usize::try_from(value.0).is_ok_and(|index| index < self.function.params.len()) {
-            positions.push(0);
-        }
-        for (block, &start) in self.function.blocks.iter().zip(&self.starts) {
-            if block.params.iter().any(|param| param.value == value) {
-                positions.push(start);
-            }
-            for (index, op) in block.ops.iter().enumerate() {
-                if op.results.iter().any(|(result, _)| *result == value)
-                    && let Ok(index) = u32::try_from(index)
-                {
-                    positions.push(start.saturating_add(index));
-                }
-            }
-            // A branch or switch writes params before choosing a successor,
-            // where a value only another successor reads is still live. A
-            // jump's writes are covered by liveness at its target.
-            if matches!(block.terminator, Terminator::Jump { .. }) {
-                continue;
-            }
-            let end = start.saturating_add(u32::try_from(block.ops.len()).unwrap_or(u32::MAX));
-            for target in crate::regalloc::successors(&block.terminator) {
-                if self.function.blocks.iter().any(|candidate| {
-                    candidate.id == target
-                        && candidate.params.iter().any(|param| param.value == value)
-                }) {
-                    positions.push(end);
-                }
-            }
-        }
-        positions
+        blocks
+            .into_values()
+            .filter(|&(_, first, last)| first <= last)
+            .map(|(start, first, last)| {
+                let position = |at| start.saturating_add(u32::try_from(at).unwrap_or(u32::MAX));
+                (position(first), position(last))
+            })
+            .collect()
     }
 
     /// Positions of the ops and terminators that call out, and of those that
@@ -217,6 +247,15 @@ impl<'a> Flow<'a> {
     }
 }
 
+/// The positions of the ascending `sorted` that lie in the inclusive range.
+fn within(sorted: &[u32], (first, last): (u32, u32)) -> impl Iterator<Item = &u32> {
+    let from = sorted.partition_point(|&position| position < first);
+    sorted
+        .iter()
+        .skip(from)
+        .take_while(move |&&position| position <= last)
+}
+
 /// Every value must keep its location for as long as it is live, must be out of
 /// registers across a call, and must be a root at each safepoint it reaches.
 /// Together with the disjointness of overlapping intervals, this keeps any two
@@ -238,23 +277,30 @@ pub fn verify_live_values(
         let value = interval.value;
         let live = reads
             .get(&value)
-            .map(|reads| flow.live_positions(value, reads))
+            .map(|reads| flow.live_ranges(value, reads))
             .unwrap_or_default();
         let inside = |position: &u32| (interval.start..=interval.end).contains(position);
-        if !live.iter().all(inside) || !flow.write_positions(value).iter().all(inside) {
+        if !live
+            .iter()
+            .all(|(first, last)| inside(first) && inside(last))
+            || !flow.writes.get(&value).into_iter().flatten().all(inside)
+        {
             return Err(MachineVerificationError::IntervalMismatch);
         }
         if matches!(locations.get(&value), Some(Location::Register(_)))
-            && calls.iter().any(|call| live.contains(call))
+            && live
+                .iter()
+                .any(|&range| within(&calls, range).next().is_some())
         {
             return Err(MachineVerificationError::LocationMismatch);
         }
         if interval.ty == Ty::Word
-            && safepoints.iter().any(|position| {
-                live.contains(position)
-                    && !roots
+            && live.iter().any(|&range| {
+                within(&safepoints, range).any(|position| {
+                    !roots
                         .get(position)
                         .is_some_and(|values| values.contains(&value))
+                })
             })
         {
             return Err(MachineVerificationError::SafepointMismatch);

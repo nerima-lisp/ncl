@@ -5,7 +5,9 @@ use ncl_object::{
     bignum_limbs, bignum_sign, classify_object,
 };
 
-use crate::arithmetic::{Number, exact_parts, from_parts, real_number, word};
+use crate::arithmetic::{
+    Number, exact_parts, from_parts, real_number, require_nonzero_divisor, word,
+};
 
 fn gcd(a: i128, b: i128) -> Option<i128> {
     let mut ua = a.unsigned_abs();
@@ -73,6 +75,7 @@ fn remainder(
 ) -> Result<Word, ObjectError> {
     let value = real_number(ctx, args.required(0)?)?;
     let divisor = real_number(ctx, args.required(1)?)?;
+    require_nonzero_divisor(ctx, &divisor)?;
     if let Some(value) = exact_remainder(&value, &divisor, floor) {
         return word(ctx, runtime, value);
     }

@@ -290,15 +290,27 @@ fn float_rounding_returns_bignum_quotients_above_i128() {
 #[test]
 fn rounding_rejects_zero_divisor() {
     let (runtime, mut ctx) = setup();
-    assert_eq!(
-        call(
-            &runtime,
-            &mut ctx,
-            "FLOOR",
-            &[Word::fixnum(1), Word::fixnum(0)]
-        ),
-        Err(ObjectError::TypeError)
-    );
+    for name in [
+        "FLOOR",
+        "CEILING",
+        "TRUNCATE",
+        "ROUND",
+        "FFLOOR",
+        "FCEILING",
+        "FTRUNCATE",
+        "FROUND",
+    ] {
+        assert_eq!(
+            call(
+                &runtime,
+                &mut ctx,
+                name,
+                &[Word::fixnum(1), Word::fixnum(0)]
+            ),
+            Err(ObjectError::TypeError),
+            "{name}"
+        );
+    }
 }
 
 #[test]

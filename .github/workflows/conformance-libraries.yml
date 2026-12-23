@@ -1,0 +1,52 @@
+name: Conformance libraries
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit or branch to measure
+        required: true
+        type: string
+
+concurrency:
+  group: conformance-libraries-${{ inputs.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  libraries:
+    name: Load pinned libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test the runner
+        working-directory: scripts/tests
+        run: python3 -m unittest test_library_load
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Build NCL
+        run: cargo build --locked --release
+      - name: Load the libraries
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/library-cache"
+          python3 -B conformance/libraries/load.py fetch --cache "$cache"
+          python3 -B conformance/libraries/load.py run --cache "$cache" \
+            --ncl target/release/ncl --commit "$(git rev-parse HEAD)" \
+            --run-id "$GITHUB_RUN_ID" --output "$RUNNER_TEMP/results.json"
+          cat "$RUNNER_TEMP/results.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conformance-libraries
+          path: ${{ runner.temp }}/results.json
+          if-no-files-found: error

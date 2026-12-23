@@ -179,6 +179,7 @@ pub fn make_string_input_adapter(
                     Word::fixnum(i64::try_from(start).map_err(|_| ObjectError::Layout)?),
                     *string,
                     Word::fixnum(i64::try_from(end).map_err(|_| ObjectError::Layout)?),
+                    Word::fixnum(i64::try_from(start).map_err(|_| ObjectError::Layout)?),
                 ],
             )?;
             Ok(make_stream(

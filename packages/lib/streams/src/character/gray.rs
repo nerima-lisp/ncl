@@ -20,6 +20,17 @@ pub fn call_gray(
     name: &str,
     arguments: &[Word],
 ) -> Result<Word, ObjectError> {
+    call_gray_values(ctx, runtime, name, arguments, &mut MultipleValues::new())
+}
+
+/// Call the NCL-GRAY generic function `name`, keeping every value it returns in `values`.
+pub fn call_gray_values(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: &str,
+    arguments: &[Word],
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
     // Interning can collect, so the arguments stay rooted across it.
     with_roots(ctx, arguments, |ctx, roots| {
         let package = runtime.ensure_package(ctx, "NCL-GRAY")?;
@@ -32,7 +43,7 @@ pub fn call_gray(
             runtime,
             designator,
             FunctionArguments::new(&arguments),
-            &mut MultipleValues::new(),
+            values,
         )
     })
 }

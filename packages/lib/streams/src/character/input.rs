@@ -1,8 +1,9 @@
 use super::{
     BuiltinArgs, DATA, MultipleValues, ObjectError, ObjectRef, POSITION, Runtime, Stream,
-    StreamKind, ThreadContext, Unit, Word, car, classify_object, ensure_open, make_string,
-    next_unit, peek_unit, position, set_position, simple_vector_length, simple_vector_ref,
-    state_kind, stream_or_default, stream_state, string_length, string_ref, unread,
+    StreamKind, ThreadContext, Unit, Word, call_gray, call_gray_values, car, classify_object,
+    ensure_open, gray_input, is_gray, make_string, next_unit, peek_unit, position, resolve,
+    set_position, simple_vector_length, simple_vector_ref, state_kind, stream_or_default,
+    stream_state, string_length, string_ref, unread,
 };
 use ncl_object::with_root;
 
@@ -239,6 +240,25 @@ fn eof_from_args(
     }
 }
 
+pub fn read_char_no_hang_adapter(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
+    let leaf = resolve(ctx, stream)?;
+    if !is_gray(ctx, leaf) {
+        return read_char_adapter(ctx, runtime, args, values);
+    }
+    let value = call_gray(ctx, runtime, "STREAM-READ-CHAR-NO-HANG", &[leaf.into()])?;
+    match gray_input(ctx, value) {
+        Peeked::Eof => eof_from_args(ctx, args, 1),
+        Peeked::Unit(value) => Ok(value),
+        Peeked::Unavailable => Ok(Word::NIL),
+    }
+}
+
 pub fn unread_char_adapter(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -248,7 +268,7 @@ pub fn unread_char_adapter(
     let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-INPUT*")?;
     let character = args.required(0)?;
     unread(ctx, runtime, stream, character)?;
-    args.required(0)
+    Ok(Word::NIL)
 }
 
 pub fn peek_char_adapter(
@@ -270,6 +290,19 @@ pub fn read_line_adapter(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
+    let leaf = resolve(ctx, stream)?;
+    if is_gray(ctx, leaf) {
+        let arguments = [leaf.into()];
+        let line = call_gray_values(ctx, runtime, "STREAM-READ-LINE", &arguments, values)?;
+        let missing = values.as_slice().get(1).copied().unwrap_or(Word::NIL);
+        if missing != Word::NIL && string_length(ctx, line)? == 0 {
+            let value = eof_from_args(ctx, args, 1)?;
+            values.set(&[value, Word::TRUE]);
+            return Ok(value);
+        }
+        values.set(&[line, missing]);
+        return Ok(line);
+    }
     let mut characters = Vec::new();
     let mut ended = false;
     let mut word = stream.into();

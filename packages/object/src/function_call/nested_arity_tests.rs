@@ -10,6 +10,7 @@ const ARGUMENT: Parameter = Parameter {
     ty: ParameterType::Any,
 };
 const ONE: &[Parameter] = &[ARGUMENT];
+const ODD_KEYWORDS: usize = 1000;
 
 fn count_arguments(
     _ctx: &mut ThreadContext,
@@ -22,6 +23,10 @@ fn count_arguments(
     ))
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the registration signature is fallible even when this callback cannot fail"
+)]
 fn signal_end_of_file(
     ctx: &mut ThreadContext,
     _runtime: &Runtime,
@@ -37,11 +42,14 @@ fn encode_bounds(
     _runtime: &Runtime,
     error: LispError,
 ) -> Result<Word, ObjectError> {
-    let LispError::ProgramError(ProgramError::WrongNumberOfArguments { minimum, maximum }) = error
-    else {
-        return Err(ObjectError::Unsupported);
+    let encoded = match error {
+        LispError::ProgramError(ProgramError::WrongNumberOfArguments { minimum, maximum }) => {
+            minimum * 10 + maximum.unwrap_or(9)
+        }
+        LispError::ProgramError(ProgramError::OddKeywordArguments) => ODD_KEYWORDS,
+        _ => return Err(ObjectError::Unsupported),
     };
-    i64::try_from(minimum * 10 + maximum.unwrap_or(9))
+    i64::try_from(encoded)
         .map(Word::fixnum)
         .map_err(|_| ObjectError::Layout)
 }
@@ -54,6 +62,10 @@ const fn failing_converter(
     Err(ObjectError::Unsupported)
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the registration signature is fallible even when this callback cannot fail"
+)]
 const fn converter_with_object_error(
     ctx: &mut ThreadContext,
     _runtime: &Runtime,
@@ -63,6 +75,10 @@ const fn converter_with_object_error(
     Ok(Word::NIL)
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the registration signature is fallible even when this callback cannot fail"
+)]
 fn converter_with_native_error(
     ctx: &mut ThreadContext,
     _runtime: &Runtime,
@@ -205,13 +221,22 @@ fn keyword_arguments_are_unbounded_but_must_come_in_pairs() -> Result<(), Object
     ] {
         let (runtime, mut context, function) =
             nested(Some(encode_bounds), lambda_list, count_arguments)?;
-        for (count, accepted) in [(0, false), (1, true), (2, false), (3, true), (9, true)] {
+        for (count, rejection) in [
+            (0, Some(19)),
+            (1, None),
+            (2, Some(ODD_KEYWORDS)),
+            (3, None),
+            (9, None),
+        ] {
             let result = runtime.call_builtin(&mut context, function, &vec![Word::NIL; count]);
-            if accepted {
-                assert_eq!(result.map(Word::as_fixnum), Ok(i64::try_from(count).ok()));
-            } else {
+            if let Some(code) = rejection {
                 assert_eq!(result, Err(ObjectError::TypeError));
-                assert_eq!(context.take_pending_condition(), Some(Word::fixnum(19)));
+                assert_eq!(
+                    context.take_pending_condition().and_then(Word::as_fixnum),
+                    i64::try_from(code).ok()
+                );
+            } else {
+                assert_eq!(result.map(Word::as_fixnum), Ok(i64::try_from(count).ok()));
             }
         }
     }

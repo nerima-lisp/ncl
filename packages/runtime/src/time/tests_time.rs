@@ -126,6 +126,11 @@ fn time_builtins_reject_values_outside_their_domains() {
                (type-error (c) (not (typep (type-error-datum c) (type-error-expected-type c)))))"
         ));
     }
+    // The zones that are valid stay within the type reported for an invalid one.
+    assert_true(
+        "(handler-case (progn (decode-universal-time 0 1/7) nil) \
+           (type-error (c) (typep 11/2 (type-error-expected-type c))))",
+    );
     for form in [
         "(decode-universal-time 0)",
         "(encode-universal-time 0 0 0 1 1 2000)",

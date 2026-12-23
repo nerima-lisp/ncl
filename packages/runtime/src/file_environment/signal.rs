@@ -2,7 +2,7 @@
 
 use ncl_conditions::{ConditionIdentifier, ConditionSlotValue, make_typed_condition};
 use ncl_object::{
-    ObjectError, ObjectRef, Package, Runtime as ObjectRuntime, ThreadContext, Word,
+    HeapRootedWord, ObjectError, ObjectRef, Package, Runtime as ObjectRuntime, ThreadContext, Word,
     classify_object, make_cons, with_rooted_slice,
 };
 
@@ -11,6 +11,10 @@ use ncl_object::{
 pub enum TypeAtom {
     Symbol(&'static str),
     Integer(i64),
+    /// A nested list specifier.
+    List(&'static [Self]),
+    /// The offending object itself, as in `(eql datum)`.
+    Datum,
 }
 
 /// Signal a `TYPE-ERROR` whose expected type is the list `specifier`.
@@ -37,21 +41,9 @@ fn make_type_error(
     datum: Word,
     specifier: &[TypeAtom],
 ) -> Result<Word, ObjectError> {
-    with_rooted_slice(ctx, &[datum, Word::NIL], |ctx, roots| {
-        for atom in specifier.iter().rev() {
-            let element = match atom {
-                TypeAtom::Integer(value) => Word::fixnum(*value),
-                TypeAtom::Symbol(name) => {
-                    let common_lisp = object
-                        .find_package(ctx, "COMMON-LISP")
-                        .ok_or(ObjectError::Layout)?;
-                    Package::from_word(common_lisp).intern(ctx, object, name)?.0
-                }
-            };
-            let tail = *roots.get(1).ok_or(ObjectError::Layout)?;
-            let list = make_cons(ctx, object, element, tail)?;
-            *roots.get_mut(1).ok_or(ObjectError::Layout)? = list;
-        }
+    let datum = HeapRootedWord::new(ctx, datum)?;
+    let expected = make_specifier(ctx, object, &datum, specifier)?;
+    with_rooted_slice(ctx, &[datum.get(), expected], |ctx, roots| {
         let [datum, expected] = roots else {
             return Err(ObjectError::Layout);
         };
@@ -66,6 +58,33 @@ fn make_type_error(
         )
         .map(ncl_conditions::ConditionRecord::as_word)
         .map_err(|_| ObjectError::Layout)
+    })
+}
+
+fn make_specifier(
+    ctx: &mut ThreadContext,
+    object: &ObjectRuntime,
+    datum: &HeapRootedWord,
+    specifier: &[TypeAtom],
+) -> Result<Word, ObjectError> {
+    with_rooted_slice(ctx, &[Word::NIL], |ctx, roots| {
+        for atom in specifier.iter().rev() {
+            let element = match atom {
+                TypeAtom::Integer(value) => Word::fixnum(*value),
+                TypeAtom::Symbol(name) => {
+                    let common_lisp = object
+                        .find_package(ctx, "COMMON-LISP")
+                        .ok_or(ObjectError::Layout)?;
+                    Package::from_word(common_lisp).intern(ctx, object, name)?.0
+                }
+                TypeAtom::List(inner) => make_specifier(ctx, object, datum, inner)?,
+                TypeAtom::Datum => datum.get(),
+            };
+            let tail = *roots.first().ok_or(ObjectError::Layout)?;
+            let list = make_cons(ctx, object, element, tail)?;
+            *roots.first_mut().ok_or(ObjectError::Layout)? = list;
+        }
+        roots.first().copied().ok_or(ObjectError::Layout)
     })
 }
 

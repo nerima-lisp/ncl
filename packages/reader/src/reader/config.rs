@@ -109,7 +109,7 @@ impl PackageName {
     }
 }
 
-/// Options controlling a single [`read`] call.
+/// Options controlling a single [`read`](crate::read) call.
 ///
 /// Runtime reads the live `*read-eval*`, `*read-base*`, and `*read-suppress*`
 /// values at their use sites. `*readtable*` dynamic rebinding is not wired yet,

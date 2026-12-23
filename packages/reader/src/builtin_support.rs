@@ -227,12 +227,11 @@ pub fn readtable_argument(
     runtime: &Runtime,
     argument: Option<&HeapRootedWord>,
 ) -> Result<Readtable, ObjectError> {
-    let word = match argument {
-        Some(argument) => argument.get(),
-        None => {
-            let value = live_special_value(ctx, runtime, "*READTABLE*").map(|value| value.get());
-            value.or_else(|error| signal_reader_error(ctx, &error))?
-        }
+    let word = if let Some(argument) = argument {
+        argument.get()
+    } else {
+        let value = live_special_value(ctx, runtime, "*READTABLE*").map(|value| value.get());
+        value.or_else(|error| signal_reader_error(ctx, &error))?
     };
     if readtablep(ctx, word) {
         return Ok(Readtable::from_word(word));

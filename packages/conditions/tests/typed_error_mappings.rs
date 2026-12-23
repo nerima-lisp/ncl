@@ -331,6 +331,25 @@ fn reader_error_maps_the_affected_stream() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn parse_error_maps_without_slots() -> Result<(), Box<dyn Error>> {
+    let (runtime, mut ctx) = setup()?;
+
+    let condition = condition_from_lisp_error(
+        &mut ctx,
+        &runtime,
+        LispError::Condition(ConditionErrorData::ParseError),
+    )?;
+
+    assert_mapping(
+        &mut ctx,
+        &runtime,
+        condition,
+        ConditionIdentifier::ParseError,
+        &[],
+    )
+}
+
+#[test]
 fn file_error_maps_the_affected_pathname_designator() -> Result<(), Box<dyn Error>> {
     let (runtime, mut ctx) = setup()?;
     let pathname = lisp_string(&mut ctx, &runtime, "missing-file.lisp")?;

@@ -191,6 +191,8 @@ pub enum ConditionErrorData {
         /// The stream that reached end of file.
         stream: Word,
     },
+    /// Text that does not have the syntax being parsed.
+    ParseError,
     /// A reader error on a particular stream.
     ReaderError {
         /// The stream from which the reader was reading.

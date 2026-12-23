@@ -83,9 +83,10 @@ fn registration_survives_gc_and_does_not_install_unbound_builtins() {
             "{name}"
         );
     }
-    assert_eq!(
-        runtime.function(&mut ctx, "COMMON-LISP", "PARSE-INTEGER"),
-        None
+    assert!(
+        runtime
+            .function(&mut ctx, "COMMON-LISP", "PARSE-INTEGER")
+            .is_some()
     );
     assert_eq!(runtime.class(&mut ctx, "READTABLE"), None);
 }

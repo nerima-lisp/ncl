@@ -1,14 +1,12 @@
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
-    BuiltinPackage, HeapRootedWord, LambdaList, LispError, MultipleValues, ObjectError, ObjectRef,
-    Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word, bignum_limbs,
-    bignum_sign, classify_object, string_length, string_ref, symbol_name, symbol_package,
-    with_heap_rooted_slice,
+    BuiltinPackage, HeapRootedWord, LambdaList, MultipleValues, ObjectError, Parameter,
+    ParameterType, Runtime, ThreadContext, Word, with_heap_rooted_slice,
 };
 
+use crate::builtin_arguments::{bounded_range, keyword_values};
 use crate::builtin_support::{
-    dynamic_read_options, pending_integer_range_type_error, pending_type_error, signal_end_of_file,
-    signal_reader_error,
+    dynamic_read_options, pending_type_error, signal_end_of_file, signal_reader_error,
 };
 use crate::reader::read_with_token_kind;
 use crate::readtable::{SyntaxKind, syntax_kind};
@@ -160,142 +158,18 @@ fn parse_arguments(
 ) -> Result<ReadArguments, ObjectError> {
     let eof_error_p = arguments.get(1).map_or(Word::TRUE, HeapRootedWord::get) != Word::NIL;
     let eof_value_index = arguments.get(2).map(|_| 2);
-    let mut start = None;
-    let mut end = None;
-    let mut preserve_whitespace = None;
-    let mut allow_other_keys = None;
-    let mut unknown_keyword = false;
-    let keyword_args = arguments.get(3..).unwrap_or_default();
-    if !keyword_args.len().is_multiple_of(2) {
-        ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::OddKeywordArguments));
-        return Err(ObjectError::TypeError);
-    }
-    // check-added-lines: allow(index) Array destructuring does not index a slice.
-    for [key, value] in keyword_args.as_chunks::<2>().0 {
-        let key = key.get();
-        let value = value.get();
-        match keyword_name(ctx, runtime, key)?.as_deref() {
-            Some("START") if start.is_none() => start = Some(value),
-            Some("END") if end.is_none() => end = Some(value),
-            Some("PRESERVE-WHITESPACE") if preserve_whitespace.is_none() => {
-                preserve_whitespace = Some(value != Word::NIL);
-            }
-            Some("ALLOW-OTHER-KEYS") if allow_other_keys.is_none() => {
-                allow_other_keys = Some(value != Word::NIL);
-            }
-            Some("START" | "END" | "PRESERVE-WHITESPACE" | "ALLOW-OTHER-KEYS") => {}
-            Some(_) | None => unknown_keyword = true,
-        }
-    }
-    if unknown_keyword && allow_other_keys != Some(true) {
-        ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
-        return Err(ObjectError::TypeError);
-    }
-    let start = match start {
-        Some(value) => bounded_index(ctx, runtime, value, string_length)?,
-        None => 0,
-    };
-    let end = match end {
-        Some(value) if value != Word::NIL => bounded_index(ctx, runtime, value, string_length)?,
-        Some(_) | None => string_length,
-    };
-    if start > end {
-        pending_index_type_error(
-            ctx,
-            runtime,
-            Word::fixnum(i64::try_from(start).map_err(|_| ObjectError::Layout)?),
-            string_length,
-        )?;
-        return Err(ObjectError::TypeError);
-    }
+    let [start, end, preserve_whitespace] = keyword_values(
+        ctx,
+        runtime,
+        arguments.get(3..).unwrap_or_default(),
+        ["START", "END", "PRESERVE-WHITESPACE"],
+    )?;
+    let (start, end) = bounded_range(ctx, runtime, start, end, string_length)?;
     Ok(ReadArguments {
         eof_error_p,
         eof_value_index,
         start,
         end,
-        preserve_whitespace: preserve_whitespace.unwrap_or(false),
+        preserve_whitespace: preserve_whitespace.is_some_and(|value| value != Word::NIL),
     })
-}
-
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "ObjectRef is non-exhaustive and all nonintegers are rejected"
-)]
-fn bounded_index(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    word: Word,
-    length: usize,
-) -> Result<usize, ObjectError> {
-    let index = match classify_object(ctx, word) {
-        ObjectRef::Fixnum(value) => usize::try_from(value).ok(),
-        ObjectRef::Bignum(value) => {
-            let bignum = ncl_object::Bignum::from_word(value);
-            if bignum_sign(ctx, bignum)? {
-                return invalid_index(ctx, runtime, word, length);
-            }
-            let mut result = 0_u128;
-            for limb in bignum_limbs(ctx, bignum)?.iter().rev() {
-                let Some(next) = result
-                    .checked_mul(1_u128 << 32)
-                    .and_then(|value| value.checked_add(u128::from(*limb)))
-                else {
-                    return invalid_index(ctx, runtime, word, length);
-                };
-                result = next;
-            }
-            usize::try_from(result).ok()
-        }
-        // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive; nonintegers are type errors.
-        _ => {
-            pending_type_error(ctx, runtime, word, "INTEGER")?;
-            return Err(ObjectError::TypeError);
-        }
-    };
-    match index {
-        Some(index) if index <= length => Ok(index),
-        Some(_) | None => invalid_index(ctx, runtime, word, length),
-    }
-}
-
-fn invalid_index(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    word: Word,
-    length: usize,
-) -> Result<usize, ObjectError> {
-    pending_index_type_error(ctx, runtime, word, length)?;
-    Err(ObjectError::TypeError)
-}
-
-fn pending_index_type_error(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    datum: Word,
-    length: usize,
-) -> Result<(), ObjectError> {
-    let length = i64::try_from(length).map_err(|_| ObjectError::Layout)?;
-    pending_integer_range_type_error(ctx, runtime, datum, Word::fixnum(0), Word::fixnum(length))
-        .or_else(|error| signal_reader_error(ctx, &error).map(|_| ()))
-}
-
-fn keyword_name(
-    ctx: &ThreadContext,
-    runtime: &Runtime,
-    word: Word,
-) -> Result<Option<String>, ObjectError> {
-    if !matches!(classify_object(ctx, word), ObjectRef::Symbol(_)) {
-        return Ok(None);
-    }
-    let keyword = runtime
-        .find_package(ctx, "KEYWORD")
-        .ok_or(ObjectError::PackageConflict)?;
-    if symbol_package(ctx, word)? != keyword {
-        return Ok(None);
-    }
-    let name = symbol_name(ctx, word)?;
-    (0..string_length(ctx, name)?)
-        .map(|index| string_ref(ctx, name, index))
-        .collect::<Result<String, _>>()
-        .map(Some)
 }

@@ -16,6 +16,7 @@
     clippy::too_many_arguments,
     reason = "the reader threads ctx, runtime, source, options, and its rooted slots"
 )]
+mod builtin_arguments;
 mod builtin_support;
 mod call;
 mod copy_readtable;
@@ -28,6 +29,7 @@ mod macro_builtin;
 mod macro_call;
 mod macro_table;
 mod number;
+mod parse_integer_builtin;
 mod read_builtin;
 mod read_from_string_builtin;
 mod reader;
@@ -130,8 +132,8 @@ fn set_common_lisp_variable_value(
 
 /// Intern every owned symbol and install metadata for implemented entries.
 ///
-/// Every owned function except `PARSE-INTEGER` is callable. It and the
-/// `READTABLE` class remain interned until implemented.
+/// Every owned function is callable. The `READTABLE` class remains interned
+/// until implemented.
 ///
 /// # Errors
 /// Returns an object-layer failure when a package or symbol cannot be created.
@@ -203,4 +205,5 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         .and_then(|()| read_builtin::register(&mut ctx, runtime))
         .and_then(|()| macro_builtin::register(&mut ctx, runtime))
         .and_then(|()| standard_macro_builtin::register(&mut ctx, runtime))
+        .and_then(|()| parse_integer_builtin::register(&mut ctx, runtime))
 }

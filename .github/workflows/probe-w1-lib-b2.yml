@@ -72,6 +72,16 @@ jobs:
               ":export '(#:package-designator)",
               ":use '(:uiop/package) :export '(#:package-designator)",
           ]
+          head = "\n".join(lines[:good]) + "\n"
+          controls = {
+              "print only, prefix package": head + "(cl:print 1)",
+              "print after in-package cl-user": base + "(print 1)",
+              "fboundp": base + "(print (fboundp 'uiop/package::ensure-package))",
+              "call in prefix package": head + "(uiop/package::ensure-package :probe)",
+              "make-package only": base + '(print (make-package "PROBE" :use nil))',
+          }
+          for label, text in controls.items():
+              print("== control", label, load(text + "\n"))
           for n, keys in enumerate(names):
               print("== ensure-package", keys, load(base + f"(uiop/package::ensure-package :probe{n} {keys})\n"))
           make = '(make-package "A" :use nil) (make-package "B" :use nil) (export (intern "X" "A") "A") '

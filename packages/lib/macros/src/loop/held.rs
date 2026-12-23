@@ -1,133 +1,142 @@
-use super::{
-    ObjectError, Result, Runtime, ThreadContext, Word, elements, fresh_symbol, list, symbol,
-};
+//! Rooted storage for the words an expansion reads and builds.
 
-pub(super) fn form(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    name: &str,
-    args: &[Word],
-) -> Result {
-    ncl_object::with_roots(ctx, args, |ctx, roots| {
-        let mut operator = symbol(ctx, runtime, name)?;
-        ncl_object::with_root(ctx, &mut operator, |ctx, operator| {
-            let values = std::iter::once(*operator)
-                .chain(roots.iter().map(|root| **root))
-                .collect::<Vec<_>>();
-            list(ctx, runtime, &values)
-        })
-    })
+use super::{ObjectError, Result, Runtime, ThreadContext, Word, fresh_symbol, symbol};
+
+/// Every word handled during expansion lives in `held` and is referred to by
+/// index, so that a collection triggered by any allocation can forward it.
+pub(super) struct Emit<'a> {
+    pub ctx: &'a mut ThreadContext,
+    pub runtime: &'a Runtime,
+    pub held: Vec<Word>,
 }
 
-pub(super) fn held_get(held: &[Word], index: usize) -> Result<Word> {
-    held.get(index).copied().ok_or(ObjectError::TypeError)
-}
-
-pub(super) fn held_form(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    name: &str,
-    indexes: &[usize],
-) -> Result<usize> {
-    let (value, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
-        let args = indexes
-            .iter()
-            .map(|index| {
-                roots
-                    .get(*index)
-                    .map(|root| **root)
-                    .ok_or(ObjectError::TypeError)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let value = form(ctx, runtime, name, &args)?;
-        let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
-        Ok((value, refreshed))
-    })?;
-    *held = refreshed;
-    held.push(value);
-    Ok(held.len() - 1)
-}
-
-pub(super) fn held_list(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    indexes: &[usize],
-) -> Result<usize> {
-    let (value, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
-        let values = indexes
-            .iter()
-            .map(|index| {
-                roots
-                    .get(*index)
-                    .map(|root| **root)
-                    .ok_or(ObjectError::TypeError)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let value = list(ctx, runtime, &values)?;
-        let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
-        Ok((value, refreshed))
-    })?;
-    *held = refreshed;
-    held.push(value);
-    Ok(held.len() - 1)
-}
-
-pub(super) fn held_fresh_symbol(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-) -> Result<usize> {
-    let (value, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
-        let value = fresh_symbol(ctx, runtime)?;
-        let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
-        Ok((value, refreshed))
-    })?;
-    *held = refreshed;
-    held.push(value);
-    Ok(held.len() - 1)
-}
-
-/// Hold the interned symbol named `name` (in `COMMON-LISP` unless `name`
-/// contains a `PACKAGE::SYMBOL` separator), for generated code that must
-/// refer to a specific symbol (e.g. `IT` in conditional loop clauses) rather
-/// than a fresh gensym.
-pub(super) fn held_symbol(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    name: &str,
-) -> Result<usize> {
-    let (value, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
-        let value = symbol(ctx, runtime, name)?;
-        let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
-        Ok((value, refreshed))
-    })?;
-    *held = refreshed;
-    held.push(value);
-    Ok(held.len() - 1)
-}
-
-pub(super) fn expand_body(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    body: &[usize],
-    end: usize,
-) -> Result<Vec<usize>> {
-    let finish = held_fresh_symbol(ctx, runtime, held)?;
-    let mut result = Vec::with_capacity(body.len());
-    for index in body {
-        let word = held_get(held, *index)?;
-        if word.is_cons() {
-            let parts = elements(ctx, word)?;
-            if parts.first().copied() == Some(held_get(held, finish)?) && parts.len() == 1 {
-                result.push(held_form(ctx, runtime, held, "GO", &[end])?);
-                continue;
-            }
+impl<'a> Emit<'a> {
+    pub const fn new(ctx: &'a mut ThreadContext, runtime: &'a Runtime) -> Self {
+        Self {
+            ctx,
+            runtime,
+            held: Vec::new(),
         }
-        result.push(*index);
     }
-    Ok(result)
+
+    pub fn word(&mut self, word: Word) -> usize {
+        self.held.push(word);
+        self.held.len() - 1
+    }
+
+    pub fn get(&self, index: usize) -> Result<Word> {
+        self.held.get(index).copied().ok_or(ObjectError::TypeError)
+    }
+
+    pub fn nil(&mut self) -> usize {
+        self.word(Word::NIL)
+    }
+
+    pub fn fixnum(&mut self, value: i64) -> usize {
+        self.word(Word::fixnum(value))
+    }
+
+    fn allocating(
+        &mut self,
+        make: impl FnOnce(&mut ThreadContext, &Runtime, &[Word]) -> Result,
+    ) -> Result<usize> {
+        let runtime = self.runtime;
+        let (value, refreshed) = ncl_object::with_roots(self.ctx, &self.held, |ctx, roots| {
+            let current = roots.iter().map(|root| **root).collect::<Vec<_>>();
+            let value = make(ctx, runtime, &current)?;
+            let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
+            Ok((value, refreshed))
+        })?;
+        self.held = refreshed;
+        Ok(self.word(value))
+    }
+
+    /// The interned symbol `name`, in `COMMON-LISP` unless it is qualified.
+    pub fn sym(&mut self, name: &str) -> Result<usize> {
+        self.allocating(|ctx, runtime, _| symbol(ctx, runtime, name))
+    }
+
+    pub fn gensym(&mut self) -> Result<usize> {
+        self.allocating(|ctx, runtime, _| fresh_symbol(ctx, runtime))
+    }
+
+    pub fn list(&mut self, items: &[usize]) -> Result<usize> {
+        let mut result = self.nil();
+        for &item in items.iter().rev() {
+            result = self.cons(item, result)?;
+        }
+        Ok(result)
+    }
+
+    fn cons(&mut self, head: usize, tail: usize) -> Result<usize> {
+        let runtime = self.runtime;
+        let (value, refreshed) = ncl_object::with_roots(self.ctx, &self.held, |ctx, roots| {
+            let pick = |index: usize| {
+                roots
+                    .get(index)
+                    .map(|root| **root)
+                    .ok_or(ObjectError::TypeError)
+            };
+            let value = ncl_object::make_cons(ctx, runtime, pick(head)?, pick(tail)?)?;
+            let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
+            Ok((value, refreshed))
+        })?;
+        self.held = refreshed;
+        Ok(self.word(value))
+    }
+
+    /// `(name arguments...)`.
+    pub fn form(&mut self, name: &str, arguments: &[usize]) -> Result<usize> {
+        let operator = self.sym(name)?;
+        let mut items = Vec::with_capacity(arguments.len() + 1);
+        items.push(operator);
+        items.extend_from_slice(arguments);
+        self.list(&items)
+    }
+
+    /// The single form that evaluates `forms` in order.
+    pub fn progn(&mut self, forms: &[usize]) -> Result<usize> {
+        match forms {
+            [only] => Ok(*only),
+            _ => self.form("PROGN", forms),
+        }
+    }
+
+    pub fn quote(&mut self, value: usize) -> Result<usize> {
+        self.form("QUOTE", &[value])
+    }
+
+    pub fn function(&mut self, value: usize) -> Result<usize> {
+        self.form("FUNCTION", &[value])
+    }
+
+    /// `(psetq ...)`, or `setq` when only one variable is assigned.
+    pub fn assign(&mut self, pairs: &[(usize, usize)]) -> Result<usize> {
+        let operator = if pairs.len() == 1 { "SETQ" } else { "PSETQ" };
+        let arguments = pairs
+            .iter()
+            .flat_map(|&pair| <[usize; 2]>::from(pair))
+            .collect::<Vec<_>>();
+        self.form(operator, &arguments)
+    }
+
+    /// `(let ((temporary value)) (build temporary))`, or `(build value)` when
+    /// `value` cannot transfer control.
+    ///
+    /// The compiler emits invalid IR for a control transfer in an argument or
+    /// test position, so user forms are bound before they are used there.
+    pub fn through_temporary(
+        &mut self,
+        value: usize,
+        build: impl FnOnce(&mut Self, usize) -> Result<usize>,
+    ) -> Result<usize> {
+        if !self.get(value)?.is_cons() {
+            return build(self, value);
+        }
+        let temporary = self.gensym()?;
+        let binding = self.list(&[temporary, value])?;
+        let bindings = self.list(&[binding])?;
+        let body = build(self, temporary)?;
+        self.form("LET", &[bindings, body])
+    }
 }

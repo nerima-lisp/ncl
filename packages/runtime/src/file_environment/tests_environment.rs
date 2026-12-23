@@ -300,3 +300,15 @@ fn load_from_a_stream_prints_values_and_rejects_bad_keywords() {
         assert_true(&mut runtime, source);
     }
 }
+
+#[test]
+fn apropos_list_finds_a_symbol_interned_in_a_package_that_uses_nothing() {
+    let mut runtime = runtime();
+    for source in [
+        "(progn (eval `(defpackage ,\"APROPOS-ALONE\" (:use))) (intern \"FOO\" \"APROPOS-ALONE\") t)",
+        "(equal (apropos-list \"F\" \"APROPOS-ALONE\") (list (find-symbol \"FOO\" \"APROPOS-ALONE\")))",
+        "(equal (apropos-list :|OO| (find-package \"APROPOS-ALONE\")) (list (find-symbol \"FOO\" \"APROPOS-ALONE\")))",
+    ] {
+        assert_true(&mut runtime, source);
+    }
+}

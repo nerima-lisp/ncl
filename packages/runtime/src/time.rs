@@ -44,9 +44,11 @@ fn get_internal_time(
     _ctx: &mut ThreadContext,
     _runtime: &Runtime,
     _args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
+    values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    Ok(current_internal_time())
+    let time = current_internal_time();
+    values.set(&[time]);
+    Ok(time)
 }
 
 /// Seconds since 1900-01-01 00:00 GMT; a host clock set before 1970 reads as 1970.
@@ -68,9 +70,11 @@ fn get_universal_time(
     _ctx: &mut ThreadContext,
     _runtime: &Runtime,
     _args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
+    values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    Ok(Word::fixnum(current_universal_time()))
+    let time = Word::fixnum(current_universal_time());
+    values.set(&[time]);
+    Ok(time)
 }
 
 /// `value` rounded to the nearest `f64`; both halves convert exactly.
@@ -115,7 +119,7 @@ fn sleep(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
+    values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let &[seconds] = args.as_slice() else {
         return Err(ObjectError::Layout);
@@ -134,6 +138,7 @@ fn sleep(
     ctx.thread_access().enter_native();
     std::thread::sleep(duration);
     ctx.thread_access().leave_native();
+    values.set(&[Word::NIL]);
     Ok(Word::NIL)
 }
 

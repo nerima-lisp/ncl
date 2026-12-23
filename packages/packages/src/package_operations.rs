@@ -68,6 +68,9 @@ impl PackageOperations for Package {
             ncl_object::with_root(ctx, &mut name, |ctx, name| {
                 let internal =
                     HashTable::from_word(get(ctx, *package, widetag::PACKAGE, INTERNAL)?);
+                if let Some((symbol, _)) = Self::from_word(*package).find_symbol(ctx, *name)? {
+                    ensure_no_conflict_in_users(ctx, *package, *name, symbol)?;
+                }
                 let mut symbol = if let Some(symbol) = internal.remove(ctx, runtime, *name)? {
                     symbol
                 } else {
@@ -134,12 +137,6 @@ impl PackageOperations for Package {
             ncl_object::with_root(ctx, &mut name, |ctx, name| {
                 let mut symbol = symbol;
                 ncl_object::with_root(ctx, &mut symbol, |ctx, symbol| {
-                    let home = get(
-                        ctx,
-                        *symbol,
-                        widetag::SYMBOL,
-                        ncl_object::layout::symbol_offset::PACKAGE,
-                    )?;
                     if let Some((existing, status)) =
                         Self::from_word(*package).find_symbol(ctx, *name)?
                     {
@@ -151,16 +148,7 @@ impl PackageOperations for Package {
                             return Err(ObjectError::PackageConflict);
                         }
                     }
-                    if home == Word::NIL {
-                        put(
-                            ctx,
-                            *symbol,
-                            ncl_object::layout::symbol_offset::PACKAGE,
-                            *package,
-                        )?;
-                    }
-                    HashTable::from_word(get(ctx, *package, widetag::PACKAGE, INTERNAL)?)
-                        .insert(ctx, runtime, *name, *symbol)
+                    make_present(ctx, runtime, *package, *name, *symbol)
                 })
             })
         })
@@ -191,4 +179,57 @@ impl PackageOperations for Package {
         }
         Ok(None)
     }
+}
+
+/// Enter `symbol` in the internal table of `package`, homing it there if it has no home.
+pub(crate) fn make_present(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    package: Word,
+    name: Word,
+    symbol: Word,
+) -> Result<(), ObjectError> {
+    let home = get(
+        ctx,
+        symbol,
+        widetag::SYMBOL,
+        ncl_object::layout::symbol_offset::PACKAGE,
+    )?;
+    if home == Word::NIL {
+        put(
+            ctx,
+            symbol,
+            ncl_object::layout::symbol_offset::PACKAGE,
+            package,
+        )?;
+    }
+    HashTable::from_word(get(ctx, package, widetag::PACKAGE, INTERNAL)?)
+        .insert(ctx, runtime, name, symbol)
+}
+
+/// Reject exporting `symbol` when a package using `package` sees another symbol
+/// of that name which it does not shadow.
+fn ensure_no_conflict_in_users(
+    ctx: &ThreadContext,
+    package: Word,
+    name: Word,
+    symbol: Word,
+) -> Result<(), ObjectError> {
+    let mut users = Package::from_word(package).used_by_list(ctx)?;
+    while users != Word::NIL {
+        let user = Package::from_word(ncl_object::car(ctx, users)?);
+        if let Some((other, _)) = user.find_symbol(ctx, name)?
+            && other != symbol
+        {
+            let mut shadowing = user.shadowing_symbols(ctx)?;
+            while shadowing != Word::NIL && ncl_object::car(ctx, shadowing)? != other {
+                shadowing = ncl_object::cdr(ctx, shadowing)?;
+            }
+            if shadowing == Word::NIL {
+                return Err(ObjectError::PackageConflict);
+            }
+        }
+        users = ncl_object::cdr(ctx, users)?;
+    }
+    Ok(())
 }

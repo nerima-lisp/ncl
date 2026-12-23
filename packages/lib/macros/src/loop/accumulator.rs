@@ -4,7 +4,7 @@ use super::destructure::Variables;
 use super::driver::declare_type;
 use super::held::{Emit, Form};
 use super::typed::typed_numeric_placeholder;
-use super::{AccumulatorKind, Result, symbol_name};
+use super::{AccumulatorKind, Result};
 
 /// Kinds that may share one variable.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -80,7 +80,6 @@ impl Accumulators {
         self.invalid |= clause.into.is_none() && self.quantified.is_some();
         let variable = match clause.into {
             Some(into) => {
-                symbol_name(emit.ctx, emit.get(into)?)?;
                 self.variables.names.push(into);
                 into
             }

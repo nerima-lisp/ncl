@@ -43,13 +43,7 @@ fn is_keyword(ctx: &ThreadContext, word: Word) -> bool {
                 | "INITIALLY"
                 | "FINALLY"
                 | "DO"
-                | "COLLECT"
-                | "APPEND"
-                | "NCONC"
-                | "COUNT"
-                | "SUM"
-                | "MAXIMIZE"
-                | "MINIMIZE"
+                | "DOING"
                 | "ALWAYS"
                 | "NEVER"
                 | "THEREIS"
@@ -84,7 +78,7 @@ fn is_keyword(ctx: &ThreadContext, word: Word) -> bool {
                 | "AND"
                 | "ELSE"
                 | "END"
-        )
+        ) || clause::accumulator_kind(&name).is_some()
     })
 }
 
@@ -264,9 +258,12 @@ pub fn parse_loop(ctx: &mut ThreadContext, runtime: &Runtime, input: &[Word]) ->
                             type_spec,
                             vector: required(input, &mut cursor)?,
                         });
-                        symbol_name(ctx, variable)?;
                     }
                     "BEING" => {
+                        // A destructuring pattern or a symbol.
+                        if !variable.is_cons() {
+                            symbol_name(ctx, variable)?;
+                        }
                         cursor = clause_index + 1;
                         clauses.push(iteration::parse_being_for(
                             ctx,
@@ -307,17 +304,6 @@ pub fn parse_loop(ctx: &mut ThreadContext, runtime: &Runtime, input: &[Word]) ->
                 }
             }
             if matches!(clauses.get(group_start), Some(LoopClause::ParallelStart)) {
-                if clauses
-                    .iter()
-                    .skip(group_start + 1)
-                    .any(|clause| matches!(clause, LoopClause::Hash(_) | LoopClause::Package(_)))
-                {
-                    return Err(unsupported_clause(
-                        ctx,
-                        runtime,
-                        "AND with hash or package iteration",
-                    ));
-                }
                 clauses.push(LoopClause::ParallelEnd);
             }
         } else if keyword == "REPEAT" {
@@ -330,7 +316,7 @@ pub fn parse_loop(ctx: &mut ThreadContext, runtime: &Runtime, input: &[Word]) ->
             clauses.push(LoopClause::Initially(take_forms(ctx, input, &mut cursor)));
         } else if keyword == "FINALLY" {
             clauses.push(LoopClause::Finally(take_forms(ctx, input, &mut cursor)));
-        } else if keyword == "DO" {
+        } else if keyword == "DO" || keyword == "DOING" {
             clauses.push(LoopClause::Do(take_forms(ctx, input, &mut cursor)));
         } else if keyword == "RETURN" {
             clauses.push(LoopClause::Return(required(input, &mut cursor)?));

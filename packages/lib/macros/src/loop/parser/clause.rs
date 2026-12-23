@@ -2,17 +2,17 @@ use super::super::{
     AccumulatorKind, ConditionalKind, LoopClause, ObjectError, Result, ThreadContext, Word,
     symbol_name,
 };
-use super::{required, take_forms, word_name};
+use super::{parse_optional_type_spec, required, take_forms, word_name};
 
 pub(super) fn accumulator_kind(keyword: &str) -> Option<AccumulatorKind> {
     match keyword {
-        "COLLECT" => Some(AccumulatorKind::Collect),
-        "APPEND" => Some(AccumulatorKind::Append),
-        "NCONC" => Some(AccumulatorKind::Nconc),
-        "COUNT" => Some(AccumulatorKind::Count),
-        "SUM" => Some(AccumulatorKind::Sum),
-        "MAXIMIZE" => Some(AccumulatorKind::Maximize),
-        "MINIMIZE" => Some(AccumulatorKind::Minimize),
+        "COLLECT" | "COLLECTING" => Some(AccumulatorKind::Collect),
+        "APPEND" | "APPENDING" => Some(AccumulatorKind::Append),
+        "NCONC" | "NCONCING" => Some(AccumulatorKind::Nconc),
+        "COUNT" | "COUNTING" => Some(AccumulatorKind::Count),
+        "SUM" | "SUMMING" => Some(AccumulatorKind::Sum),
+        "MAXIMIZE" | "MAXIMIZING" => Some(AccumulatorKind::Maximize),
+        "MINIMIZE" | "MINIMIZING" => Some(AccumulatorKind::Minimize),
         // check-added-lines: allow(wildcard) any other keyword is not an accumulator.
         _ => None,
     }
@@ -37,10 +37,18 @@ pub(super) fn parse_accumulate(
     if let Some(variable) = variable {
         symbol_name(ctx, variable)?;
     }
+    let type_spec = match kind {
+        AccumulatorKind::Count
+        | AccumulatorKind::Sum
+        | AccumulatorKind::Maximize
+        | AccumulatorKind::Minimize => parse_optional_type_spec(ctx, input, cursor)?,
+        AccumulatorKind::Collect | AccumulatorKind::Append | AccumulatorKind::Nconc => None,
+    };
     Ok(LoopClause::Accumulate {
         kind,
         form,
         variable,
+        type_spec,
     })
 }
 
@@ -57,7 +65,7 @@ fn parse_selectable(
         return parse_accumulate(ctx, input, cursor, kind);
     }
     match keyword.as_str() {
-        "DO" => Ok(LoopClause::Do(take_forms(ctx, input, cursor))),
+        "DO" | "DOING" => Ok(LoopClause::Do(take_forms(ctx, input, cursor))),
         "RETURN" => Ok(LoopClause::Return(required(input, cursor)?)),
         "WHEN" => parse_conditional(ctx, input, cursor, ConditionalKind::When),
         "UNLESS" => parse_conditional(ctx, input, cursor, ConditionalKind::Unless),

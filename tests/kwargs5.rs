@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::run_ncl;
+use common::{assert_eval_with_stress, run_ncl};
 
 #[test]
 fn compiled_defuns_preserve_incoming_argument_counts() {
@@ -86,6 +86,87 @@ fn omitted_optional_arguments_leave_rest_and_keys_empty() {
         (
             "(funcall (lambda (&optional a &rest r) (list a r)) 1 2 3)",
             "(1 (2 3))",
+        ),
+    ] {
+        let output = run_ncl(source);
+        assert!(output.status.success(), "{source}: {output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    }
+}
+
+#[test]
+fn omitted_parameters_beyond_the_argument_registers_are_nil() {
+    for (source, expected) in [
+        (
+            "(multiple-value-bind (a b c d e) (values) (list a b c d e))",
+            "(NIL NIL NIL NIL NIL)",
+        ),
+        (
+            "(multiple-value-bind (a b c d e) (values 1 2 3 4) (list a b c d e))",
+            "(1 2 3 4 NIL)",
+        ),
+        (
+            "(multiple-value-bind (a b c d e f g) (values 1 2 3 4 5) (list a b c d e f g))",
+            "(1 2 3 4 5 NIL NIL)",
+        ),
+        (
+            "(funcall (lambda (&optional a b c d e &rest r) (list a b c d e r)))",
+            "(NIL NIL NIL NIL NIL NIL)",
+        ),
+        (
+            "(progn (defun f (&optional a b c d (e 5 ep) f) (list a b c d e ep f)) (f 1))",
+            "(1 NIL NIL NIL 5 NIL NIL)",
+        ),
+        (
+            "(let ((x 9)) (funcall (lambda (&optional a b c d e) (list x a b c d e)) 1))",
+            "(9 1 NIL NIL NIL NIL)",
+        ),
+    ] {
+        let output = run_ncl(source);
+        assert!(output.status.success(), "{source}: {output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    }
+}
+
+#[test]
+fn closures_assign_the_variables_their_parameters_bind() {
+    for source in [
+        "(multiple-value-bind (a) (values 1) (funcall (lambda () (setq a 2))) a)",
+        "(funcall (lambda (a) (funcall (lambda () (setq a 2))) a) 1)",
+        "(funcall (lambda (&optional a) (funcall (lambda () (setq a 2))) a))",
+        "(funcall (lambda (&rest a) (funcall (lambda () (setq a 2))) a) 1)",
+        "(funcall (lambda (&key a) (funcall (lambda () (setq a 2))) a) :a 1)",
+        "(funcall (lambda (&aux a) (funcall (lambda () (setq a 2))) a))",
+        "(flet ((g (a) (funcall (lambda () (setq a 2))) a)) (g 1))",
+    ] {
+        let output = run_ncl(source);
+        assert!(output.status.success(), "{source}: {output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "2",
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn boxed_and_omitted_parameters_survive_gc_stress() {
+    assert_eval_with_stress(
+        "(funcall (lambda (a b c &optional d e f) (funcall (lambda () (setq a b b c c d d e))) (list a b c d e f)) (list 1) (list 2) (list 3) (list 4))",
+        "((2) (3) (4) NIL NIL NIL)",
+    );
+}
+
+#[test]
+fn multiple_value_bind_binds_special_variables_dynamically() {
+    for (source, expected) in [
+        (
+            "(progn (defvar *x* 0) (defun rx () *x*) (list (multiple-value-bind (*x*) (values 1) (rx)) *x*))",
+            "(1 0)",
+        ),
+        (
+            "(progn (defun ry () (declare (special y)) y) (multiple-value-bind (y) (values 1) (declare (special y)) (ry)))",
+            "1",
         ),
     ] {
         let output = run_ncl(source);

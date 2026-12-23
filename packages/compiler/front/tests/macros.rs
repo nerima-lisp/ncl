@@ -274,3 +274,23 @@ fn setq_of_a_symbol_macro_is_rejected() {
         Err(FrontError::MalformedForm { .. })
     ));
 }
+
+#[test]
+fn setq_of_a_symbol_macro_assigns_through_its_expansion() {
+    let mut f = Fixture::new();
+    f.cl("SETF");
+    let name = f.user("X");
+    let cell = f.user("CELL");
+    let place = f.form("CAR", &[cell]);
+    let definition = f.list(&[name, place]);
+    let definitions = f.list(&[definition]);
+    let assignment = f.form("SETQ", &[name, Word::fixnum(2)]);
+    let form = f.form("SYMBOL-MACROLET", &[definitions, assignment]);
+    let expanded = f.expand(form).unwrap();
+    let Expr::SymbolMacrolet { body, .. } = expanded else {
+        panic!("expected SymbolMacrolet, got {expanded:?}");
+    };
+    assert!(
+        matches!(body.as_slice(), [Expr::Progn(forms)] if matches!(forms.as_slice(), [Expr::Call { .. }]))
+    );
+}

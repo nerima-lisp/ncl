@@ -12,4 +12,24 @@
      ,@(loop for (nil value) on options by #'cddr collect value)
      ,@body))
 
+(defmacro common-lisp:with-slots (slots instance &body body)
+  (let ((object (gensym "INSTANCE")))
+    `(let ((,object ,instance))
+       (symbol-macrolet
+           ,(mapcar (lambda (entry)
+                      (let ((variable (if (consp entry) (car entry) entry))
+                            (slot (if (consp entry) (car (cdr entry)) entry)))
+                        (list variable (list 'slot-value object (list 'quote slot)))))
+                    slots)
+         ,@body))))
+
+(defmacro common-lisp:with-accessors (accessors instance &body body)
+  (let ((object (gensym "INSTANCE")))
+    `(let ((,object ,instance))
+       (symbol-macrolet
+           ,(mapcar (lambda (entry)
+                      (list (car entry) (list (car (cdr entry)) object)))
+                    accessors)
+         ,@body))))
+
 (symbol-function 'common-lisp:constantly)

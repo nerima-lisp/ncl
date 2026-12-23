@@ -4,7 +4,9 @@
 //! AST. Macroexpansion goes through [`MacroCaller`]; the expander never
 //! reverse-depends on the runtime.
 
-use ncl_object::{HeapRootedWord, HeapRootedWords, ObjectRef, Runtime, ThreadContext, Word, car};
+use ncl_object::{
+    HeapRootedWord, HeapRootedWords, ObjectRef, Package, Runtime, ThreadContext, Word, car,
+};
 use ncl_types::lambda_body::{LambdaBodyElement, split_lambda_body_prefix};
 
 use crate::ast::{Expr, LambdaExpr};
@@ -58,6 +60,8 @@ pub struct FormExpander<'a> {
     caller: Option<&'a mut dyn MacroCaller>,
     registry: &'a MacroRegistry,
     env: LexicalEnv,
+    /// The source form of each compound symbol macro in scope, innermost last.
+    pub(crate) symbol_macro_places: Vec<(SymbolRef, HeapRootedWord)>,
     uninterned: UninternedTable,
 }
 
@@ -85,6 +89,7 @@ impl<'a> FormExpander<'a> {
             caller: None,
             registry,
             env: LexicalEnv::new(),
+            symbol_macro_places: Vec::new(),
             uninterned,
         }
     }
@@ -402,6 +407,35 @@ impl<'a> FormExpander<'a> {
             return Ok(false);
         }
         Ok(self.symbol(word)?.name == name)
+    }
+
+    /// Expand `(setf place value)` for the symbol macro `name`, or return
+    /// `None` when `name` has no compound expansion to assign through.
+    pub(crate) fn expand_symbol_macro_assignment(
+        &mut self,
+        name: &SymbolRef,
+        value: Word,
+    ) -> Result<Option<Expr>, FrontError> {
+        let operator = self
+            .runtime
+            .find_package(self.ctx, "COMMON-LISP")
+            .and_then(|package| {
+                Package::from_word(package)
+                    .find_symbol_by_name(self.ctx, "SETF")
+                    .ok()
+                    .flatten()
+            });
+        let place = self
+            .symbol_macro_places
+            .iter()
+            .rev()
+            .find_map(|(bound, place)| (bound == name).then(|| place.get()));
+        let Some(((operator, _), place)) = operator.zip(place) else {
+            return Ok(None);
+        };
+        declared_types::list_from_words(self.ctx, self.runtime, &[operator, place, value])
+            .and_then(|form| self.expand(form))
+            .map(Some)
     }
 
     /// Bind every parameter name of a lambda list as a lexical variable.

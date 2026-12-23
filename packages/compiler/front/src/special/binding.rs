@@ -265,6 +265,7 @@ fn symbol_macrolet(
     };
     let definition_forms = expander.elements(definitions_word.get())?;
     let mut definitions = Vec::with_capacity(definition_forms.len());
+    let mut sources = Vec::with_capacity(definition_forms.len());
     for definition in definition_forms.iter() {
         let elements = expander.elements(definition.get())?;
         let [name, expansion] = elements.as_slice() else {
@@ -274,16 +275,23 @@ fn symbol_macrolet(
             });
         };
         let name = expander.symbol(name.get())?;
-        let expansion = expander.expand(expansion.get())?;
+        let source = HeapRootedWord::new(expander.ctx(), expansion.get())?;
+        let expansion = expander.expand(source.get())?;
         definitions.push(SymbolMacro { name, expansion });
+        sources.push(source);
     }
     expander.env_mut().push_scope();
-    for definition in &definitions {
+    let outer_places = expander.symbol_macro_places.len();
+    for (definition, source) in definitions.iter().zip(sources) {
         expander.env_mut().bind_symbol_macro(definition.clone());
+        expander
+            .symbol_macro_places
+            .push((definition.name.clone(), source));
     }
     let body = expander.expand_rooted_declared_body(body_forms)?;
     expander.apply_declarations(&body.declarations);
     expander.env_mut().pop_scope();
+    expander.symbol_macro_places.truncate(outer_places);
     Ok(Expr::SymbolMacrolet {
         definitions,
         declarations: body.declarations,

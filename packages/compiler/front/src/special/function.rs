@@ -6,9 +6,10 @@ use ncl_object::{HeapRootedWord, Word, car};
 
 use crate::ast::{Expr, FunctionDesignator, Operator};
 use crate::error::FrontError;
-use crate::expand::FormExpander;
+use crate::expand::{FormExpander, SYMBOL_MACRO_LIMIT};
 use crate::literal::Literal;
 use crate::special::{self, SpecialForm};
+use crate::symbols::SymbolRef;
 use crate::types::TypeSpecifier;
 
 /// Parse one of the function and value special operators.
@@ -159,22 +160,65 @@ fn setq(
             arguments.len(),
         ));
     }
+    let mut forms = Vec::new();
     let mut pairs = Vec::with_capacity(arguments.len() / 2);
     for pair in arguments.as_slice().chunks(2) {
         let [place, value] = pair else {
             return Err(special::arity(kind, "an even number of forms", pair.len()));
         };
         let name = expander.symbol(place.get())?;
-        if expander.env().lookup_symbol_macro(&name).is_some() {
-            return Err(FrontError::MalformedForm {
-                operator: kind.symbol(),
-                detail: format!("{name} is a symbol macro and cannot be assigned"),
-            });
+        let (target, expansion) = assignment_target(expander, name);
+        match expansion {
+            None => pairs.push((target, expander.expand(value.get())?)),
+            Some(expansion) => {
+                let assigned = if matches!(expansion, Expr::Constant(_)) {
+                    None
+                } else {
+                    expander.expand_symbol_macro_assignment(&target, value.get())?
+                };
+                let Some(assigned) = assigned else {
+                    return Err(FrontError::MalformedForm {
+                        operator: kind.symbol(),
+                        detail: format!("{target} is a symbol macro and cannot be assigned"),
+                    });
+                };
+                if !pairs.is_empty() {
+                    forms.push(Expr::Setq(std::mem::take(&mut pairs)));
+                }
+                forms.push(assigned);
+            }
         }
-        let value = expander.expand(value.get())?;
-        pairs.push((name, value));
     }
-    Ok(Expr::Setq(pairs))
+    if forms.is_empty() {
+        return Ok(Expr::Setq(pairs));
+    }
+    if !pairs.is_empty() {
+        forms.push(Expr::Setq(pairs));
+    }
+    Ok(Expr::Progn(forms))
+}
+
+/// Follow symbol macros that name another symbol, returning the name that is
+/// finally assigned and its expansion when it is itself a symbol macro.
+fn assignment_target(
+    expander: &FormExpander<'_>,
+    mut name: SymbolRef,
+) -> (SymbolRef, Option<Expr>) {
+    let lookup = |name: &SymbolRef| {
+        expander
+            .env()
+            .lookup_symbol_macro(name)
+            .map(|definition| definition.expansion.clone())
+    };
+    let mut expansion = lookup(&name);
+    for _ in 0..SYMBOL_MACRO_LIMIT {
+        let Some(Expr::Variable(inner)) = expansion else {
+            break;
+        };
+        name = inner;
+        expansion = lookup(&name);
+    }
+    (name, expansion)
 }
 
 /// `(sb-sys:nlx-protect protected cleanup*)`.

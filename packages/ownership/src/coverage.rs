@@ -1,8 +1,8 @@
 //! Coverage checks that compare a live runtime against the ownership table.
 
 use ncl_object::{
-    ObjectError, Package, Runtime, ThreadContext, Word, make_string, pop_root, push_root,
-    symbol_function, symbol_is_constant, symbol_is_macro, symbol_is_special,
+    ObjectError, Package, Runtime, ThreadContext, Word, pop_root, push_root, symbol_function,
+    symbol_is_constant, symbol_is_macro, symbol_is_special,
 };
 
 use crate::table::{Kind, Row};
@@ -172,14 +172,8 @@ fn check_function_bindings(
             missing.push(single_kind(row, Kind::Function, "package not found"));
             continue;
         };
-        let mut name = make_string(ctx, runtime, &row.symbol.chars().collect::<Vec<_>>())?;
-        let mut package = package_word;
-        let name_token = push_root(ctx, &mut name);
-        let package_token = push_root(ctx, &mut package);
-        let found = Package::from_word(package).find_symbol(ctx, name);
-        let _ = pop_root(ctx, package_token);
-        let _ = pop_root(ctx, name_token);
-        let Some((mut symbol, _)) = found? else {
+        let found = Package::from_word(package_word).find_symbol_by_name(ctx, &row.symbol)?;
+        let Some((mut symbol, _)) = found else {
             missing.push(single_kind(row, Kind::Function, "symbol not interned"));
             continue;
         };
@@ -213,18 +207,12 @@ fn check_row(
     row: &Row,
     missing: &mut Vec<Missing>,
 ) -> Result<(), OwnershipError> {
-    let mut name = make_string(ctx, runtime, &row.symbol.chars().collect::<Vec<_>>())?;
     let Some(package_word) = runtime.find_package(ctx, &row.package) else {
         missing.push(row_missing(row, "package not found"));
         return Ok(());
     };
-    let mut package = package_word;
-    let name_token = push_root(ctx, &mut name);
-    let package_token = push_root(ctx, &mut package);
-    let found = Package::from_word(package).find_symbol(ctx, name);
-    let _ = pop_root(ctx, package_token);
-    let _ = pop_root(ctx, name_token);
-    let Some((mut symbol, _status)) = found? else {
+    let found = Package::from_word(package_word).find_symbol_by_name(ctx, &row.symbol)?;
+    let Some((mut symbol, _status)) = found else {
         missing.push(row_missing(row, "symbol not interned"));
         return Ok(());
     };

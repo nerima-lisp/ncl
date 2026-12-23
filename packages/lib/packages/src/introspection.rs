@@ -267,8 +267,7 @@ fn find_symbol(
     let name = string_designator(ctx, args.required(0)?)?;
     let name = string_designator_text(ctx, name.as_word())?;
     let package = package_arg(ctx, runtime, args, 1)?;
-    let name_word = ncl_object::make_string(ctx, runtime, &name.chars().collect::<Vec<_>>())?;
-    let found = package.find_symbol(ctx, name_word)?;
+    let found = package.find_symbol_by_name(ctx, &name)?;
     let Some((symbol, status)) = found else {
         values.set(&[Word::NIL, Word::NIL]);
         return Ok(Word::NIL);
@@ -328,8 +327,8 @@ fn unintern(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let name = string_designator_text(ctx, args.required(0)?)?;
-    let package = package_arg(ctx, runtime, args, 1)?;
     let name_word = ncl_object::make_string(ctx, runtime, &name.chars().collect::<Vec<_>>())?;
+    let package = package_arg(ctx, runtime, args, 1)?;
     Ok(if package.unintern(ctx, runtime, name_word)? {
         Word::TRUE
     } else {

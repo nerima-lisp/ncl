@@ -1,7 +1,7 @@
 use ncl_object::{
     BuiltinFunctionCaller, FindStatus, FunctionArguments, FunctionCaller, FunctionDesignator,
     FunctionObject, MultipleValues, ObjectError, Package, Runtime, ThreadContext, Word,
-    make_bignum_from_i128, make_string, pop_root, push_root, string_length, string_ref, with_root,
+    make_bignum_from_i128, pop_root, push_root, string_length, string_ref, with_root,
     with_rooted_slice,
 };
 
@@ -24,17 +24,10 @@ pub(super) fn execute(
         .runtime
         .find_package(state.ctx, package_name)
         .ok_or_else(|| FormatError::at(directive, FormatErrorKind::InvalidDirectiveUse))?;
-    let mut symbol_name = make_string(
-        state.ctx,
-        state.runtime,
-        &symbol_name.chars().collect::<Vec<_>>(),
-    )
-    .map_err(|_| FormatError::at(directive, FormatErrorKind::InvalidDirectiveUse))?;
     let runtime = state.runtime;
-    let found = with_root(state.ctx, &mut symbol_name, |ctx, name| {
-        Package::from_word(package).find_symbol(ctx, *name)
-    })
-    .map_err(|_| FormatError::at(directive, FormatErrorKind::InvalidDirectiveUse))?;
+    let found = Package::from_word(package)
+        .find_symbol_by_name(state.ctx, symbol_name)
+        .map_err(|_| FormatError::at(directive, FormatErrorKind::InvalidDirectiveUse))?;
     let Some((mut symbol, status)) = found else {
         return Err(FormatError::at(
             directive,

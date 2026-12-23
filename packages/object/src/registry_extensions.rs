@@ -258,11 +258,16 @@ impl Runtime {
         })
     }
 
+    /// Look up a registered class object.
+    ///
+    /// The lookup does not allocate, so the caller's `Word`s stay valid.
     #[must_use]
     pub fn class(&self, ctx: &mut ThreadContext, name: &str) -> Option<Word> {
-        let name = make_string(ctx, self, &name.chars().collect::<Vec<_>>()).ok()?;
         let table = Self::table(&self.classes).ok()?;
-        HashTable::from_word(table).get(ctx, name).ok().flatten()
+        HashTable::from_word(table)
+            .get_string(ctx, name)
+            .ok()
+            .flatten()
     }
 
     pub fn add_feature(&self, feature: impl Into<String>) {

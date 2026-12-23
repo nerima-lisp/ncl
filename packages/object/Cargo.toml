@@ -9,6 +9,7 @@ license.workspace = true
 ncl-sys = { path = "../sys" }
 
 [dev-dependencies]
+ncl-sys = { path = "../sys", features = ["test-support"] }
 ncl-ownership = { path = "../ownership" }
 ncl-readtables = { path = "../readtables" }
 ncl-streams = { path = "../streams" }

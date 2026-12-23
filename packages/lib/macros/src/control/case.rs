@@ -1,7 +1,8 @@
 //! `case`/`ecase`/`ccase` (CLHS 7.6, "Data and Control Flow").
 
+use super::handler_case::{Tree, build, call, fresh_all};
 use super::{bindings, form, is_otherwise, progn};
-use crate::{elements, fresh_symbol, list, symbol};
+use crate::{elements, fresh_symbol, symbol};
 use ncl_object::{Handle, HeapRootedWord, Local, ObjectError, Runtime, Scope, ThreadContext, Word};
 
 type Result<T = Word> = std::result::Result<T, ObjectError>;
@@ -50,12 +51,20 @@ pub(super) fn case(
         scope.root(Local::<Word>::from_word(Word::NIL))
     };
     let retry = if mismatch == Mismatch::Correct {
-        let retry = Retry::new(&mut scope, runtime)?;
+        let [done, again, new_value] = fresh_all(&mut scope, runtime)?;
         let keyplace = scope.root(Local::<Word>::from_word(value.get()));
-        let restarted = retry.offer_store_value(&mut scope, runtime, keyplace, branches)?;
-        let restarted_word = scope.get(restarted).as_word();
-        scope.set(branches, Local::<Word>::from_word(restarted_word));
-        Some(retry)
+        let store = call("SETF", vec![Tree::Held(keyplace), Tree::Held(new_value)]);
+        let restart = Tree::List(vec![
+            Tree::Symbol("STORE-VALUE"),
+            Tree::List(vec![Tree::Held(new_value)]),
+            store,
+            call("GO", vec![Tree::Held(again)]),
+        ]);
+        let signal = call("RESTART-CASE", vec![Tree::Held(branches), restart]);
+        let signal = build(&mut scope, runtime, &signal)?;
+        let signal = scope.get(signal).as_word();
+        scope.set(branches, Local::<Word>::from_word(signal));
+        Some((done, again))
     } else {
         None
     };
@@ -113,96 +122,17 @@ pub(super) fn case(
         scope.set(branches, Local::<Word>::from_word(branch));
     }
 
-    let let_bindings_word = scope.get(let_bindings).as_word();
-    let branches_word = scope.get(branches).as_word();
-    let tested = form(
-        scope.context_mut(),
-        runtime,
-        "LET",
-        &[let_bindings_word, branches_word],
-    )?;
-    let Some(retry) = retry else {
-        return Ok(tested);
+    let tested = call("LET", vec![Tree::Held(let_bindings), Tree::Held(branches)]);
+    let expansion = match retry {
+        Some((done, again)) => {
+            let leave = call("RETURN-FROM", vec![Tree::Held(done), tested]);
+            let tagbody = call("TAGBODY", vec![Tree::Held(again), leave]);
+            call("BLOCK", vec![Tree::Held(done), tagbody])
+        }
+        None => tested,
     };
-    let tested = scope.root(Local::<Word>::from_word(tested));
-    retry.wrap(&mut scope, runtime, tested)
-}
-
-/// The block and tag through which `ccase` tests its keyplace again.
-struct Retry<'scope> {
-    done: Handle<'scope, Word>,
-    again: Handle<'scope, Word>,
-}
-
-impl<'scope> Retry<'scope> {
-    fn new(scope: &mut Scope<'scope>, runtime: &Runtime) -> Result<Self> {
-        let done = fresh(scope, runtime)?;
-        let again = fresh(scope, runtime)?;
-        Ok(Self { done, again })
-    }
-
-    /// `(restart-case signal (store-value (new) (setf keyplace new) (go again)))`.
-    fn offer_store_value(
-        &self,
-        scope: &mut Scope<'scope>,
-        runtime: &Runtime,
-        keyplace: Handle<'scope, Word>,
-        signal: Handle<'scope, Word>,
-    ) -> Result<Handle<'scope, Word>> {
-        let new_value = fresh(scope, runtime)?;
-        let store = node(scope, runtime, "SETF", &[keyplace, new_value])?;
-        let transfer = node(scope, runtime, "GO", &[self.again])?;
-        let lambda_list = rooted_list(scope, runtime, &[new_value])?;
-        let name = symbol(scope.context_mut(), runtime, "STORE-VALUE")?;
-        let name = scope.root(Local::<Word>::from_word(name));
-        let clause = rooted_list(scope, runtime, &[name, lambda_list, store, transfer])?;
-        node(scope, runtime, "RESTART-CASE", &[signal, clause])
-    }
-
-    /// `(block done (tagbody again (return-from done tested)))`.
-    fn wrap(
-        &self,
-        scope: &mut Scope<'scope>,
-        runtime: &Runtime,
-        tested: Handle<'scope, Word>,
-    ) -> Result {
-        let leave = node(scope, runtime, "RETURN-FROM", &[self.done, tested])?;
-        let tagbody = node(scope, runtime, "TAGBODY", &[self.again, leave])?;
-        let block = node(scope, runtime, "BLOCK", &[self.done, tagbody])?;
-        Ok(scope.get(block).as_word())
-    }
-}
-
-fn fresh<'scope>(scope: &mut Scope<'scope>, runtime: &Runtime) -> Result<Handle<'scope, Word>> {
-    let word = fresh_symbol(scope.context_mut(), runtime)?;
-    Ok(scope.root(Local::<Word>::from_word(word)))
-}
-
-fn rooted_list<'scope>(
-    scope: &mut Scope<'scope>,
-    runtime: &Runtime,
-    items: &[Handle<'scope, Word>],
-) -> Result<Handle<'scope, Word>> {
-    let words = items
-        .iter()
-        .map(|item| scope.get(*item).as_word())
-        .collect::<Vec<_>>();
-    let word = list(scope.context_mut(), runtime, &words)?;
-    Ok(scope.root(Local::<Word>::from_word(word)))
-}
-
-fn node<'scope>(
-    scope: &mut Scope<'scope>,
-    runtime: &Runtime,
-    operator: &str,
-    args: &[Handle<'scope, Word>],
-) -> Result<Handle<'scope, Word>> {
-    let words = args
-        .iter()
-        .map(|arg| scope.get(*arg).as_word())
-        .collect::<Vec<_>>();
-    let word = form(scope.context_mut(), runtime, operator, &words)?;
-    Ok(scope.root(Local::<Word>::from_word(word)))
+    let expansion = build(&mut scope, runtime, &expansion)?;
+    Ok(scope.get(expansion).as_word())
 }
 
 fn prescan_clauses<'scope>(
@@ -302,46 +232,25 @@ struct ParsedClause<'scope> {
 pub(super) fn type_error_branch<'scope>(
     scope: &mut Scope<'scope>,
     runtime: &Runtime,
-    combinator: &str,
+    combinator: &'static str,
     temporary: Handle<'scope, Word>,
     members: &[Handle<'scope, Word>],
 ) -> Result<Handle<'scope, Word>> {
-    let head = symbol(scope.context_mut(), runtime, combinator)?;
-    let head = scope.root(Local::<Word>::from_word(head));
-    let mut expected_values = vec![scope.get(head).as_word()];
-    for member in members {
-        expected_values.push(scope.get(*member).as_word());
-    }
-    let expected_type = list(scope.context_mut(), runtime, &expected_values)?;
-    let expected_type = scope.root(Local::<Word>::from_word(expected_type));
-    let expected_type_word = scope.get(expected_type).as_word();
-    let expected = form(scope.context_mut(), runtime, "QUOTE", &[expected_type_word])?;
-    let expected = scope.root(Local::<Word>::from_word(expected));
-    let type_error = symbol(scope.context_mut(), runtime, "TYPE-ERROR")?;
-    let error_type = form(scope.context_mut(), runtime, "QUOTE", &[type_error])?;
-    let error_type = scope.root(Local::<Word>::from_word(error_type));
-    let datum = symbol(scope.context_mut(), runtime, "KEYWORD::DATUM")?;
-    let datum = scope.root(Local::<Word>::from_word(datum));
-    let expected_type_kw = symbol(scope.context_mut(), runtime, "KEYWORD::EXPECTED-TYPE")?;
-    let expected_type_kw = scope.root(Local::<Word>::from_word(expected_type_kw));
-    let error_type_word = scope.get(error_type).as_word();
-    let datum_word = scope.get(datum).as_word();
-    let temporary_word = scope.get(temporary).as_word();
-    let expected_type_kw_word = scope.get(expected_type_kw).as_word();
-    let expected_word = scope.get(expected).as_word();
-    let branch = form(
-        scope.context_mut(),
-        runtime,
+    let expected_type = call(
+        combinator,
+        members.iter().copied().map(Tree::Held).collect(),
+    );
+    let error = call(
         "ERROR",
-        &[
-            error_type_word,
-            datum_word,
-            temporary_word,
-            expected_type_kw_word,
-            expected_word,
+        vec![
+            call("QUOTE", vec![Tree::Symbol("TYPE-ERROR")]),
+            Tree::Symbol("KEYWORD::DATUM"),
+            Tree::Held(temporary),
+            Tree::Symbol("KEYWORD::EXPECTED-TYPE"),
+            call("QUOTE", vec![expected_type]),
         ],
-    )?;
-    Ok(scope.root(Local::<Word>::from_word(branch)))
+    );
+    build(scope, runtime, &error)
 }
 
 #[cfg(test)]

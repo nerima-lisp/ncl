@@ -1,8 +1,8 @@
 //! Restart and cleanup records, and non-local exit.
 
 use ncl_object::{
-    FunctionObject, Runtime, ThreadContext, Word, make_cons, make_simple_vector, pop_root,
-    push_root,
+    FunctionObject, Runtime, ThreadContext, Word, car, cdr, make_cons, make_simple_vector,
+    pop_root, push_root, rplaca,
 };
 
 use crate::class::string_words_equal;
@@ -118,6 +118,21 @@ pub fn compute_restarts(
     Ok(list)
 }
 
+/// Make a function-slot marker that records whether its own restart was
+/// invoked. Lisp code cannot build a cons whose cdr is the unbound word.
+pub(crate) fn make_marker(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<Word, ConditionError> {
+    // check-added-lines: allow(unbound) tags the marker so no user cons matches it.
+    make_cons(ctx, runtime, Word::NIL, Word::UNBOUND).map_err(ConditionError::from)
+}
+
+/// Whether the restart carrying `marker` was invoked.
+pub(crate) fn marker_invoked(ctx: &ThreadContext, marker: Word) -> Result<bool, ConditionError> {
+    Ok(car(ctx, marker)? != Word::NIL)
+}
+
 /// Invoke a restart with the given arguments.
 ///
 /// When the restart's stored function is a real callable object (as
@@ -146,6 +161,10 @@ pub fn invoke_restart(
         return ctx
             .invoke_condition_handler(function_object.as_word(), arguments)
             .map_err(ConditionError::from);
+    }
+    // check-added-lines: allow(unbound) recognizes the markers of `make_marker`.
+    if cdr(ctx, function).is_ok_and(|tail| tail == Word::UNBOUND) {
+        rplaca(ctx, function, Word::TRUE)?;
     }
     ctx.set_non_local_exit(true);
     Ok(function)

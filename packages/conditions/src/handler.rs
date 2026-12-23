@@ -211,6 +211,41 @@ pub fn warn(ctx: &mut ThreadContext, condition: Word) -> Result<(), ConditionErr
     }
 }
 
+/// Signal a condition with a `MUFFLE-WARNING` restart active, reporting
+/// whether a handler muffled it or transferred control elsewhere.
+///
+/// Muffling ends here; any other transfer is left pending for the caller.
+///
+/// # Errors
+/// Returns the failures of [`signal_matched`] and of allocating the restart.
+pub(crate) fn signal_muffleable(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    condition: Word,
+) -> Result<bool, ConditionError> {
+    let condition = HeapRootedWord::new(ctx, condition)?;
+    let marker = crate::restart::make_marker(ctx, runtime)?;
+    let marker = HeapRootedWord::new(ctx, marker)?;
+    let name = make_string(ctx, runtime, &"MUFFLE-WARNING".chars().collect::<Vec<_>>())?;
+    let restart = crate::restart::push_restart(
+        ctx,
+        runtime,
+        name,
+        marker.get(),
+        Word::NIL,
+        Word::NIL,
+        Word::NIL,
+    )?;
+    let restart = HeapRootedWord::new(ctx, restart.as_word())?;
+    let matched = signal_matched(ctx, condition.get());
+    let restart = crate::restart::RestartRecord::from_word(restart.get());
+    crate::restart::pop_restart(ctx, restart);
+    if crate::restart::marker_invoked(ctx, marker.get())? {
+        ctx.take_non_local_exit();
+    }
+    matched
+}
+
 /// Signal a condition after installing a `CONTINUE` restart.
 ///
 /// The restart uses a non-callable continuation marker, and `continue_args`

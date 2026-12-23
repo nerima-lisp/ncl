@@ -274,7 +274,8 @@ fn warn_builtin(
     )?;
     let condition = HeapRootedWord::new(ctx, condition)?;
     let report = condition_report(ctx, condition.get());
-    let matched = crate::signal_matched(ctx, condition.get()).map_err(condition_object_error);
+    let matched = crate::handler::signal_muffleable(ctx, runtime, condition.get())
+        .map_err(condition_object_error);
     match matched {
         Ok(true) => Ok(Word::NIL),
         Ok(false) => {

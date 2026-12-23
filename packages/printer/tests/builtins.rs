@@ -513,9 +513,7 @@ fn structure_print_function_reads_rooted_values_after_package_allocations()
     let layout = runtime.register_structure_layout(0)?;
     let mut class = ncl_object::make_simple_vector(&mut ctx, &runtime, &[name])?;
     let class_token = ncl_object::push_root(&mut ctx, &mut class);
-    let class_name = runtime.structure_class_name(&ctx, name)?;
-    runtime.define_class(&mut ctx, class_name, class)?;
-    runtime.register_structure_class_with_parent(&ctx, layout, None, name)?;
+    runtime.register_structure_class_with_parent(&mut ctx, layout, None, name, class)?;
 
     let mut property = make_cons(&mut ctx, &runtime, print_function_word, Word::NIL)?;
     let property_token = ncl_object::push_root(&mut ctx, &mut property);

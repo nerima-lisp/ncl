@@ -216,11 +216,14 @@ fn defstruct_macro_builtin(
     let effective_count =
         ncl_object::simple_vector_length(scope.context(), scope.get(effective).as_word())?;
     let layout = runtime.register_structure_layout(effective_count)?;
+    let name_word = scope.get(name).as_word();
+    let class_word = scope.get(class).as_word();
     runtime.register_structure_class_with_parent(
-        scope.context(),
+        scope.context_mut(),
         layout,
         parent_layout,
-        scope.get(name).as_word(),
+        name_word,
+        class_word,
     )?;
     let access = DefstructAccess::Layout(
         usize::try_from(layout.as_u32()).map_err(|_| ObjectError::TypeError)?,

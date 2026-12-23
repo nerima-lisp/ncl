@@ -31,12 +31,9 @@ fn reads_structure_dispatch_literal_into_registered_layout() {
         &[name, Word::NIL, slots, Word::fixnum(1), effective],
     )
     .unwrap();
-    runtime.define_class(&mut ctx, "POINT", class).unwrap();
-    let qualified = runtime.structure_class_name(&ctx, name).unwrap();
-    runtime.define_class(&mut ctx, qualified, class).unwrap();
     let layout = runtime.register_structure_layout(1).unwrap();
     runtime
-        .register_structure_class_with_parent(&ctx, layout, None, name)
+        .register_structure_class_with_parent(&mut ctx, layout, None, name, class)
         .unwrap();
     let opts = ReadOptions::standard(&mut ctx, &runtime).unwrap();
     ctx.set_strict_forwarding(true);
@@ -70,12 +67,9 @@ fn structure_registry_keeps_same_named_packages_distinct() {
             &[name, Word::NIL, slots, Word::fixnum(1), slots],
         )
         .unwrap();
-        runtime.define_class(&mut ctx, "POINT", class).unwrap();
-        let qualified = runtime.structure_class_name(&ctx, name).unwrap();
-        runtime.define_class(&mut ctx, qualified, class).unwrap();
         let layout = runtime.register_structure_layout(1).unwrap();
         runtime
-            .register_structure_class_with_parent(&ctx, layout, None, name)
+            .register_structure_class_with_parent(&mut ctx, layout, None, name, class)
             .unwrap();
         registrations.push((name, layout));
     }

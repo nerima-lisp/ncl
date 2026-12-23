@@ -3,7 +3,7 @@
     clippy::missing_errors_doc,
     reason = "macro expansion helpers are exposed through Lisp forms and return shared ObjectError values mapped at the evaluator boundary"
 )]
-use crate::{PlaceRegistry, SetfExpansion, elements, fresh_symbol, list, symbol};
+use crate::{PlaceRegistry, SetfExpansion, elements, list, symbol};
 use ncl_object::{
     HeapRootedWord, ObjectError, ObjectRef, Runtime, ThreadContext, Word, classify_object,
 };
@@ -15,13 +15,18 @@ mod expander_tests;
 use defsetf::defsetf_place;
 #[path = "setf_local.rs"]
 mod local;
+#[path = "setf_nested.rs"]
+mod nested;
 #[path = "setf_ops.rs"]
 mod ops;
+#[path = "setf_stores.rs"]
+mod stores;
 use local::{local_place, symbol_place, validate_expansion};
 use ops::RootedExpansion;
 pub use ops::{
     expand_decf, expand_incf, expand_pop, expand_push, expand_remf, expand_rotatef, expand_shiftf,
 };
+use stores::{bind_stores, keep_values, stored_values};
 
 fn form(
     ctx: &mut ThreadContext,
@@ -147,6 +152,10 @@ fn place_with_macro_limit(
                     registry.environment(),
                 )? {
                     expansion
+                } else if let Some(expansion) =
+                    nested::nested_place(ctx, runtime, registry, parts, remaining)?
+                {
+                    expansion
                 } else if let Some(expander) = expander {
                     expander(ctx, runtime, &arguments())?
                 } else if let Some(expansion) =
@@ -241,7 +250,7 @@ fn store_place(
                     let binding = binding(ctx, runtime, variable.get(), value_form.get())?;
                     bindings.push(HeapRootedWord::new(ctx, binding)?);
                 }
-                let body = store_place_prebound_roots(ctx, runtime, stores, store_form, *value)?;
+                let body = bind_stores(ctx, runtime, stores, store_form, *value)?;
                 if bindings.is_empty() {
                     Ok(body)
                 } else {
@@ -262,21 +271,9 @@ pub fn store_place_prebound(
     let mut value = value;
     ncl_object::with_root(ctx, &mut value, |ctx, value| {
         with_expansion_roots(ctx, expansion, |ctx, _, _, stores, store_form, _| {
-            store_place_prebound_roots(ctx, runtime, stores, store_form, *value)
+            bind_stores(ctx, runtime, stores, store_form, *value)
         })
     })
-}
-
-fn store_place_prebound_roots(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    stores: &[HeapRootedWord],
-    store_form: &HeapRootedWord,
-    value: Word,
-) -> Result<Word, ObjectError> {
-    let store_variable = stores.first().ok_or(ObjectError::TypeError)?.get();
-    let store_binding = binding(ctx, runtime, store_variable, value)?;
-    wrap_let(ctx, runtime, "LET", &[store_binding], store_form.get())
 }
 
 fn setf_pairs(
@@ -306,18 +303,14 @@ fn setf_pairs(
                     let binding = binding(ctx, runtime, variable.get(), value_form.get())?;
                     evaluation_bindings.push(HeapRootedWord::new(ctx, binding)?);
                 }
-                let value_variable = fresh_symbol(ctx, runtime)?;
-                let value_variable = HeapRootedWord::new(ctx, value_variable)?;
                 let value = place_value(ctx, runtime, place_word.get(), value.get())?;
-                let value = HeapRootedWord::new(ctx, value)?;
-                let binding = binding(ctx, runtime, value_variable.get(), value.get())?;
-                evaluation_bindings.push(HeapRootedWord::new(ctx, binding)?);
-                stores.push((expansion, value_variable));
+                let bindings = &mut evaluation_bindings;
+                let kept = keep_values(ctx, runtime, bindings, expansion.store_count(), value)?;
+                stores.push((expansion, kept));
             }
             let mut store_forms = Vec::new();
-            for (expansion, value_variable) in stores {
-                let store =
-                    store_place_prebound(ctx, runtime, &expansion.current(), value_variable.get())?;
+            for (expansion, kept) in stores {
+                let store = store_place_prebound(ctx, runtime, &expansion.current(), kept.get())?;
                 store_forms.push(HeapRootedWord::new(ctx, store)?);
             }
             let mut forms = store_forms
@@ -384,13 +377,13 @@ pub fn expand_get_setf_expansion(
             ctx,
             &expansion,
             |ctx, temporary, values, stores, store_form, access_form| {
-                let store = stores.first().ok_or(ObjectError::TypeError)?;
-                let typed_store = place_value(ctx, runtime, *place_word, store.get())?;
-                let store_form = if typed_store == store.get() {
+                let stored = stored_values(ctx, runtime, stores)?;
+                let stored = HeapRootedWord::new(ctx, stored)?;
+                let typed = place_value(ctx, runtime, *place_word, stored.get())?;
+                let store_form = if typed == stored.get() {
                     store_form.get()
                 } else {
-                    let binding = binding(ctx, runtime, store.get(), typed_store)?;
-                    wrap_let(ctx, runtime, "LET", &[binding], store_form.get())?
+                    bind_stores(ctx, runtime, stores, store_form, typed)?
                 };
                 Ok(SetfExpansion {
                     temporary_variables: temporary.iter().map(HeapRootedWord::get).collect(),

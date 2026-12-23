@@ -137,7 +137,7 @@ pub fn expand_remf(
         let place_word = &arguments[0]; // check-added-lines: allow(index) expand_remf requires exactly two arguments above.
         let property = &arguments[1]; // check-added-lines: allow(index) expand_remf requires exactly two arguments above.
         let expansion = place(ctx, runtime, *registry, place_word.get())?;
-        let expansion = RootedExpansion::new(ctx, expansion)?;
+        let expansion = RootedExpansion::new(ctx, expansion)?.with_one_store()?;
 
         let mut bindings = Vec::new();
         add_place_bindings(ctx, runtime, &expansion, &mut bindings)?;

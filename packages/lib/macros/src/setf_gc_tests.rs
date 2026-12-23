@@ -1,4 +1,5 @@
 use super::*;
+use crate::fresh_symbol;
 use ncl_object::{Runtime, ThreadContext};
 
 /// Collects before every allocation with the conservative stack scan off, so an

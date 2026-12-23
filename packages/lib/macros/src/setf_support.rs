@@ -62,9 +62,7 @@ pub fn with_expansion_roots<T>(
         &HeapRootedWord,
     ) -> Result<T, ObjectError>,
 ) -> Result<T, ObjectError> {
-    if expansion.temporary_variables.len() != expansion.value_forms.len()
-        || expansion.store_variables.len() != 1
-    {
+    if expansion.temporary_variables.len() != expansion.value_forms.len() {
         return Err(ObjectError::TypeError);
     }
     let temporary_len = expansion.temporary_variables.len();

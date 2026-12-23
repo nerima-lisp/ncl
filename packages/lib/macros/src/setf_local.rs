@@ -65,9 +65,7 @@ pub(super) fn local_place(
 }
 
 pub(super) const fn validate_expansion(expansion: &SetfExpansion) -> Result<(), ObjectError> {
-    if expansion.temporary_variables.len() != expansion.value_forms.len()
-        || expansion.store_variables.len() != 1
-    {
+    if expansion.temporary_variables.len() != expansion.value_forms.len() {
         return Err(ObjectError::TypeError);
     }
     Ok(())

@@ -12,7 +12,12 @@ use crate::form::{list, symbol};
 mod documentation;
 #[path = "definition_support_places.rs"]
 mod places;
-use places::{compiler_macro_function_place, fdefinition_place, get_place, macro_function_place};
+use places::{
+    compiler_macro_function_place, fdefinition_place, get_place, macro_function_place,
+    symbol_function_place,
+};
+#[path = "definition_support_setters.rs"]
+mod setters;
 
 const CL: BuiltinPackage = BuiltinPackage::CommonLisp;
 
@@ -430,13 +435,14 @@ pub fn register_runtime_support(
             compiler_macro_function_place as ncl_object::PlaceExpander,
         ),
         ("GET", get_place as ncl_object::PlaceExpander),
+        ("SYMBOL-FUNCTION", symbol_function_place),
     ] {
         let mut symbol = symbol(ctx, runtime, name)?;
         ncl_object::with_root(ctx, &mut symbol, |ctx, symbol| {
             runtime.register_place_expander(ctx, *symbol, place)
         })?;
     }
-    for (package, builtin_name, callback, params) in BUILTINS {
+    for (package, builtin_name, callback, params) in BUILTINS.iter().chain(setters::BUILTINS) {
         runtime.register_builtin(
             ctx,
             BuiltinIdentifier::new(*package, BuiltinName::new(builtin_name)),

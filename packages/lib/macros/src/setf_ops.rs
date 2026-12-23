@@ -1,5 +1,6 @@
 use super::{
-    SetfExpansion, binding, form, place, place_value, sequence, store_place_prebound, wrap_let,
+    SetfExpansion, binding, form, keep_values, place, place_value, sequence, store_place_prebound,
+    wrap_let,
 };
 use crate::{PlaceRegistry, fresh_symbol};
 use ncl_object::{
@@ -47,6 +48,19 @@ impl RootedExpansion {
             store_form,
             access_form,
         })
+    }
+
+    pub(super) const fn store_count(&self) -> usize {
+        self.store_variables.len()
+    }
+
+    /// Reject a place that does not hold exactly one value.
+    pub(super) fn with_one_store(self) -> Result<Self> {
+        if self.store_count() == 1 {
+            Ok(self)
+        } else {
+            Err(ObjectError::TypeError)
+        }
     }
 
     pub(super) fn current(&self) -> SetfExpansion {
@@ -164,7 +178,7 @@ fn modify(
     ncl_object::with_heap_rooted_slice(ctx, arguments, |ctx, arguments| {
         let place_word = &arguments[0]; // check-added-lines: allow(index) modify checked for one or two arguments above.
         let expansion = place(ctx, runtime, registry, place_word.get())?;
-        let expansion = RootedExpansion::new(ctx, expansion)?;
+        let expansion = RootedExpansion::new(ctx, expansion)?.with_one_store()?;
         let mut bindings = Vec::new();
         add_place_bindings(ctx, runtime, &expansion, &mut bindings)?;
 
@@ -230,7 +244,7 @@ pub fn expand_push(
             Vec::new()
         };
         let expansion = place(ctx, runtime, *registry, place_word.get())?;
-        let expansion = RootedExpansion::new(ctx, expansion)?;
+        let expansion = RootedExpansion::new(ctx, expansion)?.with_one_store()?;
         let mut bindings = Vec::new();
         let item_variable = fresh_symbol(ctx, runtime)?;
         let item_variable = HeapRootedWord::new(ctx, item_variable)?;
@@ -277,7 +291,7 @@ pub fn expand_pop(
     ncl_object::with_heap_rooted_slice(ctx, arguments, |ctx, arguments| {
         let place_word = &arguments[0]; // check-added-lines: allow(index) expand_pop requires exactly one argument above.
         let expansion = place(ctx, runtime, *registry, place_word.get())?;
-        let expansion = RootedExpansion::new(ctx, expansion)?;
+        let expansion = RootedExpansion::new(ctx, expansion)?.with_one_store()?;
         let mut bindings = Vec::new();
         add_place_bindings(ctx, runtime, &expansion, &mut bindings)?;
         let old = fresh_symbol(ctx, runtime)?;
@@ -355,24 +369,15 @@ fn rotate_like(
         let shift_value = if rotate {
             None
         } else {
-            let variable = fresh_symbol(ctx, runtime)?;
-            let variable = HeapRootedWord::new(ctx, variable)?;
-            let value = arguments[place_count].get(); // check-added-lines: allow(index) SHIFTF has place_count plus its required final value.
-            add_binding(ctx, runtime, &mut bindings, variable.get(), value)?;
-            Some(variable)
+            let value = arguments.last().ok_or(ObjectError::TypeError)?.get();
+            let count = expansions.last().map_or(1, RootedExpansion::store_count);
+            Some(keep_values(ctx, runtime, &mut bindings, count, value)?)
         };
 
         for expansion in &expansions {
-            let old = fresh_symbol(ctx, runtime)?;
-            let old = HeapRootedWord::new(ctx, old)?;
-            add_binding(
-                ctx,
-                runtime,
-                &mut bindings,
-                old.get(),
-                expansion.access_form.get(),
-            )?;
-            old_values.push(old);
+            let access = expansion.access_form.get();
+            let count = expansion.store_count();
+            old_values.push(keep_values(ctx, runtime, &mut bindings, count, access)?);
         }
 
         let mut stores = Vec::<HeapRootedWord>::new();

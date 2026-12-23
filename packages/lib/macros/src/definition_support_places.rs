@@ -65,6 +65,21 @@ pub(super) fn fdefinition_place(
     )
 }
 
+pub(super) fn symbol_function_place(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &[Word],
+) -> Result<ncl_object::SetfExpansion, ObjectError> {
+    definition_place(
+        ctx,
+        runtime,
+        args,
+        "SYMBOL-FUNCTION",
+        "NCL-EXT::SYMBOL-FUNCTION-SET",
+        false,
+    )
+}
+
 pub(super) fn macro_function_place(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

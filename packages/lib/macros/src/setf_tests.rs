@@ -1,4 +1,5 @@
 use super::*;
+use crate::fresh_symbol;
 use ncl_object::{Runtime, ThreadContext};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};

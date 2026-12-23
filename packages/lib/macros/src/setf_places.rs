@@ -423,14 +423,11 @@ fn documentation_place(
     )
 }
 
-fn aref_place(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &[Word],
-) -> Result<SetfExpansion, ObjectError> {
-    setter_place(ctx, runtime, args, "AREF", "NCL-EXT::AREF-SET")
-}
-
+#[path = "setf_places_array.rs"]
+mod array_places;
+use array_places::{
+    aref_place, bit_place, fill_pointer_place, row_major_aref_place, sbit_place, svref_place,
+};
 #[path = "setf_places_char.rs"]
 mod char_places;
 use char_places::{char_place, schar_place};
@@ -438,28 +435,12 @@ use char_places::{char_place, schar_place};
 mod readtable_place;
 use readtable_place::readtable_case_place;
 
-fn svref_place(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &[Word],
-) -> Result<SetfExpansion, ObjectError> {
-    setter_place(ctx, runtime, args, "SVREF", "NCL-EXT::SVREF-SET")
-}
-
 fn gethash_place(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &[Word],
 ) -> Result<SetfExpansion, ObjectError> {
     setter_place(ctx, runtime, args, "GETHASH", "NCL-EXT::GETHASH-SET")
-}
-
-fn sbit_place(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &[Word],
-) -> Result<SetfExpansion, ObjectError> {
-    setter_place(ctx, runtime, args, "SBIT", "SBIT")
 }
 
 /// Register the place expanders defined in this module.
@@ -485,6 +466,9 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
         ("SVREF", svref_place as PlaceExpander),
         ("GETHASH", gethash_place as PlaceExpander),
         ("SBIT", sbit_place as PlaceExpander),
+        ("BIT", bit_place as PlaceExpander),
+        ("ROW-MAJOR-AREF", row_major_aref_place as PlaceExpander),
+        ("FILL-POINTER", fill_pointer_place as PlaceExpander),
         ("READTABLE-CASE", readtable_case_place as PlaceExpander),
     ] {
         let mut symbol = symbol(ctx, runtime, name)?;

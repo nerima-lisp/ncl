@@ -43,7 +43,15 @@ fn parse_integer_returns_the_integer_and_signals_parse_error_on_junk() {
     );
 
     let junk = string(&runtime, &mut ctx, "12a");
-    assert!(call(&runtime, &mut ctx, "PARSE-INTEGER", &[junk]).is_err());
+    let function = runtime
+        .function(&mut ctx, "COMMON-LISP", "PARSE-INTEGER")
+        .unwrap();
+    let function = FunctionObject::try_from(function).unwrap();
+    assert!(
+        runtime
+            .call_builtin_from_generated_code(&mut ctx, function, &[junk])
+            .is_err()
+    );
     assert_eq!(
         ctx.take_pending_lisp_error(),
         Some(LispError::Condition(ConditionErrorData::ParseError))

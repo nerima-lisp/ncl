@@ -191,8 +191,8 @@ pub fn keyword_values<const N: usize>(
     let mut found = [None; N];
     let mut allow_other_keys = None;
     let mut unknown_keyword = false;
-    // check-added-lines: allow(index) Array destructuring does not index a slice.
-    for [key, value] in arguments.as_chunks::<2>().0 {
+    for pair in arguments.as_chunks::<2>().0 {
+        let [key, value] = pair;
         let value = value.get();
         let name = keyword_name(ctx, runtime, key.get())?;
         if name.as_deref() == Some("ALLOW-OTHER-KEYS") {

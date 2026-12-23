@@ -3,6 +3,8 @@
 
 `fetch` needs the network. `run` writes the JSON that scripts/gates/m1_gate.py
 reads; a library that fails to load is a recorded result, not a runner error.
+`unsupported` fails unless each listed library loads and then signals the
+expected error for every operation NCL cannot perform.
 """
 
 import argparse
@@ -19,6 +21,26 @@ import urllib.request
 
 MANIFEST = pathlib.Path(__file__).with_name("sources.json")
 ROOT = MANIFEST.resolve().parents[2]
+
+MARKER = "unsupported-check: "
+# Per library: (form, text the signalled condition must print).
+UNSUPPORTED = {
+    "cffi": [(form, "does not support") for form in (
+        '(cffi:foreign-funcall "getpid" :int)',
+        "(cffi:foreign-alloc :int)",
+        '(cffi:load-foreign-library "libc.so.6")',
+        '(cffi:foreign-symbol-pointer "getpid")',
+        "(cffi:defcallback probe :int () 0)",
+        "(cffi:with-pointer-to-vector-data (p (cffi:make-shareable-byte-vector 1)) p)",
+    )],
+    "static-vectors": [(form, "not supported") for form in (
+        "(static-vectors:make-static-vector 8)",
+        "(static-vectors:static-vector-pointer (make-array 1))",
+        "(static-vectors:free-static-vector (make-array 1))",
+    )],
+    # usocket is not patched: the error is the undefined backend function.
+    "usocket": [('(usocket:socket-connect "127.0.0.1" 1)', "SOCKET-CONNECT-INTERNAL")],
+}
 
 
 def manifest():
@@ -161,11 +183,45 @@ def load_all(ncl, asdf, registry, expected_version, names, timeout):
     return {"asdf": version, "libraries": libraries}
 
 
+def check_library(ncl, load, registry, name, timeout):
+    system = f'{load} (funcall (find-symbol "LOAD-SYSTEM" "ASDF") :{name})'
+    loaded, _ = evaluate(ncl, f"(progn {system})", registry, timeout)
+    if loaded["status"] != "passed":
+        return {"status": "failed", "detail": f"not loaded: {loaded['detail']}"}
+    wrong = []
+    for probe, expected in UNSUPPORTED[name]:
+        # The probe is read outside HANDLER-CASE, so that a symbol the library
+        # does not export fails the check instead of counting as its error.
+        form = (f"(progn {system} (let ((probe (read-from-string {lisp_string(probe)})))"
+                ' (handler-case (progn (eval probe) (write-line "returned"))'
+                " (error (condition) (write-line (concatenate (quote string)"
+                f" {lisp_string(MARKER)} (princ-to-string condition)))))))")
+        result, output = evaluate(ncl, form, registry, timeout)
+        signalled = MARKER in output and expected in output.split(MARKER, 1)[1]
+        if result["status"] != "passed" or not signalled:
+            wrong.append(f"{probe}: {result['detail'] or output[-200:]}")
+    return {"status": "failed" if wrong else "passed", "detail": "; ".join(wrong)}
+
+
+def check_unsupported(ncl, cache, pins, names, timeout):
+    with tempfile.TemporaryDirectory() as tree:
+        asdf, registry = unpack(cache, pins, pathlib.Path(tree))
+        load = f"(load {lisp_string(asdf)})"
+        results = {}
+        for name in names:
+            results[name] = check_library(ncl, load, registry, name, timeout)
+            print(f"{name}: {results[name]['status']} {results[name]['detail']}", file=sys.stderr)
+        return results
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("fetch", "run"):
+    for command in ("fetch", "run", "unsupported"):
         commands.add_parser(command).add_argument("--cache", type=pathlib.Path, required=True)
+    check = commands.choices["unsupported"]
+    check.add_argument("--ncl", type=pathlib.Path, required=True)
+    check.add_argument("--timeout", type=int, default=300, help="seconds per NCL process")
     run = commands.choices["run"]
     run.add_argument("--ncl", type=pathlib.Path, required=True)
     run.add_argument("--commit", required=True)
@@ -179,6 +235,10 @@ def main(argv=None):
     if args.command == "fetch":
         fetch(cache, pins)
         return 0
+    if args.command == "unsupported":
+        results = check_unsupported(args.ncl.resolve(strict=True), cache, pins,
+                                    list(UNSUPPORTED), args.timeout)
+        return int(any(result["status"] != "passed" for result in results.values()))
     unknown = sorted(set(args.libraries) - set(pins["libraries"]))
     if unknown:
         parser.error(f"unknown libraries: {unknown}")

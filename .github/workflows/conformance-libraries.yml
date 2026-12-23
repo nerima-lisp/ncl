@@ -50,3 +50,7 @@ jobs:
           name: conformance-libraries
           path: ${{ runner.temp }}/results.json
           if-no-files-found: error
+      - name: Check that unsupported operations signal errors
+        run: |
+          python3 -B conformance/libraries/load.py unsupported \
+            --cache "$RUNNER_TEMP/library-cache" --ncl target/release/ncl

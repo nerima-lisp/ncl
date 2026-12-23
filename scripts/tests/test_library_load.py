@@ -11,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 HERE = ROOT / "conformance/libraries"
@@ -34,7 +35,14 @@ FAKE_NCL = f"""#!{sys.executable}
 import os, sys, time
 form = sys.argv[2]
 assert os.environ["CL_SOURCE_REGISTRY"].endswith(":ignore-inherited-configuration)")
-if "ASDF-VERSION" in form:
+if "unsupported-check" in form:
+    if ":usocket)" in form:
+        print("unsupported-check: function SOCKET-CONNECT-INTERNAL is undefined")
+    elif ":cffi)" in form:
+        print("returned" if "foreign-alloc" in form else "unsupported-check: CFFI does not support it")
+    else:
+        print("unsupported-check: some other error")
+elif "ASDF-VERSION" in form:
     print('"3.3.7"')
 elif form.endswith(":bad))"):
     print("\\nncl: first\\nncl: second", file=sys.stderr); sys.exit(1)
@@ -50,6 +58,7 @@ class Pins(unittest.TestCase):
         pins = load.manifest()
         self.assertEqual(set(pins["libraries"]), gate.library_names())
         self.assertFalse(set(pins["libraries"]) & set(pins["dependencies"]))
+        self.assertLessEqual(set(load.UNSUPPORTED), set(pins["libraries"]))
         readme = (HERE / "README.org").read_text(encoding="utf-8")
         for name, pin in pins["libraries"].items():
             row = next(line for line in readme.splitlines() if line.startswith(f"| {name} "))
@@ -182,6 +191,26 @@ class Runner(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             results = load.measure(self.ncl, self.cache, pins, list(pins["libraries"]), 3)
         self.assertEqual(list(results["libraries"]), ["good"])
+
+    def test_unsupported_operations_must_signal_the_expected_error(self):
+        pins = self.pins("usocket", "cffi", "static-vectors")
+        load.fetch(self.cache, pins)
+        with contextlib.redirect_stderr(io.StringIO()):
+            results = load.check_unsupported(
+                self.ncl, self.cache, pins, list(pins["libraries"]), 3)
+        self.assertEqual(results["usocket"], {"status": "passed", "detail": ""})
+        self.assertEqual(results["cffi"]["status"], "failed")
+        self.assertEqual(results["cffi"]["detail"], "(cffi:foreign-alloc :int): returned")
+        self.assertEqual(results["static-vectors"]["status"], "failed")
+        self.assertIn("some other error", results["static-vectors"]["detail"])
+
+    def test_a_library_that_does_not_load_is_not_reported_as_unsupported(self):
+        pins = self.pins("bad")
+        load.fetch(self.cache, pins)
+        with mock.patch.dict(load.UNSUPPORTED, {"bad": [("(f)", "")]}), \
+                contextlib.redirect_stderr(io.StringIO()):
+            results = load.check_unsupported(self.ncl, self.cache, pins, ["bad"], 3)
+        self.assertEqual(results["bad"], {"status": "failed", "detail": "not loaded: ncl: first"})
 
     def test_changed_download_is_rejected(self):
         pins = self.pins("good")

@@ -61,6 +61,17 @@ pub(super) fn expansions(
     before: &[&[Datum<'_>]],
     tail: &[Datum<'_>],
 ) -> Result<Vec<(String, String)>, ObjectError> {
+    expansions_after_rejected(operator, before, &[], tail)
+}
+
+/// Like `expansions`, after also attempting each definition of `rejected`,
+/// which must fail.
+pub(super) fn expansions_after_rejected(
+    operator: &str,
+    before: &[&[Datum<'_>]],
+    rejected: &[&[Datum<'_>]],
+    tail: &[Datum<'_>],
+) -> Result<Vec<(String, String)>, ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
@@ -69,17 +80,24 @@ pub(super) fn expansions(
     let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
     let defstruct = scope.get(defstruct).as_word();
     let mut expansion = Word::NIL;
-    for definition in before.iter().copied().chain([tail]) {
+    let accepted = before.iter().map(|definition| (*definition, true));
+    let refused = rejected.iter().map(|definition| (*definition, false));
+    for (definition, accept) in accepted.chain(refused).chain([(tail, true)]) {
         let mut items = vec![Datum::Word(defstruct)];
         items.extend_from_slice(definition);
         let form = build(&mut scope, &runtime, L(&items))?;
         let input = [scope.get(form).as_word()];
-        expansion = defstruct_macro_builtin(
+        let result = defstruct_macro_builtin(
             scope.context_mut(),
             &runtime,
             &BuiltinArgs::new(&input),
             &mut MultipleValues::new(),
-        )?;
+        );
+        if accept {
+            expansion = result?;
+        } else if result.is_ok() {
+            return Err(ObjectError::Layout);
+        }
     }
     let operator = scope.intern(&runtime, COMMON_LISP, operator)?;
     let operator = scope.get(operator).as_word();

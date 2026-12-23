@@ -48,6 +48,20 @@ fn keep_inherited_read_only<'a>(
     Ok(())
 }
 
+fn defstruct_slot_names(
+    scope: &ncl_object::Scope<'_>,
+    cells: &[Word],
+) -> Result<Vec<String>, ObjectError> {
+    let mut names = Vec::new();
+    for cell in cells.iter().copied() {
+        if defstruct_is_slot_cell(scope.context(), cell) {
+            let slot = ncl_object::simple_vector_ref(scope.context(), cell, 0)?;
+            names.push(symbol_name_string(scope.context(), slot)?);
+        }
+    }
+    Ok(names)
+}
+
 /// Forget the sequence layout of a name redefined as a `STRUCTURE-OBJECT`.
 fn clear_sequence_layout<'a>(
     scope: &mut ncl_object::Scope<'a>,
@@ -110,6 +124,18 @@ impl<'a> TypedDefstruct<'a> {
         macro_push_handle(scope, &mut layout, kind);
         for cell in cells.as_slice().iter().copied() {
             macro_push_handle(scope, &mut layout, cell);
+        }
+        let words = cells
+            .as_slice()
+            .iter()
+            .map(|cell| scope.get(*cell).as_word())
+            .collect::<Vec<_>>();
+        let mut names = defstruct_slot_names(scope, &words)?;
+        let count = names.len();
+        names.sort();
+        names.dedup();
+        if names.len() != count {
+            return Err(ObjectError::TypeError);
         }
         let layout = scope.make_list(runtime, &layout)?;
         set_symbol_plist_property(scope, runtime, self.name, key, layout)?;
@@ -193,6 +219,13 @@ impl<'a> TypedDefstruct<'a> {
             .iter()
             .map(|cell| scope.get(*cell).as_word())
             .collect::<Vec<_>>();
+        let inherited_names = defstruct_slot_names(scope, &words)?;
+        for (slot, _, _) in &specs {
+            let name = symbol_name_string(scope.context(), scope.get(*slot).as_word())?;
+            if !inherited_names.contains(&name) {
+                return Err(ObjectError::TypeError);
+            }
+        }
         keep_inherited_read_only(scope, &words, &mut specs)?;
         let overrides = defstruct_descriptors(scope, runtime, &specs)?;
         for cell in inherited.iter().copied() {

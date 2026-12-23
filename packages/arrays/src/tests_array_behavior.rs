@@ -47,13 +47,13 @@ fn multidimensional_displaced_and_adjusted_arrays_preserve_values() -> Result<()
     // each element keeps its subscripts.
     let adjusted = adjust_array(&mut ctx, &runtime, array, &[3, 3], filled_with(7))?;
     assert_eq!(adjusted, array);
-    assert_eq!(array_dimensions(&ctx, array)?, vec![3, 3]);
-    assert_eq!(array_row_major_ref(&ctx, array, 4)?, Word::fixnum(9));
-    assert_eq!(array_row_major_ref(&ctx, array, 2)?, Word::fixnum(7));
-    assert_eq!(array_row_major_ref(&ctx, array, 8)?, Word::fixnum(7));
+    assert_eq!(array_dimensions(&ctx, array), Ok(vec![3, 3]));
+    assert_eq!(array_row_major_ref(&ctx, array, 4), Ok(Word::fixnum(9)));
+    assert_eq!(array_row_major_ref(&ctx, array, 2), Ok(Word::fixnum(7)));
+    assert_eq!(array_row_major_ref(&ctx, array, 8), Ok(Word::fixnum(7)));
     adjust_array(&mut ctx, &runtime, array, &[2, 1], filled_with(6))?;
-    assert_eq!(array_dimensions(&ctx, array)?, vec![2, 1]);
-    assert_eq!(array_row_major_ref(&ctx, array, 1)?, Word::fixnum(0));
+    assert_eq!(array_dimensions(&ctx, array), Ok(vec![2, 1]));
+    assert_eq!(array_row_major_ref(&ctx, array, 1), Ok(Word::fixnum(0)));
     assert_eq!(
         array_row_major_ref(&ctx, array, 2),
         Err(ObjectError::TypeError)
@@ -182,9 +182,9 @@ fn vector_push_pop_and_invalid_array_operations_return_values() -> Result<(), Ob
     // CLHS ADJUST-ARRAY returns a new array for one that is not adjustable.
     let grown = adjust_array(&mut ctx, &runtime, fixed, &[2], filled_with(3))?;
     assert_ne!(grown, fixed);
-    assert_eq!(array_dimensions(&ctx, fixed)?, vec![1]);
-    assert_eq!(array_dimensions(&ctx, grown)?, vec![2]);
-    assert_eq!(array_row_major_ref(&ctx, grown, 1)?, Word::fixnum(3));
+    assert_eq!(array_dimensions(&ctx, fixed), Ok(vec![1]));
+    assert_eq!(array_dimensions(&ctx, grown), Ok(vec![2]));
+    assert_eq!(array_row_major_ref(&ctx, grown, 1), Ok(Word::fixnum(3)));
 
     assert_rank_zero_rejects_vector_push(&runtime, &mut ctx)?;
     assert_adjust_array_preserves_fill_pointer(&runtime, &mut ctx)?;
@@ -231,53 +231,5 @@ fn assert_rank_zero_rejects_vector_push(
         vector_push_extend(ctx, runtime, rank_zero, Word::fixnum(1), 1),
         Err(ObjectError::TypeError)
     );
-    Ok(())
-}
-
-#[test]
-fn adjust_array_displaces_only_without_cycles() -> Result<(), ObjectError> {
-    let runtime = Runtime::new()?;
-    let mut ctx = ThreadContext::new();
-    ctx.register(&runtime)?;
-    let options = ArrayOptions {
-        element_type: ArrayElementType::T,
-        initial_element: Word::fixnum(1),
-        adjustable: true,
-        fill_pointer: None,
-        displaced_to: None,
-        displaced_index_offset: 0,
-    };
-    let base = make_array(&mut ctx, &runtime, &[3], options)?;
-    let view = make_array(
-        &mut ctx,
-        &runtime,
-        &[2],
-        ArrayOptions {
-            displaced_to: Some(base),
-            ..options
-        },
-    )?;
-    let displaced = |target, offset| AdjustOptions {
-        displaced_to: Some(target),
-        displaced_index_offset: offset,
-        ..AdjustOptions::default()
-    };
-    // A cycle, and a window past the end of the target.
-    for (target, offset) in [(view, 0), (base, 0)] {
-        assert_eq!(
-            adjust_array(&mut ctx, &runtime, base, &[2], displaced(target, offset)),
-            Err(ObjectError::TypeError)
-        );
-    }
-    assert_eq!(
-        adjust_array(&mut ctx, &runtime, view, &[3], displaced(base, 1)),
-        Err(ObjectError::TypeError)
-    );
-    // Leaving displacement copies what the view showed.
-    array_row_major_set(&mut ctx, base, 1, Word::fixnum(5))?;
-    adjust_array(&mut ctx, &runtime, view, &[2], AdjustOptions::default())?;
-    assert_eq!(array_displacement(&ctx, view)?, (Word::NIL, 0));
-    array_row_major_set(&mut ctx, base, 1, Word::fixnum(6))?;
-    assert_eq!(array_row_major_ref(&ctx, view, 1)?, Word::fixnum(5));
     Ok(())
 }

@@ -54,3 +54,4 @@ mod loop_failure_tests;
 mod loop_tests;
 mod standard_io_syntax_tests;
 mod string_stream_tests;
+mod system_macro_tests;

@@ -29,6 +29,7 @@ mod setf_places;
 mod setf_support;
 mod standard_io_syntax;
 mod string_stream;
+mod system_macros;
 
 use owned_macros::{MACROS, OWNED_MACROS};
 
@@ -346,6 +347,11 @@ fn callback_for(name: &str) -> Option<ncl_object::RustBuiltin> {
         "FORMATTER" => Some(formatter::expand_formatter_adapter),
         "LOOP" => Some(r#loop::expand_loop_callback),
         "QUASIQUOTE" => Some(backquote::expand_quasiquote_adapter),
+        "TIME" => Some(system_macros::expand_time),
+        "TRACE" => Some(system_macros::expand_trace),
+        "UNTRACE" => Some(system_macros::expand_untrace),
+        "WITH-COMPILATION-UNIT" => Some(system_macros::expand_with_compilation_unit),
+        "WITH-CONDITION-RESTARTS" => Some(system_macros::expand_with_condition_restarts),
         _ => None,
     }
 }
@@ -356,6 +362,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     ctx.register(runtime)?;
     definition_support::register_runtime_support(&mut ctx, runtime)?;
     setf_places::register(&mut ctx, runtime)?;
+    system_macros::register(&mut ctx, runtime)?;
     for &name in OWNED_MACROS {
         let symbol = Package::from_word(runtime.ensure_package(&mut ctx, CL)?)
             .intern(&mut ctx, runtime, name)?

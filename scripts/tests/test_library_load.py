@@ -110,7 +110,8 @@ class Pins(unittest.TestCase):
 
     def test_every_patch_is_named_in_the_readme_and_changes_only_ncl_branches(self):
         readme = (HERE / "README.org").read_text(encoding="utf-8")
-        for name, pin in load.manifest()["libraries"].items():
+        pins = load.manifest()
+        for name, pin in [("asdf", pins["asdf"]), *pins["libraries"].items()]:
             if "patch" not in pin:
                 continue
             self.assertIn(f"={pin['patch']['path']}=", readme, name)

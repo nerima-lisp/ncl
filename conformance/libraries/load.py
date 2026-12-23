@@ -93,6 +93,8 @@ def unpack(cache, pins, tree):
         raise ValueError(f"run `fetch` first; missing {missing[0]}")
     asdf = tree / "asdf.lisp"
     asdf.write_bytes(verified(needed[0], pins["asdf"]["sha256"]))
+    if "patch" in pins["asdf"]:
+        apply_patch(tree, pins["asdf"]["patch"])
     registry = []
     for name, pin in archives(pins).items():
         data = verified(archive_path(cache, name, pin), pin["sha256"])

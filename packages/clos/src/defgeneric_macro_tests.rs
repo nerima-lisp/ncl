@@ -419,7 +419,7 @@ fn assert_valid_inline_method_expansion(
         symbol_name_string(scope.context(), specializer[1])?,
         "INTEGER"
     );
-    assert_eq!(list_words(scope, definition[5])?[1], Word::fixnum(1));
+    assert_eq!(definition[5], Word::fixnum(1));
     let final_name = list_words(scope, forms[5])?;
     assert_eq!(symbol_name_string(scope.context(), final_name[0])?, "QUOTE");
     assert_eq!(

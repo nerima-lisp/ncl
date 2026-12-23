@@ -171,6 +171,12 @@ fn find_method_uses_generic_function_identity_and_signals_type_error() {
         )
         .unwrap_or_else(|error| panic!("generic-function identity lookup failed: {error}"));
     assert_eq!(identity, Word::TRUE);
+    for source in [
+        "(find-method 1 nil nil)",
+        "(find-method (lambda () nil) nil nil)",
+    ] {
+        assert!(runtime.eval(source).is_err(), "{source}");
+    }
     let type_error = runtime
         .eval(
             "(handler-case \

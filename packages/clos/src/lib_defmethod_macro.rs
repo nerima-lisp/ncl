@@ -91,8 +91,7 @@ fn defmethod_macro_expansion<'ctx>(
             let fields = macro_list_to_handles(scope, field)?;
             let parameter = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
             macro_push_handle(scope, &mut user_lambda, parameter);
-            let entry = specializer_entry_form(scope, runtime, field, &fields)?;
-            macro_push_handle(scope, &mut dispatch_specializers, entry);
+            macro_push_handle(scope, &mut dispatch_specializers, field);
         } else {
             macro_push_handle(scope, &mut user_lambda, field);
             let t = scope.intern(runtime, COMMON_LISP, "T")?;
@@ -100,8 +99,7 @@ fn defmethod_macro_expansion<'ctx>(
             macro_push_handle(scope, &mut specializer, field);
             macro_push_handle(scope, &mut specializer, t);
             let specializer = scope.make_list(runtime, &specializer)?;
-            let entry = quoted(scope, runtime, specializer)?;
-            macro_push_handle(scope, &mut dispatch_specializers, entry);
+            macro_push_handle(scope, &mut dispatch_specializers, specializer);
         }
     }
     let [
@@ -129,7 +127,7 @@ fn defmethod_macro_expansion<'ctx>(
             (COMMON_LISP, "LIST"),
         ],
     )?;
-    let dispatch_specializers = list_form(scope, runtime, list, &dispatch_specializers)?;
+    let dispatch_specializers = specializers_form(scope, runtime, list, &dispatch_specializers)?;
     let body_start = specializer_index + 1;
     let body_forms = scope.root_many(
         &parts
@@ -149,22 +147,16 @@ fn defmethod_macro_expansion<'ctx>(
     } else {
         Word::NIL
     }));
-    let quoted_tag = quoted(scope, runtime, tag)?;
-    let quoted_qualifier = quoted(scope, runtime, qualifier)?;
-    let quoted_qualifier_list = quoted(scope, runtime, qualifier_list)?;
-    let quoted_origin = quoted(scope, runtime, origin)?;
-    let definition = make_form(
-        scope,
-        runtime,
-        &[
-            list,
-            quoted_tag,
-            quoted_qualifier,
-            quoted_qualifier_list,
-            dispatch_specializers,
-            quoted_origin,
-        ],
-    )?;
+    let mut definition = scope.root_many(&[]);
+    macro_push_handle(scope, &mut definition, list);
+    let constants = [tag, qualifier, qualifier_list];
+    for constant in constants {
+        let constant = quoted(scope, runtime, constant)?;
+        macro_push_handle(scope, &mut definition, constant);
+    }
+    macro_push_handle(scope, &mut definition, dispatch_specializers);
+    macro_push_handle(scope, &mut definition, origin);
+    let definition = scope.make_list(runtime, &definition)?;
     let quoted_name = quoted(scope, runtime, name)?;
     let registration = make_form(
         scope,

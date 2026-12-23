@@ -12,20 +12,19 @@ enum Expression {
     Convert(String, ValueId, String),
 }
 
-/// Expression and replacement tables scoped to a dominator-tree path. The
-/// logs record insertions so that leaving a subtree removes exactly them.
+/// Expressions are scoped to a dominator-tree path, and the log records the
+/// insertions so that leaving a subtree removes exactly them. Replacements stay
+/// for the whole function: a removed result has no definition anywhere.
 #[derive(Debug, Default)]
 struct Tables {
     expressions: HashMap<Expression, ValueId>,
     replacements: HashMap<ValueId, ValueId>,
     defined: Vec<Expression>,
-    replaced: Vec<(ValueId, Option<ValueId>)>,
 }
 
 #[derive(Clone, Copy)]
 struct Scope {
     defined: usize,
-    replaced: usize,
 }
 
 enum Visit {
@@ -41,26 +40,18 @@ impl Tables {
     }
 
     fn replace(&mut self, value: ValueId, existing: ValueId) {
-        let previous = self.replacements.insert(value, existing);
-        self.replaced.push((value, previous));
+        self.replacements.insert(value, existing);
     }
 
     const fn scope(&self) -> Scope {
         Scope {
             defined: self.defined.len(),
-            replaced: self.replaced.len(),
         }
     }
 
     fn leave(&mut self, scope: Scope) {
         for key in self.defined.drain(scope.defined..) {
             self.expressions.remove(&key);
-        }
-        for (value, previous) in self.replaced.drain(scope.replaced..).rev() {
-            match previous {
-                Some(previous) => self.replacements.insert(value, previous),
-                None => self.replacements.remove(&value),
-            };
         }
     }
 
@@ -243,6 +234,16 @@ impl GlobalValueNumbering {
                     );
                 }
                 Visit::Leave(scope) => tables.leave(scope),
+            }
+        }
+        // The dominator tree omits unreachable blocks, which may still use a
+        // removed result.
+        if changed {
+            for block in blocks.values_mut() {
+                for op in &mut block.ops {
+                    Self::rewrite_op(op, &tables);
+                }
+                Self::rewrite_term(&mut block.terminator, &tables);
             }
         }
         changed

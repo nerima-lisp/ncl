@@ -1,6 +1,8 @@
 use super::*;
 
-use super::defstruct_option_shape_tests::{Datum, L, S, defined_after, expansions};
+use super::defstruct_option_shape_tests::{
+    Datum, L, S, defined_after, expansions, expansions_after_rejected,
+};
 use Datum::Keyword as K;
 
 fn number(value: i64) -> Datum<'static> {
@@ -161,9 +163,38 @@ fn overriding_a_read_only_slot_keeps_it_read_only() -> Result<(), ObjectError> {
 #[test]
 fn uninterned_symbols_name_the_generated_functions() -> Result<(), ObjectError> {
     let conc_name = [K("CONC-NAME"), Datum::Uninterned("Y-")];
-    let constructor = [K("CONSTRUCTOR"), Datum::Uninterned("BUILD")];
-    let header = [S("S"), L(&conc_name), L(&constructor)];
+    let header = [S("S"), L(&conc_name)];
     let names = defined_after(&[], &[L(&header), S("X")])?;
-    assert_eq!(names, ["BUILD", "COPY-S", "S-P", "Y-X"]);
+    assert_eq!(names, ["COPY-S", "MAKE-S", "S-P", "Y-X"]);
+    Ok(())
+}
+
+#[test]
+fn sequence_structures_reject_duplicate_and_unknown_slots() {
+    let list = list_type();
+    let parent_header = [S("P"), L(&list)];
+    let parent = [L(&parent_header), S("A")];
+    let header = [S("S"), L(&list)];
+    assert!(defined_after(&[], &[L(&header), S("A"), S("A")]).is_err());
+    let include = [K("INCLUDE"), S("P")];
+    let child = [S("S"), L(&list), L(&include)];
+    assert!(defined_after(&[&parent], &[L(&child), S("A")]).is_err());
+    let unknown = [K("INCLUDE"), S("P"), L(&[S("Z"), number(1)])];
+    let child = [S("S"), L(&list), L(&unknown)];
+    assert!(defined_after(&[&parent], &[L(&child), S("B")]).is_err());
+}
+
+#[test]
+fn a_failed_redefinition_keeps_the_sequence_layout() -> Result<(), ObjectError> {
+    let list = list_type();
+    let parent_header = [S("P"), L(&list)];
+    let parent = [L(&parent_header), S("A")];
+    let missing = [K("INCLUDE"), S("NOPE")];
+    let broken_header = [S("P"), L(&missing)];
+    let broken = [L(&broken_header), S("A")];
+    let include = [K("INCLUDE"), S("P")];
+    let child = [S("S"), L(&list), L(&include)];
+    let names = expansions_after_rejected("DEFUN", &[&parent], &[&broken], &[L(&child), S("B")])?;
+    assert!(names.iter().any(|(name, _)| name == "S-A"));
     Ok(())
 }

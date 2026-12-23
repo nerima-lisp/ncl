@@ -183,7 +183,10 @@ fn compiled_handler_case_selects_the_first_applicable_clause() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
 
     // CLHS m_hand_1.htm: clauses are searched in textual order.
-    for protected in ["(car 1)", "(sleep -1)"] {
+    for protected in [
+        "(car 1)",
+        "(error 'type-error :datum 1 :expected-type 'list)",
+    ] {
         let lambda =
             format!("(lambda () (handler-case {protected} (type-error () :te) (error () :other)))");
         assert_eq!(

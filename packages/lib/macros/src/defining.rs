@@ -316,11 +316,11 @@ fn variable_definition(
         }
         let value = parts.get(2).copied().unwrap_or(Word::NIL);
         ncl_object::with_roots(ctx, &[name, value], |ctx, roots| {
-            let name = **roots.first().ok_or(ObjectError::TypeError)?;
-            let value = **roots.get(1).ok_or(ObjectError::TypeError)?;
+            let name = roots.first().ok_or(ObjectError::TypeError)?;
+            let value = roots.get(1).ok_or(ObjectError::TypeError)?;
             let mut setq_symbol = symbol(ctx, runtime, "SETQ")?;
             ncl_object::with_root(ctx, &mut setq_symbol, |ctx, setq_symbol| {
-                let mut setq = list(ctx, runtime, &[*setq_symbol, name, value])?;
+                let mut setq = list(ctx, runtime, &[*setq_symbol, name.get(), value.get()])?;
                 ncl_object::with_root(ctx, &mut setq, |ctx, setq| {
                     let operation = if always || constant {
                         *setq
@@ -329,7 +329,7 @@ fn variable_definition(
                         ncl_object::with_root(ctx, &mut unless_symbol, |ctx, unless_symbol| {
                             let mut boundp_symbol = symbol(ctx, runtime, "BOUNDP")?;
                             ncl_object::with_root(ctx, &mut boundp_symbol, |ctx, boundp_symbol| {
-                                let mut quoted_name = quote(ctx, runtime, name)?;
+                                let mut quoted_name = quote(ctx, runtime, name.get())?;
                                 ncl_object::with_root(ctx, &mut quoted_name, |ctx, quoted_name| {
                                     let mut boundp =
                                         list(ctx, runtime, &[*boundp_symbol, *quoted_name])?;
@@ -340,7 +340,7 @@ fn variable_definition(
                             })
                         })?
                     };
-                    progn_with_definition(ctx, runtime, name, operation)
+                    progn_with_definition(ctx, runtime, name.get(), operation)
                 })
             })
         })

@@ -99,27 +99,30 @@ fn copy_symbol(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let source = symbol_arg(ctx, args)?;
-    let name = symbol_name(ctx, source)?;
     let copy_properties = args.get(1).unwrap_or(Word::NIL) != Word::NIL;
-    let copy = make_symbol(ctx, runtime, name)?;
-    if copy_properties {
-        ctx.write_object_slot(
-            copy,
-            ncl_object::symbol_offset::VALUE,
-            symbol_value(ctx, source)?,
-        )?;
-        ctx.write_object_slot(
-            copy,
-            ncl_object::symbol_offset::FUNCTION,
-            symbol_function(ctx, source)?,
-        )?;
-        ctx.write_object_slot(
-            copy,
-            ncl_object::symbol_offset::PLIST,
-            symbol_plist(ctx, source)?,
-        )?;
-    }
-    Ok(copy)
+    ncl_object::with_roots(ctx, &[source], |ctx, roots| {
+        let source = roots.first().ok_or(ObjectError::Layout)?;
+        let name = symbol_name(ctx, source.get())?;
+        let copy = make_symbol(ctx, runtime, name)?;
+        if copy_properties {
+            ctx.write_object_slot(
+                copy,
+                ncl_object::symbol_offset::VALUE,
+                symbol_value(ctx, source.get())?,
+            )?;
+            ctx.write_object_slot(
+                copy,
+                ncl_object::symbol_offset::FUNCTION,
+                symbol_function(ctx, source.get())?,
+            )?;
+            ctx.write_object_slot(
+                copy,
+                ncl_object::symbol_offset::PLIST,
+                symbol_plist(ctx, source.get())?,
+            )?;
+        }
+        Ok(copy)
+    })
 }
 
 fn cell_set(

@@ -448,12 +448,12 @@ pub fn expand_get_setf_expansion(
             ctx,
             &expansion,
             |ctx, temporary, values, stores, store_form, access_form| {
-                let store = stores.first().ok_or(ObjectError::TypeError)?.get();
-                let typed_store = place_value(ctx, runtime, *place_word, store)?;
-                let store_form = if typed_store == store {
+                let store = stores.first().ok_or(ObjectError::TypeError)?;
+                let typed_store = place_value(ctx, runtime, *place_word, store.get())?;
+                let store_form = if typed_store == store.get() {
                     store_form.get()
                 } else {
-                    let binding = binding(ctx, runtime, store, typed_store)?;
+                    let binding = binding(ctx, runtime, store.get(), typed_store)?;
                     wrap_let(ctx, runtime, "LET", &[binding], store_form.get())?
                 };
                 Ok(SetfExpansion {

@@ -155,19 +155,22 @@ pub(super) fn macro_function_definition(
     lambda_list: Word,
     body: &[Word],
 ) -> Result {
-    let lambda = macro_function_lambda_impl(
-        ctx,
-        runtime,
-        name,
-        lambda_list,
-        body,
-        if accessor == "COMPILER-MACRO-FUNCTION" {
-            MacroParameters::CompilerMacro
-        } else {
-            MacroParameters::FormAndEnvironment
-        },
-    )?;
-    finish_function_definition(ctx, runtime, name, accessor, lambda)
+    ncl_object::with_roots(ctx, &[name], |ctx, roots| {
+        let name = roots.first().ok_or(ObjectError::TypeError)?;
+        let lambda = macro_function_lambda_impl(
+            ctx,
+            runtime,
+            name.get(),
+            lambda_list,
+            body,
+            if accessor == "COMPILER-MACRO-FUNCTION" {
+                MacroParameters::CompilerMacro
+            } else {
+                MacroParameters::FormAndEnvironment
+            },
+        )?;
+        finish_function_definition(ctx, runtime, name.get(), accessor, lambda)
+    })
 }
 
 /// Build the lambda used by a macro function without choosing its storage place.

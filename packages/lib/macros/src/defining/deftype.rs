@@ -33,22 +33,25 @@ fn deftype_definition(
     lambda_list: Word,
     body: &[Word],
 ) -> Result<Word, ObjectError> {
-    ncl_object::with_roots(ctx, &[name, lambda_list], |ctx, roots| {
-        let name = **roots.first().ok_or(ObjectError::TypeError)?;
-        let lambda_list =
-            deftype_lambda_list(ctx, runtime, **roots.get(1).ok_or(ObjectError::TypeError)?)?;
-        ncl_object::with_root(ctx, &mut lambda_list.clone(), |ctx, lambda_list| {
+    let mut inputs = vec![name, lambda_list];
+    inputs.extend_from_slice(body);
+    ncl_object::with_roots(ctx, &inputs, |ctx, roots| {
+        let [name, lambda_list, body @ ..] = roots else {
+            return Err(ObjectError::TypeError);
+        };
+        let mut lambda_list = deftype_lambda_list(ctx, runtime, lambda_list.get())?;
+        ncl_object::with_root(ctx, &mut lambda_list, |ctx, lambda_list| {
             let mut block_symbol = symbol(ctx, runtime, "BLOCK")?;
             ncl_object::with_root(ctx, &mut block_symbol, |ctx, block_symbol| {
-                let mut block_parts = vec![*block_symbol, name];
-                block_parts.extend_from_slice(body);
+                let mut block_parts = vec![*block_symbol, name.get()];
+                block_parts.extend(body.iter().map(|form| form.get()));
                 let mut block = list(ctx, runtime, &block_parts)?;
                 ncl_object::with_root(ctx, &mut block, |ctx, block| {
                     let function_body = [*block];
                     let mut lambda = macro_function_lambda(
                         ctx,
                         runtime,
-                        name,
+                        name.get(),
                         lambda_list.get(),
                         &function_body,
                         MacroParameters::Form,
@@ -58,7 +61,13 @@ fn deftype_definition(
                         ncl_object::with_root(ctx, &mut function_symbol, |ctx, function_symbol| {
                             let mut function = list(ctx, runtime, &[*function_symbol, *lambda])?;
                             ncl_object::with_root(ctx, &mut function, |ctx, function| {
-                                property_definition(ctx, runtime, name, DEFTYPE_PROPERTY, *function)
+                                property_definition(
+                                    ctx,
+                                    runtime,
+                                    name.get(),
+                                    DEFTYPE_PROPERTY,
+                                    *function,
+                                )
                             })
                         })
                     })

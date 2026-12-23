@@ -305,9 +305,10 @@ fn expand_method_form<'ctx>(
         return expand_make_method_form(scope, runtime, method);
     }
     let function = *fields.as_slice().get(2).ok_or(ObjectError::TypeError)?;
-    let function = FunctionObject::try_from(scope.get(function).as_word())?;
     let id = METHOD_FUNCTION_ALIAS_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name = scope.intern(runtime, "NCL", &format!("%CLOS-METHOD-FUNCTION-{id}"))?;
+    // Interning the alias allocates, so the function is read after it.
+    let function = FunctionObject::try_from(scope.get(function).as_word())?;
     let name_word = scope.get(name).as_word();
     scope.context_mut().write_object_slot(
         name_word,

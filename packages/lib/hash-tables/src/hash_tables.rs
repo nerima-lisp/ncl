@@ -161,8 +161,11 @@ fn gethash_set_builtin(
     let key = args.required(0)?;
     let table = table(ctx, args.required(1)?)?;
     let value = args.get(3).map_or_else(|| args.required(2), Ok)?;
-    table.insert(ctx, runtime, key, value)?;
-    Ok(value)
+    let mut value = value;
+    ncl_object::with_root(ctx, &mut value, |ctx, value| {
+        table.insert(ctx, runtime, key, value.get())?;
+        Ok(value.get())
+    })
 }
 
 fn remhash_builtin(

@@ -279,3 +279,7 @@ const fn constant_type(constant: &Constant) -> Ty {
         | Constant::FunctionEntry(_) => Ty::Word,
     }
 }
+
+#[cfg(test)]
+#[path = "tests_function.rs"]
+mod tests;

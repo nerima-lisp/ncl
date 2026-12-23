@@ -24,90 +24,14 @@ fn with_root<T>(
     result
 }
 
-fn shift_integer(
-    value: &crate::arithmetic::Integer,
-    shift: i128,
-) -> Result<crate::arithmetic::Integer, ObjectError> {
-    value.ash(shift).ok_or(ObjectError::Layout)
-}
-
-fn integer_bits(value: &crate::arithmetic::Integer) -> usize {
-    let (_, limbs) = value.clone().into_limbs_and_sign();
-    limbs.last().map_or(0, |high| {
-        limbs.len().saturating_sub(1).saturating_mul(32)
-            + usize::try_from(32 - high.leading_zeros()).unwrap_or(0)
-    })
-}
-
 pub fn ratio_to_f64(
     numerator: &crate::arithmetic::Integer,
     denominator: &crate::arithmetic::Integer,
 ) -> Result<f64, ObjectError> {
-    use core::cmp::Ordering;
-
-    if denominator.is_zero() {
-        return Err(ObjectError::TypeError);
-    }
-    let sign = u64::from(numerator.is_negative() != denominator.is_negative()) << 63;
-    if numerator.is_zero() {
-        return Ok(f64::from_bits(sign));
-    }
-    let n = numerator.abs();
-    let d = denominator.abs();
-    let mut exponent = i128::try_from(integer_bits(&n)).unwrap_or(i128::MAX)
-        - i128::try_from(integer_bits(&d)).unwrap_or(i128::MAX);
-    if exponent > 1024 {
-        return Ok(f64::from_bits(sign | f64::INFINITY.to_bits()));
-    }
-    if exponent < -1075 {
-        return Ok(f64::from_bits(sign));
-    }
-    let ordering = if exponent >= 0 {
-        n.cmp(&shift_integer(&d, exponent)?)
-    } else {
-        shift_integer(&n, -exponent)?.cmp(&d)
-    };
-    if ordering == Ordering::Less {
-        exponent -= 1;
-    }
-    if exponent > 1023 {
-        return Ok(f64::from_bits(sign | f64::INFINITY.to_bits()));
-    }
-    let shift = if exponent < -1022 {
-        1074
-    } else {
-        52 - exponent
-    };
-    let (scaled_n, scaled_d) = if shift >= 0 {
-        (shift_integer(&n, shift)?, d)
-    } else {
-        (n, shift_integer(&d, -shift)?)
-    };
-    let (quotient, remainder) = scaled_n
-        .div_trunc_rem(&scaled_d)
-        .ok_or(ObjectError::Layout)?;
-    let mut fraction = quotient
-        .to_i128()
-        .and_then(|value| u64::try_from(value).ok())
-        .ok_or(ObjectError::Layout)?;
-    let rounding = remainder
-        .add(&remainder)
-        .ok_or(ObjectError::Layout)?
-        .cmp(&scaled_d);
-    if rounding == Ordering::Greater || (rounding == Ordering::Equal && fraction & 1 != 0) {
-        fraction += 1;
-    }
-    if exponent < -1022 {
-        return Ok(f64::from_bits(sign | fraction));
-    }
-    if fraction == 1_u64 << 53 {
-        fraction >>= 1;
-        exponent += 1;
-    }
-    let biased = u64::try_from(exponent + 1023).map_err(|_| ObjectError::Layout)?;
-    Ok(f64::from_bits(
-        sign | (biased << 52) | (fraction - (1_u64 << 52)),
-    ))
+    let (negative, numerator) = numerator.clone().into_limbs_and_sign();
+    let (flipped, denominator) = denominator.clone().into_limbs_and_sign();
+    ncl_object::ratio_to_f64(negative != flipped, &numerator, &denominator)
+        .ok_or(ObjectError::TypeError)
 }
 
 fn real(ctx: &ThreadContext, value: Word) -> Result<f64, ObjectError> {

@@ -11,7 +11,8 @@ use ncl_object::{
     ArrayElementType, Bignum, Complex, DoubleFloat, LispError, ObjectError, ObjectRef, Ratio,
     Runtime, ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr,
     classify_object, complex_imag, complex_real, double_value, ratio_denominator, ratio_numerator,
-    simple_vector_length, simple_vector_ref, specialized_array_ref, string_length, string_ref,
+    real_to_f64, simple_vector_length, simple_vector_ref, specialized_array_ref, string_length,
+    string_ref,
 };
 
 type Pairs = Vec<(Word, Word)>;
@@ -367,40 +368,6 @@ fn numeric_equal_exact(ctx: &ThreadContext, left: Word, right: Word) -> Result<b
             complex_imag(ctx, Complex::from_word(right))?,
         )?),
         _ => Ok(false), // check-added-lines: allow(wildcard) mismatched or non-numeric kinds are not equal.
-    }
-}
-
-/// Convert any real number to an `f64` for cross-type `EQUALP` comparison.
-///
-/// This is exact for fixnums, doubles, and bignums/ratios that fit in an
-/// `f64` mantissa; extremely large bignums or ratios lose precision, which is
-/// an accepted trade-off given the absence of an arbitrary-precision rational
-/// comparator in this crate.
-fn real_to_f64(ctx: &ThreadContext, word: Word) -> Result<f64, ObjectError> {
-    match classify_object(ctx, word) {
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "EQUALP converts fixnums to f64 for approximate cross-type comparison"
-        )]
-        ObjectRef::Fixnum(value) => Ok(value as f64), // check-added-lines: allow(as-cast) approximate cross-type EQUALP comparison.
-        ObjectRef::DoubleFloat(_) => double_value(ctx, DoubleFloat::from_word(word)),
-        ObjectRef::Bignum(_) => Ok(bignum_limbs(ctx, Bignum::from_word(word))?
-            .iter()
-            .rev()
-            .fold(0.0_f64, |accumulator, limb| {
-                accumulator.mul_add(f64::from(u32::MAX) + 1.0, f64::from(*limb))
-            })
-            * if bignum_sign(ctx, Bignum::from_word(word))? {
-                -1.0
-            } else {
-                1.0
-            }),
-        ObjectRef::Ratio(_) => {
-            let numerator = real_to_f64(ctx, ratio_numerator(ctx, Ratio::from_word(word))?)?;
-            let denominator = real_to_f64(ctx, ratio_denominator(ctx, Ratio::from_word(word))?)?;
-            Ok(numerator / denominator)
-        }
-        _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) only real-numeric kinds convert.
     }
 }
 

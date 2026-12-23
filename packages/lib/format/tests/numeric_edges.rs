@@ -377,3 +377,24 @@ fn oversized_padding_is_rejected_before_allocation() {
         );
     }
 }
+
+#[test]
+fn fixed_format_rounds_a_ratio_with_huge_parts() {
+    let (runtime, mut ctx) = context();
+    // 3 * 2^1100 / 2^1101
+    let mut limbs = vec![0; 34];
+    limbs.push(3 << 12);
+    let numerator = make_bignum_from_limbs(&mut ctx, &runtime, false, &limbs)
+        .expect("numerator")
+        .into();
+    limbs.truncate(34);
+    limbs.push(1 << 13);
+    let denominator = make_bignum_from_limbs(&mut ctx, &runtime, false, &limbs)
+        .expect("denominator")
+        .into();
+    let ratio = make_ratio(&mut ctx, &runtime, numerator, denominator)
+        .expect("ratio")
+        .into();
+
+    assert_eq!(run(&runtime, &mut ctx, "~,3F", &[ratio]), "1.500");
+}

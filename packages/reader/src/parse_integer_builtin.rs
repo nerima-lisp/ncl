@@ -5,9 +5,9 @@ use ncl_object::{
     ParameterType, Runtime, ThreadContext, Word, with_heap_rooted_slice,
 };
 
+use crate::builtin_arguments::{bounded_range, keyword_values};
 use crate::read_from_string_builtin::{
-    bounded_range, keyword_values, pending_integer_range_type_error,
-    pending_type_error, signal_reader_error,
+    pending_integer_range_type_error, pending_type_error, signal_reader_error,
 };
 use crate::string_argument::string_characters;
 use crate::{ReadError, parse_integer};

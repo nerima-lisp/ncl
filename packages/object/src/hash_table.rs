@@ -172,9 +172,7 @@ impl HashTable {
         let (index, kv) = self.storage(ctx)?;
         let test = self.test(ctx)?;
         let hash = hash_key(ctx, test, key)?;
-        probe_entries(ctx, index, kv, hash, |stored| {
-            equal(ctx, test, stored, key)
-        })
+        probe_entries(ctx, index, kv, hash, |stored| equal(ctx, test, stored, key))
     }
     /// Find a value by string key in an EQUAL table.
     ///

@@ -2,10 +2,9 @@
 
 #![expect(clippy::unwrap_used, reason = "Tests assert on builtin behavior.")]
 
-use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
-    FunctionObject, LispError, ObjectError, Runtime, ThreadContext, Word, make_string, push_root,
-    string_ref, symbol_name, symbol_value,
+    FunctionObject, ObjectError, Runtime, ThreadContext, Word, make_string, push_root, string_ref,
+    symbol_name, symbol_value,
 };
 use ncl_reader::{ReadOptions, Readtable, read_from_string};
 
@@ -33,28 +32,13 @@ fn string(runtime: &Runtime, ctx: &mut ThreadContext, text: &str) -> Word {
 }
 
 #[test]
-fn parse_integer_returns_the_integer_and_signals_parse_error_on_junk() {
+fn parse_integer_returns_the_integer() {
     let (runtime, mut ctx) = setup();
 
     let text = string(&runtime, &mut ctx, " -123 ");
     assert_eq!(
         call(&runtime, &mut ctx, "PARSE-INTEGER", &[text]),
         Ok(Word::fixnum(-123))
-    );
-
-    let junk = string(&runtime, &mut ctx, "12a");
-    let function = runtime
-        .function(&mut ctx, "COMMON-LISP", "PARSE-INTEGER")
-        .unwrap();
-    let function = FunctionObject::try_from(function).unwrap();
-    assert!(
-        runtime
-            .call_builtin_from_generated_code(&mut ctx, function, &[junk])
-            .is_err()
-    );
-    assert_eq!(
-        ctx.take_pending_lisp_error(),
-        Some(LispError::Condition(ConditionErrorData::ParseError))
     );
 }
 

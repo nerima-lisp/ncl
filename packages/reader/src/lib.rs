@@ -16,6 +16,7 @@
     clippy::too_many_arguments,
     reason = "the reader threads ctx, runtime, source, options, and its rooted slots"
 )]
+mod builtin_arguments;
 mod copy_readtable;
 mod copy_readtable_builtin;
 mod dispatch;

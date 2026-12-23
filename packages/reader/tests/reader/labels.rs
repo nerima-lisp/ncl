@@ -120,16 +120,8 @@ fn parse_integer_reads_digits_and_stops() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     let mut parse = |string, radix, start, junk_allowed| {
-        ncl_reader::parse_integer(
-            &mut ctx,
-            &runtime,
-            string,
-            radix,
-            start,
-            None,
-            junk_allowed,
-        )
-        .map(|(value, index)| (value.and_then(Word::as_fixnum), index))
+        ncl_reader::parse_integer(&mut ctx, &runtime, string, radix, start, None, junk_allowed)
+            .map(|(value, index)| (value.and_then(Word::as_fixnum), index))
     };
     assert_eq!(parse("42 rest", None, None, true), Ok((Some(42), 2)));
     assert_eq!(parse("ff", Some(16), None, false), Ok((Some(255), 2)));

@@ -5,7 +5,9 @@ use ncl_object::{
 };
 use ncl_readtables::Readtable as ObjectReadtable;
 
-use crate::read_from_string_builtin::{live_special_value, pending_type_error, signal_reader_error};
+use crate::read_from_string_builtin::{
+    live_special_value, pending_type_error, signal_reader_error,
+};
 use crate::{Readtable, readtablep, set_syntax_from_char, standard_readtable};
 
 const REQUIRED: &[Parameter] = &[

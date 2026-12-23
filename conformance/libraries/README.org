@@ -34,7 +34,18 @@ The load target is the upstream ASDF 3.3.7 single file; UIOP is the copy inside 
 
 * How sources are obtained
 
-ASDF, the 14 libraries and their dependencies are fetched, not vendored: the repository holds only their URLs and sha256 values in =sources.json=, so it redistributes no third-party source and needs no bundled license copies. A distribution that later bundles ASDF must ship the notice from the file header with it (FR-K05). The cost is that =fetch= needs the network.
+ASDF, the 14 libraries and their dependencies are fetched, not vendored: the repository holds only their URLs and sha256 values in =sources.json=, so it redistributes no third-party source beyond the context lines of the patches below and needs no bundled license copies. A distribution that later bundles ASDF must ship the notice from the file header with it (FR-K05). The cost is that =fetch= needs the network.
+
+* Patched libraries
+
+The results for these libraries are measured on a patched copy of the pinned source, not on the upstream files. A patch only adds =#+ncl= or =:if-feature :ncl= branches, =ncl= to a =#-= list of supported implementations, and backend files read only from those branches, and only for a library whose source cannot load on NCL without it. It does not work around NCL defects. =sources.json= pins the sha256 of every patched file before and after, and =run= fails on any difference.
+
+| library              | patch                                     | why added files are not enough                                                        |
+|----------------------+-------------------------------------------+---------------------------------------------------------------------------------------|
+| trivial-features     | =libraries/trivial-features/ncl.patch=     | the =.asd= signals an error on reading it unless =*features*= names a listed implementation |
+| trivial-gray-streams | =libraries/trivial-gray-streams/ncl.patch= | =package.lisp= reads =...= as the package to import from on an unlisted implementation |
+
+The =trivial-gray-streams= patch does not connect =stream-read-sequence=, =stream-write-sequence= or =stream-file-position= to NCL, so methods on them are not reached from the =cl= functions even once the library loads.
 
 * Running the load test
 

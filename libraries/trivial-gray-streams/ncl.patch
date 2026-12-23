@@ -1,0 +1,12 @@
+--- a/trivial-gray-streams-20241012-git/package.lisp
++++ b/trivial-gray-streams-20241012-git/package.lisp
+@@ -51,7 +51,8 @@
+                #+lispworks :stream
+                #+(or abcl genera) :gray-streams
+                #+mezzano :mezzano.gray
+-               #-(or sbcl allegro cmu clisp openmcl lispworks ecl clasp mkcl abcl mocl genera mezzano) ...
++               #+ncl :ncl-gray
++               #-(or sbcl allegro cmu clisp openmcl lispworks ecl clasp mkcl abcl mocl genera mezzano ncl) ...
+                ,@gray-class-symbols
+                ,@gray-function-symbols)
+               (:export

@@ -542,12 +542,13 @@ fn selection_variants_preserve_bit_vector_results() -> Result<(), ObjectError> {
             ("NSUBSTITUTE-IF-NOT", true),
         ] {
             let replacement = Word::fixnum(i64::from(negate));
-            let result = call(
-                &runtime,
+            let input = ncl_object::make_specialized_array(
                 ctx,
-                name,
-                &[replacement, roots[1].get(), roots[0].get()],
+                &runtime,
+                ncl_object::ArrayElementType::Bit,
+                &[1, 0, 1].map(Word::fixnum),
             )?;
+            let result = call(&runtime, ctx, name, &[replacement, roots[1].get(), input])?;
             assert_eq!(
                 ncl_arrays::array_element_type(ctx, result)?,
                 ncl_object::ArrayElementType::Bit

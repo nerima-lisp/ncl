@@ -1,8 +1,7 @@
-use super::super::super::{LIST, REST, register_adapted, register_extra::parse_order_set_options};
+use super::super::super::{LIST, keyed, register_adapted, register_extra::parse_order_set_options};
 use crate::domain::list_destructive_sets::{self, SetKind};
 use ncl_object::{
-    Builtin, BuiltinArgs, BuiltinConvention, LambdaList, Local, MultipleValues, ObjectError,
-    Runtime, Scope, ThreadContext, Word,
+    BuiltinArgs, Local, MultipleValues, ObjectError, Runtime, Scope, ThreadContext, Word,
 };
 
 fn entry(
@@ -53,10 +52,7 @@ entry!(nunion, SetKind::Union);
 entry!(nset_exclusive_or, SetKind::ExclusiveOr);
 
 pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
-    let descriptor = Builtin {
-        lambda_list: LambdaList::with_rest(&[LIST, LIST], REST),
-        convention: BuiltinConvention::Adapted,
-    };
+    let descriptor = keyed(&[LIST, LIST]);
     [
         ("NINTERSECTION", nintersection as ncl_object::RustBuiltin),
         ("NSET-DIFFERENCE", nset_difference),

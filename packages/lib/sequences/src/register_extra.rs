@@ -1,6 +1,6 @@
 use super::{
     BuiltinArgs, BuiltinFunctionCaller, MultipleValues, ObjectError, Runtime, Sequence,
-    ThreadContext, Word, callback_word, domain, selection_parse, sequence_arg,
+    ThreadContext, Word, callback_word, domain, sequence_arg,
 };
 use ncl_object::{Handle, HandleVec, Local, Scope};
 #[path = "register_duplicates.rs"]
@@ -11,8 +11,9 @@ mod register_tree_substitution;
 pub use register_duplicates::remove_duplicates_entry;
 pub use register_extra_tail::{
     adjoin_entry, assoc_entry, mapcan_entry, mapcon_entry, mapl_entry, maplist_entry, member_entry,
-    rassoc_entry, reduce_entry, remove_if_entry, remove_if_not_entry, set_difference_entry,
-    set_exclusive_or_entry, subsetp_entry, substitute_if_entry, substitute_if_not_entry,
+    nsubstitute_if_entry, nsubstitute_if_not_entry, rassoc_entry, reduce_entry, remove_if_entry,
+    remove_if_not_entry, set_difference_entry, set_exclusive_or_entry, subsetp_entry,
+    substitute_if_entry, substitute_if_not_entry,
 };
 pub use register_tree_substitution::{
     nsublis_entry, nsubst_entry, nsubst_if_entry, nsubst_if_not_entry, sublis_entry, subst_entry,
@@ -66,7 +67,7 @@ pub(super) fn remove_entry(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    register_extra_tail::selection_transform_entry(ctx, runtime, args, values, None)
+    register_extra_tail::selection_transform_entry(ctx, runtime, args, values, None, false)
 }
 pub(super) fn substitute_entry(
     ctx: &mut ThreadContext,
@@ -74,8 +75,17 @@ pub(super) fn substitute_entry(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let replacement = args.required(0)?;
-    register_extra_tail::selection_transform_entry(ctx, runtime, args, values, Some(replacement))
+    let replacement = Some(args.required(0)?);
+    register_extra_tail::selection_transform_entry(ctx, runtime, args, values, replacement, false)
+}
+pub(super) fn nsubstitute_entry(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let replacement = Some(args.required(0)?);
+    register_extra_tail::selection_transform_entry(ctx, runtime, args, values, replacement, true)
 }
 pub(super) fn hof_sequences(
     ctx: &ThreadContext,
@@ -337,14 +347,7 @@ pub(super) fn parse_order_set_options(
         args,
         2,
         domain::selection::SelectionOptionMode::Tree,
-    )
-    .inspect_err(|error| {
-        let _pending = (*error == ObjectError::TypeError).then(|| {
-            ctx.set_pending_lisp_error(ncl_object::LispError::ProgramError(
-                ncl_object::ProgramError::UnknownKeyword,
-            ));
-        });
-    })?;
+    )?;
     Ok((
         positional,
         domain::order_sets::Options {
@@ -381,7 +384,12 @@ pub(super) fn set_sort_entry(
     let mut scope = Scope::new(ctx);
     let handles = root_args(&mut scope, args)?;
     let rooted = words(&scope, &handles);
-    let (positional, options) = domain::order_sets::parse_options(scope.context(), &rooted, 2)?;
+    let (positional, options) = domain::selection::parse_options(
+        scope.context_mut(),
+        runtime,
+        &rooted,
+        domain::selection::SelectionOptionMode::Key,
+    )?;
     let sequence = *positional.first().ok_or(ObjectError::TypeError)?;
     let predicate = *positional.get(1).ok_or(ObjectError::TypeError)?;
     let result = domain::order_sets::sort(
@@ -389,7 +397,7 @@ pub(super) fn set_sort_entry(
         runtime,
         sequence,
         predicate,
-        options.key,
+        options.key.unwrap_or(Word::NIL),
         stable,
     );
     values.clear();
@@ -410,6 +418,39 @@ pub(super) fn stable_sort_entry(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     set_sort_entry(ctx, runtime, args, values, true)
+}
+pub(super) fn merge_entry(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let handles = root_args(&mut scope, args)?;
+    let rooted = words(&scope, &handles);
+    let (positional, options) = domain::selection::parse_options_with_minimum(
+        scope.context_mut(),
+        runtime,
+        &rooted,
+        4,
+        domain::selection::SelectionOptionMode::Key,
+    )?;
+    let [result_type, first, second, predicate] = positional.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    values.clear();
+    let result = domain::merge::merge(
+        scope.context_mut(),
+        runtime,
+        [
+            *result_type,
+            *predicate,
+            options.selection.key.unwrap_or(Word::NIL),
+        ],
+        *first,
+        *second,
+    );
+    keep_result(&mut scope, result)
 }
 pub(super) fn union_entry(
     ctx: &mut ThreadContext,

@@ -1,10 +1,10 @@
-use super::super::{LIST, OBJECT, REST, register_adapted};
+use super::super::{LIST, OBJECT, keyed, register_adapted};
 #[path = "register_builtins_destructive_sets.rs"]
 mod destructive_sets;
+use crate::domain::keywords::parse_keywords;
 use crate::domain::order_sets::{call_predicate, key};
 use ncl_object::{
-    Builtin, BuiltinArgs, BuiltinConvention, Handle, LambdaList, LispError, Local, MultipleValues,
-    ObjectError, ObjectRef, ProgramError, Runtime, Scope, ThreadContext, Word, classify_object,
+    BuiltinArgs, Handle, Local, MultipleValues, ObjectError, Runtime, Scope, ThreadContext, Word,
 };
 
 fn scope_cell<'ctx>(scope: &Scope<'ctx>, cons: Handle<'ctx>) -> Result<(Word, Word), ObjectError> {
@@ -15,83 +15,6 @@ fn scope_cell<'ctx>(scope: &Scope<'ctx>, cons: Handle<'ctx>) -> Result<(Word, Wo
         .car(cons)
         .map(Local::as_word)
         .and_then(|car| scope.cdr(cons).map(|cdr| (car, cdr.as_word())))
-}
-
-fn symbol_identity(ctx: &ThreadContext, name: Word) -> Result<(Word, String), ObjectError> {
-    let ObjectRef::Symbol(symbol) = classify_object(ctx, name) else {
-        return Err(ObjectError::TypeError);
-    };
-    ncl_object::symbol_package(ctx, symbol).and_then(|package| {
-        ncl_object::symbol_name(ctx, symbol)
-            .and_then(|name| {
-                ncl_object::string_length(ctx, name).and_then(|length| {
-                    (0..length)
-                        .map(|index| ncl_object::string_ref(ctx, name, index))
-                        .collect::<Result<String, _>>()
-                })
-            })
-            .map(|name| (package, name))
-    })
-}
-
-const fn bad_keywords(ctx: &mut ThreadContext) -> ObjectError {
-    ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
-    ObjectError::TypeError
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum OptionsMode {
-    Key,
-    Test,
-}
-
-#[derive(Default)]
-struct Options {
-    key: Option<Word>,
-    test: Option<Word>,
-    test_not: Option<Word>,
-}
-
-fn parse_options(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    pairs: &[Word],
-    mode: OptionsMode,
-) -> Result<Options, ObjectError> {
-    if !pairs.len().is_multiple_of(2) {
-        return Err(bad_keywords(ctx));
-    }
-    let keyword_package = runtime.find_package(ctx, "KEYWORD");
-    let mut options = Options::default();
-    let mut allow_other = None;
-    let mut unknown = false;
-    for (name, value) in pairs.iter().step_by(2).zip(pairs.iter().skip(1).step_by(2)) {
-        let (symbol_package, name) = symbol_identity(ctx, *name).inspect_err(|error| {
-            let _pending = (*error == ObjectError::TypeError).then(|| bad_keywords(ctx));
-        })?;
-        if keyword_package == Some(symbol_package) && name == "KEY" && mode == OptionsMode::Key {
-            options.key.get_or_insert(*value);
-        } else if keyword_package == Some(symbol_package)
-            && name == "TEST"
-            && mode == OptionsMode::Test
-        {
-            options.test.get_or_insert(*value);
-        } else if keyword_package == Some(symbol_package)
-            && name == "TEST-NOT"
-            && mode == OptionsMode::Test
-        {
-            options.test_not.get_or_insert(*value);
-        } else if keyword_package == Some(symbol_package) && name == "ALLOW-OTHER-KEYS" {
-            allow_other.get_or_insert(*value != Word::NIL);
-        } else {
-            unknown = true;
-        }
-    }
-    if unknown && allow_other != Some(true) || options.test.is_some() && options.test_not.is_some()
-    {
-        return Err(bad_keywords(ctx));
-    }
-    Ok(options)
 }
 
 #[derive(Clone, Copy)]
@@ -124,8 +47,8 @@ fn search(
     let [predicate, list, pairs @ ..] = words.as_slice() else {
         return Err(ObjectError::TypeError);
     };
-    let key_fn = parse_options(scope.context_mut(), runtime, pairs, OptionsMode::Key)?
-        .key
+    let key_fn = parse_keywords(scope.context_mut(), runtime, pairs, &["KEY"])?
+        .get("KEY")
         .unwrap_or(Word::NIL);
     let predicate = scope.root::<Word>(Local::from_word(*predicate));
     let cursor = scope.root::<Word>(Local::from_word(*list));
@@ -188,15 +111,15 @@ fn tree_equal(
     let [left, right, pairs @ ..] = words.as_slice() else {
         return Err(ObjectError::TypeError);
     };
-    let options = parse_options(scope.context_mut(), runtime, pairs, OptionsMode::Test)?;
+    let keywords = parse_keywords(scope.context_mut(), runtime, pairs, &["TEST", "TEST-NOT"])?;
+    let (test, test_not) = (keywords.get("TEST"), keywords.get("TEST-NOT"));
+    if test.is_some() && test_not.is_some() {
+        return Err(ObjectError::TypeError);
+    }
     let left = scope.root::<Word>(Local::from_word(*left));
     let right = scope.root::<Word>(Local::from_word(*right));
-    let test = options
-        .test
-        .map(|word| scope.root::<Word>(Local::from_word(word)));
-    let test_not = options
-        .test_not
-        .map(|word| scope.root::<Word>(Local::from_word(word)));
+    let test = test.map(|word| scope.root::<Word>(Local::from_word(word)));
+    let test_not = test_not.map(|word| scope.root::<Word>(Local::from_word(word)));
     let mut pending = vec![(left, right)];
     let mut equal = true;
     while let Some((left, right)) = pending.pop() {
@@ -262,10 +185,7 @@ entry!(rassoc_if, Kind::Rassoc, false);
 entry!(rassoc_if_not, Kind::Rassoc, true);
 
 pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
-    let descriptor = Builtin {
-        lambda_list: LambdaList::with_rest(&[OBJECT, LIST], REST),
-        convention: BuiltinConvention::Adapted,
-    };
+    let descriptor = keyed(&[OBJECT, LIST]);
     [
         ("MEMBER-IF", member_if as ncl_object::RustBuiltin),
         ("MEMBER-IF-NOT", member_if_not),
@@ -281,10 +201,7 @@ pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(),
             runtime,
             ctx,
             "TREE-EQUAL",
-            Builtin {
-                lambda_list: LambdaList::with_rest(&[OBJECT, OBJECT], REST),
-                convention: BuiltinConvention::Adapted,
-            },
+            keyed(&[OBJECT, OBJECT]),
             tree_equal,
         )
     })

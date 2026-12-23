@@ -28,6 +28,9 @@ pub fn matching_indices_if<C: FunctionCaller>(
         let option_roots = [predicate, options.key.unwrap_or(Word::NIL)];
         fixed_roots(ctx, &option_roots, |ctx, option_roots| {
             let (start, end) = bounds(options, values.len())?;
+            if options.count == Some(0) {
+                return Ok(Vec::new());
+            }
             let mut indices = (start..end).collect::<Vec<_>>();
             if options.from_end {
                 indices.reverse();

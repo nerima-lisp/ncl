@@ -171,10 +171,9 @@ fn defclass_register<'ctx>(
     slots: &[SlotSpec<'ctx>],
 ) -> Result<(), ObjectError> {
     let mut descriptors = scope.root_many(&[]);
+    let nil: ncl_object::Handle<'_> = scope.root(Local::from_word(Word::NIL));
     for slot in slots {
-        let initarg = slot
-            .initarg
-            .unwrap_or_else(|| scope.root(Local::from_word(Word::NIL)));
+        let initarg = slot.initarg.unwrap_or(nil);
         // check-added-lines: allow(unbound) replaced by %CLOS-SET-INITFUNCTION
         let initfunction = scope.root(Local::from_word(Word::UNBOUND));
         let mut fields = scope.root_many(&[]);

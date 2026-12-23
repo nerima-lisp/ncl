@@ -186,7 +186,7 @@ fn defclass_accepts_bare_and_list_slot_specifiers() -> Result<(), ObjectError> {
         &BuiltinArgs::new(&input),
         &mut MultipleValues::new(),
     )?;
-    assert_eq!(result, Word::NIL);
+    assert_eq!(symbol_name_string(&ctx, car(&ctx, result)?)?, "PROGN");
     let class = runtime
         .class(&mut ctx, "BARE-SLOTS-TEST")
         .ok_or(ObjectError::Layout)?;

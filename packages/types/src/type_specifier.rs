@@ -43,8 +43,8 @@ pub enum TypeSpecifier {
     Member(Vec<Value>),
     /// `(eql object)`.
     Eql(Value),
-    /// `(satisfies predicate)`.
-    Satisfies(String),
+    /// `(satisfies predicate)`, holding the predicate symbol.
+    Satisfies(Value),
     /// `(array element-type dimensions)` and `(simple-array ...)`.
     Array {
         /// Element type; `None` matches any element type.

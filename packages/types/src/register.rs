@@ -1,6 +1,6 @@
 //! Registration of the standard type names and type-related functions.
 
-use ncl_object::{ObjectError, Package, Runtime, ThreadContext, Word, set_symbol_constant};
+use ncl_object::{ObjectError, Package, Runtime, ThreadContext, Word};
 
 const COMMON_LISP: &str = "COMMON-LISP";
 
@@ -57,9 +57,6 @@ const SYMBOLS: &[(&str, &str)] = &[
     (COMMON_LISP, "UNSIGNED-BYTE"),
     (COMMON_LISP, "UPGRADED-COMPLEX-PART-TYPE"),
 ];
-
-/// Owned symbols whose constant bit must be set, as `(package, name)` pairs.
-const CONSTANTS: &[(&str, &str)] = &[(COMMON_LISP, "NIL"), (COMMON_LISP, "T")];
 
 /// Class names to register.
 const CLASSES: &[&str] = &[
@@ -133,14 +130,6 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             .find_package(&ctx, package)
             .ok_or(ObjectError::PackageConflict)?;
         let _ = Package::from_word(package).intern(&mut ctx, runtime, name)?;
-    }
-
-    for &(package, name) in CONSTANTS {
-        let package = runtime
-            .find_package(&ctx, package)
-            .ok_or(ObjectError::PackageConflict)?;
-        let (symbol, _) = Package::from_word(package).intern(&mut ctx, runtime, name)?;
-        set_symbol_constant(&mut ctx, symbol, true)?;
     }
 
     for &name in CLASSES {

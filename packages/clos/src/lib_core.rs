@@ -432,12 +432,11 @@ fn slot_exists_in_class(
 
 fn slot_exists_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let instance = instance_arg(ctx, args.required(0)?)?;
-    let class = instance_class(ctx, instance)?;
+    let class = class_of(ctx, runtime, args.required(0)?)?;
     let slot_name = args.required(1)?;
     Ok(if slot_exists_in_class(ctx, class, slot_name)? {
         Word::TRUE

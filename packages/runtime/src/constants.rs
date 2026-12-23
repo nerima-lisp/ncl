@@ -90,7 +90,7 @@ fn resolve_constant_value(
                 .ok_or(ObjectError::Layout)?;
             Package::from_word(package_word)
                 .intern(ctx, runtime, name)
-                .map(|(symbol, _)| symbol)?
+                .and_then(|(symbol, _)| ncl_object::cell_symbol(ctx, symbol))?
         }
         ncl_ir::Constant::UninternedSymbol { identity, name } => {
             crate::uninterned_symbols::resolve(ctx, runtime, *identity, name, uninterned_symbols)?

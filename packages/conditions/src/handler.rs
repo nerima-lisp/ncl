@@ -279,25 +279,26 @@ pub fn cerror(
             Word::NIL,
         )
         .map_err(condition_object_error)?;
-        let restart = HeapRootedWord::new(ctx, restart.as_word())?;
-        // `signal_matched`, not `signal`: the caller (`CERROR`'s builtin)
-        // needs to distinguish "a handler ran" from "unhandled" to know
-        // whether to print the default report, and `ConditionError`
-        // does not survive this closure's `ObjectError` boundary.
-        let result = signal_matched(ctx, condition.get());
-        let non_local_exit = ctx.take_non_local_exit();
-        let continued = non_local_exit
-            && ctx
-                .values()
-                .first()
-                // check-added-lines: allow(unbound) distinguish CERROR's resume from other exits.
-                .is_some_and(|value| *value == Word::UNBOUND);
-        if non_local_exit && !continued {
-            ctx.set_non_local_exit(true);
-        }
-        let restart = crate::restart::RestartRecord::from_word(restart.get());
-        crate::restart::pop_restart(ctx, restart);
-        result.map_err(condition_object_error)
+        ncl_object::with_root(ctx, &mut restart.as_word(), |ctx, restart| {
+            // `signal_matched`, not `signal`: the caller (`CERROR`'s builtin)
+            // needs to distinguish "a handler ran" from "unhandled" to know
+            // whether to print the default report, and `ConditionError`
+            // does not survive this closure's `ObjectError` boundary.
+            let result = signal_matched(ctx, condition.get());
+            let non_local_exit = ctx.take_non_local_exit();
+            let continued = non_local_exit
+                && ctx
+                    .values()
+                    .first()
+                    // check-added-lines: allow(unbound) distinguish CERROR's resume from other exits.
+                    .is_some_and(|value| *value == Word::UNBOUND);
+            if non_local_exit && !continued {
+                ctx.set_non_local_exit(true);
+            }
+            let restart = crate::restart::RestartRecord::from_word(restart.get());
+            crate::restart::pop_restart(ctx, restart);
+            result.map_err(condition_object_error)
+        })
     })
     .map_err(ConditionError::from)?;
     if matched {

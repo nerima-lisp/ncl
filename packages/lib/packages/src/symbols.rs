@@ -98,10 +98,9 @@ fn copy_symbol(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let source = symbol_arg(ctx, args)?;
+    let mut source = symbol_arg(ctx, args)?;
     let copy_properties = args.get(1).unwrap_or(Word::NIL) != Word::NIL;
-    ncl_object::with_roots(ctx, &[source], |ctx, roots| {
-        let source = roots.first().ok_or(ObjectError::Layout)?;
+    ncl_object::with_root(ctx, &mut source, |ctx, source| {
         let name = symbol_name(ctx, source.get())?;
         let copy = make_symbol(ctx, runtime, name)?;
         if copy_properties {

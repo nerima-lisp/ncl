@@ -155,8 +155,8 @@ pub(super) fn macro_function_definition(
     lambda_list: Word,
     body: &[Word],
 ) -> Result {
-    ncl_object::with_roots(ctx, &[name], |ctx, roots| {
-        let name = roots.first().ok_or(ObjectError::TypeError)?;
+    let mut name = name;
+    ncl_object::with_root(ctx, &mut name, |ctx, name| {
         let lambda = macro_function_lambda_impl(
             ctx,
             runtime,

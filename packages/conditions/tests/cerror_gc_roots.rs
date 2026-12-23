@@ -1,9 +1,7 @@
 //! `CERROR` must not keep a value across an allocation without a root.
 
-use ncl_conditions::{
-    ConditionError, cerror, condition_class, find_restart, make_condition, push_handler,
-};
-use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext, Word, make_string};
+use ncl_conditions::{ConditionError, cerror, condition_class, make_condition, push_handler};
+use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext, Word};
 
 /// Set when the handler was given the condition that is still alive.
 static EXPECTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -44,8 +42,8 @@ fn cerror_reads_its_condition_and_restart_again_after_allocating() -> Result<(),
     let condition = make_condition(&mut ctx, &runtime, class, &[])?;
     let condition = HeapRootedWord::new(&ctx, condition)?;
     CONDITION.set(Some(HeapRootedWord::new(&ctx, condition.get())?));
-    let name = make_string(&mut ctx, &runtime, &"CONTINUE".chars().collect::<Vec<_>>())?;
-    let name = HeapRootedWord::new(&ctx, name)?;
+    let outer_handler = HeapRootedWord::new(&ctx, ctx.condition_handler_head())?;
+    assert_ne!(outer_handler.get(), Word::NIL);
 
     ctx.thread_access().set_conservative_scan_for_test(false);
     ctx.set_strict_forwarding(true);
@@ -55,6 +53,6 @@ fn cerror_reads_its_condition_and_restart_again_after_allocating() -> Result<(),
 
     assert_eq!(result, Err(ConditionError::Unhandled));
     assert!(EXPECTED.load(std::sync::atomic::Ordering::Relaxed));
-    assert_eq!(find_restart(&ctx, name.get())?, None);
+    assert_eq!(ctx.condition_handler_head(), outer_handler.get());
     Ok(())
 }

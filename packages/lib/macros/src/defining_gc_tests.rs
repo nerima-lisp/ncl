@@ -92,65 +92,80 @@ fn occurrences(ctx: &ThreadContext, form: Word, wanted: Word) -> Result<usize, O
         + occurrences(ctx, ncl_object::cdr(ctx, form)?, wanted)?)
 }
 
-/// Expands `(operator NAME rest...)` for a young `NAME`, first normally and then
-/// under precise GC stress, and checks that no reference to `NAME` was lost.
-fn expansion_keeps_its_name(operator: &str, rest: &[Word]) -> Result<(), ObjectError> {
+/// Expands `(operator NAME middle... (BODY-FORM))` for a young name and a young
+/// last form, and counts how often the expansion refers to each of them.
+///
+/// Every call uses a new runtime, so the symbols that the expansion needs are
+/// interned, and therefore allocated, during the expansion itself.
+fn input_occurrences(
+    operator: &str,
+    middle: &[Word],
+    stress: bool,
+) -> Result<(usize, usize), ObjectError> {
     let (runtime, mut ctx) = precise_gc_fixture()?;
     let mut roots = ncl_object::HeapRootedWords::default();
-    for name in [operator, "YOUNG-DEFINITION-NAME"] {
+    for name in [operator, "YOUNG-DEFINITION-NAME", "BODY-FORM"] {
         let word = symbol(&mut ctx, &runtime, name)?;
         roots.push(&ctx, word)?;
     }
-    let [head, name] = roots.as_slice() else {
+    let [head, name, body_operator] = roots.as_slice() else {
         return Err(ObjectError::TypeError);
     };
+    let last = list(&mut ctx, &runtime, &[body_operator.get()])?;
+    let last = ncl_object::HeapRootedWord::new(&ctx, last)?;
     let mut parts = vec![head.get(), name.get()];
-    parts.extend_from_slice(rest);
+    parts.extend_from_slice(middle);
+    parts.push(last.get());
     let form = list(&mut ctx, &runtime, &parts)?;
-    let form = ncl_object::HeapRootedWord::new(&ctx, form)?;
     let callback = crate::callback_for(operator).ok_or(ObjectError::UndefinedFunction)?;
-    let expand = |ctx: &mut ThreadContext| {
-        callback(
-            ctx,
-            &runtime,
-            &ncl_object::BuiltinArgs::new(&[form.get()]),
-            &mut ncl_object::MultipleValues::new(),
-        )
-    };
-    let expected = expand(&mut ctx)?;
-    let expected = occurrences(&ctx, expected, name.get())?;
     ctx.thread_access().set_conservative_scan_for_test(false);
-    ctx.set_gc_stress(true);
+    ctx.set_gc_stress(stress);
 
-    let expansion = expand(&mut ctx)?;
+    let expansion = callback(
+        &mut ctx,
+        &runtime,
+        &ncl_object::BuiltinArgs::new(&[form]),
+        &mut ncl_object::MultipleValues::new(),
+    )?;
     ctx.set_gc_stress(false);
 
-    assert_eq!(
+    Ok((
         occurrences(&ctx, expansion, name.get())?,
+        occurrences(&ctx, expansion, last.get())?,
+    ))
+}
+
+/// Checks that collections during the expansion lose no reference to the name
+/// or to the last form.
+fn expansion_keeps_its_inputs(operator: &str, middle: &[Word]) -> Result<(), ObjectError> {
+    let expected = input_occurrences(operator, middle, false)?;
+    assert!(expected.0 > 0 && expected.1 > 0, "{operator}: {expected:?}");
+    assert_eq!(
+        input_occurrences(operator, middle, true)?,
         expected,
-        "{operator}"
+        "{operator}: references to the name and to the last form"
     );
     Ok(())
 }
 
 #[test]
-fn defvar_keeps_its_name_across_allocations() -> Result<(), ObjectError> {
-    expansion_keeps_its_name("DEFVAR", &[Word::fixnum(1)])
+fn defvar_keeps_its_name_and_value_across_allocations() -> Result<(), ObjectError> {
+    expansion_keeps_its_inputs("DEFVAR", &[])
 }
 
 #[test]
-fn defparameter_keeps_its_name_across_allocations() -> Result<(), ObjectError> {
-    expansion_keeps_its_name("DEFPARAMETER", &[Word::fixnum(1)])
+fn defparameter_keeps_its_name_and_value_across_allocations() -> Result<(), ObjectError> {
+    expansion_keeps_its_inputs("DEFPARAMETER", &[])
 }
 
 #[test]
-fn defmacro_keeps_its_name_across_allocations() -> Result<(), ObjectError> {
-    expansion_keeps_its_name("DEFMACRO", &[Word::NIL, Word::fixnum(1)])
+fn defmacro_keeps_its_name_and_body_across_allocations() -> Result<(), ObjectError> {
+    expansion_keeps_its_inputs("DEFMACRO", &[Word::NIL])
 }
 
 #[test]
-fn deftype_keeps_its_name_across_allocations() -> Result<(), ObjectError> {
-    expansion_keeps_its_name("DEFTYPE", &[Word::NIL, Word::fixnum(1)])
+fn deftype_keeps_its_name_and_body_across_allocations() -> Result<(), ObjectError> {
+    expansion_keeps_its_inputs("DEFTYPE", &[Word::NIL])
 }
 
 #[test]

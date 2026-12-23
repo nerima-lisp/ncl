@@ -93,6 +93,21 @@ fn pushnew_keeps_its_temporaries_current_across_allocations() -> Result<(), Obje
     Ok(())
 }
 
+/// Expands to a store variable that no collection has moved yet.
+fn young_store_place(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    _arguments: &[Word],
+) -> Result<SetfExpansion, ObjectError> {
+    Ok(SetfExpansion {
+        temporary_variables: Vec::new(),
+        value_forms: Vec::new(),
+        store_variables: vec![fresh_symbol(ctx, runtime)?],
+        store_form: Word::NIL,
+        access_form: Word::NIL,
+    })
+}
+
 #[test]
 fn setf_of_the_keeps_its_store_variable_current() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
@@ -102,23 +117,31 @@ fn setf_of_the_keeps_its_store_variable_current() -> Result<(), ObjectError> {
     ctx.set_strict_forwarding(true);
     let registry = PlaceRegistry::new(&runtime);
     let mut roots = ncl_object::HeapRootedWords::default();
-    for name in ["THE", "INTEGER", "PLACE-VARIABLE"] {
+    for name in ["THE", "INTEGER", "YOUNG-STORE-PLACE"] {
         let word = symbol(&mut ctx, &runtime, name)?;
         roots.push(&ctx, word)?;
     }
-    let words = roots.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
-    let place_form = list(&mut ctx, &runtime, &words)?;
+    let [the, integer, operator] = roots.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    crate::register_place(&ctx, &runtime, operator.get(), young_store_place)?;
+    let place = list(&mut ctx, &runtime, &[operator.get()])?;
+    let place_form = list(&mut ctx, &runtime, &[the.get(), integer.get(), place])?;
     ctx.thread_access().set_conservative_scan_for_test(false);
     ctx.set_gc_stress(true);
 
     let expansion = expand_get_setf_expansion(&mut ctx, &runtime, &registry, place_form)?;
     ctx.set_gc_stress(false);
 
+    // (let ((store (the integer store))) store-form)
     let store = *expansion
         .store_variables
         .first()
         .ok_or(ObjectError::TypeError)?;
-    ncl_object::symbol_name(&ctx, store)?;
-    assert!(mentions(&ctx, expansion.store_form, store)?);
+    let store_form = elements(&mut ctx, expansion.store_form)?;
+    let bindings = elements(&mut ctx, store_form[1])?;
+    let binding = elements(&mut ctx, bindings[0])?;
+    assert_eq!(binding[0], store);
+    assert_eq!(elements(&mut ctx, binding[1])?[2], store);
     Ok(())
 }

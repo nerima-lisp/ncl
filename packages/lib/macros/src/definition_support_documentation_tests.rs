@@ -211,6 +211,8 @@ fn setf_documentation_reads_short_and_long_definition_forms() -> Result<(), Obje
 fn setting_documentation_keeps_its_name_and_value_across_allocations() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
     ctx.set_strict_forwarding(true);
+    // Interning the key under stress would tenure the arguments before they are used.
+    symbol(&mut ctx, &runtime, "NCL::DOCUMENTATION")?;
     let mut roots = ncl_object::HeapRootedWords::default();
     for name in ["YOUNG-DOCUMENTED-SYMBOL", "FUNCTION"] {
         let word = symbol(&mut ctx, &runtime, name)?;

@@ -1,6 +1,6 @@
 use ncl_object::{
-    HeapRootedWord, HeapRootedWords, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
-    classify_object,
+    HeapRootedWord, HeapRootedWords, ObjectError, ObjectRef, RootSlot, Runtime, ThreadContext,
+    Word, classify_object,
 };
 
 use crate::form::{list, symbol};
@@ -33,7 +33,7 @@ pub(super) fn deftype_lambda_list(
                         section = None;
                         word
                     } else if let Some(is_key) = section {
-                        defaulted_parameter(ctx, runtime, word, default_form.get(), is_key)?
+                        defaulted_parameter(ctx, runtime, word, default_form, is_key)?
                     } else if word.is_cons() {
                         deftype_lambda_list(ctx, runtime, word)?
                     } else {
@@ -80,34 +80,30 @@ fn list_with_tail(
 fn defaulted_parameter(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    parameter: Word,
-    default: Word,
+    mut parameter: Word,
+    default: RootSlot<'_>,
     is_key: bool,
 ) -> Result<Word, ObjectError> {
     if !parameter.is_cons() {
-        return list(ctx, runtime, &[parameter, default]);
+        return list(ctx, runtime, &[parameter, default.get()]);
     }
-    let mut parts = form_elements(ctx, parameter)?;
-    let Some(name) = parts.first().copied() else {
-        return Ok(parameter);
-    };
-    let transformed_name = if is_key && name.is_cons() {
-        name
-    } else if name.is_cons() {
-        deftype_lambda_list(ctx, runtime, name)?
-    } else {
-        name
-    };
-    if transformed_name != name {
-        let first = parts.first_mut().ok_or(ObjectError::TypeError)?;
-        *first = transformed_name;
-    }
-    if parts.len() == 1 {
-        parts.push(default);
-    } else if transformed_name == name {
+    let has_default = form_elements(ctx, parameter)?.len() > 1;
+    let mut name = ncl_object::car(ctx, parameter)?;
+    let destructured = !is_key && name.is_cons();
+    if has_default && !destructured {
         return Ok(parameter);
     }
-    list(ctx, runtime, &parts)
+    ncl_object::with_root(ctx, &mut parameter, |ctx, parameter| {
+        if destructured {
+            name = deftype_lambda_list(ctx, runtime, name)?;
+        }
+        if has_default {
+            let rest = ncl_object::cdr(ctx, parameter.get())?;
+            ncl_object::make_cons(ctx, runtime, name, rest)
+        } else {
+            list(ctx, runtime, &[name, default.get()])
+        }
+    })
 }
 
 fn is_lambda_list_marker(ctx: &ThreadContext, word: Word) -> Result<bool, ObjectError> {
@@ -143,3 +139,7 @@ fn symbol_named(ctx: &ThreadContext, word: Word, name: &str) -> Result<bool, Obj
     }
     Ok(true)
 }
+
+#[cfg(test)]
+#[path = "deftype_lambda_list_tests.rs"]
+mod tests;

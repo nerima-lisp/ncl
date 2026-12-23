@@ -3,8 +3,8 @@ use super::{
 };
 use crate::{PlaceRegistry, fresh_symbol};
 use ncl_object::{
-    HeapRootedWord, ObjectError, ObjectRef, Runtime, ThreadContext, Word, classify_object,
-    string_length, string_ref, symbol_name, symbol_package,
+    HeapRootedWord, HeapRootedWords, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
+    classify_object, string_length, string_ref, symbol_name, symbol_package,
 };
 
 type Result<T = Word> = std::result::Result<T, ObjectError>;
@@ -238,12 +238,12 @@ pub fn expand_push(
         add_place_bindings(ctx, runtime, &expansion, &mut bindings)?;
 
         let operator = if new_only { "ADJOIN" } else { "CONS" };
-        let mut values = vec![item_variable.get(), expansion.access_form.get()];
+        let mut values =
+            HeapRootedWords::new(ctx, &[item_variable.get(), expansion.access_form.get()])?;
         for (keyword_index, value_index) in option_pairs {
-            let keyword = option_arguments[keyword_index].get(); // check-added-lines: allow(index) indices are emitted from validated option pairs.
-            let value_form = option_arguments[value_index].get(); // check-added-lines: allow(index) indices are emitted from validated option pairs.
             let value_variable = fresh_symbol(ctx, runtime)?;
             let value_variable = HeapRootedWord::new(ctx, value_variable)?;
+            let value_form = option_arguments[value_index].get(); // check-added-lines: allow(index) indices are emitted from validated option pairs.
             add_binding(
                 ctx,
                 runtime,
@@ -251,9 +251,10 @@ pub fn expand_push(
                 value_variable.get(),
                 value_form,
             )?;
-            values.push(keyword);
-            values.push(value_variable.get());
+            values.push(ctx, option_arguments[keyword_index].get())?; // check-added-lines: allow(index) indices are emitted from validated option pairs.
+            values.push(ctx, value_variable.get())?;
         }
+        let values = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
         let value = form(ctx, runtime, operator, &values)?;
         let value = place_value(ctx, runtime, place_word.get(), value)?;
         let value = HeapRootedWord::new(ctx, value)?;

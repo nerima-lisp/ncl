@@ -1,5 +1,7 @@
 //! Generalized places for definition accessors and GET.
 use super::{ObjectError, Runtime, ThreadContext, Word, list, symbol};
+use crate::setf_places::fresh_temporaries;
+use ncl_object::HeapRootedWord;
 
 fn place_form(
     ctx: &mut ThreadContext,
@@ -26,32 +28,21 @@ fn definition_place(
         return Err(ObjectError::TypeError);
     }
     ncl_object::with_roots(ctx, args, |ctx, roots| {
-        let mut temporary_roots = Vec::with_capacity(roots.len());
-        for _ in roots {
-            let temporary = crate::fresh_symbol(ctx, runtime)?;
-            temporary_roots.push(ncl_object::HeapRootedWord::new(ctx, temporary)?);
-        }
-        let temporary_variables = temporary_roots
-            .iter()
-            .map(ncl_object::HeapRootedWord::get)
-            .collect::<Vec<_>>();
-        ncl_object::with_roots(ctx, &temporary_variables, |ctx, temporaries| {
-            let first_temporary = temporaries.first().ok_or(ObjectError::TypeError)?.get();
-            let mut setter = symbol(ctx, runtime, setter)?;
-            ncl_object::with_root(ctx, &mut setter, |ctx, setter| {
-                let mut variable = symbol(ctx, runtime, "NCL::STORE")?;
-                ncl_object::with_root(ctx, &mut variable, |ctx, variable| {
-                    let mut store_form =
-                        list(ctx, runtime, &[*setter, first_temporary, *variable])?;
-                    ncl_object::with_root(ctx, &mut store_form, |ctx, store_form| {
-                        let access_form = place_form(ctx, runtime, accessor, &[first_temporary])?;
-                        Ok(ncl_object::SetfExpansion {
-                            temporary_variables: temporaries.iter().map(|value| **value).collect(),
-                            value_forms: roots.iter().map(|value| **value).collect(),
-                            store_variables: vec![*variable],
-                            store_form: *store_form,
-                            access_form,
-                        })
+        let temporaries = fresh_temporaries(ctx, runtime, roots.len())?;
+        let first = temporaries.first().ok_or(ObjectError::TypeError)?;
+        let mut setter = symbol(ctx, runtime, setter)?;
+        ncl_object::with_root(ctx, &mut setter, |ctx, setter| {
+            let mut variable = symbol(ctx, runtime, "NCL::STORE")?;
+            ncl_object::with_root(ctx, &mut variable, |ctx, variable| {
+                let mut store_form = list(ctx, runtime, &[*setter, first.get(), *variable])?;
+                ncl_object::with_root(ctx, &mut store_form, |ctx, store_form| {
+                    let access_form = place_form(ctx, runtime, accessor, &[first.get()])?;
+                    Ok(ncl_object::SetfExpansion {
+                        temporary_variables: temporaries.iter().map(HeapRootedWord::get).collect(),
+                        value_forms: roots.iter().map(|value| **value).collect(),
+                        store_variables: vec![*variable],
+                        store_form: *store_form,
+                        access_form,
                     })
                 })
             })
@@ -117,28 +108,28 @@ pub(super) fn get_place(
         ncl_object::with_root(ctx, &mut store, |ctx, store| {
             let mut variable = symbol(ctx, runtime, "NCL::STORE")?;
             ncl_object::with_root(ctx, &mut variable, |ctx, variable| {
-                let temporary_variables = roots
-                    .iter()
-                    .map(|_| crate::fresh_symbol(ctx, runtime))
-                    .collect::<Result<Vec<_>, _>>()?;
-                ncl_object::with_roots(ctx, &temporary_variables, |ctx, temporaries| {
-                    let first = temporaries[0].get(); // check-added-lines: allow(index) args has two inputs and creates two temporaries.
-                    let second = temporaries[1].get(); // check-added-lines: allow(index) args has two inputs and creates two temporaries.
-                    let mut store_form = list(ctx, runtime, &[*store, first, second, *variable])?;
-                    ncl_object::with_root(ctx, &mut store_form, |ctx, store_form| {
-                        let mut get = symbol(ctx, runtime, "GET")?;
-                        ncl_object::with_root(ctx, &mut get, |ctx, get| {
-                            let access_form = list(ctx, runtime, &[*get, first, second])?;
-                            Ok(ncl_object::SetfExpansion {
-                                temporary_variables: temporaries
-                                    .iter()
-                                    .map(|value| **value)
-                                    .collect(),
-                                value_forms: roots.iter().map(|value| **value).collect(),
-                                store_variables: vec![*variable],
-                                store_form: *store_form,
-                                access_form,
-                            })
+                let temporaries = fresh_temporaries(ctx, runtime, roots.len())?;
+                let [first, second] = temporaries.as_slice() else {
+                    return Err(ObjectError::TypeError);
+                };
+                let mut store_form = list(
+                    ctx,
+                    runtime,
+                    &[*store, first.get(), second.get(), *variable],
+                )?;
+                ncl_object::with_root(ctx, &mut store_form, |ctx, store_form| {
+                    let mut get = symbol(ctx, runtime, "GET")?;
+                    ncl_object::with_root(ctx, &mut get, |ctx, get| {
+                        let access_form = list(ctx, runtime, &[*get, first.get(), second.get()])?;
+                        Ok(ncl_object::SetfExpansion {
+                            temporary_variables: temporaries
+                                .iter()
+                                .map(HeapRootedWord::get)
+                                .collect(),
+                            value_forms: roots.iter().map(|value| **value).collect(),
+                            store_variables: vec![*variable],
+                            store_form: *store_form,
+                            access_form,
                         })
                     })
                 })

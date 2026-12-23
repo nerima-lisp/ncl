@@ -201,46 +201,35 @@ fn place_with_macro_limit(
                     );
                 }
                 let expander = registry.get(ctx, operator)?;
-                let arguments = parts
-                    .iter()
-                    .skip(1)
-                    .map(HeapRootedWord::get)
-                    .collect::<Vec<_>>();
+                let arguments = || {
+                    let rest = parts.iter().skip(1);
+                    rest.map(HeapRootedWord::get).collect::<Vec<_>>()
+                };
+                let operator_now = || parts[0].get(); // check-added-lines: allow(index) elements received a cons form, so parts is nonempty.
                 let expansion = if let Some(expansion) =
                     defsetf::defined_expander_place(ctx, runtime, rooted_place.get(), operator)?
                 {
                     expansion
                 } else if let Some(expander) = expander {
-                    expander(ctx, runtime, &arguments)?
-                } else if let Some(expansion) = defsetf_place(ctx, runtime, operator, &arguments)? {
+                    expander(ctx, runtime, &arguments())?
+                } else if let Some(expansion) =
+                    defsetf_place(ctx, runtime, operator_now(), &arguments())?
+                {
                     expansion
+                } else if let Some(expansion) = crate::setf_places::standard_cons_place(
+                    ctx,
+                    runtime,
+                    operator_now(),
+                    &arguments(),
+                )? {
+                    expansion
+                } else if ncl_object::symbol_is_macro(ctx, operator_now())? {
+                    let next_remaining = remaining.checked_sub(1).ok_or(ObjectError::TypeError)?;
+                    let result = crate::macroexpand::expand_once(ctx, runtime, rooted_place.get())?
+                        .ok_or(ObjectError::TypeError)?;
+                    return place_with_macro_limit(ctx, runtime, registry, result, next_remaining);
                 } else {
-                    let operator = parts[0].get(); // check-added-lines: allow(index) elements received a cons form, so parts is nonempty.
-                    let arguments = parts
-                        .iter()
-                        .skip(1)
-                        .map(HeapRootedWord::get)
-                        .collect::<Vec<_>>();
-                    if let Some(expansion) =
-                        crate::setf_places::standard_cons_place(ctx, runtime, operator, &arguments)?
-                    {
-                        expansion
-                    } else if ncl_object::symbol_is_macro(ctx, operator)? {
-                        let next_remaining =
-                            remaining.checked_sub(1).ok_or(ObjectError::TypeError)?;
-                        let result =
-                            crate::macroexpand::expand_once(ctx, runtime, rooted_place.get())?
-                                .ok_or(ObjectError::TypeError)?;
-                        return place_with_macro_limit(
-                            ctx,
-                            runtime,
-                            registry,
-                            result,
-                            next_remaining,
-                        );
-                    } else {
-                        defsetf::function_place(ctx, runtime, operator, &arguments)?
-                    }
+                    defsetf::function_place(ctx, runtime, operator_now(), &arguments())?
                 };
                 validate_expansion(&expansion)?;
                 Ok(expansion)
@@ -485,3 +474,7 @@ pub fn expand_get_setf_expansion(
 #[cfg(test)]
 #[path = "setf_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "setf_gc_tests.rs"]
+mod setf_gc_tests;

@@ -373,3 +373,42 @@ fn function_definition_names_unnamed_objects_without_overwriting_names() -> Resu
     }
     Ok(())
 }
+
+#[test]
+fn get_set_reads_its_arguments_again_after_each_allocation() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    ctx.set_strict_forwarding(true);
+    let mut roots = ncl_object::HeapRootedWords::default();
+    for name in ["SETF-GET-MOVING", "SETF-GET-MOVING-PROPERTY"] {
+        let word = symbol(&mut ctx, &runtime, name)?;
+        roots.push(&ctx, word)?;
+    }
+    let value = list(&mut ctx, &runtime, &[Word::fixnum(9)])?;
+    roots.push(&ctx, value)?;
+    let words = roots
+        .iter()
+        .map(ncl_object::HeapRootedWord::get)
+        .collect::<Vec<_>>();
+    ctx.thread_access().set_conservative_scan_for_test(false);
+    ctx.set_gc_stress(true);
+
+    let returned = set_get_builtin(
+        &mut ctx,
+        &runtime,
+        &BuiltinArgs::new(&words),
+        &mut ncl_object::MultipleValues::new(),
+    )?;
+    ctx.set_gc_stress(false);
+
+    let words = roots
+        .iter()
+        .map(ncl_object::HeapRootedWord::get)
+        .collect::<Vec<_>>();
+    let [name, property, value] = words[..] else {
+        return Err(ObjectError::TypeError);
+    };
+    assert_eq!(returned, value);
+    assert_eq!(get_property(&ctx, name, property)?, value);
+    assert_eq!(ncl_object::car(&ctx, value)?, Word::fixnum(9));
+    Ok(())
+}

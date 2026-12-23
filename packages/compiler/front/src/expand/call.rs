@@ -152,6 +152,12 @@ impl<'a> FormExpander<'a> {
         };
         if inherited_macro.is_some() || symbol_is_macro(self.ctx, head.get())? {
             let macro_name = inherited_macro.as_ref().unwrap_or(&name);
+            if let Some(replacement) = self.substitute_places(macro_name, elements.as_slice())? {
+                return Ok(Step::Retry {
+                    name,
+                    form: replacement,
+                });
+            }
             let replacement = Self::call_global_macro(
                 &mut self.caller,
                 self.ctx,

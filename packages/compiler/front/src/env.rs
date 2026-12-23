@@ -201,16 +201,30 @@ impl LexicalEnv {
             .find_map(|frame| frame.macros.iter().rev().find(|entry| entry.name == *name))
     }
 
-    /// Find the innermost symbol-macro definition for `name`.
+    /// Find the symbol-macro definition `name` refers to.
+    ///
+    /// A variable bound in an inner scope shadows the symbol macro. A type
+    /// declaration alone binds nothing, so it does not.
     #[must_use]
     pub fn lookup_symbol_macro(&self, name: &SymbolRef) -> Option<&SymbolMacro> {
-        self.frames.iter().rev().find_map(|frame| {
-            frame
-                .symbol_macros
-                .iter()
-                .rev()
-                .find(|entry| entry.name == *name)
-        })
+        self.frames
+            .iter()
+            .rev()
+            .find_map(|frame| {
+                let definition = frame
+                    .symbol_macros
+                    .iter()
+                    .rev()
+                    .find(|entry| entry.name == *name);
+                definition.map(Some).or_else(|| {
+                    frame
+                        .variables
+                        .iter()
+                        .any(|bound| bound.name() == name && bound.type_specifier().is_none())
+                        .then_some(None)
+                })
+            })
+            .flatten()
     }
 
     /// Whether `name` is an enclosing block name.

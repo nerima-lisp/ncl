@@ -1,12 +1,14 @@
 //! The single object-layer adapter for type-specifier values.
 
+use std::rc::Rc;
+
 use ncl_object::{
-    DoubleFloat, ObjectRef, ThreadContext, Word, classify_object, double_value, string_length,
-    string_ref, symbol_name,
+    DoubleFloat, HeapRootedWord, ObjectRef, ThreadContext, Word, classify_object, double_value,
+    string_length, string_ref, symbol_name,
 };
 
 use crate::text::string_to_upper;
-use crate::{TypeError, Value};
+use crate::{ObjectKind, TypeError, Value};
 
 /// Convert a runtime word to the value-object representation used by the
 /// domain. Unsupported heap values retain their stable serialized identity.
@@ -51,18 +53,45 @@ pub(crate) fn from_word(ctx: &ThreadContext, word: Word) -> Result<Value, TypeEr
     }
 }
 
-/// Convert a `member` or `eql` operand, keeping the identity of a symbol.
+/// A heap object registered as a root, so that reading it after a collection
+/// gives its current address.
+#[derive(Clone, Debug)]
+pub struct ObjectRoot(Rc<HeapRootedWord>);
+
+impl ObjectRoot {
+    /// The object's current word.
+    #[must_use]
+    pub fn get(&self) -> Word {
+        self.0.get()
+    }
+}
+
+impl PartialEq for ObjectRoot {
+    fn eq(&self, other: &Self) -> bool {
+        self.get() == other.get()
+    }
+}
+
+impl Eq for ObjectRoot {}
+
+/// Convert a `member` or `eql` operand, keeping the identity of a heap object
+/// across the allocations that the rest of the parse makes.
 pub(crate) fn operand_value(ctx: &ThreadContext, word: Word) -> Result<Value, TypeError> {
-    Ok(match from_word(ctx, word)? {
-        Value::Symbol(_) => Value::SymbolObject {
-            bits: word.bits(),
-            keyword: false,
-        },
-        Value::Keyword(_) => Value::SymbolObject {
-            bits: word.bits(),
-            keyword: true,
-        },
-        other => other,
+    let kind = match from_word(ctx, word)? {
+        Value::Symbol(_) => ObjectKind::Symbol,
+        Value::Keyword(_) => ObjectKind::Keyword,
+        Value::Opaque(_) => ObjectKind::Other,
+        scalar @ (Value::Nil
+        | Value::True
+        | Value::Integer(_)
+        | Value::Character(_)
+        | Value::String(_)
+        | Value::Float(_)
+        | Value::Object { .. }) => return Ok(scalar),
+    };
+    Ok(Value::Object {
+        root: ObjectRoot(Rc::new(HeapRootedWord::new(ctx, word)?)),
+        kind,
     })
 }
 
@@ -102,6 +131,6 @@ pub fn serialize_value(
                 .intern(ctx, runtime, name)?
                 .0)
         }
-        Value::SymbolObject { .. } | Value::Opaque(_) => Err(TypeError::CannotSerialize),
+        Value::Object { .. } | Value::Opaque(_) => Err(TypeError::CannotSerialize),
     }
 }

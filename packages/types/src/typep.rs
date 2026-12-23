@@ -298,10 +298,19 @@ pub(crate) fn is_keyword(ctx: &ThreadContext, object: Word) -> Result<bool, Type
 }
 
 fn value_matches(ctx: &ThreadContext, object: Word, value: &Value) -> Result<bool, TypeError> {
-    if matches!(
-        value,
-        Value::Opaque(bits) | Value::SymbolObject { bits, .. } if *bits == object.bits()
-    ) {
+    let identical = match value {
+        Value::Object { root, .. } => root.get() == object,
+        Value::Opaque(bits) => *bits == object.bits(),
+        Value::Nil
+        | Value::True
+        | Value::Integer(_)
+        | Value::Character(_)
+        | Value::String(_)
+        | Value::Symbol(_)
+        | Value::Keyword(_)
+        | Value::Float(_) => false,
+    };
+    if identical {
         return Ok(true);
     }
     Ok(from_word(ctx, object)? == *value)

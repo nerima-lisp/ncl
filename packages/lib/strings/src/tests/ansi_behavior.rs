@@ -361,6 +361,27 @@ fn designators_and_bounds_reject_other_objects_with_typed_errors() {
             vec![input, number, number],
             LispError::ProgramError(ProgramError::UnknownKeyword),
         ),
+        (
+            "NSTRING-UPCASE",
+            vec![input, start],
+            LispError::ProgramError(ProgramError::OddKeywordArguments),
+        ),
+        (
+            "NSTRING-UPCASE",
+            vec![input, number, number],
+            LispError::ProgramError(ProgramError::UnknownKeyword),
+        ),
+        (
+            "STRING-UPCASE",
+            vec![input, start, input],
+            LispError::TypeError {
+                datum: input,
+                expected: ObjectType::Fixnum,
+            },
+        ),
+        ("CHAR-NAME", vec![number], not(ObjectType::Character)),
+        ("NAME-CHAR", vec![number], not(ObjectType::String)),
+        ("CHARACTER", vec![number], not(ObjectType::String)),
     ] {
         assert_eq!(failure(&runtime, &mut ctx, name, &args), expected, "{name}");
     }

@@ -330,18 +330,20 @@ fn load_file_restores_its_bindings_after_an_exit_from_a_cleanup() {
         "ncl-runtime-cleanup-exit-{}.lisp",
         std::process::id()
     ));
-    fs::write(
-        &path,
+    for source in [
         "(unwind-protect (error \"first\") (error \"second\"))",
-    )
-    .unwrap_or_else(|error| panic!("source file creation failed: {error}"));
-    let mut runtime =
-        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
-    assert!(runtime.load_file(&path).is_err());
-    let restored = runtime
-        .eval("(and (null *load-pathname*) (eq *package* (find-package \"COMMON-LISP-USER\")))")
-        .unwrap_or_else(|error| panic!("eval failed: {error}"));
-    assert_eq!(runtime.format_result(restored), "T");
+        "(defmacro m () (unwind-protect (error \"first\") (error \"second\"))) (m)",
+    ] {
+        fs::write(&path, source)
+            .unwrap_or_else(|error| panic!("source file creation failed: {error}"));
+        let mut runtime =
+            Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+        assert!(runtime.load_file(&path).is_err(), "{source}");
+        let restored = runtime
+            .eval("(and (null *load-pathname*) (eq *package* (find-package \"COMMON-LISP-USER\")))")
+            .unwrap_or_else(|error| panic!("eval failed: {error}"));
+        assert_eq!(runtime.format_result(restored), "T", "{source}");
+    }
     fs::remove_file(path).unwrap_or_else(|error| panic!("source file cleanup failed: {error}"));
 }
 

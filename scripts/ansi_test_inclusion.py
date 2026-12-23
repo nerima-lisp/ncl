@@ -652,10 +652,12 @@ def measure_tests(
     jobs: int = 1,
     shard_index: int | None = None,
     shard_count: int | None = None,
-    policy: str = "safety-3", *, source_revision: str,
+    policy: str = "safety-3", *, source_revision: str, ncl_attempts: int = 3,
 ) -> dict[str, Any]:
     _policy_declaim(policy)
     _validate_shard(shard_index, shard_count)
+    if ncl_attempts < 1:
+        raise ValueError("attempts must be a positive integer")
     if selected_test is not None and shard_index is not None:
         raise ValueError("a named test cannot be combined with shard selection")
     if selected_test is not None and selected_test not in expected_tests:
@@ -666,7 +668,7 @@ def measure_tests(
     }
     tests = _run_test_rows(
         command, source, list(selected.items()), timeout, jobs, policy,
-        attempts=3 if implementation == "ncl" else 1, retry_failures_only=True,
+        attempts=ncl_attempts if implementation == "ncl" else 1, retry_failures_only=True,
     )
     result = _measurement(
         implementation, command, source, tests, len(selected), "", "", policy,
@@ -958,6 +960,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             sub.add_argument("--baseline", type=Path, required=True, help="SBCL pass-name .txt file")
             sub.add_argument("--test", help="run one named test from the SBCL passing baseline")
             sub.add_argument("--chapter", action="append", help="select chapters, separated by spaces")
+            sub.add_argument("--attempts", type=int, default=3, help="runs of each test whose first run fails; the first failure decides the result")
             sub.add_argument("--allow-stale-baseline", action="store_true", help="use a development baseline")
         if action != "baseline":
             sub.add_argument("--format", choices=("json", "markdown"), default="json")
@@ -1020,7 +1023,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = measure_tests(
             command, source, expected, args.timeout, "ncl", getattr(args, "test", None), args.jobs,
             args.shard_index, args.shard_count, args.policy,
-            source_revision=args.source_revision,
+            source_revision=args.source_revision, ncl_attempts=args.attempts,
         )
         if args.allow_stale_baseline:
             report["release_evidence"] = False

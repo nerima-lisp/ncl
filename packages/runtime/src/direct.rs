@@ -35,8 +35,8 @@ const OPEN_CODED: [&str; 13] = [
     "set-symbol-value",
 ];
 
-/// Fewest argument slots a direct call provides. A function does not check its
-/// argument count, so it reads a slot for each required parameter it has.
+/// Fewest argument slots a direct call provides; shorter lists are padded with
+/// `nil`.
 const ARGUMENT_SLOTS: usize = 16;
 
 /// Objects that the pieces of one expansion have to share to keep identity.

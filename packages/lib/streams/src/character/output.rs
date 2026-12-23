@@ -1,8 +1,9 @@
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, Stream, StreamKind,
-    ThreadContext, Word, classify_object, each_sink, ensure_open, make_cons, pop_root, position,
-    push_root, set_position, simple_vector_length, simple_vector_ref, simple_vector_set,
-    state_kind, stream_or_default, stream_state, write_byte_to_stream, write_to_stream,
+    ThreadContext, Word, call_gray, classify_object, each_sink, ensure_open, is_gray, make_cons,
+    pop_root, position, push_root, set_position, simple_vector_length, simple_vector_ref,
+    simple_vector_set, state_kind, stream_or_default, stream_state, write_byte_to_stream,
+    write_to_stream,
 };
 use crate::{DATA, POSITION};
 
@@ -148,8 +149,29 @@ pub fn finish_output_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    flush_output(ctx, runtime, args, "STREAM-FINISH-OUTPUT")
+}
+
+pub fn force_output_adapter(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    flush_output(ctx, runtime, args, "STREAM-FORCE-OUTPUT")
+}
+
+fn flush_output(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    generic: &str,
+) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-OUTPUT*")?;
-    each_sink(ctx, runtime, stream, &mut |ctx, _, leaf| {
+    each_sink(ctx, runtime, stream, &mut |ctx, runtime, leaf| {
+        if is_gray(ctx, leaf) {
+            return call_gray(ctx, runtime, generic, &[leaf.into()]).map(|_| ());
+        }
         finish_leaf(ctx, leaf)
     })?;
     Ok(Word::NIL)

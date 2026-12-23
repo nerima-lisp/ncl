@@ -1,0 +1,111 @@
+"""What NCL cannot do in a patched library signals an error there.
+
+Needs a built NCL and the cache of `load.py fetch`, named by the `NCL` and
+`LIBRARY_CACHE` environment variables.
+"""
+
+import os
+import pathlib
+import tempfile
+import unittest
+
+from test_library_load import load
+
+NCL = os.environ.get("NCL")
+CACHE = os.environ.get("LIBRARY_CACHE")
+
+# Each form, and the condition type or report text its error must carry.
+UNSUPPORTED = {
+    "trivial-garbage": [
+        ("(tg:finalize (list 1) (lambda ()))", "Finalizers are not available in NCL"),
+        ("(tg:cancel-finalization (list 1))", "Finalizers are not available in NCL"),
+    ],
+    "bordeaux-threads": [
+        *((form, "bt2:not-implemented") for form in (
+            "(bt2:make-thread (lambda ()))",
+            "(bt2:current-thread)",
+            "(bt2:all-threads)",
+            "(bt2:thread-yield)",
+            "(bt2:make-condition-variable)",
+            "(bt2:make-semaphore)",
+            "(bt2:make-atomic-integer)",
+            "(bt2:with-timeout (1) t)",
+        )),
+        *((form, "bt::bordeaux-mp-condition") for form in (
+            "(bt:make-thread (lambda ()))",
+            "(bt:current-thread)",
+            "(bt:all-threads)",
+            "(bt:thread-yield)",
+            "(bt:make-condition-variable)",
+            "(bt:make-semaphore)",
+            "(bt:with-timeout (1) t)",
+        )),
+    ],
+}
+
+# Forms that must be true, so that an error above is not a library that is broken.
+SUPPORTED = {
+    "trivial-garbage": [
+        "(let ((x (list 1))) (eq x (tg:weak-pointer-value (tg:make-weak-pointer x))))",
+        "(eq :key (tg:hash-table-weakness (tg:make-weak-hash-table :weakness :key)))",
+    ],
+    "bordeaux-threads": [
+        "(not (or bt2:+supports-threads-p+ bt:*supports-threads-p*))",
+        "(let ((l (bt2:make-lock))) (and (bt2:acquire-lock l)"
+        " (not (bt2:acquire-lock l :wait nil))))",
+        "(let ((l (bt:make-lock))) (and (bt:acquire-lock l)"
+        " (not (bt:acquire-lock l nil))))",
+        "(let ((l (bt2:make-recursive-lock))) (and (bt2:acquire-recursive-lock l)"
+        " (bt2:acquire-recursive-lock l)))",
+    ],
+}
+
+
+def quoted(text):
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+@unittest.skipUnless(NCL and CACHE, "NCL and LIBRARY_CACHE are not set")
+class Unsupported(unittest.TestCase):
+    def check(self, library):
+        with tempfile.TemporaryDirectory() as tree:
+            asdf, registry = load.unpack(
+                pathlib.Path(CACHE).resolve(), load.manifest(), pathlib.Path(tree))
+            prelude = (f"(load {load.lisp_string(asdf)}) "
+                       f'(funcall (find-symbol "LOAD-SYSTEM" "ASDF") :{library})')
+
+            def run(body):
+                # The library's packages do not exist when NCL reads --eval.
+                return load.evaluate(
+                    pathlib.Path(NCL).resolve(), f"(progn {prelude} {body})", registry, 300)
+
+            loaded, _ = run("t")
+            if loaded["status"] != "passed":
+                self.skipTest(f"NCL cannot load {library}: {loaded['detail']}")
+            for form, expected in UNSUPPORTED[library]:
+                if "::" in expected or expected.startswith("bt2:"):
+                    test = f"(typep c (read-from-string {quoted(expected)}))"
+                else:
+                    test = f"(search {quoted(expected)} (princ-to-string c))"
+                body = (f"(print (handler-case (progn (eval (read-from-string {quoted(form)}))"
+                        f' "RETURNED") (error (c) (if {test} "UNSUPPORTED" "OTHER"))))')
+                with self.subTest(form=form):
+                    result, output = run(body)
+                    self.assertEqual(result["status"], "passed", result["detail"])
+                    self.assertIn('"UNSUPPORTED"', output)
+            for form in SUPPORTED[library]:
+                body = f'(print (if (eval (read-from-string {quoted(form)})) "YES" "NO"))'
+                with self.subTest(form=form):
+                    result, output = run(body)
+                    self.assertEqual(result["status"], "passed", result["detail"])
+                    self.assertIn('"YES"', output)
+
+    def test_trivial_garbage(self):
+        self.check("trivial-garbage")
+
+    def test_bordeaux_threads(self):
+        self.check("bordeaux-threads")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -65,11 +65,45 @@
     },
     "bordeaux-threads": {
       "url": "https://beta.quicklisp.org/archive/bordeaux-threads/2024-10-12/bordeaux-threads-v0.9.4.tgz",
-      "sha256": "7646fe243a5f12274e7d3296b03b178c12c21d03f8eab4805147d6f1ecac3024"
+      "sha256": "7646fe243a5f12274e7d3296b03b178c12c21d03f8eab4805147d6f1ecac3024",
+      "patch": {
+        "path": "libraries/bordeaux-threads/ncl.patch",
+        "files": {
+          "bordeaux-threads-v0.9.4/bordeaux-threads.asd": {
+            "before": "1d8c503ab6d20530dca5661f4d3edb61af4ce90a8030ae1f48ab1c5ed86fa111",
+            "after": "9b27c4f69596487dc21cbf8c356e9fc1e3a4d75c6f563b5c2c86749f77417b8d"
+          },
+          "bordeaux-threads-v0.9.4/apiv2/atomics.lisp": {
+            "before": "a53674bc1419996a86d9248d3548ba41b7e4f50c1c62292a49d5c4de4e092b49",
+            "after": "9c65623246389f0535f71ec5536d168fe7925b0808f6130f944881b91bd984da"
+          },
+          "bordeaux-threads-v0.9.4/apiv1/impl-ncl.lisp": {
+            "before": null,
+            "after": "b40d4769ae70be0f2f6f895ab0da07a37646512ca462fd5ec06a4fdc0cf33896"
+          },
+          "bordeaux-threads-v0.9.4/apiv2/impl-ncl.lisp": {
+            "before": null,
+            "after": "b908bbb381b7e2f067e3fe02185bd8e27245da2ed3df26ac927bfbecd026fa51"
+          }
+        }
+      }
     },
     "trivial-garbage": {
       "url": "https://beta.quicklisp.org/archive/trivial-garbage/2023-10-21/trivial-garbage-20231021-git.tgz",
-      "sha256": "b29529bc3615ef373bcd8705b991709939dbcdf1071da494b1bf8e33c46d006a"
+      "sha256": "b29529bc3615ef373bcd8705b991709939dbcdf1071da494b1bf8e33c46d006a",
+      "patch": {
+        "path": "libraries/trivial-garbage/ncl.patch",
+        "files": {
+          "trivial-garbage-20231021-git/trivial-garbage.asd": {
+            "before": "4aa3f565d900ac793c27242ce329c4e84b58f93c96c9997df28ba35bf3160505",
+            "after": "d02f93171118354a11f2f856525c31a209df6231f24fdfed16b4066a44b733ca"
+          },
+          "trivial-garbage-20231021-git/trivial-garbage.lisp": {
+            "before": "e4fa27a7313704f2b8668e7451522e60429a770d1d9af992454aa83b4e079c0e",
+            "after": "a7fc48d3cb2c39b52ba75871ece61b919362fa075ed37c45eb83d8b6fcda6c3d"
+          }
+        }
+      }
     },
     "cffi": {
       "url": "https://beta.quicklisp.org/archive/cffi/2026-01-01/cffi-20260101-git.tgz",

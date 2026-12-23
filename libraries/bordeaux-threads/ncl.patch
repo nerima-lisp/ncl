@@ -1,0 +1,197 @@
+--- a/bordeaux-threads-v0.9.4/bordeaux-threads.asd
++++ b/bordeaux-threads-v0.9.4/bordeaux-threads.asd
+@@ -22,7 +22,7 @@
+         scl)
+   (pushnew :thread-support *features*))
+ 
+-#-thread-support
++#-(or thread-support ncl)
+ (error "This implementation is unsupported.")
+ 
+ (defsystem :bordeaux-threads
+@@ -59,6 +59,7 @@
+                          (:file "impl-lispworks-condition-variables" :if-feature (:and :lispworks
+                                                                                        (:or :lispworks4 :lispworks5)))
+                          (:file "condition-variables" :if-feature :digitool)
++                         (:file "impl-ncl" :if-feature :ncl)
+                          (:file "default-implementations")))
+                (:module "api-v2"
+                 :pathname "apiv2/"
+@@ -83,6 +84,7 @@
+                          (:file "impl-mcl" :if-feature :digitool)
+                          (:file "impl-sbcl" :if-feature :sbcl)
+                          (:file "impl-scl" :if-feature :scl)
++                         (:file "impl-ncl" :if-feature :ncl)
+                          (:file "atomics" :if-feature (:not :abcl))
+                          (:file "atomics-java" :if-feature :abcl)
+                          (:file "api-locks")
+--- a/bordeaux-threads-v0.9.4/apiv2/atomics.lisp
++++ b/bordeaux-threads-v0.9.4/apiv2/atomics.lisp
+@@ -16,8 +16,9 @@
+   #+sbcl (with-gensyms (tmp)
+            `(let ((,tmp ,old))
+               (eql ,tmp (sb-ext:compare-and-swap ,place ,old ,new))))
+-  #-(or allegro ccl clasp ecl genera lispworks sbcl)
+-  (signal-not-implemented 'atomic-cas))
++  #-(or allegro ccl clasp ecl genera lispworks sbcl ncl)
++  (signal-not-implemented 'atomic-cas)
++  #+ncl '(signal-not-implemented 'atomic-cas))
+ 
+ (defmacro atomic-decf (place &optional (delta 1))
+   (declare (ignorable place delta))
+@@ -28,8 +29,9 @@
+   #+genera `(process:atomic-decf ,place ,delta)
+   #+lispworks `(system:atomic-decf ,place ,delta)
+   #+sbcl `(- (sb-ext:atomic-decf ,place ,delta) ,delta)
+-  #-(or allegro ccl clasp ecl genera lispworks sbcl)
+-  (signal-not-implemented 'atomic-decf))
++  #-(or allegro ccl clasp ecl genera lispworks sbcl ncl)
++  (signal-not-implemented 'atomic-decf)
++  #+ncl '(signal-not-implemented 'atomic-decf))
+ 
+ (defmacro atomic-incf (place &optional (delta 1))
+   (declare (ignorable place delta))
+@@ -40,8 +42,9 @@
+   #+genera `(process:atomic-incf ,place ,delta)
+   #+lispworks `(system:atomic-incf ,place ,delta)
+   #+sbcl `(+ (sb-ext:atomic-incf ,place ,delta) ,delta)
+-  #-(or allegro ccl clasp ecl genera lispworks sbcl)
+-  (signal-not-implemented 'atomic-incf))
++  #-(or allegro ccl clasp ecl genera lispworks sbcl ncl)
++  (signal-not-implemented 'atomic-incf)
++  #+ncl '(signal-not-implemented 'atomic-incf))
+ 
+ (deftype %atomic-integer-value ()
+   #+32-bit '(unsigned-byte 32)
+--- /dev/null
++++ b/bordeaux-threads-v0.9.4/apiv1/impl-ncl.lisp
+@@ -0,0 +1,53 @@
++;;;; -*- indent-tabs-mode: nil -*-
++;;;; NCL backend of the BORDEAUX-THREADS API. The locks are NCL mutexes. NCL
++;;;; does not run Lisp threads yet, so the rest signals the library's condition
++;;;; instead of taking the default, which answers as if a thread existed.
++
++(in-package #:bordeaux-threads)
++
++(defstruct (lock (:constructor %wrap-lock (mutex)) (:predicate lock-p))
++  mutex)
++
++(defstruct (recursive-lock (:constructor %wrap-recursive-lock (mutex))
++                           (:predicate recursive-lock-p))
++  mutex)
++
++(defun make-lock (&optional name)
++  (%wrap-lock (ncl-threads::mutex-make name nil)))
++
++(defun make-recursive-lock (&optional name)
++  (%wrap-recursive-lock (ncl-threads::mutex-make name t)))
++
++(defun %acquire-mutex (mutex wait-p)
++  (or (ncl-threads::mutex-try-lock mutex)
++      (and wait-p (ncl-threads::mutex-lock mutex nil))))
++
++(defun acquire-lock (lock &optional (wait-p t))
++  (%acquire-mutex (lock-mutex lock) wait-p))
++
++(defun release-lock (lock)
++  (ncl-threads::mutex-unlock (lock-mutex lock)))
++
++(defun acquire-recursive-lock (lock &optional (wait-p t))
++  (%acquire-mutex (recursive-lock-mutex lock) wait-p))
++
++(defun release-recursive-lock (lock)
++  (ncl-threads::mutex-unlock (recursive-lock-mutex lock)))
++
++(defun current-thread ()
++  (error (make-threading-support-error)))
++
++(defun thread-name (thread)
++  (declare (ignore thread))
++  (error (make-threading-support-error)))
++
++(defun thread-yield ()
++  (error (make-threading-support-error)))
++
++(defun make-condition-variable (&key name)
++  (declare (ignore name))
++  (error (make-threading-support-error)))
++
++(defun condition-notify (condition-variable)
++  (declare (ignore condition-variable))
++  (error (make-threading-support-error)))
+--- /dev/null
++++ b/bordeaux-threads-v0.9.4/apiv2/impl-ncl.lisp
+@@ -0,0 +1,73 @@
++;;;; -*- indent-tabs-mode: nil -*-
++;;;; NCL backend of the BORDEAUX-THREADS-2 API. The locks are NCL mutexes. NCL
++;;;; does not run Lisp threads yet, so every thread and condition variable
++;;;; operation is not implemented.
++
++(in-package :bordeaux-threads-2)
++
++;;;
++;;; Locks
++;;;
++
++(defstruct (native-lock (:constructor %wrap-lock (mutex)))
++  mutex)
++
++(defstruct (native-recursive-lock (:constructor %wrap-recursive-lock (mutex)))
++  mutex)
++
++(defun %make-lock (name)
++  (%wrap-lock (ncl-threads::mutex-make name nil)))
++
++(defun %make-recursive-lock (name)
++  (%wrap-recursive-lock (ncl-threads::mutex-make name t)))
++
++;; MUTEX-LOCK takes a timeout as (seconds . nanoseconds).
++(defun %acquire-mutex (mutex waitp timeout)
++  (or (ncl-threads::mutex-try-lock mutex)
++      (and waitp
++           (ncl-threads::mutex-lock
++            mutex
++            (when timeout
++              (multiple-value-bind (seconds fraction) (floor timeout)
++                (cons seconds (values (floor (* fraction 1000000000))))))))))
++
++(defun %acquire-lock (lock waitp timeout)
++  (%acquire-mutex (native-lock-mutex lock) waitp timeout))
++
++(defun %release-lock (lock)
++  (ncl-threads::mutex-unlock (native-lock-mutex lock)))
++
++(defun %acquire-recursive-lock (lock waitp timeout)
++  (%acquire-mutex (native-recursive-lock-mutex lock) waitp timeout))
++
++(defun %release-recursive-lock (lock)
++  (ncl-threads::mutex-unlock (native-recursive-lock-mutex lock)))
++
++;;;
++;;; Threads and condition variables
++;;;
++
++(deftype condition-variable ()
++  nil)
++
++(macrolet ((define-not-implemented (&rest specifications)
++             `(progn
++                ,@(loop for (function operation) in specifications
++                        collect `(mark-not-implemented ',operation)
++                        collect `(defun ,function (&rest arguments)
++                                   (declare (ignore arguments))
++                                   (signal-not-implemented ',operation))))))
++  (define-not-implemented
++    (%make-thread make-thread)
++    (%current-thread current-thread)
++    (%thread-name thread-name)
++    (%join-thread join-thread)
++    (%thread-yield thread-yield)
++    (%all-threads all-threads)
++    (%interrupt-thread interrupt-thread)
++    (%destroy-thread destroy-thread)
++    (%thread-alive-p thread-alive-p)
++    (%make-condition-variable make-condition-variable)
++    (%condition-wait condition-wait)
++    (%condition-notify condition-notify)
++    (%condition-broadcast condition-broadcast)))

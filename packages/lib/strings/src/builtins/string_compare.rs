@@ -323,7 +323,9 @@ fn character_subtype(specifier: &ncl_types::TypeSpecifier) -> Option<bool> {
 /// Read a `char-bag`, which is any sequence of characters.
 fn char_bag(ctx: &mut ThreadContext, bag: Word) -> Result<Vec<char>, ObjectError> {
     let words = match ncl_object::classify_object(ctx, bag) {
-        ncl_object::ObjectRef::String(_) => return read_string(ctx, bag),
+        ncl_object::ObjectRef::String(_)
+        | ncl_object::ObjectRef::Array(_)
+        | ncl_object::ObjectRef::SpecializedArray(_) => return read_string(ctx, bag),
         ncl_object::ObjectRef::SimpleVector(_) => (0..simple_vector_length(ctx, bag)?)
             .map(|index| simple_vector_ref(ctx, bag, index))
             .collect::<Result<Vec<_>, _>>()?,

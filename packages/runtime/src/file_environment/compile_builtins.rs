@@ -1,4 +1,5 @@
 use crate::{Runtime, RuntimeError, compile, file_environment};
+use ncl_compiler_front::FrontError;
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, FileError, LambdaList, LispError, MultipleValues, ObjectError, Parameter,
@@ -61,7 +62,10 @@ fn compile_file_builtin(
     });
     match compiled {
         Ok(_) => {}
-        Err(RuntimeError::Object(error)) => return Err(error),
+        Err(
+            RuntimeError::Object(error)
+            | RuntimeError::Front(FrontError::Object(error @ ObjectError::NonLocalExit)),
+        ) => return Err(error),
         Err(RuntimeError::Io { error, .. }) => {
             return Err(signal_io_error(ctx, &error));
         }

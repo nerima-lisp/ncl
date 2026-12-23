@@ -765,3 +765,13 @@ fn compile_file_signals_file_error_for_a_missing_source_and_a_blocked_output() {
     std::fs::remove_dir(&output).unwrap_or_else(|error| panic!("cleanup: {error}"));
     std::fs::remove_file(&source).unwrap_or_else(|error| panic!("cleanup: {error}"));
 }
+
+#[test]
+fn unhandled_error_in_a_function_called_by_an_expander_keeps_its_report() {
+    let mut runtime = new_runtime();
+    eval_text(&mut runtime, "(defun fail () (error \"bang\"))");
+    let form = "(eval '(macrolet ((m () (funcall (quote fail)))) (m)))";
+    let error = format!("{}", eval_error(&mut runtime, form));
+    assert!(error.contains("bang"), "{error}");
+    assert_eq!(eval_text(&mut runtime, "(if t 1 2)"), "1");
+}

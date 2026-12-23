@@ -135,3 +135,24 @@ fn declarations_accept_function_references() {
         "1",
     );
 }
+
+#[test]
+fn make_sequence_builds_each_sequence_type() {
+    assert_prints(
+        r#"(progn
+             (list (make-sequence 'list 2 :initial-element 1)
+                   (make-sequence 'simple-string 0)
+                   (make-sequence '(string 2) 2 :initial-element #\a)
+                   (make-sequence '(vector character) 1 :initial-element #\z)
+                   (make-sequence 'simple-vector 2 :initial-element 7)
+                   (make-sequence 'bit-vector 3)
+                   (make-sequence '(array t 1) 1 :initial-element 4)
+                   (make-sequence 'null 0)
+                   (handler-case (make-sequence '(vector * 3) 2) (type-error () :size))
+                   (handler-case (make-sequence 'cons 0) (type-error () :cons))
+                   (handler-case (make-sequence 'null 1) (type-error () :null))
+                   (handler-case (make-sequence '(array t 2) 2) (type-error () :rank))
+                   (handler-case (make-sequence 'hash-table 0) (type-error () :unknown))))"#,
+        r#"((1 1) "" "aa" "z" #(7 7) #(0 0 0) #(4) NIL :SIZE :CONS :NULL :RANK :UNKNOWN)"#,
+    );
+}

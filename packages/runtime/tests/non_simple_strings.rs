@@ -104,7 +104,7 @@ fn invalid_package_options_signal_program_error() {
             r#"(defpackage "NSS-H" (:use) (:shadow "A") (:import-from "CL" "A"))"#,
             r#"(defpackage "NSS-H" (:use) (:import-from "CL" "CAR") (:intern "CAR"))"#,
         ]
-        .map(|form| format!("(handler-case (progn {form} nil) (program-error () t))")),
+        .map(|form| format!("(handler-case (progn (eval '{form}) nil) (program-error () t))")),
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

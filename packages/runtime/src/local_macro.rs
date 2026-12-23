@@ -199,9 +199,13 @@ fn call_named(
         Ok((value, refreshed))
     })
     .map_err(|error| {
-        unsupported(&format!(
-            "macrolet: calling {package_name}:{function_name} failed: {error}"
-        ))
+        if error == ObjectError::NonLocalExit {
+            FrontError::Object(error)
+        } else {
+            unsupported(&format!(
+                "macrolet: calling {package_name}:{function_name} failed: {error}"
+            ))
+        }
     })?;
     *held = refreshed;
     Ok(held_push(held, value))

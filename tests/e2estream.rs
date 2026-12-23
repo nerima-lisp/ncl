@@ -273,7 +273,7 @@ fn registered_stream_builtins_have_compiled_probes() {
             )
         })
         .collect::<Vec<_>>();
-    assert_eq!(batch.len(), 35);
+    assert_eq!(batch.len(), 36);
     assert_ncl_eval_cases(&batch);
 
     for case in CASES

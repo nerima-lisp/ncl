@@ -135,7 +135,7 @@ fn format_with_function(
     arguments: &[Word],
 ) -> Result<Word, ObjectError> {
     if destination == Word::NIL {
-        let output = apply_to_string(ctx, runtime, function, arguments)?;
+        let (output, _) = apply_to_string(ctx, runtime, function, arguments)?;
         return make_string(ctx, runtime, &output.chars().collect::<Vec<_>>());
     }
     let stream = output_stream(ctx, runtime, destination)?;

@@ -27,3 +27,38 @@ fn formatter_expands_to_a_function_form_calling_the_runtime_half() -> Result<(),
     assert_eq!(car(&ctx, expansion.get())?, function);
     Ok(())
 }
+
+#[test] // CLHS FORMATTER: the operand is one literal control string
+fn formatter_rejects_malformed_forms() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let callback = callback_for("FORMATTER").ok_or(ObjectError::UndefinedFunction)?;
+    let operator = symbol(&mut ctx, &runtime, "FORMATTER")?;
+    let operator = HeapRootedWord::new(&ctx, operator)?;
+    for operands in [&[][..], &[Word::fixnum(1)][..]] {
+        let mut words = vec![operator.get()];
+        words.extend_from_slice(operands);
+        let input = list(&mut ctx, &runtime, &words)?;
+        assert_eq!(
+            callback(
+                &mut ctx,
+                &runtime,
+                &BuiltinArgs::new(&[input]),
+                &mut ncl_object::MultipleValues::new(),
+            ),
+            Err(ObjectError::TypeError)
+        );
+    }
+    assert_eq!(
+        callback(
+            &mut ctx,
+            &runtime,
+            &BuiltinArgs::new(&[]),
+            &mut ncl_object::MultipleValues::new(),
+        ),
+        Err(ObjectError::TypeError)
+    );
+    Ok(())
+}

@@ -24,13 +24,16 @@ pub(super) fn execute(
     let control_type = classify_object(state.ctx, control_word);
     if let ObjectRef::String(word) = control_type {
         execute_string_control(directive, state, output, StringObject::from_word(word))
-    } else if !directive.at_sign
-        && matches!(
-            control_type,
-            ObjectRef::Function(_) | ObjectRef::Closure(_) | ObjectRef::Symbol(_)
-        )
-    {
-        execute_function_control(directive, state, output, control_word)
+    } else if matches!(
+        control_type,
+        ObjectRef::Function(_) | ObjectRef::Closure(_) | ObjectRef::Symbol(_)
+    ) {
+        if directive.at_sign {
+            consume_with_function(directive, state, output, control_word)?;
+            Ok(Flow::Continue)
+        } else {
+            execute_function_control(directive, state, output, control_word)
+        }
     } else {
         Err(FormatError::at(
             directive,
@@ -94,44 +97,48 @@ fn execute_function_control(
 ) -> FlowResult {
     let list = state.take_argument(directive)?;
     let arguments = list_elements(state.ctx, list, directive)?;
-    let text = call_formatter(
-        directive,
-        state.ctx,
-        state.runtime,
-        control_word,
-        &arguments,
-    )?;
+    let (text, _) = apply_to_string(state.ctx, state.runtime, control_word, &arguments)
+        .map_err(|error| object_error(directive, error))?;
     output.write_str(&text)?;
     Ok(Flow::Continue)
 }
 
-fn call_formatter(
+/// Apply a format function to the remaining arguments and consume the ones it
+/// used, which is all but the tail it returns.
+pub(super) fn consume_with_function(
     directive: &Directive,
-    ctx: &mut ncl_object::ThreadContext,
-    runtime: &ncl_object::Runtime,
-    control_word: Word,
-    arguments: &[Word],
-) -> Result<String, FormatError> {
-    apply_to_string(ctx, runtime, control_word, arguments)
-        .map_err(|error| object_error(directive, error))
+    state: &mut State<'_>,
+    output: &mut Output<'_>,
+    function: Word,
+) -> Result<(), FormatError> {
+    let arguments = state.arguments.get(state.index..).unwrap_or_default();
+    let (text, tail) = apply_to_string(state.ctx, state.runtime, function, arguments)
+        .map_err(|error| object_error(directive, error))?;
+    let unused = list_elements(state.ctx, tail, directive)?.len();
+    state.index += state.remaining().saturating_sub(unused);
+    output.write_str(&text)
 }
 
-/// Call a format function on a fresh string output stream and return its output.
+/// Call a format function on a fresh string output stream and return its output
+/// with the value of the call.
 pub fn apply_to_string(
     ctx: &mut ncl_object::ThreadContext,
     runtime: &ncl_object::Runtime,
     function: Word,
     arguments: &[Word],
-) -> Result<String, ObjectError> {
+) -> Result<(String, Word), ObjectError> {
     let mut function = function;
     with_root(ctx, &mut function, |ctx, function| {
         with_rooted_slice(ctx, arguments, |ctx, rooted_arguments| {
             let mut stream = call_stream_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])?;
             with_root(ctx, &mut stream, |ctx, stream| {
-                apply_to_stream(ctx, runtime, *function, *stream, rooted_arguments)?;
-                let text =
-                    call_stream_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[*stream])?;
-                string_value(ctx, StringObject::from_word(text))
+                let mut tail = apply_to_stream(ctx, runtime, *function, *stream, rooted_arguments)?;
+                with_root(ctx, &mut tail, |ctx, tail| {
+                    let text =
+                        call_stream_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[*stream])?;
+                    let text = string_value(ctx, StringObject::from_word(text))?;
+                    Ok((text, *tail))
+                })
             })
         })
     })
@@ -144,7 +151,7 @@ pub fn apply_to_stream(
     function: Word,
     stream: Word,
     arguments: &[Word],
-) -> Result<(), ObjectError> {
+) -> Result<Word, ObjectError> {
     let mut words = Vec::with_capacity(arguments.len() + 2);
     words.push(function);
     words.push(stream);
@@ -160,8 +167,7 @@ pub fn apply_to_stream(
             designator,
             FunctionArguments::new(call_arguments),
             &mut values,
-        )?;
-        Ok(())
+        )
     })
 }
 

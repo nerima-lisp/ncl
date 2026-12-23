@@ -725,3 +725,13 @@ fn expander_error_under_compile_file_reaches_an_outer_handler_case() {
         ":CAUGHT",
     );
 }
+
+#[test]
+fn compile_time_throw_under_compile_file_reaches_an_outer_catch() {
+    assert_escapes_compile_file(
+        "compile-file-toplevel",
+        "(list 'eval-when '(:compile-toplevel) '(throw 'k 7))",
+        "(catch 'k (compile-file FILE) :missed)",
+        "7",
+    );
+}

@@ -57,13 +57,14 @@ fn setf_method_expansions_recover_after_capacity_exhaustion() -> Result<(), Obje
     let declaration_words = [scope.get(declare).as_word(), scope.get(ignored).as_word()];
     let declaration = list(&mut scope, &runtime, &declaration_words)?;
     let documentation = scope.make_string(&runtime, &['d', 'o', 'c'])?;
-    let method_words = [
+    // The body is long so that one freed block cannot satisfy a whole expansion.
+    let mut method_words = vec![
         scope.get(method).as_word(),
         scope.get(lambda_list).as_word(),
         scope.get(declaration).as_word(),
         scope.get(documentation).as_word(),
-        scope.get(value).as_word(),
     ];
+    method_words.extend(vec![scope.get(value).as_word(); 1024]);
     let method_option = list(&mut scope, &runtime, &method_words)?;
     let generic_words = [
         scope.get(defgeneric).as_word(),
@@ -72,14 +73,14 @@ fn setf_method_expansions_recover_after_capacity_exhaustion() -> Result<(), Obje
         scope.get(method_option).as_word(),
     ];
     let generic_form = list(&mut scope, &runtime, &generic_words)?;
-    let definition_words = [
+    let mut definition_words = vec![
         scope.get(defmethod).as_word(),
         scope.get(name).as_word(),
         scope.get(lambda_list).as_word(),
         scope.get(declaration).as_word(),
         scope.get(documentation).as_word(),
-        scope.get(value).as_word(),
     ];
+    definition_words.extend(vec![scope.get(value).as_word(); 1024]);
     let method_form = list(&mut scope, &runtime, &definition_words)?;
     let inputs = [
         scope.get(generic_form).as_word(),

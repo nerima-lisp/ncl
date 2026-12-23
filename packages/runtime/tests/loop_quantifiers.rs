@@ -289,3 +289,39 @@ fn loop_equals_reassignment_precedes_following_for_clauses() {
         assert_eq!(runtime.format_result(result), expected, "{form}");
     }
 }
+
+#[test]
+fn loop_equals_after_a_termination_test_steps_in_place() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (form, expected) in [
+        (
+            "(let ((l (list 1 2 3))) (loop while l for x = (pop l) collect x))",
+            "(1 2 3)",
+        ),
+        (
+            "(let ((l (list 1))) (loop while l for x = (pop l) collect x))",
+            "(1)",
+        ),
+        (
+            "(let ((l (list 1 2 3))) (loop until (null l) for x = (pop l) collect x))",
+            "(1 2 3)",
+        ),
+        (
+            "(let ((l (list 1 2 3))) (loop while l for x = (pop l) for s = x then (+ s x) collect s))",
+            "(1 3 6)",
+        ),
+        (
+            "(let ((l (list 1 2 3))) (loop while l for x = (pop l) for y = 0 then x collect y))",
+            "(0 2 3)",
+        ),
+        (
+            "(let ((l (list (list 1) (list 2)))) (loop while l for (a) = (pop l) collect a))",
+            "(1 2)",
+        ),
+    ] {
+        let result = runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+        assert_eq!(runtime.format_result(result), expected, "{form}");
+    }
+}

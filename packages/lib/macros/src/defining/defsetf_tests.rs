@@ -155,6 +155,23 @@ fn malformed_and_unsupported_long_forms_are_rejected() -> Result<(), ObjectError
         let parameters = list(&mut ctx, &runtime, &[keyword, store])?;
         definitions.push(vec![Word::NIL, parameters, Word::NIL]);
     }
+    let optional = symbol(&mut ctx, &runtime, "&OPTIONAL")?;
+    let rest = symbol(&mut ctx, &runtime, "&REST")?;
+    let nested_optional = list(&mut ctx, &runtime, &[stores, Word::NIL])?;
+    let bad_supplied = list(&mut ctx, &runtime, &[store, Word::NIL, stores])?;
+    let too_long = list(&mut ctx, &runtime, &[store, Word::NIL, store, store])?;
+    for parameters in [
+        &[Word::NIL][..],
+        &[stores],
+        &[rest, stores],
+        &[optional, nested_optional],
+        &[optional, bad_supplied],
+        &[optional, too_long],
+        &[optional, store, rest, stores],
+    ] {
+        let parameters = list(&mut ctx, &runtime, parameters)?;
+        definitions.push(vec![parameters, stores, Word::NIL]);
+    }
     for name in UNSUPPORTED_DECLARATIONS {
         let declare = symbol(&mut ctx, &runtime, "DECLARE")?;
         let identifier = symbol(&mut ctx, &runtime, name)?;

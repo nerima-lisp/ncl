@@ -228,3 +228,46 @@ fn division_promotes_i128_minimum_overflow_to_bignum() {
         "i128::MIN / -1 promotes the exact quotient",
     );
 }
+
+#[test]
+fn division_of_a_smaller_dividend_and_across_a_limb_boundary_keeps_signs() {
+    let (runtime, mut ctx) = setup();
+    // 2^160 = (2^96 + 1) * (2^64 - 1) + (2^96 - 2^64 + 1), so the quotient
+    // drops a limb and the remainder fills every limb of the divisor.
+    for dividend_negative in [false, true] {
+        for divisor_negative in [false, true] {
+            let dividend =
+                integer_from_limbs(&mut ctx, &runtime, dividend_negative, &[0, 0, 0, 0, 0, 1]);
+            let divisor = integer_from_limbs(&mut ctx, &runtime, divisor_negative, &[1, 0, 0, 1]);
+            let quotient = integer_from_limbs(
+                &mut ctx,
+                &runtime,
+                dividend_negative != divisor_negative,
+                &[u32::MAX, u32::MAX],
+            );
+            let remainder =
+                integer_from_limbs(&mut ctx, &runtime, dividend_negative, &[1, 0, u32::MAX]);
+            let actual = call(&runtime, &mut ctx, "TRUNCATE", &[dividend, divisor]);
+            let actual_remainder = ctx.values()[1];
+            assert_equal(&runtime, &mut ctx, actual, quotient, "quotient");
+            assert_equal(&runtime, &mut ctx, actual_remainder, remainder, "remainder");
+
+            let smaller = call(&runtime, &mut ctx, "TRUNCATE", &[divisor, dividend]);
+            let smaller_remainder = ctx.values()[1];
+            assert_equal(
+                &runtime,
+                &mut ctx,
+                smaller,
+                Word::fixnum(0),
+                "zero quotient",
+            );
+            assert_equal(
+                &runtime,
+                &mut ctx,
+                smaller_remainder,
+                divisor,
+                "dividend is the remainder",
+            );
+        }
+    }
+}

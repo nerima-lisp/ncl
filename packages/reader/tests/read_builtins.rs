@@ -490,7 +490,7 @@ fn the_dispatch_function_of_a_character_can_be_called_directly() {
         BuiltinFunctionCaller.call_function(
             &mut lisp.ctx,
             &lisp.runtime,
-            FunctionDesignator::Function(dispatcher.get()),
+            FunctionDesignator::try_from_word(&lisp.ctx, dispatcher.get()).unwrap(),
             FunctionArguments::new(&arguments),
             &mut values,
         )
@@ -521,33 +521,40 @@ fn the_rust_macro_api_installs_and_removes_entries() {
     let ctx = &mut lisp.ctx;
     let runtime = &lisp.runtime;
     let options = ncl_reader::ReadOptions::standard(ctx, runtime).unwrap();
-    let table = options.readtable();
+    let root = HeapRootedWord::new(ctx, options.readtable().object().as_word()).unwrap();
+    let table = || ncl_reader::Readtable::from(ncl_readtables::Readtable::from_word(root.get()));
     let kind = ncl_reader::CustomMacroKind::NonTerminating;
     for ch in ['(', 'a', 'λ'] {
-        assert_eq!(get_macro_character(ctx, table, ch), Ok(None));
+        assert_eq!(get_macro_character(ctx, table(), ch), Ok(None));
     }
-    set_macro_character(ctx, runtime, table, '!', Some(function.get()), kind).unwrap();
+    set_macro_character(ctx, runtime, table(), '!', Some(function.get()), kind).unwrap();
     assert_eq!(
-        get_macro_character(ctx, table, '!'),
+        get_macro_character(ctx, table(), '!'),
         Ok(Some(function.get()))
     );
-    set_macro_character(ctx, runtime, table, '!', None, kind).unwrap();
-    assert_eq!(get_macro_character(ctx, table, '!'), Ok(None));
-    set_macro_character(ctx, runtime, table, 'λ', None, kind).unwrap();
-    make_dispatch_macro_character(ctx, runtime, table, 'λ', kind).unwrap();
-    make_dispatch_macro_character(ctx, runtime, table, '#', kind).unwrap();
+    set_macro_character(ctx, runtime, table(), '!', None, kind).unwrap();
+    assert_eq!(get_macro_character(ctx, table(), '!'), Ok(None));
+    set_macro_character(ctx, runtime, table(), 'λ', None, kind).unwrap();
+    make_dispatch_macro_character(ctx, runtime, table(), 'λ', kind).unwrap();
+    make_dispatch_macro_character(ctx, runtime, table(), '#', kind).unwrap();
     assert_eq!(
-        get_dispatch_macro_character(ctx, table, '(', '?'),
+        get_dispatch_macro_character(ctx, table(), '(', '?'),
         Err(ncl_reader::ReadError::NotDispatchMacro('('))
     );
-    set_dispatch_macro_character(ctx, runtime, table, '#', '?', function.get()).unwrap();
+    set_dispatch_macro_character(ctx, runtime, table(), '#', '?', function.get()).unwrap();
     assert_eq!(
-        get_dispatch_macro_character(ctx, table, '#', '?'),
+        get_dispatch_macro_character(ctx, table(), '#', '?'),
         Ok(Some(function.get()))
     );
-    set_dispatch_macro_character(ctx, runtime, table, '#', '?', Word::NIL).unwrap();
-    assert_eq!(get_dispatch_macro_character(ctx, table, '#', '?'), Ok(None));
-    set_dispatch_macro_character(ctx, runtime, table, '#', 'λ', function.get()).unwrap();
-    assert_eq!(get_dispatch_macro_character(ctx, table, '#', 'λ'), Ok(None));
-    set_syntax_from_char(ctx, runtime, 'λ', 'a', table, table).unwrap();
+    set_dispatch_macro_character(ctx, runtime, table(), '#', '?', Word::NIL).unwrap();
+    assert_eq!(
+        get_dispatch_macro_character(ctx, table(), '#', '?'),
+        Ok(None)
+    );
+    set_dispatch_macro_character(ctx, runtime, table(), '#', 'λ', function.get()).unwrap();
+    assert_eq!(
+        get_dispatch_macro_character(ctx, table(), '#', 'λ'),
+        Ok(None)
+    );
+    set_syntax_from_char(ctx, runtime, 'λ', 'a', table(), table()).unwrap();
 }

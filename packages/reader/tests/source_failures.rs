@@ -9,7 +9,7 @@ use ncl_object::{
     ParameterType, Runtime, ThreadContext, Word, set_symbol_value,
 };
 use ncl_reader::{
-    CharSource, ReadError, ReadOptions, ReadSuppression, StringSource,
+    CharSource, ReadError, ReadOptions, ReadSuppression, Readtable, StringSource,
     make_dispatch_macro_character, read, read_delimited_list, set_dispatch_macro_character,
     set_macro_character,
 };
@@ -108,19 +108,32 @@ fn context(runtime: &Runtime) -> ThreadContext {
     ctx
 }
 
+/// `ReadOptions` does not root its readtable, and reading allocates, so keep the
+/// table in `table` and install it again before every read.
+fn refresh<'a>(options: &'a mut ReadOptions, table: &HeapRootedWord) -> &'a ReadOptions {
+    let table = ncl_readtables::Readtable::from_word(table.get());
+    options.set_readtable(Readtable::from(table));
+    options
+}
+
+fn root_readtable(ctx: &ThreadContext, options: &ReadOptions) -> HeapRootedWord {
+    HeapRootedWord::new(ctx, options.readtable().object().as_word()).unwrap()
+}
+
 /// Read `text` once to count the source calls, then fail at each of them.
 fn fail_at_every_call(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    options: &ReadOptions,
+    options: &mut ReadOptions,
+    table: &HeapRootedWord,
     text: &str,
 ) {
     let mut source = FailingSource::new(text, usize::MAX);
-    while let Ok(Some(_)) = read(ctx, runtime, &mut source, options) {}
+    while let Ok(Some(_)) = read(ctx, runtime, &mut source, refresh(options, table)) {}
     for successful in 0..source.calls {
         let mut source = FailingSource::new(text, successful);
         let failure = loop {
-            match read(ctx, runtime, &mut source, options) {
+            match read(ctx, runtime, &mut source, refresh(options, table)) {
                 Ok(Some(_)) => {}
                 Ok(None) => break None,
                 Err(error) => break Some(error),
@@ -139,12 +152,12 @@ fn a_source_failure_propagates_from_every_syntax() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = context(&runtime);
     let mut options = ReadOptions::standard(&mut ctx, &runtime).unwrap();
-    for text in INPUTS {
-        fail_at_every_call(&mut ctx, &runtime, &options, text);
-    }
-    options.set_read_suppression(ReadSuppression::Suppress);
-    for text in INPUTS {
-        fail_at_every_call(&mut ctx, &runtime, &options, text);
+    let table = root_readtable(&ctx, &options);
+    for suppression in [ReadSuppression::Keep, ReadSuppression::Discard] {
+        options.set_read_suppression(suppression);
+        for text in INPUTS {
+            fail_at_every_call(&mut ctx, &runtime, &mut options, &table, text);
+        }
     }
 }
 
@@ -152,13 +165,16 @@ fn a_source_failure_propagates_from_every_syntax() {
 fn a_source_failure_propagates_from_a_delimited_list() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = context(&runtime);
-    let options = ReadOptions::standard(&mut ctx, &runtime).unwrap();
-    let text = "1 ; c\n 2 . 3 ]";
+    let mut options = ReadOptions::standard(&mut ctx, &runtime).unwrap();
+    let table = root_readtable(&ctx, &options);
+    let text = "1 ; c\n 2 . 3 )";
     let mut source = FailingSource::new(text, usize::MAX);
-    let _ = read_delimited_list(&mut ctx, &runtime, &mut source, &options, ']');
+    let first = refresh(&mut options, &table);
+    read_delimited_list(&mut ctx, &runtime, &mut source, first).unwrap();
     for successful in 0..source.calls {
         let mut source = FailingSource::new(text, successful);
-        let result = read_delimited_list(&mut ctx, &runtime, &mut source, &options, ']');
+        let again = refresh(&mut options, &table);
+        let result = read_delimited_list(&mut ctx, &runtime, &mut source, again);
         assert_eq!(
             result.err(),
             Some(ReadError::InvalidCharacter),
@@ -189,6 +205,10 @@ fn a_source_failure_propagates_around_user_macro_functions() {
             ty: ParameterType::Any,
         },
     ];
+    const OPTIONAL: &[Parameter] = &[Parameter {
+        name: BuiltinName::new("NUMBER"),
+        ty: ParameterType::Any,
+    }];
     let runtime = Runtime::new().unwrap();
     let mut ctx = context(&runtime);
     ncl_reader::register(&runtime).unwrap();
@@ -206,7 +226,7 @@ fn a_source_failure_propagates_around_user_macro_functions() {
         ("IGNORE-MACRO", LambdaList::fixed(PARAMETERS)),
         (
             "IGNORE-DISPATCH",
-            LambdaList::with_optional(PARAMETERS, &PARAMETERS[..1]),
+            LambdaList::with_optional(PARAMETERS, OPTIONAL),
         ),
     ] {
         runtime
@@ -226,7 +246,7 @@ fn a_source_failure_propagates_around_user_macro_functions() {
             .unwrap();
     }
     let extension = runtime.find_package(&ctx, "NCL-EXT").unwrap();
-    let mut function = |ctx: &mut ThreadContext, name: &str| {
+    let function = |ctx: &mut ThreadContext, name: &str| {
         let symbol = Package::from_word(extension)
             .intern(ctx, &runtime, name)
             .unwrap()
@@ -235,22 +255,23 @@ fn a_source_failure_propagates_around_user_macro_functions() {
     };
     let macro_function = function(&mut ctx, "IGNORE-MACRO");
     let dispatch_function = function(&mut ctx, "IGNORE-DISPATCH");
-    let options = ReadOptions::standard(&mut ctx, &runtime).unwrap();
-    let table = options.readtable();
+    let mut options = ReadOptions::standard(&mut ctx, &runtime).unwrap();
+    let root = root_readtable(&ctx, &options);
+    let table = || Readtable::from(ncl_readtables::Readtable::from_word(root.get()));
     let kind = ncl_reader::CustomMacroKind::Terminating;
     set_macro_character(
         &mut ctx,
         &runtime,
-        table,
+        table(),
         '!',
         Some(macro_function.get()),
         kind,
     )
     .unwrap();
-    make_dispatch_macro_character(&mut ctx, &runtime, table, '%', kind).unwrap();
-    set_dispatch_macro_character(&mut ctx, &runtime, table, '%', '?', dispatch_function.get())
-        .unwrap();
+    make_dispatch_macro_character(&mut ctx, &runtime, table(), '%', kind).unwrap();
+    let dispatch = dispatch_function.get();
+    set_dispatch_macro_character(&mut ctx, &runtime, table(), '%', '?', dispatch).unwrap();
     for text in ["!ab ", "%?ab ", "%12?ab ", "%"] {
-        fail_at_every_call(&mut ctx, &runtime, &options, text);
+        fail_at_every_call(&mut ctx, &runtime, &mut options, &root, text);
     }
 }

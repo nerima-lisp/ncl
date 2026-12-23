@@ -2,11 +2,12 @@ use std::path::PathBuf;
 
 use crate::load::{keyword_arguments, keyword_name, signal_file_failure};
 use crate::{Runtime, RuntimeError, compile, file_environment};
+use ncl_compiler_front::form::word_string;
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
-    BuiltinPackage, FileError, HeapRootedWord, LambdaList, LispError, MultipleValues, ObjectError,
-    Parameter, ParameterType, Runtime as ObjectRuntime, ThreadContext, Word,
-    with_heap_rooted_slice,
+    BuiltinPackage, FileError, FunctionObject, HeapRootedWord, LambdaList, LispError,
+    MultipleValues, ObjectError, Parameter, ParameterType, Runtime as ObjectRuntime, ThreadContext,
+    Word, with_heap_rooted_slice,
 };
 
 const INPUT_FILE: &[Parameter] = &[Parameter {
@@ -36,7 +37,9 @@ pub fn register(ctx: &mut ThreadContext, object: &ObjectRuntime) -> Result<(), O
         .map(|_| ())
 }
 
-/// The FASL path `:OUTPUT-FILE` asks for, merged with the input pathname.
+/// The FASL path `:OUTPUT-FILE` asks for, merged with the input pathname: a
+/// relative pathname is relative to the input's directory, and a directory
+/// takes the input's name.
 fn output_file(
     ctx: &mut ThreadContext,
     object: &ObjectRuntime,
@@ -64,15 +67,33 @@ fn output_file(
     let Some(designator) = output.filter(|word| *word != Word::NIL) else {
         return Ok(default);
     };
-    let requested = ncl_lib_pathnames::resolve_pathname(ctx, object, designator)?;
+    let namestring = written_namestring(ctx, object, designator)?;
+    let requested = std::path::Path::new(&namestring);
     let mut merged = default.parent().map_or_else(PathBuf::new, PathBuf::from);
-    merged.push(&requested);
-    if requested.file_name().is_none() {
+    merged.push(requested);
+    // `Path::file_name` ignores a trailing separator, so test the text for one.
+    let names_directory = namestring.is_empty() || namestring.ends_with('/');
+    if names_directory || requested.file_name().is_none() {
         merged.push(default.file_name().ok_or(ObjectError::Layout)?);
     } else if merged.extension().is_none() {
         merged.set_extension("fasl");
     }
     Ok(merged)
+}
+
+/// The namestring of `designator` as written. `resolve_pathname` would merge a
+/// relative one with `*DEFAULT-PATHNAME-DEFAULTS*` instead of the input file.
+fn written_namestring(
+    ctx: &mut ThreadContext,
+    object: &ObjectRuntime,
+    designator: Word,
+) -> Result<String, ObjectError> {
+    let function = object
+        .function(ctx, "COMMON-LISP", "NAMESTRING")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    FunctionObject::try_from(function)
+        .and_then(|function| object.call_builtin(ctx, function, &[designator]))
+        .and_then(|namestring| word_string(ctx, namestring).map_err(|_| ObjectError::TypeError))
 }
 
 fn compile_file_builtin(

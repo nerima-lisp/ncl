@@ -159,7 +159,11 @@ fn load_keywords_follow_the_common_lisp_argument_rules() {
         format!("(load {file} :verbose nil :verbose t)"),
         format!("(load {file} :unknown 1 :allow-other-keys t)"),
         format!("(handler-case (progn (load {file} :unknown 1) nil) (program-error () t))"),
-        format!("(handler-case (progn (load {file} :verbose) nil) (error () t))"),
+        format!("(handler-case (progn (load {file} :verbose) nil) (program-error () t))"),
+        format!(
+            "(handler-case (progn (load {file} :verbose nil :print) nil) (program-error () t))"
+        ),
+        "(handler-case (progn (load) nil) (error () t))".to_owned(),
         format!("(handler-case (progn (compile-file {file} :unknown 1) nil) (program-error () t))"),
         format!(
             "(handler-case (progn (compile-file {file} :external-format :ebcdic) nil) (error () t))"
@@ -311,4 +315,36 @@ fn apropos_list_finds_a_symbol_interned_in_a_package_that_uses_nothing() {
     ] {
         assert_true(&mut runtime, source);
     }
+}
+
+#[test]
+fn compile_file_output_is_relative_to_the_input_directory() {
+    let root = std::env::temp_dir().join(format!("ncl-output-merge-{}", std::process::id()));
+    let out = root.join("out");
+    fs::create_dir_all(&out).unwrap_or_else(|error| panic!("{}: {error}", out.display()));
+    let input = root.join("unit.lisp");
+    fs::write(&input, "(defvar *output-merge* t)")
+        .unwrap_or_else(|error| panic!("{}: {error}", input.display()));
+    let input_text = format!("{:?}", input.to_string_lossy());
+    let absolute_directory = format!("{:?}", format!("{}/", out.to_string_lossy()));
+    let mut runtime = runtime();
+    for (designator, expected) in [
+        ("\"relative.fasl\"", root.join("relative.fasl")),
+        ("\"out/nested\"", out.join("nested.fasl")),
+        ("\"out/\"", out.join("unit.fasl")),
+        (
+            "#p\"relative-pathname.fasl\"",
+            root.join("relative-pathname.fasl"),
+        ),
+        (absolute_directory.as_str(), out.join("unit.fasl")),
+        ("\"\"", root.join("unit.fasl")),
+    ] {
+        let _ = fs::remove_file(&expected);
+        assert_true(
+            &mut runtime,
+            &format!("(if (compile-file {input_text} :output-file {designator}) t nil)"),
+        );
+        assert!(expected.is_file(), "{designator}: {}", expected.display());
+    }
+    let _ = fs::remove_dir_all(&root);
 }

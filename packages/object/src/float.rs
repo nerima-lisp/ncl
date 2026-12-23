@@ -13,6 +13,13 @@ use crate::{
 /// Returns `None` when the denominator is zero.
 #[must_use]
 pub fn ratio_to_f64(negative: bool, numerator: &[u32], denominator: &[u32]) -> Option<f64> {
+    if let (Some(numerator), Some(denominator)) = (exact_f64(numerator), exact_f64(denominator)) {
+        // Both operands are exact, so IEEE division rounds only once.
+        return (denominator != 0.0).then(|| {
+            let quotient = numerator / denominator;
+            if negative { -quotient } else { quotient }
+        });
+    }
     let numerator = trimmed(numerator.to_vec());
     let denominator = trimmed(denominator.to_vec());
     if denominator.is_empty() {
@@ -88,6 +95,7 @@ pub fn ratio_to_f64(negative: bool, numerator: &[u32], denominator: &[u32]) -> O
 pub fn real_to_f64(ctx: &ThreadContext, word: Word) -> Result<f64, ObjectError> {
     let (negative, numerator, denominator) = match classify_object(ctx, word) {
         ObjectRef::DoubleFloat(_) => return double_value(ctx, DoubleFloat::from_word(word)),
+        ObjectRef::Fixnum(value) => return Ok(nearest_f64(value)),
         ObjectRef::Ratio(_) => {
             let ratio = Ratio::from_word(word);
             let (negative, numerator) = magnitude(ctx, ratio_numerator(ctx, ratio)?)?;
@@ -97,6 +105,29 @@ pub fn real_to_f64(ctx: &ThreadContext, word: Word) -> Result<f64, ObjectError> 
         _ => over_one(magnitude(ctx, word)?), // check-added-lines: allow(wildcard) magnitude rejects every non-integer kind
     };
     ratio_to_f64(negative, &numerator, &denominator).ok_or(ObjectError::TypeError)
+}
+
+/// The nearest double, ties to even.
+fn nearest_f64(value: i64) -> f64 {
+    let [b0, b1, b2, b3, b4, b5, b6, b7] = value.to_le_bytes();
+    let high = i32::from_le_bytes([b4, b5, b6, b7]);
+    let low = u32::from_le_bytes([b0, b1, b2, b3]);
+    // Both terms are exact, so the fused sum rounds only once.
+    f64::from(high).mul_add(4_294_967_296.0, f64::from(low))
+}
+
+/// The magnitude as a double, or `None` above 2^53 where integers stop being exact.
+fn exact_f64(mut limbs: &[u32]) -> Option<f64> {
+    while let [rest @ .., 0] = limbs {
+        limbs = rest;
+    }
+    let value = match *limbs {
+        [] => 0,
+        [low] => i64::from(low),
+        [low, high] => i64::try_from(u64::from(high) << 32 | u64::from(low)).ok()?,
+        [_, _, _, ..] => return None,
+    };
+    (value <= 1 << 53).then(|| nearest_f64(value))
 }
 
 fn over_one((negative, numerator): (bool, Vec<u32>)) -> (bool, Vec<u32>, Vec<u32>) {

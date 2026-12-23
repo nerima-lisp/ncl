@@ -84,6 +84,66 @@ fn extremes_saturate_and_ties_round_to_even() {
     assert!(ratio_to_f64(false, &one, &[0, 0]).is_none());
 }
 
+/// Scaling both parts by 2^1100 keeps the quotient and forces the long division.
+fn long_division_bits(negative: bool, numerator: u64, denominator: u64) -> u64 {
+    bits(negative, &limbs(numerator, 1100), &limbs(denominator, 1100))
+}
+
+#[test]
+fn single_division_agrees_with_long_division_at_the_exact_limit() {
+    const LIMIT: u64 = 1 << 53;
+    let edges = [1, 2, 3, 7, u64::from(u32::MAX), 1 << 32];
+    let limits = [LIMIT - 1, LIMIT, LIMIT + 1, LIMIT + 3];
+    for left in edges.into_iter().chain(limits) {
+        for right in edges.into_iter().chain(limits) {
+            for negative in [false, true] {
+                assert_eq!(
+                    bits(negative, &limbs(left, 0), &limbs(right, 0)),
+                    long_division_bits(negative, left, right),
+                    "{negative} {left}/{right}"
+                );
+            }
+        }
+    }
+    assert_eq!(bits(true, &[], &[1]), (-0.0_f64).to_bits());
+    assert_eq!(bits(false, &[6, 0, 0], &[3, 0]), 2.0_f64.to_bits());
+    assert!(ratio_to_f64(false, &[], &[]).is_none());
+}
+
+#[test]
+fn fixnums_round_like_the_long_division() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    let magnitudes = [
+        0,
+        1,
+        (1 << 53) - 1,
+        1 << 53,
+        (1 << 53) + 1,
+        (1 << 53) + 3,
+        (1 << 54) - 1,
+        (1 << 60) + (1 << 7),
+        (1 << 60) + 3 * (1 << 7),
+        (1 << 60) + (1 << 7) + 1,
+        (1 << 62) - 1,
+    ];
+    for magnitude in magnitudes {
+        let value = i64::try_from(magnitude).unwrap();
+        for (signed, negative) in [(value, false), (-value, true)] {
+            let actual = real_to_f64(&ctx, Word::fixnum(signed)).unwrap().to_bits();
+            let expected = long_division_bits(negative && magnitude != 0, magnitude, 1);
+            assert_eq!(actual, expected, "{signed}");
+        }
+    }
+    let lowest = real_to_f64(&ctx, Word::fixnum(-(1 << 62))).unwrap();
+    assert_eq!(
+        lowest.to_bits(),
+        long_division_bits(true, 1 << 62, 1),
+        "lowest fixnum"
+    );
+}
+
 #[test]
 fn real_objects_convert_and_other_objects_are_type_errors() {
     let runtime = Runtime::new().unwrap();

@@ -274,9 +274,21 @@ fn character_value(value: Word) -> Result<char, ObjectError> {
         .ok_or(ObjectError::TypeError)
 }
 
-/// Allocate a vector that is not adjustable, displaced, or fill-pointered. NCL
-/// represents a simple vector by its element type: a string, a specialized
-/// array, or a simple vector.
+/// NCL represents a simple general, character, or bit vector without array
+/// metadata. Other element types stay general arrays: their values can be heap
+/// objects, which an image cannot save from a specialized array.
+const fn has_simple_representation(element_type: ArrayElementType) -> bool {
+    matches!(
+        element_type,
+        ArrayElementType::T
+            | ArrayElementType::Character
+            | ArrayElementType::BaseChar
+            | ArrayElementType::Bit
+    )
+}
+
+/// Allocate a vector for which [`has_simple_representation`] holds and that is
+/// not adjustable, displaced, or fill-pointered.
 pub(super) fn make_simple_representation(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -293,14 +305,12 @@ pub(super) fn make_simple_representation(
                 .collect::<Result<Vec<_>, _>>()?;
             make_string(ctx, runtime, &characters)
         }
-        ArrayElementType::Bit
-        | ArrayElementType::Fixnum
+        ArrayElementType::Bit => make_specialized_array(ctx, runtime, element_type, values),
+        ArrayElementType::Fixnum
         | ArrayElementType::Signed
         | ArrayElementType::Unsigned
         | ArrayElementType::SingleFloat
-        | ArrayElementType::DoubleFloat => {
-            make_specialized_array(ctx, runtime, element_type, values)
-        }
+        | ArrayElementType::DoubleFloat => Err(ObjectError::Layout),
     }
 }
 
@@ -405,16 +415,15 @@ pub(super) fn make_array_builtin(
     let contents = initial_contents
         .map(|contents| flatten_initial_contents(ctx, contents, &dimensions))
         .transpose()?;
-    if let Some(modulus) = modulus
-        && let Some(contents) = &contents
-    {
-        for &value in contents {
+    if let Some(modulus) = modulus {
+        for &value in contents.iter().flatten() {
             if !mod_element(value, modulus, ctx)? {
                 return Err(ObjectError::TypeError);
             }
         }
     }
     if let &[length] = dimensions.as_slice()
+        && has_simple_representation(element_type)
         && !adjustable
         && fill_pointer.is_none()
         && displaced_to.is_none()

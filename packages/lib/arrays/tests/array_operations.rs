@@ -1909,7 +1909,7 @@ fn make_array_specialized_types_without_initial_element_are_constructible()
         )?;
         let constructed = match classify_object(&ctx, array) {
             ObjectRef::String(_) => matches!(type_name, "CHARACTER" | "BASE-CHAR"),
-            ObjectRef::SpecializedArray(_) => !matches!(type_name, "CHARACTER" | "BASE-CHAR"),
+            ObjectRef::Array(_) => !matches!(type_name, "CHARACTER" | "BASE-CHAR"),
             _ => false,
         };
         assert!(
@@ -2680,4 +2680,27 @@ fn bit_operations_honor_nil_and_t_result_arguments() -> Result<(), ObjectError> 
         }
     }
     Ok(())
+}
+
+#[test]
+fn bit_operations_allocate_matrices_and_fill_a_given_result() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let bit = common_lisp_symbol(&runtime, &mut ctx, "BIT")?;
+    let square = make_cons(&mut ctx, &runtime, Word::fixnum(2), Word::NIL)?;
+    let square = make_cons(&mut ctx, &runtime, Word::fixnum(2), square)?;
+    let matrix = call_make_array(&runtime, &mut ctx, square, &[("ELEMENT-TYPE", bit)])?;
+    ncl_object::with_root(&mut ctx, &mut { matrix }, |ctx, matrix| {
+        let inverted = call(&runtime, ctx, "BIT-NOT", &[*matrix])?;
+        assert_eq!(array_row_major_ref(ctx, inverted, 3)?, Word::fixnum(1));
+        ncl_object::with_root(ctx, &mut { inverted }, |ctx, inverted| {
+            let result = call(&runtime, ctx, "BIT-IOR", &[*matrix, *inverted, *matrix])?;
+            assert_eq!(result, *matrix);
+            assert_eq!(array_row_major_ref(ctx, *matrix, 0)?, Word::fixnum(1));
+            assert_eq!(
+                call(&runtime, ctx, "BIT-NOT", &[*matrix, Word::fixnum(0)]),
+                Err(ObjectError::TypeError)
+            );
+            Ok(())
+        })
+    })
 }

@@ -161,23 +161,28 @@ impl ThreadContext {
     /// Returns [`ObjectError::RootStackCorrupted`] if the catch tag root cannot
     /// be released from the heap registry.
     pub fn leave_catch(&mut self) -> Result<(), ObjectError> {
-        let mut result = self.discard_abandoned_cleanups();
+        let discarded = self.discard_abandoned_cleanups();
         let pending_tag = self
             .thread
             .pending()
             .then(|| self.thread.multiple_values().first().copied())
             .flatten();
-        let mut handled = pending_tag.is_none();
-        if let Some(DynamicFrame::Catch { tag }) = self.pop_frame() {
-            handled = pending_tag.is_none() || pending_tag == Some(tag.get());
-            if let Err(error) = tag.release() {
-                result = Err(error);
-            }
-        }
+        let (handled, released) = match self.pop_frame() {
+            Some(DynamicFrame::Catch { tag }) => (
+                pending_tag.is_none() || pending_tag == Some(tag.get()),
+                tag.release(),
+            ),
+            Some(
+                DynamicFrame::UnwindProtect { .. }
+                | DynamicFrame::Cleanup { .. }
+                | DynamicFrame::Progv { .. },
+            )
+            | None => (pending_tag.is_none(), Ok(())),
+        };
         if handled {
             self.thread.set_pending(false);
         }
-        result
+        released.and(discarded)
     }
 
     /// Establish an `unwind-protect` frame.
@@ -281,13 +286,17 @@ impl ThreadContext {
     /// Returns an object error if a bound symbol's value cell can no longer
     /// be written.
     pub fn leave_progv(&mut self) -> Result<(), ObjectError> {
-        let mut result = self.discard_abandoned_cleanups();
-        if let Some(DynamicFrame::Progv { bindings }) = self.pop_frame()
-            && let Err(error) = restore_progv_bindings(self, bindings)
-        {
-            result = Err(error);
-        }
-        result
+        let discarded = self.discard_abandoned_cleanups();
+        let restored = match self.pop_frame() {
+            Some(DynamicFrame::Progv { bindings }) => restore_progv_bindings(self, bindings),
+            Some(
+                DynamicFrame::Catch { .. }
+                | DynamicFrame::UnwindProtect { .. }
+                | DynamicFrame::Cleanup { .. },
+            )
+            | None => Ok(()),
+        };
+        restored.and(discarded)
     }
 
     /// Search the catch chain for `tag` and, if it is currently established,

@@ -20,13 +20,6 @@ const ENVIRONMENT: Parameter = Parameter {
     ty: ParameterType::Any,
 };
 
-fn checked_form(args: &BuiltinArgs<'_>) -> Result<Word, ObjectError> {
-    if args.len() > 2 {
-        return Err(ObjectError::TypeError);
-    }
-    args.required(0)
-}
-
 const fn flag(expanded: bool) -> Word {
     if expanded { Word::TRUE } else { Word::NIL }
 }
@@ -37,7 +30,7 @@ fn macroexpand_1(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let form = HeapRootedWord::new(ctx, checked_form(args)?)?;
+    let form = HeapRootedWord::new(ctx, args.required(0)?)?;
     let environment = args.get(1).unwrap_or(Word::NIL);
     let expansion = expand_once(ctx, runtime, form.get(), environment)?;
     let unexpanded = form.get();
@@ -52,7 +45,7 @@ fn macroexpand(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let current = HeapRootedWord::new(ctx, checked_form(args)?)?;
+    let current = HeapRootedWord::new(ctx, args.required(0)?)?;
     let environment = HeapRootedWord::new(ctx, args.get(1).unwrap_or(Word::NIL))?;
     let mut expanded = false;
     while let Some(next) = expand_once(ctx, runtime, current.get(), environment.get())? {

@@ -34,3 +34,23 @@ fn registration_propagates_missing_package_allocation_failure() -> Result<(), Ob
     );
     Ok(())
 }
+
+#[test]
+fn registration_propagates_each_allocation_failure() -> Result<(), ObjectError> {
+    for allocations in 0..1024 {
+        let runtime = Runtime::new()?;
+        let mut context = ThreadContext::new();
+        context.register(&runtime)?;
+        context
+            .thread_access()
+            .set_fail_allocation_after_for_test(allocations)?;
+        match crate::functions::register(&runtime, &mut context) {
+            Ok(()) => return Ok(()),
+            Err(error) => assert_eq!(
+                error,
+                ObjectError::Storage(StorageCondition::CapacityExceeded)
+            ),
+        }
+    }
+    Err(ObjectError::Layout)
+}

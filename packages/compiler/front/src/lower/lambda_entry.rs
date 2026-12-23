@@ -23,8 +23,8 @@ pub(super) fn open_lambda(
 
 fn check_argument_count(f: &mut FunctionLowerer, list: &LambdaList) -> Result<(), LowerError> {
     let minimum = list.required.len();
-    let maximum = (list.rest.is_none() && !list.accepts_keywords())
-        .then(|| minimum + list.optional.len());
+    let maximum =
+        (list.rest.is_none() && !list.accepts_keywords()).then(|| minimum + list.optional.len());
     // Only the comparisons whose result can vary.
     let below = (minimum > 0 && maximum != Some(minimum)).then_some((Compare::Lt, minimum));
     let above = maximum.map(|maximum| {
@@ -94,12 +94,12 @@ fn signal_wrong_argument_count(
     minimum: usize,
     maximum: Option<usize>,
 ) -> Result<(), LowerError> {
-    f.safepoint()?;
     let minimum = Context::argc(f, minimum)?;
     let maximum = match maximum {
         Some(maximum) => Context::argc(f, maximum)?,
         None => f.nil()?,
     };
+    f.safepoint()?;
     f.one(
         OpKind::Builtin {
             name: "wrong-argument-count".to_owned(),

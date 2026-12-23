@@ -163,7 +163,7 @@ fn translate_logical(
     Ok(None)
 }
 
-fn not_a_field(ctx: &mut ThreadContext, field: Word) -> ObjectError {
+const fn not_a_field(ctx: &mut ThreadContext, field: Word) -> ObjectError {
     ctx.set_pending_lisp_error(LispError::TypeError {
         datum: field,
         expected: ObjectType::Symbol,

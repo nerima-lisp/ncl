@@ -31,11 +31,9 @@ fn entry_ops(function: &Function) -> Vec<&OpKind> {
 }
 
 fn signals_wrong_argument_count(function: &Function) -> bool {
-    function
-        .blocks
-        .iter()
-        .flat_map(|block| &block.ops)
-        .any(|op| matches!(&op.kind, OpKind::Builtin { name, .. } if name == "wrong-argument-count"))
+    function.blocks.iter().flat_map(|block| &block.ops).any(
+        |op| matches!(&op.kind, OpKind::Builtin { name, .. } if name == "wrong-argument-count"),
+    )
 }
 
 #[test]
@@ -54,7 +52,11 @@ fn a_recursive_local_function_checks_before_it_allocates() {
 
     let entry = entry_ops(&function);
     assert!(matches!(entry.first(), Some(OpKind::LoadArg { index: 0 })));
-    assert!(!entry.iter().any(|op| matches!(op, OpKind::MakeClosure { .. })));
+    assert!(
+        !entry
+            .iter()
+            .any(|op| matches!(op, OpKind::MakeClosure { .. }))
+    );
     assert!(signals_wrong_argument_count(&function));
 }
 

@@ -3,20 +3,24 @@
 use ncl_runtime::Runtime;
 
 const FORMS: &[&str] = &[
-    "(defparameter *d* #(10 5 40))",
-    "(length *d*)",
-    "(copy-seq *d*)",
-    "(let ((v (make-array 3))) (loop for i from 0 below 3 do (setf (aref v i) (1+ i))) v)",
-    "(let ((n 3)) (let ((v (make-array n))) (loop for i from 0 below n do (setf (aref v i) (1+ (min (random 100) (random 100))))) v))",
-    "(let ((v (vector 1 2 3))) (incf (aref v 1) (aref v 0)) v)",
     "(defun cumulate (vec) (loop for i from 1 below (length vec) do (incf (aref vec i) (aref vec (1- i)))) vec)",
-    "(cumulate (vector 1 2 3))",
-    "(eval-when (:compile-toplevel :load-toplevel :execute) (defun cumulate2 (vec) (loop for i from 1 below (length vec) do (incf (aref vec i) (aref vec (1- i)))) vec))",
-    "(cumulate2 (copy-seq #(10 5 40)))",
-    "(defparameter *c* (cumulate (copy-seq #(10 5 40))))",
-    "(eval-when (:compile-toplevel :load-toplevel :execute) (defmacro wp (&body forms) (let ((len (gensym \"LEN\")) (vec (gensym \"VEC\"))) `(let* ((,len (length *d*)) (,vec (make-array ,len))) (loop for i from 0 below ,len do (setf (aref ,vec i) (1+ (min (random 100) (random 100))))) (setq ,vec (cumulate ,vec)) (let ((*c* ,vec)) ,@forms)))))",
-    "(macroexpand-1 '(wp 1))",
-    "(wp 1)",
+    "(defun ident (x) x)",
+    "(defparameter *c* 0)",
+    "(let ((v (make-array 3))) (loop for i from 0 below 3 do (setf (aref v i) (1+ i))) (cumulate v))",
+    "(let ((v (make-array 3))) (loop for i from 0 below 3 do (setf (aref v i) (1+ i))) (ident v))",
+    "(let ((v (make-array 3))) (setf (aref v 0) 1) (setf (aref v 1) 2) (setf (aref v 2) 3) (cumulate v))",
+    "(let ((v (vector 1 2 3))) (setq v (cumulate v)) v)",
+    "(let ((v (vector 1 2 3))) (let ((*c* v)) 1))",
+    "(let ((v (make-array 3))) (loop for i from 0 below 3 do (setf (aref v i) (1+ i))) (setq v 5) v)",
+    "(let ((v (make-array 3))) (loop for i from 0 below 3 do (setf (aref v i) (1+ i))) (let ((*c* v)) *c*))",
+    "(let* ((n 3) (v (make-array n))) (loop for i from 0 below 3 do (setf (aref v i) (1+ i))) v)",
+    "(let ((v (make-array 3))) (loop for i from 0 below 3 do (setf (aref v i) 7)) (aref v 0))",
+    "(let ((v (make-array 3))) (dotimes (i 3) (setf (aref v i) (1+ i))) (cumulate v))",
+    "(let ((v (make-array 3))) (block nil (tagbody (setf (aref v 0) 1))) (ident v))",
+    "(let ((v 1)) (block nil (tagbody (ident v))) (ident v))",
+    "(let ((v 1)) (loop for i from 0 below 3 do (ident i)) (ident v))",
+    "(let ((v 1)) (loop for i from 0 below 3 do (ident i)) v)",
+    "(let ((v 1) (w 2)) (loop for i from 0 below 3 do (ident v)) w)",
 ];
 
 #[test]

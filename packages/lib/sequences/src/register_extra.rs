@@ -102,26 +102,7 @@ pub(super) fn mapcar_entry(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut scope = Scope::new(ctx);
-    let handles = root_args(&mut scope, args)?;
-    let function_handle = handles
-        .as_slice()
-        .first()
-        .copied()
-        .ok_or(ObjectError::TypeError)?;
-    let function = scope.get(function_handle).as_word();
-    callback_word(scope.context(), function)?;
-    let rooted = words(&scope, &handles);
-    let mut caller = BuiltinFunctionCaller;
-    let result = domain::higher_order::mapcar(
-        scope.context_mut(),
-        runtime,
-        function,
-        rooted.get(1..).ok_or(ObjectError::TypeError)?,
-        &mut caller,
-    );
-    values.clear();
-    keep_result(&mut scope, result)
+    list_map_entry(ctx, runtime, args, values, domain::higher_order::mapcar)
 }
 pub(super) fn mapc_entry(
     ctx: &mut ThreadContext,
@@ -129,26 +110,7 @@ pub(super) fn mapc_entry(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut scope = Scope::new(ctx);
-    let handles = root_args(&mut scope, args)?;
-    let function_handle = handles
-        .as_slice()
-        .first()
-        .copied()
-        .ok_or(ObjectError::TypeError)?;
-    let function = scope.get(function_handle).as_word();
-    callback_word(scope.context(), function)?;
-    let rooted = words(&scope, &handles);
-    let mut caller = BuiltinFunctionCaller;
-    let result = domain::higher_order::mapc(
-        scope.context_mut(),
-        runtime,
-        function,
-        rooted.get(1..).ok_or(ObjectError::TypeError)?,
-        &mut caller,
-    );
-    values.clear();
-    keep_result(&mut scope, result)
+    list_map_entry(ctx, runtime, args, values, domain::higher_order::mapc)
 }
 pub(super) fn map_entry(
     ctx: &mut ThreadContext,

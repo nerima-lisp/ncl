@@ -1,0 +1,157 @@
+//! CLI coverage for the argument checks of the printer, logical block, dispatch
+//! table, hash table and sorting builtins.
+
+#[path = "common/mod.rs"]
+mod common;
+
+use common::{CliEvalCase, assert_ncl_eval_cases};
+
+fn assert_values(expected: &str, forms: &[&str]) {
+    let cases = forms
+        .iter()
+        .map(|form| CliEvalCase::new(*form, *form, expected))
+        .collect::<Vec<_>>();
+    assert_ncl_eval_cases(&cases);
+}
+
+fn assert_rejected(forms: &[&str]) {
+    let cases = forms
+        .iter()
+        .map(|form| {
+            CliEvalCase::new(
+                *form,
+                format!("(handler-case (progn {form} :accepted) (error () :rejected))"),
+                ":REJECTED",
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_ncl_eval_cases(&cases);
+}
+
+#[test]
+fn write_to_string_applies_each_printer_keyword() {
+    assert_values(
+        "T",
+        &[
+            "(string-equal (write-to-string 'abc :case :upcase) \"abc\")",
+            "(string-equal (write-to-string 'abc :case :downcase) \"abc\")",
+            "(string-equal (write-to-string 'abc :case :capitalize) \"abc\")",
+            "(stringp (write-to-string (vector 1) :array nil))",
+            "(stringp (write-to-string '(1) :circle t))",
+            "(stringp (write-to-string 'a :gensym nil))",
+            "(stringp (write-to-string '((1)) :level 1))",
+            "(stringp (write-to-string 5 :radix t))",
+            "(stringp (write-to-string 1 :readably nil))",
+            "(stringp (write-to-string 1 :pretty nil))",
+            "(stringp (write-to-string '(1) :length nil))",
+            "(stringp (write-to-string '(1) :length 1180591620717411303424))",
+            "(stringp (write-to-string '(1) :level 680564733841876926926749214863536422912))",
+            "(stringp (write-to-string 1 :base 10 :base 2))",
+            "(stringp (write-to-string 1 5 1 :allow-other-keys t))",
+        ],
+    );
+}
+
+#[test]
+fn write_to_string_rejects_bad_keyword_arguments() {
+    assert_rejected(&[
+        "(write-to-string 1 :base)",
+        "(write-to-string 1 :base :two)",
+        "(write-to-string 1 :base -1)",
+        "(write-to-string 1 :base 99)",
+        "(write-to-string 1 :case :bogus)",
+        "(write-to-string 1 :case 'upcase)",
+        "(write-to-string 1 :case 5)",
+        "(write-to-string 1 :length -1)",
+        "(write-to-string 1 :length \"a\")",
+        "(write-to-string 1 :level -1180591620717411303424)",
+        "(write-to-string 1 :stream nil)",
+        "(write-to-string 1 :bogus 1)",
+        "(write-to-string 1 'bogus 1)",
+        "(write-to-string 1 5 1)",
+        "(write 1 :stream)",
+        "(write 1 :bogus 2)",
+    ]);
+}
+
+#[test]
+fn logical_block_macros_reject_malformed_forms() {
+    assert_rejected(&[
+        "(macroexpand-1 '(pprint-logical-block ()))",
+        "(macroexpand-1 '(pprint-logical-block (s)))",
+        "(macroexpand-1 '(pprint-logical-block (1 nil)))",
+        "(macroexpand-1 '(pprint-logical-block (s nil 5 \"x\")))",
+        "(macroexpand-1 '(pprint-logical-block (s nil :bogus \"x\")))",
+        "(macroexpand-1 '(pprint-logical-block (s nil :prefix)))",
+        "(macroexpand-1 '(pprint-logical-block (s nil :prefix \"a\" :per-line-prefix \"b\")))",
+        "(macroexpand-1 '(pprint-pop 1))",
+        "(macroexpand-1 '(pprint-exit-if-list-exhausted 1))",
+        "(pprint-pop)",
+        "(pprint-exit-if-list-exhausted)",
+    ]);
+}
+
+#[test]
+fn logical_blocks_accept_the_standard_stream_designators() {
+    assert_values(
+        "T",
+        &[
+            "(consp (macroexpand-1 '(pprint-logical-block (nil nil))))",
+            "(consp (macroexpand-1 '(pprint-logical-block (t nil))))",
+        ],
+    );
+}
+
+#[test]
+fn operators_outside_a_block_and_empty_lists() {
+    assert_values(
+        "\"\"",
+        &["(with-output-to-string (s) \
+             (let ((*print-pretty* t)) (pprint-newline :mandatory s)))"],
+    );
+    assert_values(
+        "\"NIL\"",
+        &["(with-output-to-string (s) \
+             (let ((*print-pretty* t)) \
+               (pprint-logical-block (s nil) (write (pprint-pop) :stream s))))"],
+    );
+}
+
+#[test]
+fn the_dispatch_table_uses_the_current_table_by_default() {
+    assert_values(
+        "\"int\"",
+        &[
+            "(let ((*print-pprint-dispatch* (copy-pprint-dispatch nil))) \
+             (set-pprint-dispatch 'integer \
+               (lambda (s x) (declare (ignore x)) (write-string \"int\" s))) \
+             (write-to-string 5 :pretty t))",
+        ],
+    );
+    assert_values(
+        "T",
+        &[
+            "(functionp (pprint-dispatch 5))",
+            "(let ((table (copy-pprint-dispatch nil))) \
+               (set-pprint-dispatch 'integer #'car 1.5d0 table) \
+               (functionp (pprint-dispatch 5 table)))",
+        ],
+    );
+    assert_rejected(&["(set-pprint-dispatch 'integer #'car 0 nil)"]);
+}
+
+#[test]
+fn hash_table_and_sorting_builtins_reject_bad_arguments() {
+    assert_rejected(&[
+        "(make-hash-table nil 1)",
+        "(make-hash-table 5 1)",
+        "(make-hash-table :size)",
+        "(make-hash-table :test 'bogus)",
+        "(make-hash-table :weakness 'bogus)",
+        "(sort (list 2 1) #'< :bogus 1)",
+        "(sort (list 2 1) #'< :key)",
+        "(stable-sort (list 2 1) #'< :bogus 1)",
+        "(merge 'list (list 1) (list 2) #'< :bogus 1)",
+        "(merge 'list (list 1) (list 2) #'< :key)",
+    ]);
+}

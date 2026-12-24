@@ -443,24 +443,25 @@ fn register_character_builtins(
             get_output_stream_string_adapter,
         ),
     ];
-    for (name, descriptor, function) in registrations {
-        runtime.register_builtin(
-            ctx,
-            BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
-            BuiltinImplementation::adapted(*descriptor, *function, pass_arguments),
-        )?;
+    let extensions: &[(&str, Builtin, ncl_object::RustBuiltin)] = &[(
+        "%STREAM-COLUMN",
+        Builtin {
+            lambda_list: LambdaList::fixed(STREAM_PARAMETERS),
+            convention: BuiltinConvention::Adapted,
+        },
+        stream_column_adapter,
+    )];
+    for (package, table) in [
+        (BuiltinPackage::CommonLisp, registrations),
+        (BuiltinPackage::NclExt, extensions),
+    ] {
+        for (name, descriptor, function) in table {
+            runtime.register_builtin(
+                ctx,
+                BuiltinIdentifier::new(package, BuiltinName::new(name)),
+                BuiltinImplementation::adapted(*descriptor, *function, pass_arguments),
+            )?;
+        }
     }
-    runtime.register_builtin(
-        ctx,
-        BuiltinIdentifier::new(BuiltinPackage::NclExt, BuiltinName::new("%STREAM-COLUMN")),
-        BuiltinImplementation::adapted(
-            Builtin {
-                lambda_list: LambdaList::fixed(STREAM_PARAMETERS),
-                convention: BuiltinConvention::Adapted,
-            },
-            stream_column_adapter,
-            pass_arguments,
-        ),
-    )?;
     Ok(())
 }

@@ -171,8 +171,8 @@ fn defclass_superclass<'ctx>(
     Ok(scope.root(Local::from_word(class)))
 }
 
-/// Create and register the class at macroexpansion time, so that later forms
-/// of the same file can name it.
+/// Create or redefine the class at macroexpansion time, so that later forms of
+/// the same file can name it.
 fn defclass_register<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
@@ -206,7 +206,23 @@ fn defclass_register<'ctx>(
         let descriptor = scope.make_simple_vector(runtime, &fields)?;
         macro_push_handle(scope, &mut descriptors, descriptor);
     }
+    let has_initform = slots
+        .iter()
+        .map(|slot| slot.initform.is_some())
+        .collect::<Vec<_>>();
     let slots = scope.make_simple_vector(runtime, &descriptors)?;
+    let definition = [name, superclass, slots].map(|handle| scope.get(handle).as_word());
+    let [name_word, superclass_word, slots_word] = definition;
+    if redefine_class(
+        scope.context_mut(),
+        runtime,
+        name_word,
+        superclass_word,
+        slots_word,
+        &has_initform,
+    )? {
+        return Ok(());
+    }
     let class_name = symbol_name_string(scope.context(), scope.get(name).as_word())?;
     let name_word = scope.get(name).as_word();
     let superclass_word = scope.get(superclass).as_word();

@@ -85,6 +85,7 @@ include!("lib_slot_access.rs");
 include!("lib_core_typep.rs");
 include!("lib_class_table.rs");
 include!("lib_class_naming.rs");
+include!("lib_class_redefinition.rs");
 include!("lib_registration.rs");
 
 /// Bind `*PACKAGE*`, which DEFSTRUCT reads, in a runtime without a loader.

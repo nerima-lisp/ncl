@@ -73,6 +73,70 @@ fn change_class_to<'scope>(
     Ok(scope.get(instance).as_word())
 }
 
+/// Gives the instance its new class, and returns a copy in the previous state.
+fn replace_class<'scope>(
+    scope: &mut Scope<'scope>,
+    runtime: &Runtime,
+    instance_handle: Handle<'scope, Word>,
+    old_class: Handle<'scope, Word>,
+    new_class: Handle<'scope, Word>,
+) -> Result<Handle<'scope, Word>, ObjectError> {
+    let instance = Instance::from_word(scope.get(instance_handle).as_word());
+    let old_slots = class_slots(scope.context(), scope.get(old_class).as_word())?;
+    let old_names = slot_names_of(scope.context(), &old_slots)?;
+    let old_values = (0..old_slots.len())
+        .map(|index| read_slot(scope.context(), instance, index))
+        .collect::<Result<Vec<_>, _>>()?;
+    let new_slots = class_slots(scope.context(), scope.get(new_class).as_word())?;
+    let new_names = slot_names_of(scope.context(), &new_slots)?;
+    let carried = new_names
+        .iter()
+        .map(|name| {
+            old_names
+                .iter()
+                .position(|old| old == name)
+                .and_then(|index| old_values.get(index).copied())
+                // check-added-lines: allow(unbound) added slots start unbound
+                .unwrap_or(Word::UNBOUND)
+        })
+        .collect::<Vec<_>>();
+
+    let previous_values = old_values
+        .iter()
+        .map(|value| scope.root(Local::from_word(*value)))
+        .collect::<Vec<Handle<'_, Word>>>();
+    let carried_values = carried
+        .iter()
+        .map(|value| scope.root(Local::from_word(*value)))
+        .collect::<Vec<Handle<'_, Word>>>();
+    let previous_values = previous_values
+        .into_iter()
+        .map(|handle| scope.get(handle).as_word())
+        .collect::<Vec<_>>();
+    let old_class_word = scope.get(old_class).as_word();
+    let previous = allocate_instance(
+        scope.context_mut(),
+        runtime,
+        old_class_word,
+        &previous_values,
+    )?;
+    let previous: Handle<'_, Word> = scope.root(Local::from_word(previous.as_word()));
+    let carried = carried_values
+        .into_iter()
+        .map(|handle| scope.get(handle).as_word())
+        .collect::<Vec<_>>();
+    let target = Instance::from_word(scope.get(instance_handle).as_word());
+    let new_class_word = scope.get(new_class).as_word();
+    ncl_object::change_instance(
+        scope.context_mut(),
+        runtime,
+        target,
+        new_class_word,
+        &carried,
+    )?;
+    Ok(previous)
+}
+
 /// CLHS CHANGE-CLASS: slots with the same name keep their values; the previous
 /// state is passed to UPDATE-INSTANCE-FOR-DIFFERENT-CLASS.
 fn change_class_builtin(
@@ -127,58 +191,7 @@ fn change_class_builtin(
         ));
     }
     let old_class: Handle<'_, Word> = scope.root(Local::from_word(old_class));
-    let old_slots = class_slots(scope.context(), scope.get(old_class).as_word())?;
-    let old_names = slot_names_of(scope.context(), &old_slots)?;
-    let old_values = (0..old_slots.len())
-        .map(|index| read_slot(scope.context(), instance, index))
-        .collect::<Result<Vec<_>, _>>()?;
-    let new_slots = class_slots(scope.context(), scope.get(new_class).as_word())?;
-    let new_names = slot_names_of(scope.context(), &new_slots)?;
-    let carried = new_names
-        .iter()
-        .map(|name| {
-            old_names
-                .iter()
-                .position(|old| old == name)
-                .and_then(|index| old_values.get(index).copied())
-                // check-added-lines: allow(unbound) added slots start unbound
-                .unwrap_or(Word::UNBOUND)
-        })
-        .collect::<Vec<_>>();
-
-    let previous_values = old_values
-        .iter()
-        .map(|value| scope.root(Local::from_word(*value)))
-        .collect::<Vec<Handle<'_, Word>>>();
-    let carried_values = carried
-        .iter()
-        .map(|value| scope.root(Local::from_word(*value)))
-        .collect::<Vec<Handle<'_, Word>>>();
-    let previous_values = previous_values
-        .into_iter()
-        .map(|handle| scope.get(handle).as_word())
-        .collect::<Vec<_>>();
-    let old_class_word = scope.get(old_class).as_word();
-    let previous = allocate_instance(
-        scope.context_mut(),
-        runtime,
-        old_class_word,
-        &previous_values,
-    )?;
-    let previous: Handle<'_, Word> = scope.root(Local::from_word(previous.as_word()));
-    let carried = carried_values
-        .into_iter()
-        .map(|handle| scope.get(handle).as_word())
-        .collect::<Vec<_>>();
-    let target = Instance::from_word(scope.get(instance_handle).as_word());
-    let new_class_word = scope.get(new_class).as_word();
-    ncl_object::change_instance(
-        scope.context_mut(),
-        runtime,
-        target,
-        new_class_word,
-        &carried,
-    )?;
+    let previous = replace_class(&mut scope, runtime, instance_handle, old_class, new_class)?;
 
     let mut arguments = scope.root_many(&[]);
     for handle in std::iter::once(previous)

@@ -71,7 +71,9 @@ fn character_directive_emits_literal_and_named_characters() {
 fn named_characters_format_control_and_unlisted_codepoints() {
     let (runtime, mut ctx) = context();
     for (character, expected) in [
-        ('\0', "Null"),
+        ('\0', "Nul"),
+        ('\u{0007}', "Bel"),
+        ('\u{001b}', "Esc"),
         ('\u{0008}', "Backspace"),
         ('\t', "Tab"),
         ('\n', "Newline"),

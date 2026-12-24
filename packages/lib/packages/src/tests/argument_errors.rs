@@ -1,4 +1,5 @@
 use super::super::*;
+use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
     FunctionObject, LispError, ObjectError, ObjectType, PackageError, ProgramError, make_string,
 };
@@ -188,13 +189,40 @@ fn a_corrupt_gensym_counter_is_reported() -> Result<(), ObjectError> {
     let (counter, _) = common.intern(&mut ctx, &runtime, "*GENSYM-COUNTER*")?;
     let negative_bignum: Word =
         ncl_object::make_bignum_from_limbs(&mut ctx, &runtime, true, &[0, 1])?.into();
+    let expected_type = common_symbol(&mut ctx, &runtime, "UNSIGNED-BYTE")?;
     for value in [Word::fixnum(-1), Word::NIL, negative_bignum] {
         ncl_object::set_symbol_value(&mut ctx, counter, value)?;
         assert_eq!(
             recorded_error(&mut ctx, &runtime, "GENSYM", &[])?,
-            Some(type_error(value, ObjectType::Fixnum))
+            Some(LispError::Condition(ConditionErrorData::TypeError {
+                datum: value,
+                expected_type
+            }))
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_corrupt_gensym_counter_reports_a_failed_allocation() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let counter = common_symbol(&mut ctx, &runtime, "*GENSYM-COUNTER*")?;
+    ncl_object::set_symbol_value(&mut ctx, counter, Word::fixnum(-1))?;
+    let gensym = FunctionObject::try_from(
+        runtime
+            .function(&mut ctx, "COMMON-LISP", "GENSYM")
+            .ok_or(ObjectError::Layout)?,
+    )?;
+    ctx.thread_access().set_fail_allocation_after_for_test(0)?;
+    let result = runtime.call_builtin(&mut ctx, gensym, &[]);
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)?;
+    assert_eq!(
+        result,
+        Err(ObjectError::Storage(
+            ncl_object::StorageCondition::CapacityExceeded
+        ))
+    );
     Ok(())
 }
 

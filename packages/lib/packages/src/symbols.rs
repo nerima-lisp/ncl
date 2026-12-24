@@ -1,13 +1,17 @@
 //! Common Lisp symbol and symbol-cell builtins.
 
+#[path = "gentemp.rs"]
+mod gentemp;
 #[path = "make_symbol.rs"]
 mod make_symbol;
 #[path = "predicates.rs"]
 mod predicates;
 #[path = "symbol_registration.rs"]
 mod symbol_registration;
+use gentemp::gentemp;
 
 use crate::argument_errors::type_error;
+use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
     Arity, Bignum, Builtin, BuiltinArgs, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, CellError, LambdaList, LispError, MultipleValues, ObjectError, ObjectRef,
@@ -359,6 +363,25 @@ fn nonnegative_bignum_decimal(ctx: &ThreadContext, value: Bignum) -> Result<Stri
         .collect())
 }
 
+/// Record that `*GENSYM-COUNTER*` holds `counter` instead of a non-negative integer.
+fn counter_type_error(ctx: &mut ThreadContext, runtime: &Runtime, counter: Word) -> ObjectError {
+    let mut datum = counter;
+    let expected_type = ncl_object::with_root(ctx, &mut datum, |ctx, _| {
+        let common = runtime.ensure_package(ctx, "COMMON-LISP")?;
+        Package::from_word(common).intern(ctx, runtime, "UNSIGNED-BYTE")
+    });
+    match expected_type {
+        Ok((expected_type, _)) => {
+            ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
+                datum,
+                expected_type,
+            }));
+            ObjectError::TypeError
+        }
+        Err(error) => error,
+    }
+}
+
 fn next_gensym_counter(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<String, ObjectError> {
     let common = Package::from_word(
         runtime
@@ -381,7 +404,7 @@ fn next_gensym_counter(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Str
         ObjectRef::Bignum(value) => {
             let value = Bignum::from_word(value);
             if bignum_sign(ctx, value)? {
-                return Err(type_error(ctx, counter, ObjectType::Fixnum));
+                return Err(counter_type_error(ctx, runtime, counter));
             }
             let suffix = nonnegative_bignum_decimal(ctx, value)?;
             let mut limbs = bignum_limbs(ctx, value)?;
@@ -402,63 +425,10 @@ fn next_gensym_counter(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Str
                 make_bignum_from_limbs(ctx, runtime, false, &limbs)?.into(),
             )
         }
-        _ => return Err(type_error(ctx, counter, ObjectType::Fixnum)), // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive.
+        _ => return Err(counter_type_error(ctx, runtime, counter)), // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive.
     };
     set_symbol_value(ctx, counter_symbol, next)?;
     Ok(suffix)
-}
-
-fn package_arg(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    word: Word,
-) -> Result<Package, ObjectError> {
-    super::introspection::package_designator(ctx, runtime, word)
-}
-
-fn gentemp(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let prefix = if let Some(word) = args.get(0) {
-        let Some(prefix) = ncl_arrays::string_text(ctx, word)? else {
-            return Err(type_error(ctx, word, ObjectType::String));
-        };
-        prefix.into_iter().collect()
-    } else {
-        "T".to_owned()
-    };
-    let package_word = if let Some(word) = args.get(1) {
-        word
-    } else {
-        runtime.ensure_package(ctx, "COMMON-LISP-USER")?
-    };
-    let mut package = package_arg(ctx, runtime, package_word)?.as_word();
-    with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {
-        loop {
-            let counter = next_gensym_counter(ctx, runtime)?;
-            let name = format!("{prefix}{counter}");
-            let mut roots = [make_string(
-                ctx,
-                runtime,
-                &name.chars().collect::<Vec<_>>(),
-            )?];
-            if with_rooted_words(ctx, &mut roots, |ctx, roots| {
-                let package_word = package.first().copied().ok_or(ObjectError::Layout)?;
-                let name_word = roots.first().copied().ok_or(ObjectError::Layout)?;
-                Ok(Package::from_word(package_word)
-                    .find_symbol(ctx, name_word)?
-                    .is_some())
-            })? {
-                continue;
-            }
-            let package_word = package.first().copied().ok_or(ObjectError::Layout)?;
-            let (symbol, _) = Package::from_word(package_word).intern(ctx, runtime, &name)?;
-            return Ok(symbol);
-        }
-    })
 }
 
 /// Register Common Lisp symbol builtins.

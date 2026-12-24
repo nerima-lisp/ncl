@@ -20,6 +20,14 @@ fn discarded_code_leaves_the_registry() -> Result<(), crate::RuntimeError> {
     // At least two ranges of one page each per compilation: more than 64 MiB
     // of code with 4 KiB pages.
     runtime.eval("(churn 9000)")?;
+    // Passing the budget made collections due, so the loop itself released code.
+    assert!(
+        runtime
+            .context
+            .thread_access()
+            .managed_code_count_for_test()
+            < before + 9000
+    );
     runtime.context.collect(true)?;
 
     assert_eq!(
@@ -50,8 +58,33 @@ fn compile_and_call_under_collection() -> Result<(), String> {
             }
             Ok::<(), ncl_object::ObjectError>(())
         });
+        let collector_stopped = || collector.is_finished();
         let mut calls = || {
+            let before = runtime
+                .context
+                .thread_access()
+                .managed_code_count_for_test();
             for i in 0..200 {
+                if i == 100 {
+                    // Two more collections include one that started after the
+                    // calls so far; it released their code.
+                    let seen = collections.load(Ordering::Relaxed);
+                    runtime.context.thread_access().enter_native();
+                    while collections.load(Ordering::Relaxed) < seen + 2 {
+                        if collector_stopped() {
+                            break;
+                        }
+                        std::thread::yield_now();
+                    }
+                    runtime.context.thread_access().leave_native();
+                    let managed = runtime
+                        .context
+                        .thread_access()
+                        .managed_code_count_for_test();
+                    if managed >= before + 100 {
+                        return Err(format!("no code released: {before} then {managed}"));
+                    }
+                }
                 let source = format!(
                     "(funcall (compile nil '(lambda (x) \
                        (labels ((ev (k) (if (= k 0) x (od (- k 1)))) \

@@ -11,20 +11,28 @@ on:
         description: Space-separated ansi-test chapter names, for example "symbols"
         required: true
         type: string
+      policy:
+        description: Optimization policy that the tests are compiled with
+        required: true
+        default: safety-3
+        type: choice
+        options:
+          - safety-3
+          - speed-3-safety-1
       source_run:
         description: scoreboard.yml run id whose artifact holds the SBCL pass list
         required: true
         default: "49302249579"
         type: string
       source_artifact:
-        description: Artifact name in source_run that holds ansi-test-sbcl-safety-3-linux.tsv
+        description: Artifact name in source_run that holds ansi-test-sbcl-<policy>-linux.tsv
         required: true
         default: conformance-scoreboard-linux
         type: string
 
 
 concurrency:
-  group: chapter-${{ inputs.ref }}-${{ inputs.chapters }}
+  group: chapter-${{ inputs.ref }}-${{ inputs.chapters }}-${{ inputs.policy }}
   cancel-in-progress: true
 
 permissions:
@@ -38,6 +46,7 @@ jobs:
     timeout-minutes: 300
     env:
       CHAPTERS: ${{ inputs.chapters }}
+      POLICY: ${{ inputs.policy }}
       SOURCE_RUN: ${{ inputs.source_run }}
       SOURCE_ARTIFACT: ${{ inputs.source_artifact }}
     steps:
@@ -53,6 +62,10 @@ jobs:
               ''|*[!a-z0-9/-]*) echo "::error::invalid chapter name: $chapter"; exit 1 ;;
             esac
           done
+          case "$POLICY" in
+            safety-3|speed-3-safety-1) ;;
+            *) echo "::error::unknown policy: $POLICY"; exit 1 ;;
+          esac
           case "$SOURCE_RUN" in
             ''|*[!0-9]*) echo "::error::source_run must be a run id: $SOURCE_RUN"; exit 1 ;;
           esac
@@ -80,7 +93,7 @@ jobs:
       - name: Locate the SBCL pass list and check its ansi-test pin
         run: |
           set -euo pipefail
-          tsv="$(find "$RUNNER_TEMP/source-artifact" -type f -name 'ansi-test-sbcl-safety-3-linux.tsv' -print -quit)"
+          tsv="$(find "$RUNNER_TEMP/source-artifact" -type f -name "ansi-test-sbcl-$POLICY-linux.tsv" -print -quit)"
           test -n "$tsv"
           md="${tsv%.tsv}.md"
           pin="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from conformance_scoreboard import SOURCES; print(SOURCES["ansi-test"]["commit"])')"
@@ -107,11 +120,12 @@ jobs:
           {
             echo "### Measured"
             echo "- ncl commit: $(git rev-parse HEAD)"
+            echo "- policy: $POLICY"
           } >> "$GITHUB_STEP_SUMMARY"
           failed=0
           for chapter in $CHAPTERS; do
             log="$logs/${chapter//\//-}.log"
-            python3 scripts/chapter_run.py "$chapter" "$NCL_BIN" "$ANSI_ROOT" "$SBCL_TSV" "$out" > "$log" 2>&1
+            python3 scripts/chapter_run.py "$chapter" "$NCL_BIN" "$ANSI_ROOT" "$SBCL_TSV" "$out" "$POLICY" > "$log" 2>&1
             script_status=$?
             line="$(grep -E ' selected [0-9]+ ran [0-9]+ ' "$log" | tail -n 1)"
             counts="$(printf '%s\n' "$line" | awk '{ for (i = 1; i < NF; i++) { if ($i == "selected") s = $(i + 1); if ($i == "ran") r = $(i + 1) } print s + 0, r + 0 }')"
@@ -128,6 +142,12 @@ jobs:
             if [ "$script_status" -ne 0 ] || [ "$expected" -eq 0 ] || [ "$selected" -ne "$expected" ] || [ "$ran" -ne "$selected" ]; then
               echo "::error::chapter $chapter: the harness did not run every selected test"
               tail -n 60 "$log"
+              failed=1
+            fi
+            # The script comes from the measured ref; one older than the policy
+            # argument ignores it and measures safety-3.
+            if [ "$POLICY" != safety-3 ] && ! grep -q -x "policy $POLICY" "$log"; then
+              echo "::error::chapter $chapter: chapter_run.py at this ref cannot measure $POLICY"
               failed=1
             fi
           done

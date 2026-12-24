@@ -479,3 +479,83 @@ fn deletion_reports_a_bad_designator_and_a_locked_user() -> Result<(), ObjectErr
     assert!(runtime.find_package(&ctx, "CORRECT-TARGET").is_some());
     Ok(())
 }
+
+#[test]
+fn rejected_renames_and_definitions_leave_the_registry_alone() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    package(&ctx, &runtime, "CORRECT-TARGET")?.set_locked(&mut ctx, true)?;
+
+    for (old, new) in [
+        ("CORRECT-HOME", "CORRECT-USER"),
+        ("CORRECT-TARGET", "CORRECT-RENAMED"),
+        ("CORRECT-MISSING", "CORRECT-RENAMED"),
+    ] {
+        let old = string(&mut ctx, &runtime, old)?;
+        let new = string(&mut ctx, &runtime, new)?;
+        let result = call(
+            &mut ctx,
+            &runtime,
+            "RENAME-PACKAGE",
+            &[old, new],
+            Answer::Decline,
+        );
+        assert!(result.is_err());
+    }
+    for nicknames in [None, Some(Word::fixnum(1))] {
+        let old = string(&mut ctx, &runtime, "CORRECT-HOME")?;
+        let new = string(&mut ctx, &runtime, "CORRECT-RENAMED")?;
+        let nicknames = match nicknames {
+            Some(nickname) => make_cons(&mut ctx, &runtime, nickname, Word::NIL)?,
+            None => Word::fixnum(1),
+        };
+        let result = call(
+            &mut ctx,
+            &runtime,
+            "RENAME-PACKAGE",
+            &[old, new, nicknames],
+            Answer::Decline,
+        );
+        assert!(result.is_err());
+    }
+    let old = string(&mut ctx, &runtime, "CORRECT-HOME")?;
+    assert!(
+        call(
+            &mut ctx,
+            &runtime,
+            "RENAME-PACKAGE",
+            &[old, Word::fixnum(1)],
+            Answer::Decline
+        )
+        .is_err()
+    );
+
+    assert!(
+        call(
+            &mut ctx,
+            &runtime,
+            "MAKE-PACKAGE",
+            &[Word::fixnum(1)],
+            Answer::Decline
+        )
+        .is_err()
+    );
+    let used = string(&mut ctx, &runtime, "CORRECT-TARGET")?;
+    let used = make_cons(&mut ctx, &runtime, used, Word::NIL)?;
+    let name = string(&mut ctx, &runtime, "CORRECT-FRESH")?;
+    let key = string(&mut ctx, &runtime, "USE")?;
+    assert!(
+        call(
+            &mut ctx,
+            &runtime,
+            "MAKE-PACKAGE",
+            &[name, key, used],
+            Answer::Decline
+        )
+        .is_err()
+    );
+
+    assert!(runtime.find_package(&ctx, "CORRECT-HOME").is_some());
+    assert_eq!(runtime.find_package(&ctx, "CORRECT-RENAMED"), None);
+    Ok(())
+}

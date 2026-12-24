@@ -191,24 +191,24 @@ fn apply_case(name: &str, case: PrintCase, reader: ReaderCase) -> String {
         (ReaderCase::Preserve, _)
         | (ReaderCase::Upcase, PrintCase::Upcase)
         | (ReaderCase::Downcase, PrintCase::Downcase) => name.to_owned(),
-        (ReaderCase::Upcase, PrintCase::Downcase) => name.to_ascii_lowercase(),
-        (ReaderCase::Downcase, PrintCase::Upcase) => name.to_ascii_uppercase(),
+        (ReaderCase::Upcase, PrintCase::Downcase) => name.to_lowercase(),
+        (ReaderCase::Downcase, PrintCase::Upcase) => name.to_uppercase(),
         (ReaderCase::Invert, _) => invert(name),
         (ReaderCase::Upcase, PrintCase::Capitalize) => {
             capitalize(name, |character, starts_word| {
                 if starts_word {
-                    character
+                    character.to_string()
                 } else {
-                    character.to_ascii_lowercase()
+                    character.to_lowercase().to_string()
                 }
             })
         }
         (ReaderCase::Downcase, PrintCase::Capitalize) => {
             capitalize(name, |character, starts_word| {
                 if starts_word {
-                    character.to_ascii_uppercase()
+                    character.to_uppercase().to_string()
                 } else {
-                    character
+                    character.to_string()
                 }
             })
         }
@@ -217,7 +217,7 @@ fn apply_case(name: &str, case: PrintCase, reader: ReaderCase) -> String {
 
 /// Map each character with whether it follows a character that is not
 /// alphanumeric.
-fn capitalize(name: &str, convert: impl Fn(char, bool) -> char) -> String {
+fn capitalize(name: &str, convert: impl Fn(char, bool) -> String) -> String {
     let mut starts_word = true;
     name.chars()
         .map(|character| {

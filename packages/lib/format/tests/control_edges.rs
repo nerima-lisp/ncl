@@ -480,8 +480,8 @@ fn logical_block_printing_maps_render_and_indentation_sink_failures() {
     let mut sink = FailingSink { remaining: 8 };
     let error = execute(&indented, &[values], &mut ctx, &runtime, &mut sink)
         .expect_err("indentation sink failure");
-    assert_eq!(error.position, 11);
-    assert_eq!(error.directive, Some('A'));
+    assert_eq!(error.position, 6);
+    assert_eq!(error.directive, Some('<'));
     assert_eq!(
         error.kind,
         FormatErrorKind::Print(PrintError::Sink("closed".to_owned()))

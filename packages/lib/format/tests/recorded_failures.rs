@@ -70,7 +70,7 @@ fn missing_argument(
     format_to(ctx, runtime, args.required(0)?, "~A")
 }
 
-fn failing_write(
+const fn failing_write(
     _ctx: &mut ThreadContext,
     _runtime: &Runtime,
     _args: &BuiltinArgs<'_>,

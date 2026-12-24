@@ -52,7 +52,7 @@ fn symbol(runtime: &Runtime, ctx: &mut ThreadContext, package: &str, name: &str)
     HeapRootedWord::new(ctx, symbol).unwrap()
 }
 
-fn failing_print_function(
+const fn failing_print_function(
     _ctx: &mut ThreadContext,
     _runtime: &Runtime,
     _args: &BuiltinArgs<'_>,

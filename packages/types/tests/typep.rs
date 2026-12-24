@@ -5,7 +5,7 @@
 use ncl_arrays::{ArrayOptions, make_array};
 use ncl_object::{
     ArrayElementType, Package, Runtime, ThreadContext, Word, allocate, make_cons, make_double,
-    make_simple_vector, make_specialized_array, make_string, put,
+    make_instance, make_simple_vector, make_specialized_array, make_string, put,
 };
 use ncl_types::{ArrayDimension, IntegerBound, NamedType, TypeSpecifier, Value, typep};
 
@@ -236,6 +236,28 @@ fn a_heap_array_without_its_flags_is_malformed() {
         put(&mut ctx, array, slot, Word::fixnum(0)).unwrap();
     }
     assert!(typep(&mut ctx, &runtime, array, &named(NamedType::SimpleArray)).is_err());
+}
+
+#[test]
+fn a_random_state_is_an_instance_of_the_registered_class() {
+    let (runtime, mut ctx) = setup();
+    let class = make_simple_vector(&mut ctx, &runtime, &[Word::NIL; 3]).unwrap();
+    let other_class = make_simple_vector(&mut ctx, &runtime, &[Word::NIL; 3]).unwrap();
+    let state = make_instance(&mut ctx, &runtime, class, &[])
+        .unwrap()
+        .into();
+    let other = make_instance(&mut ctx, &runtime, other_class, &[])
+        .unwrap()
+        .into();
+    let random_state = named(NamedType::RandomState);
+    assert!(!typep(&mut ctx, &runtime, state, &random_state).unwrap());
+    runtime
+        .define_class(&mut ctx, "RANDOM-STATE", class)
+        .unwrap();
+    assert!(typep(&mut ctx, &runtime, state, &random_state).unwrap());
+    assert!(!typep(&mut ctx, &runtime, other, &random_state).unwrap());
+    assert!(!typep(&mut ctx, &runtime, Word::fixnum(1), &random_state).unwrap());
+    assert!(!typep(&mut ctx, &runtime, class, &random_state).unwrap());
 }
 
 #[test]

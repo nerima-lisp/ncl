@@ -139,7 +139,6 @@ fn type_of_name(ctx: &ThreadContext, object: Word) -> Result<&'static str, Objec
         ObjectRef::Array(_) => "ARRAY",
         ObjectRef::Function(_) => "COMPILED-FUNCTION",
         ObjectRef::Closure(_) => "FUNCTION",
-        ObjectRef::Instance(_) => "STANDARD-OBJECT",
         ObjectRef::Structure(_) => "STRUCTURE-OBJECT",
         ObjectRef::Bignum(_) => "BIGNUM",
         ObjectRef::Ratio(_) => "RATIO",

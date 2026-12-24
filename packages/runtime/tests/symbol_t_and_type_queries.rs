@@ -232,6 +232,40 @@ fn compiled_references_to_t_and_nil_cells_signal_errors() {
 }
 
 #[test]
+fn type_of_names_the_class_of_an_instance() {
+    check(&[
+        (
+            "(list (type-of #p\"x\") (type-of (make-random-state))
+                   (type-of (make-condition 'simple-error)))",
+            "(PATHNAME RANDOM-STATE SIMPLE-ERROR)",
+        ),
+        (
+            "(progn (define-condition ncl-type-of-condition (error) ())
+                    (let ((c (make-condition 'ncl-type-of-condition)))
+                      (list (typep c (type-of c)) (eq (type-of c) (class-of c)))))",
+            "(T T)",
+        ),
+    ]);
+}
+
+#[test]
+fn coerce_to_the_type_or_class_of_an_object_returns_it() {
+    check(&[
+        (
+            "(remove-if (lambda (x) (and (eq (coerce x (type-of x)) x)
+                                         (eq (coerce x (class-of x)) x)))
+                        (list #p\"x\" (make-random-state) (make-condition 'simple-error)
+                              (make-hash-table) *package* (vector 1) 1 #\\a 'a))",
+            "NIL",
+        ),
+        (
+            "(handler-case (coerce 1 'random-state) (type-error () :bad))",
+            ":BAD",
+        ),
+    ]);
+}
+
+#[test]
 fn t_cannot_be_bound_or_assigned() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     for source in [

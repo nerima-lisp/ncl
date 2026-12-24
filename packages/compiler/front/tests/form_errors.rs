@@ -26,7 +26,7 @@ fn an_unregistered_context_reports_root_failure() {
     let mut table = UninternedTable::new(&mut ctx);
     for result in [
         table.identity(&mut ctx, Word::NIL),
-        table.array_identity(&mut ctx, Word::NIL),
+        table.object_identity(&mut ctx, Word::NIL),
         table.specialized_array_identity(&mut ctx, Word::NIL),
     ] {
         assert!(matches!(result, Err(ObjectError::Layout)));

@@ -2,8 +2,8 @@ use ncl_hir::{Literal as HirLiteral, LiteralElementType, NumberLiteral as HirNum
 
 use crate::literal::{Literal, NumberLiteral};
 
-use super::HirBuildError;
 use super::context::BuildContext;
+use super::{HirBuildError, UnsupportedHirForm};
 
 impl BuildContext<'_> {
     pub(super) fn literal(&mut self, literal: &Literal) -> Result<HirLiteral, HirBuildError> {
@@ -37,6 +37,11 @@ impl BuildContext<'_> {
                     imaginary: Box::new(number_literal(imaginary)),
                 },
             }),
+            Literal::Object { .. } => {
+                return Err(HirBuildError::Unrepresentable(
+                    UnsupportedHirForm::HeldObject,
+                ));
+            }
             Literal::Character(value) => HirLiteral::Character(*value),
             Literal::String(value)
             | Literal::SharedString {

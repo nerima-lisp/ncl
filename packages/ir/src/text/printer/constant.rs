@@ -38,6 +38,10 @@ pub(super) fn constant(w: &mut Writer, c: &Constant) {
             w.u((*identity).into());
             w.u(value.0.into());
         }
+        Constant::HeldObject { identity } => {
+            w.u(18);
+            w.u((*identity).into());
+        }
         Constant::StringBytes(v) => {
             w.u(6);
             vec_len(w, v.len());

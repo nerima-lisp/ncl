@@ -164,6 +164,7 @@ const fn literal_type(constant: &Constant) -> (Ty, Option<Convert>) {
         | Constant::UninternedSymbol { .. }
         | Constant::Object(_)
         | Constant::LiteralObject { .. }
+        | Constant::HeldObject { .. }
         | Constant::StringBytes(_)
         | Constant::Structure { .. }
         | Constant::Nil

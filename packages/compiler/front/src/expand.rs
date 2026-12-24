@@ -15,11 +15,11 @@ use crate::declaration::Declaration;
 use crate::env::LexicalEnv;
 use crate::error::FrontError;
 use crate::form::{self, UninternedTable, classify_form};
-use crate::literal::Literal;
 use crate::macro_caller::MacroCaller;
 use crate::symbols::SymbolRef;
 
 mod call;
+mod constants;
 mod declared_types;
 mod local_environment;
 mod parameters;
@@ -384,55 +384,6 @@ impl<'a> FormExpander<'a> {
             docstring: body.docstring,
             body: body.forms,
         })
-    }
-
-    /// Make `quote` and self-evaluating objects refer to the very object
-    /// written, as `eval` and `compile` require. The caller must then take the
-    /// objects with [`Self::take_objects`].
-    pub const fn hold_constants(&mut self) {
-        self.uninterned.holds_constants = true;
-    }
-
-    /// Convert the object of a constant form into a [`Literal`].
-    pub(crate) fn constant(&mut self, word: Word) -> Result<Literal, FrontError> {
-        if self.uninterned.holds_constants
-            && matches!(
-                form::classify_form(self.ctx, word),
-                ObjectRef::Cons(_)
-                    | ObjectRef::String(_)
-                    | ObjectRef::SimpleVector(_)
-                    | ObjectRef::SpecializedArray(_)
-                    | ObjectRef::Instance(_)
-                    | ObjectRef::Function(_)
-                    | ObjectRef::Closure(_)
-            )
-        {
-            return form::held_literal(self.ctx, &mut self.uninterned, word);
-        }
-        self.datum(word)
-    }
-
-    /// Hand over the uninterned symbols the expanded forms name, with their
-    /// identities.
-    pub fn take_uninterned_symbols(
-        &mut self,
-    ) -> impl Iterator<Item = (u32, HeapRootedWord)> + use<> {
-        self.uninterned.take_symbols()
-    }
-
-    /// Convert a form into a [`Literal`] datum.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`FrontError`] when the object is not representable.
-    pub fn datum(&mut self, word: Word) -> Result<Literal, FrontError> {
-        form::literal(self.ctx, self.runtime, &mut self.uninterned, word)
-    }
-
-    /// Hand over the objects the expanded forms refer to by
-    /// [`Literal::Object`], with their identities.
-    pub fn take_objects(&mut self) -> impl Iterator<Item = (u32, HeapRootedWord)> + use<> {
-        self.uninterned.take_objects()
     }
 
     /// Convert a symbol word into a [`SymbolRef`].

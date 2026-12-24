@@ -7,12 +7,12 @@
 
 use ncl_arrays::{array_element_type, array_has_fill_pointer_p, array_row_major_ref, fill_pointer};
 use ncl_hash_tables::HashTable;
+use ncl_lib_numbers::real_words_equal;
 use ncl_object::{
     ArrayElementType, Bignum, Complex, DoubleFloat, LispError, ObjectError, ObjectRef, Ratio,
     Runtime, ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr,
     classify_object, complex_imag, complex_real, double_value, ratio_denominator, ratio_numerator,
-    real_to_f64, simple_vector_length, simple_vector_ref, specialized_array_ref, string_length,
-    string_ref,
+    simple_vector_length, simple_vector_ref, specialized_array_ref, string_length, string_ref,
 };
 
 type Pairs = Vec<(Word, Word)>;
@@ -165,7 +165,7 @@ fn equalp_step(
     pending: &mut Pairs,
 ) -> Result<bool, ObjectError> {
     if is_number(ctx, left) && is_number(ctx, right) {
-        return numeric_equal_loose(ctx, left, right);
+        return numeric_equal_by_value(ctx, left, right);
     }
     if left.is_cons() || right.is_cons() {
         return defer_conses(ctx, left, right, pending);
@@ -377,15 +377,19 @@ fn numeric_equal_exact(ctx: &ThreadContext, left: Word, right: Word) -> Result<b
     }
 }
 
-fn numeric_equal_loose(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
+fn numeric_equal_by_value(
+    ctx: &ThreadContext,
+    left: Word,
+    right: Word,
+) -> Result<bool, ObjectError> {
     if let (ObjectRef::Complex(_), ObjectRef::Complex(_)) =
         (classify_object(ctx, left), classify_object(ctx, right))
     {
-        return Ok(numeric_equal_loose(
+        return Ok(real_words_equal(
             ctx,
             complex_real(ctx, Complex::from_word(left))?,
             complex_real(ctx, Complex::from_word(right))?,
-        )? && numeric_equal_loose(
+        )? && real_words_equal(
             ctx,
             complex_imag(ctx, Complex::from_word(left))?,
             complex_imag(ctx, Complex::from_word(right))?,
@@ -395,25 +399,21 @@ fn numeric_equal_loose(ctx: &ThreadContext, left: Word, right: Word) -> Result<b
         || matches!(classify_object(ctx, right), ObjectRef::Complex(_))
     {
         // A complex is only `equalp` to a non-complex if its imaginary part
-        // is (numerically) zero; approximate this with the same fallback.
+        // is zero.
         let (complex, other) = if matches!(classify_object(ctx, left), ObjectRef::Complex(_)) {
             (left, right)
         } else {
             (right, left)
         };
-        return Ok(
-            real_to_f64(ctx, complex_imag(ctx, Complex::from_word(complex))?)? == 0.0
-                && numeric_equal_loose(
-                    ctx,
-                    complex_real(ctx, Complex::from_word(complex))?,
-                    other,
-                )?,
-        );
+        return Ok(real_words_equal(
+            ctx,
+            complex_imag(ctx, Complex::from_word(complex))?,
+            Word::fixnum(0),
+        )? && real_words_equal(
+            ctx,
+            complex_real(ctx, Complex::from_word(complex))?,
+            other,
+        )?);
     }
-    // Same exact representation compares exactly first, so huge bignums and
-    // ratios of matching type never lose precision.
-    if numeric_equal_exact(ctx, left, right)? {
-        return Ok(true);
-    }
-    Ok((real_to_f64(ctx, left)? - real_to_f64(ctx, right)?).abs() == 0.0)
+    real_words_equal(ctx, left, right)
 }

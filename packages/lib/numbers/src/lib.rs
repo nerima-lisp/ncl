@@ -12,7 +12,7 @@ mod remainder;
 mod rounding;
 mod transcendental;
 
-pub use arithmetic::eql_words;
+pub use arithmetic::{eql_words, real_words_equal};
 pub use error::NumberError;
 
 use core::cell::Cell;

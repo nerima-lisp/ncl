@@ -658,3 +658,83 @@ fn equalp_compares_a_ratio_with_huge_parts_against_a_double() {
 
     assert_eq!(result, Word::TRUE);
 }
+
+#[test]
+fn equalp_compares_numbers_without_rounding() {
+    let (runtime, mut ctx, functions) = setup();
+    let ctx = &mut ctx;
+    let one = Word::fixnum(1);
+    let bignum = |ctx: &mut ThreadContext, limbs: &[u32]| -> Word {
+        ncl_object::make_bignum_from_limbs(ctx, &runtime, false, limbs)
+            .unwrap_or_else(|error| panic!("bignum: {error:?}"))
+            .into()
+    };
+    let ratio = |ctx: &mut ThreadContext, numerator: Word, denominator: Word| -> Word {
+        ncl_object::make_ratio(ctx, &runtime, numerator, denominator)
+            .unwrap_or_else(|error| panic!("ratio: {error:?}"))
+            .into()
+    };
+    let double = |ctx: &mut ThreadContext, value: f64| -> Word {
+        ncl_object::make_double(ctx, &runtime, value)
+            .unwrap_or_else(|error| panic!("double: {error:?}"))
+            .into()
+    };
+    let complex = |ctx: &mut ThreadContext, real: Word, imag: Word| -> Word {
+        ncl_object::make_complex(ctx, &runtime, real, imag)
+            .unwrap_or_else(|error| panic!("complex: {error:?}"))
+            .into()
+    };
+
+    // 2^128 + 1 and 2^128 + 2 round to the same double.
+    let first = bignum(ctx, &[1, 0, 0, 0, 1]);
+    let same = bignum(ctx, &[1, 0, 0, 0, 1]);
+    let other = bignum(ctx, &[2, 0, 0, 0, 1]);
+    let first_inverse = ratio(ctx, one, first);
+    let other_inverse = ratio(ctx, one, other);
+    let first_complex = complex(ctx, first, one);
+    let same_complex = complex(ctx, same, one);
+    let other_complex = complex(ctx, other, one);
+    let first_imaginary = complex(ctx, one, first);
+    let other_imaginary = complex(ctx, one, other);
+    // 2^-2048 rounds to zero.
+    let mut limbs = vec![0; 64];
+    limbs.push(1);
+    let power = bignum(ctx, &limbs);
+    let tiny = ratio(ctx, one, power);
+    let tiny_imaginary = complex(ctx, one, tiny);
+    let zero = double(ctx, 0.0);
+    let zero_imaginary = complex(ctx, one, zero);
+    let two_to_the_53 = double(ctx, 9_007_199_254_740_992.0);
+
+    for (name, left, right, expected) in [
+        ("same bignums", first, same, true),
+        ("bignums", first, other, false),
+        ("ratios", first_inverse, other_inverse, false),
+        ("same complexes", first_complex, same_complex, true),
+        ("real parts", first_complex, other_complex, false),
+        ("imaginary parts", first_imaginary, other_imaginary, false),
+        ("tiny ratio and zero", tiny, zero, false),
+        ("tiny imaginary part", tiny_imaginary, one, false),
+        ("zero imaginary part", zero_imaginary, one, true),
+        (
+            "equal double",
+            Word::fixnum(9_007_199_254_740_992),
+            two_to_the_53,
+            true,
+        ),
+        (
+            "nearest double",
+            Word::fixnum(9_007_199_254_740_993),
+            two_to_the_53,
+            false,
+        ),
+    ] {
+        for arguments in [[left, right], [right, left]] {
+            assert_eq!(
+                call(&runtime, ctx, &functions, "EQUALP", &arguments),
+                if expected { Word::TRUE } else { Word::NIL },
+                "{name}"
+            );
+        }
+    }
+}

@@ -111,3 +111,27 @@ fn eval_accepts_function_objects_without_a_global_name() {
         "(2 T T 3)",
     )]);
 }
+
+#[test]
+fn constants_in_a_macrolet_expander_are_converted_by_value() {
+    check(&[
+        ("(macrolet ((m () (namestring #p\"foo\"))) (m))", "\"foo\""),
+        (
+            "(let ((x (macrolet ((m () (list 'quote '(#(1 nil t) #*101 1.5 #1=#p\"a\" #1#)))) (m))))
+               (list (aref (first x) 0) (aref (first x) 1) (aref (first x) 2)
+                     (length (second x)) (bit (second x) 0) (= (third x) 1.5)
+                     (namestring (fourth x)) (eq (fourth x) (fifth x))))",
+            "(1 NIL T 3 1 T \"a\" T)",
+        ),
+    ]);
+}
+
+#[test]
+fn an_anonymous_function_may_appear_in_a_declared_type() {
+    check(&[(
+        "(eval (list 'let '((x 1))
+                     (list 'declare (list 'type (list 'member (lambda () 1) 1) 'x))
+                     'x))",
+        "1",
+    )]);
+}

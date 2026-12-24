@@ -1,3 +1,4 @@
+use crate::lists::detach;
 use ncl_object::package::{NAME, NICKNAMES};
 use ncl_object::{ObjectError, Package, Runtime, ThreadContext, Word, car, cdr, put};
 
@@ -15,10 +16,12 @@ pub trait RuntimePackageOperations {
         nicknames: Word,
     ) -> Result<(), ObjectError>;
 
-    /// Remove a package from the runtime registry.
+    /// Remove a package from the runtime registry and from the lists of the packages it uses
+    /// and of those that use it.
     ///
     /// # Errors
-    /// Returns [`ObjectError`] if package metadata or registry state is malformed.
+    /// Returns [`ObjectError`] if the package or one that uses it is locked, or if package
+    /// metadata or registry state is malformed.
     fn delete_package(
         &self,
         ctx: &mut ThreadContext,
@@ -82,6 +85,7 @@ impl RuntimePackageOperations for Runtime {
         let mut package_word = package.as_word();
         ncl_object::with_root(ctx, &mut package_word, |ctx, package| {
             Package::from_word(*package).ensure_unlocked(ctx)?;
+            detach(ctx, *package)?;
             let mut name = Package::from_word(*package).name(ctx)?;
             ncl_object::with_root(ctx, &mut name, |ctx, name| {
                 let mut nicknames = Package::from_word(*package).nicknames(ctx)?;

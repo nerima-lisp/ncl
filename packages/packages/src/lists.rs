@@ -82,6 +82,7 @@ impl PackageListOperations for Package {
             Self::from_word(*package).ensure_unlocked(ctx)?;
             let mut name = name;
             ncl_object::with_root(ctx, &mut name, |ctx, name| {
+                ensure_removal_reveals_no_conflict(ctx, *package, *name)?;
                 let internal =
                     HashTable::from_word(get(ctx, *package, widetag::PACKAGE, INTERNAL)?);
                 let symbol = match internal.remove(ctx, runtime, *name)? {
@@ -139,12 +140,14 @@ impl PackageListOperations for Package {
             Self::from_word(*package).ensure_unlocked(ctx)?;
             let mut name = name;
             ncl_object::with_root(ctx, &mut name, |ctx, name| {
-                let (mut symbol, new_symbol) =
-                    if let Some((symbol, _)) = Self::from_word(*package).find_symbol(ctx, *name)? {
-                        (symbol, false)
-                    } else {
-                        (make_symbol(ctx, runtime, *name)?, true)
-                    };
+                let present = Self::from_word(*package)
+                    .find_symbol(ctx, *name)?
+                    .filter(|(_, status)| *status != ncl_object::FindStatus::Inherited);
+                let (mut symbol, new_symbol) = if let Some((symbol, _)) = present {
+                    (symbol, false)
+                } else {
+                    (make_symbol(ctx, runtime, *name)?, true)
+                };
                 ncl_object::with_root(ctx, &mut symbol, |ctx, symbol| {
                     if new_symbol {
                         put(
@@ -194,7 +197,8 @@ impl PackageListOperations for Package {
                         .filter(|(_, status)| *status != ncl_object::FindStatus::Inherited)
                         .map(|(present, _)| present);
                     if present != Some(*symbol) {
-                        if present.is_some() {
+                        if let Some(present) = present {
+                            remove_from_list(ctx, *package, SHADOWING, present)?;
                             Self::from_word(*package).unintern(ctx, runtime, *name)?;
                         }
                         make_present(ctx, runtime, *package, *name, *symbol)?;
@@ -217,6 +221,63 @@ impl PackageListOperations for Package {
             })
         })
     }
+}
+
+/// Reject removing the shadowing symbol called `name` when the packages that `package` uses
+/// export two different symbols of that name.
+fn ensure_removal_reveals_no_conflict(
+    ctx: &mut ThreadContext,
+    package: Word,
+    name: Word,
+) -> Result<(), ObjectError> {
+    let Some((symbol, _)) = Package::from_word(package).find_symbol(ctx, name)? else {
+        return Ok(());
+    };
+    let mut shadowing = get(ctx, package, widetag::PACKAGE, SHADOWING)?;
+    while shadowing != Word::NIL && list_car(ctx, shadowing) != Some(symbol) {
+        shadowing = list_cdr(ctx, shadowing)?;
+    }
+    if shadowing == Word::NIL {
+        return Ok(());
+    }
+    let mut revealed = None;
+    let mut used = get(ctx, package, widetag::PACKAGE, USE_LIST)?;
+    while used != Word::NIL {
+        let source = list_car(ctx, used).ok_or(ObjectError::Layout)?;
+        let external = HashTable::from_word(get(ctx, source, widetag::PACKAGE, EXTERNAL)?);
+        if let Some(inherited) = external.get(ctx, name)?
+            && *revealed.get_or_insert(inherited) != inherited
+        {
+            return Err(ObjectError::PackageConflict);
+        }
+        used = list_cdr(ctx, used)?;
+    }
+    Ok(())
+}
+
+/// Each list of related packages with the list that holds the reverse relation.
+const RECIPROCAL_LISTS: [(usize, usize); 2] = [(USED_BY, USE_LIST), (USE_LIST, USED_BY)];
+
+/// Take `package` off the lists of the packages it uses and of the packages that use it.
+///
+/// Nothing changes when one of the packages using it is locked.
+pub fn detach(ctx: &mut ThreadContext, package: Word) -> Result<(), ObjectError> {
+    let mut users = get(ctx, package, widetag::PACKAGE, USED_BY)?;
+    while users != Word::NIL {
+        let user = list_car(ctx, users).ok_or(ObjectError::Layout)?;
+        Package::from_word(user).ensure_unlocked(ctx)?;
+        users = list_cdr(ctx, users)?;
+    }
+    for (slot, opposite) in RECIPROCAL_LISTS {
+        let mut others = get(ctx, package, widetag::PACKAGE, slot)?;
+        while others != Word::NIL {
+            let other = list_car(ctx, others).ok_or(ObjectError::Layout)?;
+            remove_from_list(ctx, other, opposite, package)?;
+            others = list_cdr(ctx, others)?;
+        }
+        put(ctx, package, slot, Word::NIL)?;
+    }
+    Ok(())
 }
 
 fn remove_from_list(

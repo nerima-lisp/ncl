@@ -324,6 +324,14 @@ impl Context<'_> {
                 });
             }
             for (target, target_id) in definitions.iter().zip(ids.iter().copied()) {
+                if target_id == id {
+                    let callee = nested.one(OpKind::LoadFunctionObject, Ty::Word)?;
+                    nested.env().bind_function(FunctionEntry {
+                        name: target.name.clone(),
+                        callee,
+                    });
+                    continue;
+                }
                 let mut capture_values = variable_captures
                     .iter()
                     .map(|(name, _slot)| match nested.env().lookup_variable(name) {

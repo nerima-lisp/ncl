@@ -383,6 +383,13 @@ impl<'a> FormExpander<'a> {
         form::literal(self.ctx, self.runtime, &mut self.uninterned, word)
     }
 
+    /// The uninterned symbols of the expanded form and their identities, so
+    /// that compiled code refers to the objects the form contained.
+    #[must_use]
+    pub fn uninterned_symbols(&self) -> Vec<(u32, Word)> {
+        self.uninterned.symbols().collect()
+    }
+
     /// Convert a symbol word into a [`SymbolRef`].
     ///
     /// # Errors

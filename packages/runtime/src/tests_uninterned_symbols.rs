@@ -44,3 +44,19 @@ fn quoted_uninterned_symbols_are_uninterned_and_distinct() {
         .unwrap_or_else(|error| panic!("shared uninterned symbol in nested functions: {error}"));
     assert_eq!(runtime.format_result(shared_across_functions), "T");
 }
+
+#[test]
+fn eval_keeps_the_identity_of_uninterned_symbols() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+
+    // CLHS EVAL: a quoted object in the form is the value, not a copy of it.
+    let same = runtime
+        .eval("(let ((s (gensym))) (eq s (eval (list 'quote s))))")
+        .unwrap_or_else(|error| panic!("eval of a quoted gensym: {error}"));
+    assert_eq!(same, Word::TRUE);
+
+    let called = runtime
+        .eval("(let ((s (gensym))) (eval (list 'defun s '() 1)) (funcall s))")
+        .unwrap_or_else(|error| panic!("defun of a gensym: {error}"));
+    assert_eq!(called, Word::fixnum(1));
+}

@@ -59,6 +59,13 @@ impl UninternedTable {
         Ok(identity)
     }
 
+    /// Every symbol given an identity, with the identity it was given.
+    pub fn symbols(&self) -> impl Iterator<Item = (u32, Word)> + '_ {
+        self.identity_roots
+            .iter()
+            .map(|rooted| (rooted.identity, rooted.word.get()))
+    }
+
     /// Assign an expansion-local identity to a general array.
     ///
     /// # Errors

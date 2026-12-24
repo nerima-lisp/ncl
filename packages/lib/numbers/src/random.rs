@@ -1,4 +1,4 @@
-//! Random-state objects and Common Lisp numeric constants.
+//! Random-state objects.
 
 use core::cell::Cell;
 use ncl_object::typed::ConditionErrorData;
@@ -6,8 +6,8 @@ use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, Handle, LambdaList, LispError, Local, MultipleValues, ObjectError, ObjectRef,
     Package, Parameter, ParameterType, Runtime, Scope, ThreadContext, Word, classify_object,
-    instance_class, make_double, make_instance, set_symbol_constant, set_symbol_special,
-    set_symbol_value, slot_ref, slot_set,
+    instance_class, make_double, make_instance, set_symbol_special, set_symbol_value, slot_ref,
+    slot_set,
 };
 use ncl_sys::RootSlot;
 
@@ -283,114 +283,8 @@ fn random_state_p_builtin(
     })
 }
 
-fn set_constant(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    package: Word,
-    name: &'static str,
-    value: Word,
-) -> Result<(), ObjectError> {
-    let (symbol, _) = Package::from_word(package).intern(ctx, runtime, name)?;
-    set_symbol_constant(ctx, symbol, true)?;
-    set_symbol_value(ctx, symbol, value)
-}
-
-fn set_float_constant(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    package: Word,
-    name: &'static str,
-    value: f64,
-) -> Result<(), ObjectError> {
-    let mut value: Word = make_double(ctx, runtime, value)?.into();
-    with_root(ctx, &mut value, |ctx, value| {
-        set_constant(ctx, runtime, package, name, *value)
-    })
-}
-
-fn register_constants(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
-    let mut package = runtime
-        .find_package(ctx, "COMMON-LISP")
-        .ok_or(ObjectError::PackageConflict)?;
-    with_root(ctx, &mut package, |ctx, package| {
-        set_constant(
-            ctx,
-            runtime,
-            *package,
-            "MOST-POSITIVE-FIXNUM",
-            Word::fixnum(crate::MOST_POSITIVE_FIXNUM),
-        )?;
-        set_constant(
-            ctx,
-            runtime,
-            *package,
-            "MOST-NEGATIVE-FIXNUM",
-            Word::fixnum(crate::MOST_NEGATIVE_FIXNUM),
-        )?;
-        set_float_constant(ctx, runtime, *package, "PI", std::f64::consts::PI)?;
-        for name in [
-            "SHORT-FLOAT-EPSILON",
-            "SINGLE-FLOAT-EPSILON",
-            "DOUBLE-FLOAT-EPSILON",
-            "LONG-FLOAT-EPSILON",
-        ] {
-            set_float_constant(ctx, runtime, *package, name, f64::EPSILON)?;
-        }
-        for name in [
-            "SHORT-FLOAT-NEGATIVE-EPSILON",
-            "SINGLE-FLOAT-NEGATIVE-EPSILON",
-            "DOUBLE-FLOAT-NEGATIVE-EPSILON",
-            "LONG-FLOAT-NEGATIVE-EPSILON",
-        ] {
-            set_float_constant(ctx, runtime, *package, name, f64::EPSILON / 2.0)?;
-        }
-        for name in [
-            "LEAST-POSITIVE-SHORT-FLOAT",
-            "LEAST-POSITIVE-SINGLE-FLOAT",
-            "LEAST-POSITIVE-DOUBLE-FLOAT",
-            "LEAST-POSITIVE-LONG-FLOAT",
-            "LEAST-POSITIVE-NORMALIZED-SHORT-FLOAT",
-            "LEAST-POSITIVE-NORMALIZED-SINGLE-FLOAT",
-            "LEAST-POSITIVE-NORMALIZED-DOUBLE-FLOAT",
-            "LEAST-POSITIVE-NORMALIZED-LONG-FLOAT",
-        ] {
-            set_float_constant(ctx, runtime, *package, name, f64::MIN_POSITIVE)?;
-        }
-        for name in [
-            "LEAST-NEGATIVE-SHORT-FLOAT",
-            "LEAST-NEGATIVE-SINGLE-FLOAT",
-            "LEAST-NEGATIVE-DOUBLE-FLOAT",
-            "LEAST-NEGATIVE-LONG-FLOAT",
-            "LEAST-NEGATIVE-NORMALIZED-SHORT-FLOAT",
-            "LEAST-NEGATIVE-NORMALIZED-SINGLE-FLOAT",
-            "LEAST-NEGATIVE-NORMALIZED-DOUBLE-FLOAT",
-            "LEAST-NEGATIVE-NORMALIZED-LONG-FLOAT",
-        ] {
-            set_float_constant(ctx, runtime, *package, name, -f64::MIN_POSITIVE)?;
-        }
-        for name in [
-            "MOST-POSITIVE-SHORT-FLOAT",
-            "MOST-POSITIVE-SINGLE-FLOAT",
-            "MOST-POSITIVE-DOUBLE-FLOAT",
-            "MOST-POSITIVE-LONG-FLOAT",
-        ] {
-            set_float_constant(ctx, runtime, *package, name, f64::MAX)?;
-        }
-        for name in [
-            "MOST-NEGATIVE-SHORT-FLOAT",
-            "MOST-NEGATIVE-SINGLE-FLOAT",
-            "MOST-NEGATIVE-DOUBLE-FLOAT",
-            "MOST-NEGATIVE-LONG-FLOAT",
-        ] {
-            set_float_constant(ctx, runtime, *package, name, -f64::MAX)?;
-        }
-        Ok(())
-    })
-}
-
-/// Register random-state support and numeric constants.
+/// Register random-state support.
 pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
-    register_constants(ctx, runtime)?;
     let mut package = runtime
         .find_package(ctx, "COMMON-LISP")
         .ok_or(ObjectError::PackageConflict)?;

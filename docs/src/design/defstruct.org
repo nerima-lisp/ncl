@@ -5,9 +5,11 @@
 :END:
 =defstruct= は CLOS registration layer の adapted macro として展開する。 構造体本体は既存の =widetag::STRUCTURE= と =StructureLayout= を使い、payload は =[layout-id, slot0, ...]= とする。layout の slot 数と名前付き metadata は =Runtime= の登録表で管理し、GC をまたぐ一時的な Lisp 値は =Scope= 、 =Handle= 、 =HandleVec= で root する。
 
-macro は構造体定義の登録と、keyword constructor、predicate、reader、writer、 copier を生成する。accessor の writer は =(setf accessor)= の function cell に登録し、constructor と copier は =make_structure= 、 =structure_ref= 、 =structure_set= を経由する。 =:include= は親の slot metadata を先に並べ、子の 同名 slot で上書きする。structure の =class-of= は対応する structure class を返し、 =typep= と =defmethod= の specializer は class identity と継承関係を 使う。既定の印字は =#S(name slot value ...)= とする。
+macro は構造体定義の登録と、keyword constructor、predicate、reader、writer、 copier を生成する。accessor の writer は =defsetf= で定義し、constructor と copier は =make_structure= 、 =structure_ref= 、 =structure_set= を経由する。 =:include= は親の slot metadata を先に並べ、子の 同名 slot で上書きする。structure の =class-of= は対応する structure class を返し、 =typep= と =defmethod= の specializer は class identity と継承関係を 使う。既定の印字は =#S(name slot value ...)= とする。
 
-=:type list= と =:type (vector element-type)= を含む =:type vector= は、class を持たない list または vector に展開し、 =:named= と =:initial-offset= に対応する。slot の並びは構造体名の symbol の plist にある =%STRUCTURE-SEQUENCE-LAYOUT= に置き、 =:include= がこれを読む。この配置情報は展開全体が成功したときだけ書き換える。predicate は =:named= の構造体だけに作る。 =(vector element-type)= の =element-type= が正しい型指定かは検査しない。
+=:type list= と =:type (vector element-type)= を含む =:type vector= は、class を持たない list または vector に展開し、 =:named= と =:initial-offset= に対応する。slot の並びは構造体名の symbol の plist にある =%STRUCTURE-SEQUENCE-LAYOUT= に置き、 =:include= がこれを読む。この配置情報は展開全体が成功したときだけ書き換える。predicate は =:named= の構造体だけに作る。 =:named= の =(vector element-type)= は、 =element-type= が構造体名を含まなければ =simple-error= にする。名前なしの構造体の =:predicate= 指定も =simple-error= にする。
+
+生成する関数の既定名は定義時の =*package*= に intern する。明示された関数名と、 =:conc-name= が =nil= のときの accessor 名 (slot の symbol) は、与えられた symbol をそのまま使う。 =copy-structure= は copier と共通の builtin である。
 
 BOA lambda-list は constructor の =defun= の lambda-list にし、既定値の無い =&optional= と =&key= の slot 引数には slot の initform を補う。 =:print-function= は =:type= の無い構造体だけが受け付ける。 =:print-object= は未実装で、error にする。
 

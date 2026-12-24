@@ -228,7 +228,7 @@ pub fn named_slot(ctx: &ThreadContext, condition: Word, name: Word) -> Result<Wo
     slot_where(ctx, condition, |slot| slot == name)
 }
 
-/// The builtin form of [`builtin_slot`]: a wrong argument is reported as a
+/// Read a standard slot for a builtin: a wrong argument is reported as a
 /// `TYPE-ERROR` naming `class_name`.
 ///
 /// # Errors

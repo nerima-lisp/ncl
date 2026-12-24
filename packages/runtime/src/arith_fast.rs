@@ -1,5 +1,5 @@
 //! Fast native entries for compiled builtin call sites emitted as
-//! `OpKind::Builtin` by `packages/compiler/front/src/lower/expr.rs`.
+//! `OpKind::Builtin` by `packages/compiler/front/src/lower/expr/builtin_call.rs`.
 //!
 //! These addresses are recorded in the runtime's builtin-address table
 //! (`ncl_object::Runtime::register_builtin_address`) *in addition to*, not
@@ -18,61 +18,11 @@
 //! fires.
 use std::ptr::NonNull;
 
-use ncl_object::{
-    BuiltinIdentifier, BuiltinName, BuiltinPackage, FunctionObject, Package,
-    Runtime as ObjectRuntime, Word, push_heap_root, symbol_function,
-};
-use ncl_sys::{Thread, with_native_context};
+use ncl_object::{BuiltinIdentifier, BuiltinName, BuiltinPackage, Runtime as ObjectRuntime, Word};
+use ncl_sys::Thread;
 
 use crate::RuntimeError;
-use crate::builtin_trampoline::{signal_builtin_error, unregister_heap_roots};
-use crate::support::NativeInvocation;
-
-/// Call the generic Common Lisp `name` builtin with two rooted arguments,
-/// returning `Word::NIL` (with a pending condition recorded on `context`)
-/// when the native context is unavailable or the call itself fails.
-fn call_generic_binary(thread: NonNull<Thread>, name: &str, left: Word, right: Word) -> Word {
-    let Some(result) = with_native_context(thread, |invocation: &mut NativeInvocation<'_>| {
-        let context = &mut *invocation.context;
-        let object = invocation.object;
-        let mut arguments = [left, right];
-        let argument_tokens = arguments
-            .iter_mut()
-            .map(|word| push_heap_root(object, word))
-            .collect::<Vec<_>>();
-        let result = (|| {
-            let Some(package) = object.find_package(context, "COMMON-LISP") else {
-                context.set_pending(ncl_object::ObjectError::Layout);
-                return Word::NIL.bits();
-            };
-            let Ok((symbol, _)) = Package::from_word(package).intern(context, object, name) else {
-                context.set_pending(ncl_object::ObjectError::Layout);
-                return Word::NIL.bits();
-            };
-            let Ok(function_word) = symbol_function(context, symbol) else {
-                context.set_pending(ncl_object::ObjectError::Unbound);
-                return Word::NIL.bits();
-            };
-            let Ok(function) = FunctionObject::try_from(function_word) else {
-                context.set_pending(ncl_object::ObjectError::Unbound);
-                return Word::NIL.bits();
-            };
-            match object.call_builtin_from_generated_code(context, function, &arguments) {
-                Ok(value) => value.bits(),
-                Err(error) => signal_builtin_error(context, object, error),
-            }
-        })();
-        let arguments_popped = unregister_heap_roots(object, argument_tokens.into_iter().rev());
-        if arguments_popped.is_err() {
-            context.set_pending(ncl_object::ObjectError::RootStackCorrupted);
-            return Word::NIL.bits();
-        }
-        result
-    }) else {
-        return Word::NIL;
-    };
-    Word::from_bits(result)
-}
+use crate::object_fast::call_generic;
 
 /// Add two fixnums, falling back to the generic numeric tower on overflow or
 /// a non-fixnum operand.
@@ -85,7 +35,7 @@ extern "C" fn native_add_fast(thread: NonNull<Thread>, left: Word, right: Word) 
             return word;
         }
     }
-    call_generic_binary(thread, "+", left, right)
+    call_generic(thread, "+", [left, right])
 }
 
 /// Subtract two fixnums, falling back to the generic numeric tower on
@@ -99,7 +49,7 @@ extern "C" fn native_sub_fast(thread: NonNull<Thread>, left: Word, right: Word) 
             return word;
         }
     }
-    call_generic_binary(thread, "-", left, right)
+    call_generic(thread, "-", [left, right])
 }
 
 /// Increment a fixnum, falling back to generic addition on overflow or a
@@ -113,7 +63,7 @@ extern "C" fn native_one_plus_fast(thread: NonNull<Thread>, value: Word) -> Word
             return word;
         }
     }
-    call_generic_binary(thread, "+", value, Word::fixnum(1))
+    call_generic(thread, "+", [value, Word::fixnum(1)])
 }
 
 /// Decrement a fixnum, falling back to generic subtraction on overflow or a
@@ -127,7 +77,7 @@ extern "C" fn native_one_minus_fast(thread: NonNull<Thread>, value: Word) -> Wor
             return word;
         }
     }
-    call_generic_binary(thread, "-", value, Word::fixnum(1))
+    call_generic(thread, "-", [value, Word::fixnum(1)])
 }
 
 /// Multiply two fixnums, falling back to the generic numeric tower on
@@ -141,7 +91,7 @@ extern "C" fn native_mul_fast(thread: NonNull<Thread>, left: Word, right: Word) 
             return word;
         }
     }
-    call_generic_binary(thread, "*", left, right)
+    call_generic(thread, "*", [left, right])
 }
 
 /// Compare two fixnums, falling back to the generic numeric tower for a
@@ -150,12 +100,12 @@ extern "C" fn native_less_fast(thread: NonNull<Thread>, left: Word, right: Word)
     if let (Some(x), Some(y)) = (left.as_fixnum(), right.as_fixnum()) {
         return if x < y { Word::TRUE } else { Word::NIL };
     }
-    call_generic_binary(thread, "<", left, right)
+    call_generic(thread, "<", [left, right])
 }
 
 /// Publish the fast entries for `+`/`-`/`*`/`<`/`1+`/`1-` into the
 /// runtime's builtin-address table, so the compiler's lowered call sites
-/// (`packages/compiler/front/src/lower/expr.rs`) reach them
+/// (`packages/compiler/front/src/lower/expr/builtin_call.rs`) reach them
 /// instead of the shared generic trampoline.
 ///
 /// Must run after `ncl_stdlib::register_all` has registered these builtins,

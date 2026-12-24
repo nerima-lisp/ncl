@@ -716,3 +716,32 @@ fn complex_numbers_have_a_real_part_and_no_order() {
     assert!(matches!(number::compare_real(&complex, &zero), Ok(None)));
     assert!(matches!(number::compare_real(&zero, &complex), Ok(None)));
 }
+
+#[test]
+fn an_exhausted_heap_fails_ratio_and_complex_construction() {
+    let (runtime, mut ctx) = context();
+    let big = Integer::from_i128(1)
+        .ash(100)
+        .unwrap_or_else(|| Integer::from_i128(1));
+    let odd = big.add(&Integer::from_i128(1)).unwrap_or_else(|| big.clone());
+    for value in [Number::Ratio(odd, big), Number::Complex(1.0, 2.0)] {
+        for successful in 0..=3 {
+            test_value(
+                ctx.thread_access()
+                    .set_fail_allocation_after_for_test(successful)
+                    .map_err(ObjectError::Storage),
+            );
+            let result = number::word(&mut ctx, &runtime, value.clone());
+            test_value(
+                ctx.thread_access()
+                    .set_fail_allocation_after_for_test(usize::MAX)
+                    .map_err(ObjectError::Storage),
+            );
+            assert_eq!(
+                matches!(result, Err(ObjectError::Storage(_))),
+                successful < 3,
+                "{value:?} after {successful} allocations: {result:?}"
+            );
+        }
+    }
+}

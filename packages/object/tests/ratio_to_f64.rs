@@ -108,6 +108,7 @@ fn single_division_agrees_with_long_division_at_the_exact_limit() {
     assert_eq!(bits(true, &[], &[1]), (-0.0_f64).to_bits());
     assert_eq!(bits(false, &[6, 0, 0], &[3, 0]), 2.0_f64.to_bits());
     assert!(ratio_to_f64(false, &[], &[]).is_none());
+    assert!(ratio_to_f64(false, &limbs(1, 100), &[]).is_none());
 }
 
 #[test]

@@ -65,13 +65,23 @@ fn call(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     name: &str,
-    argument: &HeapRootedWord,
+    arguments: &[Word],
 ) -> Result<Word, ObjectError> {
     let function = runtime
         .function(ctx, "COMMON-LISP", name)
         .ok_or(ObjectError::UndefinedFunction)?;
     let function = FunctionObject::try_from(function)?;
-    runtime.call_builtin(ctx, function, &[argument.get()])
+    runtime.call_builtin(ctx, function, arguments)
+}
+
+/// Call the macro function of `name` with `form` and the null environment.
+fn expand(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    name: &str,
+    form: &HeapRootedWord,
+) -> Result<Word, ObjectError> {
+    call(runtime, ctx, name, &[form.get(), Word::NIL])
 }
 
 /// Fail each allocation of `attempt` in turn and return how many there were.
@@ -112,7 +122,7 @@ fn sweep_expansions(cases: &[(&str, &[Object<'_>])]) -> Result<(), ObjectError> 
                 let form = make_cons(ctx, runtime, operator, operands.get())?;
                 HeapRootedWord::new(ctx, form)
             },
-            |runtime, ctx, form| call(runtime, ctx, name, form).map(drop),
+            |runtime, ctx, form| expand(runtime, ctx, name, form).map(drop),
         )?;
         assert!(allocations > 0, "{name} {operands:?} allocates nothing");
     }
@@ -169,7 +179,7 @@ fn hash_table_iterator_reports_each_failed_allocation() -> Result<(), ObjectErro
         let name = symbol(&mut ctx, &runtime, "WITH-HASH-TABLE-ITERATOR")?;
         let form = make_cons(&mut ctx, &runtime, name, operands.get())?;
         let form = HeapRootedWord::new(&ctx, form)?;
-        let result = call(&runtime, &mut ctx, "WITH-HASH-TABLE-ITERATOR", &form);
+        let result = expand(&runtime, &mut ctx, "WITH-HASH-TABLE-ITERATOR", &form);
         assert_eq!(result, Err(ObjectError::TypeError), "{operands:?}");
     }
     Ok(())
@@ -297,7 +307,7 @@ fn malformed_package_macro_calls_are_refused() -> Result<(), ObjectError> {
         let form = make_cons(&mut ctx, &runtime, operator, operands.get())?;
         let form = HeapRootedWord::new(&ctx, form)?;
         assert_eq!(
-            call(&runtime, &mut ctx, name, &form),
+            expand(&runtime, &mut ctx, name, &form),
             Err(ObjectError::TypeError),
             "{name}"
         );
@@ -334,7 +344,7 @@ fn malformed_macro_calls_are_refused() -> Result<(), ObjectError> {
     for (name, form) in cases {
         let form = build(&runtime, &mut ctx, &form)?;
         assert_eq!(
-            call(&runtime, &mut ctx, name, &form),
+            expand(&runtime, &mut ctx, name, &form),
             Err(ObjectError::TypeError),
             "{name}"
         );
@@ -352,7 +362,7 @@ fn malformed_macro_calls_are_refused() -> Result<(), ObjectError> {
         for form in [Fixnum(3), Nil] {
             let form = build(&runtime, &mut ctx, &form)?;
             assert_eq!(
-                call(&runtime, &mut ctx, name, &form),
+                expand(&runtime, &mut ctx, name, &form),
                 Err(ObjectError::TypeError),
                 "{name}"
             );
@@ -374,7 +384,7 @@ fn function_builtins_refuse_malformed_arguments() -> Result<(), ObjectError> {
         ("FUNCTION-LAMBDA-EXPRESSION", Fixnum(3)),
     ] {
         let argument = build(&runtime, &mut ctx, &argument)?;
-        let result = call(&runtime, &mut ctx, name, &argument);
+        let result = call(&runtime, &mut ctx, name, &[argument.get()]);
         assert!(result.is_err(), "{name}: {result:?}");
         let _ = ctx.take_pending_lisp_error();
     }
@@ -484,7 +494,7 @@ fn condition_macros_report_each_failed_allocation() -> Result<(), ObjectError> {
     for &case in cases {
         let name = operator(case);
         let allocations = sweep(name, registered, form(case), |runtime, ctx, form| {
-            call(runtime, ctx, name, form).map(drop)
+            expand(runtime, ctx, name, form).map(drop)
         })?;
         assert!(allocations > 0, "{case:?} allocates nothing");
     }
@@ -512,7 +522,7 @@ fn malformed_condition_macro_calls_are_refused() -> Result<(), ObjectError> {
     for &case in cases {
         let name = operator(case);
         let form = build(&runtime, &mut ctx, &List(case))?;
-        let result = call(&runtime, &mut ctx, name, &form);
+        let result = expand(&runtime, &mut ctx, name, &form);
         assert!(result.is_err(), "{case:?}: {result:?}");
         let _ = ctx.take_pending_lisp_error();
     }
@@ -569,13 +579,13 @@ fn malformed_control_macro_calls_are_refused() -> Result<(), ObjectError> {
     ];
     for &case in cases {
         let form = build(&runtime, &mut ctx, &List(case))?;
-        let result = call(&runtime, &mut ctx, operator(case), &form);
+        let result = expand(&runtime, &mut ctx, operator(case), &form);
         assert_eq!(result, Err(ObjectError::TypeError), "{case:?}");
     }
     for name in ["WHEN", "RESTART-CASE"] {
         for form in [Nil, one, Dotted(&x, &one)] {
             let word = build(&runtime, &mut ctx, &form)?;
-            let result = call(&runtime, &mut ctx, name, &word);
+            let result = expand(&runtime, &mut ctx, name, &word);
             assert_eq!(result, Err(ObjectError::TypeError), "{name} {form:?}");
         }
     }
@@ -598,7 +608,7 @@ fn a_bare_variable_is_bound_to_nil() -> Result<(), ObjectError> {
         let mut expand = |variable: Object<'_>| {
             let form = [Symbol(name), List(&[variable]), Fixnum(1)];
             let form = build(&runtime, &mut ctx, &List(&form))?;
-            let expansion = call(&runtime, &mut ctx, name, &form)?;
+            let expansion = expand(&runtime, &mut ctx, name, &form)?;
             HeapRootedWord::new(&ctx, expansion)
         };
         let bare = expand(Symbol("X"))?;

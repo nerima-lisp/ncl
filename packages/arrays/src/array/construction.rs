@@ -262,7 +262,6 @@ mod tests {
             make_array(&mut ctx, &runtime, &[usize::MAX], base_options),
             Err(ObjectError::Layout)
         );
-        assert!(make_array(&mut ctx, &runtime, &[1 << 20], base_options).is_ok());
         assert!(matches!(
             make_array(&mut ctx, &runtime, &[1 << 23], base_options),
             Err(ObjectError::Storage(_))
@@ -289,5 +288,28 @@ mod tests {
                 Err(ObjectError::Layout)
             );
         }
+    }
+
+    #[test]
+    fn a_vector_of_two_to_the_twentieth_elements_fits_in_the_heap() -> Result<(), ObjectError> {
+        let runtime = Runtime::new()?;
+        crate::register_layouts(&runtime)?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        let length = 1 << 20;
+        let options = ArrayOptions {
+            element_type: ArrayElementType::T,
+            initial_element: Word::fixnum(7),
+            adjustable: false,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        };
+        let array = make_array(&mut ctx, &runtime, &[length], options)?;
+        assert_eq!(
+            crate::array_row_major_ref(&ctx, array, length - 1)?,
+            Word::fixnum(7)
+        );
+        Ok(())
     }
 }

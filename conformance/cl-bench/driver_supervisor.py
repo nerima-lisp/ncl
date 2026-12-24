@@ -52,6 +52,9 @@ SBCL_RESULTS_ENV = "NCL_CL_BENCH_SBCL_RESULTS"
 SBCL_TIMEOUT_FACTOR = 50
 MINIMUM_SAMPLE_SECONDS = 0.1
 MAX_BENCHMARK_WORKERS = 4
+# The arrays of 3D-ARRAYS take 192 MB together. Every benchmark gets this heap,
+# so that the results stay comparable.
+NCL_DYNAMIC_SPACE_SIZE = "512MiB"
 # Each pair writes a shared file, but the pairs use different files and can run
 # concurrently with each other.
 SERIALIZED_BENCHMARK_GROUPS = {
@@ -343,7 +346,13 @@ def _command(
         minimum_sample_seconds=minimum_sample_seconds,
     )
     if engine == "ncl":
-        return [runner, f"--optimization={mode}", "--eval", form]
+        return [
+            runner,
+            f"--optimization={mode}",
+            f"--dynamic-space-size={NCL_DYNAMIC_SPACE_SIZE}",
+            "--eval",
+            form,
+        ]
     return [
         runner,
         "--noinform",

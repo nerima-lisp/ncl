@@ -36,6 +36,28 @@ class DriverCommandTests(unittest.TestCase):
         self.assertIn("--userinit", command)
         self.assertLess(command.index("--no-sysinit"), command.index("--eval"))
 
+    def test_every_ncl_child_gets_the_same_heap(self) -> None:
+        for mode, selection, preflight_file in (
+            ("default", ("3D-ARRAYS",), None),
+            ("off", ("FIB",), None),
+            ("default", (), "arrays.lisp"),
+        ):
+            with patch.object(driver_supervisor, "_eval_form", return_value="(progn)"):
+                command = driver_supervisor._command(
+                    engine="ncl",
+                    runner="ncl",
+                    mode=mode,
+                    driver=Path("driver.lisp"),
+                    cwd=Path("corpus"),
+                    selection=selection,
+                    preflight_file=preflight_file,
+                )
+
+            self.assertEqual(
+                command,
+                ["ncl", f"--optimization={mode}", "--dynamic-space-size=512MiB", "--eval", "(progn)"],
+            )
+
     def test_benchmark_controls_are_injected_without_loop_payload(self) -> None:
         with patch.object(driver_supervisor, "_package_bootstrap_forms", return_value=("(defpackage)", ())):
             form = driver_supervisor._eval_form(

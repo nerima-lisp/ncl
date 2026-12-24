@@ -2,9 +2,9 @@ use std::collections::HashSet;
 
 use ncl_object::{
     Bignum, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, HeapRootedWord, LambdaList, ObjectError, ObjectRef, Parameter,
-    ParameterType, Runtime, RustBuiltin, ThreadContext, Word, bignum_limbs, bignum_sign,
-    classify_object, symbol_name, symbol_package,
+    BuiltinName, BuiltinPackage, HeapRootedWord, LambdaList, LispError, ObjectError, ObjectRef,
+    Parameter, ParameterType, ProgramError, Runtime, RustBuiltin, ThreadContext, Word,
+    bignum_limbs, bignum_sign, classify_object, symbol_name, symbol_package,
 };
 
 use crate::builtins::{call_builtin, emit, output_stream, with_specials};
@@ -193,6 +193,12 @@ fn to_string_builtin(
     render(ctx, runtime, &object, options)
 }
 
+/// Record a malformed keyword argument list.
+const fn program_error(ctx: &mut ThreadContext, error: ProgramError) -> ObjectError {
+    ctx.set_pending_lisp_error(LispError::ProgramError(error));
+    ObjectError::TypeError
+}
+
 fn write_options(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -203,7 +209,7 @@ fn write_options(
         return Err(ObjectError::TypeError);
     };
     if option_count % 2 != 0 {
-        return Err(ObjectError::TypeError);
+        return Err(program_error(ctx, ProgramError::OddKeywordArguments));
     }
     let mut options = PrintOptions::from_specials(ctx, runtime);
     let allow_other_keys = allow_other_keys(ctx, runtime, args)?;
@@ -215,7 +221,7 @@ fn write_options(
             if allow_other_keys {
                 continue;
             }
-            return Err(ObjectError::TypeError);
+            return Err(program_error(ctx, ProgramError::UnknownKeyword));
         };
         if name == "ALLOW-OTHER-KEYS" {
             continue;
@@ -268,7 +274,7 @@ fn write_options(
         {
             options
         } else {
-            return Err(ObjectError::TypeError); // check-added-lines: allow(wildcard) reject unknown WRITE-TO-STRING keys unless allowed
+            return Err(program_error(ctx, ProgramError::UnknownKeyword));
         };
     }
     Ok(options)

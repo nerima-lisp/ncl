@@ -1,5 +1,6 @@
 //! Print options mirroring the Common Lisp `*print-*` variables.
 
+mod readable;
 mod specials;
 
 use ncl_object::{Runtime, ThreadContext};

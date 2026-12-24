@@ -1,12 +1,22 @@
 //! Symbol printing.
 
 use ncl_object::{
-    FindStatus, ObjectRef, Package, Word, classify_object, symbol_package, symbol_value,
+    FindStatus, ObjectRef, Package, Word, classify_object, get, readtable_offset, symbol_package,
+    symbol_value, widetag,
 };
 
 use crate::error::PrintError;
 use crate::options::{PrintBase, PrintCase};
 use crate::print::Printer;
+
+/// The `readtable-case` a symbol name is printed for (CLHS 23.1.2).
+#[derive(Clone, Copy)]
+enum ReaderCase {
+    Upcase,
+    Downcase,
+    Preserve,
+    Invert,
+}
 
 impl Printer<'_> {
     /// Print a symbol, with its package prefix and escaping when
@@ -19,7 +29,34 @@ impl Printer<'_> {
             self.write_str(&prefix)?;
         }
         let (case, base) = (self.options.case(), self.options.base());
-        self.write_str(&render_name(&name, escape, case, base))
+        let reader = self.reader_case();
+        self.write_str(&render_name(&name, escape, case, reader, base))
+    }
+
+    /// The case mode of the readtable that reads the output back: the standard
+    /// one for readable output, else the value of `*readtable*`.
+    fn reader_case(&mut self) -> ReaderCase {
+        if self.options.readably() {
+            return ReaderCase::Upcase;
+        }
+        let mode = self
+            .variable("*READTABLE*")
+            .and_then(|value| {
+                get(
+                    &*self.ctx,
+                    value,
+                    widetag::READTABLE,
+                    readtable_offset::CASE,
+                )
+                .ok()
+            })
+            .and_then(Word::as_fixnum);
+        match mode {
+            Some(1) => ReaderCase::Downcase,
+            Some(2) => ReaderCase::Preserve,
+            Some(3) => ReaderCase::Invert,
+            Some(_) | None => ReaderCase::Upcase,
+        }
     }
 
     /// Return the prefix that names a symbol from the current package
@@ -27,11 +64,14 @@ impl Printer<'_> {
     pub fn symbol_prefix(&mut self, symbol: Word, name: &str) -> Result<String, PrintError> {
         let home = symbol_package(&*self.ctx, symbol)?;
         if home == Word::NIL {
-            let marked = self.options.gensym() || self.options.readably();
-            return Ok(if marked { "#:" } else { "" }.to_owned());
+            return Ok(self.homeless_prefix());
         }
         let home = Package::from_word(home);
-        let home_name = self.string_text(home.name(&*self.ctx)?)?;
+        let home_name = home.name(&*self.ctx)?;
+        if home_name == Word::NIL {
+            return Ok(self.homeless_prefix());
+        }
+        let home_name = self.string_text(home_name)?;
         if home_name == "KEYWORD" {
             return Ok(":".to_owned());
         }
@@ -48,6 +88,13 @@ impl Printer<'_> {
         Ok(home_name + if external { ":" } else { "::" })
     }
 
+    /// The prefix of a symbol without a home package, or whose home package was
+    /// deleted.
+    fn homeless_prefix(&self) -> String {
+        let marked = self.options.gensym() || self.options.readably();
+        if marked { "#:" } else { "" }.to_owned()
+    }
+
     /// Return the value of `*package*`, or COMMON-LISP-USER when the variable
     /// does not hold a package.
     fn current_package(&mut self) -> Option<Package> {
@@ -57,69 +104,121 @@ impl Printer<'_> {
     }
 
     fn package_variable(&mut self) -> Option<Word> {
+        self.variable("*PACKAGE*")
+            .filter(|value| matches!(classify_object(&*self.ctx, *value), ObjectRef::Package(_)))
+    }
+
+    /// The value of a `COMMON-LISP` variable, or `None` when it has none.
+    fn variable(&mut self, name: &str) -> Option<Word> {
         let common_lisp = self.runtime.find_package(&*self.ctx, "COMMON-LISP")?;
         let (variable, _) = Package::from_word(common_lisp)
-            .find_symbol_by_name(self.ctx, "*PACKAGE*")
+            .find_symbol_by_name(self.ctx, name)
             .ok()
             .flatten()?;
-        let value = symbol_value(&*self.ctx, variable).ok()?;
-        matches!(classify_object(&*self.ctx, value), ObjectRef::Package(_)).then_some(value)
+        symbol_value(&*self.ctx, variable).ok()
     }
 }
 
 /// Render a symbol name with `|...|` escaping or case conversion.
-fn render_name(name: &str, escape: bool, case: PrintCase, base: PrintBase) -> String {
-    if escape && needs_escape(name, case, base) {
-        let mut text = String::with_capacity(name.len() + 2);
-        text.push('|');
-        for character in name.chars() {
-            if character == '|' || character == '\\' {
-                text.push('\\');
-            }
-            text.push(character);
-        }
-        text.push('|');
-        text
-    } else {
-        apply_case(name, case)
+fn render_name(
+    name: &str,
+    escape: bool,
+    case: PrintCase,
+    reader: ReaderCase,
+    base: PrintBase,
+) -> String {
+    let cased = apply_case(name, case, reader);
+    if !escape || !needs_escape(name, &cased, reader, base) {
+        return cased;
     }
-}
-
-fn apply_case(name: &str, case: PrintCase) -> String {
-    match case {
-        PrintCase::Upcase => name.to_uppercase(),
-        PrintCase::Downcase => name.to_lowercase(),
-        PrintCase::Capitalize => capitalize(name),
-    }
-}
-
-fn capitalize(name: &str) -> String {
-    let mut result = String::with_capacity(name.len());
-    let mut at_word_start = true;
+    let mut text = String::with_capacity(name.len() + 2);
+    text.push('|');
     for character in name.chars() {
-        if character.is_alphanumeric() {
-            if at_word_start {
-                result.extend(character.to_uppercase());
-            } else {
-                result.extend(character.to_lowercase());
-            }
-            at_word_start = false;
-        } else {
-            result.push(character);
-            at_word_start = true;
+        if character == '|' || character == '\\' {
+            text.push('\\');
         }
+        text.push(character);
     }
-    result
+    text.push('|');
+    text
 }
 
-/// Whether a name must be wrapped in `|...|` to read back unchanged.
-///
-/// The reader upcases only ASCII letters, whatever `*print-case*` is.
-fn needs_escape(name: &str, case: PrintCase, base: PrintBase) -> bool {
+/// Convert the case of a name as `*print-case*` and the readtable ask
+/// (CLHS 22.1.3.3.2): `*print-case*` applies to the letters the reader would
+/// fold, which are the uppercase ones under `:upcase` and the lowercase ones
+/// under `:downcase`.
+fn apply_case(name: &str, case: PrintCase, reader: ReaderCase) -> String {
+    match (reader, case) {
+        (ReaderCase::Preserve, _)
+        | (ReaderCase::Upcase, PrintCase::Upcase)
+        | (ReaderCase::Downcase, PrintCase::Downcase) => name.to_owned(),
+        (ReaderCase::Upcase, PrintCase::Downcase) => name.to_ascii_lowercase(),
+        (ReaderCase::Downcase, PrintCase::Upcase) => name.to_ascii_uppercase(),
+        (ReaderCase::Invert, _) => invert(name),
+        (ReaderCase::Upcase, PrintCase::Capitalize) => {
+            capitalize(name, |character, starts_word| {
+                if starts_word {
+                    character
+                } else {
+                    character.to_ascii_lowercase()
+                }
+            })
+        }
+        (ReaderCase::Downcase, PrintCase::Capitalize) => {
+            capitalize(name, |character, starts_word| {
+                if starts_word {
+                    character.to_ascii_uppercase()
+                } else {
+                    character
+                }
+            })
+        }
+    }
+}
+
+/// Map each character with whether it follows a character that is not
+/// alphanumeric.
+fn capitalize(name: &str, convert: impl Fn(char, bool) -> char) -> String {
+    let mut starts_word = true;
+    name.chars()
+        .map(|character| {
+            let converted = convert(character, starts_word);
+            starts_word = !character.is_alphanumeric();
+            converted
+        })
+        .collect()
+}
+
+/// Swap the case of a name whose letters all have the same case.
+fn invert(name: &str) -> String {
+    match (
+        name.contains(|character: char| character.is_ascii_uppercase()),
+        name.contains(|character: char| character.is_ascii_lowercase()),
+    ) {
+        (true, false) => name.to_ascii_lowercase(),
+        (false, true) => name.to_ascii_uppercase(),
+        (true, true) | (false, false) => name.to_owned(),
+    }
+}
+
+/// The name the reader makes of the unescaped token `text`. It folds ASCII
+/// letters only.
+fn read_name(text: &str, reader: ReaderCase) -> String {
+    match reader {
+        ReaderCase::Upcase => text.to_ascii_uppercase(),
+        ReaderCase::Downcase => text.to_ascii_lowercase(),
+        ReaderCase::Preserve => text.to_owned(),
+        ReaderCase::Invert => invert(text),
+    }
+}
+
+/// Whether `name`, printed as `cased`, must be wrapped in `|...|` to read back
+/// unchanged.
+fn needs_escape(name: &str, cased: &str, reader: ReaderCase, base: PrintBase) -> bool {
     if name.chars().all(|character| character == '.') {
         return true;
     }
-    if apply_case(name, case).to_ascii_uppercase() != name {
+    if read_name(cased, reader) != name {
         return true;
     }
     if name.chars().any(|character| {

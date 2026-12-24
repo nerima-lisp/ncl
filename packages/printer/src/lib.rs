@@ -22,6 +22,7 @@ mod sink;
 mod string;
 mod symbol;
 mod to_string;
+mod type_error;
 
 pub use builtins::register;
 pub use dispatch::{copy_pprint_dispatch, pprint_dispatch, set_pprint_dispatch};

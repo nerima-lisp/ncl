@@ -1,15 +1,17 @@
 //! The `PPRINT-*` operators, on top of the logical block machinery.
 
 use ncl_object::{
-    BuiltinArgs, HeapRootedWord, MultipleValues, ObjectError, Runtime, ThreadContext, Word,
+    BuiltinArgs, HeapRootedWord, MultipleValues, ObjectError, ObjectRef, Runtime, ThreadContext,
+    Word, classify_object,
 };
 
 use super::layout::{Event, NewlineKind, TabKind};
 use super::{Block, exhausted, exit_marker, logical_block, pop, record, write_text};
 use crate::PrintOptions;
-use crate::builtins::{emit, output_stream, with_specials, write_newline};
+use crate::builtins::{emit, output_stream, with_specials, write_character};
 use crate::dispatch::real_value;
 use crate::to_string::option_name;
+use crate::type_error::member_type_error;
 
 #[derive(Clone, Copy)]
 enum ListStyle {
@@ -121,18 +123,36 @@ fn operator_stream(
     Ok(Some(stream.get()))
 }
 
+/// The name of a keyword, or `None` for every other object.
+fn keyword_name(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+) -> Result<Option<String>, ObjectError> {
+    if matches!(classify_object(ctx, object), ObjectRef::Symbol(_)) {
+        option_name(ctx, runtime, object)
+    } else {
+        Ok(None)
+    }
+}
+
 pub fn pprint_newline(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let kind = match option_name(ctx, runtime, args.required(0)?)?.as_deref() {
+    let supplied = args.required(0)?;
+    let name = keyword_name(ctx, runtime, supplied)?;
+    let kind = match name.as_deref() {
         Some("LINEAR") => NewlineKind::Linear,
         Some("FILL") => NewlineKind::Fill,
         Some("MISER") => NewlineKind::Miser,
         Some("MANDATORY") => NewlineKind::Mandatory,
-        Some(_) | None => return Err(ObjectError::TypeError),
+        Some(_) | None => {
+            let kinds = ["LINEAR", "MISER", "FILL", "MANDATORY"];
+            return Err(member_type_error(ctx, runtime, supplied, &kinds)?);
+        }
     };
     if let Some(stream) = operator_stream(ctx, runtime, args.get(1))? {
         record(ctx, runtime, stream, Event::Newline(kind))?;
@@ -205,7 +225,7 @@ pub fn pprint(
     let object = HeapRootedWord::new(ctx, args.required(0)?)?;
     let stream = output_stream(ctx, runtime, args.get(1))?;
     let stream = HeapRootedWord::new(ctx, stream)?;
-    write_newline(ctx, runtime, stream.get())?;
+    write_character(ctx, runtime, stream.get(), '\n')?;
     with_specials(ctx, runtime, &[("*PRINT-PRETTY*", Word::TRUE)], |ctx| {
         let options = PrintOptions::from_specials(ctx, runtime)
             .with_pretty(true)

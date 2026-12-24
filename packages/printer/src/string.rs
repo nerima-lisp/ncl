@@ -32,7 +32,7 @@ impl Printer<'_> {
             return self.write_char(character);
         }
         self.write_str("#\\")?;
-        match ncl_object::char_name(character).filter(|_| !character.is_ascii_graphic()) {
+        match ncl_object::char_name(character).filter(|_| character.is_control()) {
             Some(name) => self.write_str(name),
             None => self.write_char(character),
         }

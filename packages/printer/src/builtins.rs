@@ -164,8 +164,10 @@ fn princ(
     args: &BuiltinArgs<'_>,
     _values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let options = PrintOptions::from_specials(ctx, runtime).with_escape(false);
-    print_object(ctx, runtime, args, options, false)
+    let options = PrintOptions::from_specials(ctx, runtime)
+        .with_escape(false)
+        .with_readably(false);
+    print_object(ctx, runtime, args, options)
 }
 
 fn prin1(
@@ -175,7 +177,7 @@ fn prin1(
     _values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
     let options = PrintOptions::from_specials(ctx, runtime).with_escape(true);
-    print_object(ctx, runtime, args, options, false)
+    print_object(ctx, runtime, args, options)
 }
 
 fn print(
@@ -184,8 +186,14 @@ fn print(
     args: &BuiltinArgs<'_>,
     _values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
+    let stream = output_stream(ctx, runtime, args.get(1))?;
+    let stream = HeapRootedWord::new(ctx, stream)?;
     let options = PrintOptions::from_specials(ctx, runtime).with_escape(true);
-    print_object(ctx, runtime, args, options, true)
+    write_character(ctx, runtime, stream.get(), '\n')?;
+    let object = print_object(ctx, runtime, args, options)?;
+    let object = HeapRootedWord::new(ctx, object)?;
+    write_character(ctx, runtime, stream.get(), ' ')?;
+    Ok(object.get())
 }
 
 fn print_object(
@@ -193,31 +201,25 @@ fn print_object(
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     options: PrintOptions,
-    surrounding_newlines: bool,
 ) -> Result<Word, ObjectError> {
     let object = HeapRootedWord::new(ctx, args.required(0)?)?;
     let stream = output_stream(ctx, runtime, args.get(1))?;
     let stream = HeapRootedWord::new(ctx, stream)?;
-    if surrounding_newlines {
-        write_newline(ctx, runtime, stream.get())?;
-    }
     emit(ctx, runtime, object.get(), stream.get(), options)?;
-    if surrounding_newlines {
-        write_newline(ctx, runtime, stream.get())?;
-    }
     Ok(object.get())
 }
 
-pub fn write_newline(
+pub fn write_character(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     stream: Word,
+    character: char,
 ) -> Result<(), ObjectError> {
     call_builtin(
         ctx,
         runtime,
         "WRITE-CHAR",
-        &[Word::character(u32::from('\n')), stream],
+        &[Word::character(u32::from(character)), stream],
     )?;
     Ok(())
 }
@@ -235,12 +237,12 @@ pub fn emit(
 ) -> Result<(), ObjectError> {
     let object = HeapRootedWord::new(ctx, object)?;
     let stream = HeapRootedWord::new(ctx, stream)?;
-    let escape = if options.escape() {
-        Word::TRUE
-    } else {
-        Word::NIL
-    };
-    with_specials(ctx, runtime, &[("*PRINT-ESCAPE*", escape)], |ctx| {
+    let flag = |value: bool| if value { Word::TRUE } else { Word::NIL };
+    let bindings = [
+        ("*PRINT-ESCAPE*", flag(options.escape())),
+        ("*PRINT-READABLY*", flag(options.readably())),
+    ];
+    with_specials(ctx, runtime, &bindings, |ctx| {
         emit_bound(ctx, runtime, &object, &stream, options)
     })
 }

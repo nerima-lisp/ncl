@@ -2,13 +2,14 @@
 
 use std::collections::HashSet;
 
+use ncl_arrays::is_string;
 use ncl_object::{
     Bignum, Complex, DoubleFloat, ObjectRef, Ratio, Runtime, ThreadContext, Word, classify_object,
-    make_string, simple_vector_length, simple_vector_ref, string_length, string_ref,
-    structure_layout, structure_ref, symbol_name,
+    make_string, simple_vector_length, simple_vector_ref, structure_layout, structure_ref,
+    symbol_name,
 };
 
-use crate::array::bit_vector_length;
+use crate::array::{bit_vector_length, string_characters};
 use crate::circle::{CircleLabel, CircleState, labelable};
 use crate::error::PrintError;
 use crate::options::PrintOptions;
@@ -35,11 +36,9 @@ impl<'a> Printer<'a> {
         ctx: &'a mut ThreadContext,
         runtime: &'a Runtime,
         sink: &'a mut dyn CharSink,
-        mut options: PrintOptions,
+        options: PrintOptions,
     ) -> Self {
-        if options.readably() {
-            options = options.with_escape(true);
-        }
+        let options = options.effective();
         Self {
             ctx,
             runtime,
@@ -108,11 +107,8 @@ impl<'a> Printer<'a> {
 
     /// Print one object, honoring `*print-level*` and `*print-circle*`.
     pub fn print(&mut self, object: Word) -> Result<(), PrintError> {
-        if object == Word::NIL {
-            return self.write_str("NIL");
-        }
-        if object == Word::TRUE {
-            return self.write_str("T");
+        if object == Word::NIL || object == Word::TRUE {
+            return self.print_symbol(object);
         }
         if self.level_reached() && self.has_components(object) {
             return self.write_char('#');
@@ -166,7 +162,8 @@ impl<'a> Printer<'a> {
                     | ObjectRef::SpecializedArray(_)
                     | ObjectRef::Array(_)
                     | ObjectRef::Structure(_)
-            ) && bit_vector_length(self.ctx, object).is_none())
+            ) && bit_vector_length(self.ctx, object).is_none()
+                && !is_string(self.ctx, object))
     }
 
     /// Whether a list tail must be printed as a labelled or cyclic object
@@ -185,23 +182,12 @@ impl<'a> Printer<'a> {
 
     /// Read a symbol's name into Rust text.
     pub fn symbol_text(&self, symbol: Word) -> Result<String, PrintError> {
-        let name = symbol_name(&*self.ctx, symbol)?;
-        let length = string_length(&*self.ctx, name)?;
-        let mut text = String::with_capacity(length);
-        for index in 0..length {
-            text.push(string_ref(&*self.ctx, name, index)?);
-        }
-        Ok(text)
+        self.string_text(symbol_name(&*self.ctx, symbol)?)
     }
 
     /// Read a string object into Rust text.
     pub fn string_text(&self, string: Word) -> Result<String, PrintError> {
-        let length = string_length(&*self.ctx, string)?;
-        let mut text = String::with_capacity(length);
-        for index in 0..length {
-            text.push(string_ref(&*self.ctx, string, index)?);
-        }
-        Ok(text)
+        Ok(string_characters(&*self.ctx, string)?.into_iter().collect())
     }
 
     #[expect(
@@ -225,6 +211,11 @@ impl<'a> Printer<'a> {
             ObjectRef::Cons(list) => self.print_cons(list),
             ObjectRef::String(string) => self.print_string(string),
             ObjectRef::SimpleVector(vector) => self.print_simple_vector(vector),
+            ObjectRef::SpecializedArray(string) | ObjectRef::Array(string)
+                if is_string(self.ctx, string) =>
+            {
+                self.print_string(string)
+            }
             ObjectRef::SpecializedArray(array) => self.print_specialized_array(array),
             ObjectRef::Array(array) => self.print_array(array),
             ObjectRef::Bignum(number) => self.print_bignum(Bignum::from_word(number)),
@@ -274,7 +265,12 @@ impl<'a> Printer<'a> {
         self.write_str(&prefix)?;
         self.write_str(&text)?;
         let slots = simple_vector_ref(&*self.ctx, class, 4)?;
+        let limit = self.options.length().map(crate::options::NonNegative::get);
         for index in 0..simple_vector_length(&*self.ctx, slots)? {
+            if limit == Some(index) {
+                self.write_str(" ...")?;
+                break;
+            }
             let descriptor = simple_vector_ref(&*self.ctx, slots, index)?;
             let slot_name = simple_vector_ref(&*self.ctx, descriptor, 0)?;
             self.write_char(' ')?;

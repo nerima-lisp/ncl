@@ -208,3 +208,20 @@ fn fixnum_constants_match_word_encoding_range() {
         );
     }
 }
+
+#[test]
+fn epsilons_are_the_smallest_values_that_change_one() {
+    let (runtime, mut ctx) = setup();
+    for format in ["SHORT", "SINGLE", "DOUBLE", "LONG"] {
+        let symbol = common_lisp_symbol(&runtime, &mut ctx, &format!("{format}-FLOAT-EPSILON"));
+        let epsilon = float(&ctx, symbol_value(&ctx, symbol).unwrap());
+        assert!(1.0 + epsilon > 1.0, "{format}");
+        assert!(1.0 + epsilon.next_down() <= 1.0, "{format}");
+
+        let name = format!("{format}-FLOAT-NEGATIVE-EPSILON");
+        let symbol = common_lisp_symbol(&runtime, &mut ctx, &name);
+        let epsilon = float(&ctx, symbol_value(&ctx, symbol).unwrap());
+        assert!(1.0 - epsilon < 1.0, "{format}");
+        assert!(1.0 - epsilon.next_down() >= 1.0, "{format}");
+    }
+}

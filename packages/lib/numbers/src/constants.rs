@@ -7,6 +7,11 @@ use ncl_object::{
 };
 use ncl_sys::RootSlot;
 
+/// The smallest binary64 value `e` for which `1 + e` rounds away from one.
+const EPSILON: f64 = f64::EPSILON / 2.0 * (1.0 + f64::EPSILON);
+/// The smallest binary64 value `e` for which `1 - e` rounds away from one.
+const NEGATIVE_EPSILON: f64 = f64::EPSILON / 4.0 * (1.0 + f64::EPSILON);
+
 fn with_root<T>(
     ctx: &mut ThreadContext,
     value: &mut Word,
@@ -74,7 +79,7 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
             "DOUBLE-FLOAT-EPSILON",
             "LONG-FLOAT-EPSILON",
         ] {
-            set_float_constant(ctx, runtime, *package, name, f64::EPSILON)?;
+            set_float_constant(ctx, runtime, *package, name, EPSILON)?;
         }
         for name in [
             "SHORT-FLOAT-NEGATIVE-EPSILON",
@@ -82,7 +87,7 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
             "DOUBLE-FLOAT-NEGATIVE-EPSILON",
             "LONG-FLOAT-NEGATIVE-EPSILON",
         ] {
-            set_float_constant(ctx, runtime, *package, name, f64::EPSILON / 2.0)?;
+            set_float_constant(ctx, runtime, *package, name, NEGATIVE_EPSILON)?;
         }
         for name in [
             "LEAST-POSITIVE-SHORT-FLOAT",

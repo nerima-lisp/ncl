@@ -122,6 +122,11 @@ fn ranges(function: &Function, liveness: &liveness::Liveness) -> Ranges {
         for value in liveness.live_in.get(index).into_iter().flatten() {
             ranges.touch(*value, start);
         }
+        // A non-local exit writes the handler's params from inside this block.
+        for param in liveness::exit_params(function, block.id) {
+            ranges.touch(param, start);
+            ranges.touch(param, end);
+        }
         let mut live = liveness.live_out.get(index).cloned().unwrap_or_default();
         let mut operands = Vec::new();
         operands_of_terminator(&block.terminator, &mut operands);

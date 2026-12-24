@@ -295,3 +295,15 @@ fn deftype_expansion_recurses_through_cons_type_arguments() {
     assert!(!typep(&mut ctx, &runtime, negative_tail, &specifier).unwrap());
     assert!(!typep(&mut ctx, &runtime, wrong_member, &specifier).unwrap());
 }
+
+#[test]
+fn cannot_invoke_names_the_operand_it_refuses() {
+    assert_eq!(
+        ncl_types::TypeError::CannotInvoke(Value::Symbol("PLUSP".to_owned())).to_string(),
+        "cannot invoke predicate: PLUSP"
+    );
+    assert_eq!(
+        ncl_types::TypeError::CannotInvoke(Value::Integer(7)).to_string(),
+        format!("cannot invoke predicate: {:?}", Value::Integer(7))
+    );
+}

@@ -89,3 +89,14 @@ fn accessors_return_type_and_bounds_errors() {
         ObjectRef::Immediate(Word::UNBOUND)
     );
 }
+
+#[test]
+fn the_constant_bit_of_nil_and_t_cannot_be_cleared() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("Runtime::new failed: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    for symbol in [Word::NIL, Word::TRUE] {
+        assert!(ncl_object::set_symbol_constant(&mut ctx, symbol, false).is_err());
+    }
+}

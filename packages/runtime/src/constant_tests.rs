@@ -408,6 +408,7 @@ fn general_array_heap_elements_survive_gc_stress_and_strict_forwarding() -> Resu
 #[test]
 fn malformed_array_constants_return_errors() -> Result<(), String> {
     let cases = [
+        vec![Constant::HeldObject { identity: 9 }],
         vec![Constant::Structure {
             kind: StructureKind::Cons,
             elements: Vec::new(),

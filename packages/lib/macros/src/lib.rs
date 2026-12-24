@@ -352,6 +352,8 @@ fn callback_for(name: &str) -> Option<ncl_object::RustBuiltin> {
         "PPRINT-LOGICAL-BLOCK" => Some(pretty::expand_logical_block_adapter),
         "PPRINT-POP" => Some(pretty::expand_pop_adapter),
         "QUASIQUOTE" => Some(backquote::expand_quasiquote_adapter),
+        "LAMBDA" => Some(system_macros::expand_lambda),
+        "STEP" => Some(system_macros::expand_step),
         "TIME" => Some(system_macros::expand_time),
         "TRACE" => Some(system_macros::expand_trace),
         "UNTRACE" => Some(system_macros::expand_untrace),

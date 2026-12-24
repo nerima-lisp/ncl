@@ -124,7 +124,9 @@ fn registration_reports_each_failed_allocation() -> Result<(), ObjectError> {
 
 #[test]
 fn environment_macros_report_each_failed_allocation() -> Result<(), ObjectError> {
-    let cases: [(&str, &[Object<'_>]); 8] = [
+    let cases: [(&str, &[Object<'_>]); 10] = [
+        ("LAMBDA", &[Nil, Fixnum(1)]),
+        ("STEP", &[Symbol("FORM")]),
         ("TIME", &[Symbol("FORM")]),
         ("TRACE", &[]),
         ("TRACE", &[Symbol("F"), Symbol("G")]),
@@ -161,6 +163,8 @@ fn environment_macros_report_each_failed_allocation() -> Result<(), ObjectError>
 fn malformed_macro_calls_are_refused() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = registered()?;
     let cases = [
+        ("STEP", List(&[Symbol("STEP")])),
+        ("STEP", List(&[Symbol("STEP"), Fixnum(1), Fixnum(2)])),
         ("TIME", List(&[Symbol("TIME")])),
         ("TIME", List(&[Symbol("TIME"), Fixnum(1), Fixnum(2)])),
         (
@@ -192,6 +196,8 @@ fn malformed_macro_calls_are_refused() -> Result<(), ObjectError> {
         );
     }
     for name in [
+        "LAMBDA",
+        "STEP",
         "TIME",
         "TRACE",
         "UNTRACE",

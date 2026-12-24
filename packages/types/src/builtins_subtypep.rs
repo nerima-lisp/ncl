@@ -7,6 +7,9 @@ fn subtypep_with_class_graph(
     if sub == sup {
         return Ok((true, true));
     }
+    if let Some(answer) = class_within_atom(ctx, runtime, sub, sup)? {
+        return Ok(answer);
+    }
     if let (Some(sub_name), Some(sup_name)) = (class_name_for_type(sub), class_name_for_type(sup))
         && let (Some(sub_class), Some(sup_class)) = (
             registered_class_descriptor(ctx, runtime, sub_name)?,
@@ -91,6 +94,31 @@ fn subtypep_with_class_graph(
         }
         _ => subtypep(sub, sup), // check-added-lines: allow(wildcard) other forms use the general subtype relation
     }
+}
+
+/// `ATOM` names no class, but a class holds a cons only when it is `CONS` or
+/// one of its superclasses. `None` leaves every other pair to the caller.
+fn class_within_atom(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    sub: &TypeSpecifier,
+    sup: &TypeSpecifier,
+) -> Result<Option<(bool, bool)>, ObjectError> {
+    if !matches!(sup, TypeSpecifier::Named(NamedType::Atom))
+        || matches!(sub, TypeSpecifier::Named(_))
+    {
+        return Ok(None);
+    }
+    let Some(name) = class_name_for_type(sub) else {
+        return Ok(None);
+    };
+    let (Some(class), Some(cons)) = (
+        registered_class_descriptor(ctx, runtime, name)?,
+        registered_class_descriptor(ctx, runtime, "CONS")?,
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some((!class_is_subclass(ctx, cons, class)?, true)))
 }
 
 #[expect(

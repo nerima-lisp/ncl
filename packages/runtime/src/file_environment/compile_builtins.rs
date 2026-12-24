@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 
+use super::signal::signal_file_error;
 use crate::load::{keyword_arguments, keyword_name, signal_file_failure};
-use crate::{Runtime, RuntimeError, compile, file_environment};
+use crate::{Runtime, compile, file_environment};
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
-    BuiltinPackage, FileError, HeapRootedWord, LambdaList, LispError, MultipleValues, ObjectError,
-    Parameter, ParameterType, Runtime as ObjectRuntime, ThreadContext, Word,
-    with_heap_rooted_slice,
+    BuiltinPackage, HeapRootedWord, LambdaList, MultipleValues, ObjectError, Parameter,
+    ParameterType, Runtime as ObjectRuntime, ThreadContext, Word, with_heap_rooted_slice,
 };
 
 const INPUT_FILE: &[Parameter] = &[Parameter {
@@ -90,14 +90,11 @@ fn compile_file_builtin(
 ) -> Result<Word, ObjectError> {
     let designator = HeapRootedWord::new(ctx, args.required(0)?)?;
     let path = ncl_lib_pathnames::resolve_pathname(ctx, object, designator.get())?;
-    let pathname = match file_environment::absolute_path(&path) {
-        Ok(pathname) => pathname,
-        Err(RuntimeError::Io { error, .. }) => return Err(signal_io_error(ctx, &error)),
-        Err(_) => return Err(signal_file_error(ctx, FileError::InvalidPath)),
+    let Ok(pathname) = file_environment::absolute_path(&path) else {
+        return Err(signal_file_error(ctx, object, &designator));
     };
-    let truename = match std::fs::canonicalize(&pathname) {
-        Ok(truename) => truename,
-        Err(error) => return Err(signal_io_error(ctx, &error)),
+    let Ok(truename) = std::fs::canonicalize(&pathname) else {
+        return Err(signal_file_error(ctx, object, &designator));
     };
     let output_path = output_file(ctx, object, args, &pathname)?;
     let Some(pointer) = ctx.evaluator_runtime() else {
@@ -114,8 +111,6 @@ fn compile_file_builtin(
             });
         let result = match compiled {
             Ok(_) => Ok(()),
-            // Only the files COMPILE-FILE itself opens are reported as file errors.
-            Err(RuntimeError::Io { error, .. }) => Err(signal_io_error(ctx, &error)),
             Err(error) => Err(signal_file_failure(
                 ctx,
                 object,
@@ -127,9 +122,8 @@ fn compile_file_builtin(
         runtime.clear_pending_undefined_function_condition();
         result
     })?;
-    let output_truename = match std::fs::canonicalize(&output_path) {
-        Ok(path) => path,
-        Err(error) => return Err(signal_io_error(ctx, &error)),
+    let Ok(output_truename) = std::fs::canonicalize(&output_path) else {
+        return Err(signal_file_error(ctx, object, &designator));
     };
     with_heap_rooted_slice(ctx, &[Word::NIL], |ctx, roots| {
         let output = roots.first().ok_or(ObjectError::Layout)?;
@@ -141,20 +135,4 @@ fn compile_file_builtin(
         values.set(&[output.get(), Word::NIL, Word::NIL]);
         Ok(output.get())
     })
-}
-
-fn signal_io_error(ctx: &mut ThreadContext, error: &std::io::Error) -> ObjectError {
-    signal_file_error(
-        ctx,
-        if error.kind() == std::io::ErrorKind::NotFound {
-            FileError::NotFound
-        } else {
-            FileError::InvalidPath
-        },
-    )
-}
-
-const fn signal_file_error(ctx: &mut ThreadContext, error: FileError) -> ObjectError {
-    ctx.set_pending_lisp_error(LispError::FileError(error));
-    ObjectError::TypeError
 }

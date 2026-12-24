@@ -8,7 +8,7 @@ use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinImplementation, BuiltinName, BuiltinPackage, Fixnum,
     HandleVec, Instance, LambdaList, Local, MultipleValues, ObjectError, ObjectRef, Runtime, Scope,
     ThreadContext, Word, car, classify_object, instance_class, simple_vector_length,
-    simple_vector_ref,
+    simple_vector_ref, slot_ref,
 };
 
 const ARG: ncl_object::Parameter = ncl_object::Parameter {
@@ -115,8 +115,14 @@ pub(super) fn method_qualifiers_builtin(
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let method_word = args.required(0)?;
-    let method: ncl_object::Handle<'_, Word> = scope.root(Local::from_word(method_word));
-    let fields = scope.list_to_handle_vec(Local::from_word(scope.get(method).as_word()))?;
+    // A method object holds its registry entry in slot 0; method combination
+    // forms pass the entry itself.
+    let entry_word = match classify_object(scope.context(), method_word) {
+        ObjectRef::Instance(_) => slot_ref(scope.context(), Instance::from_word(method_word), 0)?,
+        _ => method_word, // check-added-lines: allow(wildcard) every other object is read as an entry
+    };
+    let entry: ncl_object::Handle<'_, Word> = scope.root(Local::from_word(entry_word));
+    let fields = scope.list_to_handle_vec(Local::from_word(scope.get(entry).as_word()))?;
     let [_, _, _, _, qualifiers, ..] = fields.as_slice() else {
         return Err(ObjectError::TypeError);
     };

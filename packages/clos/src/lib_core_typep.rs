@@ -91,6 +91,7 @@ fn typep_with_class_designators(
         .and_then(|specifier| ncl_types::typep(ctx, runtime, object.get(), &specifier))
     {
         Ok(matches) => Ok(matches),
+        Err(error @ ncl_types::TypeError::CannotInvoke(_)) => Err(error.into()),
         Err(ncl_types::TypeError::Object(error)) => Err(error),
         Err(_) => Ok(false),
     }

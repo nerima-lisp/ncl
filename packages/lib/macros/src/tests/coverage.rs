@@ -355,7 +355,7 @@ fn registered_incf_adapter_preserves_the_place_and_delta() -> Result<(), ObjectE
             .function(&mut ctx, "COMMON-LISP", "INCF")
             .ok_or(ObjectError::TypeError)?,
     )?;
-    let expansion = runtime.call_builtin(&mut ctx, function, &[form])?;
+    let expansion = runtime.call_builtin(&mut ctx, function, &[form, Word::NIL])?;
 
     let parts = elements(&mut ctx, expansion)?;
     assert_eq!(parts.len(), 3);

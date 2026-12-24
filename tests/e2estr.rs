@@ -423,7 +423,7 @@ fn string_builtins_return_typed_conditions_for_invalid_arguments_and_ranges() {
     for (builtin, source) in [
         ("CHAR", r#"(char "" 0)"#),
         ("CHAR-CODE", r#"(char-code "A")"#),
-        ("STRING=", r#"(string= t "A")"#),
+        ("STRING=", r#"(string= 1 "A")"#),
         ("STRING=", r#"(string= "A" "A" :end1 "invalid")"#),
         ("STRING=", r#"(string= "A" "A" :end1 -1)"#),
         ("STRING=", r#"(string= "abc" "abc" :start1 2 :end1 1)"#),

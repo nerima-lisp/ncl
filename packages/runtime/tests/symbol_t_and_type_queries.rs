@@ -51,6 +51,10 @@ fn t_and_nil_are_the_symbols_common_lisp_holds() {
             "(T :INHERITED)",
         ),
         ("(list (constantp 't) (constantp nil))", "(T T)"),
+        (
+            "(list (string= t \"A\") (string= t \"T\") (string= nil \"NIL\") (string t))",
+            "(NIL T T \"T\")",
+        ),
     ]);
 }
 

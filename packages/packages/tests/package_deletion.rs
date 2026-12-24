@@ -10,7 +10,7 @@ struct Chain {
     ctx: ThreadContext,
     used: Package,
     middle: Package,
-    user: Package,
+    dependent: Package,
 }
 
 fn chain() -> Result<Chain, ObjectError> {
@@ -19,15 +19,15 @@ fn chain() -> Result<Chain, ObjectError> {
     ctx.register(&runtime)?;
     let used = Package::from_word(runtime.ensure_package(&mut ctx, "DELETION-USED")?);
     let middle = Package::from_word(runtime.ensure_package(&mut ctx, "DELETION-MIDDLE")?);
-    let user = Package::from_word(runtime.ensure_package(&mut ctx, "DELETION-USER")?);
+    let dependent = Package::from_word(runtime.ensure_package(&mut ctx, "DELETION-USER")?);
     middle.use_package(&mut ctx, &runtime, used.as_word())?;
-    user.use_package(&mut ctx, &runtime, middle.as_word())?;
+    dependent.use_package(&mut ctx, &runtime, middle.as_word())?;
     Ok(Chain {
         runtime,
         ctx,
         used,
         middle,
-        user,
+        dependent,
     })
 }
 
@@ -38,14 +38,14 @@ fn deletion_detaches_the_package_from_both_sides() -> Result<(), ObjectError> {
         mut ctx,
         used,
         middle,
-        user,
+        dependent,
     } = chain()?;
     assert!(runtime.delete_package(&mut ctx, middle)?);
     for list in [
         used.used_by_list(&ctx)?,
         middle.use_list(&ctx)?,
         middle.used_by_list(&ctx)?,
-        user.use_list(&ctx)?,
+        dependent.use_list(&ctx)?,
     ] {
         assert_eq!(list, Word::NIL);
     }
@@ -60,9 +60,9 @@ fn a_locked_user_keeps_the_package_and_every_list() -> Result<(), ObjectError> {
         mut ctx,
         used,
         middle,
-        user,
+        dependent,
     } = chain()?;
-    user.set_locked(&mut ctx, true)?;
+    dependent.set_locked(&mut ctx, true)?;
     assert_eq!(
         runtime.delete_package(&mut ctx, middle),
         Err(ObjectError::TypeError)
@@ -71,7 +71,7 @@ fn a_locked_user_keeps_the_package_and_every_list() -> Result<(), ObjectError> {
         used.used_by_list(&ctx)?,
         middle.use_list(&ctx)?,
         middle.used_by_list(&ctx)?,
-        user.use_list(&ctx)?,
+        dependent.use_list(&ctx)?,
     ] {
         assert_ne!(list, Word::NIL);
     }

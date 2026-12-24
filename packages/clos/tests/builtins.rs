@@ -713,8 +713,16 @@ fn defmethod_expansion_rejects_forms_without_a_name_or_lambda_list() {
     let defmethod = function(&runtime, &mut ctx, "DEFMETHOD");
     let head = intern(&runtime, &mut ctx, "COMMON-LISP", "DEFMETHOD");
     let name = intern(&runtime, &mut ctx, "COMMON-LISP", "NO-SUCH-METHOD-FOR-TEST");
-    for values in [&[head][..], &[head, name, Word::fixnum(5)]] {
-        let form = list(&mut ctx, &runtime, values);
+    let dotted = ncl_object::make_cons(&mut ctx, &runtime, name, Word::fixnum(5)).unwrap();
+    let dotted_form = ncl_object::make_cons(&mut ctx, &runtime, head, dotted).unwrap();
+    let dotted_parameter = list(&mut ctx, &runtime, &[dotted]);
+    let forms = [
+        dotted_form,
+        list(&mut ctx, &runtime, &[head]),
+        list(&mut ctx, &runtime, &[head, name, dotted]),
+        list(&mut ctx, &runtime, &[head, name, dotted_parameter]),
+    ];
+    for form in forms {
         assert!(
             runtime
                 .call_builtin(&mut ctx, defmethod, &[form, Word::NIL])

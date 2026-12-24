@@ -2,7 +2,7 @@
 
 #![expect(clippy::unwrap_used, reason = "tests assert on rejected arguments")]
 
-use ncl_object::{FunctionObject, ObjectError, Runtime, ThreadContext, Word};
+use ncl_object::{FunctionObject, ObjectError, Package, Runtime, ThreadContext, Word, make_cons};
 
 fn call(
     runtime: &Runtime,
@@ -30,6 +30,45 @@ fn mapping_operations_reject_a_value_that_names_no_function() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn mapping_operations_reject_a_dotted_list() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    ncl_lib_sequences::register(&runtime).unwrap();
+    let reverse = runtime
+        .function(&mut ctx, "COMMON-LISP", "REVERSE")
+        .unwrap();
+    let dotted = make_cons(&mut ctx, &runtime, Word::NIL, Word::fixnum(2)).unwrap();
+    for name in ["EVERY", "SOME", "MAPCAR", "MAPL", "MAPCON"] {
+        assert!(
+            call(&runtime, &mut ctx, name, &[reverse, dotted]).is_err(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn remove_duplicates_rejects_a_start_that_is_not_an_index() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    ncl_lib_sequences::register(&runtime).unwrap();
+    let keyword = runtime.ensure_package(&mut ctx, "KEYWORD").unwrap();
+    let (start, _) = Package::from_word(keyword)
+        .intern(&mut ctx, &runtime, "START")
+        .unwrap();
+    assert!(
+        call(
+            &runtime,
+            &mut ctx,
+            "REMOVE-DUPLICATES",
+            &[Word::NIL, start, Word::TRUE]
+        )
+        .is_err()
+    );
 }
 
 #[test]

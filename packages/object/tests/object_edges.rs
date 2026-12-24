@@ -97,7 +97,7 @@ fn accessors_return_type_and_bounds_errors() {
 }
 
 #[test]
-fn string_ref_rejects_a_value_that_is_not_a_string() {
-    let ctx = ThreadContext::new();
-    assert!(string_ref(&ctx, Word::fixnum(1), 0).is_err());
+fn string_set_rejects_a_value_that_is_not_a_string() {
+    let mut ctx = ThreadContext::new();
+    assert!(ncl_object::string_set(&mut ctx, Word::fixnum(1), 0, 'a').is_err());
 }

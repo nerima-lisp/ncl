@@ -7,7 +7,7 @@ use crate::lambda_list::{LambdaList, ParamName};
 use crate::symbols::SymbolRef;
 
 use super::super::capture;
-use super::super::env::{FunctionEntry, Slot};
+use super::super::env::Slot;
 use super::super::error::LowerError;
 use super::super::function::FunctionLowerer;
 use super::Context;
@@ -30,7 +30,6 @@ impl Context<'_> {
         &mut self,
         f: &mut FunctionLowerer,
         lambda: &LambdaExpr,
-        self_name: Option<&SymbolRef>,
     ) -> Result<(), LowerError> {
         let list = &lambda.lambda_list;
         let mut parameters = Parameters {
@@ -39,31 +38,30 @@ impl Context<'_> {
             open: Vec::new(),
         };
         self.bind_required(f, list, 1, &mut parameters)?;
-        if let Some(name) = self_name {
-            let callee = f.one(OpKind::LoadFunctionObject, Ty::Word)?;
-            f.env().bind_function(FunctionEntry {
-                name: name.clone(),
-                callee,
-            });
-        }
         self.bind_optional(f, list, 1, &mut parameters)?;
         self.bind_rest_and_keys(f, list, &mut parameters)?;
         self.bind_aux(f, list, &mut parameters)?;
         self.push_declarations(&lambda.declarations);
-        let mut value = if f.is_terminated() {
+        let value = if f.is_terminated() {
             f.fresh_value()
         } else {
             self.lower_body_declaring(f, &parameters.specials, &lambda.body)?
         };
-        while let Some(binding) = parameters.open.pop() {
-            value = self.close_dynamic_binding(f, &binding, value)?;
-        }
-        self.pop_declarations();
-        if f.is_terminated() {
-            Ok(())
-        } else {
-            f.return_value(value)
-        }
+        parameters
+            .open
+            .iter()
+            .rev()
+            .try_fold(value, |value, binding| {
+                self.close_dynamic_binding(f, binding, value)
+            })
+            .and_then(|value| {
+                self.pop_declarations();
+                if f.is_terminated() {
+                    Ok(())
+                } else {
+                    f.return_value(value)
+                }
+            })
     }
 
     fn bind_parameter(
@@ -74,10 +72,8 @@ impl Context<'_> {
         parameters: &mut Parameters,
     ) -> Result<(), LowerError> {
         if parameters.specials.contains(name) {
-            parameters
-                .open
-                .push(self.open_dynamic_binding(f, name, value)?);
-            Ok(())
+            self.open_dynamic_binding(f, name, value)
+                .map(|binding| parameters.open.push(binding))
         } else {
             bind_let(f, name, value, &parameters.analysis)
         }

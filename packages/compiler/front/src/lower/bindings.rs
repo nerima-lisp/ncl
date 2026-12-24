@@ -370,7 +370,7 @@ impl Context<'_> {
                 self.preserve_multiple_values,
             );
             child.lexical_facts = inherited_facts;
-            child.lower_lambda_body(&mut nested, &definition.lambda, None)?;
+            child.lower_lambda_body(&mut nested, &definition.lambda)?;
             let mut function = nested.into_function();
             function.handler_regions = child.regions;
             child.module.push_function(function);

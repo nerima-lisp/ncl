@@ -64,9 +64,6 @@ impl<'a> FormExpander<'a> {
         if let Some(expansion) = self.symbol_macro_expansion(&name) {
             return Ok(Step::Done(expansion));
         }
-        if name.is_named("COMMON-LISP", "NIL") {
-            return Ok(Step::Done(Expr::Constant(Literal::Nil)));
-        }
         if name.is_named("COMMON-LISP", "T") {
             return Ok(Step::Done(Expr::Constant(Literal::T)));
         }

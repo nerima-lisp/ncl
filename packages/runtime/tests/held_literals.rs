@@ -123,6 +123,12 @@ fn constants_in_a_macrolet_expander_are_converted_by_value() {
                      (namestring (fourth x)) (eq (fourth x) (fifth x))))",
             "(1 NIL T 3 1 T \"a\" T)",
         ),
+        ("(macrolet ((m () (aref #2A((1 2) (3 4)) 1 0))) (m))", "3"),
+        (
+            "(let ((x (macrolet ((m () (list 'quote '(1/3 #c(1 2) 100000000000000000000 #2A((1 2) (3 4)))))) (m))))
+               (list (first x) (second x) (third x) (aref (fourth x) 1 0)))",
+            "(1/3 #C(1 2) 100000000000000000000 3)",
+        ),
     ]);
 }
 

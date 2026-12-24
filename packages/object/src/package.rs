@@ -215,8 +215,8 @@ impl Package {
         name: Word,
         symbol: Word,
     ) -> Result<(), ObjectError> {
-        let table = HashTable::from_word(get(ctx, self.0, widetag::PACKAGE, EXTERNAL)?);
-        table.insert(ctx, runtime, name, symbol)
+        get(ctx, self.0, widetag::PACKAGE, EXTERNAL)
+            .and_then(|table| HashTable::from_word(table).insert(ctx, runtime, name, symbol))
     }
     /// Intern a symbol by name, returning its symbol and status.
     ///

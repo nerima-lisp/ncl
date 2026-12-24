@@ -68,7 +68,6 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             coerce_builtin,
         ),
     )?;
-    upgraded_complex_part_type::register(runtime, &mut ctx)?;
     runtime.register_builtin(
         &mut ctx,
         BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new("SUBTYPEP")),
@@ -81,7 +80,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             |args| Ok(args.as_slice().to_vec()),
         ),
     )?;
-    Ok(())
+    upgraded_complex_part_type::register(runtime, &mut ctx)
 }
 
 fn intern_common_lisp(

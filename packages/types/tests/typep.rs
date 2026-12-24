@@ -3,10 +3,10 @@
 //! Type predicates for each implemented type.
 
 use ncl_object::{
-    ArrayElementType, Package, Runtime, ThreadContext, Word, allocate, make_cons, make_double,
-    make_simple_vector, make_specialized_array, make_string, put,
+    ArrayElementType, ObjectError, Package, Runtime, ThreadContext, Word, allocate, make_cons,
+    make_double, make_simple_vector, make_specialized_array, make_string, put,
 };
-use ncl_types::{ArrayDimension, IntegerBound, NamedType, TypeSpecifier, Value, typep};
+use ncl_types::{ArrayDimension, IntegerBound, NamedType, TypeError, TypeSpecifier, Value, typep};
 
 fn setup() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
@@ -302,4 +302,27 @@ fn character_typep_recognizes_the_character_family() {
         )
         .unwrap()
     );
+}
+
+#[test]
+fn an_unregistered_context_cannot_root_the_object() {
+    let (runtime, mut registered) = setup();
+    let cons = make_cons(&mut registered, &runtime, Word::NIL, Word::NIL).unwrap();
+    let mut ctx = ThreadContext::new();
+    for (object, spec) in [
+        (Word::NIL, TypeSpecifier::Or(vec![named(NamedType::T)])),
+        (Word::NIL, TypeSpecifier::And(vec![named(NamedType::T)])),
+        (
+            cons,
+            TypeSpecifier::Cons {
+                car: Box::new(named(NamedType::T)),
+                cdr: Box::new(named(NamedType::T)),
+            },
+        ),
+    ] {
+        assert!(matches!(
+            typep(&mut ctx, &runtime, object, &spec),
+            Err(TypeError::Object(ObjectError::Layout))
+        ));
+    }
 }

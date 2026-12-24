@@ -244,10 +244,8 @@ fn read_or_eof(
 ) -> Result<Word, ObjectError> {
     let mut word = stream.into();
     with_root(ctx, &mut word, |ctx, word| {
-        match read(ctx, Stream::from_word(*word))? {
-            Some(value) => Ok(value),
-            None => eof_from_args(ctx, args, first, *word),
-        }
+        read(ctx, Stream::from_word(*word))?
+            .map_or_else(|| eof_from_args(ctx, args, first, *word), Ok)
     })
 }
 

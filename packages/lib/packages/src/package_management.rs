@@ -1,7 +1,8 @@
 use super::correctable_error::correctable_package_error;
+use super::name_conflicts::{confirm_use_list, use_packages_keeping_symbols};
 use super::{
-    find_designated_package, list_items, load_designated_packages, load_package_arg, package_arg,
-    package_designator, string_designator_text, string_designator_word, with_rooted_words,
+    designated_packages, find_designated_package, list_items, load_package_arg, package_arg,
+    string_designator_text, string_designator_word, with_rooted_words,
 };
 use crate::argument_errors::type_error;
 use ncl_object::{
@@ -9,7 +10,7 @@ use ncl_object::{
     Package, PackageError, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word,
     classify_object,
 };
-use ncl_packages::{PackageListOperations, RuntimePackageOperations};
+use ncl_packages::RuntimePackageOperations;
 
 pub(super) const MAKE_PACKAGE_OPTIONS: Parameter = Parameter {
     name: ncl_object::BuiltinName::new("OPTIONS"),
@@ -117,16 +118,7 @@ pub(super) fn make_package(
             let key = string_designator_text(ctx, key)?;
             if key == "USE" {
                 let designators = list_items(ctx, value)?;
-                load_designated_packages(ctx, runtime, &designators)?;
-                let value = args.get(index + 1).ok_or(ObjectError::TypeError)?;
-                let mut used_words = list_items(ctx, value)?;
-                with_rooted_words(ctx, &mut used_words, |ctx, used_words| {
-                    for used in used_words.iter().copied() {
-                        let package = package_designator(ctx, runtime, used)?.as_word();
-                        use_packages.push(HeapRootedWord::new(ctx, package)?);
-                    }
-                    Ok(())
-                })?;
+                use_packages.extend(designated_packages(ctx, runtime, designators)?);
             } else if key == "DOCUMENTATION" {
                 if value != Word::NIL && !ncl_arrays::is_string(ctx, value) {
                     return Err(type_error(ctx, value, ObjectType::String));
@@ -152,39 +144,17 @@ pub(super) fn make_package(
             }
             index += 2;
         }
+        confirm_use_list(ctx, runtime, &use_packages)?;
         let mut package = runtime.ensure_package(ctx, &name)?;
-        with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {
-            let package_word = package[0]; // check-added-lines: allow(index) from_mut above roots exactly one package word.
+        ncl_object::with_root(ctx, &mut package, |ctx, package| {
+            let name = ncl_object::make_string(ctx, runtime, &name.chars().collect::<Vec<_>>())?;
             let nicknames = package_data[0]; // check-added-lines: allow(index) package_data is the fixed two-slot array above.
+            runtime.rename_package(ctx, Package::from_word(*package), name, nicknames)?;
             let documentation = package_data[1]; // check-added-lines: allow(index) package_data is the fixed two-slot array above.
-            let mut roots = [package_word, nicknames, documentation];
-            with_rooted_words(ctx, &mut roots, |ctx, roots| {
-                let name_word =
-                    ncl_object::make_string(ctx, runtime, &name.chars().collect::<Vec<_>>())?;
-                let mut name_word = name_word;
-                with_rooted_words(
-                    ctx,
-                    std::slice::from_mut(&mut name_word),
-                    |ctx, name_word| {
-                        let package = roots[0]; // check-added-lines: allow(index) roots has these three values above.
-                        let nicknames = roots[1]; // check-added-lines: allow(index) roots has these three values above.
-                        let documentation = roots[2]; // check-added-lines: allow(index) roots has these three values above.
-                        let name = name_word[0]; // check-added-lines: allow(index) from_mut above roots exactly one name word.
-                        runtime.rename_package(
-                            ctx,
-                            Package::from_word(package),
-                            name,
-                            nicknames,
-                        )?;
-                        Package::from_word(package).set_documentation(ctx, documentation)?;
-                        for used in &use_packages {
-                            Package::from_word(package).use_package(ctx, runtime, used.get())?;
-                        }
-                        Ok(package)
-                    },
-                )
-            })
-        })
+            Package::from_word(*package).set_documentation(ctx, documentation)?;
+            use_packages_keeping_symbols(ctx, runtime, *package, &use_packages)
+        })?;
+        Ok(package)
     })
 }
 

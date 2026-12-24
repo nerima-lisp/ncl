@@ -208,6 +208,15 @@ fn random_float(
     make_double(ctx, runtime, bound * fraction).map(Into::into)
 }
 
+/// The value of `*RANDOM-STATE*`.
+fn current_state(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+    let package = runtime
+        .find_package(ctx, "COMMON-LISP")
+        .ok_or(ObjectError::PackageConflict)?;
+    let (symbol, _) = Package::from_word(package).intern(ctx, runtime, "*RANDOM-STATE*")?;
+    ncl_object::symbol_value(ctx, symbol)
+}
+
 fn random_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -215,16 +224,10 @@ fn random_builtin(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let limit = args.required(0)?;
-    let state = args.get(1).map_or_else(
-        || -> Result<Word, ObjectError> {
-            let package = runtime
-                .find_package(ctx, "COMMON-LISP")
-                .ok_or(ObjectError::PackageConflict)?;
-            let (symbol, _) = Package::from_word(package).intern(ctx, runtime, "*RANDOM-STATE*")?;
-            ncl_object::symbol_value(ctx, symbol)
-        },
-        Ok,
-    )?;
+    let state = match args.get(1) {
+        Some(state) => state,
+        None => current_state(ctx, runtime)?,
+    };
     if !state_p(ctx, runtime, state)? {
         return Err(type_error(ctx, runtime, state, "RANDOM-STATE"));
     }
@@ -257,17 +260,18 @@ fn make_random_state_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    match args.get(0) {
-        None | Some(Word::NIL) => make_state(ctx, runtime, INITIAL_SEED),
-        Some(Word::TRUE) => make_state(ctx, runtime, INITIAL_SEED ^ 0x5dee_ce66),
-        Some(value) if state_p(ctx, runtime, value)? => {
-            let seed = slot_ref(ctx, ncl_object::Instance::from_word(value), STATE_SLOT)?
-                .as_fixnum()
-                .ok_or(ObjectError::TypeError)?;
-            make_state(ctx, runtime, seed)
-        }
-        Some(value) => Err(type_error(ctx, runtime, value, "RANDOM-STATE")),
+    let source = match args.get(0) {
+        Some(Word::TRUE) => return make_state(ctx, runtime, INITIAL_SEED ^ 0x5dee_ce66),
+        None | Some(Word::NIL) => current_state(ctx, runtime)?,
+        Some(state) => state,
+    };
+    if !state_p(ctx, runtime, source)? {
+        return Err(type_error(ctx, runtime, source, "RANDOM-STATE"));
     }
+    let seed = slot_ref(ctx, ncl_object::Instance::from_word(source), STATE_SLOT)?
+        .as_fixnum()
+        .ok_or(ObjectError::TypeError)?;
+    make_state(ctx, runtime, seed)
 }
 
 fn random_state_p_builtin(

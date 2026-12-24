@@ -1,6 +1,9 @@
-//! Tests for the element comparison of the sequence builtins.
+//! Tests for the element comparison and in-place updates of the sequence builtins.
 
-use ncl_object::{FunctionObject, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word};
+use ncl_arrays::ArrayOptions;
+use ncl_object::{
+    ArrayElementType, FunctionObject, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word,
+};
 
 fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
@@ -58,5 +61,44 @@ fn elements_are_compared_with_eql_by_default() -> Result<(), ObjectError> {
         call(&mut ctx, &runtime, "LENGTH", &[rest])?,
         Word::fixnum(1)
     );
+    Ok(())
+}
+
+#[test]
+fn nreverse_updates_vectors_in_place() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let array = ncl_arrays::make_array(
+        &mut ctx,
+        &runtime,
+        &[4],
+        ArrayOptions {
+            element_type: ArrayElementType::T,
+            initial_element: Word::fixnum(9),
+            adjustable: true,
+            fill_pointer: Some(3),
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )?;
+    let array = HeapRootedWord::new(&ctx, array)?;
+    for index in 0..3_u8 {
+        let value = Word::fixnum(i64::from(index));
+        ncl_arrays::array_row_major_set(&mut ctx, array.get(), usize::from(index), value)?;
+    }
+    let reversed = call(&mut ctx, &runtime, "NREVERSE", &[array.get()])?;
+    assert_eq!(reversed, array.get());
+    assert_eq!(ncl_arrays::fill_pointer(&ctx, array.get()), Ok(3));
+    assert_eq!(
+        (0..4)
+            .map(|index| ncl_arrays::array_row_major_ref(&ctx, array.get(), index))
+            .collect::<Result<Vec<_>, _>>()?,
+        [2, 1, 0, 9].map(Word::fixnum)
+    );
+
+    let text = ncl_object::make_string(&mut ctx, &runtime, &['a', 'b'])?;
+    let text = HeapRootedWord::new(&ctx, text)?;
+    let reversed = call(&mut ctx, &runtime, "NREVERSE", &[text.get()])?;
+    assert_eq!(reversed, text.get());
+    assert_eq!(ncl_object::string_ref(&ctx, text.get(), 0), Ok('b'));
     Ok(())
 }

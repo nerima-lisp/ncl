@@ -158,7 +158,8 @@ pub(super) fn expand(
 
     let slot_specs_word = values.get(2).ok_or(ObjectError::TypeError)?.get();
     let slot_words = scope.list_to_handle_vec(Local::from_word(slot_specs_word))?;
-    let (slots_form, extra_forms) = expand_slots(&mut scope, runtime, quoted_name, slot_words.as_slice())?;
+    let (slots_form, extra_forms) =
+        expand_slots(&mut scope, runtime, quoted_name, slot_words.as_slice())?;
 
     let mut report_form = word_handle(&mut scope, Word::NIL);
     let mut default_forms = Vec::new();

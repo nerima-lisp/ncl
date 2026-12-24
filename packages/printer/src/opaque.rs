@@ -3,8 +3,8 @@
 use ncl_conditions::{ConditionIdentifier, ConditionSlotValue, make_typed_condition};
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, Instance, LambdaList, MultipleValues, ObjectError, Parameter,
-    ParameterType, Runtime, ThreadContext, Word, make_string, slot_ref, with_rooted_slice,
+    BuiltinName, BuiltinPackage, LambdaList, MultipleValues, ObjectError, Parameter, ParameterType,
+    Runtime, ThreadContext, Word, make_string, with_rooted_slice,
 };
 
 use crate::error::PrintError;
@@ -93,7 +93,13 @@ fn print_not_readable_object(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    ncl_conditions::read_builtin_slot(ctx, runtime, args.required(0)?, "PRINT-NOT-READABLE", "OBJECT")
+    ncl_conditions::read_builtin_slot(
+        ctx,
+        runtime,
+        args.required(0)?,
+        "PRINT-NOT-READABLE",
+        "OBJECT",
+    )
 }
 
 /// The identity text that follows the label in `#<...>`.

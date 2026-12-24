@@ -39,7 +39,6 @@ fn with_root<T>(
 }
 
 pub(crate) const MOST_POSITIVE_FIXNUM: i64 = i64::MAX >> ncl_sys::FIXNUM_TAG_BITS;
-pub(crate) const MOST_NEGATIVE_FIXNUM: i64 = i64::MIN >> ncl_sys::FIXNUM_TAG_BITS;
 
 fn install(
     runtime: &Runtime,

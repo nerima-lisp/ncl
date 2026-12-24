@@ -399,6 +399,8 @@ impl Heap {
                 crate::SafepointState::PollRequested
             };
         }
+        drop(stop_world);
+        self.synchronize_retired_code(thread);
     }
 
     pub(crate) fn reset_allocation_debt(&self) {

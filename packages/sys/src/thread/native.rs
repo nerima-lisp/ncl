@@ -122,6 +122,7 @@ impl Thread {
                 }
                 drop(stop_world);
                 heap.stop_world_ready.notify_all();
+                heap.synchronize_retired_code(self);
             } else {
                 self.state = SafepointState::Running;
             }

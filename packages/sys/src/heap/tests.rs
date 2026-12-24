@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "tests/code_retirement.rs"]
+mod code_retirement;
 #[path = "tests/forwarding.rs"]
 mod forwarding;
 #[path = "tests/metadata.rs"]

@@ -6,6 +6,7 @@ pub(super) struct RootSnapshot {
     pub(super) root_slots: Vec<*mut Word>,
     pub(super) conservative_values: Vec<Word>,
     pub(super) frame_values: Vec<Word>,
+    pub(super) code_words: Vec<Word>,
 }
 
 impl super::super::Heap {
@@ -45,6 +46,7 @@ impl super::super::Heap {
         let mut root_slots = state.roots.clone();
         let mut conservative_values = Vec::new();
         let mut frame_values = Vec::new();
+        let mut code_words = Vec::new();
         for thread in state.threads.iter().copied() {
             // SAFETY: registered thread pointers remain valid until unregister_thread.
             unsafe {
@@ -81,12 +83,15 @@ impl super::super::Heap {
                     );
                 }
                 frame_values.extend(values);
+                code_words.extend((*thread).frame_chain.iter().copied());
+                code_words.extend((*thread).frame_registers.iter().copied());
             }
         }
         RootSnapshot {
             root_slots,
             conservative_values,
             frame_values,
+            code_words,
         }
     }
 
@@ -147,6 +152,28 @@ impl super::super::Heap {
         for value in roots.frame_values.iter().copied() {
             if let Some(index) = Self::find(state, value) {
                 stack.push(index);
+            }
+        }
+        for value in roots.conservative_values.iter().chain(&roots.code_words) {
+            for owner in state.managed_code.owners_of_pc(value.bits()) {
+                if let Some(index) = Self::find(state, owner) {
+                    stack.push(index);
+                }
+            }
+        }
+        // Code is released only by a full collection that read every stack. A
+        // minor one does not trace old objects to their young `CODE` objects,
+        // and an unread stack can hold the only return address into a range.
+        let releases_code = full
+            && state.threads.iter().all(|thread| {
+                // SAFETY: registered thread pointers remain valid until unregister_thread.
+                unsafe { (**thread).scanned_stack().is_some() }
+            });
+        if !releases_code {
+            for (_, owner) in state.managed_code.owners() {
+                if let Some(index) = Self::find(state, owner) {
+                    stack.push(index);
+                }
             }
         }
         let mut mark = WeakMarkContext {

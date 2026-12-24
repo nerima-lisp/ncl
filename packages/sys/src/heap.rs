@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 #[path = "heap/allocation.rs"]
 mod allocation;
+#[path = "heap/code_retirement.rs"]
+mod code_retirement;
 #[path = "heap/collect.rs"]
 mod collect;
 #[path = "heap/lookup.rs"]
@@ -45,6 +47,8 @@ pub struct Heap {
     available_bytes: AtomicUsize,
     pacing: Pacing,
     pending_page_error: AtomicBool,
+    /// Advances whenever a collection releases code.
+    code_retire_epoch: AtomicU64,
     strict_forwarding: AtomicBool,
     slow_path_gate_waiters: AtomicUsize,
     #[cfg(feature = "test-support")]
@@ -119,10 +123,12 @@ impl Heap {
                 finalizers: Vec::new(),
                 after_gc_hooks: Vec::new(),
                 code_registry: crate::CodeRegistry::default(),
+                managed_code: crate::code::ManagedCode::default(),
             }),
             available_bytes: AtomicUsize::new(config.dynamic_space_size),
             pacing: Pacing::new(config.dynamic_space_size),
             pending_page_error: AtomicBool::new(false),
+            code_retire_epoch: AtomicU64::new(0),
             strict_forwarding: AtomicBool::new(false),
             slow_path_gate_waiters: AtomicUsize::new(0),
             #[cfg(feature = "test-support")]

@@ -9,6 +9,32 @@ pub(super) struct CollectionFinish {
 }
 
 impl super::super::Heap {
+    /// Release code whose `CODE` object died and follow the ones that moved.
+    fn retire_dead_code(
+        state: &mut super::super::State,
+        moved: &HashMap<usize, usize>,
+        live: &HashSet<usize>,
+        full: bool,
+    ) {
+        let dead: Vec<usize> = state
+            .managed_code
+            .owners()
+            .filter(|(_, owner)| !super::weak_mark::referent_is_live(state, live, full, *owner))
+            .map(|(base, _)| base)
+            .collect();
+        state.managed_code.retire(&dead, &mut state.code_registry);
+        if full {
+            state.managed_code.note_full_collection();
+        }
+        let mut managed = std::mem::take(&mut state.managed_code);
+        for owner in managed.owners_mut() {
+            if let Some(address) = Self::relocated_address(state, moved, *owner) {
+                *owner = Self::relocated_word(*owner, address);
+            }
+        }
+        state.managed_code = managed;
+    }
+
     pub(super) fn finish_collection(
         state: &mut super::super::State,
         root_slots: &[*mut Word],
@@ -83,6 +109,7 @@ impl super::super::Heap {
             }
         }
         Self::clear_dead_hash_table_entries(state, moved, live, full);
+        Self::retire_dead_code(state, moved, live, full);
         Self::clear_dead_weak_and_collect(state, moved, live, full);
         let decommit_result = reclaim_empty_pages(state, decommit_group);
         state.dirty_cards = state

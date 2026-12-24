@@ -72,6 +72,7 @@ pub(crate) const fn immediate_constant_word(constant: &ncl_ir::Constant) -> Opti
         | ncl_ir::Constant::UninternedSymbol { .. }
         | ncl_ir::Constant::Object(_)
         | ncl_ir::Constant::LiteralObject { .. }
+        | ncl_ir::Constant::HeldObject { .. }
         | ncl_ir::Constant::StringBytes(_)
         | ncl_ir::Constant::Structure { .. }
         | ncl_ir::Constant::FunctionEntry(_)

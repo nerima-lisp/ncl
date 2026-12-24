@@ -20,6 +20,9 @@ pub(super) fn constant_read(r: &mut Reader<'_>) -> Result<Constant, ParseError> 
             identity: u32(r.u()?)?,
             value: ConstantIndex(u32(r.u()?)?),
         },
+        18 => Constant::HeldObject {
+            identity: u32(r.u()?)?,
+        },
         6 => Constant::StringBytes(
             (0..r.u()?)
                 .map(|_| u8(r.u()?))

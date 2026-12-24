@@ -107,6 +107,7 @@ pub(super) fn constant_value(
         | Constant::UninternedSymbol { .. }
         | Constant::Object(_)
         | Constant::LiteralObject { .. }
+        | Constant::HeldObject { .. }
         | Constant::StringBytes(_)
         | Constant::Bignum { .. }
         | Constant::Ratio { .. }

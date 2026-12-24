@@ -65,10 +65,10 @@ impl Runtime {
         if self.pass_runner.is_some() {
             return self.eval_form(form);
         }
-        let expr = self.expand_form(form)?;
+        let (expr, mut literals) = self.expand_form(form)?;
         let mut compiled = Vec::new();
         let result = self
-            .prepare(&expr, &mut SharedLiterals::default(), &mut compiled)
+            .prepare(&expr, &mut literals, &mut compiled)
             .and_then(|step| self.run_step(&step, &compiled));
         result.map(|(value, _)| value)
     }

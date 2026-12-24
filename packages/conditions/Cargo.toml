@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 ncl-object = { path = "../object" }
 ncl-ownership = { path = "../ownership" }
+ncl-types = { path = "../types" }
 
 [dev-dependencies]
 ncl-sys = { path = "../sys", features = ["test-support"] }

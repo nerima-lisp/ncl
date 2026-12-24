@@ -110,3 +110,65 @@ fn classes_may_share_a_reader_over_differently_named_slots()
     assert_eq!(runtime.format_result(value), "(1 2)");
     Ok(())
 }
+
+fn assert_condition_form(source: &str, expected: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = ncl_runtime::Runtime::new()?;
+    let value = runtime.eval(source)?;
+    assert_eq!(runtime.format_result(value), expected, "{source}");
+    Ok(())
+}
+
+#[test]
+fn a_shared_reader_reads_the_slot_of_the_instance_class()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_condition_form(
+        "(progn (define-condition c1 (error) \
+                  ((message :initarg :message :reader err-message) (text :initarg :text))) \
+                (define-condition c2 (error) ((text :initarg :text :reader err-message))) \
+                (define-condition c3 (c1) ()) \
+                (list (err-message (make-condition 'c1 :message 1 :text 2)) \
+                      (err-message (make-condition 'c2 :text 3)) \
+                      (err-message (make-condition 'c3 :message 4 :text 5))))",
+        "(1 3 4)",
+    )
+}
+
+#[test]
+fn standard_readers_find_their_slot_in_multiply_inherited_classes()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_condition_form(
+        "(progn (define-condition my-file-error (file-error simple-error) ()) \
+                (define-condition my-stream-error (stream-error simple-error) ()) \
+                (define-condition my-package-error (package-error simple-error) ()) \
+                (define-condition my-unreadable (print-not-readable simple-error) ()) \
+                (list (file-error-pathname \
+                        (make-condition 'my-file-error :format-control \"c\" :pathname :p)) \
+                      (stream-error-stream \
+                        (make-condition 'my-stream-error :format-control \"c\" :stream :s)) \
+                      (package-error-package \
+                        (make-condition 'my-package-error :format-control \"c\" :package :k)) \
+                      (print-not-readable-object \
+                        (make-condition 'my-unreadable :format-control \"c\" :object :o))))",
+        "(:P :S :K :O)",
+    )
+}
+
+#[test]
+fn handler_specifiers_call_satisfies_predicates_and_reject_unknown_names()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_condition_form(
+        "(progn (defun any-condition (c) (declare (ignore c)) t) \
+                (defun no-condition (c) (declare (ignore c)) nil) \
+                (list (handler-case (error \"x\") ((satisfies any-condition) () :satisfies)) \
+                      (handler-case (error \"x\") ((and error (satisfies any-condition)) () :and)) \
+                      (handler-case (error \"x\") \
+                        ((and error (not (satisfies no-condition))) () :not)) \
+                      (handler-case (error \"x\") \
+                        ((or (satisfies no-condition) warning) () :no) (error () :fell-through)) \
+                      (handler-case (handler-bind ((no-such-type #'identity)) :body) \
+                        (type-error (c) (type-error-datum c))) \
+                      (handler-case (handler-bind (((or error no-such-type) #'identity)) :body) \
+                        (type-error () :rejected))))",
+        "(:SATISFIES :AND :NOT :FELL-THROUGH NO-SUCH-TYPE :REJECTED)",
+    )
+}

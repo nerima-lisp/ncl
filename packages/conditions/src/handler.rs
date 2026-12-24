@@ -340,14 +340,51 @@ fn handles(
     }
     let typep = ncl_object::car(ctx, handler_class)?;
     let specifier = ncl_object::cdr(ctx, handler_class)?;
-    let result = ncl_object::with_roots(ctx, &[typep, condition, specifier], |ctx, roots| {
-        let [typep, condition, specifier] = roots else {
-            return Err(ncl_object::ObjectError::Layout);
-        };
-        let (typep, arguments) = (**typep, [**condition, **specifier]);
-        ctx.invoke_condition_handler(typep, &arguments)
-    })?;
-    Ok(result != Word::NIL)
+    let typep = HeapRootedWord::new(ctx, typep)?;
+    let condition = HeapRootedWord::new(ctx, condition)?;
+    let specifier = HeapRootedWord::new(ctx, specifier)?;
+    Ok(satisfies_specifier(ctx, &typep, &condition, specifier.get())?)
+}
+
+/// `TYPEP`, except that `SATISFIES` calls its predicate here, also inside
+/// `AND`, `OR` and `NOT`.
+fn satisfies_specifier(
+    ctx: &mut ThreadContext,
+    typep: &HeapRootedWord,
+    condition: &HeapRootedWord,
+    specifier: Word,
+) -> Result<bool, ncl_object::ObjectError> {
+    let specifier = HeapRootedWord::new(ctx, specifier)?;
+    let operator = if specifier.get().is_cons() {
+        let head = ncl_object::car(ctx, specifier.get())?;
+        crate::register::symbol_text(ctx, head).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    if !matches!(operator.as_str(), "AND" | "OR" | "NOT" | "SATISFIES") {
+        let arguments = [condition.get(), specifier.get()];
+        let result = ctx.invoke_condition_handler(typep.get(), &arguments)?;
+        return Ok(result != Word::NIL);
+    }
+    let rest = HeapRootedWord::new(ctx, ncl_object::cdr(ctx, specifier.get())?)?;
+    if operator == "SATISFIES" {
+        let predicate = ncl_object::car(ctx, rest.get())?;
+        let result = ctx.invoke_condition_handler(predicate, &[condition.get()])?;
+        return Ok(result != Word::NIL);
+    }
+    let conjunction = operator == "AND";
+    while rest.get() != Word::NIL {
+        let operand = ncl_object::car(ctx, rest.get())?;
+        let matched = satisfies_specifier(ctx, typep, condition, operand)?;
+        if operator == "NOT" {
+            return Ok(!matched);
+        }
+        if matched != conjunction {
+            return Ok(matched);
+        }
+        rest.set(ncl_object::cdr(ctx, rest.get())?);
+    }
+    Ok(conjunction)
 }
 
 /// Whether `handler_class` equals `class` or one of its ancestors, walking

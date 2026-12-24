@@ -256,20 +256,12 @@ pub fn stream_external_format_adapter(
     external_format_of(ctx, runtime, stream)
 }
 
-/// `(stream-error-stream condition)`: the first slot of a `STREAM-ERROR`.
+/// `(stream-error-stream condition)`: the `STREAM` slot of a `STREAM-ERROR`.
 pub fn stream_error_stream_adapter(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let condition = args.required(0)?;
-    if !matches!(classify_object(ctx, condition), ObjectRef::Instance(_)) {
-        ctx.set_pending_lisp_error(ncl_object::LispError::TypeError {
-            datum: condition,
-            expected: ncl_object::ObjectType::Instance,
-        });
-        return Err(ObjectError::TypeError);
-    }
-    ncl_object::slot_ref(ctx, ncl_object::Instance::from_word(condition), 0)
+    ncl_conditions::read_builtin_slot(ctx, runtime, args.required(0)?, "STREAM-ERROR", "STREAM")
 }

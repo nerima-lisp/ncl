@@ -415,3 +415,34 @@ fn registration_reports_an_unregistered_context() {
     let mut ctx = ThreadContext::new();
     assert!(ncl_lib_pathnames::register(&mut ctx, &runtime).is_err());
 }
+
+#[test]
+fn merge_pathnames_rejects_bad_arguments() {
+    use Argument::{Keyword, Number, Text};
+    let cases: &[&[Argument]] = &[
+        &[Text("a"), Text("b"), Keyword("NEWEST"), Text("c")],
+        &[Number],
+        &[Text("a"), Number],
+        &[Text("a"), Text("b"), Keyword("BOGUS")],
+        &[Text("a"), Text("b"), Text("c")],
+    ];
+    let (runtime, mut ctx) = runtime_and_context();
+    for case in cases {
+        let mut scope = Scope::new(&mut ctx);
+        let handles = case
+            .iter()
+            .map(|item| argument(&mut scope, &runtime, *item))
+            .collect::<Vec<_>>();
+        let function = lookup(&runtime, scope.context_mut(), "MERGE-PATHNAMES");
+        let args = handles
+            .iter()
+            .map(|handle| scope.get(*handle))
+            .map(Local::as_word)
+            .collect::<Vec<_>>();
+        let mut values = MultipleValues::new();
+        let result = runtime
+            .call_builtin_if_registered(scope.context_mut(), function, &args, &mut values)
+            .unwrap_or_else(|| panic!("not a builtin"));
+        assert!(result.is_err(), "{case:?}");
+    }
+}

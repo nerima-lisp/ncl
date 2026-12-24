@@ -34,10 +34,10 @@ pub fn realp(ctx: &ThreadContext, _: &Runtime, args: &[Word]) -> Result<Word, Ob
     )))
 }
 pub fn complexp(ctx: &ThreadContext, _: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
-    Ok(bool_word(matches!(
-        number(ctx, *args.first().ok_or(ObjectError::TypeError)?),
-        Ok(Number::Complex(_, _))
-    )))
+    Ok(bool_word(
+        number(ctx, *args.first().ok_or(ObjectError::TypeError)?)
+            .is_ok_and(|value| value.is_complex()),
+    ))
 }
 
 pub fn zerop(

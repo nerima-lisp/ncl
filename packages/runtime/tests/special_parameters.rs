@@ -31,9 +31,10 @@ fn a_parameter_named_by_a_global_special_is_visible_to_callees() {
 fn every_parameter_kind_binds_dynamically_and_later_init_forms_see_it() {
     check(&[
         (
-            "(progn (defvar *a* 0) (defun peek () *a*)
-                    (defun opt (&optional (*a* 7) (seen (peek))) (list *a* seen (peek))))",
-            "OPT",
+            "(symbol-name
+               (progn (defvar *a* 0) (defun peek () *a*)
+                      (defun opt (&optional (*a* 7) (seen (peek))) (list *a* seen (peek)))))",
+            "\"OPT\"",
         ),
         ("(list (opt) (opt 2) *a*)", "((7 7 7) (2 2 2) 0)"),
         (

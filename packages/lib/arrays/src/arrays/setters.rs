@@ -9,7 +9,7 @@ use super::helpers::array_argument;
 use super::vector::is_simple_bit_array;
 use super::{
     ArrayElementType, BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word,
-    array_element_type, array_row_major_set, array_shape, row_major_index,
+    array_element_type, array_row_major_set, array_shape, diagnose_access, row_major_index,
 };
 
 fn index_argument(index: Word) -> Result<usize, ObjectError> {
@@ -19,17 +19,22 @@ fn index_argument(index: Word) -> Result<usize, ObjectError> {
 
 fn store_element(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     array: Word,
     subscripts: &[Word],
     value: Word,
 ) -> Result<Word, ObjectError> {
-    let index = row_major_index(&array_shape(ctx, array)?, subscripts)?;
+    let vetted = array_argument(ctx, array)?;
+    let shape = array_shape(ctx, vetted)?;
+    let index = row_major_index(&shape, subscripts);
+    let index = diagnose_access(ctx, runtime, &shape, subscripts, index)?;
     array_row_major_set(ctx, array, index, value)?;
     Ok(value)
 }
 
 pub(super) fn store_bit(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     array: Word,
     subscripts: &[Word],
     value: Word,
@@ -39,33 +44,33 @@ pub(super) fn store_bit(
     {
         return Err(ObjectError::TypeError);
     }
-    store_element(ctx, array, subscripts, value)
+    store_element(ctx, runtime, array, subscripts, value)
 }
 
 /// `(NCL-EXT::AREF-SET array subscript... value)`.
 pub(super) fn aref_set_builtin(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let [array, subscripts @ .., value] = args.as_slice() else {
         return Err(ObjectError::TypeError);
     };
-    store_element(ctx, *array, subscripts, *value)
+    store_element(ctx, runtime, *array, subscripts, *value)
 }
 
 /// `(NCL-EXT::BIT-SET bit-array subscript... bit)`.
 pub(super) fn bit_set_builtin(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let [array, subscripts @ .., value] = args.as_slice() else {
         return Err(ObjectError::TypeError);
     };
-    store_bit(ctx, *array, subscripts, *value)
+    store_bit(ctx, runtime, *array, subscripts, *value)
 }
 
 /// `(NCL-EXT::ROW-MAJOR-AREF-SET array index value)`.
@@ -96,33 +101,33 @@ pub(super) fn fill_pointer_set_builtin(
 /// `((setf aref) value array subscript...)`.
 pub(super) fn setf_aref_builtin(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let [value, array, subscripts @ ..] = args.as_slice() else {
         return Err(ObjectError::TypeError);
     };
-    store_element(ctx, *array, subscripts, *value)
+    store_element(ctx, runtime, *array, subscripts, *value)
 }
 
 /// `((setf bit) bit bit-array subscript...)`.
 pub(super) fn setf_bit_builtin(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let [value, array, subscripts @ ..] = args.as_slice() else {
         return Err(ObjectError::TypeError);
     };
-    store_bit(ctx, *array, subscripts, *value)
+    store_bit(ctx, runtime, *array, subscripts, *value)
 }
 
 /// `((setf sbit) bit simple-bit-array subscript...)`.
 pub(super) fn setf_sbit_builtin(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
@@ -133,5 +138,5 @@ pub(super) fn setf_sbit_builtin(
     if !is_simple_bit_array(ctx, array)? {
         return Err(ObjectError::TypeError);
     }
-    store_bit(ctx, array, subscripts, *value)
+    store_bit(ctx, runtime, array, subscripts, *value)
 }

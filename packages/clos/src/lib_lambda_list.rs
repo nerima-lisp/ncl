@@ -216,6 +216,63 @@ fn check_generic_call<'ctx>(
     Ok(())
 }
 
+/// CLHS 7.1.2: signals PROGRAM-ERROR for an initialization argument that is
+/// neither `declared` by a slot nor a `&KEY` of a method applicable to one of
+/// the `calls`.
+///
+/// # Errors
+/// Returns an object error for an invalid argument or a malformed registry.
+pub fn check_initialization_arguments<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    initargs: &ncl_object::HandleVec<'ctx>,
+    declared: Vec<ncl_object::Handle<'ctx>>,
+    calls: &[(&str, ncl_object::HandleVec<'ctx>)],
+) -> Result<(), ObjectError> {
+    if initargs.is_empty() {
+        return Ok(());
+    }
+    let mut accepted = declared;
+    let mut any_keyword = false;
+    for (name, arguments) in calls {
+        let name = scope.intern(runtime, COMMON_LISP, name)?;
+        let registry = method_registry(scope, runtime, name)?;
+        let entries = dispatch_list_to_handles(scope, registry)?;
+        for entry in
+            lib_dispatch_selection::applicable_entries(scope, runtime, arguments, &entries)?
+        {
+            let lambda_list = *entry.fields.as_slice().get(6).ok_or(ObjectError::Layout)?;
+            // The system supplied methods carry no lambda list.
+            if scope.get(lambda_list).as_word() == Word::TRUE {
+                continue;
+            }
+            let shape = lambda_shape(scope, runtime, lambda_list)?;
+            any_keyword |= shape.allow_other_keys;
+            accepted.extend(shape.keywords);
+        }
+    }
+    let allow = scope.intern(runtime, "KEYWORD", "ALLOW-OTHER-KEYS")?;
+    let words = initargs
+        .iter()
+        .map(|handle| scope.get(*handle).as_word())
+        .collect::<Vec<_>>();
+    let (pairs, remainder) = words.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err(defgeneric_program_error(scope));
+    }
+    let allow = scope.get(allow).as_word();
+    any_keyword |= pairs
+        .iter()
+        .find(|[key, _]| *key == allow)
+        .is_some_and(|[_, value]| *value != Word::NIL);
+    for &[key, _] in pairs {
+        if !any_keyword && key != allow && !contains_word(scope, &accepted, key) {
+            return Err(defgeneric_program_error(scope));
+        }
+    }
+    Ok(())
+}
+
 /// The lambda list of a generic function that DEFMETHOD creates: the method's
 /// required and optional variables, its rest variable, and `&KEY` without names.
 fn implicit_generic_lambda_list<'ctx>(

@@ -231,61 +231,49 @@ fn class_precedence_list(
     Ok(scope.get(result).as_word())
 }
 
-/// The class precedence list of `class`, most specific first.
+/// The class precedence list of `class`, most specific first, in the order of
+/// CLHS 4.3.5.
 ///
 /// # Errors
 /// Returns an object error when the superclass graph has no consistent order.
 pub fn class_precedence_order(ctx: &ThreadContext, class: Word) -> Result<Vec<Word>, ObjectError> {
-    let mut linearization = Vec::new();
-    c3_linearization(ctx, class, &mut Vec::new(), &mut linearization)?;
-    Ok(linearization)
-}
-
-fn c3_linearization(
-    ctx: &ThreadContext,
-    class: Word,
-    active: &mut Vec<Word>,
-    result: &mut Vec<Word>,
-) -> Result<(), ObjectError> {
-    if active.contains(&class) {
-        return Err(ObjectError::Layout);
-    }
-    active.push(class);
-    let direct = direct_superclasses(ctx, class)?;
-    let mut sequences = direct
-        .iter()
-        .copied()
-        .map(|parent| {
-            let mut precedence = Vec::new();
-            c3_linearization(ctx, parent, active, &mut precedence)?;
-            Ok(precedence)
-        })
-        .collect::<Result<Vec<_>, ObjectError>>()?;
-    sequences.push(direct);
-    result.push(class);
-    while sequences.iter().any(|sequence| !sequence.is_empty()) {
-        let candidate = sequences
-            .iter()
-            .filter_map(|sequence| sequence.first().copied())
-            .find(|candidate| {
-                sequences.iter().all(|sequence| {
-                    !sequence
-                        .get(1..)
-                        .unwrap_or(&[])
-                        .iter()
-                        .any(|tail| tail == candidate)
-                })
-            });
-        let candidate = candidate.ok_or(ObjectError::Layout)?;
-        result.push(candidate);
-        for sequence in &mut sequences {
-            if sequence.first() == Some(&candidate) {
-                sequence.remove(0);
-            }
+    let mut graph: Vec<(Word, Vec<Word>)> = Vec::new();
+    let mut pending = vec![class];
+    while let Some(next) = pending.pop() {
+        if graph.iter().any(|(known, _)| *known == next) {
+            continue;
         }
+        let parents = direct_superclasses(ctx, next)?;
+        pending.extend_from_slice(&parents);
+        graph.push((next, parents));
     }
-    active.pop();
-    Ok(())
+    let mut order: Vec<Word> = Vec::with_capacity(graph.len());
+    while order.len() < graph.len() {
+        // Each class precedes its first direct superclass, and each direct
+        // superclass precedes the next one.
+        let is_free = |candidate: Word| {
+            !order.contains(&candidate)
+                && graph.iter().all(|(owner, parents)| {
+                    std::iter::once(owner)
+                        .chain(parents)
+                        .zip(parents)
+                        .all(|(before, after)| *after != candidate || order.contains(before))
+                })
+        };
+        let chosen = order
+            .iter()
+            .rev()
+            .find_map(|placed| {
+                graph
+                    .iter()
+                    .find(|(known, _)| known == placed)
+                    .and_then(|(_, parents)| parents.iter().copied().find(|p| is_free(*p)))
+            })
+            .or_else(|| is_free(class).then_some(class))
+            .ok_or(ObjectError::Layout)?;
+        order.push(chosen);
+    }
+    Ok(order)
 }
 
 fn direct_superclasses(ctx: &ThreadContext, class: Word) -> Result<Vec<Word>, ObjectError> {

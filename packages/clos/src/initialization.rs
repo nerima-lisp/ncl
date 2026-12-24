@@ -353,6 +353,16 @@ fn make_instance_builtin(
     };
     let instance_handle: Handle<'_, Word> = scope.root(Local::from_word(instance.as_word()));
     values.clear();
+    if is_standard_class(scope.context(), scope.get(class).as_word())? {
+        let [class_word, instance_word] =
+            [class, instance_handle].map(|handle| scope.get(handle).as_word());
+        let calls = [
+            ("ALLOCATE-INSTANCE", vec![class_word]),
+            ("INITIALIZE-INSTANCE", vec![instance_word]),
+            ("SHARED-INITIALIZE", vec![instance_word, Word::TRUE]),
+        ];
+        check_initargs(&mut scope, runtime, class, &initargs, calls)?;
+    }
     let common_lisp = runtime.ensure_package(scope.context_mut(), "COMMON-LISP")?;
     let (initialize_name, _) = Package::from_word(common_lisp).intern(
         scope.context_mut(),

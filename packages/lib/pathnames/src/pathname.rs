@@ -1,15 +1,22 @@
 use std::path::{Path, PathBuf};
 
 use ncl_object::{
-    BuiltinArgs, LispError, MultipleValues, ObjectError, ObjectRef, ObjectType, Package, Runtime,
-    Scope, ThreadContext, Word, bignum_sign, classify_object, make_string, string_length,
+    BuiltinArgs, Instance, MultipleValues, ObjectError, ObjectRef, Package, Runtime, Scope,
+    ThreadContext, Word, bignum_sign, classify_object, make_string, slot_ref, string_length,
     string_ref, symbol_name, symbol_package, symbol_value, with_root,
 };
+
+use crate::components::Components;
+use crate::designator::{Designated, pathname_from_designator, read, string_text};
+use crate::wild_operations::{components_pathname, designator_components, host_components};
 
 #[path = "pathname/construct.rs"]
 mod construct;
 
 pub use construct::{common_case_to_local, make_pathname_builtin};
+
+/// The `PATHNAME` slot that is true when the namestring ends in a type without a name.
+pub const TYPE_ONLY_SLOT: usize = 2;
 
 /// Convert a host path to a Lisp `PATHNAME` instance.
 ///
@@ -60,26 +67,52 @@ pub fn pathname_from_path_with_version(
     path: &Path,
     version: Word,
 ) -> Result<Word, ObjectError> {
-    let mut scope = Scope::new(ctx);
-    let version = scope.root::<Word>(ncl_object::Local::from_word(version));
-    let namestring = make_string(
-        scope.context_mut(),
-        runtime,
-        &path.to_string_lossy().chars().collect::<Vec<_>>(),
-    )?;
-    let namestring = scope.root::<Word>(ncl_object::Local::from_word(namestring));
-    let class = pathname_class(scope.context_mut(), runtime)?;
-    let class = scope.root::<Word>(ncl_object::Local::from_word(class));
-    let namestring = scope.get(namestring).as_word();
-    let version = scope.get(version).as_word();
-    let class = scope.get(class).as_word();
-    ncl_clos::make_instance(scope.context_mut(), runtime, class, &[namestring, version])
+    pathname_instance(ctx, runtime, &path.to_string_lossy(), version, false)
 }
 
-/// The path a string or `PATHNAME` designator names, as written.
+/// Build a `PATHNAME` from host components.
+pub fn pathname_from_components(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    components: &Components,
+    version: Word,
+) -> Result<Word, ObjectError> {
+    pathname_instance(
+        ctx,
+        runtime,
+        &components.physical_namestring(),
+        version,
+        components.is_type_only(),
+    )
+}
+
+fn pathname_instance(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    namestring: &str,
+    version: Word,
+    type_only: bool,
+) -> Result<Word, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let version = scope.root::<Word>(ncl_object::Local::from_word(version));
+    let namestring = scope.make_string(runtime, &namestring.chars().collect::<Vec<_>>())?;
+    let class = pathname_class(scope.context_mut(), runtime)?;
+    let slots = [
+        scope.get(namestring).as_word(),
+        scope.get(version).as_word(),
+        if type_only { Word::TRUE } else { Word::NIL },
+    ];
+    ncl_clos::make_instance(scope.context_mut(), runtime, class, &slots)
+}
+
+/// The path on the host file system that a pathname designator names, as written.
+///
+/// A logical pathname names the path its translations give, and a file stream the pathname it was
+/// opened on.
 ///
 /// # Errors
-/// Signals `TYPE-ERROR` for any other object, including a logical pathname.
+/// Signals `TYPE-ERROR` for an object that designates no pathname, and `FILE-ERROR` for a logical
+/// pathname without a translation.
 pub fn path_from_word(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -87,24 +120,18 @@ pub fn path_from_word(
 ) -> Result<PathBuf, ObjectError> {
     let mut word = word;
     with_root(ctx, &mut word, |ctx, word| {
-        match classify_object(ctx, word.get()) {
-            ObjectRef::String(_) => Ok(PathBuf::from(string_to_rust(ctx, word.get())?)),
-            ObjectRef::Instance(_) => {
-                let mut class = pathname_class(ctx, runtime)?;
-                with_root(ctx, &mut class, |ctx, class| {
-                    let instance = ncl_object::Instance::from_word(word.get());
-                    if ncl_object::instance_class(ctx, instance)? != class.get() {
-                        return Err(type_error(ctx, word.get(), ObjectType::Instance));
-                    }
-                    let namestring = ncl_object::slot_ref(ctx, instance, 0)?;
-                    Ok(PathBuf::from(string_to_rust(ctx, namestring)?))
-                })
+        match read(ctx, runtime, word.get())? {
+            Designated::Host { text, .. } => Ok(PathBuf::from(text)),
+            Designated::Logical(text) => {
+                let components = Components::from_logical_namestring(&text)?;
+                let components = host_components(ctx, runtime, components, word)?;
+                Ok(PathBuf::from(components.physical_namestring()))
             }
-            _ => Err(type_error(ctx, word.get(), ObjectType::String)), // check-added-lines: allow(wildcard) only strings and PATHNAME instances are accepted
         }
     })
 }
 
+/// The version of a designator. A host namestring has none.
 pub fn pathname_version_from_designator(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -112,27 +139,13 @@ pub fn pathname_version_from_designator(
 ) -> Result<Word, ObjectError> {
     let mut word = word;
     with_root(ctx, &mut word, |ctx, word| {
-        match classify_object(ctx, word.get()) {
-            ObjectRef::Instance(_) => {
-                if crate::logical::is_logical_pathname(ctx, runtime, word.get())? {
-                    let instance = ncl_object::Instance::from_word(word.get());
-                    return ncl_object::slot_ref(ctx, instance, 1);
-                }
-                let mut class = pathname_class(ctx, runtime)?;
-                with_root(ctx, &mut class, |ctx, class| {
-                    let instance = ncl_object::Instance::from_word(word.get());
-                    if ncl_object::instance_class(ctx, instance)? != class.get() {
-                        return Err(type_error(ctx, word.get(), ObjectType::Instance));
-                    }
-                    ncl_object::slot_ref(ctx, instance, 1)
-                })
-            }
-            ObjectRef::String(_) => {
-                path_from_word(ctx, runtime, word.get())?;
-                Ok(Word::NIL)
-            }
-            _ => Err(type_error(ctx, word.get(), ObjectType::String)), // check-added-lines: allow(wildcard) reject objects outside the pathname designator types
+        if string_text(ctx, word.get())?.is_some()
+            && matches!(read(ctx, runtime, word.get())?, Designated::Host { .. })
+        {
+            return Ok(Word::NIL);
         }
+        let pathname = pathname_from_designator(ctx, runtime, word.get())?;
+        slot_ref(ctx, Instance::from_word(pathname), 1)
     })
 }
 
@@ -156,14 +169,6 @@ pub fn valid_pathname_version(
         },
         _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unsupported pathname version objects
     }
-}
-
-const fn type_error(ctx: &mut ThreadContext, word: Word, expected: ObjectType) -> ObjectError {
-    ctx.set_pending_lisp_error(LispError::TypeError {
-        datum: word,
-        expected,
-    });
-    ObjectError::TypeError
 }
 
 pub fn string_to_rust(ctx: &ThreadContext, word: Word) -> Result<String, ObjectError> {
@@ -229,16 +234,19 @@ pub fn default_pathname(
     path_from_word(ctx, runtime, value)
 }
 
+/// The directory part of `path`, which is empty when `path` has none.
 pub fn base_directory(path: &Path) -> PathBuf {
     if path.to_string_lossy().ends_with(std::path::MAIN_SEPARATOR) {
         path.to_path_buf()
     } else {
-        path.parent()
-            .map_or_else(|| Path::new(".").to_path_buf(), Path::to_path_buf)
+        path.parent().map(Path::to_path_buf).unwrap_or_default()
     }
 }
 
 pub fn merge_paths(path: PathBuf, defaults: &Path) -> PathBuf {
+    if path.as_os_str().is_empty() {
+        return defaults.to_path_buf();
+    }
     let inherits_type =
         path.extension().is_none() && !path.to_string_lossy().ends_with(std::path::MAIN_SEPARATOR);
     let merged = if path.is_absolute() {
@@ -307,11 +315,7 @@ pub fn pathname_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    if is_pathname(ctx, runtime, args.required(0)?)? {
-        return args.required(0);
-    }
-    let path = path_from_word(ctx, runtime, args.required(0)?)?;
-    pathname_from_path(ctx, runtime, &path)
+    pathname_from_designator(ctx, runtime, args.required(0)?)
 }
 
 pub fn pathnamep_builtin(
@@ -342,12 +346,13 @@ pub fn merge_pathnames_builtin(
     };
     let defaults_word = scope.root::<Word>(ncl_object::Local::from_word(defaults_word));
     let path_word_value = scope.get(path_word).as_word();
-    let path = path_from_word(scope.context_mut(), runtime, path_word_value)?;
+    let path = designator_components(scope.context_mut(), runtime, path_word_value)?;
     let defaults_word_value = scope.get(defaults_word).as_word();
     let defaults = if defaults_word_value == Word::NIL {
-        default_pathname(scope.context_mut(), runtime)?
+        let defaults = default_pathname(scope.context_mut(), runtime)?;
+        Components::from_physical(&defaults.to_string_lossy(), None)
     } else {
-        path_from_word(scope.context_mut(), runtime, defaults_word_value)?
+        default_components(scope.context_mut(), runtime, defaults_word_value, &path)?
     };
     let path_word_value = scope.get(path_word).as_word();
     let path_version =
@@ -368,13 +373,35 @@ pub fn merge_pathnames_builtin(
     let requested_version = scope.root::<Word>(ncl_object::Local::from_word(requested_version));
     let version = if scope.get(path_version).as_word() != Word::NIL {
         scope.get(path_version).as_word()
-    } else if path_name(&path).is_none() && scope.get(defaults_version).as_word() != Word::NIL {
+    } else if path.name.is_none() && scope.get(defaults_version).as_word() != Word::NIL {
         scope.get(defaults_version).as_word()
     } else {
         scope.get(requested_version).as_word()
     };
-    let merged = merge_paths(path, &defaults);
-    pathname_from_path_with_version(scope.context_mut(), runtime, &merged, version)
+    components_pathname(
+        scope.context_mut(),
+        runtime,
+        &path.merged_with(&defaults),
+        version,
+    )
+}
+
+/// The components of the defaults of a merge, on the host file system unless `path` is logical.
+fn default_components(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    defaults: Word,
+    path: &Components,
+) -> Result<Components, ObjectError> {
+    let mut defaults = defaults;
+    with_root(ctx, &mut defaults, |ctx, defaults| {
+        let components = designator_components(ctx, runtime, defaults.get())?;
+        if path.host.is_some() {
+            Ok(components)
+        } else {
+            host_components(ctx, runtime, components, defaults)
+        }
+    })
 }
 
 pub fn pathname_version_builtin(
@@ -396,12 +423,11 @@ pub fn namestring_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    if crate::logical::is_logical_pathname(ctx, runtime, args.required(0)?)? {
-        let instance = ncl_object::Instance::from_word(args.required(0)?);
-        return ncl_object::slot_ref(ctx, instance, 0);
+    match read(ctx, runtime, args.required(0)?)? {
+        Designated::Host { text, .. } | Designated::Logical(text) => {
+            string_word(ctx, runtime, &text)
+        }
     }
-    let path = path_from_word(ctx, runtime, args.required(0)?)?;
-    string_word(ctx, runtime, &path.to_string_lossy())
 }
 
 pub fn compile_file_pathname_builtin(

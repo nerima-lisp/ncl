@@ -1,6 +1,6 @@
 //! Filesystem builtins on pathname designators.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinFunctionCaller, BuiltinIdentifier,
@@ -10,13 +10,15 @@ use ncl_object::{
     ThreadContext, Word, classify_object, make_string, slot_ref, with_root,
 };
 
+use crate::components::Components;
+use crate::designator::pathname_from_designator;
 use crate::error::PathnameError;
+use crate::filesystem::{canonical_path, resolve_file};
 use crate::keywords::keyword_arguments;
 use crate::pathname::{
-    base_directory, is_pathname, merge_paths, path_from_word, pathname_from_path, resolve_pathname,
-    with_trailing_separator,
+    base_directory, pathname_from_path, resolve_pathname, with_trailing_separator,
 };
-use crate::wild_operations::designator_components;
+use crate::wild_operations::{components_pathname, designator_components, host_components};
 
 pub const fn parameter(name: &'static str) -> Parameter {
     Parameter {
@@ -40,7 +42,8 @@ pub fn invalid_path(ctx: &mut ThreadContext, pathname: Word) -> ObjectError {
     file_error(ctx, PathnameError::InvalidPath { pathname })
 }
 
-fn io_error(ctx: &mut ThreadContext, error: &std::io::Error, pathname: Word) -> ObjectError {
+/// Signal the `FILE-ERROR` of a failed operation on the file `pathname` designates.
+pub fn io_error(ctx: &mut ThreadContext, error: &std::io::Error, pathname: Word) -> ObjectError {
     let error = match error.kind() {
         std::io::ErrorKind::NotFound => PathnameError::NotFound { pathname },
         std::io::ErrorKind::PermissionDenied => PathnameError::PermissionDenied { pathname },
@@ -55,22 +58,29 @@ fn rename_file(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let old = resolve_pathname(ctx, runtime, args.required(0)?)?;
-    let old = match std::fs::canonicalize(old) {
+    let old = resolve_file(ctx, runtime, args)?;
+    let old = match canonical_path(&old) {
         Ok(old) => old,
         Err(error) => return Err(io_error(ctx, &error, args.required(0)?)),
     };
-    let new = merge_paths(path_from_word(ctx, runtime, args.required(1)?)?, &old);
-    if let Err(error) = std::fs::rename(&old, &new) {
+    let mut requested = args.required(1)?;
+    let (new, path) = with_root(ctx, &mut requested, |ctx, requested| {
+        let new = designator_components(ctx, runtime, requested.get())?
+            .merged_with(&Components::from_physical(&old.to_string_lossy(), None));
+        let path = host_components(ctx, runtime, new.clone(), requested)?.physical_namestring();
+        Ok((new, path))
+    })?;
+    if let Err(error) = std::fs::rename(&old, &path) {
         return Err(io_error(ctx, &error, args.required(0)?));
     }
-    let new_truename = match std::fs::canonicalize(&new) {
+    let new_truename = match canonical_path(Path::new(&path)) {
         Ok(new_truename) => new_truename,
         Err(error) => return Err(io_error(ctx, &error, args.required(1)?)),
     };
     let mut scope = Scope::new(ctx);
-    let mut results = Vec::with_capacity(3);
-    for path in &[&new, &old, &new_truename] {
+    let new = components_pathname(scope.context_mut(), runtime, &new, Word::NIL)?;
+    let mut results = vec![scope.root::<Word>(Local::from_word(new))];
+    for path in &[&old, &new_truename] {
         let pathname = pathname_from_path(scope.context_mut(), runtime, path)?;
         results.push(scope.root::<Word>(Local::from_word(pathname)));
     }
@@ -129,12 +139,7 @@ fn ensure_directories_exist(
             )?;
         }
     }
-    let pathname = if is_pathname(ctx, runtime, args.required(0)?)? {
-        args.required(0)?
-    } else {
-        let path = path_from_word(ctx, runtime, args.required(0)?)?;
-        pathname_from_path(ctx, runtime, &path)?
-    };
+    let pathname = pathname_from_designator(ctx, runtime, args.required(0)?)?;
     values.set(&[pathname, if created { Word::TRUE } else { Word::NIL }]);
     Ok(pathname)
 }
@@ -168,10 +173,7 @@ fn file_author(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    if designator_components(ctx, runtime, args.required(0)?)?.is_wild() {
-        return Err(invalid_path(ctx, args.required(0)?));
-    }
-    let path = resolve_pathname(ctx, runtime, args.required(0)?)?;
+    let path = resolve_file(ctx, runtime, args)?;
     let metadata = match std::fs::metadata(path) {
         Ok(metadata) => metadata,
         Err(error) => return Err(io_error(ctx, &error, args.required(0)?)),

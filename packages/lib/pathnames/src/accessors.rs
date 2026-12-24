@@ -3,57 +3,45 @@
 use std::path::Path;
 
 use ncl_object::{
-    BuiltinArgs, Instance, MultipleValues, ObjectError, RootSlot, Runtime, ThreadContext, Word,
-    make_string, slot_ref, with_root,
+    BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word, make_string,
 };
 
+use crate::designator::{Designated, read};
 use crate::filesystem::directory_list;
 use crate::keywords::keyword_arguments;
-use crate::logical::is_logical_pathname;
-use crate::pathname::{
-    common_case_to_local, keyword_name, keyword_word, path_from_word, path_name, path_type,
-    string_to_rust,
-};
+use crate::pathname::{common_case_to_local, keyword_name, keyword_word, path_name, path_type};
 
 /// The namestring of a designator, split at the boundaries every accessor needs.
 struct Parts {
     logical_host: Option<String>,
     directory: String,
     file: String,
+    type_only: bool,
 }
 
 impl Parts {
     fn read(ctx: &mut ThreadContext, runtime: &Runtime, word: Word) -> Result<Self, ObjectError> {
-        let mut word = word;
-        with_root(ctx, &mut word, |ctx, word| {
-            Self::read_rooted(ctx, runtime, word)
-        })
-    }
-
-    fn read_rooted(
-        ctx: &mut ThreadContext,
-        runtime: &Runtime,
-        word: RootSlot<'_>,
-    ) -> Result<Self, ObjectError> {
-        if is_logical_pathname(ctx, runtime, word.get())? {
-            let namestring = slot_ref(ctx, Instance::from_word(word.get()), 0)?;
-            let text = string_to_rust(ctx, namestring)?;
-            let (host, body) = text.split_once(':').ok_or(ObjectError::Layout)?;
-            let (directory, file) = split_after_last(body, ';');
-            return Ok(Self {
-                logical_host: Some(host.to_owned()),
-                directory,
-                file,
-            });
+        match read(ctx, runtime, word)? {
+            Designated::Logical(text) => {
+                let (host, body) = text.split_once(':').ok_or(ObjectError::Layout)?;
+                let (directory, file) = split_after_last(body, ';');
+                Ok(Self {
+                    logical_host: Some(host.to_ascii_uppercase()),
+                    directory,
+                    file,
+                    type_only: false,
+                })
+            }
+            Designated::Host { text, type_only } => {
+                let (directory, file) = split_after_last(&text, std::path::MAIN_SEPARATOR);
+                Ok(Self {
+                    logical_host: None,
+                    directory,
+                    file,
+                    type_only,
+                })
+            }
         }
-        let path = path_from_word(ctx, runtime, word.get())?;
-        let (directory, file) =
-            split_after_last(&path.to_string_lossy(), std::path::MAIN_SEPARATOR);
-        Ok(Self {
-            logical_host: None,
-            directory,
-            file,
-        })
     }
 
     /// Logical pathname words are stored in the customary case, so `:COMMON` keeps them.
@@ -67,6 +55,9 @@ impl Parts {
             let name = fields.next().filter(|name| !name.is_empty());
             let kind = fields.next();
             return (name.map(str::to_owned), kind.map(str::to_owned));
+        }
+        if self.type_only {
+            return (None, self.file.strip_prefix('.').map(str::to_owned));
         }
         let file = Path::new(&self.file);
         (path_name(file), path_type(file))
@@ -111,9 +102,11 @@ fn component_word(
     component: Option<String>,
     common: bool,
 ) -> Result<Word, ObjectError> {
-    component.map_or(Ok(Word::NIL), |component| {
-        string_word(ctx, runtime, &common_case_to_local(component, common))
-    })
+    match component {
+        None => Ok(Word::NIL),
+        Some(component) if component == "*" => keyword_word(ctx, runtime, "WILD"),
+        Some(component) => string_word(ctx, runtime, &common_case_to_local(component, common)),
+    }
 }
 
 pub fn pathname_name_builtin(

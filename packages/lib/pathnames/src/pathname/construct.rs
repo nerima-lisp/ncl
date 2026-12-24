@@ -1,16 +1,16 @@
 use std::path::{Path, PathBuf};
 
 use ncl_object::{
-    BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, ThreadContext, Word, car, cdr,
-    classify_object, with_root,
+    BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word, car, cdr, with_root,
 };
 
+use crate::components::Components;
+use crate::designator::string_text;
 use crate::keywords::keyword_arguments;
+use crate::wild_operations::{components_pathname, designator_components, version_text};
 
 use super::{
-    base_directory, default_pathname, keyword_name, path_from_word, path_name, path_type,
-    pathname_from_path_with_version, pathname_version_from_designator, string_to_rust,
-    valid_pathname_version, with_trailing_separator,
+    base_directory, keyword_name, pathname_version_from_designator, valid_pathname_version,
 };
 
 const KEYWORDS: [&str; 8] = [
@@ -53,52 +53,38 @@ pub fn make_pathname_builtin(
     } else {
         false
     };
-    let defaults = if let Some(index) = options.get("DEFAULTS") {
-        path_from_word(ctx, runtime, args.get(*index).ok_or(ObjectError::Layout)?)?
-    } else {
-        default_pathname(ctx, runtime)?
+    // Without :DEFAULTS an unsupplied part stays unspecified (CLHS MAKE-PATHNAME).
+    let defaults = match options.get("DEFAULTS") {
+        Some(index) => {
+            designator_components(ctx, runtime, args.get(*index).ok_or(ObjectError::Layout)?)?
+        }
+        None => Components::default(),
     };
-    let directory = if let Some(index) = options.get("DIRECTORY") {
-        directory_from_word(
-            ctx,
-            runtime,
-            args.get(*index).ok_or(ObjectError::Layout)?,
-            &defaults,
-            common_case,
-        )?
-    } else {
-        base_directory(&defaults)
+    let (absolute, directory) = match options.get("DIRECTORY") {
+        Some(index) => {
+            let word = args.get(*index).ok_or(ObjectError::Layout)?;
+            let base = PathBuf::from(defaults.directory_namestring());
+            let path = directory_from_word(ctx, runtime, word, &base, common_case)?;
+            Components::directory_of(&path)
+        }
+        None => (defaults.absolute, defaults.directory),
     };
-    let default_name = path_name(&defaults);
-    let default_type = path_type(&defaults);
-    let name = match options
-        .get("NAME")
-        .map(|index| args.get(*index).ok_or(ObjectError::Layout))
-        .transpose()?
-    {
-        Some(word) => component_string(ctx, runtime, word)?
-            .map(|component| common_case_to_local(component, common_case)),
-        None => default_name,
+    let name = match options.get("NAME") {
+        Some(index) => {
+            let word = args.get(*index).ok_or(ObjectError::Layout)?;
+            component_string(ctx, runtime, word)?
+                .map(|component| common_case_to_local(component, common_case))
+        }
+        None => defaults.name,
     };
-    let kind = match options
-        .get("TYPE")
-        .map(|index| args.get(*index).ok_or(ObjectError::Layout))
-        .transpose()?
-    {
-        Some(word) => component_string(ctx, runtime, word)?
-            .map(|component| common_case_to_local(component, common_case)),
-        None => default_type,
+    let kind = match options.get("TYPE") {
+        Some(index) => {
+            let word = args.get(*index).ok_or(ObjectError::Layout)?;
+            component_string(ctx, runtime, word)?
+                .map(|component| common_case_to_local(component, common_case))
+        }
+        None => defaults.kind,
     };
-    let mut path = directory;
-    if let Some(name) = name {
-        let filename = match kind {
-            Some(kind) => format!("{name}.{kind}"),
-            None => name,
-        };
-        path.push(filename);
-    } else if path != Path::new("/") {
-        path = with_trailing_separator(path);
-    }
     let version = if let Some(index) = options.get("VERSION") {
         valid_pathname_version(ctx, runtime, args.get(*index).ok_or(ObjectError::Layout)?)?
     } else if let Some(index) = options.get("DEFAULTS") {
@@ -110,7 +96,15 @@ pub fn make_pathname_builtin(
     } else {
         Word::NIL
     };
-    pathname_from_path_with_version(ctx, runtime, &path, version)
+    let components = Components {
+        host: defaults.host,
+        absolute,
+        directory,
+        name,
+        kind,
+        version: version_text(ctx, runtime, version)?,
+    };
+    components_pathname(ctx, runtime, &components, version)
 }
 
 /// Host pathnames have neither a host nor a device, so only the values that
@@ -156,10 +150,9 @@ pub(super) fn component_string(
             _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unsupported pathname keywords
         };
     }
-    if matches!(classify_object(ctx, word), ObjectRef::String(_)) {
-        return Ok(Some(string_to_rust(ctx, word)?));
-    }
-    Err(ObjectError::TypeError)
+    string_text(ctx, word)?
+        .ok_or(ObjectError::TypeError)
+        .map(Some)
 }
 
 pub(super) fn directory_from_word(
@@ -202,11 +195,9 @@ pub(super) fn directory_from_word(
                         "WILD-INFERIORS" => Ok(PathBuf::from("**")),
                         _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unsupported directory keywords
                     }
-                } else if matches!(classify_object(ctx, item.get()), ObjectRef::String(_)) {
-                    let component = string_to_rust(ctx, item.get())?;
-                    Ok(PathBuf::from(common_case_to_local(component, common_case)))
                 } else {
-                    Err(ObjectError::TypeError)
+                    let component = string_text(ctx, item.get())?.ok_or(ObjectError::TypeError)?;
+                    Ok(PathBuf::from(common_case_to_local(component, common_case)))
                 }
             })?;
             Ok((component, cdr(ctx, cursor.get())?))

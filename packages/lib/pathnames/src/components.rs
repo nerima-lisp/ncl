@@ -1,6 +1,8 @@
 //! Pathname components, wildcard matching, and translation (CLHS 19.2 and 19.3).
 
-use std::path::{MAIN_SEPARATOR, Path};
+use std::path::{Component, MAIN_SEPARATOR, Path};
+
+use ncl_object::ObjectError;
 
 use crate::filesystem::wildcard_match;
 use crate::pathname::{path_name, path_type};
@@ -47,6 +49,46 @@ impl Components {
             name: named.then(|| path_name(file)).flatten(),
             kind: named.then(|| path_type(file)).flatten(),
             version,
+        }
+    }
+
+    /// Read the last part as a type without a name, which the namestring alone cannot say.
+    pub fn with_type_only(mut self) -> Self {
+        let file = self.file_namestring();
+        self.name = None;
+        self.kind = Some(file.strip_prefix('.').unwrap_or(&file).to_owned());
+        self
+    }
+
+    /// Whether the namestring ends in a type without a name.
+    pub const fn is_type_only(&self) -> bool {
+        self.name.is_none() && self.kind.is_some()
+    }
+
+    /// Split a logical namestring into its host and body.
+    pub fn from_logical_namestring(text: &str) -> Result<Self, ObjectError> {
+        let (host, body) = text.split_once(':').ok_or(ObjectError::Layout)?;
+        Ok(Self::from_logical(host, body))
+    }
+
+    /// Fill the parts `self` leaves unspecified from `defaults` (CLHS `MERGE-PATHNAMES`).
+    ///
+    /// The host and the version follow rules of their own, so the caller settles both.
+    pub fn merged_with(self, defaults: &Self) -> Self {
+        let (absolute, directory) = if self.absolute {
+            (true, self.directory)
+        } else {
+            let mut directory = defaults.directory.clone();
+            directory.extend(self.directory);
+            (defaults.absolute, directory)
+        };
+        Self {
+            host: self.host,
+            absolute,
+            directory,
+            name: self.name.or_else(|| defaults.name.clone()),
+            kind: self.kind.or_else(|| defaults.kind.clone()),
+            version: self.version,
         }
     }
 
@@ -118,7 +160,8 @@ impl Components {
         }
     }
 
-    pub fn physical_namestring(&self) -> String {
+    /// The directory part in host syntax, which is empty when none is specified.
+    pub fn directory_namestring(&self) -> String {
         let mut text = String::new();
         if self.absolute {
             text.push(MAIN_SEPARATOR);
@@ -127,8 +170,21 @@ impl Components {
             text.push_str(segment);
             text.push(MAIN_SEPARATOR);
         }
-        text.push_str(&self.file_namestring());
         text
+    }
+
+    /// Whether `path` is absolute, and its segments.
+    pub fn directory_of(path: &Path) -> (bool, Vec<String>) {
+        let segments = path
+            .components()
+            .filter(|component| matches!(component, Component::Normal(_) | Component::ParentDir))
+            .map(|component| component.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        (path.is_absolute(), segments)
+    }
+
+    pub fn physical_namestring(&self) -> String {
+        self.directory_namestring() + &self.file_namestring()
     }
 
     pub fn logical_namestring(&self, host: &str) -> String {

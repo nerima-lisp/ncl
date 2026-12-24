@@ -123,7 +123,7 @@ fn physical_namestring_components() {
         ("PATHNAME-TYPE", "/a/b.c", "\"c\""),
         ("PATHNAME-NAME", "/a/", "NIL"),
         ("PATHNAME-TYPE", "/a/b", "NIL"),
-        ("PATHNAME-NAME", "/a/*.c", "\"*\""),
+        ("PATHNAME-NAME", "/a/*.c", ":WILD"),
         ("PATHNAME-DIRECTORY", "/a/b.c", "(:ABSOLUTE \"a\")"),
         ("PATHNAME-DIRECTORY", "a/b.c", "(:RELATIVE \"a\")"),
         ("PATHNAME-DIRECTORY", "b.c", "NIL"),

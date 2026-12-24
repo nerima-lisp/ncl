@@ -7,11 +7,13 @@ use ncl_hash_tables::{HashTable, HashTest, Weakness};
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, Instance, LambdaList, LispError, MultipleValues, ObjectError,
-    ObjectRef, ObjectType, Package, Parameter, ParameterType, PlaceExpander, Runtime, Scope,
-    SetfExpansion, ThreadContext, Word, car, cdr, classify_object, instance_class,
-    make_bignum_from_limbs, make_cons, set_symbol_value, simple_vector_ref, string_length,
-    string_ref, symbol_value, with_root, with_roots,
+    ObjectRef, ObjectType, Package, Parameter, ParameterType, PlaceExpander, RootSlot, Runtime,
+    Scope, SetfExpansion, ThreadContext, Word, car, cdr, classify_object, instance_class,
+    make_bignum_from_limbs, make_cons, set_symbol_value, simple_vector_ref, symbol_value,
+    with_root, with_roots,
 };
+
+use crate::designator::{stream_pathname, string_text};
 
 const REGISTRY_SYMBOL: &str = "*LOGICAL-PATHNAME-TRANSLATIONS*";
 const PATHSPEC: Parameter = Parameter {
@@ -146,38 +148,51 @@ fn logical_pathname_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let pathspec = args.required(0)?;
-    if is_logical_pathname(ctx, runtime, pathspec)? {
-        return args.required(0);
+    if let Some(text) = string_text(ctx, pathspec)? {
+        let mut pathspec = pathspec;
+        return with_root(ctx, &mut pathspec, |ctx, pathspec| {
+            logical_pathname_from_namestring(ctx, runtime, &text, pathspec)
+        });
     }
-    let pathspec = args.required(0)?;
-    if !matches!(classify_object(ctx, pathspec), ObjectRef::String(_)) {
-        let expected = if matches!(classify_object(ctx, pathspec), ObjectRef::Stream(_)) {
+    let stream = matches!(classify_object(ctx, pathspec), ObjectRef::Stream(_));
+    let mut pathname = stream_pathname(ctx, runtime, pathspec)?.unwrap_or(args.required(0)?);
+    with_root(ctx, &mut pathname, |ctx, pathname| {
+        if is_logical_pathname(ctx, runtime, pathname.get())? {
+            return Ok(pathname.get());
+        }
+        let expected = if stream {
             ObjectType::Instance
         } else {
             ObjectType::String
         };
-        return Err(type_error(ctx, pathspec, expected));
-    }
-
-    logical_pathname_from_namestring(ctx, runtime, pathspec)
+        Err(type_error(ctx, args.required(0)?, expected))
+    })
 }
 
+/// Parse `text` as a logical namestring of a registered host.
+///
+/// # Errors
+/// Signals `TYPE-ERROR` with `datum` when `text` is no such namestring. The expected type is not
+/// `STRING`, because the datum usually is one.
 pub fn logical_pathname_from_namestring(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    namestring: Word,
+    text: &str,
+    datum: RootSlot<'_>,
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
-    let namestring = scope.root::<Word>(ncl_object::Local::from_word(namestring));
-    let text = word_to_string(scope.context(), scope.get(namestring).as_word())?;
-    let Some(parsed) = logical_namestring::parse(&text) else {
-        let datum = scope.get(namestring).as_word();
-        return Err(type_error(scope.context_mut(), datum, ObjectType::String));
+    let parsed = match logical_namestring::parse(text) {
+        Some(parsed) if logical_host_registered(scope.context_mut(), runtime, &parsed.host)? => {
+            parsed
+        }
+        Some(_) | None => {
+            return Err(type_error(
+                scope.context_mut(),
+                datum.get(),
+                ObjectType::Instance,
+            ));
+        }
     };
-    if !logical_host_registered(scope.context_mut(), runtime, &parsed.host)? {
-        let datum = scope.get(namestring).as_word();
-        return Err(type_error(scope.context_mut(), datum, ObjectType::String));
-    }
 
     let canonical_namestring =
         scope.make_string(runtime, &parsed.namestring.chars().collect::<Vec<_>>())?;
@@ -261,12 +276,6 @@ pub fn host_translations(
     let key = scope.get(key).as_word();
     let table = HashTable::from_word(scope.get(table).as_word());
     table.get(scope.context_mut(), key)
-}
-
-fn word_to_string(ctx: &ThreadContext, word: Word) -> Result<String, ObjectError> {
-    (0..string_length(ctx, word)?)
-        .map(|index| string_ref(ctx, word, index))
-        .collect()
 }
 
 const fn type_error(ctx: &mut ThreadContext, datum: Word, expected: ObjectType) -> ObjectError {
@@ -377,19 +386,10 @@ fn logical_pathname_translations_set_builtin(
 }
 
 fn normalized_host(ctx: &mut ThreadContext, host: Word) -> Result<String, ObjectError> {
-    if !matches!(classify_object(ctx, host), ObjectRef::String(_)) {
-        ctx.set_pending_lisp_error(LispError::TypeError {
-            datum: host,
-            expected: ObjectType::String,
-        });
-        return Err(ObjectError::TypeError);
-    }
-    let length = string_length(ctx, host)?;
-    let mut normalized = String::new();
-    for index in 0..length {
-        normalized.extend(string_ref(ctx, host, index)?.to_uppercase());
-    }
-    Ok(normalized)
+    string_text(ctx, host)?.map_or_else(
+        || Err(type_error(ctx, host, ObjectType::String)),
+        |host| Ok(host.to_uppercase()),
+    )
 }
 
 fn registry_table(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<HashTable, ObjectError> {

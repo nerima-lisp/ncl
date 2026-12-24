@@ -8,6 +8,7 @@ use ncl_object::{
 
 mod accessors;
 mod components;
+mod designator;
 /// Typed failures from pathname and file operations.
 pub mod error;
 mod file_operations;
@@ -23,7 +24,9 @@ use accessors::{
     pathname_device_builtin, pathname_directory_builtin, pathname_host_builtin,
     pathname_name_builtin, pathname_type_builtin,
 };
+pub use designator::pathname_from_designator;
 pub use error::PathnameError;
+pub use filesystem::resolve_file;
 use filesystem::{
     delete_file_builtin, directory_builtin, file_write_date_builtin, probe_file_builtin,
     truename_builtin,
@@ -100,7 +103,6 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
         ("COMPILE-FILE-PATHNAME", 1, compile_file_pathname_builtin),
         ("PROBE-FILE", 1, probe_file_builtin),
         ("TRUENAME", 1, truename_builtin),
-        ("DIRECTORY", 1, directory_builtin),
         ("DELETE-FILE", 1, delete_file_builtin),
         ("FILE-WRITE-DATE", 1, file_write_date_builtin),
     ] {
@@ -121,6 +123,11 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
             "PARSE-NAMESTRING",
             LambdaList::with_rest(ONE_PATH, OPTIONS),
             parse_namestring::parse_namestring_builtin,
+        ),
+        (
+            "DIRECTORY",
+            LambdaList::with_rest(ONE_PATH, OPTIONS),
+            directory_builtin,
         ),
         (
             "PATHNAME-HOST",
@@ -202,12 +209,9 @@ fn register_pathname_class(ctx: &mut ThreadContext, runtime: &Runtime) -> Result
         "VERSION",
     )?;
     let version_slot = scope.root::<Word>(ncl_object::Local::from_word(version_slot));
-    let slot_word = scope.get(slot).as_word();
-    let version_slot_word = scope.get(version_slot).as_word();
-    let slot_words = [
-        ncl_object::Local::from_word(slot_word),
-        ncl_object::Local::from_word(version_slot_word),
-    ];
+    let type_only_slot = scope.intern(runtime, "NCL-EXT", "%TYPE-ONLY")?;
+    let slot_words = [slot, version_slot, type_only_slot]
+        .map(|slot| ncl_object::Local::from_word(scope.get(slot).as_word()));
     let slot_handles = scope.root_many(&slot_words);
     let slots = scope.make_simple_vector(runtime, &slot_handles)?;
     let superclass = runtime

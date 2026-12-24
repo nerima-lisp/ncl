@@ -87,6 +87,7 @@ ncl-lib-packages	ncl-conditions	normal
 ncl-lib-packages	ncl-object	normal	
 ncl-lib-packages	ncl-packages	normal	
 ncl-lib-packages	ncl-types	normal	
+ncl-lib-pathnames	ncl-arrays	normal	
 ncl-lib-pathnames	ncl-clos	normal	
 ncl-lib-pathnames	ncl-conditions	normal	
 ncl-lib-pathnames	ncl-hash-tables	normal	

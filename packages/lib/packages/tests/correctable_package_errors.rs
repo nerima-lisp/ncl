@@ -448,3 +448,34 @@ fn malformed_designators_are_rejected() -> Result<(), ObjectError> {
     assert_eq!(runtime.find_package(&ctx, "CORRECT-NEW"), None);
     Ok(())
 }
+
+#[test]
+fn deletion_reports_a_bad_designator_and_a_locked_user() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    assert!(
+        call(
+            &mut ctx,
+            &runtime,
+            "DELETE-PACKAGE",
+            &[Word::fixnum(1)],
+            Answer::Decline
+        )
+        .is_err()
+    );
+
+    package(&ctx, &runtime, "CORRECT-USER")?.set_locked(&mut ctx, true)?;
+    let target = string(&mut ctx, &runtime, "CORRECT-TARGET")?;
+    assert!(
+        call(
+            &mut ctx,
+            &runtime,
+            "DELETE-PACKAGE",
+            &[target],
+            Answer::Continue
+        )
+        .is_err()
+    );
+    assert!(runtime.find_package(&ctx, "CORRECT-TARGET").is_some());
+    Ok(())
+}

@@ -1,7 +1,10 @@
 //! List operations fail closed on a package whose lists are not lists.
 
-use ncl_object::package::{SHADOWING, USE_LIST, USED_BY};
-use ncl_object::{ObjectError, Package, Runtime, ThreadContext, Word, make_cons, make_string, put};
+use ncl_hash_tables::HashTable;
+use ncl_object::package::{EXTERNAL, INTERNAL, SHADOWING, USE_LIST, USED_BY};
+use ncl_object::{
+    ObjectError, Package, Runtime, ThreadContext, Word, get, make_cons, make_string, put, widetag,
+};
 use ncl_packages::{PackageListOperations, RuntimePackageOperations};
 
 struct Fixture {
@@ -124,5 +127,38 @@ fn a_second_shadowing_import_walks_past_the_first() -> Result<(), ObjectError> {
     f.package
         .shadowing_import(&mut f.ctx, &f.runtime, first.0)?;
     assert_eq!(f.package.shadowing_symbols(&f.ctx)?, shadowing);
+    Ok(())
+}
+
+#[test]
+fn unintern_rejects_a_table_entry_that_is_not_a_symbol() -> Result<(), ObjectError> {
+    let mut f = fixture()?;
+    let internal = get(&f.ctx, f.package.as_word(), widetag::PACKAGE, INTERNAL)?;
+    HashTable::from_word(internal).insert(&mut f.ctx, &f.runtime, f.name, Word::fixnum(1))?;
+
+    assert_rejected(&f.package.unintern(&mut f.ctx, &f.runtime, f.name));
+    Ok(())
+}
+
+#[test]
+fn unintern_rejects_a_used_package_without_an_external_table() -> Result<(), ObjectError> {
+    let mut f = fixture()?;
+    f.package.shadow(&mut f.ctx, &f.runtime, f.name)?;
+    f.package
+        .use_package(&mut f.ctx, &f.runtime, f.other.as_word())?;
+    put(&mut f.ctx, f.other.as_word(), EXTERNAL, Word::fixnum(1))?;
+
+    assert!(f.package.unintern(&mut f.ctx, &f.runtime, f.name).is_err());
+    Ok(())
+}
+
+#[test]
+fn deletion_rejects_a_corrupted_reverse_relation() -> Result<(), ObjectError> {
+    let mut f = fixture()?;
+    f.package
+        .use_package(&mut f.ctx, &f.runtime, f.other.as_word())?;
+    put(&mut f.ctx, f.other.as_word(), USED_BY, Word::fixnum(1))?;
+
+    assert_rejected(&f.runtime.delete_package(&mut f.ctx, f.package));
     Ok(())
 }

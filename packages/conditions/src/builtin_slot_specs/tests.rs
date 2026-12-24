@@ -82,6 +82,8 @@ fn install_propagates_missing_single_slot_classes() -> Result<(), ObjectError> {
     assert_eq!(install(&runtime, &mut ctx), Err(ObjectError::Layout));
     crate::class::install_class(&mut ctx, &runtime, "FILE-ERROR")?;
     assert_eq!(install(&runtime, &mut ctx), Err(ObjectError::Layout));
+    crate::class::install_class(&mut ctx, &runtime, "PRINT-NOT-READABLE")?;
+    assert_eq!(install(&runtime, &mut ctx), Err(ObjectError::Layout));
     crate::class::install_class(&mut ctx, &runtime, "UNBOUND-SLOT")?;
     install(&runtime, &mut ctx)?;
 
@@ -89,6 +91,7 @@ fn install_propagates_missing_single_slot_classes() -> Result<(), ObjectError> {
         ("PACKAGE-ERROR", "PACKAGE"),
         ("STREAM-ERROR", "STREAM"),
         ("FILE-ERROR", "PATHNAME"),
+        ("PRINT-NOT-READABLE", "OBJECT"),
     ] {
         let class = runtime
             .class(&mut ctx, class_name)

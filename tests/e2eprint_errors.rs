@@ -62,7 +62,7 @@ fn write_to_string_applies_each_printer_keyword() {
 fn readably_printing_an_unreadable_object_signals_print_not_readable() {
     assert_values(
         "T",
-        &["(handler-case (write-to-string #'car :readably t) \\
+        &["(handler-case (write-to-string #'car :readably t) \
              (print-not-readable (c) (eq (print-not-readable-object c) #'car)))"],
     );
 }

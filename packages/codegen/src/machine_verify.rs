@@ -350,23 +350,23 @@ fn verify_safepoint_maps(
 
 fn valid_locations(allocation: &Allocation, target: AllocationTarget) -> bool {
     let registers = crate::regalloc::allocatable_registers(target);
-    let locations = location_index(allocation);
-    let mut values = HashSet::new();
     if allocation.locations.len() != allocation.intervals.len() {
         return false;
     }
+    let mut intervals = HashMap::new();
+    for interval in &allocation.intervals {
+        intervals.entry(interval.value).or_insert(interval);
+    }
+    let mut values = HashSet::new();
+    let mut occupied = Vec::with_capacity(allocation.locations.len());
     for (value, location) in &allocation.locations {
         if !values.insert(*value) {
             return false;
         }
-        let Some(interval) = allocation
-            .intervals
-            .iter()
-            .find(|item| item.value == *value)
-        else {
+        let Some(interval) = intervals.get(value) else {
             return false;
         };
-        match location {
+        let place = match location {
             Location::Register(register)
                 if !registers.contains(register)
                     || interval.crosses_call
@@ -376,20 +376,17 @@ fn valid_locations(allocation: &Allocation, target: AllocationTarget) -> bool {
                 return false;
             }
             Location::Spill(spill) if *spill >= allocation.spill_words => return false,
-            Location::Register(_) | Location::Spill(_) => {}
-        }
+            Location::Register(register) => (false, u32::from(*register)),
+            Location::Spill(spill) => (true, *spill),
+        };
+        occupied.push((place, interval.start, interval.end));
     }
-    for (index, left) in allocation.intervals.iter().enumerate() {
-        for right in allocation.intervals.iter().skip(index.saturating_add(1)) {
-            if left.start <= right.end
-                && right.start <= left.end
-                && locations.get(&left.value) == locations.get(&right.value)
-            {
-                return false;
-            }
-        }
-    }
-    true
+    // Ordered by location and then start, any two intervals that overlap in one
+    // location include a pair of neighbours that do.
+    occupied.sort_unstable();
+    occupied.iter().zip(occupied.iter().skip(1)).all(
+        |(&(place, _, end), &(next_place, next_start, _))| place != next_place || end < next_start,
+    )
 }
 
 pub fn root_locations_at(
@@ -419,20 +416,19 @@ fn root_locations_at_indexed(
     position: u32,
     spill_base: u32,
 ) -> (Vec<u16>, Vec<u32>) {
-    let words = allocation
-        .intervals
-        .iter()
-        .filter(|interval| interval.ty == Ty::Word)
-        .map(|interval| interval.value)
-        .collect::<HashSet<_>>();
-    let live = allocation.safepoint_values.get(&position);
+    let mut live = allocation
+        .safepoint_values
+        .get(&position)
+        .cloned()
+        .unwrap_or_default();
+    live.sort_unstable();
     let mut registers = Vec::new();
     let mut slots = Vec::new();
-    for &value in live.into_iter().flatten() {
-        if !words.contains(&value) {
+    for interval in &allocation.intervals {
+        if interval.ty != Ty::Word || live.binary_search(&interval.value).is_err() {
             continue;
         }
-        match location(value) {
+        match location(interval.value) {
             Some(Location::Register(register)) => registers.push(register),
             Some(Location::Spill(spill)) => {
                 if let Some(slot) = spill_base

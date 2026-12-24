@@ -10,28 +10,14 @@ mod e2emacro_probes;
 
 use e2emacro_probes::{PROBES, Probe};
 
-struct XFail {
-    name: &'static str,
-    source: &'static str,
-    stderr: &'static str,
-    exit_code: i32,
-}
-
-/// A form that must fail: unlike [`XFail`], this is the *correct*, permanent
-/// outcome (an unhandled condition), not a gap to eventually close.
+/// A form that must fail: the *correct*, permanent outcome (an unhandled
+/// condition), not a gap to eventually close.
 struct ErrorCase {
     name: &'static str,
     source: &'static str,
     stderr: &'static str,
     exit_code: i32,
 }
-
-const XFAILS: &[XFail] = &[XFail {
-    name: "loop-with-finally",
-    source: "(loop with x = 2 finally (return x))",
-    stderr: "UndefinedValue",
-    exit_code: 1,
-}];
 
 const ERROR_CASES: &[ErrorCase] = &[
     // Unsupported LOOP package iteration clauses name the rejected clause.
@@ -279,15 +265,10 @@ fn macro_forms_that_must_error_do_error() {
 }
 
 #[test]
-fn unsupported_standard_macro_paths_remain_explicit_xfails() {
-    for case in XFAILS {
-        let output = run_ncl(case.source);
-        assert_eq!(output.status.code(), Some(case.exit_code), "{}", case.name);
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains(case.stderr),
-            "{}: {:?}",
-            case.name,
-            output
-        );
-    }
+fn loop_compiles_an_epilogue_that_no_path_reaches() {
+    assert_ncl_eval_cases(&[CliEvalCase::new(
+        "loop-return-before-finally",
+        "(loop with x = 2 do (return (+ x 1)) finally (return x))",
+        "3",
+    )]);
 }

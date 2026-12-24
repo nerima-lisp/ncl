@@ -41,6 +41,7 @@ mod error;
 mod function;
 mod lambda;
 mod literal;
+mod unreachable;
 mod v2;
 
 pub use error::LowerError;
@@ -134,8 +135,12 @@ fn lower_toplevel_with_multiple_values(
     }
     let mut entry_function = entry.into_function();
     entry_function.handler_regions = lowering.regions;
+    let mut nested = module.into_functions();
+    for function in std::iter::once(&mut entry_function).chain(&mut nested) {
+        unreachable::seal(function);
+    }
     Ok(Lowered {
         entry: entry_function,
-        nested: module.into_functions(),
+        nested,
     })
 }

@@ -1,7 +1,7 @@
 use super::super::documentation::{documentation_builtin, set_documentation_builtin};
 use super::*;
 use crate::form::list;
-use ncl_object::{BuiltinArgs, MultipleValues};
+use ncl_object::{BuiltinArgs, MultipleValues, Package};
 
 fn fixture() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
@@ -220,5 +220,157 @@ fn setting_documentation_keeps_its_name_and_value_across_allocations() -> Result
         call_documentation(&mut ctx, &runtime, &[name.get(), kind.get()])?,
         documentation.get()
     );
+    Ok(())
+}
+
+#[test]
+fn function_documentation_belongs_to_the_function_object() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    register_runtime_support(&mut ctx, &runtime)?;
+    let get = runtime
+        .function(&mut ctx, "COMMON-LISP", "GET")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let fdefinition = runtime
+        .function(&mut ctx, "COMMON-LISP", "FDEFINITION")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let name = symbol(&mut ctx, &runtime, "GET")?;
+    let kind = symbol(&mut ctx, &runtime, "FUNCTION")?;
+    assert_eq!(
+        call_documentation(&mut ctx, &runtime, &[get, Word::TRUE])?,
+        Word::NIL
+    );
+    let doc = string(&mut ctx, &runtime, "get docs")?;
+    set_documentation(&mut ctx, &runtime, &[get, Word::TRUE, doc])?;
+    let other = string(&mut ctx, &runtime, "fdefinition docs")?;
+    set_documentation(&mut ctx, &runtime, &[fdefinition, kind, other])?;
+    for subject in [[get, Word::TRUE], [get, kind], [name, kind]] {
+        assert_eq!(call_documentation(&mut ctx, &runtime, &subject)?, doc);
+    }
+    assert_eq!(
+        call_documentation(&mut ctx, &runtime, &[fdefinition, Word::TRUE])?,
+        other
+    );
+    Ok(())
+}
+
+#[test]
+fn unsupported_subjects_record_the_datum_and_the_expected_type() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let kind = symbol(&mut ctx, &runtime, "FUNCTION")?;
+    assert_eq!(
+        call_documentation(&mut ctx, &runtime, &[Word::fixnum(1), kind]),
+        Err(ObjectError::TypeError)
+    );
+    let Some(LispError::Condition(ncl_object::typed::ConditionErrorData::TypeError {
+        datum,
+        expected_type,
+    })) = ctx.take_pending_lisp_error()
+    else {
+        return Err(ObjectError::Layout);
+    };
+    assert_eq!(datum, Word::fixnum(1));
+    let expected = crate::form::elements(&mut ctx, expected_type)?;
+    let or = symbol(&mut ctx, &runtime, "OR")?;
+    assert_eq!(expected.first(), Some(&or));
+    assert_eq!(expected.len(), 6);
+    Ok(())
+}
+
+#[test]
+fn missing_arguments_are_rejected() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let name = symbol(&mut ctx, &runtime, "SETF-DOC-ARITY")?;
+    let kind = symbol(&mut ctx, &runtime, "FUNCTION")?;
+    for arguments in [&[][..], &[name][..]] {
+        assert_eq!(
+            call_documentation(&mut ctx, &runtime, arguments),
+            Err(ObjectError::TypeError)
+        );
+    }
+    for arguments in [&[][..], &[name][..], &[name, kind][..]] {
+        assert_eq!(
+            set_documentation(&mut ctx, &runtime, arguments),
+            Err(ObjectError::TypeError)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_property_lists_are_not_read_as_missing_strings() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    register_runtime_support(&mut ctx, &runtime)?;
+    let get = runtime
+        .function(&mut ctx, "COMMON-LISP", "GET")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let doc = string(&mut ctx, &runtime, "docs")?;
+    let name = symbol(&mut ctx, &runtime, "SETF-DOC-MALFORMED")?;
+    let variable = symbol(&mut ctx, &runtime, "VARIABLE")?;
+    let setf = symbol(&mut ctx, &runtime, "SETF")?;
+    let definition = symbol(&mut ctx, &runtime, "NCL::DEFINITION")?;
+    let improper = ncl_object::make_cons(&mut ctx, &runtime, name, Word::fixnum(7))?;
+    super::super::set_property(&mut ctx, &runtime, name, definition, improper)?;
+    assert_eq!(
+        call_documentation(&mut ctx, &runtime, &[name, setf]),
+        Err(ObjectError::TypeError)
+    );
+    ncl_object::set_symbol_plist(&mut ctx, name, Word::fixnum(7))?;
+    assert_eq!(
+        call_documentation(&mut ctx, &runtime, &[name, variable]),
+        Err(ObjectError::TypeError)
+    );
+
+    let holder = symbol(&mut ctx, &runtime, "NCL::OBJECT-DOCUMENTATION")?;
+    ncl_object::set_symbol_plist(&mut ctx, holder, Word::fixnum(7))?;
+    let function = symbol(&mut ctx, &runtime, "FUNCTION")?;
+    let get_name = symbol(&mut ctx, &runtime, "GET")?;
+    for subject in [get, get_name] {
+        assert_eq!(
+            call_documentation(&mut ctx, &runtime, &[subject, function]),
+            Err(ObjectError::TypeError)
+        );
+        assert_eq!(
+            set_documentation(&mut ctx, &runtime, &[subject, function, doc]),
+            Err(ObjectError::TypeError)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_locked_package_stops_the_lookup_of_its_symbols() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    register_runtime_support(&mut ctx, &runtime)?;
+    let get = runtime
+        .function(&mut ctx, "COMMON-LISP", "GET")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let doc = string(&mut ctx, &runtime, "docs")?;
+    let name = symbol(&mut ctx, &runtime, "SETF-DOC-LOCKED")?;
+    let variable = symbol(&mut ctx, &runtime, "VARIABLE")?;
+    for (package, cases) in [
+        ("NCL", [[name, variable], [get, Word::TRUE]]),
+        (
+            "COMMON-LISP",
+            [[name, variable], [Word::fixnum(1), Word::TRUE]],
+        ),
+    ] {
+        let package = Package::from_word(runtime.ensure_package(&mut ctx, package)?);
+        package.set_locked(&mut ctx, true)?;
+        for [subject, kind] in cases {
+            assert_eq!(
+                call_documentation(&mut ctx, &runtime, &[subject, kind]),
+                Err(ObjectError::TypeError)
+            );
+            assert_eq!(
+                set_documentation(&mut ctx, &runtime, &[subject, kind, doc]),
+                Err(ObjectError::TypeError)
+            );
+        }
+        assert_eq!(
+            set_documentation(&mut ctx, &runtime, &[name, Word::TRUE, Word::fixnum(1)]),
+            Err(ObjectError::TypeError)
+        );
+        package.set_locked(&mut ctx, false)?;
+    }
     Ok(())
 }

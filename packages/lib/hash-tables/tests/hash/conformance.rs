@@ -2,9 +2,10 @@ use super::call;
 use ncl_arrays::{ArrayOptions, make_array};
 use ncl_hash_tables::HashTable;
 use ncl_object::{
-    ArrayElementType, FunctionObject, LispError, ObjectError, ObjectType, Package, Runtime,
-    ThreadContext, Word, make_bignum_from_i128, make_complex, make_cons, make_double, make_ratio,
-    make_specialized_array, make_string, make_symbol, pop_root, push_root,
+    ArrayElementType, FunctionObject, HeapRootedWord, Instance, LispError, ObjectError, ObjectType,
+    Package, Runtime, ThreadContext, Word, instance_offset, make_bignum_from_i128, make_complex,
+    make_cons, make_double, make_instance, make_ratio, make_simple_vector, make_specialized_array,
+    make_string, make_symbol, pop_root, push_root, slot_set,
 };
 
 fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
@@ -63,6 +64,33 @@ fn sxhash_is_equal_for_separately_allocated_similar_objects() -> Result<(), Obje
     assert_same_sxhash(&runtime, &mut ctx, |runtime, ctx| {
         make_specialized_array(ctx, runtime, ArrayElementType::Bit, &[Word::fixnum(1); 3])
     })
+}
+
+#[test]
+fn sxhash_reports_a_pathname_with_an_invalid_layout() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let name = make_string(&mut ctx, &runtime, &"PATHNAME".chars().collect::<Vec<_>>())?;
+    let class = make_simple_vector(&mut ctx, &runtime, &[name])?;
+    let class = HeapRootedWord::new(&ctx, class)?;
+    let broken = make_instance(&mut ctx, &runtime, class.get(), &[Word::NIL])?;
+    let broken = HeapRootedWord::new(&ctx, broken.into())?;
+    let outer = make_instance(&mut ctx, &runtime, class.get(), &[Word::NIL])?;
+    let outer = HeapRootedWord::new(&ctx, outer.into())?;
+    slot_set(&mut ctx, Instance::from_word(outer.get()), 0, broken.get())?;
+    call(&runtime, &mut ctx, "SXHASH", &[outer.get()])?;
+    ctx.write_object_slot(broken.get(), instance_offset::SLOT_VECTOR, Word::fixnum(1))?;
+    for path in [&broken, &outer] {
+        assert_eq!(
+            call(&runtime, &mut ctx, "SXHASH", &[path.get()]),
+            Err(ObjectError::TypeError)
+        );
+    }
+    ctx.write_object_slot(class.get(), 0, Word::NIL)?;
+    assert_eq!(
+        call(&runtime, &mut ctx, "SXHASH", &[outer.get()]),
+        Err(ObjectError::Layout)
+    );
+    Ok(())
 }
 
 #[test]

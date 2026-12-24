@@ -19,6 +19,13 @@ const CLASS_NAMES: [&str; 2] = ["PATHNAME", "LOGICAL-PATHNAME"];
 /// # Errors
 /// Returns an error for an invalid heap layout.
 pub fn pathname_slots(ctx: &ThreadContext, word: Word) -> Result<Option<Vec<Word>>, ObjectError> {
+    Ok(class_and_slots(ctx, word)?.map(|(_, slots)| slots))
+}
+
+fn class_and_slots(
+    ctx: &ThreadContext,
+    word: Word,
+) -> Result<Option<(Word, Vec<Word>)>, ObjectError> {
     if ncl_sys::object_widetag(&ctx.thread, word) != Some(widetag::INSTANCE) {
         return Ok(None);
     }
@@ -39,7 +46,7 @@ pub fn pathname_slots(ctx: &ThreadContext, word: Word) -> Result<Option<Vec<Word
     (0..simple_vector_length(ctx, slots)?)
         .map(|index| simple_vector_ref(ctx, slots, index))
         .collect::<Result<Vec<_>, _>>()
-        .map(Some)
+        .map(|slots| Some((class, slots)))
 }
 
 /// Whether both objects are pathnames of the same class with `EQUAL` slots.
@@ -47,15 +54,12 @@ pub fn pathname_slots(ctx: &ThreadContext, word: Word) -> Result<Option<Vec<Word
 /// # Errors
 /// Returns an error for an invalid heap layout.
 pub fn pathnames_equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
-    let (Some(left_slots), Some(right_slots)) =
-        (pathname_slots(ctx, left)?, pathname_slots(ctx, right)?)
+    let (Some((left_class, left_slots)), Some((right_class, right_slots))) =
+        (class_and_slots(ctx, left)?, class_and_slots(ctx, right)?)
     else {
         return Ok(false);
     };
-    if left_slots.len() != right_slots.len()
-        || get(ctx, left, widetag::INSTANCE, instance_offset::CLASS)?
-            != get(ctx, right, widetag::INSTANCE, instance_offset::CLASS)?
-    {
+    if left_class != right_class || left_slots.len() != right_slots.len() {
         return Ok(false);
     }
     for (left, right) in left_slots.into_iter().zip(right_slots) {
@@ -72,8 +76,8 @@ mod tests {
     use crate::hash_table::equality::{equal, hash_key};
     use crate::hash_table::{HashTable, HashTest, Weakness};
     use crate::{
-        HeapRootedWord, ObjectError, Runtime, ThreadContext, make_instance, make_simple_vector,
-        make_string,
+        HeapRootedWord, Instance, ObjectError, Runtime, ThreadContext, instance_offset,
+        make_instance, make_simple_vector, make_string, slot_set,
     };
     use ncl_sys::Word;
 
@@ -183,6 +187,57 @@ mod tests {
             let table = HashTable::new(&mut ctx, &runtime, test, Weakness::None)?;
             table.insert(&mut ctx, &runtime, key.get(), Word::fixnum(7))?;
             assert_eq!(table.get(&mut ctx, probe.get()), Ok(expected), "{test:?}");
+        }
+        Ok(())
+    }
+
+    /// A pathname whose slot vector was overwritten with a fixnum.
+    fn broken(
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        class: &HeapRootedWord,
+    ) -> Result<HeapRootedWord, ObjectError> {
+        let path = instance(ctx, runtime, class, "a", &[])?;
+        ctx.write_object_slot(path.get(), instance_offset::SLOT_VECTOR, Word::fixnum(1))?;
+        Ok(path)
+    }
+
+    #[test]
+    fn a_pathname_with_an_invalid_layout_is_an_error() -> Result<(), ObjectError> {
+        let (runtime, mut ctx) = setup()?;
+        let host = class(&mut ctx, &runtime, "PATHNAME")?;
+        let valid = instance(&mut ctx, &runtime, &host, "a", &[])?;
+        let left = broken(&mut ctx, &runtime, &host)?;
+        let right = broken(&mut ctx, &runtime, &host)?;
+        let outer_left = instance(&mut ctx, &runtime, &host, "b", &[Word::NIL])?;
+        let outer_right = instance(&mut ctx, &runtime, &host, "b", &[Word::NIL])?;
+        slot_set(
+            &mut ctx,
+            Instance::from_word(outer_left.get()),
+            1,
+            left.get(),
+        )?;
+        slot_set(
+            &mut ctx,
+            Instance::from_word(outer_right.get()),
+            1,
+            right.get(),
+        )?;
+        for test in [HashTest::Equal, HashTest::Equalp] {
+            for (left, right) in [
+                (&left, &valid),
+                (&valid, &left),
+                (&left, &right),
+                (&outer_left, &outer_right),
+            ] {
+                assert_eq!(
+                    equal(&ctx, test, left.get(), right.get()),
+                    Err(ObjectError::TypeError)
+                );
+            }
+            for key in [&left, &outer_left] {
+                assert_eq!(hash_key(&ctx, test, key.get()), Err(ObjectError::TypeError));
+            }
         }
         Ok(())
     }

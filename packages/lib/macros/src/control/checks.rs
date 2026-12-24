@@ -43,14 +43,7 @@ pub(super) fn expand_check_type(
     let restart_case_word = expand_restart_case(scope.context_mut(), runtime, &restart_case_words)?;
     let restart_case = word_handle(&mut scope, restart_case_word);
     let expansion = if assignable {
-        call(
-            "DO",
-            vec![
-                Tree::List(Vec::new()),
-                Tree::List(vec![Tree::Held(typep)]),
-                Tree::Held(restart_case),
-            ],
-        )
+        repeat_until(&mut scope, runtime, typep, restart_case)?
     } else {
         call(
             "UNLESS",
@@ -63,6 +56,32 @@ pub(super) fn expand_check_type(
     };
     let expansion = build(&mut scope, runtime, &expansion)?;
     Ok(scope.get(expansion).as_word())
+}
+
+/// Evaluate `body` until `test` is true and return `NIL`. The block and the tag
+/// are uninterned, so a `RETURN` or `GO` in either form keeps its own target.
+fn repeat_until<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    test: Handle<'ctx>,
+    body: Handle<'ctx>,
+) -> std::result::Result<Tree<'ctx>, ObjectError> {
+    let block = fresh(scope, runtime)?;
+    let tag = fresh(scope, runtime)?;
+    let leave = call(
+        "RETURN-FROM",
+        vec![Tree::Held(block), Tree::List(Vec::new())],
+    );
+    let tagbody = call(
+        "TAGBODY",
+        vec![
+            Tree::Held(tag),
+            call("IF", vec![Tree::Held(test), leave]),
+            Tree::Held(body),
+            call("GO", vec![Tree::Held(tag)]),
+        ],
+    );
+    Ok(call("BLOCK", vec![Tree::Held(block), tagbody]))
 }
 
 /// Whether `place` names something `SETF` can assign: a variable other than a
@@ -147,14 +166,7 @@ pub(super) fn expand_assert(ctx: &mut ThreadContext, runtime: &Runtime, values: 
     let restart_case_words = [scope.get(error_call).as_word(), scope.get(clause).as_word()];
     let restart_case_word = expand_restart_case(scope.context_mut(), runtime, &restart_case_words)?;
     let restart_case_form = word_handle(&mut scope, restart_case_word);
-    let expansion = call(
-        "DO",
-        vec![
-            Tree::List(Vec::new()),
-            Tree::List(vec![Tree::Held(test_form)]),
-            Tree::Held(restart_case_form),
-        ],
-    );
+    let expansion = repeat_until(&mut scope, runtime, test_form, restart_case_form)?;
     let expansion = build(&mut scope, runtime, &expansion)?;
     Ok(scope.get(expansion).as_word())
 }

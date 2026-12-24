@@ -96,3 +96,17 @@ fn handlers_take_type_specifiers_class_objects_and_symbol_functions()
         ),
     ])
 }
+
+#[test]
+fn classes_may_share_a_reader_over_differently_named_slots()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = ncl_runtime::Runtime::new()?;
+    let value = runtime.eval(
+        "(progn (define-condition first-shared (error) ((a :initarg :a :reader shared))) \
+                (define-condition second-shared (error) ((b :initarg :b :reader shared))) \
+                (list (shared (make-condition 'first-shared :a 1)) \
+                      (shared (make-condition 'second-shared :b 2))))",
+    )?;
+    assert_eq!(runtime.format_result(value), "(1 2)");
+    Ok(())
+}

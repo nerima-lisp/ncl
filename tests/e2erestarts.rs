@@ -133,3 +133,44 @@ fn check_type_and_assert_retest_after_their_restarts() -> Result<(), Box<dyn std
         ),
     ])
 }
+
+#[test]
+fn check_type_and_assert_leave_an_outer_return_alone() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(block nil (assert (return :early)) :fell-through)",
+            ":EARLY",
+        ),
+        ("(block nil (check-type (return :r) integer) :after)", ":R"),
+        (
+            "(dolist (x '(1 2) :done) (assert (or (= x 1) (return (list :returned x)))))",
+            "(:RETURNED 2)",
+        ),
+    ])
+}
+
+#[test]
+fn restart_case_treats_shadowing_functions_and_function_forms_as_written()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(progn (defpackage :shadowing (:use :cl) (:shadow signal)) t)",
+            "T",
+        ),
+        (
+            "(progn (defun shadowing::signal (x) (list :mine x)) t)",
+            "T",
+        ),
+        (
+            "(restart-case (shadowing::signal 1) (r () nil))",
+            "(:MINE 1)",
+        ),
+        ("(restart-case (invoke-restart 'r) (r () :test #'not 4))", "4"),
+        (
+            "(handler-case \
+               (restart-case (find-restart 'r) (r () :test no-such-test 1)) \
+               (error () :no-test))",
+            ":NO-TEST",
+        ),
+    ])
+}

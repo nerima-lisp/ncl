@@ -15,11 +15,32 @@ pub(super) fn eval_top_level(
     mode: TopLevelMode,
 ) -> Result<Word, RuntimeError> {
     let rooted_form = HeapRootedWord::new(&runtime.context, form)?;
-    let result = eval_top_level_inner(runtime, options, rooted_form.get(), mode);
+    let result = expand_macro_call(runtime, options, &rooted_form)
+        .and_then(|()| eval_top_level_inner(runtime, options, rooted_form.get(), mode));
     rooted_form.release().map_err(|_| {
         RuntimeError::Native("load: top-level form root stack corrupted".to_owned())
     })?;
     result
+}
+
+/// Replace a macro call with its expansion, so that a `progn` or `eval-when`
+/// that it yields is processed one form at a time.
+fn expand_macro_call(
+    runtime: &mut Runtime,
+    options: &mut ReadOptions,
+    form: &HeapRootedWord,
+) -> Result<(), RuntimeError> {
+    let readtable_root =
+        HeapRootedWord::new(&runtime.context, options.readtable().object().as_word())?;
+    let expanded = runtime.expand_global_macros(form.get());
+    options.set_readtable(Readtable::from_object(ObjectReadtable::from_word(
+        readtable_root.get(),
+    )));
+    readtable_root
+        .release()
+        .map_err(|_| RuntimeError::Native("load: form root stack corrupted".to_owned()))?;
+    form.set(expanded?);
+    Ok(())
 }
 
 fn eval_top_level_inner(

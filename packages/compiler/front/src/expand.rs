@@ -100,6 +100,12 @@ impl<'a> FormExpander<'a> {
         }
     }
 
+    /// The uninterned symbols that expansion met, each with the identity that
+    /// its [`SymbolRef`] carries.
+    pub fn uninterned_symbols(&self) -> impl Iterator<Item = (u32, Word)> + '_ {
+        self.uninterned.symbols()
+    }
+
     /// Install the macro caller used for global and local macro calls.
     pub fn set_caller(&mut self, caller: &'a mut dyn MacroCaller) {
         self.caller = Some(caller);

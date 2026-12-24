@@ -285,12 +285,8 @@ pub fn reverse(
 ) -> Result<Word, LispError> {
     sequence_reverse(ctx, runtime, value).map_err(LispError::from)
 }
-pub fn nreverse(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    value: Sequence,
-) -> Result<Word, LispError> {
-    sequence_nreverse(ctx, runtime, value).map_err(LispError::from)
+pub fn nreverse(ctx: &mut ThreadContext, _: &Runtime, value: Sequence) -> Result<Word, LispError> {
+    sequence_nreverse(ctx, value).map_err(LispError::from)
 }
 pub fn subseq(
     ctx: &mut ThreadContext,
@@ -424,11 +420,7 @@ fn sequence_subseq(
     let result = sequence_result_scope(&mut scope, runtime, value, &values[start..end])?;
     Ok(scope.get(result).as_word())
 }
-fn sequence_nreverse(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    value: Sequence,
-) -> Result<Word, ObjectError> {
+fn sequence_nreverse(ctx: &mut ThreadContext, value: Sequence) -> Result<Word, ObjectError> {
     match value {
         Sequence::List(list) => {
             proper_list(ctx, list_word(list)).map_err(list_revappend::list_error)?;
@@ -443,7 +435,11 @@ fn sequence_nreverse(
             Ok(previous)
         }
         Sequence::String(_) | Sequence::Vector(_) | Sequence::Array { .. } => {
-            sequence_reverse(ctx, runtime, value)
+            let items = sequence_values(ctx, value)?;
+            for (index, item) in items.into_iter().rev().enumerate() {
+                super::filter::set_value(ctx, value, index, item)?;
+            }
+            Ok(sequence_word(value))
         }
     }
 }

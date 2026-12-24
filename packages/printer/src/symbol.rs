@@ -35,7 +35,7 @@ impl Printer<'_> {
 
 /// Render a symbol name with `|...|` escaping or case conversion.
 fn render_name(name: &str, escape: bool, case: PrintCase) -> String {
-    if escape && needs_escape(name, case) {
+    if escape && needs_escape(name) {
         let mut text = String::with_capacity(name.len() + 2);
         text.push('|');
         for character in name.chars() {
@@ -79,11 +79,12 @@ fn capitalize(name: &str) -> String {
 }
 
 /// Whether a name must be wrapped in `|...|` to read back unchanged.
-fn needs_escape(name: &str, case: PrintCase) -> bool {
+fn needs_escape(name: &str) -> bool {
     if name.is_empty() || name == "." {
         return true;
     }
-    if apply_case(name, case) != name {
+    // The reader upcases, so only an uppercase name reads back without bars.
+    if name.to_uppercase() != name {
         return true;
     }
     if name.chars().any(|character| {

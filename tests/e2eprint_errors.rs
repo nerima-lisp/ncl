@@ -4,7 +4,7 @@
 #[path = "common/mod.rs"]
 mod common;
 
-use common::{CliEvalCase, assert_ncl_eval_cases};
+use common::{CliEvalCase, assert_ncl_eval_cases, run_ncl};
 
 fn assert_values(expected: &str, forms: &[&str]) {
     let cases = forms
@@ -33,9 +33,6 @@ fn write_to_string_applies_each_printer_keyword() {
     assert_values(
         "T",
         &[
-            "(stringp (write-to-string 'abc :case :upcase))",
-            "(stringp (write-to-string 'abc :case :downcase))",
-            "(stringp (write-to-string 'abc :case :capitalize))",
             "(stringp (write-to-string (vector 1) :array nil))",
             "(stringp (write-to-string '(1) :circle t))",
             "(stringp (write-to-string 'a :gensym nil))",
@@ -50,6 +47,26 @@ fn write_to_string_applies_each_printer_keyword() {
             "(stringp (write-to-string 1 'bogus 1 :allow-other-keys t))",
         ],
     );
+}
+
+#[test]
+fn write_to_string_converts_the_case_of_unescaped_names_only() {
+    let case = |name: &str, case: &str| {
+        format!("(write-to-string (make-symbol \"{name}\") :case {case} :gensym nil)")
+    };
+    let cases = [
+        ("ABC", ":upcase", "\"ABC\""),
+        ("ABC", ":downcase", "\"abc\""),
+        ("ABC", ":capitalize", "\"Abc\""),
+        ("lower", ":upcase", "\"|lower|\""),
+        ("lower", ":downcase", "\"|lower|\""),
+        ("lower", ":capitalize", "\"|lower|\""),
+    ]
+    .map(|(name, keyword, expected)| {
+        let form = case(name, keyword);
+        CliEvalCase::new(form.clone(), form, expected)
+    });
+    assert_ncl_eval_cases(&cases);
 }
 
 #[test]
@@ -88,6 +105,20 @@ fn logical_block_macros_reject_malformed_forms() {
         "(macroexpand-1 '(pprint-pop 1))",
         "(macroexpand-1 '(pprint-exit-if-list-exhausted 1))",
     ]);
+}
+
+#[test]
+fn logical_block_operators_outside_a_block_fail_to_lower() {
+    for form in ["(pprint-pop)", "(pprint-exit-if-list-exhausted)"] {
+        let output = run_ncl(form);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{form}: {stderr}");
+        assert!(
+            stderr.starts_with("ncl: lowering error: EscapingControl")
+                && stderr.contains("%PPRINT-BLOCK"),
+            "{form}: {stderr}"
+        );
+    }
 }
 
 #[test]

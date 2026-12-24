@@ -204,7 +204,7 @@ fn prints_symbol_names_with_escaping_and_case() {
             lower,
             &options.with_case(PrintCase::Downcase)
         ),
-        "COMMON-LISP-USER:lower"
+        "COMMON-LISP-USER:|lower|"
     );
     let name = string(&runtime, &mut ctx, "UNINTERNED");
     let uninterned = make_symbol(&mut ctx, &runtime, name).unwrap();

@@ -23,9 +23,17 @@ impl Printer<'_> {
     /// `*print-escape*` or `*print-readably*` is true.
     pub fn print_symbol(&mut self, symbol: Word) -> Result<(), PrintError> {
         let escape = self.options.escape() || self.options.readably();
-        let name = self.symbol_text(symbol)?;
+        let constant = constant_name(symbol);
+        let name = match constant {
+            Some(name) => name.to_owned(),
+            None => self.symbol_text(symbol)?,
+        };
         if escape {
-            let prefix = self.symbol_prefix(symbol, &name)?;
+            let prefix = if constant.is_some() {
+                self.constant_prefix(&name)?
+            } else {
+                self.symbol_prefix(symbol, &name)?
+            };
             self.write_str(&prefix)?;
         }
         let (case, base) = (self.options.case(), self.options.base());
@@ -88,6 +96,26 @@ impl Printer<'_> {
         Ok(home_name + if external { ":" } else { "::" })
     }
 
+    /// The prefix of `NIL` or `T`. These are immediate words that stand for the
+    /// COMMON-LISP symbols of the same names, so the package lookup is compared
+    /// by home package instead of by identity.
+    fn constant_prefix(&mut self, name: &str) -> Result<String, PrintError> {
+        let Some(common_lisp) = self.runtime.find_package(&*self.ctx, "COMMON-LISP") else {
+            return Ok(String::new());
+        };
+        let known = Package::from_word(common_lisp).find_symbol_by_name(self.ctx, name)?;
+        if known.is_none() {
+            return Ok(String::new());
+        }
+        if let Some(current) = self.current_package()
+            && let Some((found, _)) = current.find_symbol_by_name(self.ctx, name)?
+            && (constant_name(found).is_some() || symbol_package(&*self.ctx, found)? == common_lisp)
+        {
+            return Ok(String::new());
+        }
+        Ok("COMMON-LISP:".to_owned())
+    }
+
     /// The prefix of a symbol without a home package, or whose home package was
     /// deleted.
     fn homeless_prefix(&self) -> String {
@@ -116,6 +144,17 @@ impl Printer<'_> {
             .ok()
             .flatten()?;
         symbol_value(&*self.ctx, variable).ok()
+    }
+}
+
+/// The name of a symbol that is an immediate word.
+fn constant_name(symbol: Word) -> Option<&'static str> {
+    if symbol == Word::NIL {
+        Some("NIL")
+    } else if symbol == Word::TRUE {
+        Some("T")
+    } else {
+        None
     }
 }
 

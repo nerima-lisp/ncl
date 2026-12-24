@@ -471,14 +471,14 @@ impl PrintOptions {
         options.circle_not_shared = if bool_special(
             ctx,
             runtime,
-            "NCL-EXT:*PRINT-CIRCLE-NOT-SHARED*",
+            "NCL-EXT::*PRINT-CIRCLE-NOT-SHARED*",
             matches!(options.circle_not_shared, CircleSharingMode::OnlyShared),
         ) {
             CircleSharingMode::OnlyShared
         } else {
             CircleSharingMode::AllOccurrences
         };
-        options.vector_length = length_special(ctx, runtime, "NCL-EXT:*PRINT-VECTOR-LENGTH*");
+        options.vector_length = length_special(ctx, runtime, "NCL-EXT::*PRINT-VECTOR-LENGTH*");
         options
     }
 }

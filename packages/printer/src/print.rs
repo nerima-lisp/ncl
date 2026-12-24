@@ -53,15 +53,9 @@ impl<'a> Printer<'a> {
     }
 
     /// Enable `*print-circle*` labelling for this print operation.
-    pub fn enable_circle(&mut self, object: Word) {
-        self.circle = Some(CircleState::scan(
-            &*self.ctx,
-            object,
-            matches!(
-                self.options.circle_sharing_mode(),
-                crate::options::CircleSharingMode::OnlyShared
-            ),
-        ));
+    pub fn enable_circle(&mut self, object: Word) -> Result<(), PrintError> {
+        self.circle = Some(CircleState::scan(self.ctx, object, &self.options)?);
+        Ok(())
     }
 
     pub fn write_char(&mut self, character: char) -> Result<(), PrintError> {
@@ -113,8 +107,8 @@ impl<'a> Printer<'a> {
         if self.level_reached() && self.has_components(object) {
             return self.write_char('#');
         }
-        let labelled = labelable(self.ctx, object);
-        if labelled {
+        let mut tracked = false;
+        if labelable(self.ctx, object) {
             let address = object.address();
             let action = self
                 .circle
@@ -129,16 +123,17 @@ impl<'a> Printer<'a> {
                     return Ok(());
                 }
                 None => {
-                    if self.circle.is_none() && !self.active.insert(address) {
+                    if !self.active.insert(address) {
                         return Err(PrintError::Circularity);
                     }
+                    tracked = true;
                 }
             }
         }
         self.depth += 1;
         let result = self.print_inner(object);
         self.depth -= 1;
-        if labelled && self.circle.is_none() {
+        if tracked {
             self.active.remove(&object.address());
         }
         result
@@ -305,9 +300,13 @@ pub fn write(
 ) -> Result<(), PrintError> {
     let mut printer = Printer::new(ctx, runtime, sink, *options);
     if options.circle() {
-        printer.enable_circle(object);
+        printer.enable_circle(object)?;
     }
-    printer.print(object)
+    let result = printer.print(object);
+    if let Some(circle) = &printer.circle {
+        circle.finish();
+    }
+    result
 }
 
 /// Render `object` into a fresh Lisp string.

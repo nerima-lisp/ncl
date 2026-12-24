@@ -745,3 +745,11 @@ fn an_exhausted_heap_fails_ratio_and_complex_construction() {
         }
     }
 }
+
+#[test]
+fn the_float_value_of_a_complex_number_is_its_real_part() {
+    let exact = Number::ExactComplex(Box::new([Number::Integer(3), Number::Integer(4)]));
+    for value in [exact, Number::Complex(3.0, 4.0)] {
+        assert_eq!(test_value(value.to_f64()).to_bits(), 3.0_f64.to_bits());
+    }
+}

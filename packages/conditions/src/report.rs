@@ -2,10 +2,11 @@
 //! condition, and the default message an unhandled `ERROR`/`WARN`/`CERROR`
 //! prints.
 
-use ncl_object::{Instance, ThreadContext, Word, car, cdr, simple_vector_length, slot_ref};
+use ncl_object::{ThreadContext, Word, car, cdr, simple_vector_length};
 
 use crate::class::class_named;
 use crate::register::{string_text, symbol_text};
+use crate::slots::builtin_slot;
 
 /// Best-effort `PRINC`-style rendering of a single value for report text.
 ///
@@ -93,7 +94,6 @@ fn format_simple_report(ctx: &ThreadContext, control: &str, mut arguments: Word)
 /// all (a malformed instance).
 #[must_use]
 pub fn condition_report(ctx: &ThreadContext, condition: Word) -> Option<String> {
-    let instance = Instance::from_word(condition);
     let class = crate::condition_class_of(ctx, condition).ok()?.as_word();
     if simple_vector_length(ctx, class).unwrap_or(0) > crate::slots::REPORT_SLOT
         && let Ok(report) = ncl_object::simple_vector_ref(ctx, class, crate::slots::REPORT_SLOT)
@@ -102,20 +102,20 @@ pub fn condition_report(ctx: &ThreadContext, condition: Word) -> Option<String> 
         return Some(text);
     }
     if class_named(ctx, class, "SIMPLE-CONDITION").unwrap_or(false) {
-        let control = string_text(ctx, slot_ref(ctx, instance, 0).ok()?)?;
-        let arguments = slot_ref(ctx, instance, 1).unwrap_or(Word::NIL);
+        let control = string_text(ctx, builtin_slot(ctx, condition, "FORMAT-CONTROL").ok()?)?;
+        let arguments = builtin_slot(ctx, condition, "FORMAT-ARGUMENTS").unwrap_or(Word::NIL);
         return Some(format_simple_report(ctx, &control, arguments));
     }
     if class_named(ctx, class, "UNDEFINED-FUNCTION").unwrap_or(false) {
-        let name = slot_ref(ctx, instance, 0).ok()?;
+        let name = builtin_slot(ctx, condition, "NAME").ok()?;
         return Some(format!(
             "The function {} is undefined.",
             describe_function_name(ctx, name)
         ));
     }
     if class_named(ctx, class, "TYPE-ERROR").unwrap_or(false) {
-        let datum = slot_ref(ctx, instance, 0).ok()?;
-        let expected = slot_ref(ctx, instance, 1).ok()?;
+        let datum = builtin_slot(ctx, condition, "DATUM").ok()?;
+        let expected = builtin_slot(ctx, condition, "EXPECTED-TYPE").ok()?;
         return Some(format!(
             "The value {} is not of type {}.",
             describe_word(ctx, datum),

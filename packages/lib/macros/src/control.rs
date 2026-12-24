@@ -9,12 +9,15 @@ use ncl_object::{
     ThreadContext, Word, classify_object, string_length, string_ref, symbol_name,
 };
 
+mod association;
 mod case;
+mod checks;
 mod define_condition;
 mod handler_bind;
 mod handler_case;
 mod logical;
 mod restart_case;
+mod simple_restart;
 mod typecase;
 
 mod multiple_value_bind;
@@ -348,15 +351,15 @@ fn named(
         }
         Kind::WithSimpleRestart => {
             let words = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
-            restart_case::expand_with_simple_restart(ctx, runtime, &words)
+            simple_restart::expand_with_simple_restart(ctx, runtime, &words)
         }
         Kind::CheckType => {
             let words = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
-            restart_case::expand_check_type(ctx, runtime, &words)
+            checks::expand_check_type(ctx, runtime, &words)
         }
         Kind::Assert => {
             let words = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
-            restart_case::expand_assert(ctx, runtime, &words)
+            checks::expand_assert(ctx, runtime, &words)
         }
         Kind::DefineCondition => define_condition::expand(ctx, runtime, values),
         Kind::Prog => prog_macro(ctx, runtime, values, false),

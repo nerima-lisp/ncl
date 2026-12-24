@@ -53,7 +53,7 @@ fn unregistered() -> Result<(Runtime, ThreadContext), ObjectError> {
 fn with_restart() -> Result<(Runtime, ThreadContext), ConditionError> {
     let (runtime, mut ctx) = unregistered()?;
     ncl_conditions::register(&runtime)?;
-    let function = builtin(&runtime, &mut ctx, CL, "ABORT")?.as_word();
+    let function = builtin(&runtime, &mut ctx, CL, "CONTINUE")?.as_word();
     let name = make_string(&mut ctx, &runtime, &['R'])?;
     push_restart(
         &mut ctx,
@@ -226,7 +226,7 @@ fn registration_reports_each_failed_allocation() -> Result<(), ObjectError> {
 
 #[test]
 fn returning_operators_report_each_failed_allocation() -> Result<(), ConditionError> {
-    let calls: [Call<'_>; 11] = [
+    let calls: [Call<'_>; 6] = [
         (
             CL,
             "MAKE-CONDITION",
@@ -235,11 +235,6 @@ fn returning_operators_report_each_failed_allocation() -> Result<(), ConditionEr
         (CL, "SIGNAL", &[Text("x"), Fixnum(1)]),
         (CL, "SIGNAL", &[Symbol("SIMPLE-CONDITION")]),
         (CL, "WARN", &[Text("x"), Fixnum(1)]),
-        (CL, "INVOKE-RESTART", &[Symbol("R"), Fixnum(1)]),
-        (CL, "INVOKE-RESTART-INTERACTIVELY", &[Symbol("R")]),
-        (CL, "FIND-RESTART", &[Symbol("R"), Condition]),
-        (CL, "USE-VALUE", &[Fixnum(1)]),
-        (CL, "MUFFLE-WARNING", &[]),
         (
             EXT,
             "PUSH-RESTART",
@@ -250,6 +245,19 @@ fn returning_operators_report_each_failed_allocation() -> Result<(), ConditionEr
     for case in calls {
         let (allocations, outcome) = sweep(case, |_, _| Ok(()))?;
         assert!(allocations > 0, "{case:?}");
+        assert!(outcome.is_ok(), "{case:?}: {outcome:?}");
+    }
+    // Looking a restart up by its symbol allocates nothing, so there is no
+    // allocation to fail.
+    let allocation_free: [Call<'_>; 4] = [
+        (CL, "INVOKE-RESTART", &[Symbol("R"), Fixnum(1)]),
+        (CL, "INVOKE-RESTART-INTERACTIVELY", &[Symbol("R")]),
+        (CL, "FIND-RESTART", &[Symbol("R"), Condition]),
+        (CL, "USE-VALUE", &[Fixnum(1)]),
+    ];
+    for case in allocation_free {
+        let (allocations, outcome) = sweep(case, |_, _| Ok(()))?;
+        assert_eq!(allocations, 0, "{case:?}");
         assert!(outcome.is_ok(), "{case:?}: {outcome:?}");
     }
     Ok(())
@@ -345,18 +353,21 @@ fn a_list_of_restarts_holds_only_restarts() -> Result<(), ConditionError> {
 }
 
 #[test]
-fn absent_restarts_are_nil() -> Result<(), ConditionError> {
-    let calls: [Call<'_>; 6] = [
+fn absent_restarts_are_nil_or_a_control_error() -> Result<(), ConditionError> {
+    let calls: [Call<'_>; 4] = [
         (CL, "FIND-RESTART", &[Symbol("ABSENT")]),
         (CL, "USE-VALUE", &[Fixnum(1)]),
         (CL, "STORE-VALUE", &[Fixnum(1)]),
         (CL, "CONTINUE", &[]),
-        (CL, "ABORT", &[]),
-        (CL, "MUFFLE-WARNING", &[]),
     ];
     let (runtime, mut ctx) = with_restart()?;
     for case in calls {
         assert_eq!(call(&runtime, &mut ctx, case)?, Ok(Word::NIL), "{case:?}");
+    }
+    // CLHS requires these two to signal when there is no such restart.
+    for name in ["ABORT", "MUFFLE-WARNING"] {
+        let outcome = call(&runtime, &mut ctx, (CL, name, &[]))?;
+        assert_eq!(outcome, Err(ObjectError::ControlError), "{name}");
     }
     Ok(())
 }

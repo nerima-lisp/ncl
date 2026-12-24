@@ -74,6 +74,10 @@ fn handler_bind_expands_or_condition_type_specifiers() -> Result<(), Box<dyn std
             "(handler-case (car 'a) ((or error type-error) () :or))",
             ":OR",
         ),
+        (
+            "(handler-case (car 'a) ((and type-error error) () :compound))",
+            ":COMPOUND",
+        ),
     ] {
         let result = runtime.eval(source)?;
         assert_eq!(runtime.format_result(result), expected, "{source}");
@@ -89,7 +93,6 @@ fn handler_bind_rejects_malformed_clauses_and_unknown_compound_specifiers()
         "(handler-bind (type-error) 1)",
         "(handler-bind ((type-error (lambda (c) c) extra)) 1)",
         "(handler-case (car 'a) (17 () :caught))",
-        "(handler-case (car 'a) ((and type-error error) () :compound))",
     ] {
         let mut runtime = Runtime::new()?;
         assert!(runtime.eval(source).is_err(), "{source}");

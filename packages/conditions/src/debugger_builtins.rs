@@ -10,7 +10,7 @@ use ncl_object::{
 };
 
 use crate::condition_builtins::{condition_argument, rest_arguments};
-use crate::restart_builtins::{condition_object_error, symbol_text};
+use crate::restart_builtins::condition_object_error;
 
 const fn parameter(name: &'static str) -> Parameter {
     Parameter {
@@ -64,15 +64,13 @@ fn dissociate_restarts(
 
 fn invoke_restart_interactively(
     ctx: &mut ThreadContext,
-    runtime: &Runtime,
+    _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let designator = args.required(0)?;
     let restart = if matches!(classify_object(ctx, designator), ObjectRef::Symbol(_)) {
-        let text = symbol_text(ctx, designator)?;
-        let name = make_string(ctx, runtime, &text.chars().collect::<Vec<_>>())?;
-        crate::find_restart(ctx, name)
+        crate::restart::applicable_restart(ctx, designator, Word::NIL)
             .map_err(condition_object_error)?
             .ok_or(ObjectError::ControlError)?
     } else {

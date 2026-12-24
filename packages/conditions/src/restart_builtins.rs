@@ -6,12 +6,15 @@
 
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, Instance, LambdaList,
-    MultipleValues, ObjectError, ObjectRef, Package, Parameter, ParameterType, Runtime,
-    ThreadContext, Word, classify_object, make_string, slot_ref,
+    BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, LambdaList, MultipleValues,
+    ObjectError, ObjectRef, Package, Parameter, ParameterType, Runtime, ThreadContext, Word,
+    classify_object,
 };
 
 use crate::ConditionError;
+use crate::condition_builtins::condition_class_designator;
+use crate::restart::{applicable_restart, invoke_restart};
+use crate::type_errors::type_error;
 
 const DESIGNATOR: Parameter = Parameter {
     name: BuiltinName::new("DESIGNATOR"),
@@ -40,16 +43,6 @@ pub const fn condition_object_error(error: ConditionError) -> ObjectError {
     }
 }
 
-pub fn symbol_text(ctx: &ThreadContext, symbol: Word) -> Result<String, ObjectError> {
-    let name = ncl_object::symbol_name(ctx, symbol)?;
-    let length = ncl_object::string_length(ctx, name)?;
-    let mut text = String::with_capacity(length);
-    for index in 0..length {
-        text.push(ncl_object::string_ref(ctx, name, index)?);
-    }
-    Ok(text)
-}
-
 fn rest_arguments(
     ctx: &ThreadContext,
     args: &BuiltinArgs<'_>,
@@ -59,14 +52,6 @@ fn rest_arguments(
         .map(|index| args.get(index).ok_or(ObjectError::Layout))
         .collect::<Result<Vec<_>, _>>()?;
     HeapRootedWords::new(ctx, &values)
-}
-
-fn restart_name_word(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    name: &str,
-) -> Result<Word, ObjectError> {
-    make_string(ctx, runtime, &name.chars().collect::<Vec<_>>())
 }
 
 fn is_symbol(ctx: &ThreadContext, value: Word) -> bool {
@@ -95,54 +80,48 @@ fn make_condition_builtin(
 ) -> Result<Word, ObjectError> {
     let designator = HeapRootedWord::new(ctx, args.required(0)?)?;
     let initargs = rest_arguments(ctx, args, 1)?;
-    let name = symbol_text(ctx, designator.get())?;
-    let class = crate::condition_class(ctx, runtime, &name).ok_or(ObjectError::TypeError)?;
-    crate::slots::instantiate(ctx, runtime, class.as_word(), &initargs)
+    match condition_class_designator(ctx, runtime, designator.get()) {
+        Some(class) => crate::slots::instantiate(ctx, runtime, class, &initargs),
+        None => Err(type_error(ctx, runtime, designator.get(), "CONDITION")),
+    }
 }
 
 /// `(invoke-restart restart-designator &rest arguments)`.
 fn invoke_restart_builtin(
     ctx: &mut ThreadContext,
-    runtime: &Runtime,
+    _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let designator = HeapRootedWord::new(ctx, args.required(0)?)?;
     let arguments = rest_arguments(ctx, args, 1)?;
-    let argument_words = || {
-        arguments
-            .iter()
-            .map(HeapRootedWord::get)
-            .collect::<Vec<_>>()
-    };
-    if is_symbol(ctx, designator.get()) {
-        let text = symbol_text(ctx, designator.get())?;
-        let name_word = restart_name_word(ctx, runtime, &text)?;
-        let name = HeapRootedWord::new(ctx, name_word)?;
-        crate::invoke_restart_by_name(ctx, name.get(), &argument_words())
-            .map_err(condition_object_error)
+    let restart = if is_symbol(ctx, designator.get()) {
+        applicable_restart(ctx, designator.get(), Word::NIL)
+            .map_err(condition_object_error)?
+            .ok_or(ObjectError::ControlError)?
     } else {
-        crate::invoke_restart(ctx, designator.get(), &argument_words())
-            .map_err(condition_object_error)
-    }
+        designator.get()
+    };
+    let words = arguments
+        .iter()
+        .map(HeapRootedWord::get)
+        .collect::<Vec<_>>();
+    invoke_restart(ctx, restart, &words).map_err(condition_object_error)
 }
 
 /// `(find-restart name-or-restart &optional condition)`.
 fn find_restart_builtin(
     ctx: &mut ThreadContext,
-    runtime: &Runtime,
+    _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let designator = HeapRootedWord::new(ctx, args.required(0)?)?;
-    if !is_symbol(ctx, designator.get()) {
-        return Ok(designator.get());
+    let designator = args.required(0)?;
+    if !is_symbol(ctx, designator) {
+        return Ok(designator);
     }
-    let text = symbol_text(ctx, designator.get())?;
-    let name_word = restart_name_word(ctx, runtime, &text)?;
-    let name = HeapRootedWord::new(ctx, name_word)?;
     let condition = args.get(1).unwrap_or(Word::NIL);
-    crate::restart::find_restart_for(ctx, name.get(), condition)
+    applicable_restart(ctx, designator, condition)
         .map(|found| found.unwrap_or(Word::NIL))
         .map_err(condition_object_error)
 }
@@ -158,19 +137,20 @@ fn compute_restarts_builtin(
     crate::restart::compute_restarts_for(ctx, runtime, condition).map_err(condition_object_error)
 }
 
-/// `(restart-name restart)`, returning a `COMMON-LISP`-interned symbol.
+/// `(restart-name restart)`. A restart this crate names by a string answers the
+/// `COMMON-LISP` symbol of that name.
 fn restart_name_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let restart = HeapRootedWord::new(ctx, args.required(0)?)?;
-    let name_word = crate::restart_name(ctx, restart.get()).map_err(condition_object_error)?;
-    let name = HeapRootedWord::new(ctx, name_word)?;
-    if name.get() == Word::NIL {
-        return Ok(Word::NIL);
+    let restart = args.required(0)?;
+    let name = crate::restart_name(ctx, restart).map_err(condition_object_error)?;
+    if name == Word::NIL || is_symbol(ctx, name) {
+        return Ok(name);
     }
+    let name = HeapRootedWord::new(ctx, name)?;
     let length = ncl_object::string_length(ctx, name.get())?;
     let mut text = String::with_capacity(length);
     for index in 0..length {
@@ -182,25 +162,39 @@ fn restart_name_builtin(
         .map(|(symbol, _)| symbol)
 }
 
-/// Invoke the restart named `name`, or return `NIL` when it is not active,
-/// backing `USE-VALUE`/`STORE-VALUE`/`CONTINUE`/`ABORT`/`MUFFLE-WARNING`.
+/// What a restart shorthand does when no restart of its name applies.
+#[derive(Clone, Copy)]
+enum Absent {
+    ReturnNil,
+    ControlError,
+}
+
+/// Invoke the `COMMON-LISP` restart `name` applicable to `condition`, backing
+/// `USE-VALUE`/`STORE-VALUE`/`CONTINUE`/`ABORT`/`MUFFLE-WARNING`.
 fn invoke_named_restart(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     name: &str,
     arguments: &HeapRootedWords,
+    condition: Option<Word>,
+    absent: Absent,
 ) -> Result<Word, ObjectError> {
-    let name_value = restart_name_word(ctx, runtime, name)?;
-    let name_word = HeapRootedWord::new(ctx, name_value)?;
-    let arguments = arguments
+    let condition = HeapRootedWord::new(ctx, condition.unwrap_or(Word::NIL))?;
+    let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
+    let (symbol, _) = Package::from_word(package).intern(ctx, runtime, name)?;
+    let restart =
+        applicable_restart(ctx, symbol, condition.get()).map_err(condition_object_error)?;
+    let Some(restart) = restart else {
+        return match absent {
+            Absent::ReturnNil => Ok(Word::NIL),
+            Absent::ControlError => Err(ObjectError::ControlError),
+        };
+    };
+    let words = arguments
         .iter()
         .map(HeapRootedWord::get)
         .collect::<Vec<_>>();
-    match crate::invoke_restart_by_name(ctx, name_word.get(), &arguments) {
-        Ok(value) => Ok(value),
-        Err(ConditionError::RestartNotFound) => Ok(Word::NIL),
-        Err(error) => Err(condition_object_error(error)),
-    }
+    invoke_restart(ctx, restart, &words).map_err(condition_object_error)
 }
 
 macro_rules! named_restart_shorthand {
@@ -212,26 +206,45 @@ macro_rules! named_restart_shorthand {
             _values: &mut MultipleValues,
         ) -> Result<Word, ObjectError> {
             let arguments = HeapRootedWords::new(ctx, &[args.required(0)?])?;
-            invoke_named_restart(ctx, runtime, $restart_name, &arguments)
+            invoke_named_restart(
+                ctx,
+                runtime,
+                $restart_name,
+                &arguments,
+                args.get(1),
+                Absent::ReturnNil,
+            )
         }
     };
-    ($fn_name:ident, $restart_name:literal) => {
+    ($fn_name:ident, $restart_name:literal, $absent:expr) => {
         fn $fn_name(
             ctx: &mut ThreadContext,
             runtime: &Runtime,
-            _args: &BuiltinArgs<'_>,
+            args: &BuiltinArgs<'_>,
             _values: &mut MultipleValues,
         ) -> Result<Word, ObjectError> {
-            invoke_named_restart(ctx, runtime, $restart_name, &HeapRootedWords::default())
+            let arguments = HeapRootedWords::default();
+            invoke_named_restart(
+                ctx,
+                runtime,
+                $restart_name,
+                &arguments,
+                args.get(0),
+                $absent,
+            )
         }
     };
 }
 
 named_restart_shorthand!(use_value_builtin, "USE-VALUE", forward_value);
 named_restart_shorthand!(store_value_builtin, "STORE-VALUE", forward_value);
-named_restart_shorthand!(continue_builtin, "CONTINUE");
-named_restart_shorthand!(abort_builtin, "ABORT");
-named_restart_shorthand!(muffle_warning_builtin, "MUFFLE-WARNING");
+named_restart_shorthand!(continue_builtin, "CONTINUE", Absent::ReturnNil);
+named_restart_shorthand!(abort_builtin, "ABORT", Absent::ControlError);
+named_restart_shorthand!(
+    muffle_warning_builtin,
+    "MUFFLE-WARNING",
+    Absent::ControlError
+);
 
 /// `(ncl-ext::push-restart name function report interactive test)`, backing
 /// `RESTART-BIND`/`RESTART-CASE`/`WITH-SIMPLE-RESTART`'s expansion exactly as
@@ -263,23 +276,36 @@ fn pop_restart_builtin(
     Ok(Word::NIL)
 }
 
-fn slot0_builtin(
-    ctx: &mut ThreadContext,
-    _runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    slot_ref(ctx, Instance::from_word(args.required(0)?), 0)
+macro_rules! slot_reader {
+    ($function:ident, $class:literal, $slot:literal) => {
+        fn $function(
+            ctx: &mut ThreadContext,
+            runtime: &Runtime,
+            args: &BuiltinArgs<'_>,
+            _values: &mut MultipleValues,
+        ) -> Result<Word, ObjectError> {
+            crate::slots::read_builtin_slot(ctx, runtime, args.required(0)?, $class, $slot)
+        }
+    };
 }
-
-fn slot1_builtin(
-    ctx: &mut ThreadContext,
-    _runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    slot_ref(ctx, Instance::from_word(args.required(0)?), 1)
-}
+slot_reader!(type_error_datum_builtin, "TYPE-ERROR", "DATUM");
+slot_reader!(
+    type_error_expected_type_builtin,
+    "TYPE-ERROR",
+    "EXPECTED-TYPE"
+);
+slot_reader!(format_control_builtin, "SIMPLE-CONDITION", "FORMAT-CONTROL");
+slot_reader!(
+    format_arguments_builtin,
+    "SIMPLE-CONDITION",
+    "FORMAT-ARGUMENTS"
+);
+slot_reader!(
+    arithmetic_operation_builtin,
+    "ARITHMETIC-ERROR",
+    "OPERATION"
+);
+slot_reader!(arithmetic_operands_builtin, "ARITHMETIC-ERROR", "OPERANDS");
 
 /// Register `MAKE-CONDITION`, the restart protocol, and the fixed-slot
 /// condition accessors.
@@ -369,27 +395,27 @@ fn register_common_lisp_builtins(
         ),
         (
             "TYPE-ERROR-DATUM",
-            BuiltinImplementation::direct(one, slot0_builtin),
+            BuiltinImplementation::direct(one, type_error_datum_builtin),
         ),
         (
             "TYPE-ERROR-EXPECTED-TYPE",
-            BuiltinImplementation::direct(one, slot1_builtin),
+            BuiltinImplementation::direct(one, type_error_expected_type_builtin),
         ),
         (
             "SIMPLE-CONDITION-FORMAT-CONTROL",
-            BuiltinImplementation::direct(one, slot0_builtin),
+            BuiltinImplementation::direct(one, format_control_builtin),
         ),
         (
             "SIMPLE-CONDITION-FORMAT-ARGUMENTS",
-            BuiltinImplementation::direct(one, slot1_builtin),
+            BuiltinImplementation::direct(one, format_arguments_builtin),
         ),
         (
             "ARITHMETIC-ERROR-OPERATION",
-            BuiltinImplementation::direct(one, slot0_builtin),
+            BuiltinImplementation::direct(one, arithmetic_operation_builtin),
         ),
         (
             "ARITHMETIC-ERROR-OPERANDS",
-            BuiltinImplementation::direct(one, slot1_builtin),
+            BuiltinImplementation::direct(one, arithmetic_operands_builtin),
         ),
     ] {
         runtime.register_builtin(

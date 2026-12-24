@@ -162,6 +162,37 @@ impl<'a> ThreadAccess<'a> {
         crate::register_code(self.thread, code, metadata)
     }
 
+    /// Hand published code to the heap; it is released once `owner` dies.
+    pub fn manage_code(&self, code: CodePtr, owner: Word) {
+        if let Some(heap) = self.thread.heap() {
+            heap.manage_code(code, owner);
+        }
+    }
+
+    /// Whether enough code was published to be worth a full collection.
+    #[must_use]
+    pub fn code_collection_due(&self) -> bool {
+        self.thread
+            .heap()
+            .is_some_and(crate::Heap::code_collection_due)
+    }
+
+    /// The `CODE` object owning the range that contains `pc`.
+    #[must_use]
+    pub fn code_owner(&self, pc: usize) -> Option<Word> {
+        self.thread.heap()?.code_owner(pc)
+    }
+
+    /// Count the code ranges whose lifetime the heap currently manages.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn managed_code_count_for_test(&self) -> usize {
+        self.thread
+            .heap()
+            .map_or(0, crate::heap::Heap::managed_code_count_for_test)
+    }
+
     /// Remove code metadata after abandoning an unpublished compilation.
     #[must_use]
     pub fn unregister_code(&self, code: &CodePtr) -> Option<CodeObjectMetadata> {

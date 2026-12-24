@@ -12,6 +12,9 @@ pub use metadata::{CodeObjectMetadata, SourceLocation};
 #[path = "code/registry.rs"]
 mod registry;
 pub use registry::CodeRegistry;
+#[path = "code/retire.rs"]
+mod retire;
+pub use retire::ManagedCode;
 #[path = "code/frames.rs"]
 mod frames;
 pub use frames::{
@@ -20,6 +23,7 @@ pub use frames::{
 };
 #[path = "code/publish.rs"]
 mod publish;
+pub use publish::serialize_instruction_stream;
 pub use publish::{
     activate_code, activate_code_registry, publish_code, seal_code, synchronize_code,
 };
@@ -204,3 +208,7 @@ pub fn write_code(code: &mut CodePtr, offset: usize, bytes: &[u8]) -> Result<(),
 
 #[cfg(test)]
 mod tests;
+
+fn page_bytes(bytes: usize) -> usize {
+    bytes.next_multiple_of(arena::page_size().unwrap_or(4096))
+}

@@ -61,6 +61,7 @@ impl Heap {
             if !stop_world.requested {
                 thread.state = SafepointState::Running;
                 drop(stop_world);
+                self.synchronize_retired_code(thread);
                 return;
             }
             let epoch = stop_world.epoch;
@@ -174,6 +175,7 @@ impl Heap {
         let collection_result = self.collect_with_decommit(full, decommit_group);
         self.reset_allocation_debt();
         self.end_collection();
+        self.synchronize_retired_code(thread);
         let _stop_world = self
             .stop_world
             .lock()

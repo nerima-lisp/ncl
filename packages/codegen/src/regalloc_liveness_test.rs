@@ -289,3 +289,93 @@ fn the_independent_check_rejects_a_handler_param_that_starts_at_its_handler() {
         Err(MachineVerificationError::IntervalMismatch)
     );
 }
+
+fn typed_constant(builder: &mut FunctionBuilder, ty: Ty) -> ValueId {
+    let constant = builder.add_constant(Constant::Fixnum(1));
+    builder
+        .push_op(OpKind::Const { result: constant }, &[ty])
+        .map_or(ValueId(u32::MAX), |values| values[0])
+}
+
+/// Defines one value of each type, keeps them all across a safepoint, and then
+/// reads them for the last time.
+fn spilled_together(builder: &mut FunctionBuilder, types: &[Ty]) -> Vec<ValueId> {
+    let values = types
+        .iter()
+        .map(|&ty| typed_constant(builder, ty))
+        .collect::<Vec<_>>();
+    assert!(builder.push_op(OpKind::Safepoint, &[]).is_ok());
+    let last_read = OpKind::SetMultipleValues {
+        values: values.clone(),
+    };
+    assert!(builder.push_op(last_read, &[]).is_ok());
+    values
+}
+
+#[test]
+fn a_spill_slot_is_reused_only_after_its_value_dies_and_for_the_same_kind() {
+    let mut builder = FunctionBuilder::new(FunctionId(4), "reuse", Vec::new(), Vec::new());
+    let words = spilled_together(&mut builder, &[Ty::Word, Ty::Word]);
+    let raw = spilled_together(&mut builder, &[Ty::I64]);
+    let later_words = spilled_together(&mut builder, &[Ty::Word, Ty::Word]);
+    let later_raw = spilled_together(&mut builder, &[Ty::I64]);
+    terminate(&mut builder, Terminator::Return { values: Vec::new() });
+    let function = builder.finish();
+    for target in [AllocationTarget::X86_64, AllocationTarget::AArch64] {
+        let allocation = allocate(&function, target);
+        let places = |values: &[ValueId]| {
+            values
+                .iter()
+                .map(|&value| allocation.location(value))
+                .collect::<Vec<_>>()
+        };
+        let spills = |slots: &[u32]| {
+            slots
+                .iter()
+                .map(|&slot| Some(crate::Location::Spill(slot)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(places(&words), spills(&[0, 1]));
+        assert_eq!(places(&raw), spills(&[2]));
+        assert_eq!(places(&later_words), spills(&[0, 1]));
+        assert_eq!(places(&later_raw), spills(&[2]));
+        assert_eq!(allocation.spill_words, 3);
+        assert_eq!(verify_live_values(&function, &allocation), Ok(()));
+    }
+}
+
+/// `count` calls in a row, each with four constants of its own.
+fn repeated_calls(count: usize) -> Function {
+    let callee = ncl_ir::Param {
+        name: "callee".into(),
+        ty: Ty::Word,
+    };
+    let mut builder = FunctionBuilder::new(FunctionId(5), "calls", vec![callee], Vec::new());
+    for _ in 0..count {
+        let args = (0..4).map(|_| constant(&mut builder)).collect();
+        assert!(
+            builder
+                .push_op(
+                    OpKind::Call {
+                        function: ValueId(0),
+                        args,
+                    },
+                    &[Ty::Word],
+                )
+                .is_ok()
+        );
+    }
+    terminate(&mut builder, Terminator::Return { values: Vec::new() });
+    builder.finish()
+}
+
+#[test]
+fn spill_words_do_not_grow_with_the_number_of_calls() {
+    let (short, long) = (repeated_calls(10), repeated_calls(1_000));
+    for target in [AllocationTarget::X86_64, AllocationTarget::AArch64] {
+        assert_eq!(
+            allocate(&short, target).spill_words,
+            allocate(&long, target).spill_words
+        );
+    }
+}

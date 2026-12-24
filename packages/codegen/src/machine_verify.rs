@@ -379,13 +379,17 @@ fn valid_locations(allocation: &Allocation, target: AllocationTarget) -> bool {
             Location::Register(register) => (false, u32::from(*register)),
             Location::Spill(spill) => (true, *spill),
         };
-        occupied.push((place, interval.start, interval.end));
+        let holds_words = matches!(location, Location::Spill(_)) && interval.ty == Ty::Word;
+        occupied.push((place, interval.start, interval.end, holds_words));
     }
     // Ordered by location and then start, any two intervals that overlap in one
-    // location include a pair of neighbours that do.
+    // location include a pair of neighbours that do. A spill slot must also
+    // keep to one kind, so that a stale map never makes a raw value a root.
     occupied.sort_unstable();
     occupied.iter().zip(occupied.iter().skip(1)).all(
-        |(&(place, _, end), &(next_place, next_start, _))| place != next_place || end < next_start,
+        |(&(place, _, end, words), &(next_place, next_start, _, next_words))| {
+            place != next_place || (end < next_start && words == next_words)
+        },
     )
 }
 

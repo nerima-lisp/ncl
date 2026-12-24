@@ -49,3 +49,13 @@ fn a_value_written_in_a_loop_survives_the_later_blocks() {
         ),
     ]);
 }
+
+#[test]
+fn a_lambda_of_many_calls_fits_its_frame() {
+    let calls = "(list 1 2 3 4) ".repeat(1_600);
+    assert_ncl_eval_cases(&[CliEvalCase::new(
+        "many-calls",
+        format!("(funcall (lambda () {calls}))"),
+        "(1 2 3 4)",
+    )]);
+}

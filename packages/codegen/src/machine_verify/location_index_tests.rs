@@ -236,3 +236,27 @@ fn locations_that_cannot_hold_their_values_are_rejected() {
         assert!(!valid_locations(&rejected, target), "{rejected:?}");
     }
 }
+
+#[test]
+fn a_spill_slot_that_holds_words_and_raw_values_is_rejected() {
+    let shared = |types: [Ty; 2], place| {
+        let intervals = (0u32..).zip(types).map(|(value, ty)| {
+            let start = value * 2;
+            crate::LiveInterval {
+                start,
+                end: start + 1,
+                ..interval(value, ty)
+            }
+        });
+        valid_locations(
+            &allocation_of(intervals.collect(), vec![(0, place), (1, place)]),
+            AllocationTarget::AArch64,
+        )
+    };
+    let (register, slot) = (Location::Register(6), Location::Spill(0));
+    assert!(shared([Ty::Word, Ty::Word], slot));
+    assert!(shared([Ty::F64, Ty::I64], slot));
+    assert!(!shared([Ty::Word, Ty::I64], slot));
+    assert!(!shared([Ty::Address, Ty::Word], slot));
+    assert!(shared([Ty::Word, Ty::I64], register));
+}

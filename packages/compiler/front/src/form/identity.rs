@@ -69,6 +69,20 @@ impl UninternedTable {
             .map(|rooted| (rooted.identity, rooted.word.get()))
     }
 
+    /// Each string, pathname and array that has an identity, at its current
+    /// address.
+    pub fn literal_objects(&self) -> impl Iterator<Item = (u32, Word)> + '_ {
+        [
+            &self.array_roots,
+            &self.specialized_array_roots,
+            &self.pathname_roots,
+            &self.string_roots,
+        ]
+        .into_iter()
+        .flatten()
+        .map(|rooted| (rooted.identity, rooted.word.get()))
+    }
+
     /// Assign an expansion-local identity to a general array.
     ///
     /// # Errors

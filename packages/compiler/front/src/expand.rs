@@ -106,6 +106,12 @@ impl<'a> FormExpander<'a> {
         self.uninterned.symbols()
     }
 
+    /// The strings, pathnames and arrays that expansion met, each with the
+    /// identity its literal carries.
+    pub fn literal_objects(&self) -> impl Iterator<Item = (u32, Word)> + '_ {
+        self.uninterned.literal_objects()
+    }
+
     /// Install the macro caller used for global and local macro calls.
     pub fn set_caller(&mut self, caller: &'a mut dyn MacroCaller) {
         self.caller = Some(caller);

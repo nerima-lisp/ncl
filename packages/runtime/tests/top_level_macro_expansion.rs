@@ -89,3 +89,37 @@ fn the_forms_of_a_written_progn_share_the_symbol_the_reader_made() -> TestResult
         "T",
     )
 }
+
+#[test]
+fn the_forms_of_one_expansion_share_its_literal_objects() -> TestResult {
+    for (name, object) in [
+        ("string", "(copy-seq \"a\")"),
+        ("pathname", "(parse-namestring \"a.lisp\")"),
+        ("bit-vector", "(make-array 2 :element-type (quote bit))"),
+        ("array", "(make-array (quote (2 2)) :initial-element 0)"),
+    ] {
+        check(
+            name,
+            &format!(
+                "(defmacro two () \
+                   (let ((object {object})) \
+                     `(progn (defvar *first* (quote ,object)) \
+                             (defvar *second* (quote ,object))))) \
+                 (two)"
+            ),
+            "(eq *first* *second*)",
+            "T",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn the_forms_of_a_written_progn_share_the_string_the_reader_made() -> TestResult {
+    check(
+        "written-string",
+        "(progn (defvar *first* #1=\"abc\") (defvar *second* #1#))",
+        "(eq *first* *second*)",
+        "T",
+    )
+}

@@ -219,8 +219,8 @@ impl Runtime {
     fn clear_pending_undefined_function_condition(&self) {
         self.evaluator.clear_pending_undefined_function_condition();
     }
-    /// Expand `form`. The literals hold its uninterned symbols, so that code
-    /// refers to those objects rather than to new ones of the same name.
+    /// Expand `form`. The literals hold the objects it met that have an
+    /// identity, so that code refers to those objects rather than to copies.
     fn expand_form(
         &mut self,
         form: Word,
@@ -228,10 +228,15 @@ impl Runtime {
         self.with_expander(|expander| {
             let expr = expander.expand(form)?;
             let symbols = expander.uninterned_symbols().collect::<Vec<_>>();
+            let objects = expander.literal_objects().collect::<Vec<_>>();
             let mut literals = direct::SharedLiterals::default();
             for (identity, symbol) in symbols {
                 let symbol = ncl_object::HeapRootedWord::new(expander.ctx(), symbol)?;
                 literals.uninterned_symbols.insert(identity, symbol);
+            }
+            for (identity, object) in objects {
+                let object = ncl_object::HeapRootedWord::new(expander.ctx(), object)?;
+                literals.literal_objects.insert(identity, object);
             }
             Ok((expr, literals))
         })

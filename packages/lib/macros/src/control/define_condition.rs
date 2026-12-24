@@ -91,6 +91,7 @@ pub(super) fn report_designator<'ctx>(
 fn expand_slots<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
+    class_name: Handle<'ctx>,
     specs: &[Handle<'ctx>],
 ) -> std::result::Result<(Handle<'ctx>, Vec<Handle<'ctx>>), ObjectError> {
     let mut spec_forms = Vec::with_capacity(specs.len());
@@ -111,11 +112,12 @@ fn expand_slots<'ctx>(
             let instance_parameter = super::handler_case::fresh(scope, runtime)?;
             let lambda_list = cons_list(scope, runtime, &[instance_parameter])?;
             // Classes may share a reader over differently named slots, so the
-            // reader looks up every slot name declared for it.
+            // reader records which slot each class declared it for.
             let quoted_reader = form(scope, runtime, "QUOTE", &[reader])?;
             let indicator = scope.intern(runtime, "KEYWORD", "CONDITION-SLOTS")?;
             let names = form(scope, runtime, "GET", &[quoted_reader, indicator])?;
-            let added = form(scope, runtime, "ADJOIN", &[quoted_slot, names])?;
+            let entry = form(scope, runtime, "CONS", &[class_name, quoted_slot])?;
+            let added = form(scope, runtime, "CONS", &[entry, names])?;
             reader_forms.push(form(scope, runtime, "SETF", &[names, added])?);
             let body = form(
                 scope,
@@ -157,7 +159,7 @@ pub(super) fn expand(
 
     let slot_specs_word = values.get(2).ok_or(ObjectError::TypeError)?.get();
     let slot_words = scope.list_to_handle_vec(Local::from_word(slot_specs_word))?;
-    let (slots_form, extra_forms) = expand_slots(&mut scope, runtime, slot_words.as_slice())?;
+    let (slots_form, extra_forms) = expand_slots(&mut scope, runtime, quoted_name, slot_words.as_slice())?;
 
     let mut report_form = word_handle(&mut scope, Word::NIL);
     let mut default_forms = Vec::new();

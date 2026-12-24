@@ -1,6 +1,6 @@
 struct SlotSpec<'ctx> {
     name: ncl_object::Handle<'ctx>,
-    initarg: Option<ncl_object::Handle<'ctx>>,
+    initargs: Vec<ncl_object::Handle<'ctx>>,
     initform: Option<ncl_object::Handle<'ctx>>,
     readers: Vec<ncl_object::Handle<'ctx>>,
     writers: Vec<ncl_object::Handle<'ctx>>,
@@ -33,7 +33,7 @@ fn defclass_slot<'ctx>(
     }
     let mut slot = SlotSpec {
         name,
-        initarg: None,
+        initargs: Vec::new(),
         initform: None,
         readers: Vec::new(),
         writers: Vec::new(),
@@ -54,7 +54,8 @@ fn defclass_slot<'ctx>(
         let key_name = symbol_name_string(scope.context(), key_word)?;
         let value_is_nil = scope.get(value).as_word() == Word::NIL;
         match key_name.trim_start_matches(':') {
-            "INITARG" => slot.initarg = Some(value),
+            "INITARG" if !value_is_nil => slot.initargs.push(value),
+            "INITARG" => {}
             "READER" if !value_is_nil => slot.readers.push(value),
             "WRITER" if !value_is_nil => slot.writers.push(value),
             "ACCESSOR" if !value_is_nil => slot.accessors.push(value),
@@ -182,7 +183,12 @@ fn defclass_register<'ctx>(
     let mut descriptors = scope.root_many(&[]);
     let nil: ncl_object::Handle<'_> = scope.root(Local::from_word(Word::NIL));
     for slot in slots {
-        let initarg = slot.initarg.unwrap_or(nil);
+        // One initarg is stored as itself and several as a list.
+        let initarg = match slot.initargs.as_slice() {
+            [] => nil,
+            [only] => *only,
+            several => make_form(scope, runtime, several)?,
+        };
         // check-added-lines: allow(unbound) replaced by %CLOS-SET-INITFUNCTION
         let initfunction = scope.root(Local::from_word(Word::UNBOUND));
         let mut fields = scope.root_many(&[]);

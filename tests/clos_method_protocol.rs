@@ -359,6 +359,33 @@ fn make_instance_and_change_class_refuse_an_undeclared_initarg() {
 }
 
 #[test]
+fn an_inherited_initarg_stays_valid_when_a_subclass_redefines_the_slot() {
+    // CLHS 7.5.3: the initargs of a slot are those of every class that has it.
+    assert_eval(
+        "(progn (defclass base () ((s :initarg :s :reader s-of)))
+           (defclass derived (base) ((s :initform 0)))
+           (defclass renamed (base) ((s :initarg :other)))
+           (list (s-of (make-instance 'derived :s 1))
+                 (s-of (make-instance 'renamed :s 2))
+                 (s-of (make-instance 'renamed :other 3))
+                 (s-of (make-instance 'renamed :other 4 :s 5))))",
+        "(1 2 3 4)",
+    );
+}
+
+#[test]
+fn a_slot_accepts_each_of_its_initargs() {
+    // CLHS DEFCLASS: :INITARG may be given more than once.
+    assert_eval(
+        "(progn (defclass twice () ((s :initarg :a :initarg :b :reader s-of)))
+           (list (s-of (make-instance 'twice :a 1))
+                 (s-of (make-instance 'twice :b 2))
+                 (s-of (make-instance 'twice :b 3 :a 4))))",
+        "(1 2 3)",
+    );
+}
+
+#[test]
 fn make_load_form_saving_slots_rebuilds_a_structure() {
     // CLHS: the function works for any structure object.
     assert_eval(

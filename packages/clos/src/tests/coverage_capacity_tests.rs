@@ -85,6 +85,48 @@ fn check_capacity_recovery(
 }
 
 #[test]
+fn an_unfinished_generic_definition_leaves_the_name_undefined() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let name = scope.intern(&runtime, "NCL", "CAPACITY-GENERIC")?;
+    let parameter = scope.intern(&runtime, "NCL", "X")?;
+    let define = scope.intern(&runtime, COMMON_LISP, "%CLOS-DEFINE-GENERIC")?;
+    let function = ncl_object::symbol_function(scope.context(), scope.get(define).as_word())?;
+    let parameters = [scope.get(parameter).as_word()];
+    let lambda_list = list(&mut scope, &runtime, &parameters)?;
+    let input = [
+        scope.get(name).as_word(),
+        scope.get(lambda_list).as_word(),
+        function,
+    ];
+    drop(scope);
+    check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
+        let &[mut name, lambda_list, function] = input else {
+            return Err(ObjectError::Layout);
+        };
+        ctx.write_object_slot(name, ncl_object::symbol_offset::FUNCTION, function)?;
+        ncl_object::with_root(ctx, &mut name, |ctx, name| {
+            let arguments = [name.get(), lambda_list];
+            let defined = clos_define_generic_builtin(
+                ctx,
+                &runtime,
+                &BuiltinArgs::new(&arguments),
+                &mut MultipleValues::new(),
+            );
+            if let Err(error) = defined {
+                assert!(ncl_object::symbol_function(ctx, name.get())?.is_unbound());
+                return Err(error);
+            }
+            assert!(!ncl_object::symbol_function(ctx, name.get())?.is_unbound());
+            Ok(true)
+        })
+    })
+}
+
+#[test]
 fn method_combination_expansion_recovers_after_capacity_exhaustion() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();

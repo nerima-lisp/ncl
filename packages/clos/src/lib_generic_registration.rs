@@ -176,13 +176,34 @@ fn clos_define_generic_builtin(
         return Err(ObjectError::UndefinedFunction);
     }
     let function = scope.root(Local::from_word(function));
+    let registered = register_generic(&mut scope, runtime, name, function, lambda_list);
+    if registered.is_err() {
+        // DEFGENERIC has just defined the name. Left fbound but unregistered,
+        // it would count as an ordinary function and refuse every retry.
+        let name_word = scope.get(name).as_word();
+        scope.context_mut().write_object_slot(
+            name_word,
+            ncl_object::symbol_offset::FUNCTION,
+            Word::UNBOUND, // check-added-lines: allow(unbound) removes the definition
+        )?;
+    }
+    registered?;
+    Ok(scope.get(name).as_word())
+}
+
+fn register_generic<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+    function: ncl_object::Handle<'ctx>,
+    lambda_list: ncl_object::Handle<'ctx>,
+) -> Result<(), ObjectError> {
     let arity = required_parameter_count(scope.context(), scope.get(lambda_list).as_word())?;
     let empty = scope.root(Local::from_word(Word::NIL));
-    set_method_registry(&mut scope, runtime, name, empty)?;
-    set_generic_lambda_list(&mut scope, runtime, name, lambda_list)?;
-    set_generic_required_arity(&mut scope, runtime, name, arity)?;
-    set_generic_function_mapping(&mut scope, runtime, function, name)?;
-    Ok(scope.get(name).as_word())
+    set_method_registry(scope, runtime, name, empty)?;
+    set_generic_lambda_list(scope, runtime, name, lambda_list)?;
+    set_generic_required_arity(scope, runtime, name, arity)?;
+    set_generic_function_mapping(scope, runtime, function, name)
 }
 
 fn clos_redefine_generic_builtin(

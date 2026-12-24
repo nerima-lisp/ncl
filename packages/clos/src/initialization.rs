@@ -11,6 +11,7 @@ use ncl_object::{
 use ncl_object::{Handle, HandleVec, Local, Scope};
 
 const CLASS_KIND: usize = 3;
+const CLASS_SLOTS: usize = 2;
 const CLASS_EFFECTIVE_SLOTS: usize = 4;
 const CLASS_DEFAULT_INITARGS: usize = 7;
 
@@ -175,10 +176,11 @@ impl InitArgList {
         Ok(Self { values })
     }
 
-    fn value_for(&self, key: Word) -> Option<InitArgValue> {
+    /// The value of the leftmost argument that any of `keys` names.
+    fn value_for_any(&self, keys: &[Word]) -> Option<InitArgValue> {
         self.values
             .iter()
-            .find(|argument| argument.key == key)
+            .find(|argument| keys.contains(&argument.key))
             .map(|argument| argument.value)
     }
 }
@@ -213,7 +215,7 @@ fn class_slots(ctx: &ThreadContext, class: Word) -> Result<Vec<Word>, ObjectErro
     let field = if class_length > CLASS_EFFECTIVE_SLOTS {
         CLASS_EFFECTIVE_SLOTS
     } else {
-        2
+        CLASS_SLOTS
     };
     let descriptor = simple_vector_ref(ctx, class, field)?;
     if descriptor == Word::NIL {
@@ -277,28 +279,10 @@ fn update_supplied_slots<'scope>(
         .map(Local::as_word)
         .collect::<Vec<_>>();
     let initargs = InitArgList::parse(&initarg_words)?;
+    let class_word = scope.get(class).as_word();
     for (index, slot) in slots.into_iter().enumerate() {
-        let key = if matches!(
-            classify_object(scope.context(), slot),
-            ObjectRef::SimpleVector(_)
-        ) && simple_vector_length(scope.context(), slot)? > 0
-        {
-            let initarg = if simple_vector_length(scope.context(), slot)? > 1 {
-                simple_vector_ref(scope.context(), slot, 1)?
-            } else {
-                Word::NIL
-            };
-            if initarg == Word::NIL {
-                simple_vector_ref(scope.context(), slot, 0)?
-            } else {
-                initarg
-            }
-        } else {
-            slot
-        };
-        if key != Word::NIL
-            && let Some(value) = initargs.value_for(key)
-        {
+        let keys = slot_keys(scope.context(), class_word, slot)?;
+        if let Some(value) = initargs.value_for_any(&keys) {
             write_slot(scope.context_mut(), instance, index, value.0)?;
         }
     }

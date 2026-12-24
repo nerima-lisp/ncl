@@ -231,12 +231,7 @@ fn update_for_different_class_builtin(
         .map(Local::from_word)
         .collect::<Vec<_>>();
     let initargs = scope.root_many(&initarg_locals);
-    let previous = instance_argument(scope.context_mut(), previous_word)?;
-    let previous_class = ncl_object::instance_class(scope.context(), previous)?;
-    let previous_names = slot_names_of(
-        scope.context(),
-        &class_slots(scope.context(), previous_class)?,
-    )?;
+    instance_argument(scope.context_mut(), previous_word)?;
     let previous: Handle<'_, Word> = scope.root(Local::from_word(previous_word));
     let current_word = scope.get(current).as_word();
     let class = instance_argument(scope.context_mut(), current_word)?;
@@ -254,6 +249,15 @@ fn update_for_different_class_builtin(
     check_initargs(&mut scope, runtime, class, &initargs, calls)?;
     let current_word = scope.get(current).as_word();
     let instance = instance_argument(scope.context_mut(), current_word)?;
+    let previous_instance = {
+        let word = scope.get(previous).as_word();
+        instance_argument(scope.context_mut(), word)?
+    };
+    let previous_class = ncl_object::instance_class(scope.context(), previous_instance)?;
+    let previous_names = slot_names_of(
+        scope.context(),
+        &class_slots(scope.context(), previous_class)?,
+    )?;
     let class = scope.get(class).as_word();
     let local_slots = class_slots(scope.context(), class)?
         .into_iter()

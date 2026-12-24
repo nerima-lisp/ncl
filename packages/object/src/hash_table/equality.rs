@@ -2,6 +2,15 @@ use super::HashTest;
 use crate::{ObjectError, ThreadContext, string_length, string_ref, widetag};
 use ncl_sys::Word;
 
+/// CL `eql`: identity, or numbers of the same type and value.
+///
+/// # Errors
+///
+/// Returns an error when a number cannot be read.
+pub fn eql(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
+    equal(ctx, HashTest::Eql, left, right)
+}
+
 pub(super) fn equal(
     ctx: &ThreadContext,
     test: HashTest,
@@ -82,6 +91,10 @@ pub fn string_equal(ctx: &ThreadContext, word: Word, value: &str) -> bool {
 }
 
 fn numeric_equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
+    // The parts of a ratio or complex may be immediate.
+    if left == right {
+        return Ok(true);
+    }
     let tag = ncl_sys::object_widetag(&ctx.thread, left);
     if tag != ncl_sys::object_widetag(&ctx.thread, right) {
         return Ok(false);

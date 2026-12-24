@@ -240,6 +240,10 @@ fn apropos_checks_its_designators() {
         "(if (member 'car (apropos-list #\\c (find-package :common-lisp))) t nil)",
         "(if (member 'car (apropos-list :car nil)) t nil)",
         "(null (apropos-list nil \"KEYWORD\"))",
+        "(equal (apropos-list \"APROPOS\" \"COMMON-LISP\") \
+                (apropos-list (make-array 9 :element-type 'character :fill-pointer 7 \
+                                            :initial-contents \"APROPOSxx\") \
+                              \"COMMON-LISP\"))",
         "(null (apropos \"no-such-symbol-name-anywhere\" :common-lisp))",
         "(handler-case (progn (apropos-list 42) nil) (type-error () t))",
         "(handler-case (progn (apropos-list \"a\" 42) nil) (type-error () t))",
@@ -265,6 +269,13 @@ fn modules_accept_string_designators_and_pathname_lists() {
             second.lisp()
         ),
         "(if (member \"SECOND-MODULE\" *modules* :test #'string=) t nil)".to_owned(),
+        "(progn (provide (make-array 5 :element-type 'character :fill-pointer 3 \
+                                       :initial-contents \"FOOxx\")) \
+                (if (member \"FOO\" *modules* :test #'string=) t nil))"
+            .to_owned(),
+        "(null (require (make-array 3 :element-type 'character :adjustable t \
+                                     :initial-contents \"FOO\")))"
+            .to_owned(),
         "(handler-case (progn (require 42) nil) (type-error () t))".to_owned(),
         "(handler-case (progn (provide 42) nil) (type-error () t))".to_owned(),
         "(handler-case (progn (require \"absent-module\") nil) (error () t))".to_owned(),
@@ -296,6 +307,12 @@ fn compile_file_reports_unusable_files_and_options() {
             &format!("(handler-case (progn {form} nil) (file-error () t))"),
         );
     }
+    assert_true(
+        &mut runtime,
+        "(equal \"/no/such/source.lisp\" \
+                (handler-case (compile-file \"/no/such/source.lisp\") \
+                  (file-error (condition) (file-error-pathname condition))))",
+    );
     for form in [
         "(compile-file 42)".to_owned(),
         format!("(compile-file {file} :output-file 42)"),

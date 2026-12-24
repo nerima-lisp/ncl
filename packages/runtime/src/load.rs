@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use crate::evalwhen::TopLevelMode;
+use crate::file_environment::signal::signal_file_error;
 use crate::{Runtime, RuntimeError, compile, file_environment};
 use ncl_compiler_front::form::word_string;
 use ncl_object::{
@@ -245,17 +246,7 @@ fn finish_file_load(
             Ok(Word::NIL)
         }
         Err(FileLoadError::Runtime(RuntimeError::Io { .. })) => {
-            let condition = ncl_conditions::make_typed_condition(
-                ctx,
-                object,
-                ncl_conditions::ConditionIdentifier::FileError,
-                &[ncl_conditions::ConditionSlotValue::from_word(
-                    pathname.get(),
-                )],
-            )
-            .map_err(condition_error_to_object_error)?;
-            ctx.set_pending_condition(condition.as_word());
-            Err(ObjectError::TypeError)
+            Err(signal_file_error(ctx, object, pathname))
         }
         Err(FileLoadError::Runtime(RuntimeError::Read(ncl_reader::ReadError::UnexpectedEof))) => {
             ctx.set_pending_lisp_error(LispError::EndOfFile);
@@ -315,7 +306,7 @@ fn signal_load_error(
     Err(ObjectError::TypeError)
 }
 
-const fn condition_error_to_object_error(error: ncl_conditions::ConditionError) -> ObjectError {
+pub const fn condition_error_to_object_error(error: ncl_conditions::ConditionError) -> ObjectError {
     match error {
         ncl_conditions::ConditionError::Object(error) => error,
         // check-added-lines: allow(wildcard) ConditionError is non-exhaustive.

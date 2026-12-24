@@ -88,12 +88,37 @@ fn make_specifier(
     })
 }
 
+/// Signal a `FILE-ERROR` about the file that `pathname` designates.
+///
+/// The returned error must be propagated so the pending condition is raised.
+pub fn signal_file_error(
+    ctx: &mut ThreadContext,
+    object: &ObjectRuntime,
+    pathname: &HeapRootedWord,
+) -> ObjectError {
+    match make_typed_condition(
+        ctx,
+        object,
+        ConditionIdentifier::FileError,
+        &[ConditionSlotValue::from_word(pathname.get())],
+    ) {
+        Ok(condition) => {
+            ctx.set_pending_condition(condition.as_word());
+            ObjectError::TypeError
+        }
+        Err(error) => crate::load::condition_error_to_object_error(error),
+    }
+}
+
 /// Read a string designator, signalling `TYPE-ERROR` for anything else.
 pub fn string_designator(
     ctx: &mut ThreadContext,
     object: &ObjectRuntime,
     word: Word,
 ) -> Result<String, ObjectError> {
+    if let Some(text) = ncl_arrays::string_text(ctx, word)? {
+        return Ok(text.into_iter().collect());
+    }
     let string = match classify_object(ctx, word) {
         ObjectRef::Character(code) => {
             return char::from_u32(code)
@@ -101,7 +126,6 @@ pub fn string_designator(
                 .ok_or(ObjectError::Layout);
         }
         ObjectRef::Symbol(_) => ncl_object::symbol_name(ctx, word)?,
-        ObjectRef::String(_) => word,
         ObjectRef::Cons(_) if word == Word::NIL => ncl_object::symbol_name(ctx, word)?,
         _other => {
             return Err(type_error(

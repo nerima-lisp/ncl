@@ -5,7 +5,7 @@
 use ncl_arrays::{ArrayOptions, make_array};
 use ncl_object::{
     ArrayElementType, HeapRootedWord, Package, Runtime, ThreadContext, Word, make_cons,
-    make_simple_vector, make_string, make_structure, structure_set,
+    make_simple_vector, make_string, make_structure, rplaca, structure_set,
 };
 use ncl_printer::{PrintError, PrintOptions, StringSink, write};
 
@@ -91,20 +91,63 @@ fn hidden_array_elements_do_not_give_a_label() {
     }
 }
 
+fn symbol(runtime: &Runtime, ctx: &mut ThreadContext, package: &str, name: &str) -> HeapRootedWord {
+    let package = runtime.find_package(ctx, package).unwrap();
+    let (symbol, _) = Package::from_word(package)
+        .intern(ctx, runtime, name)
+        .unwrap();
+    HeapRootedWord::new(ctx, symbol).unwrap()
+}
+
+/// `((0 . tail) tail)`.
+fn tail_and_element(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    tail: &HeapRootedWord,
+) -> HeapRootedWord {
+    let pair = make_cons(ctx, runtime, Word::fixnum(0), tail.get()).unwrap();
+    let pair = HeapRootedWord::new(ctx, pair).unwrap();
+    list(runtime, ctx, &[&pair, tail])
+}
+
+#[test] // CLHS 22.4 *PRINT-CIRCLE*, *PRINT-LENGTH*: a labelled tail prints as a new list.
+fn a_length_limit_does_not_lose_the_label_of_a_printed_list() {
+    let (runtime, mut ctx) = context();
+    let one = HeapRootedWord::new(&ctx, Word::fixnum(1)).unwrap();
+    let cycle = list(&runtime, &mut ctx, &[&one]);
+    rplaca(&mut ctx, cycle.get(), cycle.get()).unwrap();
+
+    let tail = list(&runtime, &mut ctx, &[&one, &cycle]);
+    let cycle_in_tail = tail_and_element(&runtime, &mut ctx, &tail);
+
+    let quote = symbol(&runtime, &mut ctx, "COMMON-LISP", "QUOTE");
+    let quoted_cycle = list(&runtime, &mut ctx, &[&quote, &cycle]);
+
+    let name = symbol(&runtime, &mut ctx, "COMMON-LISP-USER", "A");
+    let part = list(&runtime, &mut ctx, &[&name]);
+    let tail = list(&runtime, &mut ctx, &[&one, &part, &part]);
+    let shared_in_tail = tail_and_element(&runtime, &mut ctx, &tail);
+
+    for (object, length, expected) in [
+        (&cycle_in_tail, 2, "((0 . #1=(1 #2=(#2#))) #1#)"),
+        (&quoted_cycle, 1, "'#1=(#1#)"),
+        (&shared_in_tail, 3, "((0 . #1=(1 #2=(A) #2#)) #1#)"),
+    ] {
+        let options = PrintOptions::new()
+            .with_circle(true)
+            .with_length(Some(length));
+        assert_eq!(
+            render(&runtime, &mut ctx, object, &options).unwrap(),
+            expected
+        );
+    }
+}
+
 #[test] // CLHS 22.4 *PRINT-CIRCLE*: a structure can take part in a cycle.
 fn a_structure_that_refers_to_itself_has_a_label() {
     let (runtime, mut ctx) = context();
-    let mut names = Vec::new();
-    for name in ["NODE", "NEXT"] {
-        let package = runtime.find_package(&ctx, "COMMON-LISP-USER").unwrap();
-        let (symbol, _) = Package::from_word(package)
-            .intern(&mut ctx, &runtime, name)
-            .unwrap();
-        names.push(HeapRootedWord::new(&ctx, symbol).unwrap());
-    }
-    let [node, next] = names.as_slice() else {
-        unreachable!("two names are interned");
-    };
+    let node = symbol(&runtime, &mut ctx, "COMMON-LISP-USER", "NODE");
+    let next = symbol(&runtime, &mut ctx, "COMMON-LISP-USER", "NEXT");
     let descriptor = make_simple_vector(&mut ctx, &runtime, &[next.get()]).unwrap();
     let slots = make_simple_vector(&mut ctx, &runtime, &[descriptor]).unwrap();
     let class = [node.get(), Word::NIL, Word::NIL, Word::NIL, slots];

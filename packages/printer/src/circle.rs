@@ -121,8 +121,10 @@ fn is_homeless_symbol(ctx: &ThreadContext, object: Word) -> bool {
         && symbol_package(ctx, object).is_ok_and(|package| package == Word::NIL)
 }
 
-/// The objects that printing `root` meets more than once, in the order it first
-/// meets them. Elements that a length limit hides do not count.
+/// The objects that occur more than once in `root`, in the order printing first
+/// meets them. Array elements and structure slots that do not print do not
+/// count. List elements always count, because the position at which a list
+/// element prints depends on the labels.
 fn shared_objects(
     ctx: &ThreadContext,
     runtime: &Runtime,
@@ -132,8 +134,8 @@ fn shared_objects(
     let only_cycles = matches!(options.circle_sharing_mode(), CircleSharingMode::OnlyShared);
     let mut counts = HashMap::new();
     let mut order = Vec::new();
-    let mut stack = vec![(root, 0)];
-    while let Some((object, position)) = stack.pop() {
+    let mut stack = vec![root];
+    while let Some(object) = stack.pop() {
         if !labelable(ctx, object) {
             continue;
         }
@@ -144,7 +146,7 @@ fn shared_objects(
         }
         order.push(object);
         stack.extend(
-            printed_children(ctx, runtime, object, position, options)
+            counted_children(ctx, runtime, object, options)
                 .into_iter()
                 .rev(),
         );
@@ -158,32 +160,21 @@ fn shared_objects(
     order
 }
 
-/// The children that appear in the output of `object`, each with its position
-/// in the list it continues. `position` is the position of `object` itself.
-fn printed_children(
+/// The children of `object` that count as occurrences.
+fn counted_children(
     ctx: &ThreadContext,
     runtime: &Runtime,
     object: Word,
-    position: usize,
     options: &PrintOptions,
-) -> Vec<(Word, usize)> {
-    let length = options.length().map(NonNegative::get);
-    let hidden = |position: usize| length.is_some_and(|length| position >= length);
-    let children = children(ctx, runtime, object).into_iter();
+) -> Vec<Word> {
+    let children = children(ctx, runtime, object);
     if object.is_cons() {
-        if hidden(position) {
-            return Vec::new();
-        }
-        return children
-            .zip([0, position + 1])
-            .filter(|(child, position)| !child.is_cons() || !hidden(*position) || *position == 0)
-            .collect();
+        return children;
     }
+    let children = children.into_iter();
+    let length = options.length().map(NonNegative::get);
     if matches!(classify_object(ctx, object), ObjectRef::Structure(_)) {
-        return children
-            .take(length.unwrap_or(usize::MAX))
-            .map(|child| (child, 0))
-            .collect();
+        return children.take(length.unwrap_or(usize::MAX)).collect();
     }
     if !options.array() {
         return Vec::new();
@@ -201,7 +192,7 @@ fn printed_children(
                 })
             })
         })
-        .map(|(_, child)| (child, 0))
+        .map(|(_, child)| child)
         .collect()
 }
 

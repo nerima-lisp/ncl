@@ -3,13 +3,19 @@ fn current_package_name(
     scope: &mut ncl_object::Scope<'_>,
     runtime: &Runtime,
 ) -> Result<String, ObjectError> {
-    let symbol = scope.intern(runtime, COMMON_LISP, "*PACKAGE*")?;
-    let package = ncl_object::symbol_value(scope.context(), scope.get(symbol).as_word())?;
-    if !matches!(classify_object(scope.context(), package), ObjectRef::Package(_)) {
-        return Err(ObjectError::TypeError);
-    }
-    let name = ncl_object::Package::from_word(package).name(scope.context())?;
-    string_word_to_string(scope.context(), name)
+    scope
+        .intern(runtime, COMMON_LISP, "*PACKAGE*")
+        .and_then(|symbol| {
+            ncl_object::symbol_value(scope.context(), scope.get(symbol).as_word())
+        })
+        .and_then(|package| {
+            if matches!(classify_object(scope.context(), package), ObjectRef::Package(_)) {
+                ncl_object::Package::from_word(package).name(scope.context())
+            } else {
+                Err(ObjectError::TypeError)
+            }
+        })
+        .and_then(|name| string_word_to_string(scope.context(), name))
 }
 
 /// Signal a `SIMPLE-ERROR` whose single format argument is the structure name.
@@ -19,15 +25,22 @@ fn defstruct_error<'a, T>(
     control: &str,
     name: ncl_object::Handle<'a, Word>,
 ) -> Result<T, ObjectError> {
-    let control = scope.make_string(runtime, &control.chars().collect::<Vec<_>>())?;
-    let arguments = scope.root_many(&[ncl_object::Local::from_word(scope.get(name).as_word())]);
-    let arguments = scope.make_list(runtime, &arguments)?;
-    let error = ncl_object::LispError::SimpleError {
-        format_control: scope.get(control).as_word(),
-        format_arguments: scope.get(arguments).as_word(),
-    };
-    scope.context_mut().set_pending_lisp_error(error);
-    Err(ObjectError::TypeError)
+    scope
+        .make_string(runtime, &control.chars().collect::<Vec<_>>())
+        .and_then(|control| {
+            let name = scope.get(name).as_word();
+            let arguments = scope.root_many(&[ncl_object::Local::from_word(name)]);
+            scope
+                .make_list(runtime, &arguments)
+                .map(|arguments| ncl_object::LispError::SimpleError {
+                    format_control: scope.get(control).as_word(),
+                    format_arguments: scope.get(arguments).as_word(),
+                })
+        })
+        .and_then(|error| {
+            scope.context_mut().set_pending_lisp_error(error);
+            Err(ObjectError::TypeError)
+        })
 }
 
 fn defstruct_keyword_binding<'a>(

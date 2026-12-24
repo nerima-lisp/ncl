@@ -320,11 +320,13 @@ fn files_in_an_unsearchable_directory_are_reported() -> Result<(), Box<dyn Error
     let mut lisp = Lisp::new()?;
     let locked = fixture.path("locked");
     let inside = fixture.path("locked/f");
-    let listing = fixture.path("locked/*");
+    let listings = [fixture.path("locked/*"), fixture.path("*/*")];
     std::fs::create_dir(&locked)?;
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))?;
     let results = ["TRUENAME", "FILE-AUTHOR"].map(|name| lisp.call(name, &[Text(&inside)]));
-    let listed = lisp.call("DIRECTORY", &[Text(&listing)]);
+    let listed = listings
+        .each_ref()
+        .map(|listing| lisp.call("DIRECTORY", &[Text(listing)]));
     let readable = std::fs::read_dir(&locked).is_ok();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700))?;
     assert_eq!(
@@ -336,7 +338,9 @@ fn files_in_an_unsearchable_directory_are_reported() -> Result<(), Box<dyn Error
     } else {
         Err(ObjectError::TypeError)
     };
-    assert_eq!(listed, expected);
+    for (listing, result) in listings.iter().zip(listed) {
+        assert_eq!(result, expected, "{listing}");
+    }
     Ok(())
 }
 
@@ -403,6 +407,8 @@ fn untranslatable_names_are_refused() -> Result<(), ObjectError> {
     lisp.refuses(&[
         ("TRANSLATE-LOGICAL-PATHNAME", &[Text("EMPTY:A;B.C")]),
         ("TRANSLATE-LOGICAL-PATHNAME", &[Text("LOOP:A;B.C")]),
+        ("DIRECTORY", &[Text("EMPTY:A;*.C")]),
+        ("PROBE-FILE", &[Text("EMPTY:A;B.C")]),
         (
             "TRANSLATE-PATHNAME",
             &[Text("/a/b.c"), Text("/x/*.c"), Text("/z/*.o")],

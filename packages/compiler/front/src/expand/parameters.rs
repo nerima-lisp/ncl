@@ -4,7 +4,7 @@
 //! `&environment`, required, `&optional`, `&rest` or `&body`, `&key`,
 //! `&allow-other-keys`, `&aux`) and rejects a repeated keyword or name.
 
-use ncl_object::{HeapRootedWord, HeapRootedWords, ObjectRef, Word};
+use ncl_object::{HeapRootedWord, HeapRootedWords, ObjectRef, Word, symbol_is_special};
 
 use crate::error::FrontError;
 use crate::expand::{FormExpander, LambdaListKind};
@@ -213,10 +213,18 @@ impl FormExpander<'_> {
         Ok(name.starts_with('&').then_some(name))
     }
 
-    /// Bind the symbol `word` as a lexical variable and return its name.
+    /// Bind the symbol `word` as a parameter and return its name. A globally
+    /// proclaimed special is also noted so the lambda declares it, as `let`
+    /// does for its bindings.
     fn bind_parameter(&mut self, word: Word) -> Result<SymbolRef, FrontError> {
+        let is_special = symbol_is_special(self.ctx(), word).unwrap_or(false);
         let name = self.symbol(word)?;
-        self.env.bind_variable(name.clone(), None);
+        if is_special {
+            self.env.bind_special(name.clone());
+            self.parameter_specials.push(name.clone());
+        } else {
+            self.env.bind_variable(name.clone(), None);
+        }
         Ok(name)
     }
 

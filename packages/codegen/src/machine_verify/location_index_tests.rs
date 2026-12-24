@@ -193,9 +193,12 @@ fn a_shared_location_is_rejected_exactly_when_its_intervals_overlap() {
                         .collect(),
                 );
                 let disjoint = chosen.iter().enumerate().all(|(index, left)| {
-                    chosen.iter().skip(index + 1).all(|right| {
-                        left.1 != right.1 || left.0.1 < right.0.0 || right.0.1 < left.0.0
-                    })
+                    let &((start, end), place) = *left;
+                    chosen.iter().skip(index + 1).all(
+                        |&&((other_start, other_end), other_place)| {
+                            place != other_place || end < other_start || other_end < start
+                        },
+                    )
                 });
                 assert_eq!(
                     valid_locations(&allocation, AllocationTarget::AArch64),

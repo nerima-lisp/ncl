@@ -76,6 +76,7 @@ pub(super) fn expansions_after_rejected(
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     register(&runtime)?;
+    make_current_package(&mut ctx, &runtime, "NCL")?;
     let mut scope = Scope::new(&mut ctx);
     let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
     let defstruct = scope.get(defstruct).as_word();

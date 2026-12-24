@@ -1,17 +1,26 @@
 /// Whether a generated DEFSTRUCT function keeps its default name, is omitted,
-/// or was renamed.
-enum DefstructName {
+/// or was renamed to a symbol, which is used as given.
+#[derive(Clone, Copy)]
+enum DefstructName<'a> {
     Default,
     Disabled,
-    Named(String),
+    Named(ncl_object::Handle<'a, Word>),
 }
 
-impl DefstructName {
-    fn resolve(self, default: impl FnOnce() -> String) -> Option<String> {
+impl<'a> DefstructName<'a> {
+    /// The function name; a default one is interned in `package`, the package
+    /// current at the definition.
+    fn resolve(
+        self,
+        scope: &mut ncl_object::Scope<'a>,
+        runtime: &Runtime,
+        package: &str,
+        default: impl FnOnce() -> String,
+    ) -> Result<Option<ncl_object::Handle<'a, Word>>, ObjectError> {
         match self {
-            Self::Default => Some(default()),
-            Self::Disabled => None,
-            Self::Named(name) => Some(name),
+            Self::Default => scope.intern(runtime, package, &default()).map(Some),
+            Self::Disabled => Ok(None),
+            Self::Named(name) => Ok(Some(name)),
         }
     }
 }
@@ -31,11 +40,12 @@ struct DefstructOptions<'a> {
         ncl_object::Handle<'a, Word>,
         bool,
     )>,
-    conc_name: String,
-    constructors: Vec<(Option<String>, Option<ncl_object::Handle<'a, Word>>)>,
+    /// Absent when the accessors are named by the slot symbols themselves.
+    conc_name: Option<String>,
+    constructors: Vec<(DefstructName<'a>, Option<ncl_object::Handle<'a, Word>>)>,
     constructor_specified: bool,
-    predicate: DefstructName,
-    copier: DefstructName,
+    predicate: DefstructName<'a>,
+    copier: DefstructName<'a>,
     print_function: Option<ncl_object::Handle<'a, Word>>,
     representation: Option<DefstructRepresentation<'a>>,
     named: bool,
@@ -47,7 +57,7 @@ impl<'a> DefstructOptions<'a> {
         Self {
             include: None,
             include_overrides: Vec::new(),
-            conc_name: format!("{struct_name}-"),
+            conc_name: Some(format!("{struct_name}-")),
             constructors: Vec::new(),
             constructor_specified: false,
             predicate: DefstructName::Default,
@@ -63,25 +73,22 @@ impl<'a> DefstructOptions<'a> {
     fn apply(
         &mut self,
         scope: &mut ncl_object::Scope<'a>,
-        struct_name: &str,
         fields: &ncl_object::HandleVec<'a, Word>,
     ) -> Result<(), ObjectError> {
         let key = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
         let key_name = symbol_name_string(scope.context(), scope.get(key).as_word())?;
         let argument = fields.as_slice().get(1).copied();
         match (key_name.trim_start_matches(':'), argument) {
-            ("CONC-NAME", None) => self.conc_name = String::new(),
+            ("CONC-NAME", None) => self.conc_name = None,
             ("CONC-NAME", Some(value)) => {
-                let prefix = defstruct_conc_name(scope, scope.get(value).as_word())?;
-                self.conc_name = prefix.unwrap_or_default();
+                self.conc_name = defstruct_conc_name(scope, scope.get(value).as_word())?;
             }
             ("CONSTRUCTOR", None) => {
-                self.constructors
-                    .push((Some(format!("MAKE-{struct_name}")), None));
+                self.constructors.push((DefstructName::Default, None));
                 self.constructor_specified = true;
             }
             ("CONSTRUCTOR", Some(value)) => {
-                let name = defstruct_name_or_nil(scope, scope.get(value).as_word())?;
+                let name = Self::name(scope, value)?;
                 let lambda = fields.as_slice().get(2).copied();
                 self.constructors.push((name, lambda));
                 self.constructor_specified = true;
@@ -107,9 +114,15 @@ impl<'a> DefstructOptions<'a> {
     fn name(
         scope: &ncl_object::Scope<'a>,
         value: ncl_object::Handle<'a, Word>,
-    ) -> Result<DefstructName, ObjectError> {
-        Ok(defstruct_name_or_nil(scope, scope.get(value).as_word())?
-            .map_or(DefstructName::Disabled, DefstructName::Named))
+    ) -> Result<DefstructName<'a>, ObjectError> {
+        let word = scope.get(value).as_word();
+        if defstruct_is_nil(scope.context(), word)? {
+            Ok(DefstructName::Disabled)
+        } else if matches!(classify_object(scope.context(), word), ObjectRef::Symbol(_)) {
+            Ok(DefstructName::Named(value))
+        } else {
+            Err(ObjectError::TypeError)
+        }
     }
 
     /// `LIST`, `VECTOR`, or `(VECTOR element-type)`; `STRUCTURE` is the

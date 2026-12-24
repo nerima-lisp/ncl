@@ -3,6 +3,7 @@ enum BuiltinArity {
     One,
     Two,
     Three,
+    Four,
 }
 
 /// Allocate a class descriptor backed by an object-layer vector.

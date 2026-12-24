@@ -309,6 +309,6 @@ fn bit_vectors_are_opaque_when_arrays_are_not_printed() {
         let mut sink = StringSink::new();
         let readably = options.with_readably(true);
         let error = write(&mut ctx, &runtime, object, &mut sink, &readably).unwrap_err();
-        assert_eq!(error, PrintError::NotReadable);
+        assert_eq!(error, PrintError::NotReadable(object));
     }
 }

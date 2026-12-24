@@ -491,6 +491,25 @@ fn keyword_checker_applies_lambda_and_call_allow_other_keys_rules() {
         runtime.call_builtin(&mut ctx, checker, &[odd_arguments, Word::NIL, known]),
         Err(ncl_object::ObjectError::TypeError)
     );
+
+    let indicator_value = make_cons(&mut ctx, &runtime, Word::fixnum(4), Word::NIL)
+        .unwrap_or_else(|error| panic!("make indicator value: {error:?}"));
+    let indicator_arguments = make_cons(&mut ctx, &runtime, Word::fixnum(3), indicator_value)
+        .unwrap_or_else(|error| panic!("make indicator arguments: {error:?}"));
+    for allow_other_keys in [Word::NIL, Word::TRUE] {
+        assert_eq!(
+            runtime.call_builtin(
+                &mut ctx,
+                checker,
+                &[indicator_arguments, allow_other_keys, known]
+            ),
+            Err(ncl_object::ObjectError::TypeError)
+        );
+    }
+    assert_eq!(
+        runtime.call_builtin(&mut ctx, checker, &[Word::fixnum(3), Word::NIL, known]),
+        Err(ncl_object::ObjectError::TypeError)
+    );
 }
 #[test]
 fn builtin_arity_mismatch_records_a_program_error() {

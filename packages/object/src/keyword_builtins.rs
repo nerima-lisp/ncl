@@ -102,6 +102,7 @@ pub fn make_rest_list_builtin(
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum KeywordEntriesError {
     Type,
+    NotSymbol,
     Odd,
 }
 
@@ -128,7 +129,7 @@ fn keyword_entries(
         if matches!(classify_object(ctx, key), ObjectRef::Symbol(_)) {
             entries.push((key, value));
         } else {
-            return Err(KeywordEntriesError::Type);
+            return Err(KeywordEntriesError::NotSymbol);
         }
         cursor = next;
     }
@@ -170,7 +171,11 @@ pub fn check_keywords_builtin(
             ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::OddKeywordArguments));
             return Err(ObjectError::TypeError);
         }
-        Err(_error) => return Err(KeywordEntriesError::object_error()),
+        Err(KeywordEntriesError::NotSymbol) => {
+            ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
+            return Err(ObjectError::TypeError);
+        }
+        Err(KeywordEntriesError::Type) => return Err(KeywordEntriesError::object_error()),
     };
     let mut call_allows_other_keys = false;
     for (keyword, value) in &entries {

@@ -246,3 +246,19 @@ fn t_cannot_be_bound_or_assigned() {
         assert!(runtime.eval(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn a_malformed_compound_specifier_matches_nothing() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for source in [
+        "(typep 1 '(not))",
+        "(typep 1 '(not integer integer))",
+        "(typep 1 '(and integer . 5))",
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(runtime.format_result(value), "NIL", "{source}");
+    }
+    assert!(runtime.eval("(function car cdr)").is_err());
+}

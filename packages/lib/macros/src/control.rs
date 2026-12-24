@@ -81,26 +81,32 @@ fn cond(ctx: &mut ThreadContext, runtime: &Runtime, clauses: &[HeapRootedWord]) 
     };
     let values = elements(ctx, clause.get())?;
     let values = HeapRootedWords::new(ctx, &values)?;
-    let test = values.first().ok_or(ObjectError::TypeError)?;
-    let yes = if values.len() == 1 {
-        test.get()
-    } else {
-        let body = values
-            .as_slice()
-            .get(1..)
-            .ok_or(ObjectError::TypeError)?
-            .iter()
-            .map(HeapRootedWord::get)
-            .collect::<Vec<_>>();
-        progn(ctx, runtime, &body)?
-    };
-    let yes = HeapRootedWord::new(ctx, yes)?;
+    let (test, body) = values
+        .as_slice()
+        .split_first()
+        .ok_or(ObjectError::TypeError)?;
     let no = cond(
         ctx,
         runtime,
         clauses.get(1..).ok_or(ObjectError::TypeError)?,
     )?;
-    form(ctx, runtime, "IF", &[test.get(), yes.get(), no])
+    let no = HeapRootedWord::new(ctx, no)?;
+    if body.is_empty() {
+        let temporary = fresh_symbol(ctx, runtime)?;
+        let temporary = HeapRootedWord::new(ctx, temporary)?;
+        let let_bindings = bindings(ctx, runtime, &[(temporary.get(), test.get())])?;
+        let let_bindings = HeapRootedWord::new(ctx, let_bindings)?;
+        let selection = form(
+            ctx,
+            runtime,
+            "IF",
+            &[temporary.get(), temporary.get(), no.get()],
+        )?;
+        return form(ctx, runtime, "LET", &[let_bindings.get(), selection]);
+    }
+    let body = body.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
+    let yes = progn(ctx, runtime, &body)?;
+    form(ctx, runtime, "IF", &[test.get(), yes, no.get()])
 }
 
 fn prog1(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRootedWord]) -> Result {

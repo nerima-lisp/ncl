@@ -111,6 +111,26 @@ fn nth_value_evaluates_its_index() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn a_cond_clause_without_body_evaluates_its_test_once() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        ("(let ((i 0)) (list (cond ((incf i))) i))", "(1 1)"),
+        (
+            "(let ((i 0)) (list (cond ((progn (incf i) nil)) ((incf i 10))) i))",
+            "(11 11)",
+        ),
+        (
+            "(multiple-value-list (cond ((values 'a 'b 'c))))",
+            "(A)",
+        ),
+        (
+            "(multiple-value-list (cond (t (values 'a 'b 'c))))",
+            "(A B C)",
+        ),
+        ("(cond (nil) (nil))", "NIL"),
+    ])
+}
+
+#[test]
 fn only_case_has_a_default_clause() -> Result<(), Box<dyn std::error::Error>> {
     assert_forms(&[
         ("(ecase 'otherwise (otherwise 1))", "1"),

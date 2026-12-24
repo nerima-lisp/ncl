@@ -1,9 +1,7 @@
 //! Type errors that name the rejected object and the expected type.
 
-use ncl_object::{
-    ConditionErrorData, HeapRootedWord, LispError, ObjectError, ObjectType, Runtime, ThreadContext,
-    Word, make_cons,
-};
+use ncl_object::typed::{ConditionErrorData, LispError, ObjectType};
+use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext, Word, make_cons};
 
 use crate::builtins::intern;
 

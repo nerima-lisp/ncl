@@ -31,5 +31,9 @@ pub use options::{
     ArrayMode, CircleMode, CircleSharingMode, EscapeMode, GensymMode, NonNegative, PrettyMode,
     PrintBase, PrintCase, PrintOptions, RadixMode, ReadabilityMode,
 };
+pub use pretty::{
+    Event as LayoutEvent, LayoutText, Limits as LayoutLimits, NewlineKind, TabKind, layout_limits,
+    records_layout, write_layout,
+};
 pub use print::{write, write_to_string};
 pub use sink::{CharSink, StringSink};

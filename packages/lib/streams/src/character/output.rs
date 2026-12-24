@@ -2,12 +2,14 @@ use super::pass_arguments;
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, Stream, StreamKind,
     ThreadContext, Word, call_gray, classify_object, each_sink, ensure_open, is_gray, make_cons,
-    pop_root, position, push_root, resolve, set_position, simple_vector_length, simple_vector_ref,
-    simple_vector_set, state_kind, stream_or_default, stream_state, write_byte_to_stream,
-    write_to_stream,
+    pop_root, position, push_root, set_position, simple_vector_length, simple_vector_ref,
+    simple_vector_set, state_kind, stream_from_args, stream_or_default, stream_state,
+    write_byte_to_stream, write_to_stream,
 };
+use crate::type_error::index_error;
 use crate::{DATA, POSITION};
 use ncl_object::FunctionObject;
+use ncl_streams::stream_element_type;
 
 pub fn write_character_to_leaf(
     ctx: &mut ThreadContext,
@@ -101,39 +103,40 @@ pub fn write_byte_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let stream = stream_or_default(ctx, runtime, args, 1, "*STANDARD-OUTPUT*")?;
-    let leaf = resolve(ctx, stream)?;
-    if is_gray(ctx, leaf) {
-        let arguments = [leaf.into(), args.required(0)?];
-        call_gray(ctx, runtime, "STREAM-WRITE-BYTE", &arguments)?;
-        return args.required(0);
-    }
-    let byte = args
-        .required(0)?
-        .as_fixnum()
-        .and_then(|byte| u8::try_from(byte).ok())
-        .ok_or(ObjectError::TypeError)?;
-    write_byte_to_stream(ctx, runtime, stream, byte)?;
+    let stream = stream_from_args(ctx, runtime, args, 1)?;
+    write_byte_to_stream(ctx, runtime, stream, args.required(0)?)?;
     args.required(0)
+}
+
+/// The octet a standard stream transfers for `value`.
+fn octet(ctx: &mut ThreadContext, runtime: &Runtime, value: Word) -> Result<u8, ObjectError> {
+    value
+        .as_fixnum()
+        .and_then(|value| u8::try_from(value).ok())
+        .ok_or_else(|| index_error(ctx, runtime, value, usize::from(u8::MAX)))
 }
 
 pub fn write_byte_to_leaf(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     stream: Stream,
-    byte: u8,
+    value: Word,
 ) -> Result<(), ObjectError> {
     let state = stream_state(ctx, stream)?;
     ensure_open(ctx, state)?;
     match state_kind(ctx, state)? {
         StreamKind::FileOutput | StreamKind::FileIo => {
-            crate::file::write_bytes(ctx, state, &[byte])?;
+            let element_type = stream_element_type(ctx, stream)?;
+            crate::file::write_element(ctx, state, element_type, value)?;
         }
         StreamKind::StandardOutput | StreamKind::StandardTwoWay => {
-            std::io::Write::write_all(&mut std::io::stdout(), &[byte])
+            let octet = octet(ctx, runtime, value)?;
+            std::io::Write::write_all(&mut std::io::stdout(), &[octet])
                 .map_err(|_| ObjectError::Layout)?;
         }
         StreamKind::StandardError => {
-            std::io::Write::write_all(&mut std::io::stderr(), &[byte])
+            let octet = octet(ctx, runtime, value)?;
+            std::io::Write::write_all(&mut std::io::stderr(), &[octet])
                 .map_err(|_| ObjectError::Layout)?;
         }
         StreamKind::StandardInput

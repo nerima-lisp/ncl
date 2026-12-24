@@ -1,7 +1,9 @@
 use super::{
-    BuiltinArgs, CLOSED, ObjectError, Runtime, STRING_INPUT, STRING_OUTPUT, Stream, ThreadContext,
-    Word, simple_vector_ref, simple_vector_set,
+    BuiltinArgs, CLOSED, ObjectError, ObjectRef, Runtime, STRING_INPUT, STRING_OUTPUT, Stream,
+    ThreadContext, Word, classify_object, is_gray_stream, simple_vector_ref, simple_vector_set,
 };
+use crate::type_error::type_error;
+use ncl_object::ObjectType;
 
 const FILE_IO: i64 = -5;
 
@@ -55,8 +57,26 @@ pub fn pass_arguments(args: &BuiltinArgs<'_>) -> Result<Vec<Word>, ObjectError> 
         .collect()
 }
 
-pub fn stream_from_args(args: &BuiltinArgs<'_>, index: usize) -> Result<Stream, ObjectError> {
-    Ok(Stream::from_word(args.required(index)?))
+/// The stream at `index`, or a type error naming the argument that is not a stream.
+pub fn stream_from_args(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    index: usize,
+) -> Result<Stream, ObjectError> {
+    let word = args.required(index)?;
+    let valid = match classify_object(ctx, word) {
+        ObjectRef::Stream(_) => true,
+        ObjectRef::Instance(_) => is_gray_stream(ctx, runtime, word)?,
+        _ => false, // check-added-lines: allow(wildcard) every other object is not a stream
+    };
+    // The check of an instance calls Lisp, so the argument is read again.
+    let word = args.required(index)?;
+    if valid {
+        Ok(Stream::from_word(word))
+    } else {
+        Err(type_error(ctx, word, ObjectType::Stream))
+    }
 }
 
 pub fn stream_or_default(
@@ -68,13 +88,26 @@ pub fn stream_or_default(
 ) -> Result<Stream, ObjectError> {
     match args.get(index) {
         Some(word) if word == Word::TRUE => crate::standard::lookup(ctx, runtime, "*TERMINAL-IO*"),
-        Some(word) if word != Word::NIL => Ok(Stream::from_word(word)),
+        Some(word) if word != Word::NIL => stream_from_args(ctx, runtime, args, index),
         Some(_) | None => crate::standard::lookup(ctx, runtime, name),
     }
 }
 
 pub fn state_kind(ctx: &ThreadContext, state: Word) -> Result<StreamKind, ObjectError> {
-    match simple_vector_ref(ctx, state, 0)?.as_fixnum() {
+    kind_from_code(simple_vector_ref(ctx, state, 0)?.as_fixnum())
+}
+
+/// The kind of a stream before `CLOSE`, which leaves it in the slot after the closed marker.
+pub fn opened_kind(ctx: &ThreadContext, state: Word) -> Result<StreamKind, ObjectError> {
+    let kind = state_kind(ctx, state)?;
+    if kind == StreamKind::Closed {
+        return kind_from_code(simple_vector_ref(ctx, state, 1)?.as_fixnum());
+    }
+    Ok(kind)
+}
+
+fn kind_from_code(code: Option<i64>) -> Result<StreamKind, ObjectError> {
+    match code {
         Some(0) => Ok(StreamKind::Data),
         Some(value) if value == StreamKind::FileInput.code() => Ok(StreamKind::FileInput),
         Some(value) if value == STRING_INPUT => Ok(StreamKind::StringInput),

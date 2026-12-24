@@ -2,12 +2,14 @@ use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Package, Runtime, STRING_INPUT,
     STRING_OUTPUT, Stream, StreamKind, ThreadContext, Word, call_gray, car, cdr, classify_object,
     each_sink, is_gray, kind_of, make_simple_vector, make_stream, make_string, simple_vector_ref,
-    simple_vector_set, state_kind, stream_from_args, stream_or_default, string_length,
+    simple_vector_set, stream_from_args, stream_or_default, string_length,
     string_output_at_line_start, terpri_stream, with_root, write_character_to_leaf,
     write_string_to_stream,
 };
-use ncl_object::{LispError, ProgramError, symbol_package, with_roots};
+use ncl_object::{LispError, ObjectType, ProgramError, symbol_package, with_roots};
 use ncl_streams::stream_state;
+
+use crate::type_error::{index_error, named_type_error, type_error};
 
 pub fn character_type(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
     let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
@@ -37,21 +39,74 @@ const fn program_error(ctx: &mut ThreadContext, error: ProgramError) -> ObjectEr
     ObjectError::TypeError
 }
 
-fn index_value(value: Word) -> Result<usize, ObjectError> {
+/// The values of the keyword arguments `names` from `first`, leftmost occurrences first.
+pub fn keyword_values<const N: usize>(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    first: usize,
+    names: [&str; N],
+) -> Result<[Option<Word>; N], ObjectError> {
+    if !args.len().saturating_sub(first).is_multiple_of(2) {
+        return Err(program_error(ctx, ProgramError::OddKeywordArguments));
+    }
+    let mut values = [None; N];
+    let mut allow_other_keys = None;
+    let mut unknown = false;
+    for index in (first..args.len()).step_by(2) {
+        let key = args.required(index)?;
+        if !matches!(classify_object(ctx, key), ObjectRef::Symbol(_)) {
+            return Err(program_error(ctx, ProgramError::UnknownKeyword));
+        }
+        let name = keyword_name(ctx, runtime, key).ok();
+        let value = args.required(index + 1)?;
+        let known = names
+            .iter()
+            .zip(&mut values)
+            .find(|(known, _)| Some(**known) == name.as_deref());
+        if let Some((_, supplied)) = known {
+            supplied.get_or_insert(value);
+        } else if name.as_deref() == Some("ALLOW-OTHER-KEYS") {
+            allow_other_keys.get_or_insert(value != Word::NIL);
+        } else {
+            unknown = true;
+        }
+    }
+    if unknown && allow_other_keys != Some(true) {
+        return Err(program_error(ctx, ProgramError::UnknownKeyword));
+    }
+    Ok(values)
+}
+
+fn index_value(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    value: Word,
+    limit: usize,
+) -> Result<usize, ObjectError> {
     value
         .as_fixnum()
         .and_then(|value| usize::try_from(value).ok())
-        .ok_or(ObjectError::TypeError)
+        .filter(|value| *value <= limit)
+        .ok_or_else(|| index_error(ctx, runtime, value, limit))
 }
 
-const fn checked_range(
-    start: usize,
-    end: usize,
+/// The `[start, end)` range that bounding index designators name in `length` elements.
+fn range(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    start: Option<Word>,
+    end: Option<Word>,
     length: usize,
 ) -> Result<(usize, usize), ObjectError> {
-    if start > end || end > length {
-        return Err(ObjectError::TypeError);
-    }
+    let end = match end {
+        Some(end) if end != Word::NIL => index_value(ctx, runtime, end, length)?,
+        Some(_) | None => length,
+    };
+    let start = match start {
+        Some(start) => index_value(ctx, runtime, start, end)?,
+        None => 0,
+    };
     Ok((start, end))
 }
 
@@ -63,59 +118,25 @@ pub fn bounds(
     first_option: usize,
     length: usize,
 ) -> Result<(usize, usize), ObjectError> {
-    let mut index = first_option;
-    if !args.len().saturating_sub(index).is_multiple_of(2) {
-        return Err(program_error(ctx, ProgramError::OddKeywordArguments));
-    }
-    let (mut supplied_start, mut supplied_end) = (None, None);
-    let mut allow_other_keys = None;
-    let mut unknown = false;
-    while index < args.len() {
-        let key = args.required(index)?;
-        if !matches!(classify_object(ctx, key), ObjectRef::Symbol(_)) {
-            return Err(program_error(ctx, ProgramError::UnknownKeyword));
-        }
-        let name = keyword_name(ctx, runtime, key).ok();
-        let value = args.required(index + 1)?;
-        match name.as_deref() {
-            Some("START") => {
-                supplied_start.get_or_insert(value);
-            }
-            Some("END") => {
-                supplied_end.get_or_insert(value);
-            }
-            Some("ALLOW-OTHER-KEYS") => {
-                allow_other_keys.get_or_insert(value != Word::NIL);
-            }
-            Some(_) | None => unknown = true,
-        }
-        index += 2;
-    }
-    if unknown && allow_other_keys != Some(true) {
-        return Err(program_error(ctx, ProgramError::UnknownKeyword));
-    }
-    let start = supplied_start.map(index_value).transpose()?.unwrap_or(0);
-    let end = supplied_end
-        .filter(|value| *value != Word::NIL)
-        .map(index_value)
-        .transpose()?
-        .unwrap_or(length);
-    checked_range(start, end, length)
+    let [start, end] = keyword_values(ctx, runtime, args, first_option, ["START", "END"])?;
+    range(ctx, runtime, start, end, length)
 }
 
 /// The `&optional start end` range of `MAKE-STRING-INPUT-STREAM`.
-fn optional_bounds(args: &BuiltinArgs<'_>, length: usize) -> Result<(usize, usize), ObjectError> {
+fn optional_bounds(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    length: usize,
+) -> Result<(usize, usize), ObjectError> {
     if args.len() > 3 {
-        return Err(ObjectError::TypeError);
+        let error = ProgramError::WrongNumberOfArguments {
+            minimum: 1,
+            maximum: Some(3),
+        };
+        return Err(program_error(ctx, error));
     }
-    let start = index_value(args.required(1)?)?;
-    let end = args
-        .get(2)
-        .filter(|value| *value != Word::NIL)
-        .map(index_value)
-        .transpose()?
-        .unwrap_or(length);
-    checked_range(start, end, length)
+    range(ctx, runtime, args.get(1), args.get(2), length)
 }
 
 /// `source` as a simple string, which is what the stream layer reads.
@@ -127,7 +148,9 @@ fn simple_string(
     if matches!(classify_object(ctx, source), ObjectRef::String(_)) {
         return Ok(source);
     }
-    let characters = ncl_arrays::string_text(ctx, source)?.ok_or(ObjectError::TypeError)?;
+    let Some(characters) = ncl_arrays::string_text(ctx, source)? else {
+        return Err(type_error(ctx, source, ObjectType::String));
+    };
     make_string(ctx, runtime, &characters)
 }
 
@@ -220,7 +243,7 @@ pub fn make_string_input_adapter(
     with_root(ctx, &mut string, |ctx, string| {
         let length = string_length(ctx, *string)?;
         let (start, end) = if args.get(1).and_then(Word::as_fixnum).is_some() {
-            optional_bounds(args, length)?
+            optional_bounds(ctx, runtime, args, length)?
         } else {
             bounds(ctx, runtime, args, 1, length)?
         };
@@ -254,13 +277,15 @@ pub fn make_string_input_adapter(
 pub fn make_string_output_adapter(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    _args: &BuiltinArgs<'_>,
+    args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
     let (mut direction, _) = Package::from_word(package).intern(ctx, runtime, "OUTPUT")?;
     with_root(ctx, &mut direction, |ctx, direction| {
-        let mut element_type = character_type(ctx, runtime)?;
+        let character = character_type(ctx, runtime)?;
+        let [element_type] = keyword_values(ctx, runtime, args, 0, ["ELEMENT-TYPE"])?;
+        let mut element_type = element_type.unwrap_or(character);
         with_root(ctx, &mut element_type, |ctx, element_type| {
             let state = make_simple_vector(
                 ctx,
@@ -287,11 +312,12 @@ pub fn get_output_stream_string_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let stream = stream_from_args(args, 0)?;
-    let state = stream_state(ctx, stream)?;
-    if state_kind(ctx, state)? != StreamKind::StringOutput {
-        return Err(ObjectError::TypeError);
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
+    if is_gray(ctx, stream) || kind_of(ctx, stream)? != StreamKind::StringOutput {
+        let name = "STRING-STREAM";
+        return Err(named_type_error(ctx, runtime, stream.into(), name));
     }
+    let state = stream_state(ctx, stream)?;
     let mut list = simple_vector_ref(ctx, state, 2)?;
     let mut characters = Vec::new();
     while list != Word::NIL {

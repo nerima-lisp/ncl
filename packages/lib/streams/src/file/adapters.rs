@@ -1,29 +1,28 @@
 use super::{
-    BuiltinArgs, CLOSED, DATA, ExistsPolicy, FileStreamSpec, MissingPolicy, MultipleValues,
-    ObjectError, ObjectRef, Runtime, StreamKind, ThreadContext, Word, classify_object,
-    direction_word, ensure_open, exists_policy, file_path, format_word, make_file_stream,
-    missing_policy, state_kind, stream_external_format, stream_from_args, stream_state,
-    symbol_text, text,
+    BuiltinArgs, DATA, ElementFormat, ExistsPolicy, FILE_DATA, FILE_PATHNAME, FileAttributes,
+    FileStreamSpec, MissingPolicy, MultipleValues, ObjectError, ObjectRef, Runtime, Stream,
+    StreamKind, ThreadContext, Word, classify_object, element_format, ensure_open, exists_policy,
+    file_byte_length, file_element, make_file_stream, missing_policy, simple_vector_ref,
+    state_kind, stream_external_format, stream_from_args, stream_state, symbol_text, text,
 };
-use crate::character::attribute_source;
+use crate::character::{
+    attribute_source, character_type, is_gray, keyword_values, opened_kind, resolve,
+};
+use crate::type_error::{named_type_error, type_error};
 use ncl_object::typed::ConditionErrorData;
-use ncl_object::{FileError, LispError};
-use ncl_object::{make_simple_vector, simple_vector_length, with_roots};
-use ncl_streams::make_stream;
+use ncl_object::{FileError, LispError, ObjectType, simple_vector_length};
 use std::fs;
 use std::io::{IsTerminal, Read};
 
-#[derive(Clone, Copy)]
-struct OpenFileSpec<'a> {
-    path_word: Word,
-    direction: Word,
-    format: Word,
-    element_type: Word,
-    path: &'a str,
-    exists: bool,
-}
+const OPEN_OPTIONS: [&str; 5] = [
+    "DIRECTION",
+    "ELEMENT-TYPE",
+    "IF-EXISTS",
+    "IF-DOES-NOT-EXIST",
+    "EXTERNAL-FORMAT",
+];
 
-/// Open a file using a string namestring and the supplied stream options.
+/// Open the file named by a string with the supplied stream options.
 ///
 /// # Errors
 /// Returns an error when the arguments or file operation are invalid.
@@ -33,108 +32,207 @@ pub fn open_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    // Interning can collect, so this comes before any other argument is read.
-    let element_type = match crate::file::option(ctx, args, "ELEMENT-TYPE")? {
-        Some(word) if !is_default_keyword(ctx, word)? => Some(word),
-        Some(_) | None => None,
+    let namestring = args.required(0)?;
+    let Some(path) = ncl_arrays::string_text(ctx, namestring)? else {
+        return Err(type_error(ctx, namestring, ObjectType::String));
     };
-    let element_type = match element_type {
-        Some(word) => word,
-        None => crate::character::character_type(ctx, runtime)?,
-    };
-    let path = text(ctx, args.required(0)?)?;
-    let path_word = args.required(0)?;
-    let (direction_word, direction) = direction_word(ctx, args)?;
-    let exists = fs::metadata(&path).is_ok();
-    let format = format_word(ctx, args)?;
-    if direction.eq_ignore_ascii_case("INPUT") {
-        return open_input_adapter(
-            ctx,
-            runtime,
-            args,
-            OpenFileSpec {
-                path_word,
-                direction: direction_word,
-                format,
-                element_type,
-                path: &path,
-                exists,
-            },
-        );
-    }
-    if direction.eq_ignore_ascii_case("OUTPUT") {
-        return open_output_adapter(
-            ctx,
-            runtime,
-            args,
-            OpenFileSpec {
-                path_word,
-                direction: direction_word,
-                format,
-                element_type,
-                path: &path,
-                exists,
-            },
-        );
-    }
-    if direction.eq_ignore_ascii_case("IO") {
-        return open_io_adapter(
-            ctx,
-            runtime,
-            args,
-            OpenFileSpec {
-                path_word,
-                direction: direction_word,
-                format,
-                element_type,
-                path: &path,
-                exists,
-            },
-        );
-    }
-    if direction.eq_ignore_ascii_case("PROBE") {
-        // PROBE yields a closed stream, and NIL for a missing file by default.
-        if !exists {
-            match missing_policy(ctx, args, MissingPolicy::Nil)? {
-                MissingPolicy::Nil => return Ok(Word::NIL),
-                MissingPolicy::Error => return Err(file_error(ctx, args, FileError::NotFound)),
-                MissingPolicy::Create => {
-                    fs::File::create(&path).map_err(|error| os_file_error(ctx, args, &error))?;
-                }
-            }
-        }
-        let values = [Word::fixnum(CLOSED), Word::fixnum(0)];
-        let fields = [direction_word, element_type, format];
-        return make_buffered_stream(ctx, runtime, fields, &values, false);
-    }
-    Err(ObjectError::TypeError)
+    open_file(ctx, runtime, &String::from_iter(path), args)
 }
 
-/// Record a `FILE-ERROR` for the pathname argument of `OPEN`.
-fn file_error(ctx: &mut ThreadContext, args: &BuiltinArgs<'_>, kind: FileError) -> ObjectError {
-    match args.required(0) {
-        Ok(pathname) => {
-            ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::FileError {
-                kind,
-                pathname,
-            }));
-            ObjectError::TypeError
-        }
-        Err(error) => error,
-    }
-}
-
-fn os_file_error(
+/// Open the host file `path` with the options that follow the first argument.
+///
+/// The first argument is the pathname designator that the stream and any `FILE-ERROR` report.
+///
+/// # Errors
+/// Returns an error when the arguments or file operation are invalid.
+pub fn open_file(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    path: &str,
     args: &BuiltinArgs<'_>,
-    error: &std::io::Error,
-) -> ObjectError {
-    let kind = match error.kind() {
-        std::io::ErrorKind::NotFound => FileError::NotFound,
-        std::io::ErrorKind::PermissionDenied => FileError::PermissionDenied,
-        _ => FileError::InvalidPath, // check-added-lines: allow(wildcard) remaining filesystem errors are path errors
+) -> Result<Word, ObjectError> {
+    // Interning can collect, so this comes before any argument is read.
+    let character = character_type(ctx, runtime)?;
+    let [direction, element_type, if_exists, if_missing, format] =
+        keyword_values(ctx, runtime, args, 1, OPEN_OPTIONS)?;
+    let element_type = match element_type {
+        Some(word) if !is_default_keyword(ctx, word)? => word,
+        Some(_) | None => character,
     };
-    file_error(ctx, args, kind)
+    let direction = direction.unwrap_or(Word::NIL);
+    let file = Opening {
+        path,
+        element: ElementFormat::code(element_format(ctx, element_type)?)?,
+        attributes: FileAttributes {
+            pathname: args.required(0)?,
+            direction,
+            element_type,
+            external_format: format.unwrap_or(Word::NIL),
+        },
+    };
+    let if_exists = if_exists.map(|word| exists_policy(ctx, word)).transpose()?;
+    let if_missing = if_missing
+        .map(|word| missing_policy(ctx, word))
+        .transpose()?;
+    match symbol_text(ctx, direction)?.as_str() {
+        "INPUT" | "NIL" => file.input(ctx, runtime, if_missing),
+        "OUTPUT" => {
+            let if_exists = (if_exists, ExistsPolicy::Supersede);
+            file.writable(ctx, runtime, StreamKind::FileOutput, if_exists, if_missing)
+        }
+        "IO" => {
+            let if_exists = (if_exists, ExistsPolicy::Overwrite);
+            file.writable(ctx, runtime, StreamKind::FileIo, if_exists, if_missing)
+        }
+        "PROBE" => file.probe(ctx, runtime, if_missing),
+        _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown directions
+    }
+}
+
+/// A file to open. Nothing may allocate Lisp objects before the stream takes its attributes.
+struct Opening<'a> {
+    path: &'a str,
+    element: i64,
+    attributes: FileAttributes,
+}
+
+impl Opening<'_> {
+    fn error(&self, ctx: &mut ThreadContext, kind: FileError) -> ObjectError {
+        ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::FileError {
+            kind,
+            pathname: self.attributes.pathname,
+        }));
+        ObjectError::TypeError
+    }
+
+    fn os_error(&self, ctx: &mut ThreadContext, error: &std::io::Error) -> ObjectError {
+        let kind = match error.kind() {
+            std::io::ErrorKind::NotFound => FileError::NotFound,
+            std::io::ErrorKind::PermissionDenied => FileError::PermissionDenied,
+            _ => FileError::InvalidPath, // check-added-lines: allow(wildcard) remaining filesystem errors are path errors
+        };
+        self.error(ctx, kind)
+    }
+
+    /// Whether the file exists once `policy` has dealt with a missing one.
+    fn provide(&self, ctx: &mut ThreadContext, policy: MissingPolicy) -> Result<bool, ObjectError> {
+        if fs::metadata(self.path).is_ok() {
+            return Ok(true);
+        }
+        match policy {
+            MissingPolicy::Nil => Ok(false),
+            MissingPolicy::Error => Err(self.error(ctx, FileError::NotFound)),
+            MissingPolicy::Create => fs::File::create(self.path)
+                .map(|_| true)
+                .map_err(|error| self.os_error(ctx, &error)),
+        }
+    }
+
+    const fn spec(&self, kind: StreamKind) -> FileStreamSpec<'_> {
+        FileStreamSpec {
+            path: self.path,
+            kind,
+            closed: false,
+            position: 0,
+            element: self.element,
+            contents: &[],
+            interactive: false,
+        }
+    }
+
+    /// `:PROBE` yields a closed stream, and NIL for a missing file by default.
+    fn probe(
+        &self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        if_missing: Option<MissingPolicy>,
+    ) -> Result<Word, ObjectError> {
+        if !self.provide(ctx, if_missing.unwrap_or(MissingPolicy::Nil))? {
+            return Ok(Word::NIL);
+        }
+        let spec = FileStreamSpec {
+            closed: true,
+            ..self.spec(StreamKind::FileInput)
+        };
+        make_file_stream(ctx, runtime, self.attributes, spec)
+    }
+
+    fn input(
+        &self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        if_missing: Option<MissingPolicy>,
+    ) -> Result<Word, ObjectError> {
+        if !self.provide(ctx, if_missing.unwrap_or(MissingPolicy::Error))? {
+            return Ok(Word::NIL);
+        }
+        let mut contents = Vec::new();
+        let interactive = fs::File::open(self.path)
+            .and_then(|mut file| {
+                let interactive = file.is_terminal();
+                if !interactive {
+                    file.read_to_end(&mut contents)?;
+                }
+                Ok(interactive)
+            })
+            .map_err(|error| self.os_error(ctx, &error))?;
+        let spec = FileStreamSpec {
+            contents: &contents,
+            interactive,
+            ..self.spec(StreamKind::FileInput)
+        };
+        make_file_stream(ctx, runtime, self.attributes, spec)
+    }
+
+    /// Open for `:OUTPUT` or `:IO`. `if_exists` pairs the requested policy with the default.
+    fn writable(
+        &self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        kind: StreamKind,
+        if_exists: (Option<ExistsPolicy>, ExistsPolicy),
+        if_missing: Option<MissingPolicy>,
+    ) -> Result<Word, ObjectError> {
+        let (requested, default) = if_exists;
+        let extends = matches!(
+            requested,
+            Some(ExistsPolicy::Append | ExistsPolicy::Overwrite)
+        );
+        let if_missing = if_missing.unwrap_or(if extends {
+            MissingPolicy::Error
+        } else {
+            MissingPolicy::Create
+        });
+        let existed = fs::metadata(self.path).is_ok();
+        if !self.provide(ctx, if_missing)? {
+            return Ok(Word::NIL);
+        }
+        let policy = requested.unwrap_or(default);
+        if existed && policy == ExistsPolicy::Error {
+            return Err(self.error(ctx, FileError::InvalidPath));
+        }
+        if existed && policy == ExistsPolicy::Nil {
+            return Ok(Word::NIL);
+        }
+        let (interactive, length) = fs::OpenOptions::new()
+            .read(kind == StreamKind::FileIo)
+            .write(true)
+            .truncate(policy == ExistsPolicy::Supersede)
+            .open(self.path)
+            .and_then(|file| Ok((file.is_terminal(), file.metadata()?.len())))
+            .map_err(|error| self.os_error(ctx, &error))?;
+        let position = if policy == ExistsPolicy::Append {
+            usize::try_from(length).map_err(|_| ObjectError::Layout)?
+        } else {
+            0
+        };
+        let spec = FileStreamSpec {
+            position,
+            interactive,
+            ..self.spec(kind)
+        };
+        make_file_stream(ctx, runtime, self.attributes, spec)
+    }
 }
 
 fn is_default_keyword(ctx: &ThreadContext, word: Word) -> Result<bool, ObjectError> {
@@ -142,212 +240,95 @@ fn is_default_keyword(ctx: &ThreadContext, word: Word) -> Result<bool, ObjectErr
         && symbol_text(ctx, word)? == "DEFAULT")
 }
 
-fn open_input_adapter(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    spec: OpenFileSpec<'_>,
-) -> Result<Word, ObjectError> {
-    let OpenFileSpec {
-        path_word: _,
-        direction,
-        format,
-        element_type,
-        path,
-        exists,
-    } = spec;
-    let missing = missing_policy(ctx, args, MissingPolicy::Error)?;
-    if !exists {
-        match missing {
-            MissingPolicy::Nil => return Ok(Word::NIL),
-            MissingPolicy::Error => return Err(file_error(ctx, args, FileError::NotFound)),
-            MissingPolicy::Create => {
-                fs::File::create(path).map_err(|error| os_file_error(ctx, args, &error))?;
-            }
-        }
-    }
-    let mut file = fs::File::open(path).map_err(|error| os_file_error(ctx, args, &error))?;
-    let interactive = file.is_terminal();
-    let mut data = Vec::new();
-    if !interactive {
-        file.read_to_end(&mut data)
-            .map_err(|error| os_file_error(ctx, args, &error))?;
-    }
-    let state_values = std::iter::once(Word::fixnum(StreamKind::FileInput.code()))
-        .chain(std::iter::once(Word::fixnum(0)))
-        .chain(data.into_iter().map(|byte| Word::fixnum(i64::from(byte))))
-        .collect::<Vec<_>>();
-    let fields = [direction, element_type, format];
-    make_buffered_stream(ctx, runtime, fields, &state_values, interactive)
-}
-
-/// Make a stream over in-memory state from its direction, element type, and format.
-fn make_buffered_stream(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    fields: [Word; 3],
-    state_values: &[Word],
-    interactive: bool,
-) -> Result<Word, ObjectError> {
-    with_roots(ctx, &fields, |ctx, roots| {
-        let direction = roots.first().ok_or(ObjectError::Layout)?;
-        let element_type = roots.get(1).ok_or(ObjectError::Layout)?;
-        let format = roots.get(2).ok_or(ObjectError::Layout)?;
-        let state = make_simple_vector(ctx, runtime, state_values)?;
-        Ok(make_stream(
-            ctx,
-            runtime,
-            **direction,
-            **element_type,
-            **format,
-            state,
-            if interactive { Word::TRUE } else { Word::NIL },
-        )?
-        .into())
-    })
-}
-
-fn open_output_adapter(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    spec: OpenFileSpec<'_>,
-) -> Result<Word, ObjectError> {
-    let OpenFileSpec {
-        path_word,
-        direction,
-        format,
-        element_type,
-        path,
-        exists,
-    } = spec;
-    let missing = missing_policy(ctx, args, MissingPolicy::Create)?;
-    if !exists {
-        match missing {
-            MissingPolicy::Nil => return Ok(Word::NIL),
-            MissingPolicy::Error => return Err(file_error(ctx, args, FileError::NotFound)),
-            MissingPolicy::Create => {}
-        }
-    }
-    let policy = exists_policy(ctx, args)?;
-    if exists && policy == ExistsPolicy::Error {
-        return Err(file_error(ctx, args, FileError::InvalidPath));
-    }
-    if exists && policy == ExistsPolicy::Nil {
-        return Ok(Word::NIL);
-    }
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true);
-    let position = if policy == ExistsPolicy::Append {
-        options.append(true);
-        fs::metadata(path).map_err(|_| ObjectError::Layout)?.len()
-    } else {
-        if policy == ExistsPolicy::Supersede {
-            options.truncate(true);
-        }
-        0
-    };
-    let file = options
-        .open(path)
-        .map_err(|error| os_file_error(ctx, args, &error))?;
-    let interactive = file.is_terminal();
-    drop(file);
-    make_file_stream(
-        ctx,
-        runtime,
-        FileStreamSpec {
-            path: path_word,
-            direction,
-            element_type,
-            format,
-            kind: StreamKind::FileOutput,
-            position: usize::try_from(position).map_err(|_| ObjectError::Layout)?,
-            implementation: if interactive { Word::TRUE } else { Word::NIL },
-        },
-    )
-}
-
-fn open_io_adapter(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    spec: OpenFileSpec<'_>,
-) -> Result<Word, ObjectError> {
-    let OpenFileSpec {
-        path_word,
-        direction,
-        format,
-        element_type,
-        path,
-        exists,
-    } = spec;
-    let missing = missing_policy(ctx, args, MissingPolicy::Error)?;
-    if !exists {
-        match missing {
-            MissingPolicy::Nil => return Ok(Word::NIL),
-            MissingPolicy::Error => return Err(file_error(ctx, args, FileError::NotFound)),
-            MissingPolicy::Create => {
-                fs::File::create(path).map_err(|error| os_file_error(ctx, args, &error))?;
-            }
-        }
-    }
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-        .map_err(|error| os_file_error(ctx, args, &error))?;
-    let interactive = file.is_terminal();
-    drop(file);
-    make_file_stream(
-        ctx,
-        runtime,
-        FileStreamSpec {
-            path: path_word,
-            direction,
-            element_type,
-            format,
-            kind: StreamKind::FileIo,
-            position: 0,
-            implementation: if interactive { Word::TRUE } else { Word::NIL },
-        },
-    )
-}
-
+/// `FILE-LENGTH`, in elements of the stream.
 pub fn file_length_adapter(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let Some(stream) = attribute_source(ctx, stream_from_args(args, 0)?)? else {
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
+    let Some(source) = attribute_source(ctx, stream)? else {
         return Ok(Word::fixnum(0));
     };
-    let state = stream_state(ctx, stream)?;
+    if !matches!(classify_object(ctx, source.into()), ObjectRef::Stream(_)) {
+        return Err(named_type_error(ctx, runtime, stream.into(), "FILE-STREAM"));
+    }
+    let state = stream_state(ctx, source)?;
     ensure_open(ctx, state)?;
-    let kind = state_kind(ctx, state)?;
-    let length = if kind == StreamKind::FileOutput || kind == StreamKind::FileIo {
-        fs::metadata(file_path(ctx, state)?)
-            .map_err(|_| ObjectError::Layout)?
-            .len()
-            .try_into()
-            .map_err(|_| ObjectError::Layout)?
-    } else if matches!(kind, StreamKind::Data | StreamKind::FileInput) {
-        simple_vector_length(ctx, state)?.saturating_sub(DATA)
-    } else {
-        return Err(ObjectError::TypeError);
+    let length = match state_kind(ctx, state)? {
+        StreamKind::FileOutput | StreamKind::FileIo => {
+            file_byte_length(ctx, state)? / file_element(ctx, state)?.octets()
+        }
+        StreamKind::FileInput => {
+            let octets = simple_vector_length(ctx, state)?.saturating_sub(FILE_DATA);
+            octets / file_element(ctx, state)?.octets()
+        }
+        StreamKind::Data => simple_vector_length(ctx, state)?.saturating_sub(DATA),
+        StreamKind::StringInput
+        | StreamKind::StringOutput
+        | StreamKind::Closed
+        | StreamKind::StandardInput
+        | StreamKind::StandardOutput
+        | StreamKind::StandardError
+        | StreamKind::StandardTwoWay
+        | StreamKind::Broadcast
+        | StreamKind::TwoWay
+        | StreamKind::Echo
+        | StreamKind::Concatenated
+        | StreamKind::Synonym => {
+            return Err(named_type_error(ctx, runtime, stream.into(), "FILE-STREAM"));
+        }
     };
     Ok(Word::fixnum(
         i64::try_from(length).map_err(|_| ObjectError::Layout)?,
     ))
 }
 
-pub fn file_string_length_adapter(
+/// `(NCL-EXT::%STREAM-PATHNAME object)`: the pathname designator a file stream was opened on,
+/// or NIL for any other object.
+pub fn stream_pathname_adapter(
     ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let Some(stream) = attribute_source(ctx, stream_from_args(args, 0)?)? else {
+    let object = args.required(0)?;
+    if !matches!(classify_object(ctx, object), ObjectRef::Stream(_)) {
+        return Ok(Word::NIL);
+    }
+    let stream = resolve(ctx, Stream::from_word(object))?;
+    if is_gray(ctx, stream) {
+        return Ok(Word::NIL);
+    }
+    let state = stream_state(ctx, stream)?;
+    match opened_kind(ctx, state)? {
+        StreamKind::FileInput | StreamKind::FileOutput | StreamKind::FileIo => {
+            simple_vector_ref(ctx, state, FILE_PATHNAME)
+        }
+        StreamKind::Data
+        | StreamKind::StringInput
+        | StreamKind::StringOutput
+        | StreamKind::Closed
+        | StreamKind::StandardInput
+        | StreamKind::StandardOutput
+        | StreamKind::StandardError
+        | StreamKind::StandardTwoWay
+        | StreamKind::Broadcast
+        | StreamKind::TwoWay
+        | StreamKind::Echo
+        | StreamKind::Concatenated
+        | StreamKind::Synonym => Ok(Word::NIL),
+    }
+}
+
+pub fn file_string_length_adapter(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let Some(stream) = attribute_source(ctx, stream_from_args(ctx, runtime, args, 0)?)? else {
         return Ok(Word::fixnum(1));
     };
     if stream_external_format(ctx, stream)? != Word::NIL {

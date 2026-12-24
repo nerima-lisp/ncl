@@ -1,11 +1,12 @@
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Peeked, Runtime, StreamKind,
     ThreadContext, Word, call_gray, classify_object, common_lisp_symbol, each_sink, input_leaf,
-    is_gray, kind_of, make_cons, make_simple_vector, make_stream, peek_unit, require_stream,
-    resolve, slot, stream_or_default,
+    is_gray, kind_of, make_cons, make_simple_vector, make_stream, peek_unit, resolve, slot,
+    stream_from_args, stream_or_default,
 };
 use crate::file::stream_direction_matches;
-use ncl_object::{with_root, with_roots};
+use crate::type_error::{direction_error, named_type_error, type_error};
+use ncl_object::{ObjectType, with_root, with_roots};
 
 /// Allocate a composite stream whose state is `[kind, fields...]`.
 fn make_composite(
@@ -41,15 +42,21 @@ fn make_composite(
 fn require_direction(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    word: Word,
+    args: &BuiltinArgs<'_>,
+    index: usize,
     direction: &str,
 ) -> Result<(), ObjectError> {
-    require_stream(ctx, word)?;
-    if stream_direction_matches(ctx, runtime, word, direction)? {
-        Ok(())
-    } else {
-        Err(ObjectError::TypeError)
+    let stream = stream_from_args(ctx, runtime, args, index)?;
+    if stream_direction_matches(ctx, runtime, stream.into(), direction)? {
+        return Ok(());
     }
+    let predicate = if direction == "INPUT" {
+        "INPUT-STREAM-P"
+    } else {
+        "OUTPUT-STREAM-P"
+    };
+    let datum = args.required(index)?;
+    Err(direction_error(ctx, runtime, datum, predicate))
 }
 
 fn argument_list(
@@ -60,7 +67,7 @@ fn argument_list(
 ) -> Result<Word, ObjectError> {
     // Checking a Gray stream calls Lisp, so arguments are copied only after every check.
     for index in 0..args.len() {
-        require_direction(ctx, runtime, args.required(index)?, direction)?;
+        require_direction(ctx, runtime, args, index, direction)?;
     }
     let mut words = Vec::with_capacity(args.len());
     for index in 0..args.len() {
@@ -102,8 +109,8 @@ fn input_and_output(
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
 ) -> Result<[Word; 2], ObjectError> {
-    require_direction(ctx, runtime, args.required(0)?, "INPUT")?;
-    require_direction(ctx, runtime, args.required(1)?, "OUTPUT")?;
+    require_direction(ctx, runtime, args, 0, "INPUT")?;
+    require_direction(ctx, runtime, args, 1, "OUTPUT")?;
     Ok([args.required(0)?, args.required(1)?])
 }
 
@@ -141,43 +148,49 @@ pub fn make_synonym_adapter(
 ) -> Result<Word, ObjectError> {
     let symbol = args.required(0)?;
     if !matches!(classify_object(ctx, symbol), ObjectRef::Symbol(_)) {
-        return Err(ObjectError::TypeError);
+        return Err(type_error(ctx, symbol, ObjectType::Symbol));
     }
     make_composite(ctx, runtime, StreamKind::Synonym, None, &[symbol])
 }
 
 fn composite_field(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
-    expected: StreamKind,
+    (expected, name): (StreamKind, &str),
     index: usize,
 ) -> Result<Word, ObjectError> {
-    let stream = require_stream(ctx, args.required(0)?)?;
-    if kind_of(ctx, stream)? != expected {
-        return Err(ObjectError::TypeError);
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
+    if is_gray(ctx, stream) || kind_of(ctx, stream)? != expected {
+        return Err(named_type_error(ctx, runtime, stream.into(), name));
     }
     slot(ctx, stream, index)
 }
 
 macro_rules! composite_accessor {
-    ($name:ident, $kind:ident, $index:literal) => {
+    ($name:ident, $kind:ident, $class:literal, $index:literal) => {
         pub fn $name(
             ctx: &mut ThreadContext,
-            _runtime: &Runtime,
+            runtime: &Runtime,
             args: &BuiltinArgs<'_>,
             _values: &mut MultipleValues,
         ) -> Result<Word, ObjectError> {
-            composite_field(ctx, args, StreamKind::$kind, $index)
+            composite_field(ctx, runtime, args, (StreamKind::$kind, $class), $index)
         }
     };
 }
-composite_accessor!(broadcast_streams_adapter, Broadcast, 1);
-composite_accessor!(concatenated_streams_adapter, Concatenated, 1);
-composite_accessor!(two_way_input_adapter, TwoWay, 1);
-composite_accessor!(two_way_output_adapter, TwoWay, 2);
-composite_accessor!(echo_input_adapter, Echo, 1);
-composite_accessor!(echo_output_adapter, Echo, 2);
-composite_accessor!(synonym_symbol_adapter, Synonym, 1);
+composite_accessor!(broadcast_streams_adapter, Broadcast, "BROADCAST-STREAM", 1);
+composite_accessor!(
+    concatenated_streams_adapter,
+    Concatenated,
+    "CONCATENATED-STREAM",
+    1
+);
+composite_accessor!(two_way_input_adapter, TwoWay, "TWO-WAY-STREAM", 1);
+composite_accessor!(two_way_output_adapter, TwoWay, "TWO-WAY-STREAM", 2);
+composite_accessor!(echo_input_adapter, Echo, "ECHO-STREAM", 1);
+composite_accessor!(echo_output_adapter, Echo, "ECHO-STREAM", 2);
+composite_accessor!(synonym_symbol_adapter, Synonym, "SYNONYM-STREAM", 1);
 
 /// `LISTEN`: true when a character can be taken without blocking.
 pub fn listen_adapter(
@@ -206,7 +219,7 @@ pub fn clear_input_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
-    let leaf = input_leaf(ctx, require_stream(ctx, stream.into())?)?;
+    let leaf = input_leaf(ctx, stream)?;
     if is_gray(ctx, leaf) {
         call_gray(ctx, runtime, "STREAM-CLEAR-INPUT", &[leaf.into()])?;
     } else {
@@ -223,7 +236,7 @@ pub fn clear_output_adapter(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-OUTPUT*")?;
-    let stream = resolve(ctx, require_stream(ctx, stream.into())?)?;
+    let stream = resolve(ctx, stream)?;
     if is_gray(ctx, stream) || kind_of(ctx, stream)? != StreamKind::Closed {
         each_sink(ctx, runtime, stream, &mut |ctx, runtime, leaf| {
             if is_gray(ctx, leaf) {

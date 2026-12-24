@@ -13,6 +13,7 @@ pub mod file;
 /// Builtin registration.
 pub mod registration;
 pub(crate) mod standard;
+mod type_error;
 
 pub use error::StreamError;
 /// Typed handle to a stream model object.

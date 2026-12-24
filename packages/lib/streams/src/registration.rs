@@ -15,12 +15,12 @@ use super::adapters::{
     pass_arguments, peek_char_adapter, read_byte_adapter, read_char_adapter,
     read_char_no_hang_adapter, read_line_adapter, stream_column_adapter,
     stream_element_type_adapter, stream_error_stream_adapter, stream_external_format_adapter,
-    streamp_adapter, terpri_adapter, unread_char_adapter, write_adapter, write_byte_adapter,
-    write_char_adapter, write_line_adapter, write_string_adapter,
+    stream_pathname_adapter, streamp_adapter, terpri_adapter, unread_char_adapter, write_adapter,
+    write_byte_adapter, write_char_adapter, write_line_adapter, write_string_adapter,
 };
 use super::{
-    ARGUMENTS_PARAMETER, CHARACTER_REQUIRED, OPEN_PARAMETERS, STREAM_PARAMETERS, STRING_PARAMETER,
-    STRING_PARAMETERS,
+    ARGUMENTS_PARAMETER, CHARACTER_REQUIRED, OPEN_PARAMETERS, STREAM_PARAMETER, STREAM_PARAMETERS,
+    STRING_PARAMETER, STRING_PARAMETERS,
 };
 
 const OBJECT_PARAMETER: Parameter = Parameter {
@@ -48,6 +48,16 @@ const READ_LINE_PARAMETERS: &[Parameter] = &[
     },
     Parameter {
         name: BuiltinName::new("recursive-p"),
+        ty: ParameterType::Any,
+    },
+];
+const EOF_PARAMETERS: &[Parameter] = &[
+    Parameter {
+        name: BuiltinName::new("eof-error-p"),
+        ty: ParameterType::Any,
+    },
+    Parameter {
+        name: BuiltinName::new("eof-value"),
         ty: ParameterType::Any,
     },
 ];
@@ -253,13 +263,7 @@ pub fn register_with_context(
         BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(READ_BYTE_NAME)),
         BuiltinImplementation::adapted(
             Builtin {
-                lambda_list: LambdaList::with_rest(
-                    STREAM_PARAMETERS,
-                    Parameter {
-                        name: BuiltinName::new("options"),
-                        ty: ParameterType::Any,
-                    },
-                ),
+                lambda_list: LambdaList::with_optional(STREAM_PARAMETERS, EOF_PARAMETERS),
                 convention: BuiltinConvention::Adapted,
             },
             read_byte_adapter,
@@ -308,13 +312,7 @@ fn register_character_builtins(
         (
             READ_CHAR_NAME,
             Builtin {
-                lambda_list: LambdaList::with_rest(
-                    &[],
-                    Parameter {
-                        name: BuiltinName::new("arguments"),
-                        ty: ParameterType::Any,
-                    },
-                ),
+                lambda_list: LambdaList::with_optional(&[], READ_LINE_PARAMETERS),
                 convention: BuiltinConvention::Adapted,
             },
             read_char_adapter,
@@ -322,13 +320,7 @@ fn register_character_builtins(
         (
             READ_CHAR_NO_HANG_NAME,
             Builtin {
-                lambda_list: LambdaList::with_rest(
-                    &[],
-                    Parameter {
-                        name: BuiltinName::new("arguments"),
-                        ty: ParameterType::Any,
-                    },
-                ),
+                lambda_list: LambdaList::with_optional(&[], READ_LINE_PARAMETERS),
                 convention: BuiltinConvention::Adapted,
             },
             read_char_no_hang_adapter,
@@ -368,7 +360,7 @@ fn register_character_builtins(
         (
             WRITE_BYTE_NAME,
             Builtin {
-                lambda_list: LambdaList::with_optional(&[BYTE_PARAMETER], STREAM_PARAMETERS),
+                lambda_list: LambdaList::fixed(&[BYTE_PARAMETER, STREAM_PARAMETER]),
                 convention: BuiltinConvention::Adapted,
             },
             write_byte_adapter,
@@ -432,8 +424,8 @@ fn register_character_builtins(
         (
             MAKE_STRING_OUTPUT_STREAM_NAME,
             Builtin {
-                lambda_list: LambdaList::fixed(&[]),
-                convention: BuiltinConvention::Direct(Arity::exact(0)),
+                lambda_list: LambdaList::with_rest(&[], ARGUMENTS_PARAMETER),
+                convention: BuiltinConvention::Adapted,
             },
             make_string_output_adapter,
         ),
@@ -446,14 +438,14 @@ fn register_character_builtins(
             get_output_stream_string_adapter,
         ),
     ];
-    let extensions: &[(&str, Builtin, ncl_object::RustBuiltin)] = &[(
-        "%STREAM-COLUMN",
-        Builtin {
-            lambda_list: LambdaList::fixed(STREAM_PARAMETERS),
-            convention: BuiltinConvention::Adapted,
-        },
-        stream_column_adapter,
-    )];
+    let one = Builtin {
+        lambda_list: LambdaList::fixed(STREAM_PARAMETERS),
+        convention: BuiltinConvention::Adapted,
+    };
+    let extensions: &[(&str, Builtin, ncl_object::RustBuiltin)] = &[
+        ("%STREAM-COLUMN", one, stream_column_adapter),
+        ("%STREAM-PATHNAME", one, stream_pathname_adapter),
+    ];
     for (package, table) in [
         (BuiltinPackage::CommonLisp, registrations),
         (BuiltinPackage::NclExt, extensions),

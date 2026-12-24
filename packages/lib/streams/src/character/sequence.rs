@@ -1,15 +1,17 @@
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, Stream, ThreadContext, Unit,
     Word, bounds, call_gray, car, cdr, classify_object, element_type_of, is_gray, next_unit,
-    resolve, simple_vector_length, simple_vector_ref, simple_vector_set, stream_or_default,
-    string_length, string_ref, write_byte_to_stream, write_to_stream,
+    resolve, simple_vector_length, simple_vector_ref, simple_vector_set, stream_from_args,
+    stream_or_default, string_length, string_ref, write_byte_to_stream, write_to_stream,
 };
 use crate::file::symbol_text;
+use crate::type_error::type_error;
 use ncl_object::{
-    rplaca, specialized_array_ref, specialized_array_set, string_set, with_root, with_roots,
+    ObjectType, rplaca, specialized_array_ref, specialized_array_set, string_set, with_root,
+    with_roots,
 };
 
-fn sequence_length(ctx: &ThreadContext, sequence: Word) -> Result<usize, ObjectError> {
+fn sequence_length(ctx: &mut ThreadContext, sequence: Word) -> Result<usize, ObjectError> {
     if sequence == Word::NIL {
         return Ok(0);
     }
@@ -22,7 +24,7 @@ fn sequence_length(ctx: &ThreadContext, sequence: Word) -> Result<usize, ObjectE
             .ok_or(ObjectError::Layout),
         ObjectRef::Array(_) => {
             let &[capacity] = ncl_arrays::array_dimensions(ctx, sequence)?.as_slice() else {
-                return Err(ObjectError::TypeError);
+                return Err(type_error(ctx, sequence, ObjectType::Sequence));
             };
             if ncl_arrays::array_has_fill_pointer_p(ctx, sequence)? {
                 ncl_arrays::fill_pointer(ctx, sequence)
@@ -39,7 +41,7 @@ fn sequence_length(ctx: &ThreadContext, sequence: Word) -> Result<usize, ObjectE
             }
             Ok(length)
         }
-        _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject non-sequences
+        _ => Err(type_error(ctx, sequence, ObjectType::Sequence)), // check-added-lines: allow(wildcard) reject non-sequences
     }
 }
 
@@ -145,11 +147,7 @@ pub fn write_sequence_adapter(
                     let character = char::from_u32(code).ok_or(ObjectError::TypeError)?;
                     write_to_stream(ctx, runtime, target, character)
                 } else {
-                    let byte = value
-                        .as_fixnum()
-                        .and_then(|byte| u8::try_from(byte).ok())
-                        .ok_or(ObjectError::TypeError)?;
-                    write_byte_to_stream(ctx, runtime, target, byte)
+                    write_byte_to_stream(ctx, runtime, target, value)
                 }
             })?;
             if cursor != Word::NIL {
@@ -168,7 +166,8 @@ pub fn read_sequence_adapter(
 ) -> Result<Word, ObjectError> {
     let length = sequence_length(ctx, args.required(0)?)?;
     let (start, end) = bounds(ctx, runtime, args, 2, length)?;
-    let leaf = resolve(ctx, Stream::from_word(args.required(1)?))?;
+    let stream = stream_from_args(ctx, runtime, args, 1)?;
+    let leaf = resolve(ctx, stream)?;
     if is_gray(ctx, leaf) {
         let arguments = [
             leaf.into(),
@@ -179,7 +178,6 @@ pub fn read_sequence_adapter(
         return call_gray(ctx, runtime, "STREAM-READ-SEQUENCE", &arguments);
     }
     let mut sequence = args.required(0)?;
-    let stream = Stream::from_word(args.required(1)?);
     with_root(ctx, &mut sequence, |ctx, sequence| {
         let mut stream = stream.into();
         with_root(ctx, &mut stream, |ctx, stream| {

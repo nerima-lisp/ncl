@@ -29,8 +29,8 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         register_symbol(runtime, &mut ctx, row)?;
     }
     install_classes(runtime, &mut ctx)?;
-    sap::install_sap_builtins(runtime, &mut ctx)?;
-    environment::install(runtime, &mut ctx)?;
+    sap::install_sap_builtins(runtime, &mut ctx)
+        .and_then(|()| environment::install(runtime, &mut ctx))?;
     Ok(())
 }
 
@@ -43,18 +43,19 @@ fn register_direct(
     params: &'static [Parameter],
     function: ncl_object::RustBuiltin,
 ) -> Result<(), ObjectError> {
-    runtime.register_builtin(
-        ctx,
-        BuiltinIdentifier::new(BuiltinPackage::NclFfi, BuiltinName::new(name)),
-        BuiltinImplementation::direct(
-            Builtin {
-                lambda_list: LambdaList::fixed(params),
-                convention: BuiltinConvention::Direct(Arity::exact(arity)),
-            },
-            function,
-        ),
-    )?;
-    Ok(())
+    runtime
+        .register_builtin(
+            ctx,
+            BuiltinIdentifier::new(BuiltinPackage::NclFfi, BuiltinName::new(name)),
+            BuiltinImplementation::direct(
+                Builtin {
+                    lambda_list: LambdaList::fixed(params),
+                    convention: BuiltinConvention::Direct(Arity::exact(arity)),
+                },
+                function,
+            ),
+        )
+        .map(drop)
 }
 
 /// Intern one symbol and set the bits its kind requires.

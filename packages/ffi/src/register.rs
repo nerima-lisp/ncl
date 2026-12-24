@@ -1,10 +1,12 @@
 //! Registration of the owned symbols and the alien type classes.
 
+mod environment;
 mod sap;
 
 use ncl_object::{
-    ObjectError, Package, Runtime, ThreadContext, Word, make_simple_vector, make_string,
-    set_symbol_macro, set_symbol_special,
+    Arity, Builtin, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
+    BuiltinPackage, LambdaList, ObjectError, Package, Parameter, Runtime, ThreadContext, Word,
+    make_simple_vector, make_string, set_symbol_macro, set_symbol_special,
 };
 
 use crate::FfiError;
@@ -28,6 +30,30 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     }
     install_classes(runtime, &mut ctx)?;
     sap::install_sap_builtins(runtime, &mut ctx)?;
+    environment::install(runtime, &mut ctx)?;
+    Ok(())
+}
+
+/// Bind a fixed-arity `NCL-FFI` builtin to its function cell.
+fn register_direct(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    name: &'static str,
+    arity: u8,
+    params: &'static [Parameter],
+    function: ncl_object::RustBuiltin,
+) -> Result<(), ObjectError> {
+    runtime.register_builtin(
+        ctx,
+        BuiltinIdentifier::new(BuiltinPackage::NclFfi, BuiltinName::new(name)),
+        BuiltinImplementation::direct(
+            Builtin {
+                lambda_list: LambdaList::fixed(params),
+                convention: BuiltinConvention::Direct(Arity::exact(arity)),
+            },
+            function,
+        ),
+    )?;
     Ok(())
 }
 

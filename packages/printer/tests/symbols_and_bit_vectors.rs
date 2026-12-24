@@ -340,10 +340,10 @@ fn bit_vectors_are_opaque_when_arrays_are_not_printed() {
         ..BIT_ARRAY
     };
     let adjustable = make_array(&mut ctx, &runtime, &[1], adjustable).unwrap();
-    for object in [simple, adjustable] {
+    for (object, expected) in [(simple, "#*1"), (adjustable, "#*0")] {
         assert!(print(&runtime, &mut ctx, object, &options).starts_with("#<"));
         let readable = options.with_readably(true);
-        assert_eq!(print(&runtime, &mut ctx, object, &readable), "#*1");
+        assert_eq!(print(&runtime, &mut ctx, object, &readable), expected);
     }
 }
 

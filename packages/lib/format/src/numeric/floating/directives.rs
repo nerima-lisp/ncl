@@ -105,7 +105,8 @@ fn exponential(
     let Some(value) = number_value(state, word, directive)? else {
         return fallback(directive, state, output, word, width);
     };
-    let digits = precision.unwrap_or(default_exponential_precision(value, scale));
+    let default_digits = default_exponential_precision(value, scale);
+    let digits = precision.unwrap_or(default_digits);
     let mut text = exponential_core(
         value,
         digits,

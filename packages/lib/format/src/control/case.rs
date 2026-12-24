@@ -34,8 +34,12 @@ pub(super) fn execute(
     let (column, line_start) = (nested.column, nested.line_start);
     let recorded = nested.recording.take();
     let mut case = CaseConversion {
-        colon: directive.colon,
-        at_sign: directive.at_sign,
+        uppercase: match (directive.colon, directive.at_sign) {
+            (false, false) => Uppercase::Nothing,
+            (true, false) => Uppercase::EachWordStart,
+            (false, true) => Uppercase::FirstWordStart,
+            (true, true) => Uppercase::Everything,
+        },
         in_word: false,
         found_word: false,
     };
@@ -54,10 +58,18 @@ pub(super) fn execute(
     result
 }
 
+/// The characters `~(` converts to uppercase; the others become lowercase.
+#[derive(Clone, Copy)]
+enum Uppercase {
+    Nothing,
+    EachWordStart,
+    FirstWordStart,
+    Everything,
+}
+
 /// The conversion `~(` applies, one character at a time.
 struct CaseConversion {
-    colon: bool,
-    at_sign: bool,
+    uppercase: Uppercase,
     in_word: bool,
     found_word: bool,
 }
@@ -69,11 +81,11 @@ impl CaseConversion {
         let first_word_start = starts_word && !self.found_word;
         self.in_word = alphanumeric;
         self.found_word |= alphanumeric;
-        let upper = match (self.colon, self.at_sign) {
-            (false, false) => false,
-            (true, false) => starts_word,
-            (false, true) => first_word_start,
-            (true, true) => true,
+        let upper = match self.uppercase {
+            Uppercase::Nothing => false,
+            Uppercase::EachWordStart => starts_word,
+            Uppercase::FirstWordStart => first_word_start,
+            Uppercase::Everything => true,
         };
         if upper {
             character.to_uppercase().collect()

@@ -363,7 +363,7 @@ pub fn execute(
 
 /// Execute a parsed control string inside a logical block that the caller lays
 /// out, and return the text with the number of consumed arguments.
-pub(crate) fn execute_recorded(
+pub fn execute_recorded(
     control: &FormatControl,
     arguments: &[Word],
     ctx: &mut ThreadContext,

@@ -3,7 +3,9 @@ use ncl_object::{
     BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word, with_rooted_slice,
 };
 
-use super::helpers::{dimension_values, flatten_initial_contents, keyword_value_positions};
+use super::helpers::{
+    array_argument, dimension_values, flatten_initial_contents, keyword_value_positions,
+};
 use super::make_array_builtin::{
     displacement_offset, element_type_designator, fill_pointer_option,
 };
@@ -14,6 +16,7 @@ pub(super) fn adjust_array_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    array_argument(ctx, args.required(0)?)?;
     let dimensions = dimension_values(ctx, args.required(1)?)?;
     // Expanding a `:element-type` can run Lisp code, so everything is rooted.
     with_rooted_slice(ctx, args.as_slice(), |ctx, rooted| {

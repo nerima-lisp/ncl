@@ -1,11 +1,12 @@
 //! Keyword parsing, error reporting, and `sbit` subscripts of the array builtins.
 
 use ncl_arrays::{ArrayOptions, array_row_major_ref, make_array};
+use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
-    ArrayElementType, ConditionErrorData, FunctionObject, LispError, ObjectError, ObjectRef,
-    ObjectType, Package, ProgramError, Runtime, StorageCondition, ThreadContext, Word, car, cdr,
-    classify_object, make_cons, make_simple_vector, make_string, pop_root, push_root, string_ref,
-    symbol_name, with_rooted_slice,
+    ArrayElementType, FunctionObject, LispError, ObjectError, ObjectRef, ObjectType, Package,
+    ProgramError, Runtime, StorageCondition, ThreadContext, Word, car, cdr, classify_object,
+    make_cons, make_simple_vector, make_string, pop_root, push_root, string_ref, symbol_name,
+    with_rooted_slice,
 };
 
 const CL: &str = "COMMON-LISP";
@@ -251,6 +252,8 @@ fn a_non_array_argument_is_the_datum_of_an_array_type_error() -> Result<(), Obje
             ("ARRAY-ELEMENT-TYPE", &[datum]),
             ("ARRAY-DISPLACEMENT", &[datum]),
             ("ARRAY-ROW-MAJOR-INDEX", &[datum, ZERO]),
+            ("ADJUST-ARRAY", &[datum, ONE]),
+            ("SBIT", &[datum, ZERO]),
         ] {
             assert_eq!(
                 call(&runtime, &mut ctx, name, arguments),
@@ -259,6 +262,11 @@ fn a_non_array_argument_is_the_datum_of_an_array_type_error() -> Result<(), Obje
             );
             assert_eq!(ctx.take_pending_condition(), Some(datum), "{name}");
         }
+        assert_eq!(
+            call_setf_sbit(&runtime, &mut ctx, &[ONE, datum, ZERO]),
+            Err(ObjectError::TypeError)
+        );
+        assert_eq!(ctx.take_pending_condition(), Some(datum));
     }
     let vector = make_simple_vector(&mut ctx, &runtime, &[ZERO])?;
     for name in ["ADJUSTABLE-ARRAY-P", "ARRAY-HAS-FILL-POINTER-P"] {

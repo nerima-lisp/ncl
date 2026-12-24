@@ -1,3 +1,4 @@
+use super::helpers::array_argument;
 use super::setters::store_bit;
 use super::vector::is_simple_bit_array;
 use super::{
@@ -161,7 +162,7 @@ pub(super) fn sbit_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let array = args.required(0)?;
+    let array = array_argument(ctx, args.required(0)?)?;
     if !is_simple_bit_array(ctx, array)? {
         return Err(ObjectError::TypeError);
     }

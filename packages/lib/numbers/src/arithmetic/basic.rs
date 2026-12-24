@@ -111,6 +111,7 @@ pub fn signum(
             Number::Integer(v) => Number::Integer(v.signum()),
             Number::BigInteger(v) => Number::from_integer(v.signum()),
             Number::Ratio(numerator, _) => Number::from_integer(numerator.signum()),
+            Number::Float(v) if v == 0.0 => Number::Float(v),
             Number::Float(v) => Number::Float(v.signum()),
         },
     )

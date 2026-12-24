@@ -35,7 +35,7 @@ extern "C" fn native_add_fast(thread: NonNull<Thread>, left: Word, right: Word) 
             return word;
         }
     }
-    call_generic(thread, "+", [left, right])
+    call_generic(thread, "COMMON-LISP", "+", [left, right])
 }
 
 /// Subtract two fixnums, falling back to the generic numeric tower on
@@ -49,7 +49,7 @@ extern "C" fn native_sub_fast(thread: NonNull<Thread>, left: Word, right: Word) 
             return word;
         }
     }
-    call_generic(thread, "-", [left, right])
+    call_generic(thread, "COMMON-LISP", "-", [left, right])
 }
 
 /// Increment a fixnum, falling back to generic addition on overflow or a
@@ -63,7 +63,7 @@ extern "C" fn native_one_plus_fast(thread: NonNull<Thread>, value: Word) -> Word
             return word;
         }
     }
-    call_generic(thread, "+", [value, Word::fixnum(1)])
+    call_generic(thread, "COMMON-LISP", "+", [value, Word::fixnum(1)])
 }
 
 /// Decrement a fixnum, falling back to generic subtraction on overflow or a
@@ -77,7 +77,7 @@ extern "C" fn native_one_minus_fast(thread: NonNull<Thread>, value: Word) -> Wor
             return word;
         }
     }
-    call_generic(thread, "-", [value, Word::fixnum(1)])
+    call_generic(thread, "COMMON-LISP", "-", [value, Word::fixnum(1)])
 }
 
 /// Multiply two fixnums, falling back to the generic numeric tower on
@@ -91,7 +91,7 @@ extern "C" fn native_mul_fast(thread: NonNull<Thread>, left: Word, right: Word) 
             return word;
         }
     }
-    call_generic(thread, "*", [left, right])
+    call_generic(thread, "COMMON-LISP", "*", [left, right])
 }
 
 /// Compare two fixnums, falling back to the generic numeric tower for a
@@ -100,7 +100,7 @@ extern "C" fn native_less_fast(thread: NonNull<Thread>, left: Word, right: Word)
     if let (Some(x), Some(y)) = (left.as_fixnum(), right.as_fixnum()) {
         return if x < y { Word::TRUE } else { Word::NIL };
     }
-    call_generic(thread, "<", [left, right])
+    call_generic(thread, "COMMON-LISP", "<", [left, right])
 }
 
 /// Publish the fast entries for `+`/`-`/`*`/`<`/`1+`/`1-` into the

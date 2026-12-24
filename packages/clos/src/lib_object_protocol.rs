@@ -265,8 +265,9 @@ fn structure_load_forms(
         ],
     )?;
     let fixnum = |value: usize| {
-        let value = i64::try_from(value).map_err(|_| ObjectError::Layout)?;
-        Fixnum::new(value).map(Fixnum::as_word).ok_or(ObjectError::Layout)
+        i64::try_from(value)
+            .map(Word::fixnum)
+            .map_err(|_| ObjectError::Layout)
     };
     let id = usize::try_from(u32::from(layout)).map_err(|_| ObjectError::Layout)?;
     let id = scope.root(Local::from_word(fixnum(id)?));

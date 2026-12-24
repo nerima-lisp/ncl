@@ -6,13 +6,17 @@ use ncl_object::Word;
 use ncl_object::{ObjectError, ObjectRef, Runtime, ThreadContext, classify_object};
 
 use super::integer::Integer;
-use super::number::{Number, coprime_ratio, exact_parts, from_parts, integer, number, word};
+use super::number::{Number, coprime_ratio, exact_parts, from_parts, integer, word};
+use super::number_argument;
 
 const fn as_integer(value: &Number) -> Option<Cow<'_, Integer>> {
     match value {
         Number::Integer(value) => Some(Cow::Owned(Integer::from_i128(*value))),
         Number::BigInteger(value) => Some(Cow::Borrowed(value)),
-        Number::Ratio(_, _) | Number::Float(_) | Number::Complex(_, _) => None,
+        Number::Ratio(_, _)
+        | Number::Float(_)
+        | Number::Complex(_, _)
+        | Number::ExactComplex(_) => None,
     }
 }
 
@@ -67,8 +71,57 @@ fn exact_divide(left: &Number, right: &Number) -> Result<Number, ObjectError> {
     from_parts(numerator, denominator)
 }
 
+/// The parts of two operands that need exact complex arithmetic: at least one
+/// is an exact complex number and neither holds a float.
+fn exact_complex_operands(left: &Number, right: &Number) -> Option<([Number; 2], [Number; 2])> {
+    let inexact = |value: &Number| matches!(value, Number::Float(_) | Number::Complex(_, _));
+    let complex = |value: &Number| matches!(value, Number::ExactComplex(_));
+    ((complex(left) || complex(right)) && !inexact(left) && !inexact(right))
+        .then(|| (left.parts(), right.parts()))
+}
+
+/// Combine rational parts; an exact zero imaginary part leaves a real number.
+fn exact_complex(real: Number, imag: Number) -> Number {
+    if imag.is_zero() {
+        real
+    } else {
+        Number::ExactComplex(Box::new([real, imag]))
+    }
+}
+
+/// Convert an exact complex number to floats; other numbers stay as they are.
+fn float_complex(value: Number) -> Result<Number, ObjectError> {
+    if let Number::ExactComplex(_) = value {
+        let (real, imag) = value.to_rectangular()?;
+        return Ok(Number::Complex(real, imag));
+    }
+    Ok(value)
+}
+
+/// The complex conjugate; a real number is its own conjugate.
+pub fn conjugate(value: Number) -> Result<Number, ObjectError> {
+    match value {
+        Number::Complex(real, imag) => Ok(Number::Complex(real, -imag)),
+        Number::ExactComplex(parts) => {
+            let [real, imag] = *parts;
+            Ok(exact_complex(real, sub_pair(Number::Integer(0), imag)?))
+        }
+        Number::Integer(_) | Number::BigInteger(_) | Number::Ratio(_, _) | Number::Float(_) => {
+            Ok(value)
+        }
+    }
+}
+
 pub(super) fn add_pair(left: Number, right: Number) -> Result<Number, ObjectError> {
-    match (left, right) {
+    if let Some(([left_real, left_imag], [right_real, right_imag])) =
+        exact_complex_operands(&left, &right)
+    {
+        return Ok(exact_complex(
+            add_pair(left_real, right_real)?,
+            add_pair(left_imag, right_imag)?,
+        ));
+    }
+    match (float_complex(left)?, float_complex(right)?) {
         (Number::Complex(left_real, left_imag), Number::Complex(right_real, right_imag)) => Ok(
             Number::Complex(left_real + right_real, left_imag + right_imag),
         ),
@@ -84,7 +137,15 @@ pub(super) fn add_pair(left: Number, right: Number) -> Result<Number, ObjectErro
 }
 
 pub(super) fn sub_pair(left: Number, right: Number) -> Result<Number, ObjectError> {
-    match (left, right) {
+    if let Some(([left_real, left_imag], [right_real, right_imag])) =
+        exact_complex_operands(&left, &right)
+    {
+        return Ok(exact_complex(
+            sub_pair(left_real, right_real)?,
+            sub_pair(left_imag, right_imag)?,
+        ));
+    }
+    match (float_complex(left)?, float_complex(right)?) {
         (Number::Complex(left_real, left_imag), Number::Complex(right_real, right_imag)) => Ok(
             Number::Complex(left_real - right_real, left_imag - right_imag),
         ),
@@ -99,12 +160,30 @@ pub(super) fn sub_pair(left: Number, right: Number) -> Result<Number, ObjectErro
     }
 }
 
+fn exact_complex_product(
+    [left_real, left_imag]: [Number; 2],
+    [right_real, right_imag]: [Number; 2],
+) -> Result<Number, ObjectError> {
+    let real = sub_pair(
+        mul_pair(left_real.clone(), right_real.clone())?,
+        mul_pair(left_imag.clone(), right_imag.clone())?,
+    )?;
+    let imag = add_pair(
+        mul_pair(left_real, right_imag)?,
+        mul_pair(left_imag, right_real)?,
+    )?;
+    Ok(exact_complex(real, imag))
+}
+
 #[expect(
     clippy::suboptimal_flops,
     reason = "keep the component formulas in the conventional order for stable results"
 )]
 pub(super) fn mul_pair(left: Number, right: Number) -> Result<Number, ObjectError> {
-    match (left, right) {
+    if let Some((left, right)) = exact_complex_operands(&left, &right) {
+        return exact_complex_product(left, right);
+    }
+    match (float_complex(left)?, float_complex(right)?) {
         (Number::Complex(left_real, left_imag), Number::Complex(right_real, right_imag)) => {
             Ok(Number::Complex(
                 left_real * right_real - left_imag * right_imag,
@@ -132,7 +211,18 @@ pub(super) fn div_pair(left: Number, right: Number) -> Result<Number, ObjectErro
     if right.is_zero() {
         return Err(ObjectError::TypeError);
     }
-    match (left, right) {
+    if let Some((left, [real, imag])) = exact_complex_operands(&left, &right) {
+        let norm = add_pair(
+            mul_pair(real.clone(), real.clone())?,
+            mul_pair(imag.clone(), imag.clone())?,
+        )?;
+        let reciprocal = [
+            div_pair(real, norm.clone())?,
+            div_pair(sub_pair(Number::Integer(0), imag)?, norm)?,
+        ];
+        return exact_complex_product(left, reciprocal);
+    }
+    match (float_complex(left)?, float_complex(right)?) {
         (Number::Complex(left_real, left_imag), Number::Complex(right_real, right_imag)) => {
             let denominator = right_real * right_real + right_imag * right_imag;
             Ok(Number::Complex(
@@ -158,8 +248,8 @@ pub(super) fn div_pair(left: Number, right: Number) -> Result<Number, ObjectErro
     }
 }
 
-/// Compute `base^exponent` exactly by repeated squaring when `base` is an
-/// integer or ratio and `exponent` is an integer, returning `Ok(None)` when
+/// Compute `base^exponent` exactly by repeated squaring when `base` is a
+/// rational or a complex number with rational parts and `exponent` is an integer, returning `Ok(None)` when
 /// either operand requires the transcendental float/complex path or the
 /// exponent is not representable by the current exact exponent loop.
 pub fn integer_expt(
@@ -168,23 +258,42 @@ pub fn integer_expt(
     base: Word,
     exponent: Word,
 ) -> Result<Option<Word>, ObjectError> {
-    let base_is_exact = matches!(
-        classify_object(ctx, base),
-        ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) | ObjectRef::Ratio(_)
-    );
-    let exponent_is_integer = matches!(
+    if !matches!(
         classify_object(ctx, exponent),
         ObjectRef::Fixnum(_) | ObjectRef::Bignum(_)
-    );
-    if !base_is_exact || !exponent_is_integer {
+    ) {
         return Ok(None);
     }
-    let base_number = number(ctx, base)?;
-    let exponent_value = integer(ctx, exponent)?;
-    let Some(result) = checked_integer_power(&base_number, exponent_value) else {
-        return Ok(None);
+    let base = number_argument(ctx, runtime, base)?;
+    let result = match base {
+        Number::Float(_) | Number::Complex(_, _) => None,
+        Number::ExactComplex(_) => Some(complex_power(base, integer(ctx, exponent)?)?),
+        Number::Integer(_) | Number::BigInteger(_) | Number::Ratio(_, _) => {
+            checked_integer_power(&base, integer(ctx, exponent)?)
+        }
     };
-    word(ctx, runtime, result).map(Some)
+    result.map(|value| word(ctx, runtime, value)).transpose()
+}
+
+/// Raise an exact complex number to an integer power. Each step halves the
+/// remaining exponent, so the loop ends after at most 128 steps.
+fn complex_power(mut base: Number, exponent: i128) -> Result<Number, ObjectError> {
+    let mut result = Number::Integer(1);
+    let mut remaining = exponent.unsigned_abs();
+    while remaining > 0 {
+        if remaining & 1 == 1 {
+            result = mul_pair(result, base.clone())?;
+        }
+        remaining >>= 1;
+        if remaining > 0 {
+            base = mul_pair(base.clone(), base)?;
+        }
+    }
+    if exponent < 0 {
+        div_pair(Number::Integer(1), result)
+    } else {
+        Ok(result)
+    }
 }
 
 fn integer_power(mut base: Integer, mut exponent: u128) -> Option<Integer> {

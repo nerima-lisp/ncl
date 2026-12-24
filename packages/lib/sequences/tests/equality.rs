@@ -658,3 +658,76 @@ fn equalp_compares_a_ratio_with_huge_parts_against_a_double() {
 
     assert_eq!(result, Word::TRUE);
 }
+
+#[test]
+fn equality_compares_numbers_of_one_representation_by_value() {
+    let (runtime, mut ctx, functions) = setup();
+    let mut numbers = Vec::new();
+    for low in [1_u64, 1, 2] {
+        let bignum: Word = ncl_object::make_bignum_from_limbs(&mut ctx, &runtime, false, &[low, 1])
+            .unwrap_or_else(|error| panic!("bignum: {error:?}"))
+            .into();
+        let ratio: Word = ncl_object::make_ratio(
+            &mut ctx,
+            &runtime,
+            Word::fixnum(i64::from(low == 2) * 2 + 1),
+            Word::fixnum(4),
+        )
+        .unwrap_or_else(|error| panic!("ratio: {error:?}"))
+        .into();
+        let double: Word =
+            ncl_object::make_double(&mut ctx, &runtime, if low == 1 { 1.5 } else { 2.5 })
+                .unwrap_or_else(|error| panic!("double: {error:?}"))
+                .into();
+        let complex: Word = ncl_object::make_complex(
+            &mut ctx,
+            &runtime,
+            Word::fixnum(1),
+            Word::fixnum(if low == 1 { 2 } else { 3 }),
+        )
+        .unwrap_or_else(|error| panic!("complex: {error:?}"))
+        .into();
+        numbers.push([bignum, ratio, double, complex]);
+    }
+
+    let [first, copy, other]: [[Word; 4]; 3] = numbers
+        .try_into()
+        .unwrap_or_else(|_| panic!("three sets of numbers"));
+    for ((left, same), different) in first.into_iter().zip(copy).zip(other) {
+        for name in ["EQUAL", "EQUALP"] {
+            assert_eq!(
+                call(&runtime, &mut ctx, &functions, name, &[left, same]),
+                Word::TRUE,
+                "{name}"
+            );
+            assert_eq!(
+                call(&runtime, &mut ctx, &functions, name, &[left, different]),
+                Word::NIL,
+                "{name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn equalp_compares_complex_numbers_through_their_parts() {
+    let (runtime, mut ctx, functions) = setup();
+    let real: Word = ncl_object::make_complex(&mut ctx, &runtime, Word::fixnum(3), Word::fixnum(0))
+        .unwrap_or_else(|error| panic!("complex: {error:?}"))
+        .into();
+    let same: Word = ncl_object::make_complex(&mut ctx, &runtime, Word::fixnum(3), Word::fixnum(0))
+        .unwrap_or_else(|error| panic!("complex: {error:?}"))
+        .into();
+
+    for (left, right, expected) in [
+        (real, same, Word::TRUE),
+        (real, Word::fixnum(3), Word::TRUE),
+        (Word::fixnum(3), real, Word::TRUE),
+        (real, Word::fixnum(4), Word::NIL),
+    ] {
+        assert_eq!(
+            call(&runtime, &mut ctx, &functions, "EQUALP", &[left, right]),
+            expected
+        );
+    }
+}

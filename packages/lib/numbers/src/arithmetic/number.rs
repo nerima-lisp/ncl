@@ -38,14 +38,12 @@ impl Number {
 
     pub fn to_f64(&self) -> Result<f64, ObjectError> {
         match self {
-            Self::Integer(value) => i128_to_f64(*value),
+            Self::Integer(value) => Ok(i128_to_f64(*value)),
             Self::BigInteger(value) => Ok(value.to_f64()),
             Self::Ratio(n, d) => crate::complex::ratio_to_f64(n, d),
             Self::Float(value) => Ok(*value),
-            Self::Complex(real, _) => Ok(*real),
-            Self::ExactComplex(parts) => {
-                let [real, _] = parts.as_ref();
-                real.to_f64()
+            Self::Complex(_, _) | Self::ExactComplex(_) => {
+                self.to_rectangular().map(|(real, _)| real)
             }
         }
     }
@@ -208,24 +206,20 @@ pub fn number(ctx: &ThreadContext, word: Word) -> Result<Number, ObjectError> {
     Err(ObjectError::TypeError)
 }
 
-fn u64_to_f64(value: u64) -> Result<f64, ObjectError> {
-    let high = u32::try_from(value >> 32).map_err(|_| ObjectError::Layout)?;
-    let low = u32::try_from(value & u64::from(u32::MAX)).map_err(|_| ObjectError::Layout)?;
-    Ok(f64::from(high) * 4_294_967_296.0 + f64::from(low))
+/// The float nearest to `value`.
+pub fn u64_to_f64(value: u64) -> f64 {
+    let limb = |bits: u64| f64::from(u32::try_from(bits & u64::from(u32::MAX)).unwrap_or(0));
+    limb(value >> 32) * 4_294_967_296.0 + limb(value)
 }
 
-fn u128_to_f64(value: u128) -> Result<f64, ObjectError> {
-    let high = u64::try_from(value >> 64).map_err(|_| ObjectError::Layout)?;
-    let low = u64::try_from(value & u128::from(u64::MAX)).map_err(|_| ObjectError::Layout)?;
-    Ok(u64_to_f64(high)?.mul_add(18_446_744_073_709_551_616.0, u64_to_f64(low)?))
-}
-
-pub(super) fn i128_to_f64(value: i128) -> Result<f64, ObjectError> {
-    let magnitude = u128_to_f64(value.unsigned_abs())?;
+fn i128_to_f64(value: i128) -> f64 {
+    let limb = |bits: u128| u64_to_f64(u64::try_from(bits & u128::from(u64::MAX)).unwrap_or(0));
+    let bits = value.unsigned_abs();
+    let magnitude = limb(bits >> 64).mul_add(18_446_744_073_709_551_616.0, limb(bits));
     if value.is_negative() {
-        Ok(-magnitude)
+        -magnitude
     } else {
-        Ok(magnitude)
+        magnitude
     }
 }
 

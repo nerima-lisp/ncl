@@ -7,7 +7,8 @@
 
 use ncl_runtime::Runtime;
 
-/// `{dir}` in a source or in a result stands for the temporary directory of the test.
+/// `{dir}` in a source or in a result stands for the temporary directory of the test, and `{up}` for
+/// the same directory relative to the current one.
 type Case = (&'static str, &'static str);
 
 /// `CAUGHT` turns an error into a list, and `TRIP` writes integers to a file and reads them back.
@@ -38,6 +39,8 @@ fn check(label: &str, cases: &[Case]) {
     let directory = std::env::temp_dir().join(format!("ncl-{label}-{}", std::process::id()));
     std::fs::create_dir_all(&directory).expect("temporary directory");
     let name = directory.to_string_lossy().into_owned();
+    let current = std::env::current_dir().expect("current directory");
+    let relative = "../".repeat(current.components().count() - 1) + name.trim_start_matches('/');
     let mut runtime = Runtime::new().expect("runtime");
     for form in PRELUDE {
         runtime
@@ -46,7 +49,9 @@ fn check(label: &str, cases: &[Case]) {
     }
     let mut wrong = Vec::new();
     for (source, expected) in cases {
-        let source = format!("(prin1-to-string (caught {source}))").replace("{dir}", &name);
+        let source = format!("(prin1-to-string (caught {source}))")
+            .replace("{dir}", &name)
+            .replace("{up}", &relative);
         let actual = runtime
             .eval(&source)
             .map(|value| runtime.format_result(value));
@@ -254,6 +259,82 @@ fn file_operations_report_the_pathname_they_failed_on() {
                 r#"(open "{dir}/none" :direction :io :if-exists :overwrite)"#,
                 r#"(:FILE "{dir}/none")"#,
             ),
+        ],
+    );
+}
+
+#[test]
+fn a_stream_names_the_opened_file_whatever_the_defaults_are() {
+    check(
+        "a_stream_names_the_opened_file_whatever_the_defaults_are",
+        &[
+            (
+                r#"(progn (ensure-directories-exist "{dir}/sub/sub/") (close (open "{dir}/sub/sub/x" :direction :output)))"#,
+                "T",
+            ),
+            (
+                r#"(let ((*default-pathname-defaults* (pathname "{up}/sub/"))) (let ((s (open "x" :direction :output))) (close s) (list (equal (namestring (truename s)) (namestring (truename "{dir}/sub/x"))) (delete-file s) (probe-file "{dir}/sub/x") (pathnamep (probe-file "{dir}/sub/sub/x")))))"#,
+                "(T T NIL T)",
+            ),
+            (
+                r#"(let ((*default-pathname-defaults* (pathname "{up}/sub/"))) (let ((s (open "x" :direction :output))) (close s) (rename-file s "y") (list (pathnamep (probe-file "{dir}/sub/y")) (pathnamep (probe-file "{dir}/sub/sub/x")))))"#,
+                "(T T)",
+            ),
+            (
+                r#"(let ((s (let ((*default-pathname-defaults* (pathname "{up}/sub/"))) (open "z" :direction :output)))) (close s) (equal (namestring (truename s)) (namestring (truename "{dir}/sub/z"))))"#,
+                "T",
+            ),
+            (
+                r#"(let ((s (open "{up}/sub/w" :direction :output))) (close s) (let ((*default-pathname-defaults* (pathname "{dir}/"))) (equal (namestring (truename s)) (namestring (truename "{dir}/sub/w")))))"#,
+                "T",
+            ),
+            (
+                r#"(progn (setf (logical-pathname-translations "REL") '(("*.*" "{up}/sub/*.*"))) (let ((s (open "REL:L" :direction :output))) (close s) (let ((*default-pathname-defaults* (pathname "{dir}/"))) (equal (namestring (truename s)) (namestring (truename "{dir}/sub/l"))))))"#,
+                "T",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_new_name_completes_the_old_one() {
+    check(
+        "a_new_name_completes_the_old_one",
+        &[
+            (
+                r#"(progn (ensure-directories-exist "{dir}/old/") (close (open "{dir}/old/x" :direction :output)))"#,
+                "T",
+            ),
+            (
+                r#"(let ((root (namestring (truename "{dir}/")))) (multiple-value-bind (new old true) (rename-file "{dir}/old" "new") (list (equal (namestring new) (concatenate 'string root "new")) (equal (namestring old) (concatenate 'string root "old/")) (equal (namestring true) (concatenate 'string root "new/")) (pathnamep (probe-file "{dir}/new/x")))))"#,
+                "(T T T T)",
+            ),
+            (
+                r#"(progn (rename-file "{dir}/new/" "again") (pathnamep (probe-file "{dir}/again/x")))"#,
+                "T",
+            ),
+            (
+                r#"(progn (rename-file "{dir}/again" "last/") (pathnamep (probe-file "{dir}/last/x")))"#,
+                "T",
+            ),
+            (
+                r#"(rename-file "{dir}/last" "last/in")"#,
+                r#"(:FILE "{dir}/last")"#,
+            ),
+            (
+                r#"(progn (rename-file "{dir}/last/x" "{dir}/last/f.txt") (rename-file "{dir}/last/f.txt" "g") (pathnamep (probe-file "{dir}/last/g.txt")))"#,
+                "T",
+            ),
+            (
+                r#"(progn (rename-file "{dir}/last/g.txt" "{dir}/") (pathnamep (probe-file "{dir}/g.txt")))"#,
+                "T",
+            ),
+            (r#"(rename-file "{dir}/g.txt" "*")"#, r#"(:FILE "*")"#),
+            (
+                r#"(rename-file "{dir}/g.txt" "{dir}/*/h")"#,
+                r#"(:FILE "{dir}/*/h")"#,
+            ),
+            (r#"(pathnamep (probe-file "{dir}/g.txt"))"#, "T"),
         ],
     );
 }

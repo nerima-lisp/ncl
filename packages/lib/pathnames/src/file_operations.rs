@@ -13,7 +13,7 @@ use ncl_object::{
 use crate::components::Components;
 use crate::designator::pathname_from_designator;
 use crate::error::PathnameError;
-use crate::filesystem::{canonical_path, resolve_file};
+use crate::filesystem::{canonical_path, directory_syntax, resolve_file};
 use crate::keywords::keyword_arguments;
 use crate::pathname::{
     base_directory, pathname_from_path, resolve_pathname, with_trailing_separator,
@@ -52,6 +52,23 @@ pub fn io_error(ctx: &mut ThreadContext, error: &std::io::Error, pathname: Word)
     file_error(ctx, error)
 }
 
+/// What the new name of `source`, a path without a trailing separator, leaves unspecified.
+///
+/// A new name in directory syntax is the whole name of a renamed directory, which must not take the
+/// old name as a file inside itself.
+fn rename_defaults(source: &Path, new: &Components) -> Components {
+    let defaults = Components::from_physical(&source.to_string_lossy(), None);
+    if new.names_directory() && source.is_dir() {
+        Components {
+            name: None,
+            kind: None,
+            ..defaults
+        }
+    } else {
+        defaults
+    }
+}
+
 fn rename_file(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -59,18 +76,23 @@ fn rename_file(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let old = resolve_file(ctx, runtime, args)?;
-    let old = match canonical_path(&old) {
-        Ok(old) => old,
+    let source = match std::fs::canonicalize(&old) {
+        Ok(source) => source,
         Err(error) => return Err(io_error(ctx, &error, args.required(0)?)),
     };
+    let old = directory_syntax(source.clone());
     let mut requested = args.required(1)?;
     let (new, path) = with_root(ctx, &mut requested, |ctx, requested| {
-        let new = designator_components(ctx, runtime, requested.get())?
-            .merged_with(&Components::from_physical(&old.to_string_lossy(), None));
+        let new = designator_components(ctx, runtime, requested.get())?;
+        if new.is_wild() {
+            return Err(invalid_path(ctx, requested.get()));
+        }
+        let defaults = rename_defaults(&source, &new);
+        let new = new.merged_with(&defaults);
         let path = host_components(ctx, runtime, new.clone(), requested)?.physical_namestring();
         Ok((new, path))
     })?;
-    if let Err(error) = std::fs::rename(&old, &path) {
+    if let Err(error) = std::fs::rename(&source, &path) {
         return Err(io_error(ctx, &error, args.required(0)?));
     }
     let new_truename = match canonical_path(Path::new(&path)) {

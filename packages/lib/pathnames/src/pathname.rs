@@ -221,15 +221,17 @@ pub fn keyword_word(
     })
 }
 
+pub fn current_directory() -> Result<PathBuf, ObjectError> {
+    std::env::current_dir().map_err(|_| ObjectError::Layout)
+}
+
 pub fn default_pathname(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
 ) -> Result<PathBuf, ObjectError> {
     let value = current_default_word(ctx, runtime)?;
     if value == Word::NIL {
-        return Ok(with_trailing_separator(
-            std::env::current_dir().map_err(|_| ObjectError::Layout)?,
-        ));
+        return Ok(with_trailing_separator(current_directory()?));
     }
     path_from_word(ctx, runtime, value)
 }

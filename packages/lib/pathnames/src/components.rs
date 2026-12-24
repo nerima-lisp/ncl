@@ -147,6 +147,11 @@ impl Components {
         self.version.as_deref().is_some_and(is_wild)
     }
 
+    /// Whether these are the parts of a directory alone.
+    pub const fn names_directory(&self) -> bool {
+        !self.directory.is_empty() && self.name.is_none() && self.kind.is_none()
+    }
+
     pub fn is_wild(&self) -> bool {
         self.has_wild_directory()
             || self.has_wild_name()

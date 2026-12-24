@@ -6,8 +6,16 @@ use ncl_object::{
     cdr, classify_object, make_bignum_from_limbs,
 };
 
-/// The width of an integer type that leaves a bound open.
-const OPEN_BITS: usize = 63;
+/// The format of an integer type without a lower bound.
+const OPEN_LOW: ElementFormat = ElementFormat {
+    signed: true,
+    bits: 63,
+};
+/// The format of an integer type without an upper bound.
+const OPEN_HIGH: ElementFormat = ElementFormat {
+    signed: false,
+    bits: 63,
+};
 const OCTET: ElementFormat = ElementFormat {
     signed: false,
     bits: 8,
@@ -249,7 +257,7 @@ pub fn element_format(
             "CHARACTER" | "BASE-CHAR" | "STANDARD-CHAR" | "EXTENDED-CHAR" => None,
             "BIT" => Some(unsigned(1)),
             "SIGNED-BYTE" => Some(signed(7)),
-            "FIXNUM" | "INTEGER" => Some(signed(OPEN_BITS)),
+            "FIXNUM" | "INTEGER" => Some(OPEN_LOW),
             _ => Some(OCTET), // check-added-lines: allow(wildcard) other types transfer octets
         });
     }
@@ -273,9 +281,9 @@ pub fn element_format(
             None => OCTET,
         },
         "INTEGER" => {
-            let low = bound_format(ctx, first, Step::Up)?.unwrap_or_else(|| signed(OPEN_BITS));
+            let low = bound_format(ctx, first, Step::Up)?.unwrap_or(OPEN_LOW);
             let high = bound_format(ctx, arguments.get(1).copied(), Step::Down)?;
-            low.or(high.unwrap_or_else(|| unsigned(OPEN_BITS)))
+            low.or(high.unwrap_or(OPEN_HIGH))
         }
         "OR" => {
             let mut format: Option<ElementFormat> = None;

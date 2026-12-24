@@ -8,7 +8,7 @@ const fn named(name: NamedType) -> TypeSpecifier {
     TypeSpecifier::Named(name)
 }
 
-fn range(low: Option<i64>, high: Option<i64>) -> TypeSpecifier {
+fn range(low: Option<i128>, high: Option<i128>) -> TypeSpecifier {
     TypeSpecifier::IntegerRange {
         low: low.map_or(IntegerBound::Unbounded, IntegerBound::Inclusive),
         high: high.map_or(IntegerBound::Unbounded, IntegerBound::Inclusive),

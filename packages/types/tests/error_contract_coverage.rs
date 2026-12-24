@@ -153,31 +153,31 @@ fn parsed_integer_zero_to_unbounded_includes_bignums() {
         .into();
     let bounded = TypeSpecifier::IntegerRange {
         low: IntegerBound::Inclusive(0),
-        high: IntegerBound::Inclusive(i64::MAX),
+        high: IntegerBound::Inclusive(i128::from(i64::MAX)),
     };
     let negative_only = TypeSpecifier::IntegerRange {
         low: IntegerBound::Unbounded,
         high: IntegerBound::Inclusive(-1),
     };
     let exact_positive = TypeSpecifier::IntegerRange {
-        low: IntegerBound::Inclusive(1_i64 << 62),
-        high: IntegerBound::Inclusive(1_i64 << 62),
+        low: IntegerBound::Inclusive(1_i128 << 62),
+        high: IntegerBound::Inclusive(1_i128 << 62),
     };
     let exact_negative = TypeSpecifier::IntegerRange {
-        low: IntegerBound::Inclusive(-(1_i64 << 62)),
-        high: IntegerBound::Inclusive(-(1_i64 << 62)),
+        low: IntegerBound::Inclusive(-(1_i128 << 62)),
+        high: IntegerBound::Inclusive(-(1_i128 << 62)),
     };
     let exclusive_lower = TypeSpecifier::IntegerRange {
-        low: IntegerBound::Exclusive(1_i64 << 62),
+        low: IntegerBound::Exclusive(1_i128 << 62),
         high: IntegerBound::Unbounded,
     };
     let exclusive_upper = TypeSpecifier::IntegerRange {
         low: IntegerBound::Unbounded,
-        high: IntegerBound::Exclusive(1_i64 << 62),
+        high: IntegerBound::Exclusive(1_i128 << 62),
     };
     let negative_upper = TypeSpecifier::IntegerRange {
         low: IntegerBound::Unbounded,
-        high: IntegerBound::Inclusive(-(1_i64 << 62)),
+        high: IntegerBound::Inclusive(-(1_i128 << 62)),
     };
 
     assert!(typep(&mut ctx, &runtime, Word::fixnum(0), &specifier).unwrap());

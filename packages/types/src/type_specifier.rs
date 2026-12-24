@@ -106,9 +106,9 @@ pub enum IntegerBound {
     /// `*`, with no finite boundary.
     Unbounded,
     /// An inclusive integer boundary.
-    Inclusive(i64),
+    Inclusive(i128),
     /// An exclusive integer boundary, written `(n)` in a type specifier.
-    Exclusive(i64),
+    Exclusive(i128),
 }
 
 /// The numbers a [`TypeSpecifier::NumberRange`] is drawn from.

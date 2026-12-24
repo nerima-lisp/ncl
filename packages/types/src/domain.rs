@@ -49,7 +49,7 @@ fn atomic_type(name: String) -> TypeSpecifier {
     )
 }
 
-const fn integer_range(low: i64, high: Option<i64>) -> TypeSpecifier {
+const fn integer_range(low: i128, high: Option<i128>) -> TypeSpecifier {
     TypeSpecifier::IntegerRange {
         low: IntegerBound::Inclusive(low),
         high: match high {
@@ -153,11 +153,11 @@ fn parse_byte_range(operator: &str, items: &[TypeForm]) -> Result<TypeSpecifier,
     let power = |exponent: i64| {
         u32::try_from(exponent)
             .ok()
-            .and_then(|exponent| 1_i64.checked_shl(exponent))
+            .and_then(|exponent| 1_i128.checked_shl(exponent))
             .filter(|power| *power > 0)
     };
     let range = match operator {
-        "MOD" => Some((0, size - 1)),
+        "MOD" => Some((0, i128::from(size) - 1)),
         "SIGNED-BYTE" => power(size - 1).map(|half| (-half, half - 1)),
         _ => power(size).map(|limit| (0, limit - 1)), // check-added-lines: allow(wildcard) the caller passes only UNSIGNED-BYTE here
     };
@@ -199,9 +199,9 @@ fn parse_bound(items: &[TypeForm]) -> Result<(IntegerBound, &[TypeForm]), TypeEr
     let bound = if is_star(first) {
         IntegerBound::Unbounded
     } else if let Some(value) = as_integer(first) {
-        IntegerBound::Inclusive(value)
+        IntegerBound::Inclusive(i128::from(value))
     } else if let TypeForm::List(values) = first {
-        IntegerBound::Exclusive(as_single_integer(values)?)
+        IntegerBound::Exclusive(i128::from(as_single_integer(values)?))
     } else {
         return Err(TypeError::InvalidForm);
     };
@@ -364,8 +364,12 @@ fn parse_dimensions(items: &[TypeForm]) -> Result<Option<ArrayDimensions>, TypeE
         let rank = usize::try_from(rank).map_err(|_| TypeError::InvalidForm)?;
         return Ok(Some(ArrayDimensions::Rank(checked_rank(rank)?)));
     }
-    let TypeForm::List(values) = first else {
-        return Err(TypeError::InvalidForm);
+    let values: &[TypeForm] = match first {
+        TypeForm::List(values) => values,
+        TypeForm::Value(Value::Nil) => &[],
+        TypeForm::Symbol(_) | TypeForm::Class(_) | TypeForm::Value(_) => {
+            return Err(TypeError::InvalidForm);
+        }
     };
     checked_rank(values.len())?;
     Ok(Some(ArrayDimensions::Ranks(

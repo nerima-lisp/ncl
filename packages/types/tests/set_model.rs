@@ -2,6 +2,7 @@
 
 //! `subtypep` and `typep` on specifiers read from their written form.
 
+use ncl_arrays::{ArrayOptions, make_array};
 use ncl_object::{
     ArrayElementType, HeapRootedWord, Package, Runtime, ThreadContext, Word, make_cons,
     make_double, make_ratio, make_simple_vector, make_specialized_array, make_string,
@@ -139,7 +140,19 @@ fn subtypep_compares_types_as_sets() {
         ("(UNSIGNED-BYTE 8)", "(SIGNED-BYTE 9)", YES),
         ("(SIGNED-BYTE 8)", "(UNSIGNED-BYTE 8)", NO),
         ("(UNSIGNED-BYTE *)", "UNSIGNED-BYTE", YES),
-        ("(UNSIGNED-BYTE 100)", "UNSIGNED-BYTE", UNKNOWN),
+        ("(UNSIGNED-BYTE 100)", "UNSIGNED-BYTE", YES),
+        ("(UNSIGNED-BYTE 126)", "UNSIGNED-BYTE", YES),
+        ("(UNSIGNED-BYTE 127)", "UNSIGNED-BYTE", UNKNOWN),
+        ("(UNSIGNED-BYTE 64)", "INTEGER", YES),
+        ("(UNSIGNED-BYTE 64)", "(UNSIGNED-BYTE 63)", NO),
+        ("(UNSIGNED-BYTE 64)", "(SIGNED-BYTE 65)", YES),
+        ("(UNSIGNED-BYTE 64)", "(SIGNED-BYTE 64)", NO),
+        ("(SIGNED-BYTE 127)", "INTEGER", YES),
+        ("(SIGNED-BYTE 128)", "INTEGER", UNKNOWN),
+        ("(ARRAY * NIL)", "(ARRAY * 0)", YES),
+        ("(ARRAY * 0)", "(ARRAY * NIL)", YES),
+        ("(SIMPLE-ARRAY T NIL)", "(ARRAY T NIL)", YES),
+        ("(ARRAY T NIL)", "(ARRAY T (*))", NO),
         ("(INTEGER (0) (2))", "(EQL 1)", YES),
         ("(INTEGER 0 2)", "(MEMBER 0 1 2)", YES),
         (
@@ -345,23 +358,81 @@ fn typep_follows_the_same_specifiers() {
 #[test]
 fn non_simple_arrays_are_typed_by_their_element_slot() {
     let mut lisp = Lisp::new();
-    let array = ncl_object::allocate(
+    let array = make_array(
         &mut lisp.ctx,
         &lisp.runtime,
-        ncl_object::layout::widetag::NON_SIMPLE_ARRAY,
-        3,
+        &[4],
+        ArrayOptions {
+            element_type: ArrayElementType::Character,
+            initial_element: Word::character(97),
+            adjustable: false,
+            fill_pointer: Some(4),
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
     )
     .unwrap();
-    for (slot, value) in [
-        (ncl_object::layout::array_offset::ELEMENT_TYPE, 2),
-        (ncl_object::layout::array_offset::RANK, 1),
-        (ncl_object::layout::array_offset::DYNAMIC_BASE, 4),
-    ] {
-        ncl_object::put(&mut lisp.ctx, array, slot, Word::fixnum(value)).unwrap();
-    }
     assert!(lisp.check(array, "(STRING 4)"));
     assert!(!lisp.check(array, "SIMPLE-STRING"));
     assert!(lisp.check(array, "(AND VECTOR (NOT SIMPLE-ARRAY))"));
+}
+
+#[test]
+fn an_empty_dimension_list_is_rank_zero() {
+    let mut lisp = Lisp::new();
+    let options = ArrayOptions {
+        element_type: ArrayElementType::T,
+        initial_element: Word::fixnum(7),
+        adjustable: false,
+        fill_pointer: None,
+        displaced_to: None,
+        displaced_index_offset: 0,
+    };
+    let scalar = make_array(&mut lisp.ctx, &lisp.runtime, &[], options).unwrap();
+    let matrix = make_array(&mut lisp.ctx, &lisp.runtime, &[1, 1], options).unwrap();
+    for text in ["(ARRAY * NIL)", "(ARRAY T NIL)", "(SIMPLE-ARRAY * NIL)"] {
+        assert!(lisp.check(scalar, text), "{text}");
+        assert!(!lisp.check(matrix, text), "{text}");
+        let form = lisp.form(text);
+        let spec = parse_type_specifier_with_runtime(&mut lisp.ctx, &lisp.runtime, form).unwrap();
+        assert!(
+            typep(&mut lisp.ctx, &lisp.runtime, scalar, &spec).unwrap(),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn byte_types_wider_than_a_word_hold_their_own_range() {
+    let mut lisp = Lisp::new();
+    let limit = 1_i128 << 64;
+    let cases = [
+        (limit - 1, "(UNSIGNED-BYTE 64)", true),
+        (limit, "(UNSIGNED-BYTE 64)", false),
+        (-limit, "(UNSIGNED-BYTE 64)", false),
+        (limit - 1, "(SIGNED-BYTE 65)", true),
+        (limit, "(SIGNED-BYTE 65)", false),
+        (-limit, "(SIGNED-BYTE 65)", true),
+        (-limit - 1, "(SIGNED-BYTE 65)", false),
+    ];
+    for (value, text, expected) in cases {
+        let object = ncl_object::make_bignum_from_i128(&mut lisp.ctx, &lisp.runtime, value)
+            .unwrap()
+            .into();
+        assert_eq!(lisp.check(object, text), expected, "{value} {text}");
+    }
+    for negative in [false, true] {
+        let limbs = [0, 0, 0, 0, 1];
+        let object =
+            ncl_object::make_bignum_from_limbs(&mut lisp.ctx, &lisp.runtime, negative, &limbs)
+                .unwrap()
+                .into();
+        assert!(lisp.check(object, "INTEGER"));
+        assert!(!lisp.check(object, "(SIGNED-BYTE 127)"));
+        assert_eq!(lisp.check(object, "UNSIGNED-BYTE"), !negative);
+    }
+    assert!(lisp.check(Word::fixnum(0), "(UNSIGNED-BYTE 64)"));
+    assert!(!lisp.check(Word::fixnum(-1), "(UNSIGNED-BYTE 64)"));
 }
 
 #[test]
@@ -374,6 +445,8 @@ fn malformed_range_and_width_forms_are_rejected() {
         "(MOD *)",
         "(SIGNED-BYTE -1)",
         "(STRING 1 2)",
+        "(ARRAY * T)",
+        "(ARRAY * FOO)",
     ] {
         let form = lisp.form(text);
         assert!(parse_type_specifier(&mut lisp.ctx, form).is_err(), "{text}");

@@ -355,3 +355,39 @@ fn coerce_reaches_each_target_representation() -> Result<(), Box<dyn std::error:
         ("(< (coerce (- (expt 2 64)) 'float) 0)", "T"),
     ])
 }
+
+#[test]
+fn type_specifiers_tell_simple_arrays_and_wide_bytes_apart()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        ("(typep (make-array '(2 3)) 'simple-array)", "T"),
+        ("(typep (make-array nil) '(simple-array * nil))", "T"),
+        (
+            "(typep (make-array '(2 3) :adjustable t) 'simple-array)",
+            "NIL",
+        ),
+        (
+            "(typep (make-array 3 :fill-pointer 1) 'simple-array)",
+            "NIL",
+        ),
+        (
+            "(typep (make-array 1 :displaced-to (vector 1 2)) 'simple-array)",
+            "NIL",
+        ),
+        ("(typep #0a1 '(array * nil))", "T"),
+        ("(typep #2a((1)) '(array * nil))", "NIL"),
+        (
+            "(list (typep #1a(1 2) 'simple-vector) (svref #1a(1 2) 1))",
+            "(T 2)",
+        ),
+        (
+            "(multiple-value-list (subtypep '(unsigned-byte 64) 'integer))",
+            "(T T)",
+        ),
+        (
+            "(list (typep 18446744073709551615 '(unsigned-byte 64)) \
+              (typep 18446744073709551616 '(unsigned-byte 64)))",
+            "(T NIL)",
+        ),
+    ])
+}

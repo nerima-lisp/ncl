@@ -1,13 +1,11 @@
 use std::cell::{RefCell, RefMut};
-use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 
-use ncl_object::{CodeObject, HeapRootedWord, Runtime as ObjectRuntime, ThreadContext, Word};
-use ncl_sys::{CodePtr, RootToken};
+use ncl_object::{HeapRootedWord, Runtime as ObjectRuntime, ThreadContext, Word};
+use ncl_sys::CodePtr;
 
-use crate::PublishedFunction;
 use crate::RuntimeError;
 use crate::support::{self, NativeAbi};
 use ncl_sys::{
@@ -22,9 +20,9 @@ mod function_objects;
 mod publication_tests;
 
 pub struct EvaluatorState {
-    pub(crate) code: Mutex<Vec<CodePtr>>,
+    /// The builtin trampolines, which live as long as the runtime.
+    _builtin_code: Mutex<Vec<CodePtr>>,
     pub(crate) undefined_function_stub: usize,
-    pub(crate) functions: RwLock<BTreeMap<u32, PublishedFunction>>,
 }
 
 pub struct NativeCompilation {
@@ -99,8 +97,6 @@ impl NativeCompilation {
 }
 
 struct EvaluatorLocalState {
-    entry_codes: RefCell<BTreeMap<usize, HeapRootedWord>>,
-    rooted_functions: RefCell<Vec<HeapRootedWord>>,
     pending_undefined_function_condition: RefCell<Option<HeapRootedWord>>,
     storage_condition: RefCell<Option<HeapRootedWord>>,
 }
@@ -123,13 +119,10 @@ impl EvaluatorService {
     pub(crate) fn new(code: Vec<CodePtr>, undefined_function_stub: usize) -> Self {
         Self {
             state: Arc::new(EvaluatorState {
-                code: Mutex::new(code),
+                _builtin_code: Mutex::new(code),
                 undefined_function_stub,
-                functions: RwLock::new(BTreeMap::new()),
             }),
             local: Rc::new(EvaluatorLocalState {
-                entry_codes: RefCell::new(BTreeMap::new()),
-                rooted_functions: RefCell::new(Vec::new()),
                 pending_undefined_function_condition: RefCell::new(None),
                 storage_condition: RefCell::new(None),
             }),
@@ -165,78 +158,11 @@ impl EvaluatorService {
     ) -> RefMut<'_, Option<HeapRootedWord>> {
         self.local.pending_undefined_function_condition.borrow_mut()
     }
-
-    pub(crate) fn root_entry_code(
-        &self,
-        context: &ThreadContext,
-        entry: usize,
-        code: Word,
-    ) -> Result<(), ncl_object::ObjectError> {
-        self.local
-            .entry_codes
-            .borrow_mut()
-            .insert(entry, HeapRootedWord::new(context, code)?);
-        Ok(())
-    }
-
-    pub(crate) fn root_function(
-        &self,
-        context: &ThreadContext,
-        function: Word,
-    ) -> Result<(), ncl_object::ObjectError> {
-        self.local
-            .rooted_functions
-            .borrow_mut()
-            .push(HeapRootedWord::new(context, function)?);
-        Ok(())
-    }
-
-    pub(crate) fn entry_code(&self, entry: usize) -> Option<Word> {
-        self.local
-            .entry_codes
-            .borrow()
-            .get(&entry)
-            .map(HeapRootedWord::get)
-    }
-
-    pub(crate) fn push_code(&self, code: CodePtr) {
-        self.state
-            .code
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(code);
-    }
-
-    pub(crate) fn clear_roots(&self) {
-        self.local.entry_codes.borrow_mut().clear();
-        self.local.rooted_functions.borrow_mut().clear();
-    }
-}
-
-impl EntryCodeLookup for EvaluatorService {
-    fn code_object_word(&self, entry: usize) -> Option<Word> {
-        self.entry_code(entry)
-    }
-}
-
-/// Returns a copied rooted code-object word so lookup borrows end before callbacks allocate.
-pub trait EntryCodeLookup {
-    /// Resolve an entry to a copied code-object word before allocation can run.
-    fn code_object_word(&self, entry: usize) -> Option<Word>;
-}
-
-// check-added-lines: allow(word-table) legacy callers retain each code object's RootToken
-impl EntryCodeLookup for BTreeMap<usize, (Box<Word>, RootToken)> {
-    fn code_object_word(&self, entry: usize) -> Option<Word> {
-        self.get(&entry).map(|(word, _)| **word)
-    }
 }
 
 pub struct NativeInvocation<'a> {
     pub(crate) object: &'a ObjectRuntime,
     pub(crate) context: &'a mut ThreadContext,
-    pub(crate) code: CodeObject,
-    pub(crate) entry_codes: &'a dyn EntryCodeLookup,
 }
 
 impl NativeInvocation<'_> {
@@ -259,38 +185,29 @@ impl EvaluatorAccess {
 
 impl crate::Runtime {
     pub(crate) fn compile_native(
-        &self,
+        &mut self,
         function: &ncl_ir::Function,
         type_error_list_constant_index: Option<i64>,
     ) -> Result<NativeCompilation, RuntimeError> {
-        let compiled = {
-            let functions = self
-                .evaluator
-                .state
-                .functions
-                .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let result = {
-                let abi = NativeAbi {
-                    object: &self.object,
-                    functions: &functions,
-                    undefined_function_stub: self.evaluator.state.undefined_function_stub,
-                    type_error_list_constant_index,
-                };
-                #[cfg(target_arch = "aarch64")]
-                let result = ncl_codegen::compile_function_aarch64_preserving_multiple_values(
-                    function, &abi,
-                );
-                #[cfg(not(target_arch = "aarch64"))]
-                let result =
-                    ncl_codegen::compile_function_x86_64_preserving_multiple_values(function, &abi);
-                result
-            };
-            drop(functions);
-            result
-        }
-        .map_err(|error| RuntimeError::Native(error.to_string()))?;
-        let mut code = alloc_code(compiled.code.len())?;
+        let abi = NativeAbi {
+            object: &self.object,
+            undefined_function_stub: self.evaluator.state.undefined_function_stub,
+            type_error_list_constant_index,
+        };
+        #[cfg(target_arch = "aarch64")]
+        let compiled =
+            ncl_codegen::compile_function_aarch64_preserving_multiple_values(function, &abi);
+        #[cfg(not(target_arch = "aarch64"))]
+        let compiled =
+            ncl_codegen::compile_function_x86_64_preserving_multiple_values(function, &abi);
+        let compiled = compiled.map_err(|error| RuntimeError::Native(error.to_string()))?;
+        let mut code = match alloc_code(compiled.code.len()) {
+            Err(ncl_sys::CodeError::CapacityExceeded) => {
+                self.context.collect(true)?;
+                alloc_code(compiled.code.len())?
+            }
+            other => other?,
+        };
         write_code(&mut code, 0, &compiled.code)?;
         Ok(NativeCompilation {
             code,
@@ -364,10 +281,8 @@ impl crate::Runtime {
 
 #[cfg(test)]
 mod tests {
-    use super::{CodeObject, EvaluatorService, NativeInvocation, Word};
-    use crate::evaluator::EntryCodeLookup;
-    use ncl_object::Function;
-    use std::collections::BTreeMap;
+    use super::{EvaluatorService, NativeInvocation, Word};
+    use ncl_object::ObjectError;
     use std::ptr::NonNull;
 
     #[test]
@@ -378,105 +293,22 @@ mod tests {
     }
 
     #[test]
-    fn evaluator_service_looks_up_rooted_entry_codes() -> Result<(), ncl_object::ObjectError> {
-        let object = ncl_object::Runtime::new()?;
-        let mut context = ncl_object::ThreadContext::new();
-        context.register(&object)?;
-        let evaluator = EvaluatorService::new(Vec::new(), 0);
-        let mut stack_value = Word::fixnum(1);
-        let stack_token = ncl_object::push_root(&mut context, &mut stack_value);
-        evaluator.root_entry_code(&context, 17, Word::TRUE)?;
-        evaluator.root_function(&context, Word::NIL)?;
+    fn native_make_closure_refuses_an_entry_without_a_code_object()
+    -> Result<(), crate::RuntimeError> {
+        let mut runtime = crate::Runtime::new()?;
+        let mut invocation = NativeInvocation {
+            object: &runtime.object,
+            context: &mut runtime.context,
+        };
+        let thread = invocation.context.thread_access().as_non_null();
+        let invocation_pointer = NonNull::from(&mut invocation).cast();
+        let previous = ncl_sys::replace_native_context(thread, Some(invocation_pointer));
+        let closure =
+            crate::support::native_make_closure(thread, Word::fixnum(0), Word::from_bits(0x1000));
+        let _ = ncl_sys::replace_native_context(thread, previous);
 
-        assert_eq!(evaluator.code_object_word(17), Some(Word::TRUE));
-        assert_eq!(evaluator.code_object_word(18), None);
-        assert!(ncl_object::pop_root(&mut context, stack_token));
-
-        evaluator.clear_roots();
+        assert_eq!(closure, Word::NIL);
+        assert_eq!(runtime.context.take_pending(), Some(ObjectError::Layout));
         Ok(())
-    }
-
-    #[test]
-    fn legacy_entry_code_lookup_reads_rooted_entries() {
-        let mut context = ncl_object::ThreadContext::new();
-        let mut word = Box::new(Word::TRUE);
-        let token = ncl_object::push_root(&mut context, &mut word);
-        let entries = BTreeMap::from([(17, (word, token))]);
-
-        assert_eq!(entries.code_object_word(17), Some(Word::TRUE));
-        assert_eq!(entries.code_object_word(18), None);
-        assert!(ncl_object::pop_root(&mut context, token));
-    }
-
-    #[test]
-    #[expect(
-        clippy::expect_used,
-        reason = "This regression test uses expect to make invalid closure setup fail with context."
-    )]
-    fn native_make_closure_uses_legacy_entry_code_after_service_miss() {
-        let mut runtime = crate::Runtime::new().expect("runtime initialization");
-        let entry = 0x1000_usize;
-        let fallback_code = ncl_object::make_code_object(
-            &mut runtime.context,
-            &runtime.object,
-            entry,
-            0,
-            Word::NIL,
-            Word::NIL,
-            Word::NIL,
-        )
-        .expect("fallback code object creation");
-        let mut fallback_word = Box::new(fallback_code.as_word());
-        let fallback_token = ncl_object::push_root(&mut runtime.context, &mut fallback_word);
-        let caller_code = ncl_object::make_code_object(
-            &mut runtime.context,
-            &runtime.object,
-            entry + 1,
-            0,
-            Word::NIL,
-            Word::NIL,
-            Word::NIL,
-        )
-        .expect("caller code object creation");
-        let mut caller_word = Box::new(caller_code.as_word());
-        let caller_token = ncl_object::push_root(&mut runtime.context, &mut caller_word);
-        let entries = BTreeMap::from([(entry, (fallback_word, fallback_token))]);
-
-        runtime
-            .with_evaluator_access(|runtime| {
-                let closure = {
-                    let mut invocation = NativeInvocation {
-                        object: &runtime.object,
-                        context: &mut runtime.context,
-                        code: CodeObject::from_word(*caller_word),
-                        entry_codes: &entries,
-                    };
-                    let thread = invocation.context.thread_access().as_non_null();
-                    let invocation_pointer = NonNull::from(&mut invocation).cast();
-                    let previous =
-                        ncl_sys::replace_native_context(thread, Some(invocation_pointer));
-                    let closure = crate::support::native_make_closure(
-                        thread,
-                        Word::fixnum(0),
-                        Word::from_bits(
-                            u64::try_from(entry).expect("entry address fits in a word"),
-                        ),
-                    );
-                    assert_eq!(
-                        ncl_sys::replace_native_context(thread, previous),
-                        Some(invocation_pointer)
-                    );
-                    closure
-                };
-                let function = Function::from_word(closure);
-                let closure_code = ncl_object::function_code(&runtime.context, function)
-                    .expect("closure code lookup");
-                assert_eq!(closure_code.as_word(), *entries[&entry].0);
-                Ok(())
-            })
-            .expect("evaluator access");
-
-        assert!(ncl_object::pop_root(&mut runtime.context, caller_token));
-        assert!(ncl_object::pop_root(&mut runtime.context, fallback_token));
     }
 }

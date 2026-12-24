@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::ptr::NonNull;
 
 use ncl_codegen::{AbiError, RuntimeAbi, RuntimeFunction};
@@ -15,9 +14,8 @@ use ncl_sys::StorageCondition;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::{PublishedFunction, RuntimeError};
+use crate::RuntimeError;
 
-pub use crate::evaluator::EntryCodeLookup;
 pub use crate::evaluator::NativeInvocation;
 mod macro_caller;
 mod write_barrier;
@@ -75,7 +73,6 @@ fn take_make_closure_capacity_failure(thread: NonNull<Thread>, capture_count: us
 #[derive(Clone, Copy, Debug)]
 pub struct NativeAbi<'a> {
     pub(crate) object: &'a ObjectRuntime,
-    pub(crate) functions: &'a BTreeMap<u32, PublishedFunction>,
     pub(crate) undefined_function_stub: usize,
     pub(crate) type_error_list_constant_index: Option<i64>,
 }
@@ -170,13 +167,7 @@ impl RuntimeAbi for NativeAbi<'_> {
         if name.as_str() == ncl_codegen::TYPE_ERROR_EXPECTED_LIST {
             return self.type_error_list_constant_index;
         }
-        let id = name
-            .as_str()
-            .strip_prefix("function-entry:")?
-            .parse()
-            .ok()?;
-        let function = self.functions.get(&id)?;
-        i64::try_from(function.entry).ok()
+        None
     }
 }
 
@@ -208,16 +199,14 @@ pub extern "C" fn native_make_closure(
             ctx.set_pending(ObjectError::Layout);
             return Word::NIL;
         };
-        // A closure over a separately-published top-level function must
-        // carry *that* function's own CODE object (and constants table),
-        // not the caller's. Only fall back to the caller's CODE object for
-        // a nested lambda that was compiled as part of the same function
-        // (and therefore shares its constants table).
-        let code_word = evaluator_access
-            .as_ref()
-            .and_then(|access| access.evaluator.entry_code(entry))
-            .or_else(|| invocation.entry_codes.code_object_word(entry));
-        let code = code_word.map_or(invocation.code, CodeObject::from_word);
+        // Every compiled function, nested ones included, is managed with its
+        // own CODE object. A closure built with any other one would not keep
+        // its code alive.
+        let Some(code) = ctx.thread_access().code_owner(entry) else {
+            ctx.set_pending(ObjectError::Layout);
+            return Word::NIL;
+        };
+        let code = CodeObject::from_word(code);
         let object = evaluator_access
             .as_ref()
             .map_or(invocation.object, |access| access.object.as_ref());

@@ -5,8 +5,8 @@ use ncl_object::typed::FunctionDesignator;
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, Function, FunctionArguments, FunctionCaller, FunctionObject,
-    LambdaList, MultipleValues, Package, Parameter, ParameterType, Word, function_code,
-    make_closure, make_code_object, symbol_function,
+    LambdaList, MultipleValues, Package, Parameter, ParameterType, Word, make_closure,
+    make_code_object, symbol_function,
 };
 
 const TEST_ID: BuiltinIdentifier =
@@ -93,20 +93,13 @@ fn register_empty_values_builtin(runtime: &mut Runtime) -> ncl_object::FunctionO
 fn call_builtin_through_native_trampoline(
     runtime: &mut Runtime,
     function: FunctionObject,
-    code: ncl_object::CodeObject,
     args: &mut [Word],
     values: &mut MultipleValues,
 ) -> Result<Word, ncl_object::ObjectError> {
     let object = &runtime.object;
-    let entry_codes = &runtime.entry_codes;
     let context = &mut runtime.context;
     let thread = context.thread_access().as_non_null();
-    let mut invocation = NativeInvocation {
-        object,
-        context,
-        code,
-        entry_codes,
-    };
+    let mut invocation = NativeInvocation { object, context };
     let previous = ncl_sys::replace_native_context(
         thread,
         Some(std::ptr::NonNull::from(&mut invocation).cast()),
@@ -127,15 +120,12 @@ fn call_builtin_through_native_trampoline(
 fn native_builtin_trampoline_publishes_values_within_the_abi_limit() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
     let callback = register_empty_values_builtin(&mut runtime);
-    let callback_code = function_code(&runtime.context, Function::from_word(callback.as_word()))
-        .unwrap_or_else(|error| panic!("empty-values code object: {error:?}"));
     let mut callback_args = [Word::NIL];
     let mut values = MultipleValues::new();
     assert_eq!(
         call_builtin_through_native_trampoline(
             &mut runtime,
             callback,
-            callback_code,
             &mut callback_args,
             &mut values,
         ),
@@ -149,7 +139,6 @@ fn native_builtin_trampoline_publishes_values_within_the_abi_limit() {
         call_builtin_through_native_trampoline(
             &mut runtime,
             callback,
-            callback_code,
             &mut callback_args,
             &mut values,
         ),
@@ -169,19 +158,11 @@ fn native_builtin_trampoline_publishes_values_within_the_abi_limit() {
         .unwrap_or_else(|error| panic!("VALUES function cell: {error:?}"));
     let function = FunctionObject::try_from(function_word)
         .unwrap_or_else(|error| panic!("VALUES function object: {error:?}"));
-    let code = function_code(&runtime.context, Function::from_word(function_word))
-        .unwrap_or_else(|error| panic!("VALUES code object: {error:?}"));
 
     let mut twenty = (1..=20).map(Word::fixnum).collect::<Vec<_>>();
     values.clear();
     assert_eq!(
-        call_builtin_through_native_trampoline(
-            &mut runtime,
-            function,
-            code,
-            &mut twenty,
-            &mut values,
-        ),
+        call_builtin_through_native_trampoline(&mut runtime, function, &mut twenty, &mut values,),
         Ok(Word::fixnum(1))
     );
     assert_eq!(values.as_slice(), twenty);
@@ -192,7 +173,6 @@ fn native_builtin_trampoline_publishes_values_within_the_abi_limit() {
         call_builtin_through_native_trampoline(
             &mut runtime,
             function,
-            code,
             &mut twenty_one,
             &mut values,
         ),

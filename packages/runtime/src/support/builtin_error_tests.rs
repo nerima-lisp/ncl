@@ -139,7 +139,7 @@ fn native_condition_conversion_preserves_converter_failure()
 fn compiled_entry_clears_unwind_after_pending_object_error()
 -> Result<(), Box<dyn std::error::Error>> {
     use ncl_object::{ObjectError, Word};
-    use ncl_sys::{CodeObjectMetadata, SafepointMap, Thread};
+    use ncl_sys::Thread;
     use std::ptr::NonNull;
 
     extern "C" fn record_object_error(thread: NonNull<Thread>, _argument: Word) -> Word {
@@ -158,16 +158,6 @@ fn compiled_entry_clears_unwind_after_pending_object_error()
         record_object_error as *const () as usize,
         Word::NIL,
     )?;
-    let metadata = CodeObjectMetadata {
-        entry_offset: 0,
-        size: native.as_slice().len(),
-        frame_words: 0,
-        function_name: "pending-object-error".to_owned(),
-        source_locations: Vec::new(),
-        constant_slots: Vec::new(),
-        safepoint_map: SafepointMap::default(),
-        debug_table: Vec::new(),
-    };
     for nested in [false, true] {
         let thread = runtime.context.thread_access().as_non_null();
         let mut marker = ();
@@ -175,7 +165,7 @@ fn compiled_entry_clears_unwind_after_pending_object_error()
             let _ =
                 ncl_sys::replace_native_context(thread, Some(NonNull::from(&mut marker).cast()));
         }
-        let result = runtime.invoke_compiled(&native, &metadata, function.get());
+        let result = runtime.invoke_compiled(native.address(), function.get());
         let _ = ncl_sys::replace_native_context(thread, None);
         assert!(matches!(
             result,
@@ -206,7 +196,7 @@ fn pending_condition_is_retained_when_root_registration_fails()
 fn compiled_entry_propagates_object_error_from_condition_converter()
 -> Result<(), Box<dyn std::error::Error>> {
     use ncl_object::{LispError, ObjectError, ThreadContext, Word};
-    use ncl_sys::{CodeObjectMetadata, SafepointMap, Thread};
+    use ncl_sys::Thread;
     use std::ptr::NonNull;
 
     extern "C" fn record_lisp_error(thread: NonNull<Thread>, _argument: Word) -> Word {
@@ -235,21 +225,11 @@ fn compiled_entry_propagates_object_error_from_condition_converter()
         record_lisp_error as *const () as usize,
         Word::NIL,
     )?;
-    let metadata = CodeObjectMetadata {
-        entry_offset: 0,
-        size: native.as_slice().len(),
-        frame_words: 0,
-        function_name: "pending-condition-conversion".to_owned(),
-        source_locations: Vec::new(),
-        constant_slots: Vec::new(),
-        safepoint_map: SafepointMap::default(),
-        debug_table: Vec::new(),
-    };
     runtime
         .object
         .register_lisp_error_converter(convert_with_object_error);
     assert!(matches!(
-        runtime.invoke_compiled(&native, &metadata, function.get()),
+        runtime.invoke_compiled(native.address(), function.get()),
         Err(crate::RuntimeError::Object(ObjectError::Layout))
     ));
     let condition = runtime

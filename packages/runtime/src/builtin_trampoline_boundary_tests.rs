@@ -4,7 +4,7 @@ use super::{
     make_rest_list_native, wrong_argument_count_native,
 };
 use crate::{Runtime, support::NativeInvocation};
-use ncl_object::{ObjectError, Word, make_code_object};
+use ncl_object::{ObjectError, Word};
 
 #[test]
 fn rejects_null_thread_and_missing_native_context() -> Result<(), Box<dyn std::error::Error>> {
@@ -24,20 +24,9 @@ fn rejects_null_thread_and_missing_native_context() -> Result<(), Box<dyn std::e
 #[test]
 fn rejects_invalid_count_and_function_word() -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;
-    let code = make_code_object(
-        &mut runtime.context,
-        &runtime.object,
-        0,
-        0,
-        Word::NIL,
-        Word::NIL,
-        Word::NIL,
-    )?;
     let mut invocation = NativeInvocation {
         object: &runtime.object,
         context: &mut runtime.context,
-        code,
-        entry_codes: &runtime.evaluator,
     };
     let above_limit = i64::try_from(ncl_sys::CALL_ARGUMENTS_LIMIT)? + 1;
     for count in [Word::NIL, Word::fixnum(-1), Word::fixnum(above_limit)] {
@@ -87,18 +76,9 @@ fn helpers_reject_a_missing_thread_and_context() -> Result<(), Box<dyn std::erro
 fn helpers_report_bad_arguments_and_missing_builtins() -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;
     let thread = runtime.context.thread_access().as_non_null();
-    let code = make_code_object(
-        &mut runtime.context,
-        &runtime.object,
-        0,
-        0,
-        Word::NIL,
-        Word::NIL,
-        Word::NIL,
-    )?;
     let five = Word::fixnum(5).bits();
     for count in [Word::NIL.bits(), five] {
-        let result = runtime.invoke_native(code, |_| {
+        let result = runtime.invoke_native(|_| {
             let value = make_rest_list_native(thread.as_ptr(), 0, 0, 0, 0, 0, count, 0);
             (value, 0)
         });
@@ -109,12 +89,12 @@ fn helpers_report_bad_arguments_and_missing_builtins() -> Result<(), Box<dyn std
                 (fmakunbound 'ncl-ext::keyword-value))",
     )?;
     let zero = Word::fixnum(0).bits();
-    let rest_list = runtime.invoke_native(code, |_| {
+    let rest_list = runtime.invoke_native(|_| {
         let value = make_rest_list_native(thread.as_ptr(), 0, 0, 0, 0, 0, zero, zero);
         (value, 0)
     });
     assert!(rest_list.is_err(), "{rest_list:?}");
-    let keyword = runtime.invoke_native(code, |_| {
+    let keyword = runtime.invoke_native(|_| {
         let value = keyword_value_native(thread.as_ptr(), 0, 0, 0, 0, 0, 0, 0);
         (value, 0)
     });

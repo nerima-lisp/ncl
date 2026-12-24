@@ -112,7 +112,10 @@ fn current_read_options_rejects_a_deleted_common_lisp_package() {
     let options = current_read_options(&mut runtime, None)
         .unwrap_or_else(|error| panic!("initial dynamic reader options should be valid: {error}"));
 
-    match runtime.eval("(delete-package (find-package \"COMMON-LISP\"))") {
+    match runtime.eval(
+        "(handler-bind ((package-error (function continue))) \
+         (delete-package (find-package \"COMMON-LISP\")))",
+    ) {
         Err(RuntimeError::Object(ObjectError::Layout)) => {}
         Err(error) => panic!("deleting COMMON-LISP returned the wrong error: {error:?}"),
         Ok(value) => panic!(

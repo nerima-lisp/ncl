@@ -122,7 +122,7 @@ pub fn extend(
     root: Word,
     options: &PrintOptions,
 ) -> Result<(), ObjectError> {
-    for object in shared_objects(ctx, runtime, root, options) {
+    for object in shared_objects(ctx, runtime, root, &options.effective()) {
         if has_circle_label(ctx, object) {
             continue;
         }

@@ -1,9 +1,10 @@
 //! Stream predicates, `CLOSE`, and `FILE-POSITION`.
 
 use super::{
-    BuiltinArgs, CLOSED, DATA, MultipleValues, ObjectError, ObjectRef, POSITION, Runtime, Stream,
-    StreamKind, ThreadContext, Word, classify_object, ensure_open, file_path, flush_file_stream,
-    simple_vector_ref, simple_vector_set, state_kind, stream_from_args, stream_state, symbol_text,
+    BuiltinArgs, CLOSED, DATA, FILE_DATA, MultipleValues, ObjectError, ObjectRef, POSITION,
+    Runtime, Stream, StreamKind, ThreadContext, Word, classify_object, ensure_open,
+    file_byte_length, file_element, flush_file_stream, simple_vector_ref, simple_vector_set,
+    state_kind, stream_from_args, stream_state, symbol_text,
 };
 use crate::character::{
     attribute_source, call_gray, element_type_of, external_format_of, gray_direction_matches,
@@ -12,27 +13,22 @@ use crate::character::{
 use ncl_object::simple_vector_length;
 use ncl_streams::stream_direction;
 
-fn file_byte_length(ctx: &ThreadContext, state: Word) -> Result<usize, ObjectError> {
-    std::fs::metadata(file_path(ctx, state)?)
-        .map_err(|_| ObjectError::Layout)?
-        .len()
-        .try_into()
-        .map_err(|_| ObjectError::Layout)
-}
-
 pub fn close_adapter(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    if is_gray(ctx, stream_from_args(args, 0)?) {
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
+    if is_gray(ctx, stream) {
         return call_gray(ctx, runtime, "%CLOSE", &[args.required(0)?]);
     }
-    let state = stream_state(ctx, stream_from_args(args, 0)?)?;
+    let state = stream_state(ctx, stream)?;
     // Closing a closed stream is permitted and has nothing left to flush.
-    if state_kind(ctx, state)? != StreamKind::Closed {
+    let kind = state_kind(ctx, state)?;
+    if kind != StreamKind::Closed {
         flush_file_stream(ctx, state)?;
+        simple_vector_set(ctx, state, 1, Word::fixnum(kind.code()))?;
         simple_vector_set(ctx, state, 0, Word::fixnum(CLOSED))?;
     }
     Ok(Word::TRUE)
@@ -44,13 +40,14 @@ pub fn file_position_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let leaf = resolve(ctx, stream_from_args(args, 0)?)?;
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
+    let leaf = resolve(ctx, stream)?;
     if is_gray(ctx, leaf) {
         let mut arguments: Vec<Word> = vec![leaf.into()];
         arguments.extend(args.get(1));
         return call_gray(ctx, runtime, "STREAM-FILE-POSITION", &arguments);
     }
-    let Some(stream) = attribute_source(ctx, stream_from_args(args, 0)?)? else {
+    let Some(stream) = attribute_source(ctx, stream)? else {
         return Ok(Word::fixnum(0));
     };
     let state = stream_state(ctx, stream)?;
@@ -70,14 +67,27 @@ pub fn file_position_adapter(
         (position(ctx, state, 4)?, position(ctx, state, 3)?)
     } else if matches!(kind, StreamKind::FileOutput | StreamKind::FileIo) {
         (0, usize::MAX)
+    } else if kind == StreamKind::FileInput {
+        let octets = simple_vector_length(ctx, state)?.saturating_sub(FILE_DATA);
+        (0, octets)
     } else {
         (0, simple_vector_length(ctx, state)?.saturating_sub(DATA))
+    };
+    let file = matches!(
+        kind,
+        StreamKind::FileInput | StreamKind::FileOutput | StreamKind::FileIo
+    );
+    // The state of a file stream counts octets, and its elements can be wider.
+    let unit = if file {
+        file_element(ctx, state)?.octets()
+    } else {
+        1
     };
     if let Some(designator) = args.get(1) {
         let target = if let Some(offset) = designator.as_fixnum() {
             usize::try_from(offset)
                 .ok()
-                .and_then(|offset| origin.checked_add(offset))
+                .and_then(|offset| offset.checked_mul(unit)?.checked_add(origin))
                 .filter(|target| *target <= limit)
                 .ok_or(ObjectError::TypeError)?
         } else {
@@ -95,7 +105,7 @@ pub fn file_position_adapter(
     }
     let current = position(ctx, state, POSITION)?;
     Ok(Word::fixnum(
-        i64::try_from(current.saturating_sub(origin)).map_err(|_| ObjectError::Layout)?,
+        i64::try_from(current.saturating_sub(origin) / unit).map_err(|_| ObjectError::Layout)?,
     ))
 }
 
@@ -166,13 +176,9 @@ pub fn input_stream_p_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    Ok(
-        if stream_direction_matches(ctx, runtime, args.required(0)?, "INPUT")? {
-            Word::TRUE
-        } else {
-            Word::NIL
-        },
-    )
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
+    let matches = stream_direction_matches(ctx, runtime, stream.into(), "INPUT")?;
+    Ok(if matches { Word::TRUE } else { Word::NIL })
 }
 
 pub fn output_stream_p_adapter(
@@ -181,13 +187,9 @@ pub fn output_stream_p_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    Ok(
-        if stream_direction_matches(ctx, runtime, args.required(0)?, "OUTPUT")? {
-            Word::TRUE
-        } else {
-            Word::NIL
-        },
-    )
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
+    let matches = stream_direction_matches(ctx, runtime, stream.into(), "OUTPUT")?;
+    Ok(if matches { Word::TRUE } else { Word::NIL })
 }
 
 pub fn open_stream_p_adapter(
@@ -196,10 +198,11 @@ pub fn open_stream_p_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    if is_gray(ctx, stream_from_args(args, 0)?) {
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
+    if is_gray(ctx, stream) {
         return call_gray(ctx, runtime, "%OPEN-STREAM-P", &[args.required(0)?]);
     }
-    let state = stream_state(ctx, stream_from_args(args, 0)?)?;
+    let state = stream_state(ctx, stream)?;
     if simple_vector_ref(ctx, state, 0)?.as_fixnum() == Some(CLOSED) {
         Ok(Word::NIL)
     } else {
@@ -213,7 +216,8 @@ pub fn interactive_stream_p_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let stream = resolve(ctx, stream_from_args(args, 0)?)?;
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
+    let stream = resolve(ctx, stream)?;
     if is_gray(ctx, stream) {
         return if is_gray_stream(ctx, runtime, stream.into())? {
             Ok(Word::NIL)
@@ -235,7 +239,8 @@ pub fn stream_element_type_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    element_type_of(ctx, runtime, stream_from_args(args, 0)?)
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
+    element_type_of(ctx, runtime, stream)
 }
 
 pub fn stream_external_format_adapter(
@@ -244,7 +249,8 @@ pub fn stream_external_format_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    external_format_of(ctx, runtime, stream_from_args(args, 0)?)
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
+    external_format_of(ctx, runtime, stream)
 }
 
 /// `(stream-error-stream condition)`: the first slot of a `STREAM-ERROR`.

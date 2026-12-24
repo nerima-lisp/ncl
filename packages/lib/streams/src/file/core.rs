@@ -1,9 +1,18 @@
-use super::StreamKind;
+use super::{CLOSED, StreamKind};
 use ncl_object::{
-    BuiltinArgs, ObjectError, Runtime, ThreadContext, Word, make_simple_vector, symbol_name,
-    with_roots,
+    ObjectError, Runtime, ThreadContext, Word, make_simple_vector, make_string, symbol_name,
+    with_root, with_roots,
 };
 use ncl_streams::make_stream;
+
+/// The slots of the state of a file stream after its kind and its position in octets.
+pub const FILE_PATH: usize = 2;
+/// The designator the stream was opened on, which `NCL-EXT::%STREAM-PATHNAME` reports.
+pub const FILE_PATHNAME: usize = 3;
+/// The [`super::ElementFormat::code`] of the elements.
+pub const FILE_ELEMENT: usize = 4;
+/// The first octet buffered by an input file stream.
+pub const FILE_DATA: usize = 5;
 
 pub fn text(ctx: &ThreadContext, value: Word) -> Result<String, ObjectError> {
     ncl_arrays::string_text(ctx, value)?
@@ -13,23 +22,6 @@ pub fn text(ctx: &ThreadContext, value: Word) -> Result<String, ObjectError> {
 
 pub fn symbol_text(ctx: &ThreadContext, value: Word) -> Result<String, ObjectError> {
     text(ctx, symbol_name(ctx, value)?)
-}
-
-pub fn option(
-    ctx: &ThreadContext,
-    args: &BuiltinArgs<'_>,
-    keyword: &str,
-) -> Result<Option<Word>, ObjectError> {
-    let mut index = 1;
-    while index < args.len() {
-        let key = args.get(index).ok_or(ObjectError::TypeError)?;
-        let value = args.get(index + 1).ok_or(ObjectError::TypeError)?;
-        if symbol_text(ctx, key)?.eq_ignore_ascii_case(keyword) {
-            return Ok(Some(value));
-        }
-        index += 2;
-    }
-    Ok(None)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,122 +40,98 @@ pub enum MissingPolicy {
     Create,
 }
 
-pub fn exists_policy(
-    ctx: &ThreadContext,
-    args: &BuiltinArgs<'_>,
-) -> Result<ExistsPolicy, ObjectError> {
-    let value = match option(ctx, args, "IF-EXISTS")? {
-        Some(value) => symbol_text(ctx, value)?,
-        None => return Ok(ExistsPolicy::Supersede),
-    };
-    if value.eq_ignore_ascii_case("ERROR") {
-        Ok(ExistsPolicy::Error)
-    } else if value.eq_ignore_ascii_case("NIL") {
-        Ok(ExistsPolicy::Nil)
-    } else if value.eq_ignore_ascii_case("APPEND") {
-        Ok(ExistsPolicy::Append)
-    } else if value.eq_ignore_ascii_case("OVERWRITE") {
-        Ok(ExistsPolicy::Overwrite)
-    } else if value.eq_ignore_ascii_case("SUPERSEDE")
-        || value.eq_ignore_ascii_case("NEW-VERSION")
-        || value.eq_ignore_ascii_case("RENAME")
-    {
-        Ok(ExistsPolicy::Supersede)
-    } else {
-        Err(ObjectError::TypeError)
+pub fn exists_policy(ctx: &ThreadContext, value: Word) -> Result<ExistsPolicy, ObjectError> {
+    match symbol_text(ctx, value)?.as_str() {
+        "ERROR" => Ok(ExistsPolicy::Error),
+        "NIL" => Ok(ExistsPolicy::Nil),
+        "APPEND" => Ok(ExistsPolicy::Append),
+        "OVERWRITE" => Ok(ExistsPolicy::Overwrite),
+        "SUPERSEDE" | "NEW-VERSION" | "RENAME" | "RENAME-AND-DELETE" => Ok(ExistsPolicy::Supersede),
+        _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown policies
     }
 }
 
-pub fn missing_policy(
-    ctx: &ThreadContext,
-    args: &BuiltinArgs<'_>,
-    default: MissingPolicy,
-) -> Result<MissingPolicy, ObjectError> {
-    let value = match option(ctx, args, "IF-DOES-NOT-EXIST")? {
-        Some(value) => symbol_text(ctx, value)?,
-        None => return Ok(default),
-    };
-    if value.eq_ignore_ascii_case("ERROR") {
-        Ok(MissingPolicy::Error)
-    } else if value.eq_ignore_ascii_case("NIL") {
-        Ok(MissingPolicy::Nil)
-    } else if value.eq_ignore_ascii_case("CREATE") {
-        Ok(MissingPolicy::Create)
-    } else {
-        Err(ObjectError::TypeError)
+pub fn missing_policy(ctx: &ThreadContext, value: Word) -> Result<MissingPolicy, ObjectError> {
+    match symbol_text(ctx, value)?.as_str() {
+        "ERROR" => Ok(MissingPolicy::Error),
+        "NIL" => Ok(MissingPolicy::Nil),
+        "CREATE" => Ok(MissingPolicy::Create),
+        _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown policies
     }
 }
 
-pub fn direction_word(
-    ctx: &ThreadContext,
-    args: &BuiltinArgs<'_>,
-) -> Result<(Word, String), ObjectError> {
-    let word = option(ctx, args, "DIRECTION")?.unwrap_or(Word::NIL);
-    let direction = if word == Word::NIL {
-        "INPUT".to_owned()
-    } else {
-        symbol_text(ctx, word)?
-    };
-    Ok((word, direction))
-}
-
-pub fn format_word(ctx: &ThreadContext, args: &BuiltinArgs<'_>) -> Result<Word, ObjectError> {
-    option(ctx, args, "EXTERNAL-FORMAT")?.map_or(Ok(Word::NIL), Ok)
-}
-
+/// The options of `OPEN` that the stream keeps.
 #[derive(Clone, Copy)]
-pub struct FileStreamSpec {
-    pub path: Word,
+pub struct FileAttributes {
+    pub pathname: Word,
     pub direction: Word,
     pub element_type: Word,
-    pub format: Word,
+    pub external_format: Word,
+}
+
+/// What a new file stream starts from.
+#[derive(Clone, Copy)]
+pub struct FileStreamSpec<'a> {
+    pub path: &'a str,
     pub kind: StreamKind,
+    pub closed: bool,
+    /// The position in octets.
     pub position: usize,
-    pub implementation: Word,
+    /// The [`super::ElementFormat::code`] of the elements.
+    pub element: i64,
+    pub contents: &'a [u8],
+    pub interactive: bool,
 }
 
 pub fn make_file_stream(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    spec: FileStreamSpec,
+    attributes: FileAttributes,
+    spec: FileStreamSpec<'_>,
 ) -> Result<Word, ObjectError> {
-    let FileStreamSpec {
-        path,
-        direction,
-        element_type,
-        format,
-        kind,
-        position,
-        implementation,
-    } = spec;
-    with_roots(
-        ctx,
-        &[path, direction, format, implementation, element_type],
-        |ctx, roots| {
-            let path = roots.first().ok_or(ObjectError::Layout)?;
-            let direction = roots.get(1).ok_or(ObjectError::Layout)?;
-            let format = roots.get(2).ok_or(ObjectError::Layout)?;
-            let implementation = roots.get(3).ok_or(ObjectError::Layout)?;
-            let element_type = roots.get(4).ok_or(ObjectError::Layout)?;
-            let state = make_simple_vector(
-                ctx,
-                runtime,
-                &[
-                    Word::fixnum(kind.code()),
-                    Word::fixnum(i64::try_from(position).map_err(|_| ObjectError::Layout)?),
-                    **path,
-                ],
-            )?;
-            Ok(make_stream(
-                ctx,
-                runtime,
-                **direction,
-                **element_type,
-                **format,
-                state,
-                **implementation,
-            )?
-            .into())
-        },
-    )
+    let position = i64::try_from(spec.position).map_err(|_| ObjectError::Layout)?;
+    let (kind, position) = if spec.closed {
+        (CLOSED, spec.kind.code())
+    } else {
+        (spec.kind.code(), position)
+    };
+    let fields = [
+        attributes.pathname,
+        attributes.direction,
+        attributes.element_type,
+        attributes.external_format,
+    ];
+    with_roots(ctx, &fields, |ctx, fields| {
+        let [pathname, direction, element_type, external_format] = fields else {
+            return Err(ObjectError::Layout);
+        };
+        let mut path = make_string(ctx, runtime, &spec.path.chars().collect::<Vec<_>>())?;
+        let state = with_root(ctx, &mut path, |ctx, path| {
+            let mut state = vec![
+                Word::fixnum(kind),
+                Word::fixnum(position),
+                *path,
+                **pathname,
+                Word::fixnum(spec.element),
+            ];
+            let contents = spec.contents.iter();
+            state.extend(contents.map(|octet| Word::fixnum(i64::from(*octet))));
+            make_simple_vector(ctx, runtime, &state)
+        })?;
+        let implementation = if spec.interactive {
+            Word::TRUE
+        } else {
+            Word::NIL
+        };
+        Ok(make_stream(
+            ctx,
+            runtime,
+            **direction,
+            **element_type,
+            **external_format,
+            state,
+            implementation,
+        )?
+        .into())
+    })
 }

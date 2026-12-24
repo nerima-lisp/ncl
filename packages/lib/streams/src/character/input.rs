@@ -2,8 +2,8 @@ use super::{
     BuiltinArgs, DATA, MultipleValues, ObjectError, ObjectRef, POSITION, Runtime, Stream,
     StreamKind, ThreadContext, Unit, Word, call_gray, call_gray_values, car, classify_object,
     ensure_open, gray_input, is_gray, make_string, next_unit, peek_unit, position, resolve,
-    set_position, simple_vector_length, simple_vector_ref, state_kind, stream_or_default,
-    stream_state, string_length, string_ref, unread,
+    set_position, simple_vector_length, simple_vector_ref, state_kind, stream_from_args,
+    stream_or_default, stream_state, string_length, string_ref, unread,
 };
 use ncl_object::LispError;
 use ncl_object::typed::ConditionErrorData;
@@ -69,15 +69,11 @@ fn leaf_character(ctx: &mut ThreadContext, stream: Stream) -> Result<Option<char
             set_position(ctx, state, POSITION, pos.saturating_add(1))?;
             Ok(byte.first().copied().map(char::from))
         }
-        StreamKind::FileIo => {
-            let pos = position(ctx, state, POSITION)?;
-            let Some(byte) = crate::file::read_file_byte(ctx, state, pos)? else {
-                return Ok(None);
-            };
-            set_position(ctx, state, POSITION, pos.saturating_add(1))?;
-            Ok(Some(char::from(byte)))
+        StreamKind::FileInput | StreamKind::FileIo => {
+            let octets = crate::file::take_octets(ctx, state, 1)?;
+            Ok(octets.and_then(|octets| octets.first().copied().map(char::from)))
         }
-        StreamKind::Data | StreamKind::FileInput => {
+        StreamKind::Data => {
             let pos = position(ctx, state, POSITION)?;
             let length = simple_vector_length(ctx, state)?.saturating_sub(DATA);
             if pos >= length {
@@ -106,12 +102,20 @@ fn leaf_character(ctx: &mut ThreadContext, stream: Stream) -> Result<Option<char
 
 pub fn leaf_next(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     stream: Stream,
     unit: Unit,
 ) -> Result<Peeked, ObjectError> {
-    if unit == Unit::Byte && state_kind(ctx, stream_state(ctx, stream)?)? == StreamKind::StringInput
-    {
-        return Err(ObjectError::TypeError);
+    if unit == Unit::Byte {
+        let state = stream_state(ctx, stream)?;
+        let kind = state_kind(ctx, state)?;
+        if kind == StreamKind::StringInput {
+            return Err(ObjectError::TypeError);
+        }
+        if matches!(kind, StreamKind::FileInput | StreamKind::FileIo) {
+            let value = crate::file::take_element(ctx, runtime, state)?;
+            return Ok(value.map_or(Peeked::Eof, Peeked::Unit));
+        }
     }
     Ok(
         leaf_character(ctx, stream)?.map_or(Peeked::Eof, |character| {
@@ -123,7 +127,11 @@ pub fn leaf_next(
     )
 }
 
-pub fn leaf_peek(ctx: &mut ThreadContext, stream: Stream) -> Result<Peeked, ObjectError> {
+pub fn leaf_peek(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Stream,
+) -> Result<Peeked, ObjectError> {
     let state = stream_state(ctx, stream)?;
     if matches!(
         state_kind(ctx, state)?,
@@ -132,7 +140,7 @@ pub fn leaf_peek(ctx: &mut ThreadContext, stream: Stream) -> Result<Peeked, Obje
         return Ok(Peeked::Unavailable);
     }
     let pos = position(ctx, state, POSITION)?;
-    let result = leaf_next(ctx, stream, Unit::Character)?;
+    let result = leaf_next(ctx, runtime, stream, Unit::Character)?;
     set_position(ctx, state, POSITION, pos)?;
     Ok(result)
 }
@@ -364,7 +372,7 @@ pub fn read_byte_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let stream = stream_or_default(ctx, runtime, args, 0, "*STANDARD-INPUT*")?;
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
     read_or_eof(ctx, args, 1, stream, |ctx, stream| {
         next_unit(ctx, runtime, stream, Unit::Byte)
     })

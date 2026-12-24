@@ -37,7 +37,7 @@ pub fn component(ctx: &ThreadContext, stream: Stream, index: usize) -> Result<St
     Ok(Stream::from_word(slot(ctx, stream, index)?))
 }
 
-pub fn require_stream(ctx: &ThreadContext, word: Word) -> Result<Stream, ObjectError> {
+fn require_stream(ctx: &ThreadContext, word: Word) -> Result<Stream, ObjectError> {
     match classify_object(ctx, word) {
         ObjectRef::Stream(_) | ObjectRef::Instance(_) => Ok(Stream::from_word(word)),
         _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject non-streams
@@ -181,14 +181,16 @@ pub fn write_byte_to_stream(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     stream: Stream,
-    byte: u8,
+    mut value: Word,
 ) -> Result<(), ObjectError> {
-    each_sink(ctx, runtime, stream, &mut |ctx, runtime, leaf| {
-        if is_gray(ctx, leaf) {
-            let arguments = [leaf.into(), Word::fixnum(i64::from(byte))];
-            return call_gray(ctx, runtime, "STREAM-WRITE-BYTE", &arguments).map(|_| ());
-        }
-        write_byte_to_leaf(ctx, leaf, byte)
+    with_root(ctx, &mut value, |ctx, value| {
+        each_sink(ctx, runtime, stream, &mut |ctx, runtime, leaf| {
+            if is_gray(ctx, leaf) {
+                let arguments = [leaf.into(), *value];
+                return call_gray(ctx, runtime, "STREAM-WRITE-BYTE", &arguments).map(|_| ());
+            }
+            write_byte_to_leaf(ctx, runtime, leaf, *value)
+        })
     })
 }
 
@@ -203,11 +205,7 @@ fn echo(
         let character = char::from_u32(code).ok_or(ObjectError::Layout)?;
         return write_to_stream(ctx, runtime, output, character);
     }
-    let byte = value
-        .as_fixnum()
-        .and_then(|byte| u8::try_from(byte).ok())
-        .ok_or(ObjectError::Layout)?;
-    write_byte_to_stream(ctx, runtime, output, byte)
+    write_byte_to_stream(ctx, runtime, output, value)
 }
 
 /// Run `operation` on concatenated components, discarding each one that reports end of file.
@@ -261,7 +259,7 @@ fn take(
             with_root(ctx, &mut word, |ctx, word| {
                 let input = component(ctx, Stream::from_word(*word), 1)?;
                 let result = take(ctx, runtime, input, unit)?;
-                let Peeked::Unit(value) = result else {
+                let Peeked::Unit(mut value) = result else {
                     return Ok(result);
                 };
                 let stream = Stream::from_word(*word);
@@ -271,9 +269,11 @@ fn take(
                 if unread > 0 {
                     set_slot(ctx, stream, 3, Word::fixnum(unread - 1))?;
                 } else {
-                    echo(ctx, runtime, stream, value)?;
+                    with_root(ctx, &mut value, |ctx, value| {
+                        echo(ctx, runtime, stream, *value)
+                    })?;
                 }
-                Ok(result)
+                Ok(Peeked::Unit(value))
             })
         }
         StreamKind::Concatenated => {
@@ -290,7 +290,7 @@ fn take(
         | StreamKind::StandardInput
         | StreamKind::StandardOutput
         | StreamKind::StandardError
-        | StreamKind::StandardTwoWay => leaf_next(ctx, stream, unit),
+        | StreamKind::StandardTwoWay => leaf_next(ctx, runtime, stream, unit),
     }
 }
 
@@ -341,7 +341,7 @@ pub fn peek_unit(
         | StreamKind::StandardInput
         | StreamKind::StandardOutput
         | StreamKind::StandardError
-        | StreamKind::StandardTwoWay => leaf_peek(ctx, stream),
+        | StreamKind::StandardTwoWay => leaf_peek(ctx, runtime, stream),
     }
 }
 

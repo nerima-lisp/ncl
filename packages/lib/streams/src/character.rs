@@ -42,12 +42,12 @@ pub enum StreamClass {
     TwoWay,
 }
 
-/// Classify a stream from its implementation state.
+/// Classify a stream from its implementation state. Closing a stream keeps its class.
 ///
 /// # Errors
 /// Returns an object-layer error when the stream or its state is malformed.
 pub fn stream_class(ctx: &ThreadContext, stream: Stream) -> Result<StreamClass, ObjectError> {
-    let kind = state_kind(ctx, stream_state(ctx, stream)?)?;
+    let kind = opened_kind(ctx, stream_state(ctx, stream)?)?;
     Ok(match kind {
         StreamKind::StringInput | StreamKind::StringOutput => StreamClass::String,
         StreamKind::FileInput | StreamKind::FileOutput | StreamKind::FileIo => StreamClass::File,

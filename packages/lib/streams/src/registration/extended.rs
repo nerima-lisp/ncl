@@ -2,7 +2,7 @@
 
 use ncl_object::{
     Builtin, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
-    BuiltinPackage, LambdaList, ObjectError, Parameter, Runtime, ThreadContext,
+    BuiltinPackage, LambdaList, ObjectError, Runtime, ThreadContext,
 };
 
 use crate::adapters::pass_arguments;
@@ -13,9 +13,7 @@ use crate::character::{
     make_synonym_adapter, make_two_way_adapter, read_sequence_adapter, synonym_symbol_adapter,
     two_way_input_adapter, two_way_output_adapter, write_sequence_adapter,
 };
-use crate::{ARGUMENTS_PARAMETER, STREAM_PARAMETERS, STRING_PARAMETER, STRING_PARAMETERS};
-
-const STRING_PARAMETER_ONLY: &[Parameter] = &[STRING_PARAMETER];
+use crate::{ARGUMENTS_PARAMETER, STREAM_PARAMETERS, STRING_PARAMETERS};
 
 /// Names of the composite, sequence, and control builtins, in registration order.
 pub const EXTENDED_BUILTINS: &[&str] = &[
@@ -48,7 +46,6 @@ pub fn register_extended_builtins(
     let two = LambdaList::fixed(STRING_PARAMETERS);
     let optional = LambdaList::with_optional(&[], STREAM_PARAMETERS);
     let sequence = LambdaList::with_rest(STRING_PARAMETERS, ARGUMENTS_PARAMETER);
-    let sequence_output = LambdaList::with_rest(STRING_PARAMETER_ONLY, ARGUMENTS_PARAMETER);
     let registrations: [(LambdaList, ncl_object::RustBuiltin); 18] = [
         (variadic, make_broadcast_adapter),
         (variadic, make_concatenated_adapter),
@@ -63,7 +60,7 @@ pub fn register_extended_builtins(
         (one, echo_output_adapter),
         (one, synonym_symbol_adapter),
         (sequence, read_sequence_adapter),
-        (sequence_output, write_sequence_adapter),
+        (sequence, write_sequence_adapter),
         (optional, listen_adapter),
         (optional, clear_input_adapter),
         (optional, clear_output_adapter),

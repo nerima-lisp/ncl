@@ -26,7 +26,7 @@ mod spill_tests;
 
 #[path = "target_aarch64_lowering/offsets.rs"]
 mod offsets;
-pub(super) use offsets::{spill_offset, spill_slot_offset};
+pub(super) use offsets::{load_spill_address, spill_offset};
 
 pub(super) fn load_value(
     assembler: &mut Assembler,
@@ -48,31 +48,7 @@ pub(super) fn load_value(
             },
         ),
         Location::Spill(_) => {
-            let offset = spill_slot_offset(allocation, value)?;
-            if offset <= 4095 {
-                emit(
-                    assembler,
-                    Inst::SubImm {
-                        rd: RegOrSp::Reg(register),
-                        rn: RegOrSp::Reg(Reg(29)),
-                        imm: offset,
-                        shift: false,
-                    },
-                )?;
-            } else {
-                for instruction in ncl_asm_aarch64::mov_imm64(register, u64::from(offset)) {
-                    emit(assembler, instruction)?;
-                }
-                emit(
-                    assembler,
-                    Inst::Sub {
-                        rd: RegOrSp::Reg(register),
-                        rn: RegOrSp::Reg(Reg(29)),
-                        rm: register,
-                        shift: ncl_asm_aarch64::Shift::Lsl(0),
-                    },
-                )?;
-            }
+            load_spill_address(assembler, allocation, value, register)?;
             emit(
                 assembler,
                 Inst::Ldr {
@@ -107,7 +83,6 @@ pub(super) fn store_value(
             },
         ),
         Location::Spill(_) => {
-            let offset = spill_slot_offset(allocation, value)?;
             let source = if register == Reg(16) {
                 emit(
                     assembler,
@@ -120,30 +95,7 @@ pub(super) fn store_value(
             } else {
                 register
             };
-            if offset <= 4095 {
-                emit(
-                    assembler,
-                    Inst::SubImm {
-                        rd: RegOrSp::Reg(Reg(16)),
-                        rn: RegOrSp::Reg(Reg(29)),
-                        imm: offset,
-                        shift: false,
-                    },
-                )?;
-            } else {
-                for instruction in ncl_asm_aarch64::mov_imm64(Reg(16), u64::from(offset)) {
-                    emit(assembler, instruction)?;
-                }
-                emit(
-                    assembler,
-                    Inst::Sub {
-                        rd: RegOrSp::Reg(Reg(16)),
-                        rn: RegOrSp::Reg(Reg(29)),
-                        rm: Reg(16),
-                        shift: ncl_asm_aarch64::Shift::Lsl(0),
-                    },
-                )?;
-            }
+            load_spill_address(assembler, allocation, value, Reg(16))?;
             emit(
                 assembler,
                 Inst::Str {

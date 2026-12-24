@@ -25,6 +25,8 @@ pub enum FormatErrorKind {
     InvalidParameter,
     InvalidDirectiveUse,
     ImproperList,
+    /// The value stands where a directive needs a list or the rest of one.
+    NotAList(Word),
     Print(PrintError),
 }
 
@@ -76,7 +78,8 @@ impl std::error::Error for FormatError {
             | FormatErrorKind::WrongArgumentType
             | FormatErrorKind::InvalidParameter
             | FormatErrorKind::InvalidDirectiveUse
-            | FormatErrorKind::ImproperList => None,
+            | FormatErrorKind::ImproperList
+            | FormatErrorKind::NotAList(_) => None,
         }
     }
 }

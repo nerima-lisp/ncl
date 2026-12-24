@@ -343,6 +343,11 @@ fn record_format_error(
     arguments: &[Word],
     stream: Option<Word>,
 ) -> ObjectError {
+    if let FormatErrorKind::NotAList(datum) = error.kind {
+        return match list_type_error(ctx, runtime, datum) {
+            Ok(error) | Err(error) => error,
+        };
+    }
     let format_arguments = match format_argument_list(ctx, runtime, arguments) {
         Ok(arguments) => arguments,
         Err(error) => return error,
@@ -363,10 +368,28 @@ fn record_format_error(
         | FormatErrorKind::InvalidParameter
         | FormatErrorKind::InvalidDirectiveUse
         | FormatErrorKind::ImproperList
+        | FormatErrorKind::NotAList(_)
         | FormatErrorKind::Print(
             PrintError::Sink(_) | PrintError::NotReadable(_) | PrintError::Circularity,
         ) => ObjectError::TypeError,
     }
+}
+
+/// Record that `datum` is not of the type `LIST`.
+fn list_type_error(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    datum: Word,
+) -> Result<ObjectError, ObjectError> {
+    let datum = ncl_object::HeapRootedWord::new(ctx, datum)?;
+    let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
+    let (expected_type, _) =
+        ncl_object::Package::from_word(package).intern(ctx, runtime, "LIST")?;
+    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
+        datum: datum.get(),
+        expected_type,
+    }));
+    Ok(ObjectError::TypeError)
 }
 
 fn format_argument_list(
@@ -402,7 +425,9 @@ const fn format_error_cause(error: &FormatErrorKind) -> FormatErrorCause {
         FormatErrorKind::WrongArgumentType => FormatErrorCause::WrongArgumentType,
         FormatErrorKind::InvalidParameter => FormatErrorCause::InvalidParameter,
         FormatErrorKind::InvalidDirectiveUse => FormatErrorCause::InvalidDirectiveUse,
-        FormatErrorKind::ImproperList => FormatErrorCause::ImproperList,
+        FormatErrorKind::ImproperList | FormatErrorKind::NotAList(_) => {
+            FormatErrorCause::ImproperList
+        }
         FormatErrorKind::Print(PrintError::Object(error)) => {
             FormatErrorCause::Print(FormatPrintError::Object(*error))
         }

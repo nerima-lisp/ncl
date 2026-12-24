@@ -132,7 +132,9 @@ fn list_iteration(
                 Flow::Continue if local.remaining() == 0 => {
                     break Ok(Flow::Continue);
                 }
-                Flow::Continue if local.index == index => break Err(invalid_use(d)),
+                Flow::Continue if limit.is_none() && local.index == index => {
+                    break Err(invalid_use(d));
+                }
                 Flow::Continue => {}
                 Flow::Escape => break Ok(Flow::Continue),
                 Flow::EscapeIterations => {
@@ -168,7 +170,9 @@ fn rest_iteration(
             repetitions += 1;
             match run_body(d, s, body, o)? {
                 Flow::Continue if s.remaining() == 0 => break Ok(Flow::Continue),
-                Flow::Continue if s.index == index => break Err(invalid_use(d)),
+                Flow::Continue if limit.is_none() && s.index == index => {
+                    break Err(invalid_use(d));
+                }
                 Flow::Continue => {}
                 Flow::Escape => break Ok(Flow::Continue),
                 Flow::EscapeIterations => break Ok(Flow::EscapeIterations),

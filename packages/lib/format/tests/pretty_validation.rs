@@ -183,7 +183,6 @@ fn named_formatter_handles_name_edges_and_missing_arguments() {
     let value = string(&runtime, &mut ctx, "x");
     for control in [
         "~/NCL-TEST::MISSING/",
-        "~/NCL-TEST:FORMATTER/",
         "~/NO-SUCH-PACKAGE::FORMATTER/",
         "~/FORMATTER/",
         "~/:FORMATTER/",
@@ -248,7 +247,7 @@ fn logical_block_prints_non_lists_and_rejects_dotted_lists() {
     let mut sink = StringSink::new();
     let error = execute(&control, &[dotted], &mut ctx, &runtime, &mut sink)
         .expect_err("dotted block argument");
-    assert_eq!(error.kind, FormatErrorKind::ImproperList);
+    assert_eq!(error.kind, FormatErrorKind::NotAList(Word::fixnum(2)));
     assert_eq!(
         execute_text("~:<~:>", &[Word::NIL], &mut ctx, &runtime),
         ("()".into(), 1)

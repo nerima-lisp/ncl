@@ -1,8 +1,7 @@
 use ncl_object::{
-    BuiltinFunctionCaller, FindStatus, FunctionArguments, FunctionCaller, FunctionDesignator,
-    FunctionObject, MultipleValues, ObjectError, Package, Runtime, ThreadContext, Word,
-    make_bignum_from_i128, pop_root, push_root, string_length, string_ref, with_root,
-    with_rooted_slice,
+    BuiltinFunctionCaller, FunctionArguments, FunctionCaller, FunctionDesignator, FunctionObject,
+    MultipleValues, ObjectError, Package, Runtime, ThreadContext, Word, make_bignum_from_i128,
+    pop_root, push_root, string_length, string_ref, with_root, with_rooted_slice,
 };
 
 use crate::executor::{ExecutionState, FormatOutput, ResolvedParameter};
@@ -18,7 +17,7 @@ pub(super) fn execute(
         .function_name
         .as_deref()
         .ok_or_else(|| FormatError::at(directive, FormatErrorKind::InvalidDirectiveUse))?;
-    let (package_name, symbol_name, external_only) = parse_name(name)
+    let (package_name, symbol_name) = parse_name(name)
         .ok_or_else(|| FormatError::at(directive, FormatErrorKind::InvalidDirectiveUse))?;
     let package = state
         .runtime
@@ -28,18 +27,12 @@ pub(super) fn execute(
     let found = Package::from_word(package)
         .find_symbol_by_name(state.ctx, symbol_name)
         .map_err(|_| FormatError::at(directive, FormatErrorKind::InvalidDirectiveUse))?;
-    let Some((mut symbol, status)) = found else {
+    let Some((mut symbol, _)) = found else {
         return Err(FormatError::at(
             directive,
             FormatErrorKind::InvalidDirectiveUse,
         ));
     };
-    if external_only && status != FindStatus::External {
-        return Err(FormatError::at(
-            directive,
-            FormatErrorKind::InvalidDirectiveUse,
-        ));
-    }
     let parameters = state.parameters(directive)?;
     let value = state.take_argument(directive)?;
     let mut failure = None;
@@ -120,14 +113,15 @@ fn write_named_result(
     result.map_err(|_| FormatError::at(directive, FormatErrorKind::InvalidDirectiveUse))
 }
 
-fn parse_name(name: &str) -> Option<(&str, &str, bool)> {
-    if let Some((package, symbol)) = name.split_once("::") {
-        (!package.is_empty() && !symbol.is_empty()).then_some((package, symbol, false))
-    } else if let Some((package, symbol)) = name.split_once(':') {
-        (!package.is_empty() && !symbol.is_empty()).then_some((package, symbol, true))
-    } else {
-        (!name.is_empty()).then_some(("COMMON-LISP-USER", name, false))
-    }
+/// Split `name` into a package name and a symbol name at its first `:` or `::`
+/// (`CLHS` 22.3.5.4); later colons belong to the symbol name.
+fn parse_name(name: &str) -> Option<(&str, &str)> {
+    let (package, symbol) = name
+        .split_once(':')
+        .map_or(("COMMON-LISP-USER", name), |(package, symbol)| {
+            (package, symbol.strip_prefix(':').unwrap_or(symbol))
+        });
+    (!package.is_empty() && !symbol.is_empty()).then_some((package, symbol))
 }
 
 fn with_parameter_words<T>(

@@ -435,11 +435,7 @@ fn named_formatter_lookup_errors_are_typed() {
     let (runtime, mut ctx) = context();
     register_formatter(&mut ctx, &runtime);
     let value = string(&runtime, &mut ctx, "x");
-    for control in [
-        "~/NCL-TEST::MISSING/",
-        "~/NCL-TEST:FORMATTER/",
-        "~/NO-SUCH-PACKAGE::FORMATTER/",
-    ] {
+    for control in ["~/NCL-TEST::MISSING/", "~/NO-SUCH-PACKAGE::FORMATTER/"] {
         assert_format_error(
             control,
             &[value],

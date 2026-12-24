@@ -260,3 +260,16 @@ fn a_structure_accessor_rejects_an_object_of_another_structure_class() {
         "(5 2)",
     );
 }
+
+#[test]
+fn defstruct_rejects_a_copier_name_or_a_package_it_cannot_use() {
+    for form in [
+        "(eval '(defstruct (numbered (:copier 5)) x))",
+        "(let ((*package* 5)) (eval '(defstruct homeless x)))",
+    ] {
+        assert_eval(
+            &format!("(handler-case (progn {form} :accepted) (error () :rejected))"),
+            ":REJECTED",
+        );
+    }
+}

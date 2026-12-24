@@ -36,16 +36,23 @@ fn recovers(setup: &str, operation: &str, expected: &str) {
         fill(&mut runtime, size, usize::MAX, &mut rest);
     }
     let mut failures = 0_usize;
+    let mut last_error = String::new();
     loop {
         match runtime.eval("(operation)") {
             Ok(value) => {
                 assert_eq!(runtime.format_result(value), expected, "{operation}");
                 break;
             }
-            Err(_) => failures += 1,
+            Err(error) => {
+                failures += 1;
+                last_error = error.to_string();
+            }
         }
         let returned = steps.pop().or_else(|| rest.pop());
-        assert!(returned.is_some(), "{operation} never recovered");
+        assert!(
+            returned.is_some(),
+            "{operation} never recovered: {last_error}"
+        );
         drop(returned);
         runtime
             .context

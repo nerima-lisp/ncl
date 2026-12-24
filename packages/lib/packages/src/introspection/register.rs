@@ -3,8 +3,8 @@ use super::{
     find_all_symbols, find_package, find_symbol, import, intern, list_all_packages, list_items,
     load_package_arg, package_arg, package_error_package, package_iterator, package_management,
     package_name, package_nicknames, package_shadowing_symbols, package_use_list,
-    package_used_by_list, packagep, shadow, unexport, unintern, unuse_package, use_package,
-    with_rooted_words,
+    package_used_by_list, packagep, shadow, shadowing_import, unexport, unintern, unuse_package,
+    use_package, with_rooted_words,
 };
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
@@ -255,7 +255,7 @@ const REGISTRATIONS: &[BuiltinRegistration] = &[
         "SHADOWING-IMPORT",
         ONE_SYMBOLS,
         ONE_PACKAGE,
-        package_management::shadowing_import,
+        shadowing_import,
     ),
 ];
 

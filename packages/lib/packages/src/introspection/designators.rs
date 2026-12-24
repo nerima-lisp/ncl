@@ -82,17 +82,26 @@ pub fn load_designated_packages(
     Ok(())
 }
 
+/// The package `word` designates, or `None` when it names no package.
+pub fn find_designated_package(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    word: Word,
+) -> Result<Option<Package>, ObjectError> {
+    if let ObjectRef::Package(package) = classify_object(ctx, word) {
+        return Ok(Some(Package::from_word(package)));
+    }
+    let name = string_designator_text(ctx, word)?;
+    Ok(runtime.find_package(ctx, &name).map(Package::from_word))
+}
+
 pub fn package_designator(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     word: Word,
 ) -> Result<Package, ObjectError> {
-    if let ObjectRef::Package(package) = classify_object(ctx, word) {
-        return Ok(Package::from_word(package));
-    }
-    let name = string_designator_text(ctx, word)?;
-    if let Some(package) = runtime.find_package(ctx, &name) {
-        return Ok(Package::from_word(package));
+    if let Some(package) = find_designated_package(ctx, runtime, word)? {
+        return Ok(package);
     }
     ctx.set_pending_lisp_error(LispError::PackageError(PackageError::NotFound));
     Err(ObjectError::TypeError)

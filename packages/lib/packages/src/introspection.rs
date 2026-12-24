@@ -3,10 +3,12 @@
 #[path = "package_management.rs"]
 mod package_management;
 
+mod correctable_error;
 mod designators;
 mod package_iterator;
 mod register;
-use designators::load_designated_packages;
+mod symbol_operations;
+use designators::{find_designated_package, load_designated_packages};
 pub use designators::{package_designator, string_designator_text, string_designator_word};
 pub use register::register;
 
@@ -295,11 +297,14 @@ fn find_symbol(
     Ok(symbol)
 }
 
+/// Change the standing in a package of one symbol: the package comes before the symbol.
+type SymbolOperation = fn(&mut ThreadContext, &Runtime, Word, Word) -> Result<(), ObjectError>;
+
 fn mutate_symbols(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
-    operation: fn(Package, &mut ThreadContext, &Runtime, Word) -> Result<bool, ObjectError>,
+    operation: SymbolOperation,
 ) -> Result<Word, ObjectError> {
     load_package_arg(ctx, runtime, args, 1)?;
     let mut symbols = designated_list(ctx, args.required(0)?)?;
@@ -307,16 +312,11 @@ fn mutate_symbols(
         let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
         with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {
             for symbol in symbols.iter().copied() {
-                let ObjectRef::Symbol(accepted) = classify_object(ctx, symbol) else {
+                if !matches!(classify_object(ctx, symbol), ObjectRef::Symbol(_)) {
                     return Err(type_error(ctx, symbol, ObjectType::Symbol));
-                };
-                let name = symbol_name(ctx, accepted)?;
-                let target = Package::from_word(*package.first().ok_or(ObjectError::Layout)?);
-                let accessible = target.find_symbol(ctx, name)?;
-                if accessible.is_none_or(|(found, _)| found != symbol) {
-                    return Err(ObjectError::PackageConflict);
                 }
-                operation(target, ctx, runtime, name)?;
+                let package = package.first().copied().ok_or(ObjectError::Layout)?;
+                operation(ctx, runtime, package, symbol)?;
             }
             Ok(Word::TRUE)
         })
@@ -329,7 +329,7 @@ fn export(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    mutate_symbols(ctx, runtime, args, Package::export)
+    mutate_symbols(ctx, runtime, args, symbol_operations::export_symbol)
 }
 
 fn unexport(
@@ -338,7 +338,7 @@ fn unexport(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    mutate_symbols(ctx, runtime, args, Package::unexport)
+    mutate_symbols(ctx, runtime, args, symbol_operations::unexport_symbol)
 }
 
 fn unintern(
@@ -364,20 +364,17 @@ fn import(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    load_package_arg(ctx, runtime, args, 1)?;
-    let mut symbols = designated_list(ctx, args.required(0)?)?;
-    let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
-    with_rooted_words(ctx, &mut symbols, |ctx, symbols| {
-        with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {
-            for symbol in symbols.iter().copied() {
-                if !matches!(classify_object(ctx, symbol), ObjectRef::Symbol(_)) {
-                    return Err(type_error(ctx, symbol, ObjectType::Symbol));
-                }
-                let name = symbol_name(ctx, symbol)?;
-                Package::from_word(package[0]).import(ctx, runtime, name, symbol)?;
-            }
-            Ok(Word::TRUE)
-        })
+    mutate_symbols(ctx, runtime, args, symbol_operations::import_symbol)
+}
+
+fn shadowing_import(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    mutate_symbols(ctx, runtime, args, |ctx, runtime, package, symbol| {
+        Package::from_word(package).shadowing_import(ctx, runtime, symbol)
     })
 }
 

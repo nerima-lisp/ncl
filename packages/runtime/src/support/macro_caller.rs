@@ -5,7 +5,7 @@ use std::ptr::NonNull;
 use ncl_compiler_front::{Expr, FrontError, MacroCaller, SymbolRef};
 use ncl_object::{
     Function, FunctionObject, HeapRootedWord, ObjectError, Package, Runtime as ObjectRuntime,
-    ThreadContext, Word, cdr, function_entry, make_cons, symbol_function,
+    ThreadContext, Word, car, cdr, function_entry, make_cons, symbol_function,
 };
 use ncl_sys::{invoke_entry_with_function_address, replace_native_context};
 
@@ -45,15 +45,18 @@ impl RuntimeMacroCaller {
                 HeapRootedWord::new(ctx, environment).map(|environment| (form, environment))
             })
             .map_err(|error| expansion(name, &error.to_string()))?;
-        let package = name
-            .package_name()
-            .ok_or_else(|| expansion(name, "uninterned macro has no function cell"))?;
-        let package_word = runtime
-            .find_package(ctx, package)
-            .ok_or_else(|| expansion(name, "macro package is not present"))?;
-        let (symbol, _) = Package::from_word(package_word)
-            .intern(ctx, runtime, &name.name)
-            .map_err(|error| expansion(name, &error.to_string()))?;
+        let symbol = match name.package_name() {
+            Some(package) => {
+                let package = runtime
+                    .find_package(ctx, package)
+                    .ok_or_else(|| expansion(name, "macro package is not present"))?;
+                Package::from_word(package)
+                    .intern(ctx, runtime, &name.name)
+                    .map(|(symbol, _)| symbol)
+            }
+            None => car(ctx, form_root.get()),
+        }
+        .map_err(|error| expansion(name, &error.to_string()))?;
         let function = symbol_function(ctx, symbol).map_err(|e| expansion(name, &e.to_string()))?;
         let function_root = HeapRootedWord::new(ctx, function)
             .map_err(|error| expansion(name, &error.to_string()))?;

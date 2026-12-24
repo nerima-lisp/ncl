@@ -179,8 +179,8 @@ fn check_generic_call<'ctx>(
     if applicable.is_empty() {
         return Ok(());
     }
-    for fields in applicable {
-        let method = *fields.as_slice().get(6).ok_or(ObjectError::Layout)?;
+    for entry in applicable {
+        let method = *entry.fields.as_slice().get(6).ok_or(ObjectError::Layout)?;
         if scope.get(method).as_word() == Word::TRUE {
             any_keyword = true;
             continue;

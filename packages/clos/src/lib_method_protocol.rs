@@ -224,8 +224,8 @@ fn compute_applicable_methods_builtin(
         &entries,
     )?;
     let mut methods = scope.root_many(&[]);
-    for fields in &matches {
-        let method = *fields.as_slice().get(3).ok_or(ObjectError::Layout)?;
+    for entry in &matches {
+        let method = *entry.fields.as_slice().get(3).ok_or(ObjectError::Layout)?;
         dispatch_push_handle(&mut scope, &mut methods, method);
     }
     let methods = scope.make_list(runtime, &methods)?;

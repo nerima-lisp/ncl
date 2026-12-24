@@ -26,6 +26,7 @@ fn definition_expansions_have_a_progn_and_quoted_name() -> Result<(), ObjectErro
     let parts = elements(&mut ctx, expanded)?;
     assert_eq!(parts.len(), 3);
     assert_eq!(parts[0], symbol(&mut ctx, &runtime, "PROGN")?);
+    assert_eq!(parts[1], Word::NIL);
     let result = elements(&mut ctx, parts[2])?;
     assert_eq!(result[0], symbol(&mut ctx, &runtime, "QUOTE")?);
     assert_eq!(result[1], name);

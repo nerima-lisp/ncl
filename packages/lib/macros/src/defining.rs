@@ -316,7 +316,11 @@ fn variable_definition(
         if constant {
             set_symbol_constant(ctx, name, true)?;
         }
-        let value = parts.get(2).copied().unwrap_or(Word::NIL);
+        let value = parts.get(2).copied();
+        if value.is_none() && !always {
+            return progn_with_definition(ctx, runtime, name, Word::NIL);
+        }
+        let value = value.unwrap_or(Word::NIL);
         ncl_object::with_roots(ctx, &[name, value], |ctx, roots| {
             let name = roots.first().ok_or(ObjectError::TypeError)?;
             let value = roots.get(1).ok_or(ObjectError::TypeError)?;

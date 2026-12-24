@@ -35,3 +35,36 @@ fn a_standard_macro_function_takes_a_form_and_an_environment()
         ),
     ])
 }
+
+#[test]
+fn a_macro_definition_runs_its_body_in_a_block_of_its_name()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(progn (defmacro early (x) (return-from early (list 'quote x)) (error \"late\")) \
+                    (eval '(early (a b))))",
+            "(A B)",
+        ),
+        (
+            "(progn (defmacro documented () (declare) \"documentation\" (declare) t) \
+                    (eval '(documented)))",
+            "T",
+        ),
+        (
+            "(progn (defun target (x) x) \
+                    (define-compiler-macro target (&whole form x) \
+                      (declare (ignore x)) \
+                      (return-from target form)) \
+                    (let ((form '(target 1))) \
+                      (eq form (funcall (compiler-macro-function 'target) form nil))))",
+            "T",
+        ),
+        (
+            "(progn (define-compiler-macro (setf target) (value x) \
+                      (return-from target (list 'list value x))) \
+                    (funcall (compiler-macro-function '(setf target)) \
+                             '(funcall #'(setf target) 1 2) nil))",
+            "(LIST 1 2)",
+        ),
+    ])
+}

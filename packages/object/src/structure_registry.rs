@@ -13,6 +13,9 @@ pub struct StructureDescription {
     pub parent: Option<crate::StructureLayout>,
 }
 
+/// The package part of an uninterned symbol's registry key.
+const UNINTERNED_PACKAGE: &str = "\u{1}UNINTERNED";
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct StructureSymbol {
     package: String,
@@ -22,11 +25,13 @@ pub struct StructureSymbol {
 impl StructureSymbol {
     pub fn from_word(ctx: &ThreadContext, symbol: Word) -> Result<Self, ObjectError> {
         let name = symbol_text(ctx, crate::symbol_name(ctx, symbol)?)?;
-        let package = crate::Package::from_word(crate::symbol_package(ctx, symbol)?).name(ctx)?;
-        Ok(Self {
-            package: symbol_text(ctx, package)?,
-            name,
-        })
+        let package = crate::symbol_package(ctx, symbol)?;
+        let package = if package == Word::NIL {
+            UNINTERNED_PACKAGE.to_owned()
+        } else {
+            symbol_text(ctx, crate::Package::from_word(package).name(ctx)?)?
+        };
+        Ok(Self { package, name })
     }
 
     pub fn qualified_name(&self) -> String {

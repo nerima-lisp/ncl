@@ -56,12 +56,25 @@ fn empty_runtime_reports_every_phase_one_row() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    let expected = rows_for_crate("ncl-types", 1).unwrap().len();
-    let error = assert_crate_coverage(&runtime, &mut ctx, "ncl-types").unwrap_err();
-    match error {
-        OwnershipError::Missing(missing) => assert_eq!(missing.len(), expected),
-        other => panic!("expected Missing, got {other}"),
-    }
+    let missing = missing_entries(&runtime, &mut ctx, "ncl-types");
+    let reported = missing
+        .iter()
+        .map(|entry| entry.symbol.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(reported, symbols_a_bare_runtime_lacks("ncl-types"));
+}
+
+/// Every phase-one symbol except `COMMON-LISP::NIL`, which a bare runtime
+/// already holds as a constant.
+fn symbols_a_bare_runtime_lacks(crate_name: &str) -> Vec<String> {
+    let rows = rows_for_crate(crate_name, 1).unwrap();
+    let lacking = rows
+        .iter()
+        .filter(|row| !(row.package == "COMMON-LISP" && row.symbol == "NIL"))
+        .map(|row| row.symbol.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(lacking.len() + 1, rows.len());
+    lacking
 }
 
 #[test]
@@ -73,7 +86,7 @@ fn failure_report_lists_one_line_per_missing_symbol() {
     let report = error.to_string();
     assert_eq!(
         report.lines().count(),
-        rows_for_crate("ncl-types", 1).unwrap().len()
+        symbols_a_bare_runtime_lacks("ncl-types").len()
     );
     assert!(report.contains("COMMON-LISP::"));
     assert_eq!(format!("{error:?}"), report);

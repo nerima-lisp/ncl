@@ -341,7 +341,7 @@ pub(crate) fn is_keyword(ctx: &ThreadContext, object: Word) -> Result<bool, Type
 
 fn value_matches(ctx: &ThreadContext, object: Word, value: &Value) -> Result<bool, TypeError> {
     let identical = match value {
-        Value::Object { root, .. } => root.get() == object,
+        Value::Object { root, .. } => ncl_object::eql(ctx, root.get(), object)?,
         Value::Opaque(bits) => *bits == object.bits(),
         Value::Nil
         | Value::True

@@ -133,3 +133,18 @@ fn gcd_lcm_and_isqrt_cover_identity_and_boundaries() {
         Err(ObjectError::TypeError)
     );
 }
+
+#[test]
+fn gcd_and_lcm_accept_bignums_and_zero() {
+    let (runtime, mut ctx) = setup();
+    for negative in [false, true] {
+        let huge = ncl_object::make_bignum_from_limbs(&mut ctx, &runtime, negative, &[0, 0, 0, 16])
+            .unwrap()
+            .into();
+        assert_integer_call(&runtime, &mut ctx, "GCD", &[huge, Word::fixnum(12)], 4);
+    }
+    for args in [[0, 5], [5, 0]] {
+        let args = args.map(Word::fixnum);
+        assert_integer_call(&runtime, &mut ctx, "LCM", &args, 0);
+    }
+}

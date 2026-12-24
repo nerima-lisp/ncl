@@ -119,8 +119,33 @@ fn assert_condition_form(source: &str, expected: &str) -> Result<(), Box<dyn std
 }
 
 #[test]
-fn a_shared_reader_reads_the_slot_of_the_instance_class()
--> Result<(), Box<dyn std::error::Error>> {
+fn handler_specifiers_expand_deftype_names() -> Result<(), Box<dyn std::error::Error>> {
+    assert_condition_form(
+        "(progn (deftype my-error () 'simple-error) \
+                (defun any-condition (c) (declare (ignore c)) t) \
+                (deftype any-type () '(satisfies any-condition)) \
+                (list (handler-case (error \"x\") (my-error () :alias)) \
+                      (handler-case (error \"x\") (any-type () :satisfies)) \
+                      (handler-case (error \"x\") ((or warning my-error) () :or)) \
+                      (handler-case (error \"x\") \
+                        ((and error (not any-type)) () :no) (error () :fell-through))))",
+        "(:ALIAS :SATISFIES :OR :FELL-THROUGH)",
+    )
+}
+
+#[test]
+fn a_signalling_type_test_does_not_see_its_own_handler() -> Result<(), Box<dyn std::error::Error>> {
+    assert_condition_form(
+        "(progn (defun failing-test (c) (declare (ignore c)) (error \"inside the test\")) \
+                (handler-case (handler-case (error \"x\") ((satisfies failing-test) () :no)) \
+                  (error () :outer)))",
+        ":OUTER",
+    )
+}
+
+#[test]
+fn a_shared_reader_reads_the_slot_of_the_instance_class() -> Result<(), Box<dyn std::error::Error>>
+{
     assert_condition_form(
         "(progn (define-condition c1 (error) \
                   ((message :initarg :message :reader err-message) (text :initarg :text))) \

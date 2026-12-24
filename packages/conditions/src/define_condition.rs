@@ -16,8 +16,8 @@ use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, Instance, LambdaList,
     MultipleValues, ObjectError, Parameter, ParameterType, Runtime, ThreadContext, Word, car, cdr,
-    make_simple_vector, make_string, simple_vector_ref, simple_vector_set, slot_ref, string_length, string_ref,
-    symbol_name,
+    make_simple_vector, make_string, simple_vector_ref, simple_vector_set, slot_ref, string_length,
+    string_ref, symbol_name,
 };
 
 use crate::class::{NAME_SLOT, wire_superclasses};
@@ -127,7 +127,6 @@ fn condition_slot_ref_builtin(
         None => crate::slots::named_slot(ctx, instance, slot),
     }
 }
-
 
 /// Register `NCL-EXT::DEFINE-CONDITION-CLASS` and `NCL-EXT::CONDITION-SLOT-REF`.
 ///

@@ -204,12 +204,12 @@ fn try_dispatch_candidates(
                         mem: mv_area_mem(abi, 0)?,
                     },
                 )?;
-                load_value(assembler, allocation, tag, Reg(18))?;
+                load_value(assembler, allocation, tag, Reg(16))?;
                 emit(
                     assembler,
                     Inst::Cmp {
                         rn: Reg(17),
-                        rm: Reg(18),
+                        rm: Reg(16),
                         shift: Shift::Lsl(0),
                     },
                 )?;

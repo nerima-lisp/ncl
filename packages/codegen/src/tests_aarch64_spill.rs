@@ -22,7 +22,7 @@ fn spilled(slots: &[u32]) -> Allocation {
 #[test]
 fn spill_load_preserves_other_registers_at_offset_boundary() {
     for (slot, offset) in [(510, 4088_u16), (511, 4096)] {
-        for register in [Reg(16), Reg(17), Reg(18)] {
+        for register in [Reg(16), Reg(17)] {
             let allocation = spilled(&[slot]);
             let mut actual = Assembler::new();
             load_value(&mut actual, &allocation, ValueId(0), register).unwrap();

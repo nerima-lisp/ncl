@@ -85,7 +85,7 @@ fn check_probe_registers(assembler: &mut Assembler, failed: Label) {
             emit_probe(
                 assembler,
                 &Inst::Ldr {
-                    rt: Reg(18),
+                    rt: Reg(9),
                     mem: MemOperand::Unsigned {
                         base: RegOrSp::Sp,
                         offset: 32,
@@ -94,7 +94,7 @@ fn check_probe_registers(assembler: &mut Assembler, failed: Label) {
                 },
             );
         } else {
-            for instruction in ncl_asm_aarch64::mov_imm64(Reg(18), u64::from(register)) {
+            for instruction in ncl_asm_aarch64::mov_imm64(Reg(9), u64::from(register)) {
                 emit_probe(assembler, &instruction);
             }
         }
@@ -102,7 +102,7 @@ fn check_probe_registers(assembler: &mut Assembler, failed: Label) {
             assembler,
             &Inst::Cmp {
                 rn: Reg(register),
-                rm: Reg(18),
+                rm: Reg(9),
                 shift: Shift::Lsl(0),
             },
         );

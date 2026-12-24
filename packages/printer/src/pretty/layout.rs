@@ -7,18 +7,26 @@
 /// The kind of a conditional newline.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NewlineKind {
+    /// Break when the containing section does not fit on one line.
     Linear,
+    /// Break when the next section does not fit on the line.
     Fill,
+    /// Break like [`Self::Linear`], but only in miser style.
     Miser,
+    /// Always break.
     Mandatory,
 }
 
 /// The column a tab is measured from and how it is counted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TabKind {
+    /// To a column counted from the start of the line.
     Line,
+    /// To a column counted from the start of the section.
     Section,
+    /// By a distance, then to a multiple counted from the start of the line.
     LineRelative,
+    /// By a distance, then to a multiple counted from the start of the section.
     SectionRelative,
 }
 
@@ -27,18 +35,29 @@ pub enum TabKind {
 pub enum Event {
     /// A logical block starts; `prefix` characters of prefix follow.
     Open {
+        /// The number of prefix characters.
         prefix: usize,
+        /// The prefix, when every line of the block repeats it.
         per_line: Option<String>,
     },
+    /// The innermost logical block ends.
     Close,
+    /// A conditional newline.
     Newline(NewlineKind),
+    /// The indentation of the block changes for the lines that follow.
     Indent {
+        /// Count from the current column, not from the start of the block.
         current: bool,
+        /// The distance from that column.
         amount: i64,
     },
+    /// Blanks up to a tab stop.
     Tab {
+        /// What the stop is counted from.
         kind: TabKind,
+        /// The first stop, or the distance of a relative tab.
         column: usize,
+        /// The distance between the stops that follow.
         increment: usize,
     },
 }
@@ -46,7 +65,9 @@ pub enum Event {
 /// The output width limits of one layout.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Limits {
+    /// The column no line should pass.
     pub margin: usize,
+    /// The width at which a block switches to miser style.
     pub miser: Option<usize>,
 }
 
@@ -295,7 +316,8 @@ impl Layout<'_> {
                         increment,
                     } => {
                         let section = sections.last().copied().unwrap_or(0);
-                        column += tab_width(column, section, *kind, *target, *increment);
+                        let width = tab_width(column, section, *kind, *target, *increment);
+                        column = column.saturating_add(width);
                     }
                     Event::Open { prefix, .. } => sections.push(column + prefix),
                     Event::Close => {

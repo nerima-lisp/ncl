@@ -4,10 +4,11 @@
 //! representation, and the conditions that malformed arguments signal.
 
 use ncl_arrays::{ArrayOptions, make_array};
+use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
-    ArrayElementType, ConditionErrorData, FunctionObject, LispError, ObjectError, ObjectType,
-    Package, ProgramError, Runtime, ThreadContext, Word, car, cdr, make_cons, make_simple_vector,
-    make_string, make_structure, make_symbol, set_symbol_value, symbol_name,
+    ArrayElementType, FunctionObject, LispError, ObjectError, ObjectType, Package, ProgramError,
+    Runtime, ThreadContext, Word, car, cdr, make_cons, make_simple_vector, make_string,
+    make_structure, make_symbol, set_symbol_value, symbol_name,
 };
 use ncl_printer::{PrintCase, PrintError, PrintOptions, StringSink, write};
 

@@ -8,19 +8,22 @@
 
 mod layout;
 mod operators;
+mod text;
 
+pub use layout::{Event, Limits, NewlineKind, TabKind};
 pub use operators::{
     pprint, pprint_fill, pprint_indent, pprint_linear, pprint_newline, pprint_tab, pprint_tabular,
 };
+pub use text::{LayoutText, records_layout, write_layout};
 
 use std::cell::RefCell;
 
 use ncl_object::{
-    BuiltinArgs, HeapRootedWord, MultipleValues, ObjectError, Runtime, ThreadContext, Word, car,
-    cdr, make_string,
+    Bignum, BuiltinArgs, HeapRootedWord, MultipleValues, ObjectError, ObjectRef, Runtime,
+    ThreadContext, Word, bignum_sign, car, cdr, classify_object, make_string,
 };
 
-use self::layout::{Event, Limits, layout};
+use self::layout::layout;
 use crate::PrintOptions;
 use crate::array::string_characters;
 use crate::builtins::{call_builtin, emit, funcall, intern, output_stream, variable_value};
@@ -150,7 +153,7 @@ fn logical_block(
     };
     let string = call_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[buffer.get()])?;
     let text = string_characters(ctx, string)?;
-    let limits = limits(ctx, runtime)?;
+    let limits = layout_limits(ctx, runtime);
     let column = column_of(ctx, runtime, target.get())?;
     write_text(
         ctx,
@@ -198,16 +201,24 @@ fn column_of(
         .unwrap_or(0))
 }
 
-fn limits(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Limits, ObjectError> {
-    let mut width = |name: &str| -> Result<Option<usize>, ObjectError> {
-        Ok(variable_value(ctx, runtime, name)?
-            .as_fixnum()
-            .and_then(|value| usize::try_from(value).ok()))
-    };
-    Ok(Limits {
-        margin: width("*PRINT-RIGHT-MARGIN*")?.unwrap_or(DEFAULT_MARGIN),
-        miser: width("*PRINT-MISER-WIDTH*")?,
-    })
+/// The limits that `*PRINT-RIGHT-MARGIN*` and `*PRINT-MISER-WIDTH*` set. A
+/// variable that is unset or not a non-negative integer does not take part.
+pub fn layout_limits(ctx: &mut ThreadContext, runtime: &Runtime) -> Limits {
+    Limits {
+        margin: width_variable(ctx, runtime, "*PRINT-RIGHT-MARGIN*").unwrap_or(DEFAULT_MARGIN),
+        miser: width_variable(ctx, runtime, "*PRINT-MISER-WIDTH*"),
+    }
+}
+
+fn width_variable(ctx: &mut ThreadContext, runtime: &Runtime, name: &str) -> Option<usize> {
+    let value = variable_value(ctx, runtime, name).ok()?;
+    match classify_object(ctx, value) {
+        ObjectRef::Fixnum(width) => usize::try_from(width).ok(),
+        ObjectRef::Bignum(word) => bignum_sign(ctx, Bignum::from_word(word))
+            .is_ok_and(|negative| !negative)
+            .then_some(usize::MAX),
+        _ => None, // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive.
+    }
 }
 
 fn exit_marker(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {

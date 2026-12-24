@@ -1,6 +1,6 @@
 //! `NCL-FFI::POSIX-GETENV`, the process environment as C `getenv` reads it.
 
-use ncl_arrays::{array_row_major_ref, is_string, vector_length};
+use ncl_arrays::string_text;
 use ncl_object::{
     BuiltinArgs, BuiltinName, MultipleValues, ObjectError, Parameter, ParameterType, Runtime,
     ThreadContext, Word, make_string,
@@ -33,18 +33,12 @@ fn posix_getenv(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let name = args.required(0)?;
-    if !is_string(ctx, name) {
-        return Err(ObjectError::TypeError);
-    }
-    let name = (0..vector_length(ctx, name)?)
-        .map(|index| {
-            array_row_major_ref(ctx, name, index)?
-                .as_character()
-                .and_then(char::from_u32)
-                .ok_or(ObjectError::TypeError)
-        })
-        .collect::<Result<String, _>>()?;
+    let name = args
+        .required(0)
+        .and_then(|name| string_text(ctx, name))?
+        .ok_or(ObjectError::TypeError)?
+        .into_iter()
+        .collect::<String>();
     if name.contains('=') {
         return Ok(Word::NIL);
     }

@@ -1,5 +1,5 @@
 #+TITLE: ncl-ffi
-=ncl-ffi= owns the =NCL-FFI= surface for NCL: foreign type descriptors, foreign-call argument marshalling, machine pointers, dynamic loading, and the 105 symbols in =ownership.tsv=. It depends only on =ncl-object=, =ncl-sys=, and =ncl-conditions=, and it stays within Rust's safe subset: every raw pointer operation remains behind =ncl-sys=.
+=ncl-ffi= owns the =NCL-FFI= surface for NCL: foreign type descriptors, foreign-call argument marshalling, machine pointers, dynamic loading, and the 105 symbols in =ownership.tsv=. It depends only on =ncl-object=, =ncl-arrays=, =ncl-sys=, =ncl-conditions=, and =ncl-ownership=, and it stays within Rust's safe subset: every raw pointer operation remains behind =ncl-sys=.
 
 * Public API
 #+begin_src text

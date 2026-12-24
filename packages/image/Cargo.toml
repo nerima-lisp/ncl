@@ -17,6 +17,7 @@ ncl-arrays = { path = "../arrays" }
 ncl-ownership = { path = "../ownership" }
 ncl-readtables = { path = "../readtables" }
 ncl-streams = { path = "../streams" }
+ncl-sys = { path = "../sys", features = ["test-support"] }
 
 [lints]
 workspace = true

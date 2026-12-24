@@ -17,7 +17,7 @@ pub use fixnum::proven_fixnum_values;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
-use verify_detail::successors;
+pub use verify_detail::successors;
 use verify_safety::{check_address_liveness, check_safepoints};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

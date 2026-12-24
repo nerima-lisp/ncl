@@ -4,14 +4,22 @@ fn structure_make_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let layout = ncl_object::StructureLayout::from(
-        u32::try_from(Fixnum::try_from_word(args.required(0)?).map_err(|_| ObjectError::TypeError)?.value())
-            .map_err(|_| ObjectError::TypeError)?,
-    );
+    let layout = args.required(0).and_then(layout_argument)?;
     let slots = (1..args.len())
         .filter_map(|index| args.get(index))
         .collect::<Vec<_>>();
     ncl_object::make_structure(ctx, runtime, layout, &slots)
+}
+
+fn fixnum_argument<T: TryFrom<i64>>(word: Word) -> Result<T, ObjectError> {
+    Fixnum::try_from_word(word)
+        .ok()
+        .and_then(|number| T::try_from(number.value()).ok())
+        .ok_or(ObjectError::TypeError)
+}
+
+fn layout_argument(word: Word) -> Result<ncl_object::StructureLayout, ObjectError> {
+    fixnum_argument::<u32>(word).map(ncl_object::StructureLayout::from)
 }
 
 /// Signal a `TYPE-ERROR` unless `object` is a structure of the class that
@@ -22,9 +30,7 @@ fn check_structure_layout(
     object: Word,
     layout: Word,
 ) -> Result<(), ObjectError> {
-    let expected = u32::try_from(Fixnum::try_from_word(layout).map_err(|_| ObjectError::TypeError)?.value())
-        .map_err(|_| ObjectError::TypeError)?;
-    let expected = ncl_object::StructureLayout::from(expected);
+    let expected = layout_argument(layout)?;
     if let Ok(actual) = ncl_object::structure_layout(ctx, object)
         && (actual == expected || runtime.structure_layout_is_a(actual, expected))
     {
@@ -46,10 +52,10 @@ fn structure_ref_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let index = usize::try_from(Fixnum::try_from_word(args.required(1)?).map_err(|_| ObjectError::TypeError)?.value())
-        .map_err(|_| ObjectError::TypeError)?;
-    check_structure_layout(ctx, runtime, args.required(0)?, args.required(2)?)?;
-    ncl_object::structure_ref(ctx, args.required(0)?, index)
+    let index = args.required(1).and_then(fixnum_argument::<usize>)?;
+    let object = args.required(0)?;
+    check_structure_layout(ctx, runtime, object, args.required(2)?)?;
+    ncl_object::structure_ref(ctx, object, index)
 }
 
 fn structure_set_builtin(
@@ -58,11 +64,11 @@ fn structure_set_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let index = usize::try_from(Fixnum::try_from_word(args.required(1)?).map_err(|_| ObjectError::TypeError)?.value())
-        .map_err(|_| ObjectError::TypeError)?;
-    check_structure_layout(ctx, runtime, args.required(0)?, args.required(3)?)?;
+    let index = args.required(1).and_then(fixnum_argument::<usize>)?;
+    let object = args.required(0)?;
+    check_structure_layout(ctx, runtime, object, args.required(3)?)?;
     let value = args.required(2)?;
-    ncl_object::structure_set(ctx, args.required(0)?, index, value)?;
+    ncl_object::structure_set(ctx, object, index, value)?;
     Ok(value)
 }
 
@@ -73,9 +79,7 @@ fn structure_predicate_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let object = args.required(0)?;
-    let expected = u32::try_from(Fixnum::try_from_word(args.required(1)?).map_err(|_| ObjectError::TypeError)?.value())
-        .map_err(|_| ObjectError::TypeError)?;
-    let expected = ncl_object::StructureLayout::from(expected);
+    let expected = args.required(1).and_then(layout_argument)?;
     Ok(if let Ok(layout) = ncl_object::structure_layout(ctx, object)
         && runtime.structure_layout_is_a(layout, expected)
     {

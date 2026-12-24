@@ -28,12 +28,7 @@ pub fn correctable_package_error(
         Ok(()) if ctx.is_unwinding() => Err(ObjectError::NonLocalExit),
         Ok(()) => Ok(()),
         Err(ConditionError::Object(error)) => Err(error),
-        Err(
-            ConditionError::Unhandled
-            | ConditionError::NotACondition
-            | ConditionError::RestartNotFound
-            | ConditionError::ChainCorrupt,
-        ) => {
+        Err(_) => {
             ctx.take_pending();
             ctx.take_non_local_exit();
             ctx.set_pending_condition(condition.get());

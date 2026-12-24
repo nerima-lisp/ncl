@@ -13,6 +13,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 mod liveness;
 pub use liveness::successors;
 
+#[path = "regalloc_spill.rs"]
+mod spill;
+
 #[path = "regalloc_calls.rs"]
 mod regalloc_calls;
 pub use regalloc_calls::{is_call, is_safepoint};
@@ -241,7 +244,7 @@ pub fn allocate(function: &Function, target: AllocationTarget) -> Allocation {
     let registers = allocatable_registers(target);
     let mut active = Vec::<(LiveInterval, u16)>::new();
     let mut locations = Vec::new();
-    let mut next_spill = 0u32;
+    let mut spills = spill::SpillSlots::default();
     for interval in intervals.iter().copied() {
         active.retain(|(old, _)| old.end >= interval.start);
         let occupied = active
@@ -253,9 +256,7 @@ pub fn allocate(function: &Function, target: AllocationTarget) -> Allocation {
         // safepoints where the collector can write the forwarded word back.
         let location =
             if interval.crosses_handler || interval.crosses_call || interval.crosses_safepoint {
-                let slot = next_spill;
-                next_spill = next_spill.saturating_add(1);
-                Location::Spill(slot)
+                Location::Spill(spills.assign(&interval))
             } else if let Some(register) = registers
                 .iter()
                 .copied()
@@ -264,9 +265,7 @@ pub fn allocate(function: &Function, target: AllocationTarget) -> Allocation {
                 active.push((interval, register));
                 Location::Register(register)
             } else {
-                let slot = next_spill;
-                next_spill = next_spill.saturating_add(1);
-                Location::Spill(slot)
+                Location::Spill(spills.assign(&interval))
             };
         locations.push((interval.value, location));
     }
@@ -274,7 +273,7 @@ pub fn allocate(function: &Function, target: AllocationTarget) -> Allocation {
     let mut allocation = Allocation {
         intervals,
         locations,
-        spill_words: next_spill,
+        spill_words: spills.count(),
         safepoint_registers: BTreeMap::new(),
         safepoint_values: ranges.safepoint_values,
         outgoing_base: 0,

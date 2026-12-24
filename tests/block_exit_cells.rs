@@ -360,6 +360,19 @@ const CASES: &[(&str, &str, &str)] = &[
         "(catch 'k (unwind-protect (throw 'k 1) (handler-bind ((warning (function muffle-warning))) (warn \"w\"))) 2)",
         "1",
     ),
+    (
+        "three-cells-return-from",
+        "(defun f () (let ((a 1) (b 2) (c 3)) (block done (funcall #'(lambda () \
+         (setq a 10 b 20 c 30) (return-from done nil))) (setq a 0 b 0 c 0)) \
+         (list a b c))) (f)",
+        "(10 20 30)",
+    ),
+    (
+        "three-cells-go",
+        "(defun f () (let ((a 1) (b 2) (c 3)) (tagbody (funcall #'(lambda () \
+         (setq a 10 b 20 c 30) (go out))) (setq a 0 b 0 c 0) out) (list a b c))) (f)",
+        "(10 20 30)",
+    ),
 ];
 
 #[test]

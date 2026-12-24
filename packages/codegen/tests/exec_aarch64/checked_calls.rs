@@ -339,3 +339,14 @@ mod handlers;
 
 #[path = "checked_calls/fixnum.rs"]
 mod fixnum;
+
+#[path = "../shared/rebinding_catch.rs"]
+mod rebinding_catch;
+
+#[test]
+fn a_throw_hands_every_rebound_variable_to_its_own_handler_param() {
+    let received = rebinding_catch::throw_past_three_variables(|function, abi| {
+        compile_function_aarch64(function, abi).expect("lowering")
+    });
+    assert_eq!(received, [29, 3, 2, 1].map(Word::fixnum));
+}

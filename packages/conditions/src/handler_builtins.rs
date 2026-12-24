@@ -4,10 +4,10 @@ use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, FunctionDesignator, HeapRootedWord, HeapRootedWords, LambdaList,
     LispError, MultipleValues, ObjectError, ObjectType, Parameter, ParameterType, Runtime,
-    ThreadContext, Word,
+    ThreadContext, Word, make_cons,
 };
 
-use crate::condition_builtins::{ONE_ANY, condition_object_error, symbol_text};
+use crate::condition_builtins::{ONE_ANY, condition_class_designator, condition_object_error};
 
 const TWO_ANY: &[Parameter] = &[
     Parameter {
@@ -77,6 +77,24 @@ fn require_function_designator(ctx: &mut ThreadContext, handler: Word) -> Result
     Ok(())
 }
 
+/// What a handler record matches conditions against for `specifier`: the
+/// condition class it designates, or `(typep . specifier)` for any other type
+/// specifier.
+fn handler_class(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    specifier: Word,
+) -> Result<Word, ObjectError> {
+    let specifier = HeapRootedWord::new(ctx, specifier)?;
+    if let Some(class) = condition_class_designator(ctx, runtime, specifier.get()) {
+        return Ok(class);
+    }
+    let typep = runtime
+        .function(ctx, "COMMON-LISP", "TYPEP")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    make_cons(ctx, runtime, typep, specifier.get())
+}
+
 fn push_handler_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -85,10 +103,11 @@ fn push_handler_builtin(
 ) -> Result<Word, ObjectError> {
     args.required(1)
         .and_then(|handler| require_function_designator(ctx, handler))?;
-    let class_name = symbol_text(ctx, args.required(0)?)?;
-    let class = crate::condition_class(ctx, runtime, &class_name).ok_or(ObjectError::Layout)?;
-    let chain = crate::push_handler(ctx, runtime, class, args.required(1)?)
-        .map_err(condition_object_error)?;
+    let handler = HeapRootedWord::new(ctx, args.required(1)?)?;
+    let class = handler_class(ctx, runtime, args.required(0)?)?;
+    let class = crate::ConditionClass::from_word(class);
+    let chain =
+        crate::push_handler(ctx, runtime, class, handler.get()).map_err(condition_object_error)?;
     Ok(chain.as_word())
 }
 
@@ -133,10 +152,9 @@ fn push_handler_group_builtin(
         require_function_designator(ctx, handler.get())?;
     }
     let mut condition_classes = HeapRootedWords::default();
-    for name in condition_names.iter() {
-        let class_name = symbol_text(ctx, name.get())?;
-        let class = crate::condition_class(ctx, runtime, &class_name).ok_or(ObjectError::Layout)?;
-        condition_classes.push(ctx, class.as_word())?;
+    for specifier in condition_names.iter() {
+        let class = handler_class(ctx, runtime, specifier.get())?;
+        condition_classes.push(ctx, class)?;
     }
     let mut handlers = Vec::with_capacity(condition_classes.len());
     for index in 0..condition_classes.len() {

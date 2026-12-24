@@ -1,8 +1,8 @@
 //! Restart and cleanup records, and non-local exit.
 
 use ncl_object::{
-    FunctionObject, HeapRootedWord, Runtime, ThreadContext, Word, car, cdr, make_cons,
-    make_simple_vector, pop_root, push_root, rplaca,
+    FunctionObject, HeapRootedWord, HeapRootedWords, ObjectRef, Runtime, ThreadContext, Word, car,
+    cdr, classify_object, make_cons, make_simple_vector, rplaca, symbol_function,
 };
 
 use crate::class::string_words_equal;
@@ -76,7 +76,7 @@ pub fn pop_restart(ctx: &mut ThreadContext, record: RestartRecord) {
     records::set_cluster_head(ctx, previous);
 }
 
-/// Find the innermost restart whose name string equals `name`.
+/// Find the innermost restart named `name`, a symbol or a string.
 ///
 /// # Errors
 /// Returns an object-layer error when a record or name is malformed.
@@ -96,7 +96,7 @@ pub fn find_restart_for(
         let record = records::ClusterRecord::from_word(ctx, head).map_err(ConditionError::from)?;
         if let records::ClusterRecord::Restart(restart) = record {
             let restart_name = restart.name(ctx).map_err(ConditionError::from)?;
-            if string_words_equal(ctx, restart_name, name)? && applies_to(ctx, head, condition)? {
+            if names_match(ctx, restart_name, name)? && applies_to(ctx, head, condition)? {
                 return Ok(Some(head));
             }
         }
@@ -120,6 +120,86 @@ fn applies_to(ctx: &ThreadContext, restart: Word, condition: Word) -> Result<boo
     Ok(false)
 }
 
+/// Whether a restart's stored name is the one asked for. Two symbols must be
+/// identical. A restart this crate establishes itself is named by a string,
+/// which matches any symbol of that name.
+fn names_match(ctx: &ThreadContext, stored: Word, wanted: Word) -> Result<bool, ConditionError> {
+    if stored == wanted {
+        return Ok(true);
+    }
+    let is_symbol = |word| matches!(classify_object(ctx, word), ObjectRef::Symbol(_));
+    let text = |word| {
+        if is_symbol(word) {
+            ncl_object::symbol_name(ctx, word)
+        } else {
+            Ok(word)
+        }
+    };
+    if (is_symbol(stored) && is_symbol(wanted)) || stored == Word::NIL || wanted == Word::NIL {
+        return Ok(false);
+    }
+    Ok(string_words_equal(ctx, text(stored)?, text(wanted)?)?)
+}
+
+/// Every restart that applies to `condition`, innermost first: associated with
+/// it or with no condition, and accepted by its `:TEST` function.
+pub fn applicable_restarts(
+    ctx: &mut ThreadContext,
+    condition: Word,
+) -> Result<HeapRootedWords, ConditionError> {
+    let condition = HeapRootedWord::new(ctx, condition)?;
+    let head = HeapRootedWord::new(ctx, records::cluster_head(ctx))?;
+    let mut found = HeapRootedWords::default();
+    while head.get() != Word::NIL {
+        let record = records::ClusterRecord::from_word(ctx, head.get())?;
+        if matches!(record, records::ClusterRecord::Restart(_))
+            && applies_to(ctx, head.get(), condition.get())?
+            && passes_test(ctx, head.get(), condition.get())?
+        {
+            found.push(ctx, head.get())?;
+        }
+        head.set(records::record_previous(ctx, head.get())?);
+    }
+    Ok(found)
+}
+
+fn passes_test(
+    ctx: &mut ThreadContext,
+    restart: Word,
+    condition: Word,
+) -> Result<bool, ConditionError> {
+    let designator = records::RestartRecord::from_word(restart).test(ctx)?;
+    if designator == Word::NIL {
+        return Ok(true);
+    }
+    let function = if matches!(classify_object(ctx, designator), ObjectRef::Symbol(_)) {
+        symbol_function(ctx, designator)?
+    } else {
+        designator
+    };
+    Ok(ctx.invoke_condition_handler(function, &[condition])? != Word::NIL)
+}
+
+/// The innermost applicable restart named `name`.
+///
+/// # Errors
+/// Returns the failures of [`applicable_restarts`].
+pub fn applicable_restart(
+    ctx: &mut ThreadContext,
+    name: Word,
+    condition: Word,
+) -> Result<Option<Word>, ConditionError> {
+    let name = HeapRootedWord::new(ctx, name)?;
+    let restarts = applicable_restarts(ctx, condition)?;
+    for restart in restarts.iter() {
+        let stored = records::RestartRecord::from_word(restart.get()).name(ctx)?;
+        if names_match(ctx, stored, name.get())? {
+            return Ok(Some(restart.get()));
+        }
+    }
+    Ok(None)
+}
+
 /// Collect every active restart into a Lisp list, innermost first.
 ///
 /// # Errors
@@ -131,29 +211,18 @@ pub fn compute_restarts(
     compute_restarts_for(ctx, runtime, Word::NIL)
 }
 
-/// Like [`compute_restarts`], restricted as [`find_restart_for`] is.
+/// Like [`compute_restarts`], restricted to [`applicable_restarts`].
 pub fn compute_restarts_for(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     condition: Word,
 ) -> Result<Word, ConditionError> {
-    let condition = HeapRootedWord::new(ctx, condition)?;
-    let mut list = Word::NIL;
-    let mut head = records::cluster_head(ctx);
-    while head != Word::NIL {
-        let record = records::ClusterRecord::from_word(ctx, head).map_err(ConditionError::from)?;
-        if matches!(record, records::ClusterRecord::Restart(_))
-            && applies_to(ctx, head, condition.get())?
-        {
-            let token_head = push_root(ctx, &mut head);
-            let token_list = push_root(ctx, &mut list);
-            list = make_cons(ctx, runtime, head, list).map_err(ConditionError::from)?;
-            pop_root(ctx, token_list);
-            pop_root(ctx, token_head);
-        }
-        head = records::record_previous(ctx, head)?;
+    let restarts = applicable_restarts(ctx, condition)?;
+    let list = HeapRootedWord::new(ctx, Word::NIL)?;
+    for restart in restarts.as_slice().iter().rev() {
+        list.set(make_cons(ctx, runtime, restart.get(), list.get())?);
     }
-    Ok(list)
+    Ok(list.get())
 }
 
 /// Make a function-slot marker that records whether its own restart was

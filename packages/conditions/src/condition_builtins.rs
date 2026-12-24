@@ -1,13 +1,15 @@
 //! Builtins for signalling and constructing conditions.
 
+use crate::type_errors::type_error;
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, Instance, LambdaList, LispError,
-    MultipleValues, ObjectError, Package, Parameter, ParameterType, Runtime, ThreadContext, Word,
-    make_cons, slot_ref, string_length, string_ref, symbol_name, typed::ConditionErrorData,
+    BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, LambdaList, MultipleValues,
+    ObjectError, ObjectRef, Package, Parameter, ParameterType, Runtime, ThreadContext, Word,
+    classify_object, make_cons, make_string, simple_vector_length,
+    string_length, string_ref, symbol_name, symbol_value,
 };
 
-use crate::class::class_named;
+use crate::class::{class_name_string, class_named};
 use crate::report::condition_report;
 
 pub const ONE_ANY: &[Parameter] = &[Parameter {
@@ -116,16 +118,38 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
             implementation,
         )?;
     }
+    runtime.register_builtin(
+        ctx,
+        BuiltinIdentifier::new(BuiltinPackage::NclExt, BuiltinName::new("COERCE-CONDITION")),
+        BuiltinImplementation::adapted(cerror, coerce_condition_builtin, |args| {
+            Ok(args.as_slice().to_vec())
+        }),
+    )?;
     crate::handler_builtins::register(runtime, ctx)
+}
+
+/// `(ncl-ext::coerce-condition default-class datum &rest arguments)`: the
+/// condition `SIGNAL`, `ERROR`, `CERROR` or `WARN` would signal for these
+/// arguments.
+fn coerce_condition_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let default_class = symbol_text(ctx, args.required(0)?)?;
+    let datum = HeapRootedWord::new(ctx, args.required(1)?)?;
+    let format_arguments = rest_arguments(ctx, args, 2)?;
+    condition_argument(ctx, runtime, datum.get(), &default_class, &format_arguments)
 }
 
 fn cell_error_name_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    slot_ref(ctx, Instance::from_word(args.required(0)?), 0)
+    crate::slots::read_builtin_slot(ctx, runtime, args.required(0)?, "CELL-ERROR", "NAME")
 }
 
 fn unbound_slot_instance_builtin(
@@ -134,20 +158,9 @@ fn unbound_slot_instance_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let condition = args.required(0)?;
-    if crate::condition_class_of(ctx, condition)
-        .is_ok_and(|class| class_named(ctx, class.as_word(), "UNBOUND-SLOT").unwrap_or(false))
-    {
-        return slot_ref(ctx, Instance::from_word(condition), 1);
-    }
-    let datum = HeapRootedWord::new(ctx, condition)?;
-    let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
-    let (expected_type, _) = Package::from_word(package).intern(ctx, runtime, "UNBOUND-SLOT")?;
-    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
-        datum: datum.get(),
-        expected_type,
-    }));
-    Err(ObjectError::TypeError)
+    // Only `UNBOUND-SLOT` and its subclasses have an `INSTANCE` slot of the
+    // built-in kind.
+    crate::slots::read_builtin_slot(ctx, runtime, args.required(0)?, "UNBOUND-SLOT", "INSTANCE")
 }
 
 pub const fn condition_object_error(error: crate::ConditionError) -> ObjectError {
@@ -158,6 +171,29 @@ pub const fn condition_object_error(error: crate::ConditionError) -> ObjectError
         | crate::ConditionError::RestartNotFound
         | crate::ConditionError::ChainCorrupt => ObjectError::Layout,
     }
+}
+
+/// The condition class `designator` names: a condition class object itself, or
+/// a symbol naming one. `None` for every other object.
+pub fn condition_class_designator(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    designator: Word,
+) -> Option<Word> {
+    // A class object written into code as a literal is a copy of the
+    // descriptor, so it is looked up again by its name.
+    let name = if simple_vector_length(ctx, designator).is_ok() {
+        class_name_string(ctx, designator)
+            .ok()
+            .and_then(|name| string_text(ctx, name))
+    } else {
+        symbol_text(ctx, designator).ok()
+    };
+    let class = name
+        .and_then(|name| crate::condition_class(ctx, runtime, &name))
+        .map(crate::ConditionClass::as_word);
+    // A class outside the condition hierarchy need not have this shape.
+    class.filter(|class| class_named(ctx, *class, "CONDITION").unwrap_or(false))
 }
 
 pub fn condition_argument(
@@ -171,7 +207,7 @@ pub fn condition_argument(
     if crate::condition_class_of(ctx, value.get()).is_ok() {
         return Ok(value.get());
     }
-    if string_text(ctx, value.get()).is_some() {
+    if is_format_control(ctx, value.get()) {
         let class =
             crate::condition_class(ctx, runtime, default_class).ok_or(ObjectError::Layout)?;
         let class = HeapRootedWord::new(ctx, class.as_word())?;
@@ -184,9 +220,19 @@ pub fn condition_argument(
         )
         .map_err(condition_object_error);
     }
-    let class_name = symbol_text(ctx, value.get())?;
-    let class = crate::condition_class(ctx, runtime, &class_name).ok_or(ObjectError::TypeError)?;
-    crate::slots::instantiate(ctx, runtime, class.as_word(), format_arguments)
+    match condition_class_designator(ctx, runtime, value.get()) {
+        Some(class) => crate::slots::instantiate(ctx, runtime, class, format_arguments),
+        None => Err(type_error(ctx, runtime, value.get(), "CONDITION")),
+    }
+}
+
+/// Whether `value` is a format control: a string or a function.
+fn is_format_control(ctx: &ThreadContext, value: Word) -> bool {
+    string_text(ctx, value).is_some()
+        || matches!(
+            classify_object(ctx, value),
+            ObjectRef::Function(_) | ObjectRef::Closure(_)
+        )
 }
 
 fn argument_list(
@@ -302,6 +348,12 @@ fn warn_builtin(
 ) -> Result<Word, ObjectError> {
     let value = HeapRootedWord::new(ctx, args.required(0)?)?;
     let format_arguments = rest_arguments(ctx, args, 1)?;
+    // A condition takes no further arguments.
+    if crate::condition_class_of(ctx, value.get()).is_ok()
+        && !format_arguments.as_slice().is_empty()
+    {
+        return Err(type_error(ctx, runtime, value.get(), "NULL"));
+    }
     let condition = condition_argument(
         ctx,
         runtime,
@@ -309,22 +361,41 @@ fn warn_builtin(
         "SIMPLE-WARNING",
         &format_arguments,
     )?;
+    let class = crate::condition_class_of(ctx, condition).map_err(condition_object_error)?;
+    if !class_named(ctx, class.as_word(), "WARNING")? {
+        return Err(type_error(ctx, runtime, condition, "WARNING"));
+    }
     let condition = HeapRootedWord::new(ctx, condition)?;
     let report = condition_report(ctx, condition.get());
     let matched = crate::handler::signal_muffleable(ctx, runtime, condition.get())
-        .map_err(condition_object_error);
-    match matched {
-        Ok(true) => Ok(Word::NIL),
-        Ok(false) => {
-            let message = report.or_else(|| string_text(ctx, value.get()));
-            match message {
-                Some(message) => eprintln!("WARNING: {message}"),
-                None => eprintln!("WARNING:"),
-            }
-            Ok(Word::NIL)
-        }
-        Err(error) => Err(error),
+        .map_err(condition_object_error)?;
+    if !matched {
+        let message = report.or_else(|| string_text(ctx, value.get()));
+        write_warning(ctx, runtime, &message.unwrap_or_default())?;
     }
+    Ok(Word::NIL)
+}
+
+/// Write a warning's report to `*ERROR-OUTPUT*`, or to the process error
+/// stream in a runtime without Lisp streams.
+fn write_warning(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    message: &str,
+) -> Result<(), ObjectError> {
+    let text = format!("WARNING: {message}\n");
+    let Some(write_string) = runtime.function(ctx, "COMMON-LISP", "WRITE-STRING") else {
+        eprint!("{text}");
+        return Ok(());
+    };
+    let write_string = HeapRootedWord::new(ctx, write_string)?;
+    let string = make_string(ctx, runtime, &text.chars().collect::<Vec<_>>())?;
+    let string = HeapRootedWord::new(ctx, string)?;
+    let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
+    let (variable, _) = Package::from_word(package).intern(ctx, runtime, "*ERROR-OUTPUT*")?;
+    let stream = symbol_value(ctx, variable)?;
+    ctx.invoke_condition_handler(write_string.get(), &[string.get(), stream])?;
+    Ok(())
 }
 
 fn cerror_builtin(

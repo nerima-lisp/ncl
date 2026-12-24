@@ -706,3 +706,19 @@ fn production_table_contains_only_bound_builtins() {
         );
     }
 }
+
+#[test]
+fn defmethod_expansion_rejects_forms_without_a_name_or_lambda_list() {
+    let (runtime, mut ctx) = setup();
+    let defmethod = function(&runtime, &mut ctx, "DEFMETHOD");
+    let head = intern(&runtime, &mut ctx, "COMMON-LISP", "DEFMETHOD");
+    let name = intern(&runtime, &mut ctx, "COMMON-LISP", "NO-SUCH-METHOD-FOR-TEST");
+    for values in [&[head][..], &[head, name, Word::fixnum(5)]] {
+        let form = list(&mut ctx, &runtime, values);
+        assert!(
+            runtime
+                .call_builtin(&mut ctx, defmethod, &[form, Word::NIL])
+                .is_err()
+        );
+    }
+}

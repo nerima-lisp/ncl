@@ -356,6 +356,8 @@ fn all_registered_macro_expansions_survive_gc_stress_and_forwarding() -> Result<
         [output_stream_spec, x]
     );
     case!("WITH-STANDARD-IO-SYNTAX", "WITH-STANDARD-IO-SYNTAX", [x]);
+    case!("LAMBDA", "LAMBDA", [nil, x]);
+    case!("STEP", "STEP", [x]);
     case!("TIME", "TIME", [x]);
     case!("TRACE", "TRACE", [x]);
     case!("UNTRACE", "UNTRACE", [x]);

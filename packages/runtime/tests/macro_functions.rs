@@ -68,3 +68,16 @@ fn a_macro_definition_runs_its_body_in_a_block_of_its_name()
         ),
     ])
 }
+
+#[test]
+fn lambda_and_step_have_macro_functions() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(equal (macroexpand-1 '(lambda (x) x)) '(function (lambda (x) x)))",
+            "T",
+        ),
+        ("(funcall (eval (macroexpand '(lambda () 10))))", "10"),
+        ("(funcall (lambda (x) (+ x 1)) 2)", "3"),
+        ("(multiple-value-list (step (values 1 2)))", "(1 2)"),
+    ])
+}

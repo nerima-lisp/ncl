@@ -17,10 +17,12 @@ use helpers::{
 };
 
 mod adjust;
+mod diagnose;
 mod helpers;
 mod make_array_builtin;
 
 use adjust::adjust_array_builtin;
+use diagnose::diagnose_access;
 use make_array_builtin::{make_array_builtin, upgraded_array_element_type_builtin};
 
 const ARRAY: Parameter = Parameter {
@@ -203,7 +205,7 @@ fn array_rank_builtin(
 }
 fn array_dimension_builtin(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
@@ -215,9 +217,16 @@ fn array_dimension_builtin(
             .ok_or(ObjectError::TypeError)?,
     )
     .map_err(|_| ObjectError::TypeError)?;
+    let dimension = shape.get(index).copied().ok_or(ObjectError::TypeError);
+    let dimension = diagnose_access(
+        ctx,
+        runtime,
+        &[shape.len()],
+        &[args.required(1)?],
+        dimension,
+    )?;
     Ok(Word::fixnum(
-        i64::try_from(*shape.get(index).ok_or(ObjectError::TypeError)?)
-            .map_err(|_| ObjectError::Layout)?,
+        i64::try_from(dimension).map_err(|_| ObjectError::Layout)?,
     ))
 }
 fn array_total_size_builtin(
@@ -285,42 +294,58 @@ fn array_in_bounds_builtin(
 }
 fn row_major_aref_builtin(
     ctx: &mut ThreadContext,
-    _: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let index = usize::try_from(
-        args.required(1)?
-            .as_fixnum()
-            .ok_or(ObjectError::TypeError)?,
-    )
-    .map_err(|_| ObjectError::TypeError)?;
-    array_row_major_ref(ctx, args.required(0)?, index)
-}
-fn svref_builtin(
-    ctx: &mut ThreadContext,
-    _: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let index = usize::try_from(
-        args.required(1)?
-            .as_fixnum()
-            .ok_or(ObjectError::TypeError)?,
-    )
-    .map_err(|_| ObjectError::TypeError)?;
-    simple_vector_ref(ctx, args.required(0)?, index)
-}
-
-fn aref_builtin(
-    ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let array = args.required(0)?;
-    // check-added-lines: allow(index)
-    let offset = row_major_index(&array_shape(ctx, array)?, &args.as_slice()[1..])?;
+    let shape = array_argument(ctx, array).and_then(|array| array_shape(ctx, array))?;
+    let total = shape.into_iter().product();
+    let subscript = args.required(1)?;
+    let index = subscript
+        .as_fixnum()
+        .and_then(|index| usize::try_from(index).ok())
+        .ok_or(ObjectError::TypeError);
+    let element = index.and_then(|index| array_row_major_ref(ctx, array, index));
+    diagnose_access(ctx, runtime, &[total], &[subscript], element)
+}
+fn svref_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let vector = args.required(0)?;
+    let ObjectRef::SimpleVector(simple) = classify_object(ctx, vector) else {
+        return Err(ncl_conditions::type_error(
+            ctx,
+            runtime,
+            vector,
+            "SIMPLE-VECTOR",
+        ));
+    };
+    let length = ncl_object::simple_vector_length(ctx, simple)?;
+    let subscript = args.required(1)?;
+    let index = subscript
+        .as_fixnum()
+        .and_then(|index| usize::try_from(index).ok())
+        .ok_or(ObjectError::TypeError);
+    let element = index.and_then(|index| simple_vector_ref(ctx, vector, index));
+    diagnose_access(ctx, runtime, &[length], &[subscript], element)
+}
+
+fn aref_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let array = args.required(0)?;
+    let vetted = array_argument(ctx, array)?;
+    let shape = array_shape(ctx, vetted)?;
+    let subscripts = args.as_slice().get(1..).unwrap_or_default();
+    let offset = row_major_index(&shape, subscripts);
+    let offset = diagnose_access(ctx, runtime, &shape, subscripts, offset)?;
     array_row_major_ref(ctx, array, offset)
 }
 

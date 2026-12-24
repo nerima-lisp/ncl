@@ -158,7 +158,7 @@ pub(super) fn bit_builtin(
 /// subscripts, which is how `(setf sbit)` expands.
 pub(super) fn sbit_builtin(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
@@ -170,7 +170,7 @@ pub(super) fn sbit_builtin(
     // check-added-lines: allow(index) the subscripts follow the required array.
     match &args.as_slice()[1..] {
         [subscripts @ .., value] if subscripts.len() == shape.len() => {
-            store_bit(ctx, array, subscripts, *value)
+            store_bit(ctx, runtime, array, subscripts, *value)
         }
         subscripts => bit_value(ctx, array, row_major_index(&shape, subscripts)?)
             .map(|value| Word::fixnum(i64::from(value))),

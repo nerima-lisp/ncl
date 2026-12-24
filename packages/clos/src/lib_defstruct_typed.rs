@@ -194,15 +194,16 @@ impl<'a> TypedDefstruct<'a> {
                 Ok(Sexp::List(vec![Sexp::Cl(copy), Sexp::Atom(object)]))
             })?;
         }
-        defstruct_accessors(
-            scope,
-            runtime,
-            &self.definition_package,
-            self.conc_name.as_deref(),
+        let readers = DefstructReaders {
+            name: self.name,
+            include: self
+                .include
+                .filter(|include| scope.get(*include).as_word() != Word::NIL),
+            package: &self.definition_package,
+            conc_name: self.conc_name.as_deref(),
             access,
-            &cells,
-            &mut forms,
-        )?;
+        };
+        defstruct_accessors(scope, runtime, &readers, &cells, &mut forms)?;
         let expansion = quoted(scope, runtime, self.name).and_then(|quoted_name| {
             macro_push_handle(scope, &mut forms, quoted_name);
             make_progn(scope, runtime, &forms)
@@ -241,7 +242,6 @@ impl<'a> TypedDefstruct<'a> {
             })
     }
 
-    /// The included structure's cells, with the overridden slots replaced.
     /// The `(kind . cells)` list an including structure reads back. Two slots
     /// of one name are rejected.
     fn sequence_layout(
@@ -296,6 +296,7 @@ impl<'a> TypedDefstruct<'a> {
         Ok(None)
     }
 
+    /// The included structure's cells, with the overridden slots replaced.
     fn inherited_cells(
         &self,
         scope: &mut ncl_object::Scope<'a>,

@@ -10,8 +10,10 @@ mod forms;
 
 use forms::Fixture;
 
-use ncl_arrays::{ArrayOptions, array_row_major_set, make_array};
-use ncl_compiler_front::{Expr, Literal, LowerError, lower_toplevel, lower_toplevel_for_eval};
+use ncl_arrays::{ArrayOptions, make_array};
+use ncl_compiler_front::{
+    Expr, Literal, LowerError, NumberLiteral, lower_toplevel, lower_toplevel_for_eval,
+};
 use ncl_ir::{
     ArrayElementType, Compare, Constant, Function, HandlerKind, OpKind,
     SpecializedArrayElementType, StructureKind, Terminator, verify,
@@ -103,7 +105,7 @@ fn lowers_car_and_cdr_to_checked_primitives() {
 }
 
 #[test]
-fn lowers_general_array_literal_with_shape_type_and_identity() {
+fn lowers_a_general_array_form_to_the_array_itself() {
     let mut fx = Fixture::new();
     let array = make_array(
         &mut fx.ctx,
@@ -119,10 +121,32 @@ fn lowers_general_array_literal_with_shape_type_and_identity() {
         },
     )
     .expect("array allocation");
-    array_row_major_set(&mut fx.ctx, array, 0, Word::fixnum(7)).expect("first array element");
-    array_row_major_set(&mut fx.ctx, array, 1, Word::fixnum(8)).expect("second array element");
 
     let expr = fx.expand(array).expect("expand array literal");
+    let lowered = lower_toplevel(&expr).expect("lower array literal");
+    assert_verifies(&lowered.entry);
+
+    assert!(
+        matches!(
+            lowered.entry.constants.as_slice(),
+            [Constant::HeldObject { .. }]
+        ),
+        "the array is not rebuilt from its parts: {:?}",
+        lowered.entry.constants
+    );
+}
+
+#[test]
+fn lowers_general_array_literal_with_shape_type_and_identity() {
+    let expr = Expr::Constant(Literal::Array {
+        identity: 0,
+        dimensions: vec![2, 1],
+        element_type: ObjectArrayElementType::T,
+        elements: vec![
+            Literal::Number(NumberLiteral::Fixnum(7)),
+            Literal::Number(NumberLiteral::Fixnum(8)),
+        ],
+    });
     let lowered = lower_toplevel(&expr).expect("lower array literal");
     assert_verifies(&lowered.entry);
 
@@ -159,83 +183,70 @@ fn lowers_general_array_literal_with_shape_type_and_identity() {
 
 #[test]
 fn lowers_general_array_element_type_mappings() {
-    let mut fx = Fixture::new();
-    let float = make_double(&mut fx.ctx, &fx.runtime, 1.25)
-        .expect("double allocation")
-        .as_word();
     let cases = [
         (
             ObjectArrayElementType::T,
             ArrayElementType::T,
-            Word::fixnum(7),
+            Literal::Number(NumberLiteral::Fixnum(7)),
             Constant::Fixnum(7),
         ),
         (
             ObjectArrayElementType::Bit,
             ArrayElementType::Bit,
-            Word::fixnum(1),
+            Literal::Number(NumberLiteral::Fixnum(1)),
             Constant::Fixnum(1),
         ),
         (
             ObjectArrayElementType::Character,
             ArrayElementType::Character,
-            Word::character(u32::from(b'A')),
+            Literal::Character(u32::from(b'A')),
             Constant::Character(u32::from(b'A')),
         ),
         (
             ObjectArrayElementType::BaseChar,
             ArrayElementType::BaseChar,
-            Word::character(u32::from(b'A')),
+            Literal::Character(u32::from(b'A')),
             Constant::Character(u32::from(b'A')),
         ),
         (
             ObjectArrayElementType::Fixnum,
             ArrayElementType::Fixnum,
-            Word::fixnum(7),
+            Literal::Number(NumberLiteral::Fixnum(7)),
             Constant::Fixnum(7),
         ),
         (
             ObjectArrayElementType::Signed,
             ArrayElementType::Signed,
-            Word::fixnum(-7),
+            Literal::Number(NumberLiteral::Fixnum(-7)),
             Constant::Fixnum(-7),
         ),
         (
             ObjectArrayElementType::Unsigned,
             ArrayElementType::Unsigned,
-            Word::fixnum(7),
+            Literal::Number(NumberLiteral::Fixnum(7)),
             Constant::Fixnum(7),
         ),
         (
             ObjectArrayElementType::SingleFloat,
             ArrayElementType::SingleFloat,
-            float,
+            Literal::Number(NumberLiteral::DoubleFloat(1.25)),
             Constant::DoubleFloat(1.25),
         ),
         (
             ObjectArrayElementType::DoubleFloat,
             ArrayElementType::DoubleFloat,
-            float,
+            Literal::Number(NumberLiteral::DoubleFloat(1.25)),
             Constant::DoubleFloat(1.25),
         ),
     ];
 
-    for (object_type, ir_type, initial_element, expected_element) in cases {
-        let array = make_array(
-            &mut fx.ctx,
-            &fx.runtime,
-            &[1],
-            ArrayOptions {
-                element_type: object_type,
-                initial_element,
-                adjustable: false,
-                fill_pointer: None,
-                displaced_to: None,
-                displaced_index_offset: 0,
-            },
-        )
-        .expect("array allocation");
-        let expr = fx.expand(array).expect("expand array literal");
+    for (element_type, ir_type, element_literal, expected_element) in cases {
+        let expr = Expr::Constant(Literal::Array {
+            identity: 0,
+            dimensions: vec![1],
+            element_type,
+            elements: vec![element_literal],
+        });
         let lowered = lower_toplevel(&expr).expect("lower array literal");
         assert_verifies(&lowered.entry);
 

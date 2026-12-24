@@ -35,7 +35,7 @@ fn a_quoted_array_keeps_its_fill_pointer_adjustability_and_identity() {
 #[test]
 fn a_quoted_structure_and_hash_table_can_be_evaluated() {
     check(&[
-        ("(defstruct held a b)", "HELD"),
+        ("(symbol-name (defstruct held a b))", "\"HELD\""),
         (
             "(let ((s (make-held :a 1))) (list (eq s (eval (list 'quote s))) (held-a (eval (list 'quote s)))))",
             "(T 1)",

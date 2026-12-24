@@ -205,7 +205,7 @@ impl Context<'_> {
     ) -> Result<ValueId, LowerError> {
         let binding = self.open_dynamic_binding(f, name, value)?;
         let inner = continuation(self, f)?;
-        self.close_dynamic_binding(f, binding, inner)
+        self.close_dynamic_binding(f, &binding, inner)
     }
 
     /// Rebind one special variable's global value cell until the matching
@@ -265,7 +265,7 @@ impl Context<'_> {
     pub(super) fn close_dynamic_binding(
         &mut self,
         f: &mut FunctionLowerer,
-        binding: DynamicBinding,
+        binding: &DynamicBinding,
         inner: ValueId,
     ) -> Result<ValueId, LowerError> {
         let protected = self.protected_blocks(

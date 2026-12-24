@@ -163,7 +163,22 @@ fn hidden_list_elements_do_not_give_a_label() {
     let quoted_cell = cdr(&ctx, quoted.get()).unwrap();
     rplaca(&mut ctx, quoted_cell, quoted.get()).unwrap();
 
+    let late = list(&runtime, &mut ctx, &[&one]);
+    let number = list(&runtime, &mut ctx, &[&two]);
+    let long = make_cons(&mut ctx, &runtime, Word::fixnum(0), late.get()).unwrap();
+    let long = make_cons(&mut ctx, &runtime, Word::fixnum(0), long).unwrap();
+    let long = HeapRootedWord::new(&ctx, long).unwrap();
+    let first = list(&runtime, &mut ctx, &[&long, &number]);
+    let second = list(&runtime, &mut ctx, &[&number, &late]);
+    let second = list(&runtime, &mut ctx, &[&second, &late]);
+    let label_after_limit = list(&runtime, &mut ctx, &[&first, &second]);
+
     for (object, length, expected) in [
+        (
+            &label_after_limit,
+            2,
+            "(((0 0 . #1=(1)) #2=(2)) ((#2# #1#) #1#))",
+        ),
         (&cyclic_tail, 1, "(1 ...)"),
         (&cyclic_tail, 2, "(1 2 ...)"),
         (&cyclic_tail, 3, "(1 . #1=(2 . #1#))"),

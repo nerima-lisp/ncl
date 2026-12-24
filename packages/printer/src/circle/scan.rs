@@ -59,7 +59,7 @@ impl Scan<'_> {
             if is_new {
                 self.add_occurrence(object);
             }
-            let position = if self.shared.contains(&address) || self.known.contains(&address) {
+            let position = if self.is_labelled(address) {
                 0
             } else {
                 position
@@ -78,6 +78,10 @@ impl Scan<'_> {
                     .rev(),
             );
         }
+    }
+
+    fn is_labelled(&self, address: usize) -> bool {
+        self.shared.contains(&address) || self.known.contains(&address)
     }
 
     fn add_occurrence(&mut self, object: Word) {
@@ -178,7 +182,7 @@ impl Scan<'_> {
             return Vec::new();
         }
         let next = position + 1;
-        if tail.is_cons() && next >= length && !self.known.contains(&tail.address()) {
+        if tail.is_cons() && next >= length && !self.is_labelled(tail.address()) {
             return vec![(head, 0)];
         }
         vec![(head, 0), (tail, next)]

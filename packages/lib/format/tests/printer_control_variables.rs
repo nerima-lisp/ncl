@@ -7,8 +7,8 @@
 
 use ncl_lib_format::{FormatErrorKind, execute, parse};
 use ncl_object::{
-    Package, Runtime, ThreadContext, Word, make_cons, make_instance, make_string,
-    set_symbol_special, set_symbol_value,
+    HeapRootedWord, Package, Runtime, ThreadContext, Word, make_cons, make_instance, make_string,
+    rplacd, set_symbol_special, set_symbol_value,
 };
 use ncl_printer::StringSink;
 
@@ -85,6 +85,32 @@ fn field_width_steps_by_colinc_and_ignores_negative_widths() {
     }
     let number = Word::fixnum(1234);
     assert_eq!(run("~-1D", &[number], &mut ctx, &runtime), "1234");
+}
+
+#[test] // CLHS 22.4 *PRINT-CIRCLE*: every element that a logical block prints can have a label
+fn a_block_labels_the_elements_after_the_print_length() {
+    let (runtime, mut ctx) = context();
+    let part = make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::NIL).expect("cons");
+    let part = HeapRootedWord::new(&ctx, part).expect("root");
+    let two = HeapRootedWord::new(&ctx, Word::fixnum(2)).expect("root");
+    let shared = HeapRootedWord::new(&ctx, Word::NIL).expect("root");
+    for element in [&part, &two, &part] {
+        let cell = make_cons(&mut ctx, &runtime, element.get(), shared.get()).expect("cons");
+        shared.set(cell);
+    }
+    let last = make_cons(&mut ctx, &runtime, Word::fixnum(2), Word::NIL).expect("cons");
+    let last = HeapRootedWord::new(&ctx, last).expect("root");
+    let cycle = make_cons(&mut ctx, &runtime, Word::fixnum(1), last.get()).expect("cons");
+    let cycle = HeapRootedWord::new(&ctx, cycle).expect("root");
+    rplacd(&mut ctx, last.get(), cycle.get()).expect("rplacd");
+    set_special(&mut ctx, &runtime, "*PRINT-CIRCLE*", Word::TRUE);
+    set_special(&mut ctx, &runtime, "*PRINT-LENGTH*", Word::fixnum(1));
+    for (control, object, expected) in [
+        ("~:<~A ~A ~A~:>", &shared, "(#1=(1) 2 #1#)"),
+        ("~:<~@{~A~^ ~}~:>", &cycle, "#1=(1 2 . #1#)"),
+    ] {
+        assert_eq!(run(control, &[object.get()], &mut ctx, &runtime), expected);
+    }
 }
 
 #[test] // CLHS 22.3.8.3: ~:P is ~:* followed by ~P

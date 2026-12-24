@@ -1,6 +1,9 @@
 //! Expression lowering for the IR v2 path.
 
-use ncl_ir::{Constant, Convert, FunctionId, OpKind, Prim, Ty, ValueId};
+#[path = "expr/builtin_call.rs"]
+mod builtin_call;
+
+use ncl_ir::{Constant, Convert, FunctionId, OpKind, Ty, ValueId};
 
 use crate::ast::{EvalSituation, Expr, FunctionDesignator, LambdaExpr, Operator};
 use crate::symbols::SymbolRef;
@@ -177,10 +180,6 @@ impl Context<'_> {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "The lowering routine emits one IR operation's ordered instruction sequence, keeping its register and stack effects reviewable together."
-    )]
     fn lower_call(
         &mut self,
         f: &mut FunctionLowerer,
@@ -231,38 +230,8 @@ impl Context<'_> {
             );
         }
         if let Operator::Name(name) = operator
-            && ((matches!(name.name.as_str(), "+" | "*" | "-" | "<") && values.len() == 2)
-                || (values.len() == 1
-                    && (name.is_common_lisp("1+") || name.is_common_lisp("1-"))
-                    && f.env().lookup_function(name).is_none())
-                || ((name.is_common_lisp("CAR") || name.is_common_lisp("CDR"))
-                    && values.len() == 1
-                    && f.env().lookup_function(name).is_none())
-                || (name.name == "CONS" && values.len() == 2))
+            && let Some(result) = self.lower_direct_call(f, name, &values)?
         {
-            f.safepoint()?;
-            let primitive = if name.is_common_lisp("CAR") {
-                Some(Prim::Car)
-            } else if name.is_common_lisp("CDR") {
-                Some(Prim::Cdr)
-            } else {
-                None
-            };
-            let kind = if let Some(primitive) = primitive {
-                OpKind::Prim {
-                    op: primitive,
-                    args: values,
-                    condition: None,
-                }
-            } else {
-                OpKind::Builtin {
-                    name: name.name.clone(),
-                    args: values,
-                    specialization: None,
-                    specialization_disabled: self.specialization_disabled(),
-                }
-            };
-            let result = f.one(kind, Ty::Word)?;
             return self.apply_function_hint(f, operator, result);
         }
         let (callee, closure, named_symbol) = match operator {

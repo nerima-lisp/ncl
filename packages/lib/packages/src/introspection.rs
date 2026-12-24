@@ -351,6 +351,12 @@ fn unintern(
     let name = string_designator_text(ctx, args.required(0)?)?;
     let name_word = ncl_object::make_string(ctx, runtime, &name.chars().collect::<Vec<_>>())?;
     let package = package_arg(ctx, runtime, args, 1)?;
+    let designator = args.required(0)?;
+    if matches!(classify_object(ctx, designator), ObjectRef::Symbol(_))
+        && !symbol_operations::is_accessible(ctx, package.as_word(), designator)?
+    {
+        return Ok(Word::NIL);
+    }
     Ok(if package.unintern(ctx, runtime, name_word)? {
         Word::TRUE
     } else {

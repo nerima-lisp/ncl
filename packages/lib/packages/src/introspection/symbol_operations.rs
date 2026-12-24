@@ -2,7 +2,8 @@ use super::correctable_error::correctable_package_error;
 use ncl_object::{ObjectError, Package, PackageError, Runtime, ThreadContext, Word, symbol_name};
 use ncl_packages::{PackageListOperations, PackageOperations};
 
-fn is_accessible(
+/// Whether `symbol` itself, not another symbol of its name, is accessible in `package`.
+pub fn is_accessible(
     ctx: &mut ThreadContext,
     package: Word,
     symbol: Word,

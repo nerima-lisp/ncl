@@ -16,3 +16,78 @@ fn dispatch_initialization_name_recovers_after_capacity_exhaustion() -> Result<(
         Ok(true)
     })
 }
+
+/// Root conses until `count` exist or the heap is full, and return their number.
+fn fill_with_conses(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    chain: &mut Word,
+    count: usize,
+) -> Result<usize, ObjectError> {
+    for made in 0..count {
+        match ncl_object::make_cons(ctx, runtime, Word::NIL, *chain) {
+            Ok(cell) => *chain = cell,
+            Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
+                return Ok(made);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(count)
+}
+
+#[test]
+fn initialization_specializers_recover_from_each_failed_allocation() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut failures = 0;
+    let mut recovered = false;
+    // Each call leaves room for more conses than the last, so that the call
+    // fails before, between and after its conses however much one step frees. The
+    // recovery is reported one step late: the helper expects a failure first.
+    check_capacity_recovery(&mut ctx, &runtime, &[], |ctx, _| {
+        ncl_object::with_rooted_slice(ctx, &[Word::NIL], |ctx, roots| {
+            let [chain] = roots else {
+                return Err(ObjectError::Layout);
+            };
+            let was_recovered = recovered;
+            let capacity = fill_with_conses(ctx, &runtime, chain, usize::MAX)?;
+            let rooms = std::iter::successors(Some(1_usize), |room| room.checked_mul(2))
+                .take_while(|room| *room < capacity);
+            for room in std::iter::once(0).chain(rooms).chain([capacity]) {
+                *chain = Word::NIL;
+                ctx.collect(true)?;
+                fill_with_conses(ctx, &runtime, chain, capacity - room)?;
+                let result = {
+                    let mut scope = Scope::new(ctx);
+                    initialization_specializers(&mut scope, &runtime, 2)
+                        .map(|specializers| scope.get(specializers).as_word())
+                };
+                match result {
+                    Ok(specializers) => {
+                        let [instance, second] = form_elements(ctx, specializers)?[..] else {
+                            return Err(ObjectError::Layout);
+                        };
+                        let instance = form_elements(ctx, instance)?;
+                        let second = form_elements(ctx, second)?;
+                        assert_eq!(instance.len(), 2);
+                        assert_ne!(instance.first(), second.first());
+                        assert_eq!(instance.last(), second.last());
+                        recovered = true;
+                        break;
+                    }
+                    Err(error) => assert_eq!(
+                        error,
+                        ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)
+                    ),
+                }
+                failures += 1;
+            }
+            Ok(was_recovered)
+        })
+    })?;
+    assert!(failures > 1);
+    Ok(())
+}

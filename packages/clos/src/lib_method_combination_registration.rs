@@ -1,9 +1,9 @@
 use super::{
     Builtin, BuiltinArgs, BuiltinIdentifier, BuiltinImplementation, BuiltinName, BuiltinPackage,
     COMMON_LISP, LambdaList, Local, MultipleValues, NCL_MOP, ObjectError, Package, Registration,
-    Runtime, Scope, ThreadContext, Word, allocate_standard_method, clos_dispatch_builtin,
-    dispatch_push_handle, method_registry_entry, set_generic_function_mapping,
-    set_generic_required_arity, set_method_registry, symbol_function,
+    Runtime, Scope, ThreadContext, Word, allocate_standard_method, class_name_builtin,
+    clos_dispatch_builtin, dispatch_push_handle, method_registry_entry,
+    set_generic_function_mapping, set_generic_required_arity, set_method_registry, symbol_function,
 };
 
 const NO_APPLICABLE_METHOD_GENERIC_FUNCTION: ncl_object::Parameter = ncl_object::Parameter {
@@ -22,28 +22,39 @@ const METHOD_CURRENT_ARGUMENTS: ncl_object::Parameter = ncl_object::Parameter {
     name: BuiltinName::new("CURRENT-ARGUMENTS"),
     ty: ncl_object::ParameterType::Any,
 };
-const SLOT_UNBOUND_ARGUMENTS: [ncl_object::Parameter; 3] = [
-    ncl_object::Parameter {
-        name: BuiltinName::new("CLASS"),
-        ty: ncl_object::ParameterType::Any,
-    },
-    ncl_object::Parameter {
-        name: BuiltinName::new("INSTANCE"),
-        ty: ncl_object::ParameterType::Any,
-    },
-    ncl_object::Parameter {
-        name: BuiltinName::new("SLOT-NAME"),
-        ty: ncl_object::ParameterType::Any,
-    },
-];
+const CLASS: ncl_object::Parameter = ncl_object::Parameter {
+    name: BuiltinName::new("CLASS"),
+    ty: ncl_object::ParameterType::Any,
+};
+const INSTANCE: ncl_object::Parameter = ncl_object::Parameter {
+    name: BuiltinName::new("INSTANCE"),
+    ty: ncl_object::ParameterType::Any,
+};
+const SLOT_NAME: ncl_object::Parameter = ncl_object::Parameter {
+    name: BuiltinName::new("SLOT-NAME"),
+    ty: ncl_object::ParameterType::Any,
+};
+const OPERATION: ncl_object::Parameter = ncl_object::Parameter {
+    name: BuiltinName::new("OPERATION"),
+    ty: ncl_object::ParameterType::Any,
+};
+const NEW_VALUE: ncl_object::Parameter = ncl_object::Parameter {
+    name: BuiltinName::new("NEW-VALUE"),
+    ty: ncl_object::ParameterType::Any,
+};
+const CLASS_NAME_LAMBDA_LIST: LambdaList = LambdaList::fixed(&[CLASS]);
+const SLOT_MISSING_LAMBDA_LIST: LambdaList =
+    LambdaList::with_optional(&[CLASS, INSTANCE, SLOT_NAME, OPERATION], &[NEW_VALUE]);
+const SLOT_UNBOUND_LAMBDA_LIST: LambdaList = LambdaList::fixed(&[CLASS, INSTANCE, SLOT_NAME]);
+
 pub fn register_method_combination_packages(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
 ) -> Result<(), ObjectError> {
     runtime.ensure_package(ctx, NCL_MOP)?;
     let common_lisp = runtime.ensure_package(ctx, COMMON_LISP)?;
-    // check-added-lines: allow(index) Array literal, not indexing.
-    for external in ["NO-APPLICABLE-METHOD", "SLOT-UNBOUND"] {
+    let externals = ["NO-APPLICABLE-METHOD", "SLOT-MISSING", "SLOT-UNBOUND"];
+    for external in externals {
         let (symbol, _) = Package::from_word(common_lisp).intern(ctx, runtime, external)?;
         let name = ncl_object::symbol_name(ctx, symbol)?;
         ncl_packages::PackageOperations::export(
@@ -64,11 +75,26 @@ struct DefaultedGenericFunction {
     parameters: &'static [&'static str],
 }
 
-const DEFAULTED_GENERIC_FUNCTIONS: [DefaultedGenericFunction; 2] = [
+const DEFAULTED_GENERIC_FUNCTIONS: [DefaultedGenericFunction; 4] = [
+    DefaultedGenericFunction {
+        name: "CLASS-NAME",
+        default_method: "%CLASS-NAME-DEFAULT",
+        parameters: &["%CLASS-NAME-CLASS"],
+    },
     DefaultedGenericFunction {
         name: "NO-APPLICABLE-METHOD",
         default_method: "%NO-APPLICABLE-METHOD-DEFAULT",
         parameters: &["%NO-APPLICABLE-METHOD-GENERIC-FUNCTION"],
+    },
+    DefaultedGenericFunction {
+        name: "SLOT-MISSING",
+        default_method: "%SLOT-MISSING-DEFAULT",
+        parameters: &[
+            "%SLOT-MISSING-CLASS",
+            "%SLOT-MISSING-INSTANCE",
+            "%SLOT-MISSING-SLOT-NAME",
+            "%SLOT-MISSING-OPERATION",
+        ],
     },
     DefaultedGenericFunction {
         name: "SLOT-UNBOUND",
@@ -184,14 +210,38 @@ pub fn generic_method_registrations() -> Vec<Registration> {
         },
         adapted_registration(
             BuiltinPackage::CommonLisp,
+            "CLASS-NAME",
+            CLASS_NAME_LAMBDA_LIST,
+            class_name_generic_function_builtin,
+        ),
+        adapted_registration(
+            BuiltinPackage::NclMop,
+            "%CLASS-NAME-DEFAULT",
+            CLASS_NAME_LAMBDA_LIST,
+            class_name_builtin,
+        ),
+        adapted_registration(
+            BuiltinPackage::CommonLisp,
+            "SLOT-MISSING",
+            SLOT_MISSING_LAMBDA_LIST,
+            slot_missing_generic_function_builtin,
+        ),
+        adapted_registration(
+            BuiltinPackage::NclMop,
+            "%SLOT-MISSING-DEFAULT",
+            SLOT_MISSING_LAMBDA_LIST,
+            slot_missing_default_method_builtin,
+        ),
+        adapted_registration(
+            BuiltinPackage::CommonLisp,
             "SLOT-UNBOUND",
-            LambdaList::fixed(&SLOT_UNBOUND_ARGUMENTS),
+            SLOT_UNBOUND_LAMBDA_LIST,
             slot_unbound_generic_function_builtin,
         ),
         adapted_registration(
             BuiltinPackage::NclMop,
             "%SLOT-UNBOUND-DEFAULT",
-            LambdaList::fixed(&SLOT_UNBOUND_ARGUMENTS),
+            SLOT_UNBOUND_LAMBDA_LIST,
             slot_unbound_default_method_builtin,
         ),
     ]
@@ -257,6 +307,34 @@ fn no_applicable_method_generic_function_builtin(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     dispatch_standard_generic_function(ctx, runtime, "NO-APPLICABLE-METHOD", args, values)
+}
+
+fn class_name_generic_function_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    dispatch_standard_generic_function(ctx, runtime, "CLASS-NAME", args, values)
+}
+
+fn slot_missing_generic_function_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    dispatch_standard_generic_function(ctx, runtime, "SLOT-MISSING", args, values)
+}
+
+/// CLHS SLOT-MISSING: the default method signals an error.
+const fn slot_missing_default_method_builtin(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    _args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    Err(ObjectError::TypeError)
 }
 
 fn slot_unbound_generic_function_builtin(

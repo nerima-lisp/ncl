@@ -14,7 +14,9 @@ use ncl_object::{
 use ncl_sys::RootSlot;
 use std::cell::Cell;
 
-use crate::arithmetic::{Number, exact_parts, float_to_exact, real_argument, word as number_word};
+use crate::arithmetic::{
+    Number, exact_parts, float_to_exact, real_argument, u64_to_f64, word as number_word,
+};
 
 fn with_rooted_word<T>(
     ctx: &mut ThreadContext,
@@ -38,10 +40,6 @@ fn integer_to_f64(value: i128) -> f64 {
     let result =
         limb(96) * 2_f64.powi(96) + limb(64) * 2_f64.powi(64) + limb(32) * 2_f64.powi(32) + limb(0);
     if value.is_negative() { -result } else { result }
-}
-fn u64_to_f64(value: u64) -> f64 {
-    f64::from(u32::try_from(value >> 32).unwrap_or(0)) * 2_f64.powi(32)
-        + f64::from(u32::try_from(value & u64::from(u32::MAX)).unwrap_or(0))
 }
 #[derive(Clone, Copy)]
 enum Real {

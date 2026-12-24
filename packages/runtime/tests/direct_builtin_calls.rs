@@ -226,6 +226,13 @@ fn structure_calls_match_funcall() {
         "(defun direct-objects ()
            (list (make-direct-point :x 1 :y 2) (make-direct-point3 :x 3 :z 4)
                  5 nil (vector 1 2)))",
+        // `EQUALP` compares structures by identity, so read the slots.
+        "(defun direct-slots (o)
+           (flet ((slot (i) (funcall #'common-lisp::%structure-ref o i)))
+             (cond ((direct-point3-p o) (list (slot 0) (slot 1) (slot 2)))
+                   ((direct-point-p o) (list (slot 0) (slot 1)))
+                   ((vectorp o) (list (svref o 0) (svref o 1)))
+                   (t o))))",
     ] {
         runtime.eval(source).expect(source);
     }
@@ -251,7 +258,7 @@ fn structure_calls_match_funcall() {
                    (x (direct-outcome (lambda () (common-lisp::%structure-set a i :new))))
                    (y (direct-outcome (lambda () (funcall #'common-lisp::%structure-set b i :new)))))
               (unless (and (equal (subst a :object x) (subst b :object y))
-                           (equalp a b))
+                           (equal (direct-slots a) (direct-slots b)))
                 (push (list k i x y) bad))))))";
     assert_eq!(evaluate(&mut runtime, stores), "NIL");
     assert_eq!(

@@ -68,6 +68,25 @@ fn special_operator_p_is_true_exactly_for_special_operators() {
 }
 
 #[test]
+fn progv_leaves_variables_without_a_supplied_value_unbound() {
+    check(&[
+        (
+            "(progn (defvar *progv-short* 0) (progv '(*progv-short*) '() (boundp '*progv-short*)))",
+            "NIL",
+        ),
+        (
+            "(progv '(*progv-first* *progv-second*) '(1) (list (symbol-value '*progv-first*) (boundp '*progv-second*)))",
+            "(1 NIL)",
+        ),
+        (
+            "(progv '(*progv-short*) '() (handler-case (symbol-value '*progv-short*) (unbound-variable (c) (cell-error-name c))))",
+            "*PROGV-SHORT*",
+        ),
+        ("*progv-short*", "0"),
+    ]);
+}
+
+#[test]
 fn setf_symbol_plist_replaces_the_property_list() {
     check(&[
         ("(fboundp '(setf symbol-plist))", "T"),

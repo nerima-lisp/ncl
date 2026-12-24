@@ -72,10 +72,7 @@ fn a_cond_clause_without_body_evaluates_its_test_once() -> Result<(), Box<dyn st
             "(let ((i 0)) (list (cond ((progn (incf i) nil)) ((incf i 10))) i))",
             "(11 11)",
         ),
-        (
-            "(multiple-value-list (cond ((values 'a 'b 'c))))",
-            "(A)",
-        ),
+        ("(multiple-value-list (cond ((values 'a 'b 'c))))", "(A)"),
         (
             "(multiple-value-list (cond (t (values 'a 'b 'c))))",
             "(A B C)",
@@ -102,6 +99,24 @@ fn only_case_has_a_default_clause() -> Result<(), Box<dyn std::error::Error>> {
         ("(case 2 (otherwise 1))", "1"),
         ("(case 2 (t 1))", "1"),
         ("(eval (list 'case 2 (list 't 1)))", "1"),
+    ])
+}
+
+#[test]
+fn nil_as_the_head_of_a_case_clause_is_an_empty_key_list() -> Result<(), Box<dyn std::error::Error>>
+{
+    assert_forms(&[
+        ("(case nil (nil 'a) (t 'b))", "B"),
+        ("(case nil ((nil) 'a) (t 'b))", "A"),
+        (
+            "(handler-case (ecase nil (nil 'a) (1 'b)) \
+               (type-error (c) (list (type-error-datum c) (type-error-expected-type c))))",
+            "(NIL (MEMBER 1))",
+        ),
+        (
+            "(let ((x nil)) (handler-case (ccase x (nil 'a)) (type-error () :te)))",
+            ":TE",
+        ),
     ])
 }
 

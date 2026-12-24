@@ -84,12 +84,7 @@ pub(super) fn case(
         }
 
         let key_word = scope.get(clause.keys).as_word();
-        let key_values = if key_word.is_cons() {
-            elements(scope.context_mut(), key_word)?
-        } else {
-            vec![key_word]
-        };
-        let key_values = key_values
+        let key_values = clause_keys(scope.context_mut(), key_word)?
             .into_iter()
             .map(|key| scope.root(Local::<Word>::from_word(key)))
             .collect::<Vec<_>>();
@@ -162,12 +157,8 @@ fn prescan_clauses<'scope>(
                 || key_word == scope.get(true_symbol).as_word()
                 || is_otherwise(scope.context(), key_word)?);
         if !is_default {
-            if key_word.is_cons() {
-                for key in elements(scope.context_mut(), key_word)? {
-                    all_keys.push(scope.root(Local::<Word>::from_word(key)));
-                }
-            } else {
-                all_keys.push(scope.root(Local::<Word>::from_word(key_word)));
+            for key in clause_keys(scope.context_mut(), key_word)? {
+                all_keys.push(scope.root(Local::<Word>::from_word(key)));
             }
         }
         parsed_clauses.push(ParsedClause {
@@ -177,6 +168,17 @@ fn prescan_clauses<'scope>(
         });
     }
     Ok((all_keys, parsed_clauses))
+}
+
+/// The keys that `designator`, the head of a clause, stands for.
+///
+/// `nil` is the empty list of keys, not a key (CLHS `case`).
+fn clause_keys(ctx: &mut ThreadContext, designator: Word) -> Result<Vec<Word>> {
+    if designator.is_cons() || designator == Word::NIL {
+        elements(ctx, designator)
+    } else {
+        Ok(vec![designator])
+    }
 }
 
 fn or_tests<'scope>(

@@ -187,7 +187,8 @@ impl Context<'_> {
         list: &LambdaList,
         parameters: &mut Parameters,
     ) -> Result<(), LowerError> {
-        let rest = if list.rest.is_some() || !list.keys.is_empty() {
+        let takes_keywords = list.key_section || !list.keys.is_empty();
+        let rest = if list.rest.is_some() || takes_keywords {
             Some(Self::make_rest_list(f, list)?)
         } else {
             None
@@ -200,7 +201,7 @@ impl Context<'_> {
             self.bind_parameter(f, &rest_name, value, parameters)?;
             self.push_declarations_shadowing(&[], std::slice::from_ref(&rest_name));
         }
-        if !list.keys.is_empty() {
+        if takes_keywords {
             let rest = rest.ok_or_else(|| LowerError::Ir {
                 detail: "keyword parameters have no argument list".to_owned(),
             })?;

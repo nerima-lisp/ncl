@@ -154,7 +154,7 @@ fn every_expansion_entry_reports_a_leftover_exit_once() -> Result<(), Box<dyn st
         let value = runtime.eval(source)?;
         assert_eq!(runtime.format_result(value), "1", "{source}");
     }
-    let function = runtime.eval("(function (lambda (form) form))")?;
+    let function = runtime.eval("(function (lambda (form &optional environment) form))")?;
     let mut caller = crate::support::RuntimeMacroCaller::new(runtime.evaluator.clone());
     runtime.context.set_non_local_exit(true);
     assert_eq!(
@@ -165,6 +165,24 @@ fn every_expansion_entry_reports_a_leftover_exit_once() -> Result<(), Box<dyn st
             ncl_object::Word::NIL
         ),
         Err(ncl_object::ObjectError::ControlError)
+    );
+    assert!(!runtime.context.take_non_local_exit());
+    let name = ncl_compiler_front::SymbolRef::interned("COMMON-LISP-USER", "M");
+    runtime.context.set_non_local_exit(true);
+    assert_eq!(
+        ncl_compiler_front::MacroCaller::call_local_macro(
+            &mut caller,
+            &mut runtime.context,
+            &runtime.object,
+            &name,
+            function,
+            ncl_object::Word::NIL,
+            ncl_object::Word::NIL
+        ),
+        Err(ncl_compiler_front::FrontError::MacroExpansion {
+            name: name.clone(),
+            detail: ncl_object::ObjectError::ControlError.to_string(),
+        })
     );
     assert!(!runtime.context.take_non_local_exit());
     Ok(())

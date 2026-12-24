@@ -187,3 +187,18 @@ fn multiple_value_setq_roots_variables_across_allocations() -> Result<(), Object
     }
     assert_nth(&mut ctx, primary, &nth, 0)
 }
+
+#[test]
+fn an_empty_argument_frame_is_a_type_error() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let input = BuiltinArgs::new(&[]);
+    for callback in [expand, expand_multiple_value_setq] {
+        assert_eq!(
+            callback(&mut ctx, &runtime, &input, &mut MultipleValues::new()),
+            Err(ObjectError::TypeError)
+        );
+    }
+    Ok(())
+}

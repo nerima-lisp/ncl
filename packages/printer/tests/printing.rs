@@ -622,3 +622,18 @@ fn nested_array_printing_reports_a_sink_failure_at_every_position() {
         }
     }
 }
+
+#[test]
+fn unreadable_object_printing_reports_a_sink_failure_at_every_position() {
+    let (runtime, mut ctx) = context();
+    let package = runtime.ensure_package(&mut ctx, "W1-SINK").unwrap();
+    let options = PrintOptions::new();
+    let length = print(&runtime, &mut ctx, package, &options).len();
+    for remaining in 0..length {
+        let mut sink = LimitedSink { remaining };
+        assert_eq!(
+            write(&mut ctx, &runtime, package, &mut sink, &options),
+            Err(PrintError::Sink("full".to_string()))
+        );
+    }
+}

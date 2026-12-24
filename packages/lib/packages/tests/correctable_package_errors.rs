@@ -411,7 +411,7 @@ fn malformed_designators_are_rejected() -> Result<(), ObjectError> {
     );
     for improper in [true, false] {
         // The handler of the previous call may have collected, moving the symbol.
-        let symbols = if improper {
+        let designators = if improper {
             let symbol = found(&mut ctx, &runtime, "CORRECT-HOME", "BAR")?
                 .ok_or(ObjectError::Layout)?
                 .0;
@@ -425,7 +425,7 @@ fn malformed_designators_are_rejected() -> Result<(), ObjectError> {
                 &mut ctx,
                 &runtime,
                 "SHADOWING-IMPORT",
-                &[symbols, target],
+                &[designators, target],
                 Answer::Decline
             )
             .is_err()

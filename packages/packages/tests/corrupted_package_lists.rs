@@ -28,7 +28,7 @@ fn fixture() -> Result<Fixture, ObjectError> {
     })
 }
 
-fn assert_rejected<T: std::fmt::Debug>(result: Result<T, ObjectError>) {
+fn assert_rejected<T: std::fmt::Debug>(result: &Result<T, ObjectError>) {
     assert!(
         matches!(result, Err(ObjectError::TypeError | ObjectError::Layout)),
         "{result:?}"
@@ -42,7 +42,7 @@ fn use_and_unuse_reject_a_corrupted_relation() -> Result<(), ObjectError> {
         let object = if on_other { f.other } else { f.package };
         put(&mut f.ctx, object.as_word(), slot, Word::fixnum(1))?;
         assert_rejected(
-            f.package
+            &f.package
                 .use_package(&mut f.ctx, &f.runtime, f.other.as_word()),
         );
 
@@ -51,7 +51,7 @@ fn use_and_unuse_reject_a_corrupted_relation() -> Result<(), ObjectError> {
             .use_package(&mut f.ctx, &f.runtime, f.other.as_word())?;
         let object = if on_other { f.other } else { f.package };
         put(&mut f.ctx, object.as_word(), slot, Word::fixnum(1))?;
-        assert_rejected(f.package.unuse_package(&mut f.ctx, f.other.as_word()));
+        assert_rejected(&f.package.unuse_package(&mut f.ctx, f.other.as_word()));
     }
     Ok(())
 }
@@ -62,9 +62,9 @@ fn shadowing_operations_reject_a_corrupted_shadowing_list() -> Result<(), Object
     let symbol = f.package.intern(&mut f.ctx, &f.runtime, "N")?;
     put(&mut f.ctx, f.package.as_word(), SHADOWING, Word::fixnum(1))?;
 
-    assert_rejected(f.package.shadow(&mut f.ctx, &f.runtime, f.name));
-    assert_rejected(f.package.shadowing_import(&mut f.ctx, &f.runtime, symbol.0));
-    assert_rejected(f.package.unintern(&mut f.ctx, &f.runtime, f.name));
+    assert_rejected(&f.package.shadow(&mut f.ctx, &f.runtime, f.name));
+    assert_rejected(&f.package.shadowing_import(&mut f.ctx, &f.runtime, symbol.0));
+    assert_rejected(&f.package.unintern(&mut f.ctx, &f.runtime, f.name));
     Ok(())
 }
 
@@ -79,7 +79,7 @@ fn unintern_rejects_a_corrupted_use_list_behind_a_shadowing_symbol() -> Result<(
         };
         put(&mut f.ctx, f.package.as_word(), USE_LIST, list)?;
 
-        assert_rejected(f.package.unintern(&mut f.ctx, &f.runtime, f.name));
+        assert_rejected(&f.package.unintern(&mut f.ctx, &f.runtime, f.name));
     }
     Ok(())
 }
@@ -90,7 +90,7 @@ fn deletion_rejects_a_corrupted_relation() -> Result<(), ObjectError> {
         let mut f = fixture()?;
         put(&mut f.ctx, f.package.as_word(), slot, Word::fixnum(1))?;
 
-        assert_rejected(f.runtime.delete_package(&mut f.ctx, f.package));
+        assert_rejected(&f.runtime.delete_package(&mut f.ctx, f.package));
     }
     Ok(())
 }

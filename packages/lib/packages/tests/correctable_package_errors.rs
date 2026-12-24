@@ -365,3 +365,86 @@ fn unexport_rejects_an_inaccessible_symbol_without_a_restart() -> Result<(), Obj
     );
     Ok(())
 }
+
+#[test]
+fn a_locked_package_is_neither_deleted_nor_shadow_imported_into() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    package(&ctx, &runtime, "CORRECT-TARGET")?.set_locked(&mut ctx, true)?;
+    let symbol = found(&mut ctx, &runtime, "CORRECT-HOME", "BAR")?
+        .ok_or(ObjectError::Layout)?
+        .0;
+    for (operator, with_symbol) in [("DELETE-PACKAGE", false), ("SHADOWING-IMPORT", true)] {
+        let target = string(&mut ctx, &runtime, "CORRECT-TARGET")?;
+        let args = if with_symbol {
+            vec![symbol, target]
+        } else {
+            vec![target]
+        };
+        assert_eq!(
+            call(&mut ctx, &runtime, operator, &args, Answer::Continue),
+            Err(ObjectError::TypeError),
+            "{operator}"
+        );
+    }
+    assert_eq!(found(&mut ctx, &runtime, "CORRECT-TARGET", "BAR")?, None);
+    Ok(())
+}
+
+#[test]
+fn malformed_designators_are_rejected() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    let symbol = found(&mut ctx, &runtime, "CORRECT-HOME", "BAR")?
+        .ok_or(ObjectError::Layout)?
+        .0;
+    let missing = string(&mut ctx, &runtime, "CORRECT-MISSING")?;
+    assert!(
+        call(
+            &mut ctx,
+            &runtime,
+            "SHADOWING-IMPORT",
+            &[symbol, missing],
+            Answer::Decline
+        )
+        .is_err()
+    );
+    for improper in [true, false] {
+        // The handler of the previous call may have collected, moving the symbol.
+        let symbols = if improper {
+            let symbol = found(&mut ctx, &runtime, "CORRECT-HOME", "BAR")?
+                .ok_or(ObjectError::Layout)?
+                .0;
+            make_cons(&mut ctx, &runtime, symbol, Word::fixnum(1))?
+        } else {
+            Word::fixnum(1)
+        };
+        let target = string(&mut ctx, &runtime, "CORRECT-TARGET")?;
+        assert!(
+            call(
+                &mut ctx,
+                &runtime,
+                "SHADOWING-IMPORT",
+                &[symbols, target],
+                Answer::Decline
+            )
+            .is_err()
+        );
+    }
+
+    let nicknames = make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::NIL)?;
+    let name = string(&mut ctx, &runtime, "CORRECT-NEW")?;
+    let key = string(&mut ctx, &runtime, "NICKNAMES")?;
+    assert!(
+        call(
+            &mut ctx,
+            &runtime,
+            "MAKE-PACKAGE",
+            &[name, key, nicknames],
+            Answer::Decline
+        )
+        .is_err()
+    );
+    assert_eq!(runtime.find_package(&ctx, "CORRECT-NEW"), None);
+    Ok(())
+}

@@ -40,6 +40,18 @@ fn symbols_print_relative_to_the_current_package() {
             r#"(string-equal (write-to-string 'abc :case :capitalize) "abc")"#,
             "T",
         ),
+        (
+            r#"(string= (write-to-string 'abc :case :upcase) "ABC")"#,
+            "T",
+        ),
+        (
+            r#"(string= (write-to-string 'abc :case :downcase) "abc")"#,
+            "T",
+        ),
+        (
+            r#"(string= (write-to-string 'abc :case :capitalize) "Abc")"#,
+            "T",
+        ),
     ];
     assert_ncl_eval_cases(
         &cases.map(|(source, expected)| CliEvalCase::new(source, source, expected)),

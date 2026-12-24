@@ -10,6 +10,8 @@ use ncl_ir::{Constant, Convert, FunctionBuilder, OpKind, Param, Prim, Terminator
 
 #[path = "tests_aarch64_call.rs"]
 mod call_with_rest;
+#[path = "tests_aarch64_platform_register.rs"]
+mod platform_register;
 #[path = "tests_aarch64_safepoint_root.rs"]
 mod safepoint_root;
 #[path = "tests_aarch64_switch.rs"]

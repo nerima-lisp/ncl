@@ -36,7 +36,7 @@ fn package_error_package_reads_the_first_slot_and_packagep_tells_packages_apart(
         "PACKAGE-ERROR-PACKAGE",
         &[condition],
     );
-    let package = runtime.find_package(&mut ctx, "QUERIED").unwrap();
+    let package = runtime.find_package(&ctx, "QUERIED").unwrap();
     assert_eq!(stored, Ok(package));
     for (value, expected) in [(package, Word::TRUE), (Word::fixnum(1), Word::NIL)] {
         assert_eq!(

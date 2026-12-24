@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use ncl_arrays::{array_element_type, array_row_major_ref};
 use ncl_object::{
-    ArrayElementType, Bignum, Complex, DoubleFloat, Function, Instance, ObjectRef, Package, Ratio,
-    Runtime, ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr, classify,
+    Bignum, Complex, DoubleFloat, Function, Instance, ObjectRef, Package, Ratio, Runtime,
+    ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr, classify,
     classify_object, complex_imag, complex_real, double_value, instance_class, ratio_denominator,
     ratio_numerator, simple_vector_length, simple_vector_ref, slot_ref,
     specialized_array_element_type, string_length, string_ref, symbol_name, symbol_package,
@@ -148,15 +148,15 @@ fn contains_itself(ctx: &ThreadContext, word: Word) -> Result<bool, FrontError> 
     Ok(false)
 }
 
-/// The objects a cons or an array of any object holds.
+/// The objects that [`convert`] visits below a cons or an array.
 fn literal_elements(ctx: &ThreadContext, word: Word) -> Result<Vec<Word>, FrontError> {
     if word.is_cons() {
         return Ok(vec![cdr(ctx, word)?, car(ctx, word)?]);
     }
-    let kind = classify_form(ctx, word);
-    if !matches!(kind, ObjectRef::SimpleVector(_) | ObjectRef::Array(_))
-        || array_element_type(ctx, word)? != ArrayElementType::T
-    {
+    if !matches!(
+        classify_form(ctx, word),
+        ObjectRef::SimpleVector(_) | ObjectRef::Array(_) | ObjectRef::SpecializedArray(_)
+    ) {
         return Ok(Vec::new());
     }
     let length = array_dimensions(ctx, word)?.iter().product();

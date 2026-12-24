@@ -1,7 +1,9 @@
 //! Circular forms are refused instead of being walked without end.
 
+use ncl_arrays::{ArrayElementType, ArrayOptions, array_row_major_set, make_array};
+use ncl_compiler_front::form::{UninternedTable, literal};
 use ncl_compiler_front::{Expr, FormExpander, FrontError, MacroRegistry};
-use ncl_object::{Runtime, ThreadContext};
+use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, make_specialized_array};
 use ncl_reader::{ReadOptions, read_from_string};
 
 fn expand(source: &str) -> Result<Expr, FrontError> {
@@ -39,6 +41,38 @@ fn a_literal_that_contains_itself_is_unsupported() {
             expand(source),
             Err(FrontError::UnsupportedLiteral),
             "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_float_array_that_contains_itself_is_unsupported() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("context: {error:?}"));
+    let element_type = ArrayElementType::SingleFloat;
+    let options = ArrayOptions {
+        element_type,
+        initial_element: Word::NIL,
+        adjustable: true,
+        fill_pointer: None,
+        displaced_to: None,
+        displaced_index_offset: 0,
+    };
+    let general = make_array(&mut ctx, &runtime, &[1, 1], options)
+        .unwrap_or_else(|error| panic!("array: {error:?}"));
+    let general =
+        HeapRootedWord::new(&ctx, general).unwrap_or_else(|error| panic!("root: {error:?}"));
+    let specialized = make_specialized_array(&mut ctx, &runtime, element_type, &[Word::NIL])
+        .unwrap_or_else(|error| panic!("specialized array: {error:?}"));
+    let mut table = UninternedTable::new(&mut ctx);
+    for array in [general.get(), specialized] {
+        array_row_major_set(&mut ctx, array, 0, array)
+            .unwrap_or_else(|error| panic!("store: {error:?}"));
+        assert_eq!(
+            literal(&mut ctx, &runtime, &mut table, array),
+            Err(FrontError::UnsupportedLiteral)
         );
     }
 }

@@ -16,8 +16,9 @@ use super::super::lambda;
 use super::super::literal::lower_literal;
 use super::Context;
 use super::analysis::lambda_mentions_exit;
+use super::dynamic_binding::special_names;
 use super::lambda_entry::open_lambda;
-use super::params::{analyze_lambda, bind_captures};
+use super::params::bind_captures;
 
 fn is_closure_designator(expr: &Expr) -> bool {
     match expr {
@@ -140,10 +141,11 @@ impl Context<'_> {
         local_functions: Option<(&[crate::ast::LocalFunction], bool)>,
     ) -> Result<ValueId, LowerError> {
         self.push_declarations(declarations);
+        let specials = special_names(declarations);
         let result = if let Some((definitions, recursive)) = local_functions {
-            self.lower_local_functions(f, definitions, body, recursive)
+            self.lower_local_functions(f, definitions, &specials, body, recursive)
         } else {
-            self.lower_body(f, body)
+            self.lower_body_declaring(f, &specials, body)
         };
         self.pop_declarations();
         result
@@ -446,26 +448,7 @@ impl Context<'_> {
             self.preserve_multiple_values,
         );
         child.lexical_facts = inherited_facts;
-        let analysis = analyze_lambda(lambda);
-        child.bind_required(&mut nested, &lambda.lambda_list, 1, &analysis)?;
-        if let Some(name) = self_name {
-            let callee = nested.one(OpKind::LoadFunctionObject, Ty::Word)?;
-            nested.env().bind_function(FunctionEntry {
-                name: name.clone(),
-                callee,
-            });
-        }
-        child.bind_optional(&mut nested, &lambda.lambda_list, 1, &analysis)?;
-        child.bind_rest_and_keys(&mut nested, &lambda.lambda_list, &analysis)?;
-        child.bind_aux(&mut nested, &lambda.lambda_list, &analysis)?;
-        child.push_declarations(&lambda.declarations);
-        if !nested.is_terminated() {
-            let value = child.lower_body(&mut nested, &lambda.body)?;
-            if !nested.is_terminated() {
-                nested.return_value(value)?;
-            }
-        }
-        child.pop_declarations();
+        child.lower_lambda_body(&mut nested, lambda, self_name)?;
         let mut function = nested.into_function();
         function.handler_regions = child.regions;
         self.module.push_function(function);

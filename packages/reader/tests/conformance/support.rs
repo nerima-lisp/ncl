@@ -132,7 +132,7 @@ impl Lisp {
             return format!("{prefix}{name}");
         }
         if let ObjectRef::Bignum(word) = kind {
-            let bignum = Bignum::try_from(word).unwrap();
+            let bignum = Bignum::from_word(word);
             let sign = if bignum_sign(&self.ctx, bignum).unwrap() {
                 "-"
             } else {
@@ -141,13 +141,13 @@ impl Lisp {
             return format!("{sign}{:x?}", bignum_limbs(&self.ctx, bignum).unwrap());
         }
         if let ObjectRef::Ratio(word) = kind {
-            let ratio = Ratio::try_from(word).unwrap();
+            let ratio = Ratio::from_word(word);
             let numerator = ratio_numerator(&self.ctx, ratio).unwrap();
             let denominator = ratio_denominator(&self.ctx, ratio).unwrap();
             return format!("{}/{}", self.show(numerator), self.show(denominator));
         }
         if let ObjectRef::Complex(word) = kind {
-            let complex = Complex::try_from(word).unwrap();
+            let complex = Complex::from_word(word);
             let real = complex_real(&self.ctx, complex).unwrap();
             let imaginary = complex_imag(&self.ctx, complex).unwrap();
             return format!("#C({} {})", self.show(real), self.show(imaginary));

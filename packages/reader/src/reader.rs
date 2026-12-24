@@ -302,15 +302,23 @@ pub fn read_standard_macro(
         '(' => read_list(ctx, runtime, source, opts, rt, labels)?,
         ')' => return Err(ReadError::UnmatchedRightParen),
         '\'' => read_quoted(ctx, runtime, source, opts, rt, labels, "QUOTE")?,
-        '`' => read_quoted(ctx, runtime, source, opts, rt, labels, "QUASIQUOTE")?,
+        '`' => {
+            let count = opts.open_backquotes().map(|count| count.saturating_add(1));
+            read_with_backquotes(ctx, runtime, source, opts, rt, labels, "QUASIQUOTE", count)?
+        }
         ',' => {
+            let count = opts.open_backquotes();
+            if count == Some(0) && !is_read_suppressed(ctx, runtime, opts)? {
+                return Err(ReadError::CommaOutsideBackquote);
+            }
+            let count = count.map(|count| count.saturating_sub(1));
             let name = if matches!(source.peek_char(ctx, runtime)?, Some('@' | '.')) {
                 source.read_char(ctx, runtime)?;
                 "UNQUOTE-SPLICING"
             } else {
                 "UNQUOTE"
             };
-            read_quoted(ctx, runtime, source, opts, rt, labels, name)?
+            read_with_backquotes(ctx, runtime, source, opts, rt, labels, name, count)?
         }
         '"' => read_string(ctx, runtime, source, rt, c)?,
         ';' => return skip_line(ctx, runtime, source).map(|()| None),
@@ -319,6 +327,24 @@ pub fn read_standard_macro(
         _ => return Err(ReadError::UninvocableMacroFunction(c)),
     };
     Ok(Some(Datum::delimited(form)))
+}
+
+/// Read a backquote or comma form whose operand has `count` backquotes around it.
+fn read_with_backquotes(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn CharSource,
+    opts: &ReadOptions,
+    rt: &HeapRootedWord,
+    labels: &mut ReaderLabels,
+    name: &str,
+    count: Option<u32>,
+) -> Result<Word, ReadError> {
+    let outer = opts.open_backquotes();
+    opts.set_open_backquotes(count);
+    let form = read_quoted(ctx, runtime, source, opts, rt, labels, name);
+    opts.set_open_backquotes(outer);
+    form
 }
 
 /// Read a string literal closed by `terminator`. Any character with

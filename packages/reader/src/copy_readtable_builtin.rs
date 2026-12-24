@@ -122,6 +122,7 @@ const fn read_error_to_object(error: &ReadError) -> ObjectError {
         | ReadError::DotWithoutCdr
         | ReadError::InvalidSymbolToken(_)
         | ReadError::InvalidConstituent(_)
+        | ReadError::CommaOutsideBackquote
         | ReadError::PackageNotFound(_)
         | ReadError::InvalidBase(_)
         | ReadError::InvalidDigit(_)

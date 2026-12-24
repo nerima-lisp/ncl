@@ -124,6 +124,7 @@ pub struct ReadOptions {
     dynamic_read_suppression: Cell<Option<bool>>,
     read_default_float_format: FloatFormat,
     current_package: Option<PackageName>,
+    open_backquotes: Cell<Option<u32>>,
 }
 
 impl ReadOptions {
@@ -144,6 +145,7 @@ impl ReadOptions {
             dynamic_read_suppression: Cell::new(None),
             read_default_float_format: FloatFormat::SingleFloat,
             current_package: None,
+            open_backquotes: Cell::new(Some(0)),
         })
     }
 
@@ -224,6 +226,16 @@ impl ReadOptions {
 
     pub(crate) fn cache_read_suppression(&self, suppressed: bool) {
         self.dynamic_read_suppression.set(Some(suppressed));
+    }
+
+    /// How many backquotes enclose the form being read, or `None` when a macro
+    /// function reads it, which cannot tell.
+    pub(crate) const fn open_backquotes(&self) -> Option<u32> {
+        self.open_backquotes.get()
+    }
+
+    pub(crate) fn set_open_backquotes(&self, count: Option<u32>) {
+        self.open_backquotes.set(count);
     }
 
     /// Return the default float format.

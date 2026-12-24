@@ -30,7 +30,7 @@ pub(super) fn execute(
     nested.line_start = output.line_start;
     nested.recording = output.recording.as_ref().map(|_| LayoutText::new());
     nested.fill = output.fill;
-    let flow = execute_control(state, body, &mut nested)?;
+    let result = execute_control(state, body, &mut nested);
     let (column, line_start) = (nested.column, nested.line_start);
     let recorded = nested.recording.take();
     let mut case = CaseConversion {
@@ -51,7 +51,7 @@ pub(super) fn execute(
             .collect::<String>();
         output.write_str(&converted)?;
     }
-    Ok(flow)
+    result
 }
 
 /// The conversion `~(` applies, one character at a time.

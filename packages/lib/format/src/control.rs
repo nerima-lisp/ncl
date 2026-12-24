@@ -18,7 +18,7 @@ mod iteration;
 mod recursive;
 mod selection;
 
-pub use recursive::{apply_to_stream, apply_to_string};
+pub use recursive::{apply_captured, apply_to_stream};
 
 pub type State<'a> = ExecutionState<'a>;
 pub type Output<'a> = FormatOutput<'a>;

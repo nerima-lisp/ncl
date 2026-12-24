@@ -95,3 +95,14 @@ fn string_set_rejects_a_value_that_is_not_a_string() {
     let mut ctx = ThreadContext::new();
     assert!(ncl_object::string_set(&mut ctx, Word::fixnum(1), 0, 'a').is_err());
 }
+
+#[test]
+fn the_constant_bit_of_nil_and_t_cannot_be_cleared() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("Runtime::new failed: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    for symbol in [Word::NIL, Word::TRUE] {
+        assert!(ncl_object::set_symbol_constant(&mut ctx, symbol, false).is_err());
+    }
+}

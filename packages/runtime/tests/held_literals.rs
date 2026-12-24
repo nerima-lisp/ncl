@@ -66,3 +66,16 @@ fn symbol_value_of_nil_and_non_symbols() {
         ),
     ]);
 }
+
+#[test]
+fn a_quoted_list_or_vector_refers_to_the_structure_it_holds() {
+    check(&[
+        ("(symbol-name (defstruct inner a))", "\"INNER\""),
+        (
+            "(let ((x (make-inner :a 1)))
+               (list (eq x (car (eval (list 'quote (list x)))))
+                     (eq x (aref (eval (list 'quote (vector x))) 0))))",
+            "(T T)",
+        ),
+    ]);
+}

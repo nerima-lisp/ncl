@@ -18,7 +18,7 @@
 (* Faults names deliberate protocol defects.  It is empty in the checked   *)
 (* protocol; the modules in negative/ each enable one.                     *)
 (***************************************************************************)
-EXTENDS Naturals, Sequences, FiniteSets
+EXTENDS Naturals, Sequences, FiniteSets, TLC
 
 CONSTANTS
     Threads,
@@ -35,6 +35,9 @@ FaultNames ==
       "permanent_roots" }
 
 ASSUME Faults \subseteq FaultNames
+
+(* Sound for invariants only; a cfg with a PROPERTY must not use it. *)
+ThreadSymmetry == Permutations(Threads)
 
 VARIABLES
     nextModule,

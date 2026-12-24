@@ -1,11 +1,12 @@
 //! `PACKAGE-ERROR`s that offer a `CONTINUE` restart, and what continuing does.
 
 use ncl_conditions::{condition_class, invoke_restart_by_name, pop_handler, push_handler};
+use ncl_object::package::{EXTERNAL, INTERNAL, SHADOWING, USE_LIST, USED_BY};
 use ncl_object::{
     FindStatus, FunctionObject, HeapRootedWord, Instance, LispError, ObjectError, Package, Runtime,
-    ThreadContext, Word, car, cdr, make_cons, make_string, slot_ref,
+    ThreadContext, Word, car, cdr, make_cons, make_string, put, slot_ref,
 };
-use ncl_packages::PackageListOperations;
+use ncl_packages::{PackageListOperations, PackageOperations};
 use std::ptr::NonNull;
 
 /// What the handler does with the condition.
@@ -15,6 +16,10 @@ enum Answer {
     Transfer,
     Decline,
     Fail,
+    /// Continue after locking a package.
+    Lock(&'static str),
+    /// Continue, with one allocation of the operation failing after this many.
+    Exhaust(usize),
 }
 
 /// Act on the answer that the handler word encodes, then collect.
@@ -29,6 +34,11 @@ fn respond(
     } else if handler == Word::fixnum(2) {
         return Err(ObjectError::ControlError);
     } else if handler != Word::NIL {
+        let mut handler = handler;
+        if handler.is_cons() {
+            Package::from_word(cdr(ctx, handler)?).set_locked(ctx, true)?;
+            handler = car(ctx, handler)?;
+        }
         let marker =
             invoke_restart_by_name(ctx, handler, &[]).map_err(|_| ObjectError::ControlError)?;
         ctx.set_values(&[marker]);
@@ -64,7 +74,12 @@ fn call(
         .map(|word| HeapRootedWord::new(ctx, *word))
         .collect::<Result<Vec<_>, _>>()?;
     let handler = match answer {
-        Answer::Continue => string(ctx, runtime, "CONTINUE")?,
+        Answer::Continue | Answer::Exhaust(_) => string(ctx, runtime, "CONTINUE")?,
+        Answer::Lock(name) => {
+            let restart = string(ctx, runtime, "CONTINUE")?;
+            let locked = package(ctx, runtime, name)?.as_word();
+            make_cons(ctx, runtime, restart, locked)?
+        }
         Answer::Transfer => Word::fixnum(1),
         Answer::Fail => Word::fixnum(2),
         Answer::Decline => Word::NIL,
@@ -75,7 +90,14 @@ fn call(
         .function(ctx, "COMMON-LISP", name)
         .ok_or(ObjectError::UndefinedFunction)?;
     let args = args.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
-    let result = runtime.call_builtin(ctx, FunctionObject::try_from(function)?, &args);
+    let function = FunctionObject::try_from(function)?;
+    if let Answer::Exhaust(count) = answer {
+        ctx.thread_access()
+            .set_fail_allocation_after_for_test(count)?;
+    }
+    let result = runtime.call_builtin(ctx, function, &args);
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)?;
     pop_handler(ctx, runtime, chain);
     result
 }
@@ -96,29 +118,80 @@ fn found(
     package(ctx, runtime, package_name)?.find_symbol_by_name(ctx, name)
 }
 
-/// `CORRECT-HOME::FOO`, a different `CORRECT-TARGET::FOO`, and `CORRECT-USER` using the target.
+/// Every package that [`populate`] makes.
+const PACKAGES: [&str; 5] = [
+    "CORRECT-HOME",
+    "CORRECT-TARGET",
+    "CORRECT-USER",
+    "CORRECT-ONE",
+    "CORRECT-TWO",
+];
+
+/// `CORRECT-USER` uses `CORRECT-TARGET`, which uses `CORRECT-ONE` and `CORRECT-TWO`.
+///
+/// Each symbol name is a different symbol in every package that interns it. `QUX` and `ZOT` are
+/// external except the `ZOT` of the target, which shadows the two that it would inherit.
 fn populate(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
-    for name in ["CORRECT-HOME", "CORRECT-TARGET", "CORRECT-USER"] {
+    for name in PACKAGES {
         runtime.ensure_package(ctx, name)?;
     }
-    for name in ["CORRECT-HOME", "CORRECT-TARGET"] {
-        package(ctx, runtime, name)?.intern(ctx, runtime, "FOO")?;
+    for (name, symbol) in [
+        ("CORRECT-HOME", "FOO"),
+        ("CORRECT-TARGET", "FOO"),
+        ("CORRECT-HOME", "BAR"),
+        ("CORRECT-TARGET", "BAZ"),
+        ("CORRECT-USER", "BAZ"),
+    ] {
+        package(ctx, runtime, name)?.intern(ctx, runtime, symbol)?;
     }
-    package(ctx, runtime, "CORRECT-HOME")?.intern(ctx, runtime, "BAR")?;
-    let target = package(ctx, runtime, "CORRECT-TARGET")?.as_word();
-    package(ctx, runtime, "CORRECT-USER")?.use_package(ctx, runtime, target)?;
+    for (name, symbol) in [
+        ("CORRECT-HOME", "QUX"),
+        ("CORRECT-TARGET", "QUX"),
+        ("CORRECT-ONE", "ZOT"),
+        ("CORRECT-TWO", "ZOT"),
+    ] {
+        package(ctx, runtime, name)?.intern(ctx, runtime, symbol)?;
+        let symbol = string(ctx, runtime, symbol)?;
+        package(ctx, runtime, name)?.export(ctx, runtime, symbol)?;
+    }
+    let shadowing = string(ctx, runtime, "ZOT")?;
+    package(ctx, runtime, "CORRECT-TARGET")?.shadow(ctx, runtime, shadowing)?;
+    for (user, used) in [
+        ("CORRECT-TARGET", "CORRECT-ONE"),
+        ("CORRECT-TARGET", "CORRECT-TWO"),
+        ("CORRECT-USER", "CORRECT-TARGET"),
+    ] {
+        let used = package(ctx, runtime, used)?.as_word();
+        package(ctx, runtime, user)?.use_package(ctx, runtime, used)?;
+    }
     Ok(())
 }
 
 /// The calls that signal a correctable error about `CORRECT-TARGET` after [`populate`].
-const OPERATIONS: [&str; 6] = [
+const OPERATIONS: [&str; 10] = [
     "MAKE-PACKAGE",
     "MAKE-PACKAGE-NICKNAME",
+    "MAKE-PACKAGE-USE",
     "DELETE-PACKAGE",
     "IMPORT",
     "EXPORT",
     "EXPORT-CONFLICT",
+    "EXPORT-USER",
+    "USE-PACKAGE",
+    "UNINTERN",
 ];
+
+fn pair(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    first: &str,
+    second: &str,
+) -> Result<Word, ObjectError> {
+    let second = string(ctx, runtime, second)?;
+    let names = make_cons(ctx, runtime, second, Word::NIL)?;
+    let first = string(ctx, runtime, first)?;
+    make_cons(ctx, runtime, first, names)
+}
 
 fn operate(
     ctx: &mut ThreadContext,
@@ -127,50 +200,94 @@ fn operate(
     answer: Answer,
 ) -> Result<Word, ObjectError> {
     let target = string(ctx, runtime, "CORRECT-TARGET")?;
-    if operation == "MAKE-PACKAGE-NICKNAME" {
-        let free = string(ctx, runtime, "CORRECT-FREE")?;
-        let nicknames = make_cons(ctx, runtime, free, Word::NIL)?;
-        let nicknames = make_cons(ctx, runtime, target, nicknames)?;
-        let name = string(ctx, runtime, "CORRECT-NEW")?;
-        let key = string(ctx, runtime, "NICKNAMES")?;
-        return call(
-            ctx,
-            runtime,
-            "MAKE-PACKAGE",
-            &[name, key, nicknames],
-            answer,
-        );
-    }
-    let symbol = match operation {
-        "IMPORT" | "EXPORT-CONFLICT" => Some("FOO"),
-        "EXPORT" => Some("BAR"),
+    let option = match operation {
+        "MAKE-PACKAGE-NICKNAME" => Some(("NICKNAMES", ["CORRECT-TARGET", "CORRECT-FREE"])),
+        "MAKE-PACKAGE-USE" => Some(("USE", ["CORRECT-HOME", "CORRECT-TARGET"])),
         _ => None,
     };
-    let Some(symbol) = symbol else {
+    if let Some((key, [first, second])) = option {
+        let names = pair(ctx, runtime, first, second)?;
+        let name = string(ctx, runtime, "CORRECT-NEW")?;
+        let key = string(ctx, runtime, key)?;
+        return call(ctx, runtime, "MAKE-PACKAGE", &[name, key, names], answer);
+    }
+    let designator = match operation {
+        "USE-PACKAGE" => Some("CORRECT-HOME"),
+        "UNINTERN" => Some("ZOT"),
+        _ => None,
+    };
+    if let Some(designator) = designator {
+        let designator = string(ctx, runtime, designator)?;
+        return call(ctx, runtime, operation, &[designator, target], answer);
+    }
+    let symbol = match operation {
+        "IMPORT" | "EXPORT-CONFLICT" => Some(("CORRECT-HOME", "FOO")),
+        "EXPORT" => Some(("CORRECT-HOME", "BAR")),
+        "EXPORT-USER" => Some(("CORRECT-TARGET", "BAZ")),
+        "UNEXPORT" => Some(("CORRECT-TARGET", "QUX")),
+        _ => None,
+    };
+    let Some((home, symbol)) = symbol else {
         return call(ctx, runtime, operation, &[target], answer);
     };
-    let symbol = found(ctx, runtime, "CORRECT-HOME", symbol)?
+    let symbol = found(ctx, runtime, home, symbol)?
         .ok_or(ObjectError::Layout)?
         .0;
-    let operator = operation.strip_suffix("-CONFLICT").unwrap_or(operation);
+    let operator = operation
+        .split_once('-')
+        .map_or(operation, |(operator, _)| operator);
     call(ctx, runtime, operator, &[symbol, target], answer)
 }
 
+fn length(ctx: &ThreadContext, mut list: Word) -> Result<usize, ObjectError> {
+    let mut length = 0;
+    while list != Word::NIL {
+        length += 1;
+        list = cdr(ctx, list)?;
+    }
+    Ok(length)
+}
+
+/// The length of each package's use list and shadowing list, whether `CORRECT-NEW` exists, and
+/// the status of each symbol name in each package.
+type State = (Vec<(usize, usize)>, bool, Vec<Option<FindStatus>>);
+
 /// The observable state that a rejected operation must leave alone.
-fn state(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-) -> Result<(bool, bool, Vec<Option<FindStatus>>), ObjectError> {
-    let user = package(ctx, runtime, "CORRECT-USER")?.use_list(ctx)?;
+fn state(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<State, ObjectError> {
+    let mut lists = Vec::new();
     let mut statuses = Vec::new();
-    for name in ["FOO", "BAR"] {
-        statuses.push(found(ctx, runtime, "CORRECT-TARGET", name)?.map(|(_, status)| status));
+    for name in PACKAGES {
+        let package = package(ctx, runtime, name)?;
+        let used = length(ctx, package.use_list(ctx)?)?;
+        lists.push((used, length(ctx, package.shadowing_symbols(ctx)?)?));
+        for symbol in ["FOO", "BAR", "BAZ", "QUX", "ZOT"] {
+            statuses.push(found(ctx, runtime, name, symbol)?.map(|(_, status)| status));
+        }
     }
     Ok((
-        user != Word::NIL,
+        lists,
         runtime.find_package(ctx, "CORRECT-NEW").is_some(),
         statuses,
     ))
+}
+
+/// Check that `package` has `symbol` present, with `status`, as its latest shadowing symbol.
+fn assert_kept(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    package_name: &str,
+    symbol: (&str, Word),
+    status: FindStatus,
+) -> Result<(), ObjectError> {
+    let (name, symbol) = symbol;
+    assert_eq!(
+        found(ctx, runtime, package_name, name)?,
+        Some((symbol, status)),
+        "{package_name}::{name}"
+    );
+    let shadowing = package(ctx, runtime, package_name)?.shadowing_symbols(ctx)?;
+    assert_eq!(car(ctx, shadowing)?, symbol, "{package_name}::{name}");
+    Ok(())
 }
 
 #[test]
@@ -557,5 +674,260 @@ fn rejected_renames_and_definitions_leave_the_registry_alone() -> Result<(), Obj
 
     assert!(runtime.find_package(&ctx, "CORRECT-HOME").is_some());
     assert_eq!(runtime.find_package(&ctx, "CORRECT-RENAMED"), None);
+    Ok(())
+}
+
+#[test]
+fn continuing_use_package_keeps_the_accessible_symbol() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    let symbol = found(&mut ctx, &runtime, "CORRECT-TARGET", "QUX")?.ok_or(ObjectError::Layout)?;
+    let symbol = HeapRootedWord::new(&ctx, symbol.0)?;
+    operate(&mut ctx, &runtime, "USE-PACKAGE", Answer::Continue)?;
+    assert_kept(
+        &mut ctx,
+        &runtime,
+        "CORRECT-TARGET",
+        ("QUX", symbol.get()),
+        FindStatus::External,
+    )?;
+    let used = package(&ctx, &runtime, "CORRECT-TARGET")?.use_list(&ctx)?;
+    assert_eq!(
+        car(&ctx, used)?,
+        package(&ctx, &runtime, "CORRECT-HOME")?.as_word()
+    );
+
+    let settled = state(&mut ctx, &runtime)?;
+    operate(&mut ctx, &runtime, "USE-PACKAGE", Answer::Decline)?;
+    assert_eq!(state(&mut ctx, &runtime)?, settled);
+    Ok(())
+}
+
+#[test]
+fn continuing_an_export_keeps_the_symbol_that_a_user_sees() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    let symbol = found(&mut ctx, &runtime, "CORRECT-USER", "BAZ")?.ok_or(ObjectError::Layout)?;
+    let symbol = HeapRootedWord::new(&ctx, symbol.0)?;
+    operate(&mut ctx, &runtime, "EXPORT-USER", Answer::Continue)?;
+    assert_kept(
+        &mut ctx,
+        &runtime,
+        "CORRECT-USER",
+        ("BAZ", symbol.get()),
+        FindStatus::Internal,
+    )?;
+    let status = found(&mut ctx, &runtime, "CORRECT-TARGET", "BAZ")?.map(|(_, status)| status);
+    assert_eq!(status, Some(FindStatus::External));
+    Ok(())
+}
+
+#[test]
+fn a_locked_user_stops_an_export_before_the_error_is_signaled() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    package(&ctx, &runtime, "CORRECT-USER")?.set_locked(&mut ctx, true)?;
+    let before = state(&mut ctx, &runtime)?;
+    assert_eq!(
+        operate(&mut ctx, &runtime, "EXPORT-USER", Answer::Transfer),
+        Err(ObjectError::TypeError)
+    );
+    assert!(!ctx.take_non_local_exit());
+    assert_eq!(state(&mut ctx, &runtime)?, before);
+    Ok(())
+}
+
+#[test]
+fn continuing_an_unintern_puts_an_inherited_symbol_in_place() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    assert_eq!(
+        operate(&mut ctx, &runtime, "UNINTERN", Answer::Continue)?,
+        Word::TRUE
+    );
+    let symbol = found(&mut ctx, &runtime, "CORRECT-TWO", "ZOT")?.ok_or(ObjectError::Layout)?;
+    assert_kept(
+        &mut ctx,
+        &runtime,
+        "CORRECT-TARGET",
+        ("ZOT", symbol.0),
+        FindStatus::Internal,
+    )
+}
+
+#[test]
+fn continuing_make_package_keeps_the_symbol_of_the_first_used_package() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    let made = operate(&mut ctx, &runtime, "MAKE-PACKAGE-USE", Answer::Continue)?;
+    assert_eq!(made, package(&ctx, &runtime, "CORRECT-NEW")?.as_word());
+    assert_eq!(length(&ctx, Package::from_word(made).use_list(&ctx)?)?, 2);
+    let symbol = found(&mut ctx, &runtime, "CORRECT-HOME", "QUX")?.ok_or(ObjectError::Layout)?;
+    assert_kept(
+        &mut ctx,
+        &runtime,
+        "CORRECT-NEW",
+        ("QUX", symbol.0),
+        FindStatus::Internal,
+    )
+}
+
+/// Make `CORRECT-LATE` use the home and the target, which export different `QUX` symbols.
+fn use_both(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    answer: Answer,
+) -> Result<Word, ObjectError> {
+    let used = pair(ctx, runtime, "CORRECT-HOME", "CORRECT-TARGET")?;
+    let late = string(ctx, runtime, "CORRECT-LATE")?;
+    call(ctx, runtime, "USE-PACKAGE", &[used, late], answer)
+}
+
+#[test]
+fn use_package_checks_the_whole_list_before_using_any() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    runtime.ensure_package(&mut ctx, "CORRECT-LATE")?;
+    assert_eq!(
+        use_both(&mut ctx, &runtime, Answer::Transfer),
+        Err(ObjectError::NonLocalExit)
+    );
+    assert!(ctx.take_non_local_exit());
+    assert_eq!(
+        package(&ctx, &runtime, "CORRECT-LATE")?.use_list(&ctx)?,
+        Word::NIL
+    );
+
+    use_both(&mut ctx, &runtime, Answer::Continue)?;
+    let used = package(&ctx, &runtime, "CORRECT-LATE")?.use_list(&ctx)?;
+    assert_eq!(length(&ctx, used)?, 2);
+    let symbol = found(&mut ctx, &runtime, "CORRECT-HOME", "QUX")?.ok_or(ObjectError::Layout)?;
+    assert_kept(
+        &mut ctx,
+        &runtime,
+        "CORRECT-LATE",
+        ("QUX", symbol.0),
+        FindStatus::Internal,
+    )?;
+    use_both(&mut ctx, &runtime, Answer::Decline)?;
+    Ok(())
+}
+
+#[test]
+fn a_shadowing_symbol_settles_the_conflict_between_used_packages() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    runtime.ensure_package(&mut ctx, "CORRECT-LATE")?;
+    let name = string(&mut ctx, &runtime, "QUX")?;
+    package(&ctx, &runtime, "CORRECT-LATE")?.shadow(&mut ctx, &runtime, name)?;
+    use_both(&mut ctx, &runtime, Answer::Decline)?;
+    let used = package(&ctx, &runtime, "CORRECT-LATE")?.use_list(&ctx)?;
+    assert_eq!(length(&ctx, used)?, 2);
+    Ok(())
+}
+
+#[test]
+fn a_locked_used_package_stops_make_package_before_it_makes_one() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = start()?;
+    populate(&mut ctx, &runtime)?;
+    package(&ctx, &runtime, "CORRECT-HOME")?.set_locked(&mut ctx, true)?;
+    assert_eq!(
+        operate(&mut ctx, &runtime, "MAKE-PACKAGE-USE", Answer::Transfer),
+        Err(ObjectError::TypeError)
+    );
+    assert!(!ctx.take_non_local_exit());
+    assert_eq!(runtime.find_package(&ctx, "CORRECT-NEW"), None);
+    Ok(())
+}
+
+/// Bounds the sweep; one operation allocates far less than this.
+const ALLOCATION_LIMIT: usize = 1024;
+
+#[test]
+fn an_operation_that_runs_out_of_storage_can_be_repeated() -> Result<(), ObjectError> {
+    for operation in OPERATIONS {
+        let mut failures = 0;
+        for count in 0..ALLOCATION_LIMIT {
+            let (runtime, mut ctx) = start()?;
+            populate(&mut ctx, &runtime)?;
+            if operate(&mut ctx, &runtime, operation, Answer::Exhaust(count)).is_ok() {
+                break;
+            }
+            failures += 1;
+            ctx.take_pending_condition();
+            state(&mut ctx, &runtime)?;
+            let repeated = operate(&mut ctx, &runtime, operation, Answer::Continue);
+            assert!(repeated.is_ok(), "{operation} {count}: {repeated:?}");
+        }
+        assert!((1..ALLOCATION_LIMIT).contains(&failures), "{operation}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_package_locked_while_the_error_is_handled_is_not_changed() -> Result<(), ObjectError> {
+    for (operation, locked) in [
+        ("EXPORT-USER", "CORRECT-USER"),
+        ("EXPORT-USER", "CORRECT-TARGET"),
+        ("EXPORT", "CORRECT-TARGET"),
+        ("IMPORT", "CORRECT-TARGET"),
+        ("UNINTERN", "CORRECT-TARGET"),
+        ("USE-PACKAGE", "CORRECT-TARGET"),
+    ] {
+        let (runtime, mut ctx) = start()?;
+        populate(&mut ctx, &runtime)?;
+        let before = state(&mut ctx, &runtime)?;
+        let result = operate(&mut ctx, &runtime, operation, Answer::Lock(locked));
+        assert!(result.is_err(), "{operation} {locked}");
+        assert_eq!(state(&mut ctx, &runtime)?, before, "{operation} {locked}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_locked_package_is_rejected_before_any_error_is_signaled() -> Result<(), ObjectError> {
+    for operation in ["IMPORT", "EXPORT", "EXPORT-USER", "USE-PACKAGE", "UNINTERN"] {
+        let (runtime, mut ctx) = start()?;
+        populate(&mut ctx, &runtime)?;
+        let before = state(&mut ctx, &runtime)?;
+        package(&ctx, &runtime, "CORRECT-TARGET")?.set_locked(&mut ctx, true)?;
+        let result = operate(&mut ctx, &runtime, operation, Answer::Transfer);
+        assert!(result.is_err(), "{operation}");
+        assert!(!ctx.take_non_local_exit(), "{operation}");
+        assert_eq!(state(&mut ctx, &runtime)?, before, "{operation}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_corrupted_package_is_rejected_before_any_error_is_signaled() -> Result<(), ObjectError> {
+    for (operation, corrupted, slot) in [
+        ("EXPORT", "CORRECT-TARGET", INTERNAL),
+        ("EXPORT", "CORRECT-TARGET", EXTERNAL),
+        ("EXPORT", "CORRECT-TARGET", USED_BY),
+        ("EXPORT-USER", "CORRECT-USER", INTERNAL),
+        ("EXPORT-USER", "CORRECT-USER", SHADOWING),
+        ("USE-PACKAGE", "CORRECT-TARGET", INTERNAL),
+        ("USE-PACKAGE", "CORRECT-TARGET", SHADOWING),
+        ("USE-PACKAGE", "CORRECT-TARGET", USE_LIST),
+        ("USE-PACKAGE", "CORRECT-HOME", EXTERNAL),
+        ("MAKE-PACKAGE-USE", "CORRECT-HOME", EXTERNAL),
+        ("MAKE-PACKAGE-USE", "CORRECT-TARGET", EXTERNAL),
+        ("UNINTERN", "CORRECT-TARGET", SHADOWING),
+        ("UNINTERN", "CORRECT-TARGET", USE_LIST),
+        ("UNINTERN", "CORRECT-ONE", EXTERNAL),
+        ("UNEXPORT", "CORRECT-TARGET", INTERNAL),
+    ] {
+        let (runtime, mut ctx) = start()?;
+        populate(&mut ctx, &runtime)?;
+        let object = package(&ctx, &runtime, corrupted)?.as_word();
+        put(&mut ctx, object, slot, Word::fixnum(1))?;
+        let result = operate(&mut ctx, &runtime, operation, Answer::Transfer);
+        assert!(
+            matches!(result, Err(ObjectError::TypeError | ObjectError::Layout)),
+            "{operation} {corrupted} {slot}: {result:?}"
+        );
+        assert!(!ctx.take_non_local_exit(), "{operation} {corrupted} {slot}");
+    }
     Ok(())
 }

@@ -5,6 +5,7 @@ mod package_management;
 
 mod correctable_error;
 mod designators;
+mod name_conflicts;
 mod package_iterator;
 mod register;
 mod symbol_operations;
@@ -17,9 +18,9 @@ use intern_symbol::{intern, status_word};
 
 use crate::argument_errors::type_error;
 use ncl_object::{
-    BuiltinArgs, BuiltinName, Instance, MultipleValues, ObjectError, ObjectRef, ObjectType,
-    Package, Parameter, ParameterType, Runtime, ThreadContext, Word, classify_object, slot_ref,
-    symbol_name,
+    BuiltinArgs, BuiltinName, HeapRootedWord, Instance, MultipleValues, ObjectError, ObjectRef,
+    ObjectType, Package, Parameter, ParameterType, Runtime, ThreadContext, Word, classify_object,
+    slot_ref, symbol_name,
 };
 use ncl_packages::{PackageListOperations, PackageOperations};
 use std::collections::HashSet;
@@ -349,7 +350,6 @@ fn unintern(
 ) -> Result<Word, ObjectError> {
     load_package_arg(ctx, runtime, args, 1)?;
     let name = string_designator_text(ctx, args.required(0)?)?;
-    let name_word = ncl_object::make_string(ctx, runtime, &name.chars().collect::<Vec<_>>())?;
     let package = package_arg(ctx, runtime, args, 1)?;
     let designator = args.required(0)?;
     if matches!(classify_object(ctx, designator), ObjectRef::Symbol(_))
@@ -357,11 +357,8 @@ fn unintern(
     {
         return Ok(Word::NIL);
     }
-    Ok(if package.unintern(ctx, runtime, name_word)? {
-        Word::TRUE
-    } else {
-        Word::NIL
-    })
+    let removed = name_conflicts::unintern(ctx, runtime, package.as_word(), &name)?;
+    Ok(if removed { Word::TRUE } else { Word::NIL })
 }
 
 fn import(
@@ -414,18 +411,27 @@ fn use_package(
 ) -> Result<Word, ObjectError> {
     load_package_arg(ctx, runtime, args, 1)?;
     let used = designated_list(ctx, args.required(0)?)?;
-    load_designated_packages(ctx, runtime, &used)?;
-    let mut used = package_designator_list(ctx, runtime, args.required(0)?)?;
-    with_rooted_words(ctx, &mut used, |ctx, used| {
-        let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
-        with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {
-            for designator in used.iter().copied() {
-                let used = package_designator(ctx, runtime, designator)?;
-                let package_word = package.first().copied().ok_or(ObjectError::Layout)?;
-                Package::from_word(package_word).use_package(ctx, runtime, used.as_word())?;
-            }
-            Ok(Word::TRUE)
-        })
+    let used = designated_packages(ctx, runtime, used)?;
+    let package = package_arg(ctx, runtime, args, 1)?;
+    name_conflicts::use_packages(ctx, runtime, package.as_word(), &used)?;
+    Ok(Word::TRUE)
+}
+
+/// The packages that `designators` designate, after loading any that is defined on demand.
+fn designated_packages(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    mut designators: Vec<Word>,
+) -> Result<Vec<HeapRootedWord>, ObjectError> {
+    with_rooted_words(ctx, &mut designators, |ctx, designators| {
+        load_designated_packages(ctx, runtime, designators)?;
+        designators
+            .iter()
+            .map(|designator| {
+                let package = package_designator(ctx, runtime, *designator)?;
+                HeapRootedWord::new(ctx, package.as_word())
+            })
+            .collect()
     })
 }
 

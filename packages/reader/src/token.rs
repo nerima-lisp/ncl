@@ -148,6 +148,9 @@ pub fn read_token_chars(
     while let Some(next) = source.peek_char(ctx, runtime)? {
         let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, next)?;
         match kind {
+            SyntaxKind::Constituent if has_invalid_trait(next) => {
+                return Err(ReadError::InvalidConstituent(next));
+            }
             SyntaxKind::Constituent
             | SyntaxKind::NonTerminatingMacro
             | SyntaxKind::CustomMacro(CustomMacroKind::NonTerminating) => {
@@ -165,23 +168,12 @@ pub fn read_token_chars(
             }
             SyntaxKind::MultipleEscape => {
                 source.read_char(ctx, runtime)?;
-                let mut had_escaped_character = false;
-                loop {
-                    match source.read_char(ctx, runtime)? {
-                        Some('|') => {
-                            if !had_escaped_character {
-                                empty_multiple_escape_position = Some(chars.len());
-                            }
-                            break;
-                        }
-                        Some(ch) => {
-                            chars.push(ch);
-                            escaped.push(true);
-                            had_escaped_character = true;
-                        }
-                        None => return Err(ReadError::UnexpectedEof),
-                    }
+                let start = chars.len();
+                read_multiple_escape(ctx, runtime, source, rt, &mut chars)?;
+                if chars.len() == start {
+                    empty_multiple_escape_position = Some(start);
                 }
+                escaped.resize(chars.len(), true);
             }
             SyntaxKind::Whitespace
             | SyntaxKind::TerminatingMacro
@@ -199,6 +191,38 @@ pub fn read_token_chars(
         ends_with_empty_multiple_escape,
         empty_multiple_escape_position.is_some(),
     )))
+}
+
+/// Append the characters up to the closing multiple escape, whose opening one
+/// has just been consumed. A single escape still quotes the character after it.
+fn read_multiple_escape(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn crate::input::CharSource,
+    rt: &ncl_object::HeapRootedWord,
+    chars: &mut Vec<char>,
+) -> Result<(), ReadError> {
+    loop {
+        let ch = source
+            .read_char(ctx, runtime)?
+            .ok_or(ReadError::UnexpectedEof)?;
+        let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, ch)?;
+        if kind == SyntaxKind::MultipleEscape {
+            return Ok(());
+        }
+        if kind == SyntaxKind::SingleEscape {
+            let quoted = source.read_char(ctx, runtime)?;
+            chars.push(quoted.ok_or(ReadError::UnexpectedEof)?);
+        } else {
+            chars.push(ch);
+        }
+    }
+}
+
+/// Whether `ch` has the invalid constituent trait (CLHS figure 2-8), so that it
+/// may appear in a token only when escaped.
+const fn has_invalid_trait(ch: char) -> bool {
+    matches!(ch, '\u{8}' | '\t' | '\n' | '\u{c}' | '\r' | ' ' | '\u{7f}')
 }
 
 /// Read one token (a number or a symbol), or `None` at end of input.
@@ -405,9 +429,19 @@ pub fn intern_common_lisp(
     runtime: &Runtime,
     name: &str,
 ) -> Result<Word, ReadError> {
+    intern_in(ctx, runtime, "COMMON-LISP", name)
+}
+
+/// Intern a reader-generated symbol in the package named `package`.
+pub fn intern_in(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    package: &str,
+    name: &str,
+) -> Result<Word, ReadError> {
     let mut package = runtime
-        .find_package(ctx, "COMMON-LISP")
-        .ok_or_else(|| ReadError::PackageNotFound("COMMON-LISP".to_owned()))?;
+        .find_package(ctx, package)
+        .ok_or_else(|| ReadError::PackageNotFound(package.to_owned()))?;
     let package_token = push_root(ctx, &mut package);
     let result = Package::from_word(package)
         .intern(ctx, runtime, name)

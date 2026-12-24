@@ -10,7 +10,7 @@ use crate::builtin_support::{
     character_argument, dynamic_read_options, live_special_value, signal_end_of_file,
     signal_reader_error,
 };
-use crate::reader::{ReaderLabels, read_list_until, read_with_token_kind};
+use crate::reader::{ReaderLabels, read_datum, read_list_until};
 use crate::readtable::{SyntaxKind, readtable_from_word, syntax_kind};
 use crate::{CharSource, LispStreamSource, ReadError};
 
@@ -107,7 +107,7 @@ fn read_object(
 ) -> Result<Word, ObjectError> {
     let mut source = match input_stream(ctx, runtime, arguments.first()) {
         Ok(source) => source,
-        Err(error) => return signal_reader_error(ctx, &error),
+        Err(error) => return signal_reader_error(ctx, &error, Word::NIL),
     };
     match read_from_source(ctx, runtime, &mut source, preserve_whitespace) {
         Ok(Some(value)) => Ok(value),
@@ -115,7 +115,7 @@ fn read_object(
             signal_end_of_file(ctx, source.stream().unwrap_or(Word::NIL))
         }
         Ok(None) => Ok(arguments.get(2).map_or(Word::NIL, HeapRootedWord::get)),
-        Err(error) => signal_reader_error(ctx, &error),
+        Err(error) => signal_reader_error(ctx, &error, source.stream().unwrap_or(Word::NIL)),
     }
 }
 
@@ -128,13 +128,12 @@ fn read_from_source(
     preserve_whitespace: bool,
 ) -> Result<Option<Word>, ReadError> {
     let (options, readtable) = dynamic_read_options(ctx, runtime)?;
-    let (form, token) = read_with_token_kind(ctx, runtime, source, &options)?;
-    let Some(form) = form else {
+    let Some(datum) = read_datum(ctx, runtime, source, &options)? else {
         return Ok(None);
     };
-    let form = HeapRootedWord::new(ctx, form)?;
+    let form = HeapRootedWord::new(ctx, datum.word)?;
     if !preserve_whitespace
-        && token
+        && datum.ends_in_token
         && let Some(ch) = source.peek_char(ctx, runtime)?
         && syntax_kind(ctx, readtable_from_word(readtable.get())?, ch)? == SyntaxKind::Whitespace
     {
@@ -151,19 +150,23 @@ fn read_delimited_list_builtin(
 ) -> Result<Word, ObjectError> {
     with_heap_rooted_slice(ctx, args.as_slice(), |ctx, arguments| {
         let closer = character_argument(ctx, runtime, arguments.first())?;
-        let result = input_stream(ctx, runtime, arguments.get(1)).and_then(|mut source| {
-            let (options, readtable) = dynamic_read_options(ctx, runtime)?;
-            let mut labels = ReaderLabels::new();
-            read_list_until(
-                ctx,
-                runtime,
-                &mut source,
-                &options,
-                &readtable,
-                &mut labels,
-                closer,
-            )
-        });
-        result.or_else(|error| signal_reader_error(ctx, &error))
+        let mut source = match input_stream(ctx, runtime, arguments.get(1)) {
+            Ok(source) => source,
+            Err(error) => return signal_reader_error(ctx, &error, Word::NIL),
+        };
+        dynamic_read_options(ctx, runtime)
+            .and_then(|(options, readtable)| {
+                let mut labels = ReaderLabels::new();
+                read_list_until(
+                    ctx,
+                    runtime,
+                    &mut source,
+                    &options,
+                    &readtable,
+                    &mut labels,
+                    closer,
+                )
+            })
+            .or_else(|error| signal_reader_error(ctx, &error, source.stream().unwrap_or(Word::NIL)))
     })
 }

@@ -17,11 +17,39 @@ mod options;
 pub use config::{
     FloatFormat, PackageName, ReadBase, ReadEvaluation, ReadOptions, ReadSuppression,
 };
-use list::read_quoted;
-pub use list::{read_list, read_list_until};
+pub use list::{read_list, read_list_until, read_quoted};
 pub use options::{current_read_suppression, is_read_suppressed};
 
-pub type ReaderLabels = HashMap<i64, HeapRootedWord>;
+/// The `#n=` labels of one top-level read.
+pub type ReaderLabels = HashMap<i64, Label>;
+
+/// What a `#n=` label stands for.
+#[derive(Debug)]
+pub enum Label {
+    /// Its form is still being read; the word is the placeholder a `#n#` inside
+    /// the form was given, if there was one.
+    Open(Option<HeapRootedWord>),
+    /// The form read.
+    Read(HeapRootedWord),
+}
+
+/// A form, and whether a token was the last thing read for it: `READ` consumes
+/// the whitespace that ended such a token.
+#[derive(Clone, Copy, Debug)]
+pub struct Datum {
+    pub word: Word,
+    pub ends_in_token: bool,
+}
+
+impl Datum {
+    /// A form that a delimiter of its own ended.
+    pub const fn delimited(word: Word) -> Self {
+        Self {
+            word,
+            ends_in_token: false,
+        }
+    }
+}
 
 /// Read the next form from `source` using the supplied reader options.
 ///
@@ -35,29 +63,26 @@ pub fn read(
     source: &mut dyn CharSource,
     opts: &ReadOptions,
 ) -> Result<Option<Word>, ReadError> {
-    read_with_token_kind(ctx, runtime, source, opts).map(|(form, _)| form)
+    read_datum(ctx, runtime, source, opts).map(|datum| datum.map(|datum| datum.word))
 }
 
-pub fn read_with_token_kind(
+/// Like [`read`], and tell whether the form ended in a token.
+pub fn read_datum(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     source: &mut dyn CharSource,
     opts: &ReadOptions,
-) -> Result<(Option<Word>, bool), ReadError> {
+) -> Result<Option<Datum>, ReadError> {
     if opts.read_base().is_dynamic() {
         opts.cache_read_base(opts.read_base().value());
     }
     let rt = ncl_object::HeapRootedWord::new(ctx, opts.readtable().object().as_word())?;
     let mut labels = ReaderLabels::new();
-    read_form_with_token_kind(ctx, runtime, source, opts, &rt, &mut labels).and_then(
-        |(form, token)| {
-            if form.is_none() && source.peek_char(ctx, runtime)? == Some(')') {
-                Err(ReadError::UnmatchedRightParen)
-            } else {
-                Ok((form, token))
-            }
-        },
-    )
+    let datum = read_nested_datum(ctx, runtime, source, opts, &rt, &mut labels)?;
+    if datum.is_none() && source.peek_char(ctx, runtime)? == Some(')') {
+        return Err(ReadError::UnmatchedRightParen);
+    }
+    Ok(datum)
 }
 
 /// Read the next form, preserving any trailing whitespace.
@@ -117,37 +142,39 @@ pub fn read_form(
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
 ) -> Result<Option<Word>, ReadError> {
-    read_form_with_token_kind(ctx, runtime, source, opts, rt, labels).map(|(form, _)| form)
+    read_nested_datum(ctx, runtime, source, opts, rt, labels)
+        .map(|datum| datum.map(|datum| datum.word))
 }
 
-fn read_form_with_token_kind(
+/// Like [`read_form`], and tell whether the form ended in a token.
+pub fn read_nested_datum(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     source: &mut dyn CharSource,
     opts: &ReadOptions,
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
-) -> Result<(Option<Word>, bool), ReadError> {
+) -> Result<Option<Datum>, ReadError> {
     let mut after_formless_macro = false;
     loop {
         skip_whitespace(ctx, runtime, source, opts, rt)?;
         let Some(c) = source.peek_char(ctx, runtime)? else {
-            return Ok((None, false));
+            return Ok(None);
         };
         // A form-less macro such as `#|...|#` leaves a closing paren to the caller,
         // even when whitespace or `;` comments sit between the two.
         if after_formless_macro && c == ')' {
-            return Ok((None, false));
+            return Ok(None);
         }
-        if let Some(read) = read_step(ctx, runtime, source, opts, rt, labels, c)? {
-            return Ok(read);
+        if let Some(datum) = read_step(ctx, runtime, source, opts, rt, labels, c)? {
+            return Ok(Some(datum));
         }
         after_formless_macro = true;
     }
 }
 
-/// Read what starts at the peeked character `c`: a form and whether it was a
-/// token, or `None` when a macro character produced nothing.
+/// Read what starts at the peeked character `c`, or `None` when a macro
+/// character produced nothing.
 fn read_step(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -156,39 +183,41 @@ fn read_step(
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
     c: char,
-) -> Result<Option<(Option<Word>, bool)>, ReadError> {
+) -> Result<Option<Datum>, ReadError> {
     let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, c)?;
-    let (form, token) = match kind {
+    match kind {
         SyntaxKind::Constituent | SyntaxKind::SingleEscape | SyntaxKind::MultipleEscape => {
-            (read_token(ctx, runtime, source, opts, rt)?, true)
+            let word = read_token(ctx, runtime, source, opts, rt)?;
+            Ok(word.map(|word| Datum {
+                word,
+                ends_in_token: true,
+            }))
         }
         SyntaxKind::TerminatingMacro
         | SyntaxKind::NonTerminatingMacro
         | SyntaxKind::CustomMacro(_) => {
             source.read_char(ctx, runtime)?;
-            let form = read_macro_char(ctx, runtime, source, opts, rt, labels, c)?;
-            if form.is_none() {
-                return Ok(None);
-            }
-            (form, false)
+            read_macro_char(ctx, runtime, source, opts, rt, labels, c)?
+                .map(|datum| apply_suppress(ctx, runtime, datum, opts))
+                .transpose()
         }
-        SyntaxKind::Invalid => return Err(ReadError::UninvocableMacroFunction(c)),
-        SyntaxKind::Whitespace => return Ok(None),
-    };
-    apply_suppress(ctx, runtime, form, opts).map(|form| Some((form, token)))
+        SyntaxKind::Invalid => Err(ReadError::UninvocableMacroFunction(c)),
+        SyntaxKind::Whitespace => Ok(None),
+    }
 }
 
 fn apply_suppress(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    form: Option<Word>,
+    datum: Datum,
     opts: &ReadOptions,
-) -> Result<Option<Word>, ReadError> {
-    if is_read_suppressed(ctx, runtime, opts)? {
-        Ok(Some(Word::NIL))
-    } else {
-        Ok(form)
-    }
+) -> Result<Datum, ReadError> {
+    let word = HeapRootedWord::new(ctx, datum.word)?;
+    let suppressed = is_read_suppressed(ctx, runtime, opts)?;
+    Ok(Datum {
+        word: if suppressed { Word::NIL } else { word.get() },
+        ends_in_token: datum.ends_in_token,
+    })
 }
 
 /// Skip whitespace and `;` line comments.
@@ -237,7 +266,7 @@ fn read_macro_char(
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
     c: char,
-) -> Result<Option<Word>, ReadError> {
+) -> Result<Option<Datum>, ReadError> {
     match macro_entry(ctx, readtable_from_word(rt.get())?, c)? {
         MacroEntry::Standard(origin) => {
             read_standard_macro(ctx, runtime, source, opts, rt, labels, origin, c)
@@ -248,9 +277,11 @@ fn read_macro_char(
             source,
             function,
             &[Word::character(u32::from(c))],
-        ),
+        )
+        .map(|form| form.map(Datum::delimited)),
         MacroEntry::Dispatch(table) => {
             crate::dispatch::read_user_dispatch(ctx, runtime, source, table)
+                .map(|form| form.map(Datum::delimited))
         }
         MacroEntry::None => Err(ReadError::UninvocableMacroFunction(c)),
     }
@@ -266,46 +297,52 @@ pub fn read_standard_macro(
     labels: &mut ReaderLabels,
     origin: char,
     c: char,
-) -> Result<Option<Word>, ReadError> {
-    match origin {
-        '(' => read_list(ctx, runtime, source, opts, rt, labels).map(Some),
-        ')' => Err(ReadError::UnmatchedRightParen),
-        '\'' => read_quoted(ctx, runtime, source, opts, rt, labels, "QUOTE").map(Some),
-        '`' => read_quoted(ctx, runtime, source, opts, rt, labels, "QUASIQUOTE").map(Some),
+) -> Result<Option<Datum>, ReadError> {
+    let form = match origin {
+        '(' => read_list(ctx, runtime, source, opts, rt, labels)?,
+        ')' => return Err(ReadError::UnmatchedRightParen),
+        '\'' => read_quoted(ctx, runtime, source, opts, rt, labels, "QUOTE")?,
+        '`' => read_quoted(ctx, runtime, source, opts, rt, labels, "QUASIQUOTE")?,
         ',' => {
-            if matches!(source.peek_char(ctx, runtime)?, Some('@' | '.')) {
+            let name = if matches!(source.peek_char(ctx, runtime)?, Some('@' | '.')) {
                 source.read_char(ctx, runtime)?;
-                read_quoted(ctx, runtime, source, opts, rt, labels, "UNQUOTE-SPLICING").map(Some)
+                "UNQUOTE-SPLICING"
             } else {
-                read_quoted(ctx, runtime, source, opts, rt, labels, "UNQUOTE").map(Some)
-            }
+                "UNQUOTE"
+            };
+            read_quoted(ctx, runtime, source, opts, rt, labels, name)?
         }
-        '"' => read_string(ctx, runtime, source, c).map(Some),
-        ';' => skip_line(ctx, runtime, source).map(|()| None),
-        '#' => crate::dispatch::read_sharp(ctx, runtime, source, opts, rt, labels),
-        _ => Err(ReadError::UninvocableMacroFunction(c)),
-    }
+        '"' => read_string(ctx, runtime, source, rt, c)?,
+        ';' => return skip_line(ctx, runtime, source).map(|()| None),
+        '#' => return crate::dispatch::read_sharp(ctx, runtime, source, opts, rt, labels),
+        // check-added-lines: allow(wildcard) any other character is no standard macro
+        _ => return Err(ReadError::UninvocableMacroFunction(c)),
+    };
+    Ok(Some(Datum::delimited(form)))
 }
 
-/// Read a string literal closed by `terminator`.
+/// Read a string literal closed by `terminator`. Any character with
+/// single-escape syntax quotes the one after it (CLHS 2.4.5).
 fn read_string(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     source: &mut dyn CharSource,
+    rt: &HeapRootedWord,
     terminator: char,
 ) -> Result<Word, ReadError> {
     let mut chars: Vec<char> = Vec::new();
     loop {
-        match source.read_char(ctx, runtime)? {
-            None => return Err(ReadError::UnexpectedEof),
-            Some(ch) if ch == terminator => break,
-            Some('\\') => {
-                let Some(escaped) = source.read_char(ctx, runtime)? else {
-                    return Err(ReadError::UnexpectedEof);
-                };
-                chars.push(escaped);
-            }
-            Some(ch) => chars.push(ch),
+        let ch = source
+            .read_char(ctx, runtime)?
+            .ok_or(ReadError::UnexpectedEof)?;
+        if ch == terminator {
+            break;
+        }
+        if syntax_kind(ctx, readtable_from_word(rt.get())?, ch)? == SyntaxKind::SingleEscape {
+            let escaped = source.read_char(ctx, runtime)?;
+            chars.push(escaped.ok_or(ReadError::UnexpectedEof)?);
+        } else {
+            chars.push(ch);
         }
     }
     Ok(make_string(ctx, runtime, &chars)?)

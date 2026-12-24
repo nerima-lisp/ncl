@@ -1,18 +1,35 @@
 //! Feature-expression evaluation for `#+` and `#-`.
 
 use ncl_object::{
-    Package, Runtime, ThreadContext, Word, car, cdr, string_length, string_ref, symbol_name,
-    symbol_value,
+    HeapRootedWord, HeapRootedWords, ObjectRef, Package, Runtime, ThreadContext, Word, car, cdr,
+    classify_object, symbol_value,
 };
 
+use crate::dispatch::symbol_text;
 use crate::error::ReadError;
+use crate::token::intern_in;
 
-/// The feature names `#+` and `#-` test: the current value of `*features*`, or
-/// the object runtime's registry when no `*features*` variable is bound.
-pub fn current_features(
+/// Whether the feature expression `form` holds for the current features.
+///
+/// A symbol holds when it is itself a feature; `(and ...)`, `(or ...)`, and
+/// `(not ...)` combine sub-expressions (CLHS 24.1.2.1).
+pub fn feature_present(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-) -> Result<Vec<String>, ReadError> {
+    form: Word,
+) -> Result<bool, ReadError> {
+    let form = HeapRootedWord::new(ctx, form)?;
+    let features = current_features(ctx, runtime)?;
+    let features = features.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
+    eval_feature_expr(ctx, form.get(), &features)
+}
+
+/// The features `#+` and `#-` test: the current value of `*features*`, or the
+/// object runtime's registry when no `*features*` variable is bound.
+fn current_features(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<HeapRootedWords, ReadError> {
     let mut cursor = runtime
         .find_package(ctx, "COMMON-LISP")
         // check-added-lines: allow(unbound) a runtime without the package has no variable
@@ -21,83 +38,57 @@ pub fn current_features(
                 .intern(ctx, runtime, "*FEATURES*")
                 .and_then(|(symbol, _)| symbol_value(ctx, symbol))
         })?;
+    let mut features = HeapRootedWords::default();
     // check-added-lines: allow(unbound) a runtime without the variable has no value to read
     if cursor == Word::UNBOUND {
-        return Ok(runtime.features());
-    }
-    let mut names = Vec::new();
-    while cursor != Word::NIL {
-        if let Some(name) = symbol_name_string(ctx, car(ctx, cursor)?)? {
-            names.push(name);
+        for name in runtime.features() {
+            let feature = intern_in(ctx, runtime, "KEYWORD", &name.to_ascii_uppercase())?;
+            features.push(ctx, feature)?;
         }
+        return Ok(features);
+    }
+    while cursor != Word::NIL {
+        features.push(ctx, car(ctx, cursor)?)?;
         cursor = cdr(ctx, cursor)?;
     }
-    Ok(names)
+    Ok(features)
 }
 
-/// Evaluate a read feature expression against a list of feature names.
-///
-/// A symbol is present when its name matches a feature; `(and ...)`,
-/// `(or ...)`, and `(not ...)` combine sub-expressions per CLHS 24.1.2.1.
-pub fn eval_feature_expr(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
+fn eval_feature_expr(
+    ctx: &ThreadContext,
     form: Word,
-    features: &[String],
+    features: &[Word],
 ) -> Result<bool, ReadError> {
-    if let Some(name) = symbol_name_string(ctx, form)? {
-        return Ok(features
-            .iter()
-            .any(|feature| feature.eq_ignore_ascii_case(&name)));
+    if matches!(classify_object(ctx, form), ObjectRef::Symbol(_)) {
+        return Ok(features.contains(&form));
     }
     if !form.is_cons() {
         return Err(ReadError::InvalidFeatureExpression);
     }
-    let head = car(ctx, form)?;
-    let Some(head_name) = symbol_name_string(ctx, head)? else {
-        return Err(ReadError::InvalidFeatureExpression);
-    };
+    let operator =
+        symbol_text(ctx, car(ctx, form)?).map_err(|_| ReadError::InvalidFeatureExpression)?;
     let args = cdr(ctx, form)?;
-    match head_name.as_str() {
-        "AND" => eval_all(ctx, runtime, args, features, false),
-        "OR" => eval_all(ctx, runtime, args, features, true),
-        "NOT" => {
-            let operand = car(ctx, args)?;
-            eval_feature_expr(ctx, runtime, operand, features).map(|present| !present)
-        }
+    match operator.as_str() {
+        "AND" => eval_all(ctx, args, features, false),
+        "OR" => eval_all(ctx, args, features, true),
+        "NOT" => eval_feature_expr(ctx, car(ctx, args)?, features).map(|present| !present),
         _ => Err(ReadError::InvalidFeatureExpression),
     }
 }
 
 /// Fold `and`/`or` over a feature-expression list.
 fn eval_all(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
+    ctx: &ThreadContext,
     args: Word,
-    features: &[String],
+    features: &[Word],
     or: bool,
 ) -> Result<bool, ReadError> {
     let mut cursor = args;
     while cursor != Word::NIL {
-        let item = car(ctx, cursor)?;
-        let present = eval_feature_expr(ctx, runtime, item, features)?;
-        if or == present {
+        if eval_feature_expr(ctx, car(ctx, cursor)?, features)? == or {
             return Ok(or);
         }
         cursor = cdr(ctx, cursor)?;
     }
     Ok(!or)
-}
-
-/// The name of a symbol as a Rust string, or `None` when `word` is not a symbol.
-fn symbol_name_string(ctx: &ThreadContext, word: Word) -> Result<Option<String>, ReadError> {
-    let Ok(name) = symbol_name(ctx, word) else {
-        return Ok(None);
-    };
-    let length = string_length(ctx, name)?;
-    let mut result = String::with_capacity(length);
-    for index in 0..length {
-        result.push(string_ref(ctx, name, index)?);
-    }
-    Ok(Some(result))
 }

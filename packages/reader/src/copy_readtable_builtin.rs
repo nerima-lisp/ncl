@@ -121,6 +121,7 @@ const fn read_error_to_object(error: &ReadError) -> ObjectError {
         | ReadError::UnmatchedRightParen
         | ReadError::DotWithoutCdr
         | ReadError::InvalidSymbolToken(_)
+        | ReadError::InvalidConstituent(_)
         | ReadError::PackageNotFound(_)
         | ReadError::InvalidBase(_)
         | ReadError::InvalidDigit(_)

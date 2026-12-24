@@ -107,7 +107,7 @@ fn parse_integer_rooted(
             ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::ParseError));
             return Err(ObjectError::TypeError);
         }
-        Err(error) => return signal_reader_error(ctx, &error),
+        Err(error) => return signal_reader_error(ctx, &error, Word::NIL),
     };
     let integer = integer.unwrap_or(Word::NIL);
     let index = i64::try_from(index).map_err(|_| ObjectError::Layout)?;
@@ -124,6 +124,6 @@ fn radix_value(ctx: &mut ThreadContext, runtime: &Runtime, word: Word) -> Result
         return Ok(radix);
     }
     pending_integer_range_type_error(ctx, runtime, word, Word::fixnum(2), Word::fixnum(36))
-        .or_else(|error| signal_reader_error(ctx, &error).map(|_| ()))?;
+        .or_else(|error| signal_reader_error(ctx, &error, Word::NIL).map(|_| ()))?;
     Err(ObjectError::TypeError)
 }

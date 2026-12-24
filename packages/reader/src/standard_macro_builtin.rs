@@ -105,6 +105,7 @@ pub fn dispatch_macro_function(
 fn finish(
     ctx: &mut ThreadContext,
     values: &mut MultipleValues,
+    stream: Option<&HeapRootedWord>,
     result: Result<Option<Word>, ReadError>,
 ) -> Result<Word, ObjectError> {
     match result {
@@ -113,7 +114,9 @@ fn finish(
             values.set(&[]);
             Ok(Word::NIL)
         }
-        Err(error) => signal_reader_error(ctx, &error),
+        Err(error) => {
+            signal_reader_error(ctx, &error, stream.map_or(Word::NIL, HeapRootedWord::get))
+        }
     }
 }
 
@@ -138,8 +141,9 @@ fn standard_builtin<const ORIGIN: char>(
                 ORIGIN,
                 ch,
             )
+            .map(|datum| datum.map(|datum| datum.word))
         });
-        finish(ctx, values, result)
+        finish(ctx, values, arguments.first(), result)
     })
 }
 
@@ -166,12 +170,13 @@ fn dispatch_builtin(
                 MacroEntry::Standard('#') => {
                     let mut labels = ReaderLabels::new();
                     read_sharp(ctx, runtime, &mut source, &options, &readtable, &mut labels)
+                        .map(|datum| datum.map(|datum| datum.word))
                 }
                 MacroEntry::Standard(_) | MacroEntry::Function(_) | MacroEntry::None => {
                     Err(ReadError::NotDispatchMacro(ch))
                 }
             }
         });
-        finish(ctx, values, result)
+        finish(ctx, values, arguments.first(), result)
     })
 }

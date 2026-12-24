@@ -8,7 +8,7 @@ use ncl_object::{
 };
 
 use crate::readtable::readtablep;
-use crate::token::intern_common_lisp;
+use crate::token::{intern_common_lisp, intern_in};
 use crate::{
     FloatFormat, ReadBase, ReadError, ReadEvaluation, ReadOptions, ReadSuppression, Readtable,
 };
@@ -94,16 +94,25 @@ pub fn pending_float_type_error(
     runtime: &Runtime,
     datum: Word,
 ) -> Result<(), ReadError> {
+    let members = ["SHORT-FLOAT", "SINGLE-FLOAT", "DOUBLE-FLOAT", "LONG-FLOAT"];
+    pending_member_type_error(ctx, runtime, datum, "COMMON-LISP", &members)
+}
+
+/// Leave a `TYPE-ERROR` whose expected type is `(MEMBER ...)` over the symbols
+/// `members` of `package`.
+pub fn pending_member_type_error(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    datum: Word,
+    package: &str,
+    members: &[&str],
+) -> Result<(), ReadError> {
     let datum = HeapRootedWord::new(ctx, datum)?;
     let list = HeapRootedWord::new(ctx, Word::NIL)?;
-    for name in [
-        "LONG-FLOAT",
-        "DOUBLE-FLOAT",
-        "SINGLE-FLOAT",
-        "SHORT-FLOAT",
-        "MEMBER",
-    ] {
-        let symbol = intern_common_lisp(ctx, runtime, name)?;
+    let operator = [("COMMON-LISP", "MEMBER")];
+    let members = members.iter().rev().map(|name| (package, *name));
+    for (package, name) in members.chain(operator) {
+        let symbol = intern_in(ctx, runtime, package, name)?;
         list.set(make_cons(ctx, runtime, symbol, list.get())?);
     }
     ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
@@ -157,7 +166,7 @@ pub fn pending_type_error(
 ) -> Result<(), ObjectError> {
     let datum = HeapRootedWord::new(ctx, datum)?;
     let expected = intern_common_lisp(ctx, runtime, expected_name)
-        .or_else(|error| signal_reader_error(ctx, &error))?;
+        .or_else(|error| signal_reader_error(ctx, &error, Word::NIL))?;
     ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
         datum: datum.get(),
         expected_type: expected,
@@ -175,18 +184,21 @@ pub const fn signal_end_of_file(
     Err(ObjectError::TypeError)
 }
 
+/// Leave the condition `error` stands for, whose `STREAM-ERROR-STREAM` is
+/// `stream`, or `NIL` when the failure did not come from reading a stream.
 pub const fn signal_reader_error(
     ctx: &mut ThreadContext,
     error: &ReadError,
+    stream: Word,
 ) -> Result<Word, ObjectError> {
     if matches!(error, ReadError::UnexpectedEof) {
-        return signal_end_of_file(ctx, Word::NIL);
+        return signal_end_of_file(ctx, stream);
     }
     if let ReadError::Object(error) = error {
         return Err(*error);
     }
     ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::ReaderError {
-        stream: Word::NIL,
+        stream,
     }));
     Err(ObjectError::TypeError)
 }
@@ -231,7 +243,7 @@ pub fn readtable_argument(
         argument.get()
     } else {
         let value = live_special_value(ctx, runtime, "*READTABLE*").map(|value| value.get());
-        value.or_else(|error| signal_reader_error(ctx, &error))?
+        value.or_else(|error| signal_reader_error(ctx, &error, Word::NIL))?
     };
     if readtablep(ctx, word) {
         return Ok(Readtable::from_word(word));

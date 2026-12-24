@@ -6,6 +6,7 @@ use ncl_object::{
 use ncl_readtables::Readtable;
 
 use crate::ReadtableCase;
+use crate::builtin_support::{pending_member_type_error, signal_reader_error};
 
 const TABLE: Parameter = Parameter {
     name: BuiltinName::new("READTABLE"),
@@ -99,18 +100,17 @@ fn store_case(
     value: &HeapRootedWord,
     modes: &[Mode],
 ) -> Result<Word, ObjectError> {
-    modes
-        .split_first()
-        .map_or(Err(ObjectError::TypeError), |((_, name, mode), rest)| {
-            keyword(ctx, runtime, name).and_then(|candidate| {
-                if candidate == value.get() {
-                    ctx.write_object_slot(table.get(), readtable_offset::CASE, Word::fixnum(*mode))
-                        .map(|()| value.get())
-                } else {
-                    store_case(ctx, runtime, table, value, rest)
-                }
-            })
-        })
+    let Some(((_, name, mode), rest)) = modes.split_first() else {
+        let names = MODES.map(|(_, name, _)| name);
+        pending_member_type_error(ctx, runtime, value.get(), "KEYWORD", &names)
+            .or_else(|error| signal_reader_error(ctx, &error, Word::NIL).map(|_| ()))?;
+        return Err(ObjectError::TypeError);
+    };
+    if keyword(ctx, runtime, name)? != value.get() {
+        return store_case(ctx, runtime, table, value, rest);
+    }
+    ctx.write_object_slot(table.get(), readtable_offset::CASE, Word::fixnum(*mode))
+        .map(|()| value.get())
 }
 
 fn setter(

@@ -7,6 +7,10 @@ use ncl_object::{
 use crate::error::ReadError;
 use crate::reader::FloatFormat;
 
+mod magnitude;
+
+use magnitude::Magnitude;
+
 /// The largest fixnum value (`most-positive-fixnum`).
 const MAX_FIXNUM: u64 = (1_u64 << 62) - 1;
 /// The smallest fixnum value (`most-negative-fixnum`).
@@ -30,7 +34,7 @@ enum NumberShape {
     Integer,
     /// `[sign] digit+ .`, decimal whatever the read base (CLHS 2.3.2.1.1).
     DecimalInteger,
-    /// `[sign] digit+ / [sign] digit+`.
+    /// `[sign] digit+ / digit+` in the read base.
     Ratio,
     /// A float with optional exponent; split points are byte-free char indices.
     Float,
@@ -64,9 +68,6 @@ fn scan_number(token: &[char], base: u32) -> Option<NumberShape> {
             return None;
         }
         index += 1;
-        if matches!(token.get(index), Some('+' | '-')) {
-            index += 1;
-        }
         let mut digits_after = 0_usize;
         while token
             .get(index)
@@ -149,17 +150,9 @@ fn scan_number(token: &[char], base: u32) -> Option<NumberShape> {
     Some(NumberShape::Integer)
 }
 
-/// Integers and ratios use the read base; floats and dotted integers are decimal.
-fn number_shape(token: &[char], base: u32) -> Option<NumberShape> {
-    match scan_number(token, base) {
-        shape @ Some(NumberShape::Integer | NumberShape::Ratio) => shape,
-        Some(NumberShape::DecimalInteger | NumberShape::Float) | None => scan_number(token, 10)
-            .filter(|shape| matches!(shape, NumberShape::DecimalInteger | NumberShape::Float)),
-    }
-}
-
 /// Parse a potential-number token into a number object, or `None` when the
-/// token is not a number (the caller then reads a symbol).
+/// token is not a number (the caller then reads a symbol). Integers and ratios
+/// use the read base; floats and dotted integers are decimal.
 ///
 /// # Errors
 /// Returns a [`ReadError`] when the token is numeric but malformed or its value
@@ -171,103 +164,101 @@ pub fn parse_number(
     base: u32,
     float_format: FloatFormat,
 ) -> Result<Option<Word>, ReadError> {
-    let Some(shape) = number_shape(token, base) else {
-        return Ok(None);
-    };
-    match shape {
-        NumberShape::Ratio => {
-            let slash = token
-                .iter()
-                .position(|&c| c == '/')
-                .ok_or_else(|| ReadError::InvalidNumber(collect(token)))?;
-            let numerator = parse_integer_chars(
-                ctx,
-                runtime,
-                token
-                    .get(..slash)
-                    .ok_or_else(|| ReadError::InvalidNumber(collect(token)))?,
-                base,
-            )?;
-            let numerator = HeapRootedWord::new(ctx, numerator)?;
-            let denominator = parse_integer_chars(
-                ctx,
-                runtime,
-                token
-                    .get(slash + 1..)
-                    .ok_or_else(|| ReadError::InvalidNumber(collect(token)))?,
-                base,
-            )?;
-            Ok(Some(
-                make_ratio(ctx, runtime, numerator.get(), denominator)?.into(),
-            ))
-        }
-        NumberShape::Integer => {
-            let integer = parse_integer_chars(ctx, runtime, token, base)?;
-            Ok(Some(integer))
-        }
-        NumberShape::DecimalInteger => {
-            let integer = parse_integer_chars(ctx, runtime, token, 10)?;
-            Ok(Some(integer))
-        }
-        NumberShape::Float => Ok(Some(parse_float(ctx, runtime, token, float_format)?)),
+    if let Some(rational) = parse_rational(ctx, runtime, token, base)? {
+        return Ok(Some(rational));
+    }
+    match scan_number(token, 10) {
+        Some(NumberShape::DecimalInteger) => parse_integer_chars(ctx, runtime, token, 10).map(Some),
+        Some(NumberShape::Float) => parse_float(ctx, runtime, token, float_format).map(Some),
+        Some(NumberShape::Integer | NumberShape::Ratio) | None => Ok(None),
     }
 }
 
-/// Parse a signed integer token (with an optional trailing dot) in `base`.
-pub fn parse_integer_chars(
+/// Parse an integer or a ratio written in `base`, or `None` when `token` is
+/// neither.
+///
+/// # Errors
+/// Returns [`ReadError::InvalidNumber`] for a zero denominator.
+pub fn parse_rational(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    token: &[char],
+    base: u32,
+) -> Result<Option<Word>, ReadError> {
+    match scan_number(token, base) {
+        Some(NumberShape::Integer) => parse_integer_chars(ctx, runtime, token, base).map(Some),
+        Some(NumberShape::Ratio) => parse_ratio(ctx, runtime, token, base).map(Some),
+        Some(NumberShape::DecimalInteger | NumberShape::Float) | None => Ok(None),
+    }
+}
+
+/// Parse a ratio token into its canonical rational: lowest terms, and an
+/// integer when the denominator divides the numerator (CLHS 2.3.2.1.2).
+fn parse_ratio(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     token: &[char],
     base: u32,
 ) -> Result<Word, ReadError> {
-    let mut negative = false;
-    let mut index = 0;
-    if let Some(&first) = token.first()
-        && (first == '+' || first == '-')
-    {
-        negative = first == '-';
-        index += 1;
-    }
-    let mut limbs = vec![0_u32];
-    let mut digits = 0_usize;
-    while let Some(&ch) = token.get(index) {
-        if ch == '.' {
-            break;
-        }
-        let digit = digit_value(ch, base).ok_or(ReadError::InvalidDigit(ch))?;
-        let mut carry = u64::from(digit);
-        for limb in &mut limbs {
-            let value = u64::from(*limb) * u64::from(base) + carry;
-            *limb = u32::try_from(value & u64::from(u32::MAX))
-                .map_err(|_| ReadError::NumberOutOfRange)?;
-            carry = value >> 32;
-        }
-        if carry != 0 {
-            limbs.push(u32::try_from(carry).map_err(|_| ReadError::NumberOutOfRange)?);
-        }
-        digits += 1;
-        index += 1;
-    }
-    if digits == 0 {
+    let (negative, digits) = split_sign(token);
+    let mut parts = digits.splitn(2, |ch| *ch == '/');
+    let numerator = Magnitude::from_digits(parts.next().unwrap_or_default(), base);
+    let denominator = Magnitude::from_digits(parts.next().unwrap_or_default(), base);
+    if denominator.is_zero() {
         return Err(ReadError::InvalidNumber(collect(token)));
     }
-    while limbs.len() > 1 && limbs.last() == Some(&0) {
-        limbs.pop();
+    if numerator.is_zero() {
+        return Ok(Word::fixnum(0));
     }
-    if limbs.len() <= 2 {
-        let magnitude = u64::from(limbs.first().copied().unwrap_or(0))
-            | (u64::from(*limbs.get(1).unwrap_or(&0)) << 32);
-        let fixnum_limit = if negative {
-            MIN_FIXNUM_MAGNITUDE
-        } else {
-            MAX_FIXNUM
-        };
-        if magnitude <= fixnum_limit {
-            let value = i64::try_from(magnitude).map_err(|_| ReadError::NumberOutOfRange)?;
-            return Ok(Word::fixnum(if negative { -value } else { value }));
-        }
+    let (numerator, denominator) = numerator.reduce(&denominator);
+    let numerator = make_integer(ctx, runtime, negative, &numerator)?;
+    if denominator.is_one() {
+        return Ok(numerator);
     }
-    Ok(make_bignum_from_limbs(ctx, runtime, negative, &limbs)?.into())
+    let numerator = HeapRootedWord::new(ctx, numerator)?;
+    let denominator = make_integer(ctx, runtime, false, &denominator)?;
+    Ok(make_ratio(ctx, runtime, numerator.get(), denominator)?.into())
+}
+
+/// Split a numeric token into whether it is negative and its digits.
+fn split_sign(token: &[char]) -> (bool, &[char]) {
+    match token {
+        ['-', digits @ ..] => (true, digits),
+        ['+', digits @ ..] | digits => (false, digits),
+    }
+}
+
+/// Parse a signed integer token (with an optional trailing dot) in `base`.
+fn parse_integer_chars(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    token: &[char],
+    base: u32,
+) -> Result<Word, ReadError> {
+    let (negative, digits) = split_sign(token);
+    let digits = digits.strip_suffix(&['.']).unwrap_or(digits);
+    let magnitude = Magnitude::from_digits(digits, base);
+    make_integer(ctx, runtime, negative, &magnitude)
+}
+
+/// Build the integer with the given sign and magnitude.
+fn make_integer(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    negative: bool,
+    magnitude: &Magnitude,
+) -> Result<Word, ReadError> {
+    let limit = if negative {
+        MIN_FIXNUM_MAGNITUDE
+    } else {
+        MAX_FIXNUM
+    };
+    if let Some(value) = magnitude.to_u64().filter(|value| *value <= limit)
+        && let Ok(value) = i64::try_from(value)
+    {
+        return Ok(Word::fixnum(if negative { -value } else { value }));
+    }
+    Ok(make_bignum_from_limbs(ctx, runtime, negative, magnitude.limbs())?.into())
 }
 
 fn parse_float(

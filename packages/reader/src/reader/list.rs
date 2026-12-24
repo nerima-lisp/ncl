@@ -5,10 +5,10 @@ use crate::input::CharSource;
 use crate::readtable::{CustomMacroKind, SyntaxKind, readtable_from_word, syntax_kind};
 use crate::token::intern_common_lisp;
 
-use super::{ReadOptions, ReaderLabels, read_form, read_step, skip_whitespace};
+use super::{ReadOptions, ReaderLabels, is_read_suppressed, read_form, read_step, skip_whitespace};
 
-/// Read a `'x`, `` `x ``, `,x`, or `,@x` form, expanding to a cons.
-pub(super) fn read_quoted(
+/// Read a `'x`, `` `x ``, `,x`, `,@x`, or `#'x` form, expanding to a cons.
+pub fn read_quoted(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     source: &mut dyn CharSource,
@@ -65,6 +65,9 @@ pub fn read_list_until(
             source.read_char(ctx, runtime)?;
             let follower = source.peek_char(ctx, runtime)?;
             if ends_token(ctx, rt, follower)? {
+                if is_read_suppressed(ctx, runtime, opts)? {
+                    continue;
+                }
                 if head.get() == Word::NIL {
                     return Err(ReadError::DotWithoutCdr);
                 }
@@ -78,10 +81,10 @@ pub fn read_list_until(
             }
             source.unread_char('.');
         }
-        let Some((Some(form), _)) = read_step(ctx, runtime, source, opts, rt, labels, c)? else {
+        let Some(datum) = read_step(ctx, runtime, source, opts, rt, labels, c)? else {
             continue;
         };
-        let cell = make_cons(ctx, runtime, form, Word::NIL)?;
+        let cell = make_cons(ctx, runtime, datum.word, Word::NIL)?;
         if head.get() == Word::NIL {
             head.set(cell);
         } else {

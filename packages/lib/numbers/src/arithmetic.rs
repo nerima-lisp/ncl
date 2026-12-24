@@ -41,7 +41,7 @@ pub fn arbitrary_integer_word(
 /// Read a real argument; complex and non-numeric objects are type errors.
 pub fn real_number(ctx: &ThreadContext, value: Word) -> Result<Number, ObjectError> {
     match number(ctx, value)? {
-        Number::Complex(_, _) => Err(ObjectError::TypeError),
+        value if value.is_complex() => Err(ObjectError::TypeError),
         value => Ok(value),
     }
 }
@@ -122,8 +122,8 @@ pub fn integer_argument(
     }
 }
 
-/// The exact-integer/rational `expt` fast path, shared with `transcendental`.
-pub use core::integer_expt;
+/// The exact `expt` fast path, shared with `transcendental`.
+pub use core::{conjugate, integer_expt};
 
 macro_rules! typed_runtime {
     ($name:ident, $function:ident) => {

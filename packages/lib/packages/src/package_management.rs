@@ -1,11 +1,13 @@
+use super::correctable_error::correctable_package_error;
 use super::{
-    designated_list, list_items, load_designated_packages, load_package_arg, package_arg,
+    find_designated_package, list_items, load_designated_packages, load_package_arg, package_arg,
     package_designator, string_designator_text, string_designator_word, with_rooted_words,
 };
 use crate::argument_errors::type_error;
 use ncl_object::{
     BuiltinArgs, HeapRootedWord, LispError, MultipleValues, ObjectError, ObjectRef, ObjectType,
-    Package, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word, classify_object,
+    Package, PackageError, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word,
+    classify_object,
 };
 use ncl_packages::{PackageListOperations, RuntimePackageOperations};
 
@@ -35,12 +37,20 @@ pub(super) fn delete_package(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     load_package_arg(ctx, runtime, args, 0)?;
-    let package = package_arg(ctx, runtime, args, 0)?;
-    Ok(if runtime.delete_package(ctx, package)? {
-        Word::TRUE
-    } else {
-        Word::NIL
-    })
+    let designator = args.required(0)?;
+    let Some(package) = find_designated_package(ctx, runtime, designator)? else {
+        correctable_package_error(ctx, runtime, PackageError::NotFound, designator)?;
+        return Ok(Word::NIL);
+    };
+    let mut package = package.as_word();
+    let deleted = ncl_object::with_root(ctx, &mut package, |ctx, package| {
+        Package::from_word(*package).ensure_unlocked(ctx)?;
+        if Package::from_word(*package).used_by_list(ctx)? != Word::NIL {
+            correctable_package_error(ctx, runtime, PackageError::Conflict, *package)?;
+        }
+        runtime.delete_package(ctx, Package::from_word(*package))
+    })?;
+    Ok(if deleted { Word::TRUE } else { Word::NIL })
 }
 
 pub(super) fn rename_package(
@@ -77,28 +87,6 @@ pub(super) fn rename_package(
     })
 }
 
-pub(super) fn shadowing_import(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    load_package_arg(ctx, runtime, args, 1)?;
-    let mut symbols = designated_list(ctx, args.required(0)?)?;
-    let mut package = package_arg(ctx, runtime, args, 1)?.as_word();
-    with_rooted_words(ctx, &mut symbols, |ctx, symbols| {
-        with_rooted_words(ctx, std::slice::from_mut(&mut package), |ctx, package| {
-            for symbol in symbols.iter().copied() {
-                if !matches!(classify_object(ctx, symbol), ObjectRef::Symbol(_)) {
-                    return Err(type_error(ctx, symbol, ObjectType::Symbol));
-                }
-                Package::from_word(package[0]).shadowing_import(ctx, runtime, symbol)?;
-            }
-            Ok(Word::TRUE)
-        })
-    })
-}
-
 pub(super) fn make_package(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -106,8 +94,11 @@ pub(super) fn make_package(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let name = string_designator_text(ctx, args.required(0)?)?;
-    if runtime.find_package(ctx, &name).is_some() {
-        return Err(ObjectError::PackageConflict);
+    if let Some(mut existing) = runtime.find_package(ctx, &name) {
+        ncl_object::with_root(ctx, &mut existing, |ctx, existing| {
+            correctable_package_error(ctx, runtime, PackageError::Conflict, *existing)
+        })?;
+        return Ok(existing);
     }
     let mut package_data = [Word::NIL, Word::NIL];
     with_rooted_words(ctx, &mut package_data, |ctx, package_data| {
@@ -197,6 +188,8 @@ pub(super) fn make_package(
     })
 }
 
+/// Add the nicknames that `value` designates, except one that another package has and whose
+/// error is continued.
 fn append_package_nicknames(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -206,6 +199,11 @@ fn append_package_nicknames(
     let mut values = list_items(ctx, value)?;
     with_rooted_words(ctx, &mut values, |ctx, values| {
         for nickname in values.iter().copied() {
+            let text = string_designator_text(ctx, nickname)?;
+            if let Some(owner) = runtime.find_package(ctx, &text) {
+                correctable_package_error(ctx, runtime, PackageError::Conflict, owner)?;
+                continue;
+            }
             let mut nickname = string_designator_word(ctx, runtime, nickname)?;
             with_rooted_words(ctx, std::slice::from_mut(&mut nickname), |ctx, nickname| {
                 let nickname_word = nickname.first().copied().ok_or(ObjectError::Layout)?;

@@ -111,9 +111,10 @@ fn populate(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectErro
 }
 
 /// The calls that signal a correctable error about `CORRECT-TARGET` after [`populate`].
-const OPERATIONS: [&str; 5] = [
+const OPERATIONS: [&str; 6] = [
     "MAKE-PACKAGE",
     "MAKE-PACKAGE-NICKNAME",
+    "DELETE-PACKAGE",
     "IMPORT",
     "EXPORT",
     "EXPORT-CONFLICT",
@@ -268,11 +269,12 @@ fn continuing_make_package_drops_only_the_taken_nickname() -> Result<(), ObjectE
 }
 
 #[test]
-fn deleting_a_used_package_removes_it_from_its_users() -> Result<(), ObjectError> {
+fn continuing_the_deletion_of_a_used_package_removes_it_from_its_users() -> Result<(), ObjectError>
+{
     let (runtime, mut ctx) = start()?;
     populate(&mut ctx, &runtime)?;
     assert_eq!(
-        operate(&mut ctx, &runtime, "DELETE-PACKAGE", Answer::Decline)?,
+        operate(&mut ctx, &runtime, "DELETE-PACKAGE", Answer::Continue)?,
         Word::TRUE
     );
     assert_eq!(runtime.find_package(&ctx, "CORRECT-TARGET"), None);

@@ -12,6 +12,7 @@ mod comparison;
 mod core;
 mod integer;
 mod number;
+mod power;
 mod predicates;
 
 pub use basic::*;
@@ -21,9 +22,10 @@ pub use integer::Integer;
 pub use number::gcd;
 #[cfg(test)]
 use number::integer;
-pub use number::type_error;
 pub use number::{Number, exact_parts, float_to_exact, from_parts, word};
 use number::{args_numbers, bool_word, integer_value, integer_word, number, ratio};
+pub use number::{float_overflow, type_error};
+pub use power::{typed_exp, typed_expt};
 pub use predicates::*;
 
 pub fn arbitrary_integer(ctx: &ThreadContext, value: Word) -> Result<Integer, ObjectError> {
@@ -122,8 +124,7 @@ pub fn integer_argument(
     }
 }
 
-/// The exact `expt` fast path, shared with `transcendental`.
-pub use core::{conjugate, integer_expt};
+pub use core::conjugate;
 
 macro_rules! typed_runtime {
     ($name:ident, $function:ident) => {

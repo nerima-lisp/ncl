@@ -82,6 +82,131 @@ fn roots_are_the_live_word_values_at_their_locations() {
     );
 }
 
+/// The lookup as it was before it stopped hashing every interval.
+fn roots_by_word_set(
+    allocation: &Allocation,
+    position: u32,
+    spill_base: u32,
+) -> (Vec<u16>, Vec<u32>) {
+    let words = allocation
+        .intervals
+        .iter()
+        .filter(|interval| interval.ty == Ty::Word)
+        .map(|interval| interval.value)
+        .collect::<HashSet<_>>();
+    let (mut registers, mut slots) = (Vec::new(), Vec::new());
+    for value in allocation
+        .safepoint_values
+        .get(&position)
+        .into_iter()
+        .flatten()
+        .filter(|value| words.contains(value))
+    {
+        match allocation.location(*value) {
+            Some(Location::Register(register)) => registers.push(register),
+            Some(Location::Spill(spill)) => slots.extend(
+                spill_base
+                    .checked_add(spill)
+                    .and_then(|slot| slot.checked_add(crate::FRAME_HEADER_WORDS)),
+            ),
+            None => {}
+        }
+    }
+    registers.sort_unstable();
+    registers.dedup();
+    slots.sort_unstable();
+    slots.dedup();
+    (registers, slots)
+}
+
+#[test]
+fn roots_match_the_word_set_lookup_for_every_mix_of_values() {
+    // Interval order is not value order, values 2 and 6 are listed twice with
+    // two types, and 9 and 10 have no interval or no location.
+    let allocation = allocation_of(
+        [(7, Ty::Word), (2, Ty::I64), (4, Ty::I64), (1, Ty::Word)]
+            .into_iter()
+            .chain([(2, Ty::Word), (6, Ty::Word), (6, Ty::Word), (3, Ty::Word)])
+            .chain([(8, Ty::Word), (10, Ty::Word)])
+            .map(|(value, ty)| interval(value, ty))
+            .collect(),
+        vec![
+            (1, Location::Register(9)),
+            (2, Location::Register(7)),
+            (3, Location::Spill(1)),
+            (4, Location::Spill(0)),
+            (6, Location::Spill(1)),
+            (7, Location::Register(9)),
+            (8, Location::Spill(u32::MAX)),
+            (9, Location::Register(6)),
+        ],
+    );
+    // Every subset of the values, listed descending with each one repeated.
+    for mask in 0u32..1 << 11 {
+        let mut allocation = allocation.clone();
+        let live = (0..11)
+            .rev()
+            .filter(|bit| mask & (1 << bit) != 0)
+            .flat_map(|value| [ValueId(value), ValueId(value)])
+            .collect();
+        allocation.safepoint_values.insert(0, live);
+        for spill_base in [0, 3] {
+            assert_eq!(
+                root_locations_at(&allocation, 0, spill_base),
+                roots_by_word_set(&allocation, 0, spill_base),
+                "mask {mask:#b}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_shared_location_is_rejected_exactly_when_its_intervals_overlap() {
+    let spans = (0..4)
+        .flat_map(|start| (start..4).map(move |end| (start, end)))
+        .collect::<Vec<_>>();
+    let places = [
+        Location::Register(6),
+        Location::Register(7),
+        Location::Spill(0),
+    ];
+    let choices = spans
+        .iter()
+        .flat_map(|&span| places.map(|place| (span, place)))
+        .collect::<Vec<_>>();
+    for first in &choices {
+        for second in &choices {
+            for third in &choices {
+                let chosen = [first, second, third];
+                let allocation = allocation_of(
+                    (0u32..)
+                        .zip(chosen)
+                        .map(|(value, &((start, end), _))| crate::LiveInterval {
+                            start,
+                            end,
+                            ..interval(value, Ty::Word)
+                        })
+                        .collect(),
+                    (0u32..)
+                        .zip(chosen)
+                        .map(|(value, &(_, place))| (value, place))
+                        .collect(),
+                );
+                let disjoint = chosen.iter().enumerate().all(|(index, left)| {
+                    chosen.iter().skip(index + 1).all(|right| {
+                        left.1 != right.1 || left.0.1 < right.0.0 || right.0.1 < left.0.0
+                    })
+                });
+                assert_eq!(
+                    valid_locations(&allocation, AllocationTarget::AArch64),
+                    disjoint,
+                    "{chosen:?}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn locations_that_cannot_hold_their_values_are_rejected() {
     let one = || vec![interval(1, Ty::Word)];

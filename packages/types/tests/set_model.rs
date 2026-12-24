@@ -147,6 +147,12 @@ fn subtypep_compares_types_as_sets() {
         ("(UNSIGNED-BYTE 64)", "(UNSIGNED-BYTE 63)", NO),
         ("(UNSIGNED-BYTE 64)", "(SIGNED-BYTE 65)", YES),
         ("(UNSIGNED-BYTE 64)", "(SIGNED-BYTE 64)", NO),
+        (
+            "(ARRAY (UNSIGNED-BYTE 64))",
+            "(ARRAY (UNSIGNED-BYTE 8))",
+            YES,
+        ),
+        ("(ARRAY (UNSIGNED-BYTE 64))", "(ARRAY T)", NO),
         ("(SIGNED-BYTE 127)", "INTEGER", YES),
         ("(SIGNED-BYTE 128)", "INTEGER", UNKNOWN),
         ("(ARRAY * NIL)", "(ARRAY * 0)", YES),
@@ -430,6 +436,25 @@ fn byte_types_wider_than_a_word_hold_their_own_range() {
         assert!(lisp.check(object, "INTEGER"));
         assert!(!lisp.check(object, "(SIGNED-BYTE 127)"));
         assert_eq!(lisp.check(object, "UNSIGNED-BYTE"), !negative);
+    }
+    for (element_type, expected) in [
+        (ArrayElementType::Unsigned, true),
+        (ArrayElementType::Signed, false),
+    ] {
+        let options = ArrayOptions {
+            element_type,
+            initial_element: Word::fixnum(0),
+            adjustable: false,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        };
+        let array = make_array(&mut lisp.ctx, &lisp.runtime, &[1], options).unwrap();
+        assert_eq!(
+            lisp.check(array, "(SIMPLE-ARRAY (UNSIGNED-BYTE 64) (1))"),
+            expected,
+            "{element_type:?}"
+        );
     }
     assert!(lisp.check(Word::fixnum(0), "(UNSIGNED-BYTE 64)"));
     assert!(!lisp.check(Word::fixnum(-1), "(UNSIGNED-BYTE 64)"));

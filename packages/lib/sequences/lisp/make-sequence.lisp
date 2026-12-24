@@ -1,5 +1,10 @@
 (defun common-lisp:make-sequence (result-type size &key (initial-element nil initial-element-p))
-  (let* ((head (if (consp result-type) (car result-type) result-type))
+  (let* ((result-type
+           (if (or (symbolp result-type) (consp result-type) (not (typep result-type 'class)))
+               result-type
+               (let ((name (class-name result-type)))
+                 (or (if (symbolp name) name (find-symbol name "COMMON-LISP")) result-type))))
+         (head (if (consp result-type) (car result-type) result-type))
          (arguments (if (consp result-type) (cdr result-type) nil))
          (kind (cond ((member head '(list cons null)) head)
                      ((member head '(vector simple-vector array simple-array)) 'vector)

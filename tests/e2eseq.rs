@@ -471,3 +471,26 @@ fn destructive_selection_and_merge_follow_non_simple_vectors() {
     .map(|(source, expected)| CliEvalCase::new(source, source, expected));
     assert_ncl_eval_cases(&cases);
 }
+
+#[test]
+fn make_sequence_accepts_class_objects() {
+    assert_pairs(&[
+        (
+            "(make-sequence (find-class 'list) 2 :initial-element 'x)",
+            "(X X)",
+        ),
+        (
+            "(make-sequence (class-of \"ab\") 2 :initial-element #\\a)",
+            "\"aa\"",
+        ),
+        ("(length (make-sequence (class-of #*01) 3))", "3"),
+        (
+            "(handler-case (make-sequence (find-class 'integer) 0) (type-error (c) (type-error-datum c)))",
+            "INTEGER",
+        ),
+        (
+            "(progn (defclass seq-class () ()) (handler-case (make-sequence (find-class 'seq-class) 0) (type-error (c) (type-error-datum c))))",
+            "SEQ-CLASS",
+        ),
+    ]);
+}

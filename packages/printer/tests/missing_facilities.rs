@@ -6,8 +6,8 @@
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, FunctionObject, HeapRootedWord, LambdaList, MultipleValues,
-    ObjectError, Package, Parameter, ParameterType, Runtime, ThreadContext, Word, car, make_cons,
-    make_simple_vector, make_structure, set_symbol_plist, set_symbol_value,
+    ObjectError, Package, Parameter, ParameterType, Runtime, ThreadContext, Word, car, cdr,
+    make_cons, make_simple_vector, make_structure, set_symbol_plist, set_symbol_value,
 };
 use ncl_printer::{pprint_dispatch, set_pprint_dispatch};
 
@@ -139,8 +139,16 @@ fn a_broken_dispatch_table_is_an_error() {
             set_pprint_dispatch(&mut ctx, &runtime, object, Word::TRUE, table),
             Err(ObjectError::TypeError)
         );
-        assert!(call(&runtime, &mut ctx, "COPY-PPRINT-DISPATCH", &[table]).is_err());
-        assert!(call(&runtime, &mut ctx, "PPRINT-DISPATCH", &[object, table]).is_err());
+        for (name, arguments) in [
+            ("COPY-PPRINT-DISPATCH", vec![table]),
+            ("PPRINT-DISPATCH", vec![object, table]),
+        ] {
+            assert_eq!(
+                call(&runtime, &mut ctx, name, &arguments),
+                Err(ObjectError::TypeError),
+                "{name}"
+            );
+        }
     }
 }
 
@@ -149,23 +157,23 @@ fn a_type_specifier_does_not_match_without_typep_and_equal() {
     let (runtime, mut ctx) = printer_only();
     let integer = symbol(&runtime, &mut ctx, "COMMON-LISP", "INTEGER");
     let string = symbol(&runtime, &mut ctx, "COMMON-LISP", "STRING");
-    let table = Word::NIL;
-    let function = Word::fixnum(7);
-    let table = set_pprint_dispatch(&mut ctx, &runtime, integer.get(), function, table).unwrap();
-    let table = HeapRootedWord::new(&ctx, table).unwrap();
+    let float = symbol(&runtime, &mut ctx, "COMMON-LISP", "FLOAT");
+    let table = HeapRootedWord::new(&ctx, Word::NIL).unwrap();
+    for specifier in [&integer, &string, &float] {
+        let function = Word::fixnum(7);
+        let updated =
+            set_pprint_dispatch(&mut ctx, &runtime, specifier.get(), function, table.get());
+        table.set(updated.unwrap());
+    }
+    let mut specifiers = Vec::new();
+    let mut rest = table.get();
+    while rest != Word::NIL {
+        specifiers.push(car(&ctx, car(&ctx, rest).unwrap()).unwrap());
+        rest = cdr(&ctx, rest).unwrap();
+    }
+    assert_eq!(specifiers, [float.get(), string.get(), integer.get()]);
     assert_eq!(
         pprint_dispatch(&mut ctx, &runtime, Word::fixnum(1), table.get()),
-        Ok(Word::NIL)
-    );
-    let table = set_pprint_dispatch(
-        &mut ctx,
-        &runtime,
-        string.get(),
-        Word::fixnum(8),
-        table.get(),
-    );
-    assert_eq!(
-        pprint_dispatch(&mut ctx, &runtime, integer.get(), table.unwrap()),
         Ok(Word::NIL)
     );
 }

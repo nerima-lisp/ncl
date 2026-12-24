@@ -99,8 +99,9 @@ fn define(
         .expect("register");
 }
 
-/// Run `body` in a logical block that has no prefix or suffix.
-fn run_in_block(body: RustBuiltin, writes_fail: bool) -> Result<Word, ObjectError> {
+/// Run `body` in a logical block that has no prefix or suffix, then call
+/// `%PPRINT-POP`, which is an error when no block is left.
+fn run_in_block(body: RustBuiltin, writes_fail: bool) -> [Result<Word, ObjectError>; 2] {
     let runtime = Runtime::new().expect("runtime");
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).expect("context");
@@ -130,15 +131,19 @@ fn run_in_block(body: RustBuiltin, writes_fail: bool) -> Result<Word, ObjectErro
         .expect("body");
     let arguments = [stream.get(), Word::NIL, empty, Word::NIL, empty, body];
     let block = ("NCL-EXT", "%PPRINT-LOGICAL-BLOCK");
-    call(&runtime, &mut ctx, block, &arguments)
+    let result = call(&runtime, &mut ctx, block, &arguments);
+    let pop = call(&runtime, &mut ctx, ("NCL-EXT", "%PPRINT-POP"), &[]);
+    [result, pop]
 }
 
 #[test] // CLHS 22.3.5: FORMAT can write to the stream of PPRINT-LOGICAL-BLOCK.
 fn a_failed_format_ends_the_enclosing_block() {
-    assert_eq!(run_in_block(text, false), Ok(Word::NIL));
-    assert_eq!(
-        run_in_block(missing_argument, false),
-        Err(ObjectError::TypeError)
-    );
-    assert_eq!(run_in_block(text, true), Err(ObjectError::ControlError));
+    let no_block = Err(ObjectError::ControlError);
+    for (body, writes_fail, expected) in [
+        (text as RustBuiltin, false, Ok(Word::NIL)),
+        (missing_argument, false, Err(ObjectError::TypeError)),
+        (text, true, Err(ObjectError::ControlError)),
+    ] {
+        assert_eq!(run_in_block(body, writes_fail), [expected, no_block]);
+    }
 }

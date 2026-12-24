@@ -57,7 +57,7 @@ const ENVIRONMENT: Parameter = Parameter {
     name: BuiltinName::new("ENVIRONMENT"),
     ty: ParameterType::Any,
 };
-const MACRO_LAMBDA_LIST: LambdaList = LambdaList::with_rest(&[FORM], ENVIRONMENT);
+const MACRO_LAMBDA_LIST: LambdaList = LambdaList::fixed(&[FORM, ENVIRONMENT]);
 const PLACE: Parameter = Parameter {
     name: BuiltinName::new("PLACE"),
     ty: ParameterType::Any,

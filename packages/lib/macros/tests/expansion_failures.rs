@@ -65,13 +65,23 @@ fn call(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     name: &str,
-    argument: &HeapRootedWord,
+    arguments: &[Word],
 ) -> Result<Word, ObjectError> {
     let function = runtime
         .function(ctx, "COMMON-LISP", name)
         .ok_or(ObjectError::UndefinedFunction)?;
     let function = FunctionObject::try_from(function)?;
-    runtime.call_builtin(ctx, function, &[argument.get()])
+    runtime.call_builtin(ctx, function, arguments)
+}
+
+/// Call the macro function of `name` with `form` and the null environment.
+fn expand(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    name: &str,
+    form: &HeapRootedWord,
+) -> Result<Word, ObjectError> {
+    call(runtime, ctx, name, &[form.get(), Word::NIL])
 }
 
 /// Fail each allocation of `attempt` in turn and return how many there were.
@@ -140,7 +150,7 @@ fn environment_macros_report_each_failed_allocation() -> Result<(), ObjectError>
                 let form = make_cons(ctx, runtime, operator, operands.get())?;
                 HeapRootedWord::new(ctx, form)
             },
-            |runtime, ctx, form| call(runtime, ctx, name, form).map(drop),
+            |runtime, ctx, form| expand(runtime, ctx, name, form).map(drop),
         )?;
         assert!(allocations > 0, "{name} {operands:?} allocates nothing");
     }
@@ -176,7 +186,7 @@ fn malformed_macro_calls_are_refused() -> Result<(), ObjectError> {
     for (name, form) in cases {
         let form = build(&runtime, &mut ctx, &form)?;
         assert_eq!(
-            call(&runtime, &mut ctx, name, &form),
+            expand(&runtime, &mut ctx, name, &form),
             Err(ObjectError::TypeError),
             "{name}"
         );
@@ -192,7 +202,7 @@ fn malformed_macro_calls_are_refused() -> Result<(), ObjectError> {
         for form in [Fixnum(3), Nil] {
             let form = build(&runtime, &mut ctx, &form)?;
             assert_eq!(
-                call(&runtime, &mut ctx, name, &form),
+                expand(&runtime, &mut ctx, name, &form),
                 Err(ObjectError::TypeError),
                 "{name}"
             );
@@ -214,7 +224,7 @@ fn function_builtins_refuse_malformed_arguments() -> Result<(), ObjectError> {
         ("FUNCTION-LAMBDA-EXPRESSION", Fixnum(3)),
     ] {
         let argument = build(&runtime, &mut ctx, &argument)?;
-        let result = call(&runtime, &mut ctx, name, &argument);
+        let result = call(&runtime, &mut ctx, name, &[argument.get()]);
         assert!(result.is_err(), "{name}: {result:?}");
         let _ = ctx.take_pending_lisp_error();
     }

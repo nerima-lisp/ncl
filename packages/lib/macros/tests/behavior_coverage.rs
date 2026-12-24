@@ -12,7 +12,11 @@ fn destructuring_bind_expansion(
     let function = runtime
         .function(ctx, "COMMON-LISP", "DESTRUCTURING-BIND")
         .ok_or(ObjectError::TypeError)?;
-    runtime.call_builtin(ctx, FunctionObject::try_from(function)?, &[form])
+    runtime.call_builtin(
+        ctx,
+        FunctionObject::try_from(function)?,
+        &[form, Word::NIL],
+    )
 }
 
 #[test]

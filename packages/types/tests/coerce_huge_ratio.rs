@@ -59,6 +59,6 @@ fn typep_places_a_ratio_with_huge_parts_in_its_numeric_range() {
         high: RealBound::Inclusive(Value::Integer(high)),
     };
 
-    assert!(typep(&mut ctx, ratio, &range(1, 2)).unwrap());
-    assert!(!typep(&mut ctx, ratio, &range(2, 3)).unwrap());
+    assert!(typep(&mut ctx, &runtime, ratio, &range(1, 2)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, ratio, &range(2, 3)).unwrap());
 }

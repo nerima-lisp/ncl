@@ -45,6 +45,7 @@ const ARGUMENT: ncl_object::Parameter = ncl_object::Parameter {
 const ARGS_1: &[ncl_object::Parameter] = &[ARGUMENT];
 const ARGS_2: &[ncl_object::Parameter] = &[ARGUMENT, ARGUMENT];
 const ARGS_3: &[ncl_object::Parameter] = &[ARGUMENT, ARGUMENT, ARGUMENT];
+const ARGS_4: &[ncl_object::Parameter] = &[ARGUMENT, ARGUMENT, ARGUMENT, ARGUMENT];
 
 include!("lib_helpers.rs");
 mod lib_dispatch_custom;
@@ -76,6 +77,22 @@ include!("lib_core_typep.rs");
 include!("lib_class_table.rs");
 include!("lib_class_naming.rs");
 include!("lib_registration.rs");
+
+/// Bind `*PACKAGE*`, which DEFSTRUCT reads, in a runtime without a loader.
+#[cfg(test)]
+fn make_current_package(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: &str,
+) -> Result<(), ObjectError> {
+    let package = runtime
+        .find_package(ctx, name)
+        .ok_or(ObjectError::TypeError)?;
+    let mut scope = Scope::new(ctx);
+    let symbol = scope.intern(runtime, COMMON_LISP, "*PACKAGE*")?;
+    let symbol = scope.get(symbol).as_word();
+    ncl_object::set_symbol_value(scope.context_mut(), symbol, package)
+}
 
 #[cfg(test)]
 #[path = "tests/defclass_generic_tests.rs"]

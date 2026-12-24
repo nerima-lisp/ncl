@@ -10,7 +10,6 @@ fn object_protocol_registrations() -> Vec<Registration> {
             allocate_instance_builtin as ncl_object::RustBuiltin,
         ),
         ("ENSURE-GENERIC-FUNCTION", ensure_generic_function_builtin),
-        ("%STRUCTURE-LOAD-SLOT", structure_load_slot_builtin),
         (
             "MAKE-LOAD-FORM-SAVING-SLOTS",
             make_load_form_saving_slots_builtin,
@@ -262,7 +261,7 @@ fn structure_load_forms(
         [
             (COMMON_LISP, "PROGN"),
             (COMMON_LISP, "%STRUCTURE-MAKE"),
-            (COMMON_LISP, "%STRUCTURE-LOAD-SLOT"),
+            (COMMON_LISP, "%STRUCTURE-SET"),
         ],
     )?;
     let fixnum = |value: usize| {
@@ -284,26 +283,15 @@ fn structure_load_forms(
     for (index, value) in slots.into_iter().enumerate() {
         let index = scope.root(Local::from_word(fixnum(index)?));
         let quoted_value = quoted(&mut scope, runtime, value)?;
-        let assignment =
-            make_form(&mut scope, runtime, &[set, quoted_object, index, quoted_value])?;
+        let assignment = make_form(
+            &mut scope,
+            runtime,
+            &[set, quoted_object, index, quoted_value, id],
+        )?;
         macro_push_handle(&mut scope, &mut forms, assignment);
     }
     let initialization = scope.make_list(runtime, &forms)?;
     let creation = scope.get(creation).as_word();
     values.set(&[creation, scope.get(initialization).as_word()]);
     Ok(creation)
-}
-
-/// Stores the value of one slot when a structure load form is evaluated.
-fn structure_load_slot_builtin(
-    ctx: &mut ThreadContext,
-    _runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let index = Fixnum::try_from_word(args.required(1)?).map_err(|_| ObjectError::TypeError)?;
-    let index = usize::try_from(index.value()).map_err(|_| ObjectError::TypeError)?;
-    let value = args.required(2)?;
-    ncl_object::structure_set(ctx, args.required(0)?, index, value)?;
-    Ok(value)
 }

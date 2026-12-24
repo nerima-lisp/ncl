@@ -1,6 +1,6 @@
 //! `#S` slot names and values.
 
-use ncl_object::{Word, make_simple_vector, structure_ref};
+use ncl_object::{HeapRootedWord, Word, make_simple_vector, structure_ref};
 use ncl_reader::ReadError;
 
 use crate::support::Lisp;
@@ -18,7 +18,7 @@ fn point(lisp: &mut Lisp) {
     }
     let words = descriptors
         .iter()
-        .map(|word| word.get())
+        .map(HeapRootedWord::get)
         .collect::<Vec<_>>();
     let slots = make_simple_vector(&mut lisp.ctx, &lisp.runtime, &words).unwrap();
     let slots = lisp.root(slots);
@@ -48,9 +48,9 @@ fn slot_names_are_string_designators() {
         "#s(point #\\X 1 #\\Y 2)",
         "#s(point #:y 2 :x 1)",
         "#s(point :x 1 :y 2 :x 3)",
-        "#s(point :x 1 :y 2 :allow-other-keys nil)",
+        "#s(point :x 1 :y 2 :allow-other-keys common-lisp:nil)",
         "#s(point :x 1 :z 4 :y 2 :allow-other-keys t)",
-        "#s(point :allow-other-keys t :z 4 :allow-other-keys nil :x 1 :y 2)",
+        "#s(point :allow-other-keys t :z 4 :allow-other-keys common-lisp:nil :x 1 :y 2)",
     ] {
         let structure = lisp
             .read(text)
@@ -80,8 +80,8 @@ fn malformed_structures_are_errors() {
         "#s(point 1 2)",
         "#s(point (x) 2)",
         "#s(point :z 1)",
-        "#s(point :z 1 :allow-other-keys nil)",
-        "#s(point :allow-other-keys nil :z 1 :allow-other-keys t)",
+        "#s(point :z 1 :allow-other-keys common-lisp:nil)",
+        "#s(point :allow-other-keys common-lisp:nil :z 1 :allow-other-keys t)",
     ] {
         assert_eq!(
             lisp.read(text).err(),
@@ -100,6 +100,6 @@ fn a_structure_may_contain_itself() {
         structure_ref(&lisp.ctx, structure.get(), 0),
         Ok(structure.get())
     );
-    let list = structure_ref(&lisp.ctx, structure.get(), 1).unwrap();
-    assert_eq!(ncl_object::car(&lisp.ctx, list), Ok(structure.get()));
+    let nested = structure_ref(&lisp.ctx, structure.get(), 1).unwrap();
+    assert_eq!(ncl_object::car(&lisp.ctx, nested), Ok(structure.get()));
 }

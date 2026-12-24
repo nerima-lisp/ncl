@@ -1,7 +1,10 @@
 //! The conditions the reader builtins leave for their caller.
 
 use ncl_object::typed::ConditionErrorData;
-use ncl_object::{HeapRootedWord, LispError, ObjectError, ObjectRef, Word, classify_object};
+use ncl_object::{
+    HeapRootedWord, LispError, ObjectError, ObjectRef, Runtime, ThreadContext, Word, car, cdr,
+    classify_object, make_cons,
+};
 
 use crate::support::Lisp;
 
@@ -91,9 +94,26 @@ fn a_string_reading_error_has_no_stream_without_the_streams_library() {
     }
 }
 
+/// Convert a `TYPE-ERROR` to the cons of its datum and expected type.
+fn type_error_cons(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    error: LispError,
+) -> Result<Word, ObjectError> {
+    let LispError::Condition(ConditionErrorData::TypeError {
+        datum,
+        expected_type,
+    }) = error
+    else {
+        return Err(ObjectError::Layout);
+    };
+    make_cons(ctx, runtime, datum, expected_type)
+}
+
 #[test]
 fn an_unknown_readtable_case_is_a_type_error_naming_the_modes() {
     let mut lisp = Lisp::new();
+    lisp.runtime.register_lisp_error_converter(type_error_cons);
     let table = lisp.call("COMMON-LISP", "COPY-READTABLE", &[]).unwrap();
     for (package, name) in [("KEYWORD", "SIDEWAYS"), ("COMMON-LISP-USER", "UPCASE")] {
         let mode = lisp.symbol(package, name);
@@ -101,16 +121,10 @@ fn an_unknown_readtable_case_is_a_type_error_naming_the_modes() {
             .call("NCL-EXT", "READTABLE-CASE-SET", &[&table, &mode])
             .err();
         assert_eq!(error, Some(ObjectError::TypeError));
-        let Some(LispError::Condition(ConditionErrorData::TypeError {
-            datum,
-            expected_type,
-        })) = lisp.ctx.take_pending_lisp_error()
-        else {
-            panic!("{name} left no type error");
-        };
-        assert_eq!(datum, mode.get());
+        let condition = lisp.ctx.take_pending_condition().unwrap();
+        assert_eq!(car(&lisp.ctx, condition), Ok(mode.get()));
         assert_eq!(
-            lisp.show(expected_type),
+            lisp.show(cdr(&lisp.ctx, condition).unwrap()),
             "(MEMBER UPCASE DOWNCASE PRESERVE INVERT)"
         );
     }

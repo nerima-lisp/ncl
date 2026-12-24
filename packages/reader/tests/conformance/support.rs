@@ -1,10 +1,11 @@
 //! A runtime with the reader and streams, and a printer for what it reads.
 
+use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
     Bignum, BuiltinFunctionCaller, Complex, FunctionArguments, FunctionCaller, FunctionDesignator,
-    HeapRootedWord, MultipleValues, ObjectError, ObjectRef, Package, Ratio, Runtime, Symbol,
-    ThreadContext, Word, bignum_limbs, bignum_sign, car, cdr, classify_object, complex_imag,
-    complex_real, make_string, ratio_denominator, ratio_numerator, set_symbol_value,
+    HeapRootedWord, LispError, MultipleValues, ObjectError, ObjectRef, Package, Ratio, Runtime,
+    Symbol, ThreadContext, Word, bignum_limbs, bignum_sign, car, cdr, classify_object,
+    complex_imag, complex_real, make_string, ratio_denominator, ratio_numerator, set_symbol_value,
     simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_name,
     symbol_package,
 };
@@ -80,6 +81,14 @@ impl Lisp {
             &mut MultipleValues::default(),
         )?;
         Ok(self.root(value))
+    }
+
+    /// Take the pending condition and tell whether it is a `READER-ERROR`.
+    pub fn take_reader_error(&mut self) -> bool {
+        matches!(
+            self.ctx.take_pending_lisp_error(),
+            Some(LispError::Condition(ConditionErrorData::ReaderError { .. }))
+        )
     }
 
     /// Read `text` with the standard options after `configure` changed them.

@@ -95,6 +95,7 @@ fn a_recursive_read_accepts_the_commas_of_an_unseen_backquote() {
     let mut lisp = Lisp::new();
     assert!(read_stream(&mut lisp, ",x", true));
     assert!(!read_stream(&mut lisp, ",x", false));
+    assert!(lisp.take_reader_error());
     let closer = lisp.root(Word::character(u32::from(']')));
     for (recursive, accepted) in [(Word::TRUE, true), (Word::NIL, false)] {
         let string = lisp.string(",a ,@b ]");
@@ -105,5 +106,6 @@ fn a_recursive_read_accepts_the_commas_of_an_unseen_backquote() {
         let arguments = [&closer, &stream, &recursive];
         let result = lisp.call("COMMON-LISP", "READ-DELIMITED-LIST", &arguments);
         assert_eq!(result.is_ok(), accepted);
+        assert_eq!(lisp.take_reader_error(), !accepted);
     }
 }

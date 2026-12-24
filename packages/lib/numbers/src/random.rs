@@ -1,15 +1,17 @@
 //! Random-state objects and Common Lisp numeric constants.
 
 use core::cell::Cell;
+use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
-    BuiltinPackage, LambdaList, MultipleValues, ObjectError, ObjectRef, Package, Parameter,
-    ParameterType, Runtime, ThreadContext, Word, classify_object, instance_class, make_double,
-    make_instance, set_symbol_constant, set_symbol_special, set_symbol_value, slot_ref, slot_set,
+    BuiltinPackage, Handle, LambdaList, LispError, Local, MultipleValues, ObjectError, ObjectRef,
+    Package, Parameter, ParameterType, Runtime, Scope, ThreadContext, Word, classify_object,
+    instance_class, make_double, make_instance, set_symbol_constant, set_symbol_special,
+    set_symbol_value, slot_ref, slot_set,
 };
 use ncl_sys::RootSlot;
 
-use crate::arithmetic::{Integer, arbitrary_integer, arbitrary_integer_word};
+use crate::arithmetic::{Integer, arbitrary_integer, arbitrary_integer_word, type_error};
 
 fn with_root<T>(
     ctx: &mut ThreadContext,
@@ -137,6 +139,47 @@ fn random_below(
     }
 }
 
+/// Build `(OR (INTEGER 1) (FLOAT (0)))`, the type of the limits `RANDOM` accepts.
+fn limit_type<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+) -> Result<Handle<'ctx>, ObjectError> {
+    let nil = scope.root(Local::from_word(Word::NIL));
+    let zero = scope.root(Local::from_word(Word::fixnum(0)));
+    let one = scope.root(Local::from_word(Word::fixnum(1)));
+    let exclusive_zero = scope.make_cons(runtime, zero, nil)?;
+    let ranges = [("FLOAT", exclusive_zero), ("INTEGER", one)];
+    let mut alternatives = nil;
+    for (name, bound) in ranges {
+        let name = scope.intern(runtime, "COMMON-LISP", name)?;
+        let range = scope.make_cons(runtime, bound, nil)?;
+        let range = scope.make_cons(runtime, name, range)?;
+        alternatives = scope.make_cons(runtime, range, alternatives)?;
+    }
+    let or = scope.intern(runtime, "COMMON-LISP", "OR")?;
+    scope.make_cons(runtime, or, alternatives)
+}
+
+/// Signal a type error for a limit that is neither a positive integer nor a positive float.
+fn limit_error(ctx: &mut ThreadContext, runtime: &Runtime, limit: Word) -> ObjectError {
+    let mut scope = Scope::new(ctx);
+    let limit: Handle<'_> = scope.root(Local::from_word(limit));
+    match limit_type(&mut scope, runtime) {
+        Ok(expected) => {
+            let datum = scope.get(limit).as_word();
+            let expected_type = scope.get(expected).as_word();
+            scope
+                .context_mut()
+                .set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
+                    datum,
+                    expected_type,
+                }));
+            ObjectError::TypeError
+        }
+        Err(error) => error,
+    }
+}
+
 fn random_integer(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -145,10 +188,24 @@ fn random_integer(
 ) -> Result<Word, ObjectError> {
     let bound = arbitrary_integer(ctx, limit)?;
     if bound.is_negative() || bound.is_zero() {
-        return Err(ObjectError::TypeError);
+        return Err(limit_error(ctx, runtime, limit));
     }
     let value = random_below(ctx, state, &bound)?;
     arbitrary_integer_word(ctx, runtime, value)
+}
+
+fn random_float(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    state: Word,
+    bound: f64,
+) -> Result<Word, ObjectError> {
+    let modulus = u64::try_from(MOST_POSITIVE_FIXNUM)
+        .ok()
+        .and_then(|value| value.checked_add(1))
+        .ok_or(ObjectError::TypeError)?;
+    let fraction = u64_to_f64(next_word(ctx, state)?)? / u64_to_f64(modulus)?;
+    make_double(ctx, runtime, bound * fraction).map(Into::into)
 }
 
 fn random_builtin(
@@ -169,27 +226,24 @@ fn random_builtin(
         Ok,
     )?;
     if !state_p(ctx, runtime, state)? {
-        return Err(ObjectError::TypeError);
+        return Err(type_error(ctx, runtime, state, "RANDOM-STATE"));
     }
     let mut rooted_state = state;
     let token = ncl_object::push_root(ctx, &mut rooted_state);
     let result = match classify_object(ctx, limit) {
         ObjectRef::DoubleFloat(value) => {
             let bound = ncl_object::double_value(ctx, ncl_object::DoubleFloat::from_word(value))?;
-            if !bound.is_finite() || bound <= 0.0 {
-                return Err(ObjectError::TypeError);
+            if bound.is_finite() && bound > 0.0 {
+                random_float(ctx, runtime, rooted_state, bound)
+            } else {
+                Err(limit_error(ctx, runtime, limit))
             }
-            let modulus = u64::try_from(MOST_POSITIVE_FIXNUM)
-                .ok()
-                .and_then(|value| value.checked_add(1))
-                .ok_or(ObjectError::TypeError)?;
-            let fraction = u64_to_f64(next_word(ctx, rooted_state)?)? / u64_to_f64(modulus)?;
-            make_double(ctx, runtime, bound * fraction).map(Into::into)
         }
         ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => {
             random_integer(ctx, runtime, rooted_state, limit)
         }
-        _ => Err(ObjectError::TypeError),
+        // check-added-lines: allow(wildcard) every other object is outside the limit type
+        _ => Err(limit_error(ctx, runtime, limit)),
     };
     if !ncl_object::pop_root(ctx, token) {
         return Err(ObjectError::Layout);
@@ -212,7 +266,7 @@ fn make_random_state_builtin(
                 .ok_or(ObjectError::TypeError)?;
             make_state(ctx, runtime, seed)
         }
-        Some(_) => Err(ObjectError::TypeError),
+        Some(value) => Err(type_error(ctx, runtime, value, "RANDOM-STATE")),
     }
 }
 

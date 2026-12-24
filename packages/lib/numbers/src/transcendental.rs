@@ -107,7 +107,7 @@ fn add(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
     clippy::suboptimal_flops,
     reason = "preserving the operation order keeps the numeric conversion result stable"
 )]
-fn mul(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+pub fn mul(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
     (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0)
 }
 
@@ -125,12 +125,12 @@ fn div(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
     )
 }
 
-fn exp(value: (f64, f64)) -> (f64, f64) {
+pub fn exp(value: (f64, f64)) -> (f64, f64) {
     let scale = value.0.exp();
     (scale * value.1.cos(), scale * value.1.sin())
 }
 
-fn log(value: (f64, f64)) -> (f64, f64) {
+pub fn log(value: (f64, f64)) -> (f64, f64) {
     (value.0.hypot(value.1).ln(), value.1.atan2(value.0))
 }
 
@@ -183,53 +183,6 @@ fn unary(
 ) -> Result<Word, ObjectError> {
     let value = number(ctx, runtime, args.required(0)?)?;
     output(ctx, runtime, operation(value))
-}
-
-fn binary(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    operation: impl Fn(Number, Number) -> Number,
-) -> Result<Word, ObjectError> {
-    let left = number(ctx, runtime, args.required(0)?)?;
-    let right = number(ctx, runtime, args.required(1)?)?;
-    output(ctx, runtime, operation(left, right))
-}
-
-pub fn typed_exp(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    unary(ctx, runtime, args, |value| match value {
-        Number::Real(value) => Number::Real(value.exp()),
-        Number::Complex(real, imag) => {
-            let (real, imag) = exp((real, imag));
-            Number::Complex(real, imag)
-        }
-    })
-}
-
-pub fn typed_expt(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let base = args.required(0)?;
-    let exponent = args.required(1)?;
-    if let Some(result) = crate::arithmetic::integer_expt(ctx, runtime, base, exponent)? {
-        return Ok(result);
-    }
-    binary(ctx, runtime, args, |base, exponent| {
-        let value = exp(mul(log(base.pair()), exponent.pair()));
-        if !base.is_complex() && !exponent.is_complex() && value.1 == 0.0 {
-            Number::Real(value.0)
-        } else {
-            Number::Complex(value.0, value.1)
-        }
-    })
 }
 
 pub fn typed_log(
@@ -341,13 +294,6 @@ unary_complex!(typed_tanh, |value: (f64, f64)| div(
         value.0.sinh() * value.1.sin()
     )
 ));
-unary_complex!(typed_acosh, |value: (f64, f64)| log(add(
-    value,
-    mul(
-        sqrt((value.0 + 1.0, value.1)),
-        sqrt((value.0 - 1.0, value.1))
-    )
-)));
 unary_complex!(typed_asinh, |value: (f64, f64)| log(add(
     value,
     sqrt((
@@ -355,7 +301,54 @@ unary_complex!(typed_asinh, |value: (f64, f64)| log(add(
         2.0 * value.0 * value.1
     ))
 )));
-unary_complex!(typed_atanh, |value: (f64, f64)| {
+fn acosh(value: (f64, f64)) -> (f64, f64) {
+    let product = mul(
+        sqrt((value.0 + 1.0, value.1)),
+        sqrt((value.0 - 1.0, value.1)),
+    );
+    log(add(value, product))
+}
+
+/// A real argument below one has a complex result.
+pub fn typed_acosh(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    unary(ctx, runtime, args, |value| {
+        let result = acosh(value.pair());
+        if value.is_complex() || value.real() < 1.0 {
+            Number::Complex(result.0, result.1)
+        } else {
+            Number::Real(result.0)
+        }
+    })
+}
+
+/// A real argument outside `[-1, 1]` lies on a branch cut: the result is
+/// continuous with quadrant IV above one and with quadrant II below minus one.
+/// Its real part is `atanh(1/x)`.
+pub fn typed_atanh(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    unary(ctx, runtime, args, |value| match value {
+        Number::Real(value) if value.abs() > 1.0 => Number::Complex(
+            value.recip().atanh(),
+            std::f64::consts::FRAC_PI_2.copysign(-value),
+        ),
+        Number::Real(value) => Number::Real(atanh((value, 0.0)).0),
+        Number::Complex(real, imag) => {
+            let (real, imag) = atanh((real, imag));
+            Number::Complex(real, imag)
+        }
+    })
+}
+
+fn atanh(value: (f64, f64)) -> (f64, f64) {
     let result = log(div((1.0 + value.0, value.1), (1.0 - value.0, -value.1)));
     (result.0 / 2.0, result.1 / 2.0)
-});
+}

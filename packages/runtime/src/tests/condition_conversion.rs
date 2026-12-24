@@ -74,7 +74,7 @@ fn native_entry_code(address: usize) -> Result<ncl_sys::CodePtr, Box<dyn std::er
 #[test]
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 fn compiled_entry_propagates_converter_failure() -> Result<(), Box<dyn std::error::Error>> {
-    use ncl_sys::{CodeObjectMetadata, SafepointMap, Thread};
+    use ncl_sys::Thread;
     use std::ptr::NonNull;
 
     extern "C" fn record_error(thread: NonNull<Thread>, _: Word) -> Word {
@@ -142,21 +142,11 @@ fn compiled_entry_propagates_converter_failure() -> Result<(), Box<dyn std::erro
         &[],
     )?;
     let function = ncl_object::HeapRootedWord::new(&runtime.context, function.as_word())?;
-    let metadata = CodeObjectMetadata {
-        entry_offset: 0,
-        size: native.as_slice().len(),
-        frame_words: 0,
-        function_name: "condition-converter-error".to_owned(),
-        source_locations: Vec::new(),
-        constant_slots: Vec::new(),
-        safepoint_map: SafepointMap::default(),
-        debug_table: Vec::new(),
-    };
     runtime
         .object
         .register_lisp_error_converter(fail_conversion);
     assert!(matches!(
-        runtime.invoke_compiled(&native, &metadata, function.get()),
+        runtime.invoke_compiled(native.address(), function.get()),
         Err(RuntimeError::Object(ObjectError::Layout))
     ));
     assert!(!runtime.context.thread_access().runtime_error_pending());
@@ -164,7 +154,7 @@ fn compiled_entry_propagates_converter_failure() -> Result<(), Box<dyn std::erro
         .object
         .register_lisp_error_converter(convert_with_native_error);
     assert!(matches!(
-        runtime.invoke_compiled(&native, &metadata, function.get()),
+        runtime.invoke_compiled(native.address(), function.get()),
         Err(RuntimeError::NativeFailure {
             error: ncl_sys::NativeError::TypeMismatch { .. },
             ..

@@ -124,7 +124,6 @@ fn invoke_compiled_car_under_handler(
 ) -> Result<CompiledCarCall, Box<dyn std::error::Error>> {
     use crate::Runtime;
     use ncl_object::{HeapRootedWord, Word, make_string};
-    use ncl_sys::{CodeObjectMetadata, SafepointMap};
 
     let mut runtime = Runtime::new()?;
     let handler = runtime.eval(handler)?;
@@ -154,20 +153,8 @@ fn invoke_compiled_car_under_handler(
         ncl_sys::native_car as *const () as usize,
         Word::fixnum(7),
     )?;
-    let metadata = CodeObjectMetadata {
-        entry_offset: 0,
-        size: native.as_slice().len(),
-        frame_words: 0,
-        function_name: "native-car-handled".to_owned(),
-        source_locations: Vec::new(),
-        constant_slots: Vec::new(),
-        safepoint_map: SafepointMap::default(),
-        debug_table: Vec::new(),
-    };
     let result = runtime
-        .with_evaluator_access(|runtime| {
-            runtime.invoke_compiled(&native, &metadata, function.get())
-        })
+        .with_evaluator_access(|runtime| runtime.invoke_compiled(native.address(), function.get()))
         .map(|(value, _)| value);
     ncl_conditions::pop_handler(&mut runtime.context, &runtime.object, chain);
     ncl_conditions::pop_restart(&mut runtime.context, restart);

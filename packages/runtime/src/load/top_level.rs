@@ -183,26 +183,9 @@ fn wrap_top_level_form(
 /// Evaluate `form`, keeping both it and the reader's readtable rooted across
 /// the call.
 ///
-/// `Runtime::load_form` may compile `form` before running it, and a successful
-/// compilation *permanently* grows the per-thread root stack: each freshly
-/// compiled function's code object and constants table are pushed via
-/// [`ncl_object::push_root`] and intentionally never popped, so the compiled
-/// code stays reachable for the runtime's lifetime (see
-/// `Runtime::make_function_object`/`root_entry_code`). A caller cannot
-/// therefore bracket this call with an ordinary `push_root`/`pop_root` pair
-/// on that same stack: by the time `eval_form` returns, the stack is taller
-/// than the caller's token expects, `pop_root` no longer sees its own push at
-/// the top, and it reports corruption instead of silently misbehaving (this
-/// is the "form root stack corrupted" failure the previous rooting attempt
-/// hit). [`ncl_object::Scope`] cannot help either: its root slots are tied to
-/// an exclusive borrow of one `ThreadContext`, and `eval_form` needs the
-/// whole `Runtime` (which owns that context as a field) back before it can
-/// run.
-///
-/// [`push_heap_root`]/[`unregister_heap_root`] register roots in the runtime's
-/// heap-level registry instead, a separate stack that ordinary compilation
-/// does not touch, so bracketing `eval_form` with that pair stays balanced
-/// regardless of how much the per-thread stack grows underneath it.
+/// `form` and the readtable are held by heap roots across `load_form`, which
+/// needs the whole `Runtime` and therefore excludes a [`ncl_object::Scope`]
+/// borrowed from its context.
 ///
 /// Both roots are read back from their (possibly forwarded) post-call value
 /// before being released, and the readtable stored in `options` is refreshed

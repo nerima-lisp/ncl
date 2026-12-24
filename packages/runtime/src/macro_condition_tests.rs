@@ -155,7 +155,7 @@ fn every_expansion_entry_reports_a_leftover_exit_once() -> Result<(), Box<dyn st
         assert_eq!(runtime.format_result(value), "1", "{source}");
     }
     let function = runtime.eval("(function (lambda (form &optional environment) form))")?;
-    let mut caller = crate::support::RuntimeMacroCaller::new(runtime.evaluator.clone());
+    let mut caller = crate::support::RuntimeMacroCaller;
     runtime.context.set_non_local_exit(true);
     assert_eq!(
         caller.call_expander(

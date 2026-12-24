@@ -21,6 +21,9 @@ pub struct Components {
     pub version: Option<String>,
 }
 
+/// The segment that names the directory it appears in.
+pub const HERE: &str = ".";
+
 /// Whether a component holds a wildcard, using the same characters as `DIRECTORY`.
 pub fn is_wild(component: &str) -> bool {
     component.contains('*') || component.contains('?')
@@ -37,15 +40,29 @@ fn segments(text: &str, separator: char) -> Vec<String> {
         .collect()
 }
 
+/// Drop each `.`, which names the directory it appears in.
+///
+/// A relative directory made of nothing else keeps one, because `(:RELATIVE)` differs from a
+/// directory that is not specified.
+fn without_here(absolute: bool, mut directory: Vec<String>) -> Vec<String> {
+    let here = directory.iter().any(|segment| segment == HERE);
+    directory.retain(|segment| segment != HERE);
+    if here && !absolute && directory.is_empty() {
+        directory.push(HERE.to_owned());
+    }
+    directory
+}
+
 impl Components {
     pub fn from_physical(text: &str, version: Option<String>) -> Self {
         let (directory, file) = text.rsplit_once(MAIN_SEPARATOR).unwrap_or(("", text));
         let file = Path::new(file);
         let named = !file.as_os_str().is_empty();
+        let absolute = text.starts_with(MAIN_SEPARATOR);
         Self {
             host: None,
-            absolute: text.starts_with(MAIN_SEPARATOR),
-            directory: segments(directory, MAIN_SEPARATOR),
+            absolute,
+            directory: without_here(absolute, segments(directory, MAIN_SEPARATOR)),
             name: named.then(|| path_name(file)).flatten(),
             kind: named.then(|| path_type(file)).flatten(),
             version,
@@ -80,7 +97,10 @@ impl Components {
         } else {
             let mut directory = defaults.directory.clone();
             directory.extend(self.directory);
-            (defaults.absolute, directory)
+            (
+                defaults.absolute,
+                without_here(defaults.absolute, directory),
+            )
         };
         Self {
             host: self.host,
@@ -192,7 +212,7 @@ impl Components {
         if !self.absolute {
             text.push(';');
         }
-        for segment in &self.directory {
+        for segment in self.directory.iter().filter(|segment| *segment != HERE) {
             text.push_str(segment);
             text.push(';');
         }

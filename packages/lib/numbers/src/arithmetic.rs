@@ -67,6 +67,40 @@ fn validate_number_arguments(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+pub enum Required {
+    Integer,
+    Real,
+}
+
+/// Name the argument behind a failed integer or real operation, so that the
+/// signalled `TYPE-ERROR` carries it as its datum.
+pub fn diagnose_arguments(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &[Word],
+    required: Required,
+    result: Result<Word, ObjectError>,
+) -> Result<Word, ObjectError> {
+    if !matches!(result, Err(ObjectError::TypeError)) {
+        return result;
+    }
+    let offending = args.iter().copied().find(|&arg| {
+        !match classify_object(ctx, arg) {
+            ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => true,
+            ObjectRef::Ratio(_) | ObjectRef::DoubleFloat(_) => matches!(required, Required::Real),
+            _ => false, // check-added-lines: allow(wildcard) every other object is non-numeric
+        }
+    });
+    let expected = match required {
+        Required::Integer => "INTEGER",
+        Required::Real => "REAL",
+    };
+    offending.map_or(result, |datum| {
+        Err(ncl_conditions::type_error(ctx, runtime, datum, expected))
+    })
+}
+
 fn number_argument(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

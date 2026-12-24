@@ -1,5 +1,6 @@
 //! Common Lisp remainder, divisor, and integer-root builtins.
 
+use crate::arithmetic::{Required, diagnose_arguments};
 use ncl_object::{BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word};
 
 use crate::arithmetic::{
@@ -54,7 +55,8 @@ pub fn typed_mod(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    remainder(ctx, runtime, args, true)
+    let result = remainder(ctx, runtime, args, true);
+    diagnose_arguments(ctx, runtime, args.as_slice(), Required::Real, result)
 }
 pub fn typed_rem(
     ctx: &mut ThreadContext,
@@ -62,13 +64,23 @@ pub fn typed_rem(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    remainder(ctx, runtime, args, false)
+    let result = remainder(ctx, runtime, args, false);
+    diagnose_arguments(ctx, runtime, args.as_slice(), Required::Real, result)
 }
 pub fn typed_gcd(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let result = gcd_of(ctx, runtime, args);
+    diagnose_arguments(ctx, runtime, args.as_slice(), Required::Integer, result)
+}
+
+fn gcd_of(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
 ) -> Result<Word, ObjectError> {
     let value = args
         .as_slice()
@@ -83,6 +95,15 @@ pub fn typed_lcm(
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let result = lcm_of(ctx, runtime, args);
+    diagnose_arguments(ctx, runtime, args.as_slice(), Required::Integer, result)
+}
+
+fn lcm_of(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
 ) -> Result<Word, ObjectError> {
     let value = args.as_slice().iter().try_fold(
         Integer::from_i128(1),

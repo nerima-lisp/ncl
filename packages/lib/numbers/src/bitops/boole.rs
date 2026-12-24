@@ -6,6 +6,7 @@ use super::{
     logandc2, logbitp, logcount, logeqv, logior, lognand, lognor, lognot, logorc1, logorc2,
     logtest, logxor, mask_field,
 };
+use crate::arithmetic::{Required, diagnose_arguments};
 
 pub const BOOLE_CLR: i64 = 0;
 pub const BOOLE_1: i64 = 10;
@@ -74,22 +75,36 @@ macro_rules! typed_dispatch {
     };
 }
 
-typed_dispatch!(typed_logand, logand);
-typed_dispatch!(typed_logior, logior);
-typed_dispatch!(typed_logxor, logxor);
-typed_dispatch!(typed_lognot, lognot);
-typed_dispatch!(typed_logeqv, logeqv);
-typed_dispatch!(typed_lognand, lognand);
-typed_dispatch!(typed_lognor, lognor);
-typed_dispatch!(typed_logandc1, logandc1);
-typed_dispatch!(typed_logandc2, logandc2);
-typed_dispatch!(typed_logorc1, logorc1);
-typed_dispatch!(typed_logorc2, logorc2);
-typed_dispatch!(typed_logtest, logtest);
-typed_dispatch!(typed_logbitp, logbitp);
-typed_dispatch!(typed_logcount, logcount);
-typed_dispatch!(typed_integer_length, integer_length);
-typed_dispatch!(typed_ash, ash);
+macro_rules! typed_integer_dispatch {
+    ($name:ident, $legacy:ident) => {
+        pub fn $name(
+            ctx: &mut ThreadContext,
+            runtime: &Runtime,
+            args: &BuiltinArgs<'_>,
+            values: &mut MultipleValues,
+        ) -> Result<Word, ObjectError> {
+            let result = $legacy(runtime, ctx, args.as_slice(), values);
+            diagnose_arguments(ctx, runtime, args.as_slice(), Required::Integer, result)
+        }
+    };
+}
+
+typed_integer_dispatch!(typed_logand, logand);
+typed_integer_dispatch!(typed_logior, logior);
+typed_integer_dispatch!(typed_logxor, logxor);
+typed_integer_dispatch!(typed_lognot, lognot);
+typed_integer_dispatch!(typed_logeqv, logeqv);
+typed_integer_dispatch!(typed_lognand, lognand);
+typed_integer_dispatch!(typed_lognor, lognor);
+typed_integer_dispatch!(typed_logandc1, logandc1);
+typed_integer_dispatch!(typed_logandc2, logandc2);
+typed_integer_dispatch!(typed_logorc1, logorc1);
+typed_integer_dispatch!(typed_logorc2, logorc2);
+typed_integer_dispatch!(typed_logtest, logtest);
+typed_integer_dispatch!(typed_logbitp, logbitp);
+typed_integer_dispatch!(typed_logcount, logcount);
+typed_integer_dispatch!(typed_integer_length, integer_length);
+typed_integer_dispatch!(typed_ash, ash);
 typed_dispatch!(typed_byte, byte);
 typed_dispatch!(typed_byte_size, byte_size);
 typed_dispatch!(typed_byte_position, byte_position);
@@ -98,4 +113,4 @@ typed_dispatch!(typed_dpb, dpb);
 typed_dispatch!(typed_ldb_test, ldb_test);
 typed_dispatch!(typed_mask_field, mask_field);
 typed_dispatch!(typed_deposit_field, deposit_field);
-typed_dispatch!(typed_boole, boole);
+typed_integer_dispatch!(typed_boole, boole);

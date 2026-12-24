@@ -1,5 +1,6 @@
 //! Common Lisp rounding builtins.
 
+use crate::arithmetic::{Required, diagnose_arguments};
 use ncl_object::{BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word};
 use ncl_sys::RootSlot;
 use std::cell::Cell;
@@ -188,7 +189,8 @@ macro_rules! typed_rounding {
             args: &BuiltinArgs<'_>,
             values: &mut MultipleValues,
         ) -> Result<Word, ObjectError> {
-            round(ctx, runtime, args, values, $mode, $float_result)
+            let result = round(ctx, runtime, args, values, $mode, $float_result);
+            diagnose_arguments(ctx, runtime, args.as_slice(), Required::Real, result)
         }
     };
 }

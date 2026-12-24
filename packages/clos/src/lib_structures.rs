@@ -14,12 +14,25 @@ fn structure_make_builtin(
     ncl_object::make_structure(ctx, runtime, layout, &slots)
 }
 
+/// Signal a `TYPE-ERROR` naming `object` unless it is a structure.
+fn require_structure(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+) -> Result<(), ObjectError> {
+    match ncl_object::structure_layout(ctx, object) {
+        Ok(_) => Ok(()),
+        Err(_) => Err(ncl_conditions::type_error(ctx, runtime, object, "STRUCTURE-OBJECT")),
+    }
+}
+
 fn structure_ref_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    require_structure(ctx, runtime, args.required(0)?)?;
     let index = usize::try_from(Fixnum::try_from_word(args.required(1)?).map_err(|_| ObjectError::TypeError)?.value())
         .map_err(|_| ObjectError::TypeError)?;
     ncl_object::structure_ref(ctx, args.required(0)?, index)
@@ -27,10 +40,11 @@ fn structure_ref_builtin(
 
 fn structure_set_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    require_structure(ctx, runtime, args.required(0)?)?;
     let index = usize::try_from(Fixnum::try_from_word(args.required(1)?).map_err(|_| ObjectError::TypeError)?.value())
         .map_err(|_| ObjectError::TypeError)?;
     let value = args.required(2)?;
@@ -63,6 +77,7 @@ fn structure_copy_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    require_structure(ctx, runtime, args.required(0)?)?;
     copy_structure(ctx, runtime, args.required(0)?)
 }
 

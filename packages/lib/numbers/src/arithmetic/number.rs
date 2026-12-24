@@ -3,6 +3,9 @@
 use core::cell::Cell;
 use std::cmp::Ordering;
 
+use ncl_conditions::{
+    ConditionError, ConditionIdentifier, ConditionSlotValue, make_typed_condition,
+};
 use ncl_object::Word;
 use ncl_object::typed::{ConditionErrorData, LispError};
 use ncl_object::{
@@ -47,10 +50,16 @@ impl Number {
         }
     }
 
-    /// The real and imaginary parts as floats.
+    /// The real and imaginary parts as floats, each rounded once.
     pub fn to_rectangular(&self) -> Result<(f64, f64), ObjectError> {
+        let rounded = |part: &Self| {
+            exact_parts(part).map_or_else(
+                || part.to_f64(),
+                |(numerator, denominator)| crate::complex::ratio_to_f64(&numerator, &denominator),
+            )
+        };
         let [real, imag] = self.parts();
-        Ok((real.to_f64()?, imag.to_f64()?))
+        Ok((rounded(&real)?, rounded(&imag)?))
     }
 
     /// The real and imaginary parts; a real number has an exact zero imaginary part.
@@ -64,7 +73,7 @@ impl Number {
         }
     }
 
-    const fn is_rational(&self) -> bool {
+    pub(super) const fn is_rational(&self) -> bool {
         matches!(
             self,
             Self::Integer(_) | Self::BigInteger(_) | Self::Ratio(_, _)
@@ -327,6 +336,20 @@ pub fn type_error(
         }));
     }
     ObjectError::TypeError
+}
+
+/// Record a `FLOATING-POINT-OVERFLOW` condition and return the error that signals it.
+pub fn float_overflow(ctx: &mut ThreadContext, runtime: &Runtime) -> ObjectError {
+    let slots = [ConditionSlotValue::from_word(Word::NIL); 2];
+    let identifier = ConditionIdentifier::FloatingPointOverflow;
+    match make_typed_condition(ctx, runtime, identifier, &slots) {
+        Ok(condition) => {
+            ctx.set_pending_condition(condition.as_word());
+            ObjectError::TypeError
+        }
+        Err(ConditionError::Object(error)) => error,
+        Err(_) => ObjectError::Layout,
+    }
 }
 
 /// The exact rational value of a finite float.

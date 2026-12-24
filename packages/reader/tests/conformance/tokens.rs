@@ -73,6 +73,7 @@ fn whitespace_made_constituent_is_still_invalid() {
         let string = lisp.string(&format!("{ch}"));
         let result = lisp.call("COMMON-LISP", "READ-FROM-STRING", &[&string]);
         assert!(result.is_err(), "{ch:?}");
+        assert!(lisp.take_reader_error(), "{ch:?}");
     }
 }
 

@@ -32,6 +32,8 @@ pub enum UnsupportedHirForm {
     UnknownOptimizationQuality,
     /// The current HIR cannot represent a dynamic variable binding.
     SpecialBinding,
+    /// A literal refers to a live object, which HIR cannot hold.
+    HeldObject,
 }
 
 /// A typed failure while building HIR from a front AST.

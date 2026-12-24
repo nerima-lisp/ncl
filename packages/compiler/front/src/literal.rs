@@ -78,6 +78,13 @@ pub enum Literal {
         /// The pathname namestring.
         namestring: Vec<char>,
     },
+    /// A live object that no structural literal reproduces, such as a general
+    /// array or a structure. The expander holds the object under `identity`,
+    /// and the compiled code refers to that object itself.
+    Object {
+        /// The object's identity within this expansion.
+        identity: u32,
+    },
     /// A cons cell.
     Cons(Box<Self>, Box<Self>),
     /// A simple vector.

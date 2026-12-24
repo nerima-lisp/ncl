@@ -174,6 +174,10 @@ pub enum Constant {
         identity: u32,
         value: ConstantIndex,
     },
+    /// A live object the runtime already holds under `identity`.
+    HeldObject {
+        identity: u32,
+    },
     StringBytes(Vec<u8>),
     Structure {
         kind: StructureKind,

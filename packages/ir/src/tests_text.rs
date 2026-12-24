@@ -726,6 +726,7 @@ fn text_round_trips_extended_constant_descriptors() {
             elements: Vec::new(),
         },
         Constant::Package("COMMON-LISP".to_owned()),
+        Constant::HeldObject { identity: 12 },
     ]);
 
     let function = finish(

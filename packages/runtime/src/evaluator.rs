@@ -203,9 +203,8 @@ impl crate::Runtime {
         let compiled = compiled.map_err(|error| RuntimeError::Native(error.to_string()))?;
         let code = alloc_code(compiled.code.len());
         // Only the bounded JIT region of macOS can run out of code capacity.
-        #[cfg(target_os = "macos")]
         let code = match code {
-            Err(ncl_sys::CodeError::CapacityExceeded) => {
+            Err(ncl_sys::CodeError::CapacityExceeded) if cfg!(target_os = "macos") => {
                 self.context.collect(true)?;
                 alloc_code(compiled.code.len())
             }

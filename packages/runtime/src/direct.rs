@@ -55,7 +55,6 @@ enum Step {
         function: HeapRootedWord,
         arguments: Vec<Self>,
     },
-    Progn(Vec<Self>),
     /// An index into the forms compiled while preparing.
     Compiled(usize),
 }
@@ -89,13 +88,7 @@ impl Runtime {
         if let Some((name, arguments)) = self.direct_call(expr, literals) {
             return self.prepare_call(name, arguments, literals, compiled);
         }
-        match expr {
-            Expr::Progn(forms) if self.has_direct_part(expr, literals) => {
-                self.prepare_progn(forms, literals, compiled)
-            }
-            // check-added-lines: allow(wildcard) every other expression is compiled.
-            _ => self.prepare_compiled(expr, literals, compiled),
-        }
+        self.prepare_compiled(expr, literals, compiled)
     }
 
     fn prepare_compiled(
@@ -142,37 +135,6 @@ impl Runtime {
         })
     }
 
-    /// Prepare the children of a `progn`. Each run of children that cannot be
-    /// evaluated directly is compiled as one `progn`.
-    fn prepare_progn(
-        &mut self,
-        forms: &[Expr],
-        literals: &mut SharedLiterals,
-        compiled: &mut Vec<CompiledForm>,
-    ) -> Result<Step, RuntimeError> {
-        let mut steps = Vec::new();
-        let mut rest = forms;
-        while let Some((first, tail)) = rest.split_first() {
-            if self.has_direct_part(first, literals) {
-                steps.push(self.prepare(first, literals, compiled)?);
-                rest = tail;
-                continue;
-            }
-            let length = 1 + tail
-                .iter()
-                .take_while(|form| !self.has_direct_part(form, literals))
-                .count();
-            let (run, after) = rest.split_at(length);
-            steps.push(match run {
-                [form] => self.prepare_compiled(form, literals, compiled)?,
-                // check-added-lines: allow(wildcard) longer runs stay together.
-                _ => self.prepare_compiled(&Expr::Progn(run.to_vec()), literals, compiled)?,
-            });
-            rest = after;
-        }
-        Ok(Step::Progn(steps))
-    }
-
     fn run_step(
         &mut self,
         step: &Step,
@@ -185,27 +147,9 @@ impl Runtime {
                 function,
                 arguments,
             } => self.call_directly(symbol, function, arguments, compiled),
-            Step::Progn(steps) => {
-                let mut result = (Word::NIL, vec![Word::NIL]);
-                for step in steps {
-                    result = self.run_step(step, compiled)?;
-                }
-                Ok(result)
-            }
             Step::Compiled(index) => {
                 self.run_compiled(compiled.get(*index).ok_or(ObjectError::Layout)?)
             }
-        }
-    }
-
-    /// Whether `expr` or a child of this `progn` can be evaluated directly.
-    fn has_direct_part(&mut self, expr: &Expr, literals: &mut SharedLiterals) -> bool {
-        match expr {
-            Expr::Progn(forms) => forms
-                .iter()
-                .any(|form| self.has_direct_part(form, literals)),
-            // check-added-lines: allow(wildcard) only a call can be direct.
-            _ => self.direct_call(expr, literals).is_some(),
         }
     }
 

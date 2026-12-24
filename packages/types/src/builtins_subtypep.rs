@@ -16,7 +16,12 @@ fn subtypep_with_class_graph(
         if class_is_subclass(ctx, sub_class, sup_class)? {
             return Ok((true, true));
         }
-        if matches!(sub, TypeSpecifier::Class(_)) && matches!(sup, TypeSpecifier::Class(_)) {
+        // A structure class includes only classes that already exist, so the
+        // class graph settles its relation to every other class.
+        if (matches!(sub, TypeSpecifier::Class(_)) && matches!(sup, TypeSpecifier::Class(_)))
+            || is_structure_class(ctx, runtime, sub_class)?
+            || is_structure_class(ctx, runtime, sup_class)?
+        {
             return Ok((false, true));
         }
     }
@@ -194,6 +199,18 @@ fn registered_class_descriptor(
         ObjectRef::Symbol(_) | ObjectRef::String(_) => Ok(Some(class)),
         _ => Ok(None), // check-added-lines: allow(wildcard) class names must be symbols or strings
     }
+}
+
+fn is_structure_class(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    class: Word,
+) -> Result<bool, ObjectError> {
+    let Some(structure_object) = registered_class_descriptor(ctx, runtime, "STRUCTURE-OBJECT")?
+    else {
+        return Ok(false);
+    };
+    class_is_subclass(ctx, class, structure_object)
 }
 
 fn class_is_subclass(

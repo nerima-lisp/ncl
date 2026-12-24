@@ -266,7 +266,10 @@ fn array_in(ctx: &ThreadContext, object: Word, set: &TypeSet) -> Result<bool, Ty
                 layout::widetag::NON_SIMPLE_ARRAY,
                 layout::array_offset::ELEMENT_TYPE,
             )?;
-            (element_of(ArrayElementType::from_word(tag)?), false)
+            (
+                element_of(ArrayElementType::from_word(tag)?),
+                ncl_arrays::simple_array_p(ctx, word)?,
+            )
         }
         _ => return Ok(false), // check-added-lines: allow(wildcard) other kinds are no array
     };

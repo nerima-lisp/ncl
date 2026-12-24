@@ -199,6 +199,20 @@ pub fn adjustable_array_p(ctx: &ThreadContext, object: Word) -> Result<bool, Obj
     Ok(array_flags(ctx, object, rank)? & layout::array_offset::FLAG_ADJUSTABLE != 0)
 }
 
+/// Return whether a heap array is simple: not adjustable, without a fill
+/// pointer, and not displaced.
+///
+/// # Errors
+///
+/// Returns [`ObjectError`] for a non-array or malformed metadata.
+pub fn simple_array_p(ctx: &ThreadContext, object: Word) -> Result<bool, ObjectError> {
+    let rank = length(ctx, object, layout::widetag::NON_SIMPLE_ARRAY, 1)?;
+    let expressly_not_simple = layout::array_offset::FLAG_ADJUSTABLE
+        | layout::array_offset::FLAG_HAS_FILL_POINTER
+        | layout::array_offset::FLAG_DISPLACED;
+    Ok(array_flags(ctx, object, rank)? & expressly_not_simple == 0)
+}
+
 /// Return whether an array has a fill pointer.
 ///
 /// # Errors

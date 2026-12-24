@@ -386,11 +386,11 @@ fn value_bounds(value: &Value) -> Bounds {
     })
 }
 
-fn integer_bound(bound: IntegerBound) -> Bound {
+const fn integer_bound(bound: IntegerBound) -> Bound {
     match bound {
         IntegerBound::Unbounded => None,
-        IntegerBound::Inclusive(value) => Some((Num::Int(i128::from(value)), Openness::Closed)),
-        IntegerBound::Exclusive(value) => Some((Num::Int(i128::from(value)), Openness::Open)),
+        IntegerBound::Inclusive(value) => Some((Num::Int(value), Openness::Closed)),
+        IntegerBound::Exclusive(value) => Some((Num::Int(value), Openness::Open)),
     }
 }
 

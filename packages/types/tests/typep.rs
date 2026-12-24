@@ -2,6 +2,7 @@
 
 //! Type predicates for each implemented type.
 
+use ncl_arrays::{ArrayOptions, make_array};
 use ncl_object::{
     ArrayElementType, ObjectError, Package, Runtime, ThreadContext, Word, allocate, make_cons,
     make_double, make_simple_vector, make_specialized_array, make_string, put,
@@ -19,38 +20,15 @@ const fn named(name: NamedType) -> TypeSpecifier {
     TypeSpecifier::Named(name)
 }
 
-fn make_non_simple_array(ctx: &mut ThreadContext, runtime: &Runtime, dimensions: &[usize]) -> Word {
-    let array = allocate(
-        ctx,
-        runtime,
-        ncl_object::layout::widetag::NON_SIMPLE_ARRAY,
-        dimensions.len() + 2,
-    )
-    .unwrap();
-    put(
-        ctx,
-        array,
-        ncl_object::layout::array_offset::ELEMENT_TYPE,
-        Word::fixnum(0),
-    )
-    .unwrap();
-    put(
-        ctx,
-        array,
-        ncl_object::layout::array_offset::RANK,
-        Word::fixnum(i64::try_from(dimensions.len()).unwrap()),
-    )
-    .unwrap();
-    for (index, dimension) in dimensions.iter().copied().enumerate() {
-        put(
-            ctx,
-            array,
-            ncl_object::layout::array_offset::DYNAMIC_BASE + index,
-            Word::fixnum(i64::try_from(dimension).unwrap()),
-        )
-        .unwrap();
+const fn general(element_type: ArrayElementType, initial_element: Word) -> ArrayOptions {
+    ArrayOptions {
+        element_type,
+        initial_element,
+        adjustable: false,
+        fill_pointer: None,
+        displaced_to: None,
+        displaced_index_offset: 0,
     }
-    array
 }
 
 #[test]
@@ -169,9 +147,95 @@ fn string_vector_array_and_bit_vector() {
     assert!(typep(&mut ctx, &runtime, bits, &named(NamedType::BitVector)).unwrap());
     assert!(typep(&mut ctx, &runtime, bits, &named(NamedType::Vector)).unwrap());
 
-    let array = make_non_simple_array(&mut ctx, &runtime, &[2, 3]);
+    let options = general(ArrayElementType::T, Word::NIL);
+    let array = make_array(&mut ctx, &runtime, &[2, 3], options).unwrap();
     assert!(typep(&mut ctx, &runtime, array, &named(NamedType::Array)).unwrap());
-    assert!(!typep(&mut ctx, &runtime, array, &named(NamedType::SimpleArray)).unwrap());
+    assert!(!typep(&mut ctx, &runtime, array, &named(NamedType::Vector)).unwrap());
+}
+
+#[test]
+fn a_heap_array_is_simple_unless_it_was_made_otherwise() {
+    let (runtime, mut ctx) = setup();
+    let plain = general(ArrayElementType::T, Word::NIL);
+    let target = make_simple_vector(&mut ctx, &runtime, &[Word::NIL; 6]).unwrap();
+    let cases: [(&str, &[usize], ArrayOptions, bool); 7] = [
+        ("rank 0", &[], plain, true),
+        ("rank 2", &[2, 3], plain, true),
+        (
+            "fixnum vector",
+            &[2],
+            general(ArrayElementType::Fixnum, Word::fixnum(0)),
+            true,
+        ),
+        (
+            "adjustable",
+            &[2, 3],
+            ArrayOptions {
+                adjustable: true,
+                ..plain
+            },
+            false,
+        ),
+        (
+            "fill pointer",
+            &[2],
+            ArrayOptions {
+                fill_pointer: Some(1),
+                ..plain
+            },
+            false,
+        ),
+        (
+            "displaced",
+            &[2, 3],
+            ArrayOptions {
+                displaced_to: Some(target),
+                ..plain
+            },
+            false,
+        ),
+        (
+            "displaced vector",
+            &[2],
+            ArrayOptions {
+                displaced_to: Some(target),
+                displaced_index_offset: 1,
+                ..plain
+            },
+            false,
+        ),
+    ];
+    for (name, dimensions, options, simple) in cases {
+        let array = make_array(&mut ctx, &runtime, dimensions, options).unwrap();
+        assert_eq!(
+            typep(&mut ctx, &runtime, array, &named(NamedType::SimpleArray)).unwrap(),
+            simple,
+            "{name}"
+        );
+        assert!(
+            typep(&mut ctx, &runtime, array, &named(NamedType::Array)).unwrap(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_heap_array_without_its_flags_is_malformed() {
+    let (runtime, mut ctx) = setup();
+    let array = allocate(
+        &mut ctx,
+        &runtime,
+        ncl_object::layout::widetag::NON_SIMPLE_ARRAY,
+        2,
+    )
+    .unwrap();
+    for slot in [
+        ncl_object::layout::array_offset::ELEMENT_TYPE,
+        ncl_object::layout::array_offset::RANK,
+    ] {
+        put(&mut ctx, array, slot, Word::fixnum(0)).unwrap();
+    }
+    assert!(typep(&mut ctx, &runtime, array, &named(NamedType::SimpleArray)).is_err());
 }
 
 #[test]
@@ -243,7 +307,8 @@ fn array_and_vector_dimension_checks() {
     };
     assert!(!typep(&mut ctx, &runtime, vector, &wrong).unwrap());
 
-    let array = make_non_simple_array(&mut ctx, &runtime, &[2, 3]);
+    let options = general(ArrayElementType::T, Word::NIL);
+    let array = make_array(&mut ctx, &runtime, &[2, 3], options).unwrap();
     let dims = TypeSpecifier::Array {
         element_type: None,
         dimensions: Some(ncl_types::ArrayDimensions::Ranks(vec![

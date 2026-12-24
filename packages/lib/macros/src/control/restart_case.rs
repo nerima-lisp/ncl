@@ -255,7 +255,14 @@ fn function_options<'ctx>(
     options: &Options<'ctx>,
 ) -> std::result::Result<Options<'ctx>, ObjectError> {
     let mut function = |value: Handle<'ctx>| {
-        if scope.get(value).as_word() == Word::NIL {
+        let word = scope.get(value).as_word();
+        let is_function_form = word.is_cons()
+            && symbol_named(
+                scope.context(),
+                ncl_object::car(scope.context(), word)?,
+                "FUNCTION",
+            );
+        if word == Word::NIL || is_function_form {
             Ok(value)
         } else {
             report_designator(scope, runtime, value)

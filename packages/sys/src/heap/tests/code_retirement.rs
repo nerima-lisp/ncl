@@ -126,11 +126,9 @@ fn a_minor_collection_keeps_the_code_behind_a_weakly_held_function() -> Result<(
         },
     )
     .checked()?;
-    let (owner, base) = managed(&heap, &mut thread)?;
     let mut function = heap
         .alloc(&mut thread, TypeTag { widetag: 14 }, 1)
         .checked()?;
-    heap.write_words(function, &[(1, owner)]);
     let mut weak = heap
         .alloc(&mut thread, TypeTag { widetag: 14 }, 1)
         .checked()?;
@@ -138,12 +136,11 @@ fn a_minor_collection_keeps_the_code_behind_a_weakly_held_function() -> Result<(
     let weak_token = thread.push_root(&mut weak);
     let stack = [0_u64; 4];
     thread.read_only_from(&stack);
-    // A conservative reference pins the `CODE` object in the nursery while the
-    // function object ages.
-    crate::publish_conservative_root(&mut thread, owner);
+    // The function object is promoted before its young `CODE` object exists.
     heap.collect(false).checked()?;
-    crate::publish_conservative_root(&mut thread, owner);
     heap.collect(false).checked()?;
+    let (owner, base) = managed(&heap, &mut thread)?;
+    heap.write_words(function, &[(1, owner)]);
     heap.write_words(weak, &[(1, function)]);
     heap.make_weak(weak, Weakness::Value);
     let generation = |word| {

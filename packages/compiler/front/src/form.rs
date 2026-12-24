@@ -3,10 +3,12 @@
 //! The reader produces `Word` values and the AST stores none, so these helpers
 //! walk a form and convert it to [`Literal`] and [`SymbolRef`] values.
 
+use std::collections::HashMap;
+
 use ncl_arrays::{array_element_type, array_row_major_ref};
 use ncl_object::{
-    Bignum, Complex, DoubleFloat, Function, Instance, ObjectRef, Package, Ratio, Runtime,
-    ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr, classify,
+    ArrayElementType, Bignum, Complex, DoubleFloat, Function, Instance, ObjectRef, Package, Ratio,
+    Runtime, ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr, classify,
     classify_object, complex_imag, complex_real, double_value, instance_class, ratio_denominator,
     ratio_numerator, simple_vector_length, simple_vector_ref, slot_ref,
     specialized_array_element_type, string_length, string_ref, symbol_name, symbol_package,
@@ -52,17 +54,24 @@ pub fn word_string(ctx: &ThreadContext, word: Word) -> Result<String, FrontError
 ///
 /// # Errors
 ///
-/// Returns [`FrontError::ImproperList`] when the list is dotted, and
-/// [`FrontError::Object`] when the object layer rejects a cell.
+/// Returns [`FrontError::ImproperList`] when the list is dotted or
+/// circular, and [`FrontError::Object`] when the object layer rejects a cell.
 pub fn list(ctx: &mut ThreadContext, word: Word) -> Result<Vec<Word>, FrontError> {
     let mut elements = Vec::new();
     let mut cursor = word;
+    let mut checkpoint = word;
     while cursor != Word::NIL {
         if !cursor.is_cons() {
             return Err(FrontError::ImproperList);
         }
         elements.push(car(ctx, cursor)?);
         cursor = cdr(ctx, cursor)?;
+        if cursor == checkpoint {
+            return Err(FrontError::ImproperList);
+        }
+        if elements.len().is_power_of_two() {
+            checkpoint = cursor;
+        }
     }
     Ok(elements)
 }
@@ -95,9 +104,68 @@ pub fn symbol_ref(
 /// # Errors
 ///
 /// Returns [`FrontError::UnsupportedLiteral`] for an object the frozen literal
-/// set cannot represent, and [`FrontError::Object`] when the object layer
+/// set cannot represent, such as one that contains itself, and [`FrontError::Object`] when the object layer
 /// rejects a sub-object.
 pub fn literal(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    table: &mut UninternedTable,
+    word: Word,
+) -> Result<Literal, FrontError> {
+    if contains_itself(ctx, word)? {
+        return Err(FrontError::UnsupportedLiteral);
+    }
+    convert(ctx, runtime, table, word)
+}
+
+/// Whether `word`, or an object reachable from it through conses and arrays,
+/// contains itself.
+///
+/// Each object is entered once, which ends the walk; an object shared without
+/// a cycle has been left by the time the walk meets it again.
+fn contains_itself(ctx: &ThreadContext, word: Word) -> Result<bool, FrontError> {
+    // check-added-lines: allow(word-table) no collection can move an object during the walk
+    let mut entered: HashMap<Word, bool> = HashMap::new();
+    let mut pending = vec![(word, false)];
+    while let Some((object, leaving)) = pending.pop() {
+        if leaving {
+            entered.insert(object, false);
+            continue;
+        }
+        if let Some(open) = entered.get(&object) {
+            if *open {
+                return Ok(true);
+            }
+            continue;
+        }
+        let elements = literal_elements(ctx, object)?;
+        if !elements.is_empty() {
+            entered.insert(object, true);
+            pending.push((object, true));
+            pending.extend(elements.into_iter().map(|element| (element, false)));
+        }
+    }
+    Ok(false)
+}
+
+/// The objects a cons or an array of any object holds.
+fn literal_elements(ctx: &ThreadContext, word: Word) -> Result<Vec<Word>, FrontError> {
+    if word.is_cons() {
+        return Ok(vec![cdr(ctx, word)?, car(ctx, word)?]);
+    }
+    let kind = classify_form(ctx, word);
+    if !matches!(kind, ObjectRef::SimpleVector(_) | ObjectRef::Array(_))
+        || array_element_type(ctx, word)? != ArrayElementType::T
+    {
+        return Ok(Vec::new());
+    }
+    let length = array_dimensions(ctx, word)?.iter().product();
+    (0..length)
+        .map(|index| array_row_major_ref(ctx, word, index).map_err(FrontError::from))
+        .collect()
+}
+
+fn convert(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     table: &mut UninternedTable,
@@ -289,8 +357,8 @@ fn cons_literal(
 ) -> Result<Literal, FrontError> {
     let head = car(ctx, word)?;
     let tail = cdr(ctx, word)?;
-    let head = literal(ctx, runtime, table, head)?;
-    let tail = literal(ctx, runtime, table, tail)?;
+    let head = convert(ctx, runtime, table, head)?;
+    let tail = convert(ctx, runtime, table, tail)?;
     Ok(Literal::Cons(Box::new(head), Box::new(tail)))
 }
 
@@ -304,7 +372,7 @@ fn vector_literal(
     let length = simple_vector_length(ctx, word)?;
     let mut elements = Vec::with_capacity(length);
     for index in 0..length {
-        elements.push(literal(
+        elements.push(convert(
             ctx,
             runtime,
             table,
@@ -330,7 +398,7 @@ fn array_literal(
         .ok_or(FrontError::UnsupportedLiteral)?;
     let mut elements = Vec::with_capacity(total);
     for index in 0..total {
-        elements.push(literal(
+        elements.push(convert(
             ctx,
             runtime,
             table,
@@ -370,7 +438,7 @@ fn specialized_array_literal(
     let identity = table.specialized_array_identity(ctx, word)?;
     let mut elements = Vec::with_capacity(length);
     for index in 0..length {
-        elements.push(literal(
+        elements.push(convert(
             ctx,
             runtime,
             table,

@@ -243,6 +243,21 @@ fn read_preserving_whitespace_keeps_the_delimiter() {
 }
 
 #[test]
+fn read_consumes_the_invalid_character_it_reports() {
+    let mut lisp = Lisp::new();
+    for text in ["\u{7f}x", "a\u{8}x"] {
+        let stream = lisp.stream(text);
+        assert!(lisp.call("READ", &[&stream]).is_err());
+        lisp.ctx.take_pending_lisp_error();
+        assert_eq!(
+            lisp.first("READ-CHAR", &[&stream]).get(),
+            lisp.character('x').get(),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
 fn read_uses_standard_input_for_a_nil_designator() {
     let mut lisp = Lisp::new();
     let stream = lisp.stream("7");

@@ -154,6 +154,7 @@ pub fn read_token_chars(
         let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, next)?;
         match kind {
             SyntaxKind::Constituent if has_invalid_trait(next) => {
+                source.read_char(ctx, runtime)?;
                 return Err(ReadError::InvalidConstituent(next));
             }
             SyntaxKind::Constituent

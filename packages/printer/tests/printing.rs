@@ -422,7 +422,7 @@ fn unreadable_objects_are_rejected_when_readable() {
         &options.with_array(false),
     )
     .unwrap_err();
-    assert_eq!(error, PrintError::NotReadable);
+    assert_eq!(error, PrintError::NotReadable(vector));
 }
 
 #[test]

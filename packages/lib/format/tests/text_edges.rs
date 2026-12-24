@@ -136,10 +136,13 @@ fn unreadable_object_errors_keep_the_directive_location() {
         .expect_err("an instance has no readable syntax");
     assert_eq!(error.position, 3);
     assert_eq!(error.directive, Some('S'));
-    assert_eq!(error.kind, FormatErrorKind::Print(PrintError::NotReadable));
+    assert_eq!(
+        error.kind,
+        FormatErrorKind::Print(PrintError::NotReadable(instance))
+    );
     assert_eq!(
         error.to_string(),
-        "format error at offset 3 (~S): Print(NotReadable)"
+        format!("format error at offset 3 (~S): Print(NotReadable({instance:?}))")
     );
     assert!(Error::source(&error).is_some());
 }

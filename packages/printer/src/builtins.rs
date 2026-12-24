@@ -10,7 +10,8 @@ use ncl_object::{
 };
 
 use crate::dispatch::{current_dispatch, default_table};
-use crate::{PrintError, PrintOptions, write_to_string};
+use crate::opaque::builtin_error;
+use crate::{PrintOptions, write_to_string};
 
 #[path = "builtins/pretty_table.rs"]
 mod pretty_table;
@@ -278,7 +279,7 @@ fn print_without_dispatch(
         return Ok(());
     }
     let rendered = write_to_string(ctx, runtime, object.get(), &options)
-        .map_err(|error| print_error(&error))?;
+        .map_err(|error| builtin_error(ctx, runtime, &error))?;
     let rendered = HeapRootedWord::new(ctx, rendered)?;
     call_builtin(
         ctx,
@@ -438,15 +439,6 @@ pub fn call_builtin(
 ) -> Result<Word, ObjectError> {
     let function = builtin_function(ctx, runtime, name)?;
     runtime.call_builtin(ctx, function, args)
-}
-
-const fn print_error(error: &PrintError) -> ObjectError {
-    match error {
-        PrintError::Object(error) => *error,
-        PrintError::Sink(_) | PrintError::NotReadable | PrintError::Circularity => {
-            ObjectError::Layout
-        }
-    }
 }
 
 /// Mark one owned variable special and give it its initial value.

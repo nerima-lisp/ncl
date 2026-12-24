@@ -364,7 +364,7 @@ fn record_format_error(
         | FormatErrorKind::InvalidDirectiveUse
         | FormatErrorKind::ImproperList
         | FormatErrorKind::Print(
-            PrintError::Sink(_) | PrintError::NotReadable | PrintError::Circularity,
+            PrintError::Sink(_) | PrintError::NotReadable(_) | PrintError::Circularity,
         ) => ObjectError::TypeError,
     }
 }
@@ -409,7 +409,7 @@ const fn format_error_cause(error: &FormatErrorKind) -> FormatErrorCause {
         FormatErrorKind::Print(PrintError::Sink(_)) => {
             FormatErrorCause::Print(FormatPrintError::Sink)
         }
-        FormatErrorKind::Print(PrintError::NotReadable) => {
+        FormatErrorKind::Print(PrintError::NotReadable(_)) => {
             FormatErrorCause::Print(FormatPrintError::NotReadable)
         }
         FormatErrorKind::Print(PrintError::Circularity) => {

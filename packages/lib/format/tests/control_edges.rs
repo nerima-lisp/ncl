@@ -469,7 +469,10 @@ fn logical_block_printing_maps_render_and_indentation_sink_failures() {
         .expect_err("logical block value has no readable syntax");
     assert_eq!(error.position, 0);
     assert_eq!(error.directive, Some('<'));
-    assert_eq!(error.kind, FormatErrorKind::Print(PrintError::NotReadable));
+    assert_eq!(
+        error.kind,
+        FormatErrorKind::Print(PrintError::NotReadable(instance))
+    );
 
     let item = string(&runtime, &mut ctx, "x");
     let values = list(&runtime, &mut ctx, &[item]);

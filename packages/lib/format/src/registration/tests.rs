@@ -140,7 +140,7 @@ fn print_cases() -> [MappingCase; 4] {
             error: FormatError::new(
                 7,
                 Some('S'),
-                FormatErrorKind::Print(PrintError::NotReadable),
+                FormatErrorKind::Print(PrintError::NotReadable(Word::NIL)),
             ),
             cause: FormatErrorCause::Print(FormatPrintError::NotReadable),
         },

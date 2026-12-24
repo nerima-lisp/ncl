@@ -19,8 +19,7 @@ impl Printer<'_> {
     /// matching the standard's requirement to signal for unreadable objects.
     pub fn print_opaque(&mut self, label: &str, word: Word) -> Result<(), PrintError> {
         if self.options.readably() {
-            set_not_readable_condition(self.ctx, self.runtime, word)?;
-            return Err(PrintError::NotReadable);
+            return Err(PrintError::NotReadable(word));
         }
         self.write_str("#<")?;
         self.write_str(label)?;
@@ -30,29 +29,35 @@ impl Printer<'_> {
     }
 }
 
-/// Leave a `PRINT-NOT-READABLE` condition naming `object` pending, so that the
-/// builtin boundary signals it. A runtime without the condition classes has no
-/// handler that could receive it.
-fn set_not_readable_condition(
+/// The error a builtin returns for `error`. An unreadable object also leaves a
+/// `PRINT-NOT-READABLE` condition naming it pending; a runtime without the
+/// condition classes has no handler that could receive one.
+pub fn builtin_error(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    object: Word,
-) -> Result<(), ObjectError> {
-    with_rooted_slice(ctx, &[object], |ctx, object| {
-        let identifier = ConditionIdentifier::PrintNotReadable;
-        if identifier.class(ctx, runtime).is_none() {
-            return Ok(());
+    error: &PrintError,
+) -> ObjectError {
+    match error {
+        PrintError::Object(error) => *error,
+        PrintError::NotReadable(object) => {
+            let raised = with_rooted_slice(ctx, &[*object], |ctx, object| {
+                let slots = object
+                    .iter()
+                    .copied()
+                    .map(ConditionSlotValue::from_word)
+                    .collect::<Vec<_>>();
+                let identifier = ConditionIdentifier::PrintNotReadable;
+                if let Ok(condition) = make_typed_condition(ctx, runtime, identifier, &slots) {
+                    ctx.set_pending_condition(condition.as_word());
+                }
+                Ok(ObjectError::Layout)
+            });
+            match raised {
+                Ok(error) | Err(error) => error,
+            }
         }
-        let slots = object
-            .iter()
-            .copied()
-            .map(ConditionSlotValue::from_word)
-            .collect::<Vec<_>>();
-        let condition = make_typed_condition(ctx, runtime, identifier, &slots)
-            .map_err(|_| ObjectError::Layout)?;
-        ctx.set_pending_condition(condition.as_word());
-        Ok(())
-    })
+        PrintError::Sink(_) | PrintError::Circularity => ObjectError::Layout,
+    }
 }
 
 /// Register `COMMON-LISP:PRINT-NOT-READABLE-OBJECT`.

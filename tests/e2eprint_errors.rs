@@ -4,7 +4,9 @@
 #[path = "common/mod.rs"]
 mod common;
 
-use common::{CliEvalCase, assert_ncl_eval_cases, run_ncl};
+use std::process::{Command, Stdio};
+
+use common::{CliEvalCase, assert_ncl_eval_cases, run_command_with_stdin, run_ncl};
 
 fn assert_values(expected: &str, forms: &[&str]) {
     let cases = forms
@@ -65,6 +67,20 @@ fn readably_printing_an_unreadable_object_signals_print_not_readable() {
         &["(handler-case (write-to-string #'car :readably t) \
              (print-not-readable (c) (eq (print-not-readable-object c) #'car)))"],
     );
+}
+
+#[test]
+fn a_print_error_the_runtime_discards_does_not_surface_in_a_later_error() {
+    let mut repl = Command::new(env!("CARGO_BIN_EXE_ncl"));
+    repl.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let output = run_command_with_stdin(
+        &mut repl,
+        b"#'car\n(handler-case (write-to-string 1 :bogus 1) \
+          (print-not-readable () :stale) (type-error () :type-error))\n",
+    );
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(stdout.lines().last(), Some(":TYPE-ERROR"), "{stdout}");
 }
 
 #[test]

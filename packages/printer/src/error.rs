@@ -1,6 +1,6 @@
 //! Errors raised while rendering Lisp text.
 
-use ncl_object::ObjectError;
+use ncl_object::{ObjectError, Word};
 
 /// A failure while rendering an object as Lisp text.
 ///
@@ -13,7 +13,8 @@ pub enum PrintError {
     /// The output sink refused a write.
     Sink(String),
     /// `*print-readably*` was true and the object has no readable syntax.
-    NotReadable,
+    /// It carries that object, which stays valid until the next allocation.
+    NotReadable(Word),
     /// A circular structure was reached while `*print-circle*` was false.
     Circularity,
 }
@@ -23,7 +24,7 @@ impl std::fmt::Display for PrintError {
         match self {
             Self::Object(error) => write!(formatter, "print: object error: {error}"),
             Self::Sink(message) => write!(formatter, "print: sink error: {message}"),
-            Self::NotReadable => write!(formatter, "print: object is not readable"),
+            Self::NotReadable(_) => write!(formatter, "print: object is not readable"),
             Self::Circularity => {
                 write!(
                     formatter,
@@ -38,7 +39,7 @@ impl std::error::Error for PrintError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Object(error) => Some(error),
-            Self::Sink(_) | Self::NotReadable | Self::Circularity => None,
+            Self::Sink(_) | Self::NotReadable(_) | Self::Circularity => None,
         }
     }
 }

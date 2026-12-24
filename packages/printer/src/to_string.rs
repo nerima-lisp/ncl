@@ -9,7 +9,8 @@ use ncl_object::{
 
 use crate::builtins::{call_builtin, emit, output_stream, with_specials};
 use crate::dispatch::current_dispatch;
-use crate::{PrintError, PrintOptions, write_to_string};
+use crate::opaque::builtin_error;
+use crate::{PrintOptions, write_to_string};
 
 const OBJECT: Parameter = Parameter {
     name: BuiltinName::new("OBJECT"),
@@ -100,7 +101,7 @@ fn render(
 ) -> Result<Word, ObjectError> {
     if !options.pretty() || current_dispatch(ctx, runtime, object.get())? == Word::NIL {
         return write_to_string(ctx, runtime, object.get(), &options)
-            .map_err(|error| print_error(&error));
+            .map_err(|error| builtin_error(ctx, runtime, &error));
     }
     let stream = call_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])?;
     let stream = HeapRootedWord::new(ctx, stream)?;
@@ -369,13 +370,4 @@ fn identity_arguments(args: &BuiltinArgs<'_>) -> Result<Vec<Word>, ObjectError> 
     (0..args.len())
         .map(|index| args.get(index).ok_or(ObjectError::TypeError))
         .collect()
-}
-
-const fn print_error(error: &PrintError) -> ObjectError {
-    match error {
-        PrintError::Object(error) => *error,
-        PrintError::Sink(_) | PrintError::NotReadable | PrintError::Circularity => {
-            ObjectError::Layout
-        }
-    }
 }

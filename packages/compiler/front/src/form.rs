@@ -140,7 +140,13 @@ pub fn literal(
         | ObjectRef::Readtable(_)
         | ObjectRef::Stream(_) => held_literal(ctx, table, word),
         ObjectRef::Function(_) | ObjectRef::Closure(_) => {
-            global_function_name(ctx, table, word).map(Literal::GlobalFunction)
+            match global_function_name(ctx, table, word) {
+                // A function without a global name can only be referred to itself.
+                Err(FrontError::UnsupportedLiteral) if table.holds_constants => {
+                    held_literal(ctx, table, word)
+                }
+                name => name.map(Literal::GlobalFunction),
+            }
         }
         ObjectRef::Instance(_) => pathname_literal(ctx, runtime, table, word),
         ObjectRef::Bignum(_)
@@ -306,7 +312,7 @@ fn vector_literal(
 }
 
 /// Refer to `word` itself rather than to a copy of it.
-fn held_literal(
+pub(crate) fn held_literal(
     ctx: &mut ThreadContext,
     table: &mut UninternedTable,
     word: Word,

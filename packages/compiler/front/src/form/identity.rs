@@ -28,6 +28,8 @@ pub struct UninternedTable {
     string_roots: Vec<RootedIdentity>,
     setf_names: HashMap<SymbolRef, u32>,
     next: u32,
+    /// Whether constants refer to the objects written rather than to copies.
+    pub(crate) holds_constants: bool,
 }
 
 #[derive(Debug)]
@@ -162,6 +164,14 @@ impl UninternedTable {
     pub fn take_objects(&mut self) -> impl Iterator<Item = (u32, HeapRootedWord)> + use<> {
         self.objects.clear();
         std::mem::take(&mut self.object_roots)
+            .into_iter()
+            .map(|rooted| (rooted.identity, rooted.word))
+    }
+
+    /// Hand over the uninterned symbols with their identities.
+    pub fn take_symbols(&mut self) -> impl Iterator<Item = (u32, HeapRootedWord)> + use<> {
+        self.identities.clear();
+        std::mem::take(&mut self.identity_roots)
             .into_iter()
             .map(|rooted| (rooted.identity, rooted.word))
     }

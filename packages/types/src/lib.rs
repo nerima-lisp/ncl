@@ -31,6 +31,7 @@ pub use type_specifier::{
     TypeSpecifier, Value,
 };
 pub use typep::typep;
+pub use typeset::{Element, upgraded_element};
 
 /// Serialize a type-specifier value at the object-layer boundary.
 pub use adapter::{ObjectRoot, serialize_value};

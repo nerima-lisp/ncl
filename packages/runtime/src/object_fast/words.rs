@@ -8,6 +8,13 @@ pub(super) struct Words<'a> {
     payload: &'a dyn Fn(usize) -> Option<Word>,
 }
 
+#[cfg(test)]
+impl<'a> Words<'a> {
+    pub(super) fn new(widetag: u8, payload: &'a dyn Fn(usize) -> Option<Word>) -> Self {
+        Self { widetag, payload }
+    }
+}
+
 impl Words<'_> {
     pub(super) fn word(&self, slot: usize) -> Option<Word> {
         (self.payload)(slot)

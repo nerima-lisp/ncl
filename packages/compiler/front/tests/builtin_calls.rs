@@ -16,7 +16,7 @@ use ncl_object::Word;
 const CL: &str = "COMMON-LISP";
 const EXT: &str = "NCL-EXT";
 
-const ENTRIES: [(&str, &str, usize, &str); 40] = [
+const ENTRIES: [(&str, &str, usize, &str); 41] = [
     (CL, "+", 2, "+"),
     (CL, "-", 2, "-"),
     (CL, "*", 2, "*"),
@@ -48,6 +48,7 @@ const ENTRIES: [(&str, &str, usize, &str); 40] = [
     (CL, "RPLACA", 2, "%RPLACA-2"),
     (CL, "RPLACD", 2, "%RPLACD-2"),
     (CL, "CAR", 1, "car"),
+    (CL, "CDR", 1, "cdr"),
     (CL, "AREF", 2, "%AREF-2"),
     (CL, "AREF", 3, "%AREF-3"),
     (EXT, "AREF-SET", 3, "%AREF-SET-3"),

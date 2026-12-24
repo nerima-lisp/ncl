@@ -38,6 +38,7 @@ pub struct Runtime {
     layouts_registered: Mutex<bool>,
     pub(crate) builtins: Mutex<Vec<crate::builtin::BuiltinEntry>>,
     pub(crate) builtin_addresses: Mutex<HashMap<BuiltinIdentifier, usize>>,
+    pub(crate) builtin_symbols: Mutex<HashMap<BuiltinIdentifier, RootedWord>>,
     pub(crate) place_expanders: Mutex<crate::place::PlaceExpanders>,
     lisp_error_converter: Mutex<Option<LispErrorConverter>>,
     /// Native entry shared by every builtin that has no ISA-specific fast
@@ -76,6 +77,16 @@ impl RootedWord {
     }
 }
 impl Runtime {
+    /// Return the symbol a builtin was registered under, without a name lookup.
+    #[must_use]
+    pub fn builtin_symbol(&self, identifier: BuiltinIdentifier) -> Option<Word> {
+        self.builtin_symbols
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&identifier)
+            .map(crate::runtime::RootedWord::get)
+    }
+
     /// Create a runtime with the default heap policy.
     ///
     /// # Errors
@@ -103,6 +114,7 @@ impl Runtime {
             layouts_registered: Mutex::new(false),
             builtins: Mutex::new(Vec::new()),
             builtin_addresses: Mutex::new(HashMap::new()),
+            builtin_symbols: Mutex::new(HashMap::new()),
             place_expanders: Mutex::new(crate::place::PlaceExpanders::default()),
             lisp_error_converter: Mutex::new(None),
             generic_builtin_entry: AtomicUsize::new(0),

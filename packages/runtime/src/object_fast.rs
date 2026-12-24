@@ -13,17 +13,17 @@ mod words;
 use std::ptr::NonNull;
 
 use ncl_object::{
-    BuiltinIdentifier, BuiltinName, BuiltinPackage, FunctionObject, Package,
-    Runtime as ObjectRuntime, ThreadContext, Word, push_heap_root, symbol_function,
+    BuiltinIdentifier, BuiltinName, BuiltinPackage, FunctionObject, Runtime as ObjectRuntime,
+    ThreadContext, Word, push_heap_root, symbol_function,
 };
 use ncl_sys::{FunctionAddressError, Thread, with_native_context};
 
 use crate::RuntimeError;
-use crate::builtin_trampoline::{signal_builtin_error, unregister_heap_roots};
+use crate::builtin_trampoline::{arith_entries, signal_builtin_error, unregister_heap_roots};
 use crate::support::NativeInvocation;
 
 /// `(registration name, entry address)`.
-type Entry = (&'static str, Result<u64, FunctionAddressError>);
+pub type Entry = (&'static str, Result<u64, FunctionAddressError>);
 
 /// Run `answer` on the thread's object context. `None` sends the entry to the
 /// generic builtin.
@@ -41,8 +41,8 @@ fn in_context<T>(
 /// when the native context is unavailable or the call itself fails.
 pub fn call_generic<const N: usize>(
     thread: NonNull<Thread>,
-    package: &str,
-    name: &str,
+    package: BuiltinPackage,
+    name: &'static str,
     mut arguments: [Word; N],
 ) -> Word {
     let Some(result) = with_native_context(thread, |invocation: &mut NativeInvocation<'_>| {
@@ -52,28 +52,19 @@ pub fn call_generic<const N: usize>(
             .iter_mut()
             .map(|word| push_heap_root(object, word))
             .collect::<Vec<_>>();
-        let result = (|| {
-            let Some(package) = object.find_package(context, package) else {
-                context.set_pending(ncl_object::ObjectError::Layout);
-                return Word::NIL.bits();
-            };
-            let Ok((symbol, _)) = Package::from_word(package).intern(context, object, name) else {
-                context.set_pending(ncl_object::ObjectError::Layout);
-                return Word::NIL.bits();
-            };
-            let Ok(function_word) = symbol_function(context, symbol) else {
-                context.set_pending(ncl_object::ObjectError::Unbound);
-                return Word::NIL.bits();
-            };
-            let Ok(function) = FunctionObject::try_from(function_word) else {
-                context.set_pending(ncl_object::ObjectError::Unbound);
-                return Word::NIL.bits();
-            };
+        let function = object
+            .builtin_symbol(BuiltinIdentifier::new(package, BuiltinName::new(name)))
+            .and_then(|symbol| symbol_function(context, symbol).ok())
+            .and_then(|word| FunctionObject::try_from(word).ok());
+        let result = if let Some(function) = function {
             match object.call_builtin_from_generated_code(context, function, &arguments) {
                 Ok(value) => value.bits(),
                 Err(error) => signal_builtin_error(context, object, error),
             }
-        })();
+        } else {
+            context.set_pending(ncl_object::ObjectError::Unbound);
+            Word::NIL.bits()
+        };
         let arguments_popped = unregister_heap_roots(object, argument_tokens.into_iter().rev());
         if arguments_popped.is_err() {
             context.set_pending(ncl_object::ObjectError::RootStackCorrupted);
@@ -92,8 +83,9 @@ pub fn call_generic<const N: usize>(
 /// Returns an error if an entry's address does not fit the runtime's
 /// address representation.
 pub fn install(object: &ObjectRuntime) -> Result<(), RuntimeError> {
-    let entries = numeric::entries()
+    let entries = arith_entries()
         .into_iter()
+        .chain(numeric::entries())
         .chain(array::entries())
         .chain(structure::entries());
     for (name, address) in entries {

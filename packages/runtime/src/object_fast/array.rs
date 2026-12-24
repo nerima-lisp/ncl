@@ -2,7 +2,9 @@
 
 use std::ptr::NonNull;
 
-use ncl_object::{ThreadContext, Word, array_offset, simple_vector_offset, widetag};
+use ncl_object::{
+    BuiltinPackage, ThreadContext, Word, array_offset, simple_vector_offset, widetag,
+};
 use ncl_sys::Thread;
 
 use super::words::{self, Words};
@@ -127,7 +129,7 @@ fn set_simple_vector_element(
 extern "C" fn aref_1(thread: NonNull<Thread>, array: Word, index: Word) -> Word {
     let answer = in_context(thread, |context| element(context, array, &[index]));
     let Some(word) = answer else {
-        return call_generic(thread, "COMMON-LISP", "AREF", [array, index]);
+        return call_generic(thread, BuiltinPackage::CommonLisp, "AREF", [array, index]);
     };
     word
 }
@@ -135,7 +137,12 @@ extern "C" fn aref_1(thread: NonNull<Thread>, array: Word, index: Word) -> Word 
 extern "C" fn aref_2(thread: NonNull<Thread>, array: Word, row: Word, column: Word) -> Word {
     let answer = in_context(thread, |context| element(context, array, &[row, column]));
     let Some(word) = answer else {
-        return call_generic(thread, "COMMON-LISP", "AREF", [array, row, column]);
+        return call_generic(
+            thread,
+            BuiltinPackage::CommonLisp,
+            "AREF",
+            [array, row, column],
+        );
     };
     word
 }
@@ -145,7 +152,12 @@ extern "C" fn aref_set_1(thread: NonNull<Thread>, array: Word, index: Word, valu
         set_element(context, array, &[index], value)
     });
     let Some(word) = answer else {
-        return call_generic(thread, "NCL-EXT", "AREF-SET", [array, index, value]);
+        return call_generic(
+            thread,
+            BuiltinPackage::NclExt,
+            "AREF-SET",
+            [array, index, value],
+        );
     };
     word
 }
@@ -161,7 +173,12 @@ extern "C" fn aref_set_2(
         set_element(context, array, &[row, column], value)
     });
     let Some(word) = answer else {
-        return call_generic(thread, "NCL-EXT", "AREF-SET", [array, row, column, value]);
+        return call_generic(
+            thread,
+            BuiltinPackage::NclExt,
+            "AREF-SET",
+            [array, row, column, value],
+        );
     };
     word
 }
@@ -171,7 +188,7 @@ extern "C" fn svref(thread: NonNull<Thread>, vector: Word, index: Word) -> Word 
         simple_vector_element(context, vector, index)
     });
     let Some(word) = answer else {
-        return call_generic(thread, "COMMON-LISP", "SVREF", [vector, index]);
+        return call_generic(thread, BuiltinPackage::CommonLisp, "SVREF", [vector, index]);
     };
     word
 }
@@ -181,7 +198,12 @@ extern "C" fn svref_set(thread: NonNull<Thread>, vector: Word, index: Word, valu
         set_simple_vector_element(context, vector, index, value)
     });
     let Some(word) = answer else {
-        return call_generic(thread, "NCL-EXT", "SVREF-SET", [vector, index, value]);
+        return call_generic(
+            thread,
+            BuiltinPackage::NclExt,
+            "SVREF-SET",
+            [vector, index, value],
+        );
     };
     word
 }
@@ -196,4 +218,72 @@ pub(super) fn entries() -> [Entry; 6] {
         ("%SVREF-2", ncl_sys::function_address!(svref)),
         ("%SVREF-SET-3", ncl_sys::function_address!(svref_set)),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use ncl_object::{Word, array_offset, widetag};
+
+    use super::{Place, array_place, vector_slot};
+    use crate::object_fast::words::Words;
+
+    const HUGE: i64 = 1 << 32;
+
+    /// The payload of a 2 by 3 array: element type, rank, both dimensions,
+    /// fill pointer, storage, storage offset, flags.
+    fn payload() -> [Word; 8] {
+        [0, 2, 2, 3, 0, 0, 0, 0].map(Word::fixnum)
+    }
+
+    fn element_index(
+        words: &[Word],
+        missing: Option<usize>,
+        subscripts: [i64; 2],
+    ) -> Option<usize> {
+        let read = |slot: usize| words.get(slot).copied().filter(|_| missing != Some(slot));
+        let looked = Words::new(widetag::NON_SIMPLE_ARRAY, &read);
+        match array_place(&looked, &subscripts.map(Word::fixnum))? {
+            Place::Stored { index, .. } => Some(index),
+            Place::Slot(_) => None,
+        }
+    }
+
+    #[test]
+    fn a_word_that_cannot_be_read_leaves_the_call_to_the_generic_builtin() {
+        let words = payload();
+        assert_eq!(element_index(&words, None, [1, 2]), Some(5));
+        let fill_pointer = array_offset::DYNAMIC_BASE + 2;
+        for slot in (0..words.len()).filter(|&slot| slot != fill_pointer) {
+            assert_eq!(element_index(&words, Some(slot), [1, 2]), None, "{slot}");
+        }
+    }
+
+    #[test]
+    fn a_count_that_is_not_an_index_leaves_the_call_to_the_generic_builtin() {
+        for slot in [1, 2, 3, 6, 7] {
+            for bad in [Word::NIL, Word::fixnum(-1)] {
+                let mut words = payload();
+                words[slot] = bad;
+                assert_eq!(element_index(&words, None, [1, 2]), None, "{slot}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_index_that_overflows_leaves_the_call_to_the_generic_builtin() {
+        let mut words = payload();
+        words[2] = Word::fixnum(HUGE);
+        words[3] = Word::fixnum(HUGE * 2);
+        assert_eq!(element_index(&words, None, [HUGE - 1, 0]), None);
+        words[3] = Word::fixnum(HUGE);
+        words[6] = Word::fixnum(HUGE);
+        assert_eq!(element_index(&words, None, [HUGE - 1, HUGE - 1]), None);
+    }
+
+    #[test]
+    fn a_vector_without_a_readable_length_has_no_slot() {
+        let read = |_| None;
+        let looked = Words::new(widetag::SIMPLE_VECTOR, &read);
+        assert_eq!(vector_slot(&looked, Word::fixnum(0)), None);
+    }
 }

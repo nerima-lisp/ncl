@@ -2,7 +2,7 @@
 
 use std::ptr::NonNull;
 
-use ncl_object::{StructureLayout, Word, structure_offset, widetag};
+use ncl_object::{BuiltinPackage, StructureLayout, Word, structure_offset, widetag};
 use ncl_sys::{Thread, with_native_context};
 
 use super::words::{self, Words};
@@ -22,7 +22,12 @@ extern "C" fn structure_ref(thread: NonNull<Thread>, object: Word, index: Word) 
         words::read(context, object, |words| words.word(slot_of(words, index)?))
     });
     let Some(word) = answer else {
-        return call_generic(thread, "COMMON-LISP", "%STRUCTURE-REF", [object, index]);
+        return call_generic(
+            thread,
+            BuiltinPackage::CommonLisp,
+            "%STRUCTURE-REF",
+            [object, index],
+        );
     };
     word
 }
@@ -40,7 +45,7 @@ extern "C" fn structure_set(
     let Some(word) = answer else {
         return call_generic(
             thread,
-            "COMMON-LISP",
+            BuiltinPackage::CommonLisp,
             "%STRUCTURE-SET",
             [object, index, value],
         );
@@ -64,7 +69,12 @@ extern "C" fn structure_predicate(thread: NonNull<Thread>, object: Word, expecte
         Some(if is_a { Word::TRUE } else { Word::NIL })
     });
     let Some(Some(word)) = answer else {
-        return call_generic(thread, "COMMON-LISP", "%STRUCTURE-P", [object, expected]);
+        return call_generic(
+            thread,
+            BuiltinPackage::CommonLisp,
+            "%STRUCTURE-P",
+            [object, expected],
+        );
     };
     word
 }

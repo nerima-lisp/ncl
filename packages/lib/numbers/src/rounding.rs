@@ -5,7 +5,7 @@ use ncl_sys::RootSlot;
 use std::cell::Cell;
 
 use crate::arithmetic::{
-    Integer, Number, exact_parts, from_parts, real_number, require_nonzero_divisor, word,
+    Integer, Number, exact_parts, from_parts, real_argument, require_nonzero_divisor, word,
 };
 
 fn with_rooted_word<T>(
@@ -146,9 +146,9 @@ fn round(
     mode: u8,
     float_result: bool,
 ) -> Result<Word, ObjectError> {
-    let value = real_number(ctx, args.required(0)?)?;
+    let value = real_argument(ctx, runtime, args.required(0)?)?;
     let divisor = match args.get(1) {
-        Some(value) => real_number(ctx, value)?,
+        Some(value) => real_argument(ctx, runtime, value)?,
         None => Number::Integer(1),
     };
     require_nonzero_divisor(ctx, &divisor)?;

@@ -1,4 +1,6 @@
-use crate::arithmetic::{Integer, arbitrary_integer, arbitrary_integer_word};
+use crate::arithmetic::{
+    Integer, arbitrary_integer, arbitrary_integer_word, validate_integer_arguments,
+};
 
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word, ash, byte,
@@ -69,6 +71,7 @@ macro_rules! typed_dispatch {
             args: &BuiltinArgs<'_>,
             values: &mut MultipleValues,
         ) -> Result<Word, ObjectError> {
+            validate_integer_arguments(ctx, runtime, args.as_slice())?;
             $legacy(runtime, ctx, args.as_slice(), values)
         }
     };

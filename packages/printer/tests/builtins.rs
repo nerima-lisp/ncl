@@ -362,7 +362,7 @@ fn keyword(runtime: &Runtime, ctx: &mut ThreadContext, name: &str) -> Word {
 fn printers_use_stream_output_and_common_lisp_semantics() {
     assert_eq!(output_for("PRINC", "x"), "x");
     assert_eq!(output_for("PRIN1", "x"), "\"x\"");
-    assert_eq!(output_for("PRINT", "x"), "\n\"x\"\n");
+    assert_eq!(output_for("PRINT", "x"), "\n\"x\" ");
 }
 
 #[test]

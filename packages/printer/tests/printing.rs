@@ -157,7 +157,7 @@ fn prints_characters_and_strings() {
             Word::character(u32::from(' ')),
             &options
         ),
-        "#\\Space"
+        "#\\ "
     );
     assert_eq!(
         print(&runtime, &mut ctx, upper_a, &options.with_escape(false)),

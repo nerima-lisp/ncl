@@ -33,7 +33,6 @@ impl Printer<'_> {
         }
         self.write_str("#\\")?;
         match character {
-            ' ' => self.write_str("Space"),
             '\n' => self.write_str("Newline"),
             '\t' => self.write_str("Tab"),
             '\r' => self.write_str("Return"),

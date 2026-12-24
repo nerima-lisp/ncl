@@ -17,12 +17,14 @@ use std::cell::RefCell;
 
 use ncl_object::{
     BuiltinArgs, HeapRootedWord, MultipleValues, ObjectError, Runtime, ThreadContext, Word, car,
-    cdr, make_string, string_length, string_ref,
+    cdr, make_string,
 };
 
 use self::layout::{Event, Limits, layout};
 use crate::PrintOptions;
+use crate::array::string_characters;
 use crate::builtins::{call_builtin, emit, funcall, intern, output_stream, variable_value};
+use crate::type_error::string_type_error;
 
 /// The column the pretty printer breaks at when `*PRINT-RIGHT-MARGIN*` is nil.
 const DEFAULT_MARGIN: usize = 80;
@@ -98,12 +100,6 @@ fn write_text(
     Ok(())
 }
 
-fn text_of(ctx: &ThreadContext, string: Word) -> Result<Vec<char>, ObjectError> {
-    (0..string_length(ctx, string)?)
-        .map(|index| string_ref(ctx, string, index))
-        .collect()
-}
-
 struct Block {
     prefix: String,
     per_line: bool,
@@ -125,7 +121,7 @@ fn logical_block(
     let list = HeapRootedWord::new(ctx, list)?;
     let stream = output_stream(ctx, runtime, Some(stream))?;
     let target = HeapRootedWord::new(ctx, stream)?;
-    let options = PrintOptions::from_specials(ctx, runtime);
+    let options = PrintOptions::from_specials(ctx, runtime).effective();
     if list.get() != Word::NIL && !list.get().is_cons() {
         return emit(ctx, runtime, list.get(), target.get(), options);
     }
@@ -153,7 +149,7 @@ fn logical_block(
         return Ok(());
     };
     let string = call_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[buffer.get()])?;
-    let text = text_of(ctx, string)?;
+    let text = string_characters(ctx, string)?;
     let limits = limits(ctx, runtime)?;
     let column = column_of(ctx, runtime, target.get())?;
     write_text(
@@ -231,7 +227,7 @@ fn pop(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> 
         .ok_or(ObjectError::ControlError)?;
     let buffer = HeapRootedWord::new(ctx, buffer)?;
     let list = HeapRootedWord::new(ctx, list)?;
-    let options = PrintOptions::from_specials(ctx, runtime);
+    let options = PrintOptions::from_specials(ctx, runtime).effective();
     if list.get() != Word::NIL && !list.get().is_cons() {
         write_text(ctx, runtime, &buffer, ". ")?;
         emit(ctx, runtime, list.get(), buffer.get(), options)?;
@@ -284,6 +280,15 @@ pub fn exhausted_builtin(
     Ok(if exhausted()? { Word::TRUE } else { Word::NIL })
 }
 
+/// The text of a prefix or suffix, which must be a string.
+fn affix(ctx: &mut ThreadContext, string: Word) -> Result<String, ObjectError> {
+    match string_characters(ctx, string) {
+        Ok(characters) => Ok(characters.into_iter().collect()),
+        Err(ObjectError::TypeError) => Err(string_type_error(ctx, string)),
+        Err(error) => Err(error),
+    }
+}
+
 /// `(%PPRINT-LOGICAL-BLOCK stream object prefix per-line-prefix suffix function)`.
 pub fn logical_block_builtin(
     ctx: &mut ThreadContext,
@@ -300,9 +305,9 @@ pub fn logical_block_builtin(
         per_line
     };
     let block = Block {
-        prefix: text_of(ctx, prefix)?.into_iter().collect(),
+        prefix: affix(ctx, prefix)?,
         per_line: per_line != Word::NIL,
-        suffix: text_of(ctx, args.required(4)?)?.into_iter().collect(),
+        suffix: affix(ctx, args.required(4)?)?,
     };
     let function = HeapRootedWord::new(ctx, args.required(5)?)?;
     logical_block(ctx, runtime, stream, list, &block, |ctx, buffer| {

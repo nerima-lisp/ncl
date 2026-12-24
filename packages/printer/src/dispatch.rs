@@ -10,6 +10,7 @@ use ncl_object::{
 };
 
 use crate::builtins::{funcall, variable_value};
+use crate::type_error::specifier_type_error;
 
 /// Build a dispatch table holding only the standard entry.
 ///
@@ -252,6 +253,15 @@ pub fn current_dispatch(
     pprint_dispatch(ctx, runtime, object.get(), table)
 }
 
+/// Whether `object` is a non-empty list that starts with an entry.
+fn is_table(ctx: &ThreadContext, object: Word) -> Result<bool, ObjectError> {
+    if !object.is_cons() {
+        return Ok(false);
+    }
+    let rest = cdr(ctx, object)?;
+    Ok(car(ctx, object)?.is_cons() && (rest == Word::NIL || rest.is_cons()))
+}
+
 pub fn copy_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -260,7 +270,11 @@ pub fn copy_builtin(
 ) -> Result<Word, ObjectError> {
     let table = match args.get(0) {
         Some(Word::NIL) => default_table(ctx, runtime)?,
-        Some(table) => table,
+        Some(table) if is_table(ctx, table)? => table,
+        Some(other) => {
+            let table_type = ["CONS", "CONS", "LIST"].map(|name| ("COMMON-LISP", name));
+            return Err(specifier_type_error(ctx, runtime, other, &table_type)?);
+        }
         None => current_table(ctx, runtime)?,
     };
     copy_pprint_dispatch(ctx, runtime, table)

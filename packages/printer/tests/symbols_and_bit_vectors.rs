@@ -4,8 +4,9 @@
 
 use ncl_arrays::{ArrayOptions, make_array};
 use ncl_object::{
-    ArrayElementType, Package, Runtime, ThreadContext, Word, make_simple_vector,
-    make_specialized_array, make_string, make_structure, make_symbol, set_symbol_value,
+    ArrayElementType, Package, Runtime, ThreadContext, Word, allocate, make_simple_vector,
+    make_specialized_array, make_string, make_structure, make_symbol, package as package_offset,
+    put, readtable_offset, set_symbol_value, widetag,
 };
 use ncl_printer::{PrintCase, PrintError, PrintOptions, StringSink, write};
 
@@ -311,4 +312,78 @@ fn bit_vectors_are_opaque_when_arrays_are_not_printed() {
         let error = write(&mut ctx, &runtime, object, &mut sink, &readably).unwrap_err();
         assert_eq!(error, PrintError::NotReadable(object));
     }
+}
+
+fn set_readtable_case(runtime: &Runtime, ctx: &mut ThreadContext, mode: i64) {
+    let table = allocate(ctx, runtime, widetag::READTABLE, 3).unwrap();
+    put(ctx, table, readtable_offset::CASE, Word::fixnum(mode)).unwrap();
+    let variable = intern(runtime, ctx, "COMMON-LISP", "*READTABLE*");
+    set_symbol_value(ctx, variable, table).unwrap();
+}
+
+/// The table of CLHS 22.1.3.3.2.1, for `ZEBRA`, `Zebra` and `zebra`.
+#[test]
+fn the_readtable_case_selects_the_letters_print_case_converts() {
+    use PrintCase::{Capitalize, Downcase, Upcase};
+    let plain = ["ZEBRA", "Zebra", "zebra"];
+    let inverted = ["zebra", "Zebra", "ZEBRA"];
+    for (mode, case, expected) in [
+        (0, Upcase, plain),
+        (0, Downcase, ["zebra", "zebra", "zebra"]),
+        (0, Capitalize, ["Zebra", "Zebra", "zebra"]),
+        (1, Upcase, ["ZEBRA", "ZEBRA", "ZEBRA"]),
+        (1, Downcase, plain),
+        (1, Capitalize, ["ZEBRA", "Zebra", "Zebra"]),
+        (2, Upcase, plain),
+        (2, Downcase, plain),
+        (2, Capitalize, plain),
+        (3, Upcase, inverted),
+        (3, Downcase, inverted),
+        (3, Capitalize, inverted),
+    ] {
+        let (runtime, mut ctx) = context();
+        set_readtable_case(&runtime, &mut ctx, mode);
+        let options = PrintOptions::new().with_escape(false).with_case(case);
+        for (name, expected) in plain.into_iter().zip(expected) {
+            let symbol = intern(&runtime, &mut ctx, "COMMON-LISP-USER", name);
+            let printed = print(&runtime, &mut ctx, symbol, &options);
+            assert_eq!(printed, expected, "{name} {mode} {case:?}");
+        }
+    }
+}
+
+#[test]
+fn escaping_follows_the_readtable_case() {
+    for (mode, name, expected) in [
+        (1, "zebra", "ZEBRA"),
+        (1, "ZEBRA", "|ZEBRA|"),
+        (2, "Zebra", "Zebra"),
+        (3, "ZEBRA", "zebra"),
+        (3, "zebra", "ZEBRA"),
+        (3, "Zebra", "Zebra"),
+    ] {
+        let (runtime, mut ctx) = context();
+        set_readtable_case(&runtime, &mut ctx, mode);
+        let symbol = intern(&runtime, &mut ctx, "COMMON-LISP-USER", name);
+        let options = PrintOptions::new();
+        assert_eq!(print(&runtime, &mut ctx, symbol, &options), expected);
+        let readable = if name == "ZEBRA" { name } else { "|name|" };
+        let readable = readable.replace("name", name);
+        assert_eq!(
+            print(&runtime, &mut ctx, symbol, &options.with_readably(true)),
+            readable
+        );
+    }
+}
+
+#[test]
+fn a_symbol_of_a_deleted_package_prints_without_a_home() {
+    let (runtime, mut ctx) = context();
+    let symbol = intern(&runtime, &mut ctx, "PRINT-DELETED", "FOO");
+    let package = runtime.find_package(&ctx, "PRINT-DELETED").unwrap();
+    put(&mut ctx, package, package_offset::NAME, Word::NIL).unwrap();
+    let options = PrintOptions::new();
+    assert_eq!(print(&runtime, &mut ctx, symbol, &options), "#:FOO");
+    let bare = options.with_gensym(false);
+    assert_eq!(print(&runtime, &mut ctx, symbol, &bare), "FOO");
 }

@@ -1,8 +1,8 @@
 //! Array and vector printing.
 
-use ncl_arrays::{array_element_type, array_row_major_ref, fill_pointer};
+use ncl_arrays::{array_element_type, array_row_major_ref, is_string, vector_length};
 use ncl_object::{
-    ArrayElementType, ThreadContext, Word, array_dimensions, simple_vector_length,
+    ArrayElementType, ObjectError, ThreadContext, Word, array_dimensions, simple_vector_length,
     simple_vector_ref, specialized_array_ref,
 };
 
@@ -56,7 +56,13 @@ impl Printer<'_> {
         if let Some(length) = bit_vector_length(&*self.ctx, array) {
             return self.print_bit_vector(array, length);
         }
-        let dimensions = array_dimensions(&*self.ctx, array)?;
+        let mut dimensions = array_dimensions(&*self.ctx, array)?;
+        if let [length] = dimensions.as_mut_slice() {
+            *length = vector_length(&*self.ctx, array)?;
+        }
+        if self.options.readably() && loses_dimensions(&dimensions) {
+            return Err(PrintError::NotReadable(array));
+        }
         match dimensions.len() {
             1 => self.write_char('#')?,
             rank => self.write_str(&format!("#{rank}A"))?,
@@ -139,14 +145,38 @@ impl Printer<'_> {
     }
 }
 
+/// Whether the nested lists of an array do not show its dimensions: those after
+/// a dimension of zero read back as zero.
+fn loses_dimensions(dimensions: &[usize]) -> bool {
+    dimensions
+        .iter()
+        .skip_while(|length| **length != 0)
+        .any(|length| *length != 0)
+}
+
 /// Return the active length of a bit vector, or `None` for any other object.
 pub fn bit_vector_length(ctx: &ThreadContext, object: Word) -> Option<usize> {
     if array_element_type(ctx, object) != Ok(ArrayElementType::Bit) {
         return None;
     }
-    let dimensions = array_dimensions(ctx, object).ok()?;
-    let [length] = dimensions.as_slice() else {
-        return None;
-    };
-    Some(fill_pointer(ctx, object).unwrap_or(*length))
+    vector_length(ctx, object).ok()
+}
+
+/// The active characters of a string, simple or not.
+///
+/// # Errors
+///
+/// Returns [`ObjectError::TypeError`] when `object` is not a string.
+pub fn string_characters(ctx: &ThreadContext, object: Word) -> Result<Vec<char>, ObjectError> {
+    if !is_string(ctx, object) {
+        return Err(ObjectError::TypeError);
+    }
+    (0..vector_length(ctx, object)?)
+        .map(|index| {
+            array_row_major_ref(ctx, object, index)?
+                .as_character()
+                .and_then(char::from_u32)
+                .ok_or(ObjectError::Layout)
+        })
+        .collect()
 }

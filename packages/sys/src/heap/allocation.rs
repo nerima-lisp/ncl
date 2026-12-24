@@ -197,9 +197,10 @@ impl Heap {
         thread: &Thread,
         words: usize,
     ) -> Result<usize, StorageCondition> {
-        if words == 0 || words > (1 << 20) {
-            return Err(StorageCondition::InvalidSize);
-        }
+        let bytes = words
+            .checked_mul(8)
+            .filter(|bytes| *bytes != 0)
+            .ok_or(StorageCondition::InvalidSize)?;
         if thread.heap != Some(self) {
             return Err(StorageCondition::ThreadNotRegistered);
         }
@@ -211,7 +212,7 @@ impl Heap {
         {
             return Err(StorageCondition::CapacityExceeded);
         }
-        words.checked_mul(8).ok_or(StorageCondition::InvalidSize)
+        Ok(bytes)
     }
 
     #[cfg(feature = "test-support")]

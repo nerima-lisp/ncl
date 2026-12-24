@@ -2588,7 +2588,7 @@ fn simple_character_vector_errors_are_reported() -> Result<(), ObjectError> {
             Err(expected)
         );
     }
-    for length in [1 << 20, 1 << 60] {
+    for length in [1 << 23, 1 << 60] {
         assert!(matches!(
             call_make_array(
                 &runtime,

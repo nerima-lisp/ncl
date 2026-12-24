@@ -25,6 +25,7 @@ mod macro_error;
 mod makeclosure_tests;
 mod native_error;
 mod nonlocal;
+mod object_fast;
 mod optimization;
 pub(crate) mod signal;
 mod support;
@@ -92,6 +93,7 @@ impl Runtime {
         time::register_builtins(&mut context, &object)?;
         eval_builtins::register(&mut context, &object)?;
         builtin_trampoline::install_arith_fast(&object)?;
+        object_fast::install(&object)?;
         nonlocal::register_control_builtins(&mut context, &object)?;
         object.set_load_port(Box::new(load::RuntimeLoadPort));
         load::register_builtin(&mut context, &object)?;

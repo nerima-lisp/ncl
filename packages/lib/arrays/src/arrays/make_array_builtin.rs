@@ -197,7 +197,7 @@ pub(super) fn element_type_designator(
     Ok((ArrayElementType::T, None))
 }
 
-const fn array_element_type_from_specifier(
+fn array_element_type_from_specifier(
     specifier: &ncl_types::TypeSpecifier,
 ) -> Option<ArrayElementType> {
     match specifier {
@@ -217,6 +217,14 @@ const fn array_element_type_from_specifier(
             }
             _ => ArrayElementType::T, // check-added-lines: allow(wildcard) other named types upgrade to T
         }),
+        ncl_types::TypeSpecifier::Member(_)
+        | ncl_types::TypeSpecifier::Eql(_)
+        | ncl_types::TypeSpecifier::Or(_)
+        | ncl_types::TypeSpecifier::And(_) => match ncl_types::upgraded_element(specifier)? {
+            ncl_types::Element::Bit => Some(ArrayElementType::Bit),
+            ncl_types::Element::Character => Some(ArrayElementType::Character),
+            _ => None, // check-added-lines: allow(wildcard) other sets use T
+        },
         _ => None, // check-added-lines: allow(wildcard) other parsed specifiers use T
     }
 }

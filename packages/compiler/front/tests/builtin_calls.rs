@@ -13,38 +13,50 @@ use ncl_compiler_front::lower_toplevel;
 use ncl_ir::{OpKind, verify};
 use ncl_object::Word;
 
-const ENTRIES: [(&str, usize, &str); 31] = [
-    ("+", 2, "+"),
-    ("-", 2, "-"),
-    ("*", 2, "*"),
-    ("<", 2, "<"),
-    ("1+", 1, "1+"),
-    ("1-", 1, "1-"),
-    ("CONS", 2, "CONS"),
-    ("=", 2, "%=-2"),
-    ("/=", 2, "%/=-2"),
-    (">", 2, "%>-2"),
-    (">=", 2, "%>=-2"),
-    ("<=", 2, "%<=-2"),
-    ("LOGAND", 2, "%LOGAND-2"),
-    ("LOGIOR", 2, "%LOGIOR-2"),
-    ("LOGXOR", 2, "%LOGXOR-2"),
-    ("REM", 2, "%REM-2"),
-    ("MOD", 2, "%MOD-2"),
-    ("ZEROP", 1, "%ZEROP-1"),
-    ("PLUSP", 1, "%PLUSP-1"),
-    ("MINUSP", 1, "%MINUSP-1"),
-    ("ODDP", 1, "%ODDP-1"),
-    ("EVENP", 1, "%EVENP-1"),
-    ("EQ", 2, "%EQ-2"),
-    ("EQL", 2, "%EQL-2"),
-    ("NULL", 1, "%NULL-1"),
-    ("NOT", 1, "%NOT-1"),
-    ("ATOM", 1, "%ATOM-1"),
-    ("CONSP", 1, "%CONSP-1"),
-    ("RPLACA", 2, "%RPLACA-2"),
-    ("RPLACD", 2, "%RPLACD-2"),
-    ("CAR", 1, "car"),
+const CL: &str = "COMMON-LISP";
+const EXT: &str = "NCL-EXT";
+
+const ENTRIES: [(&str, &str, usize, &str); 40] = [
+    (CL, "+", 2, "+"),
+    (CL, "-", 2, "-"),
+    (CL, "*", 2, "*"),
+    (CL, "<", 2, "<"),
+    (CL, "1+", 1, "1+"),
+    (CL, "1-", 1, "1-"),
+    (CL, "CONS", 2, "CONS"),
+    (CL, "=", 2, "%=-2"),
+    (CL, "/=", 2, "%/=-2"),
+    (CL, ">", 2, "%>-2"),
+    (CL, ">=", 2, "%>=-2"),
+    (CL, "<=", 2, "%<=-2"),
+    (CL, "LOGAND", 2, "%LOGAND-2"),
+    (CL, "LOGIOR", 2, "%LOGIOR-2"),
+    (CL, "LOGXOR", 2, "%LOGXOR-2"),
+    (CL, "REM", 2, "%REM-2"),
+    (CL, "MOD", 2, "%MOD-2"),
+    (CL, "ZEROP", 1, "%ZEROP-1"),
+    (CL, "PLUSP", 1, "%PLUSP-1"),
+    (CL, "MINUSP", 1, "%MINUSP-1"),
+    (CL, "ODDP", 1, "%ODDP-1"),
+    (CL, "EVENP", 1, "%EVENP-1"),
+    (CL, "EQ", 2, "%EQ-2"),
+    (CL, "EQL", 2, "%EQL-2"),
+    (CL, "NULL", 1, "%NULL-1"),
+    (CL, "NOT", 1, "%NOT-1"),
+    (CL, "ATOM", 1, "%ATOM-1"),
+    (CL, "CONSP", 1, "%CONSP-1"),
+    (CL, "RPLACA", 2, "%RPLACA-2"),
+    (CL, "RPLACD", 2, "%RPLACD-2"),
+    (CL, "CAR", 1, "car"),
+    (CL, "AREF", 2, "%AREF-2"),
+    (CL, "AREF", 3, "%AREF-3"),
+    (EXT, "AREF-SET", 3, "%AREF-SET-3"),
+    (EXT, "AREF-SET", 4, "%AREF-SET-4"),
+    (CL, "SVREF", 2, "%SVREF-2"),
+    (EXT, "SVREF-SET", 3, "%SVREF-SET-3"),
+    (CL, "%STRUCTURE-REF", 2, "%%STRUCTURE-REF-2"),
+    (CL, "%STRUCTURE-SET", 3, "%%STRUCTURE-SET-3"),
+    (CL, "%STRUCTURE-P", 2, "%%STRUCTURE-P-2"),
 ];
 
 /// The direct entries named anywhere in the lowering of `form`, in order.
@@ -73,8 +85,8 @@ fn call(fx: &mut Fixture, operator: Word, count: usize) -> Word {
 #[test]
 fn each_listed_call_uses_its_entry() {
     let mut fx = Fixture::new();
-    for (name, count, entry) in ENTRIES {
-        let operator = fx.cl(name);
+    for (package, name, count, entry) in ENTRIES {
+        let operator = fx.intern(package, name);
         let form = call(&mut fx, operator, count);
         assert_eq!(direct_entries(&mut fx, form), [entry], "{name}");
     }
@@ -83,17 +95,23 @@ fn each_listed_call_uses_its_entry() {
 #[test]
 fn another_argument_count_is_an_ordinary_call() {
     let mut fx = Fixture::new();
-    for (name, count, _) in ENTRIES {
-        let operator = fx.cl(name);
+    for (package, name, count, _) in ENTRIES {
+        let operator = fx.intern(package, name);
         let form = call(&mut fx, operator, count + 1);
-        assert_eq!(direct_entries(&mut fx, form), [""; 0], "{name}");
+        // `AREF` and `AREF-SET` have one entry per rank.
+        let listed: Vec<&str> = ENTRIES
+            .iter()
+            .filter(|row| (row.0, row.1, row.2) == (package, name, count + 1))
+            .map(|row| row.3)
+            .collect();
+        assert_eq!(direct_entries(&mut fx, form), listed, "{name}");
     }
 }
 
 #[test]
 fn a_symbol_of_another_package_is_an_ordinary_call() {
     let mut fx = Fixture::new();
-    for (name, count, _) in ENTRIES {
+    for (_, name, count, _) in ENTRIES {
         let operator = fx.user(name);
         let form = call(&mut fx, operator, count);
         assert_eq!(direct_entries(&mut fx, form), [""; 0], "{name}");
@@ -103,8 +121,8 @@ fn a_symbol_of_another_package_is_an_ordinary_call() {
 #[test]
 fn a_local_function_of_the_same_name_is_called_instead() {
     let mut fx = Fixture::new();
-    for (name, count, entry) in ENTRIES {
-        let operator = fx.cl(name);
+    for (package, name, count, entry) in ENTRIES {
+        let operator = fx.intern(package, name);
         let definition = fx.list(&[operator, Word::NIL]);
         let definitions = fx.list(&[definition]);
         let body = call(&mut fx, operator, count);

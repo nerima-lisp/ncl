@@ -19,7 +19,7 @@ macro_rules! unary {
         extern "C" fn $entry(thread: NonNull<Thread>, $value: Word) -> Word {
             let answer: Option<Word> = $answer;
             let Some(word) = answer else {
-                return call_generic(thread, $name, [$value]);
+                return call_generic(thread, "COMMON-LISP", $name, [$value]);
             };
             word
         }
@@ -31,7 +31,7 @@ macro_rules! binary {
         extern "C" fn $entry(thread: NonNull<Thread>, $left: Word, $right: Word) -> Word {
             let answer: Option<Word> = $answer;
             let Some(word) = answer else {
-                return call_generic(thread, $name, [$left, $right]);
+                return call_generic(thread, "COMMON-LISP", $name, [$left, $right]);
             };
             word
         }
@@ -104,7 +104,7 @@ fn store_cons(thread: NonNull<Thread>, name: &str, store: Store, cons: Word, val
         None
     };
     let Some(Ok(word)) = stored else {
-        return call_generic(thread, name, [cons, value]);
+        return call_generic(thread, "COMMON-LISP", name, [cons, value]);
     };
     word
 }

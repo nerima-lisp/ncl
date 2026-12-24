@@ -122,7 +122,11 @@ pub fn extend(
     root: Word,
     options: &PrintOptions,
 ) -> Result<(), ObjectError> {
-    for object in shared_objects(ctx, runtime, root, &options.effective()) {
+    let known = addresses()
+        .into_iter()
+        .map(|(address, _)| address)
+        .collect();
+    for object in shared_objects(ctx, runtime, root, &options.effective(), &known) {
         if has_circle_label(ctx, object) {
             continue;
         }

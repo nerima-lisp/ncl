@@ -363,16 +363,16 @@ fn a_block_labels_the_objects_its_elements_share() {
     assert_eq!(lisp.pprint_fill(&dotted), "((0) 0)");
 }
 
-#[test] // CLHS 22.4 *PRINT-CIRCLE*: the labels show the sharing in the printed object.
-fn a_length_limit_keeps_the_labels_of_a_list() {
+#[test] // CLHS 22.4 *PRINT-CIRCLE*, *PRINT-LENGTH*: an element that *PRINT-LENGTH* hides is not shared.
+fn hidden_elements_do_not_give_a_label() {
     let mut lisp = Lisp::new();
     let part = lisp.cons(Word::fixnum(1), Word::NIL);
     let rest = lisp.cons(Word::fixnum(2), part.get());
     let object = lisp.cons(part.get(), rest.get());
     lisp.set("*PRINT-CIRCLE*", Word::TRUE);
     for (length, expected) in [
-        (1, "(#1=(1) ...)"),
-        (2, "(#1=(1) 2 ...)"),
+        (1, "((1) ...)"),
+        (2, "((1) 2 ...)"),
         (3, "(#1=(1) 2 . #1#)"),
     ] {
         lisp.set("*PRINT-LENGTH*", Word::fixnum(length));

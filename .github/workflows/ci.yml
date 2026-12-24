@@ -246,7 +246,11 @@ jobs:
       # Region coverage keeps untaken branches visible. The 95% workspace
       # figure is a reported goal; changed source paths use the blocking ratchet below.
       - run: cargo llvm-cov clean --locked --workspace
+      # rustc 1.98 drops the coverage of small cross-crate functions when it infers
+      # them inlinable at opt-level 1. It skips that inference for incremental builds.
       - run: cargo llvm-cov --locked --workspace --all-features --all-targets --no-report nextest --no-fail-fast --no-tests=fail
+        env:
+          CARGO_INCREMENTAL: "1"
       - run: cargo llvm-cov report --locked --workspace --lcov --output-path lcov.info
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

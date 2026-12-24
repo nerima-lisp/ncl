@@ -1,7 +1,10 @@
 import csv, selectors, shutil, subprocess, sys, tempfile, json, os
 from concurrent.futures import ThreadPoolExecutor
-chapter, ncl, root, tsv, out = sys.argv[1:6]
-tag = chapter.replace('/', '-')
+from ansi_test_inclusion import POLICIES
+DEFAULT_POLICY = 'safety-3'
+chapter, ncl, root, tsv, out, policy = (sys.argv[1:] + [DEFAULT_POLICY])[:6]
+if policy not in POLICIES: sys.exit(f'unknown policy {policy!r}; expected one of {", ".join(POLICIES)}')
+tag = chapter.replace('/', '-') + ('' if policy == DEFAULT_POLICY else f'-{policy}')
 names = [r['name'] for r in csv.DictReader(open(tsv), delimiter='\t') if r['chapter'] == chapter]
 def lit(s): return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 def load_forms():
@@ -24,7 +27,7 @@ def run_group(index, group, tree):
         runs += 1
         drv = os.path.join(out, f'driver-{tag}-{index}.lsp')
         with open(drv, 'w') as f:
-            f.write('(declaim (optimize (safety 3)))\n(load "gclload1.lsp")\n(in-package :cl-test)\n' + load_forms())
+            f.write(POLICIES[policy] + '\n(load "gclload1.lsp")\n(in-package :cl-test)\n' + load_forms())
             f.write('(format t "~&@@LOADED~%")\n')
             for n in todo:
                 f.write('(progn (format t "~&@@BEGIN ~A~%%" %s) (finish-output)\n' % lit(n))
@@ -83,4 +86,5 @@ with tempfile.TemporaryDirectory() as scratch:
             for message in messages: print(message)
 json.dump(results, open(os.path.join(out, f'{tag}.json'), 'w'), indent=1)
 from collections import Counter
+print('policy', policy)
 print(chapter, 'selected', len(names), 'ran', len(results), 'runs', runs, dict(Counter(v[0] for v in results.values())))

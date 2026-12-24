@@ -91,6 +91,7 @@ pub fn make_class(
                 NEXT_CLASS_IDENTITY.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             )),
         ])
+        .chain([ncl_object::Local::from_word(Word::NIL)])
         .collect::<Vec<_>>();
     let class_handles = scope.root_many(&class_values);
     let class = scope.make_simple_vector(runtime, &class_handles)?;

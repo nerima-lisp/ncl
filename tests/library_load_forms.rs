@@ -66,7 +66,7 @@ fn setf_names_define_generic_functions() {
              (defmethod (setf implicit) (new (object cell))
                (setf (slot-value object 'value) (+ new 1)))
              (let ((cell (make-instance 'cell)))
-               (list (equal *returned* '(setf slot-of))
+               (list (eq *returned* (fdefinition '(setf slot-of)))
                      (setf (slot-of cell) 5)
                      (slot-value cell 'value)
                      (progn (setf (implicit cell) 8) (slot-value cell 'value)))))",

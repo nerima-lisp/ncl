@@ -125,7 +125,7 @@ fn shared_initialization_specializers_recover_after_capacity_exhaustion() -> Res
     check_capacity_recovery(&mut ctx, &runtime, &[], |ctx, _| {
         let value = {
             let mut scope = Scope::new(ctx);
-            let specializers = initialization_specializers(&mut scope, &runtime, true)?;
+            let specializers = initialization_specializers(&mut scope, &runtime, 2)?;
             scope.get(specializers).as_word()
         };
         assert_eq!(form_elements(ctx, value)?.len(), 2);

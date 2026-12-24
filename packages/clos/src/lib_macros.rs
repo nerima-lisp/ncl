@@ -113,6 +113,64 @@ fn defgeneric_method_combination<'ctx>(
     scope.make_list(runtime, &descriptor)
 }
 
+/// CLHS DEFGENERIC: only `:METHOD` may be repeated, and
+/// `:ARGUMENT-PRECEDENCE-ORDER` names every required parameter exactly once.
+fn defgeneric_options_valid<'ctx>(
+    scope: &mut ncl_object::Scope<'ctx>,
+    runtime: &Runtime,
+    lambda_list: ncl_object::Handle<'ctx>,
+    options: &[ncl_object::Handle<'ctx>],
+) -> Result<bool, ObjectError> {
+    let method = scope.intern(runtime, "KEYWORD", "METHOD")?;
+    let declare = scope.intern(runtime, COMMON_LISP, "DECLARE")?;
+    let precedence = scope.intern(runtime, "KEYWORD", "ARGUMENT-PRECEDENCE-ORDER")?;
+    let mut seen: Vec<ncl_object::Handle<'ctx>> = Vec::new();
+    for option in options.iter().copied() {
+        let Ok(fields) = macro_list_to_handles(scope, option) else {
+            return Ok(false);
+        };
+        let Some(name) = fields.as_slice().first().copied() else {
+            return Ok(false);
+        };
+        let name_word = scope.get(name).as_word();
+        if name_word == scope.get(method).as_word() || name_word == scope.get(declare).as_word() {
+            continue;
+        }
+        if seen
+            .iter()
+            .any(|present| scope.get(*present).as_word() == name_word)
+        {
+            return Ok(false);
+        }
+        seen.push(name);
+        if name_word != scope.get(precedence).as_word() {
+            continue;
+        }
+        let parameters = macro_list_to_handles(scope, lambda_list)?;
+        let mut required = Vec::new();
+        for parameter in parameters.iter().copied() {
+            let word = scope.get(parameter).as_word();
+            if matches!(
+                ncl_object::classify_object(scope.context(), word),
+                ncl_object::ObjectRef::Symbol(_)
+            ) && symbol_name_string(scope.context(), word)?.starts_with('&')
+            {
+                break;
+            }
+            required.push(word);
+        }
+        let order = fields
+            .iter()
+            .skip(1)
+            .map(|handle| scope.get(*handle).as_word())
+            .collect::<Vec<_>>();
+        if order.len() != required.len() || required.iter().any(|word| !order.contains(word)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn defgeneric_macro_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -135,6 +193,9 @@ fn defgeneric_macro_builtin(
     }
 
     let options = parts.iter().skip(3).copied().collect::<Vec<_>>();
+    if !defgeneric_options_valid(&mut scope, runtime, generic_lambda_list, &options)? {
+        return definition_error_expansion(&mut scope, runtime, name);
+    }
     let Ok(method_combination) = defgeneric_method_combination(&mut scope, runtime, &options)
     else {
         return definition_error_expansion(&mut scope, runtime, name);
@@ -173,8 +234,6 @@ fn defgeneric_macro_builtin(
 
     let mut result = scope.root_many(&[]);
     macro_push_handle(&mut scope, &mut result, progn);
-    // Defgeneric returns its name, so its final form must be the quoted symbol
-    // rather than a variable reference to that symbol.
     // check-added-lines: allow(index) fixed form fields
     macro_push_handle(&mut scope, &mut result, ensure_generic);
     if setf_generic.is_some() {
@@ -185,11 +244,9 @@ fn defgeneric_macro_builtin(
     for method_form in method_forms.iter().copied() {
         macro_push_handle(&mut scope, &mut result, method_form);
     }
-    let returned_name = match setf_generic {
-        Some(_) => quoted(&mut scope, runtime, written_name)?,
-        None => quoted_name,
-    };
-    macro_push_handle(&mut scope, &mut result, returned_name);
+    let fdefinition = scope.intern(runtime, COMMON_LISP, "FDEFINITION")?;
+    let generic_function = make_form(&mut scope, runtime, &[fdefinition, quoted_name])?;
+    macro_push_handle(&mut scope, &mut result, generic_function);
     let expansion = scope.make_list(runtime, &result)?;
     Ok(scope.get(expansion).as_word())
 }

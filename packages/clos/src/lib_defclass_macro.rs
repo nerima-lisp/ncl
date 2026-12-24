@@ -5,6 +5,7 @@ struct SlotSpec<'ctx> {
     readers: Vec<ncl_object::Handle<'ctx>>,
     writers: Vec<ncl_object::Handle<'ctx>>,
     accessors: Vec<ncl_object::Handle<'ctx>>,
+    shared: bool,
 }
 
 /// Parse one slot specifier. `None` marks a specifier CLHS rejects with a
@@ -37,6 +38,7 @@ fn defclass_slot<'ctx>(
         readers: Vec::new(),
         writers: Vec::new(),
         accessors: Vec::new(),
+        shared: false,
     };
     let mut single_options = Vec::new();
     let options = fields.iter().copied().skip(1).collect::<Vec<_>>();
@@ -63,6 +65,13 @@ fn defclass_slot<'ctx>(
                 single_options.push(option.to_owned());
                 if option == "INITFORM" {
                     slot.initform = Some(value);
+                }
+                if option == "ALLOCATION" {
+                    let allocation = scope.get(value).as_word();
+                    slot.shared = matches!(
+                        classify_object(scope.context(), allocation),
+                        ObjectRef::Symbol(_)
+                    ) && symbol_name_string(scope.context(), allocation)? == "CLASS";
                 }
             }
             _ => return Ok(None), // check-added-lines: allow(wildcard) unknown slot options are errors
@@ -181,6 +190,13 @@ fn defclass_register<'ctx>(
         for field in [slot.name, initarg, initfunction] {
             macro_push_handle(scope, &mut fields, field);
         }
+        if slot.shared {
+            // The value of a class-allocated slot lives in one cell of the descriptor.
+            // check-added-lines: allow(unbound) a new shared slot is unbound
+            let value = scope.root(Local::from_word(Word::UNBOUND));
+            let cell = scope.make_cons(runtime, value, nil)?;
+            macro_push_handle(scope, &mut fields, cell);
+        }
         let descriptor = scope.make_simple_vector(runtime, &fields)?;
         macro_push_handle(scope, &mut descriptors, descriptor);
     }
@@ -228,6 +244,7 @@ fn defclass_expansion<'ctx>(
     runtime: &Runtime,
     class_name: ncl_object::Handle<'ctx>,
     slots: &[SlotSpec<'ctx>],
+    options: &[ncl_object::Handle<'ctx>],
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
     let [progn, set_initfunction, function, lambda, slot_value, slot_value_set, setf, find_class] =
         intern_names(
@@ -282,9 +299,67 @@ fn defclass_expansion<'ctx>(
             macro_push_handle(scope, &mut forms, method);
         }
     }
+    let install = default_initargs_form(scope, runtime, quoted_class, options)?;
+    macro_push_handle(scope, &mut forms, install);
     let class = make_form(scope, runtime, &[find_class, quoted_class])?;
     macro_push_handle(scope, &mut forms, class);
     scope.make_list(runtime, &forms)
+}
+
+/// `(%CLOS-SET-DEFAULT-INITARGS 'class (list (cons 'key #'(lambda () form))...))`.
+fn default_initargs_form<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    quoted_class: ncl_object::Handle<'ctx>,
+    options: &[ncl_object::Handle<'ctx>],
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let [set, list, cons, function, lambda] = intern_names(
+        scope,
+        runtime,
+        [
+            (COMMON_LISP, "%CLOS-SET-DEFAULT-INITARGS"),
+            (COMMON_LISP, "LIST"),
+            (COMMON_LISP, "CONS"),
+            (COMMON_LISP, "FUNCTION"),
+            (COMMON_LISP, "LAMBDA"),
+        ],
+    )?;
+    let nil = scope.root(Local::from_word(Word::NIL));
+    let mut entries = scope.root_many(&[]);
+    macro_push_handle(scope, &mut entries, list);
+    for option in options.iter().copied() {
+        let fields = macro_list_to_handles(scope, option)?;
+        let Some(key) = fields.as_slice().first().copied() else {
+            continue;
+        };
+        let key_word = scope.get(key).as_word();
+        if symbol_name_string(scope.context(), key_word)?.trim_start_matches(':')
+            != "DEFAULT-INITARGS"
+        {
+            continue;
+        }
+        let pairs = fields.iter().copied().skip(1).collect::<Vec<_>>();
+        for &[initarg, form] in pairs.as_chunks::<2>().0 {
+            let initarg = quoted(scope, runtime, initarg)?;
+            let thunk = make_form(scope, runtime, &[lambda, nil, form])?;
+            let thunk = make_form(scope, runtime, &[function, thunk])?;
+            let entry = make_form(scope, runtime, &[cons, initarg, thunk])?;
+            macro_push_handle(scope, &mut entries, entry);
+        }
+    }
+    let entries = scope.make_list(runtime, &entries)?;
+    make_form(scope, runtime, &[set, quoted_class, entries])
+}
+
+fn set_default_initargs_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let class = class_designator(ctx, runtime, args.required(0)?)?;
+    ncl_object::simple_vector_set(ctx, class, CLASS_DEFAULT_INITARGS, args.required(1)?)?;
+    Ok(Word::NIL)
 }
 
 fn defclass_macro_builtin(
@@ -316,6 +391,6 @@ fn defclass_macro_builtin(
     }
     let superclass = defclass_superclass(&mut scope, runtime, supers.as_slice())?;
     defclass_register(&mut scope, runtime, name, superclass, &slots)?;
-    let expansion = defclass_expansion(&mut scope, runtime, name, &slots)?;
+    let expansion = defclass_expansion(&mut scope, runtime, name, &slots, &options)?;
     Ok(scope.get(expansion).as_word())
 }

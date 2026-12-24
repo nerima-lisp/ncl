@@ -184,6 +184,9 @@ fn is_initialization_base_name<'ctx>(
         "SHARED-INITIALIZE",
         "MAKE-INSTANCE",
         "REINITIALIZE-INSTANCE",
+        "ALLOCATE-INSTANCE",
+        "CHANGE-CLASS",
+        "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS",
     ] {
         let symbol = scope.intern(runtime, COMMON_LISP, base)?;
         if name_word == scope.get(symbol).as_word() {
@@ -193,10 +196,30 @@ fn is_initialization_base_name<'ctx>(
     Ok(false)
 }
 
+/// The number of required parameters of an initialization generic function.
+fn initialization_base_arity<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+) -> Result<usize, ObjectError> {
+    let name_word = scope.get(name).as_word();
+    for base in [
+        "SHARED-INITIALIZE",
+        "CHANGE-CLASS",
+        "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS",
+    ] {
+        let symbol = scope.intern(runtime, COMMON_LISP, base)?;
+        if name_word == scope.get(symbol).as_word() {
+            return Ok(2);
+        }
+    }
+    Ok(1)
+}
+
 fn initialization_specializers<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
-    is_shared_initialize: bool,
+    arity: usize,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
     let variable = scope.intern(runtime, "NCL", "INSTANCE")?;
     let class = scope.intern(runtime, COMMON_LISP, "T")?;
@@ -208,8 +231,8 @@ fn initialization_specializers<'ctx>(
     };
     let mut values = scope.root_many(&[]);
     dispatch_push_handle(scope, &mut values, specializer);
-    if is_shared_initialize {
-        let slot_names = scope.intern(runtime, "NCL", "SLOT-NAMES")?;
+    if arity == 2 {
+        let slot_names = scope.intern(runtime, "NCL", "SECOND")?;
         let slot_names_specializer = {
             let mut fields = scope.root_many(&[]);
             dispatch_push_handle(scope, &mut fields, slot_names);

@@ -44,10 +44,10 @@ fn initialize_slots<'scope>(
             .collect::<Vec<_>>();
         let target = Instance::from_word(scope.get(instance).as_word());
         if let Some(value) = InitArgList::parse(&initarg_words)?.value_for(key) {
-            slot_set(scope.context_mut(), target, index, value.0)?;
+            write_slot(scope.context_mut(), target, index, value.0)?;
             continue;
         }
-        if length <= 2 || !slot_ref(scope.context(), target, index)?.is_unbound() {
+        if length <= 2 || !read_slot(scope.context(), target, index)?.is_unbound() {
             continue;
         }
         let initfunction = simple_vector_ref(scope.context(), slot, 2)?;
@@ -70,7 +70,7 @@ fn initialize_slots<'scope>(
         )?;
         let value = scope.get(value).as_word();
         let target = Instance::from_word(scope.get(instance).as_word());
-        slot_set(scope.context_mut(), target, index, value)?;
+        write_slot(scope.context_mut(), target, index, value)?;
     }
     Ok(())
 }

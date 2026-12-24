@@ -121,6 +121,7 @@ pub fn initialize_defaulted_generic_function(
 
     let method = allocate_standard_method(&mut scope, runtime)?;
     let nil = scope.root(Local::from_word(Word::NIL));
+    let unknown = scope.root(Local::from_word(Word::TRUE));
     let entry = method_registry_entry(
         &mut scope,
         runtime,
@@ -130,6 +131,7 @@ pub fn initialize_defaulted_generic_function(
         method,
         nil,
         nil,
+        unknown,
     )?;
     let mut entries = scope.root_many(&[]);
     dispatch_push_handle(&mut scope, &mut entries, entry);

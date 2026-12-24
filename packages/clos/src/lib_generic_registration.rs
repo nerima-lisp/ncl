@@ -123,7 +123,9 @@ fn generic_required_arity<'ctx>(
     name: ncl_object::Handle<'ctx>,
 ) -> Result<Option<usize>, ObjectError> {
     let key = scope.intern(runtime, "NCL", GENERIC_REQUIRED_ARITY_KEY_NAME)?;
-    let Some(value) = symbol_plist_property(scope, name, key)? else {
+    let Some(value) = symbol_plist_property(scope, name, key)?
+        .filter(|value| scope.get(*value).as_word() != Word::NIL)
+    else {
         return Ok(None);
     };
     let fixnum =
@@ -143,6 +145,16 @@ fn set_generic_required_arity<'ctx>(
     let arity = i64::try_from(arity).map_err(|_| ObjectError::Layout)?;
     let arity = scope.root(Local::from_word(Word::fixnum(arity)));
     set_symbol_plist_property(scope, runtime, name, key, arity)
+}
+
+fn set_generic_lambda_list<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+    lambda_list: ncl_object::Handle<'ctx>,
+) -> Result<(), ObjectError> {
+    let key = scope.intern(runtime, "NCL", GENERIC_FUNCTION_LAMBDA_LIST_KEY_NAME)?;
+    set_symbol_plist_property(scope, runtime, name, key, lambda_list)
 }
 
 fn clos_define_generic_builtin(
@@ -167,6 +179,7 @@ fn clos_define_generic_builtin(
     let arity = required_parameter_count(scope.context(), scope.get(lambda_list).as_word())?;
     let empty = scope.root(Local::from_word(Word::NIL));
     set_method_registry(&mut scope, runtime, name, empty)?;
+    set_generic_lambda_list(&mut scope, runtime, name, lambda_list)?;
     set_generic_required_arity(&mut scope, runtime, name, arity)?;
     set_generic_function_mapping(&mut scope, runtime, function, name)?;
     Ok(scope.get(name).as_word())
@@ -212,6 +225,10 @@ fn clos_redefine_generic_builtin(
             dispatch_push_handle(&mut scope, &mut retained_entries, entry);
         }
     }
+    for entry in retained_entries.iter().copied() {
+        require_congruent(&mut scope, runtime, lambda_list, entry)?;
+    }
+    set_generic_lambda_list(&mut scope, runtime, name, lambda_list)?;
     let retained_registry = scope.make_list(runtime, &retained_entries)?;
     set_method_registry(&mut scope, runtime, name, retained_registry)?;
     set_generic_required_arity(&mut scope, runtime, name, arity)?;

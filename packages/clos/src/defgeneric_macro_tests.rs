@@ -421,9 +421,14 @@ fn assert_valid_inline_method_expansion(
     );
     assert_eq!(definition[5], Word::fixnum(1));
     let final_name = list_words(scope, forms[5])?;
-    assert_eq!(symbol_name_string(scope.context(), final_name[0])?, "QUOTE");
+    // CLHS DEFGENERIC returns the generic function object.
     assert_eq!(
-        symbol_name_string(scope.context(), final_name[1])?,
+        symbol_name_string(scope.context(), final_name[0])?,
+        "FDEFINITION"
+    );
+    let quoted_name = list_words(scope, final_name[1])?;
+    assert_eq!(
+        symbol_name_string(scope.context(), quoted_name[1])?,
         "INLINE-GENERIC"
     );
     Ok(())

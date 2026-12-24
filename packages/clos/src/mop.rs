@@ -8,7 +8,7 @@ use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinImplementation, BuiltinName, BuiltinPackage, Fixnum,
     HandleVec, Instance, LambdaList, Local, MultipleValues, ObjectError, ObjectRef, Runtime, Scope,
     ThreadContext, Word, car, classify_object, instance_class, simple_vector_length,
-    simple_vector_ref, slot_ref, slot_set,
+    simple_vector_ref,
 };
 
 const ARG: ncl_object::Parameter = ncl_object::Parameter {
@@ -117,7 +117,7 @@ pub(super) fn method_qualifiers_builtin(
     let method_word = args.required(0)?;
     let method: ncl_object::Handle<'_, Word> = scope.root(Local::from_word(method_word));
     let fields = scope.list_to_handle_vec(Local::from_word(scope.get(method).as_word()))?;
-    let [_, _, _, _, qualifiers, _] = fields.as_slice() else {
+    let [_, _, _, _, qualifiers, ..] = fields.as_slice() else {
         return Err(ObjectError::TypeError);
     };
     Ok(scope.get(*qualifiers).as_word())
@@ -225,10 +225,11 @@ fn class_precedence_list(
     Ok(scope.get(result).as_word())
 }
 
-pub(crate) fn class_precedence_order(
-    ctx: &ThreadContext,
-    class: Word,
-) -> Result<Vec<Word>, ObjectError> {
+/// The class precedence list of `class`, most specific first.
+///
+/// # Errors
+/// Returns an object error when the superclass graph has no consistent order.
+pub fn class_precedence_order(ctx: &ThreadContext, class: Word) -> Result<Vec<Word>, ObjectError> {
     let mut linearization = Vec::new();
     c3_linearization(ctx, class, &mut Vec::new(), &mut linearization)?;
     Ok(linearization)
@@ -414,7 +415,7 @@ fn slot_value_using_class_builtin(
     let class = args.required(0)?;
     let instance = checked_instance_for_class(ctx, class, args.required(1)?)?;
     let location = location_arg(ctx, args.required(2)?)?;
-    slot_ref(ctx, instance, location)
+    crate::initialization::read_slot(ctx, instance, location)
 }
 
 fn slot_boundp_using_class_builtin(
@@ -426,7 +427,7 @@ fn slot_boundp_using_class_builtin(
     let class = args.required(0)?;
     let instance = checked_instance_for_class(ctx, class, args.required(1)?)?;
     let location = location_arg(ctx, args.required(2)?)?;
-    let value = slot_ref(ctx, instance, location)?;
+    let value = crate::initialization::read_slot(ctx, instance, location)?;
     Ok(if value == Word::UNBOUND {
         Word::NIL
     } else {
@@ -443,7 +444,8 @@ fn slot_makunbound_using_class_builtin(
     let class = args.required(0)?;
     let instance = checked_instance_for_class(ctx, class, args.required(1)?)?;
     let location = location_arg(ctx, args.required(2)?)?;
-    slot_set(ctx, instance, location, Word::UNBOUND)?;
+    // check-added-lines: allow(unbound) unbinding a slot stores this marker
+    crate::initialization::write_slot(ctx, instance, location, Word::UNBOUND)?;
     Ok(instance.as_word())
 }
 

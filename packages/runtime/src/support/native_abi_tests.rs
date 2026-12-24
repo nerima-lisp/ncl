@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use ncl_codegen::{ConstantName, RuntimeAbi, TYPE_ERROR_EXPECTED_LIST};
 
 use super::NativeAbi;
@@ -11,10 +9,8 @@ mod handler_tests;
 #[test]
 fn list_type_constant_uses_the_function_constant_index() -> Result<(), ncl_object::ObjectError> {
     let object = ncl_object::Runtime::new()?;
-    let functions = BTreeMap::new();
     let abi = NativeAbi {
         object: &object,
-        functions: &functions,
         undefined_function_stub: 0,
         type_error_list_constant_index: Some(7),
     };
@@ -260,7 +256,6 @@ fn compiled_entry_propagates_native_error_conversion_failure()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::{Runtime, RuntimeError};
     use ncl_object::{LispError, ObjectError, ThreadContext, Word};
-    use ncl_sys::{CodeObjectMetadata, SafepointMap};
 
     fn reject_conversion(
         _context: &mut ThreadContext,
@@ -277,21 +272,11 @@ fn compiled_entry_propagates_native_error_conversion_failure()
         ncl_sys::native_car as *const () as usize,
         Word::fixnum(7),
     )?;
-    let metadata = CodeObjectMetadata {
-        entry_offset: 0,
-        size: native.as_slice().len(),
-        frame_words: 0,
-        function_name: "native-car-conversion-error".to_owned(),
-        source_locations: Vec::new(),
-        constant_slots: Vec::new(),
-        safepoint_map: SafepointMap::default(),
-        debug_table: Vec::new(),
-    };
     runtime
         .object
         .register_lisp_error_converter(reject_conversion);
     assert!(matches!(
-        runtime.invoke_compiled(&native, &metadata, function.get()),
+        runtime.invoke_compiled(native.address(), function.get()),
         Err(RuntimeError::Object(ObjectError::Layout))
     ));
     Ok(())
@@ -303,7 +288,6 @@ fn compiled_entry_preserves_unhandled_native_car_condition()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::{Runtime, RuntimeError};
     use ncl_object::Word;
-    use ncl_sys::{CodeObjectMetadata, SafepointMap};
 
     let mut runtime = Runtime::new()?;
     let (native, function) = native_entry(
@@ -312,18 +296,8 @@ fn compiled_entry_preserves_unhandled_native_car_condition()
         ncl_sys::native_car as *const () as usize,
         Word::fixnum(7),
     )?;
-    let metadata = CodeObjectMetadata {
-        entry_offset: 0,
-        size: native.as_slice().len(),
-        frame_words: 0,
-        function_name: "native-car-error".to_owned(),
-        source_locations: Vec::new(),
-        constant_slots: Vec::new(),
-        safepoint_map: SafepointMap::default(),
-        debug_table: Vec::new(),
-    };
     assert!(matches!(
-        runtime.invoke_compiled(&native, &metadata, function.get()),
+        runtime.invoke_compiled(native.address(), function.get()),
         Err(RuntimeError::PendingCondition { report: Some(report), .. })
             if report.contains(" is not of type ")
     ));
@@ -337,7 +311,7 @@ fn compiled_entry_preserves_unhandled_native_car_condition()
 fn compiled_entry_reports_native_cons_heap_exhaustion() -> Result<(), Box<dyn std::error::Error>> {
     use crate::{Runtime, RuntimeError};
     use ncl_object::{HeapRootedWord, ObjectError, Word, make_cons, make_string};
-    use ncl_sys::{CodeObjectMetadata, SafepointMap, StorageCondition};
+    use ncl_sys::StorageCondition;
 
     let mut runtime = Runtime::new()?;
     let (native, function) = native_entry(
@@ -346,16 +320,6 @@ fn compiled_entry_reports_native_cons_heap_exhaustion() -> Result<(), Box<dyn st
         ncl_sys::native_cons as *const () as usize,
         Word::NIL,
     )?;
-    let metadata = CodeObjectMetadata {
-        entry_offset: 0,
-        size: native.as_slice().len(),
-        frame_words: 0,
-        function_name: "native-cons-exhaustion".to_owned(),
-        source_locations: Vec::new(),
-        constant_slots: Vec::new(),
-        safepoint_map: SafepointMap::default(),
-        debug_table: Vec::new(),
-    };
     let mut strings = Vec::new();
     for size in [131_072, 8_192, 512, 32] {
         let contents = vec!['x'; size];
@@ -376,7 +340,7 @@ fn compiled_entry_reports_native_cons_heap_exhaustion() -> Result<(), Box<dyn st
         }
     }
     let result = runtime.with_evaluator_access(|runtime| {
-        Ok(runtime.invoke_compiled(&native, &metadata, function.get()))
+        Ok(runtime.invoke_compiled(native.address(), function.get()))
     })?;
     assert!(matches!(
         result,
@@ -392,10 +356,8 @@ fn compiled_entry_reports_native_cons_heap_exhaustion() -> Result<(), Box<dyn st
 fn native_abi_reports_control_context_offsets() -> Result<(), Box<dyn std::error::Error>> {
     use ncl_codegen::ContextField;
     let object = ncl_object::Runtime::new()?;
-    let functions = BTreeMap::new();
     let abi = NativeAbi {
         object: &object,
-        functions: &functions,
         undefined_function_stub: 0,
         type_error_list_constant_index: None,
     };

@@ -208,8 +208,8 @@ mod tests;
 mod pending_native_error_tests {
     use ncl_object::{
         Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-        BuiltinName, BuiltinPackage, Function, FunctionObject, LambdaList, MultipleValues,
-        ObjectError, Parameter, ParameterType, ThreadContext, Word, function_code,
+        BuiltinName, BuiltinPackage, FunctionObject, LambdaList, MultipleValues, ObjectError,
+        Parameter, ParameterType, ThreadContext, Word,
     };
 
     use crate::Runtime;
@@ -253,20 +253,13 @@ mod pending_native_error_tests {
     fn call_builtin_through_native_trampoline(
         runtime: &mut Runtime,
         function: FunctionObject,
-        code: ncl_object::CodeObject,
         args: &mut [Word],
         values: &mut MultipleValues,
     ) -> Result<Word, ObjectError> {
         let object = &runtime.object;
-        let entry_codes = &runtime.entry_codes;
         let context = &mut runtime.context;
         let thread = context.thread_access().as_non_null();
-        let mut invocation = NativeInvocation {
-            object,
-            context,
-            code,
-            entry_codes,
-        };
+        let mut invocation = NativeInvocation { object, context };
         let previous = ncl_sys::replace_native_context(
             thread,
             Some(std::ptr::NonNull::from(&mut invocation).cast()),
@@ -287,12 +280,10 @@ mod pending_native_error_tests {
         let mut runtime = Runtime::new()?;
         let function =
             register_pending_builtin(&mut runtime, PENDING_OBJECT_ERROR_ID, pending_object_error)?;
-        let code = function_code(&runtime.context, Function::from_word(function.as_word()))?;
         let mut values = MultipleValues::new();
         let result = call_builtin_through_native_trampoline(
             &mut runtime,
             function,
-            code,
             &mut [Word::fixnum(1)],
             &mut values,
         );

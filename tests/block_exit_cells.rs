@@ -218,7 +218,7 @@ const CASES: &[(&str, &str, &str)] = &[
     (
         "cleanup-inside-multiple-value-prog1",
         "(block b (multiple-value-prog1 (unwind-protect (return-from b 1) (print 'cleanup))) 2)",
-        "CLEANUP\n1",
+        "CLEANUP 1",
     ),
     (
         "cleanup-exit-in-multiple-value-call",

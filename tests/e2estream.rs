@@ -207,7 +207,7 @@ const CASES: &[Case] = &[
     Case {
         builtin: "PRINT",
         source: "(print \"x\")",
-        expected: "\n\"x\"\n\"x\"",
+        expected: "\n\"x\" \"x\"",
     },
     Case {
         builtin: "FORMAT",

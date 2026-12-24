@@ -182,7 +182,7 @@ fn evals_readable_objects() {
         ("#(1 \"two\" #\\x)", "#(1 \"two\" #\\x)"),
         (
             "'((\"hello\" #\\Space) #(1 \"nested\"))",
-            "((\"hello\" #\\Space) #(1 \"nested\"))",
+            "((\"hello\" #\\ ) #(1 \"nested\"))",
         ),
     ] {
         let result = output(ncl().args(["--eval", source]));

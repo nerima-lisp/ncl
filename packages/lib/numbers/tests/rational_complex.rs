@@ -25,8 +25,12 @@ fn call(
     args: &[Word],
 ) -> Result<Word, ObjectError> {
     let roots = ncl_object::HeapRootedWords::new(ctx, args)?;
-    let function =
-        FunctionObject::try_from(runtime.function(ctx, "COMMON-LISP", name).unwrap()).unwrap();
+    let package = if name == "RATIONALIZE-WITHIN" {
+        "NCL-EXT"
+    } else {
+        "COMMON-LISP"
+    };
+    let function = FunctionObject::try_from(runtime.function(ctx, package, name).unwrap()).unwrap();
     let args = roots
         .iter()
         .map(ncl_object::HeapRootedWord::get)
@@ -64,7 +68,13 @@ fn rational_builtins_keep_exact_and_tolerant_float_results() {
 
     let mut tolerance = make_double(&mut ctx, &runtime, 0.01).unwrap().into();
     let tolerance_root = ncl_object::push_root(&mut ctx, &mut tolerance);
-    let approximated = call(&runtime, &mut ctx, "RATIONALIZE", &[tenth, tolerance]).unwrap();
+    let approximated = call(
+        &runtime,
+        &mut ctx,
+        "RATIONALIZE-WITHIN",
+        &[tenth, tolerance],
+    )
+    .unwrap();
     assert_ratio(&ctx, approximated, 1, 10);
     assert!(ncl_object::pop_root(&mut ctx, tolerance_root));
     assert!(ncl_object::pop_root(&mut ctx, tenth_root));
@@ -97,7 +107,7 @@ fn rational_builtins_reject_nonfinite_values_and_negative_tolerance() {
         call(
             &runtime,
             &mut ctx,
-            "RATIONALIZE",
+            "RATIONALIZE-WITHIN",
             &[tenth, negative_tolerance]
         ),
         Err(ObjectError::TypeError)

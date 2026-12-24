@@ -14,7 +14,7 @@ fn large_rationalize_with_tolerance() {
     ncl_lib_numbers::register(&runtime).unwrap();
     let function = FunctionObject::try_from(
         runtime
-            .function(&mut ctx, "COMMON-LISP", "RATIONALIZE")
+            .function(&mut ctx, "NCL-EXT", "RATIONALIZE-WITHIN")
             .unwrap(),
     )
     .unwrap();

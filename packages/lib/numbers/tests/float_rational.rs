@@ -24,8 +24,12 @@ fn call(
     name: &str,
     args: &[Word],
 ) -> Result<Word, ObjectError> {
-    let function =
-        FunctionObject::try_from(runtime.function(ctx, "COMMON-LISP", name).unwrap()).unwrap();
+    let package = if name == "RATIONALIZE-WITHIN" {
+        "NCL-EXT"
+    } else {
+        "COMMON-LISP"
+    };
+    let function = FunctionObject::try_from(runtime.function(ctx, package, name).unwrap()).unwrap();
     runtime.call_builtin(ctx, function, args)
 }
 
@@ -96,10 +100,42 @@ fn a_tolerance_must_be_a_float_and_zero_needs_no_approximation() {
     let (runtime, mut ctx) = setup();
     let zero = float(&mut ctx, &runtime, 0.0);
     let tenth = float(&mut ctx, &runtime, 0.1);
-    let result = call(&runtime, &mut ctx, "RATIONALIZE", &[zero, tenth]);
+    let result = call(&runtime, &mut ctx, "RATIONALIZE-WITHIN", &[zero, tenth]);
     assert_eq!(result, Ok(Word::fixnum(0)));
     for tolerance in [Word::fixnum(1), Word::TRUE] {
-        let result = call(&runtime, &mut ctx, "RATIONALIZE", &[tenth, tolerance]);
+        let result = call(
+            &runtime,
+            &mut ctx,
+            "RATIONALIZE-WITHIN",
+            &[tenth, tolerance],
+        );
         assert_eq!(result, Err(ObjectError::TypeError));
+    }
+}
+
+#[test]
+fn rationalize_takes_one_argument_and_the_tolerance_form_two() {
+    let (runtime, mut ctx) = setup();
+    let one = Word::fixnum(1);
+    for (package, name, arity) in [
+        ("COMMON-LISP", "RATIONALIZE", 1),
+        ("NCL-EXT", "RATIONALIZE-WITHIN", 2),
+    ] {
+        let function = runtime.function(&mut ctx, package, name).unwrap();
+        let function = FunctionObject::try_from(function).unwrap();
+        for count in 0..=3 {
+            let result = runtime.call_builtin(&mut ctx, function, &vec![one; count]);
+            if count == arity {
+                assert_eq!(result, Ok(one), "{name}");
+                continue;
+            }
+            assert_eq!(result, Err(ObjectError::TypeError), "{name} {count}");
+            let condition = ctx.take_pending_condition().unwrap();
+            let class = ncl_conditions::condition_class_of(&ctx, condition).unwrap();
+            let expected = ncl_conditions::ConditionIdentifier::ProgramError
+                .class(&mut ctx, &runtime)
+                .unwrap();
+            assert_eq!(class.as_word(), expected.as_word(), "{name} {count}");
+        }
     }
 }

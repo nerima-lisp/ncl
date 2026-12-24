@@ -191,7 +191,7 @@ fn continued_fraction_between(mut lower: f64, mut upper: f64) -> Result<(i128, i
     Err(ObjectError::TypeError)
 }
 /// The simplest rational within `tolerance` of `value`.
-fn rationalize_within(
+fn simplest_rational(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     value: f64,
@@ -263,18 +263,17 @@ pub fn rational(
     values.clear();
     number_word(ctx, runtime, result)
 }
-pub fn rationalize(
+/// `NCL-EXT:RATIONALIZE-WITHIN`: the simplest rational within a float tolerance.
+/// A rational number is returned as it is.
+pub fn rationalize_within(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let result = match (real_argument(ctx, runtime, args.required(0)?)?, args.get(1)) {
-        (Number::Float(value), Some(tolerance)) => {
-            rationalize_within(ctx, runtime, value, tolerance)?
-        }
-        (Number::Float(value), None) => number_word(ctx, runtime, exact_rational(value)?)?,
-        (exact, _) => number_word(ctx, runtime, exact)?,
+    let result = match real_argument(ctx, runtime, args.required(0)?)? {
+        Number::Float(value) => simplest_rational(ctx, runtime, value, args.required(1)?)?,
+        exact => number_word(ctx, runtime, exact)?,
     };
     values.clear();
     Ok(result)

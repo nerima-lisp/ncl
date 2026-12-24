@@ -9,7 +9,7 @@ mod forms;
 
 use forms::Fixture;
 
-use ncl_compiler_front::{Expr, Literal};
+use ncl_compiler_front::{EvalSituation, Expr, Literal};
 use ncl_object::Word;
 
 #[test]
@@ -174,6 +174,26 @@ fn eval_when_parses_its_situations() {
         }
         other => panic!("expected EvalWhen, got {other:?}"),
     }
+}
+
+#[test]
+fn eval_when_accepts_the_deprecated_situations() {
+    let mut f = Fixture::new();
+    for (name, expected) in [
+        ("COMPILE", EvalSituation::CompileToplevel),
+        ("LOAD", EvalSituation::LoadToplevel),
+        ("EVAL", EvalSituation::Execute),
+    ] {
+        let situation = f.cl(name);
+        let form = f.form("EVAL-WHEN", &[situation, Word::fixnum(1)]);
+        match f.expand(form).unwrap() {
+            Expr::EvalWhen { situations, .. } => assert_eq!(situations, [expected], "{name}"),
+            other => panic!("expected EvalWhen, got {other:?}"),
+        }
+    }
+    let unknown = f.cl("CAR");
+    let form = f.form("EVAL-WHEN", &[unknown, Word::fixnum(1)]);
+    assert!(f.expand(form).is_err());
 }
 
 #[test]

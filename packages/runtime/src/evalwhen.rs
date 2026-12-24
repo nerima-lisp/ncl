@@ -1,6 +1,6 @@
-use crate::load::keyword_name;
 use crate::{Runtime, RuntimeError};
-use ncl_compiler_front::{FrontError, SymbolRef};
+use ncl_compiler_front::form::{UninternedTable, symbol_ref};
+use ncl_compiler_front::{EvalSituation, FrontError, SymbolRef};
 use ncl_object::{ObjectRef, Word, classify_object};
 
 #[derive(Clone, Copy)]
@@ -27,19 +27,19 @@ pub fn eval_when_start(
     } else {
         vec![*first]
     };
+    let mut uninterned = UninternedTable::new(&mut runtime.context);
     let mut active = false;
-    for situation in situation_words {
-        let Some(name) = keyword_name(&runtime.context, &runtime.object, situation)? else {
-            return Err(malformed("eval-when situations must be keywords"));
-        };
-        let known = name == "COMPILE-TOPLEVEL"
-            || name == "LOAD-TOPLEVEL"
-            || name == "EXECUTE"
-            || name == "EVAL";
-        if !known {
-            return Err(malformed(&format!("unknown eval-when situation :{name}")));
+    for word in situation_words {
+        if !matches!(
+            classify_object(&runtime.context, word),
+            ObjectRef::Symbol(_)
+        ) {
+            return Err(malformed("eval-when situations must be symbols"));
         }
-        active |= if name == "COMPILE-TOPLEVEL" {
+        let name = symbol_ref(&mut runtime.context, &mut uninterned, word)?;
+        let situation = EvalSituation::from_symbol(&name)
+            .ok_or_else(|| malformed(&format!("unknown eval-when situation {name}")))?;
+        active |= if situation == EvalSituation::CompileToplevel {
             matches!(mode, TopLevelMode::CompileFile)
         } else {
             matches!(mode, TopLevelMode::Execute)

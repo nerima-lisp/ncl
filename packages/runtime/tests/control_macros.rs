@@ -121,6 +121,26 @@ fn nil_as_the_head_of_a_case_clause_is_an_empty_key_list() -> Result<(), Box<dyn
 }
 
 #[test]
+fn eval_when_accepts_the_deprecated_situations() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        ("(eval-when (eval) 1)", "1"),
+        ("(eval-when (compile) 1)", "NIL"),
+        (
+            "(let ((x 0)) (list (eval-when (eval) (setq x 1)) x))",
+            "(1 1)",
+        ),
+        (
+            "(let ((x 0)) (list (eval-when (compile) (setq x 1)) x))",
+            "(NIL 0)",
+        ),
+        (
+            "(let ((x 0)) (list (eval-when (load) (setq x 1)) x))",
+            "(NIL 0)",
+        ),
+    ])
+}
+
+#[test]
 fn etypecase_and_ctypecase_signal_type_error() -> Result<(), Box<dyn std::error::Error>> {
     assert_forms(&[
         (

@@ -226,8 +226,8 @@ pub(super) fn execute_logical_block(
             let options = PrintOptions::from_specials(state.ctx, state.runtime);
             return output.print(state, list, &options, directive);
         }
-        let options = PrintOptions::from_specials(state.ctx, state.runtime);
-        let (entered, label) = CircleScope::enter(state.ctx, state.runtime, list, &options)
+        let every_element = PrintOptions::from_specials(state.ctx, state.runtime).with_length(None);
+        let (entered, label) = CircleScope::enter(state.ctx, state.runtime, list, &every_element)
             .map_err(|error| object_error(directive, error))?;
         match label {
             Some(CircleLabel::Reference(label)) => return output.write_str(&format!("#{label}#")),

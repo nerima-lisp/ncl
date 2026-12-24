@@ -8,8 +8,9 @@
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, FunctionObject, HeapRootedWord, LambdaList, MultipleValues,
-    ObjectError, Package, Parameter, ParameterType, Runtime, ThreadContext, Word, make_cons,
-    make_string, rplacd, set_symbol_special, set_symbol_value, string_length, string_ref,
+    ObjectError, Package, Parameter, ParameterType, Runtime, RustBuiltin, ThreadContext, Word,
+    make_cons, make_simple_vector, make_string, rplacd, set_symbol_special, set_symbol_value,
+    string_length, string_ref,
 };
 
 const PPRINT_BLOCK: (&str, &str) = ("NCL-EXT", "%PPRINT-LOGICAL-BLOCK");
@@ -18,7 +19,7 @@ const BLOCK_BODY_PARAMETERS: &[Parameter] = &[Parameter {
     ty: ParameterType::Any,
 }];
 
-const WRITE_AS_STRING_PARAMETERS: &[Parameter] = &[
+const DIRECTIVE_PARAMETERS: &[Parameter] = &[
     Parameter {
         name: BuiltinName::new("STREAM"),
         ty: ParameterType::Any,
@@ -67,6 +68,21 @@ impl Lisp {
         lisp.set("*PRINT-MISER-WIDTH*", Word::NIL);
         lisp.set("*PRINT-RIGHT-MARGIN*", Word::fixnum(100));
         lisp
+    }
+
+    /// Define a function for `~/name/` in `NCL-TEST`.
+    fn define(&mut self, name: BuiltinName, function: RustBuiltin) {
+        let descriptor = Builtin {
+            lambda_list: LambdaList::fixed(DIRECTIVE_PARAMETERS),
+            convention: BuiltinConvention::Direct(Arity::exact(4)),
+        };
+        self.runtime
+            .register_builtin(
+                &mut self.ctx,
+                BuiltinIdentifier::new(BuiltinPackage::NclTest, name),
+                BuiltinImplementation::direct(descriptor, function),
+            )
+            .expect("register function");
     }
 
     fn set(&mut self, name: &str, value: Word) {
@@ -387,17 +403,7 @@ fn write_as_string(
 #[test] // CLHS 22.4 *PRINT-CIRCLE*: a string made in the body of a block is separate output.
 fn a_string_made_in_a_block_does_not_share_its_labels() {
     let mut lisp = Lisp::new();
-    let descriptor = Builtin {
-        lambda_list: LambdaList::fixed(WRITE_AS_STRING_PARAMETERS),
-        convention: BuiltinConvention::Direct(Arity::exact(4)),
-    };
-    lisp.runtime
-        .register_builtin(
-            &mut lisp.ctx,
-            BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("AS-STRING")),
-            BuiltinImplementation::direct(descriptor, write_as_string),
-        )
-        .expect("register function");
+    lisp.define(BuiltinName::new("AS-STRING"), write_as_string);
     let part = lisp.cons(Word::fixnum(0), Word::NIL);
     let last = lisp.cons(part.get(), Word::NIL);
     let rest = lisp.cons(part.get(), last.get());
@@ -409,6 +415,54 @@ fn a_string_made_in_a_block_does_not_share_its_labels() {
     ] {
         assert_eq!(lisp.format_object(control, &object), expected, "{control}");
     }
+}
+
+fn write_object(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    arguments: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let words = [arguments.required(1)?, arguments.required(0)?];
+    let function = runtime
+        .function(ctx, "COMMON-LISP", "PRIN1")
+        .ok_or(ObjectError::UndefinedFunction)
+        .and_then(FunctionObject::try_from)?;
+    runtime.call_builtin(ctx, function, &words)
+}
+
+#[test] // CLHS 22.4 *PRINT-CIRCLE*, 22.3.6.2: justified text is part of the block.
+fn a_function_called_in_justified_text_shares_the_labels_of_the_block() {
+    let mut lisp = Lisp::new();
+    lisp.define(BuiltinName::new("WRITE-OBJECT"), write_object);
+    let part = lisp.cons(Word::fixnum(1), Word::NIL);
+    let rest = lisp.cons(part.get(), Word::NIL);
+    let object = lisp.cons(part.get(), rest.get());
+    lisp.set("*PRINT-CIRCLE*", Word::TRUE);
+    for (control, expected) in [
+        ("~:<~S ~<~/NCL-TEST::WRITE-OBJECT/~>~:>", "(#1=(1) #1#)"),
+        ("~:<~<~/NCL-TEST::WRITE-OBJECT/~> ~S~:>", "(#1=(1) #1#)"),
+    ] {
+        assert_eq!(lisp.format_object(control, &object), expected, "{control}");
+    }
+}
+
+#[test] // CLHS *PRINT-READABLY*: it overrides *PRINT-ARRAY* and *PRINT-LENGTH*.
+fn readable_blocks_label_what_the_other_variables_would_hide() {
+    let mut lisp = Lisp::new();
+    let part = lisp.cons(Word::fixnum(1), Word::NIL);
+    let vector = make_simple_vector(&mut lisp.ctx, &lisp.runtime, &[part.get()]).expect("vector");
+    let vector = HeapRootedWord::new(&lisp.ctx, vector).expect("root vector");
+    let rest = lisp.cons(part.get(), Word::NIL);
+    let object = lisp.cons(vector.get(), rest.get());
+    lisp.set("*PRINT-CIRCLE*", Word::TRUE);
+    lisp.set("*PRINT-READABLY*", Word::TRUE);
+    lisp.set("*PRINT-ARRAY*", Word::NIL);
+    lisp.set("*PRINT-LENGTH*", Word::fixnum(0));
+    assert_eq!(
+        lisp.format_object("~:<~S ~S~:>", &object),
+        "(#(#1=(1)) #1#)"
+    );
 }
 
 #[test] // CLHS 22.3.5, 22.3.7.6: a function called in a block writes to that block.

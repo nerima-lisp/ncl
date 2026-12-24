@@ -111,24 +111,18 @@ pub fn capture_output<T>(
 ) -> Result<(LayoutText, T), ObjectError> {
     let stream: Word = call_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])?;
     let stream = HeapRootedWord::new(ctx, stream)?;
-    if layout {
-        let frame = Frame {
-            buffer: HeapRootedWord::new(ctx, stream.get())?,
-            list: None,
-            count: 0,
-            events: Some(Vec::new()),
-        };
-        FRAMES.with(|frames| frames.borrow_mut().push(frame));
-    }
-    let result = body(ctx, &stream);
-    let events = if layout {
-        FRAMES
-            .with(|frames| frames.borrow_mut().pop())
-            .and_then(|frame| frame.events)
-            .unwrap_or_default()
-    } else {
-        Vec::new()
+    let frame = Frame {
+        buffer: HeapRootedWord::new(ctx, stream.get())?,
+        list: None,
+        count: 0,
+        events: layout.then(Vec::new),
     };
+    FRAMES.with(|frames| frames.borrow_mut().push(frame));
+    let result = body(ctx, &stream);
+    let events = FRAMES
+        .with(|frames| frames.borrow_mut().pop())
+        .and_then(|frame| frame.events)
+        .unwrap_or_default();
     let result = result?;
     let string = call_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[stream.get()])?;
     let characters = string_characters(ctx, string)?;

@@ -40,8 +40,8 @@ struct Frame {
     /// collects output for [`capture_output`].
     list: Option<HeapRootedWord>,
     count: usize,
-    /// The recorded layout operators; present on the frame that made `buffer`
-    /// for pretty printing.
+    /// The recorded layout operators; absent when `buffer` belongs to an outer
+    /// frame or takes no layout.
     events: Option<Vec<(usize, Event)>>,
 }
 

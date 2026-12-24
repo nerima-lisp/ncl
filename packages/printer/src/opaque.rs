@@ -89,11 +89,11 @@ pub fn register_print_not_readable_object(
 
 fn print_not_readable_object(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    slot_ref(ctx, Instance::from_word(args.required(0)?), 0)
+    ncl_conditions::read_builtin_slot(ctx, runtime, args.required(0)?, "PRINT-NOT-READABLE", "OBJECT")
 }
 
 /// The identity text that follows the label in `#<...>`.

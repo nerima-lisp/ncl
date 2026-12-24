@@ -127,7 +127,7 @@ fn list_words(ctx: &ThreadContext, mut list: Word) -> Result<Vec<Word>, ObjectEr
 /// The condition classes `class` inherits from, itself included, ordered from
 /// the most general to the most specific. Of two unrelated superclasses the
 /// left one counts as the more specific.
-fn general_first(
+pub(crate) fn general_first(
     ctx: &ThreadContext,
     class: Word,
     order: &mut Vec<Word>,

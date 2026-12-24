@@ -8,6 +8,7 @@ use ncl_object::{
 };
 
 use crate::condition_builtins::{ONE_ANY, condition_class_designator, condition_object_error};
+use crate::type_errors::type_error;
 
 const TWO_ANY: &[Parameter] = &[
     Parameter {
@@ -89,10 +90,43 @@ fn handler_class(
     if let Some(class) = condition_class_designator(ctx, runtime, specifier.get()) {
         return Ok(class);
     }
+    check_type_specifier(ctx, runtime, specifier.get())?;
     let typep = runtime
         .function(ctx, "COMMON-LISP", "TYPEP")
         .ok_or(ObjectError::UndefinedFunction)?;
     make_cons(ctx, runtime, typep, specifier.get())
+}
+
+/// Signal a `TYPE-ERROR` when a handler type specifier cannot be decided, such
+/// as a misspelled type name, so that the handler is not silently skipped.
+fn check_type_specifier(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    specifier: Word,
+) -> Result<(), ObjectError> {
+    let specifier = HeapRootedWord::new(ctx, specifier)?;
+    if condition_class_designator(ctx, runtime, specifier.get()).is_some() {
+        return Ok(());
+    }
+    if specifier.get().is_cons() {
+        let operator = ncl_object::car(ctx, specifier.get())?;
+        let operator = crate::register::symbol_text(ctx, operator).unwrap_or_default();
+        if matches!(operator.as_str(), "AND" | "OR" | "NOT") {
+            let rest = HeapRootedWord::new(ctx, ncl_object::cdr(ctx, specifier.get())?)?;
+            while rest.get() != Word::NIL {
+                let operand = ncl_object::car(ctx, rest.get())?;
+                check_type_specifier(ctx, runtime, operand)?;
+                rest.set(ncl_object::cdr(ctx, rest.get())?);
+            }
+            return Ok(());
+        }
+    }
+    match ncl_types::parse::parse_type_specifier_with_runtime(ctx, runtime, specifier.get()) {
+        Ok(ncl_types::TypeSpecifier::Deftype { .. }) | Err(_) => {
+            Err(type_error(ctx, runtime, specifier.get(), "CONDITION"))
+        }
+        Ok(_) => Ok(()),
+    }
 }
 
 fn push_handler_builtin(

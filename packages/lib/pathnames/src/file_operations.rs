@@ -221,19 +221,11 @@ fn user_homedir_pathname(
 
 fn file_error_pathname(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let condition = args.required(0)?;
-    if !matches!(classify_object(ctx, condition), ObjectRef::Instance(_)) {
-        ctx.set_pending_lisp_error(LispError::TypeError {
-            datum: condition,
-            expected: ObjectType::Instance,
-        });
-        return Err(ObjectError::TypeError);
-    }
-    slot_ref(ctx, Instance::from_word(condition), 0)
+    ncl_conditions::read_builtin_slot(ctx, runtime, args.required(0)?, "FILE-ERROR", "PATHNAME")
 }
 
 /// Register a builtin of `arity` required parameters.

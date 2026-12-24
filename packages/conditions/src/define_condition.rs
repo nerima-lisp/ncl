@@ -19,7 +19,7 @@ use ncl_object::{
     make_simple_vector, simple_vector_set, slot_ref, string_length, string_ref, symbol_name,
 };
 
-use crate::class::wire_superclasses;
+use crate::class::{class_name_string, wire_superclasses};
 use crate::slots::{DEFAULT_INITARGS_SLOT, SLOTS_SLOT};
 
 const ANY: Parameter = Parameter {
@@ -80,13 +80,7 @@ fn define_condition_class_builtin(
     let descriptor_value = make_simple_vector(
         ctx,
         runtime,
-        &[
-            argument(0)?,
-            Word::NIL,
-            Word::NIL,
-            argument(3)?,
-            Word::NIL,
-        ],
+        &[argument(0)?, Word::NIL, Word::NIL, argument(3)?, Word::NIL],
     )?;
     let descriptor = HeapRootedWord::new(ctx, descriptor_value)?;
     simple_vector_set(ctx, descriptor.get(), SLOTS_SLOT, argument(2)?)?;
@@ -104,7 +98,7 @@ fn define_condition_class_builtin(
 }
 
 /// `(ncl-ext::condition-slot-ref instance slot)`, where `slot` is a name, a list
-/// of candidate names, or a position. A position
+/// of `(class-name . slot-name)`, or a position. A position
 /// reads a value a Rust constructor stores without declaring a slot for it,
 /// such as a `READER-ERROR` message.
 fn condition_slot_ref_builtin(
@@ -120,23 +114,8 @@ fn condition_slot_ref_builtin(
             Instance::from_word(instance),
             usize::try_from(position).map_err(|_| ObjectError::TypeError)?,
         ),
-        None if slot.is_cons() => first_named_slot(ctx, instance, slot),
+        None if slot.is_cons() => reader_slot(ctx, instance, slot),
         None => crate::slots::named_slot(ctx, instance, slot),
-    }
-}
-
-/// Read the slot named by the first of `names` that `instance` has.
-fn first_named_slot(
-    ctx: &ThreadContext,
-    instance: Word,
-    mut names: Word,
-) -> Result<Word, ObjectError> {
-    loop {
-        let value = crate::slots::named_slot(ctx, instance, car(ctx, names)?);
-        names = cdr(ctx, names)?;
-        if value.is_ok() || names == Word::NIL {
-            return value;
-        }
     }
 }
 
@@ -170,4 +149,38 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
         BuiltinImplementation::direct(two, condition_slot_ref_builtin),
     )?;
     Ok(())
+}
+/// Read the slot that `readers`, a list of `(class-name . slot-name)` newest
+/// first, declares for the most specific class of `instance` it names.
+fn reader_slot(ctx: &ThreadContext, instance: Word, readers: Word) -> Result<Word, ObjectError> {
+    let class = crate::condition_class_of(ctx, instance)
+        .map_err(|_| ObjectError::TypeError)?
+        .as_word();
+    let mut precedence = Vec::new();
+    crate::slots::general_first(ctx, class, &mut precedence)?;
+    for class in precedence.into_iter().rev() {
+        let class_name = class_name_string(ctx, class)?;
+        let mut rest = readers;
+        while rest != Word::NIL {
+            let entry = car(ctx, rest)?;
+            if string_words_equal(ctx, class_name, symbol_name(ctx, car(ctx, entry)?)?)? {
+                return crate::slots::named_slot(ctx, instance, cdr(ctx, entry)?);
+            }
+            rest = cdr(ctx, rest)?;
+        }
+    }
+    Err(ObjectError::TypeError)
+}
+
+fn string_words_equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
+    let length = string_length(ctx, left)?;
+    if length != string_length(ctx, right)? {
+        return Ok(false);
+    }
+    for index in 0..length {
+        if string_ref(ctx, left, index)? != string_ref(ctx, right, index)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

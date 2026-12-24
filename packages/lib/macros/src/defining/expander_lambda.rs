@@ -5,8 +5,8 @@ use ncl_object::{HeapRootedWord, HeapRootedWords, ObjectError, Runtime, ThreadCo
 use super::{MacroParameters, lambda_body_prefix, macro_function_lambda};
 use crate::form::{elements, list, symbol};
 
-/// Build `(lambda (whole environment) ...)` for a named expander whose body
-/// runs inside a block of its name, after the body's declarations.
+/// Build the lambda of a named expander, taking `parameters`, whose body runs
+/// inside a block of its name, after the body's declarations.
 ///
 /// The documentation string is dropped: the lambda binds its parameters with
 /// `let*`, whose body has no place for one.

@@ -96,12 +96,11 @@ pub(crate) fn operand_value(ctx: &ThreadContext, word: Word) -> Result<Value, Ty
     let kind = match from_word(ctx, word)? {
         Value::Symbol(_) => ObjectKind::Symbol,
         Value::Keyword(_) => ObjectKind::Keyword,
-        Value::Opaque(_) => ObjectKind::Other,
+        Value::String(_) | Value::Opaque(_) => ObjectKind::Other,
         scalar @ (Value::Nil
         | Value::True
         | Value::Integer(_)
         | Value::Character(_)
-        | Value::String(_)
         | Value::Float(_)
         | Value::Ratio { .. }
         | Value::Object { .. }) => return Ok(scalar),

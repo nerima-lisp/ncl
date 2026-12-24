@@ -1,9 +1,10 @@
 //! NCL command-line entry point.
 
+use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, Write};
 
 fn main() -> std::process::ExitCode {
-    let (runtime_options, arguments) = match parse_runtime_options(std::env::args().skip(1)) {
+    let (runtime_options, arguments) = match parse_runtime_options(std::env::args_os().skip(1)) {
         Ok(parsed) => parsed,
         Err(error) => {
             eprintln!("ncl: {error}");
@@ -11,7 +12,8 @@ fn main() -> std::process::ExitCode {
         }
     };
     let mut arguments = arguments.into_iter();
-    match arguments.next().as_deref() {
+    let mode = arguments.next();
+    match mode.as_deref().map(OsStr::to_string_lossy).as_deref() {
         Some("--version" | "-V") => {
             println!("ncl {}", env!("CARGO_PKG_VERSION"));
             std::process::ExitCode::SUCCESS
@@ -88,27 +90,31 @@ fn main() -> std::process::ExitCode {
 }
 
 fn required_eval_source(
-    arguments: &mut impl Iterator<Item = String>,
+    arguments: &mut impl Iterator<Item = OsString>,
 ) -> Result<String, std::process::ExitCode> {
-    arguments.next().ok_or_else(|| {
+    let source = arguments.next().ok_or_else(|| {
         eprintln!("--eval requires a source string");
+        std::process::ExitCode::from(2)
+    })?;
+    source.into_string().map_err(|_| {
+        eprintln!("--eval requires a source string in UTF-8");
         std::process::ExitCode::from(2)
     })
 }
 
 fn parse_runtime_options(
-    arguments: impl Iterator<Item = String>,
-) -> Result<(ncl_runtime::RuntimeOptions, Vec<String>), String> {
+    arguments: impl Iterator<Item = OsString>,
+) -> Result<(ncl_runtime::RuntimeOptions, Vec<OsString>), String> {
     let mut options = ncl_runtime::RuntimeOptions::default();
     let mut remaining = Vec::new();
     let mut parsing_options = true;
     for argument in arguments {
-        if parsing_options {
-            if argument == "--opt-diagnostics" {
+        if let Some(option) = argument.to_str().filter(|_| parsing_options) {
+            if option == "--opt-diagnostics" {
                 options.opt_diagnostics = true;
                 continue;
             }
-            if let Some(mode) = argument.strip_prefix("--optimization=") {
+            if let Some(mode) = option.strip_prefix("--optimization=") {
                 options.optimization = if mode == "default" {
                     ncl_runtime::OptimizationMode::Default
                 } else if mode == "off" {
@@ -118,8 +124,14 @@ fn parse_runtime_options(
                 };
                 continue;
             }
-            parsing_options = false;
+            if let Some(size) = option.strip_prefix("--dynamic-space-size=") {
+                options.dynamic_space_size = size
+                    .parse::<ncl_sys::DynamicSpaceSize>()
+                    .map_err(|error| format!("invalid dynamic space size {size:?}: {error}"))?;
+                continue;
+            }
         }
+        parsing_options = false;
         remaining.push(argument);
     }
     Ok((options, remaining))
@@ -171,10 +183,11 @@ fn repl(options: ncl_runtime::RuntimeOptions) -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{parse_runtime_options, required_eval_source};
+    use std::ffi::OsString;
 
     #[test]
     fn eval_without_source_returns_the_usage_error() {
-        let mut arguments = std::iter::empty::<String>();
+        let mut arguments = std::iter::empty::<OsString>();
 
         assert_eq!(
             required_eval_source(&mut arguments),
@@ -187,7 +200,7 @@ mod tests {
         let (options, arguments) = parse_runtime_options(
             ["--opt-diagnostics", "--script", "driver.lisp"]
                 .into_iter()
-                .map(str::to_owned),
+                .map(OsString::from),
         )
         .unwrap_or_else(|error| panic!("options: {error}"));
         assert!(options.opt_diagnostics);

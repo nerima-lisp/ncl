@@ -1,11 +1,13 @@
 //! Instrumented NCL runner for pass-level allocation diagnostics.
 
-use ncl_sys::AllocationTrackingScope;
+use ncl_sys::{AllocationTrackingScope, DynamicSpaceSize, DynamicSpaceSizeError};
+use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, Write};
 
 #[derive(Debug, Eq, PartialEq)]
 enum ProfilerOptionError {
     UnsupportedOptimizationMode(String),
+    InvalidDynamicSpaceSize(String, DynamicSpaceSizeError),
 }
 
 impl std::fmt::Display for ProfilerOptionError {
@@ -13,6 +15,9 @@ impl std::fmt::Display for ProfilerOptionError {
         match self {
             Self::UnsupportedOptimizationMode(mode) => {
                 write!(formatter, "unsupported optimization mode {mode:?}")
+            }
+            Self::InvalidDynamicSpaceSize(size, error) => {
+                write!(formatter, "invalid dynamic space size {size:?}: {error}")
             }
         }
     }
@@ -26,7 +31,7 @@ static ALLOCATOR: ncl_sys::AllocationTrackingAllocator = ncl_sys::AllocationTrac
 fn main() -> std::process::ExitCode {
     ALLOCATOR.activate();
     let (runtime_options, allocation_diagnostics, arguments) =
-        match parse_runtime_options(std::env::args().skip(1)) {
+        match parse_runtime_options(std::env::args_os().skip(1)) {
             Ok(parsed) => parsed,
             Err(error) => {
                 eprintln!("ncl-profiler: {error}");
@@ -34,7 +39,8 @@ fn main() -> std::process::ExitCode {
             }
         };
     let mut arguments = arguments.into_iter();
-    match arguments.next().as_deref() {
+    let mode = arguments.next();
+    match mode.as_deref().map(OsStr::to_string_lossy).as_deref() {
         Some("--help" | "-h") => {
             print_help();
             std::process::ExitCode::SUCCESS
@@ -46,6 +52,10 @@ fn main() -> std::process::ExitCode {
         Some("--eval") => {
             let Some(source) = arguments.next() else {
                 eprintln!("--eval requires a source string");
+                return std::process::ExitCode::from(2);
+            };
+            let Ok(source) = source.into_string() else {
+                eprintln!("--eval requires a source string in UTF-8");
                 return std::process::ExitCode::from(2);
             };
             if arguments.next().is_some() {
@@ -115,20 +125,20 @@ fn main() -> std::process::ExitCode {
 }
 
 fn parse_runtime_options(
-    arguments: impl Iterator<Item = String>,
-) -> Result<(ncl_runtime::RuntimeOptions, bool, Vec<String>), ProfilerOptionError> {
+    arguments: impl Iterator<Item = OsString>,
+) -> Result<(ncl_runtime::RuntimeOptions, bool, Vec<OsString>), ProfilerOptionError> {
     let mut options = ncl_runtime::RuntimeOptions::default();
     let mut allocation_diagnostics = false;
     let mut remaining = Vec::new();
     let mut parsing_options = true;
     for argument in arguments {
-        if parsing_options {
-            if argument == "--opt-diagnostics" {
+        if let Some(option) = argument.to_str().filter(|_| parsing_options) {
+            if option == "--opt-diagnostics" {
                 options.opt_diagnostics = true;
                 allocation_diagnostics = true;
                 continue;
             }
-            if let Some(mode) = argument.strip_prefix("--optimization=") {
+            if let Some(mode) = option.strip_prefix("--optimization=") {
                 options.optimization = if mode == "default" {
                     ncl_runtime::OptimizationMode::Default
                 } else if mode == "off" {
@@ -140,8 +150,14 @@ fn parse_runtime_options(
                 };
                 continue;
             }
-            parsing_options = false;
+            if let Some(size) = option.strip_prefix("--dynamic-space-size=") {
+                options.dynamic_space_size = size.parse::<DynamicSpaceSize>().map_err(|error| {
+                    ProfilerOptionError::InvalidDynamicSpaceSize(size.to_owned(), error)
+                })?;
+                continue;
+            }
         }
+        parsing_options = false;
         remaining.push(argument);
     }
     Ok((options, allocation_diagnostics, remaining))
@@ -212,6 +228,7 @@ fn print_help() {
     println!(
         "Usage: ncl-profiler --opt-diagnostics --script <file>\n\
          Select --optimization=default or --optimization=off when needed.\n\
+         --dynamic-space-size=SIZE sets the heap size, for example 512MiB.\n\
          --opt-diagnostics adds per-pass allocated_bytes to elapsed_ns diagnostics.\n\
          allocated_bytes counts requested Rust allocator bytes in pass bodies on the\n\
          pass-running thread (successful alloc, alloc_zeroed, and realloc new sizes;\n\
@@ -224,6 +241,7 @@ fn print_help() {
 mod tests {
     use super::parse_runtime_options;
     use ncl_sys::AllocationTrackingScope;
+    use std::ffi::OsString;
 
     #[test]
     fn allocation_diagnostics_are_only_enabled_by_the_profiler_option() {
@@ -237,7 +255,7 @@ mod tests {
         let (options, allocation_diagnostics, arguments) = parse_runtime_options(
             ["--opt-diagnostics", "--script", "driver.lisp"]
                 .into_iter()
-                .map(str::to_owned),
+                .map(OsString::from),
         )
         .unwrap_or_else(|error| panic!("options: {error}"));
         assert!(options.opt_diagnostics);

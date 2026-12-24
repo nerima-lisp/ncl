@@ -144,8 +144,14 @@ pub fn signal_matched(ctx: &mut ThreadContext, condition: Word) -> Result<bool, 
             let depth = handler.depth(ctx)?;
             let handler_class = handler.class(ctx)?;
             if !ctx.condition_handler_depth_disabled(depth)
-                && class_matches(ctx, class.get(), handler_class)?
+                && handles(ctx, class.get(), condition.get(), handler_class)?
             {
+                // A type test may have moved the record.
+                let records::ClusterRecord::Handler(handler) =
+                    records::ClusterRecord::from_word(ctx, record.get())?
+                else {
+                    return Err(ConditionError::ChainCorrupt);
+                };
                 let function = handler.function(ctx)?;
                 if transfers_control(ctx, depth, function, condition.get())? {
                     return Ok(true);
@@ -318,6 +324,30 @@ const fn condition_object_error(error: ConditionError) -> ncl_object::ObjectErro
         | ConditionError::RestartNotFound
         | ConditionError::ChainCorrupt => ncl_object::ObjectError::Layout,
     }
+}
+
+/// Whether a handler record's `handler_class` applies to `condition`, whose
+/// class is `class`. A cons is `(typep . specifier)` for a type specifier that
+/// names no condition class.
+fn handles(
+    ctx: &mut ThreadContext,
+    class: Word,
+    condition: Word,
+    handler_class: Word,
+) -> Result<bool, ConditionError> {
+    if !handler_class.is_cons() {
+        return class_matches(ctx, class, handler_class);
+    }
+    let typep = ncl_object::car(ctx, handler_class)?;
+    let specifier = ncl_object::cdr(ctx, handler_class)?;
+    let result = ncl_object::with_roots(ctx, &[typep, condition, specifier], |ctx, roots| {
+        let [typep, condition, specifier] = roots else {
+            return Err(ncl_object::ObjectError::Layout);
+        };
+        let (typep, arguments) = (**typep, [**condition, **specifier]);
+        ctx.invoke_condition_handler(typep, &arguments)
+    })?;
+    Ok(result != Word::NIL)
 }
 
 /// Whether `handler_class` equals `class` or one of its ancestors, walking

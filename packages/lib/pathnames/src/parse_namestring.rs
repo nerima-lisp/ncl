@@ -1,18 +1,15 @@
 use std::path::Path;
 
 use ncl_object::{
-    BuiltinArgs, LispError, Local, MultipleValues, ObjectError, ObjectRef, ObjectType, Runtime,
-    Scope, ThreadContext, Word, classify_object, slot_ref, with_root,
+    BuiltinArgs, Local, MultipleValues, ObjectError, Runtime, Scope, ThreadContext, Word, with_root,
 };
 
+use crate::designator::{Designated, pathname_from_designator, read, string_text};
 use crate::keywords::keyword_arguments;
 use crate::logical::{
-    is_logical_pathname, logical_host_registered, logical_pathname_from_namestring,
-    valid_logical_namestring,
+    logical_host_registered, logical_pathname_from_namestring, valid_logical_namestring,
 };
-use crate::pathname::{
-    current_default_word, is_pathname, path_from_word, pathname_from_path, string_to_rust,
-};
+use crate::pathname::{current_default_word, pathname_from_path};
 
 fn index(word: Word) -> Result<usize, ObjectError> {
     word.as_fixnum()
@@ -20,23 +17,16 @@ fn index(word: Word) -> Result<usize, ObjectError> {
         .ok_or(ObjectError::TypeError)
 }
 
+/// The logical host a designator names. Every designator is checked, whatever its host.
 fn logical_host(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     word: Word,
 ) -> Result<Option<String>, ObjectError> {
-    let mut word = word;
-    let text = with_root(ctx, &mut word, |ctx, word| {
-        if !is_logical_pathname(ctx, runtime, word.get())? {
-            return Ok(None);
-        }
-        let namestring = slot_ref(ctx, ncl_object::Instance::from_word(word.get()), 0)?;
-        string_to_rust(ctx, namestring).map(Some)
-    })?;
-    let Some(text) = text else {
-        return Ok(None);
-    };
-    Ok(text.split_once(':').map(|(host, _)| host.to_owned()))
+    Ok(match read(ctx, runtime, word)? {
+        Designated::Logical(text) => text.split_once(':').map(|(host, _)| host.to_owned()),
+        Designated::Host { .. } => None,
+    })
 }
 
 fn parse_error(ctx: &mut ThreadContext, runtime: &Runtime) -> ObjectError {
@@ -83,13 +73,7 @@ pub fn parse_namestring_builtin(
     let host = if host_word == Word::NIL {
         None
     } else {
-        if !matches!(
-            classify_object(scope.context(), host_word),
-            ObjectRef::String(_)
-        ) {
-            return Err(ObjectError::TypeError);
-        }
-        let text = string_to_rust(scope.context(), host_word)?;
+        let text = string_text(scope.context(), host_word)?.ok_or(ObjectError::TypeError)?;
         if !logical_host_registered(scope.context_mut(), runtime, &text)? {
             return Err(ObjectError::TypeError);
         }
@@ -102,54 +86,23 @@ pub fn parse_namestring_builtin(
         scope.root::<Word>(Local::from_word(word))
     };
     let defaults_word = scope.get(defaults).as_word();
-    let mut default_host = logical_host(scope.context_mut(), runtime, defaults_word)?;
-    let defaults_word = scope.get(defaults).as_word();
-    if default_host.is_none()
-        && matches!(
-            classify_object(scope.context(), defaults_word),
-            ObjectRef::String(_)
-        )
-    {
-        let text = string_to_rust(scope.context(), defaults_word)?;
-        if let Some((host, _)) = text.split_once(':')
-            && valid_logical_namestring(&text)
-            && logical_host_registered(scope.context_mut(), runtime, host)?
-        {
-            default_host = Some(host.to_ascii_uppercase());
-        }
-    }
-    if default_host.is_none() {
-        let defaults_word = scope.get(defaults).as_word();
-        path_from_word(scope.context_mut(), runtime, defaults_word)?;
-    }
+    let default_host = logical_host(scope.context_mut(), runtime, defaults_word)?;
     let thing_word = scope.get(thing).as_word();
-    if is_pathname(scope.context_mut(), runtime, thing_word)? {
-        let thing_word = scope.get(thing).as_word();
-        let thing_host = logical_host(scope.context_mut(), runtime, thing_word)?;
-        if host.is_some() && host != thing_host {
+    let Some(text) = string_text(scope.context(), thing_word)? else {
+        let pathname = pathname_from_designator(scope.context_mut(), runtime, thing_word)?;
+        let pathname = scope.root::<Word>(Local::from_word(pathname));
+        let pathname_word = scope.get(pathname).as_word();
+        let pathname_host = logical_host(scope.context_mut(), runtime, pathname_word)?;
+        if host.is_some() && host != pathname_host {
             return Err(ObjectError::TypeError);
         }
-        let result = scope.get(thing).as_word();
+        let result = scope.get(pathname).as_word();
         values.set(&[
             result,
             Word::fixnum(i64::try_from(options.0).map_err(|_| ObjectError::Layout)?),
         ]);
         return Ok(result);
-    }
-    let thing_word = scope.get(thing).as_word();
-    if !matches!(
-        classify_object(scope.context(), thing_word),
-        ObjectRef::String(_)
-    ) {
-        scope
-            .context_mut()
-            .set_pending_lisp_error(LispError::TypeError {
-                datum: thing_word,
-                expected: ObjectType::String,
-            });
-        return Err(ObjectError::TypeError);
-    }
-    let text = string_to_rust(scope.context(), thing_word)?;
+    };
     parse_string(
         scope.context_mut(),
         runtime,
@@ -236,9 +189,10 @@ fn parse_string(
     };
     let result = if let Some(text) = logical_text {
         let namestring = scope.make_string(runtime, &text.chars().collect::<Vec<_>>())?;
-        let namestring_word = scope.get(namestring).as_word();
-        let result =
-            logical_pathname_from_namestring(scope.context_mut(), runtime, namestring_word)?;
+        let mut datum = scope.get(namestring).as_word();
+        let result = with_root(scope.context_mut(), &mut datum, |ctx, datum| {
+            logical_pathname_from_namestring(ctx, runtime, &text, datum)
+        })?;
         if text.ends_with(':') {
             ncl_object::slot_set(
                 scope.context_mut(),

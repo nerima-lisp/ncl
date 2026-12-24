@@ -1,23 +1,21 @@
 //! Wildcard matching and namestring translation on pathname designators.
 
-use std::path::Path;
-
 use ncl_object::{
-    BuiltinArgs, HeapRootedWords, Instance, LambdaList, LispError, MultipleValues, ObjectError,
-    ObjectRef, ObjectType, Parameter, Runtime, RustBuiltin, ThreadContext, Word, car, cdr,
-    classify_object, make_string, slot_ref, with_root,
+    BuiltinArgs, HeapRootedWords, LambdaList, LispError, MultipleValues, ObjectError, ObjectType,
+    Parameter, RootSlot, Runtime, RustBuiltin, ThreadContext, Word, car, cdr, make_string,
+    with_root,
 };
 
 use crate::components::{Components, matches, translate};
+use crate::designator::{Designated, pathname_from_designator, read, string_text};
 use crate::file_operations::{define_fixed, define_variadic, invalid_path, parameter};
 use crate::keywords::keyword_arguments;
 use crate::logical::{
-    host_translations, is_logical_pathname, logical_host_registered,
-    logical_pathname_from_namestring, valid_logical_namestring,
+    host_translations, logical_host_registered, logical_pathname_from_namestring,
 };
 use crate::pathname::{
-    current_default_word, default_pathname, is_pathname, keyword_name, path_from_word,
-    pathname_from_path, pathname_version_from_designator, string_to_rust,
+    current_default_word, default_pathname, keyword_name, pathname_from_components,
+    pathname_version_from_designator,
 };
 
 /// Logical translations may name another logical host; this bounds the chain.
@@ -35,7 +33,7 @@ const DEFAULTS: &[Parameter] = &[parameter("DEFAULTS")];
 const HOST: &[Parameter] = &[parameter("HOST")];
 const OPTIONS: Parameter = parameter("OPTIONS");
 
-fn version_text(
+pub fn version_text(
     ctx: &ThreadContext,
     runtime: &Runtime,
     version: Word,
@@ -52,31 +50,6 @@ fn version_text(
     )))
 }
 
-fn logical_text(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    word: Word,
-) -> Result<Option<String>, ObjectError> {
-    let mut word = word;
-    with_root(ctx, &mut word, |ctx, word| {
-        if is_logical_pathname(ctx, runtime, word.get())? {
-            let namestring = slot_ref(ctx, Instance::from_word(word.get()), 0)?;
-            return string_to_rust(ctx, namestring).map(Some);
-        }
-        if !matches!(classify_object(ctx, word.get()), ObjectRef::String(_)) {
-            return Ok(None);
-        }
-        let text = string_to_rust(ctx, word.get())?;
-        let Some((host, _)) = text.split_once(':') else {
-            return Ok(None);
-        };
-        Ok(
-            (valid_logical_namestring(&text) && logical_host_registered(ctx, runtime, host)?)
-                .then_some(text),
-        )
-    })
-}
-
 pub fn designator_components(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -84,28 +57,53 @@ pub fn designator_components(
 ) -> Result<Components, ObjectError> {
     let mut word = word;
     with_root(ctx, &mut word, |ctx, word| {
-        if let Some(text) = logical_text(ctx, runtime, word.get())? {
-            let (host, body) = text.split_once(':').ok_or(ObjectError::Layout)?;
-            return Ok(Components::from_logical(host, body));
+        match read(ctx, runtime, word.get())? {
+            Designated::Logical(text) => Components::from_logical_namestring(&text),
+            Designated::Host { text, type_only } => {
+                let version = pathname_version_from_designator(ctx, runtime, word.get())?;
+                let version = version_text(ctx, runtime, version)?;
+                let components = Components::from_physical(&text, version);
+                Ok(if type_only {
+                    components.with_type_only()
+                } else {
+                    components
+                })
+            }
         }
-        let path = path_from_word(ctx, runtime, word.get())?;
-        let version = pathname_version_from_designator(ctx, runtime, word.get())?;
-        let version = version_text(ctx, runtime, version)?;
-        Ok(Components::from_physical(&path.to_string_lossy(), version))
     })
 }
 
-fn components_pathname(
+/// The `PATHNAME` or `LOGICAL-PATHNAME` made of `components`.
+///
+/// `version` is the version of a host pathname. A logical one reads it from its namestring.
+pub fn components_pathname(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     components: &Components,
+    version: Word,
 ) -> Result<Word, ObjectError> {
     let Some(host) = &components.host else {
-        return pathname_from_path(ctx, runtime, Path::new(&components.physical_namestring()));
+        return pathname_from_components(ctx, runtime, components, version);
     };
     let text = components.logical_namestring(host);
-    let namestring = make_string(ctx, runtime, &text.chars().collect::<Vec<_>>())?;
-    logical_pathname_from_namestring(ctx, runtime, namestring)
+    let mut datum = make_string(ctx, runtime, &text.chars().collect::<Vec<_>>())?;
+    with_root(ctx, &mut datum, |ctx, datum| {
+        logical_pathname_from_namestring(ctx, runtime, &text, datum)
+    })
+}
+
+/// `components` on the host file system, translated when they are logical.
+///
+/// # Errors
+/// Signals `FILE-ERROR` with `datum` when no translation applies.
+pub fn host_components(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    components: Components,
+    datum: RootSlot<'_>,
+) -> Result<Components, ObjectError> {
+    translate_logical(ctx, runtime, components)?
+        .map_or_else(|| Err(invalid_path(ctx, datum.get())), Ok)
 }
 
 /// The `(from to)` pairs registered for `host`.
@@ -128,12 +126,7 @@ fn translation_pairs(
     let mut pairs = Vec::new();
     for pair in words.as_slice().as_chunks::<2>().0 {
         let [from, to] = pair;
-        let text = if matches!(classify_object(ctx, from.get()), ObjectRef::String(_)) {
-            Some(string_to_rust(ctx, from.get())?)
-        } else {
-            None
-        };
-        let from = match text {
+        let from = match string_text(ctx, from.get())? {
             Some(text) if !text.contains(':') => Components::from_logical(host, &text),
             Some(_) | None => designator_components(ctx, runtime, from.get())?,
         };
@@ -222,7 +215,7 @@ fn translate_pathname(
     let Some(translated) = translate(&source, &from, &to) else {
         return Err(invalid_path(ctx, args.required(0)?));
     };
-    components_pathname(ctx, runtime, &translated)
+    components_pathname(ctx, runtime, &translated, Word::NIL)
 }
 
 fn translate_logical_pathname(
@@ -232,18 +225,15 @@ fn translate_logical_pathname(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     keyword_arguments(ctx, runtime, args, 1, [])?;
-    let source = designator_components(ctx, runtime, args.required(0)?)?;
-    if source.host.is_none() {
-        if is_pathname(ctx, runtime, args.required(0)?)? {
-            return args.required(0);
+    let mut source = args.required(0)?;
+    with_root(ctx, &mut source, |ctx, source| {
+        let components = designator_components(ctx, runtime, source.get())?;
+        if components.host.is_none() {
+            return pathname_from_designator(ctx, runtime, source.get());
         }
-        let path = path_from_word(ctx, runtime, args.required(0)?)?;
-        return pathname_from_path(ctx, runtime, &path);
-    }
-    let Some(translated) = translate_logical(ctx, runtime, source)? else {
-        return Err(invalid_path(ctx, args.required(0)?));
-    };
-    components_pathname(ctx, runtime, &translated)
+        let translated = host_components(ctx, runtime, components, source)?;
+        components_pathname(ctx, runtime, &translated, Word::NIL)
+    })
 }
 
 /// The shortest namestring that merges with `defaults` back to `source`.
@@ -296,14 +286,13 @@ fn load_logical_pathname_translations(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let host = args.required(0)?;
-    if !matches!(classify_object(ctx, host), ObjectRef::String(_)) {
+    let Some(name) = string_text(ctx, host)? else {
         ctx.set_pending_lisp_error(LispError::TypeError {
             datum: host,
             expected: ObjectType::String,
         });
         return Err(ObjectError::TypeError);
-    }
-    let name = string_to_rust(ctx, host)?;
+    };
     if logical_host_registered(ctx, runtime, &name)? {
         return Ok(Word::NIL);
     }

@@ -1,13 +1,43 @@
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ncl_object::{
-    BuiltinArgs, FileError, LispError, MultipleValues, ObjectError, Runtime, Scope, ThreadContext,
-    Word, make_cons, with_root, with_rooted_slice,
+    BuiltinArgs, MultipleValues, ObjectError, Runtime, Scope, ThreadContext, Word, make_cons,
+    with_root, with_rooted_slice,
 };
 
-use crate::error::PathnameError;
-use crate::pathname::{common_case_to_local, pathname_from_path, resolve_pathname};
+use crate::components::Components;
+use crate::file_operations::{invalid_path, io_error};
+use crate::keywords::keyword_arguments;
+use crate::pathname::{
+    common_case_to_local, pathname_from_path, resolve_pathname, with_trailing_separator,
+};
+use crate::wild_operations::designator_components;
+
+/// Resolve the designator of an operation that needs one file, so no wild pathname.
+pub fn resolve_file(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+) -> Result<PathBuf, ObjectError> {
+    if designator_components(ctx, runtime, args.required(0)?)?.is_wild() {
+        return Err(invalid_path(ctx, args.required(0)?));
+    }
+    resolve_pathname(ctx, runtime, args.required(0)?)
+}
+
+/// The canonical path of an existing file, in directory syntax when it is a directory.
+pub fn canonical_path(path: &Path) -> Result<PathBuf, std::io::Error> {
+    std::fs::canonicalize(path).map(directory_syntax)
+}
+
+fn directory_syntax(path: PathBuf) -> PathBuf {
+    if path.is_dir() {
+        with_trailing_separator(path)
+    } else {
+        path
+    }
+}
 
 pub fn probe_file_builtin(
     ctx: &mut ThreadContext,
@@ -15,18 +45,10 @@ pub fn probe_file_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let path = resolve_pathname(ctx, runtime, args.required(0)?)?;
-    if crate::components::is_wild(&path.to_string_lossy()) {
-        ctx.set_pending_lisp_error(LispError::from(PathnameError::InvalidPath {
-            pathname: args.required(0)?,
-        }));
-        return Err(ObjectError::TypeError);
-    }
-    if !path.exists() {
-        return Ok(Word::NIL);
-    }
-    let truename = std::fs::canonicalize(path).map_err(|_| ObjectError::TypeError)?;
-    pathname_from_path(ctx, runtime, &truename)
+    let path = resolve_file(ctx, runtime, args)?;
+    canonical_path(&path).map_or(Ok(Word::NIL), |truename| {
+        pathname_from_path(ctx, runtime, &truename)
+    })
 }
 
 pub fn truename_builtin(
@@ -35,21 +57,23 @@ pub fn truename_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let path = resolve_pathname(ctx, runtime, args.required(0)?)?;
-    let truename = canonical_path(&path).map_err(|error| {
-        let condition = match error.kind() {
-            std::io::ErrorKind::NotFound => FileError::NotFound,
-            std::io::ErrorKind::PermissionDenied => FileError::PermissionDenied,
-            _ => FileError::InvalidPath, // check-added-lines: allow(wildcard) map remaining filesystem errors to invalid path
-        };
-        ctx.set_pending_lisp_error(LispError::FileError(condition));
-        ObjectError::TypeError
-    })?;
-    pathname_from_path(ctx, runtime, &truename)
+    let path = resolve_file(ctx, runtime, args)?;
+    match canonical_path(&path) {
+        Ok(truename) => pathname_from_path(ctx, runtime, &truename),
+        Err(error) => Err(io_error(ctx, &error, args.required(0)?)),
+    }
 }
 
-fn canonical_path(path: &Path) -> Result<PathBuf, std::io::Error> {
-    std::fs::canonicalize(path)
+/// Whether a directory climbs above the root or out of `:WILD-INFERIORS`, which names no
+/// directory (CLHS 19.2.2.4.3).
+fn climbs_nowhere(components: &Components) -> bool {
+    let climbs = |segment: Option<&String>| segment.is_some_and(|segment| segment == "..");
+    let directory = &components.directory;
+    (components.absolute && climbs(directory.first()))
+        || directory
+            .iter()
+            .zip(directory.iter().skip(1))
+            .any(|(segment, next)| segment == "**" && climbs(Some(next)))
 }
 
 pub fn directory_builtin(
@@ -58,13 +82,19 @@ pub fn directory_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    keyword_arguments(ctx, runtime, args, 1, [])?;
+    if climbs_nowhere(&designator_components(ctx, runtime, args.required(0)?)?) {
+        return Err(invalid_path(ctx, args.required(0)?));
+    }
     let pattern = resolve_pathname(ctx, runtime, args.required(0)?)?;
     let mut matches = Vec::new();
-    expand_pattern(&pattern, &mut matches).map_err(|_| ObjectError::TypeError)?;
+    if let Err(error) = expand_pattern(&pattern, &mut matches) {
+        return Err(io_error(ctx, &error, args.required(0)?));
+    }
     matches.sort();
     with_rooted_slice(ctx, &[Word::NIL], |ctx, roots| {
-        for path in matches.iter().rev() {
-            let pathname = pathname_from_path(ctx, runtime, path)?;
+        for path in matches.into_iter().rev() {
+            let pathname = pathname_from_path(ctx, runtime, &directory_syntax(path))?;
             let mut pathname = pathname;
             with_root(ctx, &mut pathname, |ctx, pathname| {
                 let Some(root) = roots.first_mut() else {
@@ -224,9 +254,22 @@ pub fn delete_file_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let path = resolve_pathname(ctx, runtime, args.required(0)?)?;
-    std::fs::remove_file(path).map_err(|_| ObjectError::TypeError)?;
-    Ok(Word::TRUE)
+    let path = resolve_file(ctx, runtime, args)?;
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(Word::TRUE),
+        Err(error) => Err(io_error(ctx, &error, args.required(0)?)),
+    }
+}
+
+/// Seconds from the start of universal time (1900) to the Unix epoch.
+const UNIX_EPOCH_UNIVERSAL: i64 = 2_208_988_800;
+
+fn universal_time(time: SystemTime) -> i64 {
+    let seconds = |duration: Duration| i64::try_from(duration.as_secs()).unwrap_or(i64::MAX);
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(after) => UNIX_EPOCH_UNIVERSAL.saturating_add(seconds(after)),
+        Err(before) => UNIX_EPOCH_UNIVERSAL.saturating_sub(seconds(before.duration())),
+    }
 }
 
 pub fn file_write_date_builtin(
@@ -235,19 +278,11 @@ pub fn file_write_date_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let path = resolve_pathname(ctx, runtime, args.required(0)?)?;
-    let modified = std::fs::metadata(path)
-        .map_err(|_| ObjectError::TypeError)?
-        .modified()
-        .map_err(|_| ObjectError::TypeError)?;
-    let unix_seconds = modified
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| ObjectError::TypeError)?
-        .as_secs();
-    let lisp_seconds = i64::try_from(unix_seconds)
-        .map_err(|_| ObjectError::TypeError)?
-        .saturating_add(2_208_988_800);
-    Ok(Word::fixnum(lisp_seconds))
+    let path = resolve_file(ctx, runtime, args)?;
+    match std::fs::metadata(path).and_then(|metadata| metadata.modified()) {
+        Ok(modified) => Ok(Word::fixnum(universal_time(modified))),
+        Err(error) => Err(io_error(ctx, &error, args.required(0)?)),
+    }
 }
 
 #[cfg(test)]

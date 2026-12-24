@@ -67,6 +67,9 @@ pub struct FormExpander<'a> {
     uninterned: UninternedTable,
     /// The environment list after each local definition in scope.
     local_definitions: Vec<HeapRootedWord>,
+    /// The globally special parameters of the lambda lists being expanded,
+    /// innermost last.
+    parameter_specials: Vec<SymbolRef>,
 }
 
 impl std::fmt::Debug for FormExpander<'_> {
@@ -97,6 +100,7 @@ impl<'a> FormExpander<'a> {
             assignment_depth: 0,
             uninterned,
             local_definitions: Vec::new(),
+            parameter_specials: Vec::new(),
         }
     }
 
@@ -361,14 +365,20 @@ impl<'a> FormExpander<'a> {
         body_forms: &[HeapRootedWord],
         kind: LambdaListKind,
     ) -> Result<LambdaExpr, FrontError> {
+        let mark = self.parameter_specials.len();
         self.env.push_scope();
         let lambda_list = self.expand_lambda_list(lambda_list_form.get(), kind)?;
+        let global_specials = self.parameter_specials.split_off(mark);
         let body = self.expand_rooted_body(body_forms)?;
         self.apply_declarations(&body.declarations);
         self.env.pop_scope();
+        let mut declarations = body.declarations;
+        if !global_specials.is_empty() {
+            declarations.push(Declaration::Special(global_specials));
+        }
         Ok(LambdaExpr {
             lambda_list,
-            declarations: body.declarations,
+            declarations,
             docstring: body.docstring,
             body: body.forms,
         })

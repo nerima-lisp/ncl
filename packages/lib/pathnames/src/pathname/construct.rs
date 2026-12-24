@@ -4,7 +4,7 @@ use ncl_object::{
     BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word, car, cdr, with_root,
 };
 
-use crate::components::Components;
+use crate::components::{Components, HERE};
 use crate::designator::string_text;
 use crate::keywords::keyword_arguments;
 use crate::wild_operations::{components_pathname, designator_components, version_text};
@@ -63,9 +63,14 @@ pub fn make_pathname_builtin(
     let (absolute, directory) = match options.get("DIRECTORY") {
         Some(index) => {
             let word = args.get(*index).ok_or(ObjectError::Layout)?;
+            let specified = word != Word::NIL;
             let base = PathBuf::from(defaults.directory_namestring());
             let path = directory_from_word(ctx, runtime, word, &base, common_case)?;
-            Components::directory_of(&path)
+            let (absolute, mut directory) = Components::directory_of(&path);
+            if specified && !absolute && directory.is_empty() {
+                directory.push(HERE.to_owned());
+            }
+            (absolute, directory)
         }
         None => (defaults.absolute, defaults.directory),
     };

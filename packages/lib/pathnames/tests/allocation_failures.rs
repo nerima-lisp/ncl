@@ -279,6 +279,41 @@ fn logical_operations_report_each_failed_allocation() -> Result<(), ObjectError>
 }
 
 #[test]
+fn logical_designators_report_each_failed_allocation() -> Result<(), ObjectError> {
+    sweep_builtins(&[
+        ("COMMON-LISP", "PATHNAME", &[Text("SWEEP:A;B.C")]),
+        ("COMMON-LISP", "NAMESTRING", &[Logical("SWEEP:A;B.C")]),
+        ("COMMON-LISP", "PATHNAME-VERSION", &[Text("SWEEP:A;B.C.*")]),
+        ("COMMON-LISP", "PROBE-FILE", &[Text("SWEEP:A;B.C")]),
+        (
+            "COMMON-LISP",
+            "COMPILE-FILE-PATHNAME",
+            &[Logical("SWEEP:A;B.LISP")],
+        ),
+        (
+            "COMMON-LISP",
+            "MAKE-PATHNAME",
+            &[
+                Keyword("NAME"),
+                Text("Z"),
+                Keyword("DEFAULTS"),
+                Logical("SWEEP:A;B.C"),
+            ],
+        ),
+        (
+            "COMMON-LISP",
+            "MERGE-PATHNAMES",
+            &[Text("b"), Logical("SWEEP:A;B.C")],
+        ),
+        (
+            "COMMON-LISP",
+            "MERGE-PATHNAMES",
+            &[Logical("SWEEP:Z"), Logical("SWEEP:A;B.C")],
+        ),
+    ])
+}
+
+#[test]
 fn renaming_reports_each_failed_allocation() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::temp_dir().join(format!("ncl-rename-{}.txt", std::process::id()));
     std::fs::write(&path, "x")?;

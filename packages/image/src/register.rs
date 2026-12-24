@@ -77,14 +77,12 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     let mut ctx = ThreadContext::new();
     ctx.register(runtime)?;
     for row in ROWS {
-        let package = runtime.ensure_package(&mut ctx, row.package)?;
-        let (symbol, _status) = Package::from_word(package).intern(&mut ctx, runtime, row.name)?;
+        let (symbol, _status) = runtime
+            .ensure_package(&mut ctx, row.package)
+            .and_then(|package| Package::from_word(package).intern(&mut ctx, runtime, row.name))?;
         match row.kind {
             // `*POSIX-ARGV*` is the only variable this crate owns.
-            Kind::Variable => {
-                set_symbol_special(&mut ctx, symbol, true)?;
-                bind_command_line(runtime, &mut ctx, symbol)?;
-            }
+            Kind::Variable => bind_command_line(runtime, &mut ctx, symbol)?,
             Kind::Function => {
                 runtime.define_function(&mut ctx, row.package, row.name, Word::UNBOUND)?;
             }
@@ -97,22 +95,61 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     Ok(())
 }
 
-/// Set `symbol` to the process command line, the program name first. Bytes that
+/// Make `symbol` special and set it to the process command line, the program name
+/// first. Bytes that
 /// are not UTF-8 read as U+FFFD.
 fn bind_command_line(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     symbol: Word,
 ) -> Result<(), ObjectError> {
-    with_rooted_slice(ctx, &[symbol, Word::NIL, Word::NIL], |ctx, roots| {
-        let [symbol, list, argument] = roots else {
-            return Err(ObjectError::Layout);
-        };
-        for text in std::env::args_os().collect::<Vec<_>>().iter().rev() {
-            let text = text.to_string_lossy().chars().collect::<Vec<_>>();
-            *argument = make_string(ctx, runtime, &text)?;
-            *list = make_cons(ctx, runtime, *argument, *list)?;
-        }
-        set_symbol_value(ctx, *symbol, *list)
+    set_symbol_special(ctx, symbol, true).and_then(|()| {
+        with_rooted_slice(ctx, &[symbol, Word::NIL, Word::NIL], |ctx, roots| {
+            let [symbol, list, argument] = roots else {
+                return Err(ObjectError::Layout);
+            };
+            for text in std::env::args_os().collect::<Vec<_>>().iter().rev() {
+                let text = text.to_string_lossy().chars().collect::<Vec<_>>();
+                *argument = make_string(ctx, runtime, &text)?;
+                *list = make_cons(ctx, runtime, *argument, *list)?;
+            }
+            set_symbol_value(ctx, *symbol, *list)
+        })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use ncl_object::StorageCondition;
+
+    use super::*;
+
+    const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);
+    /// Bounds the sweep: two allocations for each argument of the test process.
+    const ALLOCATION_LIMIT: usize = 1024;
+
+    #[test]
+    fn binding_the_command_line_reports_each_failed_allocation() -> Result<(), ObjectError> {
+        for count in 0..ALLOCATION_LIMIT {
+            let runtime = Runtime::new()?;
+            let mut ctx = ThreadContext::new();
+            ctx.register(&runtime)?;
+            let package = runtime.ensure_package(&mut ctx, "NCL-IMAGE")?;
+            let (symbol, _status) =
+                Package::from_word(package).intern(&mut ctx, &runtime, "*POSIX-ARGV*")?;
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(count)?;
+            let result = bind_command_line(&runtime, &mut ctx, symbol);
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(usize::MAX)?;
+            match result {
+                Ok(()) => {
+                    assert!(count > 0, "binding the command line allocates nothing");
+                    return Ok(());
+                }
+                Err(error) => assert_eq!(error, EXHAUSTED, "at allocation {count}"),
+            }
+        }
+        Err(EXHAUSTED)
+    }
 }

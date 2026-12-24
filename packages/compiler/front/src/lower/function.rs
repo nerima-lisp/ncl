@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use ncl_ir::{
     BlockId, Constant, ConstantIndex, Function, FunctionBuilder, FunctionId, OpKind, Param,
-    Terminator, Ty, ValueId,
+    Terminator, Ty, ValueId, successors,
 };
 
 use crate::symbols::SymbolRef;
@@ -220,26 +220,9 @@ impl FunctionLowerer {
 
     /// Set the current block's terminator.
     pub(super) fn terminate(&mut self, terminator: Terminator) -> Result<(), LowerError> {
-        let successors = match &terminator {
-            Terminator::Jump { target, .. } => vec![*target],
-            Terminator::Branch {
-                then_target,
-                else_target,
-                ..
-            } => vec![*then_target, *else_target],
-            Terminator::Switch { cases, default, .. } => cases
-                .iter()
-                .map(|(_, target, _)| *target)
-                .chain(std::iter::once(*default))
-                .collect(),
-            Terminator::CallReturn { .. }
-            | Terminator::TailCall { .. }
-            | Terminator::Return { .. }
-            | Terminator::Throw { .. }
-            | Terminator::Unreachable => Vec::new(),
-        };
+        let targets = successors(&terminator);
         self.builder.terminate(terminator)?;
-        self.successors.insert(self.current, successors);
+        self.successors.insert(self.current, targets);
         self.terminated = true;
         Ok(())
     }

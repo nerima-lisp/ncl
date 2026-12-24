@@ -2,6 +2,7 @@ from	to	kind	target
 ncl	ncl-runtime	normal	
 ncl	ncl-sys	normal	
 ncl-arrays	ncl-object	normal	
+ncl-clos	ncl-arrays	normal	
 ncl-clos	ncl-conditions	normal	
 ncl-clos	ncl-lib-numbers	normal	
 ncl-clos	ncl-lib-streams	normal	
@@ -98,6 +99,7 @@ ncl-lib-sequences	ncl-hash-tables	normal
 ncl-lib-sequences	ncl-lib-numbers	normal	
 ncl-lib-sequences	ncl-object	normal	
 ncl-lib-sequences	ncl-types	normal	
+ncl-lib-streams	ncl-arrays	normal	
 ncl-lib-streams	ncl-conditions	normal	
 ncl-lib-streams	ncl-object	normal	
 ncl-lib-streams	ncl-streams	normal	

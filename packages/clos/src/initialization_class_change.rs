@@ -52,6 +52,27 @@ fn is_standard_class(ctx: &ThreadContext, class: Word) -> Result<bool, ObjectErr
         && simple_vector_ref(ctx, class, CLASS_KIND)? == Word::NIL)
 }
 
+/// Calls CHANGE-CLASS again with the class object, and returns the instance.
+fn change_class_to<'scope>(
+    scope: &mut Scope<'scope>,
+    runtime: &Runtime,
+    instance: Handle<'scope, Word>,
+    class: Word,
+    initargs: &HandleVec<'scope, Word>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let target = scope.get(instance).as_word();
+    let mut arguments = scope.root_many(&[Local::from_word(target)]);
+    arguments.push(scope, Local::from_word(class));
+    for handle in initargs.iter().copied() {
+        let word = scope.get(handle).as_word();
+        arguments.push(scope, Local::from_word(word));
+    }
+    call_common_lisp(scope, runtime, "CHANGE-CLASS", &arguments, values)?;
+    values.clear();
+    Ok(scope.get(instance).as_word())
+}
+
 /// CLHS CHANGE-CLASS: slots with the same name keep their values; the previous
 /// state is passed to UPDATE-INSTANCE-FOR-DIFFERENT-CLASS.
 fn change_class_builtin(
@@ -76,15 +97,14 @@ fn change_class_builtin(
     // CLHS: given a name, CHANGE-CLASS calls itself with the class, so that
     // methods specialized on the metaclass apply.
     if new_class != designator {
-        let target = scope.get(instance_handle).as_word();
-        let mut arguments = scope.root_many(&[Local::from_word(target)]);
-        arguments.push(&mut scope, Local::from_word(new_class));
-        for handle in initargs.iter().copied() {
-            let word = scope.get(handle).as_word();
-            arguments.push(&mut scope, Local::from_word(word));
-        }
-        return call_common_lisp(&mut scope, runtime, "CHANGE-CLASS", &arguments, values)
-            .map(|_| scope.get(instance_handle).as_word());
+        return change_class_to(
+            &mut scope,
+            runtime,
+            instance_handle,
+            new_class,
+            &initargs,
+            values,
+        );
     }
     if !is_standard_class(scope.context(), new_class)? {
         return Err(type_error(

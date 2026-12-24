@@ -127,7 +127,7 @@ fn get_macro_builtin(
             .and_then(|entry| syntax_kind(ctx, table, ch).map(|kind| (entry, kind)));
         let (entry, kind) = match found {
             Ok(found) => found,
-            Err(error) => return signal_reader_error(ctx, &error),
+            Err(error) => return signal_reader_error(ctx, &error, Word::NIL),
         };
         let non_terminating = matches!(
             kind,
@@ -157,7 +157,7 @@ fn set_macro_builtin(
         let table = readtable_argument(ctx, runtime, arguments.get(3))?;
         let kind = termination(arguments.get(2));
         set_macro_character(ctx, runtime, table, ch, Some(function), kind).map_or_else(
-            |error| signal_reader_error(ctx, &error),
+            |error| signal_reader_error(ctx, &error, Word::NIL),
             |()| Ok(Word::TRUE),
         )
     })
@@ -180,7 +180,7 @@ fn set_syntax_builtin(
         let to_table = readtable_argument(ctx, runtime, arguments.get(2))?;
         let from_table = crate::Readtable::from_word(from_table.get());
         set_syntax_from_char(ctx, runtime, to, from, to_table, from_table).map_or_else(
-            |error| signal_reader_error(ctx, &error),
+            |error| signal_reader_error(ctx, &error, Word::NIL),
             |()| Ok(Word::TRUE),
         )
     })
@@ -197,7 +197,7 @@ fn make_dispatch_builtin(
         let table = readtable_argument(ctx, runtime, arguments.get(2))?;
         let kind = termination(arguments.get(1));
         make_dispatch_macro_character(ctx, runtime, table, ch, kind).map_or_else(
-            |error| signal_reader_error(ctx, &error),
+            |error| signal_reader_error(ctx, &error, Word::NIL),
             |()| Ok(Word::TRUE),
         )
     })
@@ -214,7 +214,7 @@ fn get_dispatch_builtin(
         let sub = character_argument(ctx, runtime, arguments.get(1))?;
         let table = standard_readtable_argument(ctx, runtime, arguments.get(2))?;
         get_dispatch_macro_character(ctx, table, ch, sub).map_or_else(
-            |error| signal_reader_error(ctx, &error),
+            |error| signal_reader_error(ctx, &error, Word::NIL),
             |function| Ok(function.unwrap_or(Word::NIL)),
         )
     })
@@ -232,7 +232,7 @@ fn set_dispatch_builtin(
         let function = function_argument(ctx, runtime, arguments.get(2))?;
         let table = readtable_argument(ctx, runtime, arguments.get(3))?;
         set_dispatch_macro_character(ctx, runtime, table, ch, sub, function).map_or_else(
-            |error| signal_reader_error(ctx, &error),
+            |error| signal_reader_error(ctx, &error, Word::NIL),
             |()| Ok(Word::TRUE),
         )
     })

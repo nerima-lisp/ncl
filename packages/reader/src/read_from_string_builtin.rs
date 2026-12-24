@@ -1,17 +1,16 @@
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, HeapRootedWord, LambdaList, MultipleValues, ObjectError, Parameter,
-    ParameterType, Runtime, ThreadContext, Word, with_heap_rooted_slice,
+    ParameterType, Runtime, ThreadContext, Word, make_string, with_heap_rooted_slice,
 };
 
 use crate::builtin_arguments::{bounded_range, keyword_values};
-use crate::builtin_support::{
-    dynamic_read_options, pending_type_error, signal_end_of_file, signal_reader_error,
-};
-use crate::reader::read_with_token_kind;
+use crate::builtin_support::{dynamic_read_options, pending_type_error, signal_reader_error};
+use crate::call::call_common_lisp;
+use crate::reader::{Datum, read_datum};
 use crate::readtable::{SyntaxKind, syntax_kind};
 use crate::string_argument::string_characters;
-use crate::{CharSource, StringSource};
+use crate::{CharSource, ReadError, StringSource};
 
 const REQUIRED: &[Parameter] = &[Parameter {
     name: BuiltinName::new("STRING"),
@@ -108,22 +107,23 @@ fn read_from_string_rooted(
     let mut source = StringSource::new(&text);
     let (read_options, readtable_root) = match dynamic_read_options(ctx, runtime) {
         Ok(options) => options,
-        Err(error) => return signal_reader_error(ctx, &error),
+        Err(error) => return signal_string_error(ctx, runtime, &text, &error),
     };
-    let (result, token) = match read_with_token_kind(ctx, runtime, &mut source, &read_options) {
-        Ok((Some(value), token)) => (value, token),
-        Ok((None, _)) if options.eof_error_p => return signal_end_of_file(ctx, Word::NIL),
-        Ok((None, _)) => (
+    let datum = match read_datum(ctx, runtime, &mut source, &read_options) {
+        Ok(Some(datum)) => datum,
+        Ok(None) if options.eof_error_p => {
+            return signal_string_error(ctx, runtime, &text, &ReadError::UnexpectedEof);
+        }
+        Ok(None) => Datum::delimited(
             options
                 .eof_value_index
                 .and_then(|index| arguments.get(index))
                 .map_or(Word::NIL, HeapRootedWord::get),
-            false,
         ),
-        Err(error) => return signal_reader_error(ctx, &error),
+        Err(error) => return signal_string_error(ctx, runtime, &text, &error),
     };
     if !options.preserve_whitespace
-        && token
+        && datum.ends_in_token
         && let Ok(Some(ch)) = source.peek_char(ctx, runtime)
     {
         // dynamic_read_options rejected NIL; this root is not replaced while reading.
@@ -133,11 +133,11 @@ fn read_from_string_rooted(
         match syntax_kind(ctx, readtable, ch) {
             Ok(SyntaxKind::Whitespace) => {
                 if let Err(error) = source.read_char(ctx, runtime) {
-                    return signal_reader_error(ctx, &error);
+                    return signal_string_error(ctx, runtime, &text, &error);
                 }
             }
             Ok(_) => {}
-            Err(error) => return signal_reader_error(ctx, &error),
+            Err(error) => return signal_string_error(ctx, runtime, &text, &error),
         }
     }
     let position = options
@@ -146,8 +146,29 @@ fn read_from_string_rooted(
         .and_then(|value| i64::try_from(value).ok())
         .map(Word::fixnum)
         .ok_or(ObjectError::Layout)?;
-    values.set(&[result, position]);
-    Ok(result)
+    values.set(&[datum.word, position]);
+    Ok(datum.word)
+}
+
+/// Signal `error` with a string stream over `text` as its stream, because
+/// `READ-FROM-STRING` reads as if from one. A runtime without the streams
+/// library has none to give.
+fn signal_string_error(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    text: &str,
+    error: &ReadError,
+) -> Result<Word, ObjectError> {
+    const MAKE_STREAM: &str = "MAKE-STRING-INPUT-STREAM";
+    if matches!(error, ReadError::Object(_))
+        || runtime.function(ctx, "COMMON-LISP", MAKE_STREAM).is_none()
+    {
+        return signal_reader_error(ctx, error, Word::NIL);
+    }
+    let string = make_string(ctx, runtime, &text.chars().collect::<Vec<_>>())?;
+    let stream = call_common_lisp(ctx, runtime, MAKE_STREAM, &[string])
+        .or_else(|error| signal_reader_error(ctx, &error, Word::NIL))?;
+    signal_reader_error(ctx, error, stream)
 }
 
 fn parse_arguments(

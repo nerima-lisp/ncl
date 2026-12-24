@@ -138,7 +138,7 @@ fn pending_index_type_error(
 ) -> Result<(), ObjectError> {
     let length = i64::try_from(length).map_err(|_| ObjectError::Layout)?;
     pending_integer_range_type_error(ctx, runtime, datum, Word::fixnum(0), Word::fixnum(length))
-        .or_else(|error| signal_reader_error(ctx, &error).map(|_| ()))
+        .or_else(|error| signal_reader_error(ctx, &error, Word::NIL).map(|_| ()))
 }
 
 fn keyword_name(

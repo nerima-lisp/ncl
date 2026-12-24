@@ -19,6 +19,8 @@ pub enum ReadError {
     DotWithoutCdr,
     /// A token with more than one package marker, or an empty symbol name.
     InvalidSymbolToken(String),
+    /// A character with the invalid constituent trait appeared unescaped in a token.
+    InvalidConstituent(char),
     /// A package named by a token prefix does not exist.
     PackageNotFound(String),
     /// `*read-base*` or a `#nR` radix is outside the closed range `2..=36`.
@@ -65,6 +67,9 @@ impl std::fmt::Display for ReadError {
             Self::DotWithoutCdr => f.write_str("dot in list is not followed by a cdr form"),
             Self::InvalidSymbolToken(token) => {
                 write!(f, "invalid symbol token: {token}")
+            }
+            Self::InvalidConstituent(ch) => {
+                write!(f, "invalid constituent character: {}", ch.escape_default())
             }
             Self::PackageNotFound(name) => write!(f, "package not found: {name}"),
             Self::InvalidBase(base) => write!(f, "invalid read base: {base}"),

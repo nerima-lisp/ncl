@@ -1,31 +1,37 @@
 //! Dispatch macro character (`#`) handling.
 
 mod array;
+mod labels;
 mod numbered;
 mod read_eval;
+mod suppressed;
 mod user;
 mod vector;
 
 use std::path::Path;
 
-use array::read_array;
 use ncl_object::{
     HeapRootedWord, HeapRootedWords, Local, ObjectRef, Runtime, Scope, ThreadContext, Word, car,
-    cdr, classify_object, make_complex, make_cons, make_string, make_structure, make_symbol,
+    cdr, classify_object, make_complex, make_string, make_structure, make_symbol,
     simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_name,
 };
 use numbered::read_numeric_dispatch;
+use suppressed::skip_dispatch;
 pub use user::read_user_dispatch;
 use user::{call_sub_function, user_sub_function};
 use vector::{read_bit_vector, read_vector};
 
 use crate::error::ReadError;
-use crate::features::{current_features, eval_feature_expr};
+use crate::features::feature_present;
 use crate::input::CharSource;
-use crate::number::{digit_value, parse_integer_chars};
-use crate::reader::{ReadOptions, ReadSuppression, ReaderLabels, read_form, read_list};
+use crate::number::parse_rational;
+use crate::reader::{
+    Datum, ReadOptions, ReadSuppression, ReaderLabels, is_read_suppressed, read_form, read_list,
+    read_nested_datum, read_quoted,
+};
 use crate::readtable::readtable_from_word;
-use crate::token::{intern_common_lisp, read_token_chars, refresh_dynamic_reader_options};
+use crate::string_argument::string_characters;
+use crate::token::{Token, read_token_chars, refresh_dynamic_reader_options};
 
 pub fn read_sharp(
     ctx: &mut ThreadContext,
@@ -34,92 +40,46 @@ pub fn read_sharp(
     opts: &ReadOptions,
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
-) -> Result<Option<Word>, ReadError> {
+) -> Result<Option<Datum>, ReadError> {
     let Some(sub) = source.read_char(ctx, runtime)? else {
         return Err(ReadError::UnexpectedEof);
     };
-    if !sub.is_ascii_digit()
-        && let Some(function) = user_sub_function(ctx, rt, sub)?
-    {
-        return call_sub_function(ctx, runtime, source, function, sub, Word::NIL);
+    if sub.is_ascii_digit() {
+        source.unread_char(sub);
+        return read_numeric_dispatch(ctx, runtime, source, opts, rt, labels);
     }
-    if matches!(
-        sub,
-        'p' | 'P' | 's' | 'S' | 'b' | 'B' | 'o' | 'O' | 'x' | 'X' | 'd' | 'D'
-    ) && crate::reader::is_read_suppressed(ctx, runtime, opts)?
-    {
-        return skip_object(ctx, runtime, source, opts, rt, labels, sub).map(Some);
+    if let Some(function) = user_sub_function(ctx, rt, sub)? {
+        return call_sub_function(ctx, runtime, source, function, sub, Word::NIL)
+            .map(|form| form.map(Datum::delimited));
     }
-    match sub {
-        '\'' => {
-            let form = read_form(ctx, runtime, source, opts, rt, labels)?;
-            let Some(form) = form else {
-                return Err(ReadError::UnexpectedEof);
-            };
-            let form = HeapRootedWord::new(ctx, form)?;
-            let function = intern_common_lisp(ctx, runtime, "FUNCTION")?;
-            let function = HeapRootedWord::new(ctx, function)?;
-            let cell = make_cons(ctx, runtime, form.get(), Word::NIL)?;
-            let cell = HeapRootedWord::new(ctx, cell)?;
-            Ok(Some(make_cons(ctx, runtime, function.get(), cell.get())?))
-        }
-        '(' => read_vector(ctx, runtime, source, opts, rt, labels, None).map(Some),
-        '*' => read_bit_vector(ctx, runtime, source, opts, rt, None).map(Some),
-        ':' => read_uninterned(ctx, runtime, source, rt).map(Some),
-        '.' => read_eval::read_eval_dispatch(ctx, runtime, source, opts, rt, labels).map(Some),
-        '+' => read_feature_conditional(ctx, runtime, source, opts, rt, labels, true),
-        '-' => read_feature_conditional(ctx, runtime, source, opts, rt, labels, false),
-        '|' => {
-            read_block_comment(ctx, runtime, source)?;
-            Ok(None)
-        }
-        '\\' => match read_character(ctx, runtime, source) {
-            Err(ReadError::UnknownCharacterName(_))
-                if crate::reader::is_read_suppressed(ctx, runtime, opts)? =>
-            {
-                Ok(Some(Word::NIL))
-            }
-            character => character.map(Some),
-        },
-        'b' | 'B' => read_radix(ctx, runtime, source, 2).map(Some),
-        'o' | 'O' => read_radix(ctx, runtime, source, 8).map(Some),
-        'x' | 'X' => read_radix(ctx, runtime, source, 16).map(Some),
-        'd' | 'D' => read_radix(ctx, runtime, source, 10).map(Some),
-        'c' | 'C' => read_complex(ctx, runtime, source, opts, rt, labels).map(Some),
-        'a' | 'A' => {
-            if crate::reader::is_read_suppressed(ctx, runtime, opts)? {
-                read_array(ctx, runtime, source, opts, rt, labels, 0).map(Some)
-            } else {
-                Err(ReadError::ArraySyntax)
-            }
-        }
-        's' | 'S' => read_structure(ctx, runtime, source, opts, rt, labels).map(Some),
-        'p' | 'P' => read_pathname(ctx, runtime, source, opts, rt, labels).map(Some),
-        '0'..='9' => read_numeric_dispatch(ctx, runtime, source, opts, rt, labels, sub),
-        other => Err(ReadError::UndefinedDispatchMacro(other)),
+    if matches!(sub, '+' | '-') {
+        return read_feature_conditional(ctx, runtime, source, opts, rt, labels, sub == '+');
     }
-}
-
-/// Consume what follows a dispatch character without building its value, as
-/// `*read-suppress*` requires (CLHS 2.4.8): a form for `#P` and `#S`, and a
-/// token for the radix macros.
-fn skip_object(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    source: &mut dyn CharSource,
-    opts: &ReadOptions,
-    rt: &ncl_object::HeapRootedWord,
-    labels: &mut ReaderLabels,
-    sub: char,
-) -> Result<Word, ReadError> {
-    if matches!(sub, 'p' | 'P' | 's' | 'S') {
-        if read_form(ctx, runtime, source, opts, rt, labels)?.is_none() {
-            return Err(ReadError::UnexpectedEof);
-        }
-    } else {
-        read_token_chars(ctx, runtime, source, rt)?;
+    if sub == '|' {
+        return read_block_comment(ctx, runtime, source).map(|()| None);
     }
-    Ok(Word::NIL)
+    if is_read_suppressed(ctx, runtime, opts)? {
+        skip_dispatch(ctx, runtime, source, opts, rt, labels, sub)?;
+        return Ok(Some(Datum::delimited(Word::NIL)));
+    }
+    let form = match sub {
+        '\'' => read_quoted(ctx, runtime, source, opts, rt, labels, "FUNCTION")?,
+        '(' => read_vector(ctx, runtime, source, opts, rt, labels, None)?,
+        '*' => read_bit_vector(ctx, runtime, source, opts, rt, None)?,
+        ':' => read_uninterned(ctx, runtime, source, rt)?,
+        '.' => read_eval::read_eval_dispatch(ctx, runtime, source, opts, rt, labels)?,
+        '\\' => read_character(ctx, runtime, source)?,
+        'b' | 'B' => read_radix(ctx, runtime, source, rt, 2)?,
+        'o' | 'O' => read_radix(ctx, runtime, source, rt, 8)?,
+        'x' | 'X' => read_radix(ctx, runtime, source, rt, 16)?,
+        'd' | 'D' => read_radix(ctx, runtime, source, rt, 10)?,
+        'c' | 'C' => read_complex(ctx, runtime, source, opts, rt, labels)?,
+        'a' | 'A' => return Err(ReadError::ArraySyntax),
+        's' | 'S' => read_structure(ctx, runtime, source, opts, rt, labels)?,
+        'p' | 'P' => read_pathname(ctx, runtime, source, opts, rt, labels)?,
+        other => return Err(ReadError::UndefinedDispatchMacro(other)),
+    };
+    Ok(Some(Datum::delimited(form)))
 }
 
 /// Read a `#P` pathname literal from its namestring.
@@ -143,7 +103,10 @@ fn read_pathname(
     ncl_lib_pathnames::from_host_path(ctx, runtime, Path::new(&namestring)).map_err(Into::into)
 }
 
-/// Read a `#S(name :slot value ...)` structure literal.
+/// Read a `#S(name slot value ...)` structure literal. The slot names are string
+/// designators, and the pairs follow the keyword argument rules a constructor
+/// call would (CLHS 2.4.8.13): the leftmost of two equal keys counts, and
+/// `:allow-other-keys` admits unknown ones.
 fn read_structure(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -182,6 +145,8 @@ fn read_structure(
     let slots = simple_vector_ref(scope.context(), scope.get(class).as_word(), 4)?;
     let slot_count = simple_vector_length(scope.context(), slots)?;
     let values = HeapRootedWords::new(scope.context(), &vec![Word::NIL; slot_count])?;
+    let mut allow_other_keys = None;
+    let mut unknown_key = false;
     let mut seen = vec![false; slot_count];
     let mut index = 1;
     while index < fields.len() {
@@ -194,14 +159,10 @@ fn read_structure(
             .get(index + 1)
             .ok_or(ReadError::StructureSyntax)?;
         let key_word = scope.get(key).as_word();
-        if !matches!(
-            classify_object(scope.context(), key_word),
-            ObjectRef::Symbol(_)
-        ) {
-            return Err(ReadError::StructureSyntax);
+        let key_name = designated_name(scope.context(), key_word)?;
+        if key_name == "ALLOW-OTHER-KEYS" {
+            allow_other_keys.get_or_insert(scope.get(value).as_word() != Word::NIL);
         }
-        let key_name = symbol_text(scope.context(), key_word)?;
-        let key_name = key_name.strip_prefix(':').unwrap_or(&key_name);
         let mut found = None;
         for slot_index in 0..slot_count {
             let descriptor = simple_vector_ref(scope.context(), slots, slot_index)?;
@@ -211,16 +172,22 @@ fn read_structure(
                 break;
             }
         }
-        let slot_index = found.ok_or(ReadError::StructureSyntax)?;
-        if *seen.get(slot_index).ok_or(ReadError::StructureSyntax)? {
-            return Err(ReadError::StructureSyntax);
+        index += 2;
+        let Some(slot_index) = found else {
+            unknown_key |= key_name != "ALLOW-OTHER-KEYS";
+            continue;
+        };
+        let seen = seen.get_mut(slot_index).ok_or(ReadError::StructureSyntax)?;
+        if std::mem::replace(seen, true) {
+            continue;
         }
-        *seen.get_mut(slot_index).ok_or(ReadError::StructureSyntax)? = true;
         values
             .get(slot_index)
             .ok_or(ReadError::StructureSyntax)?
             .set(scope.get(value).as_word());
-        index += 2;
+    }
+    if unknown_key && allow_other_keys != Some(true) {
+        return Err(ReadError::StructureSyntax);
     }
     let values = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
     Ok(make_structure(
@@ -231,7 +198,22 @@ fn read_structure(
     )?)
 }
 
-fn symbol_text(ctx: &ThreadContext, symbol: Word) -> Result<String, ReadError> {
+/// The name a string designator stands for.
+fn designated_name(ctx: &ThreadContext, designator: Word) -> Result<String, ReadError> {
+    if let Some(character) = designator.as_character().and_then(char::from_u32) {
+        return Ok(character.to_string());
+    }
+    if let Some(string) = string_characters(ctx, designator)? {
+        return Ok(string);
+    }
+    if matches!(classify_object(ctx, designator), ObjectRef::Symbol(_)) {
+        return symbol_text(ctx, designator);
+    }
+    Err(ReadError::StructureSyntax)
+}
+
+/// The name of a symbol as a Rust string.
+pub fn symbol_text(ctx: &ThreadContext, symbol: Word) -> Result<String, ReadError> {
     let name = symbol_name(ctx, symbol)?;
     let length = string_length(ctx, name)?;
     Ok((0..length)
@@ -249,6 +231,14 @@ fn read_uninterned(
     let Some(token) = read_token_chars(ctx, runtime, source, rt)? else {
         return Err(ReadError::UnexpectedEof);
     };
+    if token
+        .characters()
+        .iter()
+        .any(|c| c.character() == ':' && !c.is_escaped())
+    {
+        let text = token.characters().iter().map(|c| c.character()).collect();
+        return Err(ReadError::InvalidSymbolToken(text));
+    }
     let case = readtable_from_word(rt.get())?.case_mode(ctx)?;
     let range = 0..token.characters().len();
     let name = token.fold_name(&range, case);
@@ -258,6 +248,8 @@ fn read_uninterned(
 }
 
 /// Read a `#+` or `#-` conditional, producing the form it selects.
+///
+/// The feature expression is read in the `KEYWORD` package (CLHS 2.4.8.17).
 fn read_feature_conditional(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -266,16 +258,16 @@ fn read_feature_conditional(
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
     positive: bool,
-) -> Result<Option<Word>, ReadError> {
-    let features = current_features(ctx, runtime)?;
+) -> Result<Option<Datum>, ReadError> {
     let mut feature_options = opts.clone();
     feature_options.set_read_suppression(ReadSuppression::Keep);
+    feature_options.set_current_package("KEYWORD")?;
     let Some(expression) = read_form(ctx, runtime, source, &feature_options, rt, labels)? else {
         return Err(ReadError::InvalidFeatureExpression);
     };
+    let expression = HeapRootedWord::new(ctx, expression)?;
     refresh_dynamic_reader_options(ctx, runtime, opts)?;
-    let present = eval_feature_expr(ctx, runtime, expression, &features)?;
-    if present != positive {
+    if feature_present(ctx, runtime, expression.get())? != positive {
         let mut suppressed = opts.clone();
         suppressed.set_read_suppression(ReadSuppression::Discard);
         if read_form(ctx, runtime, source, &suppressed, rt, labels)?.is_none() {
@@ -283,7 +275,7 @@ fn read_feature_conditional(
         }
         return Ok(None);
     }
-    read_form(ctx, runtime, source, opts, rt, labels)?
+    read_nested_datum(ctx, runtime, source, opts, rt, labels)?
         .map(Some)
         .ok_or(ReadError::UnexpectedEof)
 }
@@ -340,35 +332,30 @@ fn read_character(
     Ok(Word::character(u32::from(character)))
 }
 
-/// Read an integer token in a fixed radix (used by `#x`, `#b`, `#o`, `#nR`).
+/// Read an integer or ratio token in a fixed radix (used by `#x`, `#b`, `#o`,
+/// `#nR`).
 fn read_radix(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     source: &mut dyn CharSource,
+    rt: &ncl_object::HeapRootedWord,
     base: u32,
 ) -> Result<Word, ReadError> {
     if !(2..=36).contains(&base) {
         return Err(ReadError::InvalidBase(base));
     }
-    let mut chars: Vec<char> = Vec::new();
-    if let Some(c) = source.peek_char(ctx, runtime)?
-        && (c == '+' || c == '-')
-    {
-        chars.push(c);
-        source.read_char(ctx, runtime)?;
+    let token = read_token_chars(ctx, runtime, source, rt)?;
+    let characters = token.as_ref().map(Token::characters).unwrap_or_default();
+    let text = characters.iter().map(|c| c.character()).collect::<Vec<_>>();
+    if characters.iter().any(|c| c.is_escaped()) {
+        return Err(ReadError::InvalidNumber(text.iter().collect()));
     }
-    while let Some(c) = source.peek_char(ctx, runtime)? {
-        if digit_value(c, base).is_some() {
-            chars.push(c);
-            source.read_char(ctx, runtime)?;
-        } else {
-            break;
-        }
-    }
-    parse_integer_chars(ctx, runtime, &chars, base)
+    parse_rational(ctx, runtime, &text, base)?
+        .ok_or_else(|| ReadError::InvalidNumber(text.iter().collect()))
 }
 
-/// Read a `#c(real imag)` complex literal.
+/// Read a `#c(real imag)` complex literal. A rational with a zero imaginary part
+/// is its real part (CLHS 12.1.5.3).
 fn read_complex(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -377,19 +364,26 @@ fn read_complex(
     rt: &ncl_object::HeapRootedWord,
     labels: &mut ReaderLabels,
 ) -> Result<Word, ReadError> {
-    if source.read_char(ctx, runtime)? != Some('(') {
+    let form = read_form(ctx, runtime, source, opts, rt, labels)?;
+    let list = form.ok_or(ReadError::UnexpectedEof)?;
+    if !list.is_cons() {
         return Err(ReadError::InvalidNumber(
-            "expected '(' in complex literal".to_owned(),
+            "expected a list in complex literal".to_owned(),
         ));
     }
-    let list = read_list(ctx, runtime, source, opts, rt, labels)?;
-    let real = HeapRootedWord::new(ctx, car(ctx, list)?)?;
+    let real = car(ctx, list)?;
     let rest = cdr(ctx, list)?;
     let imag = if rest == Word::NIL {
         Word::fixnum(0)
     } else {
         car(ctx, rest)?
     };
-    let imag = HeapRootedWord::new(ctx, imag)?;
-    Ok(make_complex(ctx, runtime, real.get(), imag.get())?.into())
+    let rational = matches!(
+        classify_object(ctx, real),
+        ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) | ObjectRef::Ratio(_)
+    );
+    if rational && imag == Word::fixnum(0) {
+        return Ok(real);
+    }
+    Ok(make_complex(ctx, runtime, real, imag)?.into())
 }

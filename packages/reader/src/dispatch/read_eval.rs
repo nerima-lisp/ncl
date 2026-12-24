@@ -14,12 +14,6 @@ pub(super) fn read_eval_dispatch(
     rt: &HeapRootedWord,
     labels: &mut ReaderLabels,
 ) -> Result<Word, ReadError> {
-    if is_read_suppressed(ctx, runtime, opts)? {
-        if read_form(ctx, runtime, source, opts, rt, labels)?.is_none() {
-            return Err(ReadError::UnexpectedEof);
-        }
-        return Ok(Word::NIL);
-    }
     let read_eval_enabled = match opts.read_evaluation() {
         ReadEvaluation::Enabled => true,
         ReadEvaluation::Disabled => false,

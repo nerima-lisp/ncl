@@ -75,6 +75,10 @@ impl RestartRecord {
         simple_vector_ref(ctx, self.0, RESTART_FUNCTION)
     }
 
+    pub(crate) fn test(self, ctx: &ThreadContext) -> Result<Word, ObjectError> {
+        simple_vector_ref(ctx, self.0, RESTART_TEST)
+    }
+
     /// The conditions `WITH-CONDITION-RESTARTS` associates with this restart,
     /// innermost first.
     pub(crate) fn conditions(self, ctx: &ThreadContext) -> Result<Word, ObjectError> {
@@ -133,6 +137,8 @@ pub(crate) const RESTART_NAME: usize = 1;
 pub(crate) const RESTART_FUNCTION: usize = 2;
 /// Index of the restart record's interactive-function slot.
 pub(crate) const RESTART_INTERACTIVE: usize = 4;
+/// Index of the restart record's test-function slot.
+pub(crate) const RESTART_TEST: usize = 5;
 /// Index of the restart record's previous slot.
 pub(crate) const RESTART_PREVIOUS: usize = 6;
 /// Index of the restart record's depth slot.

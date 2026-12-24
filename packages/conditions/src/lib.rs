@@ -32,6 +32,7 @@ mod restart;
 mod restart_builtins;
 pub(crate) mod slots;
 mod symbols;
+mod type_errors;
 
 pub use class::{
     ConditionClass, ConditionIdentifier, ConditionRecord, ConditionSlotValue, condition_class,
@@ -51,3 +52,4 @@ pub use restart::{
     invoke_restart_by_name, pop_cleanup, pop_restart, push_cleanup, push_restart, restart_name,
     unwind,
 };
+pub use type_errors::{index_type_error, type_error};

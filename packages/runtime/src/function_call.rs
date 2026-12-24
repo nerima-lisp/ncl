@@ -23,7 +23,7 @@ pub fn invoke_condition_handler(
         caller.call_function(
             ctx,
             &runtime.object,
-            FunctionDesignator::Function(FunctionObject::try_from(handler)?),
+            FunctionDesignator::try_from_word(ctx, handler)?,
             FunctionArguments::new(arguments),
             &mut values,
         )

@@ -3,7 +3,7 @@
 //! The reader produces `Word` values and the AST stores none, so these helpers
 //! walk a form and convert it to [`Literal`] and [`SymbolRef`] values.
 
-use ncl_arrays::array_row_major_ref;
+use ncl_arrays::{array_element_type, array_row_major_ref};
 use ncl_object::{
     Bignum, Complex, DoubleFloat, Function, Instance, ObjectRef, Package, Ratio, Runtime,
     ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr, classify,
@@ -134,11 +134,16 @@ pub fn literal(
         }
         ObjectRef::SimpleVector(_) => vector_literal(ctx, runtime, table, word),
         ObjectRef::SpecializedArray(array) => specialized_array_literal(ctx, runtime, table, array),
+        ObjectRef::Array(_) if !table.holds_constants => array_literal(ctx, runtime, table, word),
         ObjectRef::Array(_)
         | ObjectRef::HashTable(_)
         | ObjectRef::Structure(_)
         | ObjectRef::Readtable(_)
-        | ObjectRef::Stream(_) => held_literal(ctx, table, word),
+        | ObjectRef::Stream(_)
+            if table.holds_constants =>
+        {
+            held_literal(ctx, table, word)
+        }
         ObjectRef::Function(_) | ObjectRef::Closure(_) => {
             match global_function_name(ctx, table, word) {
                 // A function without a global name can only be referred to itself.
@@ -197,7 +202,11 @@ fn pathname_literal(
     let instance = Instance::from_word(word);
     let class = instance_class(ctx, instance)?;
     if runtime.class(ctx, "PATHNAME") != Some(class) {
-        return held_literal(ctx, table, word);
+        return if table.holds_constants {
+            held_literal(ctx, table, word)
+        } else {
+            Err(FrontError::UnsupportedLiteral)
+        };
     }
     let namestring = slot_ref(ctx, instance, 0)?;
     let namestring = word_characters(ctx, namestring)?;
@@ -309,6 +318,37 @@ fn vector_literal(
         )?);
     }
     Ok(Literal::Vector(elements))
+}
+
+/// Convert a general-array word into a [`Literal::Array`].
+fn array_literal(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    table: &mut UninternedTable,
+    word: Word,
+) -> Result<Literal, FrontError> {
+    let dimensions = array_dimensions(ctx, word)?;
+    let element_type = array_element_type(ctx, word)?;
+    let identity = table.object_identity(ctx, word)?;
+    let total = dimensions
+        .iter()
+        .try_fold(1_usize, |size, dimension| size.checked_mul(*dimension))
+        .ok_or(FrontError::UnsupportedLiteral)?;
+    let mut elements = Vec::with_capacity(total);
+    for index in 0..total {
+        elements.push(literal(
+            ctx,
+            runtime,
+            table,
+            array_row_major_ref(ctx, word, index)?,
+        )?);
+    }
+    Ok(Literal::Array {
+        identity,
+        dimensions,
+        element_type,
+        elements,
+    })
 }
 
 /// Refer to `word` itself rather than to a copy of it.

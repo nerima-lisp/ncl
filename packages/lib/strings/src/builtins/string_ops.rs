@@ -96,10 +96,9 @@ fn weight(ctx: &ThreadContext, word: Word) -> Result<Option<i64>, ObjectError> {
             .then_some(Some(value))
             .ok_or(ObjectError::TypeError);
     }
-    if ncl_object::object_widetag(ctx, word) == Some(ncl_object::widetag::BIGNUM)
-        && !ncl_object::bignum_sign(ctx, ncl_object::Bignum::from_word(word))?
-    {
-        return Ok(None);
+    if ncl_object::object_widetag(ctx, word) == Some(ncl_object::widetag::BIGNUM) {
+        return ncl_object::bignum_sign(ctx, ncl_object::Bignum::from_word(word))
+            .and_then(|negative| (!negative).then_some(None).ok_or(ObjectError::TypeError));
     }
     Err(ObjectError::TypeError)
 }

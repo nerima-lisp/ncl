@@ -1,5 +1,6 @@
 //! Common Lisp package model operations.
 
+mod conflicts;
 mod lists;
 mod package_operations;
 mod runtime_operations;
@@ -9,6 +10,9 @@ use ncl_object::{ObjectError, Package, Runtime, StringObject, ThreadContext, Wor
 /// CLHS operations over a package's internal and external symbol membership.
 pub trait PackageListOperations {
     /// Add a package to this package's use list.
+    ///
+    /// The caller resolves the name conflicts that [`PackageConflicts::symbols_in_conflict`]
+    /// reports first; this only records the relation.
     ///
     /// # Errors
     /// Returns [`ObjectError`] if either package or its use-list data is invalid.
@@ -84,7 +88,8 @@ pub trait PackageOperations {
     /// Export a present or inherited symbol from this package.
     ///
     /// # Errors
-    /// Returns [`ObjectError`] if the package is locked or its symbol data is invalid.
+    /// Returns [`ObjectError::PackageConflict`] if [`PackageConflicts::users_in_conflict`] names a
+    /// package, and another [`ObjectError`] if the package is locked or its symbol data is invalid.
     fn export(
         self,
         ctx: &mut ThreadContext,
@@ -124,6 +129,62 @@ pub trait PackageOperations {
         ctx: &ThreadContext,
         nickname: StringObject,
     ) -> Result<Option<Package>, ObjectError>;
+}
+
+/// Name conflicts that an operation would cause, found without changing or allocating anything.
+///
+/// The words returned are not rooted.
+pub trait PackageConflicts: Sized {
+    /// The packages using this one that see a symbol called `name` other than `symbol` and do
+    /// not shadow it, so that exporting `symbol` conflicts there, each with the symbol that it
+    /// finds now. None when this package exports `symbol` already. A symbol that a package
+    /// inherits only from this one does not count, as `symbol` takes its place.
+    ///
+    /// # Errors
+    /// Returns [`ObjectError`] if package data is invalid.
+    fn users_in_conflict(
+        self,
+        ctx: &mut ThreadContext,
+        name: Word,
+        symbol: Word,
+    ) -> Result<Vec<(Word, Word)>, ObjectError>;
+
+    /// The symbols accessible in this package, and not shadowing, that share a name with a
+    /// different external symbol of `used`. None when this package uses `used` already.
+    ///
+    /// # Errors
+    /// Returns [`ObjectError`] if package data is invalid.
+    fn symbols_in_conflict(
+        self,
+        ctx: &mut ThreadContext,
+        used: Word,
+    ) -> Result<Vec<Word>, ObjectError>;
+
+    /// Whether this package and `other` export different symbols of a name that `user`, if any,
+    /// does not shadow.
+    ///
+    /// # Errors
+    /// Returns [`ObjectError`] if package data is invalid.
+    fn exports_conflict(
+        self,
+        ctx: &mut ThreadContext,
+        other: Word,
+        user: Option<Self>,
+    ) -> Result<bool, ObjectError>;
+
+    /// The inherited symbol to put in place of the shadowing symbol called `name` when removing
+    /// that symbol would reveal several different ones, or `None` when it would not.
+    ///
+    /// The first package on the use list that exports a symbol other than the removed one
+    /// decides.
+    ///
+    /// # Errors
+    /// Returns [`ObjectError`] if package data is invalid.
+    fn replacement_after_unintern(
+        self,
+        ctx: &mut ThreadContext,
+        name: Word,
+    ) -> Result<Option<Word>, ObjectError>;
 }
 
 pub use runtime_operations::RuntimePackageOperations;

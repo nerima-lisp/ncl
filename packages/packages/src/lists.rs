@@ -1,5 +1,5 @@
-use crate::PackageListOperations;
 use crate::package_operations::make_present;
+use crate::{PackageConflicts, PackageListOperations};
 use ncl_hash_tables::HashTable;
 use ncl_object::package::{EXTERNAL, INTERNAL, SHADOWING, USE_LIST, USED_BY};
 use ncl_object::widetag;
@@ -82,7 +82,12 @@ impl PackageListOperations for Package {
             Self::from_word(*package).ensure_unlocked(ctx)?;
             let mut name = name;
             ncl_object::with_root(ctx, &mut name, |ctx, name| {
-                ensure_removal_reveals_no_conflict(ctx, *package, *name)?;
+                if Self::from_word(*package)
+                    .replacement_after_unintern(ctx, *name)?
+                    .is_some()
+                {
+                    return Err(ObjectError::PackageConflict);
+                }
                 let internal =
                     HashTable::from_word(get(ctx, *package, widetag::PACKAGE, INTERNAL)?);
                 let symbol = match internal.remove(ctx, runtime, *name)? {
@@ -221,38 +226,6 @@ impl PackageListOperations for Package {
             })
         })
     }
-}
-
-/// Reject removing the shadowing symbol called `name` when the packages that `package` uses
-/// export two different symbols of that name.
-fn ensure_removal_reveals_no_conflict(
-    ctx: &mut ThreadContext,
-    package: Word,
-    name: Word,
-) -> Result<(), ObjectError> {
-    let Some((symbol, _)) = Package::from_word(package).find_symbol(ctx, name)? else {
-        return Ok(());
-    };
-    let mut shadowing = get(ctx, package, widetag::PACKAGE, SHADOWING)?;
-    while shadowing != Word::NIL && list_car(ctx, shadowing) != Some(symbol) {
-        shadowing = list_cdr(ctx, shadowing)?;
-    }
-    if shadowing == Word::NIL {
-        return Ok(());
-    }
-    let mut revealed = None;
-    let mut used = get(ctx, package, widetag::PACKAGE, USE_LIST)?;
-    while used != Word::NIL {
-        let source = list_car(ctx, used).ok_or(ObjectError::Layout)?;
-        let external = HashTable::from_word(get(ctx, source, widetag::PACKAGE, EXTERNAL)?);
-        if let Some(inherited) = external.get(ctx, name)?
-            && *revealed.get_or_insert(inherited) != inherited
-        {
-            return Err(ObjectError::PackageConflict);
-        }
-        used = list_cdr(ctx, used)?;
-    }
-    Ok(())
 }
 
 /// Each list of related packages with the list that holds the reverse relation.

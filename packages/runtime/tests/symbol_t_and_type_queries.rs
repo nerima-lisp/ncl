@@ -162,6 +162,13 @@ fn satisfies_lets_the_predicate_signal_and_exit() {
             "(handler-case (typep 1 '(satisfies rtpb-undefined)) (error () :error))",
             ":ERROR",
         ),
+        (
+            "(list (handler-case (typep 5 '(satisfies t)) (error () :error))
+                   (handler-case (typep 5 '(satisfies nil)) (error () :error))
+                   (handler-case (typep 5 '(satisfies 7)) (error () :error))
+                   (handler-case (typep (list 5) '(cons (satisfies 7))) (error () :error)))",
+            "(:ERROR :ERROR :ERROR :ERROR)",
+        ),
     ]);
 }
 

@@ -45,44 +45,6 @@ fn is_keyword_symbol(ctx: &ThreadContext, runtime: &Runtime, word: Word) -> Resu
     Ok(symbol_package(ctx, symbol)? == keyword_package)
 }
 
-fn quoted_symbol_name(ctx: &mut ThreadContext, value: Word) -> Result<Option<String>> {
-    let Ok(parts) = elements(ctx, value) else {
-        return Ok(None);
-    };
-    if parts.len() != 2 {
-        return Ok(None);
-    }
-    let Some(operator) = parts
-        .first()
-        .copied()
-        .map(|part| classify_object(ctx, part))
-    else {
-        return Ok(None);
-    };
-    let ObjectRef::Symbol(operator) = operator else {
-        return Ok(None);
-    };
-    let operator_name = ncl_object::symbol_name(ctx, operator)?;
-    let operator_name = (0..ncl_object::string_length(ctx, operator_name)?)
-        .map(|index| ncl_object::string_ref(ctx, operator_name, index))
-        .collect::<std::result::Result<String, _>>()?;
-    if operator_name != "QUOTE" {
-        return Ok(None);
-    }
-    let Some(symbol) = parts.get(1).copied().map(|part| classify_object(ctx, part)) else {
-        return Ok(None);
-    };
-    let ObjectRef::Symbol(symbol) = symbol else {
-        return Ok(None);
-    };
-    let name = ncl_object::symbol_name(ctx, symbol)?;
-    Ok(Some(
-        (0..ncl_object::string_length(ctx, name)?)
-            .map(|index| ncl_object::string_ref(ctx, name, index))
-            .collect::<std::result::Result<String, _>>()?,
-    ))
-}
-
 fn rooted_held_form(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -132,36 +94,39 @@ fn rooted_held_variable(
     Ok(held.len() - 1)
 }
 
-fn expand_output(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRootedWord]) -> Result {
-    let spec = elements(ctx, values.first().ok_or(ObjectError::TypeError)?.get())?;
-    let variable = spec.first().copied().ok_or(ObjectError::Layout)?;
+/// The parsed `(var [string-form] {keyword value}*)` of `WITH-OUTPUT-TO-STRING`.
+struct OutputSpec {
+    variable: Word,
+    /// The form that yields the destination string; a literal `NIL` is absent.
+    string: Option<Word>,
+    /// The `:element-type` forms, which are evaluated for their effects only:
+    /// every string stream accepts all characters.
+    element_types: Vec<Word>,
+}
+
+fn output_spec(ctx: &mut ThreadContext, runtime: &Runtime, spec: Word) -> Result<OutputSpec> {
+    let spec = elements(ctx, spec)?;
+    let (&variable, mut options) = spec.split_first().ok_or(ObjectError::Layout)?;
     if !matches!(classify_object(ctx, variable), ObjectRef::Symbol(_)) {
         return Err(ObjectError::TypeError);
     }
-
-    let mut initial_string = Word::NIL;
-    let mut has_initial_string = false;
-    let mut allow_other_keys = false;
-    let mut unknown_keyword = false;
-    let mut cursor = 1;
-    if let Some(value) = spec.get(cursor).copied()
+    let mut string = None;
+    if let Some((&value, rest)) = options.split_first()
         && !is_keyword_symbol(ctx, runtime, value)?
     {
-        initial_string = value;
-        has_initial_string = true;
-        cursor += 1;
+        string = (value != Word::NIL).then_some(value);
+        options = rest;
     }
-    while cursor < spec.len() {
-        let key = *spec.get(cursor).ok_or(ObjectError::Layout)?;
-        let value = *spec.get(cursor + 1).ok_or(ObjectError::TypeError)?;
+
+    let mut element_types = Vec::new();
+    let mut allow_other_keys = false;
+    let mut unknown_keyword = false;
+    for option in options.chunks(2) {
+        let &[key, value] = option else {
+            return Err(ObjectError::TypeError);
+        };
         if is_keyword(ctx, runtime, key, "ELEMENT-TYPE")? {
-            if !has_initial_string
-                && (value == Word::NIL
-                    || quoted_symbol_name(ctx, value)?
-                        .is_some_and(|name| name != "CHARACTER" && name != "T"))
-            {
-                return Err(ObjectError::TypeError);
-            }
+            element_types.push(value);
         } else if is_keyword(ctx, runtime, key, "ALLOW-OTHER-KEYS")? {
             allow_other_keys |= value != Word::NIL;
         } else {
@@ -171,25 +136,72 @@ fn expand_output(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRoote
             }
             unknown_keyword = true;
         }
-        cursor += 2;
     }
     if unknown_keyword && !allow_other_keys {
         ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::UnknownKeyword));
         return Err(ObjectError::TypeError);
     }
+    Ok(OutputSpec {
+        variable,
+        string,
+        element_types,
+    })
+}
+
+/// Hold `(MAP NIL (LAMBDA (char) (VECTOR-PUSH-EXTEND char string)) output)`.
+fn rooted_held_append(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut HeapRootedWords,
+    string: usize,
+    output: usize,
+) -> Result<usize> {
+    let character = rooted_held_variable(ctx, runtime, held)?;
+    let parameters = rooted_held_list(ctx, runtime, held, &[character])?;
+    let push = rooted_held_form(
+        ctx,
+        runtime,
+        held,
+        "VECTOR-PUSH-EXTEND",
+        &[character, string],
+    )?;
+    let function = rooted_held_form(ctx, runtime, held, "LAMBDA", &[parameters, push])?;
+    let no_result = held.len();
+    held.push(ctx, Word::NIL)?;
+    rooted_held_form(ctx, runtime, held, "MAP", &[no_result, function, output])
+}
+
+/// Expand `WITH-OUTPUT-TO-STRING`.
+///
+/// Without a string the form returns the text written to the stream. With one
+/// it returns the values of the body, and the text is appended to that string
+/// as if by `VECTOR-PUSH-EXTEND` when control leaves the body, normally or not
+/// (CLHS `WITH-OUTPUT-TO-STRING`).
+fn expand_output(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRootedWord]) -> Result {
+    let spec = values.first().ok_or(ObjectError::TypeError)?.get();
+    let spec = output_spec(ctx, runtime, spec)?;
 
     let mut held = HeapRootedWords::default();
     for value in values {
         held.push(ctx, value.get())?;
     }
     let body_end = held.len();
-    let variable_index = held.len();
-    held.push(ctx, variable)?;
-    let initial_string_index = held.len();
-    held.push(ctx, initial_string)?;
-    let stream = rooted_held_form(ctx, runtime, &mut held, "MAKE-STRING-OUTPUT-STREAM", &[])?;
-    let binding = rooted_held_list(ctx, runtime, &mut held, &[variable_index, stream])?;
-    let bindings = rooted_held_list(ctx, runtime, &mut held, &[binding])?;
+    let variable = held.len();
+    held.push(ctx, spec.variable)?;
+    let string = held.len();
+    held.push(ctx, spec.string.unwrap_or(Word::NIL))?;
+    let mut creation = Vec::with_capacity(spec.element_types.len() + 1);
+    for element_type in spec.element_types {
+        creation.push(held.len());
+        held.push(ctx, element_type)?;
+    }
+
+    let mut stream = rooted_held_form(ctx, runtime, &mut held, "MAKE-STRING-OUTPUT-STREAM", &[])?;
+    if !creation.is_empty() {
+        creation.push(stream);
+        stream = rooted_held_form(ctx, runtime, &mut held, "PROGN", &creation)?;
+    }
+    let stream_binding = rooted_held_list(ctx, runtime, &mut held, &[variable, stream])?;
     let body = rooted_held_form(
         ctx,
         runtime,
@@ -197,27 +209,27 @@ fn expand_output(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRoote
         "LOCALLY",
         &(1..body_end).collect::<Vec<_>>(),
     )?;
-    let body = if has_initial_string {
-        let write_initial = rooted_held_form(
-            ctx,
-            runtime,
-            &mut held,
-            "WRITE-STRING",
-            &[initial_string_index, variable_index],
-        )?;
-        rooted_held_form(ctx, runtime, &mut held, "PROGN", &[write_initial, body])?
-    } else {
-        body
-    };
     let output = rooted_held_form(
         ctx,
         runtime,
         &mut held,
         "GET-OUTPUT-STREAM-STRING",
-        &[variable_index],
+        &[variable],
     )?;
-    let result = rooted_held_form(ctx, runtime, &mut held, "PROGN", &[body, output])?;
-    let expansion = rooted_held_form(ctx, runtime, &mut held, "LET", &[bindings, result])?;
+    let expansion = if spec.string.is_some() {
+        let target = rooted_held_variable(ctx, runtime, &mut held)?;
+        let target_binding = rooted_held_list(ctx, runtime, &mut held, &[target, string])?;
+        let bindings =
+            rooted_held_list(ctx, runtime, &mut held, &[target_binding, stream_binding])?;
+        let append = rooted_held_append(ctx, runtime, &mut held, target, output)?;
+        let protected =
+            rooted_held_form(ctx, runtime, &mut held, "UNWIND-PROTECT", &[body, append])?;
+        rooted_held_form(ctx, runtime, &mut held, "LET*", &[bindings, protected])?
+    } else {
+        let bindings = rooted_held_list(ctx, runtime, &mut held, &[stream_binding])?;
+        let result = rooted_held_form(ctx, runtime, &mut held, "PROGN", &[body, output])?;
+        rooted_held_form(ctx, runtime, &mut held, "LET", &[bindings, result])?
+    };
     held.get(expansion)
         .map(HeapRootedWord::get)
         .ok_or(ObjectError::Layout)

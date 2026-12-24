@@ -21,7 +21,7 @@
 use ncl_object::{MultipleValues, ObjectError, Runtime, ThreadContext, Word};
 
 use crate::defining::{form_elements, required};
-use crate::form::{list, symbol};
+use crate::form::{fresh_symbol, list, symbol};
 
 mod options;
 use options::{designator_text, ensure_disjoint_names, single_option};
@@ -46,21 +46,43 @@ fn held_ensure_operator(
     held: &mut Vec<Word>,
     name: &str,
 ) -> Result<()> {
-    let (matches, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
-        let operator = symbol(ctx, runtime, name)?;
-        let leading = roots
-            .first()
-            .map(|root| **root)
-            .ok_or(ObjectError::TypeError)?;
-        let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
-        Ok((leading == operator, refreshed))
-    })?;
-    *held = refreshed;
-    if matches {
+    held_symbol(ctx, runtime, held, name)?;
+    let operator = held.pop().ok_or(ObjectError::TypeError)?;
+    if held.first() == Some(&operator) {
         Ok(())
     } else {
         Err(ObjectError::TypeError)
     }
+}
+
+/// Append the word that `allocate` creates, refreshing `held` across it.
+fn held_allocation(
+    ctx: &mut ThreadContext,
+    held: &mut Vec<Word>,
+    allocate: impl FnOnce(&mut ThreadContext) -> Result<Word>,
+) -> Result<usize> {
+    let (value, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
+        let value = allocate(ctx)?;
+        let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
+        Ok((value, refreshed))
+    })?;
+    *held = refreshed;
+    held.push(value);
+    Ok(held.len() - 1)
+}
+
+/// Build `(value-at-index...)` from already-held values and append it.
+fn held_list(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut Vec<Word>,
+    indexes: &[usize],
+) -> Result<usize> {
+    let values = indexes
+        .iter()
+        .map(|index| held_value(held, *index))
+        .collect::<Result<Vec<_>>>()?;
+    held_allocation(ctx, held, |ctx| list(ctx, runtime, &values))
 }
 
 /// Build `(operator arg-at-index...)` from already-held values and append it.
@@ -71,19 +93,10 @@ fn held_form(
     operator: &str,
     indexes: &[usize],
 ) -> Result<usize> {
-    let (value, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
-        let mut values = Vec::with_capacity(indexes.len() + 1);
-        values.push(symbol(ctx, runtime, operator)?);
-        for index in indexes {
-            values.push(**roots.get(*index).ok_or(ObjectError::TypeError)?);
-        }
-        let value = list(ctx, runtime, &values)?;
-        let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
-        Ok((value, refreshed))
-    })?;
-    *held = refreshed;
-    held.push(value);
-    Ok(held.len() - 1)
+    let mut form = Vec::with_capacity(indexes.len() + 1);
+    form.push(held_symbol(ctx, runtime, held, operator)?);
+    form.extend_from_slice(indexes);
+    held_list(ctx, runtime, held, &form)
 }
 
 fn held_quote(
@@ -126,14 +139,7 @@ fn held_symbol(
     held: &mut Vec<Word>,
     name: &str,
 ) -> Result<usize> {
-    let (value, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
-        let value = symbol(ctx, runtime, name)?;
-        let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
-        Ok((value, refreshed))
-    })?;
-    *held = refreshed;
-    held.push(value);
-    Ok(held.len() - 1)
+    held_allocation(ctx, held, |ctx| symbol(ctx, runtime, name))
 }
 
 fn held_make_package(
@@ -173,14 +179,73 @@ fn held_string(
     text: &str,
 ) -> Result<usize> {
     let chars: Vec<char> = text.chars().collect();
-    let (value, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
-        let value = ncl_object::make_string(ctx, runtime, &chars)?;
-        let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
-        Ok((value, refreshed))
-    })?;
-    *held = refreshed;
-    held.push(value);
-    Ok(held.len() - 1)
+    held_allocation(ctx, held, |ctx| {
+        ncl_object::make_string(ctx, runtime, &chars)
+    })
+}
+
+/// Hold `'PACKAGE-ERROR :PACKAGE package`, the arguments that make `ERROR` or
+/// `CERROR` signal a `PACKAGE-ERROR` about `package`.
+fn held_package_error(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut Vec<Word>,
+    package: usize,
+) -> Result<[usize; 3]> {
+    let condition = held_symbol(ctx, runtime, held, "PACKAGE-ERROR")?;
+    let condition = held_quote(ctx, runtime, held, condition)?;
+    let key = held_symbol(ctx, runtime, held, "KEYWORD::PACKAGE")?;
+    Ok([condition, key, package])
+}
+
+/// Hold a form that yields the symbol `name` of `package`.
+///
+/// A missing symbol signals a correctable `PACKAGE-ERROR`, and continuing
+/// interns the symbol (CLHS `DEFPACKAGE`, `:import-from`).
+fn held_imported_symbol(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut Vec<Word>,
+    name: usize,
+    package: usize,
+) -> Result<usize> {
+    let name = held_designator_string(ctx, runtime, held, name)?;
+    let found = held_allocation(ctx, held, |ctx| fresh_symbol(ctx, runtime))?;
+    let status = held_allocation(ctx, held, |ctx| fresh_symbol(ctx, runtime))?;
+    let variables = held_list(ctx, runtime, held, &[found, status])?;
+    let find = held_form(ctx, runtime, held, "FIND-SYMBOL", &[name, package])?;
+    let mut signal = vec![held_string(ctx, runtime, held, "Intern the symbol.")?];
+    signal.extend(held_package_error(ctx, runtime, held, package)?);
+    let signal = held_form(ctx, runtime, held, "CERROR", &signal)?;
+    let intern = held_form(ctx, runtime, held, "INTERN", &[name, package])?;
+    let missing = held_form(ctx, runtime, held, "PROGN", &[signal, intern])?;
+    let selected = held_form(ctx, runtime, held, "IF", &[status, found, missing])?;
+    held_form(
+        ctx,
+        runtime,
+        held,
+        "MULTIPLE-VALUE-BIND",
+        &[variables, find, selected],
+    )
+}
+
+/// Hold `(operator (LIST symbol...) target)` for one `:import-from` or
+/// `:shadowing-import-from` clause.
+fn held_import(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut Vec<Word>,
+    operator: &str,
+    (source_package, names): (usize, Vec<usize>),
+    target: usize,
+) -> Result<usize> {
+    let source_package = held_quote(ctx, runtime, held, source_package)?;
+    let symbols = names
+        .into_iter()
+        .map(|name| held_imported_symbol(ctx, runtime, held, name, source_package))
+        .collect::<Result<Vec<_>>>()?;
+    let symbols = held_form(ctx, runtime, held, "LIST", &symbols)?;
+    held_form(ctx, runtime, held, operator, &[symbols, target])
 }
 
 /// `(DEFPACKAGE name options...)`.
@@ -300,26 +365,14 @@ pub(crate) fn defpackage(
             )?);
         }
 
-        for (source_package, names) in shadowing_import_from_clauses {
-            let source_package = held_quote(ctx, runtime, &mut held, source_package)?;
-            let mut imported = Vec::with_capacity(names.len());
-            for name in names {
-                let quoted_name = held_quote(ctx, runtime, &mut held, name)?;
-                imported.push(held_form(
-                    ctx,
-                    runtime,
-                    &mut held,
-                    "FIND-SYMBOL",
-                    &[quoted_name, source_package],
-                )?);
-            }
-            let imported = held_form(ctx, runtime, &mut held, "LIST", &imported)?;
-            statements.push(held_form(
+        for clause in shadowing_import_from_clauses {
+            statements.push(held_import(
                 ctx,
                 runtime,
                 &mut held,
                 "SHADOWING-IMPORT",
-                &[imported, name_designator],
+                clause,
+                name_designator,
             )?);
         }
 
@@ -346,26 +399,14 @@ pub(crate) fn defpackage(
             )?);
         }
 
-        for (source_package, names) in import_from_clauses {
-            let source_package = held_quote(ctx, runtime, &mut held, source_package)?;
-            let mut imported = Vec::with_capacity(names.len());
-            for name in names {
-                let quoted_name = held_quote(ctx, runtime, &mut held, name)?;
-                imported.push(held_form(
-                    ctx,
-                    runtime,
-                    &mut held,
-                    "FIND-SYMBOL",
-                    &[quoted_name, source_package],
-                )?);
-            }
-            let imported = held_form(ctx, runtime, &mut held, "LIST", &imported)?;
-            statements.push(held_form(
+        for clause in import_from_clauses {
+            statements.push(held_import(
                 ctx,
                 runtime,
                 &mut held,
                 "IMPORT",
-                &[imported, name_designator],
+                clause,
+                name_designator,
             )?);
         }
 
@@ -400,7 +441,8 @@ pub(crate) fn defpackage(
 
 /// `(IN-PACKAGE name)`.
 ///
-/// Expands to `(SETQ *PACKAGE* (OR (FIND-PACKAGE 'name) (ERROR "...")))`.
+/// Expands to `(SETQ *PACKAGE* (OR (FIND-PACKAGE "NAME") (ERROR ...)))`, where
+/// the error is a `PACKAGE-ERROR` about the missing package.
 /// The reader-side package switch (so subsequent forms in the same file
 /// read package-qualified symbols correctly) is handled syntactically by
 /// `ncl-runtime`'s loader; this expansion covers evaluation, including
@@ -420,8 +462,8 @@ pub(crate) fn in_package(
         held_value(&held, name_index)?;
         let name_designator = held_designator_string(ctx, runtime, &mut held, name_index)?;
         let find_call = held_form(ctx, runtime, &mut held, "FIND-PACKAGE", &[name_designator])?;
-        let message = held_string(ctx, runtime, &mut held, "package not found")?;
-        let error_call = held_form(ctx, runtime, &mut held, "ERROR", &[message])?;
+        let error = held_package_error(ctx, runtime, &mut held, name_designator)?;
+        let error_call = held_form(ctx, runtime, &mut held, "ERROR", &error)?;
         let selected = held_form(ctx, runtime, &mut held, "OR", &[find_call, error_call])?;
         let variable_index = held_symbol(ctx, runtime, &mut held, "*PACKAGE*")?;
         held_form(ctx, runtime, &mut held, "SETQ", &[variable_index, selected])

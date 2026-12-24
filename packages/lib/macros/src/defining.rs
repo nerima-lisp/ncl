@@ -8,8 +8,8 @@
 )]
 
 use ncl_object::{
-    HeapRootedWord, HeapRootedWords, ObjectError, Runtime, ThreadContext, Word,
-    set_symbol_constant, set_symbol_special,
+    HeapRootedWord, HeapRootedWords, LispError, ObjectError, ProgramError, Runtime, ThreadContext,
+    Word, set_symbol_constant, set_symbol_special,
 };
 use ncl_types::lambda_body::{LambdaBodyElement, LambdaBodyPrefix, split_lambda_body_prefix};
 
@@ -308,6 +308,16 @@ fn variable_definition(
     operator: &str,
 ) -> Result<Word, ObjectError> {
     let parts = form_elements(ctx, required(args, 0)?)?;
+    let minimum = if always { 2 } else { 1 };
+    if !(minimum..=3).contains(&parts.len().saturating_sub(1)) {
+        ctx.set_pending_lisp_error(LispError::ProgramError(
+            ProgramError::WrongNumberOfArguments {
+                minimum,
+                maximum: Some(3),
+            },
+        ));
+        return Err(ObjectError::TypeError);
+    }
     ncl_object::with_roots(ctx, &parts, |ctx, parts| {
         let parts = parts.iter().map(|value| **value).collect::<Vec<_>>();
         ensure_form_operator(ctx, runtime, &parts, operator)?;

@@ -6,7 +6,7 @@ use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext, Word, make
 use crate::builtins::intern;
 
 /// Record that `datum` is not a string.
-pub fn string_type_error(ctx: &mut ThreadContext, datum: Word) -> ObjectError {
+pub const fn string_type_error(ctx: &mut ThreadContext, datum: Word) -> ObjectError {
     ctx.set_pending_lisp_error(LispError::TypeError {
         datum,
         expected: ObjectType::String,
@@ -26,7 +26,7 @@ pub fn member_type_error(
     names: &[&str],
 ) -> Result<ObjectError, ObjectError> {
     let keywords = names.iter().map(|name| ("KEYWORD", *name));
-    let specifier = [("COMMON-LISP", "MEMBER")].into_iter().chain(keywords);
+    let specifier = std::iter::once(("COMMON-LISP", "MEMBER")).chain(keywords);
     specifier_type_error(ctx, runtime, datum, &specifier.collect::<Vec<_>>())
 }
 

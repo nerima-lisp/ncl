@@ -9,6 +9,7 @@ use ncl_object::{
     set_symbol_value, symbol_value, with_roots,
 };
 
+use crate::circle::scope::IndependentOutput;
 use crate::dispatch::{current_dispatch, default_table};
 use crate::opaque::builtin_error;
 use crate::{PrintOptions, write_to_string};
@@ -237,6 +238,7 @@ pub fn emit(
 ) -> Result<(), ObjectError> {
     let object = HeapRootedWord::new(ctx, object)?;
     let stream = HeapRootedWord::new(ctx, stream)?;
+    let _independent = IndependentOutput::enter(Some(stream.get()));
     let flag = |value: bool| if value { Word::TRUE } else { Word::NIL };
     let bindings = [
         ("*PRINT-ESCAPE*", flag(options.escape())),

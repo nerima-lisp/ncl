@@ -18,6 +18,25 @@ const BLOCK_BODY_PARAMETERS: &[Parameter] = &[Parameter {
     ty: ParameterType::Any,
 }];
 
+const WRITE_AS_STRING_PARAMETERS: &[Parameter] = &[
+    Parameter {
+        name: BuiltinName::new("STREAM"),
+        ty: ParameterType::Any,
+    },
+    Parameter {
+        name: BuiltinName::new("OBJECT"),
+        ty: ParameterType::Any,
+    },
+    Parameter {
+        name: BuiltinName::new("COLON"),
+        ty: ParameterType::Any,
+    },
+    Parameter {
+        name: BuiltinName::new("AT-SIGN"),
+        ty: ParameterType::Any,
+    },
+];
+
 struct Lisp {
     runtime: Runtime,
     ctx: ThreadContext,
@@ -342,6 +361,53 @@ fn hidden_elements_do_not_give_a_label() {
     ] {
         lisp.set("*PRINT-LENGTH*", Word::fixnum(length));
         assert_eq!(lisp.pprint_fill(&object), expected, "{length}");
+    }
+}
+
+/// `(write-string (prin1-to-string object) stream)`, for the `~/name/` directive.
+fn write_as_string(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    arguments: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let stream = HeapRootedWord::new(ctx, arguments.required(0)?)?;
+    let object = HeapRootedWord::new(ctx, arguments.required(1)?)?;
+    let mut call = |name: &str, words: &[Word]| {
+        let function = runtime
+            .function(ctx, "COMMON-LISP", name)
+            .ok_or(ObjectError::UndefinedFunction)
+            .and_then(FunctionObject::try_from)?;
+        runtime.call_builtin(ctx, function, words)
+    };
+    let text = call("PRIN1-TO-STRING", &[object.get()])?;
+    call("WRITE-STRING", &[text, stream.get()])
+}
+
+#[test] // CLHS 22.4 *PRINT-CIRCLE*: a string made in the body of a block is separate output.
+fn a_string_made_in_a_block_does_not_share_its_labels() {
+    let mut lisp = Lisp::new();
+    let descriptor = Builtin {
+        lambda_list: LambdaList::fixed(WRITE_AS_STRING_PARAMETERS),
+        convention: BuiltinConvention::Direct(Arity::exact(4)),
+    };
+    lisp.runtime
+        .register_builtin(
+            &mut lisp.ctx,
+            BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("AS-STRING")),
+            BuiltinImplementation::direct(descriptor, write_as_string),
+        )
+        .expect("register function");
+    let part = lisp.cons(Word::fixnum(0), Word::NIL);
+    let last = lisp.cons(part.get(), Word::NIL);
+    let rest = lisp.cons(part.get(), last.get());
+    let object = lisp.cons(part.get(), rest.get());
+    lisp.set("*PRINT-CIRCLE*", Word::TRUE);
+    for (control, expected) in [
+        ("~:<~/NCL-TEST::AS-STRING/ ~S ~S~:>", "((0) #1=(0) #1#)"),
+        ("~:<~S ~/NCL-TEST::AS-STRING/ ~S~:>", "(#1=(0) (0) #1#)"),
+    ] {
+        assert_eq!(lisp.format_object(control, &object), expected, "{control}");
     }
 }
 

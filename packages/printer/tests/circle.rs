@@ -1,0 +1,129 @@
+#![expect(clippy::unwrap_used, reason = "Tests assert on printer output.")]
+
+//! Which objects `*print-circle*` labels.
+
+use ncl_arrays::{ArrayOptions, make_array};
+use ncl_object::{
+    ArrayElementType, HeapRootedWord, Package, Runtime, ThreadContext, Word, make_cons,
+    make_simple_vector, make_string, make_structure, structure_set,
+};
+use ncl_printer::{PrintError, PrintOptions, StringSink, write};
+
+fn context() -> (Runtime, ThreadContext) {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    (runtime, ctx)
+}
+
+fn render(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    object: &HeapRootedWord,
+    options: &PrintOptions,
+) -> Result<String, PrintError> {
+    let mut sink = StringSink::new();
+    write(ctx, runtime, object.get(), &mut sink, options)?;
+    Ok(sink.into_string())
+}
+
+fn list(runtime: &Runtime, ctx: &mut ThreadContext, items: &[&HeapRootedWord]) -> HeapRootedWord {
+    let list = HeapRootedWord::new(ctx, Word::NIL).unwrap();
+    for item in items.iter().rev() {
+        let cell = make_cons(ctx, runtime, item.get(), list.get()).unwrap();
+        list.set(cell);
+    }
+    list
+}
+
+/// An array of `dimensions` whose elements are all one list, `(1)`.
+fn array_of_one_list(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    dimensions: &[usize],
+    fill_pointer: Option<usize>,
+) -> HeapRootedWord {
+    let one = HeapRootedWord::new(ctx, Word::fixnum(1)).unwrap();
+    let part = list(runtime, ctx, &[&one]);
+    let options = ArrayOptions {
+        element_type: ArrayElementType::T,
+        initial_element: part.get(),
+        adjustable: true,
+        fill_pointer,
+        displaced_to: None,
+        displaced_index_offset: 0,
+    };
+    let array = make_array(ctx, runtime, dimensions, options).unwrap();
+    HeapRootedWord::new(ctx, array).unwrap()
+}
+
+#[test] // CLHS 22.4 *PRINT-CIRCLE*: a shared string is a shared object.
+fn a_shared_string_has_a_label() {
+    let (runtime, mut ctx) = context();
+    let text = make_string(&mut ctx, &runtime, &['a', 'b']).unwrap();
+    let text = HeapRootedWord::new(&ctx, text).unwrap();
+    let twice = list(&runtime, &mut ctx, &[&text, &text]);
+    for (circle, expected) in [(true, "(#1=\"ab\" #1#)"), (false, "(\"ab\" \"ab\")")] {
+        let options = PrintOptions::new().with_circle(circle);
+        assert_eq!(
+            render(&runtime, &mut ctx, &twice, &options).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test] // CLHS 22.4 *PRINT-CIRCLE*, *PRINT-LENGTH*: a hidden element is not shared.
+fn hidden_array_elements_do_not_give_a_label() {
+    let (runtime, mut ctx) = context();
+    for (dimensions, fill_pointer, length, expected) in [
+        (vec![2], None, Some(1), "#((1) ...)"),
+        (vec![2], None, None, "#(#1=(1) #1#)"),
+        (vec![2], Some(1), None, "#((1))"),
+        (vec![2, 2], None, Some(1), "#2A(((1) ...) ...)"),
+        (vec![2, 1], None, Some(2), "#2A((#1=(1)) (#1#))"),
+    ] {
+        let array = array_of_one_list(&runtime, &mut ctx, &dimensions, fill_pointer);
+        let options = PrintOptions::new().with_circle(true).with_length(length);
+        assert_eq!(
+            render(&runtime, &mut ctx, &array, &options).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test] // CLHS 22.4 *PRINT-CIRCLE*: a structure can take part in a cycle.
+fn a_structure_that_refers_to_itself_has_a_label() {
+    let (runtime, mut ctx) = context();
+    let mut names = Vec::new();
+    for name in ["NODE", "NEXT"] {
+        let package = runtime.find_package(&ctx, "COMMON-LISP-USER").unwrap();
+        let (symbol, _) = Package::from_word(package)
+            .intern(&mut ctx, &runtime, name)
+            .unwrap();
+        names.push(HeapRootedWord::new(&ctx, symbol).unwrap());
+    }
+    let [node, next] = names.as_slice() else {
+        unreachable!("two names are interned");
+    };
+    let descriptor = make_simple_vector(&mut ctx, &runtime, &[next.get()]).unwrap();
+    let slots = make_simple_vector(&mut ctx, &runtime, &[descriptor]).unwrap();
+    let class = [node.get(), Word::NIL, Word::NIL, Word::NIL, slots];
+    let class = make_simple_vector(&mut ctx, &runtime, &class).unwrap();
+    let layout = runtime.register_structure_layout(1).unwrap();
+    runtime
+        .register_structure_class_with_parent(&mut ctx, layout, None, node.get(), class)
+        .unwrap();
+    let object = make_structure(&mut ctx, &runtime, layout, &[Word::NIL]).unwrap();
+    let object = HeapRootedWord::new(&ctx, object).unwrap();
+    structure_set(&mut ctx, object.get(), 0, object.get()).unwrap();
+
+    let options = PrintOptions::new();
+    assert_eq!(
+        render(&runtime, &mut ctx, &object, &options.with_circle(true)).unwrap(),
+        "#1=#S(NODE :NEXT #1#)"
+    );
+    assert!(matches!(
+        render(&runtime, &mut ctx, &object, &options),
+        Err(PrintError::Circularity)
+    ));
+}

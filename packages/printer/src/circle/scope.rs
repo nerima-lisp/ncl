@@ -5,11 +5,12 @@
 
 use std::cell::RefCell;
 
-use ncl_object::{HeapRootedWord, ObjectError, ThreadContext, Word};
+use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext, Word};
 
 use super::{CircleLabel, labelable, shared_objects};
 use crate::PrintOptions;
 
+#[derive(Debug)]
 struct Labelled {
     object: HeapRootedWord,
     emitted: bool,
@@ -38,7 +39,8 @@ impl CircleScope {
     ///
     /// Returns an [`ObjectError`] when a labelled object cannot be rooted.
     pub fn enter(
-        ctx: &mut ThreadContext,
+        ctx: &ThreadContext,
+        runtime: &Runtime,
         object: Word,
         options: &PrintOptions,
     ) -> Result<(Self, Option<CircleLabel>), ObjectError> {
@@ -53,7 +55,7 @@ impl CircleScope {
                 owner
             }),
         };
-        extend(ctx, object, options)?;
+        extend(ctx, runtime, object, options)?;
         Ok((scope, take_label(object)))
     }
 }
@@ -63,6 +65,35 @@ impl Drop for CircleScope {
         if self.owner {
             drop(LABELS.with(|labels| labels.borrow_mut().take()));
         }
+    }
+}
+
+/// The extent of output that is not part of the enclosing logical block.
+///
+/// The string that `PRIN1-TO-STRING` makes in the body of a block is such
+/// output. The labels of the block are out of sight until this is dropped.
+#[derive(Debug)]
+pub struct IndependentOutput {
+    labels: Option<Vec<Labelled>>,
+}
+
+impl IndependentOutput {
+    /// Set the labels of the enclosing logical block aside, unless `stream`
+    /// collects the output of a block. Output without a stream is a new string.
+    #[must_use]
+    pub fn enter(stream: Option<Word>) -> Option<Self> {
+        if stream.is_some_and(crate::pretty::collects_block) {
+            return None;
+        }
+        Some(Self {
+            labels: LABELS.with(|labels| labels.borrow_mut().take()),
+        })
+    }
+}
+
+impl Drop for IndependentOutput {
+    fn drop(&mut self) {
+        LABELS.with(|labels| *labels.borrow_mut() = self.labels.take());
     }
 }
 
@@ -86,11 +117,12 @@ pub fn has_circle_label(ctx: &ThreadContext, object: Word) -> bool {
 
 /// Label the objects shared inside `root` that have no label yet.
 pub fn extend(
-    ctx: &mut ThreadContext,
+    ctx: &ThreadContext,
+    runtime: &Runtime,
     root: Word,
     options: &PrintOptions,
 ) -> Result<(), ObjectError> {
-    for object in shared_objects(ctx, root, options) {
+    for object in shared_objects(ctx, runtime, root, options) {
         if has_circle_label(ctx, object) {
             continue;
         }

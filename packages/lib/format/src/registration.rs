@@ -4,7 +4,7 @@ use ncl_object::{
     ObjectRef, Parameter, ParameterType, Runtime, ThreadContext, Word, car, cdr, classify_object,
     make_string, string_length, string_ref, symbol_name, symbol_value, with_root,
 };
-use ncl_printer::{StringSink, records_layout, write_layout};
+use ncl_printer::{IndependentOutput, StringSink, records_layout, write_layout};
 
 use crate::control::{apply_captured, apply_to_stream};
 use crate::executor::execute_recorded;
@@ -106,6 +106,7 @@ fn format_builtin(
                 }
                 let control = string_value(ctx, *format_control)?;
                 if *destination == Word::NIL {
+                    let _independent = IndependentOutput::enter(None);
                     let source = (control.as_str(), *format_control);
                     let (output, _) = render(ctx, runtime, source, arguments, None, execute_text)?;
                     return make_string(ctx, runtime, &output.chars().collect::<Vec<_>>());
@@ -126,6 +127,7 @@ fn format_with_function(
     arguments: &[Word],
 ) -> Result<Word, ObjectError> {
     if destination == Word::NIL {
+        let _independent = IndependentOutput::enter(None);
         let (output, _) = apply_captured(ctx, runtime, function, arguments, false)?;
         return make_string(ctx, runtime, output.characters());
     }
@@ -184,6 +186,7 @@ fn format_to_stream(
     let stream = HeapRootedWord::new(ctx, stream)?;
     let source = (control, format_control.get());
     let destination = Some(stream.get());
+    let _independent = IndependentOutput::enter(destination);
     if !records_layout(&stream) {
         let (output, consumed) =
             render(ctx, runtime, source, arguments, destination, execute_text)?;

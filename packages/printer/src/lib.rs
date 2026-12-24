@@ -16,6 +16,7 @@ mod error;
 mod number;
 mod opaque;
 mod options;
+mod pathname;
 mod pretty;
 mod print;
 mod sink;
@@ -26,7 +27,7 @@ mod type_error;
 
 pub use builtins::register;
 pub use circle::CircleLabel;
-pub use circle::scope::{CircleScope, has_circle_label};
+pub use circle::scope::{CircleScope, IndependentOutput, has_circle_label};
 pub use dispatch::{copy_pprint_dispatch, pprint_dispatch, set_pprint_dispatch};
 pub use error::PrintError;
 pub use options::{

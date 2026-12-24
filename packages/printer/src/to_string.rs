@@ -8,6 +8,7 @@ use ncl_object::{
 };
 
 use crate::builtins::{call_builtin, emit, output_stream, with_specials};
+use crate::circle::scope::IndependentOutput;
 use crate::dispatch::current_dispatch;
 use crate::opaque::builtin_error;
 use crate::{PrintOptions, write_to_string};
@@ -99,6 +100,7 @@ fn render(
     object: &HeapRootedWord,
     options: PrintOptions,
 ) -> Result<Word, ObjectError> {
+    let _independent = IndependentOutput::enter(None);
     if !options.pretty() || current_dispatch(ctx, runtime, object.get())? == Word::NIL {
         return write_to_string(ctx, runtime, object.get(), &options)
             .map_err(|error| builtin_error(ctx, runtime, &error));

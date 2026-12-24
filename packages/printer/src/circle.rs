@@ -2,10 +2,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ncl_arrays::array_row_major_ref;
+use ncl_arrays::{array_row_major_ref, is_string, vector_length};
 use ncl_object::{
-    ObjectError, ObjectRef, ThreadContext, Word, array_dimensions, car, cdr, classify_object,
-    simple_vector_length, simple_vector_ref, specialized_array_ref, symbol_package,
+    ObjectError, ObjectRef, Runtime, ThreadContext, Word, array_dimensions, car, cdr,
+    classify_object, simple_vector_length, simple_vector_ref, specialized_array_ref,
+    structure_layout, structure_ref, symbol_package,
 };
 
 use crate::options::{CircleSharingMode, NonNegative, PrintOptions};
@@ -41,12 +42,13 @@ impl CircleState {
     /// Printing never allocates on the Lisp heap, so the addresses recorded
     /// here stay valid until it finishes.
     pub fn scan(
-        ctx: &mut ThreadContext,
+        ctx: &ThreadContext,
+        runtime: &Runtime,
         root: Word,
         options: &PrintOptions,
     ) -> Result<Self, ObjectError> {
         if scope::is_active() {
-            scope::extend(ctx, root, options)?;
+            scope::extend(ctx, runtime, root, options)?;
             let mut state = Self::default();
             for (index, (address, emitted)) in scope::addresses().into_iter().enumerate() {
                 state.labels.insert(address, index + 1);
@@ -57,7 +59,7 @@ impl CircleState {
             return Ok(state);
         }
         Ok(Self {
-            labels: shared_objects(ctx, root, options)
+            labels: shared_objects(ctx, runtime, root, options)
                 .into_iter()
                 .enumerate()
                 .map(|(index, object)| (object.address(), index + 1))
@@ -92,8 +94,8 @@ impl CircleState {
 /// Conses are detected through their lowtag: `classify_object` reads the
 /// widetag from the first payload word, which a headerless cons does not have.
 /// Characters are excluded because `Word::character` shares the `List` lowtag.
-/// Structures and instances print as opaque `#<...>` forms without recursing
-/// into their slots, so they cannot take part in a printed cycle. A symbol
+/// Instances print without their slots, so they cannot take part in a printed
+/// cycle. A symbol
 /// without a home package is labelled because reading its name twice makes two
 /// symbols (CLHS 22.1.3.3.1).
 pub fn labelable(ctx: &ThreadContext, object: Word) -> bool {
@@ -103,7 +105,11 @@ pub fn labelable(ctx: &ThreadContext, object: Word) -> bool {
     object.is_cons()
         || matches!(
             classify_object(ctx, object),
-            ObjectRef::SimpleVector(_) | ObjectRef::SpecializedArray(_) | ObjectRef::Array(_)
+            ObjectRef::String(_)
+                | ObjectRef::SimpleVector(_)
+                | ObjectRef::SpecializedArray(_)
+                | ObjectRef::Array(_)
+                | ObjectRef::Structure(_)
         )
         || is_homeless_symbol(ctx, object)
 }
@@ -117,7 +123,12 @@ fn is_homeless_symbol(ctx: &ThreadContext, object: Word) -> bool {
 
 /// The objects that printing `root` meets more than once, in the order it first
 /// meets them. Elements that a length limit hides do not count.
-fn shared_objects(ctx: &ThreadContext, root: Word, options: &PrintOptions) -> Vec<Word> {
+fn shared_objects(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    root: Word,
+    options: &PrintOptions,
+) -> Vec<Word> {
     let only_cycles = matches!(options.circle_sharing_mode(), CircleSharingMode::OnlyShared);
     let mut counts = HashMap::new();
     let mut order = Vec::new();
@@ -133,7 +144,7 @@ fn shared_objects(ctx: &ThreadContext, root: Word, options: &PrintOptions) -> Ve
         }
         order.push(object);
         stack.extend(
-            printed_children(ctx, object, position, options)
+            printed_children(ctx, runtime, object, position, options)
                 .into_iter()
                 .rev(),
         );
@@ -142,7 +153,7 @@ fn shared_objects(ctx: &ThreadContext, root: Word, options: &PrintOptions) -> Ve
         counts
             .get(&object.address())
             .is_some_and(|count| *count > 1)
-            && (!only_cycles || reaches_itself(ctx, *object))
+            && (!only_cycles || reaches_itself(ctx, runtime, *object))
     });
     order
 }
@@ -151,13 +162,14 @@ fn shared_objects(ctx: &ThreadContext, root: Word, options: &PrintOptions) -> Ve
 /// in the list it continues. `position` is the position of `object` itself.
 fn printed_children(
     ctx: &ThreadContext,
+    runtime: &Runtime,
     object: Word,
     position: usize,
     options: &PrintOptions,
 ) -> Vec<(Word, usize)> {
     let length = options.length().map(NonNegative::get);
     let hidden = |position: usize| length.is_some_and(|length| position >= length);
-    let children = children(ctx, object).into_iter();
+    let children = children(ctx, runtime, object).into_iter();
     if object.is_cons() {
         if hidden(position) {
             return Vec::new();
@@ -167,20 +179,48 @@ fn printed_children(
             .filter(|(child, position)| !child.is_cons() || !hidden(*position) || *position == 0)
             .collect();
     }
-    let is_vector = matches!(classify_object(ctx, object), ObjectRef::SimpleVector(_));
-    let vector_length = options.vector_length().map(NonNegative::get);
-    let limit = vector_length.or(length).filter(|_| is_vector);
+    if matches!(classify_object(ctx, object), ObjectRef::Structure(_)) {
+        return children
+            .take(length.unwrap_or(usize::MAX))
+            .map(|child| (child, 0))
+            .collect();
+    }
+    if !options.array() {
+        return Vec::new();
+    }
+    let limit = options.vector_length().map(NonNegative::get).or(length);
+    let dimensions = array_dimensions(ctx, object)
+        .ok()
+        .filter(|dimensions| dimensions.len() != 1);
     children
-        .take(limit.unwrap_or(usize::MAX))
-        .map(|child| (child, 0))
+        .enumerate()
+        .filter(|(index, _)| {
+            limit.is_none_or(|limit| {
+                dimensions.as_deref().map_or(*index < limit, |dimensions| {
+                    every_subscript_below(dimensions, *index, limit)
+                })
+            })
+        })
+        .map(|(_, child)| (child, 0))
         .collect()
 }
 
+/// Whether each subscript of the element at the row-major `index` is below
+/// `limit`.
+fn every_subscript_below(dimensions: &[usize], index: usize, limit: usize) -> bool {
+    let mut rest = index;
+    dimensions.iter().rev().all(|dimension| {
+        let subscript = rest.checked_rem(*dimension);
+        rest = rest.checked_div(*dimension).unwrap_or(0);
+        subscript.is_some_and(|subscript| subscript < limit)
+    })
+}
+
 /// Whether `start` is reachable from one of its own children.
-fn reaches_itself(ctx: &ThreadContext, start: Word) -> bool {
+fn reaches_itself(ctx: &ThreadContext, runtime: &Runtime, start: Word) -> bool {
     let target = start.address();
     let mut seen = HashSet::new();
-    let mut stack = children(ctx, start);
+    let mut stack = children(ctx, runtime, start);
     while let Some(object) = stack.pop() {
         if !labelable(ctx, object) {
             continue;
@@ -192,7 +232,7 @@ fn reaches_itself(ctx: &ThreadContext, start: Word) -> bool {
         if !seen.insert(address) {
             continue;
         }
-        stack.extend(children(ctx, object));
+        stack.extend(children(ctx, runtime, object));
     }
     false
 }
@@ -201,7 +241,7 @@ fn reaches_itself(ctx: &ThreadContext, start: Word) -> bool {
 ///
 /// A cons contributes its `car` and `cdr` as two separate graph edges, so a
 /// cycle through either field is counted once per reference.
-fn children(ctx: &ThreadContext, object: Word) -> Vec<Word> {
+fn children(ctx: &ThreadContext, runtime: &Runtime, object: Word) -> Vec<Word> {
     let mut out = Vec::new();
     if object.is_cons() {
         if let Ok(head) = car(ctx, object) {
@@ -210,6 +250,9 @@ fn children(ctx: &ThreadContext, object: Word) -> Vec<Word> {
         if let Ok(tail) = cdr(ctx, object) {
             out.push(tail);
         }
+        return out;
+    }
+    if is_string(ctx, object) {
         return out;
     }
     let classified = classify_object(ctx, object);
@@ -228,10 +271,20 @@ fn children(ctx: &ThreadContext, object: Word) -> Vec<Word> {
             }
         }
     } else if let ObjectRef::Array(array) = classified
-        && let Some(total) = array_total(ctx, array)
+        && let Some(total) = vector_length(ctx, array)
+            .ok()
+            .or_else(|| array_total(ctx, array))
     {
         for index in 0..total {
             if let Ok(value) = array_row_major_ref(ctx, array, index) {
+                out.push(value);
+            }
+        }
+    } else if let ObjectRef::Structure(structure) = classified
+        && let Ok(layout) = structure_layout(ctx, structure)
+    {
+        for index in 0..runtime.structure_layout_size(layout).unwrap_or(0) {
+            if let Ok(value) = structure_ref(ctx, structure, index) {
                 out.push(value);
             }
         }

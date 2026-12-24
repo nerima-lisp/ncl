@@ -54,7 +54,12 @@ impl<'a> Printer<'a> {
 
     /// Enable `*print-circle*` labelling for this print operation.
     pub fn enable_circle(&mut self, object: Word) -> Result<(), PrintError> {
-        self.circle = Some(CircleState::scan(self.ctx, object, &self.options)?);
+        self.circle = Some(CircleState::scan(
+            self.ctx,
+            self.runtime,
+            object,
+            &self.options,
+        )?);
         Ok(())
     }
 
@@ -233,15 +238,18 @@ impl<'a> Printer<'a> {
     /// Print a CLOS-style instance. A non-escaping print (`PRINC`, and
     /// `FORMAT`'s `~A` directive, which is implemented in terms of it) of a
     /// condition prints its report text directly, matching `PRINT-OBJECT`'s
-    /// standard method for conditions; every other instance, and an
-    /// escaping print (`PRIN1`) of a condition, falls back to the opaque
-    /// `#<INSTANCE ...>` representation.
+    /// standard method for conditions. A pathname prints as its namestring.
+    /// Every other instance, and an escaping print (`PRIN1`) of a condition,
+    /// falls back to the opaque `#<INSTANCE ...>` representation.
     fn print_instance(&mut self, object: Word) -> Result<(), PrintError> {
         if !self.options.escape()
             && ncl_conditions::condition_class_of(self.ctx, object).is_ok()
             && let Some(report) = ncl_conditions::condition_report(self.ctx, object)
         {
             return self.write_str(&report);
+        }
+        if self.print_pathname(object)? {
+            return Ok(());
         }
         self.print_opaque("INSTANCE", object)
     }

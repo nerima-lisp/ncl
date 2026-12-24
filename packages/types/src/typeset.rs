@@ -42,12 +42,19 @@ const LEAVES: usize = 17;
 /// Upgraded array element types. Types that are equivalent share one entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Element {
+    /// Any object.
     T,
+    /// `bit`.
     Bit,
+    /// `character`.
     Character,
+    /// `fixnum`.
     Fixnum,
+    /// Signed integers.
     Signed,
+    /// Unsigned integers.
     Unsigned,
+    /// Floating point numbers.
     Float,
 }
 

@@ -340,15 +340,9 @@ impl Runtime {
         if nested.is_empty() {
             return Ok(());
         }
-        let siblings = ncl_object::make_simple_vector(
-            &mut self.context,
-            &self.object,
-            &vec![Word::NIL; nested.len()],
-        )?;
+        let codes: Vec<Word> = nested.iter().map(|(_, code)| code.get()).collect();
+        let siblings = ncl_object::make_simple_vector(&mut self.context, &self.object, &codes)?;
         let siblings = ncl_object::HeapRootedWord::new(&self.context, siblings)?;
-        for (index, (_, code)) in nested.iter().enumerate() {
-            ncl_object::simple_vector_set(&mut self.context, siblings.get(), index, code.get())?;
-        }
         for code in nested.iter().map(|(_, code)| code).chain([entry_code]) {
             let constants = ncl_object::code_constants(
                 &self.context,

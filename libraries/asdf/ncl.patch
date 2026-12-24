@@ -9,3 +9,32 @@
  (error "ASDF is not supported on your implementation. Please help us port it.")
  
  ;; (declaim (optimize (speed 1) (debug 3) (safety 3))) ; DON'T: trust implementation defaults.
+@@ -2139,7 +2139,8 @@
+                 (ccl:%get-cstring value))))
+     #+mkcl (#.(or (find-symbol* 'getenv :si nil) (find-symbol* 'getenv :mk-ext nil)) x)
+     #+sbcl (sb-ext:posix-getenv x)
+-    #-(or abcl allegro clasp clisp clozure cmucl cormanlisp ecl gcl genera lispworks mcl mezzano mkcl sbcl scl xcl)
++    #+ncl (ncl-ffi::posix-getenv x)
++    #-(or abcl allegro clasp clisp clozure cmucl cormanlisp ecl gcl genera lispworks mcl mezzano mkcl sbcl scl xcl ncl)
+     (not-implemented-error 'getenv))
+ 
+   (defsetf getenv (x) (val)
+@@ -2349,7 +2350,7 @@
+ 
+   (defun getcwd ()
+     "Get the current working directory as per POSIX getcwd(3), as a pathname object"
+-    (or #+(or abcl genera mezzano xcl) (truename *default-pathname-defaults*) ;; d-p-d is canonical!
++    (or #+(or abcl genera mezzano xcl ncl) (truename *default-pathname-defaults*) ;; d-p-d is canonical!
+         #+allegro (excl::current-directory)
+         #+clisp (ext:default-directory)
+         #+clozure (ccl:current-directory)
+@@ -4899,7 +4900,8 @@
+     #+mkcl (loop :for i :from 0 :below (mkcl:argc) :collect (mkcl:argv i))
+     #+sbcl sb-ext:*posix-argv*
+     #+xcl system:*argv*
+-    #-(or abcl allegro clasp clisp clozure cmucl ecl gcl genera lispworks mcl mezzano mkcl sbcl scl xcl)
++    #+ncl ncl-image::*posix-argv*
++    #-(or abcl allegro clasp clisp clozure cmucl ecl gcl genera lispworks mcl mezzano mkcl sbcl scl xcl ncl)
+     (not-implemented-error 'raw-command-line-arguments))
+ 
+   (defun command-line-arguments (&optional (arguments (raw-command-line-arguments)))

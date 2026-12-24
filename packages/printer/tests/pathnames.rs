@@ -5,9 +5,17 @@
 use ncl_object::{
     Runtime, ThreadContext, Word, make_instance, make_simple_vector, make_string, with_root,
 };
-use ncl_printer::{PrintOptions, StringSink, write};
+use ncl_printer::{PrintError, PrintOptions, StringSink, write};
 
 fn printed_instance(class: &str, namestring: &str, options: &PrintOptions) -> String {
+    print_instance(class, namestring, options).unwrap()
+}
+
+fn print_instance(
+    class: &str,
+    namestring: &str,
+    options: &PrintOptions,
+) -> Result<String, PrintError> {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
@@ -16,14 +24,13 @@ fn printed_instance(class: &str, namestring: &str, options: &PrintOptions) -> St
     let characters = namestring.chars().collect::<Vec<_>>();
     let mut text = make_string(&mut ctx, &runtime, &characters).unwrap();
     let mut sink = StringSink::new();
-    with_root(&mut ctx, &mut text, |ctx, text| {
+    let printed = with_root(&mut ctx, &mut text, |ctx, text| {
         let class = runtime.class(ctx, class).unwrap();
         let object = make_instance(ctx, &runtime, class, &[*text, Word::NIL])?;
-        write(ctx, &runtime, object.into(), &mut sink, options).unwrap();
-        Ok(())
+        Ok(write(ctx, &runtime, object.into(), &mut sink, options))
     })
     .unwrap();
-    sink.into_string()
+    printed.map(|()| sink.into_string())
 }
 
 #[test]
@@ -37,8 +44,20 @@ fn a_pathname_prints_as_its_namestring() {
             "#P\"/tmp/a\\\"b\""
         );
         assert_eq!(printed_instance(class, "/tmp/a\"b", &bare), "/tmp/a\"b");
-        assert_eq!(printed_instance(class, "/tmp/a", &readable), "#P\"/tmp/a\"");
     }
+    assert_eq!(
+        printed_instance("PATHNAME", "/tmp/a", &readable),
+        "#P\"/tmp/a\""
+    );
+}
+
+#[test] // CLHS *PRINT-READABLY*: the reader makes a physical pathname of `#P`.
+fn a_logical_pathname_has_no_readable_form() {
+    let readable = PrintOptions::new().with_readably(true);
+    assert!(matches!(
+        print_instance("LOGICAL-PATHNAME", "HOST:A.B", &readable),
+        Err(PrintError::NotReadable(_))
+    ));
 }
 
 #[test]

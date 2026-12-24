@@ -114,7 +114,6 @@ fn verify_aarch64(function: &Function, allocation: &Allocation) -> Result<(), Co
         allocation,
         frame,
         0,
-        0,
         None,
     )
 }
@@ -209,7 +208,6 @@ fn rejects_frame_area_mismatch_and_omits_raw_address_roots() {
             &allocation,
             oversized,
             0,
-            0,
             None,
         ),
         Err(CodegenError::MachineVerification(
@@ -219,7 +217,7 @@ fn rejects_frame_area_mismatch_and_omits_raw_address_roots() {
 
     let mut address_allocation = allocation;
     address_allocation.intervals[0].ty = Ty::Address;
-    let (registers, slots) = crate::machine_verify::root_locations_at(&address_allocation, 1, 0);
+    let (registers, slots) = crate::machine_verify::root_locations_at(&address_allocation, 1);
     assert!(registers.is_empty());
     assert!(slots.is_empty());
 }
@@ -451,27 +449,13 @@ fn verifies_target_map_spill_incoming_and_outgoing_roots() {
     )
     .unwrap();
     assert!(
-        crate::machine_verify::verify_safepoint_map(
-            &allocation,
-            frame,
-            0,
-            0,
-            crate::FLAG_CALL,
-            &map,
-        )
-        .is_ok()
+        crate::machine_verify::verify_safepoint_map(&allocation, frame, 0, crate::FLAG_CALL, &map,)
+            .is_ok()
     );
 
     map.bitmap[0] &= !(1 << 5);
     assert_eq!(
-        crate::machine_verify::verify_safepoint_map(
-            &allocation,
-            frame,
-            0,
-            0,
-            crate::FLAG_CALL,
-            &map,
-        ),
+        crate::machine_verify::verify_safepoint_map(&allocation, frame, 0, crate::FLAG_CALL, &map,),
         Err(MachineVerificationError::SafepointMismatch)
     );
 }

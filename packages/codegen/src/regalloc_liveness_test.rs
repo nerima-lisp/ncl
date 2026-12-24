@@ -379,3 +379,23 @@ fn spill_words_do_not_grow_with_the_number_of_calls() {
         );
     }
 }
+
+#[test]
+fn the_frame_does_not_grow_with_the_number_of_calls() {
+    let (short, long) = (repeated_calls(10), repeated_calls(1_000));
+    let x86_64 = |function: &Function| {
+        crate::compile_function_x86_64(function, &crate::tests_x86_64_fixture::X86_64FixtureAbi)
+            .map(|compiled| compiled.frame_size)
+    };
+    let aarch64 = |function: &Function| {
+        crate::compile_function_aarch64(
+            function,
+            &crate::tests_aarch64::Aarch64FixtureAbi::default(),
+        )
+        .map(|compiled| compiled.frame_size)
+    };
+    assert!(x86_64(&short).is_ok());
+    assert_eq!(x86_64(&short), x86_64(&long));
+    assert!(aarch64(&short).is_ok());
+    assert_eq!(aarch64(&short), aarch64(&long));
+}

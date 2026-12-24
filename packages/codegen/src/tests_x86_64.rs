@@ -312,7 +312,7 @@ fn x86_64_lowering_spills_values_across_safepoints() {
         .first()
         .expect("safepoint map exists");
     assert!(map.registers.is_empty()); // check-added-lines: allow(panic) test-only assertion
-    let slot = 4 + 2 + usize::try_from(spill).expect("spill slot fits usize");
+    let slot = 4 + usize::try_from(spill).expect("spill slot fits usize");
     let slot_is_live = map
         .bitmap
         .get(slot / 8)
@@ -365,7 +365,7 @@ fn x86_64_lowering_reserves_allocator_spills_in_frame() {
     assert!(allocation.spill_words > 0);
     let compiled = compile_function_x86_64(&function, &X86_64FixtureAbi)
         .expect("spill-reserving function compiles");
-    assert!(compiled.frame_size >= (4 + 16 + allocation.spill_words) * 8);
+    assert!(compiled.frame_size >= (4 + allocation.spill_words) * 8);
     let map = compiled
         .safepoint_maps
         .first()
@@ -379,7 +379,7 @@ fn x86_64_lowering_reserves_allocator_spills_in_frame() {
             continue;
         };
         let spill = usize::try_from(spill).expect("spill slot fits usize");
-        let slot = 4 + 16 + spill; // check-added-lines: allow(panic) regression assertion for map coverage.
+        let slot = 4 + spill; // check-added-lines: allow(panic) regression assertion for map coverage.
         assert!(
             map.bitmap
                 .get(slot / 8)

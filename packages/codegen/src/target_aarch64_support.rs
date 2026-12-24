@@ -12,7 +12,7 @@ pub(super) fn add_map(
     flags: u32,
 ) -> Result<(), CodegenError> {
     let slots = u16::try_from(frame.frame_words).map_err(|_| CodegenError::FrameOverflow)?;
-    let (registers, roots) = crate::machine_verify::root_locations_at(allocation, position, 0);
+    let (registers, roots) = crate::machine_verify::root_locations_at(allocation, position);
     let mut live_slots = roots
         .into_iter()
         .map(|slot| u16::try_from(slot).map_err(|_| CodegenError::FrameOverflow))
@@ -49,7 +49,7 @@ pub(super) fn add_map(
     live_slots.dedup();
     let map = SafepointMap::new(pc, slots, slots, &live_slots, &registers, flags)
         .map_err(|error| CodegenError::Encode(error.to_string()))?;
-    crate::machine_verify::verify_safepoint_map(allocation, frame, 0, position, flags, &map)?;
+    crate::machine_verify::verify_safepoint_map(allocation, frame, position, flags, &map)?;
     maps.push(map);
     Ok(())
 }

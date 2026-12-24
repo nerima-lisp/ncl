@@ -2,7 +2,7 @@ use crate::isa_x86_64::SCRATCH;
 use crate::machine_verify::SafepointSite;
 use crate::{Allocation, CodegenError, Location, checked_u32};
 use ncl_asm_x86_64::{Assembler, BinOp, Imm, Inst, Mem, Reg};
-use ncl_ir::{Function, ValueId};
+use ncl_ir::ValueId;
 
 /// Register carrying the callee function object on entry, stored as frame header word 2.
 pub(super) const FUNCTION_OBJECT: Reg = SCRATCH[0];
@@ -44,9 +44,7 @@ pub(super) fn load_immediate(
 }
 
 pub(super) struct ValueSlots {
-    values: Vec<(ValueId, u32)>,
     pub(super) allocation: Allocation,
-    pub(super) spill_base: u32,
     pub(super) outgoing_base: u32,
     pub(super) callee_saved_base: u32,
     pub(super) incoming_args_base: Option<u32>,
@@ -59,19 +57,9 @@ impl ValueSlots {
             .ok_or(CodegenError::UnknownValue(value))
     }
 
-    pub(super) fn stack_index(&self, value: ValueId) -> Result<u32, CodegenError> {
-        match self.location(value)? {
-            Location::Spill(index) => self
-                .spill_base
-                .checked_add(index)
-                .ok_or(CodegenError::FrameOverflow),
-            Location::Register(_) => slot(self, value),
-        }
-    }
-
     pub(super) fn roots(&self, position: u32) -> Result<(Vec<u16>, Vec<u16>), CodegenError> {
         let (registers, slots) =
-            crate::machine_verify::root_locations_at(&self.allocation, position, self.spill_base);
+            crate::machine_verify::root_locations_at(&self.allocation, position);
         let slots = slots
             .into_iter()
             .map(|slot| u16::try_from(slot).map_err(|_| CodegenError::FrameOverflow))
@@ -80,51 +68,7 @@ impl ValueSlots {
     }
 }
 
-pub(super) fn slots(
-    function: &Function,
-    argument_words: u32,
-    allocation: Allocation,
-    outgoing_base: u32,
-) -> (ValueSlots, u32) {
-    let mut result = Vec::new();
-    let mut next = argument_words;
-    for block in &function.blocks {
-        for parameter in &block.params {
-            result.push((parameter.value, next));
-            next = next.saturating_add(1);
-        }
-        for op in &block.ops {
-            for (value, _) in &op.results {
-                result.push((*value, next));
-                next = next.saturating_add(1);
-            }
-        }
-    }
-    let local_words = next.saturating_sub(argument_words);
-    let spill_base = argument_words.saturating_add(local_words);
-    (
-        ValueSlots {
-            values: result,
-            allocation,
-            spill_base,
-            outgoing_base,
-            callee_saved_base: 0,
-            incoming_args_base: None,
-        },
-        local_words,
-    )
-}
-
-fn slot(slots: &ValueSlots, value: ValueId) -> Result<u32, CodegenError> {
-    slots
-        .values
-        .iter()
-        .find(|(id, _)| *id == value)
-        .map(|(_, index)| *index)
-        .ok_or(CodegenError::UnknownValue(value))
-}
-
-/// Returns the frame address of a value slot by index.
+/// Returns the address of a word of the frame body by index.
 pub(super) fn slot_mem_of(index: u32) -> Result<Mem, CodegenError> {
     let bytes = index
         .checked_add(1)
@@ -136,31 +80,19 @@ pub(super) fn slot_mem_of(index: u32) -> Result<Mem, CodegenError> {
     ))
 }
 
-fn value_location(slots: &ValueSlots, value: ValueId) -> Result<Location, CodegenError> {
-    slots.location(value)
-}
-
-fn stack_index(slots: &ValueSlots, value: ValueId) -> Result<u32, CodegenError> {
-    slots.stack_index(value)
-}
-
-fn slot_mem(slots: &ValueSlots, value: ValueId) -> Result<Mem, CodegenError> {
-    slot_mem_of(stack_index(slots, value)?)
-}
-
 pub(super) fn load_slot(
     assembler: &mut Assembler,
     slots: &ValueSlots,
     value: ValueId,
     register: Reg,
 ) -> Result<(), CodegenError> {
-    match value_location(slots, value)? {
+    match slots.location(value)? {
         Location::Register(id) => {
             let source = Reg::from_id(u8::try_from(id).map_err(|_| CodegenError::FrameOverflow)?)
                 .ok_or(CodegenError::FrameOverflow)?;
             emit(assembler, Inst::MovRR(register, source))
         }
-        Location::Spill(_) => emit(assembler, Inst::MovRM(register, slot_mem(slots, value)?)),
+        Location::Spill(index) => emit(assembler, Inst::MovRM(register, slot_mem_of(index)?)),
     }
 }
 
@@ -170,7 +102,7 @@ pub(super) fn store_slot(
     value: ValueId,
     register: Reg,
 ) -> Result<(), CodegenError> {
-    match value_location(slots, value)? {
+    match slots.location(value)? {
         Location::Register(id) => {
             let destination =
                 Reg::from_id(u8::try_from(id).map_err(|_| CodegenError::FrameOverflow)?)
@@ -180,7 +112,7 @@ pub(super) fn store_slot(
             }
             Ok(())
         }
-        Location::Spill(_) => emit(assembler, Inst::MovMR(slot_mem(slots, value)?, register)),
+        Location::Spill(index) => emit(assembler, Inst::MovMR(slot_mem_of(index)?, register)),
     }
 }
 

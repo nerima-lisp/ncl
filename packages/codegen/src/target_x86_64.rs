@@ -12,7 +12,7 @@ mod lowering;
 use lowering::{
     ARGUMENT_COUNT, ARGUMENT_REGISTERS, ENTRY, FRAME_POINTER, FUNCTION_OBJECT, REST_ARGUMENT,
     RETURN_VALUE, ValueSlots, emit, emit_call, load_slot, lower_call, lower_op,
-    lower_return_or_throw, move_args, slots,
+    lower_return_or_throw, move_args,
 };
 #[path = "target_x86_64_frame.rs"]
 mod frame;
@@ -159,50 +159,42 @@ fn compile_function_x86_64_with_multiple_values(
         return Err(CodegenError::EmptyFunction);
     };
     crate::machine_verify::verify_ir(function)?;
-    let argument_words =
-        u32::try_from(function.params.len()).map_err(|_| CodegenError::FrameOverflow)?;
     let generated_lambda = function
         .params
         .first()
         .is_some_and(|parameter| parameter.name == "argc");
-    let extra_frame_words = if generated_lambda { 5 } else { 0 };
-    let allocation = allocate(function, AllocationTarget::X86_64);
-    let spill_words = allocation.spill_words;
-    let (mut value_slots, local_words) = slots(function, argument_words, allocation, 0);
+    let incoming_words = if generated_lambda { 5 } else { 0 };
+    let mut allocation = allocate(function, AllocationTarget::X86_64);
     let outgoing_words = outgoing_words(function)?;
-    value_slots.outgoing_base = argument_words
-        .checked_add(local_words)
-        .and_then(|words| words.checked_add(spill_words))
-        .and_then(|words| words.checked_add(extra_frame_words))
+    let incoming_args_base = generated_lambda.then_some(allocation.spill_words);
+    let outgoing_base = allocation
+        .spill_words
+        .checked_add(incoming_words)
         .ok_or(CodegenError::FrameOverflow)?;
-    value_slots.callee_saved_base = value_slots
-        .outgoing_base
+    let callee_saved_base = outgoing_base
         .checked_add(outgoing_words)
         .ok_or(CodegenError::FrameOverflow)?;
     let frame = FrameLayout::new(
-        argument_words,
-        local_words
-            .checked_add(spill_words)
-            .and_then(|words| words.checked_add(extra_frame_words))
-            .and_then(|words| words.checked_add(lowering::CALLEE_SAVED_WORDS))
+        0,
+        outgoing_base
+            .checked_add(lowering::CALLEE_SAVED_WORDS)
             .ok_or(CodegenError::FrameOverflow)?,
         outgoing_words,
     )?;
-    let incoming_args_base = generated_lambda.then(|| {
-        argument_words
-            .saturating_add(local_words)
-            .saturating_add(spill_words)
-    });
-    value_slots.incoming_args_base = incoming_args_base;
-    value_slots.allocation.incoming_args_base = incoming_args_base;
-    value_slots.allocation.outgoing_base = value_slots.outgoing_base;
+    allocation.incoming_args_base = incoming_args_base;
+    allocation.outgoing_base = outgoing_base;
+    let value_slots = ValueSlots {
+        allocation,
+        outgoing_base,
+        callee_saved_base,
+        incoming_args_base,
+    };
     crate::machine_verify::verify_allocation(
         function,
         AllocationTarget::X86_64,
         &value_slots.allocation,
         frame,
         outgoing_words,
-        value_slots.spill_base,
         Some(value_slots.callee_saved_base),
     )?;
     let mut assembler = Assembler::new();
@@ -235,7 +227,10 @@ fn compile_function_x86_64_with_multiple_values(
         )?;
     }
     lowering::save_callee_saved_registers(&mut assembler, value_slots.callee_saved_base)?;
-    let argument_values = (0..argument_words).map(ncl_ir::ValueId).collect::<Vec<_>>();
+    let argument_values = (0u32..)
+        .take(function.params.len())
+        .map(ncl_ir::ValueId)
+        .collect::<Vec<_>>();
     if let Some(base) = incoming_args_base {
         for (index, register) in lowering::ARGUMENT_REGISTERS.into_iter().enumerate() {
             emit(

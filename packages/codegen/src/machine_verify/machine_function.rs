@@ -193,12 +193,11 @@ fn machine_safepoint_flags(function: &Function) -> Vec<u32> {
 pub fn verify_safepoint_map(
     allocation: &Allocation,
     frame: FrameLayout,
-    spill_base: u32,
     position: u32,
     flags: u32,
     map: &SafepointMap,
 ) -> Result<(), MachineVerificationError> {
-    let (registers, mut live_slots) = root_locations_at(allocation, position, spill_base);
+    let (registers, mut live_slots) = root_locations_at(allocation, position);
     if let Some(base) = allocation.incoming_args_base {
         for offset in 0..5 {
             let slot = base

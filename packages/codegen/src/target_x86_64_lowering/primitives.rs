@@ -344,7 +344,12 @@ mod tests {
         )
         .finish();
         let allocation = crate::allocate(&function, crate::AllocationTarget::X86_64);
-        super::super::slots(&function, 0, allocation, 0).0
+        ValueSlots {
+            allocation,
+            outgoing_base: 0,
+            callee_saved_base: 0,
+            incoming_args_base: None,
+        }
     }
 
     #[test]

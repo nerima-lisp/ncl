@@ -41,14 +41,7 @@ pub(super) fn add_map(
     }
     let map = SafepointMap::new(pc, slots, slots, &live_slots, &registers, flags)
         .map_err(|error| CodegenError::Encode(error.to_string()))?;
-    crate::machine_verify::verify_safepoint_map(
-        &values.allocation,
-        frame,
-        values.spill_base,
-        position,
-        flags,
-        &map,
-    )?;
+    crate::machine_verify::verify_safepoint_map(&values.allocation, frame, position, flags, &map)?;
     maps.push(map);
     Ok(())
 }

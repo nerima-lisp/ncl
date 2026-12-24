@@ -130,7 +130,6 @@ pub fn verify_allocation(
     allocation: &Allocation,
     frame: FrameLayout,
     outgoing_words: u32,
-    actual_spill_base: u32,
     callee_saved_base: Option<u32>,
 ) -> Result<(), CodegenError> {
     verify_ir(function)?;
@@ -142,11 +141,10 @@ pub fn verify_allocation(
         allocation,
         frame,
         outgoing_words,
-        actual_spill_base,
         callee_saved_base,
         areas,
     )?;
-    verify_safepoint_maps(function, allocation, frame, areas.spill_base)?;
+    verify_safepoint_maps(function, allocation, frame)?;
     Ok(())
 }
 
@@ -189,13 +187,12 @@ fn verify_recomputed_allocation(
     Ok(())
 }
 
+/// The words of a native frame body, in order: spills, the incoming argument
+/// registers of a generated lambda, outgoing arguments, and callee-saved
+/// registers.
 #[derive(Clone, Copy)]
 struct FrameAreas {
-    arguments: u32,
-    values: u32,
-    incoming: u32,
     callee_saved: u32,
-    spill_base: u32,
     incoming_base: Option<u32>,
     outgoing_base: u32,
 }
@@ -209,65 +206,17 @@ fn frame_areas(
         .params
         .first()
         .is_some_and(|parameter| parameter.name == "argc");
-    match target {
-        AllocationTarget::X86_64 => {
-            let arguments = u32::try_from(function.params.len())
-                .map_err(|_| MachineVerificationError::FrameMismatch)?;
-            let values = function
-                .blocks
-                .iter()
-                .try_fold(0u32, |count, block| {
-                    let params = u32::try_from(block.params.len()).ok()?;
-                    let ops = block.ops.iter().try_fold(0u32, |total, op| {
-                        total.checked_add(u32::try_from(op.results.len()).ok()?)
-                    })?;
-                    count.checked_add(params)?.checked_add(ops)
-                })
-                .ok_or(MachineVerificationError::FrameMismatch)?;
-            let spill_base = arguments
-                .checked_add(values)
-                .ok_or(MachineVerificationError::FrameMismatch)?;
-            let incoming = if generated_lambda { 5 } else { 0 };
-            let incoming_base = if generated_lambda {
-                Some(
-                    spill_base
-                        .checked_add(spill_words)
-                        .ok_or(MachineVerificationError::FrameMismatch)?,
-                )
-            } else {
-                None
-            };
-            let outgoing_base = spill_base
-                .checked_add(spill_words)
-                .and_then(|base| base.checked_add(incoming))
-                .ok_or(MachineVerificationError::FrameMismatch)?;
-            Ok(FrameAreas {
-                arguments,
-                values,
-                incoming,
-                callee_saved: 5,
-                spill_base,
-                incoming_base,
-                outgoing_base,
-            })
-        }
-        AllocationTarget::AArch64 => {
-            let incoming = if generated_lambda { 5 } else { 0 };
-            let incoming_base = generated_lambda.then_some(spill_words);
-            let outgoing_base = spill_words
-                .checked_add(incoming)
-                .ok_or(MachineVerificationError::FrameMismatch)?;
-            Ok(FrameAreas {
-                arguments: 0,
-                values: 0,
-                incoming,
-                callee_saved: 0,
-                spill_base: 0,
-                incoming_base,
-                outgoing_base,
-            })
-        }
-    }
+    let incoming = if generated_lambda { 5 } else { 0 };
+    Ok(FrameAreas {
+        callee_saved: match target {
+            AllocationTarget::X86_64 => 5,
+            AllocationTarget::AArch64 => 0,
+        },
+        incoming_base: generated_lambda.then_some(spill_words),
+        outgoing_base: spill_words
+            .checked_add(incoming)
+            .ok_or(MachineVerificationError::FrameMismatch)?,
+    })
 }
 
 fn verify_frame_layout(
@@ -275,18 +224,12 @@ fn verify_frame_layout(
     allocation: &Allocation,
     frame: FrameLayout,
     outgoing_words: u32,
-    actual_spill_base: u32,
     callee_saved_base: Option<u32>,
     areas: FrameAreas,
 ) -> Result<(), MachineVerificationError> {
-    if actual_spill_base != areas.spill_base {
-        return Err(MachineVerificationError::FrameMismatch);
-    }
     let locals = areas
-        .values
-        .checked_add(allocation.spill_words)
-        .and_then(|words| words.checked_add(areas.incoming))
-        .and_then(|words| words.checked_add(areas.callee_saved))
+        .outgoing_base
+        .checked_add(areas.callee_saved)
         .ok_or(MachineVerificationError::FrameMismatch)?;
     let expected_callee_base = if target == AllocationTarget::X86_64 {
         Some(
@@ -306,7 +249,7 @@ fn verify_frame_layout(
     {
         return Err(MachineVerificationError::FrameMismatch);
     }
-    let expected_frame = FrameLayout::new(areas.arguments, locals, outgoing_words)
+    let expected_frame = FrameLayout::new(0, locals, outgoing_words)
         .map_err(|_| MachineVerificationError::FrameMismatch)?;
     if frame != expected_frame {
         return Err(MachineVerificationError::FrameMismatch);
@@ -318,25 +261,15 @@ fn verify_safepoint_maps(
     function: &Function,
     allocation: &Allocation,
     frame: FrameLayout,
-    spill_base: u32,
 ) -> Result<(), MachineVerificationError> {
-    let spill_end = spill_base
+    let first_spill_slot = crate::FRAME_HEADER_WORDS;
+    let end_spill_slot = first_spill_slot
         .checked_add(allocation.spill_words)
-        .ok_or(MachineVerificationError::FrameMismatch)?;
-    let first_spill_slot = crate::FRAME_HEADER_WORDS
-        .checked_add(spill_base)
-        .ok_or(MachineVerificationError::FrameMismatch)?;
-    let end_spill_slot = crate::FRAME_HEADER_WORDS
-        .checked_add(spill_end)
         .ok_or(MachineVerificationError::FrameMismatch)?;
     let locations = location_index(allocation);
     for position in safepoint_positions(function) {
-        let (registers, roots) = root_locations_at_indexed(
-            allocation,
-            |value| locations.get(&value).copied(),
-            position,
-            spill_base,
-        );
+        let (registers, roots) =
+            root_locations_at_indexed(allocation, |value| locations.get(&value).copied(), position);
         if allocation.safepoint_registers.get(&position) != Some(&registers)
             || roots.iter().any(|slot| {
                 *slot < first_spill_slot || *slot >= end_spill_slot || *slot >= frame.frame_words
@@ -393,17 +326,8 @@ fn valid_locations(allocation: &Allocation, target: AllocationTarget) -> bool {
     )
 }
 
-pub fn root_locations_at(
-    allocation: &Allocation,
-    position: u32,
-    spill_base: u32,
-) -> (Vec<u16>, Vec<u32>) {
-    root_locations_at_indexed(
-        allocation,
-        |value| allocation.location(value),
-        position,
-        spill_base,
-    )
+pub fn root_locations_at(allocation: &Allocation, position: u32) -> (Vec<u16>, Vec<u32>) {
+    root_locations_at_indexed(allocation, |value| allocation.location(value), position)
 }
 
 fn location_index(allocation: &Allocation) -> HashMap<ValueId, Location> {
@@ -418,7 +342,6 @@ fn root_locations_at_indexed(
     allocation: &Allocation,
     location: impl Fn(ValueId) -> Option<Location>,
     position: u32,
-    spill_base: u32,
 ) -> (Vec<u16>, Vec<u32>) {
     let mut live = allocation
         .safepoint_values
@@ -435,12 +358,7 @@ fn root_locations_at_indexed(
         match location(interval.value) {
             Some(Location::Register(register)) => registers.push(register),
             Some(Location::Spill(spill)) => {
-                if let Some(slot) = spill_base
-                    .checked_add(spill)
-                    .and_then(|slot| slot.checked_add(crate::FRAME_HEADER_WORDS))
-                {
-                    slots.push(slot);
-                }
+                slots.extend(spill.checked_add(crate::FRAME_HEADER_WORDS));
             }
             None => {}
         }

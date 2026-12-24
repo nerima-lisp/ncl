@@ -3,6 +3,15 @@ use crate::{Allocation, CodegenError};
 use ncl_asm_aarch64::{Assembler, Inst, MemOperand, Reg, RegOrSp};
 use ncl_ir::{BlockParam, ValueId};
 
+/// Where a move whose locations overlap keeps argument `index`, above SP.
+fn staged_argument(index: usize) -> Result<MemOperand, CodegenError> {
+    Ok(MemOperand::Unsigned {
+        base: RegOrSp::Sp,
+        offset: u16::try_from(index.saturating_mul(8)).map_err(|_| CodegenError::FrameOverflow)?,
+        scale: 8,
+    })
+}
+
 pub fn move_args(
     assembler: &mut Assembler,
     allocation: &Allocation,
@@ -55,11 +64,7 @@ pub fn move_args(
                 assembler,
                 Inst::Str {
                     rt: Reg(16),
-                    mem: MemOperand::Unscaled {
-                        base: RegOrSp::Sp,
-                        offset: i16::try_from(index.saturating_mul(8))
-                            .map_err(|_| CodegenError::FrameOverflow)?,
-                    },
+                    mem: staged_argument(index)?,
                 },
             )?;
         }
@@ -68,11 +73,7 @@ pub fn move_args(
                 assembler,
                 Inst::Ldr {
                     rt: Reg(16),
-                    mem: MemOperand::Unscaled {
-                        base: RegOrSp::Sp,
-                        offset: i16::try_from(index.saturating_mul(8))
-                            .map_err(|_| CodegenError::FrameOverflow)?,
-                    },
+                    mem: staged_argument(index)?,
                 },
             )?;
             store_value(assembler, allocation, *parameter, Reg(16))?;

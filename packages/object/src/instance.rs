@@ -31,6 +31,29 @@ pub fn make_instance(
     })
 }
 
+/// Give an existing instance a new class and slot vector, keeping its identity.
+///
+/// # Errors
+/// Returns an error when the object is not an instance or allocation fails.
+/// # Panics
+/// Panics if a root token cannot be removed in stack order.
+pub fn change_instance(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Instance,
+    mut class: Word,
+    slots: &[Word],
+) -> Result<(), ObjectError> {
+    let mut object = Word::from(object);
+    crate::with_root(ctx, &mut object, |ctx, object| {
+        crate::with_root(ctx, &mut class, |ctx, class| {
+            let vector = make_simple_vector(ctx, runtime, slots)?;
+            put(ctx, *object, instance_offset::CLASS, *class)?;
+            put(ctx, *object, instance_offset::SLOT_VECTOR, vector)
+        })
+    })
+}
+
 /// Read an instance class.
 ///
 /// # Errors

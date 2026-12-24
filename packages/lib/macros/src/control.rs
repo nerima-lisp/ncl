@@ -326,11 +326,15 @@ fn named(
         }
         Kind::Typecase => {
             let words = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
-            typecase::expand(ctx, runtime, &words, false)
+            typecase::expand(ctx, runtime, &words, case::Mismatch::Nil)
         }
         Kind::Etypecase => {
             let words = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
-            typecase::expand(ctx, runtime, &words, true)
+            typecase::expand(ctx, runtime, &words, case::Mismatch::Signal)
+        }
+        Kind::Ctypecase => {
+            let words = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
+            typecase::expand(ctx, runtime, &words, case::Mismatch::Correct)
         }
         Kind::NthValue => nth_value(ctx, runtime, values),
         Kind::Do => do_macro(ctx, runtime, values, false),
@@ -382,6 +386,7 @@ enum Kind {
     Ccase,
     Typecase,
     Etypecase,
+    Ctypecase,
     Prog,
     ProgStar,
     Prog1,
@@ -425,7 +430,7 @@ expand_ecase, expand_ecase_adapter, Kind::Ecase;
 expand_ccase, expand_ccase_adapter, Kind::Ccase;
 expand_typecase, expand_typecase_adapter, Kind::Typecase;
 expand_etypecase, expand_etypecase_adapter, Kind::Etypecase;
-expand_ctypecase, expand_ctypecase_adapter, Kind::Etypecase;
+expand_ctypecase, expand_ctypecase_adapter, Kind::Ctypecase;
 expand_prog, expand_prog_adapter, Kind::Prog;
 expand_prog_star, expand_prog_star_adapter, Kind::ProgStar;
 expand_prog1, expand_prog1_adapter, Kind::Prog1;

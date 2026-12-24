@@ -1,4 +1,5 @@
-use super::case::type_error_branch;
+use super::case::{Mismatch, Retry, type_error_branch};
+use super::handler_case::{Tree, build, call};
 use super::{bindings, form, is_otherwise, progn};
 use crate::{elements, fresh_symbol};
 use ncl_object::{Handle, Local, ObjectError, Runtime, Scope, ThreadContext, Word};
@@ -9,7 +10,7 @@ pub(crate) fn expand(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     values: &[Word],
-    errorp: bool,
+    mismatch: Mismatch,
 ) -> Result {
     ncl_object::with_roots(ctx, values, |ctx, roots| {
         let mut scope = Scope::new(ctx);
@@ -55,15 +56,21 @@ pub(crate) fn expand(
             branches.push((type_test, body));
             types.push(type_handle);
         }
-        let fallback = if let Some(body) = default_body {
-            scope.get(body).as_word()
-        } else if errorp {
-            let branch = type_error_branch(&mut scope, runtime, "OR", temporary, &types)?;
-            scope.get(branch).as_word()
+        let mut retry = None;
+        let mut branch: Handle<'_, Word> = if let Some(body) = default_body {
+            body
+        } else if mismatch == Mismatch::Nil {
+            scope.root(Local::from_word(Word::NIL))
         } else {
-            Word::NIL
+            let signal = type_error_branch(&mut scope, runtime, "OR", temporary, &types)?;
+            if mismatch == Mismatch::Correct {
+                let (signal, offered) = Retry::offer(&mut scope, runtime, value, signal)?;
+                retry = Some(offered);
+                signal
+            } else {
+                signal
+            }
         };
-        let mut branch: Handle<'_, Word> = scope.root(Local::from_word(fallback));
         for (test, body) in branches.into_iter().rev() {
             let test_word = scope.get(test).as_word();
             let body_word = scope.get(body).as_word();
@@ -83,7 +90,13 @@ pub(crate) fn expand(
             runtime,
             &[(temporary_word, value_word)],
         )?;
-        let branch_word = scope.get(branch).as_word();
-        form(scope.context_mut(), runtime, "LET", &[binding, branch_word])
+        let binding = scope.root(Local::from_word(binding));
+        let tested = call("LET", vec![Tree::Held(binding), Tree::Held(branch)]);
+        let expansion = match retry {
+            Some(retry) => retry.repeat(tested),
+            None => tested,
+        };
+        let expansion = build(&mut scope, runtime, &expansion)?;
+        Ok(scope.get(expansion).as_word())
     })
 }

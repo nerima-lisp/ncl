@@ -267,7 +267,7 @@ fn register_bits(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Objec
         runtime,
         ctx,
         "SBIT",
-        LambdaList::with_optional(&[ARRAY, INDEX], &[VALUE]),
+        LambdaList::with_rest(&[ARRAY], INDEX),
         sbit_builtin,
     )?;
     register_one(
@@ -392,7 +392,7 @@ fn register_setf_functions(runtime: &Runtime, ctx: &mut ThreadContext) -> Result
         (
             "SBIT",
             "SETF-SBIT-FUNCTION",
-            LambdaList::fixed(&[VALUE, ARRAY, INDEX]),
+            LambdaList::with_rest(&[VALUE, ARRAY], INDEX),
             setf_sbit_builtin,
         ),
     ] {

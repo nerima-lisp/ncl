@@ -100,6 +100,25 @@ fn sweep(
     panic!("{label} never succeeded");
 }
 
+/// Fail each allocation of the expansion of `(name operand...)` in turn.
+fn sweep_expansions(cases: &[(&str, &[Object<'_>])]) -> Result<(), ObjectError> {
+    for (name, operands) in cases {
+        let allocations = sweep(
+            name,
+            registered,
+            |runtime, ctx| {
+                let operands = build(runtime, ctx, &List(operands))?;
+                let operator = symbol(ctx, runtime, name)?;
+                let form = make_cons(ctx, runtime, operator, operands.get())?;
+                HeapRootedWord::new(ctx, form)
+            },
+            |runtime, ctx, form| call(runtime, ctx, name, form).map(drop),
+        )?;
+        assert!(allocations > 0, "{name} {operands:?} allocates nothing");
+    }
+    Ok(())
+}
+
 #[test]
 fn registration_reports_each_failed_allocation() -> Result<(), ObjectError> {
     let allocations = sweep(
@@ -114,7 +133,7 @@ fn registration_reports_each_failed_allocation() -> Result<(), ObjectError> {
 
 #[test]
 fn environment_macros_report_each_failed_allocation() -> Result<(), ObjectError> {
-    let cases: [(&str, &[Object<'_>]); 8] = [
+    sweep_expansions(&[
         ("TIME", &[Symbol("FORM")]),
         ("TRACE", &[]),
         ("TRACE", &[Symbol("F"), Symbol("G")]),
@@ -129,20 +148,101 @@ fn environment_macros_report_each_failed_allocation() -> Result<(), ObjectError>
             "WITH-CONDITION-RESTARTS",
             &[Symbol("C"), Symbol("R"), Fixnum(1)],
         ),
+    ])
+}
+
+#[test]
+fn package_macros_report_each_failed_allocation() -> Result<(), ObjectError> {
+    sweep_expansions(&[
+        ("IN-PACKAGE", &[Symbol("P")]),
+        (
+            "DEFPACKAGE",
+            &[
+                Symbol("P"),
+                List(&[Symbol("NICKNAMES"), Symbol("Q")]),
+                List(&[Symbol("DOCUMENTATION"), Symbol("TEXT")]),
+                List(&[Symbol("SIZE"), Fixnum(8)]),
+                List(&[Symbol("SHADOW"), Symbol("A")]),
+                List(&[
+                    Symbol("SHADOWING-IMPORT-FROM"),
+                    Symbol("SOURCE"),
+                    Symbol("B"),
+                ]),
+                List(&[Symbol("USE"), Symbol("SOURCE")]),
+                List(&[Symbol("INTERN"), Symbol("C")]),
+                List(&[Symbol("IMPORT-FROM"), Symbol("SOURCE"), Symbol("D")]),
+                List(&[Symbol("EXPORT"), Symbol("E")]),
+            ],
+        ),
+    ])
+}
+
+#[test]
+fn string_output_macro_reports_each_failed_allocation() -> Result<(), ObjectError> {
+    let declaration = List(&[Symbol("DECLARE"), List(&[Symbol("IGNORABLE"), Symbol("S")])]);
+    sweep_expansions(&[
+        (
+            "WITH-OUTPUT-TO-STRING",
+            &[List(&[Symbol("S")]), declaration, Fixnum(1)],
+        ),
+        (
+            "WITH-OUTPUT-TO-STRING",
+            &[
+                List(&[
+                    Symbol("S"),
+                    Symbol("BUFFER"),
+                    Symbol("KEYWORD::ELEMENT-TYPE"),
+                    Symbol("KIND"),
+                ]),
+                declaration,
+                Fixnum(1),
+            ],
+        ),
+    ])
+}
+
+#[test]
+fn malformed_package_macro_calls_are_refused() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = registered()?;
+    let cases: [(&str, &[Object<'_>]); 12] = [
+        ("IN-PACKAGE", &[]),
+        ("IN-PACKAGE", &[Fixnum(3)]),
+        ("DEFPACKAGE", &[]),
+        ("DEFPACKAGE", &[Fixnum(3)]),
+        ("DEFPACKAGE", &[Symbol("P"), Nil]),
+        ("DEFPACKAGE", &[Symbol("P"), Fixnum(3)]),
+        ("DEFPACKAGE", &[Symbol("P"), List(&[Fixnum(3)])]),
+        (
+            "DEFPACKAGE",
+            &[Symbol("P"), List(&[Symbol("USE"), Fixnum(3)])],
+        ),
+        (
+            "DEFPACKAGE",
+            &[Symbol("P"), List(&[Symbol("SIZE"), Fixnum(1), Fixnum(2)])],
+        ),
+        ("DEFPACKAGE", &[Symbol("P"), List(&[Symbol("IMPORT-FROM")])]),
+        (
+            "DEFPACKAGE",
+            &[Symbol("P"), List(&[Symbol("SHADOWING-IMPORT-FROM")])],
+        ),
+        (
+            "DEFPACKAGE",
+            &[
+                Symbol("P"),
+                List(&[Symbol("IMPORT-FROM"), Symbol("SOURCE"), Fixnum(3)]),
+            ],
+        ),
     ];
     for (name, operands) in cases {
-        let allocations = sweep(
-            name,
-            registered,
-            |runtime, ctx| {
-                let operands = build(runtime, ctx, &List(operands))?;
-                let operator = symbol(ctx, runtime, name)?;
-                let form = make_cons(ctx, runtime, operator, operands.get())?;
-                HeapRootedWord::new(ctx, form)
-            },
-            |runtime, ctx, form| call(runtime, ctx, name, form).map(drop),
-        )?;
-        assert!(allocations > 0, "{name} {operands:?} allocates nothing");
+        let operands = build(&runtime, &mut ctx, &List(operands))?;
+        let operator = symbol(&mut ctx, &runtime, name)?;
+        let form = make_cons(&mut ctx, &runtime, operator, operands.get())?;
+        let form = HeapRootedWord::new(&ctx, form)?;
+        assert_eq!(
+            call(&runtime, &mut ctx, name, &form),
+            Err(ObjectError::TypeError),
+            "{name}"
+        );
     }
     Ok(())
 }
@@ -188,6 +288,8 @@ fn malformed_macro_calls_are_refused() -> Result<(), ObjectError> {
         "WITH-COMPILATION-UNIT",
         "WITH-CONDITION-RESTARTS",
         "SETF",
+        "IN-PACKAGE",
+        "DEFPACKAGE",
     ] {
         for form in [Fixnum(3), Nil] {
             let form = build(&runtime, &mut ctx, &form)?;

@@ -127,7 +127,7 @@ pub const PROBES: &[Probe] = &[
     },
     Probe {
         name: "with-output-to-string-optional-string",
-        source: "(with-output-to-string (s \"a\" :element-type 'character) (write-char #\\b s))",
+        source: "(let ((out (make-array 1 :element-type 'character :initial-element #\\a :fill-pointer 1 :adjustable t))) (with-output-to-string (s out :element-type 'character) (write-char #\\b s)) (concatenate 'string out))",
         expected: "\"ab\"",
     },
     Probe {

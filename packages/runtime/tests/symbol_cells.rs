@@ -68,6 +68,19 @@ fn special_operator_p_is_true_exactly_for_special_operators() {
 }
 
 #[test]
+fn a_malformed_function_name_is_the_datum_of_its_type_error() {
+    check(&[(
+        "(let ((wrong nil)) \
+           (dolist (reader (list #'fboundp #'fdefinition #'fmakunbound) wrong) \
+             (dolist (name '(1 (x) (setf) (setf . foo) (setf foo . bar) (setf foo bar) (setf 1))) \
+               (let ((datum (handler-case (list :value (funcall reader name)) \
+                              (type-error (c) (type-error-datum c))))) \
+                 (unless (equal datum name) (push (list reader name datum) wrong))))))",
+        "NIL",
+    )]);
+}
+
+#[test]
 fn progv_leaves_variables_without_a_supplied_value_unbound() {
     check(&[
         (

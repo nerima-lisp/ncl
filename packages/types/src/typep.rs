@@ -144,10 +144,19 @@ fn call_predicate(
     object: Word,
     predicate: &Value,
 ) -> Result<bool, TypeError> {
-    let Value::Object { root, .. } = predicate else {
-        return Err(TypeError::CannotInvoke(predicate.clone()));
+    let symbol = match predicate {
+        Value::Nil => Word::NIL,
+        Value::True => Word::TRUE,
+        Value::Object { root, .. } => root.get(),
+        Value::Integer(_)
+        | Value::Character(_)
+        | Value::String(_)
+        | Value::Symbol(_)
+        | Value::Keyword(_)
+        | Value::Float(_)
+        | Value::Opaque(_) => return Err(TypeError::CannotInvoke(predicate.clone())),
     };
-    let designator = FunctionDesignator::try_from_word(ctx, root.get())?;
+    let designator = FunctionDesignator::try_from_word(ctx, symbol)?;
     let result = BuiltinFunctionCaller.call_function(
         ctx,
         runtime,

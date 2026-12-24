@@ -230,17 +230,25 @@ fn parse_single_value(items: &[TypeForm]) -> Result<Value, TypeError> {
 }
 
 fn parse_satisfies(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
-    let TypeForm::Value(
-        predicate @ (Value::Symbol(_)
+    let TypeForm::Value(predicate) = single(items)? else {
+        return Err(TypeError::InvalidForm);
+    };
+    match predicate {
+        Value::Nil
+        | Value::True
+        | Value::Symbol(_)
         | Value::Object {
             kind: ObjectKind::Symbol | ObjectKind::Keyword,
             ..
-        }),
-    ) = single(items)?
-    else {
-        return Err(TypeError::InvalidForm);
-    };
-    Ok(TypeSpecifier::Satisfies(predicate.clone()))
+        } => Ok(TypeSpecifier::Satisfies(predicate.clone())),
+        Value::Integer(_)
+        | Value::Character(_)
+        | Value::String(_)
+        | Value::Keyword(_)
+        | Value::Float(_)
+        | Value::Object { .. }
+        | Value::Opaque(_) => Err(TypeError::CannotInvoke(predicate.clone())),
+    }
 }
 
 fn parse_cons(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {

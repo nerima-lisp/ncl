@@ -168,25 +168,44 @@ fn integer_octets(ctx: &ThreadContext, value: Word) -> Result<Option<Vec<u8>>, O
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Step {
+    Up,
+    Down,
+}
+
 /// The format of one bound of `(INTEGER low high)`, or `None` when it is left open.
 /// An exclusive bound is moved by `inward`.
 fn bound_format(
     ctx: &ThreadContext,
     bound: Option<Word>,
-    inward: i64,
+    inward: Step,
 ) -> Result<Option<ElementFormat>, ObjectError> {
     let Some(bound) = bound else {
         return Ok(None);
     };
-    let (bound, inward) = if matches!(classify_object(ctx, bound), ObjectRef::Cons(_)) {
-        (car(ctx, bound)?, inward)
-    } else {
-        (bound, 0)
-    };
-    if let Some(value) = bound.as_fixnum() {
-        return Ok(Some(ElementFormat::of(&(value + inward).to_le_bytes())));
+    if !matches!(classify_object(ctx, bound), ObjectRef::Cons(_)) {
+        return Ok(integer_octets(ctx, bound)?.map(|octets| ElementFormat::of(&octets)));
     }
-    Ok(integer_octets(ctx, bound)?.map(|octets| ElementFormat::of(&octets)))
+    let octets = integer_octets(ctx, car(ctx, bound)?)?;
+    Ok(octets.map(|octets| ElementFormat::of(&stepped(octets, inward))))
+}
+
+/// The number one above a little-endian number, or one below it.
+///
+/// The numbers of [`integer_octets`] leave a spare sign bit, so the result always fits.
+fn stepped(mut octets: Vec<u8>, step: Step) -> Vec<u8> {
+    for octet in &mut octets {
+        let (value, carry) = match step {
+            Step::Up => octet.overflowing_add(1),
+            Step::Down => octet.overflowing_sub(1),
+        };
+        *octet = value;
+        if !carry {
+            break;
+        }
+    }
+    octets
 }
 
 /// The width given to `(UNSIGNED-BYTE width)` and its relatives, eight when it is left open.
@@ -214,7 +233,8 @@ fn arguments(ctx: &ThreadContext, list: Word) -> Result<Vec<Word>, ObjectError> 
 
 /// The format of the elements of `element_type`, or `None` when they are characters.
 ///
-/// A type this function does not know, such as one from `DEFTYPE`, transfers octets.
+/// The caller expands the names `DEFTYPE` defines. A type this function does not know transfers
+/// octets.
 pub fn element_format(
     ctx: &ThreadContext,
     element_type: Word,
@@ -240,13 +260,21 @@ pub fn element_format(
         "UNSIGNED-BYTE" => unsigned(width(ctx, first)?),
         "SIGNED-BYTE" => signed(width(ctx, first)? - 1),
         "MOD" => {
-            let limit = first.and_then(Word::as_fixnum).filter(|limit| *limit > 0);
-            let limit = limit.ok_or(ObjectError::TypeError)?;
-            ElementFormat::of(&(limit - 1).to_le_bytes())
+            let limit = first.map(|limit| integer_octets(ctx, limit)).transpose()?;
+            let limit = limit
+                .flatten()
+                .filter(|octets| !is_negative(octets) && octets.iter().any(|octet| *octet != 0))
+                .ok_or(ObjectError::TypeError)?;
+            ElementFormat::of(&stepped(limit, Step::Down))
         }
+        // The first part of a conjunction contains every value of the whole.
+        "AND" => match first {
+            Some(first) => return element_format(ctx, first),
+            None => OCTET,
+        },
         "INTEGER" => {
-            let low = bound_format(ctx, first, 1)?.unwrap_or_else(|| signed(OPEN_BITS));
-            let high = bound_format(ctx, arguments.get(1).copied(), -1)?;
+            let low = bound_format(ctx, first, Step::Up)?.unwrap_or_else(|| signed(OPEN_BITS));
+            let high = bound_format(ctx, arguments.get(1).copied(), Step::Down)?;
             low.or(high.unwrap_or_else(|| unsigned(OPEN_BITS)))
         }
         "OR" => {

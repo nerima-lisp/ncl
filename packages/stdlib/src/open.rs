@@ -40,10 +40,11 @@ fn open(
 ) -> Result<Word, ObjectError> {
     let arguments = pass_arguments(args)?;
     with_rooted_slice(ctx, &arguments, |ctx, roots| {
+        let (path, pathname) =
+            ncl_lib_pathnames::opened_file(ctx, runtime, &BuiltinArgs::new(roots))?;
         for first in roots.iter_mut().take(1) {
-            *first = ncl_lib_pathnames::pathname_from_designator(ctx, runtime, *first)?;
+            *first = pathname;
         }
-        let path = ncl_lib_pathnames::resolve_file(ctx, runtime, &BuiltinArgs::new(roots))?;
         let path = path.to_string_lossy();
         ncl_lib_streams::file::open_file(ctx, runtime, &path, &BuiltinArgs::new(roots))
     })

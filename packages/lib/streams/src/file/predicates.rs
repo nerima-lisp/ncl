@@ -13,6 +13,9 @@ use crate::character::{
 use ncl_object::simple_vector_length;
 use ncl_streams::stream_direction;
 
+/// The largest octet position a fixnum holds.
+const MAXIMUM_POSITION: usize = (1 << 62) - 1;
+
 pub fn close_adapter(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -66,7 +69,7 @@ pub fn file_position_adapter(
     let (origin, limit) = if kind == StreamKind::StringInput {
         (position(ctx, state, 4)?, position(ctx, state, 3)?)
     } else if matches!(kind, StreamKind::FileOutput | StreamKind::FileIo) {
-        (0, usize::MAX)
+        (0, MAXIMUM_POSITION)
     } else if kind == StreamKind::FileInput {
         let octets = simple_vector_length(ctx, state)?.saturating_sub(FILE_DATA);
         (0, octets)

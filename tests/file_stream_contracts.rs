@@ -268,6 +268,10 @@ fn open_follows_its_options_and_streams_keep_their_pathname() {
                 "(T T T T)",
             ),
             (
+                r#"(let ((s (let ((*default-pathname-defaults* (pathname "{dir}/"))) (open "relative" :direction :output)))) (close s) (list (namestring s) (equal (pathname-name (truename s)) "relative") (delete-file s) (probe-file "{dir}/relative")))"#,
+                r#"("{dir}/relative" T T NIL)"#,
+            ),
+            (
                 "(open *f* :direction :output :if-exists :error)",
                 r#"(:FILE "{dir}/file")"#,
             ),
@@ -353,6 +357,49 @@ fn binary_files_round_trip_integers_of_any_width() {
             ),
             ("(trip '(or) '(1))", "(T 1 1)"),
             ("(trip '(member 1 2) '(1 2))", "(T 2 2)"),
+            (
+                "(trip '(integer 0 (18446744073709551616)) '(18446744073709551615))",
+                "(T 1 1)",
+            ),
+            (
+                "(trip '(integer 0 (18446744073709551616)) '(18446744073709551616))",
+                "(:TYPE 18446744073709551616 (INTEGER 0 (18446744073709551616)))",
+            ),
+            (
+                "(trip '(integer (-9223372036854775809) 0) '(-9223372036854775808))",
+                "(T 1 1)",
+            ),
+            (
+                "(with-open-file (s *f* :element-type '(unsigned-byte 8)) (file-length s))",
+                "8",
+            ),
+            (
+                "(trip '(mod 18446744073709551616) '(18446744073709551615))",
+                "(T 1 1)",
+            ),
+            (
+                "(with-open-file (s *f* :element-type '(unsigned-byte 8)) (file-length s))",
+                "8",
+            ),
+            (
+                "(progn (deftype sixteen () '(unsigned-byte 16)) (trip 'sixteen '(0 65535)))",
+                "(T 2 2)",
+            ),
+            (
+                "(trip '(or sixteen (unsigned-byte 8)) '(0 65535))",
+                "(T 2 2)",
+            ),
+            (
+                "(trip '(and (unsigned-byte 16) (satisfies integerp)) '(0 65535))",
+                "(T 2 2)",
+            ),
+            ("(trip '(and) '(1))", "(T 1 1)"),
+            (
+                r#"(progn (deftype broken () (error "no")) (fails (trip 'broken '(0))))"#,
+                "T",
+            ),
+            ("(fails (trip '(mod) '(0)))", "T"),
+            ("(fails (trip '(mod -1) '(0)))", "T"),
             ("(fails (trip '(unsigned-byte 0) '(0)))", "T"),
             ("(fails (trip '(unsigned-byte x) '(0)))", "T"),
             ("(fails (trip '(mod 0) '(0)))", "T"),
@@ -381,6 +428,10 @@ fn positions_and_partial_elements_count_whole_elements() {
             (
                 "(with-open-file (s *f* :element-type '(unsigned-byte 16)) (list (file-position s 1) (read-byte s) (file-position s) (file-position s :end) (read-byte s nil :eof) (file-position s :start)))",
                 "(1 2 2 3 :EOF 0)",
+            ),
+            (
+                "(with-open-file (s *f* :direction :io :if-exists :overwrite :element-type '(unsigned-byte 16)) (list (fails (file-position s (expt 2 61))) (file-position s)))",
+                "(T 0)",
             ),
             ("(trip '(unsigned-byte 8) '(1 2 3))", "(T 3 3)"),
             (

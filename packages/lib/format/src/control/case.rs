@@ -1,6 +1,6 @@
-use ncl_printer::StringSink;
+use ncl_printer::{LayoutText, StringSink};
 
-use crate::executor::execute_control;
+use crate::executor::{FormatOutput, execute_control};
 use crate::model::{Directive, DirectiveBody, TerminatorKind};
 
 use super::{FlowResult, Output, State, invalid_use};
@@ -25,62 +25,60 @@ pub(super) fn execute(
         return Err(invalid_use(directive));
     }
     let mut sink = StringSink::new();
-    let flow = {
-        let mut nested_output = crate::executor::FormatOutput::new(&mut sink);
-        nested_output.column = output.column;
-        nested_output.line_start = output.line_start;
-        execute_control(state, body, &mut nested_output)?
+    let mut nested = FormatOutput::new(&mut sink);
+    nested.column = output.column;
+    nested.line_start = output.line_start;
+    nested.recording = output.recording.as_ref().map(|_| LayoutText::new());
+    nested.fill = output.fill;
+    let flow = execute_control(state, body, &mut nested)?;
+    let (column, line_start) = (nested.column, nested.line_start);
+    let recorded = nested.recording.take();
+    let mut case = CaseConversion {
+        colon: directive.colon,
+        at_sign: directive.at_sign,
+        in_word: false,
+        found_word: false,
     };
-    output.write_str(&case_text(
-        &sink.into_string(),
-        directive.colon,
-        directive.at_sign,
-    ))?;
+    if let Some((recording, recorded)) = output.recording.as_mut().zip(recorded) {
+        recording.append(recorded.map_characters(|character| case.convert(character)));
+        output.column = column;
+        output.line_start = line_start;
+    } else {
+        let converted = sink
+            .into_string()
+            .chars()
+            .map(|character| case.convert(character))
+            .collect::<String>();
+        output.write_str(&converted)?;
+    }
     Ok(flow)
 }
 
-fn case_text(text: &str, colon: bool, at_sign: bool) -> String {
-    match (colon, at_sign) {
-        (false, false) => text.chars().flat_map(char::to_lowercase).collect(),
-        (true, false) => capitalize_words(text),
-        (false, true) => capitalize_first_word(text),
-        (true, true) => text.chars().flat_map(char::to_uppercase).collect(),
-    }
+/// The conversion `~(` applies, one character at a time.
+struct CaseConversion {
+    colon: bool,
+    at_sign: bool,
+    in_word: bool,
+    found_word: bool,
 }
 
-fn capitalize_words(text: &str) -> String {
-    let mut in_word = false;
-    let mut result = String::new();
-    for character in text.chars() {
-        if character.is_alphanumeric() {
-            if in_word {
-                result.extend(character.to_lowercase());
-            } else {
-                result.extend(character.to_uppercase());
-            }
-            in_word = true;
+impl CaseConversion {
+    fn convert(&mut self, character: char) -> String {
+        let alphanumeric = character.is_alphanumeric();
+        let starts_word = alphanumeric && !self.in_word;
+        let first_word_start = starts_word && !self.found_word;
+        self.in_word = alphanumeric;
+        self.found_word |= alphanumeric;
+        let upper = match (self.colon, self.at_sign) {
+            (false, false) => false,
+            (true, false) => starts_word,
+            (false, true) => first_word_start,
+            (true, true) => true,
+        };
+        if upper {
+            character.to_uppercase().collect()
         } else {
-            result.push(character);
-            in_word = false;
+            character.to_lowercase().collect()
         }
     }
-    result
-}
-
-fn capitalize_first_word(text: &str) -> String {
-    let mut found_word = false;
-    let mut result = String::new();
-    for character in text.chars() {
-        if character.is_alphanumeric() {
-            if found_word {
-                result.extend(character.to_lowercase());
-            } else {
-                result.extend(character.to_uppercase());
-                found_word = true;
-            }
-        } else {
-            result.push(character);
-        }
-    }
-    result
 }

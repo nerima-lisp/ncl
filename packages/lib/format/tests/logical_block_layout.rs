@@ -1,0 +1,266 @@
+//! Layout directives inside logical blocks, for strings and pretty streams.
+
+#![expect(
+    clippy::expect_used,
+    reason = "Test setup uses expect to keep fixture failures local."
+)]
+
+use ncl_object::{
+    Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
+    BuiltinName, BuiltinPackage, FunctionObject, HeapRootedWord, LambdaList, MultipleValues,
+    ObjectError, Package, Parameter, ParameterType, Runtime, ThreadContext, Word, make_string,
+    set_symbol_special, set_symbol_value, string_length, string_ref,
+};
+
+const PPRINT_BLOCK: (&str, &str) = ("NCL-EXT", "%PPRINT-LOGICAL-BLOCK");
+
+struct Lisp {
+    runtime: Runtime,
+    ctx: ThreadContext,
+}
+
+impl Lisp {
+    fn new() -> Self {
+        let runtime = Runtime::new().expect("runtime");
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime).expect("context");
+        ncl_conditions::register(&runtime).expect("conditions");
+        ncl_lib_streams::register(&runtime).expect("streams");
+        ncl_printer::register(&mut ctx, &runtime).expect("printer");
+        ncl_lib_format::register(&runtime).expect("format");
+        let mut lisp = Self { runtime, ctx };
+        let descriptor = Builtin {
+            lambda_list: LambdaList::fixed(&[Parameter {
+                name: BuiltinName::new("STREAM"),
+                ty: ParameterType::Any,
+            }]),
+            convention: BuiltinConvention::Direct(Arity::exact(1)),
+        };
+        lisp.runtime
+            .register_builtin(
+                &mut lisp.ctx,
+                BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("BLOCK-BODY")),
+                BuiltinImplementation::direct(descriptor, block_body),
+            )
+            .expect("register body");
+        lisp.set("*PRINT-PRETTY*", Word::TRUE);
+        lisp.set("*PRINT-MISER-WIDTH*", Word::NIL);
+        lisp.set("*PRINT-RIGHT-MARGIN*", Word::fixnum(100));
+        lisp
+    }
+
+    fn set(&mut self, name: &str, value: Word) {
+        let package = self
+            .runtime
+            .find_package(&self.ctx, "COMMON-LISP")
+            .expect("COMMON-LISP");
+        let (symbol, _) = Package::from_word(package)
+            .intern(&mut self.ctx, &self.runtime, name)
+            .expect("intern variable");
+        set_symbol_special(&mut self.ctx, symbol, true).expect("mark special");
+        set_symbol_value(&mut self.ctx, symbol, value).expect("set variable");
+    }
+
+    fn string(&mut self, text: &str) -> HeapRootedWord {
+        let characters = text.chars().collect::<Vec<_>>();
+        let word = make_string(&mut self.ctx, &self.runtime, &characters).expect("string");
+        HeapRootedWord::new(&self.ctx, word).expect("root string")
+    }
+
+    fn call(&mut self, name: (&str, &str), arguments: &[Word]) -> Result<Word, ObjectError> {
+        let function = self
+            .runtime
+            .function(&mut self.ctx, name.0, name.1)
+            .and_then(|word| FunctionObject::try_from(word).ok())
+            .ok_or(ObjectError::UndefinedFunction)?;
+        self.runtime
+            .call_builtin(&mut self.ctx, function, arguments)
+    }
+
+    fn text(&self, word: Word) -> String {
+        (0..string_length(&self.ctx, word).expect("length"))
+            .map(|index| string_ref(&self.ctx, word, index).expect("character"))
+            .collect()
+    }
+
+    /// `(format nil control 1 2 3)`.
+    fn format(&mut self, control: &str) -> String {
+        let control = self.string(control);
+        let arguments = [
+            Word::NIL,
+            control.get(),
+            Word::fixnum(1),
+            Word::fixnum(2),
+            Word::fixnum(3),
+        ];
+        let word = self
+            .call(("COMMON-LISP", "FORMAT"), &arguments)
+            .expect("format");
+        self.text(word)
+    }
+
+    /// Run `control` on the stream of a `pprint-logical-block` with `prefix`.
+    fn format_in_block(&mut self, prefix: &str, control: &str) -> String {
+        let control = self.string(control);
+        self.set("*FORMAT-CONTROL*", control.get());
+        let stream = self
+            .call(("COMMON-LISP", "MAKE-STRING-OUTPUT-STREAM"), &[])
+            .expect("stream");
+        let stream = HeapRootedWord::new(&self.ctx, stream).expect("root stream");
+        let prefix = self.string(prefix);
+        let suffix = self.string("");
+        let body = self
+            .runtime
+            .function(&mut self.ctx, "NCL-TEST", "BLOCK-BODY")
+            .expect("body");
+        let arguments = [
+            stream.get(),
+            Word::NIL,
+            prefix.get(),
+            Word::NIL,
+            suffix.get(),
+            body,
+        ];
+        self.call(PPRINT_BLOCK, &arguments).expect("logical block");
+        let word = self
+            .call(("COMMON-LISP", "GET-OUTPUT-STREAM-STRING"), &[stream.get()])
+            .expect("output");
+        self.text(word)
+    }
+}
+
+/// `(format stream *format-control* 1 2 3)`.
+fn block_body(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    arguments: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let stream = HeapRootedWord::new(ctx, arguments.required(0)?)?;
+    let format = runtime
+        .function(ctx, "COMMON-LISP", "FORMAT")
+        .ok_or(ObjectError::UndefinedFunction)
+        .and_then(FunctionObject::try_from)?;
+    let package = runtime
+        .find_package(ctx, "COMMON-LISP")
+        .ok_or(ObjectError::Layout)?;
+    let (symbol, _) = Package::from_word(package).intern(ctx, runtime, "*FORMAT-CONTROL*")?;
+    let control = ncl_object::symbol_value(ctx, symbol)?;
+    let call = [
+        stream.get(),
+        control,
+        Word::fixnum(1),
+        Word::fixnum(2),
+        Word::fixnum(3),
+    ];
+    runtime.call_builtin(ctx, format, &call)
+}
+
+#[test] // CLHS 22.3.5.1/.2: a section that does not fit breaks at its newlines.
+fn conditional_newlines_break_a_block_that_does_not_fit() {
+    let mut lisp = Lisp::new();
+    lisp.set("*PRINT-RIGHT-MARGIN*", Word::fixnum(2));
+    for (control, expected) in [
+        ("~@<~@{~A~^ ~_~}~:>", "1\n2\n3"),
+        ("~:@<~@{~A~^ ~_~}~:>", "(1\n 2\n 3)"),
+        ("~@:<~@{~A~^ ~}~:>", "(1 2 3)"),
+        ("~@:<~@{~A~^    ~:_~}~:>", "(1\n 2\n 3)"),
+        ("~@<~@{~A~^ ~@_~}~:>", "1 2 3"),
+    ] {
+        assert_eq!(lisp.format(control), expected, "{control}");
+    }
+    lisp.set("*PRINT-RIGHT-MARGIN*", Word::fixnum(100));
+    for control in ["~@<~@{~A~^ ~_~}~:>", "~@<~@{~A~^ ~:_~}~:>"] {
+        assert_eq!(lisp.format(control), "1 2 3", "{control}");
+    }
+}
+
+#[test] // CLHS 22.3.5.2: ~:@> breaks after groups of blanks, but not after ~Newline.
+fn a_fill_body_breaks_after_the_blanks_of_its_literal_text() {
+    let mut lisp = Lisp::new();
+    lisp.set("*PRINT-RIGHT-MARGIN*", Word::fixnum(3));
+    for (control, expected) in [
+        ("~:@<~@{~A~^   ~}~:@>", "(1\n 2\n 3)"),
+        ("~@<**~@;~@{~A~^  ~}~;XX~:@>", "**1\n**2\n**3XX"),
+        ("~@<ab ~A~:@>", "ab\n1"),
+        ("~@<ab~:\n   ~A~:@>", "ab   1"),
+        ("~@<ab~:\n   c d~:@>", "ab   c\nd"),
+        ("~@<~(AB CD~)~:@>", "ab\ncd"),
+        ("~@<ab~@<c d~:>~:@>", "abc d"),
+    ] {
+        assert_eq!(lisp.format(control), expected, "{control:?}");
+    }
+}
+
+#[test] // CLHS 22.3.5.2: the body does not contain the text of a nested control string.
+fn a_fill_body_does_not_reach_an_argument_control() {
+    let mut lisp = Lisp::new();
+    lisp.set("*PRINT-RIGHT-MARGIN*", Word::fixnum(3));
+    let nested = lisp.string("ab cd");
+    for (control, expected) in [("~@<~@?~:@>", "ab cd"), ("~@<~1@{~:}~:@>", "ab cd")] {
+        let control_word = lisp.string(control);
+        let arguments = [Word::NIL, control_word.get(), nested.get(), Word::fixnum(1)];
+        let word = lisp
+            .call(("COMMON-LISP", "FORMAT"), &arguments)
+            .expect("format");
+        assert_eq!(lisp.text(word), expected, "{control}");
+    }
+}
+
+#[test] // CLHS 22.3.8.1: ~( converts the text of a block and keeps its layout.
+fn case_conversion_keeps_the_layout_of_the_enclosing_block() {
+    let mut lisp = Lisp::new();
+    for (control, expected) in [
+        ("~@<~(AB~2I~:@_CD~)~:>", "ab\n  cd"),
+        ("~@<~:@(\u{df}~:@_x~)~:>", "SS\nX"),
+        ("~@<~:(ab ~:@_cd~)~:>", "Ab\nCd"),
+        ("~@<~@(ab~:@_cd~)~:>", "Ab\ncd"),
+        ("~@<~:@(~@<p~@;a~:@_b~:>~)~:>", "PA\nPB"),
+        ("~(~@<AB~:@_CD~:>~)", "ab\ncd"),
+        ("~@<~(A~%~)~&b~:>", "a\nb"),
+    ] {
+        assert_eq!(lisp.format(control), expected, "{control}");
+    }
+}
+
+#[test] // CLHS 22.3.6.1: tab stops inside a block count from the laid out column.
+fn tabs_in_a_block_follow_the_line_breaks() {
+    let mut lisp = Lisp::new();
+    for (control, expected) in [
+        ("~@<abc~:@_d~4Te~:>", "abc\nd   e"),
+        ("~@<abc~:@_d~2,4@Te~:>", "abc\nd   e"),
+        ("a~@<bc~_d~4:Te~:>", "abcd   e"),
+        ("a~@<bc~_d~1,4:@Te~:>", "abcd   e"),
+        ("~@<~0,0T~&b~:>", "b"),
+        ("~@<a~%~1T~&b~:>", "a\n \nb"),
+    ] {
+        assert_eq!(lisp.format(control), expected, "{control}");
+    }
+}
+
+#[test] // CLHS 22.3.5: the directives act on the block that owns the stream.
+fn directives_record_in_the_block_of_a_pretty_stream() {
+    let mut lisp = Lisp::new();
+    for (control, expected) in [
+        ("a~:@_b", "(a\n b"),
+        ("a~2I~:@_b", "(a\n   b"),
+        ("a~3:Tb", "(a  b"),
+        ("a~4Tb", "(a  b"),
+        ("a~@<b~:@_c~:>", "(ab\n  c"),
+        ("plain", "(plain"),
+    ] {
+        assert_eq!(lisp.format_in_block("(", control), expected, "{control}");
+    }
+    lisp.set("*PRINT-RIGHT-MARGIN*", Word::fixnum(3));
+    assert_eq!(lisp.format_in_block("(", "ab ~_cd"), "(ab\n cd");
+}
+
+#[test] // CLHS 22.3.5: without pretty printing the directives have no effect.
+fn directives_have_no_effect_when_pretty_printing_is_off() {
+    let mut lisp = Lisp::new();
+    lisp.set("*PRINT-PRETTY*", Word::NIL);
+    for control in ["a~:@_b", "a~2:I~:@_b", "a~10,20:@Tb", "a~10:Tb"] {
+        assert_eq!(lisp.format_in_block("(", control), "(ab", "{control}");
+        assert_eq!(lisp.format(control), "ab", "{control}");
+    }
+}

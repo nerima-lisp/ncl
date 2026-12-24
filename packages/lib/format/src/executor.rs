@@ -3,9 +3,11 @@
 use ncl_object::{
     Bignum, ObjectRef, Runtime, ThreadContext, Word, bignum_limbs, bignum_sign, classify_object,
 };
-use ncl_printer::{CharSink, PrintError, PrintOptions, StringSink, write};
+use ncl_printer::{
+    CharSink, LayoutEvent, LayoutText, NewlineKind, PrintError, PrintOptions, StringSink, write,
+};
 
-use crate::model::{ControlPart, Directive, FormatControl, Parameter};
+use crate::model::{ControlPart, Directive, DirectiveKind, FormatControl, Parameter};
 use crate::parser::ParseErrorKind;
 
 /// A FORMAT failure retains its location and typed cause.
@@ -194,10 +196,11 @@ pub struct FormatOutput<'a> {
     sink: &'a mut dyn CharSink,
     pub(crate) column: usize,
     pub(crate) line_start: bool,
-    pub(crate) margin: usize,
-    pub(crate) indentation: usize,
-    pub(crate) block_start: usize,
-    pub(crate) pretty: bool,
+    /// The text of the enclosing logical block, which takes the output in
+    /// place of the sink until the block ends.
+    pub(crate) recording: Option<LayoutText>,
+    /// Blanks in literal text allow a fill-style line break after them.
+    pub(crate) fill: bool,
 }
 
 impl FormatOutput<'_> {
@@ -206,26 +209,19 @@ impl FormatOutput<'_> {
             sink,
             column: 0,
             line_start: true,
-            margin: 80,
-            indentation: 0,
-            block_start: 0,
-            pretty: false,
+            recording: None,
+            fill: false,
         }
     }
 
     pub(crate) fn write_char(&mut self, character: char) -> Result<(), FormatError> {
-        if self.line_start && character != '\n' {
-            for _ in 0..self.indentation {
-                self.sink
-                    .write_char(' ')
-                    .map_err(|error| FormatError::new(0, None, FormatErrorKind::Print(error)))?;
-                self.column = self.column.saturating_add(1);
-            }
-            self.line_start = false;
+        if let Some(recording) = &mut self.recording {
+            recording.push_char(character);
+        } else {
+            self.sink
+                .write_char(character)
+                .map_err(|error| FormatError::new(0, None, FormatErrorKind::Print(error)))?;
         }
-        self.sink
-            .write_char(character)
-            .map_err(|error| FormatError::new(0, None, FormatErrorKind::Print(error)))?;
         self.track(character);
         Ok(())
     }
@@ -235,6 +231,45 @@ impl FormatOutput<'_> {
             self.write_char(character)?;
         }
         Ok(())
+    }
+
+    /// Write the literal text of a control string. In a fill-style body a line
+    /// may break after each group of blanks, except for a group that `skip_first`
+    /// excludes because it starts the text after a `~Newline` directive.
+    fn write_literal(&mut self, text: &str, skip_first: bool) -> Result<(), FormatError> {
+        let Some(recording) = self.recording.as_mut().filter(|_| self.fill) else {
+            return self.write_str(text);
+        };
+        let mut recorded = LayoutText::new();
+        let mut allowed = !skip_first;
+        let mut in_blanks = false;
+        for character in text.chars() {
+            if character == ' ' {
+                in_blanks = true;
+            } else {
+                if in_blanks && allowed {
+                    recorded.push_event(LayoutEvent::Newline(NewlineKind::Fill));
+                }
+                in_blanks = false;
+                allowed = true;
+            }
+            recorded.push_char(character);
+        }
+        if in_blanks && allowed {
+            recorded.push_event(LayoutEvent::Newline(NewlineKind::Fill));
+        }
+        recording.append(recorded);
+        for character in text.chars() {
+            self.track(character);
+        }
+        Ok(())
+    }
+
+    /// Record a layout operator; outside a logical block it has no effect.
+    pub(crate) fn record(&mut self, event: LayoutEvent) {
+        if let Some(recording) = &mut self.recording {
+            recording.push_event(event);
+        }
     }
 
     pub(crate) fn print(
@@ -285,6 +320,37 @@ pub fn execute(
     runtime: &Runtime,
     sink: &mut dyn CharSink,
 ) -> Result<usize, FormatError> {
+    run(
+        control,
+        arguments,
+        ctx,
+        runtime,
+        &mut FormatOutput::new(sink),
+    )
+}
+
+/// Execute a parsed control string inside a logical block that the caller lays
+/// out, and return the text with the number of consumed arguments.
+pub(crate) fn execute_recorded(
+    control: &FormatControl,
+    arguments: &[Word],
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<(LayoutText, usize), FormatError> {
+    let mut sink = StringSink::new();
+    let mut output = FormatOutput::new(&mut sink);
+    output.recording = Some(LayoutText::new());
+    let consumed = run(control, arguments, ctx, runtime, &mut output)?;
+    Ok((output.recording.take().unwrap_or_default(), consumed))
+}
+
+fn run(
+    control: &FormatControl,
+    arguments: &[Word],
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    output: &mut FormatOutput<'_>,
+) -> Result<usize, FormatError> {
     let mut state = ExecutionState {
         arguments,
         index: 0,
@@ -292,9 +358,21 @@ pub fn execute(
         ctx,
         runtime,
     };
-    let mut output = FormatOutput::new(sink);
-    let _ = execute_control(&mut state, control, &mut output)?;
+    let _ = execute_control(&mut state, control, output)?;
     Ok(state.index)
+}
+
+/// Execute a control string that a directive took from the arguments. The
+/// enclosing fill-style body does not contain its blanks.
+pub fn execute_argument_control(
+    state: &mut ExecutionState<'_>,
+    control: &FormatControl,
+    output: &mut FormatOutput<'_>,
+) -> Result<Flow, FormatError> {
+    let fill = std::mem::replace(&mut output.fill, false);
+    let flow = execute_control(state, control, output);
+    output.fill = fill;
+    flow
 }
 
 pub fn execute_control(
@@ -302,10 +380,12 @@ pub fn execute_control(
     control: &FormatControl,
     output: &mut FormatOutput<'_>,
 ) -> Result<Flow, FormatError> {
+    let mut after_newline = false;
     for part in &control.parts {
         match part {
-            ControlPart::Literal(text) => output.write_str(text)?,
+            ControlPart::Literal(text) => output.write_literal(text, after_newline)?,
             ControlPart::Directive(directive) => {
+                after_newline = directive.kind == DirectiveKind::Newline;
                 let flow = crate::dispatch::execute_directive(state, directive, output)
                     .map_err(|error| locate_output_error(error, directive))?;
                 if flow != Flow::Continue {

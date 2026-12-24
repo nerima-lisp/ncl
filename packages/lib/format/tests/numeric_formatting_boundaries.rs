@@ -243,3 +243,46 @@ fn monetary_format_zero_pads_to_minimum_integer_digits() {
         "001.25"
     );
 }
+
+#[test]
+fn fixed_width_drops_only_the_optional_zero() {
+    let (runtime, mut ctx) = context();
+
+    // CLHS 22.3.3.1: the leading zero is printed only when the width permits it.
+    for (control, value, expected) in [
+        ("~3,2F", 0.5, ".50"),
+        ("~4,2F", 0.5, "0.50"),
+        ("~4,2@F", 0.5, "+.50"),
+        ("~1F", 0.0, ".0"),
+        ("~5,1,,'*F", 1000.0, "*****"),
+    ] {
+        let value = rooted_double(&runtime, &mut ctx, value);
+        assert_eq!(
+            format_output(&runtime, &mut ctx, control, &[value.get()]),
+            expected,
+            "{control}"
+        );
+    }
+}
+
+#[test]
+fn exponential_width_drops_the_zero_after_the_point() {
+    let (runtime, mut ctx) = context();
+
+    // CLHS 22.3.3.2: without d, a lone zero after the point appears only if it fits.
+    for (control, value, expected) in [
+        ("~4E", 1.0, "1.E+0"),
+        ("~5E", 1.0, "1.E+0"),
+        ("~6E", 1.0, "1.0E+0"),
+        ("~5@E", 1.0, "+1.E+0"),
+        ("~6@E", 1.0, "+1.E+0"),
+        ("~6E", -1.0, "-1.E+0"),
+    ] {
+        let value = rooted_double(&runtime, &mut ctx, value);
+        assert_eq!(
+            format_output(&runtime, &mut ctx, control, &[value.get()]),
+            expected,
+            "{control}"
+        );
+    }
+}

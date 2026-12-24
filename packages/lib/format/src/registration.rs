@@ -1,17 +1,18 @@
-use ncl_object::typed::{
-    ConditionErrorData, FormatErrorCause, FormatErrorData, FormatParseError, FormatPrintError,
-    LispError, StreamError,
-};
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
-    BuiltinPackage, FunctionObject, LambdaList, MultipleValues, ObjectError, ObjectRef, Parameter,
-    ParameterType, Runtime, ThreadContext, Word, car, cdr, classify_object, make_cons, make_string,
-    string_length, string_ref, symbol_name, symbol_value, with_root,
+    BuiltinPackage, FunctionObject, HeapRootedWord, LambdaList, MultipleValues, ObjectError,
+    ObjectRef, Parameter, ParameterType, Runtime, ThreadContext, Word, car, cdr, classify_object,
+    make_string, string_length, string_ref, symbol_name, symbol_value, with_root,
 };
-use ncl_printer::{PrintError, StringSink};
+use ncl_printer::{StringSink, records_layout, write_layout};
 
 use crate::control::{apply_to_stream, apply_to_string};
-use crate::{FormatError, FormatErrorKind, ParseErrorKind, execute, parse};
+use crate::executor::execute_recorded;
+use crate::{FormatControl, FormatError, FormatErrorKind, ParseErrorKind, execute, parse};
+
+mod errors;
+
+use errors::{format_error_to_object_error, stream_write_error_to_object_error};
 
 const DESTINATION: Parameter = Parameter {
     name: BuiltinName::new("DESTINATION"),
@@ -105,23 +106,13 @@ fn format_builtin(
                 }
                 let control = string_value(ctx, *format_control)?;
                 if *destination == Word::NIL {
-                    let (output, _) =
-                        render(ctx, runtime, &control, *format_control, arguments, None)?;
+                    let source = (control.as_str(), *format_control);
+                    let (output, _) = render(ctx, runtime, source, arguments, None, execute_text)?;
                     return make_string(ctx, runtime, &output.chars().collect::<Vec<_>>());
                 }
-                let mut stream = output_stream(ctx, runtime, *destination)?;
-                with_root(ctx, &mut stream, |ctx, stream| {
-                    let (output, _) = render(
-                        ctx,
-                        runtime,
-                        &control,
-                        *format_control,
-                        arguments,
-                        Some(*stream),
-                    )?;
-                    write_output(ctx, runtime, *stream, &output)?;
-                    Ok(Word::NIL)
-                })
+                let stream = output_stream(ctx, runtime, *destination)?;
+                format_to_stream(ctx, runtime, &control, *format_control, arguments, stream)?;
+                Ok(Word::NIL)
             })
         })
     })
@@ -164,20 +155,9 @@ fn formatter_builtin(
                     cursor = cdr(ctx, cursor)?;
                 }
                 let control = string_value(ctx, *format_control)?;
-                let mut target = output_stream(ctx, runtime, *stream)?;
-                let consumed = with_root(ctx, &mut target, |ctx, target| {
-                    ncl_object::with_rooted_slice(ctx, &arguments, |ctx, arguments| {
-                        let (output, consumed) = render(
-                            ctx,
-                            runtime,
-                            &control,
-                            *format_control,
-                            arguments,
-                            Some(*target),
-                        )?;
-                        write_output(ctx, runtime, *target, &output)?;
-                        Ok::<_, ObjectError>(consumed)
-                    })
+                let target = output_stream(ctx, runtime, *stream)?;
+                let consumed = ncl_object::with_rooted_slice(ctx, &arguments, |ctx, arguments| {
+                    format_to_stream(ctx, runtime, &control, *format_control, arguments, target)
                 })?;
                 let mut tail = *list;
                 for _ in 0..consumed {
@@ -189,14 +169,67 @@ fn formatter_builtin(
     })
 }
 
-fn render(
+/// Run the control string and write its output to `stream`; return the number
+/// of consumed arguments. A stream that collects a logical block also takes the
+/// layout operators.
+fn format_to_stream(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     control: &str,
     format_control: Word,
     arguments: &[Word],
+    stream: Word,
+) -> Result<usize, ObjectError> {
+    let format_control = HeapRootedWord::new(ctx, format_control)?;
+    let stream = HeapRootedWord::new(ctx, stream)?;
+    let source = (control, format_control.get());
+    let destination = Some(stream.get());
+    if !records_layout(&stream) {
+        let (output, consumed) =
+            render(ctx, runtime, source, arguments, destination, execute_text)?;
+        write_output(ctx, runtime, stream.get(), &output)?;
+        return Ok(consumed);
+    }
+    let (output, consumed) = render(
+        ctx,
+        runtime,
+        source,
+        arguments,
+        destination,
+        execute_recorded,
+    )?;
+    write_layout(ctx, runtime, &stream, &output)
+        .map_err(|error| stream_write_error_to_object_error(ctx, stream.get(), error))?;
+    Ok(consumed)
+}
+
+fn execute_text(
+    control: &FormatControl,
+    arguments: &[Word],
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<(String, usize), FormatError> {
+    let mut sink = StringSink::new();
+    let consumed = execute(control, arguments, ctx, runtime, &mut sink)?;
+    Ok((sink.into_string(), consumed))
+}
+
+/// Parse the control string and execute it with `run`. `source` is its text and
+/// the object that an error report names.
+fn render<T>(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: (&str, Word),
+    arguments: &[Word],
     stream: Option<Word>,
-) -> Result<(String, usize), ObjectError> {
+    run: impl FnOnce(
+        &FormatControl,
+        &[Word],
+        &mut ThreadContext,
+        &Runtime,
+    ) -> Result<(T, usize), FormatError>,
+) -> Result<(T, usize), ObjectError> {
+    let (control, format_control) = source;
     let words = [format_control, stream.unwrap_or(Word::NIL)];
     ncl_object::with_roots(ctx, &words, |ctx, roots| {
         let [format_control, rooted_stream] = roots else {
@@ -221,8 +254,7 @@ fn render(
                 ));
             }
         };
-        let mut sink = StringSink::new();
-        let consumed = execute(&parsed, arguments, ctx, runtime, &mut sink).map_err(|error| {
+        run(&parsed, arguments, ctx, runtime).map_err(|error| {
             format_error_to_object_error(
                 ctx,
                 runtime,
@@ -231,8 +263,7 @@ fn render(
                 arguments,
                 error_stream(),
             )
-        })?;
-        Ok((sink.into_string(), consumed))
+        })
     })
 }
 
@@ -296,151 +327,6 @@ fn standard_output(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, O
             ncl_object::Package::from_word(*package).intern(ctx, runtime, "*STANDARD-OUTPUT*")?;
         with_root(ctx, &mut symbol, |ctx, symbol| symbol_value(ctx, *symbol))
     })
-}
-
-fn format_error_to_object_error(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    error: &FormatError,
-    format_control: Word,
-    arguments: &[Word],
-    stream: Option<Word>,
-) -> ObjectError {
-    if let Some(mut stream) = stream {
-        return match with_root(ctx, &mut stream, |ctx, stream| {
-            Ok(record_format_error(
-                ctx,
-                runtime,
-                error,
-                format_control,
-                arguments,
-                Some(*stream),
-            ))
-        }) {
-            Ok(error) | Err(error) => error,
-        };
-    }
-    record_format_error(ctx, runtime, error, format_control, arguments, None)
-}
-
-const fn stream_write_error_to_object_error(
-    ctx: &mut ThreadContext,
-    stream: Word,
-    error: ObjectError,
-) -> ObjectError {
-    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::StreamError {
-        kind: StreamError::Io,
-        stream,
-    }));
-    error
-}
-
-fn record_format_error(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    error: &FormatError,
-    format_control: Word,
-    arguments: &[Word],
-    stream: Option<Word>,
-) -> ObjectError {
-    if let FormatErrorKind::NotAList(datum) = error.kind {
-        return match list_type_error(ctx, runtime, datum) {
-            Ok(error) | Err(error) => error,
-        };
-    }
-    let format_arguments = match format_argument_list(ctx, runtime, arguments) {
-        Ok(arguments) => arguments,
-        Err(error) => return error,
-    };
-    ctx.set_pending_lisp_error(LispError::FormatError(FormatErrorData {
-        cause: format_error_cause(&error.kind),
-        position: error.position,
-        directive: error.directive,
-        format_control,
-        format_arguments,
-        stream,
-    }));
-    match &error.kind {
-        FormatErrorKind::Print(PrintError::Object(error)) => *error,
-        FormatErrorKind::Parse(_)
-        | FormatErrorKind::MissingArgument
-        | FormatErrorKind::WrongArgumentType
-        | FormatErrorKind::InvalidParameter
-        | FormatErrorKind::InvalidDirectiveUse
-        | FormatErrorKind::ImproperList
-        | FormatErrorKind::NotAList(_)
-        | FormatErrorKind::Print(
-            PrintError::Sink(_) | PrintError::NotReadable(_) | PrintError::Circularity,
-        ) => ObjectError::TypeError,
-    }
-}
-
-/// Record that `datum` is not of the type `LIST`.
-fn list_type_error(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    datum: Word,
-) -> Result<ObjectError, ObjectError> {
-    let datum = ncl_object::HeapRootedWord::new(ctx, datum)?;
-    let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
-    let (expected_type, _) =
-        ncl_object::Package::from_word(package).intern(ctx, runtime, "LIST")?;
-    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
-        datum: datum.get(),
-        expected_type,
-    }));
-    Ok(ObjectError::TypeError)
-}
-
-fn format_argument_list(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    arguments: &[Word],
-) -> Result<Word, ObjectError> {
-    ncl_object::with_rooted_slice(ctx, arguments, |ctx, arguments| {
-        let list = ncl_object::HeapRootedWord::new(ctx, Word::NIL)?;
-        for argument in arguments.iter().rev() {
-            list.set(make_cons(ctx, runtime, *argument, list.get())?);
-        }
-        Ok(list.get())
-    })
-}
-
-const fn format_error_cause(error: &FormatErrorKind) -> FormatErrorCause {
-    match error {
-        FormatErrorKind::Parse(kind) => FormatErrorCause::Parse(match kind {
-            ParseErrorKind::UnterminatedDirective => FormatParseError::UnterminatedDirective,
-            ParseErrorKind::InvalidParameter => FormatParseError::InvalidParameter,
-            ParseErrorKind::MissingDirective => FormatParseError::MissingDirective,
-            ParseErrorKind::UnknownDirective => FormatParseError::UnknownDirective,
-            ParseErrorKind::UnexpectedTerminator => FormatParseError::UnexpectedTerminator,
-            ParseErrorKind::UnterminatedConstruct { expected } => {
-                FormatParseError::UnterminatedConstruct {
-                    expected: *expected,
-                }
-            }
-            ParseErrorKind::UnterminatedFunctionName => FormatParseError::UnterminatedFunctionName,
-        }),
-        FormatErrorKind::MissingArgument => FormatErrorCause::MissingArgument,
-        FormatErrorKind::WrongArgumentType => FormatErrorCause::WrongArgumentType,
-        FormatErrorKind::InvalidParameter => FormatErrorCause::InvalidParameter,
-        FormatErrorKind::InvalidDirectiveUse => FormatErrorCause::InvalidDirectiveUse,
-        FormatErrorKind::ImproperList | FormatErrorKind::NotAList(_) => {
-            FormatErrorCause::ImproperList
-        }
-        FormatErrorKind::Print(PrintError::Object(error)) => {
-            FormatErrorCause::Print(FormatPrintError::Object(*error))
-        }
-        FormatErrorKind::Print(PrintError::Sink(_)) => {
-            FormatErrorCause::Print(FormatPrintError::Sink)
-        }
-        FormatErrorKind::Print(PrintError::NotReadable(_)) => {
-            FormatErrorCause::Print(FormatPrintError::NotReadable)
-        }
-        FormatErrorKind::Print(PrintError::Circularity) => {
-            FormatErrorCause::Print(FormatPrintError::Circularity)
-        }
-    }
 }
 
 struct WriteCharSink<'a> {

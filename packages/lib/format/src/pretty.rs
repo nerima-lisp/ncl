@@ -1,4 +1,4 @@
-//! Layout controls implemented by the FORMAT output cursor.
+//! Layout controls, which the printer's logical blocks carry out.
 
 mod justification;
 mod layout;
@@ -8,7 +8,6 @@ use crate::FormatError;
 use crate::dispatch::PrettyDirective;
 use crate::executor::{ExecutionState, FormatOutput};
 use crate::model::Directive;
-use ncl_printer::PrintOptions;
 
 pub fn execute(
     kind: PrettyDirective,
@@ -16,12 +15,6 @@ pub fn execute(
     state: &mut ExecutionState<'_>,
     output: &mut FormatOutput<'_>,
 ) -> Result<(), FormatError> {
-    if matches!(
-        kind,
-        PrettyDirective::Underscore | PrettyDirective::Indent | PrettyDirective::LogicalBlock
-    ) {
-        output.pretty = PrintOptions::from_specials(state.ctx, state.runtime).pretty();
-    }
     match kind {
         PrettyDirective::Underscore => layout::execute_underscore(directive, state, output),
         PrettyDirective::Indent => layout::execute_indent(directive, state, output),

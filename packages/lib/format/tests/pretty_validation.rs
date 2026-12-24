@@ -369,7 +369,7 @@ fn fill_prefix_wraps_at_words_and_indent_survives_prefixed_lines() {
         "P>short word"
     );
     assert_eq!(
-        execute_text("~@<P>~@;~2:I~%x~:@>", &[], &mut ctx, &runtime).0,
+        execute_text("~@<P>~@;~2:I~:@_x~:@>", &[], &mut ctx, &runtime).0,
         "P>\nP>  x"
     );
 }
@@ -420,5 +420,5 @@ fn prefixed_layout_propagates_sink_errors_from_directives_and_wrapped_lines() {
     let control = format!("~@<P>~@;first {long_word}~:@>");
     assert_sink_error(&control, &[], 8, &mut ctx, &runtime);
 
-    assert_sink_error("~@<P>~@;~2:I~%x~:@>", &[], 6, &mut ctx, &runtime);
+    assert_sink_error("~@<P>~@;~2:I~:@_x~:@>", &[], 6, &mut ctx, &runtime);
 }

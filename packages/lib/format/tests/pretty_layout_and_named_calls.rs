@@ -162,7 +162,7 @@ fn current_indent_can_move_left_without_crossing_the_line_start() {
     set_pretty(&mut ctx, &runtime, true);
     // CLHS 22.3.5.3 maps ~n:I to :current indentation; negative n reduces the current column.
     assert_eq!(
-        execute_text("abcd~-2:I~%x", &[], &mut ctx, &runtime),
+        execute_text("~@<abcd~-2:I~:@_x~:>", &[], &mut ctx, &runtime),
         "abcd\n  x"
     );
 }
@@ -173,7 +173,7 @@ fn current_indent_clamps_negative_adjustment_at_the_line_start() {
     set_pretty(&mut ctx, &runtime, true);
     // CLHS 22.3.5.3 maps ~n:I to :current indentation; CLHS 22.4.6 clamps it at line start.
     assert_eq!(
-        execute_text("~<P>~;abcd~-7:I~%x~:>", &[Word::NIL], &mut ctx, &runtime),
+        execute_text("~<P>~;abcd~-7:I~:@_x~:>", &[Word::NIL], &mut ctx, &runtime),
         "P>abcd\nx"
     );
 }
@@ -183,7 +183,7 @@ fn block_indent_clamps_negative_adjustment_at_the_line_start() {
     let (runtime, mut ctx) = context();
     set_pretty(&mut ctx, &runtime, true);
     assert_eq!(
-        execute_text("~<P>~;abcd~-7I~%x~:>", &[Word::NIL], &mut ctx, &runtime),
+        execute_text("~<P>~;abcd~-7I~:@_x~:>", &[Word::NIL], &mut ctx, &runtime),
         "P>abcd\nx"
     );
 }
@@ -195,7 +195,7 @@ fn indent_is_ignored_when_the_logical_block_is_in_miser_mode() {
     set_miser_width(&mut ctx, &runtime, Word::fixnum(80));
     // CLHS 22.3.5.3 maps ~n:I to PPRINT-INDENT; CLHS 22.4.6 ignores it in miser mode.
     assert_eq!(
-        execute_text("~@<P>~@;~2:I~%x~:>", &[], &mut ctx, &runtime),
+        execute_text("~@<P>~@;~2:I~:@_x~:>", &[], &mut ctx, &runtime),
         "P>\nP>x"
     );
 }
@@ -206,7 +206,7 @@ fn linear_conditional_newline_keeps_short_text_on_one_line() {
     set_pretty(&mut ctx, &runtime, true);
     // CLHS 22.3.5.1 defines ~_ as a linear conditional newline, so a short line stays unbroken.
     assert_eq!(
-        execute_text("short~_tail", &[], &mut ctx, &runtime),
+        execute_text("~@<short~_tail~:>", &[], &mut ctx, &runtime),
         "shorttail"
     );
 }

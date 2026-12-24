@@ -332,7 +332,7 @@ fn logical_blocks_propagate_sink_errors_from_prefix_suffix_and_fill_writes() {
 fn underscore_break_reports_sink_failure() {
     let (runtime, mut ctx) = context();
     enable_pretty(&mut ctx, &runtime);
-    assert_sink_error("a~:@_b", &[], 1, &mut ctx, &runtime);
+    assert_sink_error("~@<a~:@_b~:>", &[], 1, &mut ctx, &runtime);
 }
 
 #[test] // CLHS 22.3.5.4: named format functions consume dynamic parameters and a value.

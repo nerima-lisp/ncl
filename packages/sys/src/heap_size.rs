@@ -95,7 +95,7 @@ impl std::str::FromStr for DynamicSpaceSize {
 #[cfg(test)]
 mod tests {
     use super::{DynamicSpaceSize, DynamicSpaceSizeError};
-    use crate::HeapConfig;
+    use crate::{Heap, HeapConfig, StorageCondition, Thread, TypeTag};
 
     fn parse(text: &str) -> Result<usize, DynamicSpaceSizeError> {
         DynamicSpaceSize::parse(text, 16 * 1024).map(DynamicSpaceSize::bytes)
@@ -179,5 +179,32 @@ mod tests {
             HeapConfig::default().dynamic_space_size,
             DynamicSpaceSize::default().bytes()
         );
+    }
+
+    #[test]
+    fn a_larger_heap_holds_an_object_that_the_default_heap_cannot() -> Result<(), StorageCondition>
+    {
+        let larger = parse("256MiB").map_err(|_| StorageCondition::InvalidSize)?;
+        let words = DynamicSpaceSize::DEFAULT.bytes() / size_of::<u64>();
+        for (dynamic_space_size, expected) in [
+            (
+                DynamicSpaceSize::DEFAULT.bytes(),
+                Err(StorageCondition::CapacityExceeded),
+            ),
+            (larger, Ok(())),
+        ] {
+            let heap = Heap::new(HeapConfig {
+                dynamic_space_size,
+                ..HeapConfig::default()
+            });
+            let mut thread = Thread::new();
+            heap.register_thread(&mut thread)?;
+            assert_eq!(
+                heap.alloc(&mut thread, TypeTag { widetag: 8 }, words)
+                    .map(|_| ()),
+                expected
+            );
+        }
+        Ok(())
     }
 }

@@ -68,3 +68,18 @@ fn compile_file_reports_failed_allocations_and_recovers() -> Result<(), Box<dyn 
     );
     Ok(())
 }
+
+#[test]
+fn a_heap_too_small_for_the_first_objects_is_an_error() -> Result<(), Box<dyn std::error::Error>> {
+    let options = RuntimeOptions {
+        dynamic_space_size: "32KiB".parse()?,
+        ..RuntimeOptions::default()
+    };
+    assert!(matches!(
+        Runtime::with_options(options),
+        Err(RuntimeError::Object(ObjectError::Storage(
+            ncl_sys::StorageCondition::CapacityExceeded
+        )))
+    ));
+    Ok(())
+}

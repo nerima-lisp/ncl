@@ -42,7 +42,7 @@ pub use frame::{FRAME_HEADER_WORDS, FrameLayout};
 pub use lowering::compile_function;
 pub use machine::{Block, CompiledFunction, DebugLocation, MachineFunction, MachineOp};
 pub use machine_verify::MachineVerificationError;
-pub use regalloc::{Allocation, AllocationTarget, LiveInterval, Location, allocate};
+pub use regalloc::{Allocation, AllocationTarget, LiveInterval, Location, LocationIndex, allocate};
 pub use relocation::{Relocation, RelocationError, RelocationKind, relocations_from_fixups};
 pub use safepoint::{
     FLAG_ALLOCATION_SLOW, FLAG_CALL, FLAG_HAS_DERIVED_ADDRESS, FLAG_LOOP_BACKEDGE, MapError,

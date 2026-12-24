@@ -16,6 +16,10 @@ pub use liveness::successors;
 #[path = "regalloc_spill.rs"]
 mod spill;
 
+#[path = "regalloc_locations.rs"]
+mod locations;
+pub use locations::LocationIndex;
+
 #[path = "regalloc_calls.rs"]
 mod regalloc_calls;
 pub use regalloc_calls::{is_call, is_safepoint};
@@ -52,6 +56,7 @@ pub struct LiveInterval {
 pub struct Allocation {
     pub intervals: Vec<LiveInterval>,
     pub locations: Vec<(ValueId, Location)>,
+    pub location_index: LocationIndex,
     pub spill_words: u32,
     pub safepoint_registers: BTreeMap<u32, Vec<u16>>,
     /// The values live at each safepoint; an interval may also span positions
@@ -62,14 +67,6 @@ pub struct Allocation {
 }
 
 impl Allocation {
-    #[must_use]
-    pub fn location(&self, value: ValueId) -> Option<Location> {
-        self.locations
-            .iter()
-            .find(|(id, _)| *id == value)
-            .map(|(_, location)| *location)
-    }
-
     /// Builds precise register roots for a safepoint position.
     ///
     /// # Errors
@@ -272,6 +269,7 @@ pub fn allocate(function: &Function, target: AllocationTarget) -> Allocation {
 
     let mut allocation = Allocation {
         intervals,
+        location_index: LocationIndex::new(&locations),
         locations,
         spill_words: spills.count(),
         safepoint_registers: BTreeMap::new(),

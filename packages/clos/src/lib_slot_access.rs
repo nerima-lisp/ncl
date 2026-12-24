@@ -22,7 +22,7 @@ fn slot_index(
 fn stored_slot(ctx: &mut ThreadContext, args: &BuiltinArgs<'_>) -> Result<Word, ObjectError> {
     let instance = instance_arg(ctx, args.required(0)?)?;
     let index = slot_index(ctx, instance, args.required(1)?)?;
-    slot_ref(ctx, instance, index)
+    initialization::read_slot(ctx, instance, index)
 }
 
 fn slot_value_builtin(
@@ -69,7 +69,7 @@ fn slot_set_builtin(
     let instance = instance_arg(ctx, args.required(0)?)?;
     let index = slot_index(ctx, instance, args.required(1)?)?;
     let value = args.required(2)?;
-    slot_set(ctx, instance, index, value)?;
+    initialization::write_slot(ctx, instance, index, value)?;
     Ok(value)
 }
 
@@ -94,7 +94,7 @@ fn slot_makunbound_builtin(
 ) -> Result<Word, ObjectError> {
     let instance = instance_arg(ctx, args.required(0)?)?;
     let index = slot_index(ctx, instance, args.required(1)?)?;
-    slot_set(ctx, instance, index, Word::UNBOUND)?; // check-added-lines: allow(unbound) SLOT-MAKUNBOUND stores the marker
+    initialization::write_slot(ctx, instance, index, Word::UNBOUND)?; // check-added-lines: allow(unbound) SLOT-MAKUNBOUND stores the marker
     Ok(instance.as_word())
 }
 

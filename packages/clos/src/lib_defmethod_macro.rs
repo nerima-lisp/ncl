@@ -156,6 +156,9 @@ fn defmethod_macro_expansion<'ctx>(
     }
     macro_push_handle(scope, &mut definition, dispatch_specializers);
     macro_push_handle(scope, &mut definition, origin);
+    let written_lambda_list = scope.make_list(runtime, &user_lambda)?;
+    let written_lambda_list = quoted(scope, runtime, written_lambda_list)?;
+    macro_push_handle(scope, &mut definition, written_lambda_list);
     let definition = scope.make_list(runtime, &definition)?;
     let quoted_name = quoted(scope, runtime, name)?;
     let registration = make_form(
@@ -186,12 +189,13 @@ fn defmethod_macro_expansion<'ctx>(
         current_arguments,
     )?;
     let method_block = make_form(scope, runtime, &[block, block_name, progn_body])?;
+    let method_parameters = method_parameters_allowing_keys(scope, runtime, &user_lambda)?;
     let method_lambda_list = method_lambda_list(
         scope,
         runtime,
         next_methods,
         current_arguments,
-        &user_lambda,
+        &method_parameters,
     )?;
     let mut method_definition = scope.root_many(&[]);
     macro_push_handle(scope, &mut method_definition, defun);
@@ -213,7 +217,7 @@ fn defmethod_macro_expansion<'ctx>(
     let generic_initialization = if is_defgeneric_method || initialization_base.is_some() {
         None
     } else {
-        let generic_lambda_list = scope.make_list(runtime, &user_lambda)?;
+        let generic_lambda_list = implicit_generic_lambda_list(scope, runtime, &user_lambda)?;
         let (_, _, ensure_generic) = defgeneric_setup(scope, runtime, name, generic_lambda_list)?;
         let setf = scope.intern(runtime, COMMON_LISP, "SETF")?;
         let get = scope.intern(runtime, COMMON_LISP, "GET")?;
@@ -404,9 +408,26 @@ fn rewrite_method_form<'ctx>(
     let operator_word = scope.get(operator).as_word();
     if operator_word == scope.get(rewrite.quote_name).as_word()
         || operator_word == scope.get(rewrite.defun_name).as_word()
-        || operator_word == scope.get(rewrite.lambda_name).as_word()
     {
         return Ok(form);
+    }
+    if operator_word == scope.get(rewrite.lambda_name).as_word() {
+        // The lambda list binds names; only the body can call the next method.
+        let mut rewritten = scope.root_many(&[]);
+        for (index, field) in fields.iter().copied().enumerate() {
+            let value = if index < 2 {
+                field
+            } else {
+                rewrite_method_form(scope, runtime, field, rewrite)?
+            };
+            macro_push_handle(scope, &mut rewritten, value);
+        }
+        return scope.make_list(runtime, &rewritten);
+    }
+    if fields.len() == 2
+        && let Some(function) = next_method_function(scope, runtime, &fields, rewrite)?
+    {
+        return Ok(function);
     }
     if operator_word == scope.get(rewrite.call_next_name).as_word()
         || operator_word == scope.get(rewrite.call_next_user_name).as_word()

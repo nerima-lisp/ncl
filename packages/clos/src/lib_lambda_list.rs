@@ -1,0 +1,302 @@
+/// The parts of a generic function or method lambda list that CLHS 7.6.4 and
+/// 7.6.5 compare.
+struct LambdaShape<'ctx> {
+    required: usize,
+    optional: usize,
+    rest: bool,
+    key: bool,
+    keywords: Vec<ncl_object::Handle<'ctx>>,
+    allow_other_keys: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LambdaSection {
+    Required,
+    Optional,
+    Rest,
+    Key,
+    Aux,
+}
+
+fn lambda_shape<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    lambda_list: ncl_object::Handle<'ctx>,
+) -> Result<LambdaShape<'ctx>, ObjectError> {
+    let mut shape = LambdaShape {
+        required: 0,
+        optional: 0,
+        rest: false,
+        key: false,
+        keywords: Vec::new(),
+        allow_other_keys: false,
+    };
+    let mut section = LambdaSection::Required;
+    let parameters = dispatch_list_to_handles(scope, lambda_list)?;
+    for parameter in parameters.iter().copied() {
+        let word = scope.get(parameter).as_word();
+        let marker = if matches!(
+            classify_object(scope.context(), word),
+            ObjectRef::Symbol(_)
+        ) {
+            symbol_name_string(scope.context(), word)?
+        } else {
+            String::new()
+        };
+        match marker.as_str() {
+            "&OPTIONAL" => section = LambdaSection::Optional,
+            "&REST" => {
+                section = LambdaSection::Rest;
+                shape.rest = true;
+            }
+            "&KEY" => {
+                section = LambdaSection::Key;
+                shape.key = true;
+            }
+            "&ALLOW-OTHER-KEYS" => shape.allow_other_keys = true,
+            "&AUX" => section = LambdaSection::Aux,
+            // check-added-lines: allow(wildcard) every other element is a parameter
+            _ => match section {
+                LambdaSection::Required => shape.required += 1,
+                LambdaSection::Optional => shape.optional += 1,
+                LambdaSection::Key => {
+                    let keyword = parameter_keyword(scope, runtime, parameter)?;
+                    shape.keywords.push(keyword);
+                }
+                LambdaSection::Rest | LambdaSection::Aux => {}
+            },
+        }
+    }
+    Ok(shape)
+}
+
+/// The keyword of `var`, `(var init)` or `((keyword var) init)`.
+fn parameter_keyword<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    parameter: ncl_object::Handle<'ctx>,
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let mut word = scope.get(parameter).as_word();
+    if word.is_cons() {
+        word = car(scope.context(), word)?;
+        if word.is_cons() {
+            let keyword = car(scope.context(), word)?;
+            return Ok(scope.root(Local::from_word(keyword)));
+        }
+    }
+    let name = symbol_name_string(scope.context(), word)?;
+    scope.intern(runtime, "KEYWORD", &name)
+}
+
+fn contains_word<'ctx>(
+    scope: &Scope<'ctx>,
+    handles: &[ncl_object::Handle<'ctx>],
+    word: Word,
+) -> bool {
+    handles
+        .iter()
+        .any(|handle| scope.get(*handle).as_word() == word)
+}
+
+/// CLHS 7.6.4: whether a method lambda list is congruent with its generic function's.
+fn congruent<'ctx>(
+    scope: &Scope<'ctx>,
+    generic: &LambdaShape<'ctx>,
+    method: &LambdaShape<'ctx>,
+) -> bool {
+    if generic.required != method.required
+        || generic.optional != method.optional
+        || (generic.rest || generic.key) != (method.rest || method.key)
+    {
+        return false;
+    }
+    let accepts_any = method.allow_other_keys || (method.rest && !method.key);
+    accepts_any
+        || generic.keywords.iter().all(|keyword| {
+            let word = scope.get(*keyword).as_word();
+            contains_word(scope, &method.keywords, word)
+        })
+}
+
+/// The recorded lambda list of the generic function `name`, when it is known.
+fn generic_lambda_list<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+) -> Result<Option<ncl_object::Handle<'ctx>>, ObjectError> {
+    let key = scope.intern(runtime, "NCL", GENERIC_FUNCTION_LAMBDA_LIST_KEY_NAME)?;
+    Ok(symbol_plist_property(scope, name, key)?
+        .filter(|value| scope.get(*value).as_word() != Word::TRUE))
+}
+
+/// Signal an error unless the method of `entry` fits the lambda list of `generic`.
+fn require_congruent<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    generic: ncl_object::Handle<'ctx>,
+    entry: ncl_object::Handle<'ctx>,
+) -> Result<(), ObjectError> {
+    let fields = dispatch_list_to_handles(scope, entry)?;
+    let method = *fields.as_slice().get(6).ok_or(ObjectError::Layout)?;
+    if scope.get(method).as_word() == Word::TRUE {
+        return Ok(());
+    }
+    let generic = lambda_shape(scope, runtime, generic)?;
+    let method = lambda_shape(scope, runtime, method)?;
+    if congruent(scope, &generic, &method) {
+        Ok(())
+    } else {
+        Err(defgeneric_program_error(scope))
+    }
+}
+
+/// CLHS 7.6.5: check the argument count and keyword arguments of a generic call.
+fn check_generic_call<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+    arguments: &ncl_object::HandleVec<'ctx>,
+    entries: &ncl_object::HandleVec<'ctx>,
+) -> Result<(), ObjectError> {
+    let Some(lambda_list) = generic_lambda_list(scope, runtime, name)? else {
+        return Ok(());
+    };
+    let generic = lambda_shape(scope, runtime, lambda_list)?;
+    let supplied = arguments.len();
+    let positional = generic.required + generic.optional;
+    let variadic = generic.rest || generic.key;
+    if supplied < generic.required || (!variadic && supplied > positional) {
+        return Err(defgeneric_program_error(scope));
+    }
+    if !variadic || supplied <= positional {
+        return Ok(());
+    }
+    let mut takes_keywords = generic.key;
+    let mut any_keyword = generic.allow_other_keys;
+    let mut keywords = generic.keywords;
+    let applicable =
+        lib_dispatch_selection::applicable_entries(scope, runtime, arguments, entries)?;
+    if applicable.is_empty() {
+        return Ok(());
+    }
+    for fields in applicable {
+        let method = *fields.as_slice().get(6).ok_or(ObjectError::Layout)?;
+        if scope.get(method).as_word() == Word::TRUE {
+            any_keyword = true;
+            continue;
+        }
+        let method = lambda_shape(scope, runtime, method)?;
+        takes_keywords |= method.key;
+        any_keyword |= method.allow_other_keys;
+        keywords.extend(method.keywords);
+    }
+    if !takes_keywords {
+        return Ok(());
+    }
+    let allow = scope.intern(runtime, "KEYWORD", "ALLOW-OTHER-KEYS")?;
+    let words = arguments
+        .iter()
+        .skip(positional)
+        .map(|handle| scope.get(*handle).as_word())
+        .collect::<Vec<_>>();
+    let (pairs, remainder) = words.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err(defgeneric_program_error(scope));
+    }
+    let allow = scope.get(allow).as_word();
+    any_keyword |= pairs
+        .iter()
+        .find(|[key, _]| *key == allow)
+        .is_some_and(|[_, value]| *value != Word::NIL);
+    for &[key, _] in pairs {
+        if !any_keyword && key != allow && !contains_word(scope, &keywords, key) {
+            return Err(defgeneric_program_error(scope));
+        }
+    }
+    Ok(())
+}
+
+/// The lambda list of a generic function that DEFMETHOD creates: the method's
+/// required and optional variables, its rest variable, and `&KEY` without names.
+fn implicit_generic_lambda_list<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    method_lambda_list: &ncl_object::HandleVec<'ctx>,
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let mut result = scope.root_many(&[]);
+    let mut section = LambdaSection::Required;
+    for parameter in method_lambda_list.iter().copied() {
+        let word = scope.get(parameter).as_word();
+        let marker = if matches!(
+            classify_object(scope.context(), word),
+            ObjectRef::Symbol(_)
+        ) {
+            symbol_name_string(scope.context(), word)?
+        } else {
+            String::new()
+        };
+        match marker.as_str() {
+            "&OPTIONAL" => section = LambdaSection::Optional,
+            "&REST" => section = LambdaSection::Rest,
+            "&KEY" => section = LambdaSection::Key,
+            "&ALLOW-OTHER-KEYS" => continue,
+            "&AUX" => break,
+            // check-added-lines: allow(wildcard) every other element is a parameter
+            _ => match section {
+                LambdaSection::Optional if word.is_cons() => {
+                    let variable = car(scope.context(), word)?;
+                    let variable = scope.root(Local::from_word(variable));
+                    macro_push_handle(scope, &mut result, variable);
+                    continue;
+                }
+                LambdaSection::Key => continue,
+                LambdaSection::Required
+                | LambdaSection::Optional
+                | LambdaSection::Rest
+                | LambdaSection::Aux => {}
+            },
+        }
+        macro_push_handle(scope, &mut result, parameter);
+    }
+    scope.make_list(runtime, &result)
+}
+
+/// Add `&ALLOW-OTHER-KEYS` to a method's `&KEY` lambda list: the generic
+/// function, not the method, rejects unknown keywords.
+fn method_parameters_allowing_keys<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    parameters: &ncl_object::HandleVec<'ctx>,
+) -> Result<ncl_object::HandleVec<'ctx>, ObjectError> {
+    let [key, allow, aux] = intern_names(
+        scope,
+        runtime,
+        [
+            (COMMON_LISP, "&KEY"),
+            (COMMON_LISP, "&ALLOW-OTHER-KEYS"),
+            (COMMON_LISP, "&AUX"),
+        ],
+    )?;
+    let words = parameters
+        .iter()
+        .map(|handle| scope.get(*handle).as_word())
+        .collect::<Vec<_>>();
+    let needs_marker = words.contains(&scope.get(key).as_word())
+        && !words.contains(&scope.get(allow).as_word());
+    let aux_word = scope.get(aux).as_word();
+    let end = words
+        .iter()
+        .position(|word| *word == aux_word)
+        .unwrap_or(words.len());
+    let mut result = scope.root_many(&[]);
+    for (index, parameter) in parameters.iter().copied().enumerate() {
+        if needs_marker && index == end {
+            macro_push_handle(scope, &mut result, allow);
+        }
+        macro_push_handle(scope, &mut result, parameter);
+    }
+    if needs_marker && end == words.len() {
+        macro_push_handle(scope, &mut result, allow);
+    }
+    Ok(result)
+}

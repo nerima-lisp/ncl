@@ -69,6 +69,7 @@ fn method_registry_entry<'ctx>(
     method: ncl_object::Handle<'ctx>,
     qualifier_list: ncl_object::Handle<'ctx>,
     origin: ncl_object::Handle<'ctx>,
+    lambda_list: ncl_object::Handle<'ctx>,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
     let mut values = scope.root_many(&[]);
     push_helper_handle(scope, &mut values, specializers);
@@ -77,7 +78,12 @@ fn method_registry_entry<'ctx>(
     push_helper_handle(scope, &mut values, method);
     push_helper_handle(scope, &mut values, qualifier_list);
     push_helper_handle(scope, &mut values, origin);
-    scope.make_list(runtime, &values)
+    push_helper_handle(scope, &mut values, lambda_list);
+    let entry = scope.make_list(runtime, &values)?;
+    let target = Instance::from_word(scope.get(method).as_word());
+    let entry_word = scope.get(entry).as_word();
+    slot_set(scope.context_mut(), target, METHOD_ENTRY_SLOT, entry_word)?;
+    Ok(entry)
 }
 
 fn symbol_plist_property<'ctx>(
@@ -213,6 +219,7 @@ fn method_definition_parts<'ctx>(
         ncl_object::Handle<'ctx>,
         ncl_object::Handle<'ctx>,
         ncl_object::Handle<'ctx>,
+        ncl_object::Handle<'ctx>,
     ),
     ObjectError,
 > {
@@ -229,12 +236,15 @@ fn method_definition_parts<'ctx>(
         let specializers = *fields.as_slice().get(3).ok_or(ObjectError::TypeError)?;
         let default_origin = scope.root(Local::from_word(Word::NIL));
         let origin = fields.as_slice().get(4).copied().unwrap_or(default_origin);
-        return Ok((specializers, qualifier, qualifier_list, origin));
+        let unknown = scope.root(Local::from_word(Word::TRUE));
+        let lambda_list = fields.as_slice().get(5).copied().unwrap_or(unknown);
+        return Ok((specializers, qualifier, qualifier_list, origin, lambda_list));
     }
     let qualifier = scope.root(Local::from_word(Word::NIL));
     let qualifier_list = scope.root(Local::from_word(Word::NIL));
     let origin = scope.root(Local::from_word(Word::NIL));
-    Ok((encoded, qualifier, qualifier_list, origin))
+    let lambda_list = scope.root(Local::from_word(Word::TRUE));
+    Ok((encoded, qualifier, qualifier_list, origin, lambda_list))
 }
 
 fn intern_names<'ctx, const N: usize>(

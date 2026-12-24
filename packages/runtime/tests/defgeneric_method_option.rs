@@ -103,7 +103,7 @@ fn defgeneric_accepts_standard_options_and_preserves_standalone_methods() {
     runtime
         .eval(
             "(defgeneric ncl-defgeneric-method-provenance-test (value) \
-               (:argument-precedence-order (value)) \
+               (:argument-precedence-order value) \
                (:declare (special value)) \
                (:documentation \"test generic\") \
                (:generic-function-class standard-generic-function) \

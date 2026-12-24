@@ -91,6 +91,7 @@ pub fn make_class(
                 NEXT_CLASS_IDENTITY.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             )),
         ])
+        .chain([ncl_object::Local::from_word(Word::NIL)])
         .collect::<Vec<_>>();
     let class_handles = scope.root_many(&class_values);
     let class = scope.make_simple_vector(runtime, &class_handles)?;
@@ -437,10 +438,17 @@ fn slot_exists_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let instance = instance_arg(ctx, args.required(0)?)?;
-    let class = instance_class(ctx, instance)?;
+    let object = args.required(0)?;
     let slot_name = args.required(1)?;
-    Ok(if slot_exists_in_class(ctx, class, slot_name)? {
+    // An object that is not an instance has no slot of any name.
+    let exists = match classify_object(ctx, object) {
+        ObjectRef::Instance(_) => {
+            let class = instance_class(ctx, Instance::from_word(object))?;
+            slot_exists_in_class(ctx, class, slot_name)?
+        }
+        _ => false, // check-added-lines: allow(wildcard) every other object has no slots
+    };
+    Ok(if exists {
         Word::TRUE
     } else {
         Word::NIL

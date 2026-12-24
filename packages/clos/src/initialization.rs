@@ -10,7 +10,9 @@ use ncl_object::{
 };
 use ncl_object::{Handle, HandleVec, Local, Scope};
 
+const CLASS_KIND: usize = 3;
 const CLASS_EFFECTIVE_SLOTS: usize = 4;
+const CLASS_DEFAULT_INITARGS: usize = 7;
 
 const CLASS_ARGUMENT: Parameter = Parameter {
     name: BuiltinName::new("CLASS"),
@@ -85,7 +87,23 @@ pub const fn builtin_descriptors() -> &'static [BuiltinDescriptor] {
     &BUILTINS
 }
 
-const BUILTINS: [BuiltinDescriptor; 5] = [
+const BUILTINS: [BuiltinDescriptor; 7] = [
+    BuiltinDescriptor {
+        package: BuiltinPackage::CommonLisp,
+        name: BuiltinName::new("CHANGE-CLASS"),
+        builtin: CHANGE_CLASS_BUILTIN,
+        callback: change_class_builtin,
+        initarg_layout: InitArgLayout::InstanceAndSlotNames,
+        aliases: &[],
+    },
+    BuiltinDescriptor {
+        package: BuiltinPackage::CommonLisp,
+        name: BuiltinName::new("UPDATE-INSTANCE-FOR-DIFFERENT-CLASS"),
+        builtin: CHANGE_CLASS_BUILTIN,
+        callback: update_for_different_class_builtin,
+        initarg_layout: InitArgLayout::InstanceAndSlotNames,
+        aliases: &[],
+    },
     BuiltinDescriptor {
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("MAKE-INSTANCE"),
@@ -281,7 +299,7 @@ fn update_supplied_slots<'scope>(
         if key != Word::NIL
             && let Some(value) = initargs.value_for(key)
         {
-            slot_set(scope.context_mut(), instance, index, value.0)?;
+            write_slot(scope.context_mut(), instance, index, value.0)?;
         }
     }
     Ok(())
@@ -301,7 +319,9 @@ fn make_instance_builtin(
     let initarg_words = args
         .as_slice()
         .get(1..)
-        .ok_or_else(|| type_error(scope.context_mut(), class_word, ObjectType::SimpleVector))?;
+        .ok_or_else(|| type_error(scope.context_mut(), class_word, ObjectType::SimpleVector))?
+        .to_vec();
+    let initarg_words = defaulted_initargs(&mut scope, runtime, class, &initarg_words, values)?;
     let initarg_locals: Vec<Local<'_, Word>> = initarg_words
         .iter()
         .copied()
@@ -310,14 +330,27 @@ fn make_instance_builtin(
     let initargs = scope.root_many(&initarg_locals);
     let slot_count = class_slots(scope.context(), scope.get(class).as_word())?.len();
     let class_word = scope.get(class).as_word();
-    let instance = allocate_instance(
-        scope.context_mut(),
-        runtime,
-        class_word,
-        // Common Lisp instances start with unbound slots, not NIL values.
-        // check-added-lines: allow(unbound) sentinel initialization
-        &vec![Word::UNBOUND; slot_count], // check-added-lines: allow(unbound) sentinel initialization
-    )?;
+    let instance = if is_standard_class(scope.context(), class_word)? {
+        // CLHS 7.1: MAKE-INSTANCE calls ALLOCATE-INSTANCE, which users extend.
+        let mut arguments = scope.root_many(&[]);
+        for handle in std::iter::once(class).chain(initargs.iter().copied()) {
+            let word = scope.get(handle).as_word();
+            arguments.push(&mut scope, Local::from_word(word));
+        }
+        let allocated =
+            call_common_lisp(&mut scope, runtime, "ALLOCATE-INSTANCE", &arguments, values)?;
+        values.clear();
+        instance_argument(scope.context_mut(), allocated)?
+    } else {
+        allocate_instance(
+            scope.context_mut(),
+            runtime,
+            class_word,
+            // Common Lisp instances start with unbound slots, not NIL values.
+            // check-added-lines: allow(unbound) sentinel initialization
+            &vec![Word::UNBOUND; slot_count], // check-added-lines: allow(unbound) sentinel initialization
+        )?
+    };
     let instance_handle: Handle<'_, Word> = scope.root(Local::from_word(instance.as_word()));
     values.clear();
     let common_lisp = runtime.ensure_package(scope.context_mut(), "COMMON-LISP")?;
@@ -430,6 +463,8 @@ fn shared_initialize_builtin(
     Ok(scope.get(instance_handle).as_word())
 }
 
+include!("initialization_slot_store.rs");
+include!("initialization_class_change.rs");
 include!("initialization_slots.rs");
 include!("initialization_reinitialization.rs");
 include!("initialization_registration.rs");

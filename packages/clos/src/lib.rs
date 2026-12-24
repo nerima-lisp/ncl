@@ -1,5 +1,8 @@
 //! CLOS class descriptors and the NCL-MOP registration boundary.
 
+// `initialization.rs` is also compiled on its own by its integration test.
+extern crate self as ncl_clos;
+
 /// Typed CLOS domain aggregates and dispatch metadata.
 pub mod domain;
 pub mod initialization;
@@ -26,6 +29,8 @@ const CLASS_EFFECTIVE_SLOTS: usize = 4;
 const CLASS_PROPER_NAME: usize = 5;
 /// Fixnum naming the registry entry that identifies this vector as a class.
 const CLASS_IDENTITY: usize = 6;
+/// List of `(initarg . initfunction)` from `:DEFAULT-INITARGS`.
+const CLASS_DEFAULT_INITARGS: usize = 7;
 const METHOD_REGISTRY_KEY_NAME: &str = "%CLOS-METHODS";
 const METHOD_COMBINATION_KEY_NAME: &str = "%CLOS-METHOD-COMBINATION";
 const DEFGENERIC_PLIST_NAMES: [(&str, &str); 4] = [
@@ -64,6 +69,10 @@ use lib_method_combination_registration::{
 include!("lib_dispatch.rs");
 include!("lib_generic_registration.rs");
 include!("lib_find_method.rs");
+include!("lib_lambda_list.rs");
+include!("lib_method_protocol.rs");
+include!("lib_object_protocol.rs");
+include!("lib_next_method_functions.rs");
 include!("lib_macros.rs");
 include!("lib_defclass_macro.rs");
 include!("lib_defmethod_macro.rs");

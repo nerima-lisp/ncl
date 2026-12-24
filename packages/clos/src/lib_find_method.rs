@@ -28,7 +28,7 @@ fn allocate_standard_method<'ctx>(
         .ok_or(ObjectError::Layout)?;
     let class: ncl_object::Handle<'_, Word> = scope.root(Local::from_word(class));
     let class_word = scope.get(class).as_word();
-    let method = allocate_instance(scope.context_mut(), runtime, class_word, &[])?;
+    let method = allocate_instance(scope.context_mut(), runtime, class_word, &[Word::NIL])?;
     Ok(scope.root(Local::from_word(method.as_word())))
 }
 
@@ -77,9 +77,10 @@ fn find_method_builtin(
     let supplied_specializer_list = scope.get(specializers).as_word();
     let supplied_specializers =
         scope.list_to_handle_vec(Local::from_word(supplied_specializer_list))?;
-    let required_arity =
-        generic_required_arity(&mut scope, runtime, name)?.ok_or(ObjectError::Layout)?;
-    if supplied_specializers.len() != required_arity {
+    // A generic function without a lambda list and methods has no arity yet.
+    if let Some(required_arity) = generic_required_arity(&mut scope, runtime, name)?
+        && supplied_specializers.len() != required_arity
+    {
         return Err(wrong_specializer_count(scope.context_mut(), required_arity));
     }
     let registry = method_registry(&mut scope, runtime, name)?;

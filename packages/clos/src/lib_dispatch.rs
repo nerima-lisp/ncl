@@ -12,8 +12,7 @@ fn clos_ensure_initialization_base_builtin(
     if !is_initialization_base_name(&mut scope, runtime, name)? {
         return Ok(name_word);
     }
-    let shared_name = scope.intern(runtime, COMMON_LISP, "SHARED-INITIALIZE")?;
-    let is_shared_initialize = name_word == scope.get(shared_name).as_word();
+    let arity = initialization_base_arity(&mut scope, runtime, name)?;
     if has_method_registry(&mut scope, runtime, name)? {
         return Ok(name_word);
     }
@@ -22,12 +21,13 @@ fn clos_ensure_initialization_base_builtin(
     if function == Word::UNBOUND {
         return Err(ObjectError::UndefinedFunction);
     }
-    let specializers = initialization_specializers(&mut scope, runtime, is_shared_initialize)?;
+    let specializers = initialization_specializers(&mut scope, runtime, arity)?;
     let function = scope.root(Local::from_word(function));
     let qualifier = scope.root(Local::from_word(Word::NIL));
     let method = allocate_standard_method(&mut scope, runtime)?;
     let qualifier_list = scope.root(Local::from_word(Word::NIL));
     let origin = scope.root(Local::from_word(Word::NIL));
+    let unknown = scope.root(Local::from_word(Word::TRUE));
     let entry = method_registry_entry(
         &mut scope,
         runtime,
@@ -37,6 +37,7 @@ fn clos_ensure_initialization_base_builtin(
         method,
         qualifier_list,
         origin,
+        unknown,
     )?;
     let registry = {
         let mut values = scope.root_many(&[]);
@@ -47,12 +48,7 @@ fn clos_ensure_initialization_base_builtin(
     let generic_function_word = symbol_function(scope.context(), scope.get(name).as_word())?;
     let generic_function = scope.root(Local::from_word(generic_function_word));
     set_generic_function_mapping(&mut scope, runtime, generic_function, name)?;
-    set_generic_required_arity(
-        &mut scope,
-        runtime,
-        name,
-        if is_shared_initialize { 2 } else { 1 },
-    )?;
+    set_generic_required_arity(&mut scope, runtime, name, arity)?;
     Ok(name_word)
 }
 
@@ -65,7 +61,7 @@ fn clos_add_method_builtin(
     let mut scope = Scope::new(ctx);
     let name = scope.root(Local::from_word(args.required(0)?));
     let encoded = scope.root(Local::from_word(args.required(1)?));
-    let (specializers, qualifier, qualifier_list, origin) =
+    let (specializers, qualifier, qualifier_list, origin, lambda_list) =
         method_definition_parts(&mut scope, runtime, encoded)?;
     let function = scope.root(Local::from_word(
         FunctionObject::try_from(args.required(2)?)?.as_word(),
@@ -77,31 +73,6 @@ fn clos_add_method_builtin(
         let arity = dispatch_list_to_handles(&mut scope, specializers)?.len();
         set_generic_required_arity(&mut scope, runtime, name, arity)?;
     }
-    let old = method_registry(&mut scope, runtime, name)?;
-    let old_entries = dispatch_list_to_handles(&mut scope, old)?;
-    let mut entries = scope.root_many(&[]);
-    for entry in old_entries.iter().copied() {
-        let fields = dispatch_list_to_handles(&mut scope, entry)?;
-        let entry_specializers = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
-        let entry_qualifier_list = *fields.as_slice().get(4).ok_or(ObjectError::TypeError)?;
-        let entry_specializers_word = scope.get(entry_specializers).as_word();
-        let specializers_word = scope.get(specializers).as_word();
-        let same_specializers = method_specializers_equal(
-            scope.context_mut(),
-            runtime,
-            entry_specializers_word,
-            specializers_word,
-        )?;
-        let same_qualifiers = lisp_equal_word(
-            scope.context(),
-            scope.get(entry_qualifier_list).as_word(),
-            scope.get(qualifier_list).as_word(),
-            0,
-        )?;
-        if !same_specializers || !same_qualifiers {
-            dispatch_push_handle(&mut scope, &mut entries, entry);
-        }
-    }
     let method = allocate_standard_method(&mut scope, runtime)?;
     let entry = method_registry_entry(
         &mut scope,
@@ -112,14 +83,9 @@ fn clos_add_method_builtin(
         method,
         qualifier_list,
         origin,
+        lambda_list,
     )?;
-    let mut next_entries = scope.root_many(&[]);
-    dispatch_push_handle(&mut scope, &mut next_entries, entry);
-    for item in entries.iter().copied() {
-        dispatch_push_handle(&mut scope, &mut next_entries, item);
-    }
-    let registry = scope.make_list(runtime, &next_entries)?;
-    set_method_registry(&mut scope, runtime, name, registry)?;
+    install_method_entry(&mut scope, runtime, name, entry)?;
     Ok(scope.get(method).as_word())
 }
 
@@ -368,6 +334,9 @@ fn clos_dispatch_builtin(
     if !has_method_registry(&mut scope, runtime, name)? {
         return Err(ObjectError::UndefinedFunction);
     }
+    let registry = method_registry(&mut scope, runtime, name)?;
+    let entries = dispatch_list_to_handles(&mut scope, registry)?;
+    check_generic_call(&mut scope, runtime, name, &arguments, &entries)?;
     let (combination, order, combination_options) =
         generic_method_combination(&mut scope, runtime, name)?;
     let combination_name = scope.root(Local::from_word(scope.get(combination).as_word()));
@@ -395,8 +364,6 @@ fn clos_dispatch_builtin(
     {
         return Err(ObjectError::TypeError);
     }
-    let registry = method_registry(&mut scope, runtime, name)?;
-    let entries = dispatch_list_to_handles(&mut scope, registry)?;
     let groups = lib_dispatch_selection::collect_applicable_methods(
         &mut scope,
         runtime,

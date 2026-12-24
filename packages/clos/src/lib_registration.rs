@@ -28,7 +28,37 @@ fn direct_registration(
     }
 }
 
-const DIRECT_BUILTINS: [DirectBuiltin; 24] = [
+const DIRECT_BUILTINS: [DirectBuiltin; 29] = [
+    DirectBuiltin {
+        package: BuiltinPackage::CommonLisp,
+        name: BuiltinName::new("%CLOS-SET-DEFAULT-INITARGS"),
+        arity: BuiltinArity::Two,
+        callback: set_default_initargs_builtin,
+    },
+    DirectBuiltin {
+        package: BuiltinPackage::CommonLisp,
+        name: BuiltinName::new("ADD-METHOD"),
+        arity: BuiltinArity::Two,
+        callback: add_method_builtin,
+    },
+    DirectBuiltin {
+        package: BuiltinPackage::CommonLisp,
+        name: BuiltinName::new("REMOVE-METHOD"),
+        arity: BuiltinArity::Two,
+        callback: remove_method_builtin,
+    },
+    DirectBuiltin {
+        package: BuiltinPackage::CommonLisp,
+        name: BuiltinName::new("COMPUTE-APPLICABLE-METHODS"),
+        arity: BuiltinArity::Two,
+        callback: compute_applicable_methods_builtin,
+    },
+    DirectBuiltin {
+        package: BuiltinPackage::CommonLisp,
+        name: BuiltinName::new("MAKE-INSTANCES-OBSOLETE"),
+        arity: BuiltinArity::One,
+        callback: make_instances_obsolete_builtin,
+    },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("CLASS-NAME"),
@@ -235,6 +265,7 @@ fn builtin_manifest() -> Vec<Registration> {
             ),
         });
     }
+    registrations.extend(object_protocol_registrations());
     registrations.push(Registration {
         identifier: BuiltinIdentifier::new(
             BuiltinPackage::CommonLisp,

@@ -132,8 +132,8 @@ fn implicit_generic_expansion_records_specialized_rest_and_key_lambda_list()
             "FALLBACK",
             "&REST",
             "EXTRAS",
-            "&KEY",
-            "KEYED"
+            // CLHS 7.6.4: an implicit generic function names no keywords.
+            "&KEY"
         ]
     );
     let stored_lambda_list = list_words(&mut scope, initialization[2])?;
@@ -443,7 +443,15 @@ fn assert_rewritten_method_body(
     assert_eq!(nested_call_next[1], next_methods);
     assert_eq!(nested_call_next[2], current_arguments);
     assert_eq!(forms[5], preserved_forms[0]);
-    assert_eq!(forms[6], preserved_forms[1]);
+    // CLHS CALL-NEXT-METHOD: the functions are lexically available in a
+    // closure written in the method body.
+    let closure = list_words(scope, forms[6])?;
+    let closure_body = list_words(scope, closure[2])?;
+    assert_eq!(
+        symbol_name_string(scope.context(), closure_body[0])?,
+        "%CLOS-NEXT-METHOD-P"
+    );
+    assert_ne!(forms[6], preserved_forms[1]);
     assert_eq!(forms[7], preserved_forms[2]);
     assert_eq!(forms[8], Word::fixnum(19));
     Ok(())

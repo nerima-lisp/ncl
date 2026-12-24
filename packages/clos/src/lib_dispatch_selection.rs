@@ -10,6 +10,32 @@ pub struct ApplicableMethods {
     pub around: Vec<Word>,
 }
 
+/// The registry entries applicable to `arguments`, most specific first.
+pub fn applicable_entries<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    arguments: &ncl_object::HandleVec<'ctx>,
+    entries: &ncl_object::HandleVec<'ctx>,
+) -> Result<Vec<ncl_object::HandleVec<'ctx>>, ObjectError> {
+    let argument_words = arguments
+        .iter()
+        .map(|handle| scope.get(*handle).as_word())
+        .collect::<Vec<_>>();
+    let mut matches = Vec::new();
+    for entry in entries.iter().copied() {
+        let fields = dispatch_list_to_handles(scope, entry)?;
+        let specializers = *fields.as_slice().first().ok_or(ObjectError::TypeError)?;
+        let specializers = scope.get(specializers).as_word();
+        if let Some(specificity) =
+            dispatch_method_match(scope.context_mut(), runtime, specializers, &argument_words)?
+        {
+            matches.push((specificity, fields));
+        }
+    }
+    matches.sort_by(|left, right| right.0.cmp(&left.0));
+    Ok(matches.into_iter().map(|(_, fields)| fields).collect())
+}
+
 pub fn collect_applicable_methods<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
@@ -22,33 +48,19 @@ pub fn collect_applicable_methods<'ctx>(
     let around_qualifier = scope.intern(runtime, "KEYWORD", "AROUND")?;
     let before_qualifier = scope.intern(runtime, "KEYWORD", "BEFORE")?;
     let after_qualifier = scope.intern(runtime, "KEYWORD", "AFTER")?;
-    let argument_words = arguments
-        .iter()
-        .map(|handle| scope.get(*handle).as_word())
-        .collect::<Vec<_>>();
-    let mut matches = Vec::new();
-    for entry in entries.iter().copied() {
-        let fields = dispatch_list_to_handles(scope, entry)?;
-        let [specializers, _, function, _, qualifier_list, ..] = fields.as_slice() else {
-            return Err(ObjectError::TypeError);
-        };
-        let specializers = scope.get(*specializers).as_word();
-        let function = scope.get(*function).as_word();
-        let qualifier_list = *qualifier_list;
-        if let Some(specificity) =
-            dispatch_method_match(scope.context_mut(), runtime, specializers, &argument_words)?
-        {
-            matches.push((specificity, qualifier_list, function));
-        }
-    }
-    matches.sort_by(|left, right| right.0.cmp(&left.0));
+    let matches = applicable_entries(scope, runtime, arguments, entries)?;
     let mut groups = ApplicableMethods {
         before: Vec::new(),
         primary: Vec::new(),
         after: Vec::new(),
         around: Vec::new(),
     };
-    for (_, qualifier_list, function) in matches {
+    for fields in matches {
+        let [_, _, function, _, qualifier_list, ..] = fields.as_slice() else {
+            return Err(ObjectError::TypeError);
+        };
+        let function = scope.get(*function).as_word();
+        let qualifier_list = *qualifier_list;
         let qualifiers = dispatch_list_to_handles(scope, qualifier_list)?;
         let qualifier = match qualifiers.as_slice() {
             [] if combination_kind == MethodCombination::Standard => None,

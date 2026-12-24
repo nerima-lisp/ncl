@@ -193,3 +193,99 @@ fn a_value_read_by_a_handler_is_spilled_across_the_protected_blocks() {
         Err(MachineVerificationError::LocationMismatch)
     );
 }
+
+/// A catch whose handler takes the exit's payload and three rebound values,
+/// laid out after everything the protected block reads.
+struct RebindingCatch {
+    function: Function,
+    sources: Vec<ValueId>,
+    params: Vec<ValueId>,
+}
+
+fn rebinding_catch() -> RebindingCatch {
+    let mut builder =
+        FunctionBuilder::new(FunctionId(3), "rebinding", Vec::new(), vec![Ty::Word; 4]);
+    let tag = constant(&mut builder);
+    let sources = (0..3).map(|_| constant(&mut builder)).collect::<Vec<_>>();
+    let region = HandlerRegionId(0);
+    assert!(
+        builder
+            .push_op(OpKind::EnterHandler { region }, &[])
+            .is_ok()
+    );
+    assert!(builder.push_op(OpKind::Safepoint, &[]).is_ok());
+    assert!(
+        builder
+            .push_op(OpKind::LeaveHandler { region }, &[])
+            .is_ok()
+    );
+    terminate(
+        &mut builder,
+        Terminator::Return {
+            values: vec![tag; 4],
+        },
+    );
+    let params = (0..4).map(|_| builder.fresh_value()).collect::<Vec<_>>();
+    let handler = builder.create_block(params.iter().map(|&param| (Ty::Word, param)).collect());
+    terminate(
+        &mut builder,
+        Terminator::Return {
+            values: params.clone(),
+        },
+    );
+    builder.add_handler_region(HandlerRegion {
+        id: region,
+        kind: HandlerKind::Catch,
+        protected: vec![BlockId(0)],
+        handler,
+        cleanup: None,
+        catch_tag: Some(tag),
+        binding_targets: sources.iter().rev().copied().collect(),
+        depth: 0,
+        parent: None,
+    });
+    RebindingCatch {
+        function: builder.finish(),
+        sources,
+        params,
+    }
+}
+
+#[test]
+fn a_catch_writes_no_param_over_a_value_it_still_has_to_copy() {
+    let RebindingCatch {
+        function,
+        sources,
+        params,
+    } = rebinding_catch();
+    for target in [AllocationTarget::X86_64, AllocationTarget::AArch64] {
+        let allocation = allocate(&function, target);
+        for &param in &params {
+            for &source in &sources {
+                assert_ne!(allocation.location(param), allocation.location(source));
+            }
+            for &other in params.iter().filter(|&&other| other != param) {
+                assert_ne!(allocation.location(param), allocation.location(other));
+            }
+        }
+        assert_eq!(verify_live_values(&function, &allocation), Ok(()));
+    }
+}
+
+#[test]
+fn the_independent_check_rejects_a_handler_param_that_starts_at_its_handler() {
+    let RebindingCatch {
+        function, params, ..
+    } = rebinding_catch();
+    let mut allocation = allocate(&function, AllocationTarget::AArch64);
+    for interval in &mut allocation.intervals {
+        if params.contains(&interval.value) {
+            assert_eq!(interval.start, 0);
+            interval.start = interval.end;
+        }
+    }
+    assert_eq!(
+        verify_live_values(&function, &allocation),
+        Err(MachineVerificationError::IntervalMismatch)
+    );
+}

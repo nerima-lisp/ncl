@@ -110,13 +110,23 @@ impl<'a> Flow<'a> {
                     }
                 }
             }
+            let end = start.saturating_add(u32::try_from(block.ops.len()).unwrap_or(u32::MAX));
+            // Any call in a protected block can leave for the handler, which
+            // copies its params one by one while their sources are still read.
+            for region in &function.handler_regions {
+                if region.protected.contains(&block.id) {
+                    for &value in params.get(&region.handler).into_iter().flatten() {
+                        write(value, start);
+                        write(value, end);
+                    }
+                }
+            }
             // A branch or switch writes params before choosing a successor,
             // where a value only another successor reads is still live. A
             // jump's writes are covered by liveness at its target.
             if matches!(block.terminator, Terminator::Jump { .. }) {
                 continue;
             }
-            let end = start.saturating_add(u32::try_from(block.ops.len()).unwrap_or(u32::MAX));
             for target in crate::regalloc::successors(&block.terminator) {
                 for &value in params.get(&target).into_iter().flatten() {
                     write(value, end);

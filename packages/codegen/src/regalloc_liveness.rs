@@ -38,6 +38,25 @@ pub fn successors(terminator: &Terminator) -> Vec<BlockId> {
     }
 }
 
+/// The params a non-local exit out of `block` writes: those of the handler of
+/// every region that protects it.
+pub(super) fn exit_params(
+    function: &Function,
+    block: BlockId,
+) -> impl Iterator<Item = ValueId> + '_ {
+    function
+        .handler_regions
+        .iter()
+        .filter(move |region| region.protected.contains(&block))
+        .flat_map(|region| {
+            function
+                .blocks
+                .iter()
+                .filter(|candidate| candidate.id == region.handler)
+        })
+        .flat_map(|handler| handler.params.iter().map(|param| param.value))
+}
+
 /// Turns the values live after `op` into the values live before it.
 pub(super) fn step_back(live: &mut BTreeSet<ValueId>, op: &Op, regions: &[HandlerRegion]) {
     for (value, _) in &op.results {

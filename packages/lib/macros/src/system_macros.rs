@@ -1,4 +1,4 @@
-//! `TIME`, `TRACE`, `UNTRACE`, `WITH-COMPILATION-UNIT`, and
+//! `LAMBDA`, `STEP`, `TIME`, `TRACE`, `UNTRACE`, `WITH-COMPILATION-UNIT`, and
 //! `WITH-CONDITION-RESTARTS`, expanded onto ordinary Lisp forms.
 
 use ncl_object::{
@@ -77,6 +77,35 @@ fn function(name: &'static str) -> Node<'static> {
 /// `(- (clock) start)`.
 fn elapsed<'a>(clock: &'static str, start: &'a HeapRootedWord) -> Node<'a> {
     List(vec![S("-"), List(vec![S(clock)]), V(start)])
+}
+
+/// `(lambda ...)` as a form is `#'(lambda ...)`.
+pub fn expand_lambda(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let form = args.required(0)?;
+    if !form.is_cons() {
+        return Err(ObjectError::TypeError);
+    }
+    let form = HeapRootedWord::new(ctx, form)?;
+    expansion(ctx, runtime, &List(vec![S("FUNCTION"), V(&form)]))
+}
+
+/// NCL has no stepper, so the form is only evaluated.
+pub fn expand_step(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let operands = operands(ctx, args)?;
+    let [form] = operands.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    expansion(ctx, runtime, &List(vec![S("PROGN"), V(form)]))
 }
 
 pub fn expand_time(

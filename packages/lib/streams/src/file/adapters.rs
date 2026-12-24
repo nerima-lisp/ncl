@@ -328,7 +328,8 @@ pub fn file_string_length_adapter(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let Some(stream) = attribute_source(ctx, stream_from_args(ctx, runtime, args, 0)?)? else {
+    let stream = stream_from_args(ctx, runtime, args, 0)?;
+    let Some(stream) = attribute_source(ctx, stream)? else {
         return Ok(Word::fixnum(1));
     };
     if stream_external_format(ctx, stream)? != Word::NIL {

@@ -4,7 +4,7 @@ use crate::character::{
 use crate::{CLOSED, DATA, POSITION};
 use ncl_object::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
-    classify_object, simple_vector_ref,
+    classify_object, simple_vector_ref, simple_vector_set,
 };
 use ncl_streams::{Stream, stream_external_format, stream_state};
 

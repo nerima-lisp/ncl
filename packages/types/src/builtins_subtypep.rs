@@ -8,10 +8,11 @@ fn subtypep_with_class_graph(
         return Ok((true, true));
     }
     if let (Some(sub_name), Some(sup_name)) = (class_name_for_type(sub), class_name_for_type(sup))
-        && let (Some(sub_class), Some(sup_class)) = (
-            registered_class_descriptor(ctx, runtime, sub_name)?,
-            registered_class_descriptor(ctx, runtime, sup_name)?,
-        )
+        && let (Some(sub_class), Some(sup_class)) =
+            registered_class_descriptor(ctx, runtime, sub_name).and_then(|sub_class| {
+                registered_class_descriptor(ctx, runtime, sup_name)
+                    .map(|sup_class| (sub_class, sup_class))
+            })?
     {
         if class_is_subclass(ctx, sub_class, sup_class)? {
             return Ok((true, true));
@@ -19,8 +20,7 @@ fn subtypep_with_class_graph(
         // A structure class includes only classes that already exist, so the
         // class graph settles its relation to every other class.
         if (matches!(sub, TypeSpecifier::Class(_)) && matches!(sup, TypeSpecifier::Class(_)))
-            || is_structure_class(ctx, runtime, sub_class)?
-            || is_structure_class(ctx, runtime, sup_class)?
+            || either_is_structure_class(ctx, runtime, sub_class, sup_class)?
         {
             return Ok((false, true));
         }
@@ -201,16 +201,31 @@ fn registered_class_descriptor(
     }
 }
 
+fn either_is_structure_class(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    first: Word,
+    second: Word,
+) -> Result<bool, ObjectError> {
+    is_structure_class(ctx, runtime, first).and_then(|found| {
+        if found {
+            Ok(true)
+        } else {
+            is_structure_class(ctx, runtime, second)
+        }
+    })
+}
+
 fn is_structure_class(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     class: Word,
 ) -> Result<bool, ObjectError> {
-    let Some(structure_object) = registered_class_descriptor(ctx, runtime, "STRUCTURE-OBJECT")?
-    else {
-        return Ok(false);
-    };
-    class_is_subclass(ctx, class, structure_object)
+    registered_class_descriptor(ctx, runtime, "STRUCTURE-OBJECT").and_then(|found| {
+        found.map_or(Ok(false), |structure_object| {
+            class_is_subclass(ctx, class, structure_object)
+        })
+    })
 }
 
 fn class_is_subclass(
@@ -238,8 +253,10 @@ fn class_is_subclass(
                 if !rest.is_cons() {
                     return Err(ObjectError::Layout);
                 }
-                pending.push(car(ctx, rest)?);
-                rest = cdr(ctx, rest)?;
+                let (head, tail) =
+                    car(ctx, rest).and_then(|head| cdr(ctx, rest).map(|tail| (head, tail)))?;
+                pending.push(head);
+                rest = tail;
             }
         } else {
             pending.push(direct);

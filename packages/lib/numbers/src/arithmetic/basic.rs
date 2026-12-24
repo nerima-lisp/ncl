@@ -77,7 +77,10 @@ pub fn abs(ctx: &mut ThreadContext, runtime: &Runtime, args: &[Word]) -> Result<
 
 pub(super) fn abs_number(value: Number) -> Result<Number, ObjectError> {
     match value {
-        Number::Complex(r, i) => Ok(Number::Float(r.hypot(i))),
+        Number::Complex(_, _) | Number::ExactComplex(_) => {
+            let (real, imag) = value.to_rectangular()?;
+            Ok(Number::Float(real.hypot(imag)))
+        }
         Number::Integer(value) => Ok(Number::from_integer(Integer::from_i128(value).abs())),
         Number::BigInteger(value) => Ok(Number::from_integer(value.abs())),
         Number::Ratio(numerator, denominator) => {
@@ -96,7 +99,8 @@ pub fn signum(
         ctx,
         runtime,
         match n {
-            Number::Complex(r, i) => {
+            Number::Complex(_, _) | Number::ExactComplex(_) => {
+                let (r, i) = n.to_rectangular()?;
                 let d = r.hypot(i);
                 if d == 0.0 {
                     Number::Complex(0.0, 0.0)

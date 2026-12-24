@@ -22,6 +22,8 @@ pub enum Number {
     Ratio(Integer, Integer),
     Float(f64),
     Complex(f64, f64),
+    /// Rational real and imaginary parts.
+    ExactComplex(Box<[Self; 2]>),
 }
 
 impl Number {
@@ -38,19 +40,39 @@ impl Number {
             Self::Ratio(n, d) => crate::complex::ratio_to_f64(n, d),
             Self::Float(value) => Ok(*value),
             Self::Complex(real, _) => Ok(*real),
+            Self::ExactComplex(parts) => {
+                let [real, _] = parts.as_ref();
+                real.to_f64()
+            }
         }
     }
 
     /// The real and imaginary parts as floats.
     pub fn to_rectangular(&self) -> Result<(f64, f64), ObjectError> {
+        let [real, imag] = self.parts();
+        Ok((real.to_f64()?, imag.to_f64()?))
+    }
+
+    /// The real and imaginary parts; a real number has an exact zero imaginary part.
+    pub(super) fn parts(&self) -> [Self; 2] {
         match self {
-            Self::Complex(real, imag) => Ok((*real, *imag)),
-            real => Ok((real.to_f64()?, 0.0)),
+            Self::Complex(real, imag) => [Self::Float(*real), Self::Float(*imag)],
+            Self::ExactComplex(parts) => parts.as_ref().clone(),
+            Self::Integer(_) | Self::BigInteger(_) | Self::Ratio(_, _) | Self::Float(_) => {
+                [self.clone(), Self::Integer(0)]
+            }
         }
     }
 
+    const fn is_rational(&self) -> bool {
+        matches!(
+            self,
+            Self::Integer(_) | Self::BigInteger(_) | Self::Ratio(_, _)
+        )
+    }
+
     pub(super) const fn is_complex(&self) -> bool {
-        matches!(self, Self::Complex(_, _))
+        matches!(self, Self::Complex(_, _) | Self::ExactComplex(_))
     }
 
     pub(super) fn is_zero(&self) -> bool {
@@ -60,6 +82,7 @@ impl Number {
             Self::Ratio(numerator, _) => numerator.is_zero(),
             Self::Float(value) => *value == 0.0,
             Self::Complex(real, imag) => *real == 0.0 && *imag == 0.0,
+            Self::ExactComplex(parts) => parts.iter().all(Self::is_zero),
         }
     }
 }
@@ -167,7 +190,11 @@ pub fn number(ctx: &ThreadContext, word: Word) -> Result<Number, ObjectError> {
         let object = ncl_object::Complex::from_word(value);
         let real = number(ctx, complex_real(ctx, object)?)?;
         let imag = number(ctx, complex_imag(ctx, object)?)?;
-        return Ok(Number::Complex(real.to_f64()?, imag.to_f64()?));
+        return if real.is_rational() && imag.is_rational() {
+            Ok(Number::ExactComplex(Box::new([real, imag])))
+        } else {
+            Ok(Number::Complex(real.to_f64()?, imag.to_f64()?))
+        };
     }
     Err(ObjectError::TypeError)
 }
@@ -240,15 +267,24 @@ pub fn word(
         }
         Number::Float(value) => make_double(ctx, runtime, value).map(Into::into),
         Number::Complex(real, imag) => {
-            let mut r = word(ctx, runtime, Number::Float(real))?;
-            with_root(ctx, &mut r, |ctx, r| {
-                let mut i = word(ctx, runtime, Number::Float(imag))?;
-                with_root(ctx, &mut i, |ctx, i| {
-                    make_complex(ctx, runtime, *r, *i).map(Into::into)
-                })
-            })
+            complex_word(ctx, runtime, [Number::Float(real), Number::Float(imag)])
         }
+        Number::ExactComplex(parts) => complex_word(ctx, runtime, *parts),
     }
+}
+
+fn complex_word(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    [real, imag]: [Number; 2],
+) -> Result<Word, ObjectError> {
+    let mut real = word(ctx, runtime, real)?;
+    with_root(ctx, &mut real, |ctx, real| {
+        let mut imag = word(ctx, runtime, imag)?;
+        with_root(ctx, &mut imag, |ctx, imag| {
+            make_complex(ctx, runtime, *real, *imag).map(Into::into)
+        })
+    })
 }
 
 pub(super) const fn bool_word(value: bool) -> Word {
@@ -264,7 +300,7 @@ pub fn exact_parts(value: &Number) -> Option<(Integer, Integer)> {
         Number::Integer(value) => Some((Integer::from_i128(*value), Integer::from_i128(1))),
         Number::BigInteger(value) => Some((value.clone(), Integer::from_i128(1))),
         Number::Ratio(numerator, denominator) => Some((numerator.clone(), denominator.clone())),
-        Number::Float(_) | Number::Complex(_, _) => None,
+        Number::Float(_) | Number::Complex(_, _) | Number::ExactComplex(_) => None,
     }
 }
 
@@ -366,19 +402,12 @@ pub(super) fn compare_real(left: &Number, right: &Number) -> Result<Option<Order
 }
 
 pub(super) fn numbers_equal(left: &Number, right: &Number) -> Result<bool, ObjectError> {
-    match (left, right) {
-        (Number::Complex(left_real, left_imag), Number::Complex(right_real, right_imag)) => Ok(
-            compare_real(&Number::Float(*left_real), &Number::Float(*right_real))?
-                .is_some_and(|ordering| ordering == Ordering::Equal)
-                && compare_real(&Number::Float(*left_imag), &Number::Float(*right_imag))?
-                    .is_some_and(|ordering| ordering == Ordering::Equal),
-        ),
-        (Number::Complex(real, imag), other) | (other, Number::Complex(real, imag)) => {
-            Ok(compare_real(&Number::Float(*real), other)?
-                .is_some_and(|ordering| ordering == Ordering::Equal)
-                && compare_real(&Number::Float(*imag), &Number::Integer(0))?
-                    .is_some_and(|ordering| ordering == Ordering::Equal))
-        }
-        _ => Ok(compare_real(left, right)?.is_some_and(|ordering| ordering == Ordering::Equal)), // check-added-lines: allow(wildcard) remaining pairs are real numbers compared exactly
+    let same = |left: &Number, right: &Number| {
+        compare_real(left, right).map(|ordering| ordering == Some(Ordering::Equal))
+    };
+    if left.is_complex() || right.is_complex() {
+        let ([left_real, left_imag], [right_real, right_imag]) = (left.parts(), right.parts());
+        return Ok(same(&left_real, &right_real)? && same(&left_imag, &right_imag)?);
     }
+    same(left, right)
 }

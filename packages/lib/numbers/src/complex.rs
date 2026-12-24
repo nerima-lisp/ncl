@@ -9,7 +9,7 @@ use ncl_object::{
 };
 use ncl_sys::RootSlot;
 
-use crate::arithmetic::{conjugate, number_argument, type_error, word};
+use crate::arithmetic::{conjugate, float_overflow, number_argument, type_error, word};
 
 fn with_root<T>(
     ctx: &mut ThreadContext,
@@ -132,24 +132,7 @@ pub fn typed_complex(
             if (!real_float && real_value.is_infinite())
                 || (!imag_float && imag_value.is_infinite())
             {
-                let condition = ncl_conditions::make_typed_condition(
-                    ctx,
-                    runtime,
-                    ncl_conditions::ConditionIdentifier::FloatingPointOverflow,
-                    &[
-                        ncl_conditions::ConditionSlotValue::from_word(Word::NIL),
-                        ncl_conditions::ConditionSlotValue::from_word(Word::NIL),
-                    ],
-                )
-                .map_err(|error| {
-                    if let ncl_conditions::ConditionError::Object(error) = error {
-                        error
-                    } else {
-                        ObjectError::Layout
-                    }
-                })?;
-                ctx.set_pending_condition(condition.as_word());
-                return Err(ObjectError::TypeError);
+                return Err(float_overflow(ctx, runtime));
             }
             let mut real = make_double(ctx, runtime, real_value)?.into();
             with_root(ctx, &mut real, |ctx, real| {

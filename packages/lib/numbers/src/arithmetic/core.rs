@@ -252,7 +252,7 @@ pub(super) fn div_pair(left: Number, right: Number) -> Result<Number, ObjectErro
 /// rational or a complex number with rational parts and `exponent` is an integer, returning `Ok(None)` when
 /// either operand requires the transcendental float/complex path or the
 /// exponent is not representable by the current exact exponent loop.
-pub fn integer_expt(
+pub(super) fn integer_expt(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     base: Word,

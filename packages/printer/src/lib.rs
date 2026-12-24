@@ -25,6 +25,8 @@ mod to_string;
 mod type_error;
 
 pub use builtins::register;
+pub use circle::CircleLabel;
+pub use circle::scope::{CircleScope, has_circle_label};
 pub use dispatch::{copy_pprint_dispatch, pprint_dispatch, set_pprint_dispatch};
 pub use error::PrintError;
 pub use options::{
@@ -32,8 +34,8 @@ pub use options::{
     PrintBase, PrintCase, PrintOptions, RadixMode, ReadabilityMode,
 };
 pub use pretty::{
-    Event as LayoutEvent, LayoutText, Limits as LayoutLimits, NewlineKind, TabKind, layout_limits,
-    records_layout, write_layout,
+    Event as LayoutEvent, LayoutText, Limits as LayoutLimits, NewlineKind, TabKind, capture_output,
+    layout_limits, records_layout, write_layout,
 };
 pub use print::{write, write_to_string};
 pub use sink::{CharSink, StringSink};

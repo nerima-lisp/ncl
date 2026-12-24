@@ -371,6 +371,23 @@ fn print_circle_labels_cycles() {
 }
 
 #[test]
+fn print_circle_labels_repeated_uninterned_symbols() {
+    let (runtime, mut ctx) = context();
+    let name = string(&runtime, &mut ctx, "X");
+    let symbol = make_symbol(&mut ctx, &runtime, name).unwrap();
+    let pair = make_cons(&mut ctx, &runtime, symbol, symbol).unwrap();
+    let options = PrintOptions::new().with_circle(true);
+    assert_eq!(print(&runtime, &mut ctx, pair, &options), "(#1=#:X . #1#)");
+    assert_eq!(
+        print(&runtime, &mut ctx, pair, &PrintOptions::new()),
+        "(#:X . #:X)"
+    );
+    let interned = intern(&runtime, &mut ctx, "COMMON-LISP", "CAR");
+    let pair = make_cons(&mut ctx, &runtime, interned, interned).unwrap();
+    assert_eq!(print(&runtime, &mut ctx, pair, &options), "(CAR . CAR)");
+}
+
+#[test]
 fn a_cycle_without_print_circle_is_an_error() {
     let (runtime, mut ctx) = context();
     let node = make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::NIL).unwrap();

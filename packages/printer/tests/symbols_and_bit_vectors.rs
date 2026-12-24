@@ -57,6 +57,41 @@ fn a_symbol_accessible_in_the_current_package_has_no_prefix() {
 }
 
 #[test]
+fn nil_and_t_follow_the_accessibility_of_their_names() {
+    let (runtime, mut ctx) = context();
+    let options = PrintOptions::new();
+    let constants = [(Word::NIL, "NIL"), (Word::TRUE, "T")];
+    for (constant, name) in constants {
+        assert_eq!(print(&runtime, &mut ctx, constant, &options), name);
+    }
+
+    for (_, name) in constants {
+        intern(&runtime, &mut ctx, "COMMON-LISP", name);
+    }
+    let user = runtime.find_package(&ctx, "COMMON-LISP-USER").unwrap();
+    set_current_package(&runtime, &mut ctx, user);
+    let readable = options.with_readably(true);
+    let downcase = options.with_case(PrintCase::Downcase);
+    for (constant, name) in constants {
+        assert_eq!(print(&runtime, &mut ctx, constant, &options), name);
+        assert_eq!(print(&runtime, &mut ctx, constant, &readable), name);
+        assert_eq!(
+            print(&runtime, &mut ctx, constant, &downcase),
+            name.to_lowercase()
+        );
+    }
+
+    let empty = runtime.ensure_package(&mut ctx, "PRINT-EMPTY").unwrap();
+    set_current_package(&runtime, &mut ctx, empty);
+    for (constant, name) in constants {
+        let expected = format!("COMMON-LISP:{name}");
+        assert_eq!(print(&runtime, &mut ctx, constant, &options), expected);
+        let raw = options.with_escape(false);
+        assert_eq!(print(&runtime, &mut ctx, constant, &raw), name);
+    }
+}
+
+#[test]
 fn an_inaccessible_symbol_shows_whether_it_is_external() {
     let (runtime, mut ctx) = context();
     let options = PrintOptions::new();

@@ -4,16 +4,19 @@ use std::collections::{HashMap, HashSet};
 
 use ncl_arrays::array_row_major_ref;
 use ncl_object::{
-    ObjectRef, ThreadContext, Word, array_dimensions, car, cdr, classify_object,
-    simple_vector_length, simple_vector_ref, specialized_array_ref,
+    ObjectError, ObjectRef, ThreadContext, Word, array_dimensions, car, cdr, classify_object,
+    simple_vector_length, simple_vector_ref, specialized_array_ref, symbol_package,
 };
+
+use crate::options::{CircleSharingMode, NonNegative, PrintOptions};
+
+pub mod scope;
 
 /// The largest specialized array the length probe will walk.
 const MAX_PROBE: usize = 1_000_000;
 
 /// A label the pre-scan assigned to a shared object.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[non_exhaustive]
 pub enum CircleLabel {
     /// The first occurrence, printed as `#n=`.
     Definition(usize),
@@ -29,33 +32,43 @@ pub struct CircleState {
 }
 
 impl CircleState {
-    /// Scan `root` and label every shared object in first-visit order.
+    /// Scan `root` and label every shared object in first-visit order. Inside a
+    /// logical block the labels of the block come first.
     ///
-    /// When `not_shared` is true, only objects that lie on a cycle are
+    /// When the options ask for it, only objects that lie on a cycle are
     /// labelled, matching `NCL-EXT:*PRINT-CIRCLE-NOT-SHARED*`.
     ///
-    /// The scan reads object fields only, so it never allocates on the Lisp
-    /// heap and the addresses it records stay valid until printing finishes.
-    pub fn scan(ctx: &ThreadContext, root: Word, not_shared: bool) -> Self {
-        let mut counts = HashMap::new();
-        let mut visited = HashSet::new();
-        count_references(ctx, root, &mut counts, &mut visited);
-        let mut labels = HashMap::new();
-        let mut next = 1usize;
-        let mut assigned = HashSet::new();
-        assign_labels(
-            ctx,
-            root,
-            &counts,
-            not_shared,
-            &mut labels,
-            &mut next,
-            &mut assigned,
-        );
-        Self {
-            labels,
-            emitted: HashSet::new(),
+    /// Printing never allocates on the Lisp heap, so the addresses recorded
+    /// here stay valid until it finishes.
+    pub fn scan(
+        ctx: &mut ThreadContext,
+        root: Word,
+        options: &PrintOptions,
+    ) -> Result<Self, ObjectError> {
+        if scope::is_active() {
+            scope::extend(ctx, root, options)?;
+            let mut state = Self::default();
+            for (index, (address, emitted)) in scope::addresses().into_iter().enumerate() {
+                state.labels.insert(address, index + 1);
+                if emitted {
+                    state.emitted.insert(address);
+                }
+            }
+            return Ok(state);
         }
+        Ok(Self {
+            labels: shared_objects(ctx, root, options)
+                .into_iter()
+                .enumerate()
+                .map(|(index, object)| (object.address(), index + 1))
+                .collect(),
+            emitted: HashSet::new(),
+        })
+    }
+
+    /// Tell the enclosing logical block which definitions are written.
+    pub fn finish(&self) {
+        scope::mark_emitted(|address| self.emitted.contains(&address));
     }
 
     /// Classify an address, or `None` when it carries no label.
@@ -80,7 +93,9 @@ impl CircleState {
 /// widetag from the first payload word, which a headerless cons does not have.
 /// Characters are excluded because `Word::character` shares the `List` lowtag.
 /// Structures and instances print as opaque `#<...>` forms without recursing
-/// into their slots, so they cannot take part in a printed cycle.
+/// into their slots, so they cannot take part in a printed cycle. A symbol
+/// without a home package is labelled because reading its name twice makes two
+/// symbols (CLHS 22.1.3.3.1).
 pub fn labelable(ctx: &ThreadContext, object: Word) -> bool {
     if crate::print::character_code(object).is_some() {
         return false;
@@ -90,55 +105,75 @@ pub fn labelable(ctx: &ThreadContext, object: Word) -> bool {
             classify_object(ctx, object),
             ObjectRef::SimpleVector(_) | ObjectRef::SpecializedArray(_) | ObjectRef::Array(_)
         )
+        || is_homeless_symbol(ctx, object)
 }
 
-fn count_references(
-    ctx: &ThreadContext,
-    root: Word,
-    counts: &mut HashMap<usize, usize>,
-    visited: &mut HashSet<usize>,
-) {
-    let mut stack = vec![root];
-    while let Some(object) = stack.pop() {
+fn is_homeless_symbol(ctx: &ThreadContext, object: Word) -> bool {
+    object != Word::NIL
+        && object != Word::TRUE
+        && matches!(classify_object(ctx, object), ObjectRef::Symbol(_))
+        && symbol_package(ctx, object).is_ok_and(|package| package == Word::NIL)
+}
+
+/// The objects that printing `root` meets more than once, in the order it first
+/// meets them. Elements that a length limit hides do not count.
+fn shared_objects(ctx: &ThreadContext, root: Word, options: &PrintOptions) -> Vec<Word> {
+    let only_cycles = matches!(options.circle_sharing_mode(), CircleSharingMode::OnlyShared);
+    let mut counts = HashMap::new();
+    let mut order = Vec::new();
+    let mut stack = vec![(root, 0)];
+    while let Some((object, position)) = stack.pop() {
         if !labelable(ctx, object) {
             continue;
         }
-        let address = object.address();
-        *counts.entry(address).or_insert(0) += 1;
-        if !visited.insert(address) {
+        let count = counts.entry(object.address()).or_insert(0usize);
+        *count += 1;
+        if *count > 1 {
             continue;
         }
-        stack.extend(children(ctx, object));
+        order.push(object);
+        stack.extend(
+            printed_children(ctx, object, position, options)
+                .into_iter()
+                .rev(),
+        );
     }
+    order.retain(|object| {
+        counts
+            .get(&object.address())
+            .is_some_and(|count| *count > 1)
+            && (!only_cycles || reaches_itself(ctx, *object))
+    });
+    order
 }
 
-fn assign_labels(
+/// The children that appear in the output of `object`, each with its position
+/// in the list it continues. `position` is the position of `object` itself.
+fn printed_children(
     ctx: &ThreadContext,
-    root: Word,
-    counts: &HashMap<usize, usize>,
-    not_shared: bool,
-    labels: &mut HashMap<usize, usize>,
-    next: &mut usize,
-    assigned: &mut HashSet<usize>,
-) {
-    let mut stack = vec![root];
-    while let Some(object) = stack.pop() {
-        if !labelable(ctx, object) {
-            continue;
+    object: Word,
+    position: usize,
+    options: &PrintOptions,
+) -> Vec<(Word, usize)> {
+    let length = options.length().map(NonNegative::get);
+    let hidden = |position: usize| length.is_some_and(|length| position >= length);
+    let children = children(ctx, object).into_iter();
+    if object.is_cons() {
+        if hidden(position) {
+            return Vec::new();
         }
-        let address = object.address();
-        if !assigned.insert(address) {
-            continue;
-        }
-        let count = counts.get(&address).copied().unwrap_or(0);
-        if count > 1 && (!not_shared || reaches_itself(ctx, object)) {
-            labels.insert(address, *next);
-            *next += 1;
-        }
-        let mut pending = children(ctx, object);
-        pending.reverse();
-        stack.extend(pending);
+        return children
+            .zip([0, position + 1])
+            .filter(|(child, position)| !child.is_cons() || !hidden(*position) || *position == 0)
+            .collect();
     }
+    let is_vector = matches!(classify_object(ctx, object), ObjectRef::SimpleVector(_));
+    let vector_length = options.vector_length().map(NonNegative::get);
+    let limit = vector_length.or(length).filter(|_| is_vector);
+    children
+        .take(limit.unwrap_or(usize::MAX))
+        .map(|child| (child, 0))
+        .collect()
 }
 
 /// Whether `start` is reachable from one of its own children.

@@ -1,9 +1,11 @@
 //! Text with layout operators, built outside a Lisp stream.
 
-use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext};
+use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext, Word};
 
 use super::layout::{Event, Limits, layout};
-use super::{is_recording, record, write_text};
+use super::{FRAMES, Frame, is_recording, record, write_text};
+use crate::array::string_characters;
+use crate::builtins::call_builtin;
 
 /// Text with the layout operators that apply inside it.
 ///
@@ -23,6 +25,12 @@ impl LayoutText {
             characters: Vec::new(),
             events: Vec::new(),
         }
+    }
+
+    /// Return the characters without the operators.
+    #[must_use]
+    pub fn characters(&self) -> &[char] {
+        &self.characters
     }
 
     /// Append one character.
@@ -84,6 +92,45 @@ impl LayoutText {
     pub fn lay_out(&self, limits: Limits, column: usize) -> String {
         layout(&self.characters, &self.events, limits, column)
     }
+}
+
+/// Run `body` on a fresh string output stream and return what it writes there
+/// with its result. When `layout` is true the text keeps the layout operators
+/// that `body` applies to the stream; otherwise they have their usual effect.
+///
+/// # Errors
+///
+/// Returns the [`ObjectError`] of `body` or of the stream.
+pub fn capture_output<T>(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    layout: bool,
+    body: impl FnOnce(&mut ThreadContext, &HeapRootedWord) -> Result<T, ObjectError>,
+) -> Result<(LayoutText, T), ObjectError> {
+    let stream: Word = call_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])?;
+    let stream = HeapRootedWord::new(ctx, stream)?;
+    if layout {
+        let frame = Frame {
+            buffer: HeapRootedWord::new(ctx, stream.get())?,
+            list: None,
+            count: 0,
+            events: Some(Vec::new()),
+        };
+        FRAMES.with(|frames| frames.borrow_mut().push(frame));
+    }
+    let result = body(ctx, &stream);
+    let events = if layout {
+        FRAMES
+            .with(|frames| frames.borrow_mut().pop())
+            .and_then(|frame| frame.events)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let result = result?;
+    let string = call_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[stream.get()])?;
+    let characters = string_characters(ctx, string)?;
+    Ok((LayoutText { characters, events }, result))
 }
 
 /// Return whether `stream` collects the output of a pretty-printed logical

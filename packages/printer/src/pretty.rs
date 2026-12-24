@@ -14,7 +14,7 @@ pub use layout::{Event, Limits, NewlineKind, TabKind};
 pub use operators::{
     pprint, pprint_fill, pprint_indent, pprint_linear, pprint_newline, pprint_tab, pprint_tabular,
 };
-pub use text::{LayoutText, records_layout, write_layout};
+pub use text::{LayoutText, capture_output, records_layout, write_layout};
 
 use std::cell::RefCell;
 
@@ -27,6 +27,8 @@ use self::layout::layout;
 use crate::PrintOptions;
 use crate::array::string_characters;
 use crate::builtins::{call_builtin, emit, funcall, intern, output_stream, variable_value};
+use crate::circle::CircleLabel;
+use crate::circle::scope::{CircleScope, has_circle_label};
 use crate::type_error::string_type_error;
 
 /// The column the pretty printer breaks at when `*PRINT-RIGHT-MARGIN*` is nil.
@@ -34,8 +36,9 @@ const DEFAULT_MARGIN: usize = 80;
 
 struct Frame {
     buffer: HeapRootedWord,
-    /// The list `PPRINT-POP` has not consumed yet.
-    list: HeapRootedWord,
+    /// The list `PPRINT-POP` has not consumed yet; absent on a frame that only
+    /// collects output for [`capture_output`].
+    list: Option<HeapRootedWord>,
     count: usize,
     /// The recorded layout operators; present on the frame that made `buffer`
     /// for pretty printing.
@@ -48,7 +51,13 @@ thread_local! {
 
 /// The number of logical blocks whose body is running on this thread.
 pub fn depth() -> usize {
-    FRAMES.with(|frames| frames.borrow().len())
+    FRAMES.with(|frames| {
+        frames
+            .borrow()
+            .iter()
+            .filter(|frame| frame.list.is_some())
+            .count()
+    })
 }
 
 fn is_recording(buffer: Word) -> bool {
@@ -131,6 +140,16 @@ fn logical_block(
     if options.level().is_some_and(|level| depth() >= level.get()) {
         return write_text(ctx, runtime, &target, "#");
     }
+    let (_scope, label) = CircleScope::enter(ctx, list.get(), &options)?;
+    match label {
+        Some(CircleLabel::Reference(label)) => {
+            return write_text(ctx, runtime, &target, &format!("#{label}#"));
+        }
+        Some(CircleLabel::Definition(label)) => {
+            write_text(ctx, runtime, &target, &format!("#{label}="))?;
+        }
+        None => {}
+    }
     let owns_buffer = options.pretty() && !is_recording(target.get());
     let buffer = if owns_buffer {
         call_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])?
@@ -140,7 +159,7 @@ fn logical_block(
     let buffer = HeapRootedWord::new(ctx, buffer)?;
     let frame = Frame {
         buffer: HeapRootedWord::new(ctx, buffer.get())?,
-        list,
+        list: Some(list),
         count: 0,
         events: owns_buffer.then(Vec::new),
     };
@@ -230,10 +249,10 @@ fn exit_marker(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, Objec
 fn pop(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
     let (buffer, list, count) = FRAMES
         .with(|frames| {
-            frames
-                .borrow()
-                .last()
-                .map(|frame| (frame.buffer.get(), frame.list.get(), frame.count))
+            frames.borrow().iter().rev().find_map(|frame| {
+                let list = frame.list.as_ref()?;
+                Some((frame.buffer.get(), list.get(), frame.count))
+            })
         })
         .ok_or(ObjectError::ControlError)?;
     let buffer = HeapRootedWord::new(ctx, buffer)?;
@@ -248,15 +267,23 @@ fn pop(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> 
         write_text(ctx, runtime, &buffer, "...")?;
         return exit_marker(ctx, runtime);
     }
+    if count > 0 && options.circle() && has_circle_label(ctx, list.get()) {
+        write_text(ctx, runtime, &buffer, ". ")?;
+        emit(ctx, runtime, list.get(), buffer.get(), options)?;
+        return exit_marker(ctx, runtime);
+    }
     let (element, rest) = if list.get() == Word::NIL {
         (Word::NIL, Word::NIL)
     } else {
         (car(ctx, list.get())?, cdr(ctx, list.get())?)
     };
     FRAMES.with(|frames| {
-        if let Some(frame) = frames.borrow_mut().last_mut() {
-            frame.count += 1;
-            frame.list.set(rest);
+        for frame in frames.borrow_mut().iter_mut().rev() {
+            if let Some(list) = &frame.list {
+                list.set(rest);
+                frame.count += 1;
+                break;
+            }
         }
     });
     Ok(element)
@@ -267,8 +294,10 @@ fn exhausted() -> Result<bool, ObjectError> {
         .with(|frames| {
             frames
                 .borrow()
-                .last()
-                .map(|frame| frame.list.get() == Word::NIL)
+                .iter()
+                .rev()
+                .find_map(|frame| frame.list.as_ref())
+                .map(|list| list.get() == Word::NIL)
         })
         .ok_or(ObjectError::ControlError)
 }

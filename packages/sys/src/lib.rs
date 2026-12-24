@@ -9,6 +9,7 @@ mod codegen;
 pub mod foreign;
 mod function_address;
 mod heap;
+mod heap_size;
 mod heap_state;
 mod heap_types;
 mod invoke;
@@ -41,6 +42,7 @@ pub use heap::{
     Finalizer, Heap, HeapConfig, HeapRootError, LayoutError, PageKind, ReferenceLayout,
     StorageCondition, TypeTag, Weakness,
 };
+pub use heap_size::{DynamicSpaceSize, DynamicSpaceSizeError};
 pub use invoke::{invoke_entry, invoke_entry_with_function, invoke_entry_with_function_address};
 pub use native_builtins::{
     native_add, native_car, native_cons, native_less, native_mul, native_safepoint, native_sub,

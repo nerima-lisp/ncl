@@ -72,12 +72,15 @@ impl Runtime {
     pub fn new() -> Result<Self, RuntimeError> {
         Self::with_options(RuntimeOptions::default())
     }
-    /// Create a runtime with explicit optimization options.
+    /// Create a runtime with explicit optimization and heap options.
     ///
     /// # Errors
     /// Returns an initialization error from the object or standard-library layers.
     pub fn with_options(options: RuntimeOptions) -> Result<Self, RuntimeError> {
-        let object = Rc::new(ObjectRuntime::new()?);
+        let object = Rc::new(ObjectRuntime::with_config(ncl_sys::HeapConfig {
+            dynamic_space_size: options.dynamic_space_size.bytes(),
+            ..ncl_sys::HeapConfig::default()
+        })?);
         let mut context = ThreadContext::new();
         context.register(&object)?;
         // Every builtin that `ncl_stdlib::register_all` is about to register

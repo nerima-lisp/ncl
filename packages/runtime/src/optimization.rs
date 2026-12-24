@@ -10,22 +10,25 @@ pub enum OptimizationMode {
     Off,
 }
 
-/// Options controlling optimization and its diagnostics for one runtime.
+/// Options controlling optimization, its diagnostics, and the heap size of one runtime.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RuntimeOptions {
     /// Optimization mode used for every compiled form.
     pub optimization: OptimizationMode,
     /// Emit one diagnostic line for each pass invocation to stderr.
     pub opt_diagnostics: bool,
+    /// Size of the heap that holds Lisp objects.
+    pub dynamic_space_size: ncl_sys::DynamicSpaceSize,
 }
 
 impl RuntimeOptions {
-    /// Creates options with an explicit mode and diagnostic setting.
+    /// Creates options with an explicit mode and diagnostic setting and the default heap size.
     #[must_use]
     pub const fn new(optimization: OptimizationMode, opt_diagnostics: bool) -> Self {
         Self {
             optimization,
             opt_diagnostics,
+            dynamic_space_size: ncl_sys::DynamicSpaceSize::DEFAULT,
         }
     }
 }

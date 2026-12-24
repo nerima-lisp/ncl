@@ -9,10 +9,10 @@
 //! Room is measured in free pages, not free bytes: a large object takes whole
 //! pages, so its unused tail counts against the budget too.
 
-use crate::Thread;
 use crate::heap::HeapConfig;
 use crate::heap::pages::LOGICAL_PAGE_SIZE;
 use crate::heap_state::{Object, PageMetadata};
+use crate::{DynamicSpaceSize, Thread};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Allocation volume between collections while free space is plentiful.
@@ -23,7 +23,7 @@ const MINIMUM_BUDGET: usize = 4 * 1024 * 1024;
 impl Default for HeapConfig {
     fn default() -> Self {
         Self {
-            dynamic_space_size: 64 * 1024 * 1024,
+            dynamic_space_size: DynamicSpaceSize::DEFAULT.bytes(),
             bytes_considered_between_gcs: DEFAULT_COLLECTION_INTERVAL,
         }
     }

@@ -319,3 +319,70 @@ fn method_qualifiers_reads_a_method_object() {
         "((:BEFORE) NIL)",
     );
 }
+
+#[test]
+fn a_superclass_graph_that_c3_rejects_still_has_a_precedence_list() {
+    // CLHS 4.3.5 constrains only the local order of each class.
+    assert_eval(
+        "(progn (defclass a () ()) (defclass b () ())
+           (defclass c1 (a) ()) (defclass c2 (b) ())
+           (defclass d1 (a) ()) (defclass d2 (b) ())
+           (defclass p1 (c1 c2) ()) (defclass p2 (d2 d1) ())
+           (defclass z (p1 p2) ())
+           (defgeneric order (x))
+           (defmethod order ((x t)) nil)
+           (defmethod order ((x a)) (cons :a (call-next-method)))
+           (defmethod order ((x b)) (cons :b (call-next-method)))
+           (order (make-instance 'z)))",
+        "(:B :A)",
+    );
+}
+
+#[test]
+fn make_instance_and_change_class_refuse_an_undeclared_initarg() {
+    // CLHS 7.1.2: slots and applicable methods declare the valid arguments.
+    assert_eval(
+        "(progn (defclass plain () ((s :initarg :s)))
+           (defclass keyed () ())
+           (defmethod initialize-instance :after ((o keyed) &key a) a)
+           (mapcar (lambda (form)
+                     (handler-case (progn (eval form) :made) (error () :error)))
+                   '((make-instance 'plain :s 1)
+                     (make-instance 'plain :bogus 1)
+                     (make-instance 'plain :bogus 1 :allow-other-keys t)
+                     (make-instance 'keyed :a 1)
+                     (make-instance 'keyed :bogus 1)
+                     (change-class (make-instance 'keyed) 'plain :s 1)
+                     (change-class (make-instance 'keyed) 'plain :bogus 1))))",
+        "(:MADE :ERROR :MADE :MADE :ERROR :MADE :ERROR)",
+    );
+}
+
+#[test]
+fn make_load_form_saving_slots_rebuilds_a_structure() {
+    // CLHS: the function works for any structure object.
+    assert_eval(
+        "(progn (defstruct saved a b)
+           (defvar *copy* nil)
+           (multiple-value-bind (creation initialization)
+               (make-load-form-saving-slots (make-saved :a 1 :b '(2)))
+             (setq *copy* (eval creation))
+             (eval (subst '*copy* (second (second initialization)) initialization))
+             (list (saved-a *copy*) (saved-b *copy*))))",
+        "(1 (2))",
+    );
+}
+
+#[test]
+fn change_class_given_a_name_runs_methods_specialized_on_the_class() {
+    // CLHS CHANGE-CLASS: the method on a symbol calls CHANGE-CLASS again.
+    assert_eval(
+        "(progn (defclass from () ()) (defclass to () ())
+           (defvar *seen* nil)
+           (defmethod change-class :after ((x from) (new standard-class) &rest r)
+             (setf *seen* :seen))
+           (change-class (make-instance 'from) 'to)
+           *seen*)",
+        ":SEEN",
+    );
+}

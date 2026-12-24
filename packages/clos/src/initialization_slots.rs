@@ -1,3 +1,55 @@
+/// Refuses an initialization argument that neither a slot of `class` nor a
+/// method applicable to one of the `calls` declares.
+fn check_initargs<'scope, const N: usize>(
+    scope: &mut Scope<'scope>,
+    runtime: &Runtime,
+    class: Handle<'scope, Word>,
+    initargs: &HandleVec<'scope, Word>,
+    calls: [(&str, Vec<Word>); N],
+) -> Result<(), ObjectError> {
+    let calls = calls.map(|(name, arguments)| {
+        let arguments = arguments.into_iter().map(Local::from_word).collect::<Vec<_>>();
+        (name, scope.root_many(&arguments))
+    });
+    let declared = declared_initargs(scope, class)?;
+    ncl_clos::check_initialization_arguments(scope, runtime, initargs, declared, &calls)
+}
+
+/// The keys that initialize the slots of `class`; a slot without `:INITARG` is
+/// keyed by its name.
+fn declared_initargs<'scope>(
+    scope: &mut Scope<'scope>,
+    class: Handle<'scope, Word>,
+) -> Result<Vec<Handle<'scope, Word>>, ObjectError> {
+    class_slots(scope.context(), scope.get(class).as_word())?
+        .into_iter()
+        .map(|slot| slot_key(scope.context(), slot))
+        .collect::<Result<Vec<_>, _>>()
+        .map(|keys| {
+            keys.into_iter()
+                .map(|key| scope.root(Local::from_word(key)))
+                .collect()
+        })
+}
+
+fn slot_key(ctx: &ThreadContext, slot: Word) -> Result<Word, ObjectError> {
+    if !matches!(classify_object(ctx, slot), ObjectRef::SimpleVector(_)) {
+        return Ok(slot);
+    }
+    let length = simple_vector_length(ctx, slot)?;
+    if length > 1 {
+        let initarg = simple_vector_ref(ctx, slot, 1)?;
+        if initarg != Word::NIL {
+            return Ok(initarg);
+        }
+    }
+    if length > 0 {
+        simple_vector_ref(ctx, slot, 0)
+    } else {
+        Ok(slot)
+    }
+}
+
 /// A slot descriptor is `#(name initarg initfunction)`; a shorter vector or a
 /// bare symbol has neither an initarg nor an initfunction.
 fn initialize_slots<'scope>(
@@ -27,16 +79,7 @@ fn initialize_slots<'scope>(
         } else {
             slot
         };
-        let initarg = if length > 1 {
-            simple_vector_ref(scope.context(), slot, 1)?
-        } else {
-            Word::NIL
-        };
-        let key = if initarg == Word::NIL {
-            slot_name
-        } else {
-            initarg
-        };
+        let key = slot_key(scope.context(), slot)?;
         let initarg_words = scope
             .get_many(initargs)
             .into_iter()

@@ -73,6 +73,19 @@ fn change_class_builtin(
     let initargs = scope.root_many(&initarg_locals);
     let designator = args.required(1)?;
     let new_class = resolve_class(scope.context_mut(), runtime, designator)?;
+    // CLHS: given a name, CHANGE-CLASS calls itself with the class, so that
+    // methods specialized on the metaclass apply.
+    if new_class != designator {
+        let target = scope.get(instance_handle).as_word();
+        let mut arguments = scope.root_many(&[Local::from_word(target)]);
+        arguments.push(&mut scope, Local::from_word(new_class));
+        for handle in initargs.iter().copied() {
+            let word = scope.get(handle).as_word();
+            arguments.push(&mut scope, Local::from_word(word));
+        }
+        return call_common_lisp(&mut scope, runtime, "CHANGE-CLASS", &arguments, values)
+            .map(|_| scope.get(instance_handle).as_word());
+    }
     if !is_standard_class(scope.context(), new_class)? {
         return Err(type_error(
             scope.context_mut(),
@@ -191,9 +204,24 @@ fn update_for_different_class_builtin(
         scope.context(),
         &class_slots(scope.context(), previous_class)?,
     )?;
+    let previous: Handle<'_, Word> = scope.root(Local::from_word(previous_word));
+    let current_word = scope.get(current).as_word();
+    let class = instance_argument(scope.context_mut(), current_word)?;
+    let class = ncl_object::instance_class(scope.context(), class)?;
+    let class: Handle<'_, Word> = scope.root(Local::from_word(class));
+    let [previous_instance, current_instance] =
+        [previous, current].map(|handle| scope.get(handle).as_word());
+    let calls = [
+        (
+            "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS",
+            vec![previous_instance, current_instance],
+        ),
+        ("SHARED-INITIALIZE", vec![current_instance, Word::TRUE]),
+    ];
+    check_initargs(&mut scope, runtime, class, &initargs, calls)?;
     let current_word = scope.get(current).as_word();
     let instance = instance_argument(scope.context_mut(), current_word)?;
-    let class = ncl_object::instance_class(scope.context(), instance)?;
+    let class = scope.get(class).as_word();
     let local_slots = class_slots(scope.context(), class)?
         .into_iter()
         .enumerate()

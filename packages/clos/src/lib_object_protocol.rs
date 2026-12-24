@@ -167,6 +167,13 @@ fn make_load_form_saving_slots_builtin(
     let selected = keyword_argument(ctx, options, "SLOT-NAMES")?
         .map(|names| form_elements(ctx, names))
         .transpose()?;
+    if let ObjectRef::Structure(_) = classify_object(ctx, object) {
+        // Structure layouts carry no slot names to select by.
+        if selected.is_some() {
+            return Err(ObjectError::TypeError);
+        }
+        return structure_load_forms(ctx, runtime, object, values);
+    }
     let instance = instance_arg(ctx, object)?;
     let class = instance_class(ctx, instance)?;
     let descriptors = class_effective_slots(ctx, class)?;
@@ -218,6 +225,65 @@ fn make_load_form_saving_slots_builtin(
         let quoted_value = quoted(&mut scope, runtime, value)?;
         let place = make_form(&mut scope, runtime, &[slot_value, quoted_object, quoted_name])?;
         let assignment = make_form(&mut scope, runtime, &[setf, place, quoted_value])?;
+        macro_push_handle(&mut scope, &mut forms, assignment);
+    }
+    let initialization = scope.make_list(runtime, &forms)?;
+    let creation = scope.get(creation).as_word();
+    values.set(&[creation, scope.get(initialization).as_word()]);
+    Ok(creation)
+}
+
+/// The load forms of a structure: an empty one of the same layout, then one
+/// assignment for each slot.
+fn structure_load_forms(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let layout = ncl_object::structure_layout(ctx, object)?;
+    let count = runtime
+        .structure_layout_size(layout)
+        .ok_or(ObjectError::Layout)?;
+    let slots = (0..count)
+        .map(|index| ncl_object::structure_ref(ctx, object, index))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut scope = Scope::new(ctx);
+    let object: ncl_object::Handle<'_> = scope.root(Local::from_word(object));
+    let slots = slots
+        .into_iter()
+        .map(|value| scope.root(Local::from_word(value)))
+        .collect::<Vec<ncl_object::Handle<'_>>>();
+    let [progn, make, set] = intern_names(
+        &mut scope,
+        runtime,
+        [
+            (COMMON_LISP, "PROGN"),
+            (COMMON_LISP, "%STRUCTURE-MAKE"),
+            (COMMON_LISP, "%STRUCTURE-SET"),
+        ],
+    )?;
+    let fixnum = |value: usize| {
+        let value = i64::try_from(value).map_err(|_| ObjectError::Layout)?;
+        Fixnum::new(value).map(Fixnum::as_word).ok_or(ObjectError::Layout)
+    };
+    let id = usize::try_from(u32::from(layout)).map_err(|_| ObjectError::Layout)?;
+    let id = scope.root(Local::from_word(fixnum(id)?));
+    let nil = scope.root(Local::from_word(Word::NIL));
+    let empty = std::iter::once(make)
+        .chain(std::iter::once(id))
+        .chain(std::iter::repeat_n(nil, count))
+        .collect::<Vec<_>>();
+    let creation = make_form(&mut scope, runtime, &empty)?;
+    let quoted_object = quoted(&mut scope, runtime, object)?;
+    let mut forms = scope.root_many(&[]);
+    macro_push_handle(&mut scope, &mut forms, progn);
+    for (index, value) in slots.into_iter().enumerate() {
+        let index = scope.root(Local::from_word(fixnum(index)?));
+        let quoted_value = quoted(&mut scope, runtime, value)?;
+        let assignment =
+            make_form(&mut scope, runtime, &[set, quoted_object, index, quoted_value])?;
         macro_push_handle(&mut scope, &mut forms, assignment);
     }
     let initialization = scope.make_list(runtime, &forms)?;

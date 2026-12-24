@@ -13,8 +13,9 @@ use ncl_object::{
 use crate::components::Components;
 use crate::designator::pathname_from_designator;
 use crate::error::PathnameError;
-use crate::filesystem::{canonical_path, directory_syntax, resolve_file};
+use crate::filesystem::{canonical_path, directory_syntax};
 use crate::keywords::keyword_arguments;
+use crate::named_file::resolve_file;
 use crate::pathname::{
     base_directory, pathname_from_path, resolve_pathname, with_trailing_separator,
 };

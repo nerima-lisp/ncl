@@ -15,6 +15,7 @@ mod file_operations;
 mod filesystem;
 mod keywords;
 mod logical;
+mod named_file;
 mod parse_namestring;
 mod pathname;
 mod wild_operations;
@@ -25,11 +26,11 @@ use accessors::{
     pathname_name_builtin, pathname_type_builtin,
 };
 pub use error::PathnameError;
-pub use filesystem::opened_file;
 use filesystem::{
     delete_file_builtin, directory_builtin, file_write_date_builtin, probe_file_builtin,
     truename_builtin,
 };
+pub use named_file::opened_file;
 use pathname::{
     compile_file_pathname_builtin, make_pathname_builtin, merge_pathnames_builtin,
     pathname_builtin, pathname_version_builtin, pathnamep_builtin, user_homedir_pathname_builtin,

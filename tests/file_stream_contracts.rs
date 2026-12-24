@@ -37,10 +37,13 @@ const PRELUDE: &[&str] = &[
 
 fn check(label: &str, cases: &[Case]) {
     let directory = std::env::temp_dir().join(format!("ncl-{label}-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).expect("temporary directory");
-    let name = directory.to_string_lossy().into_owned();
     let current = std::env::current_dir().expect("current directory");
-    let relative = "../".repeat(current.components().count() - 1) + name.trim_start_matches('/');
+    let depth = current.components().count();
+    // `{dir}` is deeper than the current directory, so resolving `{up}` from inside it cannot reach
+    // the root and find the right file by accident.
+    let name = directory.to_string_lossy().into_owned() + &"/d".repeat(depth);
+    std::fs::create_dir_all(&name).expect("temporary directory");
+    let relative = "../".repeat(depth - 1) + name.trim_start_matches('/');
     let mut runtime = Runtime::new().expect("runtime");
     for form in PRELUDE {
         runtime
@@ -281,7 +284,7 @@ fn a_stream_names_the_opened_file_whatever_the_defaults_are() {
                 "(T T)",
             ),
             (
-                r#"(let ((s (let ((*default-pathname-defaults* (pathname "{up}/sub/"))) (open "z" :direction :output)))) (close s) (equal (namestring (truename s)) (namestring (truename "{dir}/sub/z"))))"#,
+                r#"(let ((s (let ((*default-pathname-defaults* (pathname "{up}/sub/"))) (open "z" :direction :output)))) (close s) (let ((*default-pathname-defaults* (pathname "{dir}/"))) (equal (namestring (truename s)) (namestring (truename "{dir}/sub/z")))))"#,
                 "T",
             ),
             (

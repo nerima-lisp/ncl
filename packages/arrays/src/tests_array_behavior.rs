@@ -116,6 +116,38 @@ fn assert_adjust_array_preserves_fill_pointer(
 }
 
 #[test]
+fn simple_array_p_accepts_only_expressly_simple_heap_arrays() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    for (adjustable, fill_pointer, simple) in [
+        (false, None, true),
+        (true, None, false),
+        (false, Some(1), false),
+    ] {
+        let array = make_array(
+            &mut ctx,
+            &runtime,
+            &[2],
+            ArrayOptions {
+                element_type: ArrayElementType::T,
+                initial_element: Word::NIL,
+                adjustable,
+                fill_pointer,
+                displaced_to: None,
+                displaced_index_offset: 0,
+            },
+        )?;
+        assert_eq!(simple_array_p(&ctx, array), Ok(simple));
+    }
+    let simple_vector = make_simple_vector(&mut ctx, &runtime, &[Word::NIL])?;
+    for object in [Word::fixnum(1), simple_vector] {
+        assert_eq!(simple_array_p(&ctx, object), Err(ObjectError::TypeError));
+    }
+    Ok(())
+}
+
+#[test]
 fn vector_push_pop_and_invalid_array_operations_return_values() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();

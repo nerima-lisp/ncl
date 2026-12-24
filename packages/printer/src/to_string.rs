@@ -155,7 +155,7 @@ fn keyword_value(
 ) -> Result<Option<Word>, ObjectError> {
     for index in (1..args.len()).step_by(2) {
         let key = args.get(index).ok_or(ObjectError::TypeError)?;
-        if option_name(ctx, runtime, key)?.as_deref() == Some(name) {
+        if key_name(ctx, runtime, key)?.as_deref() == Some(name) {
             return args.get(index + 1).map(Some).ok_or(ObjectError::TypeError);
         }
     }
@@ -210,7 +210,7 @@ fn write_options(
     for index in (1..args.len()).step_by(2) {
         let key = args.get(index).ok_or(ObjectError::TypeError)?;
         let value = args.get(index + 1).ok_or(ObjectError::TypeError)?;
-        let Some(name) = option_name(ctx, runtime, key)? else {
+        let Some(name) = key_name(ctx, runtime, key)? else {
             if allow_other_keys {
                 continue;
             }
@@ -281,7 +281,7 @@ fn allow_other_keys(
     for index in (1..args.len()).step_by(2) {
         let key = args.get(index).ok_or(ObjectError::TypeError)?;
         let value = args.get(index + 1).ok_or(ObjectError::TypeError)?;
-        if option_name(ctx, runtime, key)?.as_deref() == Some("ALLOW-OTHER-KEYS") {
+        if key_name(ctx, runtime, key)?.as_deref() == Some("ALLOW-OTHER-KEYS") {
             return Ok(value != Word::NIL);
         }
     }
@@ -327,6 +327,19 @@ fn keyword_name(
     symbol: Word,
 ) -> Result<String, ObjectError> {
     option_name(ctx, runtime, symbol)?.ok_or(ObjectError::TypeError)
+}
+
+/// The keyword name of an argument key. A key that is not a symbol names no
+/// keyword, so that `:ALLOW-OTHER-KEYS` can admit it (CLHS 3.4.1.4.1).
+fn key_name(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    key: Word,
+) -> Result<Option<String>, ObjectError> {
+    if !matches!(classify_object(ctx, key), ObjectRef::Symbol(_)) {
+        return Ok(None);
+    }
+    option_name(ctx, runtime, key)
 }
 
 pub fn option_name(

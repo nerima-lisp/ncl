@@ -107,6 +107,7 @@ pub fn install(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectE
     install_slots(runtime, &mut scope, "PACKAGE-ERROR", &["PACKAGE"])?;
     install_slots(runtime, &mut scope, "STREAM-ERROR", &["STREAM"])?;
     install_slots(runtime, &mut scope, "FILE-ERROR", &["PATHNAME"])?;
+    install_slots(runtime, &mut scope, "PRINT-NOT-READABLE", &["OBJECT"])?;
 
     install_slots(runtime, &mut scope, "CELL-ERROR", &["NAME"])?;
     install_slots(runtime, &mut scope, "UNBOUND-VARIABLE", &["NAME"])?;

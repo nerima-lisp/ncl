@@ -30,6 +30,11 @@ const CASES: &[Case] = &[
         expected: "T",
     },
     Case {
+        builtin: "STREAM-ERROR-STREAM",
+        source: "(let ((s (make-string-input-stream \"\"))) (handler-case (read-char s) (end-of-file (c) (eq s (stream-error-stream c)))))",
+        expected: "T",
+    },
+    Case {
         builtin: "OPEN",
         source: "(let ((s (open \"/dev/null\" :direction :input))) (prog1 (open-stream-p s) (close s)))",
         expected: "T",
@@ -242,8 +247,8 @@ fn stream_case_requires_process_stdout(builtin: &str) -> bool {
 
 #[test]
 fn registered_stream_builtins_have_compiled_probes() {
-    assert_eq!(REGISTERED_BUILTINS.len(), 29);
-    assert_eq!(CASES.len(), 39);
+    assert_eq!(REGISTERED_BUILTINS.len(), 30);
+    assert_eq!(CASES.len(), 41);
     assert_eq!(
         REGISTERED_BUILTINS
             .iter()
@@ -278,7 +283,7 @@ fn registered_stream_builtins_have_compiled_probes() {
             )
         })
         .collect::<Vec<_>>();
-    assert_eq!(batch.len(), 36);
+    assert_eq!(batch.len(), 38);
     assert_ncl_eval_cases(&batch);
 
     for case in CASES

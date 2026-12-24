@@ -1,9 +1,10 @@
 //! Opaque `#<...>` printing for objects without a reader syntax.
 
+use ncl_conditions::{ConditionIdentifier, ConditionSlotValue, make_typed_condition};
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, LambdaList, MultipleValues, ObjectError, Parameter, ParameterType,
-    Runtime, ThreadContext, Word, make_string,
+    BuiltinName, BuiltinPackage, Instance, LambdaList, MultipleValues, ObjectError, Parameter,
+    ParameterType, Runtime, ThreadContext, Word, make_string, slot_ref, with_rooted_slice,
 };
 
 use crate::error::PrintError;
@@ -18,6 +19,7 @@ impl Printer<'_> {
     /// matching the standard's requirement to signal for unreadable objects.
     pub fn print_opaque(&mut self, label: &str, word: Word) -> Result<(), PrintError> {
         if self.options.readably() {
+            set_not_readable_condition(self.ctx, self.runtime, word)?;
             return Err(PrintError::NotReadable);
         }
         self.write_str("#<")?;
@@ -26,6 +28,67 @@ impl Printer<'_> {
         self.write_str(&identity(word))?;
         self.write_char('>')
     }
+}
+
+/// Leave a `PRINT-NOT-READABLE` condition naming `object` pending, so that the
+/// builtin boundary signals it. A runtime without the condition classes has no
+/// handler that could receive it.
+fn set_not_readable_condition(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+) -> Result<(), ObjectError> {
+    with_rooted_slice(ctx, &[object], |ctx, object| {
+        let identifier = ConditionIdentifier::PrintNotReadable;
+        if identifier.class(ctx, runtime).is_none() {
+            return Ok(());
+        }
+        let slots = object
+            .iter()
+            .copied()
+            .map(ConditionSlotValue::from_word)
+            .collect::<Vec<_>>();
+        let condition = make_typed_condition(ctx, runtime, identifier, &slots)
+            .map_err(|_| ObjectError::Layout)?;
+        ctx.set_pending_condition(condition.as_word());
+        Ok(())
+    })
+}
+
+/// Register `COMMON-LISP:PRINT-NOT-READABLE-OBJECT`.
+pub fn register_print_not_readable_object(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<(), ObjectError> {
+    const CONDITION: Parameter = Parameter {
+        name: BuiltinName::new("CONDITION"),
+        ty: ParameterType::Any,
+    };
+    runtime
+        .register_builtin(
+            ctx,
+            BuiltinIdentifier::new(
+                BuiltinPackage::CommonLisp,
+                BuiltinName::new("PRINT-NOT-READABLE-OBJECT"),
+            ),
+            BuiltinImplementation::direct(
+                Builtin {
+                    lambda_list: LambdaList::fixed(&[CONDITION]),
+                    convention: BuiltinConvention::Direct(Arity::exact(1)),
+                },
+                print_not_readable_object,
+            ),
+        )
+        .map(|_| ())
+}
+
+fn print_not_readable_object(
+    ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    slot_ref(ctx, Instance::from_word(args.required(0)?), 0)
 }
 
 /// The identity text that follows the label in `#<...>`.

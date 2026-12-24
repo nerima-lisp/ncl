@@ -30,22 +30,40 @@ fn assert_rejected(forms: &[&str]) {
 
 #[test]
 fn write_to_string_applies_each_printer_keyword() {
+    let cases = [
+        (
+            "(subseq (write-to-string (vector 1) :array nil) 0 2)",
+            "\"#<\"",
+        ),
+        ("(write-to-string '(1) :circle t)", "\"(1)\""),
+        ("(write-to-string (make-symbol \"A\") :gensym nil)", "\"A\""),
+        ("(write-to-string '((1)) :level 1)", "\"(#)\""),
+        ("(write-to-string 5 :radix t)", "\"5.\""),
+        ("(write-to-string 1 :readably nil)", "\"1\""),
+        ("(write-to-string 1 :pretty nil)", "\"1\""),
+        ("(write-to-string '(1) :length nil)", "\"(1)\""),
+        (
+            "(write-to-string '(1) :length 1180591620717411303424)",
+            "\"(1)\"",
+        ),
+        (
+            "(write-to-string '(1) :level 680564733841876926926749214863536422912)",
+            "\"(1)\"",
+        ),
+        ("(write-to-string 5 :base 10 :base 2)", "\"5\""),
+        ("(write-to-string 1 'bogus 1 :allow-other-keys t)", "\"1\""),
+        ("(write-to-string 1 5 1 :allow-other-keys t)", "\"1\""),
+    ]
+    .map(|(form, expected)| CliEvalCase::new(form, form, expected));
+    assert_ncl_eval_cases(&cases);
+}
+
+#[test]
+fn readably_printing_an_unreadable_object_signals_print_not_readable() {
     assert_values(
         "T",
-        &[
-            "(stringp (write-to-string (vector 1) :array nil))",
-            "(stringp (write-to-string '(1) :circle t))",
-            "(stringp (write-to-string 'a :gensym nil))",
-            "(stringp (write-to-string '((1)) :level 1))",
-            "(stringp (write-to-string 5 :radix t))",
-            "(stringp (write-to-string 1 :readably nil))",
-            "(stringp (write-to-string 1 :pretty nil))",
-            "(stringp (write-to-string '(1) :length nil))",
-            "(stringp (write-to-string '(1) :length 1180591620717411303424))",
-            "(stringp (write-to-string '(1) :level 680564733841876926926749214863536422912))",
-            "(stringp (write-to-string 1 :base 10 :base 2))",
-            "(stringp (write-to-string 1 'bogus 1 :allow-other-keys t))",
-        ],
+        &["(handler-case (write-to-string #'car :readably t) \\
+             (print-not-readable (c) (eq (print-not-readable-object c) #'car)))"],
     );
 }
 
@@ -86,7 +104,6 @@ fn write_to_string_rejects_bad_keyword_arguments() {
         "(write-to-string 1 :bogus 1)",
         "(write-to-string 1 'bogus 1)",
         "(write-to-string 1 5 1)",
-        "(write-to-string 1 5 1 :allow-other-keys t)",
         "(write 1 :stream)",
         "(write 1 :bogus 2)",
     ]);

@@ -94,6 +94,8 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
             )
         {
             crate::to_string::register(ctx, runtime, name)
+        } else if name == "PRINT-NOT-READABLE-OBJECT" {
+            crate::opaque::register_print_not_readable_object(ctx, runtime)
         } else if name == "OBJECT-IDENTITY" {
             crate::opaque::register_object_identity(ctx, runtime)
         } else if let Some((identifier, lambda_list, function)) = pretty_builtin(package, name) {

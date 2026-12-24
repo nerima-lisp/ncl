@@ -97,7 +97,7 @@ struct Opening<'a> {
 }
 
 impl Opening<'_> {
-    fn error(&self, ctx: &mut ThreadContext, kind: FileError) -> ObjectError {
+    const fn error(&self, ctx: &mut ThreadContext, kind: FileError) -> ObjectError {
         ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::FileError {
             kind,
             pathname: self.attributes.pathname,

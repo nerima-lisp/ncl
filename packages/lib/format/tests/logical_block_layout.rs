@@ -490,11 +490,11 @@ fn functions_called_in_a_block_keep_their_layout_operators() {
 
     lisp.set("*PRINT-RIGHT-MARGIN*", Word::fixnum(4));
     let rest = lisp.cons(Word::fixnum(2), Word::NIL);
-    let list = lisp.cons(Word::fixnum(1), rest.get());
+    let object = lisp.cons(Word::fixnum(1), rest.get());
     for (control, expected) in [
         ("~@<ab~/COMMON-LISP:PPRINT-FILL/~:>", "ab1\n  2"),
         ("~@<ab~:/COMMON-LISP:PPRINT-FILL/~:>", "ab(1\n   2)"),
     ] {
-        assert_eq!(lisp.format_object(control, &list), expected, "{control}");
+        assert_eq!(lisp.format_object(control, &object), expected, "{control}");
     }
 }

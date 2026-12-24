@@ -8,7 +8,7 @@ use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, HeapRootedWord, MultipleValues, ObjectError, ObjectRef, Package,
     Parameter, ParameterType, Runtime, ThreadContext, Word, car, cdr, classify_object,
-    simple_vector_length, simple_vector_ref, string_length, string_ref,
+    simple_vector_length, simple_vector_ref,
 };
 
 use crate::{NamedType, TypeSpecifier, subtypep};

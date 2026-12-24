@@ -206,6 +206,8 @@ mod tests {
             | ReadError::UnmatchedRightParen
             | ReadError::DotWithoutCdr
             | ReadError::InvalidSymbolToken(_)
+            | ReadError::InvalidConstituent(_)
+            | ReadError::CommaOutsideBackquote
             | ReadError::PackageNotFound(_)
             | ReadError::InvalidBase(_)
             | ReadError::InvalidDigit(_)

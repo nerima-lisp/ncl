@@ -163,7 +163,8 @@ fn read_structure(
         let key_word = scope.get(key).as_word();
         let key_name = designated_name(scope.context(), key_word)?;
         if key_name == "ALLOW-OTHER-KEYS" {
-            allow_other_keys.get_or_insert(scope.get(value).as_word() != Word::NIL);
+            let allowed = scope.get(value).as_word() != Word::NIL;
+            allow_other_keys.get_or_insert(allowed);
         }
         let mut found = None;
         for slot_index in 0..slot_count {

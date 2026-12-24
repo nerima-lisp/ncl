@@ -393,6 +393,12 @@ impl<'a> FormExpander<'a> {
         form::literal(self.ctx, self.runtime, &mut self.uninterned, word)
     }
 
+    /// Hand over the objects the expanded forms refer to by
+    /// [`Literal::Object`], with their identities.
+    pub fn take_objects(&mut self) -> impl Iterator<Item = (u32, HeapRootedWord)> + use<> {
+        self.uninterned.take_objects()
+    }
+
     /// Convert a symbol word into a [`SymbolRef`].
     ///
     /// # Errors

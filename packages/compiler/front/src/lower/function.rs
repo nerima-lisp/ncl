@@ -278,6 +278,7 @@ const fn constant_type(constant: &Constant) -> Ty {
         | Constant::UninternedSymbol { .. }
         | Constant::Object(_)
         | Constant::LiteralObject { .. }
+        | Constant::HeldObject { .. }
         | Constant::StringBytes(_)
         | Constant::Structure { .. }
         | Constant::Bignum { .. }

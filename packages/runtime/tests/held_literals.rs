@@ -1,0 +1,52 @@
+//! Objects quoted through `eval` and `compile` keep their identity and attributes.
+
+use ncl_runtime::Runtime;
+
+fn check(forms: &[(&str, &str)]) {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+    for (source, expected) in forms {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(runtime.format_result(value), *expected, "{source}");
+    }
+}
+
+#[test]
+fn a_quoted_array_keeps_its_fill_pointer_adjustability_and_identity() {
+    check(&[
+        (
+            "(let ((a (make-array 5 :fill-pointer 2 :adjustable t :initial-element 0)))
+               (let ((b (eval (list 'quote a))))
+                 (list (eq a b) (length b) (fill-pointer b) (adjustable-array-p b))))",
+            "(T 2 2 T)",
+        ),
+        (
+            "(let ((a (make-array 5 :fill-pointer 2 :initial-element 0)))
+               (list (length a) (eval (list 'length (list 'quote a)))
+                     (funcall (compile nil (list 'lambda nil (list 'length (list 'quote a)))))))",
+            "(2 2 2)",
+        ),
+    ]);
+}
+
+#[test]
+fn a_quoted_structure_and_hash_table_can_be_evaluated() {
+    check(&[
+        ("(defstruct held a b)", "HELD"),
+        (
+            "(let ((s (make-held :a 1))) (list (eq s (eval (list 'quote s))) (held-a (eval (list 'quote s)))))",
+            "(T 1)",
+        ),
+        (
+            "(let ((s (make-held :a 2))) (held-a (funcall (compile nil (list 'lambda nil (list 'quote s))))))",
+            "2",
+        ),
+        (
+            "(let ((h (make-hash-table))) (eq h (eval (list 'quote h))))",
+            "T",
+        ),
+    ]);
+}

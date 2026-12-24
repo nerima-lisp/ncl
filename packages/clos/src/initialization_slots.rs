@@ -15,39 +15,79 @@ fn check_initargs<'scope, const N: usize>(
     ncl_clos::check_initialization_arguments(scope, runtime, initargs, declared, &calls)
 }
 
-/// The keys that initialize the slots of `class`; a slot without `:INITARG` is
-/// keyed by its name.
+/// The keys that initialize the slots of `class`.
 fn declared_initargs<'scope>(
     scope: &mut Scope<'scope>,
     class: Handle<'scope, Word>,
 ) -> Result<Vec<Handle<'scope, Word>>, ObjectError> {
-    class_slots(scope.context(), scope.get(class).as_word())?
+    let class_word = scope.get(class).as_word();
+    let mut keys = Vec::new();
+    for slot in class_slots(scope.context(), class_word)? {
+        keys.extend(slot_keys(scope.context(), class_word, slot)?);
+    }
+    Ok(keys
         .into_iter()
-        .map(|slot| slot_key(scope.context(), slot))
-        .collect::<Result<Vec<_>, _>>()
-        .map(|keys| {
-            keys.into_iter()
-                .map(|key| scope.root(Local::from_word(key)))
-                .collect()
-        })
+        .map(|key| scope.root(Local::from_word(key)))
+        .collect())
 }
 
-fn slot_key(ctx: &ThreadContext, slot: Word) -> Result<Word, ObjectError> {
-    if !matches!(classify_object(ctx, slot), ObjectRef::SimpleVector(_)) {
-        return Ok(slot);
+/// Every `:INITARG` that a class of the precedence list declares for `slot`; a
+/// slot without one is keyed by its name.
+fn slot_keys(ctx: &ThreadContext, class: Word, slot: Word) -> Result<Vec<Word>, ObjectError> {
+    if !matches!(classify_object(ctx, slot), ObjectRef::SimpleVector(_))
+        || simple_vector_length(ctx, slot)? == 0
+    {
+        return Ok(vec![slot]);
     }
-    let length = simple_vector_length(ctx, slot)?;
-    if length > 1 {
-        let initarg = simple_vector_ref(ctx, slot, 1)?;
-        if initarg != Word::NIL {
-            return Ok(initarg);
+    let name = simple_vector_ref(ctx, slot, 0)?;
+    let mut keys = Vec::new();
+    if is_standard_class(ctx, class)? {
+        for ancestor in ncl_clos::mop::class_precedence_order(ctx, class)? {
+            keys.extend(direct_initargs(ctx, ancestor, name)?);
+        }
+    } else {
+        keys.extend(listed_initargs(ctx, slot)?);
+    }
+    if keys.is_empty() {
+        keys.push(name);
+    }
+    Ok(keys)
+}
+
+/// The `:INITARG`s of a slot descriptor: none, one symbol, or a list.
+fn listed_initargs(ctx: &ThreadContext, slot: Word) -> Result<Vec<Word>, ObjectError> {
+    if simple_vector_length(ctx, slot)? <= 1 {
+        return Ok(Vec::new());
+    }
+    let initarg = simple_vector_ref(ctx, slot, 1)?;
+    if initarg.is_cons() {
+        slot_name_words(ctx, initarg)
+    } else {
+        Ok((initarg != Word::NIL).then_some(initarg).into_iter().collect())
+    }
+}
+
+/// The `:INITARG`s of the slot `name` that `class` itself defines.
+fn direct_initargs(ctx: &ThreadContext, class: Word, name: Word) -> Result<Vec<Word>, ObjectError> {
+    if !matches!(classify_object(ctx, class), ObjectRef::SimpleVector(_))
+        || simple_vector_length(ctx, class)? <= CLASS_SLOTS
+    {
+        return Ok(Vec::new());
+    }
+    let slots = simple_vector_ref(ctx, class, CLASS_SLOTS)?;
+    if slots == Word::NIL {
+        return Ok(Vec::new());
+    }
+    for index in 0..simple_vector_length(ctx, slots)? {
+        let slot = simple_vector_ref(ctx, slots, index)?;
+        if matches!(classify_object(ctx, slot), ObjectRef::SimpleVector(_))
+            && simple_vector_length(ctx, slot)? > 0
+            && simple_vector_ref(ctx, slot, 0)? == name
+        {
+            return listed_initargs(ctx, slot);
         }
     }
-    if length > 0 {
-        simple_vector_ref(ctx, slot, 0)
-    } else {
-        Ok(slot)
-    }
+    Ok(Vec::new())
 }
 
 /// A slot descriptor is `#(name initarg initfunction)`; a shorter vector or a
@@ -79,14 +119,15 @@ fn initialize_slots<'scope>(
         } else {
             slot
         };
-        let key = slot_key(scope.context(), slot)?;
+        let class_word = scope.get(class).as_word();
+        let keys = slot_keys(scope.context(), class_word, slot)?;
         let initarg_words = scope
             .get_many(initargs)
             .into_iter()
             .map(Local::as_word)
             .collect::<Vec<_>>();
         let target = Instance::from_word(scope.get(instance).as_word());
-        if let Some(value) = InitArgList::parse(&initarg_words)?.value_for(key) {
+        if let Some(value) = InitArgList::parse(&initarg_words)?.value_for_any(&keys) {
             write_slot(scope.context_mut(), target, index, value.0)?;
             continue;
         }

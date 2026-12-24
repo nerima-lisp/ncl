@@ -10,6 +10,7 @@ fn object_protocol_registrations() -> Vec<Registration> {
             allocate_instance_builtin as ncl_object::RustBuiltin,
         ),
         ("ENSURE-GENERIC-FUNCTION", ensure_generic_function_builtin),
+        ("%STRUCTURE-LOAD-SLOT", structure_load_slot_builtin),
         (
             "MAKE-LOAD-FORM-SAVING-SLOTS",
             make_load_form_saving_slots_builtin,
@@ -261,7 +262,7 @@ fn structure_load_forms(
         [
             (COMMON_LISP, "PROGN"),
             (COMMON_LISP, "%STRUCTURE-MAKE"),
-            (COMMON_LISP, "%STRUCTURE-SET"),
+            (COMMON_LISP, "%STRUCTURE-LOAD-SLOT"),
         ],
     )?;
     let fixnum = |value: usize| {
@@ -291,4 +292,18 @@ fn structure_load_forms(
     let creation = scope.get(creation).as_word();
     values.set(&[creation, scope.get(initialization).as_word()]);
     Ok(creation)
+}
+
+/// Stores the value of one slot when a structure load form is evaluated.
+fn structure_load_slot_builtin(
+    ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let index = Fixnum::try_from_word(args.required(1)?).map_err(|_| ObjectError::TypeError)?;
+    let index = usize::try_from(index.value()).map_err(|_| ObjectError::TypeError)?;
+    let value = args.required(2)?;
+    ncl_object::structure_set(ctx, args.required(0)?, index, value)?;
+    Ok(value)
 }

@@ -42,15 +42,11 @@ pub(super) fn delete_package(
         correctable_package_error(ctx, runtime, PackageError::NotFound, designator)?;
         return Ok(Word::NIL);
     };
-    let mut package = package.as_word();
-    let deleted = ncl_object::with_root(ctx, &mut package, |ctx, package| {
-        Package::from_word(*package).ensure_unlocked(ctx)?;
-        if Package::from_word(*package).used_by_list(ctx)? != Word::NIL {
-            correctable_package_error(ctx, runtime, PackageError::Conflict, *package)?;
-        }
-        runtime.delete_package(ctx, Package::from_word(*package))
-    })?;
-    Ok(if deleted { Word::TRUE } else { Word::NIL })
+    Ok(if runtime.delete_package(ctx, package)? {
+        Word::TRUE
+    } else {
+        Word::NIL
+    })
 }
 
 pub(super) fn rename_package(

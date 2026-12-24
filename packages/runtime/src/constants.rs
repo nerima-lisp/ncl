@@ -17,34 +17,12 @@ pub fn resolve_constant(
     uninterned_symbols: &mut HashMap<u32, HeapRootedWord>,
     literal_objects: &mut HashMap<u32, HeapRootedWord>,
 ) -> Result<Word, RuntimeError> {
-    ncl_object::with_roots(ctx, previous, |ctx, previous| {
-        let resolved = |index: &ncl_ir::ConstantIndex| -> Result<Word, ObjectError> {
-            previous
-                .get(usize::try_from(index.0).map_err(|_| ObjectError::Layout)?)
-                .map(|value| **value)
-                .ok_or(ObjectError::Layout)
-        };
-        Ok(resolve_constant_value(
-            ctx,
-            runtime,
-            constant,
-            &resolved,
-            uninterned_symbols,
-            literal_objects,
-        ))
-    })
-    .map_err(RuntimeError::from)
-    .and_then(std::convert::identity)
-}
-
-fn resolve_constant_value(
-    ctx: &mut ThreadContext,
-    runtime: &ObjectRuntime,
-    constant: &ncl_ir::Constant,
-    resolved: &impl Fn(&ncl_ir::ConstantIndex) -> Result<Word, ObjectError>,
-    uninterned_symbols: &mut HashMap<u32, HeapRootedWord>,
-    literal_objects: &mut HashMap<u32, HeapRootedWord>,
-) -> Result<Word, RuntimeError> {
+    let resolved = |index: &ncl_ir::ConstantIndex| -> Result<Word, ObjectError> {
+        previous
+            .get(usize::try_from(index.0).map_err(|_| ObjectError::Layout)?)
+            .copied()
+            .ok_or(ObjectError::Layout)
+    };
     let value = match constant {
         ncl_ir::Constant::Package(name) => {
             return runtime
@@ -74,7 +52,7 @@ fn resolve_constant_value(
             make_string(ctx, runtime, &text.chars().collect::<Vec<_>>())?
         }
         ncl_ir::Constant::Structure { kind, elements } => {
-            resolve_structure_constant(ctx, runtime, kind, elements, resolved)?
+            resolve_structure_constant(ctx, runtime, kind, elements, &resolved)?
         }
         ncl_ir::Constant::DoubleFloat(value) => make_double(ctx, runtime, *value)?.as_word(),
         ncl_ir::Constant::SingleFloat(value) => {
@@ -238,6 +216,9 @@ const fn default_array_element(element_type: ArrayElementType) -> Word {
         }
     }
 }
+
+#[cfg(test)]
+mod reference_tests;
 
 #[cfg(test)]
 mod tests {

@@ -61,6 +61,10 @@ fn eql_numbers(left: &Number, right: &Number) -> bool {
         (Number::Complex(left_r, left_i), Number::Complex(right_r, right_i)) => {
             left_r.to_bits() == right_r.to_bits() && left_i.to_bits() == right_i.to_bits()
         }
+        (Number::ExactComplex(left), Number::ExactComplex(right)) => left
+            .iter()
+            .zip(right.iter())
+            .all(|(left, right)| eql_numbers(left, right)),
         _ => false,
     }
 }

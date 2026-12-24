@@ -9,7 +9,7 @@ use ncl_object::{
 };
 use ncl_sys::RootSlot;
 
-use crate::arithmetic::{number_argument, type_error};
+use crate::arithmetic::{conjugate, number_argument, type_error, word};
 
 fn with_root<T>(
     ctx: &mut ThreadContext,
@@ -168,23 +168,8 @@ pub fn typed_conjugate(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut value = args.required(0)?;
-    with_root(ctx, &mut value, |ctx, value| {
-        if let ObjectRef::Complex(value) = classify_object(ctx, *value) {
-            let object = ncl_object::Complex::from_word(value);
-            let mut real_word = complex_real(ctx, object)?;
-            let imag_value = -real(ctx, complex_imag(ctx, object)?)?;
-            with_root(ctx, &mut real_word, |ctx, real_word| {
-                let mut imag = make_double(ctx, runtime, imag_value)?.into();
-                with_root(ctx, &mut imag, |ctx, imag| {
-                    make_complex(ctx, runtime, *real_word, *imag).map(Into::into)
-                })
-            })
-        } else {
-            real(ctx, *value)?;
-            Ok(*value)
-        }
-    })
+    let value = number_argument(ctx, runtime, args.required(0)?)?;
+    word(ctx, runtime, conjugate(value)?)
 }
 
 pub fn typed_realpart(

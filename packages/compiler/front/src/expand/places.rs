@@ -4,7 +4,7 @@
 //! is substituted before the macro that stores into the place is expanded.
 //! That macro then evaluates each subform of the place once, in order.
 
-use ncl_object::{HeapRootedWord, Package, Word};
+use ncl_object::{HeapRootedWord, Package, Word, car};
 
 use super::declared_types::list_from_words;
 use super::{FormExpander, SYMBOL_MACRO_LIMIT};
@@ -27,40 +27,84 @@ fn is_place(operator: &str, index: usize, length: usize) -> bool {
     }
 }
 
+fn unassignable() -> FrontError {
+    FrontError::MalformedForm {
+        operator: SymbolRef::interned("COMMON-LISP", "SETQ"),
+        detail: "a symbol macro expansion cannot be assigned".to_owned(),
+    }
+}
+
 impl FormExpander<'_> {
     /// Follow `form` through symbol macros to the place it stands for.
     ///
-    /// The result is `form` itself unless it names a symbol macro. A symbol
-    /// macro that expands to a constant is not followed.
+    /// The place inside a `(the type place)` form is followed too. The result
+    /// is `form` itself unless a symbol macro was replaced. A symbol macro that
+    /// expands to a constant is not followed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FrontError::MalformedForm`] when more than
+    /// `SYMBOL_MACRO_LIMIT` symbol macros follow one another.
     pub(crate) fn symbol_macro_place(
         &mut self,
         form: &HeapRootedWord,
     ) -> Result<HeapRootedWord, FrontError> {
-        let mut place = form.get();
-        for _ in 0..SYMBOL_MACRO_LIMIT {
-            if place.is_cons() {
-                break;
-            }
-            let Ok(name) = self.symbol(place) else {
-                break;
-            };
-            let Some(definition) = self.env.lookup_symbol_macro(&name) else {
-                break;
-            };
-            if matches!(definition.expansion, Expr::Constant(_)) {
-                break;
-            }
-            let Some((_, source)) = self
-                .symbol_macro_places
-                .iter()
-                .rev()
-                .find(|(bound, _)| *bound == name)
-            else {
-                break;
-            };
-            place = source.get();
+        self.follow_place(form, SYMBOL_MACRO_LIMIT)
+    }
+
+    fn follow_place(
+        &mut self,
+        form: &HeapRootedWord,
+        remaining: usize,
+    ) -> Result<HeapRootedWord, FrontError> {
+        if let Some(source) = self.symbol_macro_source(form.get())? {
+            let remaining = remaining.checked_sub(1).ok_or_else(unassignable)?;
+            return self.follow_place(&source, remaining);
         }
-        Ok(HeapRootedWord::new(self.ctx, place)?)
+        if self.is_the_form(form.get())? {
+            let parts = self.elements(form.get())?;
+            if let [the, type_specifier, inner] = parts.as_slice() {
+                let place = self.follow_place(inner, remaining)?;
+                if place.get() != inner.get() {
+                    let words = [the.get(), type_specifier.get(), place.get()];
+                    let wrapped = list_from_words(self.ctx, self.runtime, &words)?;
+                    return Ok(HeapRootedWord::new(self.ctx, wrapped)?);
+                }
+            }
+        }
+        Ok(HeapRootedWord::new(self.ctx, form.get())?)
+    }
+
+    /// The source form `form` expands to, if it names a symbol macro that does
+    /// not expand to a constant.
+    fn symbol_macro_source(&mut self, form: Word) -> Result<Option<HeapRootedWord>, FrontError> {
+        let Ok(name) = self.symbol(form) else {
+            return Ok(None);
+        };
+        let followed = self
+            .env
+            .lookup_symbol_macro(&name)
+            .is_some_and(|definition| !matches!(definition.expansion, Expr::Constant(_)));
+        if !followed {
+            return Ok(None);
+        }
+        let source = self
+            .symbol_macro_places
+            .iter()
+            .rev()
+            .find(|(bound, _)| *bound == name)
+            .map(|(_, source)| HeapRootedWord::new(self.ctx, source.get()));
+        Ok(source.transpose()?)
+    }
+
+    fn is_the_form(&mut self, form: Word) -> Result<bool, FrontError> {
+        if !form.is_cons() {
+            return Ok(false);
+        }
+        let head = car(self.ctx, form)?;
+        Ok(self
+            .symbol(head)
+            .is_ok_and(|name| name.is_common_lisp("THE")))
     }
 
     /// Expand `(setf place value)` for the source form of a symbol macro.
@@ -81,10 +125,7 @@ impl FormExpander<'_> {
         let Some((operator, _)) =
             setf_symbol.filter(|_| self.assignment_depth < SYMBOL_MACRO_LIMIT)
         else {
-            return Err(FrontError::MalformedForm {
-                operator: SymbolRef::interned("COMMON-LISP", "SETQ"),
-                detail: "a symbol macro expansion cannot be assigned".to_owned(),
-            });
+            return Err(unassignable());
         };
         self.assignment_depth += 1;
         let expanded = list_from_words(

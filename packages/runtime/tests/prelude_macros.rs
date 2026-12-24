@@ -94,6 +94,21 @@ fn symbol_macro_places_evaluate_each_subform_once() {
             "(0 (0 2))",
         ),
         (
+            "(let ((i 0) (v (vector 10 20 30)))
+               (symbol-macrolet ((x (aref v (incf i))))
+                 (incf (the fixnum x))
+                 (list i (aref v 0) (aref v 1) (aref v 2))))",
+            "(1 10 21 30)",
+        ),
+        (
+            "(let ((i 0) (v (vector nil nil nil)))
+               (symbol-macrolet ((x (aref v (incf i))))
+                 (symbol-macrolet ((y (the list x)))
+                   (push i (the t y))
+                   (list i (aref v 0) (aref v 1) (aref v 2)))))",
+            "(1 NIL (0) NIL)",
+        ),
+        (
             "(let ((c (list 1 2)))
                (symbol-macrolet ((x (car c)))
                  (symbol-macrolet ((y x))
@@ -109,12 +124,21 @@ fn symbol_macro_places_evaluate_each_subform_once() {
 #[test]
 fn an_expansion_that_assigns_itself_again_is_rejected() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
-    let Err(error) = runtime.eval("(symbol-macrolet ((x (the t x))) (setq x 1))") else {
-        panic!("a cyclic place was assigned");
-    };
-    let report = error.to_string();
-    assert!(
-        report.contains("MacroExpansion") && report.contains("\"SETF\""),
-        "{report}"
-    );
+    runtime
+        .eval("(defmacro test-self-place () 'x)")
+        .unwrap_or_else(|error| panic!("defmacro: {error}"));
+    for source in [
+        "(symbol-macrolet ((x (the t x))) (setq x 1))",
+        "(symbol-macrolet ((x (the t x))) (incf (the t x)))",
+        "(symbol-macrolet ((x (test-self-place))) (setq x 1))",
+    ] {
+        let Err(error) = runtime.eval(source) else {
+            panic!("{source}: a cyclic place was assigned");
+        };
+        let report = error.to_string();
+        assert!(
+            report.contains("a symbol macro expansion cannot be assigned"),
+            "{source}: {report}"
+        );
+    }
 }

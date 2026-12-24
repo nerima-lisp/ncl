@@ -19,15 +19,6 @@
      (not-implemented-error 'getenv))
  
    (defsetf getenv (x) (val)
-@@ -2349,7 +2350,7 @@
- 
-   (defun getcwd ()
-     "Get the current working directory as per POSIX getcwd(3), as a pathname object"
--    (or #+(or abcl genera mezzano xcl) (truename *default-pathname-defaults*) ;; d-p-d is canonical!
-+    (or #+(or abcl genera mezzano xcl ncl) (truename *default-pathname-defaults*) ;; d-p-d is canonical!
-         #+allegro (excl::current-directory)
-         #+clisp (ext:default-directory)
-         #+clozure (ccl:current-directory)
 @@ -4899,7 +4900,8 @@
      #+mkcl (loop :for i :from 0 :below (mkcl:argc) :collect (mkcl:argv i))
      #+sbcl sb-ext:*posix-argv*

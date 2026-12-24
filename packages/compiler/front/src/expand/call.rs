@@ -217,8 +217,20 @@ impl<'a> FormExpander<'a> {
         let head_symbol = car(self.ctx, head.get())?;
         let head_symbol = HeapRootedWord::new(self.ctx, head_symbol)?;
         if !self.is_named(head_symbol.get(), "LAMBDA")? {
+            let operator = self
+                .elements(head.get())
+                .unwrap_or_default()
+                .iter()
+                .map(|item| {
+                    let symbol = self.symbol(item.get()).ok();
+                    symbol.map_or_else(|| "_".to_owned(), |symbol| symbol.name)
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
             return Err(FrontError::InvalidOperator {
-                detail: "operator is neither a symbol nor a lambda expression".to_owned(),
+                detail: format!(
+                    "operator is neither a symbol nor a lambda expression: ({operator})"
+                ),
             });
         }
         let lambda = self.expand_lambda(head.get())?;

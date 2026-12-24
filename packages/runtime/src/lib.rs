@@ -219,12 +219,35 @@ impl Runtime {
     fn clear_pending_undefined_function_condition(&self) {
         self.evaluator.clear_pending_undefined_function_condition();
     }
-    fn expand_form(&mut self, form: Word) -> Result<ncl_compiler_front::ast::Expr, RuntimeError> {
+    /// Expand `form`. The literals hold its uninterned symbols, so that code
+    /// refers to those objects rather than to new ones of the same name.
+    fn expand_form(
+        &mut self,
+        form: Word,
+    ) -> Result<(ncl_compiler_front::ast::Expr, direct::SharedLiterals), RuntimeError> {
+        self.with_expander(|expander| {
+            let expr = expander.expand(form)?;
+            let symbols = expander.uninterned_symbols().collect::<Vec<_>>();
+            let mut literals = direct::SharedLiterals::default();
+            for (identity, symbol) in symbols {
+                let symbol = ncl_object::HeapRootedWord::new(expander.ctx(), symbol)?;
+                literals.uninterned_symbols.insert(identity, symbol);
+            }
+            Ok((expr, literals))
+        })
+    }
+    pub(crate) fn expand_global_macros(&mut self, form: Word) -> Result<Word, RuntimeError> {
+        self.with_expander(|expander| expander.expand_global_macros(form))
+    }
+    fn with_expander<T>(
+        &mut self,
+        expand: impl FnOnce(&mut FormExpander<'_>) -> Result<T, ncl_compiler_front::FrontError>,
+    ) -> Result<T, RuntimeError> {
         let registry = MacroRegistry::new();
         let mut caller = RuntimeMacroCaller::new(self.evaluator.clone());
         let mut expander = FormExpander::new(&mut self.context, &self.object, &registry);
         expander.set_caller(&mut caller);
-        expander.expand(form).map_err(|error| {
+        expand(&mut expander).map_err(|error| {
             if matches!(error, ncl_compiler_front::FrontError::MacroExpansion { .. }) {
                 let mut pending = self.evaluator.pending_undefined_function_condition_mut();
                 match native_error::pending_object_error(
@@ -241,8 +264,8 @@ impl Runtime {
         })
     }
     fn compile_form_with_values(&mut self, form: Word) -> Result<(Word, Vec<Word>), RuntimeError> {
-        let expr = self.expand_form(form)?;
-        self.compile_expr(&expr, &mut direct::SharedLiterals::default())
+        let (expr, mut literals) = self.expand_form(form)?;
+        self.compile_expr(&expr, &mut literals)
     }
     fn compile_expr(
         &mut self,

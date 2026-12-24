@@ -9,6 +9,8 @@ use ncl_object::{
 };
 use ncl_sys::RootSlot;
 
+use crate::arithmetic::{number_argument, type_error};
+
 fn with_root<T>(
     ctx: &mut ThreadContext,
     value: &mut Word,
@@ -88,7 +90,8 @@ fn component(
     imaginary: bool,
 ) -> Result<Word, ObjectError> {
     let ObjectRef::Complex(value) = classify_object(ctx, value) else {
-        let is_float = real_kind(ctx, value)?;
+        let is_float =
+            real_kind(ctx, value).map_err(|_| type_error(ctx, runtime, value, "NUMBER"))?;
         return if !imaginary {
             Ok(value)
         } else if is_float {
@@ -207,17 +210,8 @@ pub fn typed_phase(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let value = args.required(0)?;
-    let (real_value, imag_value) = match classify_object(ctx, value) {
-        ObjectRef::Complex(value) => {
-            let object = ncl_object::Complex::from_word(value);
-            (
-                real(ctx, complex_real(ctx, object)?)?,
-                real(ctx, complex_imag(ctx, object)?)?,
-            )
-        }
-        _ => (real(ctx, value)?, 0.0),
-    };
+    let (real_value, imag_value) =
+        number_argument(ctx, runtime, args.required(0)?)?.to_rectangular()?;
     make_double(ctx, runtime, imag_value.atan2(real_value)).map(Into::into)
 }
 

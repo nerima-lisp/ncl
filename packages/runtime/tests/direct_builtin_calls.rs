@@ -24,7 +24,7 @@ const OUTCOME: &str = "(defun direct-outcome (thunk)
     (handler-case (multiple-value-list (funcall thunk))
       (type-error (c)
         (list 'type-error (type-error-datum c) (type-error-expected-type c)))
-      (error (c) (list 'error (type-of c)))))";
+      (serious-condition (c) (list (quote serious) (type-of c)))))";
 
 fn runtime() -> Runtime {
     let mut runtime = Runtime::new().expect("runtime");
@@ -137,4 +137,148 @@ fn a_store_through_a_direct_entry_survives_a_collection() {
         evaluate(&mut runtime, "(direct-store (cons nil nil))"),
         "((1 2) 3)"
     );
+}
+
+/// Every kind of array, and some non-arrays.
+const ARRAYS: &str = "(defun direct-arrays ()
+    (list (vector 10 20 30)
+          (make-array 3 :initial-element 0)
+          (make-array '(2 3) :initial-contents '((1 2 3) (4 5 6)))
+          (make-array 4 :fill-pointer 2 :initial-element 7)
+          (make-array 2 :displaced-to (vector 1 2 3) :displaced-index-offset 1)
+          (make-array 3 :adjustable t :initial-element 1)
+          (make-array 3 :element-type '(unsigned-byte 8) :initial-element 0)
+          (make-array 3 :element-type 'bit :initial-element 0)
+          (make-string 3 :initial-element #\\a)
+          5 nil (list 1 2)))";
+
+const CONTENTS: &str = "(defun direct-contents (a)
+    (if (arrayp a)
+        (let ((all '()))
+          (dotimes (i (array-total-size a) all)
+            (push (row-major-aref a i) all)))
+        a))";
+
+const SUBSCRIPTS: &str = "(list -1 0 1 2 3 1.5 'a (expt 2 80))";
+
+fn array_runtime() -> Runtime {
+    let mut runtime = runtime();
+    for source in [ARRAYS, CONTENTS] {
+        runtime.eval(source).expect(source);
+    }
+    runtime
+}
+
+/// Compare a direct call with `FUNCALL` for every array, subscript and, for a
+/// store, value. A store compares the whole array afterwards.
+fn array_call_matches(runtime: &mut Runtime, name: &str, rank: usize, store: bool) {
+    let subscripts = ["i", "j"][..rank].join(" ");
+    let value = if store { "v" } else { "" };
+    let values = if store {
+        "(list 1 #\\b 'x 300)"
+    } else {
+        "(list 0)"
+    };
+    let columns = if rank == 2 { SUBSCRIPTS } else { "(list 0)" };
+    let source = format!(
+        "(let ((bad '()))
+           (dotimes (k (length (direct-arrays)) bad)
+             (dolist (i {SUBSCRIPTS})
+               (dolist (j {columns})
+                 (dolist (v {values})
+                   (let* ((a (nth k (direct-arrays)))
+                          (b (nth k (direct-arrays)))
+                          (x (direct-outcome (lambda () ({name} a {subscripts} {value}))))
+                          (y (direct-outcome (lambda () (funcall #'{name} b {subscripts} {value})))))
+                     (unless (and (equal (subst a :array x) (subst b :array y))
+                                  (equal (direct-contents a) (direct-contents b)))
+                       (push (list k i j v x y) bad))))))))"
+    );
+    assert_eq!(evaluate(runtime, &source), "NIL", "{name} rank {rank}");
+}
+
+#[test]
+fn array_reads_match_funcall() {
+    let mut runtime = array_runtime();
+    for (name, rank) in [("aref", 1), ("aref", 2), ("svref", 1)] {
+        array_call_matches(&mut runtime, name, rank, false);
+    }
+}
+
+#[test]
+fn array_stores_match_funcall() {
+    let mut runtime = array_runtime();
+    for (name, rank) in [
+        ("ncl-ext::aref-set", 1),
+        ("ncl-ext::aref-set", 2),
+        ("ncl-ext::svref-set", 1),
+    ] {
+        array_call_matches(&mut runtime, name, rank, true);
+    }
+}
+
+#[test]
+fn structure_calls_match_funcall() {
+    let mut runtime = runtime();
+    for source in [
+        "(defstruct direct-point x y)",
+        "(defstruct (direct-point3 (:include direct-point)) z)",
+        "(defun direct-objects ()
+           (list (make-direct-point :x 1 :y 2) (make-direct-point3 :x 3 :z 4)
+                 5 nil (vector 1 2)))",
+    ] {
+        runtime.eval(source).expect(source);
+    }
+    let reads = "(let ((bad '()))
+        (dotimes (k (length (direct-objects)) bad)
+          (dolist (i (list -1 0 1 2 3 9 'a))
+            (let* ((o (nth k (direct-objects)))
+                   (x (direct-outcome (lambda () (common-lisp::%structure-ref o i))))
+                   (y (direct-outcome (lambda () (funcall #'common-lisp::%structure-ref o i)))))
+              (unless (equal x y) (push (list :ref k i x y) bad)))))
+        (dotimes (k (length (direct-objects)) bad)
+          (dotimes (i 200)
+            (let* ((o (nth k (direct-objects)))
+                   (x (direct-outcome (lambda () (common-lisp::%structure-p o i))))
+                   (y (direct-outcome (lambda () (funcall #'common-lisp::%structure-p o i)))))
+              (unless (equal x y) (push (list :p k i x y) bad))))))";
+    assert_eq!(evaluate(&mut runtime, reads), "NIL");
+    let stores = "(let ((bad '()))
+        (dotimes (k (length (direct-objects)) bad)
+          (dolist (i (list -1 0 1 2 3 9 'a))
+            (let* ((a (nth k (direct-objects)))
+                   (b (nth k (direct-objects)))
+                   (x (direct-outcome (lambda () (common-lisp::%structure-set a i :new))))
+                   (y (direct-outcome (lambda () (funcall #'common-lisp::%structure-set b i :new)))))
+              (unless (and (equal (subst a :object x) (subst b :object y))
+                           (equalp a b))
+                (push (list k i x y) bad))))))";
+    assert_eq!(evaluate(&mut runtime, stores), "NIL");
+    assert_eq!(
+        evaluate(
+            &mut runtime,
+            "(mapcar (lambda (o) (list (direct-point-p o) (direct-point3-p o))) (direct-objects))"
+        ),
+        "((T NIL) (T T) (NIL NIL) (NIL NIL) (NIL NIL))"
+    );
+}
+
+#[test]
+fn array_and_structure_entries_survive_a_collection() {
+    let mut runtime = runtime();
+    runtime.set_strict_forwarding(true);
+    for source in [
+        "(defstruct direct-cell value)",
+        "(defun direct-fill ()
+           (let ((v (make-array 2))
+                 (m (make-array '(2 2)))
+                 (s (make-direct-cell)))
+             (setf (svref v 0) (list 1) (aref v 1) (list 2)
+                   (aref m 1 1) (list 3) (direct-cell-value s) (list 4))
+             (list (svref v 0) (aref v 1) (aref m 1 1) (direct-cell-value s))))",
+    ] {
+        runtime.eval(source).expect(source);
+    }
+    runtime.set_gc_stress(true);
+    assert_eq!(evaluate(&mut runtime, "(direct-fill)"), "((1) (2) (3) (4))");
 }

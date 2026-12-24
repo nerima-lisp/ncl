@@ -11,40 +11,62 @@ enum Direct {
     Builtin(&'static str),
 }
 
-/// `(COMMON-LISP function, argument count, lowering)`.
-const DIRECT_CALLS: &[(&str, usize, Direct)] = &[
-    ("+", 2, Direct::Builtin("+")),
-    ("-", 2, Direct::Builtin("-")),
-    ("*", 2, Direct::Builtin("*")),
-    ("<", 2, Direct::Builtin("<")),
-    ("1+", 1, Direct::Builtin("1+")),
-    ("1-", 1, Direct::Builtin("1-")),
-    ("CONS", 2, Direct::Builtin("CONS")),
-    ("CAR", 1, Direct::Prim(Prim::Car)),
-    ("CDR", 1, Direct::Prim(Prim::Cdr)),
-    ("=", 2, Direct::Builtin("%=-2")),
-    ("/=", 2, Direct::Builtin("%/=-2")),
-    (">", 2, Direct::Builtin("%>-2")),
-    (">=", 2, Direct::Builtin("%>=-2")),
-    ("<=", 2, Direct::Builtin("%<=-2")),
-    ("LOGAND", 2, Direct::Builtin("%LOGAND-2")),
-    ("LOGIOR", 2, Direct::Builtin("%LOGIOR-2")),
-    ("LOGXOR", 2, Direct::Builtin("%LOGXOR-2")),
-    ("REM", 2, Direct::Builtin("%REM-2")),
-    ("MOD", 2, Direct::Builtin("%MOD-2")),
-    ("ZEROP", 1, Direct::Builtin("%ZEROP-1")),
-    ("PLUSP", 1, Direct::Builtin("%PLUSP-1")),
-    ("MINUSP", 1, Direct::Builtin("%MINUSP-1")),
-    ("ODDP", 1, Direct::Builtin("%ODDP-1")),
-    ("EVENP", 1, Direct::Builtin("%EVENP-1")),
-    ("EQ", 2, Direct::Builtin("%EQ-2")),
-    ("EQL", 2, Direct::Builtin("%EQL-2")),
-    ("NULL", 1, Direct::Builtin("%NULL-1")),
-    ("NOT", 1, Direct::Builtin("%NOT-1")),
-    ("ATOM", 1, Direct::Builtin("%ATOM-1")),
-    ("CONSP", 1, Direct::Builtin("%CONSP-1")),
-    ("RPLACA", 2, Direct::Builtin("%RPLACA-2")),
-    ("RPLACD", 2, Direct::Builtin("%RPLACD-2")),
+const CL: &str = "COMMON-LISP";
+const EXT: &str = "NCL-EXT";
+
+/// `(package, function, argument count, lowering)`.
+const DIRECT_CALLS: &[(&str, &str, usize, Direct)] = &[
+    (CL, "+", 2, Direct::Builtin("+")),
+    (CL, "-", 2, Direct::Builtin("-")),
+    (CL, "*", 2, Direct::Builtin("*")),
+    (CL, "<", 2, Direct::Builtin("<")),
+    (CL, "1+", 1, Direct::Builtin("1+")),
+    (CL, "1-", 1, Direct::Builtin("1-")),
+    (CL, "CONS", 2, Direct::Builtin("CONS")),
+    (CL, "CAR", 1, Direct::Prim(Prim::Car)),
+    (CL, "CDR", 1, Direct::Prim(Prim::Cdr)),
+    (CL, "=", 2, Direct::Builtin("%=-2")),
+    (CL, "/=", 2, Direct::Builtin("%/=-2")),
+    (CL, ">", 2, Direct::Builtin("%>-2")),
+    (CL, ">=", 2, Direct::Builtin("%>=-2")),
+    (CL, "<=", 2, Direct::Builtin("%<=-2")),
+    (CL, "LOGAND", 2, Direct::Builtin("%LOGAND-2")),
+    (CL, "LOGIOR", 2, Direct::Builtin("%LOGIOR-2")),
+    (CL, "LOGXOR", 2, Direct::Builtin("%LOGXOR-2")),
+    (CL, "REM", 2, Direct::Builtin("%REM-2")),
+    (CL, "MOD", 2, Direct::Builtin("%MOD-2")),
+    (CL, "ZEROP", 1, Direct::Builtin("%ZEROP-1")),
+    (CL, "PLUSP", 1, Direct::Builtin("%PLUSP-1")),
+    (CL, "MINUSP", 1, Direct::Builtin("%MINUSP-1")),
+    (CL, "ODDP", 1, Direct::Builtin("%ODDP-1")),
+    (CL, "EVENP", 1, Direct::Builtin("%EVENP-1")),
+    (CL, "EQ", 2, Direct::Builtin("%EQ-2")),
+    (CL, "EQL", 2, Direct::Builtin("%EQL-2")),
+    (CL, "NULL", 1, Direct::Builtin("%NULL-1")),
+    (CL, "NOT", 1, Direct::Builtin("%NOT-1")),
+    (CL, "ATOM", 1, Direct::Builtin("%ATOM-1")),
+    (CL, "CONSP", 1, Direct::Builtin("%CONSP-1")),
+    (CL, "RPLACA", 2, Direct::Builtin("%RPLACA-2")),
+    (CL, "RPLACD", 2, Direct::Builtin("%RPLACD-2")),
+    (CL, "AREF", 2, Direct::Builtin("%AREF-2")),
+    (CL, "AREF", 3, Direct::Builtin("%AREF-3")),
+    (EXT, "AREF-SET", 3, Direct::Builtin("%AREF-SET-3")),
+    (EXT, "AREF-SET", 4, Direct::Builtin("%AREF-SET-4")),
+    (CL, "SVREF", 2, Direct::Builtin("%SVREF-2")),
+    (EXT, "SVREF-SET", 3, Direct::Builtin("%SVREF-SET-3")),
+    (
+        CL,
+        "%STRUCTURE-REF",
+        2,
+        Direct::Builtin("%%STRUCTURE-REF-2"),
+    ),
+    (
+        CL,
+        "%STRUCTURE-SET",
+        3,
+        Direct::Builtin("%%STRUCTURE-SET-3"),
+    ),
+    (CL, "%STRUCTURE-P", 2, Direct::Builtin("%%STRUCTURE-P-2")),
 ];
 
 impl Context<'_> {
@@ -56,10 +78,9 @@ impl Context<'_> {
         name: &SymbolRef,
         values: &[ValueId],
     ) -> Result<Option<ValueId>, LowerError> {
-        let Some((_, _, direct)) = DIRECT_CALLS
-            .iter()
-            .find(|(function, arity, _)| *arity == values.len() && name.is_common_lisp(function))
-        else {
+        let Some((_, _, _, direct)) = DIRECT_CALLS.iter().find(|(package, function, arity, _)| {
+            *arity == values.len() && name.is_named(package, function)
+        }) else {
             return Ok(None);
         };
         if f.env().lookup_function(name).is_some() {

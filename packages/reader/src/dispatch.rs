@@ -354,32 +354,19 @@ fn read_character(
     let mut name = String::new();
     name.push(first);
     while let Some(c) = source.peek_char(ctx, runtime)? {
-        if c.is_alphanumeric() || c == '-' {
+        if c.is_alphanumeric() || c == '-' || c == '_' {
             name.push(c);
             source.read_char(ctx, runtime)?;
         } else {
             break;
         }
     }
-    let code = match name.to_ascii_uppercase().as_str() {
-        "SPACE" => 0x20,
-        "NEWLINE" | "LINEFEED" => 0x0A,
-        "TAB" => 0x09,
-        "RETURN" => 0x0D,
-        "PAGE" => 0x0C,
-        "BACKSPACE" => 0x08,
-        "RUBOUT" | "DELETE" => 0x7F,
-        "NULL" => 0x00,
-        "ESCAPE" | "ALTMODE" => 0x1B,
-        _ => {
-            let mut chars = name.chars();
-            match (chars.next(), chars.next()) {
-                (Some(single), None) => u32::from(single),
-                _ => return Err(ReadError::UnknownCharacterName(name)),
-            }
-        }
+    let mut chars = name.chars();
+    let single = chars.next().filter(|_| chars.next().is_none());
+    let Some(character) = single.or_else(|| ncl_object::name_char(&name)) else {
+        return Err(ReadError::UnknownCharacterName(name));
     };
-    Ok(Word::character(code))
+    Ok(Word::character(u32::from(character)))
 }
 
 /// Read an integer token in a fixed radix (used by `#x`, `#b`, `#o`, `#nR`).

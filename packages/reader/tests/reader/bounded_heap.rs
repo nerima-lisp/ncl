@@ -141,6 +141,40 @@ fn quoted_read_reports_allocation_failure_after_one_cons() {
 }
 
 #[test]
+fn an_array_literal_reports_heap_exhaustion_after_its_contents_are_read() {
+    fn exhaust_heap_and_keep_contents(
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        args: &ncl_object::BuiltinArgs<'_>,
+        values: &mut ncl_object::MultipleValues,
+    ) -> Result<Word, ncl_object::ObjectError> {
+        let contents = ncl_object::HeapRootedWord::new(ctx, args.required(0)?)?;
+        exhaust_heap_and_return_form(ctx, runtime, args, values)?;
+        Ok(contents.get())
+    }
+
+    for text in ["#1a#.(1 2)", "#2a#.((1 2) (3 4))"] {
+        let runtime = bounded_runtime();
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime).unwrap();
+        let mut evaluator_sentinel = ();
+        register_eval_stub(
+            &mut ctx,
+            &runtime,
+            &mut evaluator_sentinel,
+            exhaust_heap_and_keep_contents,
+        );
+        let opts = standard(&runtime, &mut ctx);
+        let error = read_from_string(&mut ctx, &runtime, text, &opts).unwrap_err();
+        assert_eq!(
+            format!("{error:?}"),
+            "Object(Storage(CapacityExceeded))",
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn bounded_heap_failure_propagates_from_read_eval_form() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();

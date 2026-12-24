@@ -1,4 +1,5 @@
 use super::HashTest;
+use super::pathname::{pathname_slots, pathnames_equal};
 use crate::{ObjectError, ThreadContext, string_length, string_ref, widetag};
 use ncl_sys::Word;
 
@@ -42,7 +43,10 @@ fn content_equal(
         if left.is_cons() && right.is_cons() {
             pending.push((cons_part(ctx, left, 1)?, cons_part(ctx, right, 1)?));
             pending.push((cons_part(ctx, left, 0)?, cons_part(ctx, right, 0)?));
-        } else if left.is_cons() || right.is_cons() || !numeric_equal(ctx, left, right)? {
+        } else if left.is_cons()
+            || right.is_cons()
+            || !(numeric_equal(ctx, left, right)? || pathnames_equal(ctx, left, right)?)
+        {
             return Ok(false);
         }
     }
@@ -172,6 +176,11 @@ fn content_hash(
             content_hash(ctx, cons_part(ctx, word, 0)?, fold, depth + 1)?.rotate_left(7)
                 ^ content_hash(ctx, cons_part(ctx, word, 1)?, fold, depth + 1)?,
         );
+    }
+    if let Some(slots) = pathname_slots(ctx, word)? {
+        return slots.into_iter().try_fold(0, |hash: u64, slot| {
+            Ok(hash.rotate_left(7) ^ content_hash(ctx, slot, fold, depth + 1)?)
+        });
     }
     Ok(numeric_hash(ctx, word)?.unwrap_or_else(|| crate::hash_table::sxhash(word)))
 }

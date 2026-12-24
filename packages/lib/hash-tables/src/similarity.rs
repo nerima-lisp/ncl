@@ -74,6 +74,12 @@ fn hash_at(
             let real = complex_real(ctx, number)?;
             pair_hash(ctx, real, complex_imag(ctx, number)?, depth, nodes)?
         }
+        ObjectRef::Instance(_) => match ncl_object::hash_table::pathname_slots(ctx, word)? {
+            Some(slots) => slots.into_iter().try_fold(SEED, |hash, slot| {
+                Ok::<_, ObjectError>(mix(hash, hash_at(ctx, slot, depth + 1, nodes)?))
+            })?,
+            None => IDENTITY,
+        },
         // check-added-lines: allow(wildcard) ObjectRef is non_exhaustive; the other kinds are EQUAL only when identical.
         _ => IDENTITY,
     })

@@ -8,6 +8,7 @@ use ncl_sys::Word;
 mod entries;
 mod equality;
 mod options;
+mod pathname;
 mod support;
 pub use equality::eql;
 pub(crate) use equality::string_equal;
@@ -15,6 +16,7 @@ use equality::{equal, hash_key, string_hash};
 use options::{
     next_capacity_from_value, refresh_forwarded_field, rehash_threshold_value, usize_to_f64,
 };
+pub use pathname::{pathname_slots, pathnames_equal};
 pub use support::sxhash;
 use support::{decode_test, decode_weakness, probe};
 

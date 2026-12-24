@@ -1,0 +1,189 @@
+//! The parts of a pathname that `EQUAL` compares.
+
+use super::HashTest;
+use super::equality::{equal, string_equal};
+use crate::object_access::get;
+use crate::{
+    ObjectError, ThreadContext, instance_offset, simple_vector_length, simple_vector_ref, widetag,
+};
+use ncl_sys::Word;
+
+const CLASS_NAMES: [&str; 2] = ["PATHNAME", "LOGICAL-PATHNAME"];
+
+/// The slots of a pathname, or `None` for any other object.
+///
+/// A built-in class object is a vector that starts with its name as a string.
+/// The name of a class that a program defines is a symbol, so such a class is
+/// never taken for a pathname class.
+///
+/// # Errors
+/// Returns an error for an invalid heap layout.
+pub fn pathname_slots(ctx: &ThreadContext, word: Word) -> Result<Option<Vec<Word>>, ObjectError> {
+    if ncl_sys::object_widetag(&ctx.thread, word) != Some(widetag::INSTANCE) {
+        return Ok(None);
+    }
+    let class = get(ctx, word, widetag::INSTANCE, instance_offset::CLASS)?;
+    if ncl_sys::object_widetag(&ctx.thread, class) != Some(widetag::SIMPLE_VECTOR)
+        || simple_vector_length(ctx, class)? == 0
+    {
+        return Ok(None);
+    }
+    let name = simple_vector_ref(ctx, class, 0)?;
+    if !CLASS_NAMES
+        .iter()
+        .any(|expected| string_equal(ctx, name, expected))
+    {
+        return Ok(None);
+    }
+    let slots = get(ctx, word, widetag::INSTANCE, instance_offset::SLOT_VECTOR)?;
+    (0..simple_vector_length(ctx, slots)?)
+        .map(|index| simple_vector_ref(ctx, slots, index))
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
+}
+
+/// Whether both objects are pathnames of the same class with `EQUAL` slots.
+///
+/// # Errors
+/// Returns an error for an invalid heap layout.
+pub fn pathnames_equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
+    let (Some(left_slots), Some(right_slots)) =
+        (pathname_slots(ctx, left)?, pathname_slots(ctx, right)?)
+    else {
+        return Ok(false);
+    };
+    if left_slots.len() != right_slots.len()
+        || get(ctx, left, widetag::INSTANCE, instance_offset::CLASS)?
+            != get(ctx, right, widetag::INSTANCE, instance_offset::CLASS)?
+    {
+        return Ok(false);
+    }
+    for (left, right) in left_slots.into_iter().zip(right_slots) {
+        if !equal(ctx, HashTest::Equal, left, right)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{pathname_slots, pathnames_equal};
+    use crate::hash_table::equality::{equal, hash_key};
+    use crate::hash_table::{HashTable, HashTest, Weakness};
+    use crate::{
+        HeapRootedWord, ObjectError, Runtime, ThreadContext, make_instance, make_simple_vector,
+        make_string,
+    };
+    use ncl_sys::Word;
+
+    fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        Ok((runtime, ctx))
+    }
+
+    fn string(ctx: &mut ThreadContext, runtime: &Runtime, text: &str) -> Result<Word, ObjectError> {
+        make_string(ctx, runtime, &text.chars().collect::<Vec<_>>())
+    }
+
+    fn class(
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        name: &str,
+    ) -> Result<HeapRootedWord, ObjectError> {
+        let name = string(ctx, runtime, name)?;
+        let class = make_simple_vector(ctx, runtime, &[name])?;
+        HeapRootedWord::new(ctx, class)
+    }
+
+    fn instance(
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        class: &HeapRootedWord,
+        namestring: &str,
+        rest: &[Word],
+    ) -> Result<HeapRootedWord, ObjectError> {
+        let mut slots = vec![string(ctx, runtime, namestring)?];
+        slots.extend_from_slice(rest);
+        let instance = make_instance(ctx, runtime, class.get(), &slots)?;
+        HeapRootedWord::new(ctx, instance.into())
+    }
+
+    #[test]
+    fn pathnames_are_compared_by_class_and_slots() -> Result<(), ObjectError> {
+        let (runtime, mut ctx) = setup()?;
+        let host = class(&mut ctx, &runtime, "PATHNAME")?;
+        let logical = class(&mut ctx, &runtime, "LOGICAL-PATHNAME")?;
+        let version = Word::fixnum(1);
+        let path = instance(&mut ctx, &runtime, &host, "a/b", &[version])?;
+        let same = instance(&mut ctx, &runtime, &host, "a/b", &[version])?;
+        assert_ne!(path.get(), same.get());
+        assert!(pathnames_equal(&ctx, path.get(), same.get())?);
+        for test in [HashTest::Equal, HashTest::Equalp] {
+            assert!(equal(&ctx, test, path.get(), same.get())?);
+            assert_eq!(
+                hash_key(&ctx, test, path.get()),
+                hash_key(&ctx, test, same.get())
+            );
+        }
+        for test in [HashTest::Eq, HashTest::Eql] {
+            assert!(!equal(&ctx, test, path.get(), same.get())?);
+        }
+        for (class, namestring, rest) in [
+            (&host, "a/c", &[version][..]), // check-added-lines: allow(index) slice type
+            (&host, "A/B", &[version]),
+            (&host, "a/b", &[Word::fixnum(2)]),
+            (&host, "a/b", &[]),
+            (&logical, "a/b", &[version]),
+        ] {
+            let other = instance(&mut ctx, &runtime, class, namestring, rest)?;
+            for test in [HashTest::Equal, HashTest::Equalp] {
+                assert!(
+                    !equal(&ctx, test, path.get(), other.get())?,
+                    "{namestring} {rest:?} {test:?}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn other_instances_have_no_pathname_slots() -> Result<(), ObjectError> {
+        let (runtime, mut ctx) = setup()?;
+        let named = class(&mut ctx, &runtime, "STREAM")?;
+        let empty = make_simple_vector(&mut ctx, &runtime, &[])?;
+        let empty = HeapRootedWord::new(&ctx, empty)?;
+        let symbol_name = make_simple_vector(&mut ctx, &runtime, &[Word::NIL])?;
+        let symbol_name = HeapRootedWord::new(&ctx, symbol_name)?;
+        let no_class = HeapRootedWord::new(&ctx, Word::fixnum(1))?;
+        for class in [&named, &empty, &symbol_name, &no_class] {
+            let object = instance(&mut ctx, &runtime, class, "a", &[])?;
+            let same = instance(&mut ctx, &runtime, class, "a", &[])?;
+            assert_eq!(pathname_slots(&ctx, object.get()), Ok(None));
+            assert!(!equal(&ctx, HashTest::Equal, object.get(), same.get())?);
+        }
+        assert_eq!(pathname_slots(&ctx, named.get()), Ok(None));
+        assert_eq!(pathname_slots(&ctx, Word::NIL), Ok(None));
+        Ok(())
+    }
+
+    #[test]
+    fn equal_tables_find_pathname_keys_by_content() -> Result<(), ObjectError> {
+        let (runtime, mut ctx) = setup()?;
+        let host = class(&mut ctx, &runtime, "PATHNAME")?;
+        let key = instance(&mut ctx, &runtime, &host, "a/b", &[Word::NIL])?;
+        let probe = instance(&mut ctx, &runtime, &host, "a/b", &[Word::NIL])?;
+        for (test, expected) in [
+            (HashTest::Eql, None),
+            (HashTest::Equal, Some(Word::fixnum(7))),
+            (HashTest::Equalp, Some(Word::fixnum(7))),
+        ] {
+            let table = HashTable::new(&mut ctx, &runtime, test, Weakness::None)?;
+            table.insert(&mut ctx, &runtime, key.get(), Word::fixnum(7))?;
+            assert_eq!(table.get(&mut ctx, probe.get()), Ok(expected), "{test:?}");
+        }
+        Ok(())
+    }
+}

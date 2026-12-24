@@ -156,6 +156,9 @@ fn equal_step(
             | ObjectRef::Complex(_)
             | ObjectRef::Fixnum(_),
         ) => numeric_equal_exact(ctx, left, right),
+        (ObjectRef::Instance(_), ObjectRef::Instance(_)) => {
+            ncl_object::hash_table::pathnames_equal(ctx, left, right)
+        }
         _ => Ok(false), // check-added-lines: allow(wildcard) ObjectRef is non_exhaustive; remaining kinds compare by eq only.
     }
 }
@@ -180,6 +183,9 @@ fn equalp_step(
     }
     match (classify_object(ctx, left), classify_object(ctx, right)) {
         (ObjectRef::String(_), ObjectRef::String(_)) => strings_equal(ctx, left, right, true),
+        (ObjectRef::Instance(_), ObjectRef::Instance(_)) => {
+            ncl_object::hash_table::pathnames_equal(ctx, left, right)
+        }
         (
             ObjectRef::SpecializedArray(_)
             | ObjectRef::SimpleVector(_)

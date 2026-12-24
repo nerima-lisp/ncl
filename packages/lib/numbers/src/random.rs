@@ -11,7 +11,9 @@ use ncl_object::{
 };
 use ncl_sys::RootSlot;
 
-use crate::arithmetic::{Integer, arbitrary_integer, arbitrary_integer_word, type_error};
+use crate::arithmetic::{
+    Integer, arbitrary_integer, arbitrary_integer_word, type_error, u64_to_f64,
+};
 
 fn with_root<T>(
     ctx: &mut ThreadContext,
@@ -29,12 +31,6 @@ fn with_root<T>(
 }
 
 use crate::MOST_POSITIVE_FIXNUM;
-
-fn u64_to_f64(value: u64) -> Result<f64, ObjectError> {
-    let high = u32::try_from(value >> 32).map_err(|_| ObjectError::Layout)?;
-    let low = u32::try_from(value & u64::from(u32::MAX)).map_err(|_| ObjectError::Layout)?;
-    Ok(f64::from(high) * 4_294_967_296.0 + f64::from(low))
-}
 
 const STATE_SLOT: usize = 0;
 const INITIAL_SEED: i64 = 0x0135_79bd_f246_8acd;
@@ -204,7 +200,7 @@ fn random_float(
         .ok()
         .and_then(|value| value.checked_add(1))
         .ok_or(ObjectError::TypeError)?;
-    let fraction = u64_to_f64(next_word(ctx, state)?)? / u64_to_f64(modulus)?;
+    let fraction = u64_to_f64(next_word(ctx, state)?) / u64_to_f64(modulus);
     make_double(ctx, runtime, bound * fraction).map(Into::into)
 }
 

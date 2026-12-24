@@ -74,20 +74,22 @@ pub fn logeqv(
     fold_bits(runtime, ctx, args, -1, |a, b| !(a ^ b))
 }
 
+/// Read the two integer arguments of a dyadic operation.
+fn integer_pair(ctx: &ThreadContext, args: &[Word]) -> Result<(Integer, Integer), ObjectError> {
+    let [a, b] = args else {
+        return Err(ObjectError::TypeError);
+    };
+    Ok((arbitrary_integer(ctx, *a)?, arbitrary_integer(ctx, *b)?))
+}
+
 pub fn lognand(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     args: &[Word],
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let [a, b] = args else {
-        return Err(ObjectError::TypeError);
-    };
-    arbitrary_integer_word(
-        ctx,
-        runtime,
-        !(arbitrary_integer(ctx, *a)? & arbitrary_integer(ctx, *b)?),
-    )
+    let (a, b) = integer_pair(ctx, args)?;
+    arbitrary_integer_word(ctx, runtime, !(a & b))
 }
 
 pub fn lognor(
@@ -96,14 +98,8 @@ pub fn lognor(
     args: &[Word],
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let [a, b] = args else {
-        return Err(ObjectError::TypeError);
-    };
-    arbitrary_integer_word(
-        ctx,
-        runtime,
-        !(arbitrary_integer(ctx, *a)? | arbitrary_integer(ctx, *b)?),
-    )
+    let (a, b) = integer_pair(ctx, args)?;
+    arbitrary_integer_word(ctx, runtime, !(a | b))
 }
 
 pub fn logandc1(
@@ -112,14 +108,8 @@ pub fn logandc1(
     args: &[Word],
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let [a, b] = args else {
-        return Err(ObjectError::TypeError);
-    };
-    arbitrary_integer_word(
-        ctx,
-        runtime,
-        !arbitrary_integer(ctx, *a)? & arbitrary_integer(ctx, *b)?,
-    )
+    let (a, b) = integer_pair(ctx, args)?;
+    arbitrary_integer_word(ctx, runtime, !a & b)
 }
 
 pub fn logandc2(
@@ -128,14 +118,8 @@ pub fn logandc2(
     args: &[Word],
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let [a, b] = args else {
-        return Err(ObjectError::TypeError);
-    };
-    arbitrary_integer_word(
-        ctx,
-        runtime,
-        arbitrary_integer(ctx, *a)? & !arbitrary_integer(ctx, *b)?,
-    )
+    let (a, b) = integer_pair(ctx, args)?;
+    arbitrary_integer_word(ctx, runtime, a & !b)
 }
 
 pub fn logorc1(
@@ -144,14 +128,8 @@ pub fn logorc1(
     args: &[Word],
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let [a, b] = args else {
-        return Err(ObjectError::TypeError);
-    };
-    arbitrary_integer_word(
-        ctx,
-        runtime,
-        !arbitrary_integer(ctx, *a)? | arbitrary_integer(ctx, *b)?,
-    )
+    let (a, b) = integer_pair(ctx, args)?;
+    arbitrary_integer_word(ctx, runtime, !a | b)
 }
 
 pub fn logorc2(
@@ -160,14 +138,8 @@ pub fn logorc2(
     args: &[Word],
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let [a, b] = args else {
-        return Err(ObjectError::TypeError);
-    };
-    arbitrary_integer_word(
-        ctx,
-        runtime,
-        arbitrary_integer(ctx, *a)? | !arbitrary_integer(ctx, *b)?,
-    )
+    let (a, b) = integer_pair(ctx, args)?;
+    arbitrary_integer_word(ctx, runtime, a | !b)
 }
 
 pub fn logtest(
@@ -176,11 +148,8 @@ pub fn logtest(
     args: &[Word],
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let [a, b] = args else {
-        return Err(ObjectError::TypeError);
-    };
-    let common = arbitrary_integer(ctx, *a)? & arbitrary_integer(ctx, *b)?;
-    Ok(if common.is_zero() {
+    let (a, b) = integer_pair(ctx, args)?;
+    Ok(if (a & b).is_zero() {
         Word::NIL
     } else {
         Word::TRUE
@@ -240,11 +209,7 @@ pub fn ash(
     args: &[Word],
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let [value, count] = args else {
-        return Err(ObjectError::TypeError);
-    };
-    let value = arbitrary_integer(ctx, *value)?;
-    let count = arbitrary_integer(ctx, *count)?;
+    let (value, count) = integer_pair(ctx, args)?;
     let result = value.ash_by(&count).ok_or(ObjectError::Layout)?;
     arbitrary_integer_word(ctx, runtime, result)
 }

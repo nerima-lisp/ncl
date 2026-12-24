@@ -80,13 +80,13 @@ const DIRECT_BUILTINS: [DirectBuiltin; 24] = [
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("%STRUCTURE-REF"),
-        arity: BuiltinArity::Two,
+        arity: BuiltinArity::Three,
         callback: structure_ref_builtin,
     },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("%STRUCTURE-SET"),
-        arity: BuiltinArity::Three,
+        arity: BuiltinArity::Four,
         callback: structure_set_builtin,
     },
     DirectBuiltin {
@@ -97,7 +97,7 @@ const DIRECT_BUILTINS: [DirectBuiltin; 24] = [
     },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
-        name: BuiltinName::new("%STRUCTURE-COPY"),
+        name: BuiltinName::new("COPY-STRUCTURE"),
         arity: BuiltinArity::One,
         callback: structure_copy_builtin,
     },

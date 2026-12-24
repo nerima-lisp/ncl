@@ -42,15 +42,16 @@ enum DefstructAccess {
 impl DefstructAccess {
     fn read(self, object: ncl_object::Handle<'_, Word>, index: usize) -> Sexp<'_> {
         let operands = match self {
-            Self::Layout(_) => [
+            Self::Layout(layout) => vec![
                 Sexp::Cl("%STRUCTURE-REF"),
                 Sexp::Atom(object),
                 Sexp::Number(index),
+                Sexp::Number(layout),
             ],
-            Self::List => [Sexp::Cl("NTH"), Sexp::Number(index), Sexp::Atom(object)],
-            Self::Vector => [Sexp::Cl("AREF"), Sexp::Atom(object), Sexp::Number(index)],
+            Self::List => vec![Sexp::Cl("NTH"), Sexp::Number(index), Sexp::Atom(object)],
+            Self::Vector => vec![Sexp::Cl("AREF"), Sexp::Atom(object), Sexp::Number(index)],
         };
-        Sexp::List(operands.into())
+        Sexp::List(operands)
     }
 
     /// The `DEFSETF` body; `object` and `store` are unquoted variables.
@@ -62,12 +63,13 @@ impl DefstructAccess {
     ) -> Sexp<'a> {
         let unquoted = |value| Sexp::List(vec![Sexp::Cl("UNQUOTE"), Sexp::Atom(value)]);
         let place = match self {
-            Self::Layout(_) => {
+            Self::Layout(layout) => {
                 return Sexp::List(vec![
                     Sexp::Cl("%STRUCTURE-SET"),
                     unquoted(object),
                     Sexp::Number(index),
                     unquoted(store),
+                    Sexp::Number(layout),
                 ]);
             }
             Self::List => vec![Sexp::Cl("NTH"), Sexp::Number(index), unquoted(object)],
@@ -103,7 +105,7 @@ fn defstruct_accessors<'a>(
     scope: &mut ncl_object::Scope<'a>,
     runtime: &Runtime,
     package: &str,
-    conc_name: &str,
+    conc_name: Option<&str>,
     access: DefstructAccess,
     cells: &ncl_object::HandleVec<'a, Word>,
     forms: &mut ncl_object::HandleVec<'a, Word>,
@@ -115,8 +117,12 @@ fn defstruct_accessors<'a>(
         }
         let read_only = ncl_object::simple_vector_ref(scope.context(), descriptor, 2)? != Word::NIL;
         let slot = ncl_object::simple_vector_ref(scope.context(), descriptor, 0)?;
-        let slot_name = symbol_name_string(scope.context(), slot)?;
-        let accessor = scope.intern(runtime, package, &format!("{conc_name}{slot_name}"))?;
+        let accessor = if let Some(conc_name) = conc_name {
+            let slot_name = symbol_name_string(scope.context(), slot)?;
+            scope.intern(runtime, package, &format!("{conc_name}{slot_name}"))?
+        } else {
+            scope.root(ncl_object::Local::from_word(slot))
+        };
         let object = scope.intern(runtime, "NCL", "OBJECT")?;
         let reader = defstruct_unary(accessor, object, access.read(object, index));
         let reader = reader.build(scope, runtime)?;
@@ -257,22 +263,41 @@ fn defstruct_slot_initform<'a>(
     Ok(None)
 }
 
+/// A constructor's name and, for a BOA constructor, its lambda list.
+type DefstructConstructor<'a> = (
+    ncl_object::Handle<'a, Word>,
+    Option<ncl_object::Handle<'a, Word>>,
+);
+
+/// Name each constructor the options ask for.
+fn defstruct_constructor_names<'a>(
+    scope: &mut ncl_object::Scope<'a>,
+    runtime: &Runtime,
+    package: &str,
+    struct_name: &str,
+    constructors: Vec<(DefstructName<'a>, Option<ncl_object::Handle<'a, Word>>)>,
+) -> Result<Vec<DefstructConstructor<'a>>, ObjectError> {
+    let mut named = Vec::new();
+    for (name, boa_lambda) in constructors {
+        let default = || format!("MAKE-{struct_name}");
+        if let Some(name) = name.resolve(scope, runtime, package, default)? {
+            named.push((name, boa_lambda));
+        }
+    }
+    Ok(named)
+}
+
 /// Emit the constructors. A cell holds a slot descriptor, the structure name
 /// of a `:NAMED` sequence, or `NIL` padding.
 fn defstruct_constructors<'a>(
     scope: &mut ncl_object::Scope<'a>,
     runtime: &Runtime,
-    package: &str,
-    constructors: Vec<(Option<String>, Option<ncl_object::Handle<'a, Word>>)>,
+    constructors: Vec<DefstructConstructor<'a>>,
     storage: DefstructStorage<'a>,
     cells: &ncl_object::HandleVec<'a, Word>,
     forms: &mut ncl_object::HandleVec<'a, Word>,
 ) -> Result<(), ObjectError> {
-    for (constructor_name, boa_lambda) in constructors {
-        let Some(constructor_name) = constructor_name else {
-            continue;
-        };
-        let constructor = scope.intern(runtime, package, &constructor_name)?;
+    for (constructor, boa_lambda) in constructors {
         let mut keyword_variables = Vec::new();
         let lambda_form = if let Some(boa_lambda) = boa_lambda {
             defstruct_boa_defaults(scope, runtime, boa_lambda, cells)?

@@ -25,6 +25,7 @@ fn defstruct_conc_name_accepts_string_symbol_and_omitted_value() -> Result<(), O
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     register(&runtime)?;
+    make_current_package(&mut ctx, &runtime, "NCL")?;
     let mut scope = Scope::new(&mut ctx);
     let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
     let name = scope.intern(&runtime, "NCL", "CONC-TEST")?;
@@ -337,6 +338,7 @@ fn defstruct_nested_include_applies_slot_override() -> Result<(), ObjectError> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     register(&runtime)?;
+    make_current_package(&mut ctx, &runtime, "NCL")?;
     let mut scope = Scope::new(&mut ctx);
     let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
     let parent = scope.intern(&runtime, "NCL", "INCLUDE-PARENT")?;

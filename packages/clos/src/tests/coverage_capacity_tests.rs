@@ -91,38 +91,53 @@ fn an_unfinished_generic_definition_leaves_the_name_undefined() -> Result<(), Ob
     ctx.register(&runtime)?;
     register(&runtime)?;
     let mut scope = Scope::new(&mut ctx);
-    let name = scope.intern(&runtime, "NCL", "CAPACITY-GENERIC")?;
     let parameter = scope.intern(&runtime, "NCL", "X")?;
     let define = scope.intern(&runtime, COMMON_LISP, "%CLOS-DEFINE-GENERIC")?;
     let function = ncl_object::symbol_function(scope.context(), scope.get(define).as_word())?;
+    let function = scope.root(Local::from_word(function));
     let parameters = [scope.get(parameter).as_word()];
     let lambda_list = list(&mut scope, &runtime, &parameters)?;
-    let input = [
-        scope.get(name).as_word(),
-        scope.get(lambda_list).as_word(),
-        function,
-    ];
+    // One definition can fit in the space the fill leaves over. Each new name
+    // grows its property list, so this many cannot all fit.
+    let names = (0..512)
+        .map(|index| scope.intern(&runtime, "NCL", &format!("CAPACITY-GENERIC-{index}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let input = [function, lambda_list]
+        .into_iter()
+        .map(|handle| scope.get(handle).as_word())
+        .chain(names.iter().map(|name| scope.get(*name).as_word()))
+        .collect::<Vec<_>>();
     drop(scope);
     check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
-        let &[mut name, lambda_list, function] = input else {
+        let mut scope = Scope::new(ctx);
+        let roots = input
+            .iter()
+            .map(|word| scope.root(Local::from_word(*word)))
+            .collect::<Vec<ncl_object::Handle<'_>>>();
+        let [function, lambda_list, names @ ..] = roots.as_slice() else {
             return Err(ObjectError::Layout);
         };
-        ctx.write_object_slot(name, ncl_object::symbol_offset::FUNCTION, function)?;
-        ncl_object::with_root(ctx, &mut name, |ctx, name| {
-            let arguments = [name.get(), lambda_list];
+        for name in names {
+            let name_word = scope.get(*name).as_word();
+            let function_word = scope.get(*function).as_word();
+            scope.context_mut().write_object_slot(
+                name_word,
+                ncl_object::symbol_offset::FUNCTION,
+                function_word,
+            )?;
+            let arguments = [name_word, scope.get(*lambda_list).as_word()];
             let defined = clos_define_generic_builtin(
-                ctx,
+                scope.context_mut(),
                 &runtime,
                 &BuiltinArgs::new(&arguments),
                 &mut MultipleValues::new(),
             );
-            if let Err(error) = defined {
-                assert!(ncl_object::symbol_function(ctx, name.get())?.is_unbound());
-                return Err(error);
-            }
-            assert!(!ncl_object::symbol_function(ctx, name.get())?.is_unbound());
-            Ok(true)
-        })
+            let name_word = scope.get(*name).as_word();
+            let function_word = ncl_object::symbol_function(scope.context(), name_word)?;
+            assert_eq!(function_word.is_unbound(), defined.is_err());
+            defined?;
+        }
+        Ok(true)
     })
 }
 

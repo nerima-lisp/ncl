@@ -3,6 +3,8 @@
 //! Printer variables that readable output overrides, strings of every
 //! representation, and the conditions that malformed arguments signal.
 
+use std::cell::Cell;
+
 use ncl_arrays::{ArrayOptions, make_array};
 use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
@@ -12,12 +14,23 @@ use ncl_object::{
 };
 use ncl_printer::{PrintCase, PrintError, PrintOptions, StringSink, write};
 
+thread_local! {
+    static RECORDED: Cell<Option<LispError>> = const { Cell::new(None) };
+}
+
+/// Keep the error a builtin signals, which `call_builtin` does not return.
+fn record(_: &mut ThreadContext, _: &Runtime, error: LispError) -> Result<Word, ObjectError> {
+    RECORDED.set(Some(error));
+    Err(ObjectError::Unsupported)
+}
+
 fn context() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ncl_printer::register(&mut ctx, &runtime).unwrap();
     ncl_lib_streams::register(&runtime).unwrap();
+    runtime.register_lisp_error_converter(record);
     (runtime, ctx)
 }
 
@@ -257,18 +270,15 @@ fn malformed_keyword_arguments_are_program_errors() {
         ),
     ] {
         assert!(call(&runtime, &mut ctx, writer, &args).is_err());
-        assert_eq!(
-            ctx.take_pending_lisp_error(),
-            Some(LispError::ProgramError(error))
-        );
+        assert_eq!(RECORDED.take(), Some(LispError::ProgramError(error)));
     }
 }
 
-fn type_error(ctx: &mut ThreadContext) -> (Word, Vec<String>) {
+fn type_error(ctx: &ThreadContext) -> (Word, Vec<String>) {
     let Some(LispError::Condition(ConditionErrorData::TypeError {
         datum,
         expected_type,
-    })) = ctx.take_pending_lisp_error()
+    })) = RECORDED.take()
     else {
         return (Word::NIL, Vec::new());
     };
@@ -298,7 +308,7 @@ fn a_wrong_newline_kind_or_table_names_the_expected_type() {
         (copy, improper, table),
     ] {
         assert!(call(&runtime, &mut ctx, function, &[datum]).is_err());
-        let (reported, names) = type_error(&mut ctx);
+        let (reported, names) = type_error(&ctx);
         assert_eq!(reported, datum);
         assert_eq!(names, expected);
     }
@@ -316,7 +326,7 @@ fn a_block_prefix_that_is_not_a_string_is_a_type_error() {
     ] {
         assert!(call(&runtime, &mut ctx, block, &args).is_err());
         assert_eq!(
-            ctx.take_pending_lisp_error(),
+            RECORDED.take(),
             Some(LispError::TypeError {
                 datum,
                 expected: ObjectType::String,

@@ -8,7 +8,7 @@ use ncl_object::{
     make_specialized_array, make_string, make_structure, make_symbol, package as package_offset,
     put, readtable_offset, set_symbol_value, widetag,
 };
-use ncl_printer::{PrintCase, PrintError, PrintOptions, StringSink, write};
+use ncl_printer::{PrintCase, PrintOptions, StringSink, write};
 
 fn context() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
@@ -330,7 +330,7 @@ fn length_and_level_do_not_abbreviate_bit_vectors() {
     );
 }
 
-#[test]
+#[test] // CLHS 22.4 *PRINT-READABLY*: readable output ignores *PRINT-ARRAY*.
 fn bit_vectors_are_opaque_when_arrays_are_not_printed() {
     let (runtime, mut ctx) = context();
     let options = PrintOptions::new().with_array(false);
@@ -342,10 +342,8 @@ fn bit_vectors_are_opaque_when_arrays_are_not_printed() {
     let adjustable = make_array(&mut ctx, &runtime, &[1], adjustable).unwrap();
     for object in [simple, adjustable] {
         assert!(print(&runtime, &mut ctx, object, &options).starts_with("#<"));
-        let mut sink = StringSink::new();
-        let readably = options.with_readably(true);
-        let error = write(&mut ctx, &runtime, object, &mut sink, &readably).unwrap_err();
-        assert_eq!(error, PrintError::NotReadable(object));
+        let readable = options.with_readably(true);
+        assert_eq!(print(&runtime, &mut ctx, object, &readable), "#*1");
     }
 }
 

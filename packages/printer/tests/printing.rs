@@ -9,8 +9,8 @@
 use ncl_arrays::{ArrayOptions, make_array};
 use ncl_object::{
     ArrayElementType, Package, Runtime, ThreadContext, Word, make_bignum_from_i128, make_complex,
-    make_cons, make_double, make_ratio, make_simple_vector, make_specialized_array, make_string,
-    make_symbol, rplacd, set_symbol_special, set_symbol_value,
+    make_cons, make_double, make_instance, make_ratio, make_simple_vector, make_specialized_array,
+    make_string, make_symbol, rplacd, set_symbol_special, set_symbol_value,
 };
 use ncl_printer::{CharSink, PrintCase, PrintError, PrintOptions, StringSink, write};
 
@@ -419,21 +419,18 @@ fn readable_output_is_reader_syntax() {
     assert_eq!(print(&runtime, &mut ctx, vector, &options), "#(1)");
 }
 
-#[test]
+#[test] // CLHS 22.4 *PRINT-READABLY*: a variable that prevents readable output is ignored.
 fn unreadable_objects_are_rejected_when_readable() {
     let (runtime, mut ctx) = context();
-    let options = PrintOptions::new().with_readably(true);
+    let options = PrintOptions::new().with_readably(true).with_array(false);
     let vector = make_simple_vector(&mut ctx, &runtime, &[Word::fixnum(1)]).unwrap();
+    assert_eq!(print(&runtime, &mut ctx, vector, &options), "#(1)");
+    let instance = make_instance(&mut ctx, &runtime, Word::NIL, &[])
+        .unwrap()
+        .into();
     let mut sink = StringSink::new();
-    let error = write(
-        &mut ctx,
-        &runtime,
-        vector,
-        &mut sink,
-        &options.with_array(false),
-    )
-    .unwrap_err();
-    assert_eq!(error, PrintError::NotReadable(vector));
+    let error = write(&mut ctx, &runtime, instance, &mut sink, &options).unwrap_err();
+    assert_eq!(error, PrintError::NotReadable(instance));
 }
 
 #[test]

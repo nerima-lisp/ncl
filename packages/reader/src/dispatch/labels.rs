@@ -42,6 +42,13 @@ pub(super) fn read_label(
             )));
         }
         replace(ctx, runtime, form.get(), placeholder.get())?;
+        for label in labels.values() {
+            if let Label::Read(alias) = label
+                && alias.get() == placeholder.get()
+            {
+                alias.set(form.get());
+            }
+        }
     }
     let word = form.get();
     labels.insert(label, Label::Read(form));

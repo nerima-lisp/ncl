@@ -78,6 +78,12 @@ impl Token {
         &self.characters
     }
 
+    /// Whether the token contains an escape, even one around no characters.
+    #[must_use]
+    pub fn has_escape(&self) -> bool {
+        self.has_empty_multiple_escape || self.any_escaped()
+    }
+
     #[must_use]
     fn any_escaped(&self) -> bool {
         self.ends_with_empty_multiple_escape || self.characters.iter().any(|c| c.escaped)

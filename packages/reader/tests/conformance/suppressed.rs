@@ -90,6 +90,25 @@ fn a_skipped_dispatch_macro_consumes_exactly_its_own_syntax() {
 }
 
 #[test]
+fn a_skipped_conditional_or_comment_ignores_its_numeric_argument() {
+    let mut lisp = Lisp::new();
+    for (text, shown) in [
+        ("(#+none-such (#2|c|#) 1)", "(1)"),
+        ("(#+none-such #2|c|# a 1)", "(1)"),
+        ("(#+none-such #1+none-such a b 1)", "(1)"),
+        ("(#+none-such #1-none-such a 1)", "(1)"),
+    ] {
+        assert_eq!(lisp.shown(text), Ok(shown.to_owned()), "{text}");
+    }
+    for text in ["#1+x a", "#1-x a", "#2|c|#"] {
+        assert!(
+            matches!(lisp.read(text), Err(ReadError::InvalidNumber(_))),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn an_undefined_or_unfinished_dispatch_macro_is_still_an_error() {
     let mut lisp = Lisp::new();
     for text in ["#z", "#3z", "#<x>", "#3<", "#)", "# "] {

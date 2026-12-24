@@ -26,8 +26,8 @@ use crate::features::feature_present;
 use crate::input::CharSource;
 use crate::number::parse_rational;
 use crate::reader::{
-    Datum, ReadOptions, ReadSuppression, ReaderLabels, is_read_suppressed, read_form, read_list,
-    read_nested_datum, read_quoted,
+    Datum, ReadOptions, ReadSuppression, ReaderLabels, is_read_suppressed, proper_list, read_form,
+    read_list, read_nested_datum, read_quoted,
 };
 use crate::readtable::readtable_from_word;
 use crate::string_argument::string_characters;
@@ -59,8 +59,7 @@ pub fn read_sharp(
         return read_block_comment(ctx, runtime, source).map(|()| None);
     }
     if is_read_suppressed(ctx, runtime, opts)? {
-        skip_dispatch(ctx, runtime, source, opts, rt, labels, sub)?;
-        return Ok(Some(Datum::delimited(Word::NIL)));
+        return skip_dispatch(ctx, runtime, source, opts, rt, labels, sub);
     }
     let form = match sub {
         '\'' => read_quoted(ctx, runtime, source, opts, rt, labels, "FUNCTION")?,
@@ -121,9 +120,12 @@ fn read_structure(
     let form = read_list(ctx, runtime, source, opts, rt, labels)?;
     let mut scope = Scope::new(ctx);
     let form: ncl_object::Handle<'_, Word> = scope.root(Local::from_word(form));
-    let fields = scope
-        .list_to_handle_vec(Local::from_word(scope.get(form).as_word()))
-        .map_err(|_| ReadError::StructureSyntax)?;
+    let fields = proper_list(scope.context(), scope.get(form).as_word())?
+        .ok_or(ReadError::StructureSyntax)?
+        .into_iter()
+        .map(Local::from_word)
+        .collect::<Vec<Local<'_>>>();
+    let fields = scope.root_many(&fields);
     let name = *fields
         .as_slice()
         .first()
@@ -360,7 +362,7 @@ fn read_radix(
     let token = read_token_chars(ctx, runtime, source, rt)?;
     let characters = token.as_ref().map(Token::characters).unwrap_or_default();
     let text = characters.iter().map(|c| c.character()).collect::<Vec<_>>();
-    if characters.iter().any(|c| c.is_escaped()) {
+    if token.as_ref().is_some_and(Token::has_escape) {
         return Err(ReadError::InvalidNumber(text.iter().collect()));
     }
     parse_rational(ctx, runtime, &text, base)?

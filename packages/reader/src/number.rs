@@ -221,7 +221,7 @@ fn parse_ratio(
 }
 
 /// Split a numeric token into whether it is negative and its digits.
-fn split_sign(token: &[char]) -> (bool, &[char]) {
+const fn split_sign(token: &[char]) -> (bool, &[char]) {
     match token {
         ['-', digits @ ..] => (true, digits),
         ['+', digits @ ..] | digits => (false, digits),

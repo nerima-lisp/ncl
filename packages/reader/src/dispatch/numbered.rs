@@ -34,8 +34,7 @@ pub(super) fn read_numeric_dispatch(
             .map(|form| form.map(Datum::delimited));
     }
     if is_read_suppressed(ctx, runtime, opts)? {
-        skip_dispatch(ctx, runtime, source, opts, rt, labels, sub)?;
-        return Ok(Some(Datum::delimited(Word::NIL)));
+        return skip_dispatch(ctx, runtime, source, opts, rt, labels, sub);
     }
     let number = number.ok_or(ReadError::NumberOutOfRange)?;
     let form = match sub {

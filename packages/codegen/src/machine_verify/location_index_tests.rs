@@ -10,6 +10,7 @@ fn index_matches_linear_lookup_for_duplicate_and_missing_values() {
             (ValueId(1), Location::Register(3)),
             (ValueId(2), Location::Register(4)),
         ],
+        location_index: crate::LocationIndex::default(),
         spill_words: 3,
         safepoint_registers: BTreeMap::new(),
         safepoint_values: BTreeMap::new(),
@@ -44,6 +45,7 @@ fn allocation_of(
             .into_iter()
             .map(|(value, location)| (ValueId(value), location))
             .collect(),
+        location_index: crate::LocationIndex::default(),
         spill_words: 2,
         safepoint_registers: BTreeMap::new(),
         safepoint_values: BTreeMap::new(),

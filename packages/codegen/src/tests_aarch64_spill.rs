@@ -11,6 +11,7 @@ fn spilled(slots: &[u32]) -> Allocation {
             .zip(0_u32..)
             .map(|(slot, value)| (ValueId(value), Location::Spill(*slot)))
             .collect(),
+        location_index: crate::LocationIndex::default(),
         spill_words: slots.iter().max().map_or(0, |slot| slot + 1),
         safepoint_registers: std::collections::BTreeMap::new(),
         safepoint_values: std::collections::BTreeMap::new(),

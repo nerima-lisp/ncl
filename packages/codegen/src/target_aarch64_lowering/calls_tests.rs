@@ -6,6 +6,7 @@ fn lower_with_argument_count(count: usize) -> Result<(), CodegenError> {
     let allocation = Allocation {
         intervals: Vec::new(),
         locations: vec![(ValueId(0), Location::Register(19))],
+        location_index: crate::LocationIndex::default(),
         spill_words: 0,
         safepoint_registers: BTreeMap::new(),
         safepoint_values: BTreeMap::new(),

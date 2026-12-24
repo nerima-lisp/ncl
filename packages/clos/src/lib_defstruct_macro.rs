@@ -270,15 +270,14 @@ fn defstruct_macro_builtin(
         let definition = defstruct_unary(copier, object, body).build(&mut scope, runtime)?;
         macro_push_handle(&mut scope, &mut forms, definition);
     }
-    defstruct_accessors(
-        &mut scope,
-        runtime,
-        &definition_package,
-        conc_name.as_deref(),
+    let readers = DefstructReaders {
+        name,
+        include: include.filter(|_| include_word != Word::NIL),
+        package: &definition_package,
+        conc_name: conc_name.as_deref(),
         access,
-        &cells,
-        &mut forms,
-    )?;
+    };
+    defstruct_accessors(&mut scope, runtime, &readers, &cells, &mut forms)?;
     // The trailing element is this `progn`'s (and so `defstruct`'s own)
     // result: CLHS requires the structure *name* back, so it must be the
     // quoted symbol, not a bare one (which would compile as a read of the

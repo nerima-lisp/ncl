@@ -230,6 +230,20 @@ fn malformed_options_are_rejected() {
         L(&[K("CONC-NAME"), Datum::Word(Word::fixnum(1))]),
         L(&[K("CONSTRUCTOR"), Datum::Word(Word::fixnum(1))]),
         L(&[K("PREDICATE"), Datum::Word(Word::fixnum(1))]),
+        L(&[K("COPIER"), Datum::Word(Word::fixnum(1))]),
+        L(&[Datum::Word(Word::fixnum(1))]),
+        L(&[K("TYPE"), Datum::Word(Word::fixnum(1))]),
+        L(&[K("TYPE"), L(&[Datum::Word(Word::fixnum(1)), S("T")])]),
+        L(&[
+            K("INCLUDE"),
+            S("BASE"),
+            L(&[
+                S("A"),
+                Datum::Word(Word::fixnum(1)),
+                Datum::Word(Word::fixnum(1)),
+                Datum::Word(Word::fixnum(1)),
+            ]),
+        ]),
     ] {
         let header = [S("S"), option];
         assert!(defined_functions(&[L(&header)]).is_err());

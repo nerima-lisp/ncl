@@ -9,7 +9,7 @@ macro は構造体定義の登録と、keyword constructor、predicate、reader�
 
 =:type list= と =:type (vector element-type)= を含む =:type vector= は、class を持たない list または vector に展開し、 =:named= と =:initial-offset= に対応する。slot の並びは構造体名の symbol の plist にある =%STRUCTURE-SEQUENCE-LAYOUT= に置き、 =:include= がこれを読む。この配置情報は展開全体が成功したときだけ書き換える。predicate は =:named= の構造体だけに作る。 =:named= の =(vector element-type)= は、 =element-type= が構造体名を含まなければ =simple-error= にする。名前なしの構造体の =:predicate= 指定も =simple-error= にする。
 
-生成する関数の既定名は定義時の =*package*= に intern する。明示された関数名と、 =:conc-name= が =nil= のときの accessor 名 (slot の symbol) は、与えられた symbol をそのまま使う。 =copy-structure= は copier と共通の builtin である。
+生成する関数の既定名は定義時の =*package*= に intern する。明示された関数名と、 =:conc-name= が =nil= のときの accessor 名 (slot の symbol) は、与えられた symbol をそのまま使う。 =copy-structure= は copier と共通の builtin である。 =:include= で継承した slot の reader 名が、親の reader 名と同じになる場合は、reader と =defsetf= を生成せず親の定義を使う。reader と writer は、定義した構造体かそれを含む構造体の object 以外に =type-error= を返す。
 
 BOA lambda-list は constructor の =defun= の lambda-list にし、既定値の無い =&optional= と =&key= の slot 引数には slot の initform を補う。 =:print-function= は =:type= の無い構造体だけが受け付ける。 =:print-object= は未実装で、error にする。
 

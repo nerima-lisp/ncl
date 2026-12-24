@@ -273,3 +273,19 @@ fn defstruct_rejects_a_copier_name_or_a_package_it_cannot_use() {
         );
     }
 }
+
+#[test]
+fn an_included_reader_of_the_same_name_keeps_the_parent_definition() {
+    assert_eval(
+        "(progn (defstruct p x) (defstruct (c (:include p) (:conc-name p-)) y) (let ((v (make-p :x 1)) (w (make-c :x 2 :y 3))) (setf (p-x v) 4) (setf (p-x w) 5) (list (p-x v) (p-x w) (p-y w))))",
+        "(4 5 3)",
+    );
+    assert_eval(
+        "(progn (defstruct (a (:conc-name nil)) x) (defstruct (b (:include a) (:conc-name nil)) y) (let ((v (make-a :x 1)) (w (make-b :x 2 :y 3))) (setf (x v) 4) (setf (x w) 5) (list (x v) (x w) (y w))))",
+        "(4 5 3)",
+    );
+    assert_eval(
+        "(progn (defstruct p x) (defstruct (c (:include p)) y) (defstruct (g (:include c) (:conc-name p-)) z) (let ((v (make-p :x 1)) (w (make-g :x 2 :y 3 :z 4))) (setf (p-x v) 5) (list (p-x v) (p-x w) (p-y w) (p-z w) (c-x w))))",
+        "(5 2 3 4 2)",
+    );
+}

@@ -1613,6 +1613,14 @@ fn a_lowering_error_in_any_subform_is_reported() {
     let thunk = fx.form("LAMBDA", &[Word::NIL, leave]);
     let escape = fx.form("FUNCALL", &[thunk]);
     let leave_with_exit = fx.form("RETURN-FROM", &[block, exit]);
+    let leave_one = fx.form("RETURN-FROM", &[block, one]);
+    let leave_through_cleanup = fx.form("UNWIND-PROTECT", &[leave_one, exit]);
+    let nonlocal_thunk = fx.form("LAMBDA", &[Word::NIL, leave_with_exit]);
+    let nonlocal_leave = fx.form("FUNCALL", &[nonlocal_thunk]);
+    let top = fx.user("TOP");
+    let again = fx.form("GO", &[top]);
+    let again_thunk = fx.form("LAMBDA", &[Word::NIL, again]);
+    let nonlocal_go = fx.form("FUNCALL", &[again_thunk]);
 
     let forms = [
         fx.form("IF", &[exit, one]),
@@ -1636,6 +1644,10 @@ fn a_lowering_error_in_any_subform_is_reported() {
         fx.form("LOCALLY", &[exit]),
         fx.form("BLOCK", &[block, exit]),
         fx.form("BLOCK", &[block, leave_with_exit]),
+        fx.form("BLOCK", &[block, leave_through_cleanup]),
+        fx.form("BLOCK", &[block, nonlocal_leave]),
+        fx.form("TAGBODY", &[exit]),
+        fx.form("TAGBODY", &[top, nonlocal_go, exit]),
     ];
     for (index, form) in forms.into_iter().enumerate() {
         let expr = fx.expand(form).expect("expand");

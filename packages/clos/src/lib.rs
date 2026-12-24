@@ -80,18 +80,20 @@ include!("lib_registration.rs");
 
 /// Bind `*PACKAGE*`, which DEFSTRUCT reads, in a runtime without a loader.
 #[cfg(test)]
-fn make_current_package(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    name: &str,
-) -> Result<(), ObjectError> {
+fn make_current_package(ctx: &mut ThreadContext, runtime: &Runtime, name: &str) {
     let package = runtime
         .find_package(ctx, name)
-        .ok_or(ObjectError::TypeError)?;
+        .ok_or(ObjectError::TypeError);
     let mut scope = Scope::new(ctx);
-    let symbol = scope.intern(runtime, COMMON_LISP, "*PACKAGE*")?;
-    let symbol = scope.get(symbol).as_word();
-    ncl_object::set_symbol_value(scope.context_mut(), symbol, package)
+    let bound = package.and_then(|package| {
+        scope
+            .intern(runtime, COMMON_LISP, "*PACKAGE*")
+            .and_then(|symbol| {
+                let symbol = scope.get(symbol).as_word();
+                ncl_object::set_symbol_value(scope.context_mut(), symbol, package)
+            })
+    });
+    assert_eq!(bound, Ok(()), "{name}");
 }
 
 #[cfg(test)]

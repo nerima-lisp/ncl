@@ -22,7 +22,7 @@ pub use number::gcd;
 #[cfg(test)]
 use number::integer;
 pub use number::type_error;
-pub use number::{Number, exact_parts, from_parts, word};
+pub use number::{Number, exact_parts, float_to_exact, from_parts, word};
 use number::{args_numbers, bool_word, integer_value, integer_word, number, ratio};
 pub use predicates::*;
 

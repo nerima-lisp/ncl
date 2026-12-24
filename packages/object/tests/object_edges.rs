@@ -95,3 +95,9 @@ fn accessors_return_type_and_bounds_errors() {
         ObjectRef::Immediate(Word::UNBOUND)
     );
 }
+
+#[test]
+fn string_ref_rejects_a_value_that_is_not_a_string() {
+    let ctx = ThreadContext::new();
+    assert!(string_ref(&ctx, Word::fixnum(1), 0).is_err());
+}

@@ -59,11 +59,15 @@ fn structure_accessors_and_copiers_name_a_non_structure() -> Result<(), Box<dyn 
                                 (class-name (type-error-expected-type c))))) \
                       (handler-case (copy-point 'a) \
                         (type-error (c) \
-                          (list (type-error-datum c) (type-error-expected-type c))))))",
+                          (list (type-error-datum c) (type-error-expected-type c)))) \
+                      (handler-case (setf (point-x 7) 1) \
+                        (type-error (c) \
+                          (list (type-error-datum c) \
+                                (class-name (type-error-expected-type c)))))))",
     )?;
     assert_eq!(
         runtime.format_result(value),
-        "((5 POINT) (A STRUCTURE-OBJECT))"
+        "((5 POINT) (A STRUCTURE-OBJECT) (7 POINT))"
     );
     Ok(())
 }

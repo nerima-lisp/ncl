@@ -1,7 +1,6 @@
 //! Association of `RESTART-CASE` restarts with the condition its form signals.
 
-use super::handler_bind::symbol_named;
-use super::handler_case::{Tree, build, call};
+use super::handler_case::{Tree, build, call, intern};
 use ncl_object::{Handle, Local, ObjectError, Runtime, Scope};
 
 /// When the protected form of a `RESTART-CASE` signals a condition itself
@@ -23,15 +22,20 @@ pub(super) fn associate_condition<'ctx>(
     let Some((head, operands)) = parts.split_first() else {
         return Ok(protected);
     };
-    let head_word = scope.get(*head).as_word();
-    let Some((operator, default_class)) = [
+    // The operators are compared by identity: a program may shadow these names.
+    let mut signaling = None;
+    for (operator, default_class) in [
         ("SIGNAL", "SIMPLE-CONDITION"),
         ("ERROR", "SIMPLE-ERROR"),
         ("CERROR", "SIMPLE-ERROR"),
         ("WARN", "SIMPLE-WARNING"),
-    ]
-    .into_iter()
-    .find(|(operator, _)| symbol_named(scope.context(), head_word, operator)) else {
+    ] {
+        let symbol = intern(scope, runtime, operator)?;
+        if scope.get(symbol).as_word() == scope.get(*head).as_word() {
+            signaling = Some((operator, default_class));
+        }
+    }
+    let Some((operator, default_class)) = signaling else {
         return Ok(protected);
     };
     let (continue_format, operands) = if operator == "CERROR" {

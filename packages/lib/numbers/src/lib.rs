@@ -161,10 +161,22 @@ fn install_rational_float(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<
             ty: ParameterType::Number,
         },
     ];
+    const NUMBER_AND_TOLERANCE: &[Parameter] = &[
+        Parameter {
+            name: BuiltinName::new("NUMBER"),
+            ty: ParameterType::Number,
+        },
+        Parameter {
+            name: BuiltinName::new("TOLERANCE"),
+            ty: ParameterType::Number,
+        },
+    ];
     for (name, callback) in [
         ("NUMERATOR", rational_float::numerator as RustBuiltin),
         ("DENOMINATOR", rational_float::denominator as RustBuiltin),
         ("RATIONAL", rational_float::rational as RustBuiltin),
+        // Both functions are exact, which CLHS permits for `RATIONALIZE`.
+        ("RATIONALIZE", rational_float::rational as RustBuiltin),
         ("DECODE-FLOAT", rational_float::decode_float as RustBuiltin),
         (
             "INTEGER-DECODE-FLOAT",
@@ -196,12 +208,23 @@ fn install_rational_float(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<
         BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new("SCALE-FLOAT")),
         BuiltinImplementation::direct(scale, rational_float::scale_float),
     )?;
+    let within = Builtin {
+        lambda_list: LambdaList::fixed(NUMBER_AND_TOLERANCE),
+        convention: BuiltinConvention::Direct(Arity::exact(2)),
+    };
+    runtime.register_builtin(
+        ctx,
+        BuiltinIdentifier::new(
+            BuiltinPackage::NclExt,
+            BuiltinName::new("RATIONALIZE-WITHIN"),
+        ),
+        BuiltinImplementation::direct(within, rational_float::rationalize_within),
+    )?;
     install_optional_set(
         runtime,
         ctx,
         &[
             ("FLOAT", rational_float::float),
-            ("RATIONALIZE", rational_float::rationalize),
             ("FLOAT-SIGN", rational_float::float_sign),
         ],
     )

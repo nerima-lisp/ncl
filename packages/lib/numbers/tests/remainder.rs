@@ -219,3 +219,38 @@ fn isqrt_rounds_down_on_both_sides_of_a_wide_square() {
         Err(ObjectError::TypeError)
     );
 }
+
+#[test]
+fn isqrt_of_a_four_hundred_digit_integer_is_the_floor_of_its_root() {
+    let (runtime, mut ctx) = setup();
+    let args = [Word::fixnum(10), Word::fixnum(400)];
+    let power = call(&runtime, &mut ctx, "EXPT", &args).unwrap();
+    let value = call(&runtime, &mut ctx, "*", &[power, Word::fixnum(5)]).unwrap();
+    let root = call(&runtime, &mut ctx, "ISQRT", &[value]).unwrap();
+    let square = call(&runtime, &mut ctx, "*", &[root, root]).unwrap();
+    let next = call(&runtime, &mut ctx, "+", &[root, Word::fixnum(1)]).unwrap();
+    let above = call(&runtime, &mut ctx, "*", &[next, next]).unwrap();
+    let ordered = call(&runtime, &mut ctx, "<=", &[square, value]).unwrap();
+    assert_eq!(ordered, Word::TRUE);
+    let ordered = call(&runtime, &mut ctx, "<", &[value, above]).unwrap();
+    assert_eq!(ordered, Word::TRUE);
+}
+
+#[test]
+fn gcd_and_lcm_of_four_hundred_digit_integers_recover_their_factors() {
+    let (runtime, mut ctx) = setup();
+    // Powers of two and three are coprime, so the common factor is 10^300.
+    let mut power = |base: i64, exponent: i64| {
+        let args = [Word::fixnum(base), Word::fixnum(exponent)];
+        call(&runtime, &mut ctx, "EXPT", &args).unwrap()
+    };
+    let (common, left, right) = (power(10, 300), power(2, 401), power(3, 253));
+    let first = call(&runtime, &mut ctx, "*", &[common, left]).unwrap();
+    let second = call(&runtime, &mut ctx, "*", &[common, right]).unwrap();
+    let multiple = call(&runtime, &mut ctx, "*", &[first, right]).unwrap();
+    for (name, expected) in [("GCD", common), ("LCM", multiple)] {
+        let result = call(&runtime, &mut ctx, name, &[first, second]).unwrap();
+        let equal = call(&runtime, &mut ctx, "=", &[result, expected]).unwrap();
+        assert_eq!(equal, Word::TRUE, "{name}");
+    }
+}

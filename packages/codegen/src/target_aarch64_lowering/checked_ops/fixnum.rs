@@ -200,31 +200,7 @@ fn load_fixnum_operand(
             },
         ),
         Location::Spill(_) => {
-            let offset = super::super::spill_slot_offset(allocation, value)?;
-            if offset <= 4095 {
-                emit(
-                    assembler,
-                    Inst::SubImm {
-                        rd: RegOrSp::Reg(Reg(0)),
-                        rn: RegOrSp::Reg(Reg(29)),
-                        imm: offset,
-                        shift: false,
-                    },
-                )?;
-            } else {
-                for instruction in ncl_asm_aarch64::mov_imm64(Reg(0), u64::from(offset)) {
-                    emit(assembler, instruction)?;
-                }
-                emit(
-                    assembler,
-                    Inst::Sub {
-                        rd: RegOrSp::Reg(Reg(0)),
-                        rn: RegOrSp::Reg(Reg(29)),
-                        rm: Reg(0),
-                        shift: Shift::Lsl(0),
-                    },
-                )?;
-            }
+            super::super::load_spill_address(assembler, allocation, value, Reg(0))?;
             emit(
                 assembler,
                 Inst::Ldr {

@@ -14,25 +14,53 @@ fn structure_make_builtin(
     ncl_object::make_structure(ctx, runtime, layout, &slots)
 }
 
+/// Signal a `TYPE-ERROR` unless `object` is a structure of the class that
+/// `layout` designates, or of a class that includes it.
+fn check_structure_layout(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+    layout: Word,
+) -> Result<(), ObjectError> {
+    let expected = u32::try_from(Fixnum::try_from_word(layout).map_err(|_| ObjectError::TypeError)?.value())
+        .map_err(|_| ObjectError::TypeError)?;
+    let expected = ncl_object::StructureLayout::from(expected);
+    if let Ok(actual) = ncl_object::structure_layout(ctx, object)
+        && (actual == expected || runtime.structure_layout_is_a(actual, expected))
+    {
+        return Ok(());
+    }
+    let expected_type = runtime.structure_class(ctx, expected).ok_or(ObjectError::Layout)?;
+    ctx.set_pending_lisp_error(ncl_object::LispError::Condition(
+        ncl_object::typed::ConditionErrorData::TypeError {
+            datum: object,
+            expected_type,
+        },
+    ));
+    Err(ObjectError::TypeError)
+}
+
 fn structure_ref_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let index = usize::try_from(Fixnum::try_from_word(args.required(1)?).map_err(|_| ObjectError::TypeError)?.value())
         .map_err(|_| ObjectError::TypeError)?;
+    check_structure_layout(ctx, runtime, args.required(0)?, args.required(2)?)?;
     ncl_object::structure_ref(ctx, args.required(0)?, index)
 }
 
 fn structure_set_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let index = usize::try_from(Fixnum::try_from_word(args.required(1)?).map_err(|_| ObjectError::TypeError)?.value())
         .map_err(|_| ObjectError::TypeError)?;
+    check_structure_layout(ctx, runtime, args.required(0)?, args.required(3)?)?;
     let value = args.required(2)?;
     ncl_object::structure_set(ctx, args.required(0)?, index, value)?;
     Ok(value)
@@ -127,6 +155,10 @@ const fn descriptor(arity: BuiltinArity) -> Builtin {
         BuiltinArity::Three => Builtin {
             lambda_list: LambdaList::fixed(ARGS_3),
             convention: ncl_object::BuiltinConvention::Direct(Arity::exact(3)),
+        },
+        BuiltinArity::Four => Builtin {
+            lambda_list: LambdaList::fixed(ARGS_4),
+            convention: ncl_object::BuiltinConvention::Direct(Arity::exact(4)),
         },
     }
 }

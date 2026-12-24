@@ -18,6 +18,7 @@ fn defstruct_header_predicate_and_copier_options() -> Result<(), ObjectError> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     register(&runtime)?;
+    make_current_package(&mut ctx, &runtime, "NCL")?;
     let mut scope = Scope::new(&mut ctx);
     let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
     let defun = scope.intern(&runtime, COMMON_LISP, "DEFUN")?;

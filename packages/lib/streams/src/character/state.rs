@@ -106,7 +106,7 @@ pub fn opened_kind(ctx: &ThreadContext, state: Word) -> Result<StreamKind, Objec
     Ok(kind)
 }
 
-fn kind_from_code(code: Option<i64>) -> Result<StreamKind, ObjectError> {
+const fn kind_from_code(code: Option<i64>) -> Result<StreamKind, ObjectError> {
     match code {
         Some(0) => Ok(StreamKind::Data),
         Some(value) if value == StreamKind::FileInput.code() => Ok(StreamKind::FileInput),

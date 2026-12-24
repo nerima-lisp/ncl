@@ -15,8 +15,8 @@ use ncl_codegen::{
     compile_function_x86_64, compile_function_x86_64_preserving_multiple_values,
 };
 use ncl_ir::{
-    Constant, Convert, FixnumOp, FixnumSpecialization, Function, FunctionBuilder, OpKind, Param,
-    Prim, Terminator, Ty, ValueId,
+    Constant, Convert, FixnumOp, FixnumSpecialization, FunctionBuilder, OpKind, Param, Prim,
+    Terminator, Ty, ValueId,
 };
 
 fn encode(instructions: impl IntoIterator<Item = Inst>) -> Vec<u8> {
@@ -348,12 +348,12 @@ fn x86_64_fixnum_comparisons_materialize_their_own_conditions() {
         let compiled =
             compile_function_x86_64(&function, &X86_64FixtureAbi).expect("comparison lowers");
         let expected = encode([
-            load_value_into_register(&function, &allocation, left, Reg::R10),
-            load_value_into_register(&function, &allocation, right, Reg::R11),
+            load_value_into_register(&allocation, left, Reg::R10),
+            load_value_into_register(&allocation, right, Reg::R11),
             Inst::CmpRR(Reg::R10, Reg::R11),
             Inst::Setcc(condition, Reg::R10),
             Inst::Movzx(Reg::R10, Reg::R10, 8),
-            store_register_into_value(&function, &allocation, result, Reg::R10),
+            store_register_into_value(&allocation, result, Reg::R10),
         ]);
         assert_contains(
             &compiled.code,
@@ -430,12 +430,7 @@ fn x86_64_cons_primitives_use_their_field_offsets() {
         if is_load {
             assert_contains(
                 &compiled.code,
-                &encode([load_value_into_register(
-                    &function,
-                    &allocation,
-                    ValueId(0),
-                    Reg::R10,
-                )]),
+                &encode([load_value_into_register(&allocation, ValueId(0), Reg::R10)]),
                 "cons load must read its operand",
             );
             assert_contains(
@@ -455,8 +450,8 @@ fn x86_64_cons_primitives_use_their_field_offsets() {
             );
         } else {
             let expected = encode([
-                load_value_into_register(&function, &allocation, ValueId(0), Reg::R10),
-                load_value_into_register(&function, &allocation, ValueId(1), Reg::R11),
+                load_value_into_register(&allocation, ValueId(0), Reg::R10),
+                load_value_into_register(&allocation, ValueId(1), Reg::R11),
                 Inst::BinRI(BinOp::And, Reg::R10, -8),
                 Inst::MovMR(Mem::base(Reg::R10, offset), Reg::R11),
             ]);
@@ -469,43 +464,23 @@ fn x86_64_cons_primitives_use_their_field_offsets() {
     }
 }
 
-fn load_value_into_register(
-    function: &Function,
-    allocation: &Allocation,
-    value: ValueId,
-    target: Reg,
-) -> Inst {
+fn load_value_into_register(allocation: &Allocation, value: ValueId, target: Reg) -> Inst {
     match allocation.location(value).expect("value is allocated") {
         Location::Register(allocated) => Inst::MovRR(target, allocated_register(allocated)),
-        Location::Spill(spill) => Inst::MovRM(target, spill_memory(function, spill)),
+        Location::Spill(spill) => Inst::MovRM(target, spill_memory(spill)),
     }
 }
 
-fn store_register_into_value(
-    function: &Function,
-    allocation: &Allocation,
-    value: ValueId,
-    source: Reg,
-) -> Inst {
+fn store_register_into_value(allocation: &Allocation, value: ValueId, source: Reg) -> Inst {
     match allocation.location(value).expect("value is allocated") {
         Location::Register(allocated) => Inst::MovRR(allocated_register(allocated), source),
-        Location::Spill(spill) => Inst::MovMR(spill_memory(function, spill), source),
+        Location::Spill(spill) => Inst::MovMR(spill_memory(spill), source),
     }
 }
 
-fn spill_memory(function: &Function, spill: u32) -> Mem {
-    let local_words = function
-        .blocks
-        .iter()
-        .map(|block| {
-            block.params.len() + block.ops.iter().map(|op| op.results.len()).sum::<usize>()
-        })
-        .sum::<usize>();
-    let spill_base =
-        u32::try_from(function.params.len() + local_words).expect("frame slot count fits");
-    let bytes = spill_base
-        .checked_add(spill)
-        .and_then(|slot| slot.checked_add(1))
+fn spill_memory(spill: u32) -> Mem {
+    let bytes = spill
+        .checked_add(1)
         .and_then(|slot| slot.checked_mul(8))
         .and_then(|bytes| i32::try_from(bytes).ok())
         .expect("spill byte offset fits");
@@ -568,9 +543,9 @@ fn x86_64_set_multiple_values_stores_distinct_consecutive_values_and_count() {
     let count = i32::try_from(layout.mv_count).expect("multiple-value count offset fits");
 
     let expected_stores = encode([
-        load_value_into_register(&function, &allocation, first, Reg::R10),
+        load_value_into_register(&allocation, first, Reg::R10),
         Inst::MovMR(Mem::base(Reg::R15, area), Reg::R10),
-        load_value_into_register(&function, &allocation, second, Reg::R10),
+        load_value_into_register(&allocation, second, Reg::R10),
         Inst::MovMR(Mem::base(Reg::R15, second_area), Reg::R10),
         Inst::MovRI(Reg::Rdx, Imm::I32(2)),
         Inst::MovMR(Mem::base(Reg::R15, count), Reg::Rdx),
@@ -668,7 +643,6 @@ fn assert_capture_index_two_load(code: &[u8]) {
 
 fn assert_named_closure_unbound_dispatch(
     code: &[u8],
-    function: &Function,
     allocation: &Allocation,
     closure: ValueId,
     argument_count: ValueId,
@@ -677,7 +651,7 @@ fn assert_named_closure_unbound_dispatch(
     let unbound_immediate =
         i32::try_from(unbound).expect("UNBOUND fits in a sign-extended x86-64 immediate");
     let closure_load_and_unbound_compare = encode([
-        load_value_into_register(function, allocation, closure, Reg::R11),
+        load_value_into_register(allocation, closure, Reg::R11),
         Inst::MovRI(Reg::Rax, Imm::I32(unbound_immediate)),
         Inst::CmpRR(Reg::R11, Reg::Rax),
     ]);
@@ -726,12 +700,12 @@ fn assert_named_closure_unbound_dispatch(
     let entry_offset = i32::try_from((ncl_object::function_offset::ENTRY + 1) * 8)
         .expect("closure entry offset fits");
     let bound_dispatch = encode([
-        load_value_into_register(function, allocation, closure, Reg::R10),
+        load_value_into_register(allocation, closure, Reg::R10),
         Inst::MovRR(Reg::R11, Reg::R10),
         Inst::MovRI(Reg::Rax, Imm::I32(-8)),
         Inst::BinRR(BinOp::And, Reg::R11, Reg::Rax),
         Inst::MovRR(Reg::Rax, Reg::R11),
-        load_value_into_register(function, allocation, argument_count, Reg::Rdi),
+        load_value_into_register(allocation, argument_count, Reg::Rdi),
         Inst::MovRM(Reg::R11, Mem::base(Reg::Rax, entry_offset)),
         Inst::ShiftImm(
             Shift::Sar,
@@ -824,13 +798,7 @@ fn x86_64_load_capture_and_named_closure_emit_indexed_and_unbound_paths() {
     let compiled = compile_function_x86_64(&function, &UndefinedFunctionFixtureAbi)
         .expect("named closure function lowers");
     assert_capture_index_two_load(&compiled.code);
-    assert_named_closure_unbound_dispatch(
-        &compiled.code,
-        &function,
-        &allocation,
-        closure,
-        argument_count,
-    );
+    assert_named_closure_unbound_dispatch(&compiled.code, &allocation, closure, argument_count);
 }
 
 #[test]
@@ -1107,8 +1075,8 @@ fn x86_64_load_arg_and_field_load_use_the_selected_argument_and_header_offset() 
     let compiled = compile_function_x86_64(&function, &LoweringCoverageAbi)
         .expect("argument and field loads lower");
     let argument_load = encode([
-        load_value_into_register(&function, &allocation, ValueId(0), Reg::R10),
-        store_register_into_value(&function, &allocation, object, Reg::R10),
+        load_value_into_register(&allocation, ValueId(0), Reg::R10),
+        store_register_into_value(&allocation, object, Reg::R10),
     ]);
     assert_contains(
         &compiled.code,
@@ -1118,10 +1086,10 @@ fn x86_64_load_arg_and_field_load_use_the_selected_argument_and_header_offset() 
     let untag_mask = i32::try_from(i64::from_ne_bytes((!ncl_sys::LOWTAG_MASK).to_ne_bytes()))
         .expect("lowtag mask fits an x86 immediate");
     let field_load = encode([
-        load_value_into_register(&function, &allocation, object, Reg::R10),
+        load_value_into_register(&allocation, object, Reg::R10),
         Inst::BinRI(BinOp::And, Reg::R10, untag_mask),
         Inst::MovRM(Reg::R10, Mem::base(Reg::R10, 32)),
-        store_register_into_value(&function, &allocation, field, Reg::R10),
+        store_register_into_value(&allocation, field, Reg::R10),
     ]);
     assert_contains(
         &compiled.code,
@@ -1169,10 +1137,10 @@ fn x86_64_builtin_marshals_four_arguments_and_maps_its_call() {
     let expected = encode([
         Inst::MovRR(Reg::Rdi, Reg::R15),
         Inst::MovRI(Reg::R11, Imm::I32(0x1000)),
-        load_value_into_register(&function, &allocation, args[0], Reg::Rsi),
-        load_value_into_register(&function, &allocation, args[1], Reg::Rdx),
-        load_value_into_register(&function, &allocation, args[2], Reg::Rcx),
-        load_value_into_register(&function, &allocation, args[3], Reg::R8),
+        load_value_into_register(&allocation, args[0], Reg::Rsi),
+        load_value_into_register(&allocation, args[1], Reg::Rdx),
+        load_value_into_register(&allocation, args[2], Reg::Rcx),
+        load_value_into_register(&allocation, args[3], Reg::R8),
         Inst::BinRI(BinOp::Sub, Reg::Rsp, 16),
         Inst::CallReg(Reg::R11),
         Inst::BinRI(BinOp::Add, Reg::Rsp, 16),
@@ -1231,7 +1199,7 @@ fn x86_64_fixnum_specialization_checks_tags_and_keeps_overflow_fallback() {
     let fixnum_tag = i32::try_from(ncl_sys::FIXNUM_TAG).expect("fixnum tag fits an immediate");
     for argument in args {
         let tag_test = encode([
-            load_value_into_register(&function, &allocation, argument, Reg::R10),
+            load_value_into_register(&allocation, argument, Reg::R10),
             Inst::BinRI(BinOp::And, Reg::R10, tag_mask),
             Inst::CmpRI(Reg::R10, fixnum_tag),
         ]);
@@ -1251,8 +1219,8 @@ fn x86_64_fixnum_specialization_checks_tags_and_keeps_overflow_fallback() {
         "both failed tag checks must branch to the generic builtin path"
     );
     let fast_add = encode([
-        load_value_into_register(&function, &allocation, args[0], Reg::R10),
-        load_value_into_register(&function, &allocation, args[1], Reg::R11),
+        load_value_into_register(&allocation, args[0], Reg::R10),
+        load_value_into_register(&allocation, args[1], Reg::R11),
         Inst::BinRR(BinOp::Add, Reg::R10, Reg::R11),
     ]);
     assert_contains(
@@ -1263,8 +1231,8 @@ fn x86_64_fixnum_specialization_checks_tags_and_keeps_overflow_fallback() {
     let fallback_setup = encode([
         Inst::MovRR(Reg::Rdi, Reg::R15),
         Inst::MovRI(Reg::R11, Imm::I32(0x1000)),
-        load_value_into_register(&function, &allocation, args[0], Reg::Rsi),
-        load_value_into_register(&function, &allocation, args[1], Reg::Rdx),
+        load_value_into_register(&allocation, args[0], Reg::Rsi),
+        load_value_into_register(&allocation, args[1], Reg::Rdx),
         Inst::BinRI(BinOp::Sub, Reg::Rsp, 16),
         Inst::CallReg(Reg::R11),
         Inst::BinRI(BinOp::Add, Reg::Rsp, 16),
@@ -1317,8 +1285,8 @@ fn x86_64_make_rest_list_places_explicit_words_in_the_callee_header() {
     let compiled =
         compile_function_x86_64(&function, &LoweringCoverageAbi).expect("rest-list builtin lowers");
     let header_arguments = encode([
-        load_value_into_register(&function, &allocation, args[0], Reg::R10),
-        load_value_into_register(&function, &allocation, args[1], Reg::Rax),
+        load_value_into_register(&allocation, args[0], Reg::R10),
+        load_value_into_register(&allocation, args[1], Reg::Rax),
         Inst::MovMR(Mem::base(Reg::Rsp, -16), Reg::R10),
         Inst::MovMR(Mem::base(Reg::Rsp, -8), Reg::Rax),
         Inst::MovRI(Reg::R11, Imm::I32(0x1000)),
@@ -1357,7 +1325,7 @@ fn x86_64_make_value_cell_passes_its_value_to_the_runtime_helper() {
     let setup = encode([
         Inst::MovRR(Reg::Rdi, Reg::R15),
         Inst::MovRI(Reg::R11, Imm::I32(0x5000)),
-        load_value_into_register(&function, &allocation, value, Reg::Rsi),
+        load_value_into_register(&allocation, value, Reg::Rsi),
         Inst::BinRI(BinOp::Sub, Reg::Rsp, 16),
         Inst::CallReg(Reg::R11),
         Inst::BinRI(BinOp::Add, Reg::Rsp, 16),

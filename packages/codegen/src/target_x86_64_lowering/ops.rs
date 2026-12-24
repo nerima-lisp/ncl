@@ -268,18 +268,9 @@ pub fn move_args(
                         .ok_or(CodegenError::FrameOverflow)?,
                     ),
                 )?,
-                crate::Location::Spill(spill) => emit(
-                    assembler,
-                    Inst::MovRM(
-                        ENTRY,
-                        slot_mem_of(
-                            slots
-                                .spill_base
-                                .checked_add(*spill)
-                                .ok_or(CodegenError::FrameOverflow)?,
-                        )?,
-                    ),
-                )?,
+                crate::Location::Spill(spill) => {
+                    emit(assembler, Inst::MovRM(ENTRY, slot_mem_of(*spill)?))?;
+                }
             }
             emit(assembler, Inst::Push(ENTRY))?;
         }
@@ -296,18 +287,9 @@ pub fn move_args(
                         ENTRY,
                     ),
                 )?,
-                crate::Location::Spill(spill) => emit(
-                    assembler,
-                    Inst::MovMR(
-                        slot_mem_of(
-                            slots
-                                .spill_base
-                                .checked_add(*spill)
-                                .ok_or(CodegenError::FrameOverflow)?,
-                        )?,
-                        ENTRY,
-                    ),
-                )?,
+                crate::Location::Spill(spill) => {
+                    emit(assembler, Inst::MovMR(slot_mem_of(*spill)?, ENTRY))?;
+                }
             }
         }
         return Ok(());

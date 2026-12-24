@@ -1,52 +1,8 @@
 use super::*;
 
-fn sys_safepoint(map: &ncl_codegen::SafepointMap) -> ncl_sys::Safepoint {
-    ncl_sys::Safepoint {
-        pc_offset: map.pc_offset,
-        frame_words: map.frame_words,
-        slot_words: map.slot_words,
-        word_slot_count: map.word_slot_count,
-        register_mask: map.register_mask,
-        map_flags: map.map_flags,
-        slot_bitmap: map.bitmap.clone(),
-        register_ids: map.registers.clone(),
-    }
-}
-
-fn register_real_frame_code(
-    thread: &Thread,
-    code: &ncl_sys::CodePtr,
-    compiled: &ncl_codegen::CompiledFunction,
-) {
-    let map = compiled.safepoint_maps.first().expect("safepoint map");
-    let sys_map = sys_safepoint(map);
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&sys_map.pc_offset.to_le_bytes());
-    bytes.extend_from_slice(&sys_map.frame_words.to_le_bytes());
-    bytes.extend_from_slice(&sys_map.slot_words.to_le_bytes());
-    bytes.extend_from_slice(&sys_map.word_slot_count.to_le_bytes());
-    bytes.extend_from_slice(&sys_map.register_mask.to_le_bytes());
-    bytes.extend_from_slice(&sys_map.map_flags.to_le_bytes());
-    bytes.extend_from_slice(&sys_map.slot_bitmap);
-    for register in &sys_map.register_ids {
-        bytes.extend_from_slice(&register.to_le_bytes());
-    }
-    ncl_sys::register_code(
-        thread,
-        code,
-        ncl_sys::CodeObjectMetadata {
-            entry_offset: compiled.entry_offset as usize,
-            size: compiled.code.len(),
-            frame_words: map.frame_words,
-            function_name: "real-function-object-frame".into(),
-            source_locations: Vec::new(),
-            constant_slots: Vec::new(),
-            safepoint_map: ncl_sys::SafepointMap::decode(&bytes, 1).expect("decode safepoint map"),
-            debug_table: Vec::new(),
-        },
-    )
-    .expect("register code metadata");
-}
+#[path = "../shared/frame_roots.rs"]
+mod frame_roots;
+use frame_roots::{collect_with_a_reused_slot, register_real_frame_code};
 
 fn build_cons_allocation_function() -> ncl_ir::Function {
     let mut builder = FunctionBuilder::new(
@@ -444,4 +400,14 @@ fn forwards_function_object_from_real_frame_after_safepoint_collection() {
         ncl_object::function_name(&object_context, ncl_object::Function::from_word(*function)),
         Ok(Word::NIL)
     );
+}
+
+#[test]
+fn a_reused_slot_is_a_root_and_a_stale_one_is_left_alone() {
+    let slots = collect_with_a_reused_slot(ncl_codegen::AllocationTarget::X86_64, |ir| {
+        compile_function_x86_64(ir, &BuiltinAbi).expect("lowering")
+    });
+    assert_eq!(slots.returned, slots.forwarded);
+    assert_eq!(slots.live_slot, Some(slots.forwarded));
+    assert_eq!(slots.stale_slot, Some(slots.old));
 }

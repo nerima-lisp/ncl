@@ -365,12 +365,12 @@ fn x86_64_tail_call_restores_frame_and_jumps_without_safepoint() {
     let compiled =
         compile_function_x86_64(&builder.finish(), &X86_64FixtureAbi).expect("tail-call lowering");
     // push rbp; mov rbp, rsp; mov [rbp+16], r10; mov r11, 0;
-    // mov [rbp+24], r11; sub rsp, 96
+    // mov [rbp+24], r11; sub rsp, 80
     assert_eq!(
         compiled.code[0..23],
         [
             0x55, 0x48, 0x89, 0xe5, 0x4c, 0x89, 0x55, 0x10, 0x49, 0xc7, 0xc3, 0x00, 0x00, 0x00,
-            0x00, 0x4c, 0x89, 0x5d, 0x18, 0x48, 0x83, 0xec, 0x60,
+            0x00, 0x4c, 0x89, 0x5d, 0x18, 0x48, 0x83, 0xec, 0x50,
         ]
     );
     // mov rsp, rbp; pop rbp; mov rax, [rsp]; mov [rsp+8], r10;

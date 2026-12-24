@@ -83,7 +83,6 @@ fn compile_function_aarch64_with_multiple_values(
         &allocation,
         frame,
         outgoing_words,
-        0,
         None,
     )?;
     let mut assembler = Assembler::new();

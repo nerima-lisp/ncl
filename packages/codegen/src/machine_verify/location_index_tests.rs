@@ -73,21 +73,14 @@ fn roots_are_the_live_word_values_at_their_locations() {
         .safepoint_values
         .insert(0, (1..=5).map(ValueId).collect());
     assert_eq!(
-        root_locations_at(&allocation, 0, 0),
+        root_locations_at(&allocation, 0),
         (vec![6], vec![crate::FRAME_HEADER_WORDS + 1])
     );
-    assert_eq!(
-        root_locations_at(&allocation, 1, 0),
-        (Vec::new(), Vec::new())
-    );
+    assert_eq!(root_locations_at(&allocation, 1), (Vec::new(), Vec::new()));
 }
 
 /// The lookup as it was before it stopped hashing every interval.
-fn roots_by_word_set(
-    allocation: &Allocation,
-    position: u32,
-    spill_base: u32,
-) -> (Vec<u16>, Vec<u32>) {
+fn roots_by_word_set(allocation: &Allocation, position: u32) -> (Vec<u16>, Vec<u32>) {
     let words = allocation
         .intervals
         .iter()
@@ -104,11 +97,9 @@ fn roots_by_word_set(
     {
         match allocation.location(*value) {
             Some(Location::Register(register)) => registers.push(register),
-            Some(Location::Spill(spill)) => slots.extend(
-                spill_base
-                    .checked_add(spill)
-                    .and_then(|slot| slot.checked_add(crate::FRAME_HEADER_WORDS)),
-            ),
+            Some(Location::Spill(spill)) => {
+                slots.extend(spill.checked_add(crate::FRAME_HEADER_WORDS));
+            }
             None => {}
         }
     }
@@ -150,13 +141,11 @@ fn roots_match_the_word_set_lookup_for_every_mix_of_values() {
             .flat_map(|value| [ValueId(value), ValueId(value)])
             .collect();
         allocation.safepoint_values.insert(0, live);
-        for spill_base in [0, 3] {
-            assert_eq!(
-                root_locations_at(&allocation, 0, spill_base),
-                roots_by_word_set(&allocation, 0, spill_base),
-                "mask {mask:#b}"
-            );
-        }
+        assert_eq!(
+            root_locations_at(&allocation, 0),
+            roots_by_word_set(&allocation, 0),
+            "mask {mask:#b}"
+        );
     }
 }
 

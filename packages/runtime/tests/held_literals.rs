@@ -50,3 +50,19 @@ fn a_quoted_structure_and_hash_table_can_be_evaluated() {
         ),
     ]);
 }
+
+#[test]
+fn symbol_value_of_nil_and_non_symbols() {
+    check(&[
+        ("(symbol-value nil)", "NIL"),
+        ("(let ((x nil)) (symbol-value x))", "NIL"),
+        (
+            "(handler-case (symbol-value 1) (type-error () :type-error))",
+            ":TYPE-ERROR",
+        ),
+        (
+            "(handler-case (let ((x \"a\")) (symbol-value x)) (type-error () :type-error))",
+            ":TYPE-ERROR",
+        ),
+    ]);
+}

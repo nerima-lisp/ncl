@@ -1,6 +1,9 @@
 //! Registration of the symbols owned by `ncl-image`.
 
-use ncl_object::{ObjectError, Package, Runtime, ThreadContext, Word, set_symbol_special};
+use ncl_object::{
+    ObjectError, Package, Runtime, ThreadContext, Word, make_cons, make_string, set_symbol_special,
+    set_symbol_value, with_rooted_slice,
+};
 
 /// Kind of binding a row requires for the ownership gate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,7 +80,11 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         let package = runtime.ensure_package(&mut ctx, row.package)?;
         let (symbol, _status) = Package::from_word(package).intern(&mut ctx, runtime, row.name)?;
         match row.kind {
-            Kind::Variable => set_symbol_special(&mut ctx, symbol, true)?,
+            // `*POSIX-ARGV*` is the only variable this crate owns.
+            Kind::Variable => {
+                set_symbol_special(&mut ctx, symbol, true)?;
+                bind_command_line(runtime, &mut ctx, symbol)?;
+            }
             Kind::Function => {
                 runtime.define_function(&mut ctx, row.package, row.name, Word::UNBOUND)?;
             }
@@ -88,4 +95,24 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         }
     }
     Ok(())
+}
+
+/// Set `symbol` to the process command line, the program name first. Bytes that
+/// are not UTF-8 read as U+FFFD.
+fn bind_command_line(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    symbol: Word,
+) -> Result<(), ObjectError> {
+    with_rooted_slice(ctx, &[symbol, Word::NIL, Word::NIL], |ctx, roots| {
+        let [symbol, list, argument] = roots else {
+            return Err(ObjectError::Layout);
+        };
+        for text in std::env::args_os().collect::<Vec<_>>().iter().rev() {
+            let text = text.to_string_lossy().chars().collect::<Vec<_>>();
+            *argument = make_string(ctx, runtime, &text)?;
+            *list = make_cons(ctx, runtime, *argument, *list)?;
+        }
+        set_symbol_value(ctx, *symbol, *list)
+    })
 }

@@ -3,11 +3,11 @@
 mod access;
 
 use ncl_object::{
-    Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, LambdaList, MultipleValues, ObjectError, Parameter, ParameterType,
-    Runtime, ThreadContext, Word,
+    BuiltinArgs, BuiltinName, MultipleValues, ObjectError, Parameter, ParameterType, Runtime,
+    ThreadContext, Word,
 };
 
+use super::register_direct;
 use crate::FfiError;
 use crate::sap::{
     SystemAreaPointer, sap_eq, sap_ge, sap_gt, sap_le, sap_lt, signed_integer_to_word,
@@ -43,28 +43,6 @@ pub(super) fn install_sap_builtins(
         register_direct(runtime, ctx, name, arity, params, function)?;
     }
     access::install(runtime, ctx)?;
-    Ok(())
-}
-
-fn register_direct(
-    runtime: &Runtime,
-    ctx: &mut ThreadContext,
-    name: &'static str,
-    arity: u8,
-    params: &'static [Parameter],
-    function: ncl_object::RustBuiltin,
-) -> Result<(), ObjectError> {
-    runtime.register_builtin(
-        ctx,
-        BuiltinIdentifier::new(BuiltinPackage::NclFfi, BuiltinName::new(name)),
-        BuiltinImplementation::direct(
-            Builtin {
-                lambda_list: LambdaList::fixed(params),
-                convention: BuiltinConvention::Direct(Arity::exact(arity)),
-            },
-            function,
-        ),
-    )?;
     Ok(())
 }
 

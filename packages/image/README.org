@@ -28,7 +28,7 @@ pub fn load(bytes: &[u8], runtime: &Runtime, ctx: &mut ThreadContext)
 pub const FORMAT_VERSION: u16 = 2;
 #+end_src
 
-Package registration and context attachment are separate operations. =ncl_image::register(runtime)= installs the Lisp-visible =NCL-IMAGE= symbols: the special variable =*POSIX-ARGV*=, =EXIT= as both a class and function, and the functions =QUIT=, =SAVE-LISP-AND-DIE=, =OS-COLD-INIT-OR-REINIT=, =OS-DEINIT=, and =OS-EXIT=. =ncl-stdlib= calls it during initialization; Rust callers do not need it unless they use those symbols. Before =save= or =load=, call =ctx.register(runtime)= to attach the thread context to the runtime heap.
+Package registration and context attachment are separate operations. =ncl_image::register(runtime)= installs the Lisp-visible =NCL-IMAGE= symbols: the special variable =*POSIX-ARGV*= (set to the process command line, the program name first), =EXIT= as both a class and function, and the functions =QUIT=, =SAVE-LISP-AND-DIE=, =OS-COLD-INIT-OR-REINIT=, =OS-DEINIT=, and =OS-EXIT=. =ncl-stdlib= calls it during initialization; Rust callers do not need it unless they use those symbols. Before =save= or =load=, call =ctx.register(runtime)= to attach the thread context to the runtime heap.
 
 =CodeImage::publish()= copies one blob into a new published code allocation in the current process.
 

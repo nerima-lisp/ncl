@@ -140,7 +140,7 @@ fn slot_and_instance_operations_reject_what_they_cannot_act_on() {
                 "(slot-value (make-instance 'cell :a 1 :other 2 :allow-other-keys t) 'a)",
                 "1",
             ),
-            ("(make-instance 'cell :a)", ":ERROR"),
+            ("(make-instance 'cell :a)", ":PROGRAM-ERROR"),
         ],
     );
 }

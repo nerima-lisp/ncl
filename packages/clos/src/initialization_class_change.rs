@@ -147,15 +147,7 @@ fn change_class_builtin(
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let instance_handle: Handle<'_, Word> = scope.root(Local::from_word(args.required(0)?));
-    let initarg_locals = args
-        .as_slice()
-        .get(2..)
-        .unwrap_or(&[])
-        .iter()
-        .copied()
-        .map(Local::from_word)
-        .collect::<Vec<_>>();
-    let initargs = scope.root_many(&initarg_locals);
+    let initargs = rooted_initargs(&mut scope, args, 2)?;
     let designator = args.required(1)?;
     let new_class = resolve_class(scope.context_mut(), runtime, designator)?;
     // CLHS: given a name, CHANGE-CLASS calls itself with the class, so that
@@ -222,15 +214,7 @@ fn update_for_different_class_builtin(
     let mut scope = Scope::new(ctx);
     let previous_word = args.required(0)?;
     let current: Handle<'_, Word> = scope.root(Local::from_word(args.required(1)?));
-    let initarg_locals = args
-        .as_slice()
-        .get(2..)
-        .unwrap_or(&[])
-        .iter()
-        .copied()
-        .map(Local::from_word)
-        .collect::<Vec<_>>();
-    let initargs = scope.root_many(&initarg_locals);
+    let initargs = rooted_initargs(&mut scope, args, 2)?;
     instance_argument(scope.context_mut(), previous_word)?;
     let previous: Handle<'_, Word> = scope.root(Local::from_word(previous_word));
     let current_word = scope.get(current).as_word();

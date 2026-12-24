@@ -383,7 +383,7 @@ fn compiled_clos_invalid_slot_and_initargs_report_errors() {
         (
             "make-instance-odd-initargs",
             "(make-instance 'standard-object :unexpected)",
-            " is not of type ",
+            "PROGRAM-ERROR",
         ),
         (
             "mop-slot-definition-type",

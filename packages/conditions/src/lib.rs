@@ -47,6 +47,7 @@ pub use handler::{
 };
 pub use register::register;
 pub use report::condition_report;
+pub use slots::read_builtin_slot;
 pub use restart::{
     CleanupRecord, RestartRecord, compute_restarts, find_restart, invoke_restart,
     invoke_restart_by_name, pop_cleanup, pop_restart, push_cleanup, push_restart, restart_name,

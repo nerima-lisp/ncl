@@ -251,11 +251,11 @@ fn find_all_symbols(
 
 fn package_error_package(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
-    _: &mut MultipleValues,
+    _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    slot_ref(ctx, Instance::from_word(args.required(0)?), 0)
+    ncl_conditions::read_builtin_slot(ctx, runtime, args.required(0)?, "PACKAGE-ERROR", "PACKAGE")
 }
 
 fn packagep(

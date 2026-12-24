@@ -2,10 +2,12 @@
 
 use std::ptr::NonNull;
 
-use ncl_object::{ObjectError, ThreadContext, Word, rplaca, rplacd};
+use ncl_object::{
+    BuiltinPackage, ObjectError, ObjectRef, ThreadContext, Word, classify_object, rplaca, rplacd,
+};
 use ncl_sys::{FunctionAddressError, Thread, with_native_context};
 
-use super::call_generic;
+use super::{call_generic, in_context};
 use crate::support::NativeInvocation;
 
 const fn boolean(value: bool) -> Word {
@@ -19,7 +21,7 @@ macro_rules! unary {
         extern "C" fn $entry(thread: NonNull<Thread>, $value: Word) -> Word {
             let answer: Option<Word> = $answer;
             let Some(word) = answer else {
-                return call_generic(thread, "COMMON-LISP", $name, [$value]);
+                return call_generic(thread, BuiltinPackage::CommonLisp, $name, [$value]);
             };
             word
         }
@@ -31,7 +33,7 @@ macro_rules! binary {
         extern "C" fn $entry(thread: NonNull<Thread>, $left: Word, $right: Word) -> Word {
             let answer: Option<Word> = $answer;
             let Some(word) = answer else {
-                return call_generic(thread, "COMMON-LISP", $name, [$left, $right]);
+                return call_generic(thread, BuiltinPackage::CommonLisp, $name, [$left, $right]);
             };
             word
         }
@@ -86,8 +88,30 @@ unary!(evenp, "EVENP", |v| v
     .map(|x| boolean(x & 1 == 0)));
 
 binary!(eq, "EQ", |l, r| Some(boolean(l == r)));
-binary!(eql, "EQL", |l, r| (l == r || fixnums(l, r).is_some())
-    .then(|| boolean(l == r)));
+/// Distinct words are `EQL` only as two numbers of equal value, which the
+/// generic builtin compares.
+extern "C" fn eql(thread: NonNull<Thread>, left: Word, right: Word) -> Word {
+    if left == right {
+        return Word::TRUE;
+    }
+    let decided = in_context(thread, |context| {
+        let number = |word| {
+            matches!(
+                classify_object(context, word),
+                ObjectRef::Fixnum(_)
+                    | ObjectRef::Bignum(_)
+                    | ObjectRef::Ratio(_)
+                    | ObjectRef::DoubleFloat(_)
+                    | ObjectRef::Complex(_)
+            )
+        };
+        (!number(left) || !number(right)).then_some(Word::NIL)
+    });
+    let Some(word) = decided else {
+        return call_generic(thread, BuiltinPackage::CommonLisp, "EQL", [left, right]);
+    };
+    word
+}
 unary!(null, "NULL", |v| Some(boolean(v == Word::NIL)));
 unary!(not, "NOT", |v| Some(boolean(v == Word::NIL)));
 unary!(atom, "ATOM", |v| Some(boolean(!v.is_cons())));
@@ -95,7 +119,13 @@ unary!(consp, "CONSP", |v| Some(boolean(v.is_cons())));
 
 type Store = fn(&mut ThreadContext, Word, Word) -> Result<Word, ObjectError>;
 
-fn store_cons(thread: NonNull<Thread>, name: &str, store: Store, cons: Word, value: Word) -> Word {
+fn store_cons(
+    thread: NonNull<Thread>,
+    name: &'static str,
+    store: Store,
+    cons: Word,
+    value: Word,
+) -> Word {
     let stored = if cons.is_cons() {
         with_native_context(thread, |invocation: &mut NativeInvocation<'_>| {
             store(invocation.context, cons, value)
@@ -104,7 +134,7 @@ fn store_cons(thread: NonNull<Thread>, name: &str, store: Store, cons: Word, val
         None
     };
     let Some(Ok(word)) = stored else {
-        return call_generic(thread, "COMMON-LISP", name, [cons, value]);
+        return call_generic(thread, BuiltinPackage::CommonLisp, name, [cons, value]);
     };
     word
 }

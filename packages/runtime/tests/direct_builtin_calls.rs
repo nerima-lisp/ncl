@@ -7,13 +7,13 @@
 
 use ncl_runtime::Runtime;
 
-const BINARY: [&str; 15] = [
+const BINARY: [&str; 16] = [
     "=", "/=", ">", ">=", "<=", "logand", "logior", "logxor", "rem", "mod", "eq", "eql", "<", "+",
-    "-",
+    "-", "*",
 ];
 
-const UNARY: [&str; 9] = [
-    "zerop", "plusp", "minusp", "oddp", "evenp", "null", "not", "atom", "consp",
+const UNARY: [&str; 11] = [
+    "zerop", "plusp", "minusp", "oddp", "evenp", "null", "not", "atom", "consp", "1+", "1-",
 ];
 
 /// Fixnums at both ends, every other numeric type, and non-numbers.
@@ -245,6 +245,12 @@ fn structure_calls_match_funcall() {
               (unless (equal x y) (push (list :ref k i x y) bad)))))
         (dotimes (k (length (direct-objects)) bad)
           (dotimes (i 200)
+            (let* ((o (nth k (direct-objects)))
+                   (x (direct-outcome (lambda () (common-lisp::%structure-p o i))))
+                   (y (direct-outcome (lambda () (funcall #'common-lisp::%structure-p o i)))))
+              (unless (equal x y) (push (list :p k i x y) bad)))))
+        (dotimes (k (length (direct-objects)) bad)
+          (dolist (i (list -1 'a (expt 2 40)))
             (let* ((o (nth k (direct-objects)))
                    (x (direct-outcome (lambda () (common-lisp::%structure-p o i))))
                    (y (direct-outcome (lambda () (funcall #'common-lisp::%structure-p o i)))))

@@ -203,9 +203,11 @@ impl Context<'_> {
         value: ValueId,
         continuation: impl FnOnce(&mut Self, &mut FunctionLowerer) -> Result<ValueId, LowerError>,
     ) -> Result<ValueId, LowerError> {
-        let binding = self.open_dynamic_binding(f, name, value)?;
-        let inner = continuation(self, f)?;
-        self.close_dynamic_binding(f, &binding, inner)
+        self.open_dynamic_binding(f, name, value)
+            .and_then(|binding| {
+                continuation(self, f)
+                    .and_then(|inner| self.close_dynamic_binding(f, &binding, inner))
+            })
     }
 
     /// Rebind one special variable's global value cell until the matching

@@ -188,7 +188,7 @@ fn setq(
     form: Word,
 ) -> Result<Expr, FrontError> {
     let arguments = special::arguments(expander, kind, form)?;
-    if arguments.is_empty() || arguments.len() % 2 != 0 {
+    if arguments.len() % 2 != 0 {
         return Err(special::arity(
             kind,
             "an even number of place and value forms",

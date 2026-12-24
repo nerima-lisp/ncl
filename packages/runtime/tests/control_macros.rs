@@ -24,6 +24,14 @@ fn psetq_returns_nil() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn setq_without_pairs_returns_nil() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        ("(setq)", "NIL"),
+        ("(let ((x 1)) (list (setq) x))", "(NIL 1)"),
+    ])
+}
+
+#[test]
 fn dolist_binds_the_variable_to_nil_for_the_result_form() -> Result<(), Box<dyn std::error::Error>>
 {
     assert_forms(&[

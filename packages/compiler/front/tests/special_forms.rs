@@ -394,6 +394,16 @@ fn setq_parses_ordered_pairs() {
 }
 
 #[test]
+fn setq_without_pairs_parses() {
+    let mut f = Fixture::new();
+    let form = f.form("SETQ", &[]);
+    match f.expand(form).unwrap() {
+        Expr::Setq(pairs) => assert!(pairs.is_empty()),
+        other => panic!("expected Setq, got {other:?}"),
+    }
+}
+
+#[test]
 fn a_call_with_a_lambda_operator_parses() {
     let mut f = Fixture::new();
     let lambda_head = f.cl("LAMBDA");

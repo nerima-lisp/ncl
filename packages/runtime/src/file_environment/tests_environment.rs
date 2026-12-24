@@ -197,7 +197,7 @@ fn compile_file_writes_the_requested_output_file() {
 }
 
 #[test]
-fn compile_file_rejects_a_logical_output_file() {
+fn compile_file_translates_a_logical_output_file() {
     let source = Scratch::new("compile-logical-output", "(defvar *compiled-logical* t)");
     let mut runtime = runtime();
     assert_true(
@@ -210,7 +210,7 @@ fn compile_file_rejects_a_logical_output_file() {
         &format!(
             "(handler-case \
                (progn (compile-file {} :output-file (logical-pathname \"H:LOGOUT.FASL\")) nil) \
-               (type-error () t))",
+               (file-error () t))",
             source.lisp()
         ),
     );

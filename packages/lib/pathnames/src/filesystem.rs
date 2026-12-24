@@ -15,6 +15,10 @@ use crate::pathname::{
 use crate::wild_operations::designator_components;
 
 /// Resolve the designator of an operation that needs one file, so no wild pathname.
+///
+/// # Errors
+/// Signals `TYPE-ERROR` for an object that designates no pathname, and `FILE-ERROR` for a wild
+/// pathname or a logical one that no translation applies to.
 pub fn resolve_file(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

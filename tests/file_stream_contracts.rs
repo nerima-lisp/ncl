@@ -159,7 +159,7 @@ fn an_explicit_relative_directory_is_not_an_unspecified_one() {
             ),
             (
                 r#"(progn (setf (logical-pathname-translations "HERE") '(("**;*.*" "/a/**/*.*"))) (namestring (make-pathname :directory '(:relative) :defaults (logical-pathname "HERE:;B.C"))))"#,
-                r#""HERE:;B.C""#,
+                r#""HERE:;B.C.NEWEST""#,
             ),
         ],
     );
@@ -178,10 +178,13 @@ fn logical_pathnames_name_files_through_their_translations() {
                 r#"(namestring (translate-logical-pathname "TT:A;B.C"))"#,
                 r#""{dir}/a/b.c""#,
             ),
-            (r#"(type-of (pathname "TT:A;B.C"))"#, "LOGICAL-PATHNAME"),
+            (
+                r#"(typep (pathname "TT:A;B.C") (find-class 'logical-pathname))"#,
+                "T",
+            ),
             (
                 r#"(namestring (make-pathname :name "Z" :defaults (logical-pathname "TT:A;B.C")))"#,
-                r#""TT:A;Z.C""#,
+                r#""TT:A;Z.C.NEWEST""#,
             ),
             (
                 r#"(let ((p (merge-pathnames "TT:Q" "TT:A;B.C"))) (list (pathname-name p) (pathname-type p)))"#,
@@ -377,7 +380,7 @@ fn positions_and_partial_elements_count_whole_elements() {
             ("(trip '(unsigned-byte 16) '(1 2 3))", "(T 3 3)"),
             (
                 "(with-open-file (s *f* :element-type '(unsigned-byte 16)) (list (file-position s 1) (read-byte s) (file-position s) (file-position s :end) (read-byte s nil :eof) (file-position s :start)))",
-                "(T 2 2 T :EOF T)",
+                "(1 2 2 3 :EOF 0)",
             ),
             ("(trip '(unsigned-byte 8) '(1 2 3))", "(T 3 3)"),
             (

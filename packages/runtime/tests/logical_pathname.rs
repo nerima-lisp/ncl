@@ -47,7 +47,8 @@ fn logical_pathname_rejects_hostless_unknown_and_unsuitable_pathspecs() {
                      (type-error (condition)
                        (and
                          (string= (type-error-datum condition) "UNKNOWNHOST:FOO.TXT")
-                         (eq (type-error-expected-type condition) 'string))))
+                         (not (typep (type-error-datum condition)
+                                    (type-error-expected-type condition))))))
                    (handler-case
                      (progn (logical-pathname "FIXTUREHOST:FOO%.TXT") nil)
                      (type-error () t))

@@ -145,6 +145,22 @@ fn multiple_value_prog1(
     })
 }
 
+/// Name the rejected assignment when `SETF` cannot expand the place a symbol
+/// macro stands for, as when its expansion leads back to itself.
+fn rejected_symbol_macro_assignment(error: FrontError) -> FrontError {
+    match error {
+        FrontError::MacroExpansion { name, detail }
+            if name.is_common_lisp("SETF") && detail == "TypeError" =>
+        {
+            FrontError::MacroExpansion {
+                name,
+                detail: format!("a symbol macro expansion cannot be assigned: {detail}"),
+            }
+        }
+        other => other,
+    }
+}
+
 /// `(setq place value*)`.
 fn setq(
     expander: &mut FormExpander<'_>,
@@ -170,7 +186,10 @@ fn setq(
             if !pairs.is_empty() {
                 forms.push(Expr::Setq(std::mem::take(&mut pairs)));
             }
-            forms.push(expander.expand_place_assignment(&place, value)?);
+            let assignment = expander
+                .expand_place_assignment(&place, value)
+                .map_err(rejected_symbol_macro_assignment)?;
+            forms.push(assignment);
             continue;
         }
         let name = expander.symbol(place.get())?;

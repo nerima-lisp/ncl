@@ -28,7 +28,7 @@ fn gentemp(ctx: &mut ThreadContext, runtime: &Runtime, args: &[Word]) -> Result<
 }
 
 /// The number after the one-letter prefix of a generated name.
-fn suffix(ctx: &mut ThreadContext, symbol: Word, prefix: char) -> Result<u64, ObjectError> {
+fn suffix(ctx: &ThreadContext, symbol: Word, prefix: char) -> Result<u64, ObjectError> {
     let name = symbol_name(ctx, symbol)?;
     let text = (0..string_length(ctx, name)?)
         .map(|index| string_ref(ctx, name, index))
@@ -50,7 +50,7 @@ fn gentemp_interns_in_the_current_package_and_keeps_the_gensym_counter() -> Resu
 
     let symbol = gentemp(&mut ctx, &runtime, &[])?;
     assert_eq!(symbol_package(&ctx, symbol)?, package);
-    suffix(&mut ctx, symbol, 'T')?;
+    suffix(&ctx, symbol, 'T')?;
     assert_eq!(symbol_value(&ctx, counter)?, Word::fixnum(41));
     Ok(())
 }
@@ -62,12 +62,12 @@ fn gentemp_skips_names_that_are_already_accessible() -> Result<(), ObjectError> 
     let package = runtime.ensure_package(&mut ctx, "GENTEMP-TAKEN")?;
     let prefix = make_string(&mut ctx, &runtime, &['X'])?;
     let first = gentemp(&mut ctx, &runtime, &[prefix, package])?;
-    let first = suffix(&mut ctx, first, 'X')?;
+    let first = suffix(&ctx, first, 'X')?;
     for number in first + 1..=first + TAKEN {
         Package::from_word(package).intern(&mut ctx, &runtime, &format!("X{number}"))?;
     }
     let next = gentemp(&mut ctx, &runtime, &[prefix, package])?;
-    assert!(suffix(&mut ctx, next, 'X')? > first + TAKEN);
+    assert!(suffix(&ctx, next, 'X')? > first + TAKEN);
     Ok(())
 }
 

@@ -95,6 +95,32 @@ fn random_state_is_deterministic_and_cloneable() {
 }
 
 #[test]
+fn make_random_state_copies_the_current_state_by_default() {
+    let (runtime, mut ctx) = setup();
+    let limit = [Word::fixnum(1_000_000)];
+    call(&runtime, &mut ctx, "RANDOM", &limit).unwrap();
+    for args in [vec![], vec![Word::NIL]] {
+        let copy = call(&runtime, &mut ctx, "MAKE-RANDOM-STATE", &args).unwrap();
+        for _ in 0..8 {
+            let current = call(&runtime, &mut ctx, "RANDOM", &limit).unwrap();
+            let copied = call(&runtime, &mut ctx, "RANDOM", &[limit[0], copy]).unwrap();
+            assert_eq!(current, copied);
+        }
+    }
+
+    let symbol = common_lisp_symbol(&runtime, &mut ctx, "*RANDOM-STATE*");
+    ncl_object::set_symbol_value(&mut ctx, symbol, Word::fixnum(7)).unwrap();
+    for name in ["MAKE-RANDOM-STATE", "RANDOM"] {
+        let args = if name == "RANDOM" { &limit[..] } else { &[] };
+        assert_eq!(
+            call(&runtime, &mut ctx, name, args),
+            Err(ObjectError::TypeError),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn random_respects_integer_and_float_ranges() {
     let (runtime, mut ctx) = setup();
     let state = call(&runtime, &mut ctx, "MAKE-RANDOM-STATE", &[Word::NIL]).unwrap();

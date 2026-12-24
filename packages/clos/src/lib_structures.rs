@@ -46,6 +46,18 @@ fn check_structure_layout(
     Err(ObjectError::TypeError)
 }
 
+/// Signal a `TYPE-ERROR` naming `object` unless it is a structure.
+fn require_structure(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+) -> Result<(), ObjectError> {
+    match ncl_object::structure_layout(ctx, object) {
+        Ok(_) => Ok(()),
+        Err(_) => Err(ncl_conditions::type_error(ctx, runtime, object, "STRUCTURE-OBJECT")),
+    }
+}
+
 fn structure_ref_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -95,6 +107,7 @@ fn structure_copy_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    require_structure(ctx, runtime, args.required(0)?)?;
     copy_structure(ctx, runtime, args.required(0)?)
 }
 

@@ -112,13 +112,16 @@ fn array(
     )
 }
 
+/// The result of a call and the condition it signalled.
+type Outcome = (Result<Word, ObjectError>, Option<Word>);
+
 /// The outcomes, with any signalled condition, of making a one-element array
 /// and of adjusting an empty one to one element.
 fn outcomes(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     options: &[Word],
-) -> Result<[(Result<Word, ObjectError>, Option<Word>); 2], ObjectError> {
+) -> Result<[Outcome; 2], ObjectError> {
     let made = call(runtime, ctx, "MAKE-ARRAY", &[&[ONE], options].concat());
     let made = (made, ctx.take_pending_condition());
     let empty = array(runtime, ctx, &[0], ArrayElementType::T, true, None)?;

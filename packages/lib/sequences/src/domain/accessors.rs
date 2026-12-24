@@ -1,4 +1,4 @@
-use super::{list_word, object_car, object_cdr, proper_list};
+use super::{cons_argument, list_word, object_car, object_cdr};
 use crate::domain::result_type::named_type_error;
 use ncl_object::{Fixnum, LispError, List, Runtime, ThreadContext, Word};
 use std::collections::HashSet;
@@ -19,17 +19,23 @@ fn nonnegative_index(
     Ok(index.value())
 }
 
-fn nth_word(ctx: &ThreadContext, index: i64, mut cursor: Word) -> Result<Word, LispError> {
+/// Take the CDR `index` times. The list may be dotted or circular.
+fn tail(ctx: &ThreadContext, index: i64, mut cursor: Word) -> Result<Word, LispError> {
     for _ in 0..index {
         if cursor == Word::NIL {
             return Ok(Word::NIL);
         }
-        cursor = object_cdr(ctx, cursor)?;
+        cursor = object_cdr(ctx, cons_argument(cursor)?)?;
     }
-    if cursor == Word::NIL {
+    Ok(cursor)
+}
+
+fn nth_word(ctx: &ThreadContext, index: i64, list: Word) -> Result<Word, LispError> {
+    let tail = tail(ctx, index, list)?;
+    if tail == Word::NIL {
         Ok(Word::NIL)
     } else {
-        Ok(object_car(ctx, cursor)?)
+        Ok(object_car(ctx, cons_argument(tail)?)?)
     }
 }
 
@@ -39,10 +45,9 @@ pub fn nth(
     index: Fixnum,
     value: List,
 ) -> Result<Word, LispError> {
-    let cursor = list_word(value);
-    proper_list(ctx, cursor)?;
+    let list = list_word(value);
     let index = nonnegative_index(ctx, runtime, index)?;
-    nth_word(ctx, index, cursor)
+    nth_word(ctx, index, list)
 }
 
 pub fn nthcdr(
@@ -51,14 +56,9 @@ pub fn nthcdr(
     index: Fixnum,
     value: List,
 ) -> Result<Word, LispError> {
-    let mut cursor = list_word(value);
-    for _ in 0..nonnegative_index(ctx, runtime, index)? {
-        if cursor == Word::NIL {
-            return Ok(Word::NIL);
-        }
-        cursor = object_cdr(ctx, cursor)?;
-    }
-    Ok(cursor)
+    let list = list_word(value);
+    let index = nonnegative_index(ctx, runtime, index)?;
+    tail(ctx, index, list)
 }
 
 pub fn list_length(

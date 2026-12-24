@@ -334,3 +334,64 @@ fn nreverse_updates_vectors_in_place() -> Result<(), ObjectError> {
     assert_eq!(ncl_object::string_ref(&ctx, text.get(), 0), Ok('b'));
     Ok(())
 }
+
+#[test]
+fn list_arguments_reject_characters() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let bad = Word::character(u32::from(' '));
+    let zero = Word::fixnum(0);
+    let cases: &[(&str, &[Word])] = &[
+        ("CAR", &[bad]),
+        ("CDR", &[bad]),
+        ("LDIFF", &[bad, zero]),
+        ("NTH", &[zero, bad]),
+        ("NTHCDR", &[zero, bad]),
+    ];
+    for (name, arguments) in cases {
+        assert_eq!(
+            signalled(&mut ctx, &runtime, name, arguments),
+            Some(LispError::TypeError {
+                datum: bad,
+                expected: ObjectType::Cons
+            }),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn nth_accepts_dotted_and_circular_lists() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let one = Word::fixnum(1);
+    let two = Word::fixnum(2);
+    let dotted = call(&mut ctx, &runtime, "CONS", &[one, two])?;
+    let dotted = HeapRootedWord::new(&ctx, dotted)?;
+    let first = [Word::fixnum(0), dotted.get()];
+    assert_eq!(call(&mut ctx, &runtime, "NTH", &first), Ok(one));
+    for (name, index) in [("NTH", 1), ("NTH", 2), ("NTHCDR", 2)] {
+        let arguments = [Word::fixnum(index), dotted.get()];
+        assert_eq!(
+            signalled(&mut ctx, &runtime, name, &arguments),
+            Some(LispError::TypeError {
+                datum: two,
+                expected: ObjectType::Cons
+            }),
+            "{name} {index}"
+        );
+    }
+
+    let circular = list(&mut ctx, &runtime, &[one, two])?;
+    let circular = HeapRootedWord::new(&ctx, circular)?;
+    let last = ncl_object::cdr(&ctx, circular.get())?;
+    ncl_object::rplacd(&mut ctx, last, circular.get())?;
+    for (index, expected) in [(0, one), (1, two), (2, one), (5, two)] {
+        let arguments = [Word::fixnum(index), circular.get()];
+        assert_eq!(
+            call(&mut ctx, &runtime, "NTH", &arguments),
+            Ok(expected),
+            "{index}"
+        );
+    }
+    Ok(())
+}

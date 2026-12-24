@@ -43,7 +43,7 @@ impl FromLispArg for List {
     fn from_lisp_arg(_ctx: &ThreadContext, word: Word) -> Result<Self, LispError> {
         if word == Word::NIL {
             Ok(Self::Nil)
-        } else if word.lowtag() == ncl_sys::LowTag::List as u8 {
+        } else if word.is_cons() {
             Ok(Self::Cons(crate::Cons::from_word(word)))
         } else {
             Err(LispError::TypeError {

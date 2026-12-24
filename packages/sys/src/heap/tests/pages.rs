@@ -54,6 +54,39 @@ fn oversized_header_allocations_are_rejected_before_allocation() {
 }
 
 #[test]
+fn heap_capacity_is_the_only_limit_on_an_object_size() -> Result<(), StorageCondition> {
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    thread.callee_saved = [0; 16];
+    thread.stack_bounds = None;
+    thread.conservative_roots.clear();
+    let tag = TypeTag { widetag: 8 };
+    let capacity = heap.dynamic_space_size() / std::mem::size_of::<u64>();
+    let words = capacity / 2;
+    let mut object = heap.alloc(&mut thread, tag, words)?;
+    let root = thread.push_root(&mut object);
+    assert!(heap.write_word(object, words - 1, Word::fixnum(42)));
+    for (requested, expected) in [
+        (words, StorageCondition::CapacityExceeded),
+        (capacity, StorageCondition::CapacityExceeded),
+        (usize::MAX / 8 - 1, StorageCondition::CapacityExceeded),
+        (usize::MAX / 8, StorageCondition::InvalidSize),
+    ] {
+        assert_eq!(heap.alloc(&mut thread, tag, requested), Err(expected));
+    }
+    assert_eq!(heap.read_word(object, words - 1), Some(Word::fixnum(42)));
+    assert!(thread.pop_root(root));
+    thread.callee_saved = [0; 16];
+    thread.stack_bounds = None;
+    thread.conservative_roots.clear();
+    assert_eq!(heap.collect(true), Ok(()));
+    assert!(heap.alloc(&mut thread, tag, words).is_ok());
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
+#[test]
 fn page_operations_reject_invalid_indices_and_uncommitted_pages()
 -> Result<(), crate::heap::pages::PageError> {
     use crate::heap::pages::{PageError, PageRange};

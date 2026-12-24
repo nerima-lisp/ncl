@@ -262,8 +262,9 @@ mod tests {
             make_array(&mut ctx, &runtime, &[usize::MAX], base_options),
             Err(ObjectError::Layout)
         );
+        assert!(make_array(&mut ctx, &runtime, &[1 << 20], base_options).is_ok());
         assert!(matches!(
-            make_array(&mut ctx, &runtime, &[1 << 20], base_options),
+            make_array(&mut ctx, &runtime, &[1 << 23], base_options),
             Err(ObjectError::Storage(_))
         ));
         if let Some(large_dimension) = usize::try_from(i64::MAX)

@@ -8,7 +8,9 @@ use ncl_object::{
     make_string, with_rooted_slice,
 };
 
-use super::helpers::{dimension_values, flatten_initial_contents, list_values};
+use super::helpers::{
+    dimension_values, flatten_initial_contents, keyword_value_positions, list_values,
+};
 use super::symbol_text;
 
 fn named_element_type(name: &str) -> Option<ArrayElementType> {
@@ -335,6 +337,23 @@ pub(super) fn fill_pointer_option(
         .map_err(|_| ObjectError::TypeError)
 }
 
+/// The `:displaced-index-offset` argument, zero when absent.
+pub(super) fn displacement_offset(value: Option<Word>) -> Result<usize, ObjectError> {
+    value.map_or(Ok(0), |value| {
+        usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
+            .map_err(|_| ObjectError::TypeError)
+    })
+}
+
+fn check_modulus(ctx: &ThreadContext, modulus: Word, values: &[Word]) -> Result<(), ObjectError> {
+    for &value in values {
+        if !mod_element(value, modulus, ctx)? {
+            return Err(ObjectError::TypeError);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn make_array_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -342,95 +361,104 @@ pub(super) fn make_array_builtin(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let dimensions = dimension_values(ctx, args.required(0)?)?;
-    let mut element_type = ArrayElementType::T;
-    let mut modulus = None;
-    let mut initial_element = Word::NIL;
-    let mut initial_element_set = false;
-    let mut initial_contents = None;
-    let mut adjustable = false;
-    let mut fill_pointer = None;
-    let mut displaced_to = None;
-    let mut displaced_index_offset = 0;
     let options = &args.as_slice()[1..]; // check-added-lines: allow(index) options trail the dimensions argument
-    if !options.len().is_multiple_of(2) {
-        return Err(ObjectError::TypeError);
-    }
-    for &[key, value] in options.as_chunks::<2>().0 {
-        match symbol_text(ctx, key)?
-            .to_ascii_uppercase()
-            .trim_start_matches(':')
+    // Upgrading an element type can run Lisp code, so the options are rooted
+    // and their values are read after it.
+    with_rooted_slice(ctx, options, |ctx, options| {
+        let [
+            element_type,
+            initial_element,
+            initial_contents,
+            adjustable,
+            fill_pointer,
+            displaced_to,
+            displaced_index_offset,
+        ] = keyword_value_positions(
+            ctx,
+            runtime,
+            options,
+            [
+                "ELEMENT-TYPE",
+                "INITIAL-ELEMENT",
+                "INITIAL-CONTENTS",
+                "ADJUSTABLE",
+                "FILL-POINTER",
+                "DISPLACED-TO",
+                "DISPLACED-INDEX-OFFSET",
+            ],
+        )?;
+        let (element_type, modulus) = element_type
+            .and_then(|position| options.get(position).copied())
+            .map_or(Ok((ArrayElementType::T, None)), |designator| {
+                element_type_designator(ctx, runtime, designator)
+            })?;
+        let option =
+            |position: Option<usize>| position.and_then(|index| options.get(index).copied());
+        let supplied = |position| option(position).filter(|value| *value != Word::NIL);
+        let initial_element = option(initial_element);
+        let default_element = element_type.default_initial_element();
+        let array_options = ArrayOptions {
+            element_type,
+            initial_element: initial_element.unwrap_or(default_element),
+            adjustable: supplied(adjustable).is_some(),
+            fill_pointer: option(fill_pointer)
+                .map_or(Ok(None), |value| fill_pointer_option(value, &dimensions))?,
+            displaced_to: supplied(displaced_to),
+            displaced_index_offset: displacement_offset(option(displaced_index_offset))?,
+        };
+        let contents = option(initial_contents)
+            .map(|contents| flatten_initial_contents(ctx, contents, &dimensions))
+            .transpose()?;
+        // CLHS 7.2 for MAKE-ARRAY: it is an error to supply both :initial-element
+        // and :initial-contents, or an offset without a displacement target.
+        if initial_element.is_some() && contents.is_some()
+            || array_options.displaced_to.is_none() && array_options.displaced_index_offset != 0
         {
-            "ELEMENT-TYPE" => {
-                (element_type, modulus) = element_type_designator(ctx, runtime, value)?;
-            }
-            "INITIAL-ELEMENT" => {
-                initial_element = value;
-                initial_element_set = true;
-            }
-            "INITIAL-CONTENTS" => initial_contents = Some(value),
-            "ADJUSTABLE" => adjustable = value != Word::NIL,
-            "FILL-POINTER" => fill_pointer = fill_pointer_option(value, &dimensions)?,
-            "DISPLACED-TO" => displaced_to = (value != Word::NIL).then_some(value),
-            "DISPLACED-INDEX-OFFSET" => {
-                displaced_index_offset =
-                    usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
-                        .map_err(|_| ObjectError::TypeError)?;
-            }
-            _ => return Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unknown options
+            return Err(ObjectError::TypeError);
         }
-    }
-    // CLHS 7.2 for MAKE-ARRAY: it is an error to supply both :initial-element
-    // and :initial-contents, or an offset without a displacement target.
-    if initial_element_set && initial_contents.is_some()
-        || displaced_to.is_none() && displaced_index_offset != 0
-    {
-        return Err(ObjectError::TypeError);
-    }
-    if let Some(modulus) = modulus
-        && initial_element_set
-        && !mod_element(initial_element, modulus, ctx)?
-    {
-        return Err(ObjectError::TypeError);
-    }
-    if !initial_element_set {
-        initial_element = element_type.default_initial_element();
-    }
-    // Flatten the nested `:initial-contents` structure before allocating so
-    // that every referenced Lisp object is rooted across the allocation.
-    let contents = initial_contents
-        .map(|contents| flatten_initial_contents(ctx, contents, &dimensions))
-        .transpose()?;
-    if let Some(modulus) = modulus {
-        for &value in contents.iter().flatten() {
-            if !mod_element(value, modulus, ctx)? {
-                return Err(ObjectError::TypeError);
-            }
+        if let Some(modulus) = modulus {
+            check_modulus(ctx, modulus, initial_element.as_slice())?;
+            check_modulus(ctx, modulus, contents.as_deref().unwrap_or_default())?;
         }
-    }
-    if let &[length] = dimensions.as_slice()
-        && has_simple_representation(element_type)
-        && !adjustable
-        && fill_pointer.is_none()
-        && displaced_to.is_none()
+        construct_array(
+            ctx,
+            runtime,
+            &dimensions,
+            array_options,
+            contents.as_deref(),
+        )
+    })
+}
+
+fn construct_array(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    dimensions: &[usize],
+    options: ArrayOptions,
+    contents: Option<&[Word]>,
+) -> Result<Word, ObjectError> {
+    if let &[length] = dimensions
+        && has_simple_representation(options.element_type)
+        && !options.adjustable
+        && options.fill_pointer.is_none()
+        && options.displaced_to.is_none()
     {
         return match contents {
-            Some(values) => make_simple_representation(ctx, runtime, element_type, &values),
-            None => make_filled_vector(ctx, runtime, element_type, length, initial_element),
+            Some(values) => make_simple_representation(ctx, runtime, options.element_type, values),
+            None => make_filled_vector(
+                ctx,
+                runtime,
+                options.element_type,
+                length,
+                options.initial_element,
+            ),
         };
     }
-    let array_options = ArrayOptions {
-        element_type,
-        initial_element,
-        adjustable,
-        fill_pointer,
-        displaced_to,
-        displaced_index_offset,
-    };
     let Some(contents) = contents else {
-        return make_array(ctx, runtime, &dimensions, array_options);
+        return make_array(ctx, runtime, dimensions, options);
     };
-    with_rooted_slice(ctx, &contents, |ctx, rooted| {
-        let array = make_array(ctx, runtime, &dimensions, array_options)?;
+    with_rooted_slice(ctx, contents, |ctx, rooted| {
+        let array = make_array(ctx, runtime, dimensions, options)?;
         for (index, value) in rooted.iter().enumerate() {
             array_row_major_set(ctx, array, index, *value)?;
         }

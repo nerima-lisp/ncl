@@ -3,9 +3,10 @@ use ncl_object::{
     BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word, with_rooted_slice,
 };
 
-use super::helpers::{dimension_values, flatten_initial_contents};
-use super::make_array_builtin::{element_type_designator, fill_pointer_option};
-use super::symbol_text;
+use super::helpers::{dimension_values, flatten_initial_contents, keyword_value_positions};
+use super::make_array_builtin::{
+    displacement_offset, element_type_designator, fill_pointer_option,
+};
 
 pub(super) fn adjust_array_builtin(
     ctx: &mut ThreadContext,
@@ -14,73 +15,57 @@ pub(super) fn adjust_array_builtin(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let dimensions = dimension_values(ctx, args.required(1)?)?;
-    let options = args.as_slice().get(2..).ok_or(ObjectError::TypeError)?;
-    if !options.len().is_multiple_of(2) {
-        return Err(ObjectError::TypeError);
-    }
     // Expanding a `:element-type` can run Lisp code, so everything is rooted.
     with_rooted_slice(ctx, args.as_slice(), |ctx, rooted| {
-        let mut initial_element = None;
-        let mut displaced_to = None;
-        let mut fill_pointer = None;
-        let mut displaced_index_offset = 0;
-        let mut contents = None;
-        let mut allow_other_keys = false;
-        let mut unknown_key = false;
-        // Right to left, so the leftmost of repeated keywords wins.
-        for index in (2..rooted.len()).step_by(2).rev() {
-            let (Some(key), Some(value)) = (rooted.get(index), rooted.get(index + 1)) else {
+        let (object, options) = match rooted {
+            [object, _, options @ ..] => (object, options),
+            // check-added-lines: allow(wildcard) the lambda list requires two arguments.
+            _ => return Err(ObjectError::TypeError),
+        };
+        let [
+            element_type,
+            initial_element,
+            initial_contents,
+            fill_pointer,
+            displaced_to,
+            displaced_index_offset,
+        ] = keyword_value_positions(
+            ctx,
+            runtime,
+            options,
+            [
+                "ELEMENT-TYPE",
+                "INITIAL-ELEMENT",
+                "INITIAL-CONTENTS",
+                "FILL-POINTER",
+                "DISPLACED-TO",
+                "DISPLACED-INDEX-OFFSET",
+            ],
+        )?;
+        if let Some(designator) = element_type.and_then(|index| options.get(index).copied()) {
+            let (requested, _) = element_type_designator(ctx, runtime, designator)?;
+            if requested != array_element_type(ctx, *object)? {
                 return Err(ObjectError::TypeError);
-            };
-            match symbol_text(ctx, *key)?
-                .to_ascii_uppercase()
-                .trim_start_matches(':')
-            {
-                "ELEMENT-TYPE" => {
-                    let (requested, _) = element_type_designator(ctx, runtime, *value)?;
-                    let object = *rooted.first().ok_or(ObjectError::TypeError)?;
-                    if requested != array_element_type(ctx, object)? {
-                        return Err(ObjectError::TypeError);
-                    }
-                }
-                "INITIAL-ELEMENT" => initial_element = Some(index + 1),
-                "INITIAL-CONTENTS" => contents = Some(index + 1),
-                "FILL-POINTER" => {
-                    fill_pointer = fill_pointer_option(*value, &dimensions)?;
-                }
-                "DISPLACED-TO" => {
-                    displaced_to = (*value != Word::NIL).then_some(index + 1);
-                }
-                "DISPLACED-INDEX-OFFSET" => {
-                    displaced_index_offset =
-                        usize::try_from(value.as_fixnum().ok_or(ObjectError::TypeError)?)
-                            .map_err(|_| ObjectError::TypeError)?;
-                }
-                "ALLOW-OTHER-KEYS" => allow_other_keys = *value != Word::NIL,
-                // check-added-lines: allow(wildcard) unknown keyword names are rejected below.
-                _ => unknown_key = true,
             }
         }
-        if unknown_key && !allow_other_keys {
-            return Err(ObjectError::TypeError);
-        }
-        let argument = |index: usize| rooted.get(index).copied();
-        let contents = contents
-            .and_then(argument)
+        let option =
+            |position: Option<usize>| position.and_then(|index| options.get(index).copied());
+        let supplied = |position| option(position).filter(|value| *value != Word::NIL);
+        let contents = option(initial_contents)
             .map(|contents| flatten_initial_contents(ctx, contents, &dimensions))
             .transpose()?;
-        let object = argument(0).ok_or(ObjectError::TypeError)?;
         adjust_array(
             ctx,
             runtime,
-            object,
+            *object,
             &dimensions,
             AdjustOptions {
-                initial_element: initial_element.and_then(argument),
+                initial_element: option(initial_element),
                 contents: contents.as_deref(),
-                fill_pointer,
-                displaced_to: displaced_to.and_then(argument),
-                displaced_index_offset,
+                fill_pointer: option(fill_pointer)
+                    .map_or(Ok(None), |value| fill_pointer_option(value, &dimensions))?,
+                displaced_to: supplied(displaced_to),
+                displaced_index_offset: displacement_offset(option(displaced_index_offset))?,
             },
         )
     })

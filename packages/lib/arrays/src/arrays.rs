@@ -1,7 +1,7 @@
 use ncl_arrays::{
     ArrayElementType, ArrayOptions, adjustable_array_p, array_displacement, array_element_type,
-    array_has_fill_pointer_p, array_row_major_ref, array_row_major_set, fill_pointer, vector_pop,
-    vector_push, vector_push_extend,
+    array_row_major_ref, array_row_major_set, fill_pointer, vector_pop, vector_push,
+    vector_push_extend,
 };
 use ncl_object::package::{nil, truth};
 use ncl_object::{
@@ -11,7 +11,10 @@ use ncl_object::{
 };
 
 use super::{register_one, register_one_ncl, symbol_text};
-use helpers::{array_element_type_symbol, array_shape};
+use helpers::{
+    array_argument, array_element_type_symbol, array_shape, fill_pointer_vector_argument,
+    has_fill_pointer, is_array,
+};
 
 mod adjust;
 mod helpers;
@@ -67,19 +70,11 @@ fn arrayp_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    Ok(
-        if matches!(
-            classify_object(ctx, args.required(0)?),
-            ObjectRef::Array(_)
-                | ObjectRef::SpecializedArray(_)
-                | ObjectRef::SimpleVector(_)
-                | ObjectRef::String(_)
-        ) {
-            truth()
-        } else {
-            nil()
-        },
-    )
+    Ok(if is_array(ctx, args.required(0)?) {
+        truth()
+    } else {
+        nil()
+    })
 }
 fn vectorp_builtin(
     ctx: &mut ThreadContext,
@@ -118,7 +113,8 @@ fn adjustable_array_p_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let result = match classify_object(ctx, args.required(0)?) {
+    let array = array_argument(ctx, args.required(0)?)?;
+    let result = match classify_object(ctx, array) {
         ObjectRef::Array(array) => adjustable_array_p(ctx, array)?,
         _ => false,
     };
@@ -130,19 +126,21 @@ fn array_has_fill_pointer_p_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let result = match classify_object(ctx, args.required(0)?) {
-        ObjectRef::Array(array) => array_has_fill_pointer_p(ctx, array)?,
-        _ => false,
-    };
-    Ok(if result { truth() } else { nil() })
+    let array = array_argument(ctx, args.required(0)?)?;
+    Ok(if has_fill_pointer(ctx, array)? {
+        truth()
+    } else {
+        nil()
+    })
 }
 fn fill_pointer_builtin(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    fill_pointer(ctx, args.required(0)?).and_then(|value| {
+    let vector = fill_pointer_vector_argument(ctx, runtime, args.required(0)?)?;
+    fill_pointer(ctx, vector).and_then(|value| {
         Ok(Word::fixnum(
             i64::try_from(value).map_err(|_| ObjectError::Layout)?,
         ))
@@ -198,9 +196,9 @@ fn array_rank_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    let array = array_argument(ctx, args.required(0)?)?;
     Ok(Word::fixnum(
-        i64::try_from(array_shape(ctx, args.required(0)?)?.len())
-            .map_err(|_| ObjectError::Layout)?,
+        i64::try_from(array_shape(ctx, array)?.len()).map_err(|_| ObjectError::Layout)?,
     ))
 }
 fn array_dimension_builtin(
@@ -209,7 +207,8 @@ fn array_dimension_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let shape = array_shape(ctx, args.required(0)?)?;
+    let array = array_argument(ctx, args.required(0)?)?;
+    let shape = array_shape(ctx, array)?;
     let index = usize::try_from(
         args.required(1)?
             .as_fixnum()
@@ -227,7 +226,8 @@ fn array_total_size_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let total = array_shape(ctx, args.required(0)?)?
+    let array = array_argument(ctx, args.required(0)?)?;
+    let total = array_shape(ctx, array)?
         .into_iter()
         .try_fold(1usize, usize::checked_mul)
         .ok_or(ObjectError::Layout)?;
@@ -241,8 +241,9 @@ fn array_dimensions_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    let array = array_argument(ctx, args.required(0)?)?;
     let mut result = Word::NIL;
-    for dimension in array_shape(ctx, args.required(0)?)?.into_iter().rev() {
+    for dimension in array_shape(ctx, array)?.into_iter().rev() {
         let token = push_root(ctx, &mut result);
         let next = make_cons(
             ctx,
@@ -263,7 +264,8 @@ fn array_in_bounds_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let shape = array_shape(ctx, args.required(0)?)?;
+    let array = array_argument(ctx, args.required(0)?)?;
+    let shape = array_shape(ctx, array)?;
     // check-added-lines: allow(index)
     let indices = &args.as_slice()[1..];
     Ok(
@@ -346,7 +348,8 @@ fn array_element_type_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    array_element_type_symbol(ctx, runtime, array_element_type(ctx, args.required(0)?)?)
+    let array = array_argument(ctx, args.required(0)?)?;
+    array_element_type_symbol(ctx, runtime, array_element_type(ctx, array)?)
 }
 
 fn array_displacement_builtin(
@@ -355,7 +358,8 @@ fn array_displacement_builtin(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let (target, offset) = array_displacement(ctx, args.required(0)?)?;
+    let array = array_argument(ctx, args.required(0)?)?;
+    let (target, offset) = array_displacement(ctx, array)?;
     values.set(&[
         target,
         Word::fixnum(i64::try_from(offset).map_err(|_| ObjectError::Layout)?),
@@ -369,7 +373,8 @@ fn array_row_major_index_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let shape = array_shape(ctx, args.required(0)?)?;
+    let array = array_argument(ctx, args.required(0)?)?;
+    let shape = array_shape(ctx, array)?;
     // check-added-lines: allow(index)
     let indices = &args.as_slice()[1..];
     let offset = row_major_index(&shape, indices)?;

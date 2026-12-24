@@ -90,7 +90,7 @@ fn matches_sequence_pair<C: FunctionCaller>(
                 } else if has_test {
                     result != Word::NIL
                 } else {
-                    left == right
+                    ncl_object::eql(ctx, left, right)?
                 })
             })
         })

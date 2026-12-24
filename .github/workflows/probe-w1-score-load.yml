@@ -1,0 +1,53 @@
+name: Probe suite load before and after
+on:
+  push:
+    branches: [probe/w1-score-load]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: load ${{ matrix.sample }}
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: dtolnay/rust-toolchain@stable
+        with: {toolchain: 1.98.0}
+      - name: Build
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          git checkout --quiet be25ce9c0073b358a114c426d2944a76cbc0853c
+          cargo build --locked --release --quiet
+          cp target/release/ncl "$RUNNER_TEMP/bin/before"
+          git checkout --quiet 52a5d6b3387de88eba44d46a2bba81f5769cb055
+          cargo build --locked --release --quiet
+          cp target/release/ncl "$RUNNER_TEMP/bin/after"
+          CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build --locked --release --quiet
+          cp target/release/ncl "$RUNNER_TEMP/ncl-symbols"
+          git checkout --quiet "$GITHUB_SHA"
+      - name: Time the load
+        run: |
+          set -euo pipefail
+          root="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("ansi-test", Path(sys.argv[1])))' "$RUNNER_TEMP/cache")"
+          echo "ANSI_ROOT=$root" >> "$GITHUB_ENV"
+          python3 .github/prof/load_probe.py "$root" "$RUNNER_TEMP/bin"
+      - name: Profile one load
+        if: matrix.sample == 1
+        run: |
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq linux-perf || sudo apt-get install -y -qq linux-tools-azure linux-tools-common || true
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          cp -r "$ANSI_ROOT" "$RUNNER_TEMP/suite" && cd "$RUNNER_TEMP/suite"
+          printf '%s\n' '(defvar *root-path* (make-pathname :name nil :type nil :version nil :defaults (truename "init.lsp")))' \
+            '(declaim (optimize (safety 3)))' '(load "gclload1.lsp")' '(load "gclload2.lsp")' > driver.lsp
+          perf record -e cpu-clock -F 199 -g -o "$RUNNER_TEMP/perf.data" "$RUNNER_TEMP/ncl-symbols" --load driver.lsp > /dev/null
+          perf report -i "$RUNNER_TEMP/perf.data" --stdio --no-children -g none --percent-limit 0.7 2>/dev/null | grep -E '^ +[0-9]' | cut -c1-200 | sed 's/^/PROFILE /'
+          perf report -i "$RUNNER_TEMP/perf.data" --stdio --children -g none --percent-limit 3 2>/dev/null | grep -E '^ +[0-9]' | cut -c1-200 | sed 's/^/INCLUSIVE /'

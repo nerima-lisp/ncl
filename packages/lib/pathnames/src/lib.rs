@@ -24,9 +24,8 @@ use accessors::{
     pathname_device_builtin, pathname_directory_builtin, pathname_host_builtin,
     pathname_name_builtin, pathname_type_builtin,
 };
-pub use designator::pathname_from_designator;
 pub use error::PathnameError;
-pub use filesystem::resolve_file;
+pub use filesystem::opened_file;
 use filesystem::{
     delete_file_builtin, directory_builtin, file_write_date_builtin, probe_file_builtin,
     truename_builtin,

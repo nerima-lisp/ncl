@@ -7,8 +7,10 @@ use ncl_object::{
 };
 
 use crate::components::Components;
+use crate::designator::pathname_from_designator;
 use crate::file_operations::{invalid_path, io_error};
 use crate::keywords::keyword_arguments;
+use crate::logical::is_logical_pathname;
 use crate::pathname::{
     common_case_to_local, pathname_from_path, resolve_pathname, with_trailing_separator,
 };
@@ -28,6 +30,30 @@ pub fn resolve_file(
         return Err(invalid_path(ctx, args.required(0)?));
     }
     resolve_pathname(ctx, runtime, args.required(0)?)
+}
+
+/// The host path of the file an opening operation names, and the pathname its stream keeps.
+///
+/// A host pathname is merged with the current defaults, so that later operations on the stream name
+/// the same file after the defaults change. A logical pathname is kept as it is.
+///
+/// # Errors
+/// Signals `TYPE-ERROR` for an object that designates no pathname, and `FILE-ERROR` for a wild
+/// pathname or a logical one that no translation applies to.
+pub fn opened_file(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+) -> Result<(PathBuf, Word), ObjectError> {
+    let path = resolve_file(ctx, runtime, args)?;
+    let mut pathname = pathname_from_designator(ctx, runtime, args.required(0)?)?;
+    let logical = with_root(ctx, &mut pathname, |ctx, pathname| {
+        is_logical_pathname(ctx, runtime, pathname.get())
+    })?;
+    if !logical {
+        pathname = pathname_from_path(ctx, runtime, &path)?;
+    }
+    Ok((path, pathname))
 }
 
 /// The canonical path of an existing file, in directory syntax when it is a directory.

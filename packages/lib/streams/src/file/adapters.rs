@@ -39,6 +39,26 @@ pub fn open_adapter(
     open_file(ctx, runtime, &String::from_iter(path), args)
 }
 
+/// The element format that `:ELEMENT-TYPE` asks for, or `None` for characters.
+fn requested_format(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+) -> Result<Option<ElementFormat>, ObjectError> {
+    let [_, element_type, ..] = keyword_values(ctx, runtime, args, 1, OPEN_OPTIONS)?;
+    let Some(element_type) = element_type else {
+        return Ok(None);
+    };
+    if is_default_keyword(ctx, element_type)? {
+        return Ok(None);
+    }
+    match ncl_types::expand_deftype_specifier(ctx, runtime, element_type) {
+        Ok(expanded) => element_format(ctx, expanded),
+        Err(ncl_types::TypeError::Object(error)) => Err(error),
+        Err(_) => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) the specifier is not a type
+    }
+}
+
 /// Open the host file `path` with the options that follow the first argument.
 ///
 /// The first argument is the pathname designator that the stream and any `FILE-ERROR` report.
@@ -51,7 +71,8 @@ pub fn open_file(
     path: &str,
     args: &BuiltinArgs<'_>,
 ) -> Result<Word, ObjectError> {
-    // Interning can collect, so this comes before any argument is read.
+    // Expanding a type and interning can collect, so both come before any argument is kept.
+    let element = ElementFormat::code(requested_format(ctx, runtime, args)?)?;
     let character = character_type(ctx, runtime)?;
     let [direction, element_type, if_exists, if_missing, format] =
         keyword_values(ctx, runtime, args, 1, OPEN_OPTIONS)?;
@@ -62,7 +83,7 @@ pub fn open_file(
     let direction = direction.unwrap_or(Word::NIL);
     let file = Opening {
         path,
-        element: ElementFormat::code(element_format(ctx, element_type)?)?,
+        element,
         attributes: FileAttributes {
             pathname: args.required(0)?,
             direction,

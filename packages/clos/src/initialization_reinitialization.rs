@@ -7,16 +7,7 @@ fn reinitialize_instance_builtin(
     let mut scope = Scope::new(ctx);
     let instance_handle: Handle<'_, Word> = scope.root(Local::from_word(args.required(0)?));
     let instance_word = scope.get(instance_handle).as_word();
-    let initarg_words = args
-        .as_slice()
-        .get(1..)
-        .ok_or_else(|| type_error(scope.context_mut(), instance_word, ObjectType::Instance))?;
-    let initarg_locals = initarg_words
-        .iter()
-        .copied()
-        .map(Local::from_word)
-        .collect::<Vec<_>>();
-    let initargs = scope.root_many(&initarg_locals);
+    let initargs = rooted_initargs(&mut scope, args, 1)?;
     let instance = instance_argument(scope.context_mut(), instance_word)?;
     let class: Handle<'_, Word> = scope.root(Local::from_word(ncl_object::instance_class(
         scope.context(),

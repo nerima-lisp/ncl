@@ -110,6 +110,10 @@ fn make_current_package(ctx: &mut ThreadContext, runtime: &Runtime, name: &str) 
 mod defclass_generic_tests;
 
 #[cfg(test)]
+#[path = "tests/initialization_slots_tests.rs"]
+mod initialization_slots_tests;
+
+#[cfg(test)]
 #[path = "tests/defmethod_macro_tests.rs"]
 mod defmethod_macro_tests;
 

@@ -1,11 +1,9 @@
 /// Build the adapted implementation for an initialization descriptor.
 #[must_use]
 pub fn implementation(descriptor: BuiltinDescriptor) -> BuiltinImplementation {
-    let adapter = match descriptor.initarg_layout {
-        InitArgLayout::OneLeadingArgument => initarg_adapter,
-        InitArgLayout::InstanceAndSlotNames => shared_initarg_adapter,
-    };
-    BuiltinImplementation::adapted(descriptor.builtin, descriptor.callback, adapter)
+    BuiltinImplementation::adapted(descriptor.builtin, descriptor.callback, |args| {
+        Ok(args.as_slice().to_vec())
+    })
 }
 
 /// Register the instance initialization protocol without modifying CLOS class registration.

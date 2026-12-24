@@ -4,9 +4,9 @@ use ncl_object::{
     Builtin, BuiltinArgs, BuiltinFunctionCaller, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, FunctionArguments, FunctionCaller, FunctionDesignator,
     FunctionObject, Instance, LambdaList, LispError, MultipleValues, ObjectError, ObjectRef,
-    ObjectType, Package, Parameter, ParameterType, Runtime, ThreadContext, Word, classify_object,
-    make_instance as allocate_instance, simple_vector_length, simple_vector_ref, slot_ref,
-    slot_set, string_length, string_ref, symbol_name,
+    ObjectType, Package, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word,
+    classify_object, make_instance as allocate_instance, simple_vector_length, simple_vector_ref,
+    slot_ref, slot_set, string_length, string_ref, symbol_name,
 };
 use ncl_object::{Handle, HandleVec, Local, Scope};
 
@@ -56,15 +56,6 @@ const UPDATE_INSTANCE_BUILTIN: Builtin = Builtin {
     convention: ncl_object::BuiltinConvention::Adapted,
 };
 
-/// Argument layout used to validate initialization argument pairs.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum InitArgLayout {
-    /// One required argument precedes the initialization argument pairs.
-    OneLeadingArgument,
-    /// The instance and slot names precede the initialization argument pairs.
-    InstanceAndSlotNames,
-}
-
 /// A registration-ready initialization callback descriptor.
 #[derive(Clone, Copy, Debug)]
 pub struct BuiltinDescriptor {
@@ -76,8 +67,6 @@ pub struct BuiltinDescriptor {
     pub builtin: Builtin,
     /// Rust callback used by `Runtime::register_builtin`.
     pub callback: ncl_object::RustBuiltin,
-    /// Fixed arguments that precede the initialization argument pairs.
-    pub initarg_layout: InitArgLayout,
     /// Additional packages that expose this same implementation.
     pub aliases: &'static [BuiltinPackage],
 }
@@ -94,7 +83,6 @@ const BUILTINS: [BuiltinDescriptor; 7] = [
         name: BuiltinName::new("CHANGE-CLASS"),
         builtin: CHANGE_CLASS_BUILTIN,
         callback: change_class_builtin,
-        initarg_layout: InitArgLayout::InstanceAndSlotNames,
         aliases: &[],
     },
     BuiltinDescriptor {
@@ -102,7 +90,6 @@ const BUILTINS: [BuiltinDescriptor; 7] = [
         name: BuiltinName::new("UPDATE-INSTANCE-FOR-DIFFERENT-CLASS"),
         builtin: CHANGE_CLASS_BUILTIN,
         callback: update_for_different_class_builtin,
-        initarg_layout: InitArgLayout::InstanceAndSlotNames,
         aliases: &[],
     },
     BuiltinDescriptor {
@@ -110,7 +97,6 @@ const BUILTINS: [BuiltinDescriptor; 7] = [
         name: BuiltinName::new("MAKE-INSTANCE"),
         builtin: MAKE_INSTANCE_BUILTIN,
         callback: make_instance_builtin,
-        initarg_layout: InitArgLayout::OneLeadingArgument,
         aliases: &[BuiltinPackage::NclMop],
     },
     BuiltinDescriptor {
@@ -118,7 +104,6 @@ const BUILTINS: [BuiltinDescriptor; 7] = [
         name: BuiltinName::new("INITIALIZE-INSTANCE"),
         builtin: INITIALIZE_INSTANCE_BUILTIN,
         callback: initialize_instance_builtin,
-        initarg_layout: InitArgLayout::OneLeadingArgument,
         aliases: &[],
     },
     BuiltinDescriptor {
@@ -126,7 +111,6 @@ const BUILTINS: [BuiltinDescriptor; 7] = [
         name: BuiltinName::new("SHARED-INITIALIZE"),
         builtin: SHARED_INITIALIZE_BUILTIN,
         callback: shared_initialize_builtin,
-        initarg_layout: InitArgLayout::InstanceAndSlotNames,
         aliases: &[],
     },
     BuiltinDescriptor {
@@ -134,7 +118,6 @@ const BUILTINS: [BuiltinDescriptor; 7] = [
         name: BuiltinName::new("REINITIALIZE-INSTANCE"),
         builtin: REINITIALIZE_INSTANCE_BUILTIN,
         callback: reinitialize_instance_builtin,
-        initarg_layout: InitArgLayout::OneLeadingArgument,
         aliases: &[],
     },
     BuiltinDescriptor {
@@ -142,7 +125,6 @@ const BUILTINS: [BuiltinDescriptor; 7] = [
         name: BuiltinName::new("UPDATE-INSTANCE"),
         builtin: UPDATE_INSTANCE_BUILTIN,
         callback: update_instance_builtin,
-        initarg_layout: InitArgLayout::OneLeadingArgument,
         aliases: &[],
     },
 ];
@@ -161,19 +143,16 @@ struct InitArgList {
 }
 
 impl InitArgList {
-    fn parse(words: &[Word]) -> Result<Self, ObjectError> {
-        let (pairs, remainder) = words.as_chunks::<2>();
-        if !remainder.is_empty() {
-            return Err(ObjectError::TypeError);
-        }
+    fn new(words: &[Word]) -> Self {
+        let (pairs, _) = words.as_chunks::<2>();
         let values = pairs
             .iter()
-            .map(|pair| InitArg {
-                key: pair[0],
-                value: InitArgValue(pair[1]),
+            .map(|&[key, value]| InitArg {
+                key,
+                value: InitArgValue(value),
             })
             .collect();
-        Ok(Self { values })
+        Self { values }
     }
 
     /// The value of the leftmost argument that any of `keys` names.
@@ -185,14 +164,33 @@ impl InitArgList {
     }
 }
 
-fn initarg_adapter(args: &BuiltinArgs<'_>) -> Result<Vec<Word>, ObjectError> {
-    let _ = InitArgList::parse(args.as_slice().get(1..).ok_or(ObjectError::TypeError)?)?;
-    Ok(args.as_slice().to_vec())
+/// The initialization arguments after the `leading` required ones.
+///
+/// CLHS 3.5.1.6: an odd number of them is a program error.
+fn initarg_words<'args>(
+    ctx: &mut ThreadContext,
+    args: &BuiltinArgs<'args>,
+    leading: usize,
+) -> Result<&'args [Word], ObjectError> {
+    let words = args.as_slice().get(leading..).unwrap_or(&[]);
+    if words.len().is_multiple_of(2) {
+        return Ok(words);
+    }
+    ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::OddKeywordArguments));
+    Err(ObjectError::TypeError)
 }
 
-fn shared_initarg_adapter(args: &BuiltinArgs<'_>) -> Result<Vec<Word>, ObjectError> {
-    let _ = InitArgList::parse(args.as_slice().get(2..).ok_or(ObjectError::TypeError)?)?;
-    Ok(args.as_slice().to_vec())
+fn rooted_initargs<'scope>(
+    scope: &mut Scope<'scope>,
+    args: &BuiltinArgs<'_>,
+    leading: usize,
+) -> Result<HandleVec<'scope, Word>, ObjectError> {
+    let locals = initarg_words(scope.context_mut(), args, leading)?
+        .iter()
+        .copied()
+        .map(Local::from_word)
+        .collect::<Vec<Local<'_, Word>>>();
+    Ok(scope.root_many(&locals))
 }
 
 const fn type_error(ctx: &mut ThreadContext, datum: Word, expected: ObjectType) -> ObjectError {
@@ -278,7 +276,7 @@ fn update_supplied_slots<'scope>(
         .into_iter()
         .map(Local::as_word)
         .collect::<Vec<_>>();
-    let initargs = InitArgList::parse(&initarg_words)?;
+    let initargs = InitArgList::new(&initarg_words);
     let class_word = scope.get(class).as_word();
     for (index, slot) in slots.into_iter().enumerate() {
         let keys = slot_keys(scope.context(), class_word, slot)?;
@@ -296,16 +294,12 @@ fn make_instance_builtin(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
+    let supplied = initarg_words(scope.context_mut(), args, 1)?;
     let class: Handle<'_, Word> = scope.root(Local::from_word(args.required(0)?));
     let requested_class = scope.get(class).as_word();
     let class_word = resolve_class(scope.context_mut(), runtime, requested_class)?;
     let class: Handle<'_, Word> = scope.root(Local::from_word(class_word));
-    let initarg_words = args
-        .as_slice()
-        .get(1..)
-        .ok_or_else(|| type_error(scope.context_mut(), class_word, ObjectType::SimpleVector))?
-        .to_vec();
-    let initarg_words = defaulted_initargs(&mut scope, runtime, class, &initarg_words, values)?;
+    let initarg_words = defaulted_initargs(&mut scope, runtime, class, supplied, values)?;
     let initarg_locals: Vec<Local<'_, Word>> = initarg_words
         .iter()
         .copied()
@@ -382,16 +376,7 @@ fn initialize_instance_builtin(
     let mut scope = Scope::new(ctx);
     let instance_handle: Handle<'_, Word> = scope.root(Local::from_word(args.required(0)?));
     let instance_word = scope.get(instance_handle).as_word();
-    let initarg_words = args
-        .as_slice()
-        .get(1..)
-        .ok_or_else(|| type_error(scope.context_mut(), instance_word, ObjectType::Instance))?;
-    let initarg_locals: Vec<Local<'_, Word>> = initarg_words
-        .iter()
-        .copied()
-        .map(Local::from_word)
-        .collect::<Vec<_>>();
-    let initargs: HandleVec<'_, Word> = scope.root_many(&initarg_locals);
+    let initargs = rooted_initargs(&mut scope, args, 1)?;
     let _instance = instance_argument(scope.context_mut(), instance_word)?;
     let common_lisp = runtime.ensure_package(scope.context_mut(), "COMMON-LISP")?;
     let (shared_name, _) = Package::from_word(common_lisp).intern(
@@ -429,16 +414,7 @@ fn shared_initialize_builtin(
     let instance_handle: Handle<'_, Word> = scope.root(Local::from_word(args.required(0)?));
     let instance_word = scope.get(instance_handle).as_word();
     let slot_names: Handle<'_, Word> = scope.root(Local::from_word(args.required(1)?));
-    let initarg_words = args
-        .as_slice()
-        .get(2..)
-        .ok_or_else(|| type_error(scope.context_mut(), instance_word, ObjectType::Instance))?;
-    let initarg_locals: Vec<Local<'_, Word>> = initarg_words
-        .iter()
-        .copied()
-        .map(Local::from_word)
-        .collect();
-    let initargs = scope.root_many(&initarg_locals);
+    let initargs = rooted_initargs(&mut scope, args, 2)?;
     let instance = instance_argument(scope.context_mut(), instance_word)?;
     let class: Handle<'_, Word> = scope.root(Local::from_word(ncl_object::instance_class(
         scope.context(),

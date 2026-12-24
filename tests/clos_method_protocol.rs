@@ -413,3 +413,36 @@ fn change_class_given_a_name_runs_methods_specialized_on_the_class() {
         ":SEEN",
     );
 }
+
+#[test]
+fn class_name_is_a_generic_function_that_users_extend() {
+    // CLHS CLASS-NAME is a standard generic function of one argument.
+    assert_eval(
+        "(progn (defclass c () ())
+           (defmethod class-name ((x c)) :silly)
+           (list (class-name (make-instance 'c))
+                 (class-name (find-class 'c))
+                 (typep #'class-name 'standard-generic-function)
+                 (handler-case (eval '(class-name)) (program-error () :rejected))
+                 (handler-case (eval '(class-name (find-class 'c) nil))
+                   (program-error () :rejected))))",
+        "(:SILLY C T :REJECTED :REJECTED)",
+    );
+}
+
+#[test]
+fn an_odd_number_of_initialization_arguments_is_a_program_error() {
+    // CLHS 3.5.1.6.
+    assert_eval(
+        "(progn (defclass c () ((a :initarg :a)))
+           (let ((i (make-instance 'c)))
+             (mapcar (lambda (f) (handler-case (funcall f) (program-error () :rejected)))
+                     (list (lambda () (make-instance 'c :a))
+                           (lambda () (initialize-instance i :a))
+                           (lambda () (reinitialize-instance i :a))
+                           (lambda () (shared-initialize i t :a))
+                           (lambda () (change-class i 'c :a))
+                           (lambda () (update-instance-for-different-class i i :a))))))",
+        "(:REJECTED :REJECTED :REJECTED :REJECTED :REJECTED :REJECTED)",
+    );
+}

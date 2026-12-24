@@ -43,7 +43,9 @@ fn slot_keys(ctx: &ThreadContext, class: Word, slot: Word) -> Result<Vec<Word>, 
     let mut keys = Vec::new();
     if is_standard_class(ctx, class)? {
         for ancestor in ncl_clos::mop::class_precedence_order(ctx, class)? {
-            keys.extend(direct_initargs(ctx, ancestor, name)?);
+            if let Some(direct) = direct_slot(ctx, ancestor, name)? {
+                keys.extend(listed_initargs(ctx, direct)?);
+            }
         }
     } else {
         keys.extend(listed_initargs(ctx, slot)?);
@@ -67,16 +69,16 @@ fn listed_initargs(ctx: &ThreadContext, slot: Word) -> Result<Vec<Word>, ObjectE
     }
 }
 
-/// The `:INITARG`s of the slot `name` that `class` itself defines.
-fn direct_initargs(ctx: &ThreadContext, class: Word, name: Word) -> Result<Vec<Word>, ObjectError> {
+/// The descriptor of the slot `name` that `class` itself defines.
+fn direct_slot(ctx: &ThreadContext, class: Word, name: Word) -> Result<Option<Word>, ObjectError> {
     if !matches!(classify_object(ctx, class), ObjectRef::SimpleVector(_))
         || simple_vector_length(ctx, class)? <= CLASS_SLOTS
     {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let slots = simple_vector_ref(ctx, class, CLASS_SLOTS)?;
     if slots == Word::NIL {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     for index in 0..simple_vector_length(ctx, slots)? {
         let slot = simple_vector_ref(ctx, slots, index)?;
@@ -84,10 +86,29 @@ fn direct_initargs(ctx: &ThreadContext, class: Word, name: Word) -> Result<Vec<W
             && simple_vector_length(ctx, slot)? > 0
             && simple_vector_ref(ctx, slot, 0)? == name
         {
-            return listed_initargs(ctx, slot);
+            return Ok(Some(slot));
         }
     }
-    Ok(Vec::new())
+    Ok(None)
+}
+
+/// CLHS 7.5.3: the `:INITFORM` function of the most specific class that
+/// supplies one for `slot`, or the unbound marker.
+fn slot_initfunction(ctx: &ThreadContext, class: Word, slot: Word) -> Result<Word, ObjectError> {
+    if is_standard_class(ctx, class)? {
+        let name = simple_vector_ref(ctx, slot, 0)?;
+        for ancestor in ncl_clos::mop::class_precedence_order(ctx, class)? {
+            if let Some(direct) = direct_slot(ctx, ancestor, name)?
+                && simple_vector_length(ctx, direct)? > 2
+            {
+                let initfunction = simple_vector_ref(ctx, direct, 2)?;
+                if !initfunction.is_unbound() {
+                    return Ok(initfunction);
+                }
+            }
+        }
+    }
+    simple_vector_ref(ctx, slot, 2)
 }
 
 /// A slot descriptor is `#(name initarg initfunction)`; a shorter vector or a
@@ -127,14 +148,14 @@ fn initialize_slots<'scope>(
             .map(Local::as_word)
             .collect::<Vec<_>>();
         let target = Instance::from_word(scope.get(instance).as_word());
-        if let Some(value) = InitArgList::parse(&initarg_words)?.value_for_any(&keys) {
+        if let Some(value) = InitArgList::new(&initarg_words).value_for_any(&keys) {
             write_slot(scope.context_mut(), target, index, value.0)?;
             continue;
         }
         if length <= 2 || !read_slot(scope.context(), target, index)?.is_unbound() {
             continue;
         }
-        let initfunction = simple_vector_ref(scope.context(), slot, 2)?;
+        let initfunction = slot_initfunction(scope.context(), class_word, slot)?;
         let names = scope.get(slot_names).as_word();
         // check-added-lines: allow(unbound) a slot without :INITFORM stays unbound
         if initfunction.is_unbound()

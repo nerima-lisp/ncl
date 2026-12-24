@@ -189,7 +189,7 @@ pub(super) fn allocate(bytes: usize) -> Result<CodeExtent, CodeError> {
     Ok(extent)
 }
 
-fn page_size() -> Result<usize, CodeError> {
+pub(super) fn page_size() -> Result<usize, CodeError> {
     *PAGE_SIZE.get_or_init(|| {
         // SAFETY: SC_PAGESIZE is the target libc's _SC_PAGESIZE selector.
         let size = unsafe { sysconf(SC_PAGESIZE) };

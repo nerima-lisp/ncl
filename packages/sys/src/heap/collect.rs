@@ -82,7 +82,13 @@ impl super::Heap {
             self.pending_page_error
                 .store(true, std::sync::atomic::Ordering::Release);
         }
+        let retired = state.managed_code.take_retired();
         drop(state);
+        if !retired.is_empty() {
+            self.code_retire_epoch
+                .fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
+        drop(retired);
         for hook in hooks {
             hook();
         }

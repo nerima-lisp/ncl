@@ -69,6 +69,7 @@ pub struct Thread {
     native_context: Option<ptr::NonNull<()>>,
     runtime_error_flags: u64,
     stack_scan_start: Option<usize>,
+    pub(crate) code_epoch: u64,
     gc_state: std::sync::OnceLock<PublishedThreadGcStateHandle>,
 }
 impl Default for Thread {
@@ -118,6 +119,7 @@ impl Thread {
             native_context: None,
             runtime_error_flags: 0,
             stack_scan_start: None,
+            code_epoch: 0,
             gc_state: std::sync::OnceLock::new(),
         }
     }
@@ -247,42 +249,55 @@ impl Thread {
                     .map(|slot| std::ptr::from_ref(slot).addr()),
             );
         }
-        #[cfg(feature = "test-support")]
-        let scan_stack = self
-            .heap()
-            .is_none_or(crate::heap::Heap::conservative_scan_enabled);
-        #[cfg(not(feature = "test-support"))]
-        let scan_stack = true;
-        if scan_stack && let Some((bounds_start, end)) = self.stack_bounds {
-            #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-            let start = self.stack_scan_start.filter(|&stack_pointer| {
-                gc_state::valid_stack_interval((bounds_start, end), stack_pointer)
-            });
-            #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-            let start = Some(bounds_start);
-
-            if let Some(start) = start {
-                let mut address = start.next_multiple_of(8);
-                while address.checked_add(8).is_some_and(|next| next <= end) {
-                    if !precise_root_addresses.contains(&address) {
-                        let pointer = std::ptr::with_exposed_provenance::<u64>(address);
-                        // SAFETY: the address is word-aligned within the published stack interval.
-                        values.push(Word::from_bits(unsafe {
-                            #[cfg(ncl_asan)]
-                            {
-                                stack::read_stack_word(pointer)
-                            }
-                            #[cfg(not(ncl_asan))]
-                            {
-                                pointer.read()
-                            }
-                        }));
-                    }
-                    address += 8;
+        if let Some((start, end)) = self.scanned_stack() {
+            let mut address = start.next_multiple_of(8);
+            while address.checked_add(8).is_some_and(|next| next <= end) {
+                if !precise_root_addresses.contains(&address) {
+                    let pointer = std::ptr::with_exposed_provenance::<u64>(address);
+                    // SAFETY: the address is word-aligned within the published stack interval.
+                    values.push(Word::from_bits(unsafe {
+                        #[cfg(ncl_asan)]
+                        {
+                            stack::read_stack_word(pointer)
+                        }
+                        #[cfg(not(ncl_asan))]
+                        {
+                            pointer.read()
+                        }
+                    }));
                 }
+                address += 8;
             }
         }
         values
+    }
+    /// Replace everything a collection reads conservatively with `stack`.
+    #[cfg(test)]
+    pub(crate) fn read_only_from(&mut self, stack: &[u64]) {
+        let start = stack.as_ptr().expose_provenance();
+        self.callee_saved = [0; 16];
+        self.conservative_roots.clear();
+        self.stack_bounds = Some((start, start + std::mem::size_of_val(stack)));
+        self.stack_scan_start = Some(start);
+    }
+    /// The stack interval a collection reads conservatively, or `None` when
+    /// this thread's stack is invisible to it.
+    pub(crate) fn scanned_stack(&self) -> Option<(usize, usize)> {
+        #[cfg(feature = "test-support")]
+        if !self
+            .heap()
+            .is_none_or(crate::heap::Heap::conservative_scan_enabled)
+        {
+            return None;
+        }
+        let (bounds_start, end) = self.stack_bounds?;
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        let start = self.stack_scan_start.filter(|&stack_pointer| {
+            gc_state::valid_stack_interval((bounds_start, end), stack_pointer)
+        })?;
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        let start = bounds_start;
+        Some((start, end))
     }
     pub(crate) fn scan_native_frame(
         &mut self,

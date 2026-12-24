@@ -129,6 +129,7 @@ pub struct State {
     pub(crate) finalizers: Vec<(Word, Finalizer)>,
     pub(crate) after_gc_hooks: Vec<fn()>,
     pub(crate) code_registry: CodeRegistry,
+    pub(crate) managed_code: crate::code::ManagedCode,
 }
 
 impl State {

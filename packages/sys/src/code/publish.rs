@@ -152,6 +152,19 @@ fn synchronize_aarch64_linux(start: *mut u8, len: usize) -> Result<(), CodeError
     Ok(())
 }
 
+/// Make this core refetch instructions that another thread may have replaced.
+pub fn serialize_instruction_stream() {
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: `isb` only flushes this core's pipeline.
+    unsafe {
+        core::arch::asm!("isb sy", options(nostack, preserves_flags));
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        core::arch::x86_64::__cpuid(0);
+    }
+}
+
 /// Publish code after relocations and metadata have been installed.
 ///
 /// # Errors

@@ -9,6 +9,7 @@ mod entries;
 mod equality;
 mod options;
 mod support;
+pub use equality::eql;
 pub(crate) use equality::string_equal;
 use equality::{equal, hash_key, string_hash};
 use options::{

@@ -14,7 +14,7 @@ type Result<T = Word> = std::result::Result<T, ObjectError>;
 /// Wrap an already-built `(lambda ...)` form as `(setf (accessor 'name)
 /// (function lambda))`, shared by ordinary functions and macro functions
 /// (whose lambda lists are built differently; see
-/// [`macro_function_definition`]).
+/// [`macro_function_lambda`]).
 pub(super) fn finish_function_definition(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -147,33 +147,6 @@ fn strip_environment(
 /// keeping the original binding, so a garbage collection triggered by one
 /// of the intermediate `list`/`symbol` calls cannot leave a stale reference
 /// (see the `held_*` helpers in [`crate::destructuring`]).
-pub(super) fn macro_function_definition(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    name: Word,
-    accessor: &str,
-    lambda_list: Word,
-    body: &[Word],
-) -> Result {
-    let mut name = name;
-    ncl_object::with_root(ctx, &mut name, |ctx, name| {
-        let lambda = macro_function_lambda_impl(
-            ctx,
-            runtime,
-            name.get(),
-            lambda_list,
-            body,
-            if accessor == "COMPILER-MACRO-FUNCTION" {
-                MacroParameters::CompilerMacro
-            } else {
-                MacroParameters::FormAndEnvironment
-            },
-        )?;
-        finish_function_definition(ctx, runtime, name.get(), accessor, lambda)
-    })
-}
-
-/// Build the lambda used by a macro function without choosing its storage place.
 pub(super) fn macro_function_lambda(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

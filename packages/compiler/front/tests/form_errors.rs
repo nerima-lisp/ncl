@@ -233,13 +233,15 @@ fn a_holding_expander_refers_to_instances_and_arrays_themselves() {
     let instance = make_instance(&mut ctx, &runtime, Word::fixnum(9), &[])
         .unwrap_or_else(|error| panic!("instance: {error:?}"));
     assert_held(&mut ctx, &runtime, instance.as_word());
+    let cell = make_value_cell(&mut ctx, &runtime, Word::NIL)
+        .unwrap_or_else(|error| panic!("cell: {error:?}"));
     let array = make_array(
         &mut ctx,
         &runtime,
         &[1],
         ArrayOptions {
             element_type: ArrayElementType::T,
-            initial_element: Word::NIL,
+            initial_element: cell,
             adjustable: true,
             fill_pointer: None,
             displaced_to: None,

@@ -136,12 +136,17 @@ fn time_builtins_reject_values_outside_their_domains() {
 #[test]
 fn time_builtins_accept_every_rational_representation() {
     assert_true("(null (sleep (/ 1 (expt 2 80))))");
+    // Both halves of these ratios are beyond the range of a double.
+    assert_true("(null (sleep (/ (1+ (expt 10 400)) (expt 10 402))))");
+    assert_true("(null (sleep (/ (expt 10 400) (1+ (expt 10 800)))))");
     assert_true("(= (encode-universal-time 0 0 0 2 1 1900 0) 86400)");
     assert_true(
         "(= (nth-value 5 (decode-universal-time most-positive-fixnum 0)) (nth-value 5 (decode-universal-time most-positive-fixnum 1/2)))",
     );
     for form in [
         "(sleep (/ (- (expt 2 80)) 3))",
+        "(sleep (/ (- (1+ (expt 10 400))) (expt 10 402)))",
+        "(sleep (/ -1 (expt 10 400)))",
         "(decode-universal-time 0 1.0d0)",
         "(decode-universal-time 0 (expt 2 80))",
         "(decode-universal-time 0 (/ 1 (expt 2 80)))",

@@ -85,31 +85,55 @@ fn fixnum_to_f64(value: i64) -> f64 {
     f64::from(high).mul_add(4_294_967_296.0, f64::from(low))
 }
 
+/// The most significant limbs that decide an `f64`: 65 bits or more.
+const SIGNIFICANT_LIMBS: usize = 3;
+
+/// An integer as `mantissa * 2^exponent`, with a finite mantissa whatever the
+/// length of the integer.
+fn scaled_integer(ctx: &ThreadContext, word: Word) -> Result<Option<(f64, i32)>, ObjectError> {
+    let ObjectRef::Bignum(_) = classify_object(ctx, word) else {
+        return Ok(word.as_fixnum().map(|value| (fixnum_to_f64(value), 0)));
+    };
+    let bignum = Bignum::from_word(word);
+    let limbs = bignum_limbs(ctx, bignum)?;
+    let dropped = limbs.len().saturating_sub(SIGNIFICANT_LIMBS);
+    let magnitude = limbs
+        .iter()
+        .skip(dropped)
+        .rev()
+        .fold(0.0_f64, |total, limb| {
+            total.mul_add(4_294_967_296.0, f64::from(*limb))
+        });
+    let mantissa = if bignum_sign(ctx, bignum)? {
+        -magnitude
+    } else {
+        magnitude
+    };
+    let exponent = i32::try_from(dropped).map_or(i32::MAX, |count| count.saturating_mul(32));
+    Ok(Some((mantissa, exponent)))
+}
+
 fn real_to_f64(ctx: &ThreadContext, word: Word) -> Result<Option<f64>, ObjectError> {
     Ok(match classify_object(ctx, word) {
-        ObjectRef::Fixnum(value) => Some(fixnum_to_f64(value)),
         ObjectRef::DoubleFloat(_) => Some(double_value(ctx, DoubleFloat::from_word(word))?),
-        ObjectRef::Bignum(_) => {
-            let bignum = Bignum::from_word(word);
-            let magnitude = bignum_limbs(ctx, bignum)?
-                .iter()
-                .rev()
-                .fold(0.0_f64, |total, limb| {
-                    total.mul_add(4_294_967_296.0, f64::from(*limb))
-                });
-            Some(if bignum_sign(ctx, bignum)? {
-                -magnitude
-            } else {
-                magnitude
-            })
+        ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => {
+            scaled_integer(ctx, word)?.map(|(mantissa, exponent)| mantissa * 2.0_f64.powi(exponent))
         }
         ObjectRef::Ratio(_) => {
             let ratio = Ratio::from_word(word);
-            let numerator = real_to_f64(ctx, ratio_numerator(ctx, ratio)?)?;
-            let denominator = real_to_f64(ctx, ratio_denominator(ctx, ratio)?)?;
+            let numerator = scaled_integer(ctx, ratio_numerator(ctx, ratio)?)?;
+            let denominator = scaled_integer(ctx, ratio_denominator(ctx, ratio)?)?;
             numerator
                 .zip(denominator)
-                .map(|(numerator, denominator)| numerator / denominator)
+                .map(|((numerator, high), (denominator, low))| {
+                    let quotient = numerator / denominator * 2.0_f64.powi(high.saturating_sub(low));
+                    // A negative ratio keeps its sign where it would round to zero.
+                    if numerator < 0.0 {
+                        quotient.min(-f64::MIN_POSITIVE)
+                    } else {
+                        quotient
+                    }
+                })
         }
         _other => None,
     })

@@ -110,11 +110,18 @@ fn expand_slots<'ctx>(
         for reader in slot.readers {
             let instance_parameter = super::handler_case::fresh(scope, runtime)?;
             let lambda_list = cons_list(scope, runtime, &[instance_parameter])?;
+            // Classes may share a reader over differently named slots, so the
+            // reader looks up every slot name declared for it.
+            let quoted_reader = form(scope, runtime, "QUOTE", &[reader])?;
+            let indicator = scope.intern(runtime, "KEYWORD", "CONDITION-SLOTS")?;
+            let names = form(scope, runtime, "GET", &[quoted_reader, indicator])?;
+            let added = form(scope, runtime, "ADJOIN", &[quoted_slot, names])?;
+            reader_forms.push(form(scope, runtime, "SETF", &[names, added])?);
             let body = form(
                 scope,
                 runtime,
                 "NCL-EXT::CONDITION-SLOT-REF",
-                &[instance_parameter, quoted_slot],
+                &[instance_parameter, names],
             )?;
             reader_forms.push(form(scope, runtime, "DEFUN", &[reader, lambda_list, body])?);
         }

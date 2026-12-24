@@ -56,5 +56,6 @@ fn structure_accessors_and_copiers_name_a_non_structure() -> Result<(), Box<dyn 
             "(5 STRUCTURE-OBJECT)",
         ),
         ("(copy-point 'a)", "(A STRUCTURE-OBJECT)"),
+        ("(setf (point-x 7) 1)", "(7 STRUCTURE-OBJECT)"),
     ])
 }

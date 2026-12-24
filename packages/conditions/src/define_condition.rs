@@ -106,7 +106,8 @@ fn define_condition_class_builtin(
     argument(0)
 }
 
-/// `(ncl-ext::condition-slot-ref instance slot-name-or-position)`. A position
+/// `(ncl-ext::condition-slot-ref instance slot)`, where `slot` is a name, a list
+/// of candidate names, or a position. A position
 /// reads a value a Rust constructor stores without declaring a slot for it,
 /// such as a `READER-ERROR` message.
 fn condition_slot_ref_builtin(
@@ -122,7 +123,23 @@ fn condition_slot_ref_builtin(
             Instance::from_word(instance),
             usize::try_from(position).map_err(|_| ObjectError::TypeError)?,
         ),
+        None if slot.is_cons() => first_named_slot(ctx, instance, slot),
         None => crate::slots::named_slot(ctx, instance, slot),
+    }
+}
+
+/// Read the slot named by the first of `names` that `instance` has.
+fn first_named_slot(
+    ctx: &ThreadContext,
+    instance: Word,
+    mut names: Word,
+) -> Result<Word, ObjectError> {
+    loop {
+        let value = crate::slots::named_slot(ctx, instance, car(ctx, names)?);
+        names = cdr(ctx, names)?;
+        if value.is_ok() || names == Word::NIL {
+            return value;
+        }
     }
 }
 

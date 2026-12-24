@@ -29,14 +29,16 @@ fn character_names_and_string_designators_cover_remaining_cases() {
         assert_eq!(string_value(&ctx, name_word), name);
     }
     assert_eq!(
-        call(
-            &runtime,
-            &mut ctx,
-            "CHAR-NAME",
-            &[Word::character('A' as u32)]
-        ),
+        call(&runtime, &mut ctx, "CHAR-NAME", &[Word::character(0xe9)]),
         Word::NIL
     );
+    for code in 0..=127_u32 {
+        let character = Word::character(code);
+        let name = call(&runtime, &mut ctx, "CHAR-NAME", &[character]);
+        if name != Word::NIL {
+            assert_eq!(call(&runtime, &mut ctx, "NAME-CHAR", &[name]), character);
+        }
+    }
     assert_eq!(
         call(&runtime, &mut ctx, "DIGIT-CHAR", &[Word::fixnum(5)]),
         Word::character('5' as u32)

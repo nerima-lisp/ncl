@@ -37,22 +37,6 @@ fn char_set_builtin(
     Ok(value)
 }
 
-fn named_character(name: &str) -> Option<char> {
-    match name {
-        "NULL" | "NUL" => Some('\0'),
-        "BELL" | "BEL" => Some('\u{7}'),
-        "BACKSPACE" => Some('\u{8}'),
-        "TAB" => Some('\t'),
-        "LINEFEED" | "NEWLINE" => Some('\n'),
-        "PAGE" => Some('\u{c}'),
-        "RETURN" => Some('\r'),
-        "ESCAPE" | "ESC" => Some('\u{1b}'),
-        "SPACE" => Some(' '),
-        "RUBOUT" | "DELETE" => Some('\u{7f}'),
-        _ => None,
-    }
-}
-
 fn char_name_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -60,20 +44,7 @@ fn char_name_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let value = character(ctx, args.required(0)?)?;
-    let name = match value {
-        '\0' => Some("Nul"),
-        '\u{7}' => Some("Bel"),
-        '\u{8}' => Some("Backspace"),
-        '\t' => Some("Tab"),
-        '\n' => Some("Newline"),
-        '\u{c}' => Some("Page"),
-        '\r' => Some("Return"),
-        '\u{1b}' => Some("Esc"),
-        ' ' => Some("Space"),
-        '\u{7f}' => Some("Rubout"),
-        _ => None,
-    };
-    name.map_or(Ok(Word::NIL), |name| {
+    ncl_object::char_name(value).map_or(Ok(Word::NIL), |name| {
         make_result_string(ctx, runtime, name.chars())
     })
 }
@@ -85,8 +56,7 @@ fn name_char_builtin(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let name: String = string_chars(ctx, args.required(0)?)?.into_iter().collect();
-    let uppercase = name.to_ascii_uppercase();
-    Ok(named_character(&uppercase).map_or(Word::NIL, |value| Word::character(value as u32)))
+    Ok(ncl_object::name_char(&name).map_or(Word::NIL, |value| Word::character(u32::from(value))))
 }
 
 /// A weight is any non-negative integer; one that no radix reaches has no digit.

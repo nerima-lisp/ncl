@@ -8,6 +8,7 @@ pub use ncl_sys::{StorageCondition, Word};
 mod array_primitives;
 mod builtin;
 mod builtin_package;
+mod character_name;
 mod classify;
 mod code;
 pub mod cons;
@@ -53,6 +54,7 @@ pub use builtin::{
     NclStatus, Parameter, ParameterType, RegisterFn, RustBuiltin,
 };
 pub use builtin_package::BuiltinPackage;
+pub use character_name::{char_name, name_char};
 pub use classify::{ObjectRef, classify, classify_object, object_widetag};
 pub use code::code_slot;
 pub use code::{

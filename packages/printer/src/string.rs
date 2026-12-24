@@ -32,16 +32,9 @@ impl Printer<'_> {
             return self.write_char(character);
         }
         self.write_str("#\\")?;
-        match character {
-            ' ' => self.write_str("Space"),
-            '\n' => self.write_str("Newline"),
-            '\t' => self.write_str("Tab"),
-            '\r' => self.write_str("Return"),
-            '\u{8}' => self.write_str("Backspace"),
-            '\u{c}' => self.write_str("Page"),
-            '\u{7f}' => self.write_str("Rubout"),
-            '\0' => self.write_str("Null"),
-            other => self.write_char(other),
+        match ncl_object::char_name(character).filter(|_| !character.is_ascii_graphic()) {
+            Some(name) => self.write_str(name),
+            None => self.write_char(character),
         }
     }
 }

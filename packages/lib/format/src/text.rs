@@ -225,17 +225,7 @@ fn parameter(
 }
 
 fn character_name(character: char) -> String {
-    [
-        ('\u{0000}', "Null"),
-        ('\u{0008}', "Backspace"),
-        ('\t', "Tab"),
-        ('\n', "Newline"),
-        ('\u{000c}', "Page"),
-        ('\r', "Return"),
-        (' ', "Space"),
-        ('\u{007f}', "Rubout"),
-    ]
-    .into_iter()
-    .find_map(|(known, name)| (known == character).then_some(name))
-    .map_or_else(|| character.to_string(), String::from)
+    ncl_object::char_name(character)
+        .filter(|_| !character.is_ascii_graphic())
+        .map_or_else(|| character.to_string(), String::from)
 }

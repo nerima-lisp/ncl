@@ -1,12 +1,10 @@
+use super::setters::store_bit;
+use super::vector::is_simple_bit_array;
 use super::{
-    ArrayElementType, ArrayOptions, BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime,
-    ThreadContext, Word, array_row_major_ref, array_row_major_set, array_shape, classify_object,
-    row_major_index,
+    ArrayElementType, ArrayOptions, BuiltinArgs, MultipleValues, ObjectError, Runtime,
+    ThreadContext, Word, array_row_major_ref, array_row_major_set, array_shape, row_major_index,
 };
-use ncl_arrays::{
-    adjustable_array_p, array_displacement, array_element_type, array_has_fill_pointer_p,
-    make_array, make_filled_vector,
-};
+use ncl_arrays::{array_element_type, make_array, make_filled_vector};
 use ncl_object::package::truth;
 use ncl_object::with_roots;
 
@@ -155,6 +153,8 @@ pub(super) fn bit_builtin(
     bit_value(ctx, array, index).map(|value| Word::fixnum(i64::from(value)))
 }
 
+/// `(sbit simple-bit-array subscript...)`, or a store when a bit follows the
+/// subscripts, which is how `(setf sbit)` expands.
 pub(super) fn sbit_builtin(
     ctx: &mut ThreadContext,
     _: &Runtime,
@@ -162,38 +162,17 @@ pub(super) fn sbit_builtin(
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let array = args.required(0)?;
-    let shape = array_shape(ctx, array)?;
-    let simple_bit_vector = match classify_object(ctx, array) {
-        ObjectRef::SpecializedArray(_) => {
-            array_element_type(ctx, array)? == ArrayElementType::Bit && shape.len() == 1
-        }
-        ObjectRef::Array(_) => {
-            array_element_type(ctx, array)? == ArrayElementType::Bit
-                && shape.len() == 1
-                && !adjustable_array_p(ctx, array)?
-                && !array_has_fill_pointer_p(ctx, array)?
-                && array_displacement(ctx, array)?.0 == Word::NIL
-        }
-        // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive.
-        _ => false,
-    };
-    if !simple_bit_vector {
+    if !is_simple_bit_array(ctx, array)? {
         return Err(ObjectError::TypeError);
     }
-    let index = args.required(1)?;
-    let index = usize::try_from(index.as_fixnum().ok_or(ObjectError::TypeError)?)
-        .map_err(|_| ObjectError::TypeError)?;
-    let current = bit_value(ctx, array, index)?;
-    match args.get(2) {
-        Some(value) => {
-            let value = match value.as_fixnum() {
-                Some(0 | 1) => value,
-                _ => return Err(ObjectError::TypeError),
-            };
-            array_row_major_set(ctx, array, index, value)?;
-            Ok(value)
+    let shape = array_shape(ctx, array)?;
+    // check-added-lines: allow(index) the subscripts follow the required array.
+    match &args.as_slice()[1..] {
+        [subscripts @ .., value] if subscripts.len() == shape.len() => {
+            store_bit(ctx, array, subscripts, *value)
         }
-        None => Ok(Word::fixnum(i64::from(current))),
+        subscripts => bit_value(ctx, array, row_major_index(&shape, subscripts)?)
+            .map(|value| Word::fixnum(i64::from(value))),
     }
 }
 

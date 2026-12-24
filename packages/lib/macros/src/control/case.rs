@@ -7,16 +7,51 @@ use ncl_object::{Handle, HeapRootedWord, Local, ObjectError, Runtime, Scope, Thr
 
 type Result<T = Word> = std::result::Result<T, ObjectError>;
 
-/// What a `case` form does when no clause matches.
+/// What a `case` or `typecase` form does when no clause matches.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Mismatch {
-    /// `case`: return `nil`.
+    /// `case`, `typecase`: return `nil`.
     Nil,
-    /// `ecase`: signal a `type-error`.
+    /// `ecase`, `etypecase`: signal a `type-error`.
     Signal,
-    /// `ccase`: signal a `type-error` with a `STORE-VALUE` restart that stores
-    /// into the keyplace and tests again.
+    /// `ccase`, `ctypecase`: signal a `type-error` with a `STORE-VALUE` restart
+    /// that stores into the keyplace and tests again.
     Correct,
+}
+
+/// The block and tag through which a corrected form tests its place again.
+pub(super) struct Retry<'scope> {
+    done: Handle<'scope, Word>,
+    again: Handle<'scope, Word>,
+}
+
+impl<'scope> Retry<'scope> {
+    /// Offer a `STORE-VALUE` restart around `signal` that stores into
+    /// `keyplace` and repeats the form passed to [`Self::repeat`].
+    pub(super) fn offer(
+        scope: &mut Scope<'scope>,
+        runtime: &Runtime,
+        keyplace: Handle<'scope, Word>,
+        signal: Handle<'scope, Word>,
+    ) -> Result<(Handle<'scope, Word>, Self)> {
+        let [done, again, new_value] = fresh_all(scope, runtime)?;
+        let store = call("SETF", vec![Tree::Held(keyplace), Tree::Held(new_value)]);
+        let restart = Tree::List(vec![
+            Tree::Symbol("STORE-VALUE"),
+            Tree::List(vec![Tree::Held(new_value)]),
+            store,
+            call("GO", vec![Tree::Held(again)]),
+        ]);
+        let signal = call("RESTART-CASE", vec![Tree::Held(signal), restart]);
+        Ok((build(scope, runtime, &signal)?, Self { done, again }))
+    }
+
+    /// Return the values of `tested`, starting it over after each correction.
+    pub(super) fn repeat(self, tested: Tree<'scope>) -> Tree<'scope> {
+        let leave = call("RETURN-FROM", vec![Tree::Held(self.done), tested]);
+        let tagbody = call("TAGBODY", vec![Tree::Held(self.again), leave]);
+        call("BLOCK", vec![Tree::Held(self.done), tagbody])
+    }
 }
 
 /// Expand `case`, `ecase` or `ccase`. The `type-error` of the last two names
@@ -50,23 +85,12 @@ pub(super) fn case(
     } else {
         scope.root(Local::<Word>::from_word(Word::NIL))
     };
-    let retry = if mismatch == Mismatch::Correct {
-        let [done, again, new_value] = fresh_all(&mut scope, runtime)?;
+    let (branches, retry) = if mismatch == Mismatch::Correct {
         let keyplace = scope.root(Local::<Word>::from_word(value.get()));
-        let store = call("SETF", vec![Tree::Held(keyplace), Tree::Held(new_value)]);
-        let restart = Tree::List(vec![
-            Tree::Symbol("STORE-VALUE"),
-            Tree::List(vec![Tree::Held(new_value)]),
-            store,
-            call("GO", vec![Tree::Held(again)]),
-        ]);
-        let signal = call("RESTART-CASE", vec![Tree::Held(branches), restart]);
-        let signal = build(&mut scope, runtime, &signal)?;
-        let signal = scope.get(signal).as_word();
-        scope.set(branches, Local::<Word>::from_word(signal));
-        Some((done, again))
+        let (signal, retry) = Retry::offer(&mut scope, runtime, keyplace, branches)?;
+        (signal, Some(retry))
     } else {
-        None
+        (branches, None)
     };
 
     for clause in parsed_clauses.iter().rev() {
@@ -119,11 +143,7 @@ pub(super) fn case(
 
     let tested = call("LET", vec![Tree::Held(let_bindings), Tree::Held(branches)]);
     let expansion = match retry {
-        Some((done, again)) => {
-            let leave = call("RETURN-FROM", vec![Tree::Held(done), tested]);
-            let tagbody = call("TAGBODY", vec![Tree::Held(again), leave]);
-            call("BLOCK", vec![Tree::Held(done), tagbody])
-        }
+        Some(retry) => retry.repeat(tested),
         None => tested,
     };
     let expansion = build(&mut scope, runtime, &expansion)?;

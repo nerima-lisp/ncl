@@ -194,7 +194,7 @@ fn etypecase_and_ctypecase_signal_type_error() -> Result<(), Box<dyn std::error:
             "5",
         ),
         (
-            "(handler-case (ctypecase 5 (symbol 1)) (type-error (c) (type-error-datum c)))",
+            "(let ((x 5)) (handler-case (ctypecase x (symbol 1)) (type-error (c) (type-error-datum c))))",
             "5",
         ),
         (
@@ -304,6 +304,37 @@ fn ccase_stores_the_value_into_its_place_and_tests_again() -> Result<(), Box<dyn
             "(1 (MEMBER 7))",
         ),
     ])
+}
+
+#[test]
+fn ctypecase_stores_the_value_into_its_place_and_tests_again()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(let ((x 1)) (handler-bind ((type-error (lambda (c) (store-value 'a c)))) (list (ctypecase x (symbol :good) (float :bad)) x)))",
+            "(:GOOD A)",
+        ),
+        (
+            "(let ((x (list 1)) (seen nil)) (handler-bind ((type-error (lambda (c) (push (type-error-datum c) seen) (store-value (if (rest seen) \"s\" 2.0) c)))) (list (ctypecase (car x) (string :string)) x (reverse seen))))",
+            "(:STRING (\"s\") (1 2.0))",
+        ),
+        (
+            "(let ((x 1)) (handler-case (ctypecase x (symbol 1) (string 2)) (type-error (c) (list (type-error-datum c) (type-error-expected-type c)))))",
+            "(1 (OR SYMBOL STRING))",
+        ),
+    ])
+}
+
+#[test]
+fn ctypecase_correction_survives_gc_stress() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+    let value = runtime.eval(
+        "(let ((x (list 1))) (handler-bind ((type-error (lambda (c) (store-value 'a c)))) (list (ctypecase (car x) (symbol :good)) x)))",
+    )?;
+    assert_eq!(runtime.format_result(value), "(:GOOD (A))");
+    Ok(())
 }
 
 #[test]

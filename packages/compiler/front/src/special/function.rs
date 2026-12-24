@@ -107,7 +107,7 @@ fn quote(
     let [argument] = arguments.as_slice() else {
         return Err(special::arity(kind, "one datum", arguments.len()));
     };
-    Ok(Expr::Constant(expander.datum(argument.get())?))
+    Ok(Expr::Constant(expander.constant(argument.get())?))
 }
 
 /// `(the type form)`, and `(sb-ext:truly-the type form)`.

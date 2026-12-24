@@ -228,10 +228,11 @@ impl Runtime {
         let mut caller = RuntimeMacroCaller::new(self.evaluator.clone());
         let mut expander = FormExpander::new(&mut self.context, &self.object, &registry);
         expander.set_caller(&mut caller);
+        expander.hold_constants();
         let outcome = expander.expand(form).map(|expr| {
             let literals = direct::SharedLiterals {
+                uninterned_symbols: expander.take_uninterned_symbols().collect(),
                 literal_objects: expander.take_objects().collect(),
-                ..direct::SharedLiterals::default()
             };
             (expr, literals)
         });

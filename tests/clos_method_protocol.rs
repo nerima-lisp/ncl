@@ -304,3 +304,18 @@ fn the_generic_registration_builtins_refuse_names_that_are_not_generic() {
         "(:ERROR :ERROR :ERROR :ERROR)",
     );
 }
+
+#[test]
+fn method_qualifiers_reads_a_method_object() {
+    // CLHS METHOD-QUALIFIERS takes a method.
+    assert_eval(
+        "(progn
+           (defgeneric qualified (x))
+           (defmethod qualified :before ((x integer)) x)
+           (defmethod qualified (x) x)
+           (mapcar #'method-qualifiers
+                   (list (find-method #'qualified '(:before) (list (find-class 'integer)))
+                         (find-method #'qualified '() (list (find-class t))))))",
+        "((:BEFORE) NIL)",
+    );
+}

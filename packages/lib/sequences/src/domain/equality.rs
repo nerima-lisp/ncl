@@ -12,12 +12,10 @@ use ncl_object::{
     Runtime, ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr,
     classify_object, complex_imag, complex_real, double_value, ratio_denominator, ratio_numerator,
     real_to_f64, simple_vector_length, simple_vector_ref, specialized_array_ref, string_length,
-    string_ref,
+    string_ref, structure_layout, structure_ref,
 };
 
 type Pairs = Vec<(Word, Word)>;
-type Step = fn(&ThreadContext, Word, Word, &mut Pairs) -> Result<bool, ObjectError>;
-
 /// `(equal x y)`.
 ///
 /// # Errors
@@ -30,8 +28,15 @@ pub fn equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, Objec
 ///
 /// # Errors
 /// Propagates object-layer errors from reading either operand.
-pub fn equalp(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
-    every_pair(ctx, left, right, equalp_step)
+pub fn equalp(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    left: Word,
+    right: Word,
+) -> Result<bool, ObjectError> {
+    every_pair(ctx, left, right, |ctx, left, right, pending| {
+        equalp_step(ctx, runtime, left, right, pending)
+    })
 }
 
 /// Builtin entry point for `(equal x y)`.
@@ -65,11 +70,11 @@ pub fn equal_predicate(
 )]
 pub fn equalp_predicate(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     left: Word,
     right: Word,
 ) -> Result<Word, LispError> {
-    Ok(if equalp(ctx, left, right)? {
+    Ok(if equalp(ctx, runtime, left, right)? {
         Word::TRUE
     } else {
         Word::NIL
@@ -82,7 +87,7 @@ fn every_pair(
     ctx: &ThreadContext,
     left: Word,
     right: Word,
-    step: Step,
+    step: impl Fn(&ThreadContext, Word, Word, &mut Pairs) -> Result<bool, ObjectError>,
 ) -> Result<bool, ObjectError> {
     let mut pending = Pairs::new();
     let mut next = Some((left, right));
@@ -157,6 +162,7 @@ fn equal_step(
 
 fn equalp_step(
     ctx: &ThreadContext,
+    runtime: &Runtime,
     left: Word,
     right: Word,
     pending: &mut Pairs,
@@ -186,6 +192,9 @@ fn equalp_step(
         ) => defer_elements(ctx, left, right, pending),
         (ObjectRef::HashTable(_), ObjectRef::HashTable(_)) => {
             defer_values(ctx, left, right, pending)
+        }
+        (ObjectRef::Structure(_), ObjectRef::Structure(_)) => {
+            defer_slots(ctx, runtime, left, right, pending)
         }
         _ => Ok(false), // check-added-lines: allow(wildcard) ObjectRef is non_exhaustive; remaining kinds compare by eq only.
     }
@@ -293,6 +302,31 @@ fn defer_elements(
     for index in (0..total).rev() {
         let a = element_of(ctx, left, index)?;
         let b = element_of(ctx, right, index)?;
+        if a != b {
+            pending.push((a, b));
+        }
+    }
+    Ok(true)
+}
+
+/// Defers the slots of two structures of the same class.
+fn defer_slots(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    left: Word,
+    right: Word,
+    pending: &mut Pairs,
+) -> Result<bool, ObjectError> {
+    let layout = structure_layout(ctx, left)?;
+    if layout != structure_layout(ctx, right)? {
+        return Ok(false);
+    }
+    let count = runtime
+        .structure_layout_size(layout)
+        .ok_or(ObjectError::Layout)?;
+    for index in (0..count).rev() {
+        let a = structure_ref(ctx, left, index)?;
+        let b = structure_ref(ctx, right, index)?;
         if a != b {
             pending.push((a, b));
         }

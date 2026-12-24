@@ -213,16 +213,9 @@ fn macro_call_rejects_a_forwarded_function_under_strict_forwarding() {
     );
     caller.set_strict_forwarding(true);
 
-    let entry_codes = std::collections::BTreeMap::<usize, (Box<Word>, ncl_sys::RootToken)>::new();
     let violation = Err(ncl_object::ObjectError::ForwardingViolation);
     assert_eq!(
-        crate::support::call_macro_function(
-            &mut caller,
-            &runtime,
-            stale_function,
-            &[],
-            &entry_codes
-        ),
+        crate::support::call_macro_function(&mut caller, &runtime, stale_function, &[]),
         violation
     );
     let mut values = MultipleValues::new();
@@ -310,7 +303,6 @@ fn macro_function_call_roots_rest_arguments_through_collection() {
         &runtime.object,
         function,
         &arguments,
-        &runtime.entry_codes,
     )
     .expect_ok("macro function call");
 

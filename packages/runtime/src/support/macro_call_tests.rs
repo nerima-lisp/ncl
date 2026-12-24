@@ -22,13 +22,7 @@ fn macro_call_rejects_a_closure_without_an_entry() -> Result<(), Box<dyn std::er
     )?;
     let function = FunctionObject::try_from(closure.as_word())?;
     assert_eq!(
-        super::super::call_macro_function(
-            &mut runtime.context,
-            &runtime.object,
-            function,
-            &[],
-            &runtime.evaluator
-        ),
+        super::super::call_macro_function(&mut runtime.context, &runtime.object, function, &[]),
         Err(ObjectError::Layout)
     );
     Ok(())

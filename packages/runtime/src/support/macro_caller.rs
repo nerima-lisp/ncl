@@ -5,23 +5,14 @@ use std::ptr::NonNull;
 use ncl_compiler_front::{Expr, FrontError, MacroCaller, SymbolRef};
 use ncl_object::{
     Function, FunctionObject, HeapRootedWord, ObjectError, Package, Runtime as ObjectRuntime,
-    ThreadContext, Word, cdr, function_code, function_entry, make_cons, symbol_function,
+    ThreadContext, Word, cdr, function_entry, make_cons, symbol_function,
 };
 use ncl_sys::{invoke_entry_with_function_address, replace_native_context};
 
-use super::{EntryCodeLookup, NativeInvocation};
-use crate::evaluator::EvaluatorService;
+use super::NativeInvocation;
 use crate::macro_error::{expansion, pending_condition_message};
 
-pub struct RuntimeMacroCaller {
-    evaluator: EvaluatorService,
-}
-
-impl RuntimeMacroCaller {
-    pub(crate) const fn new(evaluator: EvaluatorService) -> Self {
-        Self { evaluator }
-    }
-}
+pub struct RuntimeMacroCaller;
 
 impl ncl_types::DeftypeExpanderCaller for RuntimeMacroCaller {
     fn call_expander(
@@ -34,7 +25,7 @@ impl ncl_types::DeftypeExpanderCaller for RuntimeMacroCaller {
         let function = FunctionObject::try_from(function)?;
         expansion_boundary(
             ctx,
-            |ctx| call_macro_function(ctx, runtime, function, &[whole_form], &self.evaluator),
+            |ctx| call_macro_function(ctx, runtime, function, &[whole_form]),
             &ObjectError::NonLocalExit,
             || ObjectError::ControlError,
         )
@@ -43,7 +34,6 @@ impl ncl_types::DeftypeExpanderCaller for RuntimeMacroCaller {
 
 impl RuntimeMacroCaller {
     fn expand_macro(
-        &self,
         ctx: &mut ThreadContext,
         runtime: &ObjectRuntime,
         name: &ncl_compiler_front::SymbolRef,
@@ -91,14 +81,8 @@ impl RuntimeMacroCaller {
         let report_error = |error: ObjectError| expansion(name, &error.to_string());
         let function = FunctionObject::try_from(function_root.get()).map_err(&report_error)?;
         if runtime.builtin_descriptor(ctx, function).is_some() {
-            return call_builtin_natively(
-                ctx,
-                runtime,
-                function,
-                &[form, environment.get()],
-                &self.evaluator,
-            )
-            .map_err(|error| call_failure(ctx, name, error));
+            return call_builtin_natively(ctx, runtime, function, &[form, environment.get()])
+                .map_err(|error| call_failure(ctx, name, error));
         }
         // A compiled macro function takes the whole call form and the
         // environment object. `defmacro` (see `ncl-lib-macros::defining`)
@@ -110,13 +94,7 @@ impl RuntimeMacroCaller {
         // in `call_macro_function` for arbitrarily wide argument lists,
         // which is what a `&rest`/`&body` macro previously could trip
         // non-deterministically under GC pressure.
-        let result = call_macro_function(
-            ctx,
-            runtime,
-            function,
-            &[form, environment.get()],
-            &self.evaluator,
-        );
+        let result = call_macro_function(ctx, runtime, function, &[form, environment.get()]);
         result.map_err(|error| call_failure(ctx, name, error))
     }
 }
@@ -132,7 +110,7 @@ impl MacroCaller for RuntimeMacroCaller {
     ) -> Result<Word, ncl_compiler_front::FrontError> {
         expansion_boundary(
             ctx,
-            |ctx| self.expand_macro(ctx, runtime, name, form, environment),
+            |ctx| Self::expand_macro(ctx, runtime, name, form, environment),
             &FrontError::Object(ObjectError::NonLocalExit),
             || expansion(name, &ObjectError::ControlError.to_string()),
         )
@@ -193,7 +171,7 @@ impl MacroCaller for RuntimeMacroCaller {
                 FunctionObject::try_from(function)
                     .and_then(|function| {
                         let arguments = [form, environment];
-                        call_macro_function(ctx, runtime, function, &arguments, &self.evaluator)
+                        call_macro_function(ctx, runtime, function, &arguments)
                     })
                     .map_err(|error| call_failure(ctx, name, error))
             },
@@ -235,15 +213,11 @@ pub fn call_builtin_natively(
     runtime: &ObjectRuntime,
     function: FunctionObject,
     arguments: &[Word],
-    entry_codes: &dyn EntryCodeLookup,
 ) -> Result<Word, ObjectError> {
-    let code = function_code(ctx, Function::from_word(function.as_word()))?;
     let thread = ctx.thread_access().as_non_null();
     let mut invocation = NativeInvocation {
         object: runtime,
         context: ctx,
-        code,
-        entry_codes,
     };
     let previous = replace_native_context(thread, Some(NonNull::from(&mut invocation).cast()));
     let result = runtime.call_builtin(invocation.context, function, arguments);
@@ -271,7 +245,6 @@ pub fn call_macro_function(
     runtime: &ObjectRuntime,
     function: FunctionObject,
     arguments: &[Word],
-    entry_codes: &dyn EntryCodeLookup,
 ) -> Result<Word, ObjectError> {
     ctx.validate_forwarding(function.as_word())?;
     let mut function_word = function.as_word();
@@ -282,7 +255,6 @@ pub fn call_macro_function(
             if entry == 0 {
                 return Err(ObjectError::Layout);
             }
-            let code = function_code(ctx, Function::from_word(function_word))?;
             let mut registers = [0_u64; 4];
             for (register, argument) in rooted.iter().take(4).enumerate() {
                 let slot = registers.get_mut(register).ok_or(ObjectError::Layout)?;
@@ -300,8 +272,6 @@ pub fn call_macro_function(
             let mut native_context = NativeInvocation {
                 object: runtime,
                 context: ctx,
-                code,
-                entry_codes,
             };
             let previous =
                 replace_native_context(thread, Some(NonNull::from(&mut native_context).cast()));

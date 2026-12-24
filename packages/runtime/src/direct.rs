@@ -11,8 +11,8 @@ use std::rc::Rc;
 use ncl_compiler_front::ast::{Expr, Operator};
 use ncl_compiler_front::{Literal, NumberLiteral, SymbolRef, lower_literal_constants};
 use ncl_object::{
-    Function, FunctionObject, HeapRootedWord, ObjectError, Word, function_code, function_entry,
-    symbol_function, symbol_is_macro,
+    Function, FunctionObject, HeapRootedWord, ObjectError, Word, function_entry, symbol_function,
+    symbol_is_macro,
 };
 
 use crate::invoke::CompiledForm;
@@ -51,8 +51,6 @@ enum Step {
     Value(HeapRootedWord),
     Call {
         symbol: HeapRootedWord,
-        /// The definition seen before the form ran.
-        function: HeapRootedWord,
         arguments: Vec<Self>,
     },
     Progn(Vec<Self>),
@@ -72,11 +70,6 @@ impl Runtime {
         let result = self
             .prepare(&expr, &mut SharedLiterals::default(), &mut compiled)
             .and_then(|step| self.run_step(&step, &compiled));
-        // Keep the code of forms an earlier failure left unrun, too: their
-        // functions are already published.
-        for form in compiled {
-            self.keep_code(form);
-        }
         result.map(|(value, _)| value)
     }
 
@@ -120,10 +113,8 @@ impl Runtime {
             .operator_symbol(name, literals)
             .ok_or(ObjectError::UndefinedFunction)?;
         let symbol = HeapRootedWord::new(&self.context, symbol)?;
-        let function = self
-            .function_cell(symbol.get())
+        self.function_cell(symbol.get())
             .ok_or(ObjectError::UndefinedFunction)?;
-        let function = HeapRootedWord::new(&self.context, function.as_word())?;
         let mut prepared = Vec::with_capacity(arguments.len());
         for argument in arguments {
             prepared.push(match argument {
@@ -137,7 +128,6 @@ impl Runtime {
         }
         Ok(Step::Call {
             symbol,
-            function,
             arguments: prepared,
         })
     }
@@ -180,11 +170,7 @@ impl Runtime {
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
         match step {
             Step::Value(value) => Ok((value.get(), vec![value.get()])),
-            Step::Call {
-                symbol,
-                function,
-                arguments,
-            } => self.call_directly(symbol, function, arguments, compiled),
+            Step::Call { symbol, arguments } => self.call_directly(symbol, arguments, compiled),
             Step::Progn(steps) => {
                 let mut result = (Word::NIL, vec![Word::NIL]);
                 for step in steps {
@@ -311,7 +297,6 @@ impl Runtime {
     fn call_directly(
         &mut self,
         symbol: &HeapRootedWord,
-        former: &HeapRootedWord,
         arguments: &[Step],
         compiled: &[CompiledForm],
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
@@ -327,7 +312,7 @@ impl Runtime {
         // The cell is read after the arguments, as compiled code reads it.
         let Some(function) = self.function_cell(symbol.get()) else {
             // An argument removed the definition.
-            return self.call_undefined(symbol.get(), former.get());
+            return self.call_undefined(symbol.get());
         };
         let function = function.as_word();
         let mut values = roots.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
@@ -339,20 +324,12 @@ impl Runtime {
         })?
     }
 
-    /// Signal what a compiled call of the unbound `symbol` signals. `former`
-    /// supplies the code object the native context requires.
-    fn call_undefined(
-        &mut self,
-        symbol: Word,
-        former: Word,
-    ) -> Result<(Word, Vec<Word>), RuntimeError> {
-        let code_object = function_code(&self.context, Function::from_word(former))?;
+    /// Signal what a compiled call of the unbound `symbol` signals.
+    fn call_undefined(&mut self, symbol: Word) -> Result<(Word, Vec<Word>), RuntimeError> {
         let thread = self.context.thread_access().as_non_null().as_ptr().addr();
         let thread = u64::try_from(thread).map_err(|_| ObjectError::Layout)?;
         self.context.set_multiple_value_area(&[Word::NIL])?;
-        self.invoke_native(code_object, |_| {
-            crate::builtin_trampoline::call_undefined(symbol.bits(), thread)
-        })
+        self.invoke_native(|_| crate::builtin_trampoline::call_undefined(symbol.bits(), thread))
     }
 
     fn enter_function(
@@ -366,7 +343,6 @@ impl Runtime {
         if entry == 0 {
             return Err(ObjectError::Layout.into());
         }
-        let code_object = function_code(&self.context, designated)?;
         let mut registers = [0_u64; 4];
         for (register, argument) in registers.iter_mut().zip(arguments.iter()) {
             *register = argument.bits();
@@ -377,7 +353,7 @@ impl Runtime {
         let rest = u64::try_from(rest.as_mut_ptr().addr()).map_err(|_| ObjectError::Layout)?;
         // Compiled code publishes one value before the call.
         self.context.set_multiple_value_area(&[Word::NIL])?;
-        self.invoke_native(code_object, |context| {
+        self.invoke_native(|context| {
             context.thread_access().invoke_entry_with_function_address(
                 entry,
                 function.bits(),

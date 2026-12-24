@@ -53,11 +53,6 @@ pub struct Runtime {
     direct_calls: usize,
     context: ThreadContext,
     evaluator: EvaluatorService,
-
-    /// The legacy test invocation references this handle; it shares service state.
-    #[cfg(test)]
-    entry_codes: EvaluatorService,
-
     object: Rc<ObjectRuntime>,
 }
 #[derive(Debug)]
@@ -110,8 +105,6 @@ impl Runtime {
             &context,
             storage_condition,
         )?);
-        #[cfg(test)]
-        let entry_codes = evaluator.clone();
         let runtime = Self {
             options: RuntimeOptions {
                 opt_diagnostics: false,
@@ -122,8 +115,6 @@ impl Runtime {
             direct_calls: 0,
             context,
             evaluator,
-            #[cfg(test)]
-            entry_codes,
             object,
         };
         runtime.install_standard_functions(options)
@@ -221,7 +212,7 @@ impl Runtime {
     }
     fn expand_form(&mut self, form: Word) -> Result<ncl_compiler_front::ast::Expr, RuntimeError> {
         let registry = MacroRegistry::new();
-        let mut caller = RuntimeMacroCaller::new(self.evaluator.clone());
+        let mut caller = RuntimeMacroCaller;
         let mut expander = FormExpander::new(&mut self.context, &self.object, &registry);
         expander.set_caller(&mut caller);
         expander.expand(form).map_err(|error| {
@@ -250,9 +241,7 @@ impl Runtime {
         literals: &mut direct::SharedLiterals,
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
         let form = self.compile_form(expr, literals)?;
-        let result = self.run_compiled(&form);
-        self.keep_code(form);
-        result
+        self.run_compiled(&form)
     }
     /// Compile and publish a form without running it.
     fn compile_form(
@@ -260,6 +249,9 @@ impl Runtime {
         expr: &ncl_compiler_front::ast::Expr,
         literals: &mut direct::SharedLiterals,
     ) -> Result<invoke::CompiledForm, RuntimeError> {
+        if self.context.thread_access().code_collection_due() {
+            self.context.collect(true)?;
+        }
         let lowered = lower_toplevel_for_eval(expr)?;
         let mut module = ncl_opt::Module {
             functions: std::iter::once(lowered.entry)
@@ -310,7 +302,7 @@ impl Runtime {
             function_roots.push(function_object);
             pending_entry_codes.push((entry, entry_code));
         }
-        let (entry_function, entry_constants) = self.make_function_object(
+        let (entry_function, entry_code) = self.make_function_object(
             entry,
             &entry_native,
             &pending_functions,
@@ -319,34 +311,53 @@ impl Runtime {
         )?;
         let function = ncl_object::HeapRootedWord::new(&self.context, entry_function.get())?;
         function_roots.push(entry_function);
+        self.link_nested_code(&pending_entry_codes, &entry_code)?;
         let mut published_entry = (entry, entry_native.into_metadata()?);
         let mut published = compiled
             .into_iter()
             .map(|(function, native)| native.into_metadata().map(|metadata| (function, metadata)))
             .collect::<Result<Vec<_>, _>>()?;
         self.publish_native_with_entry(&mut published_entry, &mut published)?;
-        self.evaluator
-            .state
-            .functions
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .extend(pending_functions);
-        for function in function_roots {
-            self.evaluator
-                .root_function(&self.context, function.get())?;
+        drop(function_roots);
+        self.context
+            .thread_access()
+            .manage_code(published_entry.1.0, entry_code.get());
+        for ((_, (code, _)), (_, owner)) in published.into_iter().zip(&pending_entry_codes) {
+            self.context.thread_access().manage_code(code, owner.get());
         }
-        pending_entry_codes.push((entry_address, entry_constants));
-        for (entry, code) in pending_entry_codes {
-            self.evaluator
-                .root_entry_code(&self.context, entry, code.get())?;
-        }
-        let (code, metadata) = published_entry.1;
         Ok(invoke::CompiledForm {
-            code,
-            metadata,
+            entry: entry_address,
             function,
-            nested: published.into_iter().map(|(_, (code, _))| code).collect(),
         })
+    }
+    /// Make the entry and every nested function reach one vector of the nested
+    /// `CODE` objects, so that a live one keeps its siblings' code.
+    fn link_nested_code(
+        &mut self,
+        nested: &[(usize, ncl_object::HeapRootedWord)],
+        entry_code: &ncl_object::HeapRootedWord,
+    ) -> Result<(), RuntimeError> {
+        if nested.is_empty() {
+            return Ok(());
+        }
+        let siblings = ncl_object::make_simple_vector(
+            &mut self.context,
+            &self.object,
+            &vec![Word::NIL; nested.len()],
+        )?;
+        let siblings = ncl_object::HeapRootedWord::new(&self.context, siblings)?;
+        for (index, (_, code)) in nested.iter().enumerate() {
+            ncl_object::simple_vector_set(&mut self.context, siblings.get(), index, code.get())?;
+        }
+        for code in nested.iter().map(|(_, code)| code).chain([entry_code]) {
+            let constants = ncl_object::code_constants(
+                &self.context,
+                ncl_object::CodeObject::from_word(code.get()),
+            )?;
+            let last = ncl_object::simple_vector_length(&self.context, constants)? - 1;
+            ncl_object::simple_vector_set(&mut self.context, constants, last, siblings.get())?;
+        }
+        Ok(())
     }
     /// Format a result for the command-line frontend.
     pub fn format_result(&mut self, value: Word) -> String {
@@ -370,11 +381,8 @@ impl Runtime {
         RuntimeFunctionCaller
     }
 }
-impl Drop for Runtime {
-    fn drop(&mut self) {
-        self.evaluator.clear_roots();
-    }
-}
+#[cfg(test)]
+mod code_retirement_tests;
 #[cfg(test)]
 #[path = "tests/condition_conversion.rs"]
 mod condition_conversion_tests;

@@ -51,7 +51,7 @@ impl Runtime {
         uninterned_symbols: &mut HashMap<u32, HeapRootedWord>,
         literal_objects: &mut HashMap<u32, HeapRootedWord>,
     ) -> Result<Word, RuntimeError> {
-        let mut values = Vec::with_capacity(function.constants.len());
+        let mut values = Vec::with_capacity(function.constants.len() + 1);
         let mut roots = Vec::with_capacity(function.constants.len());
         let mut failure = Ok(());
         // No early return in this loop: the roots point into `values`.
@@ -74,6 +74,7 @@ impl Runtime {
             }
         }
         let result = failure.and_then(|()| {
+            values.push(Word::NIL);
             ncl_object::make_simple_vector(&mut self.context, &self.object, &values)
                 .map_err(Into::into)
         });
@@ -104,15 +105,6 @@ impl Runtime {
         let entry = pending_functions
             .get(&id.0)
             .map(|function| function.entry)
-            .or_else(|| {
-                self.evaluator
-                    .state
-                    .functions
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .get(&id.0)
-                    .map(|function| function.entry)
-            })
             .ok_or_else(|| {
                 RuntimeError::Native(format!("function entry {} is unavailable", id.0))
             })?;

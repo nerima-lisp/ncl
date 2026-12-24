@@ -1,10 +1,8 @@
 //! Entering native code from Rust and collecting what it left behind.
 use std::ptr::NonNull;
 
-use ncl_object::{
-    CodeObject, Function, HeapRootedWord, ObjectError, ThreadContext, Word, function_code,
-};
-use ncl_sys::{CodeObjectMetadata, CodePtr, invoke_entry_with_function};
+use ncl_object::{HeapRootedWord, ObjectError, ThreadContext, Word};
+use ncl_sys::invoke_entry_with_function_address;
 
 use crate::native_error::{self, native_failure};
 use crate::support::NativeInvocation;
@@ -12,10 +10,8 @@ use crate::{Runtime, RuntimeError};
 
 /// A form that has been compiled and published but has not run.
 pub struct CompiledForm {
-    pub code: CodePtr,
-    pub metadata: CodeObjectMetadata,
+    pub entry: usize,
     pub function: HeapRootedWord,
-    pub nested: Vec<CodePtr>,
 }
 
 impl Runtime {
@@ -24,30 +20,19 @@ impl Runtime {
         &mut self,
         form: &CompiledForm,
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
-        self.invoke_compiled(&form.code, &form.metadata, form.function.get())
-    }
-
-    /// Keep the code of a compiled form for as long as the runtime.
-    pub(crate) fn keep_code(&self, form: CompiledForm) {
-        self.evaluator.push_code(form.code);
-        for code in form.nested {
-            self.evaluator.push_code(code);
-        }
+        self.invoke_compiled(form.entry, form.function.get())
     }
 
     /// Run the entry of a freshly compiled function.
     pub(crate) fn invoke_compiled(
         &mut self,
-        code: &CodePtr,
-        metadata: &CodeObjectMetadata,
+        entry: usize,
         function: Word,
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
-        let code_object = function_code(&self.context, Function::from_word(function))?;
-        self.invoke_native(code_object, |context| {
+        self.invoke_native(|context| {
             let thread = context.thread_access().as_non_null();
-            invoke_entry_with_function(
-                code,
-                metadata.entry_offset,
+            invoke_entry_with_function_address(
+                entry,
                 thread.as_ptr(),
                 function.bits(),
                 0,
@@ -61,18 +46,14 @@ impl Runtime {
     /// conditions and non-local exits it left behind into a Rust result.
     pub(crate) fn invoke_native(
         &mut self,
-        code_object: CodeObject,
         enter: impl FnOnce(&mut ThreadContext) -> (u64, u64),
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
-        let entry_codes = &self.evaluator;
         let context = &mut self.context;
         let depth = context.dynamic_frame_depth();
         let thread = context.thread_access().as_non_null();
         let mut native_context = NativeInvocation {
             object: &self.object,
             context,
-            code: code_object,
-            entry_codes,
         };
         let previous = ncl_sys::replace_native_context(
             thread,

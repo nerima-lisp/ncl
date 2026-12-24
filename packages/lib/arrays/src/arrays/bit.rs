@@ -161,39 +161,34 @@ pub(super) fn sbit_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let array = args.required(0)?;
-    let shape = array_shape(ctx, array)?;
-    let simple_bit_vector = match classify_object(ctx, array) {
-        ObjectRef::SpecializedArray(_) => {
-            array_element_type(ctx, array)? == ArrayElementType::Bit && shape.len() == 1
-        }
+    let [array, subscripts @ ..] = args.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    let array = *array;
+    require_simple_bit_array(ctx, array)?;
+    let index = row_major_index(&array_shape(ctx, array)?, subscripts)?;
+    bit_value(ctx, array, index).map(|value| Word::fixnum(i64::from(value)))
+}
+
+/// A simple bit array of any rank: not adjustable, filled or displaced.
+pub(super) fn require_simple_bit_array(
+    ctx: &ThreadContext,
+    array: Word,
+) -> Result<(), ObjectError> {
+    let simple = match classify_object(ctx, array) {
+        ObjectRef::SpecializedArray(_) => true,
         ObjectRef::Array(_) => {
-            array_element_type(ctx, array)? == ArrayElementType::Bit
-                && shape.len() == 1
-                && !adjustable_array_p(ctx, array)?
+            !adjustable_array_p(ctx, array)?
                 && !array_has_fill_pointer_p(ctx, array)?
                 && array_displacement(ctx, array)?.0 == Word::NIL
         }
         // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive.
         _ => false,
     };
-    if !simple_bit_vector {
-        return Err(ObjectError::TypeError);
-    }
-    let index = args.required(1)?;
-    let index = usize::try_from(index.as_fixnum().ok_or(ObjectError::TypeError)?)
-        .map_err(|_| ObjectError::TypeError)?;
-    let current = bit_value(ctx, array, index)?;
-    match args.get(2) {
-        Some(value) => {
-            let value = match value.as_fixnum() {
-                Some(0 | 1) => value,
-                _ => return Err(ObjectError::TypeError),
-            };
-            array_row_major_set(ctx, array, index, value)?;
-            Ok(value)
-        }
-        None => Ok(Word::fixnum(i64::from(current))),
+    if simple && array_element_type(ctx, array)? == ArrayElementType::Bit {
+        Ok(())
+    } else {
+        Err(ObjectError::TypeError)
     }
 }
 

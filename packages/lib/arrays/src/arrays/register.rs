@@ -1,6 +1,6 @@
 use super::setters::{
     aref_set_builtin, bit_set_builtin, fill_pointer_set_builtin, row_major_aref_set_builtin,
-    setf_aref_builtin, setf_bit_builtin, setf_sbit_builtin,
+    sbit_set_builtin, setf_aref_builtin, setf_bit_builtin, setf_sbit_builtin,
 };
 use super::vector::{bit_vector_p_builtin, simple_bit_vector_p_builtin, vector_builtin};
 use super::{
@@ -267,7 +267,7 @@ fn register_bits(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Objec
         runtime,
         ctx,
         "SBIT",
-        LambdaList::with_optional(&[ARRAY, INDEX], &[VALUE]),
+        LambdaList::with_rest(&[ARRAY], INDEX),
         sbit_builtin,
     )?;
     register_one(
@@ -358,6 +358,11 @@ fn register_setters(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Ob
             bit_set_builtin as RustBuiltin,
         ),
         (
+            "SBIT-SET",
+            LambdaList::with_rest(&[ARRAY], INDEX),
+            sbit_set_builtin,
+        ),
+        (
             "FILL-POINTER-SET",
             LambdaList::fixed(&[ARRAY, VALUE]),
             fill_pointer_set_builtin,
@@ -392,7 +397,7 @@ fn register_setf_functions(runtime: &Runtime, ctx: &mut ThreadContext) -> Result
         (
             "SBIT",
             "SETF-SBIT-FUNCTION",
-            LambdaList::fixed(&[VALUE, ARRAY, INDEX]),
+            LambdaList::with_rest(&[VALUE, ARRAY], INDEX),
             setf_sbit_builtin,
         ),
     ] {

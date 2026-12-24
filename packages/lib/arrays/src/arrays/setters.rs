@@ -5,7 +5,7 @@
 //! `(setf (apply #'accessor ...) value)` requires. All of them return the value
 //! they stored.
 
-use super::bit::sbit_builtin;
+use super::bit::require_simple_bit_array;
 use super::{
     ArrayElementType, BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word,
     array_element_type, array_row_major_set, array_shape, row_major_index,
@@ -118,13 +118,30 @@ pub(super) fn setf_bit_builtin(
     store_bit(ctx, *array, subscripts, *value)
 }
 
-/// `((setf sbit) bit simple-bit-vector index)`.
+/// `((setf sbit) bit simple-bit-array subscript...)`.
 pub(super) fn setf_sbit_builtin(
     ctx: &mut ThreadContext,
-    runtime: &Runtime,
+    _: &Runtime,
     args: &BuiltinArgs<'_>,
-    values: &mut MultipleValues,
+    _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let words = [args.required(1)?, args.required(2)?, args.required(0)?];
-    sbit_builtin(ctx, runtime, &BuiltinArgs::new(&words), values)
+    let [value, array, subscripts @ ..] = args.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    require_simple_bit_array(ctx, *array)?;
+    store_bit(ctx, *array, subscripts, *value)
+}
+
+/// `(NCL-EXT::SBIT-SET simple-bit-array subscript... bit)`.
+pub(super) fn sbit_set_builtin(
+    ctx: &mut ThreadContext,
+    _: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let [array, subscripts @ .., value] = args.as_slice() else {
+        return Err(ObjectError::TypeError);
+    };
+    require_simple_bit_array(ctx, *array)?;
+    store_bit(ctx, *array, subscripts, *value)
 }

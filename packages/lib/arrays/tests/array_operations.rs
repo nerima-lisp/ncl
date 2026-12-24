@@ -895,11 +895,11 @@ fn assert_specialized_bit_vector_access(
         Word::fixnum(0)
     );
     assert_eq!(
-        call(
+        call_ncl_ext(
             runtime,
             ctx,
-            "SBIT",
-            &[bits, Word::fixnum(0), Word::fixnum(1)],
+            "SBIT-SET",
+            &[bits, Word::fixnum(0), Word::fixnum(1)]
         )?,
         Word::fixnum(1)
     );
@@ -920,11 +920,11 @@ fn assert_specialized_bit_vector_access(
         Err(ObjectError::TypeError)
     );
     assert_eq!(
-        call(
+        call_ncl_ext(
             runtime,
             ctx,
-            "SBIT",
-            &[bits, Word::fixnum(0), Word::fixnum(2)],
+            "SBIT-SET",
+            &[bits, Word::fixnum(0), Word::fixnum(2)]
         ),
         Err(ObjectError::TypeError)
     );
@@ -957,21 +957,21 @@ fn assert_general_bit_vector_access(
         Word::fixnum(0)
     );
     assert_eq!(
-        call(
+        call_ncl_ext(
             runtime,
             ctx,
-            "SBIT",
-            &[general_bits, Word::fixnum(1), Word::fixnum(1)],
+            "SBIT-SET",
+            &[general_bits, Word::fixnum(1), Word::fixnum(1)]
         )?,
         Word::fixnum(1)
     );
     assert_eq!(array_row_major_ref(ctx, general_bits, 1)?, Word::fixnum(1));
     assert_eq!(
-        call(
+        call_ncl_ext(
             runtime,
             ctx,
-            "SBIT",
-            &[general_bits, Word::fixnum(1), Word::fixnum(2)],
+            "SBIT-SET",
+            &[general_bits, Word::fixnum(1), Word::fixnum(2)]
         ),
         Err(ObjectError::TypeError)
     );
@@ -1792,11 +1792,11 @@ fn array_strides_displacement_and_sbit_setter_are_consistent() -> Result<(), Obj
         Word::fixnum(0)
     );
     assert_eq!(
-        call(
+        call_ncl_ext(
             &runtime,
             &mut ctx,
-            "SBIT",
-            &[bits, Word::fixnum(0), Word::fixnum(1)],
+            "SBIT-SET",
+            &[bits, Word::fixnum(0), Word::fixnum(1)]
         )?,
         Word::fixnum(1)
     );

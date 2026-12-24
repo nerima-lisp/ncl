@@ -69,7 +69,7 @@ pub use function::{function_code, function_lambda_list};
 pub use function_call::{BuiltinFunctionCaller, FunctionArguments, FunctionCaller};
 pub use function_names::function_name_base;
 pub use gc::register;
-pub use instance::{Instance, instance_class, make_instance, slot_ref, slot_set};
+pub use instance::{Instance, change_instance, instance_class, make_instance, slot_ref, slot_set};
 pub use layout::{
     array_offset, code_offset, function_offset, instance_offset, number_offset, readtable_offset,
     simple_vector_offset, specialized_array_offset, stream_offset, string_offset, structure_offset,

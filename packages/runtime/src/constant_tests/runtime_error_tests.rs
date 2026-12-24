@@ -1,5 +1,5 @@
 use ncl_object::{HeapRootedWord, Word};
-use ncl_sys::{NativeError, NativeOperation};
+use ncl_sys::{CodeError, NativeError, NativeOperation, SafepointMapError};
 
 use crate::{Runtime, RuntimeError};
 
@@ -67,4 +67,30 @@ fn new_runtime_error_variants_keep_their_display() -> Result<(), String> {
         "cannot read <source>: source read failed"
     );
     Ok(())
+}
+
+#[test]
+fn typed_runtime_errors_keep_their_display_and_incomplete_read_contract() {
+    let code_error = RuntimeError::from(CodeError::OutOfBounds);
+    assert_eq!(
+        code_error.to_string(),
+        "code publication error: OutOfBounds"
+    );
+    assert!(matches!(
+        code_error,
+        RuntimeError::Code(CodeError::OutOfBounds)
+    ));
+
+    let map_error = RuntimeError::from(SafepointMapError::TruncatedHeader);
+    assert_eq!(
+        map_error.to_string(),
+        "safepoint map error: TruncatedHeader"
+    );
+    assert!(matches!(
+        map_error,
+        RuntimeError::SafepointMap(SafepointMapError::TruncatedHeader)
+    ));
+
+    assert!(RuntimeError::Read(ncl_reader::ReadError::UnexpectedEof).is_incomplete_read());
+    assert!(!RuntimeError::Native("failure".to_owned()).is_incomplete_read());
 }

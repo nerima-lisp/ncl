@@ -4,7 +4,9 @@ use ncl_object::{
     HeapRootedWord, ObjectRef, Runtime, StringObject, ThreadContext, Word, classify_object,
 };
 
-use crate::executor::{ControlFrame, ExecutionState, Flow, FormatError, execute_control};
+use crate::executor::{
+    ControlFrame, ExecutionState, Flow, FormatError, execute_argument_control, execute_control,
+};
 use crate::model::{Directive, DirectiveBody, FormatControl, TerminatorKind};
 
 use super::recursive::{consume_with_function, parse_control_argument};
@@ -27,7 +29,8 @@ fn run_body(
     output: &mut Output<'_>,
 ) -> FlowResult {
     match body {
-        Body::Control(control) => execute_control(state, control, output),
+        Body::Control(Cow::Borrowed(control)) => execute_control(state, control, output),
+        Body::Control(Cow::Owned(control)) => execute_argument_control(state, control, output),
         Body::Function(function) => {
             consume_with_function(directive, state, output, function.get())?;
             Ok(Flow::Continue)

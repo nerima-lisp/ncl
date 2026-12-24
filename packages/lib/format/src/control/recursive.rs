@@ -4,7 +4,9 @@ use ncl_object::{
     with_rooted_slice,
 };
 
-use crate::executor::{ExecutionState, Flow, FormatError, FormatErrorKind, execute_control};
+use crate::executor::{
+    ExecutionState, Flow, FormatError, FormatErrorKind, execute_argument_control,
+};
 use crate::model::{Directive, FormatControl};
 
 use super::{
@@ -67,7 +69,7 @@ fn execute_string_control(
 ) -> FlowResult {
     let parsed = parse_control_argument(state.ctx, control_word, directive)?;
     let flow = if directive.at_sign {
-        execute_control(state, &parsed, output)?
+        execute_argument_control(state, &parsed, output)?
     } else {
         let list = state.take_argument(directive)?;
         let arguments = list_elements(state.ctx, list, directive)?;
@@ -81,7 +83,7 @@ fn execute_string_control(
                 ctx,
                 runtime,
             };
-            execute_control(&mut nested, &parsed, output)
+            execute_argument_control(&mut nested, &parsed, output)
         })?
     };
     Ok(if flow == Flow::Escape {

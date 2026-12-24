@@ -137,7 +137,7 @@ fn render_justified(
             .filter(|separator| separator.colon),
     );
     if let Some((segment, separator)) = prefix_control {
-        let (rendered_prefix, flow) = render_segment(state, &segment.control, output)?;
+        let (rendered_prefix, flow) = render_segment(state, &segment.control)?;
         prefix = rendered_prefix;
         prefix_escaped = flow != Flow::Continue;
         if !prefix_escaped {
@@ -151,7 +151,7 @@ fn render_justified(
     let mut pieces = Vec::new();
     if !prefix_escaped {
         for segment in segments.iter().skip(first) {
-            let (rendered, flow) = render_segment(state, &segment.control, output)?;
+            let (rendered, flow) = render_segment(state, &segment.control)?;
             if flow != Flow::Continue {
                 break;
             }
@@ -161,7 +161,8 @@ fn render_justified(
     let field = justify(&pieces, mincol, colinc, minpad, padchar, directive)?;
     if special_prefix
         && !prefix_escaped
-        && effective_column(output)
+        && output
+            .column
             .checked_add(spare)
             .and_then(|width| width.checked_add(display_width(&field)))
             .is_none_or(|width| width > line_width)
@@ -174,17 +175,9 @@ fn render_justified(
 fn render_segment(
     state: &mut ExecutionState<'_>,
     control: &FormatControl,
-    layout: &FormatOutput<'_>,
 ) -> Result<(String, Flow), FormatError> {
     let mut sink = StringSink::new();
-    let flow = {
-        let mut buffered = FormatOutput::new(&mut sink);
-        buffered.margin = layout.margin;
-        buffered.indentation = layout.indentation;
-        buffered.block_start = layout.block_start;
-        buffered.pretty = layout.pretty;
-        execute_control(state, control, &mut buffered)?
-    };
+    let flow = execute_control(state, control, &mut FormatOutput::new(&mut sink))?;
     Ok((sink.into_string(), flow))
 }
 
@@ -311,12 +304,4 @@ fn display_width(text: &str) -> usize {
     text.rsplit('\n')
         .next()
         .map_or(0, |line| line.chars().count())
-}
-
-const fn effective_column(output: &FormatOutput<'_>) -> usize {
-    if output.line_start {
-        output.indentation
-    } else {
-        output.column
-    }
 }

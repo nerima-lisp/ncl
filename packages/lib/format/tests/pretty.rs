@@ -100,25 +100,60 @@ fn set_miser_width(ctx: &mut ThreadContext, runtime: &Runtime, width: Word) {
 fn underscore_modes_distinguish_linear_fill_miser_and_mandatory_breaks() {
     let (runtime, mut ctx) = context();
     assert_eq!(execute_text("a~:@_b", &[], &mut ctx, &runtime).0, "ab");
+    assert_eq!(
+        execute_text("~@<a~:@_b~:>", &[], &mut ctx, &runtime).0,
+        "ab"
+    );
     enable_pretty(&mut ctx, &runtime);
-    assert_eq!(execute_text("a~:@_b", &[], &mut ctx, &runtime).0, "a\nb");
-    assert_eq!(execute_text("~_tail", &[], &mut ctx, &runtime).0, "tail");
+    assert_eq!(execute_text("a~:@_b", &[], &mut ctx, &runtime).0, "ab");
+    assert_eq!(
+        execute_text("~@<a~:@_b~:>", &[], &mut ctx, &runtime).0,
+        "a\nb"
+    );
+    assert_eq!(
+        execute_text("~@<~_tail~:>", &[], &mut ctx, &runtime).0,
+        "tail"
+    );
     let exact_margin = "x".repeat(80);
     assert_eq!(
-        execute_text(&format!("{exact_margin}~_tail"), &[], &mut ctx, &runtime).0,
+        execute_text(
+            &format!("~@<{exact_margin}~_tail~:>"),
+            &[],
+            &mut ctx,
+            &runtime
+        )
+        .0,
         format!("{exact_margin}\ntail")
     );
     assert_eq!(
-        execute_text(&format!("{exact_margin}~:_tail"), &[], &mut ctx, &runtime).0,
+        execute_text(
+            &format!("~@<{exact_margin}~:_tail~:>"),
+            &[],
+            &mut ctx,
+            &runtime
+        )
+        .0,
         format!("{exact_margin}\ntail")
     );
     let over_margin = "x".repeat(81);
     assert_eq!(
-        execute_text(&format!("{over_margin}~_tail"), &[], &mut ctx, &runtime).0,
+        execute_text(
+            &format!("~@<{over_margin}~_tail~:>"),
+            &[],
+            &mut ctx,
+            &runtime
+        )
+        .0,
         format!("{over_margin}\ntail")
     );
     assert_eq!(
-        execute_text(&format!("{over_margin}~@_tail"), &[], &mut ctx, &runtime).0,
+        execute_text(
+            &format!("~@<{over_margin}~@_tail~:>"),
+            &[],
+            &mut ctx,
+            &runtime
+        )
+        .0,
         format!("{over_margin}tail")
     );
     let block_prefix = "p".repeat(40);
@@ -162,14 +197,18 @@ fn underscore_modes_distinguish_linear_fill_miser_and_mandatory_breaks() {
 fn indent_uses_block_or_current_column_and_affects_the_next_line() {
     let (runtime, mut ctx) = context();
     enable_pretty(&mut ctx, &runtime);
-    assert_eq!(
-        execute_text("ab~2I~%x", &[], &mut ctx, &runtime).0,
-        "ab\n  x"
-    );
-    assert_eq!(
-        execute_text("ab~2:I~%x", &[], &mut ctx, &runtime).0,
-        "ab\n    x"
-    );
+    for (control, expected) in [
+        ("ab~2I~%x", "ab\nx"),
+        ("~@<ab~2I~%x~:>", "ab\nx"),
+        ("~@<ab~2I~:@_x~:>", "ab\n  x"),
+        ("~@<ab~2:I~:@_x~:>", "ab\n    x"),
+    ] {
+        assert_eq!(
+            execute_text(control, &[], &mut ctx, &runtime).0,
+            expected,
+            "{control}"
+        );
+    }
 }
 
 #[test] // CLHS 22.3.6.1: absolute, relative, and section-relative tabulation.
@@ -184,6 +223,12 @@ fn tab_supports_absolute_relative_and_block_relative_stops() {
         execute_text("abc~3,4@Tz", &[], &mut ctx, &runtime).0,
         "abc     z"
     );
+    assert_eq!(
+        execute_text("~<ab~;~2:Tz~:>", &[Word::NIL], &mut ctx, &runtime).0,
+        "abz"
+    );
+    enable_pretty(&mut ctx, &runtime);
+    assert_eq!(execute_text("ab~2:Tz", &[], &mut ctx, &runtime).0, "abz");
     assert_eq!(
         execute_text("~<ab~;~2:Tz~:>", &[Word::NIL], &mut ctx, &runtime).0,
         "ab  z"

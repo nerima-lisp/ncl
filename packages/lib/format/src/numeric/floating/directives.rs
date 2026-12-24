@@ -61,15 +61,16 @@ fn fixed(
         );
         let mut text = fixed_core(value, digits, None, trim, directive)?;
         if let Some(width) = width {
-            let sign_width = sign(value, directive.at_sign).len();
-            if value.abs() < 1.0
-                && width == sign_width + 2
+            let available = width.saturating_sub(sign(value, directive.at_sign).len());
+            if text.chars().count() > available
                 && let Some(fraction) = text.strip_prefix("0.")
+                && !fraction.is_empty()
             {
                 text = format!(".{fraction}");
-            }
-            let rendered_width = sign_width.saturating_add(text.chars().count());
-            if text.ends_with(".0") && rendered_width > width && rendered_width - 1 <= width {
+            } else if precision.is_none()
+                && text.ends_with(".0")
+                && text.chars().count() == available + 1
+            {
                 text.pop();
             }
         }
@@ -104,9 +105,8 @@ fn exponential(
     let Some(value) = number_value(state, word, directive)? else {
         return fallback(directive, state, output, word, width);
     };
-    let mut precision = precision;
-    let digits = *precision.get_or_insert_with(|| default_exponential_precision(value, scale));
-    let text = exponential_core(
+    let digits = precision.unwrap_or(default_exponential_precision(value, scale));
+    let mut text = exponential_core(
         value,
         digits,
         scale,
@@ -114,6 +114,14 @@ fn exponential(
         exponent_char,
         directive,
     )?;
+    // CLHS 22.3.3.2: a lone zero after the point appears only if the width permits.
+    let available = width.map(|width| width.saturating_sub(sign(value, directive.at_sign).len()));
+    if precision.is_none()
+        && available.is_some_and(|available| text.chars().count() > available)
+        && let Some((integer, exponent)) = text.split_once(&format!(".0{exponent_char}"))
+    {
+        text = format!("{integer}.{exponent_char}{exponent}");
+    }
     output.write_str(&field(
         signed(&text, value, directive.at_sign),
         width,

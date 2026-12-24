@@ -2,9 +2,9 @@
 
 use ncl_object::{
     ArrayElementType, BuiltinFunctionCaller, Complex, FunctionArguments, FunctionCaller,
-    FunctionDesignator, HeapRootedWord, MultipleValues, ObjectRef, Package, Runtime, ThreadContext,
-    Word, array_dimensions, car, cdr, classify_object, complex_real, get, layout,
-    specialized_array_element_type, symbol_package,
+    FunctionDesignator, HeapRootedWord, Instance, MultipleValues, ObjectRef, Package, Runtime,
+    ThreadContext, Word, array_dimensions, car, cdr, classify_object, complex_real, get,
+    instance_class, layout, specialized_array_element_type, symbol_package,
 };
 
 use crate::adapter::from_word;
@@ -34,7 +34,7 @@ pub fn typep(
     spec: &TypeSpecifier,
 ) -> Result<bool, TypeError> {
     match spec {
-        TypeSpecifier::Named(named) => typep_named(ctx, object, *named),
+        TypeSpecifier::Named(named) => typep_named(ctx, runtime, object, *named),
         TypeSpecifier::IntegerRange { low, high } => typep_integer_range(ctx, object, *low, *high),
         TypeSpecifier::Or(specs) => any_match(ctx, runtime, object, specs),
         TypeSpecifier::And(specs) => all_match(ctx, runtime, object, specs),
@@ -57,12 +57,16 @@ pub fn typep(
     }
 }
 
-fn typep_named(ctx: &ThreadContext, object: Word, named: NamedType) -> Result<bool, TypeError> {
+fn typep_named(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+    named: NamedType,
+) -> Result<bool, TypeError> {
     match named {
         NamedType::T | NamedType::ValuesType => Ok(true),
-        NamedType::Nil | NamedType::ExtendedChar | NamedType::RandomState | NamedType::Restart => {
-            Ok(false)
-        }
+        NamedType::Nil | NamedType::ExtendedChar | NamedType::Restart => Ok(false),
+        NamedType::RandomState => is_random_state(ctx, runtime, object),
         NamedType::Character | NamedType::BaseChar => Ok(matches!(
             classify_object(ctx, object),
             ObjectRef::Character(_)
@@ -288,6 +292,18 @@ const fn element_of(element: ArrayElementType) -> Element {
         ArrayElementType::Unsigned => Element::Unsigned,
         ArrayElementType::SingleFloat | ArrayElementType::DoubleFloat => Element::Float,
     }
+}
+
+fn is_random_state(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+) -> Result<bool, TypeError> {
+    if !matches!(classify_object(ctx, object), ObjectRef::Instance(_)) {
+        return Ok(false);
+    }
+    let class = instance_class(ctx, Instance::from_word(object))?;
+    Ok(runtime.class(ctx, "RANDOM-STATE") == Some(class))
 }
 
 #[must_use]

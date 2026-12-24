@@ -293,7 +293,8 @@ pub fn type_error(
     ObjectError::TypeError
 }
 
-fn float_to_exact(value: f64) -> Option<Number> {
+/// The exact rational value of a finite float.
+pub fn float_to_exact(value: f64) -> Option<Number> {
     let bits = value.to_bits();
     let negative = bits >> 63 != 0;
     let exponent_bits = i32::try_from((bits >> 52) & 0x7ff).ok()?;

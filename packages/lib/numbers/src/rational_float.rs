@@ -14,7 +14,7 @@ use ncl_object::{
 use ncl_sys::RootSlot;
 use std::cell::Cell;
 
-use crate::arithmetic::{Number, exact_parts, real_argument, word as number_word};
+use crate::arithmetic::{Number, exact_parts, float_to_exact, real_argument, word as number_word};
 
 fn with_rooted_word<T>(
     ctx: &mut ThreadContext,
@@ -157,35 +157,11 @@ fn float_value(ctx: &ThreadContext, value: Word) -> Result<f64, ObjectError> {
         _ => Err(ObjectError::TypeError),
     }
 }
-fn exact_float(value: f64) -> Result<(i128, i128), ObjectError> {
-    if !value.is_finite() {
-        return Err(ObjectError::TypeError);
-    }
-    let bits = value.to_bits();
-    let sign = if bits >> 63 == 0 { 1_i128 } else { -1_i128 };
-    let exponent = i32::try_from((bits >> 52) & 0x7ff).map_err(|_| ObjectError::TypeError)?;
-    let fraction = bits & ((1_u64 << 52) - 1);
-    let (mantissa, power) = if exponent == 0 {
-        (i128::from(fraction), -1074)
-    } else {
-        (i128::from((1_u64 << 52) | fraction), exponent - 1075)
-    };
-    if power >= 0 {
-        sign.checked_mul(
-            mantissa
-                .checked_shl(u32::try_from(power).map_err(|_| ObjectError::TypeError)?)
-                .ok_or(ObjectError::TypeError)?,
-        )
-        .map(|n| (n, 1))
+/// The exact rational value of a float; infinities and NaN have none.
+fn exact_rational(value: f64) -> Result<Number, ObjectError> {
+    float_to_exact(value)
+        .filter(|_| value.is_finite())
         .ok_or(ObjectError::TypeError)
-    } else {
-        Ok((
-            sign.checked_mul(mantissa).ok_or(ObjectError::TypeError)?,
-            1_i128
-                .checked_shl(u32::try_from(-power).map_err(|_| ObjectError::TypeError)?)
-                .ok_or(ObjectError::TypeError)?,
-        ))
-    }
 }
 fn continued_fraction_between(mut lower: f64, mut upper: f64) -> Result<(i128, i128), ObjectError> {
     if upper < 0.0 {
@@ -216,20 +192,35 @@ fn continued_fraction_between(mut lower: f64, mut upper: f64) -> Result<(i128, i
     }
     Err(ObjectError::TypeError)
 }
-fn rationalize_float(value: f64, tolerance: Option<f64>) -> Result<(i128, i128), ObjectError> {
-    if !value.is_finite() {
+/// The simplest rational within `tolerance` of `value`.
+fn rationalize_within(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    value: f64,
+    tolerance: Word,
+) -> Result<Word, ObjectError> {
+    let Number::Float(tolerance) = real_argument(ctx, runtime, tolerance)? else {
+        return Err(ObjectError::TypeError);
+    };
+    if !value.is_finite() || !tolerance.is_finite() || tolerance < 0.0 {
         return Err(ObjectError::TypeError);
     }
+    let (lower, upper) = (value - tolerance, value + tolerance);
+    if value.abs() >= 2_f64.powi(127) {
+        let nearest = if lower > 0.0 {
+            lower.ceil()
+        } else if upper < 0.0 {
+            upper.floor()
+        } else {
+            0.0
+        };
+        return float_integer_word(ctx, runtime, nearest);
+    }
     if value == 0.0 {
-        return Ok((0, 1));
+        return Ok(Word::fixnum(0));
     }
-    if let Some(tolerance) = tolerance {
-        if tolerance < 0.0 || !tolerance.is_finite() {
-            return Err(ObjectError::TypeError);
-        }
-        return continued_fraction_between(value - tolerance, value + tolerance);
-    }
-    exact_float(value)
+    let (n, d) = continued_fraction_between(lower, upper)?;
+    word(ctx, runtime, normalized(n, d)?)
 }
 pub fn numerator(
     ctx: &mut ThreadContext,
@@ -268,17 +259,11 @@ pub fn rational(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let result = match real_argument(ctx, runtime, args.required(0)?)? {
-        Number::Float(value) if value.abs() >= 2_f64.powi(127) => {
-            return float_integer_word(ctx, runtime, value).inspect(|_| values.clear());
-        }
-        Number::Float(value) => {
-            let (n, d) = exact_float(value)?;
-            word(ctx, runtime, normalized(n, d)?)?
-        }
-        exact => number_word(ctx, runtime, exact)?,
+        Number::Float(value) => exact_rational(value)?,
+        exact => exact,
     };
     values.clear();
-    Ok(result)
+    number_word(ctx, runtime, result)
 }
 pub fn rationalize(
     ctx: &mut ThreadContext,
@@ -286,40 +271,12 @@ pub fn rationalize(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let result = match real_argument(ctx, runtime, args.required(0)?)? {
-        Number::Float(value) => {
-            let tolerance = args
-                .get(1)
-                .map(|v| {
-                    real_argument(ctx, runtime, v).and_then(|r| match r {
-                        Number::Float(v) => Ok(v),
-                        _ => Err(ObjectError::TypeError),
-                    })
-                })
-                .transpose()?;
-            if value.is_finite() && value.abs() >= 2_f64.powi(127) {
-                let nearest = if let Some(tolerance) = tolerance {
-                    if tolerance < 0.0 || !tolerance.is_finite() {
-                        return Err(ObjectError::TypeError);
-                    }
-                    let lower = value - tolerance;
-                    let upper = value + tolerance;
-                    if lower > 0.0 {
-                        lower.ceil()
-                    } else if upper < 0.0 {
-                        upper.floor()
-                    } else {
-                        0.0
-                    }
-                } else {
-                    value
-                };
-                return float_integer_word(ctx, runtime, nearest).inspect(|_| values.clear());
-            }
-            let (n, d) = rationalize_float(value, tolerance)?;
-            word(ctx, runtime, normalized(n, d)?)?
+    let result = match (real_argument(ctx, runtime, args.required(0)?)?, args.get(1)) {
+        (Number::Float(value), Some(tolerance)) => {
+            rationalize_within(ctx, runtime, value, tolerance)?
         }
-        exact => number_word(ctx, runtime, exact)?,
+        (Number::Float(value), None) => number_word(ctx, runtime, exact_rational(value)?)?,
+        (exact, _) => number_word(ctx, runtime, exact)?,
     };
     values.clear();
     Ok(result)

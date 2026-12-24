@@ -23,8 +23,9 @@ pub(super) enum Slot {
 pub(super) struct VariableEntry {
     /// The bound name.
     pub name: SymbolRef,
-    /// Where the current value lives.
-    pub slot: Slot,
+    /// Where the current value lives, or `None` when the binding is special
+    /// and the value lives in the symbol's value cell.
+    pub slot: Option<Slot>,
 }
 
 /// A `block` exit target.
@@ -107,13 +108,23 @@ impl LowerEnv {
 
     /// Bind a variable in the innermost scope.
     pub(super) fn bind_variable(&mut self, name: SymbolRef, slot: Slot) {
-        self.current().variables.push(VariableEntry { name, slot });
+        self.current().variables.push(VariableEntry {
+            name,
+            slot: Some(slot),
+        });
+    }
+
+    /// Make `name` refer to its dynamic binding in the innermost scope, hiding
+    /// any lexical binding of the same name.
+    pub(super) fn bind_special(&mut self, name: SymbolRef) {
+        self.current()
+            .variables
+            .push(VariableEntry { name, slot: None });
     }
 
     /// Replace the slot of the innermost binding of `name`.
     ///
-    /// Returns `false` when no lexical binding exists, which means the variable
-    /// is special or global.
+    /// Returns `false` when no binding, lexical or special, is in scope.
     pub(super) fn rebind_variable(&mut self, name: &SymbolRef, slot: Slot) -> bool {
         for scope in self.scopes.iter_mut().rev() {
             if let Some(entry) = scope
@@ -122,14 +133,15 @@ impl LowerEnv {
                 .rev()
                 .find(|entry| entry.name == *name)
             {
-                entry.slot = slot;
+                entry.slot = Some(slot);
                 return true;
             }
         }
         false
     }
 
-    /// Find the innermost slot bound to `name`.
+    /// Find the innermost lexical slot of `name`, unless a special binding
+    /// hides it.
     pub(super) fn lookup_variable(&self, name: &SymbolRef) -> Option<Slot> {
         self.lookup_variable_within(self.depth(), name)
     }
@@ -139,16 +151,21 @@ impl LowerEnv {
         self.scopes.len()
     }
 
-    /// Find the slot bound to `name` among the outermost `depth` scopes.
+    /// Find the lexical slot of `name` among the outermost `depth` scopes,
+    /// unless a special binding hides it.
     pub(super) fn lookup_variable_within(&self, depth: usize, name: &SymbolRef) -> Option<Slot> {
-        self.scopes.iter().take(depth).rev().find_map(|scope| {
-            scope
-                .variables
-                .iter()
-                .rev()
-                .find(|entry| entry.name == *name)
-                .map(|entry| entry.slot)
-        })
+        self.scopes
+            .iter()
+            .take(depth)
+            .rev()
+            .find_map(|scope| {
+                scope
+                    .variables
+                    .iter()
+                    .rev()
+                    .find(|entry| entry.name == *name)
+            })
+            .and_then(|entry| entry.slot)
     }
 
     /// Bind a local function in the innermost scope.

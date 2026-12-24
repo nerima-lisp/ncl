@@ -15,6 +15,7 @@ ncl-streams = { path = "../../streams" }
 
 [dev-dependencies]
 ncl-packages = { path = "../../packages" }
+ncl-sys = { path = "../../sys", features = ["test-support"] }
 
 [lints]
 workspace = true

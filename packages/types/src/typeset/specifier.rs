@@ -296,8 +296,28 @@ pub fn upgraded_element(spec: &TypeSpecifier) -> Option<Element> {
             }
         },
         _ if names_unexpanded(spec) => return None,
+        TypeSpecifier::Member(_)
+        | TypeSpecifier::Eql(_)
+        | TypeSpecifier::Or(_)
+        | TypeSpecifier::And(_) => narrow_element(spec),
         _ => Element::T, // check-added-lines: allow(wildcard) compound specifiers make general arrays
     })
+}
+
+/// CLHS 15.1.2.1: a subtype of `bit` or of `character` upgrades as that type
+/// does. The empty type is a subtype of both and stays general.
+fn narrow_element(spec: &TypeSpecifier) -> Element {
+    let set = bounds(spec).upper;
+    let within = |named| set.is_subset(&bounds(&TypeSpecifier::Named(named)).lower);
+    if within(NamedType::Nil) {
+        Element::T
+    } else if within(NamedType::Bit) {
+        Element::Bit
+    } else if within(NamedType::Character) {
+        Element::Character
+    } else {
+        Element::T
+    }
 }
 
 #[expect(

@@ -156,15 +156,18 @@ fn call_predicate(
         | Value::Float(_)
         | Value::Opaque(_) => return Err(TypeError::CannotInvoke(predicate.clone())),
     };
-    let designator = FunctionDesignator::try_from_word(ctx, symbol)?;
-    let result = BuiltinFunctionCaller.call_function(
-        ctx,
-        runtime,
-        designator,
-        FunctionArguments::new(&[object]),
-        &mut MultipleValues::default(),
-    )?;
-    Ok(result != Word::NIL)
+    FunctionDesignator::try_from_word(ctx, symbol)
+        .and_then(|designator| {
+            BuiltinFunctionCaller.call_function(
+                ctx,
+                runtime,
+                designator,
+                FunctionArguments::new(&[object]),
+                &mut MultipleValues::default(),
+            )
+        })
+        .map(|result| result != Word::NIL)
+        .map_err(TypeError::from)
 }
 
 fn any_match(
@@ -341,8 +344,8 @@ pub(crate) fn is_keyword(ctx: &ThreadContext, object: Word) -> Result<bool, Type
 
 fn value_matches(ctx: &ThreadContext, object: Word, value: &Value) -> Result<bool, TypeError> {
     let identical = match value {
-        Value::Object { root, .. } => ncl_object::eql(ctx, root.get(), object)?,
-        Value::Opaque(bits) => *bits == object.bits(),
+        Value::Object { root, .. } => ncl_object::eql(ctx, root.get(), object),
+        Value::Opaque(bits) => Ok(*bits == object.bits()),
         Value::Nil
         | Value::True
         | Value::Integer(_)
@@ -350,10 +353,13 @@ fn value_matches(ctx: &ThreadContext, object: Word, value: &Value) -> Result<boo
         | Value::String(_)
         | Value::Symbol(_)
         | Value::Keyword(_)
-        | Value::Float(_) => false,
+        | Value::Float(_) => Ok(false),
     };
-    if identical {
-        return Ok(true);
-    }
-    Ok(from_word(ctx, object)? == *value)
+    identical.map_err(TypeError::from).and_then(|identical| {
+        if identical {
+            Ok(true)
+        } else {
+            from_word(ctx, object).map(|converted| converted == *value)
+        }
+    })
 }

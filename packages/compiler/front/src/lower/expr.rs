@@ -364,7 +364,7 @@ impl Context<'_> {
         f: &mut FunctionLowerer,
         lambda: &LambdaExpr,
     ) -> Result<ValueId, LowerError> {
-        self.lower_lambda_value_with(f, lambda, &[], None)
+        self.lower_lambda_value_with(f, lambda, &[])
     }
 
     pub(super) fn lower_lambda_value_with(
@@ -372,7 +372,6 @@ impl Context<'_> {
         f: &mut FunctionLowerer,
         lambda: &LambdaExpr,
         extra_captures: &[(SymbolRef, Slot)],
-        self_name: Option<&SymbolRef>,
     ) -> Result<ValueId, LowerError> {
         let mut captures = lambda::collect_captures(f, lambda);
         for (name, slot) in extra_captures {
@@ -389,7 +388,7 @@ impl Context<'_> {
                 captures.push((target.capture.clone(), slot));
             }
         }
-        let id = self.lower_lambda(lambda, &captures, &function_captures, self_name)?;
+        let id = self.lower_lambda(lambda, &captures, &function_captures)?;
         let entry = f.word_constant(Constant::FunctionEntry(id))?;
         let capture_values = captures
             .iter()
@@ -414,7 +413,6 @@ impl Context<'_> {
         lambda: &LambdaExpr,
         captures: &[super::super::lambda::Capture],
         function_captures: &[super::super::lambda::FunctionCapture],
-        self_name: Option<&SymbolRef>,
     ) -> Result<FunctionId, LowerError> {
         let id = self.module.fresh_function();
         let mut nested = open_lambda(id, &lambda.lambda_list)?;
@@ -440,7 +438,7 @@ impl Context<'_> {
             self.preserve_multiple_values,
         );
         child.lexical_facts = inherited_facts;
-        child.lower_lambda_body(&mut nested, lambda, self_name)?;
+        child.lower_lambda_body(&mut nested, lambda)?;
         let mut function = nested.into_function();
         function.handler_regions = child.regions;
         self.module.push_function(function);

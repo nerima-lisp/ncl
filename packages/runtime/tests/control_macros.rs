@@ -24,6 +24,25 @@ fn psetq_returns_nil() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn a_labels_function_names_itself_by_identity() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        ("(labels ((f () #'f)) (eq (f) #'f))", "T"),
+        (
+            "(let ((x (labels ((f () #'f)) #'f))) (eq x (funcall x)))",
+            "T",
+        ),
+        (
+            "(let ((n 0)) (labels ((f (k) (incf n) (if (= k 0) (list n #'f) (f (- k 1))))) (let ((r (f 3))) (list (first r) (eq (second r) #'f)))))",
+            "(4 T)",
+        ),
+        (
+            "(labels ((ev (n) (if (= n 0) t (od (- n 1)))) (od (n) (if (= n 0) nil (ev (- n 1))))) (list (ev 4) (od 4)))",
+            "(T NIL)",
+        ),
+    ])
+}
+
+#[test]
 fn setq_without_pairs_returns_nil() -> Result<(), Box<dyn std::error::Error>> {
     assert_forms(&[
         ("(setq)", "NIL"),

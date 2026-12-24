@@ -50,6 +50,7 @@ fn feature_expressions_combine() {
 #[test]
 fn an_unbound_features_variable_leaves_the_runtime_features() {
     let mut lisp = Lisp::new();
+    lisp.runtime.add_feature("common-lisp");
     assert_eq!(lisp.shown("(#+common-lisp 1 2)"), Ok("(1 2)".to_owned()));
     assert_eq!(lisp.shown("(#+none-such 1 2)"), Ok("(2)".to_owned()));
 }
@@ -68,7 +69,17 @@ fn the_expression_is_read_in_the_keyword_package_and_the_form_is_not() {
 fn malformed_feature_expressions_are_errors() {
     let mut lisp = Lisp::new();
     set_features(&mut lisp, "(:one)");
-    for text in ["#+1 a", "#+\"one\" a", "#+(1 one) a", "#+(xor one) a", "#+"] {
+    for text in [
+        "#+1 a",
+        "#+\"one\" a",
+        "#+(1 one) a",
+        "#+(xor one) a",
+        "#+(not one one) a",
+        "#+(and . one) a",
+        "#+#1=(and one . #1#) a",
+        "#+#1=(not #1#) a",
+        "#+",
+    ] {
         assert_eq!(
             lisp.read(text).err(),
             Some(ReadError::InvalidFeatureExpression),
@@ -82,13 +93,12 @@ fn malformed_feature_expressions_are_errors() {
             "{text}"
         );
     }
-    assert!(lisp.read("#+(and . one) a").is_err());
 }
 
 #[test]
-fn a_features_value_that_is_no_list_is_an_error() {
+fn a_features_value_that_is_no_proper_list_is_an_error() {
     let mut lisp = Lisp::new();
-    for text in ["7", "(:one . 7)"] {
+    for text in ["7", "(:one . 7)", "#1=(:one . #1#)"] {
         set_features(&mut lisp, text);
         assert!(
             matches!(lisp.read("#+one a"), Err(ReadError::Object(_))),

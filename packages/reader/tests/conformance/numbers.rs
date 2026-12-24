@@ -121,7 +121,7 @@ fn radix_macros_read_rationals_in_their_base() {
 fn radix_macros_reject_what_is_not_a_rational() {
     let mut lisp = Lisp::new();
     for text in [
-        "#b", "#b2", "#b1/2", "#o8", "#xg", "#x1.5", "#d1.5", "#d1e3", "#x\\1", "#x|1|",
+        "#b", "#b2", "#b1/2", "#o8", "#xg", "#x1.5", "#d1.5", "#d1e3", "#x\\1", "#x|1|", "#x||1",
         "#x1||\\2", "#b ", "#b(1)", "#x1/", "#d-",
     ] {
         assert!(

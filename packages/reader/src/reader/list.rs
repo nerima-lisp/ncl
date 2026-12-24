@@ -1,4 +1,4 @@
-use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, make_cons, rplacd};
+use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, car, cdr, make_cons, rplacd};
 
 use crate::error::ReadError;
 use crate::input::CharSource;
@@ -27,6 +27,33 @@ pub fn read_quoted(
     let cell = make_cons(ctx, runtime, form.get(), Word::NIL)?;
     let cell = HeapRootedWord::new(ctx, cell)?;
     Ok(make_cons(ctx, runtime, symbol.get(), cell.get())?)
+}
+
+/// The elements of `list`, or `None` when it is dotted or circular.
+///
+/// The words are unrooted: they are valid until the next allocation. The
+/// checkpoint moves ahead at doubling distances, so a circular list meets it
+/// within a bounded number of turns.
+pub fn proper_list(ctx: &ThreadContext, list: Word) -> Result<Option<Vec<Word>>, ReadError> {
+    let mut elements = Vec::new();
+    let mut cursor = list;
+    let mut checkpoint = list;
+    let mut distance = 1_usize;
+    while cursor != Word::NIL {
+        if !cursor.is_cons() {
+            return Ok(None);
+        }
+        elements.push(car(ctx, cursor)?);
+        cursor = cdr(ctx, cursor)?;
+        if cursor == checkpoint {
+            return Ok(None);
+        }
+        if elements.len() == distance {
+            checkpoint = cursor;
+            distance = distance.saturating_mul(2);
+        }
+    }
+    Ok(Some(elements))
 }
 
 pub fn read_list(

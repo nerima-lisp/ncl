@@ -65,6 +65,28 @@ fn nested_labels_refer_to_each_other() {
 }
 
 #[test]
+fn a_label_on_a_reference_names_the_finished_form() {
+    let mut lisp = Lisp::new();
+    let form = lisp.read("(#1=(#2=#1#) #2#)").unwrap();
+    let first = car(&lisp.ctx, form.get()).unwrap();
+    assert_eq!(car(&lisp.ctx, first), Ok(first));
+    let rest = cdr(&lisp.ctx, form.get()).unwrap();
+    assert_eq!(car(&lisp.ctx, rest), Ok(first));
+}
+
+#[test]
+fn syntax_that_needs_a_proper_list_rejects_a_circular_one() {
+    let mut lisp = Lisp::new();
+    for (text, error) in [
+        ("(#1=(a . #1#) #(b . #1#))", ReadError::ArraySyntax),
+        ("(#1=(a b c . #1#) #(d e . #1#))", ReadError::ArraySyntax),
+        ("(#1=(a . #1#) #s(point . #1#))", ReadError::StructureSyntax),
+    ] {
+        assert_eq!(lisp.read(text).err(), Some(error), "{text}");
+    }
+}
+
+#[test]
 fn a_label_that_names_nothing_is_an_error() {
     let mut lisp = Lisp::new();
     for text in ["#1#", "#1=#1#", "#1=(#1=a)", "(#1=a #2#)", "#1=#2=#1#"] {

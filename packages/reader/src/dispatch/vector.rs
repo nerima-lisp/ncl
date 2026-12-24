@@ -1,13 +1,13 @@
 //! `#(` and `#*` vector literals.
 
 use ncl_object::{
-    ArrayElementType, HeapRootedWord, HeapRootedWords, Runtime, ThreadContext, Word, car, cdr,
-    make_simple_vector, make_specialized_array,
+    ArrayElementType, HeapRootedWord, Runtime, ThreadContext, Word, make_simple_vector,
+    make_specialized_array,
 };
 
 use crate::error::ReadError;
 use crate::input::CharSource;
-use crate::reader::{ReadOptions, ReaderLabels, is_read_suppressed, read_list};
+use crate::reader::{ReadOptions, ReaderLabels, is_read_suppressed, proper_list, read_list};
 use crate::token::{Token, read_token_chars};
 
 pub(super) fn sized_length(number: i64) -> Result<usize, ReadError> {
@@ -44,20 +44,11 @@ pub(super) fn read_vector(
     length: Option<usize>,
 ) -> Result<Word, ReadError> {
     let list = read_list(ctx, runtime, source, opts, rt, labels)?;
+    let list = HeapRootedWord::new(ctx, list)?;
     if is_read_suppressed(ctx, runtime, opts)? {
         return Ok(Word::NIL);
     }
-    let cursor = HeapRootedWord::new(ctx, list)?;
-    let mut elements = HeapRootedWords::default();
-    while cursor.get() != Word::NIL {
-        if !cursor.get().is_cons() {
-            return Err(ReadError::ArraySyntax);
-        }
-        let element = car(ctx, cursor.get())?;
-        elements.push(ctx, element)?;
-        cursor.set(cdr(ctx, cursor.get())?);
-    }
-    let mut elements = elements.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
+    let mut elements = proper_list(ctx, list.get())?.ok_or(ReadError::ArraySyntax)?;
     fill_to_length(&mut elements, length)?;
     Ok(make_simple_vector(ctx, runtime, &elements)?)
 }

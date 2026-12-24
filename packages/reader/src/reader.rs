@@ -17,7 +17,7 @@ mod options;
 pub use config::{
     FloatFormat, PackageName, ReadBase, ReadEvaluation, ReadOptions, ReadSuppression,
 };
-pub use list::{read_list, read_list_until, read_quoted};
+pub use list::{proper_list, read_list, read_list_until, read_quoted};
 pub use options::{current_read_suppression, is_read_suppressed};
 
 /// The `#n=` labels of one top-level read.

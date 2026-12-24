@@ -1,12 +1,13 @@
 //! Feature-expression evaluation for `#+` and `#-`.
 
 use ncl_object::{
-    HeapRootedWord, HeapRootedWords, ObjectRef, Package, Runtime, ThreadContext, Word, car, cdr,
+    HeapRootedWord, HeapRootedWords, ObjectError, ObjectRef, Package, Runtime, ThreadContext, Word,
     classify_object, symbol_value,
 };
 
 use crate::dispatch::symbol_text;
 use crate::error::ReadError;
+use crate::reader::proper_list;
 use crate::token::intern_in;
 
 /// Whether the feature expression `form` holds for the current features.
@@ -21,7 +22,7 @@ pub fn feature_present(
     let form = HeapRootedWord::new(ctx, form)?;
     let features = current_features(ctx, runtime)?;
     let features = features.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
-    eval_feature_expr(ctx, form.get(), &features)
+    eval_feature_expr(ctx, form.get(), &features, &mut Vec::new())
 }
 
 /// The features `#+` and `#-` test: the current value of `*features*`, or the
@@ -30,7 +31,7 @@ fn current_features(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
 ) -> Result<HeapRootedWords, ReadError> {
-    let mut cursor = runtime
+    let value = runtime
         .find_package(ctx, "COMMON-LISP")
         // check-added-lines: allow(unbound) a runtime without the package has no variable
         .map_or(Ok(Word::UNBOUND), |common_lisp| {
@@ -38,57 +39,64 @@ fn current_features(
                 .intern(ctx, runtime, "*FEATURES*")
                 .and_then(|(symbol, _)| symbol_value(ctx, symbol))
         })?;
-    let mut features = HeapRootedWords::default();
-    // check-added-lines: allow(unbound) a runtime without the variable has no value to read
-    if cursor == Word::UNBOUND {
+    // check-added-lines: allow(unbound) a runtime without the variable uses its registry
+    if value == Word::UNBOUND {
+        let mut features = HeapRootedWords::default();
         for name in runtime.features() {
             let feature = intern_in(ctx, runtime, "KEYWORD", &name.to_ascii_uppercase())?;
             features.push(ctx, feature)?;
         }
         return Ok(features);
     }
-    while cursor != Word::NIL {
-        features.push(ctx, car(ctx, cursor)?)?;
-        cursor = cdr(ctx, cursor)?;
-    }
-    Ok(features)
+    let features = proper_list(ctx, value)?.ok_or(ObjectError::TypeError)?;
+    Ok(HeapRootedWords::new(ctx, &features)?)
 }
 
+/// Evaluate `form`, which is inside the combinations `enclosing`. One of those
+/// occurring in itself has no value.
 fn eval_feature_expr(
     ctx: &ThreadContext,
     form: Word,
     features: &[Word],
+    enclosing: &mut Vec<Word>,
 ) -> Result<bool, ReadError> {
     if matches!(classify_object(ctx, form), ObjectRef::Symbol(_)) {
         return Ok(features.contains(&form));
     }
-    if !form.is_cons() {
+    if enclosing.contains(&form) {
         return Err(ReadError::InvalidFeatureExpression);
     }
-    let operator =
-        symbol_text(ctx, car(ctx, form)?).map_err(|_| ReadError::InvalidFeatureExpression)?;
-    let args = cdr(ctx, form)?;
-    match operator.as_str() {
-        "AND" => eval_all(ctx, args, features, false),
-        "OR" => eval_all(ctx, args, features, true),
-        "NOT" => eval_feature_expr(ctx, car(ctx, args)?, features).map(|present| !present),
+    let elements = proper_list(ctx, form)?.ok_or(ReadError::InvalidFeatureExpression)?;
+    let (operator, arguments) = elements
+        .split_first()
+        .ok_or(ReadError::InvalidFeatureExpression)?;
+    let operator = symbol_text(ctx, *operator).map_err(|_| ReadError::InvalidFeatureExpression)?;
+    enclosing.push(form);
+    let present = match (operator.as_str(), arguments) {
+        ("AND", _) => eval_until(ctx, arguments, features, enclosing, false),
+        ("OR", _) => eval_until(ctx, arguments, features, enclosing, true),
+        ("NOT", [argument]) => {
+            eval_feature_expr(ctx, *argument, features, enclosing).map(|present| !present)
+        }
+        // check-added-lines: allow(wildcard) any other operator is malformed
         _ => Err(ReadError::InvalidFeatureExpression),
-    }
+    }?;
+    enclosing.pop();
+    Ok(present)
 }
 
-/// Fold `and`/`or` over a feature-expression list.
-fn eval_all(
+/// Evaluate `arguments` until one is `decisive`, which is then the result.
+fn eval_until(
     ctx: &ThreadContext,
-    args: Word,
+    arguments: &[Word],
     features: &[Word],
-    or: bool,
+    enclosing: &mut Vec<Word>,
+    decisive: bool,
 ) -> Result<bool, ReadError> {
-    let mut cursor = args;
-    while cursor != Word::NIL {
-        if eval_feature_expr(ctx, car(ctx, cursor)?, features)? == or {
-            return Ok(or);
+    for argument in arguments {
+        if eval_feature_expr(ctx, *argument, features, enclosing)? == decisive {
+            return Ok(decisive);
         }
-        cursor = cdr(ctx, cursor)?;
     }
-    Ok(!or)
+    Ok(!decisive)
 }

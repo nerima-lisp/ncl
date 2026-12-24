@@ -34,7 +34,7 @@ fn printing_method(
     )
 }
 
-fn method_without_applicable_primary(
+const fn method_without_applicable_primary(
     _ctx: &mut ThreadContext,
     _runtime: &Runtime,
     _args: &BuiltinArgs<'_>,
@@ -43,7 +43,7 @@ fn method_without_applicable_primary(
     Err(ObjectError::UndefinedFunction)
 }
 
-fn failing_method(
+const fn failing_method(
     _ctx: &mut ThreadContext,
     _runtime: &Runtime,
     _args: &BuiltinArgs<'_>,

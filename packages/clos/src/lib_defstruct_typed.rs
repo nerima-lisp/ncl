@@ -80,10 +80,10 @@ fn clear_sequence_layout<'a>(
 struct TypedDefstruct<'a> {
     name: ncl_object::Handle<'a, Word>,
     definition_package: String,
-    conc_name: String,
-    constructors: Vec<(Option<String>, Option<ncl_object::Handle<'a, Word>>)>,
-    predicate: DefstructName,
-    copier_name: Option<String>,
+    conc_name: Option<String>,
+    constructors: Vec<(DefstructName<'a>, Option<ncl_object::Handle<'a, Word>>)>,
+    predicate: DefstructName<'a>,
+    copier: DefstructName<'a>,
     representation: DefstructRepresentation<'a>,
     named: bool,
     initial_offset: usize,
@@ -107,6 +107,11 @@ impl<'a> TypedDefstruct<'a> {
                 "COPY-SEQ",
             ),
         };
+        if self.named
+            && let Some(element_type) = element_type
+        {
+            Self::check_name_fits(scope, runtime, self.name, element_type)?;
+        }
         let kind = scope.intern(runtime, COMMON_LISP, kind)?;
         let key = scope.intern(runtime, "NCL", SEQUENCE_LAYOUT_KEY_NAME)?;
         let mut cells = self.inherited_cells(scope, runtime, kind, key)?;
@@ -120,6 +125,103 @@ impl<'a> TypedDefstruct<'a> {
         for descriptor in defstruct_descriptors(scope, runtime, &self.slot_specs)? {
             macro_push_handle(scope, &mut cells, descriptor);
         }
+        let layout = Self::sequence_layout(scope, runtime, kind, &cells)?;
+
+        let name_text = symbol_name_string(scope.context(), scope.get(self.name).as_word())?;
+        let mut forms = scope.root_many(&[]);
+        let constructors = defstruct_constructor_names(
+            scope,
+            runtime,
+            &self.definition_package,
+            &name_text,
+            self.constructors,
+        )?;
+        defstruct_constructors(
+            scope,
+            runtime,
+            constructors,
+            DefstructStorage {
+                access,
+                element_type,
+            },
+            &cells,
+            &mut forms,
+        )?;
+        let predicate = Self::predicate_name(
+            scope,
+            runtime,
+            (self.named, self.predicate),
+            &self.definition_package,
+            self.name,
+        )?;
+        if let Some(predicate) = predicate {
+            let object = scope.intern(runtime, "NCL", "OBJECT")?;
+            let body = Self::predicate_body(scope, runtime, access, object, self.name, name_index)?;
+            let definition = defstruct_unary(predicate, object, body).build(scope, runtime)?;
+            macro_push_handle(scope, &mut forms, definition);
+        }
+        let copier = self
+            .copier
+            .resolve(scope, runtime, &self.definition_package, || {
+                format!("COPY-{name_text}")
+            })?;
+        if let Some(copier) = copier {
+            let object = scope.intern(runtime, "NCL", "OBJECT")?;
+            let body = Sexp::List(vec![Sexp::Cl(copy), Sexp::Atom(object)]);
+            let definition = defstruct_unary(copier, object, body).build(scope, runtime)?;
+            macro_push_handle(scope, &mut forms, definition);
+        }
+        defstruct_accessors(
+            scope,
+            runtime,
+            &self.definition_package,
+            self.conc_name.as_deref(),
+            access,
+            &cells,
+            &mut forms,
+        )?;
+        let quoted_name = quoted(scope, runtime, self.name)?;
+        macro_push_handle(scope, &mut forms, quoted_name);
+        let expansion = make_progn(scope, runtime, &forms)?;
+        // Written last, so that a rejected definition keeps the previous layout.
+        set_symbol_plist_property(scope, runtime, self.name, key, layout)?;
+        Ok(expansion)
+    }
+
+    /// A `:NAMED` vector stores its name, so the element type must admit it.
+    fn check_name_fits(
+        scope: &mut ncl_object::Scope<'a>,
+        runtime: &Runtime,
+        name: ncl_object::Handle<'a, Word>,
+        element_type: ncl_object::Handle<'a, Word>,
+    ) -> Result<(), ObjectError> {
+        let element_type = scope.get(element_type).as_word();
+        let expanded =
+            ncl_types::expand_deftype_specifier(scope.context_mut(), runtime, element_type)?;
+        let expanded: ncl_object::Handle<'_, Word> =
+            scope.root(ncl_object::Local::from_word(expanded));
+        let expanded = scope.get(expanded).as_word();
+        let name_word = scope.get(name).as_word();
+        if typep_with_class_designators(scope.context_mut(), runtime, name_word, expanded)? {
+            return Ok(());
+        }
+        defstruct_error(
+            scope,
+            runtime,
+            "The element type of the :NAMED structure ~S cannot hold its name.",
+            name,
+        )
+    }
+
+    /// The included structure's cells, with the overridden slots replaced.
+    /// The `(kind . cells)` list an including structure reads back. Two slots
+    /// of one name are rejected.
+    fn sequence_layout(
+        scope: &mut ncl_object::Scope<'a>,
+        runtime: &Runtime,
+        kind: ncl_object::Handle<'a, Word>,
+        cells: &ncl_object::HandleVec<'a, Word>,
+    ) -> Result<ncl_object::Handle<'a, Word>, ObjectError> {
         let mut layout = scope.root_many(&[]);
         macro_push_handle(scope, &mut layout, kind);
         for cell in cells.as_slice().iter().copied() {
@@ -137,62 +239,32 @@ impl<'a> TypedDefstruct<'a> {
         if names.len() != count {
             return Err(ObjectError::TypeError);
         }
-        let layout = scope.make_list(runtime, &layout)?;
-
-        let mut forms = scope.root_many(&[]);
-        defstruct_constructors(
-            scope,
-            runtime,
-            &self.definition_package,
-            self.constructors,
-            DefstructStorage {
-                access,
-                element_type,
-            },
-            &cells,
-            &mut forms,
-        )?;
-        let name_text = symbol_name_string(scope.context(), scope.get(self.name).as_word())?;
-        // Only a named sequence can be recognized, so only it has a predicate.
-        let predicate_name = if self.named {
-            self.predicate.resolve(|| format!("{name_text}-P"))
-        } else if matches!(self.predicate, DefstructName::Named(_)) {
-            return Err(ObjectError::TypeError);
-        } else {
-            None
-        };
-        if let Some(predicate_name) = predicate_name {
-            let predicate = scope.intern(runtime, &self.definition_package, &predicate_name)?;
-            let object = scope.intern(runtime, "NCL", "OBJECT")?;
-            let body = Self::predicate_body(scope, runtime, access, object, self.name, name_index)?;
-            let definition = defstruct_unary(predicate, object, body).build(scope, runtime)?;
-            macro_push_handle(scope, &mut forms, definition);
-        }
-        if let Some(copier_name) = self.copier_name {
-            let copier = scope.intern(runtime, &self.definition_package, &copier_name)?;
-            let object = scope.intern(runtime, "NCL", "OBJECT")?;
-            let body = Sexp::List(vec![Sexp::Cl(copy), Sexp::Atom(object)]);
-            let definition = defstruct_unary(copier, object, body).build(scope, runtime)?;
-            macro_push_handle(scope, &mut forms, definition);
-        }
-        defstruct_accessors(
-            scope,
-            runtime,
-            &self.definition_package,
-            &self.conc_name,
-            access,
-            &cells,
-            &mut forms,
-        )?;
-        let quoted_name = quoted(scope, runtime, self.name)?;
-        macro_push_handle(scope, &mut forms, quoted_name);
-        let expansion = make_progn(scope, runtime, &forms)?;
-        // Written last, so that a rejected definition keeps the previous layout.
-        set_symbol_plist_property(scope, runtime, self.name, key, layout)?;
-        Ok(expansion)
+        scope.make_list(runtime, &layout)
     }
 
-    /// The included structure's cells, with the overridden slots replaced.
+    /// Only a named sequence can be recognized, so only it has a predicate.
+    fn predicate_name(
+        scope: &mut ncl_object::Scope<'a>,
+        runtime: &Runtime,
+        (named, predicate): (bool, DefstructName<'a>),
+        package: &str,
+        name: ncl_object::Handle<'a, Word>,
+    ) -> Result<Option<ncl_object::Handle<'a, Word>>, ObjectError> {
+        if named {
+            let name_text = symbol_name_string(scope.context(), scope.get(name).as_word())?;
+            return predicate.resolve(scope, runtime, package, || format!("{name_text}-P"));
+        }
+        if matches!(predicate, DefstructName::Named(_)) {
+            return defstruct_error(
+                scope,
+                runtime,
+                "The unnamed structure ~S cannot have a predicate.",
+                name,
+            );
+        }
+        Ok(None)
+    }
+
     fn inherited_cells(
         &self,
         scope: &mut ncl_object::Scope<'a>,

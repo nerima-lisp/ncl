@@ -20,14 +20,7 @@ fn defstruct_macro_builtin(
     };
     let name = *header.as_slice().first().ok_or(ObjectError::TypeError)?;
     let name_text = symbol_name_string(scope.context(), scope.get(name).as_word())?;
-    let definition_package = {
-        let package = ncl_object::symbol_package(scope.context(), scope.get(name).as_word())?;
-        let package_name = ncl_object::Package::from_word(package).name(scope.context())?;
-        let length = ncl_object::string_length(scope.context(), package_name)?;
-        (0..length)
-            .map(|index| ncl_object::string_ref(scope.context(), package_name, index))
-            .collect::<Result<String, _>>()?
-    };
+    let definition_package = current_package_name(&mut scope, runtime)?;
     let mut options = DefstructOptions::new(&name_text);
     for option in header.as_slice().iter().copied().skip(1) {
         let fields = if scope.get(option).as_word().is_cons() {
@@ -36,7 +29,7 @@ fn defstruct_macro_builtin(
             let option_word = scope.get(option).as_word();
             scope.root_many(&[ncl_object::Local::from_word(option_word)])
         };
-        options.apply(&mut scope, &name_text, &fields)?;
+        options.apply(&mut scope, &fields)?;
     }
     let mut option_index = 2;
     if let Some(first) = parts.as_slice().get(option_index).copied()
@@ -88,7 +81,7 @@ fn defstruct_macro_builtin(
             index += 1;
         }
         let fields = scope.root_many(&words);
-        options.apply(&mut scope, &name_text, &fields)?;
+        options.apply(&mut scope, &fields)?;
         index += 2;
     }
     let DefstructOptions {
@@ -105,9 +98,8 @@ fn defstruct_macro_builtin(
         initial_offset,
     } = options;
     if !constructor_specified {
-        constructors.push((Some(format!("MAKE-{name_text}")), None));
+        constructors.push((DefstructName::Default, None));
     }
-    let copier_name = copier.resolve(|| format!("COPY-{name_text}"));
     if let Some(representation) = representation {
         if print_function.is_some() {
             return Err(ObjectError::TypeError);
@@ -118,7 +110,7 @@ fn defstruct_macro_builtin(
             conc_name,
             constructors,
             predicate,
-            copier_name,
+            copier,
             representation,
             named,
             initial_offset,
@@ -133,7 +125,6 @@ fn defstruct_macro_builtin(
     if initial_offset != 0 {
         return Err(ObjectError::TypeError);
     }
-    let predicate_name = predicate.resolve(|| format!("{name_text}-P"));
     let include_word = include.map_or(Word::NIL, |handle| scope.get(handle).as_word());
     let include_name = if include_word == Word::NIL {
         None
@@ -232,12 +223,12 @@ fn defstruct_macro_builtin(
     let access = DefstructAccess::Layout(
         usize::try_from(layout.as_u32()).map_err(|_| ObjectError::TypeError)?,
     );
-    let predicate = predicate_name
-        .map(|name| scope.intern(runtime, &definition_package, &name))
-        .transpose()?;
-    let copier = copier_name
-        .map(|name| scope.intern(runtime, &definition_package, &name))
-        .transpose()?;
+    let predicate = predicate.resolve(&mut scope, runtime, &definition_package, || {
+        format!("{name_text}-P")
+    })?;
+    let copier = copier.resolve(&mut scope, runtime, &definition_package, || {
+        format!("COPY-{name_text}")
+    })?;
     let mut cells: ncl_object::HandleVec<'_, Word> = scope.root_many(&[]);
     for slot in 0..effective_count {
         let descriptor =
@@ -245,10 +236,16 @@ fn defstruct_macro_builtin(
         cells.push(&mut scope, ncl_object::Local::from_word(descriptor));
     }
     let mut forms = scope.root_many(&[]);
-    defstruct_constructors(
+    let constructors = defstruct_constructor_names(
         &mut scope,
         runtime,
         &definition_package,
+        &name_text,
+        constructors,
+    )?;
+    defstruct_constructors(
+        &mut scope,
+        runtime,
         constructors,
         DefstructStorage {
             access,
@@ -269,7 +266,7 @@ fn defstruct_macro_builtin(
     }
     if let Some(copier) = copier {
         let object = scope.intern(runtime, "NCL", "OBJECT")?;
-        let body = Sexp::List(vec![Sexp::Cl("%STRUCTURE-COPY"), Sexp::Atom(object)]);
+        let body = Sexp::List(vec![Sexp::Cl("COPY-STRUCTURE"), Sexp::Atom(object)]);
         let definition = defstruct_unary(copier, object, body).build(&mut scope, runtime)?;
         macro_push_handle(&mut scope, &mut forms, definition);
     }
@@ -277,7 +274,7 @@ fn defstruct_macro_builtin(
         &mut scope,
         runtime,
         &definition_package,
-        &conc_name,
+        conc_name.as_deref(),
         access,
         &cells,
         &mut forms,

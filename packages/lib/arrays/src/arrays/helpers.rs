@@ -2,10 +2,11 @@ use ncl_arrays::{
     ArrayElementType, array_dimensions, array_has_fill_pointer_p, array_row_major_ref, fill_pointer,
 };
 use ncl_object::package::Package;
+use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
-    ConditionErrorData, HeapRootedWord, LispError, ObjectError, ObjectRef, ObjectType,
-    ProgramError, Runtime, ThreadContext, Word, car, cdr, classify_object, make_cons,
-    simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_package,
+    HeapRootedWord, LispError, ObjectError, ObjectRef, ObjectType, ProgramError, Runtime,
+    ThreadContext, Word, car, cdr, classify_object, make_cons, simple_vector_length,
+    simple_vector_ref, string_length, string_ref, symbol_package,
 };
 
 use super::symbol_text;

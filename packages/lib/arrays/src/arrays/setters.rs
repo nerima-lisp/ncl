@@ -5,6 +5,7 @@
 //! `(setf (apply #'accessor ...) value)` requires. All of them return the value
 //! they stored.
 
+use super::helpers::array_argument;
 use super::vector::is_simple_bit_array;
 use super::{
     ArrayElementType, BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word,
@@ -128,8 +129,9 @@ pub(super) fn setf_sbit_builtin(
     let [value, array, subscripts @ ..] = args.as_slice() else {
         return Err(ObjectError::TypeError);
     };
-    if !is_simple_bit_array(ctx, *array)? {
+    let array = array_argument(ctx, *array)?;
+    if !is_simple_bit_array(ctx, array)? {
         return Err(ObjectError::TypeError);
     }
-    store_bit(ctx, *array, subscripts, *value)
+    store_bit(ctx, array, subscripts, *value)
 }

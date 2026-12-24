@@ -66,7 +66,7 @@ fn heap_capacity_is_the_only_limit_on_an_object_size() -> Result<(), StorageCond
     let words = capacity / 2;
     let mut object = heap.alloc(&mut thread, tag, words)?;
     let root = thread.push_root(&mut object);
-    assert!(heap.write_word(object, words - 1, Word::fixnum(42)));
+    assert!(heap.write_word_at(object, words - 1, Word::fixnum(42)));
     for (requested, expected) in [
         (words, StorageCondition::CapacityExceeded),
         (capacity, StorageCondition::CapacityExceeded),

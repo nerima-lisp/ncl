@@ -259,8 +259,8 @@ impl ThreadContext {
     }
 
     /// Establish a `progv` frame, dynamically rebinding each symbol in the
-    /// list `symbols` to the corresponding value in `values` (or to `NIL`
-    /// when `values` is shorter).
+    /// list `symbols` to the corresponding value in `values`. A symbol past
+    /// the end of `values` is bound but has no value.
     ///
     /// # Errors
     /// Returns an object error when `symbols`/`values` are not proper lists
@@ -273,7 +273,8 @@ impl ThreadContext {
             while symbol_cursor != Word::NIL {
                 let symbol = car(self, symbol_cursor)?;
                 let value = if value_cursor == Word::NIL {
-                    Word::NIL
+                    // check-added-lines: allow(unbound) CLHS PROGV binds without a value
+                    Word::UNBOUND
                 } else {
                     car(self, value_cursor)?
                 };
@@ -435,6 +436,19 @@ mod tests {
         let values = crate::make_cons(&mut ctx, &runtime, Word::fixnum(2), Word::NIL).expect("vs");
         ctx.enter_progv(list, values).expect("enter");
         assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::fixnum(2)));
+        ctx.leave_progv().expect("leave");
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::fixnum(1)));
+    }
+
+    #[test]
+    fn progv_leaves_symbols_without_a_supplied_value_unbound() {
+        let (runtime, mut ctx) = context();
+        let name = make_string(&mut ctx, &runtime, &['X']).expect("name");
+        let symbol = make_symbol(&mut ctx, &runtime, name).expect("symbol");
+        crate::set_symbol_value(&mut ctx, symbol, Word::fixnum(1)).expect("seed");
+        let list = crate::make_cons(&mut ctx, &runtime, symbol, Word::NIL).expect("list");
+        ctx.enter_progv(list, Word::NIL).expect("enter");
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::UNBOUND));
         ctx.leave_progv().expect("leave");
         assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::fixnum(1)));
     }

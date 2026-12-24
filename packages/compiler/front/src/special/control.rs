@@ -278,17 +278,21 @@ fn eval_when(
         HeapRootedWords::new(expander.ctx(), &[first.get()])?
     };
     for situation_word in situation_words.iter() {
-        if !is_keyword(expander, situation_word.get())? {
+        if !matches!(
+            classify_form(expander.ctx(), situation_word.get()),
+            ObjectRef::Symbol(_)
+        ) {
             return Err(FrontError::MalformedForm {
                 operator: kind.symbol(),
-                detail: "eval-when situations must be keyword symbols".to_owned(),
+                detail: "eval-when situations must be symbols".to_owned(),
             });
         }
         let name = expander.symbol(situation_word.get())?;
-        let situation = eval_situation(&name.name).ok_or_else(|| FrontError::MalformedForm {
-            operator: kind.symbol(),
-            detail: format!("unknown eval-when situation {name}"),
-        })?;
+        let situation =
+            EvalSituation::from_symbol(&name).ok_or_else(|| FrontError::MalformedForm {
+                operator: kind.symbol(),
+                detail: format!("unknown eval-when situation {name}"),
+            })?;
         situations.push(situation);
     }
     let body = expander.expand_rooted_all(body_arguments)?;
@@ -316,24 +320,5 @@ fn load_time_value(
     Ok(Expr::LoadTimeValue {
         form: Box::new(value),
         read_only,
-    })
-}
-
-/// Whether a word is a keyword symbol.
-fn is_keyword(expander: &mut FormExpander<'_>, word: Word) -> Result<bool, FrontError> {
-    if !matches!(classify_form(expander.ctx(), word), ObjectRef::Symbol(_)) {
-        return Ok(false);
-    }
-    Ok(expander.symbol(word)?.is_keyword())
-}
-
-/// Resolve an `eval-when` situation name.
-fn eval_situation(name: &str) -> Option<EvalSituation> {
-    Some(match name {
-        "COMPILE-TOPLEVEL" => EvalSituation::CompileToplevel,
-        "LOAD-TOPLEVEL" => EvalSituation::LoadToplevel,
-        "EXECUTE" => EvalSituation::Execute,
-        "EVAL" => EvalSituation::Eval,
-        _ => return None,
     })
 }

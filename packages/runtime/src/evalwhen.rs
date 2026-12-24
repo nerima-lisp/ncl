@@ -1,5 +1,5 @@
-use crate::load::keyword_name;
 use crate::{Runtime, RuntimeError};
+use ncl_compiler_front::form::{UninternedTable, symbol_ref};
 use ncl_compiler_front::{EvalSituation, FrontError, SymbolRef};
 use ncl_object::{ObjectRef, Word, classify_object};
 
@@ -112,9 +112,10 @@ pub fn eval_when_mode(
     } else {
         vec![*first]
     };
+    let mut uninterned = UninternedTable::new(&mut runtime.context);
     let mut situations = Situations::default();
     for word in words {
-        let situation = situation(runtime, word)?;
+        let situation = situation(runtime, &mut uninterned, word)?;
         if situation == EvalSituation::CompileToplevel {
             situations.compile = true;
         } else if situation == EvalSituation::LoadToplevel {
@@ -126,20 +127,22 @@ pub fn eval_when_mode(
     Ok(situations.body_mode(mode))
 }
 
-fn situation(runtime: &Runtime, word: Word) -> Result<EvalSituation, RuntimeError> {
-    let Some(name) = keyword_name(&runtime.context, &runtime.object, word)? else {
-        return Err(malformed("eval-when situations must be keywords"));
-    };
-    [
-        ("COMPILE-TOPLEVEL", EvalSituation::CompileToplevel),
-        ("LOAD-TOPLEVEL", EvalSituation::LoadToplevel),
-        ("EXECUTE", EvalSituation::Execute),
-        ("EVAL", EvalSituation::Eval),
-    ]
-    .into_iter()
-    .find(|(known, _)| *known == name)
-    .map(|(_, situation)| situation)
-    .ok_or_else(|| malformed(&format!("unknown eval-when situation :{name}")))
+fn situation(
+    runtime: &mut Runtime,
+    uninterned: &mut UninternedTable,
+    word: Word,
+) -> Result<EvalSituation, RuntimeError> {
+    if !matches!(
+        classify_object(&runtime.context, word),
+        ObjectRef::Symbol(_)
+    ) {
+        return Err(malformed(
+            "eval-when situations must be keywords, COMPILE, LOAD, or EVAL",
+        ));
+    }
+    let name = symbol_ref(&mut runtime.context, uninterned, word)?;
+    EvalSituation::from_symbol(&name)
+        .ok_or_else(|| malformed(&format!("unknown eval-when situation {name}")))
 }
 
 fn malformed(detail: &str) -> RuntimeError {

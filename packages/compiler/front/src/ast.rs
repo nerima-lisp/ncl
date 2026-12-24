@@ -306,6 +306,29 @@ pub enum EvalSituation {
     Eval,
 }
 
+impl EvalSituation {
+    const NAMES: [(&'static str, &'static str, Self); 7] = [
+        ("KEYWORD", "COMPILE-TOPLEVEL", Self::CompileToplevel),
+        ("KEYWORD", "LOAD-TOPLEVEL", Self::LoadToplevel),
+        ("KEYWORD", "EXECUTE", Self::Execute),
+        ("KEYWORD", "EVAL", Self::Eval),
+        ("COMMON-LISP", "COMPILE", Self::CompileToplevel),
+        ("COMMON-LISP", "LOAD", Self::LoadToplevel),
+        ("COMMON-LISP", "EVAL", Self::Execute),
+    ];
+
+    /// The situation that `name` names, including the deprecated `compile`,
+    /// `load` and `eval` of CLHS `eval-when`.
+    #[must_use]
+    pub fn from_symbol(name: &SymbolRef) -> Option<Self> {
+        let home = name.package_name()?;
+        Self::NAMES
+            .into_iter()
+            .find(|(package, text, _)| *package == home && *text == name.name.as_str())
+            .map(|(_, _, situation)| situation)
+    }
+}
+
 /// The designator of a `(function ...)` form.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]

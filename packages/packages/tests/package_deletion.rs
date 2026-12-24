@@ -1,8 +1,9 @@
-//! Deleting a package takes it off the lists of the packages related to it.
+//! Deleting a package takes it off the lists of the packages related to it, and gives up only
+//! the names it still has.
 
 use ncl_object::package::{USE_LIST, USED_BY};
-use ncl_object::{ObjectError, Package, Runtime, ThreadContext, Word, put};
-use ncl_packages::{PackageListOperations, RuntimePackageOperations};
+use ncl_object::{ObjectError, Package, Runtime, ThreadContext, Word, make_string, put};
+use ncl_packages::{PackageListOperations, PackageOperations, RuntimePackageOperations};
 
 /// A package between one it uses and one that uses it.
 struct Chain {
@@ -99,6 +100,50 @@ fn a_malformed_list_stops_the_deletion() -> Result<(), ObjectError> {
         assert_eq!(
             runtime.find_package(&ctx, "DELETION-MIDDLE"),
             Some(middle.as_word())
+        );
+    }
+    Ok(())
+}
+
+/// A deleted package, and a live one that has since taken its name and its nickname.
+fn successor() -> Result<(Runtime, ThreadContext, Package, Package), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let deleted = Package::from_word(runtime.ensure_package(&mut ctx, "DELETION-OLD")?);
+    let nickname = make_string(&mut ctx, &runtime, &['N', 'I', 'C', 'K'])?;
+    deleted.add_nickname(&mut ctx, &runtime, nickname)?;
+    assert!(runtime.delete_package(&mut ctx, deleted)?);
+    assert_eq!(runtime.find_package(&ctx, "NICK"), None);
+    let live = Package::from_word(runtime.ensure_package(&mut ctx, "DELETION-OLD")?);
+    live.add_nickname(&mut ctx, &runtime, nickname)?;
+    Ok((runtime, ctx, deleted, live))
+}
+
+#[test]
+fn deleting_again_keeps_the_names_another_package_took() -> Result<(), ObjectError> {
+    let (runtime, mut ctx, deleted, live) = successor()?;
+    assert!(!runtime.delete_package(&mut ctx, deleted)?);
+    for name in ["DELETION-OLD", "NICK"] {
+        assert_eq!(
+            runtime.find_package(&ctx, name),
+            Some(live.as_word()),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn renaming_a_deleted_package_keeps_the_names_another_package_took() -> Result<(), ObjectError> {
+    let (runtime, mut ctx, deleted, live) = successor()?;
+    let name = make_string(&mut ctx, &runtime, &['N', 'E', 'W'])?;
+    runtime.rename_package(&mut ctx, deleted, name, Word::NIL)?;
+    for name in ["DELETION-OLD", "NICK"] {
+        assert_eq!(
+            runtime.find_package(&ctx, name),
+            Some(live.as_word()),
+            "{name}"
         );
     }
     Ok(())

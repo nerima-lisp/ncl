@@ -17,7 +17,7 @@ pub trait RuntimePackageOperations {
     ) -> Result<(), ObjectError>;
 
     /// Remove a package from the runtime registry and from the lists of the packages it uses
-    /// and of those that use it.
+    /// and of those that use it. A name that another package has taken since stays registered.
     ///
     /// # Errors
     /// Returns [`ObjectError`] if the package or one that uses it is locked, or if package
@@ -55,11 +55,11 @@ impl RuntimePackageOperations for Runtime {
                     self.check_package_name(ctx, *package, *name)?;
 
                     let old_name = Package::from_word(*package).name(ctx)?;
-                    self.unregister_package_name(ctx, old_name)?;
+                    self.unregister_package_name_for_package(ctx, *package, old_name)?;
                     let mut old_nicknames = Package::from_word(*package).nicknames(ctx)?;
                     while old_nicknames != Word::NIL {
                         let nickname = car(ctx, old_nicknames).map_err(|_| ObjectError::Layout)?;
-                        self.unregister_package_name(ctx, nickname)?;
+                        self.unregister_package_name_for_package(ctx, *package, nickname)?;
                         old_nicknames = cdr(ctx, old_nicknames).map_err(|_| ObjectError::Layout)?;
                     }
                     put(ctx, *package, NAME, *name)?;
@@ -89,11 +89,12 @@ impl RuntimePackageOperations for Runtime {
             let mut name = Package::from_word(*package).name(ctx)?;
             ncl_object::with_root(ctx, &mut name, |ctx, name| {
                 let mut nicknames = Package::from_word(*package).nicknames(ctx)?;
-                let mut removed = self.unregister_package_name(ctx, *name)?;
+                let mut removed = self.unregister_package_name_for_package(ctx, *package, *name)?;
                 while nicknames != Word::NIL {
                     let mut nickname = car(ctx, nicknames).map_err(|_| ObjectError::Layout)?;
                     ncl_object::with_root(ctx, &mut nickname, |ctx, nickname| {
-                        removed |= self.unregister_package_name(ctx, *nickname)?;
+                        removed |=
+                            self.unregister_package_name_for_package(ctx, *package, *nickname)?;
                         Ok(())
                     })?;
                     nicknames = cdr(ctx, nicknames).map_err(|_| ObjectError::Layout)?;

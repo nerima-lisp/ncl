@@ -124,3 +124,31 @@ fn every_named_type_can_be_compared_with_a_class() {
         assert!(!answer.0, "{named:?}");
     }
 }
+
+#[test]
+fn unusable_class_descriptors_never_answer_that_a_class_is_a_subtype() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    define(&mut ctx, &runtime, "BASE", Word::NIL);
+    runtime
+        .define_class(&mut ctx, "NOT-A-VECTOR", Word::fixnum(5))
+        .unwrap();
+    let unnamed =
+        make_simple_vector(&mut ctx, &runtime, &[Word::fixnum(1), Word::NIL, Word::NIL]).unwrap();
+    runtime.define_class(&mut ctx, "UNNAMED", unnamed).unwrap();
+    for name in ["NOT-A-VECTOR", "UNNAMED"] {
+        let answer =
+            subtypep_with_class_graph(&mut ctx, &runtime, &class(name), &class("BASE")).unwrap();
+        assert!(!answer.0, "{name}");
+    }
+
+    let other = define(&mut ctx, &runtime, "OTHER", Word::NIL);
+    let improper = make_cons(&mut ctx, &runtime, other, Word::fixnum(5)).unwrap();
+    define(&mut ctx, &runtime, "IMPROPER", improper);
+    define(&mut ctx, &runtime, "SCALAR", Word::fixnum(5));
+    for name in ["IMPROPER", "SCALAR"] {
+        let answer = subtypep_with_class_graph(&mut ctx, &runtime, &class(name), &class("BASE"));
+        assert!(answer.is_err(), "{name}");
+    }
+}

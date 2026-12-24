@@ -115,16 +115,9 @@ pub(super) fn row_value(
         .ok_or(ObjectError::Layout)?;
     roots.get(offset).copied().ok_or(ObjectError::Layout)
 }
-pub(super) fn sequence_values(
-    ctx: &ThreadContext,
-    sequence: Word,
-) -> Result<Vec<Word>, ObjectError> {
-    match super::sequence_value(ctx, sequence)? {
-        items @ (Sequence::List(_) | Sequence::Vector(_)) => {
-            super::selection::sequence_values(ctx, items)
-        }
-        Sequence::String(_) | Sequence::Array { .. } => Err(ObjectError::TypeError),
-    }
+pub(super) fn list_values(ctx: &mut ThreadContext, list: Word) -> Result<Vec<Word>, ObjectError> {
+    super::list_argument(ctx, list)
+        .and_then(|list| super::selection::sequence_values(ctx, Sequence::List(list)))
 }
 pub fn call_predicate(
     ctx: &mut ThreadContext,
@@ -221,7 +214,7 @@ pub fn sort(
     key_fn: Word,
     stable: bool,
 ) -> Result<Word, ObjectError> {
-    let values = super::sequence_value(ctx, sequence)
+    let values = super::sequence_argument(ctx, sequence)
         .and_then(|sequence| super::selection::sequence_values(ctx, sequence))?;
     let mut roots = vec![sequence, predicate, key_fn];
     roots.extend_from_slice(&values);
@@ -298,7 +291,7 @@ pub(super) fn set_operation(
     opts: Options,
     kind: SetKind,
 ) -> Result<Word, ObjectError> {
-    let rows = vec![sequence_values(ctx, first)?, sequence_values(ctx, second)?];
+    let rows = vec![list_values(ctx, first)?, list_values(ctx, second)?];
     scoped_rows(ctx, &rows, |ctx, row_roots, row_ranges| {
         with_options(ctx, opts, |ctx, option_roots| {
             let sources: &[usize] = match kind {

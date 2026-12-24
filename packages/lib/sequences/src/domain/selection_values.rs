@@ -19,6 +19,6 @@ pub fn list_from_values(
     })
 }
 
-pub fn object_sequence(ctx: &ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
-    super::super::sequence_value(ctx, word)
+pub fn object_sequence(ctx: &mut ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
+    super::super::sequence_argument(ctx, word)
 }

@@ -87,8 +87,8 @@ fn finish(
     let result_handle = scope.root::<Word>(Local::from_word(result));
     Ok(scope.get(result_handle).as_word())
 }
-fn sequence_arg(ctx: &ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
-    domain::sequence_value(ctx, word)
+fn sequence_arg(ctx: &mut ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
+    domain::sequence_argument(ctx, word)
 }
 macro_rules! typed {
     ($name:ident, $implementation:path, ($a:ident : $at:ty)) => { ncl_object::typed_builtin!($name, $implementation, ($a : $at));
@@ -175,7 +175,16 @@ fn nconc_builtin(
     finish(ctx, values, result)
 }
 
-fn nonnegative_count(ctx: &ThreadContext, word: Word) -> Result<usize, ObjectError> {
+fn nonnegative_count(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    word: Word,
+) -> Result<usize, ObjectError> {
+    count_value(ctx, word)
+        .or_else(|_| domain::result_type::type_error(ctx, runtime, word, "UNSIGNED-BYTE"))
+}
+
+fn count_value(ctx: &ThreadContext, word: Word) -> Result<usize, ObjectError> {
     if let Some(value) = word.as_fixnum() {
         return usize::try_from(value).map_err(|_| ObjectError::TypeError);
     }
@@ -196,6 +205,7 @@ fn nonnegative_count(ctx: &ThreadContext, word: Word) -> Result<usize, ObjectErr
 
 fn list_count_entry(
     ctx: &mut ThreadContext,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
     operation: impl FnOnce(&mut ThreadContext, Word, usize) -> Result<Word, ncl_object::LispError>,
@@ -203,7 +213,7 @@ fn list_count_entry(
     let list = args.required(0)?;
     let count = args
         .get(1)
-        .map(|word| nonnegative_count(ctx, word))
+        .map(|word| nonnegative_count(ctx, runtime, word))
         .transpose()?
         .unwrap_or(1);
     let result = operation(ctx, list, count);
@@ -212,11 +222,11 @@ fn list_count_entry(
 
 fn last_builtin(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    list_count_entry(ctx, args, values, |ctx, list, count| {
+    list_count_entry(ctx, runtime, args, values, |ctx, list, count| {
         domain::list::last(ctx, list, count)
     })
 }
@@ -227,18 +237,18 @@ fn butlast_builtin(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    list_count_entry(ctx, args, values, |ctx, list, count| {
+    list_count_entry(ctx, runtime, args, values, |ctx, list, count| {
         domain::list::butlast(ctx, runtime, list, count)
     })
 }
 
 fn nbutlast_builtin(
     ctx: &mut ThreadContext,
-    _: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    list_count_entry(ctx, args, values, domain::list::nbutlast)
+    list_count_entry(ctx, runtime, args, values, domain::list::nbutlast)
 }
 fn sequence_builtin(
     ctx: &mut ThreadContext,
@@ -398,7 +408,7 @@ fn selection_entry(
     let sequence_handle = scope.root::<Word>(Local::from_word(sequence));
     let result = (|| {
         let sequence = scope.get(sequence_handle).as_word();
-        let sequence_value = domain::selection::object_sequence(scope.context(), sequence)?;
+        let sequence_value = domain::selection::object_sequence(scope.context_mut(), sequence)?;
         let mut items = domain::selection::sequence_values(scope.context_mut(), sequence_value)?;
         let object = *positional.first().ok_or(ObjectError::TypeError)?;
         let mut caller = BuiltinFunctionCaller;
@@ -454,6 +464,10 @@ fn selection_pair_parse(
 ) -> Result<(Vec<Word>, domain::selection::PairSelectionOptions), ObjectError> {
     domain::selection::parse_pair_options(ctx, runtime, args)
 }
+fn pair_values(ctx: &mut ThreadContext, word: Option<&Word>) -> Result<Vec<Word>, ObjectError> {
+    let word = *word.ok_or(ObjectError::TypeError)?;
+    sequence_arg(ctx, word).and_then(|sequence| domain::selection::sequence_values(ctx, sequence))
+}
 fn search_entry(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -461,16 +475,8 @@ fn search_entry(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let (positional, options) = selection_pair_parse(ctx, runtime, args.as_slice())?;
-    let left_word = *positional.first().ok_or(ObjectError::TypeError)?;
-    let right_word = *positional.get(1).ok_or(ObjectError::TypeError)?;
-    let mut left = domain::selection::sequence_values(
-        ctx,
-        domain::selection::object_sequence(ctx, left_word)?,
-    )?;
-    let mut right = domain::selection::sequence_values(
-        ctx,
-        domain::selection::object_sequence(ctx, right_word)?,
-    )?;
+    let mut left = pair_values(ctx, positional.first())?;
+    let mut right = pair_values(ctx, positional.get(1))?;
     let mut caller = BuiltinFunctionCaller;
     values.clear();
     domain::selection::search_pair(ctx, runtime, &mut caller, &mut left, &mut right, options)
@@ -482,16 +488,8 @@ fn mismatch_entry(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let (positional, options) = selection_pair_parse(ctx, runtime, args.as_slice())?;
-    let left_word = *positional.first().ok_or(ObjectError::TypeError)?;
-    let right_word = *positional.get(1).ok_or(ObjectError::TypeError)?;
-    let mut left = domain::selection::sequence_values(
-        ctx,
-        domain::selection::object_sequence(ctx, left_word)?,
-    )?;
-    let mut right = domain::selection::sequence_values(
-        ctx,
-        domain::selection::object_sequence(ctx, right_word)?,
-    )?;
+    let mut left = pair_values(ctx, positional.first())?;
+    let mut right = pair_values(ctx, positional.get(1))?;
     let mut caller = BuiltinFunctionCaller;
     values.clear();
     domain::selection::mismatch_pair(ctx, runtime, &mut caller, &mut left, &mut right, options)

@@ -1,7 +1,43 @@
 use ncl_object::{
-    ArrayElementType, Handle, List, Local, ObjectError, ObjectRef, Runtime, Scope, Sequence,
-    ThreadContext, Word, classify_object,
+    ArrayElementType, Handle, LispError, List, Local, ObjectError, ObjectRef, ObjectType, Runtime,
+    Scope, Sequence, ThreadContext, Word, classify_object,
 };
+
+/// Signal a type error that names the rejected value.
+pub const fn type_error<T>(
+    ctx: &mut ThreadContext,
+    datum: Word,
+    expected: ObjectType,
+) -> Result<T, ObjectError> {
+    ctx.set_pending_lisp_error(LispError::TypeError { datum, expected });
+    Err(ObjectError::TypeError)
+}
+
+/// Read an argument that must be a sequence.
+///
+/// # Errors
+/// Signals a type error naming the argument when it is not a sequence.
+pub fn sequence_argument(ctx: &mut ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
+    let sequence = sequence_value(ctx, word);
+    if matches!(sequence, Err(ObjectError::TypeError)) {
+        return type_error(ctx, word, ObjectType::Sequence);
+    }
+    sequence
+}
+
+/// Read an argument that must be a list rather than any other sequence.
+///
+/// # Errors
+/// Signals a type error naming the argument when it is not a list.
+pub fn list_argument(ctx: &mut ThreadContext, word: Word) -> Result<List, ObjectError> {
+    if word == Word::NIL {
+        Ok(List::Nil)
+    } else if word.is_cons() {
+        Ok(List::Cons(ncl_object::Cons::from_word(word)))
+    } else {
+        type_error(ctx, word, ObjectType::Cons)
+    }
+}
 
 pub fn sequence_value(ctx: &ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
     if word == Word::NIL {

@@ -132,7 +132,8 @@ pub fn concatenate(
     };
     let mut values = Vec::new();
     for &sequence in sequences {
-        let sequence = super::sequence_value(scope.context(), scope.get(sequence).as_word())?;
+        let sequence = scope.get(sequence).as_word();
+        let sequence = super::sequence_argument(scope.context_mut(), sequence)?;
         values.extend(sequence_values(scope.context(), sequence)?);
     }
     result_type.map_or(Ok(Word::NIL), |result_type| {
@@ -219,13 +220,23 @@ pub fn nconc(ctx: &mut ThreadContext, _: &Runtime, values: &[Word]) -> Result<Wo
     }
     Ok(result)
 }
+const fn cons_argument(word: Word) -> Result<Word, LispError> {
+    if word.is_cons() {
+        Ok(word)
+    } else {
+        Err(LispError::TypeError {
+            datum: word,
+            expected: ncl_object::ObjectType::Cons,
+        })
+    }
+}
 pub fn rplaca(
     ctx: &mut ThreadContext,
     _: &Runtime,
     cons: Word,
     value: Word,
 ) -> Result<Word, LispError> {
-    Ok(object_rplaca(ctx, cons, value)?)
+    Ok(object_rplaca(ctx, cons_argument(cons)?, value)?)
 }
 pub fn rplacd(
     ctx: &mut ThreadContext,
@@ -233,7 +244,7 @@ pub fn rplacd(
     cons: Word,
     value: Word,
 ) -> Result<Word, LispError> {
-    Ok(object_rplacd(ctx, cons, value)?)
+    Ok(object_rplacd(ctx, cons_argument(cons)?, value)?)
 }
 pub fn copy_list(
     ctx: &mut ThreadContext,

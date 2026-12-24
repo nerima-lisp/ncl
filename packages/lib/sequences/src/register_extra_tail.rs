@@ -68,7 +68,7 @@ fn selection_transform(
     let [probe, sequence, ..] = positional.as_slice() else {
         return Err(ObjectError::TypeError);
     };
-    let sequence_type = domain::selection::object_sequence(scope.context(), *sequence)?;
+    let sequence_type = domain::selection::object_sequence(scope.context_mut(), *sequence)?;
     let mut items = domain::selection::sequence_values(scope.context(), sequence_type)?;
     let mut caller = BuiltinFunctionCaller;
     let indices = match matcher {
@@ -100,7 +100,7 @@ fn selection_transform(
         domain::filter::replace_selected(scope.context_mut(), sequence, &selected, replacement)?;
         return keep_result(&mut scope, Ok(sequence));
     }
-    let sequence_type = domain::selection::object_sequence(scope.context(), sequence)?;
+    let sequence_type = domain::selection::object_sequence(scope.context_mut(), sequence)?;
     let items = domain::selection::sequence_values(scope.context(), sequence_type)?;
     let replacement = if has_replacement {
         Some(word_at(&scope, &handles, 0)?)
@@ -156,7 +156,7 @@ pub fn reduce_entry(
     let handles = root_args(&mut scope, args)?;
     let function = word_at(&scope, &handles, 0)?;
     let sequence_word = word_at(&scope, &handles, 1)?;
-    let sequence = sequence_arg(scope.context(), sequence_word)?;
+    let sequence = sequence_arg(scope.context_mut(), sequence_word)?;
     callback_word(scope.context(), function)?;
     let rooted = words(&scope, &handles);
     let options = parse_reduce_options(

@@ -78,11 +78,8 @@ fn values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Word>, ObjectEr
     }
 }
 
-fn list_values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Word>, ObjectError> {
-    if !matches!(sequence, Sequence::List(_)) {
-        return Err(ObjectError::TypeError);
-    }
-    values(ctx, sequence)
+fn list_values(ctx: &mut ThreadContext, list: Word) -> Result<Vec<Word>, ObjectError> {
+    super::list_argument(ctx, list).and_then(|list| values(ctx, Sequence::List(list)))
 }
 
 struct RootedNested<'a> {
@@ -195,7 +192,7 @@ pub fn map_into<C: FunctionCaller>(
     let roots = [destination, function];
     fixed_roots(ctx, &roots, |ctx, roots| {
         let [destination, _] = *roots;
-        let destination_sequence = super::sequence_value(ctx, destination)?;
+        let destination_sequence = super::sequence_argument(ctx, destination)?;
         let capacity = match destination_sequence {
             Sequence::Array { object, .. } => super::array_capacity(ctx, object)?,
             Sequence::List(_) | Sequence::Vector(_) | Sequence::String(_) => {
@@ -332,7 +329,7 @@ fn list_map<C: FunctionCaller>(
         fixed_roots(ctx, &function_root, |ctx, function_root| {
             let sources = lists
                 .iter()
-                .map(|list| list_values(ctx, super::sequence_value(ctx, *list)?))
+                .map(|list| list_values(ctx, *list))
                 .collect::<Result<Vec<_>, _>>()?;
             let length = sources.iter().map(Vec::len).min().unwrap_or(0);
             rooted_nested(ctx, &sources, |ctx, sources| {

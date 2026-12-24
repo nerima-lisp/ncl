@@ -18,7 +18,7 @@ pub(super) fn make_list(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let count = nonnegative_count(ctx, args.required(0)?)?;
+    let count = nonnegative_count(ctx, runtime, args.required(0)?)?;
     let pairs = args.as_slice().get(1..).ok_or(ObjectError::TypeError)?;
     let initial = parse_keywords(ctx, runtime, pairs, &["INITIAL-ELEMENT"])?.get("INITIAL-ELEMENT");
     let mut scope = Scope::new(ctx);

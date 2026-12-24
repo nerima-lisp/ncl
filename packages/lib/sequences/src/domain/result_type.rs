@@ -190,19 +190,33 @@ fn type_symbol(
     Ok(Package::from_word(package).intern(ctx, runtime, name)?.0)
 }
 
+/// Build a type error whose expected type is the standard type `name`.
+///
+/// # Errors
+/// Returns an object error when the type name cannot be interned.
+pub fn named_type_error(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    datum: Word,
+    name: &str,
+) -> Result<LispError, ObjectError> {
+    let datum = HeapRootedWord::new(ctx, datum)?;
+    let expected_type = type_symbol(ctx, runtime, name)?;
+    Ok(LispError::Condition(ConditionErrorData::TypeError {
+        datum: datum.get(),
+        expected_type,
+    }))
+}
+
 /// Signal a type error whose expected type is the standard type `name`.
-fn type_error<T>(
+pub fn type_error<T>(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     datum: Word,
     name: &str,
 ) -> Result<T, ObjectError> {
-    let datum = HeapRootedWord::new(ctx, datum)?;
-    let expected_type = type_symbol(ctx, runtime, name)?;
-    ctx.set_pending_lisp_error(LispError::Condition(ConditionErrorData::TypeError {
-        datum: datum.get(),
-        expected_type,
-    }));
+    let error = named_type_error(ctx, runtime, datum, name)?;
+    ctx.set_pending_lisp_error(error);
     Err(ObjectError::TypeError)
 }
 

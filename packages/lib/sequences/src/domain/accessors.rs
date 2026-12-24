@@ -1,14 +1,25 @@
 use super::{list_word, object_car, object_cdr, proper_list};
+use crate::domain::result_type::named_type_error;
 use ncl_object::{Fixnum, LispError, List, Runtime, ThreadContext, Word};
 use std::collections::HashSet;
 
-fn nth_word(ctx: &ThreadContext, index: i64, mut cursor: Word) -> Result<Word, LispError> {
-    if index < 0 {
-        return Err(LispError::TypeError {
-            datum: Word::fixnum(index),
-            expected: ncl_object::ObjectType::Fixnum,
-        });
+fn nonnegative_index(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    index: Fixnum,
+) -> Result<i64, LispError> {
+    if index.value() < 0 {
+        return Err(named_type_error(
+            ctx,
+            runtime,
+            index.as_word(),
+            "UNSIGNED-BYTE",
+        )?);
     }
+    Ok(index.value())
+}
+
+fn nth_word(ctx: &ThreadContext, index: i64, mut cursor: Word) -> Result<Word, LispError> {
     for _ in 0..index {
         if cursor == Word::NIL {
             return Ok(Word::NIL);
@@ -23,30 +34,25 @@ fn nth_word(ctx: &ThreadContext, index: i64, mut cursor: Word) -> Result<Word, L
 }
 
 pub fn nth(
-    ctx: &ThreadContext,
-    _: &Runtime,
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
     index: Fixnum,
     value: List,
 ) -> Result<Word, LispError> {
     let cursor = list_word(value);
     proper_list(ctx, cursor)?;
-    nth_word(ctx, index.value(), cursor)
+    let index = nonnegative_index(ctx, runtime, index)?;
+    nth_word(ctx, index, cursor)
 }
 
 pub fn nthcdr(
-    ctx: &ThreadContext,
-    _: &Runtime,
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
     index: Fixnum,
     value: List,
 ) -> Result<Word, LispError> {
-    if index.value() < 0 {
-        return Err(LispError::TypeError {
-            datum: index.as_word(),
-            expected: ncl_object::ObjectType::Fixnum,
-        });
-    }
     let mut cursor = list_word(value);
-    for _ in 0..index.value() {
+    for _ in 0..nonnegative_index(ctx, runtime, index)? {
         if cursor == Word::NIL {
             return Ok(Word::NIL);
         }

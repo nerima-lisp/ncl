@@ -43,8 +43,8 @@ fn list_word(list: ncl_object::List) -> Word {
     }
 }
 
-fn sequence(ctx: &ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
-    super::sequence_value(ctx, word)
+fn sequence(ctx: &mut ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
+    super::sequence_argument(ctx, word)
 }
 
 fn bounds(options: Options, length: usize) -> Result<(usize, usize), ObjectError> {

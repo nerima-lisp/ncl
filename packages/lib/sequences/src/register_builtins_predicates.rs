@@ -3,13 +3,19 @@ use super::super::{LIST, OBJECT, keyed, register_adapted};
 mod destructive_sets;
 use crate::domain::keywords::parse_keywords;
 use crate::domain::order_sets::{call_predicate, key};
+use crate::domain::type_error;
 use ncl_object::{
-    BuiltinArgs, Handle, Local, MultipleValues, ObjectError, Runtime, Scope, ThreadContext, Word,
+    BuiltinArgs, Handle, Local, MultipleValues, ObjectError, ObjectType, Runtime, Scope,
+    ThreadContext, Word,
 };
 
-fn scope_cell<'ctx>(scope: &Scope<'ctx>, cons: Handle<'ctx>) -> Result<(Word, Word), ObjectError> {
-    if !scope.get(cons).as_word().is_cons() {
-        return Err(ObjectError::TypeError);
+fn scope_cell<'ctx>(
+    scope: &mut Scope<'ctx>,
+    cons: Handle<'ctx>,
+) -> Result<(Word, Word), ObjectError> {
+    let word = scope.get(cons).as_word();
+    if !word.is_cons() {
+        return type_error(scope.context_mut(), word, ObjectType::Cons);
     }
     scope
         .car(cons)
@@ -54,15 +60,15 @@ fn search(
     let cursor = scope.root::<Word>(Local::from_word(*list));
     let key_fn = scope.root::<Word>(Local::from_word(key_fn));
     while scope.get(cursor).as_word() != Word::NIL {
-        let (entry, next) = scope_cell(&scope, cursor)?;
+        let (entry, next) = scope_cell(&mut scope, cursor)?;
         let entry = scope.root::<Word>(Local::from_word(entry));
         let next = scope.root::<Word>(Local::from_word(next));
         let word = scope.get(entry).as_word();
         if matches!(kind, Kind::Member) || word != Word::NIL {
             let candidate = match kind {
                 Kind::Member => Ok(word),
-                Kind::Assoc => scope_cell(&scope, entry).map(|(car, _)| car),
-                Kind::Rassoc => scope_cell(&scope, entry).map(|(_, cdr)| cdr),
+                Kind::Assoc => scope_cell(&mut scope, entry).map(|(car, _)| car),
+                Kind::Rassoc => scope_cell(&mut scope, entry).map(|(_, cdr)| cdr),
             };
             let key_fn = scope.get(key_fn).as_word();
             let matched = candidate
@@ -126,8 +132,9 @@ fn tree_equal(
         let left_word = scope.get(left).as_word();
         let right_word = scope.get(right).as_word();
         if left_word.is_cons() && right_word.is_cons() {
-            let ((left_head, left_tail), (right_head, right_tail)) = scope_cell(&scope, left)
-                .and_then(|left| scope_cell(&scope, right).map(|right| (left, right)))?;
+            let ((left_head, left_tail), (right_head, right_tail)) =
+                scope_cell(&mut scope, left)
+                    .and_then(|left| scope_cell(&mut scope, right).map(|right| (left, right)))?;
             let left_head = scope.root::<Word>(Local::from_word(left_head));
             let left_tail = scope.root::<Word>(Local::from_word(left_tail));
             let right_head = scope.root::<Word>(Local::from_word(right_head));

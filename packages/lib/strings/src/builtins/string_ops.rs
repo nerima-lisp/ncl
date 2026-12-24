@@ -89,25 +89,37 @@ fn name_char_builtin(
     Ok(named_character(&uppercase).map_or(Word::NIL, |value| Word::character(value as u32)))
 }
 
+/// A weight is any non-negative integer; one that no radix reaches has no digit.
+fn weight(ctx: &ThreadContext, word: Word) -> Result<Option<i64>, ObjectError> {
+    if let Some(value) = word.as_fixnum() {
+        return (value >= 0)
+            .then_some(Some(value))
+            .ok_or(ObjectError::TypeError);
+    }
+    if ncl_object::object_widetag(ctx, word) == Some(ncl_object::widetag::BIGNUM)
+        && !ncl_object::bignum_sign(ctx, ncl_object::Bignum::from_word(word))?
+    {
+        return Ok(None);
+    }
+    Err(ObjectError::TypeError)
+}
+
 fn digit_char_builtin(
-    _ctx: &mut ThreadContext,
+    ctx: &mut ThreadContext,
     _runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let digit = args
-        .required(0)?
-        .as_fixnum()
-        .ok_or(ObjectError::TypeError)?;
+    let digit = weight(ctx, args.required(0)?)?;
     let radix = args.get(1).map_or(Ok(10), |value| {
         value.as_fixnum().ok_or(ObjectError::TypeError)
     })?;
     if !(2..=36).contains(&radix) {
         return Err(ObjectError::TypeError);
     }
-    if !(0..radix).contains(&digit) {
+    let Some(digit) = digit.filter(|digit| *digit < radix) else {
         return Ok(Word::NIL);
-    }
+    };
     let value = u8::try_from(digit).map_err(|_| ObjectError::TypeError)?;
     Ok(Word::character(if value < 10 {
         u32::from(b'0' + value)

@@ -18,11 +18,10 @@
 //! fires.
 use std::ptr::NonNull;
 
-use ncl_object::{BuiltinIdentifier, BuiltinName, BuiltinPackage, Runtime as ObjectRuntime, Word};
+use ncl_object::{BuiltinPackage, Word};
 use ncl_sys::Thread;
 
-use crate::RuntimeError;
-use crate::object_fast::call_generic;
+use crate::object_fast::{Entry, call_generic};
 
 /// Add two fixnums, falling back to the generic numeric tower on overflow or
 /// a non-fixnum operand.
@@ -35,7 +34,7 @@ extern "C" fn native_add_fast(thread: NonNull<Thread>, left: Word, right: Word) 
             return word;
         }
     }
-    call_generic(thread, "COMMON-LISP", "+", [left, right])
+    call_generic(thread, BuiltinPackage::CommonLisp, "+", [left, right])
 }
 
 /// Subtract two fixnums, falling back to the generic numeric tower on
@@ -49,7 +48,7 @@ extern "C" fn native_sub_fast(thread: NonNull<Thread>, left: Word, right: Word) 
             return word;
         }
     }
-    call_generic(thread, "COMMON-LISP", "-", [left, right])
+    call_generic(thread, BuiltinPackage::CommonLisp, "-", [left, right])
 }
 
 /// Increment a fixnum, falling back to generic addition on overflow or a
@@ -63,7 +62,12 @@ extern "C" fn native_one_plus_fast(thread: NonNull<Thread>, value: Word) -> Word
             return word;
         }
     }
-    call_generic(thread, "COMMON-LISP", "+", [value, Word::fixnum(1)])
+    call_generic(
+        thread,
+        BuiltinPackage::CommonLisp,
+        "+",
+        [value, Word::fixnum(1)],
+    )
 }
 
 /// Decrement a fixnum, falling back to generic subtraction on overflow or a
@@ -77,7 +81,12 @@ extern "C" fn native_one_minus_fast(thread: NonNull<Thread>, value: Word) -> Wor
             return word;
         }
     }
-    call_generic(thread, "COMMON-LISP", "-", [value, Word::fixnum(1)])
+    call_generic(
+        thread,
+        BuiltinPackage::CommonLisp,
+        "-",
+        [value, Word::fixnum(1)],
+    )
 }
 
 /// Multiply two fixnums, falling back to the generic numeric tower on
@@ -91,7 +100,7 @@ extern "C" fn native_mul_fast(thread: NonNull<Thread>, left: Word, right: Word) 
             return word;
         }
     }
-    call_generic(thread, "COMMON-LISP", "*", [left, right])
+    call_generic(thread, BuiltinPackage::CommonLisp, "*", [left, right])
 }
 
 /// Compare two fixnums, falling back to the generic numeric tower for a
@@ -100,62 +109,19 @@ extern "C" fn native_less_fast(thread: NonNull<Thread>, left: Word, right: Word)
     if let (Some(x), Some(y)) = (left.as_fixnum(), right.as_fixnum()) {
         return if x < y { Word::TRUE } else { Word::NIL };
     }
-    call_generic(thread, "COMMON-LISP", "<", [left, right])
+    call_generic(thread, BuiltinPackage::CommonLisp, "<", [left, right])
 }
 
-/// Publish the fast entries for `+`/`-`/`*`/`<`/`1+`/`1-` into the
-/// runtime's builtin-address table, so the compiler's lowered call sites
-/// (`packages/compiler/front/src/lower/expr/builtin_call.rs`) reach them
-/// instead of the shared generic trampoline.
-///
-/// Must run after `ncl_stdlib::register_all` has registered these builtins,
-/// since it only augments the existing table entry rather than creating one.
-///
-/// # Errors
-/// Returns an error if an entry's address does not fit the runtime's
-/// address representation.
-pub fn install(object: &ObjectRuntime) -> Result<(), RuntimeError> {
-    let entries: [(&str, u64); 6] = [
-        (
-            "+",
-            ncl_sys::function_address!(native_add_fast)
-                .map_err(|error| RuntimeError::Native(error.to_string()))?,
-        ),
-        (
-            "-",
-            ncl_sys::function_address!(native_sub_fast)
-                .map_err(|error| RuntimeError::Native(error.to_string()))?,
-        ),
-        (
-            "1+",
-            ncl_sys::function_address!(native_one_plus_fast)
-                .map_err(|error| RuntimeError::Native(error.to_string()))?,
-        ),
-        (
-            "1-",
-            ncl_sys::function_address!(native_one_minus_fast)
-                .map_err(|error| RuntimeError::Native(error.to_string()))?,
-        ),
-        (
-            "*",
-            ncl_sys::function_address!(native_mul_fast)
-                .map_err(|error| RuntimeError::Native(error.to_string()))?,
-        ),
-        (
-            "<",
-            ncl_sys::function_address!(native_less_fast)
-                .map_err(|error| RuntimeError::Native(error.to_string()))?,
-        ),
-    ];
-    for (name, address) in entries {
-        let address = usize::try_from(address)
-            .map_err(|_| RuntimeError::Native("fast entry address overflow".to_owned()))?;
-        object.register_builtin_address(
-            BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
-            address,
-        );
-    }
-    Ok(())
+/// `(registration name, entry address)` for every entry of this module.
+pub fn entries() -> [Entry; 6] {
+    [
+        ("+", ncl_sys::function_address!(native_add_fast)),
+        ("-", ncl_sys::function_address!(native_sub_fast)),
+        ("1+", ncl_sys::function_address!(native_one_plus_fast)),
+        ("1-", ncl_sys::function_address!(native_one_minus_fast)),
+        ("*", ncl_sys::function_address!(native_mul_fast)),
+        ("<", ncl_sys::function_address!(native_less_fast)),
+    ]
 }
 
 #[cfg(test)]

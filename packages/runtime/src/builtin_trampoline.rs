@@ -55,7 +55,7 @@ mod arity_impl;
 use arity_impl::wrong_argument_count_native;
 #[path = "arith_fast.rs"]
 mod arith_fast;
-pub use arith_fast::install as install_arith_fast;
+pub use arith_fast::entries as arith_entries;
 
 pub fn unregister_heap_roots(
     object: &ObjectRuntime,

@@ -401,6 +401,12 @@ impl Runtime {
         let package_word = self.ensure_package(ctx, package)?;
         let (mut symbol, _) = Package::from_word(package_word).intern(ctx, self, name)?;
         with_root(ctx, &mut symbol, |ctx, symbol| {
+            // Never replaced: dropping a `RootedWord` leaves its root registered.
+            self.builtin_symbols
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry(identifier)
+                .or_insert_with(|| crate::runtime::RootedWord::new(&self.heap, *symbol));
             let lambda_list = crate::make_string(
                 ctx,
                 self,

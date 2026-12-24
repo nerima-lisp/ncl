@@ -41,6 +41,14 @@ impl Number {
         }
     }
 
+    /// The real and imaginary parts as floats.
+    pub fn to_rectangular(&self) -> Result<(f64, f64), ObjectError> {
+        match self {
+            Self::Complex(real, imag) => Ok((*real, *imag)),
+            real => Ok((real.to_f64()?, 0.0)),
+        }
+    }
+
     pub(super) const fn is_complex(&self) -> bool {
         matches!(self, Self::Complex(_, _))
     }

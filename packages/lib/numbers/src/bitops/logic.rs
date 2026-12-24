@@ -10,7 +10,7 @@
 
 use ncl_object::{MultipleValues, ObjectError, Runtime, ThreadContext, Word};
 
-use crate::arithmetic::{Integer, arbitrary_integer, arbitrary_integer_word};
+use crate::arithmetic::{Integer, arbitrary_integer, arbitrary_integer_word, type_error};
 
 fn fold_bits(
     runtime: &Runtime,
@@ -188,17 +188,17 @@ pub fn logtest(
 }
 
 pub fn logbitp(
-    _: &Runtime,
+    runtime: &Runtime,
     ctx: &mut ThreadContext,
     args: &[Word],
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let [index, value] = args else {
+    let [index_word, value] = args else {
         return Err(ObjectError::TypeError);
     };
-    let index = arbitrary_integer(ctx, *index)?;
+    let index = arbitrary_integer(ctx, *index_word)?;
     if index.is_negative() {
-        return Err(ObjectError::TypeError);
+        return Err(type_error(ctx, runtime, *index_word, "UNSIGNED-BYTE"));
     }
     let shifted = arbitrary_integer(ctx, *value)?
         .ash_by(&index.negate())

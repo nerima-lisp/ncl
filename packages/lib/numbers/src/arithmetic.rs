@@ -67,7 +67,25 @@ fn validate_number_arguments(
     Ok(())
 }
 
-fn number_argument(
+/// Reject every argument that is not an integer, naming the first one.
+pub fn validate_integer_arguments(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &[Word],
+) -> Result<(), ObjectError> {
+    for &arg in args {
+        if !matches!(
+            classify_object(ctx, arg),
+            ObjectRef::Fixnum(_) | ObjectRef::Bignum(_)
+        ) {
+            return Err(number::type_error(ctx, runtime, arg, "INTEGER"));
+        }
+    }
+    Ok(())
+}
+
+/// Read a number argument, naming it in the type error otherwise.
+pub fn number_argument(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     value: Word,
@@ -79,7 +97,20 @@ fn number_argument(
     }
 }
 
-fn integer_argument(
+/// Read a real argument, naming it in the type error otherwise.
+pub fn real_argument(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    value: Word,
+) -> Result<Number, ObjectError> {
+    match real_number(ctx, value) {
+        Err(ObjectError::TypeError) => Err(number::type_error(ctx, runtime, value, "REAL")),
+        result => result,
+    }
+}
+
+/// Read an integer argument, naming it in the type error otherwise.
+pub fn integer_argument(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     value: Word,

@@ -76,11 +76,22 @@ fn a_print_error_the_runtime_discards_does_not_surface_in_a_later_error() {
     let output = run_command_with_stdin(
         &mut repl,
         b"#'car\n(handler-case (write-to-string 1 :bogus 1) \
-          (print-not-readable () :stale) (type-error () :type-error))\n",
+          (print-not-readable () :stale) (error () :later-error))\n",
     );
     assert!(output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(stdout.lines().last(), Some(":TYPE-ERROR"), "{stdout}");
+    assert_eq!(stdout.lines().last(), Some(":LATER-ERROR"), "{stdout}");
+}
+
+#[test]
+fn write_to_string_signals_cycles_and_objects_it_cannot_read() {
+    assert_rejected(&[
+        "(let ((x (list 1))) (rplaca x x) (write-to-string x :circle nil))",
+        "(let* ((a (make-array 4 :adjustable t :initial-element 0)) \
+                (d (make-array 2 :displaced-to a :displaced-index-offset 2))) \
+           (adjust-array a 1) \
+           (write-to-string d))",
+    ]);
 }
 
 #[test]
@@ -211,6 +222,21 @@ fn hash_table_and_sorting_builtins_reject_bad_arguments() {
         "(make-hash-table :size)",
         "(make-hash-table :test 'bogus)",
         "(make-hash-table :weakness 'bogus)",
+        "(make-hash-table :size -1)",
+        "(make-hash-table :size \"a\")",
+        "(make-hash-table :rehash-size 'bogus)",
+        "(make-hash-table :rehash-threshold 5)",
+        "(sort 5 #'<)",
+        "(sort (list 2 1) 5)",
+        "(merge 'list 5 (list 1) #'<)",
+        "(merge 'list (list 1) 5 #'<)",
+        "(merge 'bogus (list 1) (list 2) #'<)",
+        "(substitute 1 2 5)",
+        "(substitute 1 2 (list 1) :bogus 1)",
+        "(nsubstitute 1 2 5)",
+        "(substitute-if 1 5 (list 1))",
+        "(substitute 1 2 (list 1) :start 5)",
+        "(substitute 1 2 (list 1) :count \"a\")",
         "(sort (list 2 1) #'< :bogus 1)",
         "(sort (list 2 1) #'< :key)",
         "(stable-sort (list 2 1) #'< :bogus 1)",

@@ -170,3 +170,20 @@ fn readably_printing_a_function_fails() {
         ncl_conditions::condition_class(&mut ctx, &runtime, "PRINT-NOT-READABLE")
     );
 }
+
+#[test]
+fn a_runtime_without_conditions_fails_without_a_pending_condition() {
+    let (runtime, mut ctx) = printer_runtime();
+    let package = runtime.ensure_package(&mut ctx, "COMMON-LISP").unwrap();
+    let (readably, _) = Package::from_word(package)
+        .intern(&mut ctx, &runtime, "*PRINT-READABLY*")
+        .unwrap();
+    ncl_object::set_symbol_value(&mut ctx, readably, Word::TRUE).unwrap();
+    let prin1 = function(&runtime, &mut ctx, "PRIN1");
+    let object = runtime.function(&mut ctx, "COMMON-LISP", "PRIN1").unwrap();
+    assert_eq!(
+        runtime.call_builtin(&mut ctx, prin1, &[object]),
+        Err(ObjectError::Layout)
+    );
+    assert_eq!(ctx.take_pending_condition(), None);
+}

@@ -169,3 +169,94 @@ fn defstruct_same_names_are_package_specific_through_the_cli() {
         "(3 12 21 22 9 NIL T T NIL NCL-DEFSTRUCT5-P1::POINT POINT 7 31 T \"#S(NCL-DEFSTRUCT5-P1::POINT :X 3 :Y 12)\")",
     );
 }
+
+#[test]
+fn defstruct_names_it_makes_up_are_interned_in_the_current_package() {
+    assert_eval(
+        "(progn (defstruct #:loose a) (let ((v (make-loose :a 1))) (list (loose-a v) (loose-p (copy-loose v)))))",
+        "(1 T)",
+    );
+    assert_eval(
+        "(progn (defstruct :keyed a) (keyed-a (make-keyed :a 2)))",
+        "2",
+    );
+}
+
+#[test]
+fn defstruct_uses_symbols_it_is_given_as_the_function_names() {
+    assert_eval(
+        "(defpackage other (:use)) (progn (defstruct (given (:constructor other::build) (:predicate other::is-one) (:copier other::clone) (:conc-name nil)) other::field) (let ((v (other::clone (other::build :field 3)))) (list (other::is-one v) (other::field v) (fboundp 'make-given) (fboundp 'field))))",
+        "(T 3 NIL NIL)",
+    );
+}
+
+#[test]
+fn copy_structure_returns_a_distinct_copy() {
+    assert_eval(
+        "(progn (defstruct cell a) (let* ((x (make-cell :a 4)) (y (copy-structure x))) (setf (cell-a y) 5) (list (eq x y) (cell-a x) (cell-a y))))",
+        "(NIL 4 5)",
+    );
+}
+
+#[test]
+fn a_structure_class_is_disjoint_from_unrelated_types() {
+    assert_eval(
+        "(progn (defstruct lone) (list (multiple-value-list (subtypep 'lone 'cons)) (multiple-value-list (subtypep 'symbol 'lone)) (multiple-value-list (subtypep (find-class 'lone) 'function)) (multiple-value-list (subtypep 'lone 'structure-object))))",
+        "((NIL T) (NIL T) (NIL T) (T T))",
+    );
+}
+
+#[test]
+fn defstruct_rejects_a_sequence_that_cannot_carry_the_option() {
+    for source in [
+        "(defstruct (bare (:type (vector single-float)) (:predicate bare-p)) a)",
+        "(defstruct (tagged (:type (vector single-float)) :named) a)",
+    ] {
+        assert_eval(
+            &format!(
+                "(handler-case (progn (eval '{source}) :accepted) (simple-error () :rejected))"
+            ),
+            ":REJECTED",
+        );
+    }
+    assert_eval(
+        "(progn (defstruct (held (:type (vector symbol)) :named) a) (held-a (make-held :a 'b)))",
+        "B",
+    );
+    assert_eval(
+        "(deftype tag () 'symbol) (defstruct (aliased (:type (vector tag)) :named) a) (aliased-a (make-aliased :a 'c))",
+        "C",
+    );
+}
+
+#[test]
+fn equalp_compares_structures_of_the_same_class_slot_by_slot() {
+    assert_eval(
+        "(progn (defstruct node a b) (defstruct other a b) (list (equalp (make-node :a 1 :b \"x\") (make-node :a 1.0 :b \"X\")) (equalp (make-node :a (make-node :a #\\q)) (make-node :a (make-node :a #\\Q))) (equalp (make-node :a 1) (make-node :a 2)) (equalp (make-node :b 1) (make-node :b 2)) (equalp (make-node) (make-other)) (equal (make-node) (make-node))))",
+        "(T T NIL NIL NIL NIL)",
+    );
+}
+
+#[test]
+fn a_structure_accessor_rejects_an_object_of_another_structure_class() {
+    let definitions = "(defstruct pt x) (defstruct other q) (defstruct (pt3 (:include pt)) z)";
+    for place in [
+        "(pt-x (make-other :q 3))",
+        "(pt-x 3)",
+        "(pt3-z (make-pt))",
+        "(setf (pt-x (make-other :q 3)) 4)",
+    ] {
+        assert_eval(
+            &format!(
+                "{definitions} (handler-case {place} (type-error (e) (typep (type-error-datum e) (type-error-expected-type e))))"
+            ),
+            "NIL",
+        );
+    }
+    assert_eval(
+        &format!(
+            "{definitions} (let ((v (make-pt3 :x 1 :z 2))) (setf (pt-x v) 5) (list (pt-x v) (pt3-z v)))"
+        ),
+        "(5 2)",
+    );
+}

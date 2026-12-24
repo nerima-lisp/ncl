@@ -60,6 +60,10 @@ fn resolve_constant_value(
         // check-added-lines: allow(unbound) IR explicitly represents this sentinel.
         ncl_ir::Constant::Unbound => Word::UNBOUND,
         ncl_ir::Constant::Object(index) => resolved(index)?,
+        ncl_ir::Constant::HeldObject { identity } => literal_objects
+            .get(identity)
+            .ok_or(ObjectError::Layout)?
+            .get(),
         ncl_ir::Constant::LiteralObject { identity, value } => {
             if let Some(object) = literal_objects.get(identity) {
                 object.get()

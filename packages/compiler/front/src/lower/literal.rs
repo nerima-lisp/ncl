@@ -44,6 +44,9 @@ pub(super) fn lower_literal(
             let index = array_constant_index(f, literal, *identity)?;
             f.word_constant(Constant::Object(index))
         }
+        Literal::Object { identity } => f.word_constant(Constant::HeldObject {
+            identity: *identity,
+        }),
     }
 }
 
@@ -119,6 +122,7 @@ fn structure_constant(f: &mut FunctionLowerer, literal: &Literal) -> Result<Cons
         | Literal::Character(_)
         | Literal::String(_)
         | Literal::SharedString { .. }
+        | Literal::Object { .. }
         | Literal::Pathname(_)
         | Literal::SharedPathname { .. } => {
             // check-added-lines: allow(unsupported) unsupported literal families remain explicit
@@ -206,6 +210,9 @@ pub(super) fn scalar_or_structure_constant(
         }),
         Literal::Character(character) => Ok(Constant::Character(*character)),
         Literal::String(characters) => Ok(string_constant(characters)),
+        Literal::Object { identity } => Ok(Constant::HeldObject {
+            identity: *identity,
+        }),
         Literal::Number(number) => number_literal_constant(f, number),
         Literal::Cons(_, _) | Literal::Vector(_) => structure_constant(f, literal),
         Literal::Array { identity, .. } | Literal::SpecializedArray { identity, .. } => {

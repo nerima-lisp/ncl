@@ -24,7 +24,7 @@ pub use number::gcd;
 use number::integer;
 pub use number::{Number, exact_parts, float_to_exact, from_parts, word};
 use number::{args_numbers, bool_word, integer_value, integer_word, number, ratio};
-pub use number::{float_overflow, type_error};
+pub use number::{float_overflow, type_error, u64_to_f64};
 pub use power::{typed_exp, typed_expt};
 pub use predicates::*;
 

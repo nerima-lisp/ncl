@@ -19,7 +19,7 @@ use crate::invoke::CompiledForm;
 use crate::{Runtime, RuntimeError};
 
 /// Operators the compiler may open-code instead of calling the global function.
-const OPEN_CODED: [&str; 13] = [
+const OPEN_CODED: [&str; 11] = [
     "+",
     "*",
     "-",
@@ -30,8 +30,6 @@ const OPEN_CODED: [&str; 13] = [
     "CDR",
     "CONS",
     "FUNCALL",
-    "SYMBOL-VALUE",
-    "symbol-value",
     "set-symbol-value",
 ];
 

@@ -1,9 +1,9 @@
 use super::{Context, FunctionLowerer, LowerError, OpKind, SymbolRef, ValueId};
 
 impl Context<'_> {
-    /// Lower calls to symbol cells into direct loads or stores where the runtime
-    /// value is guaranteed to be a symbol. FDEFINITION-SET intentionally falls
-    /// through to its checked builtin because its function-name argument is dynamic.
+    /// Lower calls to symbol cells into direct stores where the runtime value
+    /// is guaranteed to be a symbol. `SYMBOL-VALUE` and FDEFINITION-SET take a
+    /// dynamic argument, so they fall through to their checked builtins.
     ///
     /// Returns `Ok(None)` when `name`/`values` do not match a symbol-cell
     /// operation, so the caller falls through to ordinary call lowering.
@@ -13,12 +13,6 @@ impl Context<'_> {
         name: &SymbolRef,
         values: &[ValueId],
     ) -> Result<Option<ValueId>, LowerError> {
-        if matches!(name.name.as_str(), "symbol-value" | "SYMBOL-VALUE")
-            && let [object] = values
-        {
-            return self.load_bound_symbol_value(f, *object).map(Some);
-        }
-
         if name.name == "set-symbol-value"
             && let [object, value] = values
         {

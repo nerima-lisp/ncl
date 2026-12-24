@@ -3,6 +3,7 @@
 use ncl_object::{
     BuiltinArgs, FunctionObject, HeapRootedWord, MultipleValues, ObjectError, Package, Runtime,
     StorageCondition, ThreadContext, Word, make_cons, make_string, set_symbol_value,
+    with_rooted_slice,
 };
 
 const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);
@@ -326,6 +327,23 @@ fn renaming_reports_each_failed_allocation() -> Result<(), Box<dyn std::error::E
     )]);
     std::fs::remove_file(path)?;
     Ok(result?)
+}
+
+#[test]
+fn naming_an_opened_file_reports_each_failed_allocation() -> Result<(), ObjectError> {
+    for argument in [Text("x"), Text("/x"), Logical("SWEEP:X")] {
+        let allocations = sweep("opened file", with_logical_host, |runtime, ctx, count| {
+            let words = root_arguments(runtime, ctx, &[argument])?;
+            let words = words.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
+            with_rooted_slice(ctx, &words, |ctx, words| {
+                with_failure(ctx, count, |ctx| {
+                    ncl_lib_pathnames::opened_file(ctx, runtime, &BuiltinArgs::new(words)).map(drop)
+                })
+            })
+        })?;
+        assert!(allocations > 0, "{argument:?} allocates nothing");
+    }
+    Ok(())
 }
 
 #[test]

@@ -10,9 +10,9 @@ use crate::components::Components;
 use crate::designator::pathname_from_designator;
 use crate::file_operations::{invalid_path, io_error};
 use crate::keywords::keyword_arguments;
-use crate::logical::is_logical_pathname;
 use crate::pathname::{
-    common_case_to_local, pathname_from_path, resolve_pathname, with_trailing_separator,
+    common_case_to_local, current_directory, path_from_word, pathname_from_path, resolve_pathname,
+    with_trailing_separator,
 };
 use crate::wild_operations::designator_components;
 
@@ -34,8 +34,8 @@ pub fn resolve_file(
 
 /// The host path of the file an opening operation names, and the pathname its stream keeps.
 ///
-/// A host pathname is merged with the current defaults, so that later operations on the stream name
-/// the same file after the defaults change. A logical pathname is kept as it is.
+/// Later operations on the stream must name the same file whatever the defaults are, so a
+/// designator is kept as it is only when it names an absolute path by itself.
 ///
 /// # Errors
 /// Signals `TYPE-ERROR` for an object that designates no pathname, and `FILE-ERROR` for a wild
@@ -46,13 +46,12 @@ pub fn opened_file(
     args: &BuiltinArgs<'_>,
 ) -> Result<(PathBuf, Word), ObjectError> {
     let path = resolve_file(ctx, runtime, args)?;
-    let mut pathname = pathname_from_designator(ctx, runtime, args.required(0)?)?;
-    let logical = with_root(ctx, &mut pathname, |ctx, pathname| {
-        is_logical_pathname(ctx, runtime, pathname.get())
-    })?;
-    if !logical {
-        pathname = pathname_from_path(ctx, runtime, &path)?;
+    if path_from_word(ctx, runtime, args.required(0)?)?.is_absolute() {
+        let pathname = pathname_from_designator(ctx, runtime, args.required(0)?)?;
+        return Ok((path, pathname));
     }
+    let path = current_directory()?.join(path);
+    let pathname = pathname_from_path(ctx, runtime, &path)?;
     Ok((path, pathname))
 }
 
@@ -61,7 +60,8 @@ pub fn canonical_path(path: &Path) -> Result<PathBuf, std::io::Error> {
     std::fs::canonicalize(path).map(directory_syntax)
 }
 
-fn directory_syntax(path: PathBuf) -> PathBuf {
+/// A directory with a trailing separator, and any other path as it is.
+pub fn directory_syntax(path: PathBuf) -> PathBuf {
     if path.is_dir() {
         with_trailing_separator(path)
     } else {

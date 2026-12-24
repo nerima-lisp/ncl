@@ -98,7 +98,9 @@ pub fn read(
                 }
             });
         }
-        let mut pathname = stream_pathname(ctx, runtime, word.get())?.unwrap_or_else(|| word.get());
+        let opened = stream_pathname(ctx, runtime, word.get())?;
+        let designator = word.get();
+        let mut pathname = opened.unwrap_or(designator);
         with_root(ctx, &mut pathname, |ctx, pathname| {
             if !is_pathname(ctx, runtime, pathname.get())? {
                 return Err(not_a_designator(ctx, word.get()));

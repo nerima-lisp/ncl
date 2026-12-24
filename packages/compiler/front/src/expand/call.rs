@@ -38,13 +38,16 @@ impl<'a> FormExpander<'a> {
             ObjectRef::Cons(_) => self.expand_cons(form),
             ObjectRef::Function(_) | ObjectRef::Closure(_) => self.expand_function_literal(form),
             _ => {
-                let datum = self.datum(form)?;
+                let datum = self.constant(form)?;
                 Ok(Step::Done(Expr::Constant(datum)))
             }
         }
     }
 
     fn expand_function_literal(&mut self, form: Word) -> Result<Step, FrontError> {
+        if self.uninterned.holds_constants {
+            return Ok(Step::Done(Expr::Constant(self.constant(form)?)));
+        }
         let name = crate::form::global_function_name(self.ctx, &mut self.uninterned, form)?;
         if self.env.lookup_function(&name) {
             return Err(FrontError::UnsupportedLiteral);

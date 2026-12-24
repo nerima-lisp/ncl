@@ -119,6 +119,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parses_a_held_object_and_rejects_a_bad_identity() {
+        let mut reader = Reader::new("12,7,", 3);
+        assert_eq!(
+            constant_read(&mut reader),
+            Ok(Constant::HeldObject { identity: 7 })
+        );
+        for text in ["12,", "12,100000000,"] {
+            let mut reader = Reader::new(text, 3);
+            assert!(constant_read(&mut reader).is_err(), "{text}");
+        }
+    }
+
+    #[test]
     fn parses_global_function_structure() {
         let mut reader = Reader::new("b,5,1,0,", 3);
         assert_eq!(

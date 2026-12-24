@@ -20,6 +20,13 @@ struct ErrorCase {
 }
 
 const ERROR_CASES: &[ErrorCase] = &[
+    // A list in operator position is shown, with `_` for what is not a symbol.
+    ErrorCase {
+        name: "non-lambda-operator-is-named",
+        source: "((foo bar 1) 2)",
+        stderr: "nor a lambda expression: (FOO BAR _)",
+        exit_code: 1,
+    },
     // Unsupported LOOP package iteration clauses name the rejected clause.
     ErrorCase {
         name: "loop-unsupported-being-clause-reports-it",

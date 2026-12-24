@@ -165,8 +165,8 @@ fn walk(
             break;
         }
         if is_marker(ctx, held, element, "&WHOLE")? {
-            let (whole_name, after) = take_one(ctx, held, tail)?;
-            bindings.push((whole_name, cursor));
+            let (whole_target, after) = take_one(ctx, held, tail)?;
+            bind_target(ctx, runtime, held, whole_target, cursor, bindings)?;
             remaining = after;
             continue;
         }

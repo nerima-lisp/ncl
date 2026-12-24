@@ -9,9 +9,12 @@ use ncl_object::{
     structure_layout, structure_ref, symbol_package,
 };
 
-use crate::options::{CircleSharingMode, NonNegative, PrintOptions};
+use crate::options::PrintOptions;
 
+mod scan;
 pub mod scope;
+
+use scan::shared_objects;
 
 /// The largest specialized array the length probe will walk.
 const MAX_PROBE: usize = 1_000_000;
@@ -59,7 +62,7 @@ impl CircleState {
             return Ok(state);
         }
         Ok(Self {
-            labels: shared_objects(ctx, runtime, root, options)
+            labels: shared_objects(ctx, runtime, root, options, &HashSet::new())
                 .into_iter()
                 .enumerate()
                 .map(|(index, object)| (object.address(), index + 1))
@@ -119,92 +122,6 @@ fn is_homeless_symbol(ctx: &ThreadContext, object: Word) -> bool {
         && object != Word::TRUE
         && matches!(classify_object(ctx, object), ObjectRef::Symbol(_))
         && symbol_package(ctx, object).is_ok_and(|package| package == Word::NIL)
-}
-
-/// The objects that occur more than once in `root`, in the order printing first
-/// meets them. Array elements and structure slots that do not print do not
-/// count. List elements always count, because the position at which a list
-/// element prints depends on the labels.
-fn shared_objects(
-    ctx: &ThreadContext,
-    runtime: &Runtime,
-    root: Word,
-    options: &PrintOptions,
-) -> Vec<Word> {
-    let only_cycles = matches!(options.circle_sharing_mode(), CircleSharingMode::OnlyShared);
-    let mut counts = HashMap::new();
-    let mut order = Vec::new();
-    let mut stack = vec![root];
-    while let Some(object) = stack.pop() {
-        if !labelable(ctx, object) {
-            continue;
-        }
-        let count = counts.entry(object.address()).or_insert(0usize);
-        *count += 1;
-        if *count > 1 {
-            continue;
-        }
-        order.push(object);
-        stack.extend(
-            counted_children(ctx, runtime, object, options)
-                .into_iter()
-                .rev(),
-        );
-    }
-    order.retain(|object| {
-        counts
-            .get(&object.address())
-            .is_some_and(|count| *count > 1)
-            && (!only_cycles || reaches_itself(ctx, runtime, *object))
-    });
-    order
-}
-
-/// The children of `object` that count as occurrences.
-fn counted_children(
-    ctx: &ThreadContext,
-    runtime: &Runtime,
-    object: Word,
-    options: &PrintOptions,
-) -> Vec<Word> {
-    let children = children(ctx, runtime, object);
-    if object.is_cons() {
-        return children;
-    }
-    let children = children.into_iter();
-    let length = options.length().map(NonNegative::get);
-    if matches!(classify_object(ctx, object), ObjectRef::Structure(_)) {
-        return children.take(length.unwrap_or(usize::MAX)).collect();
-    }
-    if !options.array() {
-        return Vec::new();
-    }
-    let limit = options.vector_length().map(NonNegative::get).or(length);
-    let dimensions = array_dimensions(ctx, object)
-        .ok()
-        .filter(|dimensions| dimensions.len() != 1);
-    children
-        .enumerate()
-        .filter(|(index, _)| {
-            limit.is_none_or(|limit| {
-                dimensions.as_deref().map_or(*index < limit, |dimensions| {
-                    every_subscript_below(dimensions, *index, limit)
-                })
-            })
-        })
-        .map(|(_, child)| child)
-        .collect()
-}
-
-/// Whether each subscript of the element at the row-major `index` is below
-/// `limit`.
-fn every_subscript_below(dimensions: &[usize], index: usize, limit: usize) -> bool {
-    let mut rest = index;
-    dimensions.iter().rev().all(|dimension| {
-        let subscript = rest.checked_rem(*dimension);
-        rest = rest.checked_div(*dimension).unwrap_or(0);
-        subscript.is_some_and(|subscript| subscript < limit)
-    })
 }
 
 /// Whether `start` is reachable from one of its own children.

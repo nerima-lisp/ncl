@@ -1,14 +1,17 @@
 //! List printing.
 
-use ncl_object::{ObjectRef, Word, car, cdr, classify_object};
+use ncl_object::{
+    ObjectError, ObjectRef, ThreadContext, Word, car, cdr, classify_object, symbol_name,
+};
 
+use crate::array::string_characters;
 use crate::error::PrintError;
 use crate::print::Printer;
 
 impl Printer<'_> {
     /// Print a cons as a list, a dotted pair, or a quote abbreviation.
     pub fn print_cons(&mut self, list: Word) -> Result<(), PrintError> {
-        if let Some(abbreviation) = self.abbreviation(list)? {
+        if let Some(abbreviation) = abbreviation(self.ctx, list)? {
             self.write_str(abbreviation)?;
             let tail = cdr(self.ctx, list)?;
             let quoted = car(self.ctx, tail)?;
@@ -50,21 +53,22 @@ impl Printer<'_> {
         }
         self.write_char(')')
     }
+}
 
-    /// Detect the `'` and `#'` reader abbreviations.
-    fn abbreviation(&self, list: Word) -> Result<Option<&'static str>, PrintError> {
-        let head = car(self.ctx, list)?;
-        if head == Word::NIL || !matches!(classify_object(self.ctx, head), ObjectRef::Symbol(_)) {
-            return Ok(None);
-        }
-        let tail = cdr(self.ctx, list)?;
-        if tail == Word::NIL || !tail.is_cons() || cdr(self.ctx, tail)? != Word::NIL {
-            return Ok(None);
-        }
-        match self.symbol_text(head)?.as_str() {
-            "QUOTE" => Ok(Some("'")),
-            "FUNCTION" => Ok(Some("#'")),
-            _ => Ok(None),
-        }
+/// Detect the `'` and `#'` reader abbreviations.
+pub fn abbreviation(ctx: &ThreadContext, list: Word) -> Result<Option<&'static str>, ObjectError> {
+    let head = car(ctx, list)?;
+    if head == Word::NIL || !matches!(classify_object(ctx, head), ObjectRef::Symbol(_)) {
+        return Ok(None);
     }
+    let tail = cdr(ctx, list)?;
+    if tail == Word::NIL || !tail.is_cons() || cdr(ctx, tail)? != Word::NIL {
+        return Ok(None);
+    }
+    let name: String = string_characters(ctx, symbol_name(ctx, head)?)?
+        .into_iter()
+        .collect();
+    Ok([("QUOTE", "'"), ("FUNCTION", "#'")]
+        .into_iter()
+        .find_map(|(operator, prefix)| (operator == name).then_some(prefix)))
 }

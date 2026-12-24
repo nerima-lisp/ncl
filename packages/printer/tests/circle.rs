@@ -4,8 +4,8 @@
 
 use ncl_arrays::{ArrayOptions, make_array};
 use ncl_object::{
-    ArrayElementType, HeapRootedWord, Package, Runtime, ThreadContext, Word, make_cons,
-    make_simple_vector, make_string, make_structure, rplaca, structure_set,
+    ArrayElementType, HeapRootedWord, Package, Runtime, ThreadContext, Word, cdr, make_cons,
+    make_simple_vector, make_string, make_structure, rplaca, rplacd, structure_set,
 };
 use ncl_printer::{PrintError, PrintOptions, StringSink, write};
 
@@ -132,6 +132,44 @@ fn a_length_limit_does_not_lose_the_label_of_a_printed_list() {
         (&cycle_in_tail, 2, "((0 . #1=(1 #2=(#2#))) #1#)"),
         (&quoted_cycle, 1, "'#1=(#1#)"),
         (&shared_in_tail, 3, "((0 . #1=(1 #2=(A) #2#)) #1#)"),
+    ] {
+        let options = PrintOptions::new()
+            .with_circle(true)
+            .with_length(Some(length));
+        assert_eq!(
+            render(&runtime, &mut ctx, object, &options).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test] // CLHS 22.4 *PRINT-CIRCLE*, *PRINT-LENGTH*: an element that *PRINT-LENGTH* hides is not shared.
+fn hidden_list_elements_do_not_give_a_label() {
+    let (runtime, mut ctx) = context();
+    let [one, two, nine] =
+        [1, 2, 9].map(|value| HeapRootedWord::new(&ctx, Word::fixnum(value)).unwrap());
+    let cycle = list(&runtime, &mut ctx, &[&two]);
+    rplacd(&mut ctx, cycle.get(), cycle.get()).unwrap();
+    let cyclic_tail = make_cons(&mut ctx, &runtime, one.get(), cycle.get()).unwrap();
+    let cyclic_tail = HeapRootedWord::new(&ctx, cyclic_tail).unwrap();
+
+    let part = list(&runtime, &mut ctx, &[&one, &two]);
+    let pair = make_cons(&mut ctx, &runtime, Word::fixnum(0), part.get()).unwrap();
+    let pair = HeapRootedWord::new(&ctx, pair).unwrap();
+    let shared_tail = list(&runtime, &mut ctx, &[&pair, &nine, &part]);
+
+    let quote = symbol(&runtime, &mut ctx, "COMMON-LISP", "QUOTE");
+    let quoted = list(&runtime, &mut ctx, &[&quote, &one]);
+    let quoted_cell = cdr(&ctx, quoted.get()).unwrap();
+    rplaca(&mut ctx, quoted_cell, quoted.get()).unwrap();
+
+    for (object, length, expected) in [
+        (&cyclic_tail, 1, "(1 ...)"),
+        (&cyclic_tail, 2, "(1 2 ...)"),
+        (&cyclic_tail, 3, "(1 . #1=(2 . #1#))"),
+        (&shared_tail, 2, "((0 1 ...) 9 ...)"),
+        (&shared_tail, 3, "((0 . #1=(1 2)) 9 #1#)"),
+        (&quoted, 0, "#1='#1#"),
     ] {
         let options = PrintOptions::new()
             .with_circle(true)

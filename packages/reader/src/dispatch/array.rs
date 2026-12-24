@@ -3,7 +3,9 @@ use std::collections::HashSet;
 use crate::error::ReadError;
 use crate::input::CharSource;
 use crate::reader::{ReadOptions, ReaderLabels, read_form};
-use ncl_arrays::{ArrayOptions, array_row_major_ref, array_row_major_set, make_array};
+use ncl_arrays::{
+    ArrayOptions, array_row_major_ref, array_row_major_set, make_array, make_filled_vector,
+};
 use ncl_object::{
     ArrayElementType, HeapRootedWord, HeapRootedWords, Runtime, ThreadContext, Word, car, cdr,
 };
@@ -34,19 +36,23 @@ pub(super) fn read_array(
         .into_iter()
         .map(|n| n.unwrap_or(0))
         .collect::<Vec<_>>();
-    let array = make_array(
-        ctx,
-        runtime,
-        &dimensions,
-        ArrayOptions {
-            element_type: ArrayElementType::T,
-            initial_element: Word::NIL,
-            adjustable: false,
-            fill_pointer: None,
-            displaced_to: None,
-            displaced_index_offset: 0,
-        },
-    )?;
+    let array = if let &[length] = dimensions.as_slice() {
+        make_filled_vector(ctx, runtime, ArrayElementType::T, length, Word::NIL)?
+    } else {
+        make_array(
+            ctx,
+            runtime,
+            &dimensions,
+            ArrayOptions {
+                element_type: ArrayElementType::T,
+                initial_element: Word::NIL,
+                adjustable: false,
+                fill_pointer: None,
+                displaced_to: None,
+                displaced_index_offset: 0,
+            },
+        )?
+    };
     let array = HeapRootedWord::new(ctx, array)?;
     for (index, value) in elements.iter().enumerate() {
         array_row_major_set(ctx, array.get(), index, value.get())?;

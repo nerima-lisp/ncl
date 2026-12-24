@@ -18,6 +18,14 @@ fn reads_array_literals_with_rank_and_shape() {
             "{input}"
         );
     }
+    for (input, length) in [("#1A(1 2 3)", 3), ("#1A()", 0)] {
+        let vector = read_one(&runtime, &mut ctx, input);
+        assert_eq!(
+            ncl_object::simple_vector_length(&ctx, vector).unwrap(),
+            length,
+            "{input}"
+        );
+    }
     for input in ["#2A((1 2) (3 4))", "#2a(#(1 2) #(3 4))"] {
         let array = read_one(&runtime, &mut ctx, input);
         for (index, expected) in [1, 2, 3, 4].into_iter().enumerate() {

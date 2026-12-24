@@ -21,6 +21,8 @@ pub enum ReadError {
     InvalidSymbolToken(String),
     /// A character with the invalid constituent trait appeared unescaped in a token.
     InvalidConstituent(char),
+    /// A comma appeared outside any backquoted form.
+    CommaOutsideBackquote,
     /// A package named by a token prefix does not exist.
     PackageNotFound(String),
     /// `*read-base*` or a `#nR` radix is outside the closed range `2..=36`.
@@ -71,6 +73,7 @@ impl std::fmt::Display for ReadError {
             Self::InvalidConstituent(ch) => {
                 write!(f, "invalid constituent character: {}", ch.escape_default())
             }
+            Self::CommaOutsideBackquote => f.write_str("comma is not inside a backquote"),
             Self::PackageNotFound(name) => write!(f, "package not found: {name}"),
             Self::InvalidBase(base) => write!(f, "invalid read base: {base}"),
             Self::InvalidDigit(digit) => write!(f, "invalid digit for base: {digit}"),

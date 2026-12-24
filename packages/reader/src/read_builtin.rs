@@ -109,7 +109,8 @@ fn read_object(
         Ok(source) => source,
         Err(error) => return signal_reader_error(ctx, &error, Word::NIL),
     };
-    match read_from_source(ctx, runtime, &mut source, preserve_whitespace) {
+    let recursive = is_true(arguments.get(3));
+    match read_from_source(ctx, runtime, &mut source, preserve_whitespace, recursive) {
         Ok(Some(value)) => Ok(value),
         Ok(None) if arguments.get(1).is_none_or(|word| word.get() != Word::NIL) => {
             signal_end_of_file(ctx, source.stream().unwrap_or(Word::NIL))
@@ -119,15 +120,23 @@ fn read_object(
     }
 }
 
+fn is_true(argument: Option<&HeapRootedWord>) -> bool {
+    argument.is_some_and(|word| word.get() != Word::NIL)
+}
+
 /// Read one form, consuming the whitespace that ended a token unless asked to
-/// preserve it.
+/// preserve it. A recursive read may be inside a backquote it cannot see.
 fn read_from_source(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     source: &mut LispStreamSource,
     preserve_whitespace: bool,
+    recursive: bool,
 ) -> Result<Option<Word>, ReadError> {
     let (options, readtable) = dynamic_read_options(ctx, runtime)?;
+    if recursive {
+        options.set_open_backquotes(None);
+    }
     let Some(datum) = read_datum(ctx, runtime, source, &options)? else {
         return Ok(None);
     };
@@ -156,6 +165,9 @@ fn read_delimited_list_builtin(
         };
         dynamic_read_options(ctx, runtime)
             .and_then(|(options, readtable)| {
+                if is_true(arguments.get(2)) {
+                    options.set_open_backquotes(None);
+                }
                 let mut labels = ReaderLabels::new();
                 read_list_until(
                     ctx,

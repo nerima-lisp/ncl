@@ -8,6 +8,7 @@
     reason = "Tests assert on reader results."
 )]
 
+mod backquotes;
 mod conditions;
 mod dispatch;
 mod features;

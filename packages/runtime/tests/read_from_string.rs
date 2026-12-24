@@ -371,10 +371,15 @@ fn read_from_string_reads_unquote_splicing() {
     assert_eq!(
         eval_printed(
             &mut runtime,
-            "(symbol-name (car (read-from-string \",@x\")))"
+            "(symbol-name (car (car (car (cdr (read-from-string \"`(,@x)\"))))))"
         ),
         "\"UNQUOTE-SPLICING\""
     );
+    for text in [",x", ",@x"] {
+        let source =
+            format!("(handler-case (read-from-string \"{text}\") (reader-error () :reader))");
+        assert_eq!(eval_printed(&mut runtime, &source), ":READER", "{source}");
+    }
 }
 
 #[test]

@@ -130,6 +130,7 @@ fn standard_builtin<const ORIGIN: char>(
         let ch = character_argument(ctx, runtime, arguments.get(1))?;
         let result = stream_source(ctx, arguments.first()).and_then(|mut source| {
             let (options, readtable) = dynamic_read_options(ctx, runtime)?;
+            options.set_open_backquotes(None);
             let mut labels = ReaderLabels::new();
             read_standard_macro(
                 ctx,
@@ -164,6 +165,7 @@ fn dispatch_builtin(
         let ch = character_argument(ctx, runtime, arguments.get(1))?;
         let result = stream_source(ctx, arguments.first()).and_then(|mut source| {
             let (options, readtable) = dynamic_read_options(ctx, runtime)?;
+            options.set_open_backquotes(None);
             let table = readtable_from_word(readtable.get())?;
             match macro_entry(ctx, table, ch)? {
                 MacroEntry::Dispatch(table) => read_user_dispatch(ctx, runtime, &mut source, table),

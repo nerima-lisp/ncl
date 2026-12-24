@@ -85,6 +85,14 @@ fn change_class_builtin(
     let instance = instance_argument(scope.context_mut(), instance_word)?;
 
     let old_class = ncl_object::instance_class(scope.context(), instance)?;
+    // Conditions are instances too, but their class cannot be changed.
+    if !is_standard_class(scope.context(), old_class)? {
+        return Err(type_error(
+            scope.context_mut(),
+            instance_word,
+            ObjectType::Instance,
+        ));
+    }
     let old_class: Handle<'_, Word> = scope.root(Local::from_word(old_class));
     let old_slots = class_slots(scope.context(), scope.get(old_class).as_word())?;
     let old_names = slot_names_of(scope.context(), &old_slots)?;

@@ -329,3 +329,89 @@ fn make_pathname_accepts_only_an_absent_host_and_device() {
         }
     }
 }
+
+/// One argument of a `MAKE-PATHNAME` call that is expected to be rejected.
+#[derive(Clone, Copy, Debug)]
+enum Argument {
+    Keyword(&'static str),
+    Text(&'static str),
+    Number,
+    Directory(&'static [Self]),
+}
+
+fn argument<'scope>(
+    scope: &mut Scope<'scope>,
+    runtime: &Runtime,
+    argument: Argument,
+) -> ncl_object::Handle<'scope> {
+    match argument {
+        Argument::Keyword(name) => checked(scope.intern(runtime, "KEYWORD", name)),
+        Argument::Text(text) => {
+            checked(scope.make_string(runtime, &text.chars().collect::<Vec<_>>()))
+        }
+        Argument::Number => scope.root(Local::from_word(Word::fixnum(1))),
+        Argument::Directory(items) => {
+            let mut handles = scope.root_many(&[]);
+            for item in items {
+                let item = self::argument(scope, runtime, *item);
+                let word = Local::from_word(scope.get(item).as_word());
+                handles.push(scope, word);
+            }
+            checked(scope.make_list(runtime, &handles))
+        }
+    }
+}
+
+#[test]
+fn make_pathname_rejects_malformed_arguments() {
+    use Argument::{Directory, Keyword, Number, Text};
+    let cases: &[&[Argument]] = &[
+        &[Keyword("NAME")],
+        &[Text("name"), Text("a")],
+        &[Keyword("BOGUS"), Text("a")],
+        &[Keyword("CASE"), Keyword("BOGUS")],
+        &[Keyword("CASE"), Number],
+        &[Keyword("NAME"), Number],
+        &[Keyword("NAME"), Keyword("BOGUS")],
+        &[Keyword("TYPE"), Number],
+        &[Keyword("DIRECTORY"), Directory(&[Keyword("BOGUS")])],
+        &[Keyword("DIRECTORY"), Directory(&[Number])],
+        &[
+            Keyword("DIRECTORY"),
+            Directory(&[Keyword("ABSOLUTE"), Keyword("BOGUS")]),
+        ],
+        &[
+            Keyword("DIRECTORY"),
+            Directory(&[Keyword("ABSOLUTE"), Number]),
+        ],
+        &[Keyword("VERSION"), Text("a")],
+        &[Keyword("DEFAULTS"), Number],
+        &[Keyword("HOST"), Text("a")],
+    ];
+    let (runtime, mut ctx) = runtime_and_context();
+    for case in cases {
+        let mut scope = Scope::new(&mut ctx);
+        let handles = case
+            .iter()
+            .map(|item| argument(&mut scope, &runtime, *item))
+            .collect::<Vec<_>>();
+        let function = lookup(&runtime, scope.context_mut(), "MAKE-PATHNAME");
+        let args = handles
+            .iter()
+            .map(|handle| scope.get(*handle))
+            .map(Local::as_word)
+            .collect::<Vec<_>>();
+        let mut values = MultipleValues::new();
+        let result = runtime
+            .call_builtin_if_registered(scope.context_mut(), function, &args, &mut values)
+            .unwrap_or_else(|| panic!("not a builtin"));
+        assert!(result.is_err(), "{case:?}");
+    }
+}
+
+#[test]
+fn registration_reports_an_unregistered_context() {
+    let runtime = checked(Runtime::new());
+    let mut ctx = ThreadContext::new();
+    assert!(ncl_lib_pathnames::register(&mut ctx, &runtime).is_err());
+}

@@ -1,7 +1,9 @@
-use std::path::{Component, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
 
 use super::super::{
-    delete_file_builtin, directory_builtin, file_write_date_builtin, truename_builtin,
+    delete_file_builtin, directory_builtin, expand_pattern, file_write_date_builtin,
+    truename_builtin,
 };
 use super::{TestDirectory, runtime_and_context};
 use crate::accessors::pathname_directory_builtin;
@@ -178,6 +180,39 @@ fn file_write_date_returns_the_file_time_in_universal_time() {
     )
     .unwrap_or_else(|error| panic!("FILE-WRITE-DATE: {error:?}"));
     assert_eq!(write_date.as_fixnum(), Some(expected));
+}
+
+#[test]
+fn file_write_date_counts_back_from_the_unix_epoch() -> Result<(), Box<dyn std::error::Error>> {
+    let (_directory, first_file, _second_file) = create_files();
+    let modified = UNIX_EPOCH
+        .checked_sub(Duration::from_secs(10))
+        .ok_or("no time before the Unix epoch")?;
+    std::fs::File::options()
+        .write(true)
+        .open(&first_file)?
+        .set_modified(modified)?;
+    let (runtime, mut ctx) = runtime_and_context();
+    let mut scope = Scope::new(&mut ctx);
+    let pathname = crate::pathname::pathname_from_path(scope.context_mut(), &runtime, &first_file)?;
+    let pathname = scope.root::<Word>(Local::from_word(pathname));
+    let file_args = [scope.get(pathname).as_word()];
+    let write_date = file_write_date_builtin(
+        scope.context_mut(),
+        &runtime,
+        &BuiltinArgs::new(&file_args),
+        &mut MultipleValues::new(),
+    )?;
+    assert_eq!(write_date.as_fixnum(), Some(2_208_988_790));
+    Ok(())
+}
+
+#[test]
+fn a_leading_dot_names_the_current_directory() -> Result<(), std::io::Error> {
+    let mut matches = Vec::new();
+    expand_pattern(Path::new("./Cargo.tom?"), &mut matches)?;
+    assert_eq!(matches, [PathBuf::from("./Cargo.toml")]);
+    Ok(())
 }
 
 #[test]

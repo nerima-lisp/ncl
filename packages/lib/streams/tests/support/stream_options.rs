@@ -401,7 +401,89 @@ fn a_removed_file_is_reported() {
     lisp.rejects("READ-CHAR", &[io]);
     lisp.rejects("READ-BYTE", &[io]);
     lisp.rejects("PEEK-CHAR", &[nil, io]);
+    lisp.rejects("FILE-LENGTH", &[io]);
+    let letter = lisp.word(character('a'));
+    lisp.rejects("WRITE-CHAR", &[letter, io]);
     lisp.rejects("CLOSE", &[io]);
+    assert!(!file.exists(), "a refused write created the file again");
+
+    std::fs::create_dir(&file).unwrap();
+    lisp.rejects("READ-CHAR", &[io]);
+    lisp.rejects("WRITE-CHAR", &[letter, io]);
+    std::fs::remove_dir(&file).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_device_is_reported() {
+    let mut lisp = Lisp::new();
+    let path = lisp.string("/dev/full");
+    let options = [("DIRECTION", "OUTPUT"), ("IF-EXISTS", "OVERWRITE")];
+    let output = lisp.open(path, &options).unwrap();
+    let output = lisp.keep(output);
+    let letter = lisp.word(character('a'));
+    lisp.rejects("WRITE-CHAR", &[letter, output]);
+    assert_eq!(lisp.apply("FILE-POSITION", &[output]), Word::fixnum(0));
+}
+
+#[test]
+fn malformed_file_states_are_refused() {
+    const FILE_OUTPUT: i64 = -4;
+    const FILE_IO: i64 = -5;
+    const FILE_INPUT: i64 = -15;
+
+    let mut lisp = Lisp::new();
+    let letter = lisp.word(character('a'));
+    let byte = lisp.word(Word::fixnum(1));
+    let zero = Word::fixnum(0);
+    let no_path = Word::fixnum(3);
+    for kind in [FILE_OUTPUT, FILE_IO] {
+        for fields in [
+            &[zero, no_path][..],
+            &[zero, no_path, Word::NIL, Word::NIL],
+            &[zero, no_path, Word::NIL, zero],
+        ] {
+            let mut state = vec![Word::fixnum(kind)];
+            state.extend_from_slice(fields);
+            let stream = lisp.raw_stream(&state);
+            lisp.rejects("WRITE-CHAR", &[letter, stream]);
+            lisp.rejects("WRITE-BYTE", &[byte, stream]);
+            for name in ["FINISH-OUTPUT", "FILE-LENGTH", "CLOSE"] {
+                lisp.rejects(name, &[stream]);
+            }
+        }
+    }
+    for octet in [Word::NIL, Word::fixnum(-1), Word::fixnum(256)] {
+        let state = [Word::fixnum(FILE_INPUT), zero, no_path, Word::NIL, zero];
+        let stream = lisp.raw_stream(&[&state[..], &[octet]].concat());
+        lisp.rejects("READ-CHAR", &[stream]);
+        lisp.rejects("READ-BYTE", &[stream]);
+    }
+
+    let file = temporary("malformed-position");
+    std::fs::write(&file, "abc").unwrap();
+    let path = lisp.string(file.to_str().unwrap());
+    let path = lisp.get(path);
+    let stream = lisp.raw_stream(&[Word::fixnum(FILE_OUTPUT), Word::NIL, path, Word::NIL, zero]);
+    lisp.rejects("WRITE-CHAR", &[letter, stream]);
+    assert_eq!(std::fs::read(&file).unwrap(), b"abc");
+    std::fs::remove_file(&file).unwrap();
+}
+
+#[test]
+fn a_state_without_a_kind_is_refused() {
+    const CLOSED: i64 = -3;
+
+    let mut lisp = Lisp::new();
+    let empty = lisp.raw_stream(&[]);
+    for name in ["CLOSE", "OPEN-STREAM-P", "READ-CHAR", "FINISH-OUTPUT"] {
+        lisp.rejects(name, &[empty]);
+    }
+    let closed = lisp.raw_stream(&[Word::fixnum(CLOSED)]);
+    for stream in [empty, closed] {
+        let stream = ncl_streams::Stream::from_word(lisp.get(stream));
+        assert!(ncl_lib_streams::character::stream_class(&lisp.ctx, stream).is_err());
+    }
 }
 
 #[test]

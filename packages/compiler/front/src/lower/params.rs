@@ -51,21 +51,18 @@ impl Context<'_> {
         self.bind_aux(f, list, &mut parameters)?;
         self.push_declarations(&lambda.declarations);
         let mut value = if f.is_terminated() {
-            None
+            f.fresh_value()
         } else {
-            Some(self.lower_body_declaring(f, &parameters.specials, &lambda.body)?)
+            self.lower_body_declaring(f, &parameters.specials, &lambda.body)?
         };
         while let Some(binding) = parameters.open.pop() {
-            let inner = match value {
-                Some(inner) => inner,
-                None => f.fresh_value(),
-            };
-            value = Some(self.close_dynamic_binding(f, binding, inner)?);
+            value = self.close_dynamic_binding(f, &binding, value)?;
         }
         self.pop_declarations();
-        match value.filter(|_| !f.is_terminated()) {
-            Some(value) => f.return_value(value),
-            None => Ok(()),
+        if f.is_terminated() {
+            Ok(())
+        } else {
+            f.return_value(value)
         }
     }
 

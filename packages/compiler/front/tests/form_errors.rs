@@ -2,15 +2,32 @@
 //!
 //! The unregistered context is the only way the identity table's root
 //! registration can fail. The remaining cases cover objects the literal set
-//! cannot represent and a dotted list.
+//! cannot represent, the ones it refers to directly, and a dotted list.
 
 use ncl_arrays::{ArrayElementType, ArrayOptions, make_array};
 use ncl_compiler_front::form::{UninternedTable, list, literal, number_literal};
-use ncl_compiler_front::{FormExpander, FrontError, MacroRegistry};
+use ncl_compiler_front::{FormExpander, FrontError, Literal, MacroRegistry};
 use ncl_object::{
     ObjectError, Package, Runtime, ThreadContext, Word, make_cons, make_instance,
     make_simple_vector, make_symbol, make_value_cell,
 };
+
+/// Assert that `object` converts to a reference to that very object.
+fn assert_held(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    table: &mut UninternedTable,
+    object: Word,
+) {
+    let Ok(Literal::Object { identity }) = literal(ctx, runtime, table, object) else {
+        panic!("the object must be referred to by identity");
+    };
+    let held = table
+        .take_objects()
+        .map(|(identity, word)| (identity, word.get()))
+        .collect::<Vec<_>>();
+    assert_eq!(held, [(identity, object)]);
+}
 
 #[test]
 fn deleted_package_error_is_explicit() {
@@ -49,7 +66,7 @@ fn unsupported_objects_are_rejected() {
 }
 
 #[test]
-fn an_instance_is_rejected_when_the_pathname_class_is_missing() {
+fn an_instance_is_held_itself_when_it_is_not_a_pathname() {
     let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
@@ -57,10 +74,7 @@ fn an_instance_is_rejected_when_the_pathname_class_is_missing() {
     let mut table = UninternedTable::new(&mut ctx);
     let instance = make_instance(&mut ctx, &runtime, Word::fixnum(9), &[])
         .unwrap_or_else(|error| panic!("instance: {error:?}"));
-    assert!(matches!(
-        literal(&mut ctx, &runtime, &mut table, instance.as_word()),
-        Err(FrontError::UnsupportedLiteral)
-    ));
+    assert_held(&mut ctx, &runtime, &mut table, instance.as_word());
 }
 
 #[test]
@@ -167,7 +181,7 @@ fn pathname_instance_rejects_a_non_string_namestring() {
 }
 
 #[test]
-fn an_unsupported_object_is_rejected_directly_and_as_an_element() {
+fn a_value_cell_is_rejected_but_an_array_holding_one_is_held_itself() {
     let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)
@@ -202,8 +216,5 @@ fn an_unsupported_object_is_rejected_directly_and_as_an_element() {
         },
     )
     .unwrap_or_else(|error| panic!("array: {error:?}"));
-    assert!(matches!(
-        literal(&mut ctx, &runtime, &mut table, array),
-        Err(FrontError::UnsupportedLiteral)
-    ));
+    assert_held(&mut ctx, &runtime, &mut table, array);
 }

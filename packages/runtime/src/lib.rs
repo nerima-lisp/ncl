@@ -219,14 +219,14 @@ impl Runtime {
         let mut caller = RuntimeMacroCaller;
         let mut expander = FormExpander::new(&mut self.context, &self.object, &registry);
         expander.set_caller(&mut caller);
-        let expanded = expander.expand(form).map(|expr| {
+        let outcome = expander.expand(form).map(|expr| {
             let literals = direct::SharedLiterals {
                 literal_objects: expander.take_objects().collect(),
                 ..direct::SharedLiterals::default()
             };
             (expr, literals)
         });
-        expanded.map_err(|error| {
+        outcome.map_err(|error| {
             if matches!(error, ncl_compiler_front::FrontError::MacroExpansion { .. }) {
                 let mut pending = self.evaluator.pending_undefined_function_condition_mut();
                 match native_error::pending_object_error(

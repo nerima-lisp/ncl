@@ -1312,7 +1312,7 @@ fn text_rejects_malformed_identity_and_constant_fields() {
         ),
         (
             "constant tag",
-            "0,bad,0,0,1,12,0,1,0,0,0,5,0,0,0,0,",
+            "0,bad,0,0,1,13,0,1,0,0,0,5,0,0,0,0,",
             "bad constant",
         ),
         (

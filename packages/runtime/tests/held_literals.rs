@@ -79,3 +79,35 @@ fn a_quoted_list_or_vector_refers_to_the_structure_it_holds() {
         ),
     ]);
 }
+
+#[test]
+fn eval_and_compile_return_the_quoted_object_itself() {
+    check(&[
+        (
+            "(let* ((a (list 3)) (v (vector a)) (s (copy-seq \"s\")))
+               (list (eq v (eval (list 'quote v)))
+                     (eq a (eval (list 'aref (list 'quote v) 0)))
+                     (eq s (eval (list 'quote s)))
+                     (eq v (eval v))
+                     (eq a (funcall (compile nil (list 'lambda nil (list 'quote a)))))))",
+            "(T T T T T)",
+        ),
+        (
+            "(let* ((g (make-symbol \"G\")) (l (eval (list 'quote (list g g)))))
+               (list (eq g (car l)) (eq g (cadr l)) (eq g (eval (list 'quote g)))))",
+            "(T T T)",
+        ),
+    ]);
+}
+
+#[test]
+fn eval_accepts_function_objects_without_a_global_name() {
+    check(&[(
+        "(let* ((n 1) (f (lambda (x) (+ x n))))
+               (list (eval (list 'funcall f 1))
+                     (eq f (eval f))
+                     (eq f (eval (list 'quote f)))
+                     (funcall (compile nil (list 'lambda nil (list 'funcall f 2))))))",
+        "(2 T T 3)",
+    )]);
+}

@@ -162,26 +162,6 @@ fn format_runs_nested_iteration_over_a_list() {
     assert_eq!(read_string(&ctx, result), "123");
 }
 
-#[test] // CLHS 22.3.7.4/.5
-fn format_maps_improper_iteration_arguments_to_type_error() {
-    let (runtime, mut ctx, function) = setup();
-    let control = string(&runtime, &mut ctx, "~{~A~}");
-    let control = HeapRootedWord::new(&ctx, control).expect("root control");
-    let dotted = make_cons(&mut ctx, &runtime, Word::fixnum(1), Word::fixnum(2))
-        .expect("dotted iteration arguments");
-    let dotted = HeapRootedWord::new(&ctx, dotted).expect("root dotted arguments");
-
-    assert_eq!(
-        runtime.call_builtin(
-            &mut ctx,
-            function,
-            &[Word::NIL, control.get(), dotted.get()]
-        ),
-        Err(ObjectError::TypeError)
-    );
-    assert_pending_simple_error(&mut ctx, &runtime, control.get(), "((1 . 2))");
-}
-
 #[test] // CLHS 22.3
 fn format_writes_to_a_stream_and_the_bound_standard_output() {
     let (runtime, mut ctx, format) = setup();

@@ -75,7 +75,13 @@ pub fn list_elements(
     let mut seen = HashSet::new();
     let mut cursor = list;
     while cursor != Word::NIL {
-        if !seen.insert(cursor) || !matches!(classify_object(ctx, cursor), ObjectRef::Cons(_)) {
+        if !matches!(classify_object(ctx, cursor), ObjectRef::Cons(_)) {
+            return Err(FormatError::at(
+                directive,
+                FormatErrorKind::NotAList(cursor),
+            ));
+        }
+        if !seen.insert(cursor) {
             return Err(FormatError::at(directive, FormatErrorKind::ImproperList));
         }
         values.push(car(ctx, cursor).map_err(|error| object_error(directive, error))?);

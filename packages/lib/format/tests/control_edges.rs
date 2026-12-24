@@ -251,7 +251,7 @@ fn iterations_report_missing_lists_and_stop_on_each_escape_flow() {
     assert_error(
         "~:@{~A~}",
         &[improper],
-        &FormatErrorKind::ImproperList,
+        &FormatErrorKind::NotAList(Word::fixnum(9)),
         &mut ctx,
         &runtime,
     );

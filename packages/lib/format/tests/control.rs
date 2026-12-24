@@ -233,7 +233,7 @@ fn recursive_format_accepts_function_controls_only_in_list_mode() {
         &mut sink,
     )
     .expect_err("improper function argument list");
-    assert_eq!(error.kind, FormatErrorKind::ImproperList);
+    assert_eq!(error.kind, FormatErrorKind::NotAList(Word::fixnum(9)));
 
     for (control, arguments) in [
         ("~@?", vec![formatter_symbol]),
@@ -285,7 +285,7 @@ fn recursive_string_controls_validate_lists_and_translate_nested_escapes() {
     assert_error(
         "~?",
         &[escaping, improper_arguments],
-        &FormatErrorKind::ImproperList,
+        &FormatErrorKind::NotAList(Word::fixnum(2)),
         &mut ctx,
         &runtime,
     );

@@ -100,7 +100,7 @@ fn sublist_iteration_rejects_an_improper_outer_list() {
 
     assert_eq!(error.position, 0);
     assert_eq!(error.directive, Some('{'));
-    assert_eq!(error.kind, FormatErrorKind::ImproperList);
+    assert_eq!(error.kind, FormatErrorKind::NotAList(Word::fixnum(2)));
 }
 
 #[test] // CLHS 22.3.7.6, 22.3.4.1

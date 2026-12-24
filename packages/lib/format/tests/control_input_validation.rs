@@ -204,8 +204,12 @@ fn iteration_enforces_progress_limits_and_proper_lists() {
         ("~@{x~}", vec![a], FormatErrorKind::InvalidDirectiveUse),
         ("~-1{~A~}", vec![values], FormatErrorKind::InvalidParameter),
         ("~1,2{~A~}", vec![values], FormatErrorKind::InvalidParameter),
-        ("~{~A~}", vec![improper], FormatErrorKind::ImproperList),
-        ("~:{~A~}", vec![values], FormatErrorKind::ImproperList),
+        (
+            "~{~A~}",
+            vec![improper],
+            FormatErrorKind::NotAList(Word::fixnum(9)),
+        ),
+        ("~:{~A~}", vec![values], FormatErrorKind::NotAList(a)),
     ] {
         assert_error(control, &arguments, &expected, &mut ctx, &runtime);
     }

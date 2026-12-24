@@ -417,7 +417,7 @@ fn named_formatter_resolves_exported_package_symbols() {
         .export(&mut ctx, &runtime, name)
         .expect("export formatter");
     let text = make_string(&mut ctx, &runtime, &['o', 'u', 't']).expect("text");
-    // CLHS 22.3.5.4 uses one package colon for external lookup and passes both modifiers to the function.
+    // CLHS 22.3.5.4 accepts one package colon and passes both modifiers to the function.
     assert_eq!(
         execute_text("~:@/NCL-TEST:ARGUMENT-WRITER/", &[text], &mut ctx, &runtime),
         "out:@"

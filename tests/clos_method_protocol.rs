@@ -233,8 +233,10 @@ fn ensure_generic_function_and_change_class_check_their_arguments() {
                    (error () :error))
                  (find-method (ensure-generic-function 'empty) nil (list (find-class t)) nil)
                  (handler-case (progn (change-class (make-instance 'plain) 'integer) :changed)
+                   (error () :error))
+                 (handler-case (progn (change-class (make-condition 'simple-error) 'plain) :changed)
                    (error () :error))))",
-        "(:ERROR :ERROR NIL :ERROR)",
+        "(:ERROR :ERROR NIL :ERROR :ERROR)",
     );
 }
 
@@ -248,5 +250,57 @@ fn a_custom_method_combination_still_rejects_unknown_keywords() {
            (list (keyed 0 :a 1)
                  (handler-case (keyed 0 :b 1) (program-error () :unknown))))",
         "(1 :UNKNOWN)",
+    );
+}
+
+#[test]
+fn defgeneric_refuses_names_and_lambda_lists_it_cannot_take() {
+    // CLHS DEFGENERIC: an ordinary function or a macro name signals an error, and
+    // so does a lambda list that a remaining method does not agree with.
+    assert_eval(
+        "(progn
+           (defun ordinary (x) x)
+           (defgeneric shaped (x))
+           (defmethod shaped (x) x)
+           (list (handler-case (progn (eval '(defgeneric ordinary (x))) :defined)
+                   (error () :error))
+                 (handler-case (progn (eval '(defgeneric when (x))) :defined)
+                   (error () :error))
+                 (handler-case (progn (eval '(defgeneric shaped (x y))) :defined)
+                   (error () :error))))",
+        "(:ERROR :ERROR :ERROR)",
+    );
+}
+
+#[test]
+fn a_malformed_defmethod_signals_an_error() {
+    assert_eval(
+        "(mapcar (lambda (form)
+                   (handler-case (progn (eval form) :defined) (error () :error)))
+                 '((defmethod)
+                   (defmethod broken x)
+                   (defmethod . broken)
+                   (defmethod (setf . broken) (x) x)
+                   (defmethod broken (x . y))
+                   (defmethod broken ((x . 1)))
+                   (defmethod broken :after)
+                   (defmethod broken (x) (car . x))))",
+        "(:ERROR :ERROR :ERROR :ERROR :ERROR :ERROR :ERROR :ERROR)",
+    );
+}
+
+#[test]
+fn the_generic_registration_builtins_refuse_names_that_are_not_generic() {
+    assert_eval(
+        "(progn
+           (defun ordinary (x) x)
+           (let ((define (intern \"%CLOS-DEFINE-GENERIC\" \"COMMON-LISP\"))
+                 (redefine (intern \"%CLOS-REDEFINE-GENERIC\" \"COMMON-LISP\")))
+             (mapcar (lambda (builtin name)
+                       (handler-case (progn (funcall builtin name '(x)) :registered)
+                         (error () :error)))
+                     (list define define redefine redefine)
+                     '(when never-defined never-defined ordinary))))",
+        "(:ERROR :ERROR :ERROR :ERROR)",
     );
 }

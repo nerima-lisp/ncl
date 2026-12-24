@@ -171,8 +171,7 @@ fn defclass_superclass<'ctx>(
     Ok(scope.root(Local::from_word(class)))
 }
 
-/// Create and register the class at macroexpansion time, so that later forms
-/// of the same file can name it.
+/// Create the class, or redefine the one that the name has.
 fn defclass_register<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
@@ -207,6 +206,17 @@ fn defclass_register<'ctx>(
         macro_push_handle(scope, &mut descriptors, descriptor);
     }
     let slots = scope.make_simple_vector(runtime, &descriptors)?;
+    let definition = [name, superclass, slots].map(|handle| scope.get(handle).as_word());
+    let [name_word, superclass_word, slots_word] = definition;
+    if redefine_class(
+        scope.context_mut(),
+        runtime,
+        name_word,
+        superclass_word,
+        slots_word,
+    )? {
+        return Ok(());
+    }
     let class_name = symbol_name_string(scope.context(), scope.get(name).as_word())?;
     let name_word = scope.get(name).as_word();
     let superclass_word = scope.get(superclass).as_word();
@@ -243,12 +253,34 @@ fn defclass_method<'ctx>(
     make_form(scope, runtime, &[defmethod, function, lambda_list, body])
 }
 
-/// Build the forms that run when the DEFCLASS form is evaluated: initfunction
-/// installation, accessor methods, and the class as the value.
+/// `(%CLOS-DEFINE-CLASS 'name '(superclass...) '(slot...))`.
+fn define_class_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let name = scope.root(Local::from_word(args.required(0)?));
+    let supers = scope.root(Local::from_word(args.required(1)?));
+    let slots = scope.root(Local::from_word(args.required(2)?));
+    let supers = macro_list_to_handles(&mut scope, supers)?;
+    let slots = macro_list_to_handles(&mut scope, slots)?;
+    let slots =
+        defclass_slots(&mut scope, slots.as_slice())?.ok_or(ObjectError::TypeError)?;
+    let superclass = defclass_superclass(&mut scope, runtime, supers.as_slice())?;
+    defclass_register(&mut scope, runtime, name, superclass, &slots)?;
+    Ok(Word::NIL)
+}
+
+/// Build the forms that run when the DEFCLASS form is evaluated: the class
+/// `definition`, initfunction installation, accessor methods, and the class as
+/// the value.
 fn defclass_expansion<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     class_name: ncl_object::Handle<'ctx>,
+    definition: ncl_object::Handle<'ctx>,
     slots: &[SlotSpec<'ctx>],
     options: &[ncl_object::Handle<'ctx>],
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
@@ -273,6 +305,7 @@ fn defclass_expansion<'ctx>(
     let quoted_class = quoted(scope, runtime, class_name)?;
     let mut forms = scope.root_many(&[]);
     macro_push_handle(scope, &mut forms, progn);
+    macro_push_handle(scope, &mut forms, definition);
     for slot in slots {
         let quoted_slot = quoted(scope, runtime, slot.name)?;
         if let Some(initform) = slot.initform {
@@ -380,14 +413,11 @@ fn defclass_macro_builtin(
     let name = *parts.as_slice().get(1).ok_or(ObjectError::TypeError)?;
     let name_word = scope.get(name).as_word();
     ncl_types::declaration_names::check_type_name(scope.context_mut(), runtime, name_word)?;
-    let supers = match parts.as_slice().get(2).copied() {
-        Some(handle) => macro_list_to_handles(&mut scope, handle)?,
-        None => scope.root_many(&[]),
-    };
-    let slot_forms = match parts.as_slice().get(3).copied() {
-        Some(handle) => macro_list_to_handles(&mut scope, handle)?,
-        None => scope.root_many(&[]),
-    };
+    let nil = scope.root(Local::from_word(Word::NIL));
+    let supers_form = parts.as_slice().get(2).copied().unwrap_or(nil);
+    let slots_form = parts.as_slice().get(3).copied().unwrap_or(nil);
+    let supers = macro_list_to_handles(&mut scope, supers_form)?;
+    let slot_forms = macro_list_to_handles(&mut scope, slots_form)?;
     let options = parts.iter().copied().skip(4).collect::<Vec<_>>();
     let Some(slots) = defclass_slots(&mut scope, slot_forms.as_slice())? else {
         return definition_error_expansion(&mut scope, runtime, name);
@@ -396,7 +426,21 @@ fn defclass_macro_builtin(
         return definition_error_expansion(&mut scope, runtime, name);
     }
     let superclass = defclass_superclass(&mut scope, runtime, supers.as_slice())?;
-    defclass_register(&mut scope, runtime, name, superclass, &slots)?;
-    let expansion = defclass_expansion(&mut scope, runtime, name, &slots, &options)?;
+    // CLHS DEFCLASS: later forms of the same file can name the class. One that
+    // exists already is redefined only when the form is evaluated.
+    let name_word = scope.get(name).as_word();
+    if lookup_class_designator(scope.context_mut(), runtime, name_word)?.is_none() {
+        defclass_register(&mut scope, runtime, name, superclass, &slots)?;
+    }
+    let define_class = scope.intern(runtime, COMMON_LISP, "%CLOS-DEFINE-CLASS")?;
+    let quoted_name = quoted(&mut scope, runtime, name)?;
+    let quoted_supers = quoted(&mut scope, runtime, supers_form)?;
+    let quoted_slots = quoted(&mut scope, runtime, slots_form)?;
+    let definition = make_form(
+        &mut scope,
+        runtime,
+        &[define_class, quoted_name, quoted_supers, quoted_slots],
+    )?;
+    let expansion = defclass_expansion(&mut scope, runtime, name, definition, &slots, &options)?;
     Ok(scope.get(expansion).as_word())
 }

@@ -91,3 +91,49 @@ fn initialization_specializers_recover_from_each_failed_allocation() -> Result<(
     assert!(failures > 1);
     Ok(())
 }
+
+#[test]
+fn a_class_definition_recovers_from_heap_exhaustion() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let name = scope.intern(&runtime, "NCL", "CAPACITY-CLASS")?;
+    let mut words = Vec::new();
+    let symbols = [
+        ("NCL", "SHARED"),
+        ("KEYWORD", "INITARG"),
+        ("KEYWORD", "A"),
+        ("KEYWORD", "INITARG"),
+        ("KEYWORD", "B"),
+        ("KEYWORD", "ALLOCATION"),
+        ("KEYWORD", "CLASS"),
+    ];
+    for (package, symbol) in symbols {
+        let symbol = scope.intern(&runtime, package, symbol)?;
+        words.push(scope.get(symbol).as_word());
+    }
+    let slot = list(&mut scope, &runtime, &words)?;
+    let slot = scope.get(slot).as_word();
+    let slots = list(&mut scope, &runtime, &[slot])?;
+    let inputs = [
+        scope.get(name).as_word(),
+        Word::NIL,
+        scope.get(slots).as_word(),
+    ];
+    drop(scope);
+    check_capacity_recovery(&mut ctx, &runtime, &inputs, |ctx, input| {
+        let arguments = BuiltinArgs::new(input);
+        define_class_builtin(ctx, &runtime, &arguments, &mut MultipleValues::new())?;
+        Ok(true)
+    })?;
+    let class = runtime
+        .class(&mut ctx, "CAPACITY-CLASS")
+        .ok_or(ObjectError::Layout)?;
+    let slots = simple_vector_ref(&ctx, class, CLASS_SLOTS)?;
+    let slot = simple_vector_ref(&ctx, slots, 0)?;
+    let initargs = simple_vector_ref(&ctx, slot, 1)?;
+    assert_eq!(form_elements(&ctx, initargs)?.len(), 2);
+    Ok(())
+}

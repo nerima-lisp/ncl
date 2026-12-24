@@ -28,7 +28,13 @@ fn direct_registration(
     }
 }
 
-const DIRECT_BUILTINS: [DirectBuiltin; 28] = [
+const DIRECT_BUILTINS: [DirectBuiltin; 29] = [
+    DirectBuiltin {
+        package: BuiltinPackage::CommonLisp,
+        name: BuiltinName::new("%CLOS-DEFINE-CLASS"),
+        arity: BuiltinArity::Three,
+        callback: define_class_builtin,
+    },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("%CLOS-SET-DEFAULT-INITARGS"),

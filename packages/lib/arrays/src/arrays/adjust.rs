@@ -20,10 +20,8 @@ pub(super) fn adjust_array_builtin(
     let dimensions = dimension_values(ctx, args.required(1)?)?;
     // Expanding a `:element-type` can run Lisp code, so everything is rooted.
     with_rooted_slice(ctx, args.as_slice(), |ctx, rooted| {
-        let (object, options) = match rooted {
-            [object, _, options @ ..] => (object, options),
-            // check-added-lines: allow(wildcard) the lambda list requires two arguments.
-            _ => return Err(ObjectError::TypeError),
+        let [object, _, options @ ..] = rooted else {
+            return Err(ObjectError::TypeError);
         };
         let [
             element_type,

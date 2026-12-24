@@ -178,7 +178,7 @@ fn matches<C: FunctionCaller>(
             } else if has_test {
                 truth
             } else {
-                keyed == object
+                ncl_lib_numbers::eql_words(ctx, keyed, object)
             })
         })
     })

@@ -7,7 +7,9 @@
 
 use std::collections::HashSet;
 
-use ncl_ir::{BlockId, Constant, ConstantIndex, Function, Op, OpKind, Terminator, Ty, ValueId};
+use ncl_ir::{
+    BlockId, Constant, ConstantIndex, Function, Op, OpKind, Terminator, Ty, ValueId, successors,
+};
 
 /// Replace the body of every unreached block with a `Throw` of `NIL`, and drop
 /// the handler regions that protect no reached block.
@@ -53,9 +55,13 @@ fn reached_blocks(function: &Function) -> HashSet<BlockId> {
         if !reached.insert(id) {
             continue;
         }
-        if let Some(block) = function.blocks.iter().find(|block| block.id == id) {
-            pending.extend(successors(&block.terminator));
-        }
+        pending.extend(
+            function
+                .blocks
+                .iter()
+                .filter(|block| block.id == id)
+                .flat_map(|block| successors(&block.terminator)),
+        );
         pending.extend(
             function
                 .handler_regions
@@ -65,27 +71,6 @@ fn reached_blocks(function: &Function) -> HashSet<BlockId> {
         );
     }
     reached
-}
-
-fn successors(terminator: &Terminator) -> Vec<BlockId> {
-    match terminator {
-        Terminator::Jump { target, .. } => vec![*target],
-        Terminator::Branch {
-            then_target,
-            else_target,
-            ..
-        } => vec![*then_target, *else_target],
-        Terminator::Switch { cases, default, .. } => cases
-            .iter()
-            .map(|(_, target, _)| *target)
-            .chain(std::iter::once(*default))
-            .collect(),
-        Terminator::CallReturn { .. }
-        | Terminator::TailCall { .. }
-        | Terminator::Return { .. }
-        | Terminator::Throw { .. }
-        | Terminator::Unreachable => Vec::new(),
-    }
 }
 
 fn first_unused_value(function: &Function) -> u32 {

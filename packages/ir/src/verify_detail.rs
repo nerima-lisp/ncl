@@ -347,7 +347,9 @@ const fn constant_type(constant: &crate::Constant) -> Ty {
     }
 }
 
-pub(super) fn successors(term: &Terminator) -> Vec<BlockId> {
+/// The blocks `term` transfers control to. Handler edges are not among them.
+#[must_use]
+pub fn successors(term: &Terminator) -> Vec<BlockId> {
     match term {
         Terminator::Jump { target, .. } => vec![*target],
         Terminator::Branch {

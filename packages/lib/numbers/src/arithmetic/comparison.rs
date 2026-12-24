@@ -91,6 +91,15 @@ pub fn eql_words(ctx: &ThreadContext, left: Word, right: Word) -> bool {
     }
 }
 
+/// Compare two real numbers by exact value, as `=` does. A complex number is
+/// never equal to anything here; compare its parts instead.
+///
+/// # Errors
+/// Returns an error if a word is not a number or cannot be read.
+pub fn real_words_equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
+    Ok(compare_real(&number(ctx, left)?, &number(ctx, right)?)? == Some(Ordering::Equal))
+}
+
 pub fn eql(ctx: &ThreadContext, _: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
     let [left, right] = args else {
         return Err(ObjectError::TypeError);

@@ -100,51 +100,162 @@ fn defstruct_is_slot_cell(ctx: &ThreadContext, cell: Word) -> bool {
     )
 }
 
-/// Emit each reader, and its `DEFSETF` unless the slot is read-only.
+/// The property of a structure name that lists the readers reaching its
+/// instances, its own and the included ones, as `(reader cell-index)`.
+const READERS_KEY_NAME: &str = "%STRUCTURE-READERS";
+
+/// What names the accessors of one definition.
+struct DefstructReaders<'a, 'n> {
+    name: ncl_object::Handle<'a, Word>,
+    include: Option<ncl_object::Handle<'a, Word>>,
+    package: &'n str,
+    conc_name: Option<&'n str>,
+    access: DefstructAccess,
+}
+
+fn included_readers<'a>(
+    scope: &mut ncl_object::Scope<'a>,
+    include: Option<ncl_object::Handle<'a, Word>>,
+    key: ncl_object::Handle<'a, Word>,
+) -> Result<ncl_object::HandleVec<'a, Word>, ObjectError> {
+    include
+        .map_or(Ok(None), |include| symbol_plist_property(scope, include, key))
+        .and_then(|found| {
+            let nil = scope.root(ncl_object::Local::from_word(Word::NIL));
+            let list = found.unwrap_or(nil);
+            macro_list_to_handles(scope, list)
+        })
+}
+
+/// Whether `entries` already give the cell at `index` the reader `accessor`.
+fn has_reader<'a>(
+    scope: &ncl_object::Scope<'a>,
+    entries: &[ncl_object::Handle<'a, Word>],
+    accessor: Word,
+    index: usize,
+) -> Result<bool, ObjectError> {
+    let index = i64::try_from(index).ok().map(Word::fixnum);
+    entries.iter().try_fold(false, |found, entry| {
+        if found {
+            return Ok(true);
+        }
+        let entry = scope.get(*entry).as_word();
+        ncl_object::car(scope.context(), entry).and_then(|reader| {
+            ncl_object::cdr(scope.context(), entry)
+                .and_then(|rest| ncl_object::car(scope.context(), rest))
+                .map(|position| reader == accessor && Some(position) == index)
+        })
+    })
+}
+
+/// Add `(accessor index)` to `record` and answer `true`, unless the included
+/// structure's entries, the first `inherited` ones, already give it.
+fn record_reader<'a>(
+    scope: &mut ncl_object::Scope<'a>,
+    runtime: &Runtime,
+    record: &mut ncl_object::HandleVec<'a, Word>,
+    inherited: usize,
+    accessor: ncl_object::Handle<'a, Word>,
+    index: usize,
+) -> Result<bool, ObjectError> {
+    let word = scope.get(accessor).as_word();
+    has_reader(
+        scope,
+        record.as_slice().get(..inherited).unwrap_or_default(),
+        word,
+        index,
+    )
+    .and_then(|known| {
+        if known {
+            return Ok(false);
+        }
+        Sexp::List(vec![Sexp::Atom(accessor), Sexp::Number(index)])
+            .build(scope, runtime)
+            .map(|entry| {
+                macro_push_handle(scope, record, entry);
+                true
+            })
+    })
+}
+
+/// `(defsetf accessor (object) (store) ...)` for the cell at `index`.
+fn defstruct_writer<'a>(
+    scope: &mut ncl_object::Scope<'a>,
+    runtime: &Runtime,
+    accessor: ncl_object::Handle<'a, Word>,
+    access: DefstructAccess,
+    index: usize,
+) -> Result<ncl_object::Handle<'a, Word>, ObjectError> {
+    scope.intern(runtime, "NCL", "OBJECT").and_then(|object| {
+        scope.intern(runtime, "NCL", "STORE").and_then(|store| {
+            Sexp::List(vec![
+                Sexp::Cl("DEFSETF"),
+                Sexp::Atom(accessor),
+                Sexp::List(vec![Sexp::Atom(object)]),
+                Sexp::List(vec![Sexp::Atom(store)]),
+                Sexp::List(vec![
+                    Sexp::Cl("QUASIQUOTE"),
+                    access.write(object, store, index),
+                ]),
+            ])
+            .build(scope, runtime)
+        })
+    })
+}
+
+/// Emit each reader, and its `DEFSETF` unless the slot is read-only. An
+/// inherited slot whose reader would have the name the included structure
+/// gave it keeps that definition (CLHS `DEFSTRUCT`, `:CONC-NAME`).
 fn defstruct_accessors<'a>(
     scope: &mut ncl_object::Scope<'a>,
     runtime: &Runtime,
-    package: &str,
-    conc_name: Option<&str>,
-    access: DefstructAccess,
+    readers: &DefstructReaders<'a, '_>,
     cells: &ncl_object::HandleVec<'a, Word>,
     forms: &mut ncl_object::HandleVec<'a, Word>,
 ) -> Result<(), ObjectError> {
+    let DefstructReaders {
+        package,
+        conc_name,
+        access,
+        ..
+    } = *readers;
+    let (key, mut record) = scope
+        .intern(runtime, "NCL", READERS_KEY_NAME)
+        .and_then(|key| {
+            included_readers(scope, readers.include, key).map(|record| (key, record))
+        })?;
+    let inherited = record.as_slice().len();
     for (index, cell) in cells.as_slice().iter().copied().enumerate() {
         let descriptor = scope.get(cell).as_word();
         if !defstruct_is_slot_cell(scope.context(), descriptor) {
             continue;
         }
-        let read_only = ncl_object::simple_vector_ref(scope.context(), descriptor, 2)? != Word::NIL;
-        let slot = ncl_object::simple_vector_ref(scope.context(), descriptor, 0)?;
+        let (read_only, slot) = ncl_object::simple_vector_ref(scope.context(), descriptor, 2)
+            .and_then(|flag| {
+                ncl_object::simple_vector_ref(scope.context(), descriptor, 0)
+                    .map(|slot| (flag != Word::NIL, slot))
+            })?;
         let accessor = if let Some(conc_name) = conc_name {
             let slot_name = symbol_name_string(scope.context(), slot)?;
             scope.intern(runtime, package, &format!("{conc_name}{slot_name}"))?
         } else {
             scope.root(ncl_object::Local::from_word(slot))
         };
-        let object = scope.intern(runtime, "NCL", "OBJECT")?;
-        let reader = defstruct_unary(accessor, object, access.read(object, index));
-        let reader = reader.build(scope, runtime)?;
-        macro_push_handle(scope, forms, reader);
+        if !record_reader(scope, runtime, &mut record, inherited, accessor, index)? {
+            continue;
+        }
+        push_unary(scope, runtime, forms, accessor, |_, object| {
+            Ok(access.read(object, index))
+        })?;
         if read_only {
             continue;
         }
-        let store = scope.intern(runtime, "NCL", "STORE")?;
-        let writer = Sexp::List(vec![
-            Sexp::Cl("DEFSETF"),
-            Sexp::Atom(accessor),
-            Sexp::List(vec![Sexp::Atom(object)]),
-            Sexp::List(vec![Sexp::Atom(store)]),
-            Sexp::List(vec![
-                Sexp::Cl("QUASIQUOTE"),
-                access.write(object, store, index),
-            ]),
-        ]);
-        let writer = writer.build(scope, runtime)?;
+        let writer = defstruct_writer(scope, runtime, accessor, access, index)?;
         macro_push_handle(scope, forms, writer);
     }
-    Ok(())
+    scope.make_list(runtime, &record).and_then(|record| {
+        set_symbol_plist_property(scope, runtime, readers.name, key, record)
+    })
 }
 
 /// What a constructor allocates. A vector with an element type is specialized.

@@ -155,3 +155,53 @@ fn type_of_an_instance_follows_the_proper_name_of_its_class() {
         "(K T T T)",
     );
 }
+
+#[test]
+fn a_missing_slot_calls_slot_missing_with_the_operation() {
+    // CLHS SLOT-MISSING, SLOT-VALUE, SLOT-BOUNDP and SLOT-MAKUNBOUND.
+    assert_eval(
+        "(let ((calls nil))
+           (defclass c () (a))
+           (defmethod slot-missing ((class t) (object c) (name t) (operation t)
+                                    &optional (new-value nil new-value-p))
+             (setq calls (cons (list (eq class (find-class 'c)) name operation
+                                     new-value new-value-p)
+                               calls))
+             (values :primary :ignored))
+           (let ((i (make-instance 'c)))
+             (list (multiple-value-list (slot-value i 'z))
+                   (multiple-value-list (setf (slot-value i 'z) 5))
+                   (multiple-value-list (slot-boundp i 'z))
+                   (eq (slot-makunbound i 'z) i)
+                   (reverse calls))))",
+        "((:PRIMARY) (5) (T) T ((T Z SLOT-VALUE NIL NIL) (T Z SETF 5 T) \
+         (T Z SLOT-BOUNDP NIL NIL) (T Z SLOT-MAKUNBOUND NIL NIL)))",
+    );
+}
+
+#[test]
+fn slot_boundp_returns_the_primary_value_of_slot_missing_as_a_boolean() {
+    assert_eval(
+        "(progn (defclass c () ())
+           (defmethod slot-missing ((class t) (object c) (name t) (operation t)
+                                    &optional new-value)
+             (values nil :ignored))
+           (multiple-value-list (slot-boundp (make-instance 'c) 'z)))",
+        "(NIL)",
+    );
+}
+
+#[test]
+fn the_default_slot_missing_method_signals_an_error() {
+    // CLHS SLOT-MISSING.
+    assert_eval(
+        "(progn (defclass c () ())
+           (let ((i (make-instance 'c)))
+             (mapcar (lambda (f) (handler-case (funcall f) (error () :signaled)))
+                     (list (lambda () (slot-value i 'z))
+                           (lambda () (setf (slot-value i 'z) 1))
+                           (lambda () (slot-boundp i 'z))
+                           (lambda () (slot-makunbound i 'z))))))",
+        "(:SIGNALED :SIGNALED :SIGNALED :SIGNALED)",
+    );
+}

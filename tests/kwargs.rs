@@ -54,6 +54,6 @@ fn make_pathname_accepts_wild_path_components() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
-        r#"(T "*" "fasl" T)"#
+        r#"(T :WILD "fasl" T)"#
     );
 }

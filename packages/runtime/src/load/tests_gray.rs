@@ -67,18 +67,18 @@ fn every_first_use_finds_the_complete_protocol() {
 }
 
 #[test]
-fn a_stream_operation_on_another_instance_evaluates_the_definitions_and_fails() {
+fn a_stream_operation_on_another_instance_is_a_type_error_and_loads_nothing() {
     let mut runtime = start();
     runtime
         .eval("(defclass bare () ())")
         .unwrap_or_else(|error| panic!("defclass: {error}"));
-    assert!(
-        runtime
-            .eval("(write-char #\\a (make-instance 'bare))")
-            .is_err()
+    assert_true(
+        &mut runtime,
+        "(let ((bare (make-instance 'bare)))
+           (handler-case (progn (write-char #\\a bare) nil)
+             (type-error (c) (eq bare (type-error-datum c)))))",
     );
-    assert!(!runtime.object.gray_protocol_unloaded());
-    assert_true(&mut runtime, "(fboundp 'ncl-gray:stream-write-char)");
+    assert!(runtime.object.gray_protocol_unloaded());
 }
 
 #[test]

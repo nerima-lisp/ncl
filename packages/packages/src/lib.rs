@@ -28,7 +28,8 @@ pub trait PackageListOperations {
     /// Remove a symbol with the given name from this package.
     ///
     /// # Errors
-    /// Returns [`ObjectError`] if the package is locked or its symbol data is invalid.
+    /// Returns [`ObjectError::PackageConflict`] if the symbol shadows two different inherited
+    /// symbols, and another [`ObjectError`] if the package is locked or its symbol data is invalid.
     fn unintern(
         self,
         ctx: &mut ThreadContext,

@@ -84,7 +84,7 @@ impl Lisp {
     }
 
     /// Take the pending condition and tell whether it is a `READER-ERROR`.
-    pub fn take_reader_error(&mut self) -> bool {
+    pub const fn take_reader_error(&mut self) -> bool {
         matches!(
             self.ctx.take_pending_lisp_error(),
             Some(LispError::Condition(ConditionErrorData::ReaderError { .. }))

@@ -1,8 +1,9 @@
 use ncl_object::{
-    BuiltinFunctionCaller, FunctionArguments, FunctionCaller, FunctionDesignator, FunctionObject,
+    BuiltinFunctionCaller, FunctionArguments, FunctionCaller, FunctionDesignator, HeapRootedWord,
     MultipleValues, ObjectError, Package, Runtime, ThreadContext, Word, make_bignum_from_i128,
-    pop_root, push_root, string_length, string_ref, with_root, with_rooted_slice,
+    pop_root, push_root, with_root, with_rooted_slice,
 };
+use ncl_printer::capture_output;
 
 use crate::executor::{ExecutionState, FormatOutput, ResolvedParameter};
 use crate::model::Directive;
@@ -65,52 +66,33 @@ fn write_named_result(
     parameters: &[Word],
     output: &mut FormatOutput<'_>,
 ) -> Result<(), FormatError> {
-    let stream = call_stream_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])
-        .map_err(|_| FormatError::at(directive, FormatErrorKind::InvalidDirectiveUse))?;
-    let mut stream = stream;
-    let mut output_failure = None;
-    let result = with_root(ctx, &mut stream, |ctx, stream| {
-        let designator = FunctionDesignator::try_from_word(ctx, symbol)?;
-        let mut arguments = Vec::with_capacity(parameters.len() + 4);
-        arguments.extend_from_slice(&[
-            *stream,
-            value,
-            if directive.colon {
-                Word::TRUE
-            } else {
-                Word::NIL
-            },
-            if directive.at_sign {
-                Word::TRUE
-            } else {
-                Word::NIL
-            },
-        ]);
-        arguments.extend_from_slice(parameters);
-        let mut caller = BuiltinFunctionCaller;
-        let mut values = MultipleValues::new();
-        caller.call_function(
-            ctx,
-            runtime,
-            designator,
-            FunctionArguments::new(&arguments),
-            &mut values,
-        )?;
-        let string = call_stream_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[*stream])?;
-        let length = string_length(ctx, string)?;
-        let text = (0..length)
-            .map(|index| string_ref(ctx, string, index))
-            .collect::<Result<String, _>>()?;
-        if let Err(error) = output.write_str(&text) {
-            output_failure = Some(error);
-            return Err(ObjectError::TypeError);
-        }
-        Ok(())
-    });
-    if let Some(error) = output_failure {
-        return Err(error);
-    }
-    result.map_err(|_| FormatError::at(directive, FormatErrorKind::InvalidDirectiveUse))
+    let layout = output.recording.is_some();
+    let captured = (|| {
+        let symbol = HeapRootedWord::new(ctx, symbol)?;
+        let value = HeapRootedWord::new(ctx, value)?;
+        capture_output(ctx, runtime, layout, |ctx, stream| {
+            let designator = FunctionDesignator::try_from_word(ctx, symbol.get())?;
+            let flag = |set: bool| if set { Word::TRUE } else { Word::NIL };
+            let mut arguments = vec![
+                stream.get(),
+                value.get(),
+                flag(directive.colon),
+                flag(directive.at_sign),
+            ];
+            arguments.extend_from_slice(parameters);
+            BuiltinFunctionCaller.call_function(
+                ctx,
+                runtime,
+                designator,
+                FunctionArguments::new(&arguments),
+                &mut MultipleValues::new(),
+            )
+        })
+    })();
+    let (text, _) = captured.map_err(|_: ObjectError| {
+        FormatError::at(directive, FormatErrorKind::InvalidDirectiveUse)
+    })?;
+    output.write_captured(text)
 }
 
 /// Split `name` into a package name and a symbol name at its first `:` or `::`
@@ -190,17 +172,4 @@ fn with_parameter_words<T>(
 
 fn is_fixnum(value: i64) -> bool {
     (-(1_i64 << 62)..(1_i64 << 62)).contains(&value)
-}
-
-fn call_stream_builtin(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    name: &str,
-    arguments: &[Word],
-) -> Result<Word, ObjectError> {
-    let function = runtime
-        .function(ctx, "COMMON-LISP", name)
-        .ok_or(ObjectError::UndefinedFunction)
-        .and_then(FunctionObject::try_from)?;
-    runtime.call_builtin(ctx, function, arguments)
 }

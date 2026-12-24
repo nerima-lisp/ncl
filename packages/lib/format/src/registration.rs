@@ -6,9 +6,9 @@ use ncl_object::{
 };
 use ncl_printer::{StringSink, records_layout, write_layout};
 
-use crate::control::{apply_to_stream, apply_to_string};
+use crate::control::{apply_captured, apply_to_stream};
 use crate::executor::execute_recorded;
-use crate::{FormatControl, FormatError, FormatErrorKind, ParseErrorKind, execute, parse};
+use crate::{FormatControl, FormatError, FormatErrorKind, execute, parse};
 
 mod errors;
 
@@ -126,8 +126,8 @@ fn format_with_function(
     arguments: &[Word],
 ) -> Result<Word, ObjectError> {
     if destination == Word::NIL {
-        let (output, _) = apply_to_string(ctx, runtime, function, arguments)?;
-        return make_string(ctx, runtime, &output.chars().collect::<Vec<_>>());
+        let (output, _) = apply_captured(ctx, runtime, function, arguments, false)?;
+        return make_string(ctx, runtime, output.characters());
     }
     let stream = output_stream(ctx, runtime, destination)?;
     apply_to_stream(ctx, runtime, function, stream, arguments)?;

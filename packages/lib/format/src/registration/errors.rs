@@ -82,6 +82,7 @@ fn record_format_error(
         | FormatErrorKind::InvalidDirectiveUse
         | FormatErrorKind::ImproperList
         | FormatErrorKind::NotAList(_)
+        | FormatErrorKind::LabelledTail
         | FormatErrorKind::Print(
             PrintError::Sink(_) | PrintError::NotReadable(_) | PrintError::Circularity,
         ) => ObjectError::TypeError,
@@ -137,9 +138,9 @@ const fn format_error_cause(error: &FormatErrorKind) -> FormatErrorCause {
         FormatErrorKind::WrongArgumentType => FormatErrorCause::WrongArgumentType,
         FormatErrorKind::InvalidParameter => FormatErrorCause::InvalidParameter,
         FormatErrorKind::InvalidDirectiveUse => FormatErrorCause::InvalidDirectiveUse,
-        FormatErrorKind::ImproperList | FormatErrorKind::NotAList(_) => {
-            FormatErrorCause::ImproperList
-        }
+        FormatErrorKind::ImproperList
+        | FormatErrorKind::NotAList(_)
+        | FormatErrorKind::LabelledTail => FormatErrorCause::ImproperList,
         FormatErrorKind::Print(PrintError::Object(error)) => {
             FormatErrorCause::Print(FormatPrintError::Object(*error))
         }

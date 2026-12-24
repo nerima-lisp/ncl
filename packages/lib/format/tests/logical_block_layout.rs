@@ -8,11 +8,15 @@
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, FunctionObject, HeapRootedWord, LambdaList, MultipleValues,
-    ObjectError, Package, Parameter, ParameterType, Runtime, ThreadContext, Word, make_string,
-    set_symbol_special, set_symbol_value, string_length, string_ref,
+    ObjectError, Package, Parameter, ParameterType, Runtime, ThreadContext, Word, make_cons,
+    make_string, rplacd, set_symbol_special, set_symbol_value, string_length, string_ref,
 };
 
 const PPRINT_BLOCK: (&str, &str) = ("NCL-EXT", "%PPRINT-LOGICAL-BLOCK");
+const BLOCK_BODY_PARAMETERS: &[Parameter] = &[Parameter {
+    name: BuiltinName::new("STREAM"),
+    ty: ParameterType::Any,
+}];
 
 struct Lisp {
     runtime: Runtime,
@@ -30,10 +34,7 @@ impl Lisp {
         ncl_lib_format::register(&runtime).expect("format");
         let mut lisp = Self { runtime, ctx };
         let descriptor = Builtin {
-            lambda_list: LambdaList::fixed(&[Parameter {
-                name: BuiltinName::new("STREAM"),
-                ty: ParameterType::Any,
-            }]),
+            lambda_list: LambdaList::fixed(BLOCK_BODY_PARAMETERS),
             convention: BuiltinConvention::Direct(Arity::exact(1)),
         };
         lisp.runtime
@@ -96,6 +97,36 @@ impl Lisp {
         let word = self
             .call(("COMMON-LISP", "FORMAT"), &arguments)
             .expect("format");
+        self.text(word)
+    }
+
+    fn cons(&mut self, head: Word, tail: Word) -> HeapRootedWord {
+        let word = make_cons(&mut self.ctx, &self.runtime, head, tail).expect("cons");
+        HeapRootedWord::new(&self.ctx, word).expect("root cons")
+    }
+
+    /// `(format nil control object)`.
+    fn format_object(&mut self, control: &str, object: &HeapRootedWord) -> String {
+        let control = self.string(control);
+        let arguments = [Word::NIL, control.get(), object.get()];
+        let word = self
+            .call(("COMMON-LISP", "FORMAT"), &arguments)
+            .expect("format");
+        self.text(word)
+    }
+
+    /// The output of `(pprint-fill stream object)`.
+    fn pprint_fill(&mut self, object: &HeapRootedWord) -> String {
+        let stream = self
+            .call(("COMMON-LISP", "MAKE-STRING-OUTPUT-STREAM"), &[])
+            .expect("stream");
+        let stream = HeapRootedWord::new(&self.ctx, stream).expect("root stream");
+        let arguments = [stream.get(), object.get()];
+        self.call(("COMMON-LISP", "PPRINT-FILL"), &arguments)
+            .expect("pprint-fill");
+        let word = self
+            .call(("COMMON-LISP", "GET-OUTPUT-STREAM-STRING"), &[stream.get()])
+            .expect("output");
         self.text(word)
     }
 
@@ -262,5 +293,88 @@ fn directives_have_no_effect_when_pretty_printing_is_off() {
     for control in ["a~:@_b", "a~2:I~:@_b", "a~10,20:@Tb", "a~10:Tb"] {
         assert_eq!(lisp.format_in_block("(", control), "(ab", "{control}");
         assert_eq!(lisp.format(control), "ab", "{control}");
+    }
+}
+
+#[test] // CLHS 22.4 *PRINT-CIRCLE*: one block and its parts share the labels.
+fn a_block_labels_the_objects_its_elements_share() {
+    let mut lisp = Lisp::new();
+    let part = lisp.cons(Word::fixnum(0), Word::NIL);
+    let rest = lisp.cons(part.get(), Word::NIL);
+    let twice = lisp.cons(part.get(), rest.get());
+    let dotted = lisp.cons(part.get(), part.get());
+    let cycle = lisp.cons(Word::fixnum(0), Word::NIL);
+    rplacd(&mut lisp.ctx, cycle.get(), cycle.get()).expect("close the cycle");
+    let elements = "~:<~@{~A~^ ~}~:>";
+
+    lisp.set("*PRINT-CIRCLE*", Word::TRUE);
+    for (control, object, expected) in [
+        (elements, &twice, "(#1=(0) #1#)"),
+        (elements, &dotted, "(#1=(0) . #1#)"),
+        (elements, &cycle, "#1=(0 . #1#)"),
+        ("~:<~(~@{~A~^ ~}~)~:>", &cycle, "#1=(0 . #1#)"),
+        ("~:<~:<~A~:> ~:<~A~:>~:>", &twice, "(#1=(0) #1#)"),
+        ("~:<~@<[~;~@{~A~^ ~}~;]~:>~:>", &cycle, "#1=([0 . #1#])"),
+    ] {
+        assert_eq!(lisp.format_object(control, object), expected, "{control}");
+    }
+    assert_eq!(lisp.pprint_fill(&twice), "(#1=(0) #1#)");
+    assert_eq!(lisp.pprint_fill(&dotted), "(#1=(0) . #1#)");
+    assert_eq!(lisp.pprint_fill(&cycle), "#1=(0 . #1#)");
+
+    lisp.set("*PRINT-CIRCLE*", Word::NIL);
+    assert_eq!(lisp.format_object(elements, &twice), "((0) (0))");
+    assert_eq!(lisp.format_object(elements, &dotted), "((0) 0)");
+    assert_eq!(lisp.pprint_fill(&dotted), "((0) 0)");
+}
+
+#[test] // CLHS 22.4 *PRINT-CIRCLE*, *PRINT-LENGTH*: an element that *PRINT-LENGTH* hides is not shared.
+fn hidden_elements_do_not_give_a_label() {
+    let mut lisp = Lisp::new();
+    let part = lisp.cons(Word::fixnum(1), Word::NIL);
+    let rest = lisp.cons(Word::fixnum(2), part.get());
+    let object = lisp.cons(part.get(), rest.get());
+    lisp.set("*PRINT-CIRCLE*", Word::TRUE);
+    for (length, expected) in [
+        (1, "((1) ...)"),
+        (2, "((1) 2 ...)"),
+        (3, "(#1=(1) 2 . #1#)"),
+    ] {
+        lisp.set("*PRINT-LENGTH*", Word::fixnum(length));
+        assert_eq!(lisp.pprint_fill(&object), expected, "{length}");
+    }
+}
+
+#[test] // CLHS 22.3.5, 22.3.7.6: a function called in a block writes to that block.
+fn functions_called_in_a_block_keep_their_layout_operators() {
+    let mut lisp = Lisp::new();
+    let control = lisp.string("a~2I~:@_b~A");
+    lisp.set("*FORMAT-CONTROL*", control.get());
+    let body = lisp
+        .runtime
+        .function(&mut lisp.ctx, "NCL-TEST", "BLOCK-BODY")
+        .expect("body");
+    let body = HeapRootedWord::new(&lisp.ctx, body).expect("root body");
+    for (control, expected) in [
+        ("~@<x~?~:>", "xa\n  b1"),
+        ("~@<~(X~?~)~:>", "xa\n  b1"),
+        ("x~?", "xab1"),
+    ] {
+        let control_word = lisp.string(control);
+        let arguments = [Word::NIL, control_word.get(), body.get(), Word::NIL];
+        let word = lisp
+            .call(("COMMON-LISP", "FORMAT"), &arguments)
+            .expect("format");
+        assert_eq!(lisp.text(word), expected, "{control}");
+    }
+
+    lisp.set("*PRINT-RIGHT-MARGIN*", Word::fixnum(4));
+    let rest = lisp.cons(Word::fixnum(2), Word::NIL);
+    let list = lisp.cons(Word::fixnum(1), rest.get());
+    for (control, expected) in [
+        ("~@<ab~/COMMON-LISP:PPRINT-FILL/~:>", "ab1\n  2"),
+        ("~@<ab~:/COMMON-LISP:PPRINT-FILL/~:>", "ab(1\n   2)"),
+    ] {
+        assert_eq!(lisp.format_object(control, &list), expected, "{control}");
     }
 }

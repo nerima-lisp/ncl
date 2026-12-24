@@ -29,6 +29,9 @@ pub enum FormatErrorKind {
     ImproperList,
     /// The value stands where a directive needs a list or the rest of one.
     NotAList(Word),
+    /// The list of a logical block continues in a part with a `*print-circle*`
+    /// label, which ends the block. No entry point reports this.
+    LabelledTail,
     Print(PrintError),
 }
 
@@ -81,7 +84,8 @@ impl std::error::Error for FormatError {
             | FormatErrorKind::InvalidParameter
             | FormatErrorKind::InvalidDirectiveUse
             | FormatErrorKind::ImproperList
-            | FormatErrorKind::NotAList(_) => None,
+            | FormatErrorKind::NotAList(_)
+            | FormatErrorKind::LabelledTail => None,
         }
     }
 }
@@ -108,6 +112,8 @@ pub enum ControlFrame {
 pub struct ExecutionState<'a> {
     pub(crate) arguments: &'a [Word],
     pub(crate) index: usize,
+    /// The last argument is the labelled rest of a logical block's list.
+    pub(crate) labelled_tail: bool,
     pub(crate) frames: Vec<ControlFrame>,
     pub(crate) ctx: &'a mut ThreadContext,
     pub(crate) runtime: &'a Runtime,
@@ -130,6 +136,9 @@ impl ExecutionState<'_> {
     }
 
     pub(crate) fn take_argument(&mut self, directive: &Directive) -> Result<Word, FormatError> {
+        if self.labelled_tail && self.remaining() == 1 {
+            return Err(FormatError::at(directive, FormatErrorKind::LabelledTail));
+        }
         let value = self
             .arguments
             .get(self.index)
@@ -230,6 +239,29 @@ impl FormatOutput<'_> {
         for character in text.chars() {
             self.write_char(character)?;
         }
+        Ok(())
+    }
+
+    /// Write text that a Lisp function produced, with its layout operators.
+    pub(crate) fn write_captured(&mut self, text: LayoutText) -> Result<(), FormatError> {
+        let Some(recording) = &mut self.recording else {
+            return text
+                .characters()
+                .iter()
+                .try_for_each(|character| self.write_char(*character));
+        };
+        let (mut column, mut line_start) = (self.column, self.line_start);
+        for character in text.characters() {
+            line_start = *character == '\n';
+            column = if line_start {
+                0
+            } else {
+                column.saturating_add(1)
+            };
+        }
+        recording.append(text);
+        self.column = column;
+        self.line_start = line_start;
         Ok(())
     }
 
@@ -354,6 +386,7 @@ fn run(
     let mut state = ExecutionState {
         arguments,
         index: 0,
+        labelled_tail: false,
         frames: Vec::new(),
         ctx,
         runtime,

@@ -1,8 +1,8 @@
 use ncl_object::{
-    BuiltinFunctionCaller, FunctionArguments, FunctionCaller, FunctionDesignator, FunctionObject,
-    MultipleValues, ObjectError, ObjectRef, StringObject, Word, classify_object, with_root,
-    with_rooted_slice,
+    BuiltinFunctionCaller, FunctionArguments, FunctionCaller, FunctionDesignator, HeapRootedWord,
+    MultipleValues, ObjectError, ObjectRef, StringObject, Word, classify_object, with_rooted_slice,
 };
+use ncl_printer::{LayoutText, capture_output};
 
 use crate::executor::{
     ExecutionState, Flow, FormatError, FormatErrorKind, execute_argument_control,
@@ -79,6 +79,7 @@ fn execute_string_control(
             let mut nested = ExecutionState {
                 arguments: rooted,
                 index: 0,
+                labelled_tail: false,
                 frames,
                 ctx,
                 runtime,
@@ -101,9 +102,10 @@ fn execute_function_control(
 ) -> FlowResult {
     let list = state.take_argument(directive)?;
     let arguments = list_elements(state.ctx, list, directive)?;
-    let (text, _) = apply_to_string(state.ctx, state.runtime, control_word, &arguments)
+    let layout = output.recording.is_some();
+    let (text, _) = apply_captured(state.ctx, state.runtime, control_word, &arguments, layout)
         .map_err(|error| object_error(directive, error))?;
-    output.write_str(&text)?;
+    output.write_captured(text)?;
     Ok(Flow::Continue)
 }
 
@@ -116,34 +118,29 @@ pub(super) fn consume_with_function(
     function: Word,
 ) -> Result<(), FormatError> {
     let arguments = state.arguments.get(state.index..).unwrap_or_default();
-    let (text, tail) = apply_to_string(state.ctx, state.runtime, function, arguments)
+    let layout = output.recording.is_some();
+    let (text, tail) = apply_captured(state.ctx, state.runtime, function, arguments, layout)
         .map_err(|error| object_error(directive, error))?;
-    let unused = list_elements(state.ctx, tail, directive)?.len();
+    let unused = list_elements(state.ctx, tail.get(), directive)?.len();
     state.index += state.remaining().saturating_sub(unused);
-    output.write_str(&text)
+    output.write_captured(text)
 }
 
-/// Call a format function on a fresh string output stream and return its output
-/// with the value of the call.
-pub fn apply_to_string(
+/// Call a format function on a fresh string output stream and return its output,
+/// which keeps layout operators when `layout` is true, with the value of the
+/// call.
+pub fn apply_captured(
     ctx: &mut ncl_object::ThreadContext,
     runtime: &ncl_object::Runtime,
     function: Word,
     arguments: &[Word],
-) -> Result<(String, Word), ObjectError> {
-    let mut function = function;
-    with_root(ctx, &mut function, |ctx, function| {
-        with_rooted_slice(ctx, arguments, |ctx, rooted_arguments| {
-            let mut stream = call_stream_builtin(ctx, runtime, "MAKE-STRING-OUTPUT-STREAM", &[])?;
-            with_root(ctx, &mut stream, |ctx, stream| {
-                let mut tail = apply_to_stream(ctx, runtime, *function, *stream, rooted_arguments)?;
-                with_root(ctx, &mut tail, |ctx, tail| {
-                    let text =
-                        call_stream_builtin(ctx, runtime, "GET-OUTPUT-STREAM-STRING", &[*stream])?;
-                    let text = string_value(ctx, StringObject::from_word(text))?;
-                    Ok((text, *tail))
-                })
-            })
+    layout: bool,
+) -> Result<(LayoutText, HeapRootedWord), ObjectError> {
+    let function = HeapRootedWord::new(ctx, function)?;
+    with_rooted_slice(ctx, arguments, |ctx, arguments| {
+        capture_output(ctx, runtime, layout, |ctx, stream| {
+            let tail = apply_to_stream(ctx, runtime, function.get(), stream.get(), arguments)?;
+            HeapRootedWord::new(ctx, tail)
         })
     })
 }
@@ -173,17 +170,4 @@ pub fn apply_to_stream(
             &mut values,
         )
     })
-}
-
-fn call_stream_builtin(
-    ctx: &mut ncl_object::ThreadContext,
-    runtime: &ncl_object::Runtime,
-    name: &str,
-    arguments: &[Word],
-) -> Result<Word, ObjectError> {
-    let function = runtime
-        .function(ctx, "COMMON-LISP", name)
-        .ok_or(ObjectError::UndefinedFunction)
-        .and_then(FunctionObject::try_from)?;
-    runtime.call_builtin(ctx, function, arguments)
 }

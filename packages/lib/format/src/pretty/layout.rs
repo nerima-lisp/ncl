@@ -1,7 +1,12 @@
-use ncl_object::Word;
-use ncl_printer::{LayoutEvent, LayoutText, NewlineKind, PrintOptions, TabKind, layout_limits};
+use std::collections::HashSet;
 
-use crate::control::{list_elements, with_rooted_words};
+use ncl_object::{ThreadContext, Word, car, cdr};
+use ncl_printer::{
+    CircleLabel, CircleScope, LayoutEvent, LayoutText, NewlineKind, PrintOptions, TabKind,
+    has_circle_label, layout_limits,
+};
+
+use crate::control::{list_elements, object_error, with_rooted_words};
 use crate::executor::{
     ControlFrame, ExecutionState, FormatOutput, ResolvedParameter, execute_control,
 };
@@ -212,6 +217,7 @@ pub(super) fn execute_logical_block(
         .terminator
         .is_some_and(|terminator| terminator.at_sign)
         && pretty(state);
+    let mut scope = None;
     let list = if directive.at_sign {
         None
     } else {
@@ -220,6 +226,15 @@ pub(super) fn execute_logical_block(
             let options = PrintOptions::from_specials(state.ctx, state.runtime);
             return output.print(state, list, &options, directive);
         }
+        let options = PrintOptions::from_specials(state.ctx, state.runtime);
+        let (entered, label) = CircleScope::enter(state.ctx, list, &options)
+            .map_err(|error| object_error(directive, error))?;
+        match label {
+            Some(CircleLabel::Reference(label)) => return output.write_str(&format!("#{label}#")),
+            Some(CircleLabel::Definition(label)) => output.write_str(&format!("#{label}="))?,
+            None => {}
+        }
+        scope = Some(entered);
         Some(list)
     };
     let block = LogicalBlock {
@@ -230,11 +245,14 @@ pub(super) fn execute_logical_block(
         fill,
     };
     if output.recording.is_some() {
-        return write_block(directive, state, list, &block, output);
+        let result = write_block(directive, state, list, &block, output);
+        drop(scope);
+        return result;
     }
     let (column, line_start) = (output.column, output.line_start);
     output.recording = Some(LayoutText::new());
     let result = write_block(directive, state, list, &block, output);
+    drop(scope);
     let recorded = output.recording.take().unwrap_or_default();
     output.column = column;
     output.line_start = line_start;
@@ -356,11 +374,12 @@ fn execute_rest_block(
     let mut nested = ExecutionState {
         arguments,
         index: 0,
+        labelled_tail: state.labelled_tail,
         frames,
         ctx: state.ctx,
         runtime: state.runtime,
     };
-    let _ = execute_control(&mut nested, body, output)?;
+    execute_block_body(directive, &mut nested, body, output)?;
     state.index = state.arguments.len();
     Ok(())
 }
@@ -372,7 +391,8 @@ fn execute_list_block(
     body: &FormatControl,
     output: &mut FormatOutput<'_>,
 ) -> Result<(), FormatError> {
-    let elements = list_elements(state.ctx, list, directive)?;
+    let circle = PrintOptions::from_specials(state.ctx, state.runtime).circle();
+    let (elements, labelled_tail) = block_elements(state.ctx, list, circle, directive)?;
     let runtime = state.runtime;
     let mut frames = state.frames.clone();
     frames.push(ControlFrame::LogicalBlock);
@@ -380,10 +400,55 @@ fn execute_list_block(
         let mut nested = ExecutionState {
             arguments: rooted,
             index: 0,
+            labelled_tail,
             frames,
             ctx,
             runtime,
         };
-        execute_control(&mut nested, body, output).map(drop)
+        execute_block_body(directive, &mut nested, body, output)
     })
+}
+
+/// Run the body of a logical block until it ends or needs the labelled rest of
+/// the block's list, which it then prints after a dot.
+fn execute_block_body(
+    directive: &Directive,
+    state: &mut ExecutionState<'_>,
+    body: &FormatControl,
+    output: &mut FormatOutput<'_>,
+) -> Result<(), FormatError> {
+    match execute_control(state, body, output) {
+        Err(error) if error.kind == FormatErrorKind::LabelledTail => {
+            output.write_str(". ")?;
+            let tail = state.arguments.last().copied().unwrap_or(Word::NIL);
+            let options = PrintOptions::from_specials(state.ctx, state.runtime);
+            output.print(state, tail, &options, directive)
+        }
+        result => result.map(drop),
+    }
+}
+
+/// The elements of a logical block's list. When a later part of the list has a
+/// `*print-circle*` label, that part is the last element and the flag is true.
+fn block_elements(
+    ctx: &ThreadContext,
+    list: Word,
+    circle: bool,
+    directive: &Directive,
+) -> Result<(Vec<Word>, bool), FormatError> {
+    let mut elements = Vec::new();
+    let mut seen = HashSet::new();
+    let mut rest = list;
+    while circle && rest.is_cons() {
+        if !elements.is_empty() && has_circle_label(ctx, rest) {
+            elements.push(rest);
+            return Ok((elements, true));
+        }
+        if !seen.insert(rest) {
+            break;
+        }
+        elements.push(car(ctx, rest).map_err(|error| object_error(directive, error))?);
+        rest = cdr(ctx, rest).map_err(|error| object_error(directive, error))?;
+    }
+    list_elements(ctx, list, directive).map(|elements| (elements, false))
 }

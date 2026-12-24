@@ -118,6 +118,7 @@ fn list_iteration(
         let mut local = ExecutionState {
             arguments: rooted,
             index: 0,
+            labelled_tail: false,
             frames,
             ctx,
             runtime,
@@ -332,6 +333,7 @@ fn sublist_body(
         let mut local = ExecutionState {
             arguments: rooted,
             index: 0,
+            labelled_tail: false,
             frames,
             ctx,
             runtime: request.runtime,

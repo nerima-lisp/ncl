@@ -201,13 +201,17 @@ impl crate::Runtime {
         let compiled =
             ncl_codegen::compile_function_x86_64_preserving_multiple_values(function, &abi);
         let compiled = compiled.map_err(|error| RuntimeError::Native(error.to_string()))?;
-        let mut code = match alloc_code(compiled.code.len()) {
+        let code = alloc_code(compiled.code.len());
+        // Only the bounded JIT region of macOS can run out of code capacity.
+        #[cfg(target_os = "macos")]
+        let code = match code {
             Err(ncl_sys::CodeError::CapacityExceeded) => {
                 self.context.collect(true)?;
-                alloc_code(compiled.code.len())?
+                alloc_code(compiled.code.len())
             }
-            other => other?,
+            other => other,
         };
+        let mut code = code?;
         write_code(&mut code, 0, &compiled.code)?;
         Ok(NativeCompilation {
             code,

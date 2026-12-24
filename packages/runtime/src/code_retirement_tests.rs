@@ -1,7 +1,7 @@
 //! Release of published code, observed through the runtime's own heap.
 
-use crate::Runtime;
-use ncl_object::{ThreadContext, Word};
+use crate::{Runtime, RuntimeError, RuntimeOptions};
+use ncl_object::{HeapRootedWord, ThreadContext, Word};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -129,5 +129,58 @@ fn two_threads_compile_and_call_while_others_collect() -> Result<(), String> {
     for worker in workers {
         worker.join().map_err(|_| "worker panicked".to_owned())??;
     }
+    Ok(())
+}
+
+/// Link `code` as both the only nested code and the entry code.
+fn link_single(runtime: &mut Runtime, code: Word) -> Result<(), RuntimeError> {
+    let code = HeapRootedWord::new(&runtime.context, code)?;
+    let nested = [(0, code)];
+    runtime.link_nested_code(&nested, &nested[0].1)
+}
+
+#[test]
+fn linking_rejects_a_word_that_is_not_code() -> Result<(), RuntimeError> {
+    let mut runtime = Runtime::new()?;
+    assert!(matches!(
+        link_single(&mut runtime, Word::fixnum(0)),
+        Err(RuntimeError::Object(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn linking_rejects_code_without_a_constant_vector() -> Result<(), RuntimeError> {
+    let mut runtime = Runtime::new()?;
+    let code = ncl_object::make_code_object(
+        &mut runtime.context,
+        &runtime.object,
+        0,
+        0,
+        Word::NIL,
+        Word::NIL,
+        Word::NIL,
+    )?;
+    assert!(matches!(
+        link_single(&mut runtime, code.into()),
+        Err(RuntimeError::Object(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_pass_runner_that_removes_every_function_is_reported() -> Result<(), RuntimeError> {
+    let mut runtime = Runtime::with_options_and_pass_runner(
+        RuntimeOptions::default(),
+        |passes: &mut ncl_opt::PassManager, module: &mut ncl_opt::Module| {
+            let report = passes.run(module);
+            module.functions.clear();
+            report
+        },
+    )?;
+    assert!(matches!(
+        runtime.eval("(+ 1 2)"),
+        Err(RuntimeError::Native(message)) if message == "optimization removed entry function"
+    ));
     Ok(())
 }

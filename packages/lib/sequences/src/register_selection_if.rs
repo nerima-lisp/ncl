@@ -36,7 +36,7 @@ fn selection_if_entry(
     let sequence_handle = scope.root::<Word>(Local::from_word(sequence));
     let result = (|| {
         let sequence = scope.get(sequence_handle).as_word();
-        let sequence_value = domain::selection::object_sequence(scope.context(), sequence)?;
+        let sequence_value = domain::selection::object_sequence(scope.context_mut(), sequence)?;
         let mut items = domain::selection::sequence_values(scope.context_mut(), sequence_value)?;
         let predicate = *positional.first().ok_or(ObjectError::TypeError)?;
         let mut caller = BuiltinFunctionCaller;

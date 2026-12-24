@@ -1,3 +1,4 @@
+use super::list_argument;
 use super::order_sets::{Options, matches};
 use ncl_object::{Handle, Local, ObjectError, Runtime, Scope, ThreadContext, Word};
 use std::collections::HashSet;
@@ -26,9 +27,8 @@ fn nodes<'scope>(
 ) -> Result<Vec<Handle<'scope>>, ObjectError> {
     let mut result = Vec::new();
     while scope.get(cursor).as_word() != Word::NIL {
-        if !scope.get(cursor).as_word().is_cons() {
-            return Err(ObjectError::TypeError);
-        }
+        let tail = scope.get(cursor).as_word();
+        list_argument(scope.context_mut(), tail)?;
         result.push(cursor);
         let next = scope.cdr(cursor)?.as_word();
         cursor = scope.root::<Word>(Local::from_word(next));

@@ -1,4 +1,5 @@
 use super::{Options, matches, with_scope};
+use crate::domain::list_argument;
 use ncl_object::{HandleVec, Local, ObjectError, Runtime, Scope, ThreadContext, Word};
 
 fn matches_item<'scope>(
@@ -39,14 +40,12 @@ fn assoc_like(
                 .as_word(),
         ));
         while scope.get(cursor).as_word() != Word::NIL {
-            if !scope.get(cursor).as_word().is_cons() {
-                return Err(ObjectError::TypeError);
-            }
+            let tail = scope.get(cursor).as_word();
+            list_argument(scope.context_mut(), tail)?;
             let pair = scope.root(Local::from_word(scope.car(cursor)?.as_word()));
-            if scope.get(pair).as_word() != Word::NIL {
-                if !scope.get(pair).as_word().is_cons() {
-                    return Err(ObjectError::TypeError);
-                }
+            let entry = scope.get(pair).as_word();
+            if entry != Word::NIL {
+                list_argument(scope.context_mut(), entry)?;
                 let value = if reverse {
                     scope.cdr(pair)?.as_word()
                 } else {
@@ -98,9 +97,8 @@ pub fn member(
                 .as_word(),
         ));
         while scope.get(cursor).as_word() != Word::NIL {
-            if !scope.get(cursor).as_word().is_cons() {
-                return Err(ObjectError::TypeError);
-            }
+            let tail = scope.get(cursor).as_word();
+            list_argument(scope.context_mut(), tail)?;
             let value = scope.car(cursor)?.as_word();
             if matches_item(scope, runtime, handles, value)? {
                 return Ok(scope.get(cursor).as_word());

@@ -1,6 +1,6 @@
 use super::{
-    Options, SetKind, matches, options_from_roots, row_len, row_value, scoped_rows,
-    sequence_values, set_operation, with_options, with_scope,
+    Options, SetKind, list_values, matches, options_from_roots, row_len, row_value, scoped_rows,
+    set_operation, with_options, with_scope,
 };
 use ncl_object::{ObjectError, Runtime, ThreadContext, Word};
 
@@ -51,7 +51,7 @@ pub fn subsetp(
     second: Word,
     opts: Options,
 ) -> Result<Word, ObjectError> {
-    let rows = vec![sequence_values(ctx, first)?, sequence_values(ctx, second)?];
+    let rows = vec![list_values(ctx, first)?, list_values(ctx, second)?];
     scoped_rows(ctx, &rows, |ctx, row_roots, row_ranges| {
         with_options(ctx, opts, |ctx, option_roots| {
             for value_index in 0..row_len(row_ranges, 0)? {
@@ -86,17 +86,15 @@ pub fn adjoin(
     list: Word,
     opts: Options,
 ) -> Result<Word, ObjectError> {
-    if list != Word::NIL && !list.is_cons() {
-        return Err(ObjectError::TypeError);
-    }
     with_scope(ctx, &[item, list], |scope, handles| {
         let [item, list] = handles.as_slice() else {
             return Err(ObjectError::Layout);
         };
         let (item, list) = (*item, *list);
+        let list_word = scope.get(list).as_word();
         let rows = vec![
             vec![scope.get(item).as_word()],
-            sequence_values(scope.context(), scope.get(list).as_word())?,
+            list_values(scope.context_mut(), list_word)?,
         ];
         let found = scoped_rows(scope.context_mut(), &rows, |ctx, row_roots, row_ranges| {
             with_options(ctx, opts, |ctx, option_roots| {

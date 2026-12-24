@@ -4,7 +4,7 @@ use ncl_object::{ObjectError, Runtime, ThreadContext, Word};
 
 use super::order_sets::{call_predicate, key};
 use super::selection::sequence_values;
-use super::{list, list_from, sequence_value};
+use super::{list, list_from, sequence_argument};
 
 /// Merge two sequences into a new sequence of `result_type`.
 ///
@@ -17,8 +17,8 @@ pub fn merge(
     first: Word,
     second: Word,
 ) -> Result<Word, ObjectError> {
-    let first = sequence_values(ctx, sequence_value(ctx, first)?)?;
-    let second = sequence_values(ctx, sequence_value(ctx, second)?)?;
+    let first = sequence_argument(ctx, first).and_then(|first| sequence_values(ctx, first))?;
+    let second = sequence_argument(ctx, second).and_then(|second| sequence_values(ctx, second))?;
     let split = first.len();
     let total = split + second.len();
     let roots = [result_type, predicate, key_function]

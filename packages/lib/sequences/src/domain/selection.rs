@@ -28,7 +28,7 @@ pub fn list_from_values(
     selection_values::list_from_values(ctx, runtime, values)
 }
 
-pub fn object_sequence(ctx: &ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
+pub fn object_sequence(ctx: &mut ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
     selection_values::object_sequence(ctx, word)
 }
 

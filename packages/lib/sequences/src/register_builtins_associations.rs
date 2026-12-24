@@ -2,14 +2,15 @@ use super::super::{
     LIST, OBJECT, ONE_OBJECT, TWO_OBJECTS, acons_builtin, copy_alist_builtin, direct_descriptor,
     getf_builtin, register_adapted, register_direct,
 };
+use crate::domain::{list_argument, type_error};
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, Handle, LambdaList, Local, MultipleValues,
-    ObjectError, Runtime, Scope, ThreadContext, Word,
+    ObjectError, ObjectType, Runtime, Scope, ThreadContext, Word,
 };
 
-fn cell(ctx: &ThreadContext, cons: Word) -> Result<(Word, Word), ObjectError> {
+fn cell(ctx: &mut ThreadContext, cons: Word) -> Result<(Word, Word), ObjectError> {
     if !cons.is_cons() {
-        return Err(ObjectError::TypeError);
+        return type_error(ctx, cons, ObjectType::Cons);
     }
     ncl_object::car(ctx, cons).and_then(|car| ncl_object::cdr(ctx, cons).map(|cdr| (car, cdr)))
 }
@@ -56,9 +57,9 @@ fn pairlis(
     let keys = args.required(0)?;
     let data = args.required(1)?;
     let alist = args.get(2).unwrap_or(Word::NIL);
-    if alist != Word::NIL && !alist.is_cons() {
-        return Err(ObjectError::TypeError);
-    }
+    list_argument(ctx, keys)?;
+    list_argument(ctx, data)?;
+    list_argument(ctx, alist)?;
     let mut scope = Scope::new(ctx);
     let keys = scope.root::<Word>(Local::from_word(keys));
     let data = scope.root::<Word>(Local::from_word(data));
@@ -71,7 +72,12 @@ fn pairlis(
             return Ok(scope.get(result).as_word());
         }
         if !key_list.is_cons() || !data_list.is_cons() {
-            return Err(ObjectError::TypeError);
+            let atom = if key_list.is_cons() {
+                data_list
+            } else {
+                key_list
+            };
+            return type_error(scope.context_mut(), atom, ObjectType::Cons);
         }
         let ((key, next_keys), (datum, next_data)) =
             scope_cell(&scope, keys).and_then(|k| scope_cell(&scope, data).map(|d| (k, d)))?;

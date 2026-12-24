@@ -36,7 +36,7 @@ pub fn remove_duplicates_entry(
         return Err(ObjectError::TypeError);
     }
     let sequence = *positional.first().ok_or(ObjectError::TypeError)?;
-    let sequence_type = domain::selection::object_sequence(scope.context(), sequence)?;
+    let sequence_type = domain::selection::object_sequence(scope.context_mut(), sequence)?;
     let items = domain::selection::sequence_values(scope.context_mut(), sequence_type)?;
     let mut caller = BuiltinFunctionCaller;
     let mut result = domain::selection::remove_duplicates(
@@ -47,7 +47,7 @@ pub fn remove_duplicates_entry(
         options,
     )?;
     let sequence = word_at(&scope, &handles, 0)?;
-    let sequence_type = domain::selection::object_sequence(scope.context(), sequence)?;
+    let sequence_type = domain::selection::object_sequence(scope.context_mut(), sequence)?;
     let result = sequence_from_values(scope.context_mut(), runtime, sequence_type, &mut result)?;
     values.clear();
     keep_result(&mut scope, Ok(result))

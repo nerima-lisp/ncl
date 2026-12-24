@@ -88,7 +88,7 @@ pub(super) fn nsubstitute_entry(
     register_extra_tail::selection_transform_entry(ctx, runtime, args, values, replacement, true)
 }
 pub(super) fn hof_sequences(
-    ctx: &ThreadContext,
+    ctx: &mut ThreadContext,
     words: &[Word],
 ) -> Result<Vec<Sequence>, ObjectError> {
     words
@@ -134,7 +134,7 @@ pub(super) fn map_entry(
     callback_word(scope.context(), function)?;
     let rooted = words(&scope, &handles);
     let sequences = hof_sequences(
-        scope.context(),
+        scope.context_mut(),
         rooted.get(2..).ok_or(ObjectError::TypeError)?,
     )?;
     let mut caller = BuiltinFunctionCaller;
@@ -162,7 +162,7 @@ pub(super) fn predicate_entry(
     callback_word(scope.context(), function)?;
     let rooted = words(&scope, &handles);
     let sequences = hof_sequences(
-        scope.context(),
+        scope.context_mut(),
         rooted.get(1..).ok_or(ObjectError::TypeError)?,
     )?;
     let mut caller = BuiltinFunctionCaller;
@@ -276,7 +276,7 @@ pub(super) fn map_into_entry(
     callback_word(scope.context(), function)?;
     let rooted = words(&scope, &handles);
     let sequences = hof_sequences(
-        scope.context(),
+        scope.context_mut(),
         rooted.get(2..).ok_or(ObjectError::TypeError)?,
     )?;
     let mut caller = BuiltinFunctionCaller;

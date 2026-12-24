@@ -14,7 +14,7 @@ use ncl_object::{
 use ncl_sys::RootSlot;
 use std::cell::Cell;
 
-use crate::arithmetic::{Number, exact_parts, real_number, word as number_word};
+use crate::arithmetic::{Number, exact_parts, real_argument, word as number_word};
 
 fn with_rooted_word<T>(
     ctx: &mut ThreadContext,
@@ -267,7 +267,7 @@ pub fn rational(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let result = match real_number(ctx, args.required(0)?)? {
+    let result = match real_argument(ctx, runtime, args.required(0)?)? {
         Number::Float(value) if value.abs() >= 2_f64.powi(127) => {
             return float_integer_word(ctx, runtime, value).inspect(|_| values.clear());
         }
@@ -286,12 +286,12 @@ pub fn rationalize(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let result = match real_number(ctx, args.required(0)?)? {
+    let result = match real_argument(ctx, runtime, args.required(0)?)? {
         Number::Float(value) => {
             let tolerance = args
                 .get(1)
                 .map(|v| {
-                    real_number(ctx, v).and_then(|r| match r {
+                    real_argument(ctx, runtime, v).and_then(|r| match r {
                         Number::Float(v) => Ok(v),
                         _ => Err(ObjectError::TypeError),
                     })
@@ -333,7 +333,7 @@ pub fn float(
     if let Some(p) = args.get(1) {
         float_value(ctx, p)?;
     }
-    let value = match real_number(ctx, args.required(0)?)? {
+    let value = match real_argument(ctx, runtime, args.required(0)?)? {
         Number::Float(v) => v,
         exact => {
             let (n, d) = exact_parts(&exact).ok_or(ObjectError::TypeError)?;

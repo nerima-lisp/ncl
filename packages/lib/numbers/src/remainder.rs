@@ -3,8 +3,8 @@
 use ncl_object::{BuiltinArgs, MultipleValues, ObjectError, Runtime, ThreadContext, Word};
 
 use crate::arithmetic::{
-    Integer, Number, arbitrary_integer, arbitrary_integer_word, exact_parts, from_parts, gcd,
-    real_number, require_nonzero_divisor, word,
+    Integer, Number, arbitrary_integer_word, exact_parts, from_parts, gcd, integer_argument,
+    real_argument, require_nonzero_divisor, type_error, word,
 };
 
 fn exact_remainder(value: &Number, divisor: &Number, floor: bool) -> Option<Number> {
@@ -25,8 +25,8 @@ fn remainder(
     args: &BuiltinArgs<'_>,
     floor: bool,
 ) -> Result<Word, ObjectError> {
-    let value = real_number(ctx, args.required(0)?)?;
-    let divisor = real_number(ctx, args.required(1)?)?;
+    let value = real_argument(ctx, runtime, args.required(0)?)?;
+    let divisor = real_argument(ctx, runtime, args.required(1)?)?;
     require_nonzero_divisor(ctx, &divisor)?;
     if let Some(value) = exact_remainder(&value, &divisor, floor) {
         return word(ctx, runtime, value);
@@ -74,7 +74,7 @@ pub fn typed_gcd(
         .as_slice()
         .iter()
         .try_fold(Integer::from_i128(0), |value, arg| {
-            gcd(value, arbitrary_integer(ctx, *arg)?).ok_or(ObjectError::Layout)
+            gcd(value, integer_argument(ctx, runtime, *arg)?).ok_or(ObjectError::Layout)
         })?;
     arbitrary_integer_word(ctx, runtime, value)
 }
@@ -87,7 +87,7 @@ pub fn typed_lcm(
     let value = args.as_slice().iter().try_fold(
         Integer::from_i128(1),
         |value, arg| -> Result<_, ObjectError> {
-            let next = arbitrary_integer(ctx, *arg)?;
+            let next = integer_argument(ctx, runtime, *arg)?;
             if value.is_zero() || next.is_zero() {
                 return Ok(Integer::from_i128(0));
             }
@@ -104,9 +104,10 @@ pub fn typed_isqrt(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let value = arbitrary_integer(ctx, args.required(0)?)?;
+    let argument = args.required(0)?;
+    let value = integer_argument(ctx, runtime, argument)?;
     if value.is_negative() {
-        return Err(ObjectError::TypeError);
+        return Err(type_error(ctx, runtime, argument, "UNSIGNED-BYTE"));
     }
     let root = value.isqrt().ok_or(ObjectError::Layout)?;
     arbitrary_integer_word(ctx, runtime, root)

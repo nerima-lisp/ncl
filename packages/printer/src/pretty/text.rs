@@ -95,8 +95,10 @@ impl LayoutText {
 }
 
 /// Run `body` on a fresh string output stream and return what it writes there
-/// with its result. When `layout` is true the text keeps the layout operators
-/// that `body` applies to the stream; otherwise they have their usual effect.
+/// with its result.
+///
+/// When `layout` is true the text keeps the layout operators that `body`
+/// applies to the stream; otherwise they have their usual effect.
 ///
 /// # Errors
 ///

@@ -28,7 +28,7 @@ use crate::PrintOptions;
 use crate::array::string_characters;
 use crate::builtins::{call_builtin, emit, funcall, intern, output_stream, variable_value};
 use crate::circle::CircleLabel;
-use crate::circle::scope::{CircleScope, has_circle_label};
+use crate::circle::scope::{CircleScope, IndependentOutput, has_circle_label};
 use crate::type_error::string_type_error;
 
 /// The column the pretty printer breaks at when `*PRINT-RIGHT-MARGIN*` is nil.
@@ -57,6 +57,16 @@ pub fn depth() -> usize {
             .iter()
             .filter(|frame| frame.list.is_some())
             .count()
+    })
+}
+
+/// Whether `stream` collects the output of a logical block on this thread.
+pub fn collects_block(stream: Word) -> bool {
+    FRAMES.with(|frames| {
+        frames
+            .borrow()
+            .iter()
+            .any(|frame| frame.buffer.get() == stream)
     })
 }
 
@@ -133,6 +143,7 @@ fn logical_block(
     let list = HeapRootedWord::new(ctx, list)?;
     let stream = output_stream(ctx, runtime, Some(stream))?;
     let target = HeapRootedWord::new(ctx, stream)?;
+    let _independent = IndependentOutput::enter(Some(target.get()));
     let options = PrintOptions::from_specials(ctx, runtime).effective();
     if list.get() != Word::NIL && !list.get().is_cons() {
         return emit(ctx, runtime, list.get(), target.get(), options);
@@ -140,7 +151,7 @@ fn logical_block(
     if options.level().is_some_and(|level| depth() >= level.get()) {
         return write_text(ctx, runtime, &target, "#");
     }
-    let (_scope, label) = CircleScope::enter(ctx, list.get(), &options)?;
+    let (_scope, label) = CircleScope::enter(ctx, runtime, list.get(), &options)?;
     match label {
         Some(CircleLabel::Reference(label)) => {
             return write_text(ctx, runtime, &target, &format!("#{label}#"));
@@ -231,13 +242,16 @@ pub fn layout_limits(ctx: &mut ThreadContext, runtime: &Runtime) -> Limits {
 
 fn width_variable(ctx: &mut ThreadContext, runtime: &Runtime, name: &str) -> Option<usize> {
     let value = variable_value(ctx, runtime, name).ok()?;
-    match classify_object(ctx, value) {
-        ObjectRef::Fixnum(width) => usize::try_from(width).ok(),
-        ObjectRef::Bignum(word) => bignum_sign(ctx, Bignum::from_word(word))
-            .is_ok_and(|negative| !negative)
-            .then_some(usize::MAX),
-        _ => None, // check-added-lines: allow(wildcard) ObjectRef is non-exhaustive.
+    let classified = classify_object(ctx, value);
+    if let ObjectRef::Fixnum(width) = classified {
+        return usize::try_from(width).ok();
     }
+    if let ObjectRef::Bignum(word) = classified
+        && !bignum_sign(ctx, Bignum::from_word(word)).ok()?
+    {
+        return Some(usize::MAX);
+    }
+    None
 }
 
 fn exit_marker(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {

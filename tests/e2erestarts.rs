@@ -165,7 +165,10 @@ fn restart_case_treats_shadowing_functions_and_function_forms_as_written()
             "(restart-case (shadowing::signal 1) (r () nil))",
             "(:MINE 1)",
         ),
-        ("(restart-case (invoke-restart 'r) (r () :test #'not 4))", "4"),
+        (
+            "(restart-case (invoke-restart 'r) (r () :test #'not 4))",
+            "4",
+        ),
         (
             "(handler-case \
                (restart-case (find-restart 'r) (r () :test no-such-test 1)) \

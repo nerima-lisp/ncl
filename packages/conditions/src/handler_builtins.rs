@@ -87,6 +87,8 @@ fn handler_class(
     specifier: Word,
 ) -> Result<Word, ObjectError> {
     let specifier = HeapRootedWord::new(ctx, specifier)?;
+    let expanded = ncl_types::expand_deftype_specifier(ctx, runtime, specifier.get())?;
+    let specifier = HeapRootedWord::new(ctx, expanded)?;
     if let Some(class) = condition_class_designator(ctx, runtime, specifier.get()) {
         return Ok(class);
     }

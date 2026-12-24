@@ -144,7 +144,7 @@ pub fn signal_matched(ctx: &mut ThreadContext, condition: Word) -> Result<bool, 
             let depth = handler.depth(ctx)?;
             let handler_class = handler.class(ctx)?;
             if !ctx.condition_handler_depth_disabled(depth)
-                && handles(ctx, class.get(), condition.get(), handler_class)?
+                && handles(ctx, depth, class.get(), condition.get(), handler_class)?
             {
                 // A type test may have moved the record.
                 let records::ClusterRecord::Handler(handler) =
@@ -163,25 +163,37 @@ pub fn signal_matched(ctx: &mut ThreadContext, condition: Word) -> Result<bool, 
     Ok(false)
 }
 
+/// Run `body` with the handler group at `depth`, and every newer one, hidden
+/// from the signals it raises.
+fn with_group_hidden<T>(
+    ctx: &mut ThreadContext,
+    depth: i64,
+    body: impl FnOnce(&mut ThreadContext) -> T,
+) -> Result<T, ConditionError> {
+    let head = HeapRootedWord::new(ctx, records::cluster_head(ctx))?;
+    let head_depth = records::cluster_record_depth(ctx, head.get())?;
+    ctx.disable_condition_handler_depth(depth, head_depth);
+    let result = body(ctx);
+    ctx.restore_condition_handler_depth();
+    records::set_cluster_head(ctx, head.get());
+    Ok(result)
+}
+
 /// Run one handler and report whether it left a non-local exit pending instead
-/// of declining. The handler's group, and every newer one, stays hidden from
-/// signals raised while it runs.
+/// of declining.
 fn transfers_control(
     ctx: &mut ThreadContext,
     depth: i64,
     function: Word,
     condition: Word,
 ) -> Result<bool, ConditionError> {
-    let head = HeapRootedWord::new(ctx, records::cluster_head(ctx))?;
-    let head_depth = records::cluster_record_depth(ctx, head.get())?;
-    ctx.disable_condition_handler_depth(depth, head_depth);
-    let result = ncl_object::with_roots(ctx, &[function, condition], |ctx, roots| {
-        let function = **roots.first().ok_or(ncl_object::ObjectError::Layout)?;
-        let condition = **roots.get(1).ok_or(ncl_object::ObjectError::Layout)?;
-        ctx.invoke_condition_handler(function, &[condition])
-    });
-    ctx.restore_condition_handler_depth();
-    records::set_cluster_head(ctx, head.get());
+    let result = with_group_hidden(ctx, depth, |ctx| {
+        ncl_object::with_roots(ctx, &[function, condition], |ctx, roots| {
+            let function = **roots.first().ok_or(ncl_object::ObjectError::Layout)?;
+            let condition = **roots.get(1).ok_or(ncl_object::ObjectError::Layout)?;
+            ctx.invoke_condition_handler(function, &[condition])
+        })
+    })?;
     match result {
         // A builtin restart invoked as a handler returns with the exit pending.
         Ok(_) => Ok(ctx.is_unwinding()),
@@ -328,9 +340,10 @@ const fn condition_object_error(error: ConditionError) -> ncl_object::ObjectErro
 
 /// Whether a handler record's `handler_class` applies to `condition`, whose
 /// class is `class`. A cons is `(typep . specifier)` for a type specifier that
-/// names no condition class.
+/// names no condition class; its test runs as hidden as the handler at `depth`.
 fn handles(
     ctx: &mut ThreadContext,
+    depth: i64,
     class: Word,
     condition: Word,
     handler_class: Word,
@@ -343,7 +356,9 @@ fn handles(
     let typep = HeapRootedWord::new(ctx, typep)?;
     let condition = HeapRootedWord::new(ctx, condition)?;
     let specifier = HeapRootedWord::new(ctx, specifier)?;
-    Ok(satisfies_specifier(ctx, &typep, &condition, specifier.get())?)
+    Ok(with_group_hidden(ctx, depth, |ctx| {
+        satisfies_specifier(ctx, &typep, &condition, specifier.get())
+    })??)
 }
 
 /// `TYPEP`, except that `SATISFIES` calls its predicate here, also inside

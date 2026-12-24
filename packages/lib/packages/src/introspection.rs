@@ -18,9 +18,8 @@ use intern_symbol::{intern, status_word};
 
 use crate::argument_errors::type_error;
 use ncl_object::{
-    BuiltinArgs, BuiltinName, HeapRootedWord, Instance, MultipleValues, ObjectError, ObjectRef,
-    ObjectType, Package, Parameter, ParameterType, Runtime, ThreadContext, Word, classify_object,
-    slot_ref, symbol_name,
+    BuiltinArgs, BuiltinName, HeapRootedWord, MultipleValues, ObjectError, ObjectRef, ObjectType,
+    Package, Parameter, ParameterType, Runtime, ThreadContext, Word, classify_object, symbol_name,
 };
 use ncl_packages::{PackageListOperations, PackageOperations};
 use std::collections::HashSet;

@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinFunctionCaller, BuiltinIdentifier,
     BuiltinImplementation, BuiltinName, BuiltinPackage, FunctionArguments, FunctionCaller,
-    FunctionDesignator, FunctionObject, Instance, LambdaList, LispError, Local, MultipleValues,
-    ObjectError, ObjectRef, ObjectType, Parameter, ParameterType, Runtime, RustBuiltin, Scope,
-    ThreadContext, Word, classify_object, make_string, slot_ref, with_root,
+    FunctionDesignator, FunctionObject, LambdaList, LispError, Local, MultipleValues, ObjectError,
+    Parameter, ParameterType, Runtime, RustBuiltin, Scope, ThreadContext, Word, make_string,
+    with_root,
 };
 
 use crate::components::Components;

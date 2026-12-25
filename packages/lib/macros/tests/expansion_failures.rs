@@ -3,7 +3,7 @@
 use ncl_lib_macros::{list, register, symbol};
 use ncl_object::{
     FunctionObject, HeapRootedWord, ObjectError, Runtime, StorageCondition, ThreadContext, Word,
-    make_cons, set_symbol_plist,
+    car, cdr, make_cons, set_symbol_plist,
 };
 
 const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);
@@ -515,6 +515,95 @@ fn malformed_condition_macro_calls_are_refused() -> Result<(), ObjectError> {
         let result = call(&runtime, &mut ctx, name, &form);
         assert!(result.is_err(), "{case:?}: {result:?}");
         let _ = ctx.take_pending_lisp_error();
+    }
+    Ok(())
+}
+
+#[test]
+fn control_macros_report_each_failed_allocation() -> Result<(), ObjectError> {
+    let x = Symbol("X");
+    let y = Symbol("Y");
+    let end = List(&[Symbol("DONE"), x]);
+    let step = List(&[Symbol("F"), x]);
+    let stepped = List(&[List(&[x, Fixnum(1), step]), y]);
+    let plain = List(&[List(&[x, Fixnum(1)]), y]);
+    sweep_expansions(&[
+        ("DO", &[stepped, end, Fixnum(2)]),
+        ("PROG", &[plain, Fixnum(2)]),
+        ("PROG2", &[x, y, Fixnum(2)]),
+        ("NTH-VALUE", &[Fixnum(1), step]),
+        ("COND", &[List(&[x]), List(&[y, Fixnum(1)])]),
+    ])
+}
+
+#[test]
+fn malformed_control_macro_calls_are_refused() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = registered()?;
+    let x = Symbol("X");
+    let one = Fixnum(1);
+    let end = List(&[x]);
+    let cases: &[&[Object<'_>]] = &[
+        &[Symbol("WHEN")],
+        &[Symbol("UNLESS")],
+        &[Symbol("COND"), one],
+        &[Symbol("COND"), Nil],
+        &[Symbol("COND"), List(&[x, one]), Nil],
+        &[Symbol("PROG1")],
+        &[Symbol("PROG2")],
+        &[Symbol("PROG2"), x],
+        &[Symbol("NTH-VALUE")],
+        &[Symbol("NTH-VALUE"), one],
+        &[Symbol("DO")],
+        &[Symbol("DO"), Nil],
+        &[Symbol("DO"), Nil, Nil],
+        &[Symbol("DO"), Nil, one],
+        &[Symbol("DO"), one, end],
+        &[Symbol("DO"), List(&[one]), end],
+        &[Symbol("DO"), List(&[Dotted(&x, &one)]), end],
+        &[Symbol("DO"), List(&[List(&[x, one, one, one])]), end],
+        &[Symbol("PROG")],
+        &[Symbol("PROG"), one],
+        &[Symbol("PROG"), List(&[one])],
+        &[Symbol("PROG"), List(&[Dotted(&x, &one)])],
+        &[Symbol("PROG"), List(&[List(&[x, one, one])])],
+    ];
+    for &case in cases {
+        let form = build(&runtime, &mut ctx, &List(case))?;
+        let result = call(&runtime, &mut ctx, operator(case), &form);
+        assert_eq!(result, Err(ObjectError::TypeError), "{case:?}");
+    }
+    for name in ["WHEN", "RESTART-CASE"] {
+        for form in [Nil, one, Dotted(&x, &one)] {
+            let word = build(&runtime, &mut ctx, &form)?;
+            let result = call(&runtime, &mut ctx, name, &word);
+            assert_eq!(result, Err(ObjectError::TypeError), "{name} {form:?}");
+        }
+    }
+    Ok(())
+}
+
+/// Whether two forms are equal as trees of conses, symbols, and fixnums.
+fn same_form(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
+    if !left.is_cons() || !right.is_cons() {
+        return Ok(left == right);
+    }
+    Ok(same_form(ctx, car(ctx, left)?, car(ctx, right)?)?
+        && same_form(ctx, cdr(ctx, left)?, cdr(ctx, right)?)?)
+}
+
+#[test]
+fn a_bare_variable_is_bound_to_nil() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = registered()?;
+    for name in ["PROG", "PROG*"] {
+        let mut expand = |variable: Object<'_>| {
+            let form = [Symbol(name), List(&[variable]), Fixnum(1)];
+            let form = build(&runtime, &mut ctx, &List(&form))?;
+            let expansion = call(&runtime, &mut ctx, name, &form)?;
+            HeapRootedWord::new(&ctx, expansion)
+        };
+        let bare = expand(Symbol("X"))?;
+        let explicit = expand(List(&[Symbol("X"), Nil]))?;
+        assert!(same_form(&ctx, bare.get(), explicit.get())?, "{name}");
     }
     Ok(())
 }

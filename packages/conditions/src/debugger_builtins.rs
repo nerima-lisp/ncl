@@ -3,13 +3,13 @@
 
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, FunctionObject, HeapRootedWord, HeapRootedWords, LambdaList,
-    MultipleValues, ObjectError, ObjectRef, Package, Parameter, ParameterType, Runtime,
-    RustBuiltin, ThreadContext, Word, car, cdr, classify_object, make_cons, make_string,
-    set_symbol_value, symbol_function, symbol_value,
+    BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, LambdaList, MultipleValues,
+    ObjectError, ObjectRef, Package, Parameter, ParameterType, Runtime, RustBuiltin, ThreadContext,
+    Word, car, cdr, classify_object, make_cons, make_string, set_symbol_value, symbol_function,
+    symbol_value,
 };
 
-use crate::condition_builtins::{condition_argument, rest_arguments};
+use crate::condition_builtins::{condition_argument, is_function, rest_arguments};
 use crate::records::RestartRecord;
 use crate::restart::restart_argument;
 use crate::restart_builtins::condition_object_error;
@@ -106,9 +106,7 @@ fn function_designated(ctx: &ThreadContext, designator: Word) -> Result<Option<W
     } else {
         designator
     };
-    Ok(FunctionObject::try_from(function)
-        .ok()
-        .map(FunctionObject::as_word))
+    Ok(is_function(ctx, function).then_some(function))
 }
 
 fn common_lisp_symbol(

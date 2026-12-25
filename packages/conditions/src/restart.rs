@@ -7,6 +7,7 @@ use ncl_object::{
 };
 
 use crate::class::string_words_equal;
+use crate::condition_builtins::is_function;
 use crate::error::ConditionError;
 use crate::records;
 
@@ -351,9 +352,7 @@ pub fn restart_report_function(
     restart: Word,
 ) -> Result<Option<Word>, ObjectError> {
     let report = records::RestartRecord::from_word(restart).report(ctx)?;
-    Ok(FunctionObject::try_from(report)
-        .ok()
-        .map(FunctionObject::as_word))
+    Ok(is_function(ctx, report).then_some(report))
 }
 
 /// The report string of a restart, or its name when no string reports it.

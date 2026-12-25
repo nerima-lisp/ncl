@@ -5,11 +5,12 @@
 use std::cell::Cell;
 
 use ncl_object::{
-    FunctionObject, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word, car, cdr,
-    simple_vector_length, simple_vector_ref,
+    HeapRootedWord, ObjectError, Runtime, ThreadContext, Word, car, cdr, simple_vector_length,
+    simple_vector_ref,
 };
 
 use crate::class::class_named;
+use crate::condition_builtins::is_function;
 use crate::register::{string_text, symbol_text};
 use crate::slots::builtin_slot;
 
@@ -105,9 +106,7 @@ fn class_report(ctx: &ThreadContext, class: Word) -> Option<Word> {
 #[must_use]
 pub fn report_function(ctx: &ThreadContext, condition: Word) -> Option<Word> {
     let class = crate::condition_class_of(ctx, condition).ok()?.as_word();
-    FunctionObject::try_from(class_report(ctx, class)?)
-        .ok()
-        .map(FunctionObject::as_word)
+    class_report(ctx, class).filter(|&report| is_function(ctx, report))
 }
 
 /// The report of a condition no handler took: the text of its class's report

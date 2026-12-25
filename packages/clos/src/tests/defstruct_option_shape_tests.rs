@@ -3,6 +3,8 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(super) enum Datum<'a> {
     Symbol(&'a str),
+    /// A symbol of the `COMMON-LISP` package.
+    Standard(&'a str),
     Keyword(&'a str),
     Text(&'a str),
     Uninterned(&'a str),
@@ -22,6 +24,7 @@ pub(super) fn build<'ctx>(
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
     match datum {
         Datum::Symbol(name) => scope.intern(runtime, "NCL", name),
+        Datum::Standard(name) => scope.intern(runtime, COMMON_LISP, name),
         Datum::Keyword(name) => scope.intern(runtime, "KEYWORD", name),
         Datum::Text(text) => scope.make_string(runtime, &text.chars().collect::<Vec<_>>()),
         Datum::Uninterned(name) => {

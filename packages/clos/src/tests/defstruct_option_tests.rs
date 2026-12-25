@@ -1,5 +1,11 @@
 use super::*;
 
+#[path = "definition_failure_tests.rs"]
+mod definition_failure_tests;
+
+#[path = "definition_shape_tests.rs"]
+mod definition_shape_tests;
+
 #[path = "defstruct_constructor_tests.rs"]
 mod defstruct_constructor_tests;
 
@@ -11,6 +17,9 @@ mod defstruct_flat_option_tests;
 
 #[path = "defstruct_option_shape_tests.rs"]
 mod defstruct_option_shape_tests;
+
+#[path = "helper_failure_tests.rs"]
+mod helper_failure_tests;
 
 #[path = "defstruct_typed_tests.rs"]
 mod defstruct_typed_tests;

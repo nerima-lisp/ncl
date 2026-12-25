@@ -3,6 +3,9 @@
 use super::*;
 use ncl_object::HeapRootedWord;
 
+#[path = "method_form_failure_tests.rs"]
+mod method_form_failure_tests;
+
 #[test]
 fn method_form_installs_the_current_method_function() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;

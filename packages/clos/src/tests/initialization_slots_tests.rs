@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "initialization_initform_tests.rs"]
+mod initialization_initform_tests;
+
 fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();

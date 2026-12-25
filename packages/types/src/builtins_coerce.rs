@@ -10,7 +10,7 @@ use ncl_object::{
     ArrayElementType, BuiltinArgs, FunctionObject, HeapRootedWord, Local, MultipleValues,
     ObjectError, ObjectRef, Runtime, Scope, ThreadContext, Word, car, cdr, classify_object,
     make_simple_vector, make_specialized_array, make_string, string_ref, symbol_function,
-    symbol_name, validate_array_element,
+    symbol_is_macro, symbol_is_special_operator, symbol_name, validate_array_element,
 };
 
 use numbers::{ComplexPart, coerce_to_complex, coerce_to_float, complex_part};
@@ -353,7 +353,11 @@ fn coerce_to_function(
         ObjectRef::Symbol(_) if object != Word::NIL => {
             let function = symbol_function(ctx, object)?;
             let is_unbound = function == Word::UNBOUND; // check-added-lines: allow(unbound) sentinel check
-            if is_unbound {
+            // CLHS `COERCE` also rejects a macro or special operator name.
+            if is_unbound
+                || symbol_is_macro(ctx, object)?
+                || symbol_is_special_operator(ctx, object)?
+            {
                 Err(ObjectError::TypeError)
             } else {
                 Ok(function)

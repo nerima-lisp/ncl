@@ -64,7 +64,7 @@ A generated function takes a leading =argc= parameter of type =Word= followed by
 - =ncl-ir= has no constant or op naming a function entry, so a lambda callee is a =Constant::Symbol= placeholder and its captured values are passed as leading arguments rather than through a closure object. =catch=, =unwind-protect=, and =progv= lower to =LowerError::Unsupported= pending the runtime lane's handler-region and builtin lowering.
 - =&rest= and =&key= lower to =LowerError::UnsupportedLambdaList=, because the code generator owns their prologue.
 - The cell-boxing analysis is name-based, so a shadowed variable can be boxed conservatively.
-- =sb-sys:%primitive= reports =FrontError::MalformedForm=: the frozen AST has no node that distinguishes a runtime builtin call from an ordinary call.
+- =ncl-sys:%primitive= reports =FrontError::NoRepresentation=: the frozen AST has no node that distinguishes a runtime builtin call from an ordinary call.
 - A compound function name such as =(setf f)= cannot be a =SymbolRef=.
 - =sb-sys:nlx-protect= is approximated as =unwind-protect=; the distinction between a cleanup that runs on every exit and one that runs only on a non-local exit is not represented.
 - A specialized array (a bit vector) cannot be converted to a =Literal=: the object layer exposes no length accessor for it.

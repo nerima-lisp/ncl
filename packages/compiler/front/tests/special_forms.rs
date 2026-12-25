@@ -9,7 +9,7 @@ mod forms;
 
 use forms::Fixture;
 
-use ncl_compiler_front::{EvalSituation, Expr, Literal};
+use ncl_compiler_front::{EvalSituation, Expr, FrontError, Literal};
 use ncl_object::Word;
 
 #[test]
@@ -460,5 +460,12 @@ fn primitive_reports_the_missing_representation() {
     let operator = f.intern("NCL-SYS", "%PRIMITIVE");
     let name = f.user("NAME");
     let form = f.list(&[operator, name]);
-    assert!(f.expand(form).is_err());
+    let result = f.expand(form);
+    assert!(
+        matches!(
+            &result,
+            Err(error @ FrontError::NoRepresentation { .. }) if !error.is_syntax_error()
+        ),
+        "{result:?}"
+    );
 }

@@ -71,6 +71,11 @@ pub enum FrontError {
         /// A description of what is malformed.
         detail: String,
     },
+    /// A well-formed form that the front end cannot represent yet.
+    NoRepresentation {
+        /// The operator symbol.
+        operator: SymbolRef,
+    },
     /// The object layer rejected a form while it was being read.
     Object(ObjectError),
 }
@@ -92,6 +97,7 @@ impl FrontError {
             Self::UnsupportedLiteral
             | Self::DeletedPackageLiteral
             | Self::MacroExpansion { .. }
+            | Self::NoRepresentation { .. }
             | Self::Object(_) => false,
         }
     }
@@ -129,6 +135,9 @@ impl std::fmt::Display for FrontError {
             Self::InvalidOperator { detail } => write!(f, "invalid operator: {detail}"),
             Self::MalformedForm { operator, detail } => {
                 write!(f, "malformed {operator} form: {detail}")
+            }
+            Self::NoRepresentation { operator } => {
+                write!(f, "no AST representation for {operator} yet")
             }
             Self::Object(error) => write!(f, "object layer error: {error}"),
         }

@@ -40,6 +40,29 @@ fn superclass_named<'ctx>(
     Ok(class)
 }
 
+/// CLHS BUILT-IN-CLASS: a built-in class can be neither redefined nor named as
+/// a superclass by DEFCLASS.
+///
+/// # Errors
+///
+/// Returns a type error when one of `designators` names a built-in class.
+fn reject_built_in_classes<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    designators: &[ncl_object::Handle<'ctx>],
+) -> Result<(), ObjectError> {
+    for designator in designators.iter().copied() {
+        let word = scope.get(designator).as_word();
+        if let Some(class) = lookup_class_designator(scope.context_mut(), runtime, word)?
+            && simple_vector_length(scope.context(), class)? > CLASS_KIND
+            && simple_vector_ref(scope.context(), class, CLASS_KIND)? == ClassKind::BuiltIn.word()
+        {
+            return Err(ObjectError::TypeError);
+        }
+    }
+    Ok(())
+}
+
 /// Whether every one of the superclass designators names a class already.
 fn superclasses_are_defined<'ctx>(
     scope: &mut Scope<'ctx>,

@@ -175,3 +175,60 @@ fn a_shared_slot_follows_an_initform_that_changes_the_class() -> Result<(), Obje
     assert_eq!(new_value?, Word::fixnum(5));
     Ok(())
 }
+
+/// CLHS 4.3.7: a class has no instances before its superclasses are defined,
+/// so MAKE-INSTANCE refuses it, each time, before it runs a default initarg.
+#[test]
+fn a_class_that_waits_for_a_superclass_never_runs_a_default_initarg() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let key = Word::fixnum(801);
+    let name = scope.intern(&runtime, "NCL", "WAITING-CLASS")?;
+    let waiting = superclass_named(&mut scope, &runtime, name)?;
+    let superclass = scope.get(waiting).as_word();
+    let class = class_with_slot(&mut scope, &runtime, superclass, key)?;
+    let refused = initfunction(&mut scope, &runtime, "%TEST-REFUSED", |_, _, _, _| {
+        Err(ObjectError::UndefinedFunction)
+    })?;
+    let refused = scope.root::<Word>(Local::from_word(refused));
+    let one = initfunction(&mut scope, &runtime, "%TEST-ONE", |_, _, _, _| {
+        Ok(Word::fixnum(1))
+    })?;
+    let one = scope.root::<Word>(Local::from_word(one));
+    set_default_initarg(&mut scope, &runtime, class, key, refused)?;
+    for _ in 0..2 {
+        let class = scope.get(class).as_word();
+        let made = make(&mut scope, &runtime, &[class]);
+        assert!(made.is_err_and(|error| error != ObjectError::UndefinedFunction));
+    }
+
+    let standard_object = scope.intern(&runtime, COMMON_LISP, "STANDARD-OBJECT")?;
+    let name_word = scope.get(standard_object).as_word();
+    let superclass = class_designator(scope.context_mut(), &runtime, name_word)?;
+    let superclass = scope.root::<Word>(Local::from_word(superclass));
+    defclass_register(&mut scope, &runtime, name, superclass, &[])?;
+    set_default_initarg(&mut scope, &runtime, class, key, one)?;
+    for _ in 0..2 {
+        let class = scope.get(class).as_word();
+        let instance = make(&mut scope, &runtime, &[class])?;
+        let value = read_slot(scope.context(), Instance::from_word(instance), 0)?;
+        assert_eq!(value, Word::fixnum(1));
+    }
+    Ok(())
+}
+
+/// Makes `thunk` compute the only default initarg of `class`.
+fn set_default_initarg<'scope>(
+    scope: &mut Scope<'scope>,
+    runtime: &Runtime,
+    class: ncl_object::Handle<'scope>,
+    key: Word,
+    thunk: ncl_object::Handle<'scope>,
+) -> Result<(), ObjectError> {
+    let key = scope.root(Local::from_word(key));
+    let default = scope.make_cons(runtime, key, thunk)?;
+    let defaults = make_form(scope, runtime, &[default])?;
+    let [class, defaults] = [class, defaults].map(|handle| scope.get(handle).as_word());
+    ncl_object::simple_vector_set(scope.context_mut(), class, CLASS_DEFAULT_INITARGS, defaults)
+        .map(|_| ())
+}

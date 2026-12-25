@@ -16,6 +16,7 @@ pub(super) fn block_expander_lambda(
     name: Word,
     lambda_list: Word,
     body: &[HeapRootedWord],
+    parameters: MacroParameters,
 ) -> Result<Word, ObjectError> {
     let name = HeapRootedWord::new(ctx, name)?;
     let lambda_list = HeapRootedWord::new(ctx, lambda_list)?;
@@ -40,7 +41,7 @@ pub(super) fn block_expander_lambda(
         name.get(),
         lambda_list.get(),
         &body,
-        MacroParameters::FormAndEnvironment,
+        parameters,
     )
 }
 
@@ -58,5 +59,12 @@ pub fn local_macro_lambda(
     let [name, lambda_list, body @ ..] = definition.as_slice() else {
         return Err(ObjectError::TypeError);
     };
-    block_expander_lambda(ctx, runtime, name.get(), lambda_list.get(), body)
+    block_expander_lambda(
+        ctx,
+        runtime,
+        name.get(),
+        lambda_list.get(),
+        body,
+        MacroParameters::FormAndEnvironment,
+    )
 }

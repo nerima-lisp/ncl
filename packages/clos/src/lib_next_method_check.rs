@@ -53,6 +53,16 @@ fn remaining_methods<'ctx>(
     rest
 }
 
+/// The rest of the list `continuation`: `NIL`, not a lone name, when no method
+/// is left.
+fn next_continuation(ctx: &ThreadContext, continuation: Word) -> Result<Word, ObjectError> {
+    let rest = cdr(ctx, continuation)?;
+    let only_name = rest.is_cons()
+        && cdr(ctx, rest)? == Word::NIL
+        && matches!(classify_object(ctx, car(ctx, rest)?), ObjectRef::Symbol(_));
+    Ok(if only_name { Word::NIL } else { rest })
+}
+
 /// The generic function name that a continuation carries.
 fn continuation_generic_name<'ctx>(
     scope: &mut Scope<'ctx>,

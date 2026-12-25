@@ -150,6 +150,41 @@ fn require_congruent<'ctx>(
     }
 }
 
+/// The keyword arguments that CLHS 7.6.5 lets a call pass.
+enum CallKeywords<'ctx> {
+    /// Neither the generic function nor an applicable method has `&KEY`.
+    Unchecked,
+    Any,
+    Only(Vec<ncl_object::Handle<'ctx>>),
+}
+
+fn call_keywords<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    generic: LambdaShape<'ctx>,
+    applicable: Vec<lib_dispatch_selection::ApplicableEntry<'ctx>>,
+) -> Result<CallKeywords<'ctx>, ObjectError> {
+    let mut takes_keywords = generic.key;
+    let mut any_keyword = generic.allow_other_keys;
+    let mut keywords = generic.keywords;
+    for entry in applicable {
+        let method = *entry.fields.as_slice().get(6).ok_or(ObjectError::Layout)?;
+        if scope.get(method).as_word() == Word::TRUE {
+            any_keyword = true;
+            continue;
+        }
+        let method = lambda_shape(scope, runtime, method)?;
+        takes_keywords |= method.key;
+        any_keyword |= method.allow_other_keys;
+        keywords.extend(method.keywords);
+    }
+    Ok(match (takes_keywords, any_keyword) {
+        (false, _) => CallKeywords::Unchecked,
+        (true, true) => CallKeywords::Any,
+        (true, false) => CallKeywords::Only(keywords),
+    })
+}
+
 /// CLHS 7.6.5: check the argument count and keyword arguments of a generic call.
 fn check_generic_call<'ctx>(
     scope: &mut Scope<'ctx>,
@@ -171,28 +206,16 @@ fn check_generic_call<'ctx>(
     if !variadic || supplied <= positional {
         return Ok(());
     }
-    let mut takes_keywords = generic.key;
-    let mut any_keyword = generic.allow_other_keys;
-    let mut keywords = generic.keywords;
     let applicable =
         lib_dispatch_selection::applicable_entries(scope, runtime, name, arguments, entries)?;
     if applicable.is_empty() {
         return Ok(());
     }
-    for entry in applicable {
-        let method = *entry.fields.as_slice().get(6).ok_or(ObjectError::Layout)?;
-        if scope.get(method).as_word() == Word::TRUE {
-            any_keyword = true;
-            continue;
-        }
-        let method = lambda_shape(scope, runtime, method)?;
-        takes_keywords |= method.key;
-        any_keyword |= method.allow_other_keys;
-        keywords.extend(method.keywords);
-    }
-    if !takes_keywords {
-        return Ok(());
-    }
+    let (mut any_keyword, keywords) = match call_keywords(scope, runtime, generic, applicable)? {
+        CallKeywords::Unchecked => return Ok(()),
+        CallKeywords::Any => (true, Vec::new()),
+        CallKeywords::Only(keywords) => (false, keywords),
+    };
     let allow = scope.intern(runtime, "KEYWORD", "ALLOW-OTHER-KEYS")?;
     let words = arguments
         .iter()

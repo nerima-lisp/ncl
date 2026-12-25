@@ -194,8 +194,8 @@ fn make_instance_follows_the_methods_of_shared_initialize() -> Result<(), Object
         for _ in 0..2 {
             let words = [class, extra].map(|handle| scope.get(handle).as_word());
             let [class_word, extra_word] = words;
-            let made = make(&mut scope, class_word, extra_word);
-            assert_eq!(made.is_ok(), accepted);
+            let result = make(&mut scope, class_word, extra_word);
+            assert_eq!(result.is_ok(), accepted);
         }
     }
     Ok(())

@@ -190,7 +190,7 @@ fn array_call_matches(runtime: &mut Runtime, name: &str, rank: usize, store: boo
                           (b (nth k (direct-arrays)))
                           (x (direct-outcome (lambda () ({name} a {subscripts} {value}))))
                           (y (direct-outcome (lambda () (funcall #'{name} b {subscripts} {value})))))
-                     (unless (and (equal (subst a :array x) (subst b :array y))
+                     (unless (and (equal (subst :array a x) (subst :array b y))
                                   (equal (direct-contents a) (direct-contents b)))
                        (push (list k i j v x y) bad))))))))"
     );

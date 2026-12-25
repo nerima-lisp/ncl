@@ -72,7 +72,7 @@ fn compile_file_reports_failed_allocations_and_recovers() -> Result<(), Box<dyn 
 #[test]
 fn a_heap_too_small_for_the_first_objects_is_an_error() -> Result<(), Box<dyn std::error::Error>> {
     let options = RuntimeOptions {
-        dynamic_space_size: "32KiB".parse()?,
+        dynamic_space_size: "64KiB".parse()?,
         ..RuntimeOptions::default()
     };
     assert!(matches!(

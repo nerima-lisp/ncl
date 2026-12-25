@@ -40,7 +40,8 @@ pub(super) fn expand_check_type(
         scope.get(signal_error).as_word(),
         scope.get(clause).as_word(),
     ];
-    let restart_case_word = expand_restart_case(scope.context_mut(), runtime, &restart_case_words)?;
+    let restart_case_word =
+        expand_restart_case(scope.context_mut(), runtime, &restart_case_words, Word::NIL)?;
     let restart_case = word_handle(&mut scope, restart_case_word);
     let expansion = if assignable {
         repeat_until(&mut scope, runtime, typep, restart_case)?
@@ -164,7 +165,8 @@ pub(super) fn expand_assert(ctx: &mut ThreadContext, runtime: &Runtime, values: 
     // which are one wrapped list), so this needs exactly
     // `[protected-form, clause]`, not a clause further wrapped in a list.
     let restart_case_words = [scope.get(error_call).as_word(), scope.get(clause).as_word()];
-    let restart_case_word = expand_restart_case(scope.context_mut(), runtime, &restart_case_words)?;
+    let restart_case_word =
+        expand_restart_case(scope.context_mut(), runtime, &restart_case_words, Word::NIL)?;
     let restart_case_form = word_handle(&mut scope, restart_case_word);
     let expansion = repeat_until(&mut scope, runtime, test_form, restart_case_form)?;
     let expansion = build(&mut scope, runtime, &expansion)?;

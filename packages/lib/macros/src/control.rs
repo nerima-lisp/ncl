@@ -345,10 +345,6 @@ fn named(
             let words = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
             restart_case::expand_restart_bind(ctx, runtime, &words)
         }
-        Kind::RestartCase => {
-            let words = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
-            restart_case::expand_restart_case(ctx, runtime, &words)
-        }
         Kind::WithSimpleRestart => {
             let words = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
             simple_restart::expand_with_simple_restart(ctx, runtime, &words)
@@ -391,7 +387,6 @@ enum Kind {
     HandlerCase,
     IgnoreErrors,
     RestartBind,
-    RestartCase,
     WithSimpleRestart,
     CheckType,
     Assert,
@@ -410,6 +405,19 @@ macro_rules! callbacks {
             $legacy(runtime, ctx, &[form.get()], values)
         }
     )+ }
+}
+
+pub fn expand_restart_case_adapter(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    input: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result {
+    let environment = HeapRootedWord::new(ctx, input.get(1).unwrap_or(Word::NIL))?;
+    let form = input.get(0).ok_or(ObjectError::TypeError)?;
+    let values = args(ctx, form)?;
+    let words = values.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
+    restart_case::expand_restart_case(ctx, runtime, &words, environment.get())
 }
 
 callbacks! { expand_when, expand_when_adapter, Kind::When;
@@ -435,7 +443,6 @@ expand_handler_bind, expand_handler_bind_adapter, Kind::HandlerBind;
 expand_handler_case, expand_handler_case_adapter, Kind::HandlerCase;
 expand_ignore_errors, expand_ignore_errors_adapter, Kind::IgnoreErrors;
 expand_restart_bind, expand_restart_bind_adapter, Kind::RestartBind;
-expand_restart_case, expand_restart_case_adapter, Kind::RestartCase;
 expand_with_simple_restart, expand_with_simple_restart_adapter, Kind::WithSimpleRestart;
 expand_check_type, expand_check_type_adapter, Kind::CheckType;
 expand_assert, expand_assert_adapter, Kind::Assert;

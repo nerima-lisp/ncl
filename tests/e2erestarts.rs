@@ -265,3 +265,65 @@ fn a_restart_prints_its_report_only_without_escaping() -> Result<(), Box<dyn std
         ),
     ])
 }
+
+#[test]
+fn restart_case_expands_a_macro_form_before_associating_its_restarts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let probe = |bindings: &str, protected: &str| {
+        format!(
+            "({bindings} \
+               (handler-bind \
+                   ((error #'(lambda (c2) (invoke-restart (find-restart 'foo c2))))) \
+                 (handler-bind ((error #'(lambda (c) (declare (ignore c)) (error \"Blah\")))) \
+                   (restart-case \
+                       (restart-case {protected} (foo () :inner)) \
+                     (foo () :outer)))))"
+        )
+    };
+    let mut runtime = Runtime::new()?;
+    for (bindings, protected) in [
+        (
+            "macrolet ((m (&rest args) (cons 'error args)))",
+            "(m \"Boo!\")",
+        ),
+        ("symbol-macrolet ((s (error \"Boo!\")))", "s"),
+        (
+            "macrolet ((m2 (&rest args) (cons 'error args)) \
+                       (m (&rest args) (cons 'm2 args)))",
+            "(m \"Boo!\")",
+        ),
+    ] {
+        let value = runtime.eval(&probe(bindings, protected))?;
+        assert_eq!(runtime.format_result(value), ":OUTER", "{bindings}");
+    }
+    let nested = "(macrolet ((m2 (&rest args) (cons 'error args))) \
+                    (macrolet ((m (&rest args &environment env) \
+                                 (macroexpand (cons 'm2 args) env))) \
+                      (handler-case \
+                          (handler-bind \
+                              ((error #'(lambda (c) \
+                                          (invoke-restart \
+                                            (if (find-restart 'foo (make-condition 'error)) \
+                                                'missing \
+                                                (find-restart 'foo c)))))) \
+                            (restart-case (m \"Boo!\") (foo () :associated))) \
+                        (control-error () :unassociated))))";
+    let value = runtime.eval(nested)?;
+    assert_eq!(runtime.format_result(value), ":ASSOCIATED");
+    Ok(())
+}
+
+#[test]
+fn restart_case_keeps_a_macro_form_that_signals_nothing() -> Result<(), Box<dyn std::error::Error>>
+{
+    assert_forms(&[
+        (
+            "(macrolet ((m (x) `(list ,x))) (restart-case (m 1) (r () nil)))",
+            "(1)",
+        ),
+        (
+            "(handler-case (macroexpand '(restart-case (when) (r () nil))) (error () :refused))",
+            ":REFUSED",
+        ),
+    ])
+}

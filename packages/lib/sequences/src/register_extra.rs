@@ -1,6 +1,6 @@
 use super::{
     BuiltinArgs, BuiltinFunctionCaller, MultipleValues, ObjectError, Runtime, Sequence,
-    ThreadContext, Word, callback_word, domain, sequence_arg,
+    ThreadContext, Word, domain, require_callback, sequence_arg,
 };
 use ncl_object::{Handle, HandleVec, Local, Scope};
 #[path = "register_duplicates.rs"]
@@ -131,7 +131,7 @@ pub(super) fn map_entry(
         )?)
     };
     let function = word_at(&scope, &handles, 1)?;
-    callback_word(scope.context(), function)?;
+    require_callback(scope.context_mut(), function)?;
     let rooted = words(&scope, &handles);
     let sequences = hof_sequences(
         scope.context_mut(),
@@ -159,7 +159,7 @@ pub(super) fn predicate_entry(
     let mut scope = Scope::new(ctx);
     let handles = root_args(&mut scope, args)?;
     let function = word_at(&scope, &handles, 0)?;
-    callback_word(scope.context(), function)?;
+    require_callback(scope.context_mut(), function)?;
     let rooted = words(&scope, &handles);
     let sequences = hof_sequences(
         scope.context_mut(),
@@ -250,7 +250,7 @@ pub(super) fn list_map_entry(
     let mut scope = Scope::new(ctx);
     let handles = root_args(&mut scope, args)?;
     let function = word_at(&scope, &handles, 0)?;
-    callback_word(scope.context(), function)?;
+    require_callback(scope.context_mut(), function)?;
     let rooted = words(&scope, &handles);
     let mut caller = BuiltinFunctionCaller;
     let result = operation(
@@ -273,7 +273,7 @@ pub(super) fn map_into_entry(
     let handles = root_args(&mut scope, args)?;
     let destination = word_at(&scope, &handles, 0)?;
     let function = word_at(&scope, &handles, 1)?;
-    callback_word(scope.context(), function)?;
+    require_callback(scope.context_mut(), function)?;
     let rooted = words(&scope, &handles);
     let sequences = hof_sequences(
         scope.context_mut(),

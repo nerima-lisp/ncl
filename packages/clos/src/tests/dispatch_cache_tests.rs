@@ -149,11 +149,7 @@ fn stored_entries<'ctx>(
     form_elements(scope.context(), entries).map(|entries| Some(entries.len()))
 }
 
-fn class_named<'ctx>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
-    name: &str,
-) -> Result<Word, ObjectError> {
+fn class_named(scope: &mut Scope<'_>, runtime: &Runtime, name: &str) -> Result<Word, ObjectError> {
     let name = scope.intern(runtime, COMMON_LISP, name)?;
     let name = scope.get(name).as_word();
     class_designator(scope.context_mut(), runtime, name)

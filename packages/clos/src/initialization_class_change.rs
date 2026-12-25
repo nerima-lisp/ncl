@@ -1,8 +1,5 @@
 const CHANGE_CLASS_BUILTIN: Builtin = Builtin {
-    lambda_list: LambdaList::with_rest(
-        &[INSTANCE_ARGUMENT, CLASS_ARGUMENT],
-        INITARGS_ARGUMENT,
-    ),
+    lambda_list: LambdaList::with_rest(&[INSTANCE_ARGUMENT, CLASS_ARGUMENT], INITARGS_ARGUMENT),
     convention: ncl_object::BuiltinConvention::Adapted,
 };
 
@@ -25,12 +22,15 @@ fn slot_names_of(ctx: &ThreadContext, slots: &[Word]) -> Result<Vec<Word>, Objec
 fn call_common_lisp<'scope>(
     scope: &mut Scope<'scope>,
     runtime: &Runtime,
-    name: &str,
+    name: &'static str,
     arguments: &HandleVec<'scope, Word>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let symbol = scope.intern(runtime, "COMMON-LISP", name)?;
-    let function = ncl_object::symbol_function(scope.context(), scope.get(symbol).as_word())?;
+    let identifier = BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name));
+    let symbol = runtime
+        .builtin_symbol(identifier)
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let function = ncl_object::symbol_function(scope.context(), symbol)?;
     if function.is_unbound() {
         return Err(ObjectError::UndefinedFunction);
     }
@@ -47,9 +47,11 @@ fn call_common_lisp<'scope>(
 
 /// Whether instances of `class` are standard objects.
 fn is_standard_class(ctx: &ThreadContext, class: Word) -> Result<bool, ObjectError> {
-    Ok(matches!(classify_object(ctx, class), ObjectRef::SimpleVector(_))
-        && simple_vector_length(ctx, class)? > CLASS_EFFECTIVE_SLOTS
-        && simple_vector_ref(ctx, class, CLASS_KIND)? == Word::NIL)
+    Ok(
+        matches!(classify_object(ctx, class), ObjectRef::SimpleVector(_))
+            && simple_vector_length(ctx, class)? > CLASS_EFFECTIVE_SLOTS
+            && simple_vector_ref(ctx, class, CLASS_KIND)? == Word::NIL,
+    )
 }
 
 /// Calls CHANGE-CLASS again with the class object, and returns the instance.
@@ -248,11 +250,13 @@ fn update_for_different_class_builtin(
     let local_slots = class_slots(scope.context(), class)?
         .into_iter()
         .enumerate()
-        .filter_map(|(index, slot)| match shared_cell(scope.context(), instance, index) {
-            Ok(None) => Some(Ok(slot)),
-            Ok(Some(_)) => None,
-            Err(error) => Some(Err(error)),
-        })
+        .filter_map(
+            |(index, slot)| match shared_cell(scope.context(), instance, index) {
+                Ok(None) => Some(Ok(slot)),
+                Ok(Some(_)) => None,
+                Err(error) => Some(Err(error)),
+            },
+        )
         .collect::<Result<Vec<_>, _>>()?;
     // CLHS 7.2: only added local slots are initialized.
     let added = slot_names_of(scope.context(), &local_slots)?
@@ -275,13 +279,7 @@ fn update_for_different_class_builtin(
         let word = scope.get(handle).as_word();
         arguments.push(&mut scope, Local::from_word(word));
     }
-    call_common_lisp(
-        &mut scope,
-        runtime,
-        "SHARED-INITIALIZE",
-        &arguments,
-        values,
-    )?;
+    call_common_lisp(&mut scope, runtime, "SHARED-INITIALIZE", &arguments, values)?;
     values.clear();
     Ok(Word::NIL)
 }

@@ -134,6 +134,20 @@ fn memo_state<'ctx>(
     Ok(state)
 }
 
+/// The `NCL` symbol `kind`, which the runtime keeps after the first lookup.
+fn memo_key<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    kind: &'static str,
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    if let Some(key) = runtime.library_word(kind) {
+        return Ok(scope.root(Local::from_word(key)));
+    }
+    let key = scope.intern(runtime, "NCL", kind)?;
+    runtime.register_library_word(kind, scope.get(key).as_word());
+    Ok(key)
+}
+
 /// What `compute` derives from the definition of `class`.
 ///
 /// The value may also depend on the class table and on the methods of
@@ -145,12 +159,12 @@ fn memo_state<'ctx>(
 pub fn class_memo<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
-    kind: &str,
+    kind: &'static str,
     generics: &[&str],
     class: ncl_object::Handle<'ctx>,
     compute: impl FnOnce(&mut Scope<'ctx>) -> Result<ncl_object::Handle<'ctx>, ObjectError>,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let key = scope.intern(runtime, "NCL", kind)?;
+    let key = memo_key(scope, runtime, kind)?;
     let [key_word, class_word] = [key, class].map(|handle| scope.get(handle).as_word());
     let memo = stored_memo(scope.context(), key_word)?;
     if let Some(entries) = current_memo_entries(scope.context(), &memo, generics.len())?

@@ -3,11 +3,7 @@ use super::*;
 use crate::initialization::read_slot;
 
 fn make(scope: &mut Scope<'_>, runtime: &Runtime, words: &[Word]) -> Result<Word, ObjectError> {
-    let function = runtime
-        .function(scope.context_mut(), COMMON_LISP, "MAKE-INSTANCE")
-        .ok_or(ObjectError::UndefinedFunction)?;
-    let function = FunctionObject::try_from(function)?;
-    runtime.call_builtin(scope.context_mut(), function, words)
+    run(scope, runtime, "MAKE-INSTANCE", words)
 }
 
 /// CLHS 4.3.6: the new definition of a class gives a shared slot another cell.
@@ -95,5 +91,87 @@ fn make_instance_follows_the_default_initargs_of_a_superclass() -> Result<(), Ob
     let instance = make(&mut scope, &runtime, &[class])?;
     let value = read_slot(scope.context(), Instance::from_word(instance), 0)?;
     assert!(value.is_unbound());
+    Ok(())
+}
+
+fn run(
+    scope: &mut Scope<'_>,
+    runtime: &Runtime,
+    name: &str,
+    words: &[Word],
+) -> Result<Word, ObjectError> {
+    let function = runtime
+        .function(scope.context_mut(), COMMON_LISP, name)
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let function = FunctionObject::try_from(function)?;
+    runtime.call_builtin(scope.context_mut(), function, words)
+}
+
+/// The initform of the first slot moves the instance to another class, whose
+/// own cell then holds the shared second slot.
+#[test]
+fn a_shared_slot_follows_an_initform_that_changes_the_class() -> Result<(), ObjectError> {
+    const NEW_CLASS: &str = "CHANGED-CLASS";
+    const FIRST: Word = Word::fixnum(701);
+    const SHARED: Word = Word::fixnum(702);
+    let change: ncl_object::RustBuiltin = |ctx, runtime, _, _| {
+        let mut scope = Scope::new(ctx);
+        let variable = scope.intern(runtime, "NCL", "CHANGED-INSTANCE")?;
+        let class = runtime
+            .class(scope.context_mut(), NEW_CLASS)
+            .ok_or(ObjectError::Layout)?;
+        let variable = scope.get(variable).as_word();
+        let instance = ncl_object::symbol_value(scope.context(), variable)?;
+        run(&mut scope, runtime, "CHANGE-CLASS", &[instance, class])?;
+        Ok(Word::fixnum(1))
+    };
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let change = initfunction(&mut scope, &runtime, "%TEST-CHANGE", change)?;
+    let change = scope.root::<Word>(Local::from_word(change));
+    let nil = scope.root::<Word>(Local::from_word(Word::NIL));
+    let mut cells = Vec::new();
+    let mut classes = Vec::new();
+    for initform in [change, nil] {
+        // check-added-lines: allow(unbound) a new shared slot is unbound
+        let unbound = scope.root::<Word>(Local::from_word(Word::UNBOUND));
+        let cell = scope.make_cons(&runtime, unbound, nil)?;
+        let [initform, cell_word] = [initform, cell].map(|handle| scope.get(handle).as_word());
+        let first = root_words(&mut scope, &[FIRST, Word::NIL, initform]);
+        let shared = root_words(&mut scope, &[SHARED, SHARED, Word::NIL, cell_word]);
+        let first = scope.make_simple_vector(&runtime, &first)?;
+        let shared = scope.make_simple_vector(&runtime, &shared)?;
+        let mut descriptors = scope.root_many(&[]);
+        dispatch_push_handle(&mut scope, &mut descriptors, first);
+        dispatch_push_handle(&mut scope, &mut descriptors, shared);
+        let slots = scope.make_simple_vector(&runtime, &descriptors)?;
+        let slots = scope.get(slots).as_word();
+        let none = Word::NIL;
+        let class = make_class(scope.context_mut(), &runtime, none, none, slots, none)?;
+        cells.push(cell);
+        classes.push(scope.root::<Word>(Local::from_word(class)));
+    }
+    let ([old_class, new_class], [old_cell, new_cell]) = (classes.as_slice(), cells.as_slice())
+    else {
+        return Err(ObjectError::Layout);
+    };
+    let new_class = scope.get(*new_class).as_word();
+    runtime.define_class(scope.context_mut(), NEW_CLASS.to_owned(), new_class)?;
+
+    let class = scope.get(*old_class).as_word();
+    // check-added-lines: allow(unbound) slots without a value
+    let slots = [Word::UNBOUND; 2];
+    let instance = make_instance(scope.context_mut(), &runtime, class, &slots)?;
+    let instance = scope.root::<Word>(Local::from_word(instance));
+    let variable = scope.intern(&runtime, "NCL", "CHANGED-INSTANCE")?;
+    let [variable, word] = [variable, instance].map(|handle| scope.get(handle).as_word());
+    ncl_object::set_symbol_value(scope.context_mut(), variable, word)?;
+    let words = [word, Word::TRUE, SHARED, Word::fixnum(5)];
+    run(&mut scope, &runtime, "SHARED-INITIALIZE", &words)?;
+
+    let values = [*old_cell, *new_cell].map(|cell| car(scope.context(), scope.get(cell).as_word()));
+    let [old_value, new_value] = values;
+    assert!(old_value?.is_unbound());
+    assert_eq!(new_value?, Word::fixnum(5));
     Ok(())
 }

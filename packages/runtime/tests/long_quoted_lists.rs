@@ -56,6 +56,13 @@ fn pairs(count: usize) -> Result<String, std::fmt::Error> {
     Ok(text)
 }
 
+/// A form whose value is `list` copied out of a symbol macro's expansion.
+///
+/// `load` keeps the object of a plain `quote` form instead of converting it.
+fn converted(list: &str) -> String {
+    format!("(symbol-macrolet ((l '{list})) l)")
+}
+
 fn check(runtime: &mut Runtime, forms: &[(&str, &str)]) -> TestResult {
     for (source, expected) in forms {
         let value = runtime.eval(source)?;
@@ -68,14 +75,19 @@ fn check(runtime: &mut Runtime, forms: &[(&str, &str)]) -> TestResult {
 fn load_accepts_a_long_list_of_integers() -> TestResult {
     let file = SourceFile::new(
         "integers",
-        &format!("(defparameter *long* '({}))", integers(INTEGERS)?),
+        &format!(
+            "(defparameter *quoted* '({0})) (defparameter *long* {1})",
+            integers(INTEGERS)?,
+            converted(&format!("({})", integers(INTEGERS)?))
+        ),
     )?;
     let mut runtime = Runtime::new()?;
     runtime.load_file(file.path())?;
     check(
         &mut runtime,
         &[
-            ("(length *long*)", "21941"),
+            ("(list (length *quoted*) (length *long*))", "(21941 21941)"),
+            ("(every #'eql *quoted* *long*)", "T"),
             ("(list (first *long*) (nth 12000 *long*))", "(0 12000)"),
             ("(last *long*)", "(21940)"),
             (
@@ -90,7 +102,10 @@ fn load_accepts_a_long_list_of_integers() -> TestResult {
 fn load_accepts_a_long_list_of_pairs() -> TestResult {
     let file = SourceFile::new(
         "pairs",
-        &format!("(defparameter *pairs* '({}))", pairs(PAIRS)?),
+        &format!(
+            "(defparameter *pairs* {})",
+            converted(&format!("({})", pairs(PAIRS)?))
+        ),
     )?;
     let mut runtime = Runtime::new()?;
     runtime.load_file(file.path())?;
@@ -108,7 +123,10 @@ fn load_accepts_a_long_list_of_pairs() -> TestResult {
 fn compile_file_and_fasl_load_accept_a_long_list_in_a_function() -> TestResult {
     let file = SourceFile::new(
         "function",
-        &format!("(defun long-list () '({}))", integers(INTEGERS)?),
+        &format!(
+            "(defun long-list () {})",
+            converted(&format!("({})", integers(INTEGERS)?))
+        ),
     )?;
     let mut runtime = Runtime::new()?;
     runtime.compile_file(file.path())?;
@@ -182,7 +200,10 @@ fn load_accepts_a_long_list_in_a_symbol_macro() -> TestResult {
 fn a_long_dotted_list_keeps_its_last_cdr() -> TestResult {
     let file = SourceFile::new(
         "dotted",
-        &format!("(defparameter *dotted* '({} . end))", integers(12_000)?),
+        &format!(
+            "(defparameter *dotted* {})",
+            converted(&format!("({} . end)", integers(12_000)?))
+        ),
     )?;
     let mut runtime = Runtime::new()?;
     runtime.load_file(file.path())?;
@@ -200,8 +221,8 @@ fn a_long_list_keeps_the_identity_of_a_shared_string() -> TestResult {
     let file = SourceFile::new(
         "shared",
         &format!(
-            "(defparameter *shared* '(#1=\"text\" {} #1#))",
-            integers(12_000)?
+            "(defparameter *shared* {})",
+            converted(&format!("(#1=\"text\" {} #1#)", integers(12_000)?))
         ),
     )?;
     let mut runtime = Runtime::new()?;
@@ -221,9 +242,12 @@ fn a_list_nested_in_its_first_elements_survives_a_collection() -> TestResult {
     let file = SourceFile::new(
         "nested",
         &format!(
-            "(defparameter *nested* '{}leaf{})",
-            "(".repeat(DEPTH),
-            " tail)".repeat(DEPTH)
+            "(defparameter *nested* {})",
+            converted(&format!(
+                "{}leaf{}",
+                "(".repeat(DEPTH),
+                " tail)".repeat(DEPTH)
+            ))
         ),
     )?;
     let mut runtime = Runtime::new()?;

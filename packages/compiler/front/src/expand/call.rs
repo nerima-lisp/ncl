@@ -231,14 +231,17 @@ impl<'a> FormExpander<'a> {
                     name: name.clone(),
                     detail: "COMMON-LISP package is not present".to_owned(),
                 })?;
-            let (symbol, _) = Package::from_word(package)
-                .intern(self.ctx, self.runtime, &name.name)
+            let standard = Package::from_word(package)
+                .find_symbol_by_name(self.ctx, &name.name)
                 .map_err(|error| FrontError::MacroExpansion {
                     name: name.clone(),
                     detail: error.to_string(),
                 })?;
-            symbol_is_macro(self.ctx, symbol)?
-                .then(|| SymbolRef::interned("COMMON-LISP", &name.name))
+            let is_macro = match standard {
+                Some((symbol, _)) => symbol_is_macro(self.ctx, symbol)?,
+                None => false,
+            };
+            is_macro.then(|| SymbolRef::interned("COMMON-LISP", &name.name))
         } else {
             None
         };

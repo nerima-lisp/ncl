@@ -236,3 +236,33 @@ fn wide_parts_survive_collection() {
     assert!(ncl_object::pop_root(&mut ctx, value_root));
     assert!(ncl_object::pop_root(&mut ctx, wide_root));
 }
+
+#[test]
+fn unary_minus_flips_the_sign_of_every_part() {
+    let (runtime, mut ctx) = setup();
+
+    for value in [0.0, -0.0, 1.5, f64::INFINITY] {
+        let argument = make_double(&mut ctx, &runtime, value).unwrap().into();
+        let negated = call(&runtime, &mut ctx, "-", &[argument]);
+        assert_eq!(double(&ctx, negated).to_bits(), (-value).to_bits());
+    }
+
+    for (real, imag) in [(0.0, 0.0), (1.0, -0.0), (-2.5, 4.0)] {
+        let real_word = make_double(&mut ctx, &runtime, real).unwrap();
+        let imag_word = make_double(&mut ctx, &runtime, imag).unwrap();
+        let argument = make_complex(&mut ctx, &runtime, real_word.into(), imag_word.into())
+            .unwrap()
+            .into();
+        let negated = call(&runtime, &mut ctx, "-", &[argument]);
+        let (negated_real, negated_imag) = double_parts(&ctx, negated);
+        assert_eq!(negated_real.to_bits(), (-real).to_bits());
+        assert_eq!(negated_imag.to_bits(), (-imag).to_bits());
+    }
+
+    for (real, imag) in [((2, 3), (0, 1)), ((0, 1), (-1, 2)), ((3, 1), (4, 1))] {
+        let argument = exact(&runtime, &mut ctx, real, imag);
+        let negated = call(&runtime, &mut ctx, "-", &[argument]);
+        let expected = exact(&runtime, &mut ctx, (-real.0, real.1), (-imag.0, imag.1));
+        assert!(eql(&runtime, &mut ctx, negated, expected));
+    }
+}

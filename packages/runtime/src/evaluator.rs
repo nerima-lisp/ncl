@@ -283,7 +283,12 @@ impl crate::Runtime {
                     self.evaluator.clone(),
                     Rc::clone(&self.object),
                 ))));
-        let result = operation(self);
+        let mut result = operation(self);
+        if previous_evaluator.is_none()
+            && let Err(error) = &mut result
+        {
+            crate::native_error::report_unhandled(self, error);
+        }
         self.clear_pending_undefined_function_condition();
         self.context.restore_evaluator_runtime(previous_evaluator);
         self.context.restore_evaluator_access(previous_access);

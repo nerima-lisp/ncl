@@ -21,7 +21,7 @@
 //! cross-crate format to keep in sync.
 
 use ncl_object::{
-    HeapRootedWord, HeapRootedWords, Instance, LispError, ObjectError, Package, Runtime,
+    CellError, HeapRootedWord, HeapRootedWords, Instance, LispError, ObjectError, Package, Runtime,
     ThreadContext, Word, car, cdr, make_cons, make_string, simple_vector_length, simple_vector_ref,
     simple_vector_set, typed::ConditionErrorData,
 };
@@ -216,9 +216,23 @@ pub fn builtin_slot(ctx: &ThreadContext, condition: Word, name: &str) -> Result<
 /// Read the `DEFINE-CONDITION` slot named by the symbol `name`.
 ///
 /// # Errors
-/// Returns a type error when `condition` is not a condition with that slot.
-pub fn named_slot(ctx: &ThreadContext, condition: Word, name: Word) -> Result<Word, ObjectError> {
-    slot_where(ctx, condition, |slot| slot == name)
+/// Returns a type error when `condition` is not a condition with that slot, and
+/// an `UNBOUND-SLOT` error when `SLOT-MAKUNBOUND` emptied the slot.
+pub fn named_slot(
+    ctx: &mut ThreadContext,
+    condition: Word,
+    name: Word,
+) -> Result<Word, ObjectError> {
+    let value = slot_where(ctx, condition, |slot| slot == name)?;
+    // check-added-lines: allow(unbound) the marker must not reach Lisp code
+    if value == Word::UNBOUND {
+        ctx.set_pending_lisp_error(LispError::CellError(CellError::UnboundSlot {
+            instance: condition,
+            name,
+        }));
+        return Err(ObjectError::TypeError);
+    }
+    Ok(value)
 }
 
 /// Read a standard slot for a builtin: a wrong argument is reported as a

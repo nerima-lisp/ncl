@@ -59,3 +59,18 @@ fn a_missing_slot_of_a_condition_is_an_error() {
         "SIGNALED",
     );
 }
+
+#[test]
+fn an_emptied_slot_of_a_condition_is_unbound() {
+    check(
+        "(progn \
+           (slot-makunbound *ncl-condition* 'left) \
+           (list (slot-boundp *ncl-condition* 'left) (slot-boundp *ncl-condition* 'right) \
+                 (handler-case (ncl-left *ncl-condition*) \
+                   (unbound-slot (c) (list (cell-error-name c) \
+                                           (eq (unbound-slot-instance c) *ncl-condition*)))) \
+                 (handler-case (slot-value *ncl-condition* 'left) \
+                   (unbound-slot (c) (cell-error-name c)))))",
+        "(NIL T (LEFT T) LEFT)",
+    );
+}

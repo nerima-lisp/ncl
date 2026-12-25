@@ -4,6 +4,7 @@ use super::{
     require_finite, simple_vector_ref, simple_vector_set, stream_state, write_byte_to_leaf,
     write_character_to_leaf,
 };
+use crate::file::write_bytes;
 use ncl_object::{string_ref, symbol_value, with_root};
 
 pub const SYNONYM_DEPTH_LIMIT: usize = 1024;
@@ -130,6 +131,39 @@ pub fn write_to_stream(
     })
 }
 
+/// Whether `stream` itself writes to a file. A malformed stream does not.
+pub fn writes_file(ctx: &ThreadContext, stream: Stream) -> bool {
+    matches!(
+        kind_of(ctx, stream),
+        Ok(StreamKind::FileOutput | StreamKind::FileIo)
+    )
+}
+
+/// Write `octets` to a file stream, opening its file once, or not at all when there are none.
+pub fn write_octets(
+    ctx: &mut ThreadContext,
+    stream: Stream,
+    octets: &[u8],
+) -> Result<(), ObjectError> {
+    if octets.is_empty() {
+        return Ok(());
+    }
+    stream_state(ctx, stream).and_then(|state| write_bytes(ctx, state, octets))
+}
+
+fn write_string_to_file(
+    ctx: &mut ThreadContext,
+    stream: Stream,
+    string: Word,
+    start: usize,
+    end: usize,
+) -> Result<(), ObjectError> {
+    (start..end)
+        .map(|index| string_ref(ctx, string, index))
+        .collect::<Result<String, _>>()
+        .and_then(|text| write_octets(ctx, stream, text.as_bytes()))
+}
+
 /// Write the characters `start..end` of `string` to every sink of `stream`.
 pub fn write_string_to_stream(
     ctx: &mut ThreadContext,
@@ -150,6 +184,9 @@ pub fn write_string_to_stream(
             if is_gray(ctx, leaf) {
                 let arguments = [leaf.into(), *string, first, last];
                 return call_gray(ctx, runtime, "STREAM-WRITE-STRING", &arguments).map(|_| ());
+            }
+            if writes_file(ctx, leaf) {
+                return write_string_to_file(ctx, leaf, *string, start, end);
             }
             let mut leaf = leaf.into();
             with_root(ctx, &mut leaf, |ctx, leaf| {

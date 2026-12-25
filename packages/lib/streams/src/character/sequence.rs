@@ -2,13 +2,14 @@ use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, Stream, ThreadContext, Unit,
     Word, bounds, call_gray, car, cdr, classify_object, element_type_of, is_gray, next_unit,
     resolve, simple_vector_length, simple_vector_ref, simple_vector_set, stream_from_args,
-    stream_or_default, string_length, string_ref, write_byte_to_stream, write_to_stream,
+    stream_or_default, stream_state, string_length, string_ref, write_byte_to_stream, write_octets,
+    write_to_stream, writes_file,
 };
-use crate::file::symbol_text;
+use crate::file::{file_element, symbol_text};
 use crate::type_error::type_error;
 use ncl_object::{
-    ObjectType, rplaca, specialized_array_ref, specialized_array_set, string_set, with_root,
-    with_roots,
+    ObjectType, RootSlot, rplaca, specialized_array_ref, specialized_array_set, string_set,
+    with_root, with_roots,
 };
 
 fn sequence_length(ctx: &mut ThreadContext, sequence: Word) -> Result<usize, ObjectError> {
@@ -112,6 +113,81 @@ fn is_character_type(ctx: &ThreadContext, element_type: Word) -> Result<bool, Ob
     ))
 }
 
+type Visitor<'a> = dyn FnMut(&mut ThreadContext, Word) -> Result<(), ObjectError> + 'a;
+
+/// Apply `visit` to the elements `start..end` of `sequence` in order.
+fn each_element(
+    ctx: &mut ThreadContext,
+    sequence: RootSlot<'_>,
+    start: usize,
+    end: usize,
+    visit: &mut Visitor<'_>,
+) -> Result<(), ObjectError> {
+    let mut cursor = first_cons(ctx, *sequence, start)?;
+    for index in start..end {
+        let value = element(ctx, *sequence, cursor, index)?;
+        with_root(ctx, &mut cursor, |ctx, _| visit(ctx, value))?;
+        if cursor != Word::NIL {
+            cursor = cdr(ctx, cursor)?;
+        }
+    }
+    Ok(())
+}
+
+fn write_element_to_stream(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: Stream,
+    value: Word,
+) -> Result<(), ObjectError> {
+    if let Some(code) = value.as_character() {
+        let character = char::from_u32(code).ok_or(ObjectError::TypeError)?;
+        write_to_stream(ctx, runtime, stream, character)
+    } else {
+        write_byte_to_stream(ctx, runtime, stream, value)
+    }
+}
+
+/// Append what a file stream stores for `value`, or return `false` when it cannot store `value`.
+fn append_element(ctx: &ThreadContext, stream: Stream, value: Word, octets: &mut Vec<u8>) -> bool {
+    if let Some(character) = value.as_character().and_then(char::from_u32) {
+        octets.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
+        return true;
+    }
+    let encoded = stream_state(ctx, stream)
+        .and_then(|state| file_element(ctx, state))
+        .and_then(|format| format.encode(ctx, value));
+    let Ok(Some(encoded)) = encoded else {
+        return false;
+    };
+    octets.extend(encoded);
+    true
+}
+
+/// Write the elements `start..end` of `sequence` to a file stream, opening its file once.
+///
+/// The elements before one that the stream cannot store reach the file before the error does.
+fn write_elements_to_file(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    stream: RootSlot<'_>,
+    sequence: RootSlot<'_>,
+    start: usize,
+    end: usize,
+) -> Result<(), ObjectError> {
+    let mut octets = Vec::new();
+    let visited = each_element(ctx, sequence, start, end, &mut |ctx, value| {
+        let file = Stream::from_word(*stream);
+        if append_element(ctx, file, value, &mut octets) {
+            return Ok(());
+        }
+        write_octets(ctx, file, &std::mem::take(&mut octets))?;
+        write_element_to_stream(ctx, runtime, file, value)
+    });
+    write_octets(ctx, Stream::from_word(*stream), &octets)?;
+    visited
+}
+
 pub fn write_sequence_adapter(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -134,27 +210,19 @@ pub fn write_sequence_adapter(
         call_gray(ctx, runtime, "STREAM-WRITE-SEQUENCE", &arguments)?;
         return args.required(0);
     }
-    let sequence = args.required(0)?;
-    with_roots(ctx, &[sequence, stream], |ctx, roots| {
-        let sequence = roots.first().ok_or(ObjectError::Layout)?;
-        let stream = roots.get(1).ok_or(ObjectError::Layout)?;
-        let mut cursor = first_cons(ctx, **sequence, start)?;
-        for index in start..end {
-            let value = element(ctx, **sequence, cursor, index)?;
-            with_root(ctx, &mut cursor, |ctx, _| {
-                let target = Stream::from_word(**stream);
-                if let Some(code) = value.as_character() {
-                    let character = char::from_u32(code).ok_or(ObjectError::TypeError)?;
-                    write_to_stream(ctx, runtime, target, character)
-                } else {
-                    write_byte_to_stream(ctx, runtime, target, value)
-                }
+    let file = writes_file(ctx, leaf);
+    let target = if file { leaf.into() } else { stream };
+    with_roots(ctx, &[args.required(0)?, target], |ctx, roots| {
+        let sequence = *roots.first().ok_or(ObjectError::Layout)?;
+        let target = *roots.get(1).ok_or(ObjectError::Layout)?;
+        if file {
+            write_elements_to_file(ctx, runtime, target, sequence, start, end)?;
+        } else {
+            each_element(ctx, sequence, start, end, &mut |ctx, value| {
+                write_element_to_stream(ctx, runtime, Stream::from_word(*target), value)
             })?;
-            if cursor != Word::NIL {
-                cursor = cdr(ctx, cursor)?;
-            }
         }
-        Ok(**sequence)
+        Ok(*sequence)
     })
 }
 

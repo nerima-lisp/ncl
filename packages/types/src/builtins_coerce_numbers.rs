@@ -1,10 +1,8 @@
 use crate::{NamedType, NumberKind, TypeSpecifier};
 use ncl_object::{
     Complex, ObjectError, ObjectRef, Runtime, ThreadContext, Word, classify_object, complex_imag,
-    complex_real, make_complex, make_double, with_root,
+    complex_real, make_complex, make_double, real_to_f64, with_root,
 };
-
-pub(crate) use ncl_object::real_to_f64;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ComplexPart {

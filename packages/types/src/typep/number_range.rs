@@ -2,13 +2,12 @@
 
 use std::cmp::Ordering;
 
-use ncl_object::{
-    ObjectRef, Ratio, ThreadContext, Word, classify_object, ratio_denominator, ratio_numerator,
-};
+use ncl_object::{ExactReal, ObjectRef, ThreadContext, Word, classify_object};
 
-use crate::interval::{Bound, Num, Openness};
-use crate::typeset::real_bound;
-use crate::{NumberKind, RealBound, TypeError};
+use crate::{NumberKind, RealBound, TypeError, Value};
+
+/// An endpoint and whether the range includes it.
+type End = Option<(ExactReal, bool)>;
 
 pub(super) fn typep_number_range(
     ctx: &ThreadContext,
@@ -17,57 +16,59 @@ pub(super) fn typep_number_range(
     low: &RealBound,
     high: &RealBound,
 ) -> Result<bool, TypeError> {
-    let (Some(low), Some(high)) = (real_bound(low), real_bound(high)) else {
-        return Err(TypeError::InvalidForm);
-    };
+    let low = end(ctx, low)?;
+    let high = end(ctx, high)?;
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "Only real numbers can be in a real range."
     )]
-    let within = match classify_object(ctx, object) {
-        ObjectRef::Fixnum(value) if kind != NumberKind::Float => {
-            let value = Num::Int(i128::from(value));
-            satisfies(low, |end| value.compare(end), Ordering::Greater)
-                && satisfies(high, |end| value.compare(end), Ordering::Less)
+    let of_kind = match classify_object(ctx, object) {
+        ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) | ObjectRef::Ratio(_) => {
+            kind != NumberKind::Float
         }
-        ObjectRef::Bignum(_) if kind != NumberKind::Float => {
-            // Every finite bound of this kind fits well inside a double.
-            let value = Num::Float(to_f64(ctx, object)?);
-            satisfies(low, |end| value.compare(end), Ordering::Greater)
-                && satisfies(high, |end| value.compare(end), Ordering::Less)
-        }
-        ObjectRef::Ratio(_) if kind != NumberKind::Float => {
-            let ratio = Ratio::from_word(object);
-            let exact = ratio_numerator(ctx, ratio)?
-                .as_fixnum()
-                .zip(ratio_denominator(ctx, ratio)?.as_fixnum())
-                .and_then(|(numerator, denominator)| Num::ratio(numerator, denominator));
-            // A part beyond a fixnum has no exact endpoint to stand for it.
-            let value = match exact {
-                Some(value) => value,
-                None => Num::Float(to_f64(ctx, object)?),
-            };
-            satisfies(low, |end| value.compare(end), Ordering::Greater)
-                && satisfies(high, |end| value.compare(end), Ordering::Less)
-        }
-        ObjectRef::DoubleFloat(_) if kind != NumberKind::Rational => {
-            let value = Num::Float(to_f64(ctx, object)?);
-            satisfies(low, |end| value.compare(end), Ordering::Greater)
-                && satisfies(high, |end| value.compare(end), Ordering::Less)
-        }
+        ObjectRef::DoubleFloat(_) => kind != NumberKind::Rational,
         _ => false, // check-added-lines: allow(wildcard) other kinds are outside the range
     };
-    Ok(within)
+    if !of_kind {
+        return Ok(false);
+    }
+    let Some(value) = ExactReal::from_word(ctx, object)? else {
+        return Ok(false);
+    };
+    Ok(satisfies(&low, &value, Ordering::Greater) && satisfies(&high, &value, Ordering::Less))
 }
 
-fn satisfies(bound: Bound, compare: impl Fn(Num) -> Ordering, inside: Ordering) -> bool {
-    bound.is_none_or(|(end, openness)| {
-        let order = compare(end);
-        order == inside || (order == Ordering::Equal && openness == Openness::Closed)
+fn end(ctx: &ThreadContext, bound: &RealBound) -> Result<End, TypeError> {
+    let (value, inclusive) = match bound {
+        RealBound::Unbounded => return Ok(None),
+        RealBound::Inclusive(value) => (value, true),
+        RealBound::Exclusive(value) => (value, false),
+    };
+    let exact = match value {
+        Value::Integer(integer) => ExactReal::from_fraction(*integer, 1),
+        Value::Float(bits) => ExactReal::from_f64(f64::from_bits(*bits)),
+        Value::Ratio {
+            numerator,
+            denominator,
+        } => ExactReal::from_fraction(*numerator, *denominator),
+        // A bignum, or a ratio with a bignum part.
+        Value::Object { root, .. } => ExactReal::from_word(ctx, root.get())?,
+        Value::Nil
+        | Value::True
+        | Value::Character(_)
+        | Value::String(_)
+        | Value::Symbol(_)
+        | Value::Keyword(_)
+        | Value::Opaque(_) => None,
+    };
+    exact
+        .map(|exact| Some((exact, inclusive)))
+        .ok_or(TypeError::InvalidForm)
+}
+
+fn satisfies(end: &End, value: &ExactReal, inside: Ordering) -> bool {
+    end.as_ref().is_none_or(|(end, inclusive)| {
+        let order = value.compare(end);
+        order == inside || (order == Ordering::Equal && *inclusive)
     })
-}
-
-/// Approximate a real number as a double.
-fn to_f64(ctx: &ThreadContext, word: Word) -> Result<f64, TypeError> {
-    crate::builtins::real_to_f64(ctx, word).map_err(TypeError::from)
 }

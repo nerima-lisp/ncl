@@ -7,7 +7,7 @@ mod shapes;
 mod specifier;
 
 pub use shapes::Shapes;
-pub use specifier::{bounds, real_bound, upgraded_element};
+pub use specifier::{bounds, upgraded_element};
 
 use crate::Value;
 use crate::interval::{Domain, Intervals, Num, Openness};

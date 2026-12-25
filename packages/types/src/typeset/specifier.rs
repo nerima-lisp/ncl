@@ -402,7 +402,7 @@ const fn integer_bound(bound: IntegerBound) -> Bound {
 }
 
 /// `None` when the endpoint has a representation this model cannot order.
-pub fn real_bound(bound: &RealBound) -> Option<Bound> {
+fn real_bound(bound: &RealBound) -> Option<Bound> {
     let (value, openness) = match bound {
         RealBound::Unbounded => return Some(None),
         RealBound::Inclusive(value) => (value, Openness::Closed),

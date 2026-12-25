@@ -13,7 +13,6 @@ use ncl_object::{
     symbol_name, validate_array_element,
 };
 
-pub(crate) use numbers::real_to_f64;
 use numbers::{ComplexPart, coerce_to_complex, coerce_to_float, complex_part};
 
 pub(super) fn coerce_builtin(

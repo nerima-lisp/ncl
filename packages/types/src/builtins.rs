@@ -208,7 +208,6 @@ fn subtypep_builtin(
 #[path = "builtins_coerce.rs"]
 mod coercion;
 use coercion::coerce_builtin;
-pub(crate) use coercion::real_to_f64;
 
 include!("builtins_subtypep.rs");
 

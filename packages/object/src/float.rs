@@ -2,6 +2,9 @@
 
 use core::cmp::Ordering;
 
+mod exact;
+pub use exact::ExactReal;
+
 use crate::{
     Bignum, DoubleFloat, ObjectError, ObjectRef, Ratio, ThreadContext, Word, bignum_limbs,
     bignum_sign, classify_object, double_value, ratio_denominator, ratio_numerator,
@@ -96,13 +99,7 @@ pub fn real_to_f64(ctx: &ThreadContext, word: Word) -> Result<f64, ObjectError> 
     let (negative, numerator, denominator) = match classify_object(ctx, word) {
         ObjectRef::DoubleFloat(_) => return double_value(ctx, DoubleFloat::from_word(word)),
         ObjectRef::Fixnum(value) => return Ok(nearest_f64(value)),
-        ObjectRef::Ratio(_) => {
-            let ratio = Ratio::from_word(word);
-            let (negative, numerator) = magnitude(ctx, ratio_numerator(ctx, ratio)?)?;
-            let (flipped, denominator) = magnitude(ctx, ratio_denominator(ctx, ratio)?)?;
-            (negative != flipped, numerator, denominator)
-        }
-        _ => over_one(magnitude(ctx, word)?), // check-added-lines: allow(wildcard) magnitude rejects every non-integer kind
+        _ => rational_parts(ctx, word)?, // check-added-lines: allow(wildcard) rational_parts rejects every other kind
     };
     ratio_to_f64(negative, &numerator, &denominator).ok_or(ObjectError::TypeError)
 }
@@ -130,8 +127,19 @@ fn exact_f64(mut limbs: &[u32]) -> Option<f64> {
     (value <= 1 << 53).then(|| nearest_f64(value))
 }
 
-fn over_one((negative, numerator): (bool, Vec<u32>)) -> (bool, Vec<u32>, Vec<u32>) {
-    (negative, numerator, vec![1])
+/// The sign, numerator magnitude, and denominator magnitude of a rational.
+fn rational_parts(
+    ctx: &ThreadContext,
+    word: Word,
+) -> Result<(bool, Vec<u32>, Vec<u32>), ObjectError> {
+    if matches!(classify_object(ctx, word), ObjectRef::Ratio(_)) {
+        let ratio = Ratio::from_word(word);
+        let (negative, numerator) = magnitude(ctx, ratio_numerator(ctx, ratio)?)?;
+        let (flipped, denominator) = magnitude(ctx, ratio_denominator(ctx, ratio)?)?;
+        return Ok((negative != flipped, numerator, denominator));
+    }
+    let (negative, numerator) = magnitude(ctx, word)?;
+    Ok((negative, numerator, vec![1]))
 }
 
 fn magnitude(ctx: &ThreadContext, word: Word) -> Result<(bool, Vec<u32>), ObjectError> {

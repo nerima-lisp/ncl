@@ -5,7 +5,7 @@ use ncl_object::{
     simple_vector_length, simple_vector_ref, string_length, string_ref, symbol_name,
 };
 
-use crate::adapter::{from_word, operand_value};
+use crate::adapter::operand_value;
 use crate::text::string_to_upper;
 use crate::{TypeError, TypeSpecifier};
 
@@ -76,7 +76,7 @@ fn to_type_form(ctx: &mut ThreadContext, word: Word) -> Result<TypeForm, TypeErr
             symbol_name(ctx, word)?,
         )?));
     }
-    Ok(TypeForm::Value(from_word(ctx, word)?))
+    Ok(TypeForm::Value(operand_value(ctx, word)?))
 }
 
 /// The operands of these specifiers are objects, not type specifiers.
@@ -169,7 +169,10 @@ fn to_type_form_with_runtime(
         return Ok(TypeForm::Class(name));
     }
     let object_word = scope.get(word).as_word();
-    Ok(TypeForm::Value(from_word(scope.context(), object_word)?))
+    Ok(TypeForm::Value(operand_value(
+        scope.context(),
+        object_word,
+    )?))
 }
 
 fn to_type_form_type_sequence_with_runtime(

@@ -62,7 +62,7 @@ pub use code::{
 };
 pub use cons::{rplaca, rplacd};
 pub use context::ThreadContext;
-pub use float::{ratio_to_f64, real_to_f64};
+pub use float::{ExactReal, ratio_to_f64, real_to_f64};
 pub use function::{
     Function, closure_ref, function_entry, function_name, make_closure, make_simple_fun,
     make_value_cell, set_function_name,

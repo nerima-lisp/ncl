@@ -1,6 +1,9 @@
 use super::HashTest;
 use super::pathname::{pathname_slots, pathnames_equal};
-use crate::{ObjectError, ThreadContext, string_length, string_ref, widetag};
+use crate::{
+    ObjectError, ThreadContext, char_downcase, fold_character_code, string_length, string_ref,
+    widetag,
+};
 use ncl_sys::Word;
 
 /// CL `eql`: identity, or numbers of the same type and value.
@@ -75,11 +78,11 @@ fn strings_equal(
         let left_char = string_ref(ctx, left, index)?;
         let right_char = string_ref(ctx, right, index)?;
         if (if fold {
-            left_char.to_ascii_uppercase()
+            char_downcase(left_char)
         } else {
             left_char
         }) != (if fold {
-            right_char.to_ascii_uppercase()
+            char_downcase(right_char)
         } else {
             right_char
         }) {
@@ -93,11 +96,7 @@ fn strings_equal(
 fn characters_equal(left: Word, right: Word) -> bool {
     left.as_character()
         .zip(right.as_character())
-        .is_some_and(|(left, right)| fold_character(left) == fold_character(right))
-}
-
-fn fold_character(code: u32) -> u32 {
-    char::from_u32(code).map_or(code, |character| u32::from(character.to_ascii_uppercase()))
+        .is_some_and(|(left, right)| fold_character_code(left) == fold_character_code(right))
 }
 
 pub fn string_equal(ctx: &ThreadContext, word: Word, value: &str) -> bool {
@@ -108,8 +107,8 @@ pub fn string_equal(ctx: &ThreadContext, word: Word, value: &str) -> bool {
             .all(|(index, character)| string_ref(ctx, word, index) == Ok(character))
 }
 
-/// The bits that identify a float. `EQUALP` compares numbers with `=`, which
-/// does not tell the two zeros apart.
+/// The bits that identify a float among floats. With `fold`, the two zeros
+/// have the same bits, as `=` does not tell them apart.
 fn double_key(ctx: &ThreadContext, word: Word, fold: bool) -> Result<u64, ObjectError> {
     let value = crate::double_value(ctx, crate::DoubleFloat::from_word(word))?;
     Ok(if fold && value == 0.0 { 0.0 } else { value }.to_bits())
@@ -212,14 +211,15 @@ fn content_hash(
     atom_hash(ctx, word, fold)
 }
 
-/// The hash of a number by its value, and of any other object by its identity.
-/// With `fold`, characters that differ only in case hash alike.
+/// The hash of a number by its type and value, and of any other object by its
+/// identity. With `fold`, the two zeros of a float hash alike, and so do
+/// characters that differ only in case.
 fn atom_hash(ctx: &ThreadContext, word: Word, fold: bool) -> Result<u64, ObjectError> {
     if let Some(hash) = numeric_hash(ctx, word, fold)? {
         return Ok(hash);
     }
     let key = match word.as_character() {
-        Some(code) if fold => Word::character(fold_character(code)),
+        Some(code) if fold => Word::character(fold_character_code(code)),
         Some(_) | None => word,
     };
     Ok(crate::hash_table::sxhash(key))
@@ -235,7 +235,7 @@ pub(super) fn string_hash(value: &str) -> u64 {
 
 fn update_string_hash(hash: &mut u64, character: char, fold: bool) {
     let character = if fold {
-        character.to_ascii_uppercase()
+        char_downcase(character)
     } else {
         character
     };

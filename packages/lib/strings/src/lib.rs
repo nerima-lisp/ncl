@@ -9,7 +9,8 @@ mod builtins {
         Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
         BuiltinName, BuiltinPackage, Character, LambdaList, LispError, MultipleValues, ObjectError,
         ObjectType, Package, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word,
-        set_symbol_constant, set_symbol_value, simple_vector_length, simple_vector_ref,
+        char_downcase, char_upcase, set_symbol_constant, set_symbol_value, simple_vector_length,
+        simple_vector_ref,
     };
 
     include!("builtins/character.rs");

@@ -1,4 +1,5 @@
-//! An `EQUALP` table ignores the case of a character key and the sign of a zero.
+//! An `EQUALP` table ignores the case of its character and string keys, as the
+//! function `EQUALP` does, and the sign of a zero.
 use ncl_runtime::Runtime;
 
 fn assert_results(cases: &[(&str, &str)]) {
@@ -12,7 +13,7 @@ fn assert_results(cases: &[(&str, &str)]) {
 }
 
 #[test]
-fn equalp_tables_find_a_key_by_its_value() {
+fn equalp_tables_fold_the_sign_of_a_zero_and_character_case() {
     assert_results(&[
         (
             "(let ((table (make-hash-table :test 'equalp)))
@@ -41,4 +42,32 @@ fn eql_and_equal_tables_keep_zeros_and_cases_apart() {
                  '(eql equal))",
         "((1 NIL NIL) (1 NIL NIL))",
     )]);
+}
+
+#[test]
+fn case_folding_is_the_same_for_tables_equalp_and_char_equal() {
+    assert_results(&[
+        (
+            "(let ((table (make-hash-table :test 'equalp)))
+               (setf (gethash #\\é table) 1 (gethash \"é\" table) 2 (gethash '(#\\é) table) 3)
+               (list (gethash #\\É table) (gethash \"É\" table) (gethash '(#\\É) table)
+                     (hash-table-count table)))",
+            "(1 2 3 3)",
+        ),
+        (
+            "(list (equalp #\\é #\\É) (equalp \"é\" \"É\") (equalp (vector #\\é) \"É\") (equal #\\é #\\É))",
+            "(T T T NIL)",
+        ),
+        (
+            "(let* ((codes '(65 97 107 223 233 201 304 305 8490 7838 931 962 963 66560 66600))
+                    (characters (mapcar #'code-char codes)))
+               (loop for left in characters
+                     always (loop for right in characters
+                                  for table = (make-hash-table :test 'equalp)
+                                  do (setf (gethash left table) t)
+                                  always (and (eq (char-equal left right) (equalp left right))
+                                              (eq (char-equal left right) (gethash right table))))))",
+            "T",
+        ),
+    ]);
 }

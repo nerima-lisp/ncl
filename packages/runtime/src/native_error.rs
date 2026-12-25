@@ -1,3 +1,4 @@
+use ncl_conditions::{ConditionIdentifier, ConditionSlotValue, make_typed_condition};
 use ncl_object::{
     ArithmeticError, HeapRootedWord, Instance, LispError, ObjectError, ObjectType,
     Runtime as ObjectRuntime, ThreadContext, Word, make_cons, make_string, slot_ref, symbol_name,
@@ -123,6 +124,12 @@ pub fn runtime_error_to_object_error(
             ObjectError::TypeError
         }
         RuntimeError::Native(message) => failure_with_reason(ctx, object, &message),
+        RuntimeError::Front(front) if front.is_syntax_error() => {
+            match signal_program_error(ctx, object, &RuntimeError::Front(front).to_string()) {
+                Ok(()) => ObjectError::TypeError,
+                Err(error) => error,
+            }
+        }
         error @ (RuntimeError::NativeFailure {
             condition: NativeCondition::Object(ObjectError::Layout),
             ..
@@ -225,17 +232,41 @@ pub fn signal_native_load_error(
     object: &ObjectRuntime,
     message: &str,
 ) -> Result<(), ObjectError> {
+    let (format_control, format_arguments) = report_format(ctx, object, message)?;
+    ctx.set_pending_lisp_error(LispError::SimpleError {
+        format_control: format_control.get(),
+        format_arguments: format_arguments.get(),
+    });
+    Ok(())
+}
+
+fn signal_program_error(
+    ctx: &mut ThreadContext,
+    object: &ObjectRuntime,
+    message: &str,
+) -> Result<(), ObjectError> {
+    let (format_control, format_arguments) = report_format(ctx, object, message)?;
+    let slots = [format_control.get(), format_arguments.get()].map(ConditionSlotValue::from_word);
+    let condition =
+        make_typed_condition(ctx, object, ConditionIdentifier::SimpleProgramError, &slots)
+            .map_err(crate::load::condition_error_to_object_error)?;
+    ctx.set_pending_condition(condition.as_word());
+    Ok(())
+}
+
+/// The `~A` format control and argument list that report `message`.
+fn report_format(
+    ctx: &mut ThreadContext,
+    object: &ObjectRuntime,
+    message: &str,
+) -> Result<(HeapRootedWord, HeapRootedWord), ObjectError> {
     let format_control = make_string(ctx, object, &['~', 'A'])?;
     let format_control = HeapRootedWord::new(ctx, format_control)?;
     let message = make_string(ctx, object, &message.chars().collect::<Vec<_>>())?;
     let message = HeapRootedWord::new(ctx, message)?;
     let format_arguments = make_cons(ctx, object, message.get(), Word::NIL)?;
     let format_arguments = HeapRootedWord::new(ctx, format_arguments)?;
-    ctx.set_pending_lisp_error(LispError::SimpleError {
-        format_control: format_control.get(),
-        format_arguments: format_arguments.get(),
-    });
-    Ok(())
+    Ok((format_control, format_arguments))
 }
 #[cfg(test)]
 #[path = "native_error_tests.rs"]

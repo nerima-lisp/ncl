@@ -87,8 +87,8 @@ fn elements(ctx: &ThreadContext, mut list: Word) -> Result<Vec<Word>, ObjectErro
 /// fixnums, and one with an element that is no number.
 fn sequences(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<Vec<Word>, ObjectError> {
     let fixnums = [3, -1, 0, 4, -1, 7, 3].map(Word::fixnum);
-    let float = ncl_object::make_double(ctx, runtime, 3.0)?;
-    let big = ncl_object::make_bignum_from_i128(ctx, runtime, 1 << 80)?;
+    let float = ncl_object::make_double(ctx, runtime, 3.0)?.into();
+    let big = ncl_object::make_bignum_from_i128(ctx, runtime, 1 << 80)?.into();
     let mixed = [
         Word::fixnum(4),
         float,
@@ -122,7 +122,7 @@ fn number_equality_agrees_with_the_called_function() -> TestResult {
     let from_end = keyword(&runtime, ctx, "FROM-END")?;
     let inline = standard(&runtime, ctx, "=")?;
     let called = symbol(&runtime, "=")?;
-    let float = ncl_object::make_double(ctx, &runtime, 3.0)?;
+    let float = ncl_object::make_double(ctx, &runtime, 3.0)?.into();
     for sequence in sequences(&runtime, ctx)? {
         for object in [Word::fixnum(3), Word::fixnum(-1), Word::fixnum(9), float] {
             for operation in ["FIND", "POSITION", "COUNT"] {
@@ -217,7 +217,7 @@ fn duplicates_are_compared_by_key_and_test() -> TestResult {
     let (key, test, test_not, from_end) = (key?, test?, test_not?, from_end?);
     let negate = standard(&runtime, ctx, "-")?;
     let equal = standard(&runtime, ctx, "=")?;
-    let float = ncl_object::make_double(ctx, &runtime, 1.0)?;
+    let float = ncl_object::make_double(ctx, &runtime, 1.0)?.into();
     let source = [Word::fixnum(1), Word::fixnum(2), float, Word::fixnum(2)];
     let source = list(&runtime, ctx, &source)?;
     let (one, two) = (Word::fixnum(1), Word::fixnum(2));

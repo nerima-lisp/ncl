@@ -70,16 +70,16 @@ fn duplicates<C: FunctionCaller>(
         for previous in retained.iter().copied() {
             let candidate = element(keys, index)?;
             let prior = element(keys, previous)?;
-            duplicate = match inline.and_then(|test| test.matches(ctx, candidate, prior)) {
-                Some(matched) => matched,
-                None => {
-                    let options = SelectionOptions {
-                        test: options.test.map(|_| element(tests, 0)).transpose()?,
-                        test_not: options.test_not.map(|_| element(tests, 1)).transpose()?,
-                        ..options
-                    };
-                    matches(caller, ctx, runtime, options, candidate, prior)?
-                }
+            let decided = inline.and_then(|test| test.matches(ctx, candidate, prior));
+            duplicate = if let Some(matched) = decided {
+                matched
+            } else {
+                let options = SelectionOptions {
+                    test: options.test.map(|_| element(tests, 0)).transpose()?,
+                    test_not: options.test_not.map(|_| element(tests, 1)).transpose()?,
+                    ..options
+                };
+                matches(caller, ctx, runtime, options, candidate, prior)?
             };
             if duplicate {
                 break;

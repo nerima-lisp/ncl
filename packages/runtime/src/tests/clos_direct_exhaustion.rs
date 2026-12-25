@@ -234,7 +234,7 @@ fn expansion_recovers(
 ) -> Result<(), RuntimeError> {
     recovers(
         setup,
-        &format!("(list (list '{operator} '{form}))"),
+        &format!("(list (list '{operator} '{form} nil))"),
         check,
         expected,
     )

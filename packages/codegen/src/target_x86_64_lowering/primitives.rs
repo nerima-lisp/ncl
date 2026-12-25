@@ -333,6 +333,7 @@ mod checked_car_cdr_tests;
 mod tests {
     use super::*;
     use crate::tests_x86_64_fixture::X86_64FixtureAbi;
+    use ncl_asm_x86_64::Reg;
     use ncl_ir::ValueId;
 
     pub(super) fn empty_slots() -> ValueSlots {
@@ -350,6 +351,61 @@ mod tests {
             callee_saved_base: 0,
             incoming_args_base: None,
         }
+    }
+
+    #[test]
+    fn unchecked_fixnum_arithmetic_combines_both_operands() {
+        let mut slots = empty_slots();
+        slots.allocation.locations = vec![
+            (ValueId(0), crate::Location::Register(Reg::Rbx as u16)),
+            (ValueId(1), crate::Location::Register(Reg::R12 as u16)),
+        ];
+        for (prim, combine) in [(Prim::FixnumAdd, BinOp::Add), (Prim::FixnumSub, BinOp::Sub)] {
+            let mut actual = Assembler::new();
+            let lowered = lower_prim(
+                &mut actual,
+                &prim,
+                &[ValueId(0), ValueId(1)],
+                Some(ValueId(0)),
+                &slots,
+                &X86_64FixtureAbi,
+            );
+            assert_eq!(lowered, Ok(()), "{prim:?}");
+            let mut expected = Assembler::new();
+            let encoded = emit_sequence(
+                &mut expected,
+                [
+                    Inst::MovRR(Reg::R10, Reg::Rbx),
+                    Inst::MovRR(Reg::R11, Reg::R12),
+                    Inst::BinRR(combine, Reg::R10, Reg::R11),
+                    Inst::MovRR(Reg::Rbx, Reg::R10),
+                ],
+            );
+            assert_eq!(encoded, Ok(()), "{prim:?}");
+            assert_eq!(actual.bytes(), expected.bytes(), "{prim:?}");
+        }
+    }
+
+    #[test]
+    fn primitives_reject_values_without_a_location_and_may_drop_their_result() {
+        let mut slots = empty_slots();
+        slots.allocation.locations = vec![(ValueId(0), crate::Location::Spill(0))];
+        let lower = |args: &[ValueId], result| {
+            lower_prim(
+                &mut Assembler::new(),
+                &Prim::FixnumAdd,
+                args,
+                result,
+                &slots,
+                &X86_64FixtureAbi,
+            )
+        };
+        let (known, unknown) = (ValueId(0), ValueId(9));
+        let rejected = Err(CodegenError::UnknownValue(unknown));
+        assert_eq!(lower(&[unknown, known], Some(known)), rejected);
+        assert_eq!(lower(&[known, unknown], Some(known)), rejected);
+        assert_eq!(lower(&[known, known], Some(unknown)), rejected);
+        assert_eq!(lower(&[known, known], None), Ok(()));
     }
 
     #[test]

@@ -302,3 +302,7 @@ pub fn move_args(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "ops_tests.rs"]
+mod tests;

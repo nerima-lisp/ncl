@@ -1426,3 +1426,96 @@ fn x86_64_alloc_and_safepoint_emit_fast_and_slow_paths() {
     assert_call_safepoint(&allocation_compiled, 0x2000, FLAG_ALLOCATION_SLOW);
     assert_call_safepoint(&safepoint_compiled, 0x3000, FLAG_CALL);
 }
+
+#[test]
+fn x86_64_branch_moves_each_targets_arguments_before_jumping_to_it() {
+    let params = [
+        ("condition", Ty::Bool),
+        ("taken", Ty::Word),
+        ("other", Ty::Word),
+    ]
+    .map(|(name, ty)| Param {
+        name: name.into(),
+        ty,
+    });
+    let mut builder = FunctionBuilder::new(
+        ncl_ir::FunctionId(234),
+        "branch-lowering",
+        params.into(),
+        vec![Ty::Word],
+    );
+    let [condition, taken, other] = [ValueId(0), ValueId(1), ValueId(2)];
+    let entry = ncl_ir::BlockId(0);
+    let then_param = builder.fresh_value();
+    let else_param = builder.fresh_value();
+    let then_target = builder.create_block(vec![(Ty::Word, then_param)]);
+    builder
+        .terminate(Terminator::Return {
+            values: vec![then_param],
+        })
+        .expect("then return");
+    let else_target = builder.create_block(vec![(Ty::Word, else_param)]);
+    builder
+        .terminate(Terminator::Return {
+            values: vec![else_param],
+        })
+        .expect("else return");
+    builder.position_at(entry).expect("entry block");
+    builder
+        .terminate(Terminator::Branch {
+            condition,
+            then_target,
+            then_args: vec![taken],
+            else_target,
+            else_args: vec![other],
+        })
+        .expect("branch");
+    let function = builder.finish();
+    let allocation = allocate(&function, AllocationTarget::X86_64);
+    let code = compile_function_x86_64(&function, &X86_64FixtureAbi)
+        .expect("branch lowers")
+        .code;
+
+    let mut position = 0;
+    let mut expect_next = |expected: &[u8], behavior: &str| {
+        let offset = code[position..]
+            .windows(expected.len())
+            .position(|window| window == expected)
+            .expect(behavior);
+        position += offset + expected.len();
+        position
+    };
+    let test_end = expect_next(
+        &encode([
+            load_value_into_register(&allocation, condition, Reg::R10),
+            load_value_into_register(&allocation, taken, Reg::R11),
+            store_register_into_value(&allocation, then_param, Reg::R11),
+            Inst::CmpRI(Reg::R10, 0),
+        ]),
+        "the then arguments move before the condition is tested",
+    );
+    assert_eq!(code[test_end..test_end + 2], [0x0f, 0x85], "jne rel32");
+    let jump_start = expect_next(
+        &encode([
+            load_value_into_register(&allocation, other, Reg::R11),
+            store_register_into_value(&allocation, else_param, Reg::R11),
+        ]),
+        "the else arguments move on the fall-through path",
+    );
+    assert_eq!(code[jump_start], 0xe9, "jmp rel32");
+    let then_start = rel32_target(&code, test_end + 2, test_end + 6);
+    let else_start = rel32_target(&code, jump_start + 1, jump_start + 5);
+    assert_eq!(
+        then_start,
+        jump_start + 5,
+        "the then block follows the entry"
+    );
+    assert!(
+        else_start > then_start,
+        "the else block follows the then block"
+    );
+    let pending = i32::try_from(ncl_sys::thread_layout().pending).expect("pending offset fits");
+    let return_start = encode([Inst::MovRM(Reg::R10, Mem::base(Reg::R15, pending))]);
+    assert!(code[then_start..].starts_with(&return_start), "then return");
+    assert!(code[else_start..].starts_with(&return_start), "else return");
+}

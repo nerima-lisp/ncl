@@ -184,3 +184,21 @@ fn named_call_preserves_symbol_while_loading_spilled_closure() {
             .starts_with(&expected.finish().unwrap().bytes)
     );
 }
+
+#[test]
+fn spill_addresses_need_a_value_with_a_spill_slot() {
+    let mut allocation = spilled(&[0]);
+    allocation
+        .locations
+        .push((ValueId(1), Location::Register(19)));
+    let mut assembler = Assembler::new();
+    assert_eq!(
+        super::load_spill_address(&mut assembler, &allocation, ValueId(2), Reg(16)),
+        Err(crate::CodegenError::UnknownValue(ValueId(2)))
+    );
+    assert!(matches!(
+        super::load_spill_address(&mut assembler, &allocation, ValueId(1), Reg(16)),
+        Err(crate::CodegenError::Unsupported(message)) if message == "register value has no spill slot"
+    ));
+    assert!(assembler.finish().unwrap().bytes.is_empty());
+}

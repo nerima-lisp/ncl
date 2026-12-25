@@ -3,11 +3,11 @@ use crate::{Allocation, CodegenError};
 use ncl_asm_aarch64::{Assembler, Inst, MemOperand, Reg, RegOrSp};
 use ncl_ir::{BlockParam, ValueId};
 
-/// Where a move whose locations overlap keeps argument `index`, above SP.
-fn staged_argument(index: usize) -> Result<MemOperand, CodegenError> {
-    Ok(MemOperand::Unsigned {
+/// The words above SP that keep the arguments of moves whose locations overlap.
+fn staged_arguments() -> impl Iterator<Item = MemOperand> {
+    (0_u16..).step_by(8).map(|offset| MemOperand::Unsigned {
         base: RegOrSp::Sp,
-        offset: u16::try_from(index.saturating_mul(8)).map_err(|_| CodegenError::FrameOverflow)?,
+        offset,
         scale: 8,
     })
 }
@@ -58,24 +58,12 @@ pub fn move_args(
                 shift: false,
             },
         )?;
-        for (index, (argument, _)) in moves.iter().enumerate() {
+        for ((argument, _), mem) in moves.iter().zip(staged_arguments()) {
             load_value(assembler, allocation, *argument, Reg(16))?;
-            emit(
-                assembler,
-                Inst::Str {
-                    rt: Reg(16),
-                    mem: staged_argument(index)?,
-                },
-            )?;
+            emit(assembler, Inst::Str { rt: Reg(16), mem })?;
         }
-        for (index, (_, parameter)) in moves.iter().enumerate() {
-            emit(
-                assembler,
-                Inst::Ldr {
-                    rt: Reg(16),
-                    mem: staged_argument(index)?,
-                },
-            )?;
+        for ((_, parameter), mem) in moves.iter().zip(staged_arguments()) {
+            emit(assembler, Inst::Ldr { rt: Reg(16), mem })?;
             store_value(assembler, allocation, *parameter, Reg(16))?;
         }
         emit(
@@ -95,3 +83,7 @@ pub fn move_args(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "moves_tests.rs"]
+mod tests;

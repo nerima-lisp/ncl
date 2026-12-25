@@ -39,9 +39,8 @@ impl Heap {
             .page_pointer(start_page)
             .ok_or(StorageCondition::CapacityExceeded)?;
         let word_pointer = pointer.cast::<u64>();
-        // SAFETY: all pages in the checked extent are committed and cover `bytes`.
-        unsafe { core::ptr::write_bytes(word_pointer.as_ptr(), 0, words) };
-        // SAFETY: the pointer covers the complete initialized large object.
+        // SAFETY: `commit_large_extent` committed and zeroed every page of the extent,
+        // which covers the complete large object.
         let mut managed = unsafe { HeapWords::new(word_pointer, words) };
         let Some(header) = managed.get_mut(0) else {
             return Err(StorageCondition::InvalidSize);
@@ -116,10 +115,7 @@ impl Heap {
                 .page_range
                 .as_mut()
                 .ok_or(StorageCondition::CapacityExceeded)?;
-            let result = range
-                .commit_page(page)
-                .and_then(|()| range.clear_page(page));
-            if result.is_err() {
+            if range.take_page(page).is_err() {
                 self.available_bytes.fetch_add(bytes, Ordering::Release);
                 return Err(StorageCondition::CapacityExceeded);
             }

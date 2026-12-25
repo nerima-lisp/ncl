@@ -81,10 +81,9 @@ impl Heap {
                 .as_ptr()
                 .add(offset / core::mem::size_of::<u64>())
         };
-        // SAFETY: the bump range is writable and contains exactly `words` words.
-        unsafe { core::ptr::write_bytes(pointer, 0, words) };
         if kind != PageKind::Cons {
-            // SAFETY: every allocated object has at least one word.
+            // SAFETY: the bump range is writable and has at least one word; `take_page`
+            // zeroed the page, and nothing wrote past the bump since.
             unsafe { pointer.write(u64::from(tag.widetag)) };
         }
         let address = pointer.addr();
@@ -174,8 +173,7 @@ impl Heap {
             .as_mut()
             .ok_or(StorageCondition::CapacityExceeded)?;
         range
-            .commit_page(page)
-            .and_then(|()| range.clear_page(page))
+            .take_page(page)
             .map_err(|_| StorageCondition::CapacityExceeded)?;
         let pointer = range
             .page_pointer(page)

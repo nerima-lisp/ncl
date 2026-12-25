@@ -171,8 +171,67 @@ fn slot_initfunction(ctx: &ThreadContext, class: Word, slot: Word) -> Result<Wor
     simple_vector_ref(ctx, slot, 2)
 }
 
-/// For each slot of `class`, a cons of its `slot_keys` and of the function that
-/// `slot_initfunction` finds, or `NIL` instead of that function.
+/// The number of fields that `slot_initializations` keeps for a slot: the two of
+/// `SlotInitialization` around what `slot_initfunction` finds, or `NIL`.
+const SLOT_INITIALIZATION_FIELDS: usize = 3;
+
+/// The arguments and the place of a slot. The words are not roots.
+#[derive(Clone, Copy)]
+struct SlotInitialization {
+    /// The only one of the `slot_keys`, or a list of them.
+    keys: Word,
+    /// The `shared_cell` of the slot, or `NIL`.
+    cell: Word,
+}
+
+impl SlotInitialization {
+    /// The value of the leftmost argument that names the slot.
+    fn supplied(self, ctx: &ThreadContext, initargs: &[Word]) -> Result<Option<Word>, ObjectError> {
+        let pairs = initargs.as_chunks::<2>().0;
+        let value = |keys: &[Word]| {
+            pairs
+                .iter()
+                .find(|[key, _]| keys.contains(key))
+                .map(|[_, value]| *value)
+        };
+        Ok(if pairs.is_empty() {
+            None
+        } else if self.keys.is_cons() {
+            value(&slot_name_words(ctx, self.keys)?)
+        } else {
+            value(&[self.keys])
+        })
+    }
+
+    fn read(
+        self,
+        ctx: &ThreadContext,
+        instance: Instance,
+        index: usize,
+    ) -> Result<Word, ObjectError> {
+        if self.cell == Word::NIL {
+            slot_ref(ctx, instance, index)
+        } else {
+            ncl_object::car(ctx, self.cell)
+        }
+    }
+
+    fn write(
+        self,
+        ctx: &mut ThreadContext,
+        instance: Instance,
+        index: usize,
+        value: Word,
+    ) -> Result<(), ObjectError> {
+        if self.cell == Word::NIL {
+            slot_set(ctx, instance, index, value)
+        } else {
+            ncl_object::rplaca(ctx, self.cell, value).map(|_| ())
+        }
+    }
+}
+
+/// A simple vector with the `SLOT_INITIALIZATION_FIELDS` of each slot of `class`.
 ///
 /// A slot descriptor is `#(name initarg initfunction)`; a shorter vector or a
 /// bare symbol has neither an initarg nor an initfunction.
@@ -181,46 +240,50 @@ fn slot_initializations<'scope>(
     runtime: &Runtime,
     class: Handle<'scope, Word>,
 ) -> Result<Handle<'scope, Word>, ObjectError> {
-    ncl_clos::class_memo(
-        scope,
-        runtime,
-        "%CLOS-SLOT-INITIALIZATIONS",
-        &[],
-        class,
-        |scope| {
-            let slot_count = class_slots(scope.context(), scope.get(class).as_word())?.len();
-            let mut entries = scope.root_many(&[]);
-            for index in 0..slot_count {
-                let class_word = scope.get(class).as_word();
-                let slot = class_slot(scope.context(), class_word, index)?;
-                let has_initfunction = matches!(
-                    classify_object(scope.context(), slot),
-                    ObjectRef::SimpleVector(_)
-                ) && simple_vector_length(scope.context(), slot)? > 2;
-                let initfunction = if has_initfunction {
-                    slot_initfunction(scope.context(), class_word, slot)?
-                } else {
-                    Word::NIL
-                };
-                let initfunction = if initfunction.is_unbound() {
-                    Word::NIL
-                } else {
-                    initfunction
-                };
-                let keys = slot_keys(scope.context(), class_word, slot)?
-                    .into_iter()
-                    .map(Local::from_word)
-                    .collect::<Vec<_>>();
-                let keys = scope.root_many(&keys);
-                let initfunction = scope.root(Local::from_word(initfunction));
-                let keys = scope.make_list(runtime, &keys)?;
-                let entry = scope.make_cons(runtime, keys, initfunction)?;
-                let entry = scope.get(entry).as_word();
-                entries.push(scope, Local::from_word(entry));
+    let kind = "%CLOS-SLOT-INITIALIZATIONS";
+    ncl_clos::class_memo(scope, runtime, kind, &[], class, |scope| {
+        let slot_count = class_slots(scope.context(), scope.get(class).as_word())?.len();
+        let mut fields = scope.root_many(&[]);
+        for index in 0..slot_count {
+            let class_word = scope.get(class).as_word();
+            let ctx = scope.context();
+            let slot = class_slot(ctx, class_word, index)?;
+            let has_initfunction = matches!(classify_object(ctx, slot), ObjectRef::SimpleVector(_))
+                && simple_vector_length(ctx, slot)? > 2;
+            let initfunction = if has_initfunction {
+                slot_initfunction(ctx, class_word, slot)?
+            } else {
+                Word::NIL
+            };
+            let initfunction = if initfunction.is_unbound() {
+                Word::NIL
+            } else {
+                initfunction
+            };
+            let cell = descriptor_cell(ctx, slot)?.unwrap_or(Word::NIL);
+            let keys = slot_keys(ctx, class_word, slot)?;
+            let initfunction = scope.root(Local::from_word(initfunction));
+            let cell = scope.root(Local::from_word(cell));
+            let keys = match keys.as_slice() {
+                [only] if !only.is_cons() => scope.root(Local::from_word(*only)),
+                keys => {
+                    let keys = keys
+                        .iter()
+                        .copied()
+                        .map(Local::from_word)
+                        .collect::<Vec<_>>();
+                    let keys = scope.root_many(&keys);
+                    scope.make_list(runtime, &keys)?
+                }
+            };
+            // check-added-lines: allow(index) Array literal, not indexing.
+            for field in [keys, initfunction, cell] {
+                let word = scope.get(field).as_word();
+                fields.push(scope, Local::from_word(word));
             }
-            scope.make_simple_vector(runtime, &entries)
-        },
-    )
+        }
+        scope.make_simple_vector(runtime, &fields)
+    })
 }
 
 fn class_slot(ctx: &ThreadContext, class: Word, index: usize) -> Result<Word, ObjectError> {
@@ -228,19 +291,6 @@ fn class_slot(ctx: &ThreadContext, class: Word, index: usize) -> Result<Word, Ob
         .get(index)
         .copied()
         .ok_or(ObjectError::Layout)
-}
-
-/// The entry of slot `index` in what `slot_initializations` returned, or an
-/// error when the class has no such slot any more.
-fn slot_initialization(
-    ctx: &ThreadContext,
-    initializations: Word,
-    index: usize,
-) -> Result<Word, ObjectError> {
-    if index >= simple_vector_length(ctx, initializations)? {
-        return Err(ObjectError::Layout);
-    }
-    simple_vector_ref(ctx, initializations, index)
 }
 
 /// Whether the `slot_names` of SHARED-INITIALIZE, a list or `T`, name slot
@@ -268,37 +318,18 @@ fn initialize_slots<'scope>(
     values: &mut MultipleValues,
 ) -> Result<(), ObjectError> {
     let mut initializations = slot_initializations(scope, runtime, class)?;
-    let slot_count = simple_vector_length(scope.context(), scope.get(initializations).as_word())?;
-    let mut initform_ran = false;
-    for index in 0..slot_count {
-        // CLHS 4.3.6: an initform can redefine the class, and the slots after
-        // it follow the new definition.
-        if initform_ran {
-            initializations = slot_initializations(scope, runtime, class)?;
-            initform_ran = false;
-        }
-        let known = scope.get(initializations).as_word();
-        let entry = slot_initialization(scope.context(), known, index)?;
-        let keys = slot_name_words(scope.context(), ncl_object::car(scope.context(), entry)?)?;
-        let initarg_words = scope
-            .get_many(initargs)
-            .into_iter()
-            .map(Local::as_word)
-            .collect::<Vec<_>>();
-        let target = Instance::from_word(scope.get(instance).as_word());
-        if let Some(value) = InitArgList::new(&initarg_words).value_for_any(&keys) {
-            write_slot(scope.context_mut(), target, index, value.0)?;
-            continue;
-        }
-        let initfunction = ncl_object::cdr(scope.context(), entry)?;
-        if initfunction == Word::NIL || !read_slot(scope.context(), target, index)?.is_unbound() {
-            continue;
-        }
-        let [names, class_word] = [slot_names, class].map(|handle| scope.get(handle).as_word());
-        if !names_slot(scope.context(), names, class_word, index)? {
-            continue;
-        }
-        initform_ran = true;
+    let known = scope.get(initializations).as_word();
+    let slot_count = simple_vector_length(scope.context(), known)? / SLOT_INITIALIZATION_FIELDS;
+    let mut slots = 0..slot_count;
+    while let Some((index, initfunction)) = next_initfunction(
+        scope,
+        instance,
+        class,
+        slot_names,
+        initargs,
+        initializations,
+        slots,
+    )? {
         let function = scope.root(Local::from_word(initfunction));
         let no_arguments = scope.root_many(&[]);
         let value = scope.call_function(
@@ -311,6 +342,50 @@ fn initialize_slots<'scope>(
         let value = scope.get(value).as_word();
         let target = Instance::from_word(scope.get(instance).as_word());
         write_slot(scope.context_mut(), target, index, value)?;
+        slots = index + 1..slot_count;
+        if slots.is_empty() {
+            break;
+        }
+        // CLHS 4.3.6: an initform can redefine the class, and the slots after
+        // it follow the new definition.
+        initializations = slot_initializations(scope, runtime, class)?;
     }
     Ok(())
+}
+
+/// Stores the supplied initialization arguments in `slots`, up to the first slot
+/// that its initform must fill, and returns that slot and the function to call.
+fn next_initfunction<'scope>(
+    scope: &mut Scope<'scope>,
+    instance: Handle<'scope, Word>,
+    class: Handle<'scope, Word>,
+    slot_names: Handle<'scope, Word>,
+    initargs: &HandleVec<'scope, Word>,
+    initializations: Handle<'scope, Word>,
+    slots: core::ops::Range<usize>,
+) -> Result<Option<(usize, Word)>, ObjectError> {
+    let initializations = scope.get(initializations).as_word();
+    let initializations = vector_words(scope.context(), initializations)?;
+    let initargs = scope
+        .get_many(initargs)
+        .into_iter()
+        .map(Local::as_word)
+        .collect::<Vec<_>>();
+    let [names, class] = [slot_names, class].map(|handle| scope.get(handle).as_word());
+    let target = Instance::from_word(scope.get(instance).as_word());
+    let ctx = scope.context_mut();
+    let initializations = initializations.as_chunks::<SLOT_INITIALIZATION_FIELDS>().0;
+    for index in slots {
+        let &[keys, initfunction, cell] = initializations.get(index).ok_or(ObjectError::Layout)?;
+        let slot = SlotInitialization { keys, cell };
+        if let Some(value) = slot.supplied(ctx, &initargs)? {
+            slot.write(ctx, target, index, value)?;
+        } else if initfunction != Word::NIL
+            && slot.read(ctx, target, index)?.is_unbound()
+            && names_slot(ctx, names, class, index)?
+        {
+            return Ok(Some((index, initfunction)));
+        }
+    }
+    Ok(None)
 }

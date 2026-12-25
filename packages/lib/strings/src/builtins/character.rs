@@ -49,24 +49,6 @@ fn character(ctx: &mut ThreadContext, value: Word) -> Result<char, ObjectError> 
         .ok_or_else(|| type_error(ctx, value, ObjectType::Character))
 }
 
-fn single(mut chars: impl Iterator<Item = char>) -> Option<char> {
-    let first = chars.next()?;
-    chars.next().is_none().then_some(first)
-}
-
-/// Simple case mapping: a character has a counterpart only when the pair round-trips.
-fn char_upcase(value: char) -> char {
-    single(value.to_uppercase())
-        .filter(|upper| upper.to_lowercase().eq([value]))
-        .unwrap_or(value)
-}
-
-fn char_downcase(value: char) -> char {
-    single(value.to_lowercase())
-        .filter(|lower| lower.to_uppercase().eq([value]))
-        .unwrap_or(value)
-}
-
 fn is_upper(value: char) -> bool {
     char_downcase(value) != value
 }

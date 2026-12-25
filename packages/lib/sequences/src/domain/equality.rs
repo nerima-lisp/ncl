@@ -11,9 +11,9 @@ use ncl_lib_numbers::real_words_equal;
 use ncl_object::{
     ArrayElementType, Bignum, Complex, DoubleFloat, LispError, ObjectError, ObjectRef, Ratio,
     Runtime, ThreadContext, Word, array_dimensions, bignum_limbs, bignum_sign, car, cdr,
-    classify_object, complex_imag, complex_real, double_value, ratio_denominator, ratio_numerator,
-    simple_vector_length, simple_vector_ref, specialized_array_ref, string_length, string_ref,
-    structure_layout, structure_ref,
+    char_downcase, classify_object, complex_imag, complex_real, double_value, fold_character_code,
+    ratio_denominator, ratio_numerator, simple_vector_length, simple_vector_ref,
+    specialized_array_ref, string_length, string_ref, structure_layout, structure_ref,
 };
 
 type Pairs = Vec<(Word, Word)>;
@@ -180,7 +180,7 @@ fn equalp_step(
     if let (ObjectRef::Character(a), ObjectRef::Character(b)) =
         (classify_object(ctx, left), classify_object(ctx, right))
     {
-        return Ok(char_fold(a) == char_fold(b));
+        return Ok(fold_character_code(a) == fold_character_code(b));
     }
     match (classify_object(ctx, left), classify_object(ctx, right)) {
         (ObjectRef::String(_), ObjectRef::String(_)) => strings_equal(ctx, left, right, true),
@@ -205,10 +205,6 @@ fn equalp_step(
         }
         _ => Ok(false), // check-added-lines: allow(wildcard) ObjectRef is non_exhaustive; remaining kinds compare by eq only.
     }
-}
-
-fn char_fold(code: u32) -> u32 {
-    char::from_u32(code).map_or(code, |c| u32::from(c.to_ascii_uppercase()))
 }
 
 fn is_number(ctx: &ThreadContext, word: Word) -> bool {
@@ -236,7 +232,7 @@ fn strings_equal(
         let a = string_ref(ctx, left, index)?;
         let b = string_ref(ctx, right, index)?;
         let matches = if fold {
-            a.eq_ignore_ascii_case(&b)
+            char_downcase(a) == char_downcase(b)
         } else {
             a == b
         };

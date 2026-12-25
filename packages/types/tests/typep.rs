@@ -239,25 +239,28 @@ fn a_heap_array_without_its_flags_is_malformed() {
 }
 
 #[test]
-fn a_random_state_is_an_instance_of_the_registered_class() {
-    let (runtime, mut ctx) = setup();
-    let class = make_simple_vector(&mut ctx, &runtime, &[Word::NIL; 3]).unwrap();
-    let other_class = make_simple_vector(&mut ctx, &runtime, &[Word::NIL; 3]).unwrap();
-    let state = make_instance(&mut ctx, &runtime, class, &[])
-        .unwrap()
-        .into();
-    let other = make_instance(&mut ctx, &runtime, other_class, &[])
-        .unwrap()
-        .into();
-    let random_state = named(NamedType::RandomState);
-    assert!(!typep(&mut ctx, &runtime, state, &random_state).unwrap());
-    runtime
-        .define_class(&mut ctx, "RANDOM-STATE", class)
-        .unwrap();
-    assert!(typep(&mut ctx, &runtime, state, &random_state).unwrap());
-    assert!(!typep(&mut ctx, &runtime, other, &random_state).unwrap());
-    assert!(!typep(&mut ctx, &runtime, Word::fixnum(1), &random_state).unwrap());
-    assert!(!typep(&mut ctx, &runtime, class, &random_state).unwrap());
+fn random_states_and_restarts_are_instances_of_the_registered_class() {
+    for (name, specifier) in [
+        ("RANDOM-STATE", NamedType::RandomState),
+        ("RESTART", NamedType::Restart),
+    ] {
+        let (runtime, mut ctx) = setup();
+        let class = make_simple_vector(&mut ctx, &runtime, &[Word::NIL; 3]).unwrap();
+        let other_class = make_simple_vector(&mut ctx, &runtime, &[Word::NIL; 3]).unwrap();
+        let state = make_instance(&mut ctx, &runtime, class, &[])
+            .unwrap()
+            .into();
+        let other = make_instance(&mut ctx, &runtime, other_class, &[])
+            .unwrap()
+            .into();
+        let specifier = named(specifier);
+        assert!(!typep(&mut ctx, &runtime, state, &specifier).unwrap());
+        runtime.define_class(&mut ctx, name, class).unwrap();
+        assert!(typep(&mut ctx, &runtime, state, &specifier).unwrap());
+        assert!(!typep(&mut ctx, &runtime, other, &specifier).unwrap());
+        assert!(!typep(&mut ctx, &runtime, Word::fixnum(1), &specifier).unwrap());
+        assert!(!typep(&mut ctx, &runtime, class, &specifier).unwrap());
+    }
 }
 
 #[test]

@@ -6,10 +6,12 @@ use ncl_object::{
     BuiltinName, BuiltinPackage, FunctionObject, HeapRootedWord, HeapRootedWords, LambdaList,
     MultipleValues, ObjectError, ObjectRef, Package, Parameter, ParameterType, Runtime,
     RustBuiltin, ThreadContext, Word, car, cdr, classify_object, make_cons, make_string,
-    set_symbol_value, simple_vector_ref, simple_vector_set, symbol_function, symbol_value,
+    set_symbol_value, symbol_function, symbol_value,
 };
 
 use crate::condition_builtins::{condition_argument, rest_arguments};
+use crate::records::RestartRecord;
+use crate::restart::restart_argument;
 use crate::restart_builtins::condition_object_error;
 
 const fn parameter(name: &'static str) -> Parameter {
@@ -36,10 +38,11 @@ fn associate_restarts(
     let cursor = HeapRootedWord::new(ctx, args.required(1)?)?;
     while cursor.get() != Word::NIL {
         let restart = car(ctx, cursor.get())?;
-        let previous = simple_vector_ref(ctx, restart, crate::records::RESTART_CONDITIONS)?;
+        let restart = restart_argument(ctx, runtime, restart)?;
+        let previous = RestartRecord::from_word(restart).conditions(ctx)?;
         let associated = make_cons(ctx, runtime, condition.get(), previous)?;
         let restart = car(ctx, cursor.get())?;
-        simple_vector_set(ctx, restart, crate::records::RESTART_CONDITIONS, associated)?;
+        RestartRecord::from_word(restart).set_conditions(ctx, associated)?;
         cursor.set(cdr(ctx, cursor.get())?);
     }
     Ok(Word::NIL)
@@ -49,16 +52,16 @@ fn associate_restarts(
 /// `ASSOCIATE-RESTARTS`, which the expansion nests properly.
 fn dissociate_restarts(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let mut cursor = args.required(0)?;
     while cursor != Word::NIL {
         let restart = car(ctx, cursor)?;
-        let associated = simple_vector_ref(ctx, restart, crate::records::RESTART_CONDITIONS)?;
-        let previous = cdr(ctx, associated)?;
-        simple_vector_set(ctx, restart, crate::records::RESTART_CONDITIONS, previous)?;
+        let restart = RestartRecord::from_word(restart_argument(ctx, runtime, restart)?);
+        let previous = cdr(ctx, restart.conditions(ctx)?)?;
+        restart.set_conditions(ctx, previous)?;
         cursor = cdr(ctx, cursor)?;
     }
     Ok(Word::NIL)
@@ -66,7 +69,7 @@ fn dissociate_restarts(
 
 fn invoke_restart_interactively(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
@@ -76,10 +79,10 @@ fn invoke_restart_interactively(
             .map_err(condition_object_error)?
             .ok_or(ObjectError::ControlError)?
     } else {
-        designator
+        restart_argument(ctx, runtime, designator)?
     };
     let restart = HeapRootedWord::new(ctx, restart)?;
-    let interactive = simple_vector_ref(ctx, restart.get(), crate::records::RESTART_INTERACTIVE)?;
+    let interactive = RestartRecord::from_word(restart.get()).interactive(ctx)?;
     let arguments = if interactive == Word::NIL {
         Word::NIL
     } else {

@@ -1,15 +1,18 @@
 //! Handler, restart, cleanup, and catch record chains.
 //!
-//! The record values are Lisp simple vectors, but this module keeps their
-//! chain operations behind typed opaque handles. Slot constants remain
-//! crate-visible only for current lowering code.
+//! A restart is an instance of the class `RESTART`; the other records are Lisp
+//! simple vectors. This module keeps their chain operations behind typed opaque
+//! handles.
 
 #![expect(
     clippy::redundant_pub_crate,
     reason = "typed records stay private to this crate"
 )]
 
-use ncl_object::{ObjectError, ThreadContext, Word, simple_vector_ref};
+use ncl_object::{
+    Instance, ObjectError, ObjectRef, ThreadContext, Word, classify_object, simple_vector_ref,
+    slot_ref, slot_set,
+};
 
 /// Opaque handler-cluster record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,11 +34,12 @@ pub(crate) enum ClusterRecord {
 
 impl ClusterRecord {
     pub(crate) fn from_word(ctx: &ThreadContext, word: Word) -> Result<Self, ObjectError> {
-        let kind = simple_vector_ref(ctx, word, KIND)?;
-        if kind == HANDLER_TAG {
+        if matches!(classify_object(ctx, word), ObjectRef::Instance(_)) {
+            Ok(Self::Restart(RestartRecord(word)))
+        } else if simple_vector_ref(ctx, word, KIND)? == HANDLER_TAG {
             Ok(Self::Handler(HandlerRecord(word)))
         } else {
-            Ok(Self::Restart(RestartRecord(word)))
+            Err(ObjectError::Layout)
         }
     }
 }
@@ -71,34 +75,58 @@ impl RestartRecord {
         Self(word)
     }
 
+    fn slot(self, ctx: &ThreadContext, index: usize) -> Result<Word, ObjectError> {
+        slot_ref(ctx, Instance::from_word(self.0), index)
+    }
+
     pub(crate) fn name(self, ctx: &ThreadContext) -> Result<Word, ObjectError> {
-        simple_vector_ref(ctx, self.0, RESTART_NAME)
+        self.slot(ctx, RESTART_NAME)
     }
 
     pub(crate) fn function(self, ctx: &ThreadContext) -> Result<Word, ObjectError> {
-        simple_vector_ref(ctx, self.0, RESTART_FUNCTION)
+        self.slot(ctx, RESTART_FUNCTION)
+    }
+
+    /// The string or function that reports this restart, or `NIL`.
+    pub(crate) fn report(self, ctx: &ThreadContext) -> Result<Word, ObjectError> {
+        self.slot(ctx, RESTART_REPORT)
+    }
+
+    pub(crate) fn interactive(self, ctx: &ThreadContext) -> Result<Word, ObjectError> {
+        self.slot(ctx, RESTART_INTERACTIVE)
     }
 
     pub(crate) fn test(self, ctx: &ThreadContext) -> Result<Word, ObjectError> {
-        simple_vector_ref(ctx, self.0, RESTART_TEST)
+        self.slot(ctx, RESTART_TEST)
     }
 
     /// The conditions `WITH-CONDITION-RESTARTS` associates with this restart,
     /// innermost first.
     pub(crate) fn conditions(self, ctx: &ThreadContext) -> Result<Word, ObjectError> {
-        simple_vector_ref(ctx, self.0, RESTART_CONDITIONS)
+        self.slot(ctx, RESTART_CONDITIONS)
+    }
+
+    pub(crate) fn set_conditions(
+        self,
+        ctx: &mut ThreadContext,
+        conditions: Word,
+    ) -> Result<(), ObjectError> {
+        slot_set(
+            ctx,
+            Instance::from_word(self.0),
+            RESTART_CONDITIONS,
+            conditions,
+        )
     }
 
     /// Read this record's previous handler-cluster record.
     pub(crate) fn previous(self, ctx: &ThreadContext) -> Result<Word, ObjectError> {
-        simple_vector_ref(ctx, self.0, RESTART_PREVIOUS)
+        self.slot(ctx, RESTART_PREVIOUS)
     }
 
     /// Read this record's dynamic depth.
     pub(crate) fn depth(self, ctx: &ThreadContext) -> Result<i64, ObjectError> {
-        Ok(simple_vector_ref(ctx, self.0, RESTART_DEPTH)?
-            .as_fixnum()
-            .unwrap_or(0))
+        Ok(self.slot(ctx, RESTART_DEPTH)?.as_fixnum().unwrap_or(0))
     }
 }
 
@@ -120,12 +148,10 @@ impl CleanupRecord {
     }
 }
 
-/// Index of the leading record-kind tag, retained for current crate callers.
+/// Index of the leading record-kind tag of a handler record.
 pub(crate) const KIND: usize = 0;
 /// Kind tag for a handler record.
 pub(crate) const HANDLER_TAG: Word = Word::fixnum(0);
-/// Kind tag for a restart record.
-pub(crate) const RESTART_TAG: Word = Word::fixnum(1);
 
 /// Index of the handler record's class slot.
 pub(crate) const HANDLER_CLASS: usize = 1;
@@ -136,19 +162,21 @@ pub(crate) const HANDLER_PREVIOUS: usize = 3;
 pub(crate) const HANDLER_DEPTH: usize = 4;
 
 /// Index of the restart record's name slot.
-pub(crate) const RESTART_NAME: usize = 1;
+const RESTART_NAME: usize = 0;
 /// Index of the restart record's function slot.
-pub(crate) const RESTART_FUNCTION: usize = 2;
+const RESTART_FUNCTION: usize = 1;
+/// Index of the restart record's report slot.
+const RESTART_REPORT: usize = 2;
 /// Index of the restart record's interactive-function slot.
-pub(crate) const RESTART_INTERACTIVE: usize = 4;
+const RESTART_INTERACTIVE: usize = 3;
 /// Index of the restart record's test-function slot.
-pub(crate) const RESTART_TEST: usize = 5;
+const RESTART_TEST: usize = 4;
 /// Index of the restart record's previous slot.
-pub(crate) const RESTART_PREVIOUS: usize = 6;
+const RESTART_PREVIOUS: usize = 5;
 /// Index of the restart record's depth slot.
-pub(crate) const RESTART_DEPTH: usize = 7;
+const RESTART_DEPTH: usize = 6;
 /// Index of the restart record's associated-condition list.
-pub(crate) const RESTART_CONDITIONS: usize = 8;
+const RESTART_CONDITIONS: usize = 7;
 
 /// Index of the cleanup record's previous slot.
 pub(crate) const CLEANUP_PREVIOUS: usize = 1;

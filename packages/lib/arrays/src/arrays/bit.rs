@@ -7,13 +7,12 @@ use super::{
 };
 use ncl_arrays::{array_element_type, make_array, make_filled_vector};
 use ncl_object::package::truth;
-use ncl_object::with_roots;
+use ncl_object::{object_widetag, specialized_array_offset, widetag, with_roots};
 
-fn bit_value(ctx: &ThreadContext, array: Word, index: usize) -> Result<u8, ObjectError> {
+fn bit_value(ctx: &ThreadContext, array: Word, index: usize) -> Result<i64, ObjectError> {
     match array_row_major_ref(ctx, array, index)?.as_fixnum() {
-        Some(0) => Ok(0),
-        Some(1) => Ok(1),
-        _ => Err(ObjectError::TypeError),
+        Some(bit @ (0 | 1)) => Ok(bit),
+        Some(_) | None => Err(ObjectError::TypeError),
     }
 }
 
@@ -54,56 +53,88 @@ fn bit_result(
     Ok(result)
 }
 
-fn bit_binary_builtin(
+/// Combines the bits of two integers position by position. Only the positions
+/// that hold a bit of an array are meaningful in the result.
+type BitOperation = fn(i64, i64) -> i64;
+
+/// The payload words of a simple bit vector of `length` bits, or `None` for a
+/// bit array with another representation.
+fn packed_bits(
+    ctx: &ThreadContext,
+    array: Word,
+    length: usize,
+) -> Result<Option<Vec<i64>>, ObjectError> {
+    if object_widetag(ctx, array) != Some(widetag::SPECIALIZED_ARRAY) {
+        return Ok(None);
+    }
+    let first = specialized_array_offset::DATA;
+    let slots = first..first + ArrayElementType::Bit.data_words(length);
+    ctx.read_object_words(array, widetag::SPECIALIZED_ARRAY, slots)?
+        .into_iter()
+        .map(|word| word.as_fixnum().ok_or(ObjectError::Layout))
+        .collect::<Result<_, _>>()
+        .map(Some)
+}
+
+/// Store `op` of `left` and `right` in `result`, all bit arrays of `length` bits.
+fn combine_bits(
+    ctx: &mut ThreadContext,
+    [left, right, result]: [Word; 3],
+    length: usize,
+    op: BitOperation,
+) -> Result<(), ObjectError> {
+    if object_widetag(ctx, result) == Some(widetag::SPECIALIZED_ARRAY)
+        && let Some(left) = packed_bits(ctx, left, length)?
+        && let Some(right) = packed_bits(ctx, right, length)?
+    {
+        let mut remaining = length;
+        let words: Vec<Word> = left
+            .into_iter()
+            .zip(right)
+            .map(|(left, right)| {
+                let used = remaining.min(ArrayElementType::BITS_PER_WORD);
+                remaining -= used;
+                Word::fixnum(op(left, right) & ((1 << used) - 1))
+            })
+            .collect();
+        return ctx.write_object_words(
+            result,
+            widetag::SPECIALIZED_ARRAY,
+            specialized_array_offset::DATA,
+            words.into_iter(),
+        );
+    }
+    for index in 0..length {
+        let bit = op(bit_value(ctx, left, index)?, bit_value(ctx, right, index)?) & 1;
+        array_row_major_set(ctx, result, index, Word::fixnum(bit))?;
+    }
+    Ok(())
+}
+
+fn bit_operation(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    op: fn(u8, u8) -> u8,
+    [left, right, requested]: [Word; 3],
+    op: BitOperation,
 ) -> Result<Word, ObjectError> {
-    let roots = [
-        args.required(0)?,
-        args.required(1)?,
-        args.get(2).unwrap_or(Word::NIL),
-    ];
-    with_roots(ctx, &roots, |ctx, roots| {
-        let Some(left) = roots.first() else {
+    let dimensions = array_shape(ctx, left)?;
+    if array_element_type(ctx, left)? != ArrayElementType::Bit
+        || array_element_type(ctx, right)? != ArrayElementType::Bit
+        || array_shape(ctx, right)? != dimensions
+    {
+        return Err(ObjectError::TypeError);
+    }
+    let length = dimensions
+        .iter()
+        .try_fold(1usize, |size, dimension| size.checked_mul(*dimension))
+        .ok_or(ObjectError::Layout)?;
+    with_roots(ctx, &[left, right], |ctx, roots| {
+        let [left, right] = roots else {
             return Err(ObjectError::Layout);
         };
-        let Some(right) = roots.get(1) else {
-            return Err(ObjectError::Layout);
-        };
-        let Some(result_arg) = roots.get(2) else {
-            return Err(ObjectError::Layout);
-        };
-        let dimensions = array_shape(ctx, **left)?;
-        if array_element_type(ctx, **left)? != ArrayElementType::Bit
-            || array_element_type(ctx, **right)? != ArrayElementType::Bit
-            || array_shape(ctx, **right)? != dimensions
-        {
-            return Err(ObjectError::TypeError);
-        }
-        let result = bit_result(ctx, runtime, &dimensions, **left, **result_arg)?;
-        with_roots(ctx, &[result], |ctx, result| {
-            let Some(result) = result.first() else {
-                return Err(ObjectError::Layout);
-            };
-            let total = dimensions
-                .iter()
-                .try_fold(1usize, |size, dimension| size.checked_mul(*dimension))
-                .ok_or(ObjectError::Layout)?;
-            for index in 0..total {
-                array_row_major_set(
-                    ctx,
-                    **result,
-                    index,
-                    Word::fixnum(i64::from(op(
-                        bit_value(ctx, **left, index)?,
-                        bit_value(ctx, **right, index)?,
-                    ))),
-                )?;
-            }
-            Ok(**result)
-        })
+        let result = bit_result(ctx, runtime, &dimensions, **left, requested)?;
+        combine_bits(ctx, [**left, **right, result], length, op)?;
+        Ok(result)
     })
 }
 
@@ -113,34 +144,9 @@ pub(super) fn bit_not_builtin(
     args: &BuiltinArgs<'_>,
     _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let roots = [args.required(0)?, args.get(1).unwrap_or(Word::NIL)];
-    with_roots(ctx, &roots, |ctx, roots| {
-        let Some(source) = roots.first() else {
-            return Err(ObjectError::Layout);
-        };
-        let Some(result_arg) = roots.get(1) else {
-            return Err(ObjectError::Layout);
-        };
-        let dimensions = array_shape(ctx, **source)?;
-        if array_element_type(ctx, **source)? != ArrayElementType::Bit {
-            return Err(ObjectError::TypeError);
-        }
-        let result = bit_result(ctx, runtime, &dimensions, **source, **result_arg)?;
-        with_roots(ctx, &[result], |ctx, result| {
-            let Some(result) = result.first() else {
-                return Err(ObjectError::Layout);
-            };
-            let total = dimensions
-                .iter()
-                .try_fold(1usize, |size, dimension| size.checked_mul(*dimension))
-                .ok_or(ObjectError::Layout)?;
-            for index in 0..total {
-                let value = bit_value(ctx, **source, index)?;
-                array_row_major_set(ctx, **result, index, Word::fixnum(i64::from(1 - value)))?;
-            }
-            Ok(**result)
-        })
-    })
+    let source = args.required(0)?;
+    let requested = args.get(1).unwrap_or(Word::NIL);
+    bit_operation(ctx, runtime, [source, source, requested], |bits, _| !bits)
 }
 
 pub(super) fn bit_builtin(
@@ -151,7 +157,7 @@ pub(super) fn bit_builtin(
 ) -> Result<Word, ObjectError> {
     let array = args.required(0)?;
     let index = row_major_index(&array_shape(ctx, array)?, &args.as_slice()[1..])?;
-    bit_value(ctx, array, index).map(|value| Word::fixnum(i64::from(value)))
+    bit_value(ctx, array, index).map(Word::fixnum)
 }
 
 /// `(sbit simple-bit-array subscript...)`, or a store when a bit follows the
@@ -172,62 +178,31 @@ pub(super) fn sbit_builtin(
         [subscripts @ .., value] if subscripts.len() == shape.len() => {
             store_bit(ctx, runtime, array, subscripts, *value)
         }
-        subscripts => bit_value(ctx, array, row_major_index(&shape, subscripts)?)
-            .map(|value| Word::fixnum(i64::from(value))),
+        subscripts => bit_value(ctx, array, row_major_index(&shape, subscripts)?).map(Word::fixnum),
     }
 }
 
-const fn bit_and(a: u8, b: u8) -> u8 {
-    a & b
-}
-const fn bit_andc1(a: u8, b: u8) -> u8 {
-    (1 - a) & b
-}
-const fn bit_andc2(a: u8, b: u8) -> u8 {
-    a & (1 - b)
-}
-const fn bit_eqv(a: u8, b: u8) -> u8 {
-    1 - (a ^ b)
-}
-const fn bit_ior(a: u8, b: u8) -> u8 {
-    a | b
-}
-const fn bit_nand(a: u8, b: u8) -> u8 {
-    1 - (a & b)
-}
-const fn bit_nor(a: u8, b: u8) -> u8 {
-    1 - (a | b)
-}
-const fn bit_orc1(a: u8, b: u8) -> u8 {
-    (1 - a) | b
-}
-const fn bit_orc2(a: u8, b: u8) -> u8 {
-    a | (1 - b)
-}
-const fn bit_xor(a: u8, b: u8) -> u8 {
-    a ^ b
-}
-
 macro_rules! binary_bit_builtin {
-    ($name:ident, $op:ident) => {
+    ($name:ident, $op:expr) => {
         pub(super) fn $name(
             ctx: &mut ThreadContext,
             runtime: &Runtime,
             args: &BuiltinArgs<'_>,
-            values: &mut MultipleValues,
+            _: &mut MultipleValues,
         ) -> Result<Word, ObjectError> {
-            let _ = values;
-            bit_binary_builtin(ctx, runtime, args, $op)
+            let requested = args.get(2).unwrap_or(Word::NIL);
+            let arrays = [args.required(0)?, args.required(1)?, requested];
+            bit_operation(ctx, runtime, arrays, $op)
         }
     };
 }
-binary_bit_builtin!(bit_and_builtin, bit_and);
-binary_bit_builtin!(bit_andc1_builtin, bit_andc1);
-binary_bit_builtin!(bit_andc2_builtin, bit_andc2);
-binary_bit_builtin!(bit_eqv_builtin, bit_eqv);
-binary_bit_builtin!(bit_ior_builtin, bit_ior);
-binary_bit_builtin!(bit_nand_builtin, bit_nand);
-binary_bit_builtin!(bit_nor_builtin, bit_nor);
-binary_bit_builtin!(bit_orc1_builtin, bit_orc1);
-binary_bit_builtin!(bit_orc2_builtin, bit_orc2);
-binary_bit_builtin!(bit_xor_builtin, bit_xor);
+binary_bit_builtin!(bit_and_builtin, |a, b| a & b);
+binary_bit_builtin!(bit_andc1_builtin, |a, b| !a & b);
+binary_bit_builtin!(bit_andc2_builtin, |a, b| a & !b);
+binary_bit_builtin!(bit_eqv_builtin, |a, b| !(a ^ b));
+binary_bit_builtin!(bit_ior_builtin, |a, b| a | b);
+binary_bit_builtin!(bit_nand_builtin, |a, b| !(a & b));
+binary_bit_builtin!(bit_nor_builtin, |a, b| !(a | b));
+binary_bit_builtin!(bit_orc1_builtin, |a, b| !a | b);
+binary_bit_builtin!(bit_orc2_builtin, |a, b| a | !b);
+binary_bit_builtin!(bit_xor_builtin, |a, b| a ^ b);

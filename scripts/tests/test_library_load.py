@@ -44,6 +44,27 @@ elif form.endswith(":slow))"):
     time.sleep(30)
 """
 
+# Stands in for NCL under `files`: it reads the driver and acts on what a chunk says.
+FAKE_FORM_NCL = f"""#!{sys.executable}
+import pathlib, re, sys, time
+form = sys.argv[2]
+if "*features*" in form:
+    print("(:NCL :UNIX)")
+    sys.exit(0)
+driver = pathlib.Path(re.match(r'\\(load "(.*)"\\)$', form)[1]).read_text()
+for number, chunk in re.findall(r'@@start (\\d+)~%.*\\n  \\(handler-case \\(load "(.*)"\\)', driver):
+    text = pathlib.Path(chunk).read_text()
+    print(f"@@start {{number}}", flush=True)
+    if "(die)" in text:
+        print("fatal: stack overflow", file=sys.stderr, flush=True)
+        sys.exit(134)
+    if "(hang)" in text:
+        time.sleep(30)
+    if "(boom" in text:
+        print(f"SIMPLE-ERROR: boom\\nin {{text.split()[0]}}\\n@@error {{number}}")
+    print(f"@@done {{number}}", flush=True)
+"""
+
 
 def sides(diff):
     """The old and new text of the hunks of existing files, and every added line."""
@@ -263,6 +284,105 @@ class Runner(unittest.TestCase):
         with self.assertRaises(tarfile.TarError):
             load.unpack(self.cache, pins, tree)
         self.assertFalse((self.root / "escaped").exists())
+
+
+class Reading(unittest.TestCase):
+    def forms(self, text):
+        return [text[start:end] for _, start, end in load.read_all(text, None)]
+
+    def test_a_form_keeps_its_prefixes_and_conditionals(self):
+        text = ('; (no)\n#| (no) |#\n#+(or a b) (x #\\( ")")\n'
+                "#-a #+b '(y |)|)\n#.(z) #2A((1) (2))")
+        self.assertEqual(self.forms(text), [
+            '#+(or a b) (x #\\( ")")', "#-a #+b '(y |)|)", "#.(z)", "#2A((1) (2))"])
+
+    def test_conditionals_are_applied_when_features_are_given(self):
+        values = [value for value, _, _ in load.read_all(
+            "(#+a x #-a y #+(and a (not b)) z #+(version>= 9) w)", {"a"})]
+        self.assertEqual(values, [["x", "z"]])
+
+    def test_unbalanced_text_is_refused(self):
+        for text in ("(a", "a)", '"a'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                list(load.read_all(text, None))
+
+
+class Files(unittest.TestCase):
+    ASD = """(defsystem "lib" :depends-on (:dep (:feature :sbcl "sb-posix") (:version "uiop" "3"))
+      :pathname "src/"
+      :components ((:static-file "v")
+                   (:file "b" :depends-on ("a"))
+                   (:file "a")
+                   (:file "other" :if-feature :sbcl)
+                   #+sbcl (:file "more")
+                   (:module "m" :pathname "" :if-feature (:not :sbcl) :components ((:file "c")))))"""
+
+    def setUp(self):
+        Runner.setUp(self)
+        self.ncl.write_text(FAKE_FORM_NCL, encoding="utf-8")
+
+    pin = Runner.pin
+    archive = Runner.archive
+    pins = Runner.pins
+
+    def project(self, name, files):
+        path = self.root / f"{name}.tar.gz"
+        with tarfile.open(path, "w:gz") as tar:
+            for member, text in files.items():
+                info = tarfile.TarInfo(member)
+                info.size = len(text.encode())
+                tar.addfile(info, io.BytesIO(text.encode()))
+        return self.pin(path)
+
+    def measure(self, sources, dependency="(d)", timeout=3, budget=60):
+        pins = self.pins()
+        pins["libraries"]["lib"] = self.project("lib", {
+            "p/lib.asd": self.ASD,
+            **{f"p/src/{name}.lisp": text for name, text in sources.items()}})
+        pins["dependencies"]["dep"] = self.project("dep", {
+            "q/dep.asd": '(defsystem :dep :components ((:file "d")))', "q/d.lisp": dependency})
+        load.fetch(self.cache, pins)
+        with contextlib.redirect_stderr(io.StringIO()):
+            return load.measure_files(
+                self.ncl, self.cache, pins, ["lib", "dep"], timeout, budget)["projects"]
+
+    def test_every_file_is_listed_in_asd_order_with_every_failing_form(self):
+        projects = self.measure({"a": "(in-package :p)\n(boom)\n(die)\n(ok)\n(boom 2)",
+                                 "b": "(die)", "c": "(ok)"}, dependency="(die)\n(ok)")
+        lib = projects["lib"]
+        self.assertEqual(lib["unresolved"], ["uiop"])
+        self.assertEqual(lib["abandoned"], "")
+        self.assertEqual([file["file"] for file in lib["files"]],
+                         ["p/src/a.lisp", "p/src/b.lisp", "p/src/c.lisp"])
+        a, b, c = lib["files"]
+        self.assertEqual([(f["line"], f["form"], f["outcome"]) for f in a["failures"]],
+                         [(2, "(boom)", "error"), (3, "(die)", "crash"), (5, "(boom 2)", "error")])
+        self.assertIn("SIMPLE-ERROR: boom\nin (in-package", a["failures"][0]["output"])
+        self.assertIn("exit 134", a["failures"][1]["output"])
+        self.assertIn("fatal: stack overflow", a["failures"][1]["output"])
+        self.assertEqual((a["status"], a["loaded"], a["forms"]), ("failed", 2, 5))
+        self.assertEqual(b["failures"][0]["outcome"], "crash")
+        self.assertEqual((c["status"], c["failures"]), ("passed", []))
+        dep = projects["dep"]["files"][0]
+        self.assertEqual((dep["file"], dep["loaded"]), ("q/d.lisp", 1))
+        self.assertEqual([f["form"] for f in dep["failures"]], ["(die)"])
+        json.dumps(projects)
+
+    def test_a_form_that_hangs_is_stopped_and_the_rest_loads(self):
+        files = self.measure({"a": "(hang)\n(ok)", "b": "(ok)", "c": "(ok)"}, timeout=1)["lib"]["files"]
+        self.assertEqual(files[0]["failures"][0]["outcome"], "timeout")
+        self.assertEqual([file["loaded"] for file in files], [1, 1, 1])
+
+    def test_files_past_the_budget_are_listed_as_not_run(self):
+        projects = self.measure({"a": "(hang)", "b": "(ok)", "c": "(ok)"}, timeout=30, budget=2)
+        self.assertEqual(projects["lib"]["abandoned"], "deadline")
+        self.assertEqual([file["status"] for file in projects["lib"]["files"]], ["not-run"] * 3)
+
+    def test_unreadable_and_missing_files_are_failures(self):
+        files = self.measure({"a": "(open", "b": "(ok)"})["lib"]["files"]
+        self.assertEqual([file["status"] for file in files], ["failed", "passed", "failed"])
+        self.assertIn("unbalanced", files[0]["problem"])
+        self.assertNotIn(tempfile.gettempdir(), files[2]["problem"])
 
 
 if __name__ == "__main__":

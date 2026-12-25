@@ -143,3 +143,7 @@ pub fn list_from_values(
 pub fn object_sequence(ctx: &mut ThreadContext, word: Word) -> Result<Sequence, ObjectError> {
     super::super::sequence_argument(ctx, word)
 }
+
+#[cfg(test)]
+#[path = "selection_values_tests.rs"]
+mod tests;

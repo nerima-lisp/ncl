@@ -156,7 +156,23 @@ fn hash_table_iterator_reports_each_failed_allocation() -> Result<(), ObjectErro
     sweep_expansions(&[(
         "WITH-HASH-TABLE-ITERATOR",
         &[List(&[Symbol("NEXT"), Symbol("TABLE")]), Fixnum(1)],
-    )])
+    )])?;
+    let malformed: [&[Object<'_>]; 4] = [
+        &[],
+        &[Fixnum(1)],
+        &[List(&[Symbol("NEXT")])],
+        &[List(&[Fixnum(1), Symbol("TABLE")])],
+    ];
+    let (runtime, mut ctx) = registered()?;
+    for operands in malformed {
+        let operands = build(&runtime, &mut ctx, &List(operands))?;
+        let name = symbol(&mut ctx, &runtime, "WITH-HASH-TABLE-ITERATOR")?;
+        let form = make_cons(&mut ctx, &runtime, name, operands.get())?;
+        let form = HeapRootedWord::new(&ctx, form)?;
+        let result = call(&runtime, &mut ctx, "WITH-HASH-TABLE-ITERATOR", &form);
+        assert_eq!(result, Err(ObjectError::TypeError), "{operands:?}");
+    }
+    Ok(())
 }
 
 #[test]
@@ -182,6 +198,14 @@ fn get_rejects_a_non_symbol_and_a_malformed_property_list() -> Result<(), Object
         let result = runtime.call_builtin(&mut ctx, function, &[object, Word::NIL]);
         assert_eq!(result, Err(ObjectError::TypeError), "{object:?}");
     }
+
+    let environment = build(&runtime, &mut ctx, &List(&[Fixnum(5)]))?;
+    let function = runtime
+        .function(&mut ctx, "COMMON-LISP", "MACRO-FUNCTION")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let function = FunctionObject::try_from(function)?;
+    let result = runtime.call_builtin(&mut ctx, function, &[name.get(), environment.get()]);
+    assert_eq!(result, Err(ObjectError::TypeError));
     Ok(())
 }
 

@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "tests/code_retirement.rs"]
 mod code_retirement;
+#[path = "tests/followed_words.rs"]
+mod followed_words;
 #[path = "tests/forwarding.rs"]
 mod forwarding;
 #[path = "tests/lookup_paths.rs"]

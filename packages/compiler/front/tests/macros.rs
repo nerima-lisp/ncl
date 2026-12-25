@@ -189,6 +189,43 @@ fn user_call_arguments_survive_gc_during_inherited_macro_lookup() {
     assert!(matches!(expanded, Expr::Call { .. }));
 }
 
+/// Keeps the name of the global macro that the expander called last.
+#[derive(Default)]
+struct CalledMacro(Option<SymbolRef>);
+
+impl MacroCaller for CalledMacro {
+    fn call_macro(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        name: &SymbolRef,
+        _form: Word,
+        _environment: Word,
+    ) -> Result<Word, FrontError> {
+        self.0 = Some(name.clone());
+        Ok(Marker::marker(ctx, runtime, "GLOBAL"))
+    }
+}
+
+#[test]
+fn a_user_symbol_interned_before_the_standard_macro_calls_that_macro() {
+    let mut f = Fixture::new();
+    let operator = f.user("LATE-STANDARD-MACRO");
+    let standard = f.cl("LATE-STANDARD-MACRO");
+    assert_ne!(operator, standard);
+    set_symbol_macro(&mut f.ctx, standard, true).unwrap();
+    let form = f.list(&[operator]);
+    let mut caller = CalledMacro::default();
+
+    let expanded = f.expand_with(form, &mut caller).unwrap();
+
+    assert_marker(expanded, "GLOBAL");
+    assert_eq!(
+        caller.0,
+        Some(SymbolRef::interned("COMMON-LISP", "LATE-STANDARD-MACRO"))
+    );
+}
+
 #[test]
 fn a_macro_without_a_caller_reports_a_failure() {
     let mut f = Fixture::new();

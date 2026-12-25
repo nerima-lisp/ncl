@@ -467,3 +467,6 @@ fn registration_reports_a_failed_allocation_before_the_classes() -> Result<(), O
     }
     Err(EXHAUSTED)
 }
+
+#[path = "metaobject_malformed_tests.rs"]
+mod metaobject_malformed_tests;

@@ -1,4 +1,5 @@
 use super::super::{HeapWords, PageKind};
+use crate::heap::pacing::DEFAULT_COLLECTION_INTERVAL;
 use crate::heap::{LOGICAL_PAGE_SIZE, PageError, PageRange};
 use crate::heap_state::PageMetadata;
 use core::ptr::NonNull;
@@ -117,6 +118,40 @@ pub(super) fn allocate_copy(
     Some((start, managed, page, offset))
 }
 
+impl super::super::Heap {
+    /// How a collection gives its empty groups back to the system.
+    ///
+    /// The lowest groups with backing stay, up to the volume allocated until the
+    /// next collection: allocation takes the lowest free pages, so it would
+    /// commit those again at once. Strict forwarding keeps none, so a stale
+    /// pointer into a page the collection emptied still faults.
+    pub(crate) fn release_surplus_groups(
+        &self,
+    ) -> impl FnMut(&mut PageRange, usize) -> Result<(), PageError> {
+        let mut kept_bytes = if self
+            .strict_forwarding
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            0
+        } else {
+            self.config
+                .bytes_considered_between_gcs
+                .min(DEFAULT_COLLECTION_INTERVAL)
+        };
+        move |range, group| {
+            if range.is_group_committed(group) == Some(true)
+                && let Some(rest) = kept_bytes.checked_sub(range.group_bytes())
+            {
+                kept_bytes = rest;
+                return Ok(());
+            }
+            range.decommit_group(group)
+        }
+    }
+}
+
+/// Free the pages without live objects and hand every group that became empty to
+/// `decommit_group`, lowest first. It may leave the group its backing.
 pub(super) fn reclaim_empty_pages(
     state: &mut super::super::State,
     mut decommit_group: impl FnMut(&mut PageRange, usize) -> Result<(), PageError>,
@@ -151,9 +186,9 @@ pub(super) fn reclaim_empty_pages(
         *page_reclaimable = true;
     }
 
-    let mut decommitted = vec![false; group_count];
+    let mut emptied = vec![false; group_count];
     let mut decommit_error = None;
-    for (group, was_decommitted) in decommitted.iter_mut().enumerate() {
+    for (group, was_emptied) in emptied.iter_mut().enumerate() {
         let Some(pages) = state
             .page_range
             .as_ref()
@@ -177,7 +212,7 @@ pub(super) fn reclaim_empty_pages(
                 decommit_error = Some(error);
                 break;
             }
-            *was_decommitted = true;
+            *was_emptied = true;
         }
         for (metadata, is_reclaimable) in state
             .pages
@@ -207,14 +242,14 @@ pub(super) fn reclaim_empty_pages(
             }
         }
     }
-    retire_decommitted_objects(state, base, &decommitted)?;
+    retire_emptied_objects(state, base, &emptied)?;
     decommit_error.map_or(Ok(()), Err)
 }
 
-fn retire_decommitted_objects(
+fn retire_emptied_objects(
     state: &mut super::super::State,
     base: usize,
-    decommitted: &[bool],
+    emptied: &[bool],
 ) -> Result<(), PageError> {
     let range = state
         .page_range
@@ -233,7 +268,7 @@ fn retire_decommitted_objects(
         };
         if range
             .group_for_page(page)
-            .and_then(|group| decommitted.get(group))
+            .and_then(|group| emptied.get(group))
             .copied()
             .unwrap_or(false)
         {

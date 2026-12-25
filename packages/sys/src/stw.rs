@@ -121,7 +121,7 @@ impl Heap {
         thread: &mut Thread,
         full: bool,
     ) -> Result<(), PageError> {
-        self.collect_with_thread_and_decommit(thread, full, PageRange::decommit_group)
+        self.collect_with_thread_and_decommit(thread, full, self.release_surplus_groups())
     }
 
     pub(crate) fn collect_with_thread_and_decommit(
@@ -143,7 +143,7 @@ impl Heap {
         thread: &mut Thread,
         full: bool,
     ) -> Result<(), PageError> {
-        self.collect_with_gate_and_decommit(thread, full, PageRange::decommit_group)
+        self.collect_with_gate_and_decommit(thread, full, self.release_surplus_groups())
     }
 
     fn collect_with_gate_and_decommit(

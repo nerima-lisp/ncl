@@ -9,7 +9,7 @@
 //! provides the record-chain primitives they lower to.
 //!
 //! Phase 1 records are heap-allocated simple vectors chained by a `previous`
-//! slot. A condition class is a minimal descriptor vector, and a condition
+//! slot, except that a restart is an instance of the class `RESTART`. A condition class is a minimal descriptor vector, and a condition
 //! instance is a CLOS-style instance whose class word is that descriptor. The
 //! machine-side unwind transfer is the L13/L14 unwinder work.
 
@@ -46,11 +46,11 @@ pub use handler::{
     signal_matched, warn,
 };
 pub use register::register;
-pub use report::condition_report;
+pub use report::{condition_report, report_function};
 pub use restart::{
     CleanupRecord, RestartRecord, compute_restarts, find_restart, invoke_restart,
-    invoke_restart_by_name, pop_cleanup, pop_restart, push_cleanup, push_restart, restart_name,
-    unwind,
+    invoke_restart_by_name, is_restart, pop_cleanup, pop_restart, push_cleanup, push_restart,
+    restart_name, restart_report_function, restart_text, unwind,
 };
 pub use slots::read_builtin_slot;
 pub use type_errors::{index_type_error, type_error};

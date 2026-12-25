@@ -4,10 +4,9 @@
 //!
 //! `DEFINE-CONDITION-CLASS` allocates a class descriptor exactly like
 //! [`crate::class::install_class`], but with two more slots: the
-//! `:report` value (a string, read directly by
-//! [`crate::register::condition_report`]; a function is accepted and stored
-//! but not invoked by the default reporting path (see that function's
-//! doc) and the `:default-initargs`. `CONDITION-SLOT-REF` is
+//! `:report` value (a string, which [`crate::condition_report`] reads, or a
+//! function, which the printer gets from [`crate::report_function`] and
+//! calls) and the `:default-initargs`. `CONDITION-SLOT-REF` is
 //! `DEFINE-CONDITION`'s generated `:reader`/`:accessor` methods' only
 //! primitive: it looks the slot up by name, because an inherited slot's
 //! position differs from class to class.

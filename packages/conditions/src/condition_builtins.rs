@@ -204,7 +204,7 @@ pub fn condition_argument(
     format_arguments: &HeapRootedWords,
 ) -> Result<Word, ObjectError> {
     let value = HeapRootedWord::new(ctx, value)?;
-    if crate::condition_class_of(ctx, value.get()).is_ok() {
+    if is_condition(ctx, value.get()) {
         return Ok(value.get());
     }
     if is_format_control(ctx, value.get()) {
@@ -224,6 +224,12 @@ pub fn condition_argument(
         Some(class) => crate::slots::instantiate(ctx, runtime, class, format_arguments),
         None => Err(type_error(ctx, runtime, value.get(), "CONDITION")),
     }
+}
+
+/// Whether `value` is an instance of a class in the condition hierarchy.
+fn is_condition(ctx: &ThreadContext, value: Word) -> bool {
+    crate::condition_class_of(ctx, value)
+        .is_ok_and(|class| class_named(ctx, class.as_word(), "CONDITION").unwrap_or(false))
 }
 
 /// Whether `value` is a format control: a string or a function.
@@ -349,9 +355,7 @@ fn warn_builtin(
     let value = HeapRootedWord::new(ctx, args.required(0)?)?;
     let format_arguments = rest_arguments(ctx, args, 1)?;
     // A condition takes no further arguments.
-    if crate::condition_class_of(ctx, value.get()).is_ok()
-        && !format_arguments.as_slice().is_empty()
-    {
+    if is_condition(ctx, value.get()) && !format_arguments.as_slice().is_empty() {
         return Err(type_error(ctx, runtime, value.get(), "NULL"));
     }
     let condition = condition_argument(

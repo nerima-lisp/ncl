@@ -4,15 +4,17 @@ use std::collections::HashSet;
 
 use ncl_arrays::is_string;
 use ncl_object::{
-    Bignum, Complex, DoubleFloat, ObjectRef, Ratio, Runtime, ThreadContext, Word, classify_object,
-    make_string, simple_vector_length, simple_vector_ref, structure_layout, structure_ref,
-    symbol_name,
+    Bignum, Complex, DoubleFloat, HeapRootedWord, ObjectRef, Ratio, Runtime, ThreadContext, Word,
+    classify_object, make_string, simple_vector_length, simple_vector_ref, structure_layout,
+    structure_ref, symbol_name,
 };
 
 use crate::array::{bit_vector_length, string_characters};
+use crate::builtins::{funcall, with_specials};
 use crate::circle::{CircleLabel, CircleState, labelable};
 use crate::error::PrintError;
 use crate::options::PrintOptions;
+use crate::pretty::capture_output;
 use crate::sink::{CharSink, StringSink};
 
 /// The column at which the pretty printer starts a new line.
@@ -239,9 +241,13 @@ impl<'a> Printer<'a> {
     /// `FORMAT`'s `~A` directive, which is implemented in terms of it) of a
     /// condition prints its report text directly, matching `PRINT-OBJECT`'s
     /// standard method for conditions. A pathname prints as its namestring.
-    /// Every other instance, and an escaping print (`PRIN1`) of a condition,
-    /// falls back to the opaque `#<INSTANCE ...>` representation.
+    /// A restart prints as [`Self::print_restart`] describes. Every other
+    /// instance, and an escaping print (`PRIN1`) of a condition, falls back to
+    /// the opaque `#<INSTANCE ...>` representation.
     fn print_instance(&mut self, object: Word) -> Result<(), PrintError> {
+        if ncl_conditions::is_restart(self.ctx, self.runtime, object)? {
+            return self.print_restart(object);
+        }
         if !self.options.escape()
             && ncl_conditions::condition_class_of(self.ctx, object).is_ok()
             && let Some(report) = ncl_conditions::condition_report(self.ctx, object)
@@ -252,6 +258,21 @@ impl<'a> Printer<'a> {
             return Ok(());
         }
         self.print_opaque("INSTANCE", object)
+    }
+
+    /// Print a restart: without escaping its report string, or its name when it
+    /// has none, and otherwise the opaque `#<RESTART ...>` representation.
+    /// [`write()`] calls the report function of the restart it is given;
+    /// a restart inside another object prints as its name instead.
+    fn print_restart(&mut self, restart: Word) -> Result<(), PrintError> {
+        if self.options.escape() {
+            return self.print_opaque("RESTART", restart);
+        }
+        let text = ncl_conditions::restart_text(self.ctx, restart)?;
+        if text == Word::NIL {
+            return self.print_opaque("RESTART", restart);
+        }
+        self.print(text)
     }
 
     fn print_structure(&mut self, object: Word) -> Result<(), PrintError> {
@@ -293,6 +314,11 @@ pub const fn character_code(word: Word) -> Option<u32> {
 
 /// Render `object` into `sink` under `options`.
 ///
+/// Without escaping, a restart or condition with a report function prints as
+/// the text that function writes. The function may allocate, so only `object`
+/// itself is reported this way, never a part of it, and the caller must root
+/// every other word it keeps.
+///
 /// # Errors
 ///
 /// Returns a [`PrintError`] when an object accessor fails, when the sink
@@ -306,6 +332,11 @@ pub fn write(
     sink: &mut dyn CharSink,
     options: &PrintOptions,
 ) -> Result<(), PrintError> {
+    if !options.effective().escape()
+        && let Some(text) = reported_text(ctx, runtime, object)?
+    {
+        return sink.write_str(&text);
+    }
     let mut printer = Printer::new(ctx, runtime, sink, *options);
     if options.circle() {
         printer.enable_circle(object)?;
@@ -315,6 +346,45 @@ pub fn write(
         circle.finish();
     }
     result
+}
+
+/// The text that the report function of a restart or condition writes, or
+/// `None` when `object` has no report function. The function runs with
+/// escaping off, as the printing that calls it does.
+fn reported_text(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+) -> Result<Option<String>, PrintError> {
+    if !matches!(classify_object(ctx, object), ObjectRef::Instance(_)) {
+        return Ok(None);
+    }
+    let restart = ncl_conditions::is_restart(ctx, runtime, object)?;
+    let function = if restart {
+        ncl_conditions::restart_report_function(ctx, object)?
+    } else {
+        ncl_conditions::report_function(ctx, object)
+    };
+    let Some(function) = function else {
+        return Ok(None);
+    };
+    let function = HeapRootedWord::new(ctx, function)?;
+    let object = HeapRootedWord::new(ctx, object)?;
+    let unescaped = [
+        ("*PRINT-ESCAPE*", Word::NIL),
+        ("*PRINT-READABLY*", Word::NIL),
+    ];
+    let (text, ()) = with_specials(ctx, runtime, &unescaped, |ctx| {
+        capture_output(ctx, runtime, false, |ctx, stream| {
+            let arguments = if restart {
+                vec![stream.get()]
+            } else {
+                vec![object.get(), stream.get()]
+            };
+            funcall(ctx, runtime, function.get(), &arguments).map(drop)
+        })
+    })?;
+    Ok(Some(text.characters().iter().collect()))
 }
 
 /// Render `object` into a fresh Lisp string.

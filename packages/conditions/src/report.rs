@@ -2,7 +2,9 @@
 //! condition, and the default message an unhandled `ERROR`/`WARN`/`CERROR`
 //! prints.
 
-use ncl_object::{ThreadContext, Word, car, cdr, simple_vector_length};
+use ncl_object::{
+    FunctionObject, ThreadContext, Word, car, cdr, simple_vector_length, simple_vector_ref,
+};
 
 use crate::class::class_named;
 use crate::register::{string_text, symbol_text};
@@ -82,6 +84,24 @@ fn format_simple_report(ctx: &ThreadContext, control: &str, mut arguments: Word)
     report
 }
 
+/// The `:REPORT` that `DEFINE-CONDITION` gave the class of a condition.
+fn class_report(ctx: &ThreadContext, class: Word) -> Option<Word> {
+    if simple_vector_length(ctx, class).unwrap_or(0) <= crate::slots::REPORT_SLOT {
+        return None;
+    }
+    simple_vector_ref(ctx, class, crate::slots::REPORT_SLOT).ok()
+}
+
+/// The `:REPORT` function of a condition, called with the condition and a
+/// stream, or `None` when its class has no such function.
+#[must_use]
+pub fn report_function(ctx: &ThreadContext, condition: Word) -> Option<Word> {
+    let class = crate::condition_class_of(ctx, condition).ok()?.as_word();
+    FunctionObject::try_from(class_report(ctx, class)?)
+        .ok()
+        .map(FunctionObject::as_word)
+}
+
 /// Render a condition's report text.
 ///
 /// Dispatches on its most specific known class: a `DEFINE-CONDITION`-supplied
@@ -95,10 +115,7 @@ fn format_simple_report(ctx: &ThreadContext, control: &str, mut arguments: Word)
 #[must_use]
 pub fn condition_report(ctx: &ThreadContext, condition: Word) -> Option<String> {
     let class = crate::condition_class_of(ctx, condition).ok()?.as_word();
-    if simple_vector_length(ctx, class).unwrap_or(0) > crate::slots::REPORT_SLOT
-        && let Ok(report) = ncl_object::simple_vector_ref(ctx, class, crate::slots::REPORT_SLOT)
-        && let Some(text) = string_text(ctx, report)
-    {
+    if let Some(text) = class_report(ctx, class).and_then(|report| string_text(ctx, report)) {
         return Some(text);
     }
     if class_named(ctx, class, "SIMPLE-CONDITION").unwrap_or(false) {

@@ -23,6 +23,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         register_symbol(runtime, &mut ctx, row)?;
     }
     install_hierarchy(runtime, &mut ctx)?;
+    crate::restart::register_class(runtime, &mut ctx)?;
     runtime.register_lisp_error_converter(crate::condition_from_lisp_error);
     crate::condition_builtins::register(runtime, &mut ctx)?;
     crate::restart_builtins::register(runtime, &mut ctx)?;

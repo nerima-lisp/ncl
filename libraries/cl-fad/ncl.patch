@@ -1,0 +1,13 @@
+--- a/cl-fad-714257f064cbe326855701be1aa5ef1199f3c676/temporary-files.lisp
++++ b/cl-fad-714257f064cbe326855701be1aa5ef1199f3c676/temporary-files.lisp
+@@ -35,8 +35,9 @@
+     #+sbcl (sb-ext:posix-getenv x)
+     #+clasp (ext:getenv x)
+     #+dotcl (dotcl:getenv x)
++    #+ncl (ncl-ffi::posix-getenv x)
+     #-(or abcl allegro clisp clozure cmu cormanlisp ecl gcl lispworks mcl sbcl scl xcl clasp
+-          dotcl)
++          dotcl ncl)
+     (error "~S is not supported on your implementation" 'getenv))
+ 
+   (defun directory-from-environment (environment-variable-name)

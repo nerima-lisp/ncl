@@ -38,7 +38,7 @@ ASDF, the 14 libraries and their dependencies are fetched, not vendored: the rep
 
 * Patched libraries
 
-ASDF and the libraries in this table are measured on a patched copy of the pinned source. =libraries/asdf/ncl.patch= adds =ncl= to the list of supported implementations, without which the pinned 3.3.7 signals an error while loading, and gives UIOP its NCL branches: =getenv= reads =ncl-ffi::posix-getenv=, and =raw-command-line-arguments= returns =ncl-image::*posix-argv*=. =getcwd= has no NCL branch and signals =not-implemented-error= when called.
+ASDF and the libraries in this table are measured on a patched copy of the pinned source. =libraries/asdf/ncl.patch= adds =ncl= to the list of supported implementations, without which the pinned 3.3.7 signals an error while loading, and gives UIOP its NCL branches: =getenv= reads =ncl-ffi::posix-getenv=, =raw-command-line-arguments= returns =ncl-image::*posix-argv*=, and =*unspecific-pathname-type*= is =nil=, because NCL accepts =:unspecific= as a pathname type but does not keep it. =getcwd= has no NCL branch and signals =not-implemented-error= when called.
 
 The results for these libraries are measured on a patched copy of the pinned source, not on the upstream files. A patch only adds =#+ncl= or =:if-feature :ncl= branches, =ncl= to a =#-= list of supported implementations, and backend files read only from those branches, and only for a library whose source cannot load on NCL without it. It does not work around NCL defects. =sources.json= pins the sha256 of every patched file before and after, and =run= fails on any difference.
 
@@ -51,6 +51,7 @@ The results for these libraries are measured on a patched copy of the pinned sou
 | cffi                 | =libraries/cffi/ncl.patch=                 | the =.asd= signals an error on an unlisted implementation |
 | static-vectors       | =libraries/static-vectors/ncl.patch=       | the =.asd= signals an error on an unlisted implementation |
 | closer-mop           | =libraries/closer-mop/ncl.patch=           | =closer-mop-packages.lisp= reads the first name to import as the package to import from on an unlisted implementation |
+| cl-fad               | =libraries/cl-fad/ncl.patch=               | =temporary-files.lisp= calls its own =getenv= while loading, which signals an error on an unlisted implementation |
 
 A patch is what a library needs to be loadable (=load できる=); whether NCL loads it is what =results.json= records. It does not make all of it work: these features are not supported on NCL and signal an error when used.
 
@@ -60,6 +61,7 @@ A patch is what a library needs to be loadable (=load できる=); whether NCL l
 | bordeaux-threads | threads (make, current, name, join, yield, list, interrupt, destroy, alive), condition variables, semaphores, atomic operations, =with-timeout=. Locks are NCL mutexes; =:thread-support= is not on =*features*= |
 | cffi             | foreign memory allocation, loading libraries, symbol lookup, foreign function calls, callbacks, pointers to Lisp vector data |
 | static-vectors   | every static vector operation |
+| cl-fad           | =list-directory= and =file-exists-p=, and what calls them: =directory-exists-p=, =walk-directory=, =delete-directory-and-files= |
 | usocket          | every socket operation. The library is not patched, so =socket-connect= fails on the undefined backend function rather than a =usocket= condition |
 | closer-mop       | 57 of the 68 metaobject functions it re-exports, which signal =undefined-function=, and the 15 metaobject classes that =COMMON-LISP= does not export, which =find-class= rejects |
 | closer-mop       | =ensure-method=, which signals =undefined-function= for =generic-function-name= |

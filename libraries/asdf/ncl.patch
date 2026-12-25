@@ -19,7 +19,15 @@
      (not-implemented-error 'getenv))
  
    (defsetf getenv (x) (val)
-@@ -4899,7 +4900,8 @@
+@@ -2560,6 +2561,7 @@
+   (defparameter *unspecific-pathname-type*
+     #+(or abcl allegro clozure cmucl lispworks sbcl scl) :unspecific
+     #+(or genera clasp clisp ecl mkcl gcl xcl #|These haven't been tested:|# cormanlisp mcl mezzano) nil
++    #+ncl nil
+     "Unspecific type component to use with the underlying implementation's MAKE-PATHNAME")
+ 
+   (defun make-pathname* (&rest keys &key directory host device name type version defaults
+@@ -4899,7 +4901,8 @@
      #+mkcl (loop :for i :from 0 :below (mkcl:argc) :collect (mkcl:argv i))
      #+sbcl sb-ext:*posix-argv*
      #+xcl system:*argv*

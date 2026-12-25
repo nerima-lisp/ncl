@@ -66,6 +66,14 @@ UNSUPPORTED = {
         ("ensure-method #'car '(lambda (a b) a b)", "GENERIC-FUNCTION-NAME"),
         ("subclassp 'integer 'number", "cl::type-error"),
     )],
+    "cl-fad": [
+        ('(cl-fad:list-directory "/tmp/")', "LIST-DIRECTORY not implemented"),
+        *((form, "FILE-EXISTS-P not implemented") for form in (
+            '(cl-fad:file-exists-p "/tmp/")',
+            '(cl-fad:directory-exists-p "/tmp/")',
+            '(cl-fad:walk-directory "/tmp/" (function identity))',
+        )),
+    ],
 }
 
 # Forms that must be true, so that an error above is not a library that is broken.
@@ -95,6 +103,10 @@ SUPPORTED = {
         "(eq (find-class 'integer) (c2mop:ensure-finalized (find-class 'integer)))",
         "(equal '(a) (c2mop:required-args '(a &rest b)))",
         "(equal '(:name x) (c2mop:fix-slot-initargs '(:name x)))",
+    ],
+    "cl-fad": [
+        '(stringp (cl-fad::getenv "PATH"))',
+        '(null (cl-fad::getenv "NCL_TEST_UNSET_VARIABLE"))',
     ],
 }
 
@@ -155,6 +167,9 @@ class Unsupported(unittest.TestCase):
 
     def test_closer_mop(self):
         self.check("closer-mop")
+
+    def test_cl_fad(self):
+        self.check("cl-fad")
 
 
 if __name__ == "__main__":

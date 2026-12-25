@@ -8,7 +8,7 @@
       "files": {
         "asdf.lisp": {
           "before": "874e8f235ea633a090c7ab2665b1f624d1910eb7f6fc10349a596085c1cbb189",
-          "after": "10677c23322e129e93349d28c0d23ce57fbbbe448a354919fc97c66e3498e5cb"
+          "after": "5a7270d04fb45d5a5592e69ac58b3dc0dffe4bef47692b3fb6ee5ce73c5680d8"
         }
       }
     }
@@ -83,7 +83,16 @@
     },
     "cl-fad": {
       "url": "https://github.com/edicl/cl-fad/archive/714257f064cbe326855701be1aa5ef1199f3c676.tar.gz",
-      "sha256": "886902595a85ceb2868d4d0f9d9ba6ca1051713b2f02013fc5b7ce22b4e56ce3"
+      "sha256": "886902595a85ceb2868d4d0f9d9ba6ca1051713b2f02013fc5b7ce22b4e56ce3",
+      "patch": {
+        "path": "libraries/cl-fad/ncl.patch",
+        "files": {
+          "cl-fad-714257f064cbe326855701be1aa5ef1199f3c676/temporary-files.lisp": {
+            "before": "178a227e88acbb18b4dc3056f37585f4011ba813aa0c619666597d15f71efa2f",
+            "after": "975b2c4da16297e18aab07dde0c7a21706a75b72845cb33bdd6c9dfc8df9c366"
+          }
+        }
+      }
     },
     "bordeaux-threads": {
       "url": "https://beta.quicklisp.org/archive/bordeaux-threads/2024-10-12/bordeaux-threads-v0.9.4.tgz",

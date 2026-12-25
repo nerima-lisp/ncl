@@ -362,6 +362,16 @@ impl<'a> ThreadAccess<'a> {
             .map_or(0, crate::heap::Heap::moved_objects_last_gc_for_test)
     }
 
+    /// Return the number of empty page groups that still have backing.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn empty_committed_groups_for_test(&self) -> usize {
+        self.thread
+            .heap()
+            .map_or(0, crate::heap::Heap::empty_committed_groups_for_test)
+    }
+
     /// Invoke published native code using the architecture entry convention.
     ///
     /// `argc` is the total argument count, and `arguments` carries the first

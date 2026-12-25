@@ -3,6 +3,7 @@ use crate::heap::pacing::DEFAULT_COLLECTION_INTERVAL;
 use crate::heap::{LOGICAL_PAGE_SIZE, PageError, PageRange};
 use crate::heap_state::PageMetadata;
 use core::ptr::NonNull;
+use std::sync::atomic::Ordering;
 
 /// The pages one collection copies survivors to.
 ///
@@ -121,14 +122,13 @@ impl super::super::Heap {
     ///
     /// The lowest groups with backing stay, up to the volume allocated until the
     /// next collection: allocation takes the lowest free pages, so it would
-    /// commit those again at once. Strict forwarding keeps none, so a stale
-    /// pointer into a page the collection emptied still faults.
+    /// commit those again at once. Strict forwarding and `set_release_all_groups`
+    /// keep none, so a stale pointer into a page the collection emptied faults.
     pub(crate) fn release_surplus_groups(
         &self,
     ) -> impl FnMut(&mut PageRange, usize) -> Result<(), PageError> {
-        let mut kept_bytes = if self
-            .strict_forwarding
-            .load(std::sync::atomic::Ordering::Relaxed)
+        let mut kept_bytes = if self.strict_forwarding.load(Ordering::Relaxed)
+            || self.release_all_groups.load(Ordering::Relaxed)
         {
             0
         } else {

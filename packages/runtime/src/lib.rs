@@ -140,7 +140,7 @@ impl Runtime {
         Ok(self)
     }
     /// Enables or disables collection before each allocation.
-    pub const fn set_gc_stress(&mut self, on: bool) {
+    pub fn set_gc_stress(&mut self, on: bool) {
         self.context.set_gc_stress(on);
     }
     /// Enables or disables strict forwarding checks.

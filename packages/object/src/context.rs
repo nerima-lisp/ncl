@@ -117,6 +117,9 @@ impl ThreadContext {
         ncl_sys::register_thread(&runtime.heap, &mut self.thread).map_err(ObjectError::from)?;
         self.registered = true;
         self.heap = Some(Arc::clone(&runtime.heap));
+        if self.gc_stress {
+            runtime.heap.set_release_all_groups(true);
+        }
         self.canonical_symbols = Some(Arc::clone(&runtime.canonical_symbols));
         self.condition_handler_root =
             Some(self.thread.push_root_cell(&self.condition_handler_head));
@@ -326,8 +329,13 @@ impl ThreadContext {
         Ok(())
     }
     /// Force a full collection before every object allocation when enabled.
-    pub const fn set_gc_stress(&mut self, on: bool) {
+    ///
+    /// The heap then keeps no empty pages, so a stale pointer into one faults.
+    pub fn set_gc_stress(&mut self, on: bool) {
         self.gc_stress = on;
+        if let Some(heap) = &self.heap {
+            heap.set_release_all_groups(on);
+        }
     }
     /// Configure strict stale-word checking for this context's heap.
     pub fn set_strict_forwarding(&self, on: bool) {

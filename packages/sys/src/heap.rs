@@ -52,6 +52,7 @@ pub struct Heap {
     /// Advances whenever a collection releases code.
     code_retire_epoch: AtomicU64,
     strict_forwarding: AtomicBool,
+    release_all_groups: AtomicBool,
     slow_path_gate_waiters: AtomicUsize,
     #[cfg(feature = "test-support")]
     conservative_scan_for_test: AtomicBool,
@@ -132,6 +133,7 @@ impl Heap {
             pending_page_error: AtomicBool::new(false),
             code_retire_epoch: AtomicU64::new(0),
             strict_forwarding: AtomicBool::new(false),
+            release_all_groups: AtomicBool::new(false),
             slow_path_gate_waiters: AtomicUsize::new(0),
             #[cfg(feature = "test-support")]
             conservative_scan_for_test: AtomicBool::new(true),
@@ -215,6 +217,10 @@ impl Heap {
     /// Reject forwarded from-space words passed through mutator accessors.
     pub fn set_strict_forwarding(&self, on: bool) {
         self.strict_forwarding.store(on, Ordering::Relaxed);
+    }
+    /// Return every empty page group to the system, so stale pointers into one fault.
+    pub fn set_release_all_groups(&self, on: bool) {
+        self.release_all_groups.store(on, Ordering::Relaxed);
     }
     pub(crate) fn is_forwarding_violation(&self, object: Word) -> bool {
         if !self.strict_forwarding.load(Ordering::Relaxed) {

@@ -1,5 +1,6 @@
 use super::super::{Heap, State};
 use super::{LiveSet, PageKind, Word};
+use crate::heap_state::PageMetadata;
 
 /// Pair each registered slot with the word it must hold after the collection.
 pub(super) fn expected_root_words(
@@ -17,6 +18,22 @@ pub(super) fn expected_root_words(
             (root, expected_word_after_move(state, live, value))
         })
         .collect()
+}
+
+impl Heap {
+    /// Count the page groups that hold no object but still have backing.
+    pub(crate) fn empty_committed_groups_for_test(&self) -> usize {
+        let state = self.lock_state();
+        let count = state.page_range.as_ref().map_or(0, |range| {
+            (0..range.group_count())
+                .filter(|group| range.is_group_committed(*group) == Some(true))
+                .filter_map(|group| state.pages.get(range.pages_in_group(group)?))
+                .filter(|pages| pages.iter().all(PageMetadata::is_free))
+                .count()
+        });
+        drop(state);
+        count
+    }
 }
 
 pub(super) fn record_root_slot_status(

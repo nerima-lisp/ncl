@@ -263,8 +263,7 @@ fn primitive(
     form: Word,
 ) -> Result<Expr, FrontError> {
     let _ = special::arguments(expander, kind, form)?;
-    Err(FrontError::MalformedForm {
+    Err(FrontError::NoRepresentation {
         operator: kind.symbol(),
-        detail: "no AST representation for sb-sys:%primitive yet".to_owned(),
     })
 }

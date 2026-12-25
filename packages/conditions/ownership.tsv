@@ -76,6 +76,7 @@ NCL-EXT	PACKAGE-DOES-NOT-EXIST	condition+class	ncl-conditions	1	no	NCL condition
 NCL-EXT	PACKAGE-LOCK-VIOLATION	condition+class	ncl-conditions	1	no	NCL condition type; owned by ncl-conditions
 NCL-EXT	PACKAGE-LOCKED-ERROR	condition+class	ncl-conditions	1	no	NCL condition type; owned by ncl-conditions
 NCL-EXT	READER-PACKAGE-DOES-NOT-EXIST	condition+class	ncl-conditions	1	no	NCL condition type; owned by ncl-conditions
+NCL-EXT	SIMPLE-PROGRAM-ERROR	condition+class	ncl-conditions	1	no	NCL condition type; owned by ncl-conditions
 NCL-EXT	STEP-CONDITION	condition+class	ncl-conditions	1	no	NCL condition type; owned by ncl-conditions
 NCL-EXT	STEP-FINISHED-CONDITION	condition+class	ncl-conditions	1	no	NCL condition type; owned by ncl-conditions
 NCL-EXT	STEP-FORM-CONDITION	condition+class	ncl-conditions	1	no	NCL condition type; owned by ncl-conditions

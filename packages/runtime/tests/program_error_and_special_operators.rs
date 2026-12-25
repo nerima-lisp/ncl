@@ -107,3 +107,26 @@ fn a_file_with_an_ill_formed_special_form_loads_as_a_program_error() {
     assert_all_true(&[&source]);
     std::fs::remove_file(path).unwrap_or_else(|error| panic!("cleanup: {error}"));
 }
+
+#[test]
+fn coerce_to_function_rejects_macro_and_special_operator_names() {
+    assert_all_true(&[
+        "(handler-case (coerce 'if 'function) (type-error () t))",
+        "(handler-case (coerce 'when 'function) (type-error () t))",
+        "(functionp (coerce 'car 'function))",
+    ]);
+}
+
+#[test]
+fn a_nested_funcall_of_an_undefined_function_survives_collection()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+    let source = "(handler-case \
+                    (funcall #'funcall (lambda () (make-list 1000) (ncl-undefined-probe))) \
+                    (undefined-function (c) (cell-error-name c)))";
+    let value = runtime.eval(source)?;
+    assert_eq!(runtime.format_result(value), "NCL-UNDEFINED-PROBE");
+    Ok(())
+}

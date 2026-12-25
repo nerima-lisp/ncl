@@ -1,5 +1,9 @@
+use super::super::constants::{
+    HASH_TABLE_COUNT, HASH_TABLE_FREE_HEAD, HASH_TABLE_HIGH_WATER, HASH_TABLE_INDEX, HASH_TABLE_KV,
+    HASH_TABLE_MARKER, HASH_TABLE_WEAKNESS, HASH_TABLE_WIDETAG, VECTOR_DATA,
+};
 use crate::heap::Heap;
-use crate::{HeapConfig, StorageCondition, Thread, Word};
+use crate::{HeapConfig, ReferenceLayout, StorageCondition, Thread, TypeTag, Word};
 use std::cell::Cell;
 
 fn strict_heap() -> Heap {
@@ -114,6 +118,125 @@ fn only_a_full_collection_reads_old_objects_that_are_not_remembered() -> Result<
             .map(|object| Heap::find(&state, object).is_some_and(|index| live.contains(index)))
     });
     assert_eq!(reached, [[true, false], [true, true]]);
+    assert!(thread.pop_root(token));
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
+const VECTOR: TypeTag = TypeTag { widetag: 30 };
+const TABLE: TypeTag = TypeTag {
+    widetag: HASH_TABLE_WIDETAG,
+};
+
+/// A strict heap that knows the layouts of a hash table and its vectors.
+fn strict_heap_with_tables() -> Heap {
+    let heap = strict_heap();
+    for (tag, first) in [(TABLE, HASH_TABLE_MARKER), (VECTOR, VECTOR_DATA)] {
+        let layout = ReferenceLayout {
+            reference_words: Vec::new(),
+            boxed_from: Some(first),
+        };
+        assert!(heap.register_layout(tag.widetag, layout).is_ok());
+    }
+    heap
+}
+
+/// Allocate a key-weak table over `entries`, whose first `used` pairs are in use.
+fn weak_table(
+    heap: &Heap,
+    thread: &mut Thread,
+    marker: Word,
+    entries: Word,
+    used: i64,
+) -> Result<Word, StorageCondition> {
+    let index = heap.alloc(thread, VECTOR, 5)?;
+    let positions = [1, 2, 3, 4, 5].map(|slot| (slot, Word::fixnum(4)));
+    heap.write_words(index, &positions);
+    let table = heap.alloc(thread, TABLE, 13)?;
+    for slot in 1..HASH_TABLE_MARKER {
+        heap.write_words(table, &[(slot, Word::fixnum(0))]);
+    }
+    heap.write_words(
+        table,
+        &[
+            (HASH_TABLE_WEAKNESS, Word::fixnum(1)),
+            (HASH_TABLE_COUNT, Word::fixnum(used)),
+            (HASH_TABLE_FREE_HEAD, Word::fixnum(-1)),
+            (HASH_TABLE_HIGH_WATER, Word::fixnum(used)),
+            (HASH_TABLE_MARKER, marker),
+            (HASH_TABLE_KV, entries),
+            (HASH_TABLE_INDEX, index),
+        ],
+    );
+    Ok(table)
+}
+
+#[test]
+fn unused_weak_entries_name_the_marker_after_it_moves() -> Result<(), StorageCondition> {
+    const SLOTS: std::ops::Range<usize> = VECTOR_DATA..VECTOR_DATA + 8;
+    let heap = strict_heap_with_tables();
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    let marker = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
+    let entries = heap.alloc(&mut thread, VECTOR, 9)?;
+    heap.write_words(entries, &[(1, Word::fixnum(8))]);
+    for slot in SLOTS {
+        heap.write_words(entries, &[(slot, marker)]);
+    }
+    let used = [Word::fixnum(5), Word::fixnum(6)];
+    heap.write_words(entries, &[(2, used[0]), (3, used[1])]);
+    let table = Cell::new(weak_table(&heap, &mut thread, marker, entries, 1)?);
+    let token = thread.push_root_cell(&table);
+    thread.read_only_from(&[0; 4]);
+
+    let mut markers = vec![marker];
+    for _ in 0..3 {
+        assert_eq!(heap.collect(false), Ok(()));
+        let current = heap.read_word(table.get(), HASH_TABLE_MARKER);
+        let current = current.unwrap_or(Word::NIL);
+        let entries = heap.read_word(table.get(), HASH_TABLE_KV);
+        let entries = entries.unwrap_or(Word::NIL);
+        let words = SLOTS.map(|slot| heap.read_word(entries, slot));
+        let expected = used.into_iter().chain([current; 6]).map(Some);
+        assert!(words.eq(expected));
+        markers.push(current);
+    }
+    assert_ne!(markers[0], markers[1]);
+    assert_ne!(markers[1], markers[2]);
+    assert_eq!(markers[2], markers[3]);
+    assert!(thread.pop_root(token));
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
+#[test]
+fn an_old_entry_vector_is_remembered_when_a_young_marker_replaces_a_key()
+-> Result<(), StorageCondition> {
+    let heap = strict_heap_with_tables();
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    let key = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
+    let entries = heap.alloc(&mut thread, VECTOR, 3)?;
+    heap.write_words(entries, &[(1, Word::fixnum(2)), (2, key)]);
+    heap.write_words(entries, &[(3, Word::fixnum(6))]);
+    let root = Cell::new(entries);
+    let token = thread.push_root_cell(&root);
+    thread.read_only_from(&[0; 4]);
+    for _ in 0..2 {
+        assert_eq!(heap.collect(false), Ok(()));
+    }
+    let entries = root.get();
+    let marker = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
+    root.set(weak_table(&heap, &mut thread, marker, entries, 1)?);
+    assert_eq!(generation(&heap, entries), Some(2));
+    assert!(!is_remembered(&heap, entries));
+
+    for (full, remembered) in [(true, true), (false, false)] {
+        assert_eq!(heap.collect(full), Ok(()));
+        let marker = heap.read_word(root.get(), HASH_TABLE_MARKER);
+        assert_eq!(heap.read_word(entries, VECTOR_DATA), marker);
+        assert_eq!(is_remembered(&heap, entries), remembered);
+    }
     assert!(thread.pop_root(token));
     heap.unregister_thread(&thread);
     Ok(())

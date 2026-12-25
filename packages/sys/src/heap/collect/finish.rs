@@ -105,7 +105,7 @@ impl super::super::Heap {
         Self::retire_dead_code(state, live, full);
         Self::clear_dead_weak_and_collect(state, live, full);
         let decommit_result = reclaim_empty_pages(state, decommit_group);
-        Self::refresh_remembered(state, live, &layouts);
+        Self::refresh_remembered(state, live, &layouts, weak_kv.keys().copied());
         let hooks = state.after_gc_hooks.clone();
         for thread in state.threads.iter().copied() {
             // SAFETY: collection owns the stop-the-world phase, so mutator snapshots are not changing.

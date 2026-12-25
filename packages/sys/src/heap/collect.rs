@@ -243,6 +243,12 @@ impl super::Heap {
                 ));
             }
             Self::decrement_hash_table_count(state, table, removed);
+            let unused = VECTOR_DATA + cleanup.high_water * 2;
+            if let Some(entries) = state.objects.get_mut(cleanup.key_values)
+                && let Some(unused) = entries.words.get_mut(unused..)
+            {
+                unused.fill(cleanup.marker);
+            }
         }
     }
 

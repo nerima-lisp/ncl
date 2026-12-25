@@ -5,13 +5,14 @@ use std::collections::HashSet;
 use ncl_arrays::is_string;
 use ncl_conditions::ReportFunction;
 use ncl_object::{
-    Bignum, Complex, DoubleFloat, HeapRootedWord, HeapRootedWords, ObjectError, ObjectRef, Ratio,
-    Runtime, ThreadContext, Word, car, cdr, classify_object, make_string, simple_vector_length,
-    simple_vector_ref, structure_layout, structure_ref, symbol_name,
+    Bignum, Complex, DoubleFloat, HeapRootedWord, HeapRootedWords, Instance, ObjectError,
+    ObjectRef, Ratio, Runtime, ThreadContext, Word, car, cdr, classify_object, instance_class,
+    make_string, simple_vector_length, simple_vector_ref, slot_ref, structure_layout,
+    structure_ref, symbol_name,
 };
 
 use crate::array::{bit_vector_length, string_characters};
-use crate::builtins::{funcall, with_specials};
+use crate::builtins::{funcall, variable_value, with_specials};
 use crate::circle::{CircleLabel, CircleState, labelable};
 use crate::error::PrintError;
 use crate::options::PrintOptions;
@@ -242,9 +243,10 @@ impl<'a> Printer<'a> {
     /// `FORMAT`'s `~A` directive, which is implemented in terms of it) of a
     /// condition prints its report text directly, matching `PRINT-OBJECT`'s
     /// standard method for conditions. A pathname prints as its namestring.
-    /// A restart prints as [`Self::print_restart`] describes. Every other
-    /// instance, and an escaping print (`PRIN1`) of a condition, falls back to
-    /// the opaque `#<INSTANCE ...>` representation.
+    /// [`Self::print_restart`] and [`Self::print_random_state`] describe how a
+    /// restart and a random state print. Every other instance, and an escaping
+    /// print (`PRIN1`) of a condition, falls back to the opaque
+    /// `#<INSTANCE ...>` representation.
     fn print_instance(&mut self, object: Word) -> Result<(), PrintError> {
         if ncl_conditions::is_restart(self.ctx, self.runtime, object)? {
             return self.print_restart(object);
@@ -255,10 +257,33 @@ impl<'a> Printer<'a> {
         {
             return self.write_str(&report);
         }
-        if self.print_pathname(object)? {
+        if self.print_pathname(object)? || self.print_random_state(object)? {
             return Ok(());
         }
         self.print_opaque("INSTANCE", object)
+    }
+
+    /// Print a random state as a form that reads as a copy of it (CLHS
+    /// 22.1.3.10). Returns whether `object` was printed. The form needs `#.`, so
+    /// a random state has no readable form while `*read-eval*` is false.
+    fn print_random_state(&mut self, object: Word) -> Result<bool, PrintError> {
+        let instance = Instance::from_word(object);
+        let class = instance_class(&*self.ctx, instance)?;
+        if self.runtime.class(self.ctx, "RANDOM-STATE") != Some(class) {
+            return Ok(false);
+        }
+        let Some(seed) = slot_ref(&*self.ctx, instance, 0)?.as_fixnum() else {
+            return Ok(false);
+        };
+        if self.options.readably() {
+            let object = HeapRootedWord::new(self.ctx, object)?;
+            if variable_value(self.ctx, self.runtime, "*READ-EVAL*")? == Word::NIL {
+                return Err(PrintError::NotReadable(object.get()));
+            }
+        }
+        // The point keeps the seed decimal under every `*read-base*`.
+        self.write_str(&format!("#.(NCL-EXT::%RANDOM-STATE-FROM-SEED {seed}.)"))?;
+        Ok(true)
     }
 
     /// Print a restart: without escaping its report string, or its name when it

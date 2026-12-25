@@ -313,3 +313,19 @@ fn redefining_a_parent_keeps_its_subclasses_and_instances() -> Result<(), Box<dy
         ),
     ])
 }
+
+#[test]
+fn redefining_the_slots_never_reads_another_slot_of_an_old_instance()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[(
+        "(progn \
+           (define-condition shifting (error) \
+             ((a :initarg :a :reader shifting-a) (b :initarg :b :reader shifting-b))) \
+           (defparameter *kept* (make-condition 'shifting :a 1 :b 2)) \
+           (define-condition shifting (error) \
+             ((b :initarg :b :reader shifting-b) (a :initarg :a :reader shifting-a))) \
+           (list (handler-case (shifting-a *kept*) (error () :refused)) \
+                 (shifting-a (make-condition 'shifting :a 3 :b 4))))",
+        "(:REFUSED 3)",
+    )])
+}

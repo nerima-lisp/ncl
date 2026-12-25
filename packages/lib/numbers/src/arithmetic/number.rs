@@ -16,6 +16,7 @@ use ncl_object::{
 };
 use ncl_sys::RootSlot;
 
+use super::big_integer::BigInteger;
 use super::integer::Integer;
 
 #[derive(Clone, Debug)]
@@ -95,15 +96,16 @@ impl Number {
 }
 
 /// The non-negative greatest common divisor.
-pub fn gcd(mut a: Integer, mut b: Integer) -> Option<Integer> {
-    a = a.abs();
-    b = b.abs();
-    while !b.is_zero() {
-        let (_, remainder) = a.div_trunc_rem(&b)?;
-        a = b;
-        b = remainder;
+pub fn gcd(a: Integer, b: Integer) -> Option<Integer> {
+    if let (Integer::Small(a), Integer::Small(b)) = (&a, &b) {
+        let divisor = BigInteger::gcd_u128(a.unsigned_abs(), b.unsigned_abs());
+        return Some(i128::try_from(divisor).map_or_else(
+            |_| Integer::from_owned_limbs(false, BigInteger::magnitude_limbs(divisor)),
+            Integer::from_i128,
+        ));
     }
-    Some(a)
+    let divisor = BigInteger::gcd_abs(a.into_limbs_and_sign().1, b.into_limbs_and_sign().1)?;
+    Some(Integer::from_owned_limbs(false, divisor))
 }
 
 /// Build a number from parts that share no factor, without reducing them.

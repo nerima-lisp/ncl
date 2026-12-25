@@ -10,15 +10,9 @@ pub struct BigInteger {
 
 impl BigInteger {
     pub(super) fn from_i128(value: i128) -> Self {
-        let bytes = value.unsigned_abs().to_le_bytes();
-        let mut limbs = Vec::with_capacity(4);
-        for chunk in bytes.as_chunks::<4>().0 {
-            limbs.push(u32::from_le_bytes(*chunk));
-        }
-        Self::normalize(&mut limbs);
         Self {
             negative: value < 0,
-            limbs,
+            limbs: Self::magnitude_limbs(value.unsigned_abs()),
         }
     }
 
@@ -418,5 +412,9 @@ impl BigInteger {
     }
 }
 
+mod gcd;
+
 #[cfg(test)]
 mod tests_division;
+#[cfg(test)]
+mod tests_gcd;

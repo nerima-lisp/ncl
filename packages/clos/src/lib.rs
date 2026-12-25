@@ -61,6 +61,7 @@ mod lib_dispatch_custom_cache;
 mod lib_dispatch_custom_groups;
 mod lib_dispatch_effective_methods;
 mod lib_dispatch_selection;
+mod lib_instance_update;
 mod lib_method_combination_eval;
 mod lib_method_combination_macro;
 mod lib_method_combination_registration;

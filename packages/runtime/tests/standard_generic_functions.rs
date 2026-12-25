@@ -1,6 +1,7 @@
 //! Standard generic functions of `COMMON-LISP` whose first methods are Rust
 //! builtins: MAKE-LOAD-FORM, FUNCTION-KEYWORDS, NO-NEXT-METHOD, DOCUMENTATION,
-//! PRINT-OBJECT and the SETF functions of CLASS-NAME and DOCUMENTATION.
+//! PRINT-OBJECT, UPDATE-INSTANCE-FOR-REDEFINED-CLASS and the SETF functions of
+//! CLASS-NAME and DOCUMENTATION.
 
 use ncl_runtime::Runtime;
 
@@ -28,8 +29,9 @@ fn the_functions_are_standard_generic_functions() {
         &[],
         "(mapcar (lambda (function) (if (typep function 'standard-generic-function) t nil)) \
                  (list #'make-load-form #'function-keywords #'no-next-method #'documentation \
-                       #'print-object #'(setf class-name) #'(setf documentation)))",
-        "(T T T T T T T)",
+                       #'print-object #'update-instance-for-redefined-class \
+                       #'(setf class-name) #'(setf documentation)))",
+        "(T T T T T T T T)",
     );
 }
 
@@ -220,12 +222,48 @@ fn a_user_print_object_method_reaches_the_next_method() {
     );
 }
 
+const ACCOUNT: &str = "(defclass ncl-account () \
+    ((owner :initarg :owner :initform 'nobody) (balance :initarg :balance :initform 0)))";
+
+#[test]
+fn update_instance_for_redefined_class_initializes_the_added_slots() {
+    check(
+        &[ACCOUNT],
+        "(let ((account (allocate-instance (find-class 'ncl-account)))) \
+           (update-instance-for-redefined-class account '(balance) nil nil) \
+           (list (slot-boundp account 'owner) (slot-value account 'balance) \
+                 (progn (update-instance-for-redefined-class \
+                          account nil nil nil :owner 'somebody) \
+                        (slot-value account 'owner))))",
+        "(NIL 0 SOMEBODY)",
+    );
+}
+
+#[test]
+fn update_instance_for_redefined_class_takes_user_methods() {
+    check(
+        &[
+            ACCOUNT,
+            "(defmethod update-instance-for-redefined-class :after \
+                 ((object ncl-account) added discarded property-list &rest initargs) \
+               (declare (ignore added discarded initargs)) \
+               (setf (slot-value object 'owner) (getf property-list 'holder)))",
+        ],
+        "(let ((account (make-instance 'ncl-account))) \
+           (update-instance-for-redefined-class account nil '(holder) '(holder last)) \
+           (slot-value account 'owner))",
+        "LAST",
+    );
+}
+
 #[test]
 fn print_object_calls_the_structure_print_function() {
     check(
-        &["(defstruct (ncl-shown (:print-function \
-             (lambda (object stream depth) \
-               (declare (ignore object depth)) (write-string \"shown\" stream)))))"],
+        &[
+            "(defun ncl-show (object stream depth) \
+               (declare (ignore object depth)) (write-string \"shown\" stream))",
+            "(defstruct (ncl-shown (:print-function ncl-show)))",
+        ],
         "(with-output-to-string (stream) (print-object (make-ncl-shown) stream))",
         "\"shown\"",
     );
@@ -234,9 +272,11 @@ fn print_object_calls_the_structure_print_function() {
 #[test]
 fn print_object_passes_on_the_error_of_a_structure_print_function() {
     check(
-        &["(defstruct (ncl-broken (:print-function \
-             (lambda (object stream depth) \
-               (declare (ignore object stream depth)) (error \"broken\")))))"],
+        &[
+            "(defun ncl-fail (object stream depth) \
+               (declare (ignore object stream depth)) (error \"broken\"))",
+            "(defstruct (ncl-broken (:print-function ncl-fail)))",
+        ],
         "(handler-case \
              (with-output-to-string (stream) (print-object (make-ncl-broken) stream)) \
            (simple-error () 'signaled))",

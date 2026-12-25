@@ -236,9 +236,10 @@ fn check_generic_call<'ctx>(
     Ok(())
 }
 
-/// The initialization arguments that CLHS 7.1.2 lets a caller supply: a list of
-/// the `declared` ones and the `&KEY` names of every method applicable to one of
-/// the `calls`, or `T` when such a method takes any keyword.
+/// The initialization arguments that CLHS 7.1.2 lets a caller supply.
+///
+/// It is a list of the `declared` ones and the `&KEY` names of every method
+/// applicable to one of the `calls`, or `T` when such a method takes any keyword.
 ///
 /// # Errors
 /// Returns an object error for a malformed registry.

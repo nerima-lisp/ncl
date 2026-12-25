@@ -83,9 +83,11 @@ fn find_memo_value(
     Ok(None)
 }
 
-/// What `compute` derives from the definition of `class`, the class table and
-/// the methods of `generics`, which are `COMMON-LISP` names. The value is kept
-/// under the `NCL` symbol `kind` until one of them changes.
+/// What `compute` derives from the definition of `class`.
+///
+/// The value may also depend on the class table and on the methods of
+/// `generics`, which are `COMMON-LISP` names. It is kept under the `NCL` symbol
+/// `kind` until one of them changes.
 ///
 /// # Errors
 /// Returns the error of `compute`, or an object error for a malformed class.

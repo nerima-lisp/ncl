@@ -135,6 +135,15 @@ impl MacroCaller for RuntimeMacroCaller {
         })
     }
 
+    fn check_declaration_name(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &ObjectRuntime,
+        name: Word,
+    ) -> Result<(), FrontError> {
+        super::declaration_warning::check(ctx, runtime, name, &self.evaluator)
+    }
+
     fn local_macro_lambda(
         &mut self,
         ctx: &mut ThreadContext,
@@ -310,7 +319,7 @@ pub fn call_macro_function(
     })
 }
 
-fn call_failure(ctx: &mut ThreadContext, name: &SymbolRef, error: ObjectError) -> FrontError {
+pub fn call_failure(ctx: &mut ThreadContext, name: &SymbolRef, error: ObjectError) -> FrontError {
     if error == ObjectError::NonLocalExit {
         return FrontError::Object(error);
     }

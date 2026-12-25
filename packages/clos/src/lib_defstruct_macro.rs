@@ -20,6 +20,8 @@ fn defstruct_macro_builtin(
     };
     let name = *header.as_slice().first().ok_or(ObjectError::TypeError)?;
     let name_text = symbol_name_string(scope.context(), scope.get(name).as_word())?;
+    let name_word = scope.get(name).as_word();
+    ncl_types::declaration_names::check_type_name(scope.context_mut(), runtime, name_word)?;
     let definition_package = current_package_name(&mut scope, runtime)?;
     let mut options = DefstructOptions::new(&name_text);
     for option in header.as_slice().iter().copied().skip(1) {

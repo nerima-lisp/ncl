@@ -103,7 +103,7 @@ fn expand_form(
     }
 
     if matches!(classify_object(ctx, form.get()), ObjectRef::Symbol(_)) {
-        if let Some(expander) = find_expander(ctx, form.get(), property.get())? {
+        if let Some(expander) = find_property(ctx, form.get(), property.get())? {
             let whole = list(ctx, runtime, &[form.get()])?;
             let whole = HeapRootedWord::new(ctx, whole)?;
             let expansion = call_expander(ctx, runtime, expander.get(), whole.get(), caller)?;
@@ -122,7 +122,7 @@ fn expand_form(
     if !matches!(classify_object(ctx, operator.get()), ObjectRef::Symbol(_)) {
         return Ok((form, false));
     }
-    if let Some(expander) = find_expander(ctx, operator.get(), property.get())? {
+    if let Some(expander) = find_property(ctx, operator.get(), property.get())? {
         let expansion = call_expander(ctx, runtime, expander.get(), form.get(), caller)?;
         let (expanded, _) =
             expand_form(ctx, runtime, expansion, property.get(), depth + 1, caller)?;
@@ -285,7 +285,8 @@ fn is_type_argument(operator: &str, index: usize) -> bool {
         || (operator == "FUNCTION" && index == 2)
 }
 
-fn find_expander(
+/// The value of `property` on the property list of `symbol`.
+pub fn find_property(
     ctx: &mut ThreadContext,
     symbol: Word,
     property: Word,

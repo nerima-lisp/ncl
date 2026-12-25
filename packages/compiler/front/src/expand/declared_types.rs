@@ -4,7 +4,7 @@ use ncl_object::{
     car, make_cons,
 };
 
-use crate::declaration::{Declaration, parse_declare_form};
+use crate::declaration::{Declaration, is_standard_declaration, parse_declare_form};
 use crate::error::FrontError;
 use crate::form::classify_form;
 
@@ -59,6 +59,11 @@ impl FormExpander<'_> {
                 continue;
             }
             let specifier_name = self.symbol(specifier.get())?.name;
+            if !is_standard_declaration(&specifier_name)
+                && let Some(caller) = self.caller.as_deref_mut()
+            {
+                caller.check_declaration_name(self.ctx, self.runtime, specifier.get())?;
+            }
             if !matches!(specifier_name.as_str(), "TYPE" | "FTYPE")
                 || declaration_elements.len() < 2
             {
@@ -114,7 +119,7 @@ impl FormExpander<'_> {
         let Some(head) = elements.first().map(HeapRootedWord::get) else {
             return Ok(false);
         };
-        if head == Word::TRUE {
+        if head == Word::TRUE || head == Word::NIL {
             return Ok(true);
         }
         if head.is_cons() {

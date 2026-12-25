@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::RuntimeError;
 
 pub use crate::evaluator::NativeInvocation;
+mod declaration_warning;
 mod macro_caller;
 mod write_barrier;
 

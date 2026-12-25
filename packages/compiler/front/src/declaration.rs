@@ -154,6 +154,22 @@ impl Declaration {
     }
 }
 
+/// Whether `name` identifies a declaration that [`Declaration::parse`] knows.
+pub(crate) fn is_standard_declaration(name: &str) -> bool {
+    matches!(
+        name,
+        "SPECIAL"
+            | "TYPE"
+            | "FTYPE"
+            | "INLINE"
+            | "NOTINLINE"
+            | "DYNAMIC-EXTENT"
+            | "IGNORE"
+            | "IGNORABLE"
+            | "OPTIMIZE"
+    )
+}
+
 /// Parse the specifiers of a `(declare specifier*)` form.
 ///
 /// # Errors

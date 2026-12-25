@@ -94,11 +94,10 @@ pub(super) fn expand(
     runtime: &Runtime,
     values: &[HeapRootedWord],
 ) -> Result {
+    let name = values.first().ok_or(ObjectError::TypeError)?;
+    ncl_types::declaration_names::check_type_name(ctx, runtime, name.get())?;
     let mut scope = Scope::new(ctx);
-    let name = word_handle(
-        &mut scope,
-        values.first().ok_or(ObjectError::TypeError)?.get(),
-    );
+    let name = word_handle(&mut scope, name.get());
     let option_words: Vec<Local<'_>> = values
         .get(3..)
         .unwrap_or(&[])

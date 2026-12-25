@@ -297,6 +297,8 @@ fn defclass_macro_builtin(
     let form = scope.root(Local::from_word(args.required(0)?));
     let parts = macro_list_to_handles(&mut scope, form)?;
     let name = *parts.as_slice().get(1).ok_or(ObjectError::TypeError)?;
+    let name_word = scope.get(name).as_word();
+    ncl_types::declaration_names::check_type_name(scope.context_mut(), runtime, name_word)?;
     let supers = match parts.as_slice().get(2).copied() {
         Some(handle) => macro_list_to_handles(&mut scope, handle)?,
         None => scope.root_many(&[]),

@@ -28,6 +28,7 @@ fn a_function_named_nil_accepts_function_declarations() {
 fn a_compound_type_abbreviates_a_type_declaration() {
     assert_form("(let ((y 3)) (declare ((integer 0 5) y)) y)", "3");
     assert_form("(let ((y 3)) (declare (t y)) y)", "3");
+    assert_form("(functionp (lambda (y) (declare (nil y)) y))", "T");
 }
 
 #[test]

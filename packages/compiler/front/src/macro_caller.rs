@@ -50,6 +50,26 @@ pub trait MacroCaller {
         Ok(specifier)
     }
 
+    /// Warn when the symbol `name` heads a declaration but identifies neither
+    /// a type nor a proclaimed declaration.
+    ///
+    /// The default accepts every name for front ends without a runtime type
+    /// registry.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FrontError`] when a handler of the warning transfers control
+    /// or fails.
+    fn check_declaration_name(
+        &mut self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        name: Word,
+    ) -> Result<(), FrontError> {
+        let _ = (ctx, runtime, name);
+        Ok(())
+    }
+
     /// Build the expander of a `macrolet` definition as a lambda expression.
     ///
     /// `definition` is `(name lambda-list . body)`. The lambda takes the whole

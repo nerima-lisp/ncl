@@ -1,4 +1,6 @@
-use super::{PairSelectionOptions, bounds_from, call_one, fixed_roots, function, scope_roots};
+use super::{
+    PairSelectionOptions, bounds_from, call_one, element, fixed_roots, function, rooted_elements,
+};
 use ncl_object::{
     FunctionArguments, FunctionCaller, MultipleValues, ObjectError, Runtime, ThreadContext, Word,
 };
@@ -103,10 +105,6 @@ fn index_word(index: usize) -> Result<Word, ObjectError> {
         .map_err(|_| ObjectError::TypeError)
 }
 
-#[expect(
-    clippy::needless_pass_by_ref_mut,
-    reason = "rooted predicate calls may trigger GC that rewrites both input sequences"
-)]
 pub fn search_pair<C: FunctionCaller>(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -120,8 +118,8 @@ pub fn search_pair<C: FunctionCaller>(
         options.selection.test.unwrap_or(Word::NIL),
         options.selection.test_not.unwrap_or(Word::NIL),
     ];
-    scope_roots(ctx, left, |ctx, left_roots| {
-        scope_roots(ctx, right, |ctx, right_roots| {
+    rooted_elements(ctx, left, |ctx, left| {
+        rooted_elements(ctx, right, |ctx, right| {
             fixed_roots(ctx, &option_words, |ctx, option_roots| {
                 let (start1, end1) = bounds_from(
                     options.start1.unwrap_or(options.selection.start),
@@ -148,8 +146,8 @@ pub fn search_pair<C: FunctionCaller>(
                             ctx,
                             runtime,
                             rooted_options(options, option_roots),
-                            *left_roots.get(start1 + index).ok_or(ObjectError::Layout)?,
-                            *right_roots.get(offset + index).ok_or(ObjectError::Layout)?,
+                            element(left, start1 + index)?,
+                            element(right, offset + index)?,
                         )? {
                             equal = false;
                             break;
@@ -165,10 +163,6 @@ pub fn search_pair<C: FunctionCaller>(
     })
 }
 
-#[expect(
-    clippy::needless_pass_by_ref_mut,
-    reason = "rooted predicate calls may trigger GC that rewrites both input sequences"
-)]
 pub fn mismatch_pair<C: FunctionCaller>(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -182,8 +176,8 @@ pub fn mismatch_pair<C: FunctionCaller>(
         options.selection.test.unwrap_or(Word::NIL),
         options.selection.test_not.unwrap_or(Word::NIL),
     ];
-    scope_roots(ctx, left, |ctx, left_roots| {
-        scope_roots(ctx, right, |ctx, right_roots| {
+    rooted_elements(ctx, left, |ctx, left| {
+        rooted_elements(ctx, right, |ctx, right| {
             fixed_roots(ctx, &option_words, |ctx, option_roots| {
                 let (start1, end1) = bounds_from(
                     options.start1.unwrap_or(options.selection.start),
@@ -204,8 +198,8 @@ pub fn mismatch_pair<C: FunctionCaller>(
                             ctx,
                             runtime,
                             rooted_options(options, option_roots),
-                            *left_roots.get(left_index).ok_or(ObjectError::Layout)?,
-                            *right_roots.get(right_index).ok_or(ObjectError::Layout)?,
+                            element(left, left_index)?,
+                            element(right, right_index)?,
                         )? {
                             return index_word(left_index + 1);
                         }
@@ -223,8 +217,8 @@ pub fn mismatch_pair<C: FunctionCaller>(
                         ctx,
                         runtime,
                         rooted_options(options, option_roots),
-                        *left_roots.get(left_index).ok_or(ObjectError::Layout)?,
-                        *right_roots.get(right_index).ok_or(ObjectError::Layout)?,
+                        element(left, left_index)?,
+                        element(right, right_index)?,
                     )? {
                         return index_word(left_index);
                     }

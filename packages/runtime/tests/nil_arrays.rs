@@ -157,6 +157,30 @@ fn vectors_of_nil_with_a_length_can_be_hashed_and_printed() {
 }
 
 #[test]
+fn methods_on_vectors_and_strings_apply_to_vectors_of_nil() {
+    check(&[(
+        "(progn
+           (defgeneric nil-array-vector (x))
+           (defmethod nil-array-vector ((x t)) :other)
+           (defmethod nil-array-vector ((x vector)) :vector)
+           (defgeneric nil-array-string (x))
+           (defmethod nil-array-string ((x t)) :other)
+           (defmethod nil-array-string ((x vector)) :vector)
+           (defmethod nil-array-string ((x string)) :string)
+           (mapcar (lambda (v)
+                     (list (nil-array-vector v) (nil-array-string v) (class-name (class-of v))))
+                   (list (make-array 0 :element-type nil) (make-array 3 :element-type nil)
+                         (make-array 3 :element-type nil :adjustable t)
+                         (make-array 3 :element-type nil :fill-pointer 0)
+                         (make-array '(1 2) :element-type nil)
+                         (make-array 2 :element-type 'bit) (make-array 2))))",
+        "((:VECTOR :STRING SIMPLE-STRING) (:VECTOR :STRING SIMPLE-STRING) \
+         (:VECTOR :STRING STRING) (:VECTOR :STRING STRING) (:OTHER :OTHER ARRAY) \
+         (:VECTOR :VECTOR SIMPLE-BIT-VECTOR) (:VECTOR :VECTOR SIMPLE-VECTOR))",
+    )]);
+}
+
+#[test]
 fn arrays_of_nil_are_literals_of_compiled_code() {
     check(&[(
         "(mapcar (lambda (made)

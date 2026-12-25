@@ -151,7 +151,8 @@ fn digit_character(digit: u64) -> char {
     character.to_ascii_uppercase()
 }
 
-/// Render a double float so it reads back as the same value.
+/// Render a double float so it reads back as the same value: positional for zero
+/// and magnitudes from 10^-3 up to 10^7, with an exponent outside that range.
 fn format_float(value: f64) -> String {
     if value.is_nan() {
         return "#<DOUBLE-FLOAT NaN>".to_string();
@@ -160,8 +161,16 @@ fn format_float(value: f64) -> String {
         let sign = if value.is_sign_negative() { "-" } else { "" };
         return format!("#<DOUBLE-FLOAT {sign}Infinity>");
     }
+    if value != 0.0 && !(1e-3..1e7).contains(&value.abs()) {
+        let text = format!("{value:E}");
+        return if text.contains('.') {
+            text
+        } else {
+            text.replacen('E', ".0E", 1)
+        };
+    }
     let text = format!("{value}");
-    if text.contains(['.', 'e', 'E']) {
+    if text.contains('.') {
         text
     } else {
         format!("{text}.0")

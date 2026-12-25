@@ -286,3 +286,86 @@ fn exponential_width_drops_the_zero_after_the_point() {
         );
     }
 }
+
+#[test]
+fn exponential_digits_match_the_printed_float() {
+    let (runtime, mut ctx) = context();
+
+    // CLHS 22.3.3.2: without parameters, ~E prints as PRIN1 does outside
+    // [10^-3, 10^7) except that the exponent always has a sign.
+    for (value, expected) in [
+        (1e7, "1.0E+7"),
+        (-1e7, "-1.0E+7"),
+        (1e23, "1.0E+23"),
+        (9.007_199_254_740_992e15, "9.007199254740992E+15"),
+        (2.0_f64.powi(-44), "5.684341886080802E-14"),
+        (1.234_567_890_123_456_6e-9, "1.2345678901234566E-9"),
+        (f64::MAX, "1.7976931348623157E+308"),
+        (f64::MIN_POSITIVE, "2.2250738585072014E-308"),
+        (5e-324, "5.0E-324"),
+        (-5e-324, "-5.0E-324"),
+    ] {
+        let word = rooted_double(&runtime, &mut ctx, value);
+        let exponential = format_output(&runtime, &mut ctx, "~E", &[word.get()]);
+        assert_eq!(exponential, expected);
+        let printed = format_output(&runtime, &mut ctx, "~S", &[word.get()]);
+        assert_eq!(printed, expected.replace("E+", "E"));
+        assert_eq!(printed.parse::<f64>(), Ok(value));
+    }
+}
+
+#[test]
+fn exponential_rounding_carries_into_the_exponent() {
+    let (runtime, mut ctx) = context();
+
+    for (control, value, expected) in [
+        ("~,2E", 9.996, "1.00E+1"),
+        ("~,1E", -99.99, "-1.0E+2"),
+        ("~,2,,0E", 0.9996, "0.10E+1"),
+        ("~,2,,-1E", 9.96, "0.01E+3"),
+        ("~,2,,3E", 999.6, "100.E+1"),
+        ("~,20E", 0.1, "1.00000000000000000000E-1"),
+    ] {
+        let word = rooted_double(&runtime, &mut ctx, value);
+        assert_eq!(
+            format_output(&runtime, &mut ctx, control, &[word.get()]),
+            expected,
+            "{control}"
+        );
+    }
+}
+
+#[test]
+fn exponential_scale_must_leave_a_significant_digit() {
+    let (runtime, mut ctx) = context();
+    let value = rooted_double(&runtime, &mut ctx, 1.25);
+
+    // CLHS 22.3.3.2 requires -d < k < d+2.
+    for control in ["~,0,,0E", "~,1,,-1E", "~,1,,3E"] {
+        assert_eq!(
+            error_kind(&runtime, &mut ctx, control, &[value.get()]),
+            FormatErrorKind::InvalidParameter,
+            "{control}"
+        );
+    }
+}
+
+#[test]
+fn free_fixed_format_never_prints_an_exponent() {
+    let (runtime, mut ctx) = context();
+
+    // CLHS 22.3.3.1: ~F output has no exponent, whatever PRIN1 prints.
+    for (value, expected) in [
+        (1e7, "10000000.0"),
+        (-1.25e10, "-12500000000.0"),
+        (0.000_25, "0.00025"),
+        (f64::INFINITY, "#<DOUBLE-FLOAT Infinity>"),
+        (f64::NAN, "#<DOUBLE-FLOAT NaN>"),
+    ] {
+        let word = rooted_double(&runtime, &mut ctx, value);
+        assert_eq!(
+            format_output(&runtime, &mut ctx, "~F", &[word.get()]),
+            expected
+        );
+    }
+}

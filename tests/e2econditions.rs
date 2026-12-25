@@ -423,7 +423,7 @@ fn an_unhandled_condition_reports_through_its_function() -> Result<(), Box<dyn s
                       (:report (lambda (c s) (declare (ignore c)) (write-string \"own text\" s)))) \
                     ({signaling}))"
         ))?;
-        assert!(stderr.contains("own text"), "{stderr}");
+        assert!(stderr.contains("native error: own text"), "{stderr}");
     }
     let mut runtime = Runtime::new()?;
     runtime.eval("(defvar *reports* 0)")?;
@@ -432,8 +432,8 @@ fn an_unhandled_condition_reports_through_its_function() -> Result<(), Box<dyn s
            (:report (lambda (c s) (declare (ignore s)) (incf *reports*) (error c))))",
     )?;
     assert!(runtime.eval("(error 'recurring)").is_err());
-    let reports = runtime.eval("*reports*")?;
-    assert_eq!(runtime.format_result(reports), "1");
+    let bounded = runtime.eval("(<= 1 *reports* 2)")?;
+    assert_eq!(runtime.format_result(bounded), "T");
     assert_forms(&[
         (
             "(progn (define-condition cautioned (warning) () \

@@ -46,7 +46,7 @@ pub use handler::{
     signal_matched, warn,
 };
 pub use register::register;
-pub use report::{condition_report, report_function};
+pub use report::{condition_report, report_function, unhandled_report};
 pub use restart::{
     CleanupRecord, RestartRecord, compute_restarts, find_restart, invoke_restart,
     invoke_restart_by_name, is_restart, pop_cleanup, pop_restart, push_cleanup, push_restart,

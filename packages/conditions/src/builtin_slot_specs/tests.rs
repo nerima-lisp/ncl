@@ -1,5 +1,29 @@
 use super::install;
-use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext};
+use crate::slots::SLOTS_SLOT;
+use ncl_object::{
+    HeapRootedWord, HeapRootedWords, ObjectError, Runtime, ThreadContext, Word, car, cdr,
+    simple_vector_ref,
+};
+
+/// A built-in class's direct slots as flat `initarg`, `initform` pairs, keeping the first
+/// initarg of each slot.
+fn slot_specs(ctx: &ThreadContext, class: Word) -> Result<HeapRootedWords, ObjectError> {
+    let mut list = simple_vector_ref(ctx, class, SLOTS_SLOT)?;
+    let mut specs = HeapRootedWords::default();
+    while list != Word::NIL {
+        let rest = cdr(ctx, car(ctx, list)?)?;
+        let initargs = car(ctx, rest)?;
+        let first = if initargs == Word::NIL {
+            Word::NIL
+        } else {
+            car(ctx, initargs)?
+        };
+        specs.push(ctx, first)?;
+        specs.push(ctx, cdr(ctx, rest)?)?;
+        list = cdr(ctx, list)?;
+    }
+    Ok(specs)
+}
 
 #[test]
 fn install_reports_an_unregistered_builtin_class() -> Result<(), ObjectError> {
@@ -42,7 +66,7 @@ fn install_preserves_slot_keywords_under_gc_stress() -> Result<(), ObjectError> 
     ctx.set_gc_stress(true);
     ctx.set_strict_forwarding(true);
     install(&runtime, &mut ctx)?;
-    let specs = crate::slots::slot_specs(&ctx, class.get())?;
+    let specs = slot_specs(&ctx, class.get())?;
     assert_eq!(specs.len(), 4);
     assert_eq!(specs.get(0).map(HeapRootedWord::get), Some(datum.get()));
     assert_eq!(
@@ -99,34 +123,25 @@ fn install_propagates_missing_single_slot_classes() -> Result<(), ObjectError> {
         let class = HeapRootedWord::new(&ctx, class)?;
         let keyword = crate::slots::keyword(&mut ctx, &runtime, keyword_name)?;
         let keyword = HeapRootedWord::new(&ctx, keyword)?;
-        let specs = crate::slots::slot_specs(&ctx, class.get())?;
+        let specs = slot_specs(&ctx, class.get())?;
         assert_eq!(specs.len(), 2);
         assert_eq!(specs.get(0).map(HeapRootedWord::get), Some(keyword.get()));
-        assert_eq!(
-            specs.get(1).map(HeapRootedWord::get),
-            Some(ncl_object::Word::NIL)
-        );
+        assert_eq!(specs.get(1).map(HeapRootedWord::get), Some(Word::NIL));
     }
 
     let unbound_slot = runtime
         .class(&mut ctx, "UNBOUND-SLOT")
         .ok_or(ObjectError::Layout)?;
     let unbound_slot = HeapRootedWord::new(&ctx, unbound_slot)?;
-    let specs = crate::slots::slot_specs(&ctx, unbound_slot.get())?;
+    let specs = slot_specs(&ctx, unbound_slot.get())?;
     assert_eq!(specs.len(), 4);
     let name = crate::slots::keyword(&mut ctx, &runtime, "NAME")?;
     let name = HeapRootedWord::new(&ctx, name)?;
     let instance = crate::slots::keyword(&mut ctx, &runtime, "INSTANCE")?;
     let instance = HeapRootedWord::new(&ctx, instance)?;
     assert_eq!(specs.get(0).map(HeapRootedWord::get), Some(name.get()));
-    assert_eq!(
-        specs.get(1).map(HeapRootedWord::get),
-        Some(ncl_object::Word::NIL)
-    );
+    assert_eq!(specs.get(1).map(HeapRootedWord::get), Some(Word::NIL));
     assert_eq!(specs.get(2).map(HeapRootedWord::get), Some(instance.get()));
-    assert_eq!(
-        specs.get(3).map(HeapRootedWord::get),
-        Some(ncl_object::Word::NIL)
-    );
+    assert_eq!(specs.get(3).map(HeapRootedWord::get), Some(Word::NIL));
     Ok(())
 }

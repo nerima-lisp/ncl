@@ -229,3 +229,17 @@ fn a_default_initarg_that_is_not_a_function_is_an_error() -> Result<(), Box<dyn 
     }
     Ok(())
 }
+
+#[test]
+fn a_redeclared_slot_keeps_its_initarg_and_takes_the_new_initform()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let value = runtime.eval(
+        "(progn (define-condition general (error) ((x :initarg :x :reader general-x))) \
+           (define-condition special (general) ((x :initform 7))) \
+           (list (general-x (make-condition 'special)) \
+                 (general-x (make-condition 'special :x 2))))",
+    )?;
+    assert_eq!(runtime.format_result(value), "(7 2)");
+    Ok(())
+}

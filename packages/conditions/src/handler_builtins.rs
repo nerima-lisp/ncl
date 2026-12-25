@@ -192,12 +192,11 @@ fn push_handler_group_builtin(
         let class = handler_class(ctx, runtime, specifier.get())?;
         condition_classes.push(ctx, class)?;
     }
-    let mut handlers = Vec::with_capacity(condition_classes.len());
-    for index in 0..condition_classes.len() {
-        let class = condition_classes.get(index).ok_or(ObjectError::Layout)?;
-        let handler = handler_values.get(index).ok_or(ObjectError::Layout)?;
-        handlers.push((crate::ConditionClass::from_word(class.get()), handler.get()));
-    }
+    let handlers = condition_classes
+        .iter()
+        .zip(handler_values.iter())
+        .map(|(class, handler)| (crate::ConditionClass::from_word(class.get()), handler.get()))
+        .collect::<Vec<_>>();
     let chain =
         crate::push_handler_group(ctx, runtime, &handlers).map_err(condition_object_error)?;
     Ok(chain.as_word())

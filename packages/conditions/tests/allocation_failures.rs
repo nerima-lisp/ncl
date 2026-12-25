@@ -8,18 +8,18 @@ use ncl_conditions::{
     make_condition, pop_cleanup, push_cleanup, push_handler, push_restart, signal,
 };
 use ncl_object::{
-    FunctionObject, HeapRootedWord, ObjectError, Package, Runtime, StorageCondition, ThreadContext,
-    Word, make_cons, make_simple_vector, make_string, set_symbol_value, simple_vector_set,
-    symbol_value,
+    FunctionObject, HeapRootedWord, Instance, ObjectError, Package, Runtime, StorageCondition,
+    ThreadContext, Word, make_cons, make_instance, make_simple_vector, make_string,
+    set_symbol_value, slot_set, symbol_value,
 };
 
 const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);
 /// Bounds every sweep; registration is the longest at a few allocations per symbol.
 const ALLOCATION_LIMIT: usize = 8192;
-/// Slots of a restart record, in the order `push_restart` writes them.
-const NAME: usize = 1;
-const INTERACTIVE: usize = 4;
-const CONDITIONS: usize = 8;
+/// Slots of a restart, in the order `push_restart` writes them.
+const NAME: usize = 0;
+const INTERACTIVE: usize = 3;
+const CONDITIONS: usize = 7;
 
 #[derive(Clone, Copy, Debug)]
 enum Argument<'a> {
@@ -68,6 +68,15 @@ fn with_restart() -> Result<(Runtime, ThreadContext), ConditionError> {
         Word::NIL,
     )?;
     Ok((runtime, ctx))
+}
+
+fn set_restart_slot(
+    ctx: &mut ThreadContext,
+    restart: Word,
+    slot: usize,
+    value: Word,
+) -> Result<(), ObjectError> {
+    slot_set(ctx, Instance::from_word(restart), slot, value)
 }
 
 fn builtin(
@@ -356,16 +365,25 @@ fn a_malformed_designator_is_an_error() -> Result<(), ConditionError> {
         (CL, "INVALID-METHOD-ERROR", &[Fixnum(0), Fixnum(1)]),
         (CL, "CERROR", &[Text("go on"), Fixnum(1)]),
         (CL, "BREAK", &[Fixnum(1)]),
+        (CL, "SIGNAL", &[Restart]),
+        (CL, "ERROR", &[Restart]),
+        (CL, "WARN", &[Restart]),
+        (CL, "WARN", &[Restart, Fixnum(1)]),
         (CL, "INVOKE-RESTART", &[Fixnum(1)]),
         (CL, "INVOKE-RESTART", &[Symbol("ABSENT")]),
         (CL, "INVOKE-RESTART-INTERACTIVELY", &[Fixnum(1)]),
+        (CL, "INVOKE-RESTART", &[Condition]),
+        (CL, "INVOKE-RESTART-INTERACTIVELY", &[Condition]),
+        (CL, "RESTART-NAME", &[Condition]),
         (CL, "INVOKE-RESTART-INTERACTIVELY", &[Symbol("ABSENT")]),
         (CL, "RESTART-NAME", &[Fixnum(1)]),
         (CL, "TYPE-ERROR-DATUM", &[Fixnum(1)]),
         (CL, "CELL-ERROR-NAME", &[Fixnum(1)]),
         (EXT, "ASSOCIATE-RESTARTS", &[Condition, Fixnum(1)]),
         (EXT, "ASSOCIATE-RESTARTS", &[Condition, Condition]),
+        (EXT, "ASSOCIATE-RESTARTS", &[Condition, List(&[Condition])]),
         (EXT, "DISSOCIATE-RESTARTS", &[Fixnum(1)]),
+        (EXT, "DISSOCIATE-RESTARTS", &[List(&[Condition])]),
     ];
     for case in calls {
         let (runtime, mut ctx) = with_restart()?;
@@ -473,7 +491,7 @@ fn an_association_hides_a_restart_from_other_conditions() -> Result<(), Conditio
 fn a_malformed_association_is_an_error() -> Result<(), ConditionError> {
     let (runtime, mut ctx) = with_restart()?;
     let restart = ctx.condition_handler_head();
-    simple_vector_set(&mut ctx, restart, CONDITIONS, Word::fixnum(1))?;
+    set_restart_slot(&mut ctx, restart, CONDITIONS, Word::fixnum(1))?;
     let calls: [Call<'_>; 3] = [
         (CL, "FIND-RESTART", &[Symbol("R"), Condition]),
         (CL, "COMPUTE-RESTARTS", &[Condition]),
@@ -519,15 +537,21 @@ fn a_truncated_record_is_an_error() -> Result<(), ConditionError> {
     let (runtime, mut ctx) = with_restart()?;
     let name = argument(&runtime, &mut ctx, Text("R"))?;
     let other = argument(&runtime, &mut ctx, Text("OTHER"))?;
-    // Tag 0 marks a handler record and tag 1 a restart record.
+    // Tag 0 marks a handler record, the only record that is a vector.
     let records = [
-        vec![Word::fixnum(0)],
-        vec![Word::fixnum(1)],
-        vec![Word::fixnum(1), name.get()],
-        vec![Word::fixnum(1), other.get()],
+        (false, vec![]),
+        (false, vec![Word::fixnum(0)]),
+        (false, vec![Word::fixnum(1), name.get()]),
+        (true, vec![]),
+        (true, vec![name.get()]),
+        (true, vec![other.get()]),
     ];
-    for slots in records {
-        let record = make_simple_vector(&mut ctx, &runtime, &slots)?;
+    for (is_restart, slots) in records {
+        let record = if is_restart {
+            make_instance(&mut ctx, &runtime, Word::fixnum(1), &slots)?.into()
+        } else {
+            make_simple_vector(&mut ctx, &runtime, &slots)?
+        };
         ctx.set_condition_handler_head(record);
         assert!(find_restart(&ctx, name.get()).is_err(), "{slots:?}");
         assert!(compute_restarts(&mut ctx, &runtime).is_err(), "{slots:?}");
@@ -549,12 +573,12 @@ fn a_truncated_record_is_an_error() -> Result<(), ConditionError> {
 fn restart_names_are_strings_or_nil() -> Result<(), ConditionError> {
     let (runtime, mut ctx) = with_restart()?;
     let restart = ctx.condition_handler_head();
-    simple_vector_set(&mut ctx, restart, NAME, Word::NIL)?;
+    set_restart_slot(&mut ctx, restart, NAME, Word::NIL)?;
     assert_eq!(
         call(&runtime, &mut ctx, (CL, "RESTART-NAME", &[Restart]))?,
         Ok(Word::NIL)
     );
-    simple_vector_set(&mut ctx, restart, NAME, Word::fixnum(1))?;
+    set_restart_slot(&mut ctx, restart, NAME, Word::fixnum(1))?;
     assert!(call(&runtime, &mut ctx, (CL, "RESTART-NAME", &[Restart]))?.is_err());
     assert!(call(&runtime, &mut ctx, (CL, "FIND-RESTART", &[Symbol("R")]))?.is_err());
     Ok(())
@@ -583,7 +607,7 @@ fn an_interactive_function_must_be_callable_and_return_a_list() -> Result<(), Co
     let undefined = argument(&runtime, &mut ctx, Symbol("NAMES-NO-FUNCTION"))?;
     let restart = ctx.condition_handler_head();
     for designator in [undefined.get(), Word::fixnum(1)] {
-        simple_vector_set(&mut ctx, restart, INTERACTIVE, designator)?;
+        set_restart_slot(&mut ctx, restart, INTERACTIVE, designator)?;
         assert_eq!(
             call(&runtime, &mut ctx, interactively)?,
             Err(ObjectError::TypeError)

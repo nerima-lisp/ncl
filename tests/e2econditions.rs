@@ -329,3 +329,65 @@ fn redefining_the_slots_never_reads_another_slot_of_an_old_instance()
         "(:REFUSED 3)",
     )])
 }
+
+#[test]
+fn a_report_function_prints_a_condition_without_escaping() -> Result<(), Box<dyn std::error::Error>>
+{
+    assert_forms(&[
+        (
+            "(progn (define-condition reported (error) ((x :initarg :x :reader reported-x)) \
+                      (:report (lambda (c s) (format s \"x is ~A\" (reported-x c))))) \
+                    t)",
+            "T",
+        ),
+        (
+            "(format nil \"~A\" (make-condition 'reported :x 3))",
+            "\"x is 3\"",
+        ),
+        (
+            "(princ-to-string (make-condition 'reported :x 4))",
+            "\"x is 4\"",
+        ),
+        (
+            "(subseq (prin1-to-string (make-condition 'reported :x 3)) 0 2)",
+            "\"#<\"",
+        ),
+        (
+            "(progn (define-condition delegated (error) ((run :initarg :run :reader delegated-run)) \
+                      (:report (lambda (c s) (funcall (delegated-run c) s)))) \
+                    t)",
+            "T",
+        ),
+        (
+            "(let ((*print-escape* t)) \
+               (list (princ-to-string \
+                       (make-condition 'delegated :run #'(lambda (s) (write \"text\" :stream s)))) \
+                     *print-escape*))",
+            "(\"text\" T)",
+        ),
+        (
+            "(format nil \"~A ~A\" \
+               (make-condition 'delegated \
+                 :run #'(lambda (s) (make-list 5000) (gc) (write-string \"moved\" s))) \
+               'next)",
+            "\"moved NEXT\"",
+        ),
+        (
+            "(let ((*print-escape* t)) \
+               (list (block done \
+                       (princ-to-string \
+                         (make-condition 'delegated \
+                           :run #'(lambda (s) (declare (ignore s)) (return-from done :left))))) \
+                     *print-escape*))",
+            "(:LEFT T)",
+        ),
+        (
+            "(handler-case \
+                 (princ-to-string \
+                   (make-condition 'delegated \
+                     :run #'(lambda (s) (declare (ignore s)) (error \"no report\")))) \
+               (error () :failed))",
+            ":FAILED",
+        ),
+    ])
+}

@@ -65,8 +65,9 @@ fn typep_named(
 ) -> Result<bool, TypeError> {
     match named {
         NamedType::T | NamedType::ValuesType => Ok(true),
-        NamedType::Nil | NamedType::ExtendedChar | NamedType::Restart => Ok(false),
-        NamedType::RandomState => is_random_state(ctx, runtime, object),
+        NamedType::Nil | NamedType::ExtendedChar => Ok(false),
+        NamedType::RandomState => is_instance_of(ctx, runtime, object, "RANDOM-STATE"),
+        NamedType::Restart => is_instance_of(ctx, runtime, object, "RESTART"),
         NamedType::Character | NamedType::BaseChar => Ok(matches!(
             classify_object(ctx, object),
             ObjectRef::Character(_)
@@ -301,16 +302,17 @@ const fn element_of(element: ArrayElementType) -> Element {
     }
 }
 
-fn is_random_state(
+fn is_instance_of(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     object: Word,
+    name: &str,
 ) -> Result<bool, TypeError> {
     if !matches!(classify_object(ctx, object), ObjectRef::Instance(_)) {
         return Ok(false);
     }
     let class = instance_class(ctx, Instance::from_word(object))?;
-    Ok(runtime.class(ctx, "RANDOM-STATE") == Some(class))
+    Ok(runtime.class(ctx, name) == Some(class))
 }
 
 #[must_use]

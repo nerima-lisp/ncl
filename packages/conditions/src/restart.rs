@@ -1,8 +1,9 @@
 //! Restart and cleanup records, and non-local exit.
 
 use ncl_object::{
-    FunctionObject, HeapRootedWord, HeapRootedWords, ObjectRef, Runtime, ThreadContext, Word, car,
-    cdr, classify_object, make_cons, make_simple_vector, rplaca, symbol_function,
+    FunctionObject, HeapRootedWord, HeapRootedWords, Instance, ObjectError, ObjectRef, Runtime,
+    ThreadContext, Word, car, cdr, classify_object, instance_class, make_cons, make_instance,
+    make_simple_vector, rplaca, string_length, symbol_function,
 };
 
 use crate::class::string_words_equal;
@@ -28,6 +29,45 @@ impl RestartRecord {
     }
 }
 
+const CLASS: &str = "RESTART";
+
+/// Name the class `RESTART` until `ncl-clos` registers its class object.
+pub fn register_class(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    if runtime.class(ctx, CLASS).is_none() {
+        runtime.define_class(ctx, CLASS, Word::fixnum(1))?;
+    }
+    Ok(())
+}
+
+/// Whether `object` is a restart.
+///
+/// # Errors
+/// Returns an object-layer error when an instance is malformed.
+pub fn is_restart(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+) -> Result<bool, ObjectError> {
+    if !matches!(classify_object(ctx, object), ObjectRef::Instance(_)) {
+        return Ok(false);
+    }
+    let class = instance_class(ctx, Instance::from_word(object))?;
+    Ok(runtime.class(ctx, CLASS) == Some(class))
+}
+
+/// `object` itself when it is a restart, and a `TYPE-ERROR` otherwise.
+pub fn restart_argument(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+) -> Result<Word, ObjectError> {
+    if is_restart(ctx, runtime, object)? {
+        Ok(object)
+    } else {
+        Err(crate::type_error(ctx, runtime, object, CLASS))
+    }
+}
+
 /// A cleanup record pushed onto the cleanup chain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,7 +76,8 @@ pub struct CleanupRecord(Word);
 /// Push a restart with the given name, function, report, and flags.
 ///
 /// # Errors
-/// Returns an object-layer error when the record cannot be allocated.
+/// Returns an object-layer error when the record cannot be allocated or the
+/// class `RESTART` is not registered.
 pub fn push_restart(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -48,11 +89,12 @@ pub fn push_restart(
 ) -> Result<RestartRecord, ConditionError> {
     let previous = records::cluster_head(ctx);
     let depth = records::cluster_next_depth(ctx, previous)?;
-    let record = make_simple_vector(
+    let class = runtime.class(ctx, CLASS).ok_or(ObjectError::Layout)?;
+    let record: Word = make_instance(
         ctx,
         runtime,
+        class,
         &[
-            records::RESTART_TAG,
             name,
             function,
             report,
@@ -62,8 +104,8 @@ pub fn push_restart(
             depth,
             Word::NIL,
         ],
-    )
-    .map_err(ConditionError::from)?;
+    )?
+    .into();
     records::set_cluster_head(ctx, record);
     Ok(RestartRecord(record))
 }
@@ -297,6 +339,35 @@ pub fn restart_name(ctx: &ThreadContext, restart: Word) -> Result<Word, Conditio
     records::RestartRecord::from_word(restart)
         .name(ctx)
         .map_err(ConditionError::from)
+}
+
+/// The function that reports a restart, called with a stream, or `None` when a
+/// string or nothing reports it.
+///
+/// # Errors
+/// Returns an object-layer error when `restart` is malformed.
+pub fn restart_report_function(
+    ctx: &ThreadContext,
+    restart: Word,
+) -> Result<Option<Word>, ObjectError> {
+    let report = records::RestartRecord::from_word(restart).report(ctx)?;
+    Ok(FunctionObject::try_from(report)
+        .ok()
+        .map(FunctionObject::as_word))
+}
+
+/// The report string of a restart, or its name when no string reports it.
+///
+/// # Errors
+/// Returns an object-layer error when `restart` is malformed.
+pub fn restart_text(ctx: &ThreadContext, restart: Word) -> Result<Word, ObjectError> {
+    let restart = records::RestartRecord::from_word(restart);
+    let report = restart.report(ctx)?;
+    if string_length(ctx, report).is_ok() {
+        Ok(report)
+    } else {
+        restart.name(ctx)
+    }
 }
 
 /// Push a cleanup record whose entry runs during unwind.

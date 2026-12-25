@@ -13,7 +13,7 @@ use ncl_object::{
 
 use crate::ConditionError;
 use crate::condition_builtins::condition_class_designator;
-use crate::restart::{applicable_restart, invoke_restart};
+use crate::restart::{applicable_restart, invoke_restart, restart_argument};
 use crate::type_errors::type_error;
 
 const DESIGNATOR: Parameter = Parameter {
@@ -89,7 +89,7 @@ fn make_condition_builtin(
 /// `(invoke-restart restart-designator &rest arguments)`.
 fn invoke_restart_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
@@ -100,7 +100,7 @@ fn invoke_restart_builtin(
             .map_err(condition_object_error)?
             .ok_or(ObjectError::ControlError)?
     } else {
-        designator.get()
+        restart_argument(ctx, runtime, designator.get())?
     };
     let words = arguments
         .iter()
@@ -145,7 +145,7 @@ fn restart_name_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let restart = args.required(0)?;
+    let restart = restart_argument(ctx, runtime, args.required(0)?)?;
     let name = crate::restart_name(ctx, restart).map_err(condition_object_error)?;
     if name == Word::NIL || is_symbol(ctx, name) {
         return Ok(name);

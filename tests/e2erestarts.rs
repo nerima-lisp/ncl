@@ -177,3 +177,91 @@ fn restart_case_treats_shadowing_functions_and_function_forms_as_written()
         ),
     ])
 }
+
+#[test]
+fn a_restart_is_of_type_restart_and_nothing_else_is() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(restart-bind ((r #'(lambda () nil))) \
+               (let ((r (find-restart 'r))) \
+                 (list (typep r 'restart) (typep r 'vector) (typep r 'condition))))",
+            "(T NIL NIL)",
+        ),
+        (
+            "(list (typep 1 'restart) (typep #(1 2) 'restart) \
+                   (typep (make-condition 'error) 'restart))",
+            "(NIL NIL NIL)",
+        ),
+        (
+            "(restart-case (eq (class-of (find-restart 'r)) (find-class 'restart)) (r () nil))",
+            "T",
+        ),
+        (
+            "(handler-case (invoke-restart (make-condition 'error)) \
+               (type-error (c) (type-error-expected-type c)))",
+            "RESTART",
+        ),
+    ])
+}
+
+#[test]
+fn a_restart_prints_its_report_only_without_escaping() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(restart-case (format nil \"~A\" (find-restart 'r)) (r () :report \"A report\"))",
+            "\"A report\"",
+        ),
+        (
+            "(flet ((report (s) (format s \"A ~A\" 'report))) \
+               (restart-case (princ-to-string (find-restart 'r)) (r () :report report)))",
+            "\"A REPORT\"",
+        ),
+        (
+            "(let ((n 0)) \
+               (list (restart-bind ((r #'(lambda () nil) \
+                                       :report-function \
+                                       (progn (incf n) #'(lambda (s) (princ \"bound\" s))))) \
+                       (with-output-to-string (s) \
+                         (let ((*print-escape* nil)) (format s \"~A\" (find-restart 'r))))) \
+                     n))",
+            "(\"bound\" 1)",
+        ),
+        (
+            "(restart-case (format nil \"~A ~A\" (find-restart 'r) 'next) \
+               (r () :report (lambda (s) (make-list 5000) (gc) (write-string \"moved\" s))))",
+            "\"moved NEXT\"",
+        ),
+        (
+            "(restart-case (format nil \"~A\" (find-restart 'r)) (r () nil))",
+            "\"R\"",
+        ),
+        (
+            "(restart-case (format nil \"~A\" (list (find-restart 'r) 1)) \
+               (r () :report (lambda (s) (princ \"unused\" s))))",
+            "\"(R 1)\"",
+        ),
+        (
+            "(restart-case (subseq (prin1-to-string (find-restart 'r)) 0 10) \
+               (r () :report \"A report\"))",
+            "\"#<RESTART \"",
+        ),
+        (
+            "(restart-case (subseq (princ-to-string (first (compute-restarts))) 0 10) \
+               (nil () nil))",
+            "\"#<RESTART \"",
+        ),
+        (
+            "(block done \
+               (restart-case (princ-to-string (find-restart 'r)) \
+                 (r () :report (lambda (s) (declare (ignore s)) (return-from done :left)))))",
+            ":LEFT",
+        ),
+        (
+            "(handler-case \
+               (restart-case (princ-to-string (find-restart 'r)) \
+                 (r () :report (lambda (s) (declare (ignore s)) (error \"no report\")))) \
+               (error () :failed))",
+            ":FAILED",
+        ),
+    ])
+}

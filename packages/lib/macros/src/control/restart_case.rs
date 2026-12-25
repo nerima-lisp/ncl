@@ -154,13 +154,16 @@ pub(super) fn expand_restart_bind(
 /// A clause is `(name (lambda-list) option* body*)`. Each clause's restart
 /// function only saves the arguments `INVOKE-RESTART` supplies and transfers
 /// control to the clause's tag, so the body runs in the dynamic environment of
-/// the `RESTART-CASE` form, not in that of the invoker.
+/// the `RESTART-CASE` form, not in that of the invoker. `environment` is the one
+/// `protected-form` is expanded in.
 pub(super) fn expand_restart_case(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     values: &[Word],
+    environment: Word,
 ) -> Result {
     let mut scope = Scope::new(ctx);
+    let environment = word_handle(&mut scope, environment);
     let protected = word_handle(&mut scope, *values.first().ok_or(ObjectError::TypeError)?);
     let clause_locals: Vec<Local<'_>> = values
         .get(1..)
@@ -233,7 +236,7 @@ pub(super) fn expand_restart_case(
     }
 
     let tokens: Vec<_> = restarts.iter().map(|restart| restart.3).collect();
-    let protected = associate_condition(&mut scope, runtime, protected, &tokens)?;
+    let protected = associate_condition(&mut scope, runtime, protected, environment, &tokens)?;
     let protected_return = form(&mut scope, runtime, "RETURN-FROM", &[block_tag, protected])?;
     let wrapped = wrap_restarts(&mut scope, runtime, &restarts, protected_return)?;
     let mut statements = vec![wrapped];

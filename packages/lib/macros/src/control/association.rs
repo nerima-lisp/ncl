@@ -1,18 +1,30 @@
 //! Association of `RESTART-CASE` restarts with the condition its form signals.
 
-use super::handler_case::{Tree, build, call, intern};
+use super::handler_case::{Tree, build, call, intern, word_handle};
+use crate::environment::expand_once;
 use ncl_object::{Handle, Local, ObjectError, Runtime, Scope};
 
 /// When the protected form of a `RESTART-CASE` signals a condition itself
 /// (`SIGNAL`, `ERROR`, `CERROR` or `WARN`), associate the clauses' restarts
-/// with that condition before signalling it. A form reached only through a
-/// macro expansion is left as it is.
+/// with that condition before signalling it. `environment` expands a protected
+/// macro form first; the result holds that expansion, since returning the form
+/// itself would expand nested `RESTART-CASE` forms once more at every level.
 pub(super) fn associate_condition<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     protected: Handle<'ctx>,
+    environment: Handle<'ctx>,
     tokens: &[Handle<'ctx>],
 ) -> std::result::Result<Handle<'ctx>, ObjectError> {
+    let mut protected = protected;
+    loop {
+        let form = scope.get(protected).as_word();
+        let environment = scope.get(environment).as_word();
+        let Some(expansion) = expand_once(scope.context_mut(), runtime, form, environment)? else {
+            break;
+        };
+        protected = word_handle(scope, expansion);
+    }
     let protected_word = scope.get(protected).as_word();
     if !protected_word.is_cons() {
         return Ok(protected);

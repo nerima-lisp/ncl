@@ -53,7 +53,7 @@ pub(super) fn expand_with_simple_restart(
     let clause = cons_list(&mut scope, runtime, &clause_items)?;
 
     let restart_case_words = [scope.get(protected).as_word(), scope.get(clause).as_word()];
-    expand_restart_case(scope.context_mut(), runtime, &restart_case_words)
+    expand_restart_case(scope.context_mut(), runtime, &restart_case_words, Word::NIL)
 }
 
 /// The `:REPORT` of `WITH-SIMPLE-RESTART`: its string without arguments, and

@@ -150,3 +150,7 @@ pub fn class_memo<'ctx>(
 #[cfg(test)]
 #[path = "tests/class_memo_tests.rs"]
 mod class_memo_tests;
+
+#[cfg(test)]
+#[path = "tests/metaobject_failure_tests.rs"]
+mod metaobject_failure_tests;

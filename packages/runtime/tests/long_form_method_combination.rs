@@ -250,12 +250,61 @@ fn an_omitted_optional_argument_takes_the_init_form_of_the_arguments_option() {
                t)",
             "T",
         ),
-        ("(ncl-long-optional-init-test 0)", "(0 :Y NIL (:Y) NIL 2)"),
+        (
+            "(ncl-long-optional-init-test 0)",
+            "(0 :Y NIL (LIST :Y) NIL 2)",
+        ),
         (
             "(ncl-long-optional-init-test 0 nil nil)",
             "(0 NIL T NIL T NIL)",
         ),
         ("(ncl-long-optional-init-test 0 1 3)", "(0 1 T 3 T 1)"),
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(runtime.format_result(value), expected, "{source}");
+    }
+}
+
+#[test]
+fn an_optional_init_form_is_evaluated_once_in_each_call_that_omits_the_argument() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (source, expected) in [
+        (
+            "(progn
+               (defvar *ncl-init-count* 0)
+               (define-method-combination ncl-long-init-value () ((methods *))
+                 (:arguments x &optional (y (1+ x)))
+                 `(list ,x ,y ,@(mapcar (lambda (m) `(call-method ,m)) methods)))
+               (defgeneric ncl-long-init-value-test (x &optional y)
+                 (:method-combination ncl-long-init-value))
+               (defmethod ncl-long-init-value-test (x &optional y) :m)
+               (define-method-combination ncl-long-init-list () ((methods *))
+                 (:arguments &whole w x &optional (y '(a b)) (z (length w)))
+                 `(list ,x ,y ,z (call-method ,(first methods))))
+               (defgeneric ncl-long-init-list-test (x &optional y z)
+                 (:method-combination ncl-long-init-list))
+               (defmethod ncl-long-init-list-test (x &optional y z) :m)
+               (define-method-combination ncl-long-init-count () ((methods *))
+                 (:arguments x &optional (y (incf *ncl-init-count*) y-p) (z (list y y-p x)))
+                 `(list ,y ,y ,z (call-method ,(first methods))))
+               (defgeneric ncl-long-init-count-test (x &optional y z)
+                 (:method-combination ncl-long-init-count))
+               (defmethod ncl-long-init-count-test (x &optional y z) :m)
+               t)",
+            "T",
+        ),
+        ("(ncl-long-init-value-test 1 5)", "(1 5 :M)"),
+        ("(ncl-long-init-value-test 1)", "(1 2 :M)"),
+        ("(ncl-long-init-value-test 7)", "(7 8 :M)"),
+        ("(ncl-long-init-list-test 1)", "(1 (A B) 1 :M)"),
+        ("(ncl-long-init-list-test 1 2)", "(1 2 2 :M)"),
+        ("(ncl-long-init-count-test 1)", "(1 1 (1 NIL 1) :M)"),
+        ("(ncl-long-init-count-test 1 7)", "(7 7 (7 T 1) :M)"),
+        ("(ncl-long-init-count-test 1 7 8)", "(7 7 8 :M)"),
+        ("(ncl-long-init-count-test 1)", "(2 2 (2 NIL 1) :M)"),
+        ("*ncl-init-count*", "2"),
     ] {
         let value = runtime
             .eval(source)

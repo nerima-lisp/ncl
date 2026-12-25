@@ -1,3 +1,4 @@
+use super::lib_dispatch_custom_arguments::{MappedCustomArguments, bind_values};
 use super::{
     Builtin, BuiltinArgs, BuiltinFunctionCaller, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, COMMON_LISP, FunctionObject, LambdaList, Local, MultipleValues,
@@ -86,7 +87,7 @@ pub struct CustomEffectiveMethodInput<'a, 'ctx> {
     pub options: ncl_object::Handle<'ctx>,
     pub generic_function: ncl_object::Handle<'ctx>,
     pub whole_form: ncl_object::Handle<'ctx>,
-    pub mapped_arguments: &'a ncl_object::HandleVec<'ctx>,
+    pub mapped_arguments: &'a MappedCustomArguments<'ctx>,
 }
 
 pub fn compile_custom_effective_method<'ctx, C: ncl_object::FunctionCaller>(
@@ -98,7 +99,7 @@ pub fn compile_custom_effective_method<'ctx, C: ncl_object::FunctionCaller>(
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
     let groups = scope.make_list(runtime, input.groups)?;
     let unmatched_methods = scope.make_list(runtime, input.unmatched_methods)?;
-    let mapped_arguments = scope.make_list(runtime, input.mapped_arguments)?;
+    let mapped_arguments = scope.make_list(runtime, &input.mapped_arguments.forms)?;
     let builder_arguments = scope.root_many(&[
         Local::from_word(scope.get(groups).as_word()),
         Local::from_word(scope.get(unmatched_methods).as_word()),
@@ -110,6 +111,12 @@ pub fn compile_custom_effective_method<'ctx, C: ncl_object::FunctionCaller>(
     let effective_form =
         scope.call_function(runtime, input.builder, &builder_arguments, caller, values)?;
     let effective_form = scope.root(Local::from_word(scope.get(effective_form).as_word()));
+    let effective_form = bind_values(
+        scope,
+        runtime,
+        &input.mapped_arguments.value_bindings,
+        effective_form,
+    )?;
     let function_form = effective_method_function_form(scope, runtime, effective_form)?;
     let eval_name = scope.intern(runtime, COMMON_LISP, "EVAL")?;
     let eval = scope.root(Local::from_word(symbol_function(

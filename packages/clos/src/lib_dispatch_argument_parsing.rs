@@ -44,6 +44,7 @@ enum ArgumentLambdaListMode {
 }
 
 struct ArgumentLambdaSections<'ctx> {
+    whole: Option<ncl_object::Handle<'ctx>>,
     required: Vec<ncl_object::Handle<'ctx>>,
     optional: Vec<OptionalArgument<'ctx>>,
     rest: Option<ncl_object::Handle<'ctx>>,
@@ -87,18 +88,19 @@ fn split_arguments_lambda_list<'ctx>(
             (COMMON_LISP, "&AUX"),
         ],
     )?;
-    let mut index = if lambda_list
+    let whole_parameter = if lambda_list
         .as_slice()
         .first()
         .is_some_and(|field| scope.get(*field).as_word() == scope.get(whole).as_word())
     {
-        if !allow_whole || lambda_list.len() < 2 {
+        if !allow_whole {
             return Err(ObjectError::TypeError);
         }
-        2
+        Some(*lambda_list.as_slice().get(1).ok_or(ObjectError::TypeError)?)
     } else {
-        0
+        None
     };
+    let mut index = whole_parameter.map_or(0, |_| 2);
     let mut required = Vec::new();
     let mut optional_parameters = Vec::new();
     let mut keys = Vec::new();
@@ -161,6 +163,7 @@ fn split_arguments_lambda_list<'ctx>(
         assign_supplied_p_keywords(scope, runtime, &mut keys)?;
     }
     Ok(ArgumentLambdaSections {
+        whole: whole_parameter,
         required,
         optional: optional_parameters,
         rest: rest_parameter,

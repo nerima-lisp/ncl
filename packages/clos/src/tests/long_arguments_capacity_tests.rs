@@ -38,3 +38,62 @@ fn long_combination_arguments_recover_after_capacity_exhaustion() -> Result<(), 
     }
     Ok(())
 }
+
+#[test]
+fn optional_init_forms_recover_after_capacity_exhaustion() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let [whole, optional, w, x, y, z] = intern_names(
+        &mut scope,
+        &runtime,
+        [
+            (COMMON_LISP, "&WHOLE"),
+            (COMMON_LISP, "&OPTIONAL"),
+            ("NCL", "W"),
+            ("NCL", "X"),
+            ("NCL", "Y"),
+            ("NCL", "Z"),
+        ],
+    )?;
+    let generic = make_form(&mut scope, &runtime, &[x, optional, y, z])?;
+    let y_parameter = make_form(&mut scope, &runtime, &[y, x])?;
+    let z_parameter = make_form(&mut scope, &runtime, &[z, y])?;
+    let arguments = make_form(
+        &mut scope,
+        &runtime,
+        &[whole, w, x, optional, y_parameter, z_parameter],
+    )?;
+    let input = [arguments, generic, w].map(|handle| scope.get(handle).as_word());
+    drop(scope);
+    check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
+        let [arguments, generic, body] = input else {
+            return Err(ObjectError::Layout);
+        };
+        let mut scope = Scope::new(ctx);
+        let arguments = scope.root(Local::from_word(*arguments));
+        let generic = scope.root(Local::from_word(*generic));
+        let body = scope.root(Local::from_word(*body));
+        let mapped = crate::lib_dispatch_custom_arguments::map_custom_arguments(
+            &mut scope,
+            &runtime,
+            arguments,
+            generic,
+            body,
+            &mut BuiltinFunctionCaller,
+        )?;
+        assert_eq!(mapped.forms.len(), 3);
+        assert_eq!(mapped.value_bindings.len(), 2);
+        let form = crate::lib_dispatch_custom_arguments::bind_values(
+            &mut scope,
+            &runtime,
+            &mapped.value_bindings,
+            body,
+        )?;
+        let operator = scope.car(form)?.as_word();
+        assert_eq!(symbol_name_string(scope.context(), operator)?, "LET*");
+        Ok(true)
+    })
+}

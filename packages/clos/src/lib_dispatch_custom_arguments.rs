@@ -1,17 +1,13 @@
-use super::lib_dispatch_custom::{
-    argument_nth_form, argument_nthcdr_form, argument_optional_supplied_form, make_form, quote_form,
-};
+use super::lib_dispatch_custom::{argument_nth_form, argument_nthcdr_form, make_form, quote_form};
 use super::{
     COMMON_LISP, Local, MultipleValues, ObjectError, Runtime, Scope, Word,
     dispatch_list_to_handles, dispatch_push_handle, gensym, intern_names, macro_list_to_handles,
     macro_push_handle, symbol_function, symbol_name_string,
 };
 
-struct MappedCustomArguments<'ctx> {
-    forms: ncl_object::HandleVec<'ctx>,
-    optional_supplied: ncl_object::HandleVec<'ctx>,
-    bindings: Vec<(ncl_object::Handle<'ctx>, ncl_object::Handle<'ctx>)>,
-}
+mod mapped_arguments;
+use mapped_arguments::corresponding_optional_forms;
+pub use mapped_arguments::{MappedCustomArguments, bind_values};
 
 #[derive(PartialEq, Eq)]
 enum MethodArgumentListPhase {
@@ -83,7 +79,7 @@ pub fn map_custom_arguments<'ctx, C: ncl_object::FunctionCaller>(
     generic_lambda_list: ncl_object::Handle<'ctx>,
     arguments_symbol: ncl_object::Handle<'ctx>,
     caller: &mut C,
-) -> Result<(ncl_object::Handle<'ctx>, ncl_object::HandleVec<'ctx>), ObjectError> {
+) -> Result<MappedCustomArguments<'ctx>, ObjectError> {
     let generic_lambda_list =
         scope.list_to_handle_vec(Local::from_word(scope.get(generic_lambda_list).as_word()))?;
     let generic_sections =
@@ -92,11 +88,7 @@ pub fn map_custom_arguments<'ctx, C: ncl_object::FunctionCaller>(
         scope.list_to_handle_vec(Local::from_word(scope.get(arguments_lambda_list).as_word()))?;
     let argument_sections =
         split_arguments_lambda_list(scope, runtime, &arguments_lambda_list, true)?;
-    let mut mapped = MappedCustomArguments {
-        forms: scope.root_many(&[]),
-        optional_supplied: scope.root_many(&[]),
-        bindings: Vec::new(),
-    };
+    let mut mapped = MappedCustomArguments::new(scope);
     for (index, parameter) in argument_sections.required.iter().copied().enumerate() {
         let form = if index < generic_sections.required.len() {
             argument_nth_form(scope, runtime, arguments_symbol, index)?
@@ -109,22 +101,24 @@ pub fn map_custom_arguments<'ctx, C: ncl_object::FunctionCaller>(
 
     let optional_start = generic_sections.required.len();
     for (index, parameter) in argument_sections.optional.iter().copied().enumerate() {
-        let default = match parameter.init_form {
-            Some(init_form) => {
-                evaluate_form_in_bindings(scope, runtime, init_form, &mapped.bindings, caller)?
-            }
-            None => scope.root(Local::from_word(Word::NIL)),
-        };
         let (form, supplied_form) = if index < generic_sections.optional.len() {
-            let position = optional_start + index;
-            let supplied =
-                argument_optional_supplied_form(scope, runtime, arguments_symbol, position)?;
-            let value = argument_nth_form(scope, runtime, arguments_symbol, position)?;
-            let if_symbol = scope.intern(runtime, COMMON_LISP, "IF")?;
-            let form = make_form(scope, runtime, &[if_symbol, supplied, value, default])?;
-            (form, supplied)
+            corresponding_optional_forms(
+                scope,
+                runtime,
+                arguments_symbol,
+                optional_start + index,
+                parameter,
+                argument_sections.whole,
+                &mut mapped,
+            )?
         } else {
-            (default, scope.root(Local::from_word(Word::NIL)))
+            let form = match parameter.init_form {
+                Some(init_form) => {
+                    evaluate_form_in_bindings(scope, runtime, init_form, &mapped.bindings, caller)?
+                }
+                None => scope.root(Local::from_word(Word::NIL)),
+            };
+            (form, scope.root(Local::from_word(Word::NIL)))
         };
         dispatch_push_handle(scope, &mut mapped.forms, form);
         mapped.bindings.push((parameter.variable, form));
@@ -156,7 +150,7 @@ pub fn map_custom_arguments<'ctx, C: ncl_object::FunctionCaller>(
         &mut mapped,
         caller,
     )?;
-    Ok((arguments_symbol, mapped.forms))
+    Ok(mapped)
 }
 
 fn map_key_arguments<'ctx, C: ncl_object::FunctionCaller>(

@@ -132,8 +132,7 @@ fn effective_method_for_dispatch<'ctx>(
         runtime,
         evaluation.definition_parts,
     )?;
-    let (whole_form, mapped_arguments) = if let Some(arguments_lambda_list) = arguments_lambda_list
-    {
+    let mapped_arguments = if let Some(arguments_lambda_list) = arguments_lambda_list {
         let lambda_list_key =
             scope.intern(runtime, "NCL", GENERIC_FUNCTION_LAMBDA_LIST_KEY_NAME)?;
         let generic_lambda_list =
@@ -148,7 +147,7 @@ fn effective_method_for_dispatch<'ctx>(
             evaluation.caller,
         )?
     } else {
-        (arguments_symbol, scope.root_many(&[]))
+        lib_dispatch_custom_arguments::MappedCustomArguments::new(scope)
     };
     let function = lib_method_combination_eval::compile_custom_effective_method(
         scope,
@@ -159,7 +158,7 @@ fn effective_method_for_dispatch<'ctx>(
             unmatched_methods: evaluation.unmatched_methods,
             options: dispatch.combination_options,
             generic_function: evaluation.generic_function,
-            whole_form,
+            whole_form: arguments_symbol,
             mapped_arguments: &mapped_arguments,
         },
         evaluation.caller,

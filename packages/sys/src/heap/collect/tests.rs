@@ -426,6 +426,7 @@ fn copying_resumes_on_the_emptiest_page_of_its_kind_and_generation() {
     assert_eq!(copy(PageKind::Cons, 1), Some((3, 0)));
     assert_eq!(copy(PageKind::HeaderObject, 2), Some((4, 0)));
     assert_eq!(copy(PageKind::Cons, 2), Some((1, 32)));
+    drop(state);
 }
 
 #[test]
@@ -467,13 +468,13 @@ fn only_words_to_objects_this_collection_moved_are_relocated() -> Result<(), Sto
     heap.alloc_large(&mut thread, TypeTag { widetag: 0x55 }, words)?;
     let root = std::cell::Cell::new(heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?);
     let token = thread.push_root_cell(&root);
-    let stale = root.get();
+    let old_word = root.get();
     thread.callee_saved = [0; 16];
     thread.stack_bounds = None;
     thread.conservative_roots.clear();
     assert_eq!(heap.collect(true), Ok(()));
     let current = root.get();
-    assert_ne!(current, stale);
+    assert_ne!(current, old_word);
 
     let mut state = heap.lock_state();
     let current_index = Heap::find_raw(&state, current);
@@ -481,12 +482,12 @@ fn only_words_to_objects_this_collection_moved_are_relocated() -> Result<(), Sto
     assert!(current_index.is_some_and(|index| live.insert(index)));
     Heap::move_live_objects(&mut state, &mut live);
 
-    let forwarder = Heap::find_raw(&state, stale).and_then(|index| state.objects.get(index));
+    let forwarder = Heap::find_raw(&state, old_word).and_then(|index| state.objects.get(index));
     assert_eq!(
         forwarder.map(|object| object.forwarded_to),
         Some(current_index)
     );
-    assert_eq!(Heap::relocated_address(&state, &live, stale), None);
+    assert_eq!(Heap::relocated_address(&state, &live, old_word), None);
     let copy = state.objects.last().map(|object| object.start);
     assert_ne!(copy, Some(current.address()));
     assert_eq!(Heap::relocated_address(&state, &live, current), copy);

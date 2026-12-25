@@ -9,17 +9,14 @@ const VECTOR: TypeTag = TypeTag { widetag: 0x55 };
 const SLOTS: usize = 2_000;
 const CARD_WORDS: usize = CARD_SIZE / 8;
 
-fn heap_with_old_vector() -> Result<(Heap, Thread, Word), StorageCondition> {
-    let heap = Heap::new(HeapConfig::default());
+fn old_vector(heap: &Heap, thread: &mut Thread) -> Result<Word, StorageCondition> {
     let boxed = ReferenceLayout {
         reference_words: Vec::new(),
         boxed_from: Some(1),
     };
     assert!(heap.register_layout(VECTOR.widetag, boxed).is_ok());
-    let mut thread = Thread::new();
-    heap.register_thread(&mut thread)?;
-    let vector = heap.alloc_large(&mut thread, VECTOR, SLOTS)?;
-    Ok((heap, thread, vector))
+    heap.register_thread(thread)?;
+    heap.alloc_large(thread, VECTOR, SLOTS)
 }
 
 fn take_cards(heap: &Heap) -> HashSet<(usize, usize)> {
@@ -33,7 +30,9 @@ fn payload(heap: &Heap, object: Word) -> Vec<Option<Word>> {
 
 #[test]
 fn a_range_store_records_the_cards_of_every_word_it_writes() -> Result<(), StorageCondition> {
-    let (heap, thread, vector) = heap_with_old_vector()?;
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    let vector = old_vector(&heap, &mut thread)?;
     for (first, count) in [
         (0, 1),
         (0, CARD_WORDS),
@@ -68,7 +67,9 @@ fn a_range_store_records_the_cards_of_every_word_it_writes() -> Result<(), Stora
 
 #[test]
 fn a_range_store_that_does_not_fit_writes_and_records_nothing() -> Result<(), StorageCondition> {
-    let (heap, thread, vector) = heap_with_old_vector()?;
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    let vector = old_vector(&heap, &mut thread)?;
     take_cards(&heap);
     let before = payload(&heap, vector);
     for (object, first) in [
@@ -100,11 +101,14 @@ fn a_range_store_that_does_not_fit_writes_and_records_nothing() -> Result<(), St
 #[test]
 fn a_minor_collection_keeps_young_objects_that_only_a_range_store_reaches()
 -> Result<(), StorageCondition> {
-    let (heap, mut thread, vector) = heap_with_old_vector()?;
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    let vector = old_vector(&heap, &mut thread)?;
     let count = i64::try_from(SLOTS).unwrap_or(0);
 
     let unrecorded = heap.alloc_cons(&mut thread, Word::fixnum(-1), Word::NIL)?;
     assert!(heap.write_word(vector, 0, unrecorded));
+    thread.read_only_from(&[0; 4]);
     assert_eq!(heap.collect(false), Ok(()));
     assert_eq!(
         heap.forwarded_word(unrecorded),
@@ -120,6 +124,7 @@ fn a_minor_collection_keeps_young_objects_that_only_a_range_store_reaches()
         heap.store_chosen_words(vector, young.iter().copied(), |_, _| Some(0)),
         Some(())
     );
+    thread.read_only_from(&[0; 4]);
     assert_eq!(heap.collect(false), Ok(()));
 
     let kept = payload(&heap, vector);
@@ -135,7 +140,7 @@ fn a_minor_collection_keeps_young_objects_that_only_a_range_store_reaches()
 #[test]
 fn an_unregistered_thread_stores_no_word_range() {
     let mut thread = Thread::new();
-    let values = [Word::NIL].into_iter();
+    let values = std::iter::once(Word::NIL);
     assert_eq!(
         thread.store_chosen_object_words(Word::NIL, values, |_, _| Some(0)),
         None

@@ -58,10 +58,10 @@ pub fn register_method_combination_packages(
 
 /// A standard generic function that has one method, on T, from the start.
 #[derive(Clone, Copy)]
-struct DefaultedGenericFunction {
-    name: &'static str,
-    default_method: &'static str,
-    parameters: &'static [&'static str],
+pub struct DefaultedGenericFunction {
+    pub name: &'static str,
+    pub default_method: &'static str,
+    pub parameters: &'static [&'static str],
 }
 
 const DEFAULTED_GENERIC_FUNCTIONS: [DefaultedGenericFunction; 2] = [
@@ -91,7 +91,7 @@ pub fn initialize_defaulted_generic_functions(
     Ok(())
 }
 
-fn initialize_defaulted_generic_function(
+pub fn initialize_defaulted_generic_function(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     generic: DefaultedGenericFunction,
@@ -218,7 +218,7 @@ fn copy_builtin_arguments(args: &BuiltinArgs<'_>) -> Vec<Word> {
     args.as_slice().to_vec()
 }
 
-fn dispatch_standard_generic_function(
+pub fn dispatch_standard_generic_function(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     name: &str,
@@ -226,7 +226,6 @@ fn dispatch_standard_generic_function(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
-    let name = scope.intern(runtime, COMMON_LISP, name)?;
     let arguments = scope.root_many(
         &args
             .as_slice()
@@ -235,6 +234,7 @@ fn dispatch_standard_generic_function(
             .map(Local::from_word)
             .collect::<Vec<_>>(),
     );
+    let name = scope.intern(runtime, COMMON_LISP, name)?;
     let argument_list = scope.make_list(runtime, &arguments)?;
     let dispatch_args = [
         scope.get(name).as_word(),

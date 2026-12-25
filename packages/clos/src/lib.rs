@@ -57,11 +57,13 @@ mod lib_dispatch_selection;
 mod lib_method_combination_eval;
 mod lib_method_combination_macro;
 mod lib_method_combination_registration;
+mod lib_stream_generics;
 mod mop_names;
 use lib_method_combination_registration::{
     generic_method_registrations, initialize_defaulted_generic_functions,
     register_method_combination_packages,
 };
+pub use lib_stream_generics::register_stream_generic_functions;
 include!("lib_dispatch.rs");
 include!("lib_generic_registration.rs");
 include!("lib_find_method.rs");

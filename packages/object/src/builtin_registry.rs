@@ -119,6 +119,17 @@ impl Runtime {
             .map(|(_, implementation)| implementation.descriptor)
     }
 
+    /// Return the implementation installed for a function object.
+    #[must_use]
+    pub fn builtin_implementation(
+        &self,
+        ctx: &ThreadContext,
+        function: FunctionObject,
+    ) -> Option<BuiltinImplementation> {
+        self.registered_builtin(ctx, function)
+            .map(|(_, implementation)| implementation)
+    }
+
     /// Return the stable identifier for a registered builtin function.
     #[must_use]
     pub fn builtin_identifier(

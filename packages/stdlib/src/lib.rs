@@ -68,6 +68,7 @@ pub fn register_all(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Ob
     ncl_lib_hash_tables::register(runtime)?;
     ncl_lib_macros::register(runtime)?;
     ncl_lib_streams::register_with_context(runtime, ctx)?;
+    ncl_clos::register_stream_generic_functions(ctx, runtime)?;
     ncl_lib_pathnames::register(ctx, runtime).and_then(|()| open::register(ctx, runtime))?;
     ncl_lib_packages::register_with_gc_sb_ext_symbols(ctx, runtime)?;
     ncl_lib_format::register(runtime)?;

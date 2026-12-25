@@ -230,6 +230,9 @@ fn install_rational_float(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<
     )
 }
 
+/// The variables the listener sets (CLHS 25.1.1), which start as `NIL`.
+const LISTENER_VARIABLES: [&str; 10] = ["*", "**", "***", "+", "++", "+++", "-", "/", "//", "///"];
+
 /// Register numeric predicates, arithmetic, rounding, and integer operations.
 ///
 /// # Errors
@@ -362,7 +365,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
         .find_package(&ctx, "COMMON-LISP")
         .ok_or(ObjectError::PackageConflict)?;
     with_root(&mut ctx, &mut package, |ctx, package| {
-        for name in ["*", "+", "-", "/"] {
+        for name in LISTENER_VARIABLES {
             let (symbol, _) = Package::from_word(*package).intern(ctx, runtime, name)?;
             set_symbol_special(ctx, symbol, true)?;
             set_symbol_value(ctx, symbol, Word::NIL)?;

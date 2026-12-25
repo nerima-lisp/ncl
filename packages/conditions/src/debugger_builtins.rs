@@ -22,6 +22,8 @@ const fn parameter(name: &'static str) -> Parameter {
 const ONE: &[Parameter] = &[parameter("VALUE")];
 const TWO: &[Parameter] = &[parameter("CONDITION"), parameter("RESTARTS")];
 const REST: Parameter = parameter("ARGUMENTS");
+/// The variables `register` sets to `NIL`.
+const NIL_VARIABLES: [&str; 2] = ["*BREAK-ON-SIGNALS*", "*DEBUGGER-HOOK*"];
 
 /// `(ncl-ext::associate-restarts condition restarts)`.
 fn associate_restarts(
@@ -108,10 +110,14 @@ fn function_designated(ctx: &ThreadContext, designator: Word) -> Result<Option<W
         .map(FunctionObject::as_word))
 }
 
-fn debugger_hook_symbol(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+fn common_lisp_symbol(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: &str,
+) -> Result<Word, ObjectError> {
     let package = runtime.ensure_package(ctx, "COMMON-LISP")?;
     Package::from_word(package)
-        .intern(ctx, runtime, "*DEBUGGER-HOOK*")
+        .intern(ctx, runtime, name)
         .map(|(symbol, _)| symbol)
 }
 
@@ -131,7 +137,7 @@ fn invoke_debugger(
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let condition = HeapRootedWord::new(ctx, args.required(0)?)?;
-    let symbol = debugger_hook_symbol(ctx, runtime)?;
+    let symbol = common_lisp_symbol(ctx, runtime, "*DEBUGGER-HOOK*")?;
     let symbol = HeapRootedWord::new(ctx, symbol)?;
     let hook = HeapRootedWord::new(ctx, symbol_value(ctx, symbol.get())?)?;
     if let Some(function) = function_designated(ctx, hook.get())? {
@@ -188,13 +194,15 @@ fn define(
         .map(drop)
 }
 
-/// Register the builtins of this module and bind `*DEBUGGER-HOOK*`.
+/// Register the builtins of this module and set `*BREAK-ON-SIGNALS*` and `*DEBUGGER-HOOK*` to `NIL`.
 ///
 /// # Errors
 /// Returns an object-layer error when registration fails.
 pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
-    let symbol = debugger_hook_symbol(ctx, runtime)?;
-    set_symbol_value(ctx, symbol, Word::NIL)?;
+    for name in NIL_VARIABLES {
+        let symbol = common_lisp_symbol(ctx, runtime, name)?;
+        set_symbol_value(ctx, symbol, Word::NIL)?;
+    }
     let fixed: [(BuiltinPackage, &str, &'static [Parameter], u8, RustBuiltin); 4] = [
         (
             BuiltinPackage::NclExt,

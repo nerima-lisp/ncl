@@ -52,13 +52,13 @@ fn compiled_clos_baseline_asserts_ansi_output() {
 #[test]
 fn compiled_clos_builtin_class_objects_have_their_metaclass() {
     let output = run_ncl(
-        "(list (class-name (find-class 't)) (class-name (find-class 'nil)) (typep (class-of 1) 'built-in-class) (typep 1 'built-in-class) (typep (find-class 'integer) 'built-in-class) (typep (class-of 1) 'standard-object) (= (length (find-class 'ncl-ffi::integer)) 3))",
+        "(list (class-name (find-class 't)) (class-name (find-class 'null)) (typep (class-of 1) 'built-in-class) (typep 1 'built-in-class) (typep (find-class 'integer) 'built-in-class) (typep (class-of 1) 'standard-object) (= (length (find-class 'ncl-ffi::integer)) 3) (find-class 'nil nil))",
     );
     assert_eq!(output.status.code(), Some(0));
     assert!(output.stderr.is_empty(), "stderr={:?}", output.stderr);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim_end(),
-        "(\"T\" \"NULL\" T NIL T T T)"
+        "(\"T\" \"NULL\" T NIL T T T NIL)"
     );
 }
 

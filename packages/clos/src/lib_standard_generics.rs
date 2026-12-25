@@ -1,10 +1,10 @@
 //! Standard generic functions whose first methods are Rust builtins:
-//! `MAKE-LOAD-FORM`, `FUNCTION-KEYWORDS`, `(SETF CLASS-NAME)` and
-//! `(SETF DOCUMENTATION)`.
+//! `MAKE-LOAD-FORM`, `FUNCTION-KEYWORDS`, `NO-NEXT-METHOD`,
+//! `(SETF CLASS-NAME)` and `(SETF DOCUMENTATION)`.
 
 use super::lib_method_combination_registration::{
     adapted_registration, dispatch_generic_function, dispatch_standard_generic_function,
-    initialize_generic_function,
+    initialize_generic_function, simple_error,
 };
 use super::{
     BuiltinArgs, BuiltinIdentifier, BuiltinImplementation, BuiltinName, BuiltinPackage,
@@ -27,6 +27,10 @@ const OBJECT: ncl_object::Parameter = parameter("OBJECT");
 const LOAD_FORM_LAMBDA_LIST: LambdaList =
     LambdaList::with_optional(&[OBJECT], &[parameter("ENVIRONMENT")]);
 const KEYWORDS_LAMBDA_LIST: LambdaList = LambdaList::fixed(&[parameter("METHOD")]);
+const NO_NEXT_METHOD_LAMBDA_LIST: LambdaList = LambdaList::with_rest(
+    &[parameter("GENERIC-FUNCTION"), parameter("METHOD")],
+    parameter("ARGUMENTS"),
+);
 const SET_CLASS_NAME_LAMBDA_LIST: LambdaList = LambdaList::fixed(&[NEW_VALUE, OBJECT]);
 const SET_DOCUMENTATION_LAMBDA_LIST: LambdaList =
     LambdaList::fixed(&[NEW_VALUE, OBJECT, parameter("DOC-TYPE")]);
@@ -70,6 +74,17 @@ pub fn registrations() -> Vec<Registration> {
             KEYWORDS_LAMBDA_LIST,
             method_keywords,
         ),
+        adapted_registration(
+            BuiltinPackage::CommonLisp,
+            "NO-NEXT-METHOD",
+            NO_NEXT_METHOD_LAMBDA_LIST,
+            no_next_method,
+        ),
+        method(
+            "%NO-NEXT-METHOD-DEFAULT",
+            NO_NEXT_METHOD_LAMBDA_LIST,
+            missing_next_method,
+        ),
         method(
             "%SETF-CLASS-NAME",
             SET_CLASS_NAME_LAMBDA_LIST,
@@ -106,6 +121,14 @@ pub fn initialize(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Obje
         function_keywords,
         &["%METHOD"],
         &[("STANDARD-METHOD", "%FUNCTION-KEYWORDS-DEFAULT")],
+    )?;
+    let no_next_method = scope.intern(runtime, COMMON_LISP, "NO-NEXT-METHOD")?;
+    initialize_generic_function(
+        &mut scope,
+        runtime,
+        no_next_method,
+        &["%GENERIC-FUNCTION", "%METHOD"],
+        &[("STANDARD-GENERIC-FUNCTION", "%NO-NEXT-METHOD-DEFAULT")],
     )?;
     initialize_setf_generic_function(
         &mut scope,
@@ -236,6 +259,15 @@ fn function_keywords(
     dispatch_standard_generic_function(ctx, runtime, "FUNCTION-KEYWORDS", args, values)
 }
 
+fn no_next_method(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    dispatch_standard_generic_function(ctx, runtime, "NO-NEXT-METHOD", args, values)
+}
+
 fn setf_class_name(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -307,21 +339,26 @@ fn no_load_form<'ctx>(
     runtime: &Runtime,
     object: Handle<'ctx>,
 ) -> Result<ObjectError, ObjectError> {
-    let object = scope.get(object).as_word();
-    let arguments = scope.root_many(&[Local::from_word(object)]);
-    let format_arguments = scope.make_list(runtime, &arguments)?;
-    let format_control = scope.make_string(
+    simple_error(scope, runtime, "No load form is defined for ~S.", &[object])
+}
+
+/// CLHS NO-NEXT-METHOD: the method on STANDARD-GENERIC-FUNCTION signals an
+/// error.
+fn missing_next_method(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let generic_function = scope.root(Local::from_word(args.required(0)?));
+    let method = scope.root(Local::from_word(args.required(1)?));
+    Err(simple_error(
+        &mut scope,
         runtime,
-        &"No load form is defined for ~S."
-            .chars()
-            .collect::<Vec<_>>(),
-    )?;
-    let error = ncl_object::LispError::SimpleError {
-        format_control: scope.get(format_control).as_word(),
-        format_arguments: scope.get(format_arguments).as_word(),
-    };
-    scope.context_mut().set_pending_lisp_error(error);
-    Ok(ObjectError::TypeError)
+        "The method ~S of ~S has no next method.",
+        &[method, generic_function],
+    )?)
 }
 
 /// CLHS MAKE-LOAD-FORM: the methods on STANDARD-OBJECT, STRUCTURE-OBJECT and

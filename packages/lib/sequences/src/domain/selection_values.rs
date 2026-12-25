@@ -43,10 +43,8 @@ pub fn sequence_values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Wo
                 let length = vector_capacity(ctx, object)?;
                 return specialized_values(ctx, object, 0..length);
             }
-            return match header_values(ctx, object)? {
-                Some(values) => Ok(values),
-                None => super::super::array_values(ctx, object),
-            };
+            return header_values(ctx, object)?
+                .map_or_else(|| super::super::array_values(ctx, object), Ok);
         }
     }
     Ok(values)

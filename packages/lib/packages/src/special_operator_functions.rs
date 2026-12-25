@@ -1,7 +1,8 @@
 //! The function objects `FDEFINITION` and `SYMBOL-FUNCTION` return for special operators.
 //!
-//! CLHS `FDEFINITION` requires no error for an fbound special operator, and CLHS
-//! `FUNCALL` requires `UNDEFINED-FUNCTION` when such an object is called.
+//! CLHS `FDEFINITION` requires no error for an fbound special operator. CLHS
+//! `FUNCALL` requires `UNDEFINED-FUNCTION` for a symbol naming one, and calling
+//! its function object signals the same condition.
 
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,

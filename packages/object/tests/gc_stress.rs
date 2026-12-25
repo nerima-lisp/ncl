@@ -240,3 +240,41 @@ fn constructors_and_registry_survive_gc_stress() {
     assert!(ncl_object::pop_root(&mut ctx, lambda_token));
     assert!(ncl_object::pop_root(&mut ctx, name_token));
 }
+
+fn collect_ten_thousand_dropped_conses(ctx: &mut ThreadContext, runtime: &Runtime) -> usize {
+    for _ in 0..10_000 {
+        make_cons(ctx, runtime, Word::NIL, Word::NIL)
+            .unwrap_or_else(|error| panic!("allocation: {error:?}"));
+    }
+    empty_groups_after_collection(ctx)
+}
+
+fn empty_groups_after_collection(ctx: &mut ThreadContext) -> usize {
+    ctx.collect(true)
+        .unwrap_or_else(|error| panic!("collection: {error:?}"));
+    ctx.thread_access().empty_committed_groups_for_test()
+}
+
+#[test]
+fn gc_stress_keeps_no_empty_page_groups() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    assert!(collect_ten_thousand_dropped_conses(&mut ctx, &runtime) > 0);
+    ctx.set_gc_stress(true);
+    assert_eq!(empty_groups_after_collection(&mut ctx), 0);
+
+    ctx.set_gc_stress(false);
+    assert!(collect_ten_thousand_dropped_conses(&mut ctx, &runtime) > 0);
+    drop(ctx);
+    let mut enabled_before_registering = ThreadContext::new();
+    enabled_before_registering.set_gc_stress(true);
+    enabled_before_registering
+        .register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    assert_eq!(
+        empty_groups_after_collection(&mut enabled_before_registering),
+        0
+    );
+}

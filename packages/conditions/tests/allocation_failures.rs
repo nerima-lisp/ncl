@@ -33,9 +33,12 @@ enum Argument<'a> {
     Restart,
     /// A list of the active restart.
     Restarts,
+    Nil,
+    List(&'a [Self]),
+    Cons(&'a Self, &'a Self),
 }
 
-use Argument::{Condition, Fixnum, Keyword, Restart, Restarts, Symbol, Text};
+use Argument::{Condition, Cons, Fixnum, Keyword, List, Nil, Restart, Restarts, Symbol, Text};
 
 const CL: &str = "COMMON-LISP";
 const EXT: &str = "NCL-EXT";
@@ -108,6 +111,20 @@ fn argument(
             let restart = ctx.condition_handler_head();
             make_cons(ctx, runtime, restart, Word::NIL)?
         }
+        Nil => Word::NIL,
+        List(items) => {
+            let list = HeapRootedWord::new(ctx, Word::NIL)?;
+            for &item in items.iter().rev() {
+                let item = self::argument(runtime, ctx, item)?;
+                list.set(make_cons(ctx, runtime, item.get(), list.get())?);
+            }
+            list.get()
+        }
+        Cons(head, tail) => {
+            let head = self::argument(runtime, ctx, *head)?;
+            let tail = self::argument(runtime, ctx, *tail)?;
+            make_cons(ctx, runtime, head.get(), tail.get())?
+        }
     };
     Ok(HeapRootedWord::new(ctx, word)?)
 }
@@ -164,14 +181,40 @@ fn sweep(
     prepare: fn(&Runtime, &mut ThreadContext) -> Result<(), ConditionError>,
 ) -> Result<(usize, Result<Word, ObjectError>), ConditionError> {
     for count in 0..ALLOCATION_LIMIT {
-        let (runtime, mut ctx) = with_restart()?;
-        let words = root_arguments(&runtime, &mut ctx, arguments)?;
-        prepare(&runtime, &mut ctx)?;
-        fail_allocation_after(&mut ctx, count)?;
-        let outcome = call_rooted(&runtime, &mut ctx, package, name, &words);
-        fail_allocation_after(&mut ctx, usize::MAX)?;
+        let outcome = outcome_failing_after(count, (package, name, arguments), prepare)?;
         if outcome != Err(EXHAUSTED) {
             return Ok((count, outcome));
+        }
+    }
+    Err(ConditionError::from(ObjectError::Layout))
+}
+
+/// The outcome of one call on a fresh runtime whose allocation number `count` fails.
+fn outcome_failing_after(
+    count: usize,
+    (package, name, arguments): Call<'_>,
+    prepare: fn(&Runtime, &mut ThreadContext) -> Result<(), ConditionError>,
+) -> Result<Result<Word, ObjectError>, ConditionError> {
+    let (runtime, mut ctx) = with_restart()?;
+    let words = root_arguments(&runtime, &mut ctx, arguments)?;
+    prepare(&runtime, &mut ctx)?;
+    fail_allocation_after(&mut ctx, count)?;
+    let outcome = call_rooted(&runtime, &mut ctx, package, name, &words);
+    fail_allocation_after(&mut ctx, usize::MAX)?;
+    Ok(outcome)
+}
+
+/// Fail each allocation of a call in turn until it succeeds, and return how many failed it.
+///
+/// Unlike `sweep` this accepts any error on the way: a lookup that answers `Option` reports
+/// an exhausted heap as a missing class or a rejected specifier.
+fn sweep_until_success(
+    case: Call<'_>,
+    prepare: fn(&Runtime, &mut ThreadContext) -> Result<(), ConditionError>,
+) -> Result<usize, ConditionError> {
+    for count in 0..ALLOCATION_LIMIT {
+        if outcome_failing_after(count, case, prepare)?.is_ok() {
+            return Ok(count);
         }
     }
     Err(ConditionError::from(ObjectError::Layout))
@@ -206,6 +249,12 @@ const fn fail(
     _arguments: &[Word],
 ) -> Result<Word, ObjectError> {
     Err(ObjectError::TypeError)
+}
+
+/// Answer every call into Lisp with a fixnum.
+fn with_fixnum_evaluator(ctx: &mut ThreadContext) {
+    ctx.set_evaluator_runtime(NonNull::<()>::dangling().as_ptr());
+    ctx.set_condition_handler_invoker(return_a_fixnum);
 }
 
 #[test]
@@ -609,5 +658,270 @@ fn cleanup_records_chain_and_report_failures() -> Result<(), ConditionError> {
     let malformed = usize::try_from(Word::fixnum(1).bits()).map_err(|_| ObjectError::Layout)?;
     ctx.set_control_pointers(outer.0, Some(malformed), outer.2);
     assert!(push_cleanup(&mut ctx, &runtime, Word::NIL).is_err());
+    Ok(())
+}
+
+/// `DEFINE-CONDITION-CLASS` of `PROBE`, a subclass of `ERROR` with `slots` and `defaults`.
+fn define_probe(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    slots: Argument<'_>,
+    defaults: Argument<'_>,
+) -> Result<(), ConditionError> {
+    let parents = List(&[Symbol("ERROR")]);
+    let arguments = [Symbol("PROBE"), parents, slots, Nil, defaults];
+    call(runtime, ctx, (EXT, "DEFINE-CONDITION-CLASS", &arguments))??;
+    Ok(())
+}
+
+#[test]
+fn defining_a_condition_class_reports_each_failed_allocation() -> Result<(), ConditionError> {
+    let parents = List(&[Symbol("ERROR")]);
+    let arguments = [Symbol("PROBE"), parents, Nil, Nil, Nil];
+    let (allocations, outcome) = sweep((EXT, "DEFINE-CONDITION-CLASS", &arguments), |_, _| Ok(()))?;
+    assert!(allocations > 0);
+    assert!(outcome.is_ok(), "{outcome:?}");
+    let arguments = [Symbol("PROBE"), Nil, Nil, Nil, Nil];
+    let (runtime, mut ctx) = with_restart()?;
+    let outcome = call(
+        &runtime,
+        &mut ctx,
+        (EXT, "DEFINE-CONDITION-CLASS", &arguments),
+    )?;
+    assert!(outcome.is_ok(), "{outcome:?}");
+    for arguments in [
+        [Fixnum(1), Nil, Nil, Nil, Nil],
+        [Symbol("PROBE"), Fixnum(1), Nil, Nil, Nil],
+        [Symbol("PROBE"), List(&[Fixnum(1)]), Nil, Nil, Nil],
+        [
+            Symbol("PROBE"),
+            Cons(&Symbol("ERROR"), &Fixnum(1)),
+            Nil,
+            Nil,
+            Nil,
+        ],
+    ] {
+        let (runtime, mut ctx) = with_restart()?;
+        let outcome = call(
+            &runtime,
+            &mut ctx,
+            (EXT, "DEFINE-CONDITION-CLASS", &arguments),
+        )?;
+        assert!(outcome.is_err(), "{arguments:?}: {outcome:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_malformed_condition_class_is_an_error_when_instantiated() -> Result<(), ConditionError> {
+    let keyword = Keyword("K");
+    let declaration = Cons(&List(&[Keyword("K")]), &Nil);
+    let named = Cons(&Symbol("S"), &declaration);
+    let slot_lists = [
+        Fixnum(1),
+        List(&[Fixnum(1)]),
+        List(&[Cons(&Symbol("S"), &Fixnum(1))]),
+        List(&[Cons(&Symbol("S"), &Cons(&Fixnum(1), &Nil))]),
+        List(&[named, Fixnum(1)]),
+        Cons(&named, &Fixnum(1)),
+    ];
+    for slots in slot_lists {
+        let (runtime, mut ctx) = with_restart()?;
+        define_probe(&runtime, &mut ctx, slots, Nil)?;
+        let made = call(
+            &runtime,
+            &mut ctx,
+            (CL, "MAKE-CONDITION", &[Symbol("PROBE")]),
+        )?;
+        assert!(made.is_err(), "{slots:?}: {made:?}");
+    }
+    let default_lists = [
+        Fixnum(1),
+        List(&[Fixnum(1)]),
+        List(&[Cons(&keyword, &Fixnum(1))]),
+    ];
+    for defaults in default_lists {
+        let (runtime, mut ctx) = with_restart()?;
+        with_fixnum_evaluator(&mut ctx);
+        ctx.set_condition_handler_invoker(fail);
+        define_probe(&runtime, &mut ctx, Nil, defaults)?;
+        let made = call(
+            &runtime,
+            &mut ctx,
+            (CL, "MAKE-CONDITION", &[Symbol("PROBE")]),
+        )?;
+        assert!(made.is_err(), "{defaults:?}: {made:?}");
+    }
+    let initform = List(&[Cons(&Symbol("S"), &Cons(&Nil, &Fixnum(1)))]);
+    let (runtime, mut ctx) = with_restart()?;
+    with_fixnum_evaluator(&mut ctx);
+    ctx.set_condition_handler_invoker(fail);
+    define_probe(&runtime, &mut ctx, initform, Nil)?;
+    let made = call(
+        &runtime,
+        &mut ctx,
+        (CL, "MAKE-CONDITION", &[Symbol("PROBE")]),
+    )?;
+    assert!(made.is_err(), "{made:?}");
+    Ok(())
+}
+
+#[test]
+fn instantiating_with_defaults_reports_each_failed_allocation() -> Result<(), ConditionError> {
+    fn prepare(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ConditionError> {
+        with_fixnum_evaluator(ctx);
+        let slots = List(&[Cons(
+            &Symbol("S"),
+            &Cons(&List(&[Keyword("K")]), &Fixnum(1)),
+        )]);
+        let defaults = List(&[
+            Cons(&Keyword("K"), &Fixnum(1)),
+            Cons(&Keyword("L"), &Fixnum(1)),
+        ]);
+        define_probe(runtime, ctx, slots, defaults)
+    }
+    for arguments in [
+        &[Symbol("PROBE")][..],
+        &[Symbol("PROBE"), Keyword("K"), Fixnum(2)][..],
+    ] {
+        let failed = sweep_until_success((CL, "MAKE-CONDITION", arguments), prepare)?;
+        assert!(failed > 0, "{arguments:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_malformed_reader_is_an_error() -> Result<(), ConditionError> {
+    let entry = Cons(&Symbol("ERROR"), &Symbol("S"));
+    for slot in [
+        Fixnum(-1),
+        Symbol("S"),
+        List(&[Fixnum(1)]),
+        List(&[Cons(&Fixnum(1), &Symbol("S"))]),
+        List(&[Cons(&Symbol("ABSENT"), &Symbol("S"))]),
+        Cons(&Cons(&Symbol("ABSENT"), &Symbol("S")), &Fixnum(1)),
+        List(&[entry]),
+    ] {
+        let (runtime, mut ctx) = with_restart()?;
+        let outcome = call(
+            &runtime,
+            &mut ctx,
+            (EXT, "CONDITION-SLOT-REF", &[Condition, slot]),
+        )?;
+        assert!(outcome.is_err(), "{slot:?}: {outcome:?}");
+    }
+    let (runtime, mut ctx) = with_restart()?;
+    let arguments = [Fixnum(1), List(&[entry])];
+    let outcome = call(&runtime, &mut ctx, (EXT, "CONDITION-SLOT-REF", &arguments))?;
+    assert!(outcome.is_err(), "{outcome:?}");
+    Ok(())
+}
+
+#[test]
+fn handler_types_report_each_failed_allocation_and_malformed_specifier()
+-> Result<(), ConditionError> {
+    fn with_typep(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ConditionError> {
+        with_fixnum_evaluator(ctx);
+        let function = builtin(runtime, ctx, CL, "CONTINUE")?.as_word();
+        runtime.define_function(ctx, CL, "TYPEP", function)?;
+        Ok(())
+    }
+    let compound = List(&[
+        Symbol("AND"),
+        List(&[Symbol("SATISFIES"), Symbol("IDENTITY")]),
+        List(&[Symbol("NOT"), Symbol("INTEGER")]),
+        List(&[Symbol("OR"), Symbol("ERROR"), Symbol("INTEGER")]),
+    ]);
+    for specifier in [compound, Symbol("INTEGER")] {
+        let arguments = [specifier, Symbol("CAR")];
+        let failed = sweep_until_success((EXT, "PUSH-HANDLER", &arguments), with_typep)?;
+        assert!(failed > 0, "{specifier:?}");
+        let conditions = List(&[specifier]);
+        let handlers = List(&[Symbol("CAR")]);
+        let arguments = [conditions, handlers];
+        let failed = sweep_until_success((EXT, "PUSH-HANDLER-GROUP", &arguments), with_typep)?;
+        assert!(failed > 0, "{specifier:?}");
+        let (runtime, mut ctx) = with_restart()?;
+        with_typep(&runtime, &mut ctx)?;
+        call(
+            &runtime,
+            &mut ctx,
+            (EXT, "PUSH-HANDLER", &[specifier, Symbol("CAR")]),
+        )??;
+        call(
+            &runtime,
+            &mut ctx,
+            (CL, "SIGNAL", &[Symbol("SIMPLE-ERROR")]),
+        )??;
+        ctx.set_condition_handler_invoker(fail);
+        let outcome = call(
+            &runtime,
+            &mut ctx,
+            (CL, "SIGNAL", &[Symbol("SIMPLE-ERROR")]),
+        )?;
+        assert!(outcome.is_err(), "{specifier:?}: {outcome:?}");
+    }
+    for specifier in [
+        Cons(&Symbol("AND"), &Fixnum(1)),
+        List(&[Symbol("OR"), Symbol("ABSENT")]),
+        Symbol("ABSENT"),
+    ] {
+        let (runtime, mut ctx) = with_restart()?;
+        let arguments = [specifier, Symbol("CAR")];
+        let outcome = call(&runtime, &mut ctx, (EXT, "PUSH-HANDLER", &arguments))?;
+        assert!(outcome.is_err(), "{specifier:?}: {outcome:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn restart_tests_and_names_report_failures() -> Result<(), ConditionError> {
+    for test in [Fixnum(1), Symbol("ABSENT"), Symbol("CAR")] {
+        let (runtime, mut ctx) = with_restart()?;
+        ctx.set_condition_handler_invoker(fail);
+        let arguments = [Text("T"), Symbol("CAR"), Nil, Nil, test];
+        call(&runtime, &mut ctx, (EXT, "PUSH-RESTART", &arguments))??;
+        for name in ["COMPUTE-RESTARTS", "FIND-RESTART"] {
+            let arguments: &[Argument<'_>] = if name == "FIND-RESTART" {
+                &[Symbol("T")]
+            } else {
+                &[]
+            };
+            let outcome = call(&runtime, &mut ctx, (CL, name, arguments))?;
+            assert!(outcome.is_err(), "{test:?} {name}: {outcome:?}");
+        }
+    }
+    let (_, outcome) = sweep((CL, "COMPUTE-RESTARTS", &[Condition]), |_, _| Ok(()))?;
+    assert!(outcome.is_ok(), "{outcome:?}");
+    Ok(())
+}
+
+#[test]
+fn warnings_and_slot_readers_report_each_failed_allocation() -> Result<(), ConditionError> {
+    fn with_stream(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ConditionError> {
+        with_fixnum_evaluator(ctx);
+        let function = builtin(runtime, ctx, CL, "CONTINUE")?.as_word();
+        runtime.define_function(ctx, CL, "WRITE-STRING", function)?;
+        let variable = intern(runtime, ctx, CL, "*ERROR-OUTPUT*")?;
+        set_symbol_value(ctx, variable, Word::NIL)?;
+        Ok(())
+    }
+    for arguments in [&[Text("x")][..], &[Symbol("SIMPLE-WARNING")][..]] {
+        let failed = sweep_until_success((CL, "WARN", arguments), with_stream)?;
+        assert!(failed > 0, "{arguments:?}");
+    }
+    let (runtime, mut ctx) = with_restart()?;
+    with_stream(&runtime, &mut ctx)?;
+    ctx.set_condition_handler_invoker(fail);
+    let outcome = call(&runtime, &mut ctx, (CL, "WARN", &[Text("x")]))?;
+    assert!(outcome.is_err(), "{outcome:?}");
+    for name in [
+        "CELL-ERROR-NAME",
+        "UNBOUND-SLOT-INSTANCE",
+        "TYPE-ERROR-DATUM",
+    ] {
+        let (_, outcome) = sweep((CL, name, &[Condition]), forget_common_lisp)?;
+        assert!(outcome.is_err(), "{name}: {outcome:?}");
+    }
     Ok(())
 }

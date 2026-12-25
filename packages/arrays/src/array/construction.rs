@@ -39,11 +39,7 @@ pub fn make_array(
     if displaced_to.is_some() && total.checked_add(displaced_index_offset).is_none() {
         return Err(ObjectError::Layout);
     }
-    if element_type != ArrayElementType::Nil
-        || initial_element != element_type.default_initial_element()
-    {
-        validate_element(ctx, element_type, initial_element)?;
-    }
+    validate_initial_element(ctx, element_type, initial_element)?;
     if let Some(target) = displaced_to
         && let Ok(target_type) = super::array_element_type(ctx, target)
         && element_type != ArrayElementType::T
@@ -111,7 +107,20 @@ pub fn make_array(
     })
 }
 
-/// Allocate a simple general vector, string, or bit vector whose elements are
+/// Reject an initial element that `element_type` cannot hold. An array of `nil`
+/// takes its default, which stands for elements that were never stored.
+fn validate_initial_element(
+    ctx: &ThreadContext,
+    element_type: ArrayElementType,
+    element: Word,
+) -> Result<(), ObjectError> {
+    if element_type == ArrayElementType::Nil && element == element_type.default_initial_element() {
+        return Ok(());
+    }
+    validate_element(ctx, element_type, element).map(|_| ())
+}
+
+/// Allocate a simple general, character, bit, or nil vector whose elements are
 /// all `element`. The heap limit rejects an oversized `length` before any work
 /// proportional to it is done.
 ///
@@ -129,19 +138,19 @@ pub fn make_filled_vector(
     let tag = match element_type {
         ArrayElementType::T => layout::widetag::SIMPLE_VECTOR,
         ArrayElementType::Character | ArrayElementType::BaseChar => layout::widetag::STRING,
-        ArrayElementType::Bit => layout::widetag::SPECIALIZED_ARRAY,
+        ArrayElementType::Bit | ArrayElementType::Nil => layout::widetag::SPECIALIZED_ARRAY,
         ArrayElementType::Fixnum
         | ArrayElementType::Signed
         | ArrayElementType::Unsigned
         | ArrayElementType::SingleFloat
-        | ArrayElementType::DoubleFloat
-        | ArrayElementType::Nil => return Err(ObjectError::Layout),
+        | ArrayElementType::DoubleFloat => return Err(ObjectError::Layout),
     };
-    validate_element(ctx, element_type, element)?;
+    validate_initial_element(ctx, element_type, element)?;
     let length_word = Word::fixnum(i64::try_from(length).map_err(|_| ObjectError::Layout)?);
     let packed = element_type == ArrayElementType::Bit;
     let header = [element_type.as_word(), length_word];
-    let header = header.get(usize::from(!packed)..).unwrap_or_default();
+    let typed = tag == layout::widetag::SPECIALIZED_ARRAY;
+    let header = header.get(usize::from(!typed)..).unwrap_or_default();
     let data_words = element_type.data_words(length);
     let words = data_words
         .checked_add(header.len())

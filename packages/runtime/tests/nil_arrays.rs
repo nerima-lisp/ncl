@@ -41,7 +41,15 @@ fn vectors_of_nil_are_strings_but_not_base_strings() {
             "(array-element-type (make-array 0 :element-type nil))",
             "NIL",
         ),
-        ("(stringp (make-array 0 :element-type nil))", "T"),
+        (
+            "(mapcar (lambda (v) (list (stringp v) (simple-string-p v)))
+                     (list (make-array 0 :element-type nil) (make-array 3 :element-type nil)
+                           (adjust-array (make-array 1 :element-type nil) 2)
+                           (make-array 3 :element-type nil :fill-pointer 0)
+                           (make-array 3 :element-type nil :adjustable t)
+                           (make-array '(1 1) :element-type nil)))",
+            "((T T) (T T) (T T) (T NIL) (T NIL) (NIL NIL))",
+        ),
         (
             "(mapcar (lambda (pair) (multiple-value-list (subtypep (car pair) (cadr pair))))
                      '((string (vector character)) (string base-string)

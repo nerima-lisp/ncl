@@ -14,7 +14,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     Ok((runtime, ctx))
 }
 
-fn options(initial_element: Word) -> ArrayOptions {
+const fn options(initial_element: Word) -> ArrayOptions {
     ArrayOptions {
         element_type: ArrayElementType::Nil,
         initial_element,

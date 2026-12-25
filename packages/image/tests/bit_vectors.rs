@@ -9,7 +9,7 @@ use ncl_object::{
 
 fn bits(length: usize) -> Vec<Word> {
     (0..length)
-        .map(|index| Word::fixnum(i64::from(index % 3 == 0)))
+        .map(|index| Word::fixnum(i64::from(index.is_multiple_of(3))))
         .collect()
 }
 

@@ -33,12 +33,16 @@ impl FillVector {
                     .as_fixnum()
                     .and_then(|flags| u64::try_from(flags).ok())
                     .ok_or(ObjectError::Layout)?;
-                if rank != 1 || flags & layout::array_offset::FLAG_HAS_FILL_POINTER == 0 {
+                if flags & layout::array_offset::FLAG_HAS_FILL_POINTER == 0 {
                     return Err(ObjectError::TypeError);
                 }
                 Ok(Self {
                     element_type: word(layout::array_offset::ELEMENT_TYPE)?,
-                    size: index(layout::array_offset::DYNAMIC_BASE)?,
+                    size: if rank == 1 {
+                        index(layout::array_offset::DYNAMIC_BASE)?
+                    } else {
+                        0
+                    },
                     fill: index(metadata_offset(rank, 0))?,
                     storage: word(metadata_offset(rank, 1))?,
                     offset: index(metadata_offset(rank, 2))?,

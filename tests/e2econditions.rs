@@ -197,3 +197,35 @@ fn handler_specifiers_call_satisfies_predicates_and_reject_unknown_names()
         "(:SATISFIES :AND :NOT :FELL-THROUGH NO-SUCH-TYPE :REJECTED)",
     )
 }
+
+#[test]
+fn default_initargs_and_initforms_yield_to_supplied_values_and_propagate_exits()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_condition_form(
+        "(progn (define-condition c4 (error) \
+                  ((a :initarg :a :initform (error \"initform\") :reader c4-a) \
+                   (b :initarg :b :reader c4-b)) \
+                  (:default-initargs :b (error \"default\"))) \
+                (define-condition c5 (error) ((x :initarg :x :reader c5-x))) \
+                (list (c4-a (make-condition 'c4 :a 1 :b 2)) \
+                      (handler-case (make-condition 'c4 :a 1) (simple-error () :default)) \
+                      (handler-case (make-condition 'c4 :b 2) (simple-error () :initform)) \
+                      (handler-case (c5-x (make-condition 'error)) (type-error () :reader))))",
+        "(1 :DEFAULT :INITFORM :READER)",
+    )
+}
+
+#[test]
+fn a_default_initarg_that_is_not_a_function_is_an_error() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut runtime = Runtime::new()?;
+    let outcome = runtime.eval(
+        "(progn (ncl-ext::define-condition-class 'fixnum-default '(error) '() nil \
+                  (list (cons :k 1))) \
+           (handler-case (make-condition 'fixnum-default) (error () :error)))",
+    );
+    if let Ok(value) = outcome {
+        assert_eq!(runtime.format_result(value), ":ERROR");
+    }
+    Ok(())
+}

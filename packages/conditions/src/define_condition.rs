@@ -8,7 +8,7 @@
 //! [`crate::register::condition_report`]; a function is accepted and stored
 //! but not invoked by the default reporting path (see that function's
 //! doc) and the `:default-initargs`. `CONDITION-SLOT-REF` is
-//! `DEFINE-CONDITION`'s generated `:reader`/`:accessor` functions' only
+//! `DEFINE-CONDITION`'s generated `:reader`/`:accessor` methods' only
 //! primitive: it looks the slot up by name, because an inherited slot's
 //! position differs from class to class.
 
@@ -19,7 +19,7 @@ use ncl_object::{
     make_simple_vector, simple_vector_set, slot_ref, string_length, string_ref, symbol_name,
 };
 
-use crate::class::{class_name_string, wire_superclasses};
+use crate::class::wire_superclasses;
 use crate::slots::{DEFAULT_INITARGS_SLOT, SLOTS_SLOT};
 
 const ANY: Parameter = Parameter {
@@ -97,9 +97,8 @@ fn define_condition_class_builtin(
     argument(0)
 }
 
-/// `(ncl-ext::condition-slot-ref instance slot)`, where `slot` is a name, a list
-/// of `(class-name . slot-name)`, or a position. A position
-/// reads a value a Rust constructor stores without declaring a slot for it,
+/// `(ncl-ext::condition-slot-ref instance slot)`, where `slot` is a name or a
+/// position. A position reads a value a Rust constructor stores without declaring a slot for it,
 /// such as a `READER-ERROR` message.
 fn condition_slot_ref_builtin(
     ctx: &mut ThreadContext,
@@ -114,7 +113,6 @@ fn condition_slot_ref_builtin(
             Instance::from_word(instance),
             usize::try_from(position).map_err(|_| ObjectError::TypeError)?,
         ),
-        None if slot.is_cons() => reader_slot(ctx, instance, slot),
         None => crate::slots::named_slot(ctx, instance, slot),
     }
 }
@@ -149,38 +147,4 @@ pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), Object
         BuiltinImplementation::direct(two, condition_slot_ref_builtin),
     )?;
     Ok(())
-}
-/// Read the slot that `readers`, a list of `(class-name . slot-name)` newest
-/// first, declares for the most specific class of `instance` it names.
-fn reader_slot(ctx: &ThreadContext, instance: Word, readers: Word) -> Result<Word, ObjectError> {
-    let class = crate::condition_class_of(ctx, instance)
-        .map_err(|_| ObjectError::TypeError)?
-        .as_word();
-    let mut precedence = Vec::new();
-    crate::slots::general_first(ctx, class, &mut precedence)?;
-    for class in precedence.into_iter().rev() {
-        let class_name = class_name_string(ctx, class)?;
-        let mut rest = readers;
-        while rest != Word::NIL {
-            let entry = car(ctx, rest)?;
-            if string_words_equal(ctx, class_name, symbol_name(ctx, car(ctx, entry)?)?)? {
-                return crate::slots::named_slot(ctx, instance, cdr(ctx, entry)?);
-            }
-            rest = cdr(ctx, rest)?;
-        }
-    }
-    Err(ObjectError::TypeError)
-}
-
-fn string_words_equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
-    let length = string_length(ctx, left)?;
-    if length != string_length(ctx, right)? {
-        return Ok(false);
-    }
-    for index in 0..length {
-        if string_ref(ctx, left, index)? != string_ref(ctx, right, index)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }

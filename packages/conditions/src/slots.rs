@@ -23,7 +23,7 @@
 use ncl_object::{
     HeapRootedWord, HeapRootedWords, Instance, LispError, ObjectError, Package, Runtime,
     ThreadContext, Word, car, cdr, make_cons, make_string, simple_vector_length, simple_vector_ref,
-    simple_vector_set, symbol_name, typed::ConditionErrorData,
+    simple_vector_set, typed::ConditionErrorData,
 };
 
 use crate::class::{NAME_SLOT, class_named, direct_parents, string_words_equal, superclass_of};
@@ -74,45 +74,21 @@ pub fn set_slot_specs(
     let entry = HeapRootedWord::new(ctx, Word::NIL)?;
     let initargs = HeapRootedWord::new(ctx, Word::NIL)?;
     let name = HeapRootedWord::new(ctx, Word::NIL)?;
-    for index in (0..specs.len()).rev() {
-        let initarg = words.get(index * 2).ok_or(ObjectError::Layout)?;
-        let initform = words.get(index * 2 + 1).ok_or(ObjectError::Layout)?;
-        let symbol = symbol_name(ctx, initarg.get())?;
-        let text = crate::register::string_text(ctx, symbol).ok_or(ObjectError::Layout)?;
-        name.set(make_string(
-            ctx,
-            runtime,
-            &text.chars().collect::<Vec<_>>(),
-        )?);
-        initargs.set(make_cons(ctx, runtime, initarg.get(), Word::NIL)?);
-        entry.set(make_cons(ctx, runtime, initargs.get(), initform.get())?);
-        entry.set(make_cons(ctx, runtime, name.get(), entry.get())?);
-        list.set(make_cons(ctx, runtime, entry.get(), list.get())?);
+    for pair in words.as_slice().chunks_exact(2).rev() {
+        if let [initarg, initform] = pair {
+            let text = crate::register::symbol_text(ctx, initarg.get())?;
+            name.set(make_string(
+                ctx,
+                runtime,
+                &text.chars().collect::<Vec<_>>(),
+            )?);
+            initargs.set(make_cons(ctx, runtime, initarg.get(), Word::NIL)?);
+            entry.set(make_cons(ctx, runtime, initargs.get(), initform.get())?);
+            entry.set(make_cons(ctx, runtime, name.get(), entry.get())?);
+            list.set(make_cons(ctx, runtime, entry.get(), list.get())?);
+        }
     }
     simple_vector_set(ctx, class.get(), SLOTS_SLOT, list.get())
-}
-
-/// Read a built-in class's direct slots as flat `initarg`, `initform` pairs,
-/// keeping the first initarg of each slot.
-///
-/// # Errors
-/// Returns an object-layer error when the class descriptor or the stored
-/// list is malformed.
-#[cfg(test)]
-pub fn slot_specs(ctx: &ThreadContext, class: Word) -> Result<HeapRootedWords, ObjectError> {
-    let mut specs = HeapRootedWords::default();
-    for entry in list_words(ctx, simple_vector_ref(ctx, class, SLOTS_SLOT)?)? {
-        let rest = cdr(ctx, entry)?;
-        let initargs = car(ctx, rest)?;
-        let first = if initargs == Word::NIL {
-            Word::NIL
-        } else {
-            car(ctx, initargs)?
-        };
-        specs.push(ctx, first)?;
-        specs.push(ctx, cdr(ctx, rest)?)?;
-    }
-    Ok(specs)
 }
 
 fn list_words(ctx: &ThreadContext, mut list: Word) -> Result<Vec<Word>, ObjectError> {
@@ -309,9 +285,10 @@ pub fn instantiate(
     // Alternating initarg and value; the first occurrence of an initarg wins.
     let mut arguments = HeapRootedWords::default();
     for pair in initargs.as_slice().chunks(2) {
-        let key = pair.first().ok_or(ObjectError::Layout)?.get();
-        arguments.push(ctx, key)?;
-        arguments.push(ctx, pair.get(1).map_or(Word::NIL, HeapRootedWord::get))?;
+        if let [key, value @ ..] = pair {
+            arguments.push(ctx, key.get())?;
+            arguments.push(ctx, value.first().map_or(Word::NIL, HeapRootedWord::get))?;
+        }
     }
 
     let mut defaults = HeapRootedWords::default();
@@ -349,8 +326,8 @@ pub fn instantiate(
     }
 
     let mut values = HeapRootedWords::default();
-    for (index, position) in positions.into_iter().enumerate() {
-        let initform = initforms.get(index).ok_or(ObjectError::Layout)?.get();
+    for (position, initform) in positions.into_iter().zip(initforms.iter()) {
+        let initform = initform.get();
         let value = match position {
             Some(position) => arguments.get(position).ok_or(ObjectError::Layout)?.get(),
             None if initform != Word::NIL => ctx.invoke_condition_handler(initform, &[])?,

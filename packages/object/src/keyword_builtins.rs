@@ -179,16 +179,17 @@ pub fn check_keywords_builtin(
     };
     let mut call_allows_other_keys = false;
     for (keyword, value) in &entries {
-        if is_allow_other_keys(ctx, runtime, *keyword)? && *value != Word::NIL {
-            call_allows_other_keys = true;
+        if is_allow_other_keys(ctx, runtime, *keyword)? {
+            call_allows_other_keys = *value != Word::NIL;
+            break;
         }
     }
     if !lambda_allows_other_keys && !call_allows_other_keys {
         // check-added-lines: allow(index) the lambda list requires 2 args before any allowed keyword.
         let mut allowed_words = Vec::new();
         if let Some(allowed_list) = args.as_slice().get(2).copied()
-            && allowed_list != Word::NIL
-            && matches!(classify_object(ctx, allowed_list), ObjectRef::Cons(_))
+            && (allowed_list == Word::NIL
+                || matches!(classify_object(ctx, allowed_list), ObjectRef::Cons(_)))
         {
             let mut cursor = allowed_list;
             while cursor != Word::NIL {

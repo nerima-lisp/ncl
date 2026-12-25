@@ -100,7 +100,6 @@ const CLASS_DEFINITIONS: &[ClassDefinition] = &[
     standard_class("STANDARD-METHOD", Some("METHOD")),
     standard_class("METHOD-COMBINATION", Some("STANDARD-OBJECT")),
     class("STRUCTURE-OBJECT", Some("T")),
-    standard_class("EQL-SPECIALIZER", Some("STANDARD-OBJECT")),
     class("HASH-TABLE", Some("T")),
     class("STREAM", Some("T")),
     class("BROADCAST-STREAM", Some("STREAM")),

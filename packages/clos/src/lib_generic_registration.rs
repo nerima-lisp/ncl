@@ -203,6 +203,7 @@ fn register_generic<'ctx>(
     set_method_registry(scope, runtime, name, empty)?;
     set_generic_lambda_list(scope, runtime, name, lambda_list)?;
     set_generic_required_arity(scope, runtime, name, arity)?;
+    set_argument_precedence(scope, runtime, name, &[])?;
     set_generic_function_mapping(scope, runtime, function, name)
 }
 

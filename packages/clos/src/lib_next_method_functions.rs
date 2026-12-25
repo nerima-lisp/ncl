@@ -43,7 +43,12 @@ fn next_method_function<'ctx>(
         let body = make_form(
             scope,
             runtime,
-            &[rewrite.call_next, rewrite.next_methods, arguments],
+            &[
+                rewrite.call_next,
+                rewrite.next_methods,
+                arguments,
+                rewrite.current_arguments,
+            ],
         )?;
         let lambda = make_form(scope, runtime, &[rewrite.lambda_name, parameters, body])?;
         return make_form(scope, runtime, &[function_name, lambda]).map(Some);

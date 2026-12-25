@@ -28,7 +28,7 @@ fn direct_registration(
     }
 }
 
-const DIRECT_BUILTINS: [DirectBuiltin; 29] = [
+const DIRECT_BUILTINS: [DirectBuiltin; 28] = [
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("%CLOS-DEFINE-CLASS"),
@@ -181,12 +181,6 @@ const DIRECT_BUILTINS: [DirectBuiltin; 29] = [
     },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
-        name: BuiltinName::new("%CLOS-CALL-NEXT-METHOD"),
-        arity: BuiltinArity::Two,
-        callback: clos_call_next_method_builtin,
-    },
-    DirectBuiltin {
-        package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("%CLOS-NEXT-METHOD-P"),
         arity: BuiltinArity::One,
         callback: clos_next_method_p_builtin,
@@ -252,6 +246,7 @@ fn builtin_manifest() -> Vec<Registration> {
     for (name, required, optional, callback) in [
         ("FIND-CLASS", ARGS_1, FIND_CLASS_OPTIONAL, find_class_builtin as ncl_object::RustBuiltin),
         ("TYPEP", ARGS_2, TYPEP_OPTIONAL, typep_builtin as ncl_object::RustBuiltin),
+        ("%CLOS-CALL-NEXT-METHOD", ARGS_2, ARGS_1, clos_call_next_method_builtin),
     ] {
         registrations.push(Registration {
             identifier: BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),

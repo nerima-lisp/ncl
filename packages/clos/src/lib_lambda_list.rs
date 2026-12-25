@@ -175,7 +175,7 @@ fn check_generic_call<'ctx>(
     let mut any_keyword = generic.allow_other_keys;
     let mut keywords = generic.keywords;
     let applicable =
-        lib_dispatch_selection::applicable_entries(scope, runtime, arguments, entries)?;
+        lib_dispatch_selection::applicable_entries(scope, runtime, name, arguments, entries)?;
     if applicable.is_empty() {
         return Ok(());
     }
@@ -239,7 +239,7 @@ pub fn check_initialization_arguments<'ctx>(
         let registry = method_registry(scope, runtime, name)?;
         let entries = dispatch_list_to_handles(scope, registry)?;
         for entry in
-            lib_dispatch_selection::applicable_entries(scope, runtime, arguments, &entries)?
+            lib_dispatch_selection::applicable_entries(scope, runtime, name, arguments, &entries)?
         {
             let lambda_list = *entry.fields.as_slice().get(6).ok_or(ObjectError::Layout)?;
             // The system supplied methods carry no lambda list.

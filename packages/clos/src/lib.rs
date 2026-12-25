@@ -33,11 +33,12 @@ const CLASS_IDENTITY: usize = 6;
 const CLASS_DEFAULT_INITARGS: usize = 7;
 const METHOD_REGISTRY_KEY_NAME: &str = "%CLOS-METHODS";
 const METHOD_COMBINATION_KEY_NAME: &str = "%CLOS-METHOD-COMBINATION";
-const DEFGENERIC_PLIST_NAMES: [(&str, &str); 4] = [
+const DEFGENERIC_PLIST_NAMES: [(&str, &str); 5] = [
     (COMMON_LISP, "SETF"),
     (COMMON_LISP, "GET"),
     ("NCL", METHOD_COMBINATION_KEY_NAME),
     ("NCL", GENERIC_FUNCTION_LAMBDA_LIST_KEY_NAME),
+    ("NCL", ARGUMENT_PRECEDENCE_KEY_NAME),
 ];
 const METHOD_COMBINATION_DEFINITION_KEY_NAME: &str = "%CLOS-METHOD-COMBINATION-DEFINITION";
 const METHOD_COMBINATION_FUNCTION_KEY_NAME: &str = "%CLOS-METHOD-COMBINATION-FUNCTION";
@@ -72,11 +73,14 @@ use lib_method_combination_registration::{
 pub use lib_stream_generics::register_stream_generic_functions;
 include!("lib_dispatch.rs");
 include!("lib_generic_registration.rs");
+include!("lib_argument_precedence.rs");
 include!("lib_find_method.rs");
 include!("lib_lambda_list.rs");
 include!("lib_method_protocol.rs");
+include!("lib_keyword_arguments.rs");
 include!("lib_object_protocol.rs");
 include!("lib_next_method_functions.rs");
+include!("lib_next_method_check.rs");
 include!("lib_macros.rs");
 include!("lib_defclass_macro.rs");
 include!("lib_defmethod_macro.rs");

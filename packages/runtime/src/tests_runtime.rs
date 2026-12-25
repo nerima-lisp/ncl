@@ -49,9 +49,15 @@ fn deftype_expands_through_type_queries_and_declarations() {
         .unwrap_or_else(|error| panic!("positive nested TYPEP with DEFTYPE failed: {error}"));
     assert_eq!(runtime.format_result(nested_or), "T");
     let function_type = runtime
-        .eval("(typep #'identity '(function (r6-b1-range) r6-b1-range))")
+        .eval("(subtypep '(function (r6-b1-range) r6-b1-range) 'function)")
         .unwrap_or_else(|error| panic!("FUNCTION type with DEFTYPE failed: {error}"));
     assert_eq!(runtime.format_result(function_type), "T");
+    assert!(
+        runtime
+            .eval("(typep #'identity '(function (r6-b1-range) r6-b1-range))")
+            .is_err(),
+        "TYPEP accepts a list headed by FUNCTION"
+    );
 
     let subtype = runtime
         .eval("(subtypep 'r6-b1-range 'integer)")

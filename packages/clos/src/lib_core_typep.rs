@@ -50,11 +50,18 @@ fn typep_with_class_designators(
         if class_is_subclass(ctx, actual, expected)? {
             return Ok(true);
         }
+    } else if matches!(classify_object(ctx, type_specifier), ObjectRef::Symbol(_))
+        && symbol_name_string(ctx, type_specifier)? == "VALUES"
+    {
+        return Err(no_object_type(ctx, type_specifier));
     }
     if type_specifier.is_cons() {
         let operator = car(ctx, type_specifier)?;
         if matches!(classify_object(ctx, operator), ObjectRef::Symbol(_)) {
             let name = symbol_name_string(ctx, operator)?;
+            if matches!(name.as_str(), "VALUES" | "FUNCTION") {
+                return Err(no_object_type(ctx, type_specifier));
+            }
             if matches!(name.as_str(), "AND" | "OR" | "NOT") {
                 let forms = cdr(ctx, type_specifier)?;
                 if name == "NOT" {
@@ -95,6 +102,18 @@ fn typep_with_class_designators(
         Err(ncl_types::TypeError::Object(error)) => Err(error),
         Err(_) => Ok(false),
     }
+}
+
+/// CLHS TYPEP: `values`, and a list headed by `values` or `function`, declare
+/// something other than what kind of object is present.
+const fn no_object_type(ctx: &mut ThreadContext, type_specifier: Word) -> ObjectError {
+    typed_error(
+        ctx,
+        ncl_object::LispError::TypeError {
+            datum: type_specifier,
+            expected: ObjectType::Symbol,
+        },
+    )
 }
 
 fn class_name_builtin(

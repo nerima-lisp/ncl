@@ -16,9 +16,9 @@
 //! general class to the most specific one, so a built-in class with a single
 //! line of ancestors keeps the positional layout Rust constructors rely on.
 //!
-//! This format is private to `ncl-conditions`: `ncl-clos` never reads these
-//! slots for condition classes (it only walks the name/superclass slots for
-//! `TYPEP`), so there is no cross-crate format to keep in sync.
+//! This format is private to `ncl-conditions`: `ncl-clos` finds the slots of a
+//! condition with [`crate::ConditionClass::slot_position`], so there is no
+//! cross-crate format to keep in sync.
 
 use ncl_object::{
     HeapRootedWord, HeapRootedWords, Instance, LispError, ObjectError, Package, Runtime,
@@ -167,6 +167,23 @@ fn effective_slots(ctx: &ThreadContext, class: Word) -> Result<Vec<EffectiveSlot
         }
     }
     Ok(slots)
+}
+
+impl crate::ConditionClass {
+    /// The position in an instance of the slot that `DEFINE-CONDITION` named
+    /// with the symbol `name`, or `None` when the class has no such slot.
+    ///
+    /// # Errors
+    /// Returns an object-layer error when a class descriptor is malformed.
+    pub fn slot_position(
+        self,
+        ctx: &ThreadContext,
+        name: Word,
+    ) -> Result<Option<usize>, ObjectError> {
+        Ok(effective_slots(ctx, self.as_word())?
+            .iter()
+            .position(|slot| slot.name == name))
+    }
 }
 
 /// Read the slot of `condition` whose name satisfies `is_named`.

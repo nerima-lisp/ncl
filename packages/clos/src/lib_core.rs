@@ -414,11 +414,21 @@ fn direct_superclasses(ctx: &ThreadContext, value: Word) -> Result<Vec<Word>, Ob
     Ok(parents)
 }
 
+/// Whether `class` is a descriptor that `ncl-conditions` made: every class of
+/// `make_class` is longer.
+fn is_condition_descriptor(ctx: &ThreadContext, class: Word) -> Result<bool, ObjectError> {
+    Ok(simple_vector_length(ctx, class)? <= CLASS_PROPER_NAME)
+}
+
 fn slot_exists_in_class(
     ctx: &ThreadContext,
     class: Word,
     slot_name: Word,
 ) -> Result<bool, ObjectError> {
+    if is_condition_descriptor(ctx, class)? {
+        let class = ncl_conditions::ConditionClass::from_word(class);
+        return Ok(class.slot_position(ctx, slot_name)?.is_some());
+    }
     let slots = simple_vector_ref(ctx, class, CLASS_SLOTS)?;
     if slots != Word::NIL {
         for index in 0..simple_vector_length(ctx, slots)? {

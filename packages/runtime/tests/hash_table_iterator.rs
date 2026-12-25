@@ -67,3 +67,45 @@ fn iteration_allows_updating_and_removing_the_current_entry() {
         "(1 21)"
     );
 }
+
+#[test]
+fn the_iterator_name_is_a_macro_that_macroexpand_expands() {
+    assert_eq!(
+        eval(
+            "(with-hash-table-iterator (next (make-hash-table))
+               (macrolet ((expands-p (&environment env)
+                            (multiple-value-bind (form expanded) (macroexpand '(next) env)
+                              (list 'quote (list expanded (equal form '(next)))))))
+                 (expands-p)))"
+        ),
+        "(T NIL)"
+    );
+}
+
+#[test]
+fn an_inner_iterator_of_the_same_name_shadows_the_outer_one() {
+    assert_eq!(
+        eval(
+            "(let ((a (make-hash-table)) (b (make-hash-table)))
+               (setf (gethash 1 a) 2 (gethash 3 b) 4)
+               (with-hash-table-iterator (next a)
+                 (list (with-hash-table-iterator (next b) (nth-value 1 (next)))
+                       (nth-value 1 (next)))))"
+        ),
+        "(3 1)"
+    );
+}
+
+#[test]
+fn a_closure_over_the_iterator_keeps_its_state() {
+    assert_eq!(
+        eval(
+            "(let ((table (make-hash-table)))
+               (setf (gethash 1 table) 10)
+               (let ((step (with-hash-table-iterator (next table) (lambda () (next)))))
+                 (list (multiple-value-list (funcall step))
+                       (multiple-value-list (funcall step)))))"
+        ),
+        "((T 1 10) (NIL))"
+    );
+}

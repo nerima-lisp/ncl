@@ -36,7 +36,8 @@ const LAMBDA_LIST_KEYWORDS: [&str; 8] = [
     "&WHOLE",
 ];
 
-fn symbol_text(ctx: &ThreadContext, word: Word) -> std::result::Result<String, ObjectError> {
+/// The name of the symbol `word`.
+pub fn symbol_text(ctx: &ThreadContext, word: Word) -> std::result::Result<String, ObjectError> {
     let name = symbol_name(ctx, word)?;
     let length = string_length(ctx, name)?;
     (0..length)

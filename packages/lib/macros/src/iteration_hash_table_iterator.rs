@@ -1,4 +1,5 @@
 use super::{Result, elements, list, symbol};
+use crate::destructuring::symbol_text;
 use crate::fresh_symbol;
 use ncl_object::{
     HeapRootedWord, ObjectError, Runtime, ThreadContext, Word, make_cons, symbol_name,
@@ -12,6 +13,7 @@ const COLLECTED: usize = 4;
 const KEY: usize = 5;
 const VALUE: usize = 6;
 const ENTRY: usize = 7;
+const NEXT_ENTRY: usize = 8;
 const FRESH_SYMBOLS: usize = 5;
 
 #[derive(Clone, Copy)]
@@ -32,14 +34,19 @@ enum Code<'a> {
 ///                             (SETQ #:collected (CONS (CONS #:key #:value) #:collected)))
 ///                           table)
 ///                  #:collected)))
-///   (FLET ((name ()
+///   (FLET ((next-entry ()
 ///            (IF #:state
 ///                (LET ((#:entry (CAR #:state)))
 ///                  (SETQ #:state (CDR #:state))
 ///                  (VALUES T (CAR #:entry) (CDR #:entry)))
 ///                NIL)))
-///     . body))
+///     (MACROLET ((name () '(next-entry)))
+///       . body)))
 /// ```
+///
+/// `name` is a local macro, so `MACROEXPAND` expands a call to it. Compiling a `MACROLET` expander
+/// replaces an uninterned symbol quoted inside it by another one, so `next-entry` is an interned
+/// symbol. Its name is unique to the expansion, because an iterator in `body` must not shadow it.
 pub(super) fn expand_with_hash_table_iterator(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -63,6 +70,10 @@ pub(super) fn expand_with_hash_table_iterator(
             let fresh = fresh_symbol(ctx, runtime)?;
             held.push(HeapRootedWord::new(ctx, fresh)?);
         }
+        let state = held.get(STATE).ok_or(ObjectError::Layout)?.get();
+        let unique = symbol_text(ctx, state)?;
+        let next_entry = symbol(ctx, runtime, &format!("NCL::HASH-TABLE-ITERATOR-{unique}"))?;
+        held.push(HeapRootedWord::new(ctx, next_entry)?);
         build(ctx, runtime, &held, template_of_iterator())
     })
 }
@@ -115,10 +126,21 @@ const fn template_of_iterator() -> Code<'static> {
     List(&[
         Operator("LET"),
         List(&[List(&[Held(STATE), COLLECT])]),
-        Dotted(
-            &[Operator("FLET"), List(&[List(&[Held(NAME), Nil, NEXT])])],
-            BODY,
-        ),
+        List(&[
+            Operator("FLET"),
+            List(&[List(&[Held(NEXT_ENTRY), Nil, NEXT])]),
+            Dotted(
+                &[
+                    Operator("MACROLET"),
+                    List(&[List(&[
+                        Held(NAME),
+                        Nil,
+                        List(&[Operator("QUOTE"), List(&[Held(NEXT_ENTRY)])]),
+                    ])]),
+                ],
+                BODY,
+            ),
+        ]),
     ])
 }
 

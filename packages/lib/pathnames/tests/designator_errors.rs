@@ -309,11 +309,9 @@ fn missing_and_misplaced_files_are_reported() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The superuser may search the directory, and then the file is reported absent and the listing
-/// is empty instead.
 #[cfg(unix)]
 #[test]
-fn files_in_an_unsearchable_directory_are_reported() -> Result<(), Box<dyn Error>> {
+fn an_unsearchable_directory_refuses_its_files_and_lists_none() -> Result<(), Box<dyn Error>> {
     use std::os::unix::fs::PermissionsExt;
 
     let fixture = Fixture::new("unsearchable")?;
@@ -327,19 +325,13 @@ fn files_in_an_unsearchable_directory_are_reported() -> Result<(), Box<dyn Error
     let listed = listings
         .each_ref()
         .map(|listing| lisp.call("DIRECTORY", &[Text(listing)]));
-    let readable = std::fs::read_dir(&locked).is_ok();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700))?;
     assert_eq!(
         results,
         [Err(ObjectError::TypeError), Err(ObjectError::TypeError)]
     );
-    let expected = if readable {
-        Ok(Word::NIL)
-    } else {
-        Err(ObjectError::TypeError)
-    };
     for (listing, result) in listings.iter().zip(listed) {
-        assert_eq!(result, expected, "{listing}");
+        assert_eq!(result, Ok(Word::NIL), "{listing}");
     }
     Ok(())
 }

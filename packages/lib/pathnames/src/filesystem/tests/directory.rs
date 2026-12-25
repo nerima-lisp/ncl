@@ -165,3 +165,50 @@ fn wild_inferiors_do_not_continue_through_a_symbolic_link() -> Result<(), std::i
     );
     Ok(())
 }
+
+/// The superuser may read a mode 000 directory, and then its files are listed too.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_directory_is_skipped() -> Result<(), std::io::Error> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tree(
+        &["d1", "d1/locked", "locked"],
+        &["a.lisp", "d1/b.lisp", "d1/locked/c.lisp", "locked/d.lisp"],
+    )?;
+    let locked = [root.0.join("d1/locked"), root.0.join("locked")];
+    let set_mode = |mode| {
+        locked
+            .each_ref()
+            .map(|path| std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)))
+    };
+    let locking = set_mode(0o000);
+    let readable = std::fs::read_dir(&locked[0]).is_ok();
+    let listings = ["locked/*.lisp", "**/*.lisp", "**/"].map(|pattern| listed(&root.0, pattern));
+    for restored in set_mode(0o700) {
+        restored?;
+    }
+    for result in locking {
+        result?;
+    }
+
+    let [in_locked, lisp, directories] = listings;
+    let (expected_in_locked, expected_lisp) = if readable {
+        (
+            under(&root.0, &["locked/d.lisp"]),
+            under(
+                &root.0,
+                &["a.lisp", "d1/b.lisp", "d1/locked/c.lisp", "locked/d.lisp"],
+            ),
+        )
+    } else {
+        (Vec::new(), under(&root.0, &["a.lisp", "d1/b.lisp"]))
+    };
+    assert_eq!(in_locked?, expected_in_locked);
+    assert_eq!(lisp?, expected_lisp);
+    assert_eq!(
+        directories?,
+        under(&root.0, &["", "d1", "d1/locked", "locked"])
+    );
+    Ok(())
+}

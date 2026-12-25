@@ -132,11 +132,20 @@ impl Pattern {
     }
 }
 
-/// The entries of `directory`, or `None` when it does not exist.
+/// The entries of `directory`, or `None` when it does not exist or may not be read.
+///
+/// An unreadable directory contributes no entries instead of failing the whole listing.
 fn entries_of(directory: &Path) -> std::io::Result<Option<std::fs::ReadDir>> {
     match std::fs::read_dir(directory) {
         Ok(entries) => Ok(Some(entries)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            Ok(None)
+        }
         Err(error) => Err(error),
     }
 }

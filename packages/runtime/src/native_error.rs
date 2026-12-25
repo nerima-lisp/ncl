@@ -192,6 +192,32 @@ pub fn pending_object_error(
     Ok(error.into())
 }
 
+/// Replace the report of the condition that `error` carries out of the
+/// outermost evaluation by the text of its report function, when it has one.
+///
+/// A nested evaluation keeps the default report, because a handler outside it
+/// may still take the condition. A report function that fails also leaves the
+/// default report, and neither its condition nor its exit outlives the call.
+pub fn report_unhandled(runtime: &mut crate::Runtime, error: &mut RuntimeError) {
+    let RuntimeError::PendingCondition { condition, report } = error else {
+        return;
+    };
+    if ncl_conditions::report_function(&runtime.context, condition.get()).is_none() {
+        return;
+    }
+    let object = std::rc::Rc::clone(&runtime.object);
+    let mut text = Ok(None);
+    let ended = runtime.invoke_native(|context| {
+        text = ncl_conditions::unhandled_report(context, &object, condition);
+        (Word::NIL.bits(), 0)
+    });
+    if let (Ok(Some(text)), Ok(_)) = (text, ended) {
+        *report = Some(text);
+    } else {
+        let _ = runtime.context.take_pending_condition();
+    }
+}
+
 /// Create a Lisp condition that preserves the message of a LOAD, EVAL, or
 /// COMPILE failure.
 pub fn signal_native_load_error(

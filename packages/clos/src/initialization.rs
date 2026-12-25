@@ -2,9 +2,8 @@
 
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinFunctionCaller, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, FunctionArguments, FunctionCaller, FunctionDesignator,
-    FunctionObject, Instance, LambdaList, LispError, MultipleValues, ObjectError, ObjectRef,
-    ObjectType, Package, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word,
+    BuiltinName, BuiltinPackage, Instance, LambdaList, LispError, MultipleValues, ObjectError,
+    ObjectRef, ObjectType, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word,
     classify_object, make_instance as allocate_instance, simple_vector_length, simple_vector_ref,
     slot_ref, slot_set, string_length, string_ref, symbol_name,
 };
@@ -193,6 +192,20 @@ fn rooted_initargs<'scope>(
     Ok(scope.root_many(&locals))
 }
 
+/// The arguments of a call: `leading`, and then `initargs`.
+fn rooted_arguments<'scope>(
+    scope: &mut Scope<'scope>,
+    leading: &[Handle<'scope, Word>],
+    initargs: &HandleVec<'scope, Word>,
+) -> HandleVec<'scope, Word> {
+    let locals = leading
+        .iter()
+        .chain(initargs.iter())
+        .map(|handle| Local::from_word(scope.get(*handle).as_word()))
+        .collect::<Vec<Local<'_, Word>>>();
+    scope.root_many(&locals)
+}
+
 const fn type_error(ctx: &mut ThreadContext, datum: Word, expected: ObjectType) -> ObjectError {
     ctx.set_pending_lisp_error(LispError::TypeError { datum, expected });
     ObjectError::TypeError
@@ -205,18 +218,23 @@ fn instance_argument(ctx: &mut ThreadContext, word: Word) -> Result<Instance, Ob
     }
 }
 
+/// The element `index` of `vector`, read under one heap lock, or `None` when
+/// `vector` is not a simple vector that has it.
+fn vector_element(ctx: &ThreadContext, vector: Word, index: usize) -> Option<Word> {
+    // The words are the length and the elements up to this one.
+    let words = ctx
+        .read_object_words(vector, ncl_object::widetag::SIMPLE_VECTOR, 0..index + 2)
+        .ok()?;
+    let (length, elements) = words.split_first()?;
+    let length = usize::try_from(length.as_fixnum()?).ok()?;
+    elements.get(index).copied().filter(|_| index < length)
+}
+
 /// The simple vector of the slot descriptors of `class`, or `NIL`.
 fn class_slot_vector(ctx: &ThreadContext, class: Word) -> Result<Word, ObjectError> {
-    if !matches!(classify_object(ctx, class), ObjectRef::SimpleVector(_)) {
-        return Err(ObjectError::TypeError);
-    }
-    let class_length = simple_vector_length(ctx, class)?;
-    let field = if class_length > CLASS_EFFECTIVE_SLOTS {
-        CLASS_EFFECTIVE_SLOTS
-    } else {
-        CLASS_SLOTS
-    };
-    simple_vector_ref(ctx, class, field)
+    vector_element(ctx, class, CLASS_EFFECTIVE_SLOTS)
+        .or_else(|| vector_element(ctx, class, CLASS_SLOTS))
+        .ok_or(ObjectError::TypeError)
 }
 
 fn class_slots(ctx: &ThreadContext, class: Word) -> Result<Vec<Word>, ObjectError> {
@@ -305,23 +323,12 @@ fn make_instance_builtin(
     let class: Handle<'_, Word> = scope.root(Local::from_word(args.required(0)?));
     let requested_class = scope.get(class).as_word();
     let class_word = resolve_class(scope.context_mut(), runtime, requested_class)?;
-    if !ncl_clos::mop::class_is_instantiable(scope.context(), class_word)? {
-        return Err(type_error(
-            scope.context_mut(),
-            class_word,
-            ObjectType::Instance,
-        ));
-    }
     let class: Handle<'_, Word> = scope.root(Local::from_word(class_word));
     let initargs = defaulted_initargs(&mut scope, runtime, class, supplied, values)?;
     let class_word = scope.get(class).as_word();
     let instance = if is_standard_class(scope.context(), class_word)? {
         // CLHS 7.1: MAKE-INSTANCE calls ALLOCATE-INSTANCE, which users extend.
-        let mut arguments = scope.root_many(&[]);
-        for handle in std::iter::once(class).chain(initargs.iter().copied()) {
-            let word = scope.get(handle).as_word();
-            arguments.push(&mut scope, Local::from_word(word));
-        }
+        let arguments = rooted_arguments(&mut scope, &[class], &initargs);
         let allocated =
             call_common_lisp(&mut scope, runtime, "ALLOCATE-INSTANCE", &arguments, values)?;
         values.clear();
@@ -342,26 +349,12 @@ fn make_instance_builtin(
     if is_standard_class(scope.context(), scope.get(class).as_word())? {
         check_make_instance_initargs(&mut scope, runtime, class, instance_handle, &initargs)?;
     }
-    let common_lisp = runtime.ensure_package(scope.context_mut(), "COMMON-LISP")?;
-    let (initialize_name, _) = Package::from_word(common_lisp).intern(
-        scope.context_mut(),
+    let arguments = rooted_arguments(&mut scope, &[instance_handle], &initargs);
+    call_common_lisp(
+        &mut scope,
         runtime,
         "INITIALIZE-INSTANCE",
-    )?;
-    let initialize_function = ncl_object::symbol_function(scope.context(), initialize_name)?;
-    // check-added-lines: allow(unbound) function cell absence is reported as an error
-    if initialize_function == Word::UNBOUND {
-        return Err(ObjectError::UndefinedFunction);
-    }
-    let initialize_function: Handle<'_, Word> = scope.root(Local::from_word(initialize_function));
-    let mut call_args = vec![scope.get(instance_handle).as_word()];
-    call_args.extend(scope.get_many(&initargs).into_iter().map(Local::as_word));
-    let initialize_function = FunctionObject::try_from(scope.get(initialize_function).as_word())?;
-    BuiltinFunctionCaller.call_function(
-        scope.context_mut(),
-        runtime,
-        FunctionDesignator::Function(initialize_function),
-        FunctionArguments::new(&call_args),
+        &arguments,
         values,
     )?;
     values.clear();
@@ -379,28 +372,9 @@ fn initialize_instance_builtin(
     let instance_word = scope.get(instance_handle).as_word();
     let initargs = rooted_initargs(&mut scope, args, 1)?;
     let _instance = instance_argument(scope.context_mut(), instance_word)?;
-    let common_lisp = runtime.ensure_package(scope.context_mut(), "COMMON-LISP")?;
-    let (shared_name, _) = Package::from_word(common_lisp).intern(
-        scope.context_mut(),
-        runtime,
-        "SHARED-INITIALIZE",
-    )?;
-    let shared_function = ncl_object::symbol_function(scope.context(), shared_name)?;
-    // check-added-lines: allow(unbound) function cell absence is reported as an error
-    if shared_function == Word::UNBOUND {
-        return Err(ObjectError::UndefinedFunction);
-    }
-    let shared_function: Handle<'_, Word> = scope.root(Local::from_word(shared_function));
-    let mut call_args = vec![scope.get(instance_handle).as_word(), Word::TRUE];
-    call_args.extend(scope.get_many(&initargs).into_iter().map(Local::as_word));
-    let shared_function = FunctionObject::try_from(scope.get(shared_function).as_word())?;
-    BuiltinFunctionCaller.call_function(
-        scope.context_mut(),
-        runtime,
-        FunctionDesignator::Function(shared_function),
-        FunctionArguments::new(&call_args),
-        values,
-    )?;
+    let every_slot = scope.root(Local::from_word(Word::TRUE));
+    let arguments = rooted_arguments(&mut scope, &[instance_handle, every_slot], &initargs);
+    call_common_lisp(&mut scope, runtime, "SHARED-INITIALIZE", &arguments, values)?;
     values.clear();
     Ok(scope.get(instance_handle).as_word())
 }

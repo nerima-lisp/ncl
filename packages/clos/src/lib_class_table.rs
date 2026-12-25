@@ -9,6 +9,7 @@ struct ClassDefinition {
 #[derive(Clone, Copy)]
 enum ClassKind {
     BuiltIn,
+    Structure,
     Standard,
 }
 
@@ -16,6 +17,7 @@ impl ClassKind {
     const fn word(self) -> Word {
         match self {
             Self::BuiltIn => Word::fixnum(0),
+            Self::Structure => Word::fixnum(1),
             Self::Standard => Word::NIL,
         }
     }
@@ -58,6 +60,19 @@ const fn standard_class(name: &'static str, superclass: Option<&'static str>) ->
     }
 }
 
+/// CLHS 4.3.1: STANDARD-OBJECT is a superclass of every other instance of
+/// STANDARD-CLASS, and 1.4.4.5 lets it appear in any class precedence list.
+const GENERIC_FUNCTION_CLASS: ClassDefinition = ClassDefinition {
+    kind: ClassKind::Standard,
+    ..class_with_superclasses("GENERIC-FUNCTION", "FUNCTION", "STANDARD-OBJECT")
+};
+
+/// CLHS 4.3.1: STRUCTURE-OBJECT is an instance of STRUCTURE-CLASS.
+const STRUCTURE_OBJECT_CLASS: ClassDefinition = ClassDefinition {
+    kind: ClassKind::Structure,
+    ..class("STRUCTURE-OBJECT", Some("T"))
+};
+
 const CLASS_DEFINITIONS: &[ClassDefinition] = &[
     class("T", None),
     standard_class("STANDARD-OBJECT", Some("T")),
@@ -94,12 +109,12 @@ const CLASS_DEFINITIONS: &[ClassDefinition] = &[
     class("SIMPLE-VECTOR", Some("VECTOR")),
     class("FUNCTION", Some("T")),
     class("COMPILED-FUNCTION", Some("FUNCTION")),
-    standard_class("GENERIC-FUNCTION", Some("FUNCTION")),
+    GENERIC_FUNCTION_CLASS,
     standard_class("STANDARD-GENERIC-FUNCTION", Some("GENERIC-FUNCTION")),
     standard_class("METHOD", Some("STANDARD-OBJECT")),
     standard_class("STANDARD-METHOD", Some("METHOD")),
     standard_class("METHOD-COMBINATION", Some("STANDARD-OBJECT")),
-    class("STRUCTURE-OBJECT", Some("T")),
+    STRUCTURE_OBJECT_CLASS,
     class("HASH-TABLE", Some("T")),
     class("STREAM", Some("T")),
     class("BROADCAST-STREAM", Some("STREAM")),

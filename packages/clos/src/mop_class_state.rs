@@ -31,7 +31,7 @@ pub fn class_is_finalized(ctx: &ThreadContext, class: Word) -> Result<bool, Obje
 /// # Errors
 /// Returns an object error when a descriptor is malformed.
 pub fn class_is_instantiable(ctx: &ThreadContext, class: Word) -> Result<bool, ObjectError> {
-    if simple_vector_length(ctx, class)? <= CLASS_EFFECTIVE_SLOTS {
+    if crate::is_condition_descriptor(ctx, class)? {
         return Ok(true);
     }
     if class_field(ctx, class, CLASS_KIND)? == Word::NIL {

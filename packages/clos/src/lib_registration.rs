@@ -347,7 +347,36 @@ fn register_classes(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Ob
             )?;
         }
     }
-    Ok(())
+    install_condition_metaclass(ctx, runtime)
+}
+
+/// The registry key of the class of condition classes, the one that FIND-CLASS
+/// looks up for the symbol `NCL-MOP::CONDITION-CLASS`.
+const CONDITION_CLASS_KEY: &str = "NCL-MOP::CONDITION-CLASS";
+
+/// Condition classes have a metaclass of their own. CLHS 4.3.1 makes
+/// STANDARD-OBJECT a superclass of every STANDARD-CLASS instance, which the
+/// class precedence lists of conditions do not name, and BUILT-IN-CLASS forbids
+/// SLOT-VALUE.
+fn install_condition_metaclass(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<(), ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let name = scope.intern(runtime, NCL_MOP, "CONDITION-CLASS")?;
+    let superclass = runtime
+        .class(scope.context_mut(), "CLASS")
+        .ok_or(ObjectError::Layout)?;
+    let name = scope.get(name).as_word();
+    let class = make_class(
+        scope.context_mut(),
+        runtime,
+        name,
+        superclass,
+        Word::NIL,
+        ClassKind::Standard.word(),
+    )?;
+    runtime.define_class(scope.context_mut(), CONDITION_CLASS_KEY, class)
 }
 
 /// Whether `name` already names a *real* (non-placeholder) class.

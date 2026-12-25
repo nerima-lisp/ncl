@@ -38,7 +38,7 @@ fn allocate_instance_builtin(
 ) -> Result<Word, ObjectError> {
     let class = args.required(0)?;
     if !is_class_metaobject(ctx, runtime, class)?
-        || simple_vector_length(ctx, class)? <= CLASS_EFFECTIVE_SLOTS
+        || is_condition_descriptor(ctx, class)?
     {
         return Err(method_protocol_type_error(ctx, class));
     }

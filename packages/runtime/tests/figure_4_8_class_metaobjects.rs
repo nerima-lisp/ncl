@@ -90,7 +90,9 @@ fn all_predefined_classes_are_findable_and_have_valid_metaclasses() {
             .eval(&format!(
                 "(let ((class (find-class '{name}))) \
                    (or (typep class 'built-in-class) \
-                       (typep class 'standard-class)))"
+                       (typep class 'standard-class) \
+                       (typep class 'structure-class) \
+                       (eq (class-of class) (class-of (find-class 'condition)))))"
             ))
             .unwrap_or_else(|error| panic!("{name} class lookup failed: {error}"));
         assert_eq!(result, Word::TRUE, "{name} did not have a class metaclass");

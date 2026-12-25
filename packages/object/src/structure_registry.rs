@@ -1,10 +1,12 @@
 use crate::{ObjectError, ThreadContext, Word};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Default)]
 pub struct StructureRegistry {
     pub by_layout: HashMap<u32, StructureDescription>,
     pub by_symbol: HashMap<StructureSymbol, u32>,
+    /// Every layout of a name that has been registered more than once.
+    redefined: HashSet<u32>,
 }
 
 #[derive(Debug)]
@@ -37,8 +39,39 @@ impl StructureSymbol {
 impl StructureRegistry {
     pub fn register(&mut self, symbol: StructureSymbol, description: StructureDescription) {
         let layout = description.layout.into();
-        self.by_symbol.insert(symbol, layout);
+        if let Some(previous) = self.by_symbol.insert(symbol, layout)
+            && previous != layout
+        {
+            self.redefined.extend([previous, layout]);
+        }
         self.by_layout.insert(layout, description);
+    }
+}
+
+impl crate::Runtime {
+    /// Decide from layout numbers whether an object of `layout` is of the
+    /// structure type named `symbol`.
+    ///
+    /// `None` when `symbol` names no structure layout, or when either name has
+    /// been registered more than once: the numbers then do not say which
+    /// definition a name means.
+    #[must_use]
+    pub fn structure_type_by_layout(
+        &self,
+        ctx: &ThreadContext,
+        symbol: Word,
+        layout: crate::StructureLayout,
+    ) -> Option<bool> {
+        let expected = self.structure_layout_for_symbol(ctx, symbol)?;
+        {
+            let registry = self.structure_registry.lock().ok()?;
+            let defined_once =
+                |id: u32| registry.by_layout.contains_key(&id) && !registry.redefined.contains(&id);
+            if !defined_once(expected.into()) || !defined_once(layout.into()) {
+                return None;
+            }
+        }
+        Some(self.structure_layout_is_a(layout, expected))
     }
 }
 

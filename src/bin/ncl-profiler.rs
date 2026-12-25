@@ -100,16 +100,21 @@ fn main() -> std::process::ExitCode {
                 }
             };
             let result = if mode == "--compile-file" {
-                runtime.compile_file(&path)
+                runtime
+                    .compile_file(&path)
+                    .map(|fasl| Some(fasl.display().to_string()))
             } else {
-                runtime.load_file(&path)
+                runtime
+                    .load_file(&path)
+                    .map(|value| (mode != "--script").then(|| runtime.format_result(value)))
             };
             match result {
-                Ok(value) if mode != "--script" => {
-                    println!("{}", runtime.format_result(value));
+                Ok(printed) => {
+                    if let Some(text) = printed {
+                        println!("{text}");
+                    }
                     std::process::ExitCode::SUCCESS
                 }
-                Ok(_) => std::process::ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("ncl-profiler: {error}");
                     std::process::ExitCode::from(1)

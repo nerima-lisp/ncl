@@ -119,17 +119,7 @@ impl<'a> FormExpander<'a> {
         if let Some(kind) = SpecialForm::from_symbol(&name) {
             return Ok(Step::Done(special::parse(self, kind, form.get())?));
         }
-        if let Some(binding) = self.env.lookup_macro(&name) {
-            let binding = binding.clone();
-            let environment = self.environment_object()?;
-            let replacement = Self::call_local_macro(
-                &mut self.caller,
-                self.ctx,
-                self.runtime,
-                &binding,
-                form.get(),
-                environment,
-            )?;
+        if let Some(replacement) = self.local_macro_replacement(&name, &form)? {
             return Ok(Step::Retry {
                 name,
                 form: replacement,
@@ -168,18 +158,23 @@ impl<'a> FormExpander<'a> {
         }))
     }
 
-    /// Replace the top-level form in `form` while its operator is a global
-    /// macro, leaving the subforms alone. `load` uses this to find the top level
-    /// forms that a macro call stands for (CLHS 3.2.3.1). No local binding is
-    /// in scope there.
+    /// Replace the top-level form in `form` while its operator is a macro that
+    /// `keep` does not hold back, leaving the subforms alone. File processing
+    /// uses this to find the top-level forms that a macro call stands for (CLHS
+    /// 3.2.3.1). The local macros in scope are those that
+    /// [`Self::enter_top_level_macros`] added.
     ///
     /// # Errors
     ///
     /// Returns a [`FrontError`] when a macro cannot be called, or when expansion
     /// exceeds the limit that [`Self::expand`] has.
-    pub fn expand_global_macros(&mut self, form: &HeapRootedWord) -> Result<(), FrontError> {
+    pub fn expand_top_level_macros(
+        &mut self,
+        form: &HeapRootedWord,
+        keep: impl Fn(&SymbolRef) -> bool,
+    ) -> Result<(), FrontError> {
         let mut remaining = MACROEXPANSION_LIMIT;
-        while let Some((name, replacement)) = self.global_macro_step(form)? {
+        while let Some((name, replacement)) = self.top_level_macro_step(form, &keep)? {
             if remaining == 0 {
                 return Err(FrontError::MacroExpansion {
                     name,
@@ -192,10 +187,12 @@ impl<'a> FormExpander<'a> {
         Ok(())
     }
 
-    /// The macro and replacement of `form`, when it is a global macro call.
-    fn global_macro_step(
+    /// The macro and replacement of `form`, when it is a call of a macro that
+    /// `keep` does not hold back.
+    fn top_level_macro_step(
         &mut self,
         form: &HeapRootedWord,
+        keep: impl Fn(&SymbolRef) -> bool,
     ) -> Result<Option<(SymbolRef, Word)>, FrontError> {
         let elements = if form.get().is_cons() {
             self.elements(form.get())?
@@ -208,10 +205,35 @@ impl<'a> FormExpander<'a> {
         let Ok(name) = self.symbol(head.get()) else {
             return Ok(None);
         };
-        if name.name == "LAMBDA" || SpecialForm::from_symbol(&name).is_some() {
+        if name.name == "LAMBDA" || SpecialForm::from_symbol(&name).is_some() || keep(&name) {
             return Ok(None);
         }
+        if let Some(replacement) = self.local_macro_replacement(&name, form)? {
+            return Ok(Some((name, replacement)));
+        }
         self.global_macro_call(&name, head, form, elements.as_slice())
+    }
+
+    /// The form that replaces `form`, a call of `name`, when a local macro has
+    /// that name.
+    fn local_macro_replacement(
+        &mut self,
+        name: &SymbolRef,
+        form: &HeapRootedWord,
+    ) -> Result<Option<Word>, FrontError> {
+        let Some(binding) = self.env.lookup_macro(name).cloned() else {
+            return Ok(None);
+        };
+        let environment = self.environment_object()?;
+        Self::call_local_macro(
+            &mut self.caller,
+            self.ctx,
+            self.runtime,
+            &binding,
+            form.get(),
+            environment,
+        )
+        .map(Some)
     }
 
     /// The global macro that `form`, a call of `name`, expands with, and the

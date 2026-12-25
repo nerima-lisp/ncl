@@ -62,6 +62,9 @@ fn compile_file_reports_failed_allocations_and_recovers() -> Result<(), Box<dyn 
     std::fs::remove_file(&path)?;
     assert!(succeeded);
     assert!(failures > 0);
+    let fasl = path.with_extension("fasl");
+    runtime.load_file(&fasl)?;
+    std::fs::remove_file(&fasl)?;
     assert_eq!(
         runtime.eval("(w1-exhaustion)")?,
         ncl_object::Word::fixnum(7)

@@ -40,7 +40,10 @@ fn compile_file_reports_a_bad_pathname_and_a_failing_form() -> TestResult {
     let mut runtime = Runtime::new()?;
     assert!(runtime.compile_file("").is_err());
     let path = std::env::temp_dir().join(format!("ncl-compile-file-{}.lisp", std::process::id()));
-    std::fs::write(&path, "(error \"w1 compile-file\")\n")?;
+    std::fs::write(
+        &path,
+        "(eval-when (:compile-toplevel) (error \"w1 compile-file\"))\n",
+    )?;
     let result = runtime.compile_file(&path);
     std::fs::remove_file(&path)?;
     let error = result.err().ok_or("the form signals an error")?.to_string();

@@ -108,12 +108,12 @@ fn compile_file_builtin(
             .and_then(|()| {
                 let compiled = compile::file_to(runtime, &pathname, &output_path);
                 let restored = runtime.context.leave_progv();
-                let value = compiled?;
+                compiled?;
                 restored?;
-                Ok(value)
+                Ok(())
             });
         let result = match compiled {
-            Ok(_) => Ok(()),
+            Ok(()) => Ok(()),
             // Only the files COMPILE-FILE itself opens are reported as file errors.
             Err(RuntimeError::Io { error, .. }) => Err(signal_io_error(ctx, &error)),
             Err(error) => Err(signal_file_failure(

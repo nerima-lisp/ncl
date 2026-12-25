@@ -222,8 +222,9 @@ fn reject_surplus(
     bindings: &mut Vec<(usize, usize)>,
 ) -> std::result::Result<(), ObjectError> {
     let null_check = held_call(ctx, runtime, held, "NULL", &[cursor])?;
-    let text = held_string(ctx, runtime, held, "destructuring-bind: too many elements")?;
-    let error_call = held_call(ctx, runtime, held, "ERROR", &[text])?;
+    let class = held_symbol(ctx, runtime, held, "PROGRAM-ERROR")?;
+    let quoted_class = held_call(ctx, runtime, held, "QUOTE", &[class])?;
+    let error_call = held_call(ctx, runtime, held, "ERROR", &[quoted_class])?;
     let unless_call = held_call(ctx, runtime, held, "UNLESS", &[null_check, error_call])?;
     let ignored = held_fresh(ctx, runtime, held)?;
     bindings.push((ignored, unless_call));

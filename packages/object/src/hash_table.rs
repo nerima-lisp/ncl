@@ -32,6 +32,21 @@ pub enum HashTest {
     Equalp = 3,
 }
 
+impl HashTest {
+    /// Whether a table with this test takes both words for the same key.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid heap layout.
+    pub fn matches(
+        self,
+        ctx: &ThreadContext,
+        left: Word,
+        right: Word,
+    ) -> Result<bool, ObjectError> {
+        equal(ctx, self, left, right)
+    }
+}
+
 /// Weak reference policy for table entries.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(i64)]

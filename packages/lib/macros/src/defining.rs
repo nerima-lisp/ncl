@@ -327,13 +327,17 @@ fn variable_definition(
             set_symbol_constant(ctx, name, true)?;
         }
         let value = parts.get(2).copied();
+        let documentation = parts.get(3).copied();
         if value.is_none() && !always {
             return progn_with_definition(ctx, runtime, name, Word::NIL);
         }
         let value = value.unwrap_or(Word::NIL);
-        ncl_object::with_roots(ctx, &[name, value], |ctx, roots| {
+        let has_documentation = documentation.is_some();
+        let documentation = documentation.unwrap_or(Word::NIL);
+        ncl_object::with_roots(ctx, &[name, value, documentation], |ctx, roots| {
             let name = roots.first().ok_or(ObjectError::TypeError)?;
             let value = roots.get(1).ok_or(ObjectError::TypeError)?;
+            let documentation = roots.get(2).ok_or(ObjectError::TypeError)?;
             let mut setq_symbol = symbol(ctx, runtime, "SETQ")?;
             ncl_object::with_root(ctx, &mut setq_symbol, |ctx, setq_symbol| {
                 let mut setq = list(ctx, runtime, &[*setq_symbol, name.get(), value.get()])?;
@@ -356,7 +360,49 @@ fn variable_definition(
                             })
                         })?
                     };
+                    let operation = if has_documentation {
+                        documented(ctx, runtime, name.get(), operation, documentation.get())?
+                    } else {
+                        operation
+                    };
                     progn_with_definition(ctx, runtime, name.get(), operation)
+                })
+            })
+        })
+    })
+}
+
+/// Build `(progn operation (ncl-ext::documentation-set 'name 'variable documentation))`.
+///
+/// The setter stays outside the `defvar` boundness guard: CLHS records the
+/// docstring even when the variable already has a value.
+fn documented(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: Word,
+    operation: Word,
+    documentation: Word,
+) -> Result<Word, ObjectError> {
+    ncl_object::with_roots(ctx, &[name, operation, documentation], |ctx, roots| {
+        let [name, operation, documentation] = roots else {
+            return Err(ObjectError::TypeError);
+        };
+        let mut quoted_name = quote(ctx, runtime, name.get())?;
+        ncl_object::with_root(ctx, &mut quoted_name, |ctx, quoted_name| {
+            let variable = symbol(ctx, runtime, "VARIABLE")?;
+            let mut quoted_variable = quote(ctx, runtime, variable)?;
+            ncl_object::with_root(ctx, &mut quoted_variable, |ctx, quoted_variable| {
+                let mut setter = symbol(ctx, runtime, "NCL-EXT::DOCUMENTATION-SET")?;
+                ncl_object::with_root(ctx, &mut setter, |ctx, setter| {
+                    let mut set = list(
+                        ctx,
+                        runtime,
+                        &[*setter, *quoted_name, *quoted_variable, documentation.get()],
+                    )?;
+                    ncl_object::with_root(ctx, &mut set, |ctx, set| {
+                        let progn = symbol(ctx, runtime, "PROGN")?;
+                        list(ctx, runtime, &[progn, operation.get(), *set])
+                    })
                 })
             })
         })

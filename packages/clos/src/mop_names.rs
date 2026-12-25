@@ -1,8 +1,9 @@
 //! The `NCL-MOP` external names of the metaobject protocol.
 //!
 //! A name listed here is only a symbol. Calling one that has no definition
-//! signals `UNDEFINED-FUNCTION`, and passing a missing class to `FIND-CLASS` or
-//! naming it as a superclass in `DEFCLASS` signals an error.
+//! signals `UNDEFINED-FUNCTION`, and passing a missing class to `FIND-CLASS`
+//! signals an error. A class that inherits from a missing class cannot be
+//! instantiated.
 
 use super::{NCL_MOP, ObjectError, Package, Runtime, Scope, ThreadContext};
 

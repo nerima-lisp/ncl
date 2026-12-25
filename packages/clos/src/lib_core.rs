@@ -208,7 +208,7 @@ fn class_object_metaclass(
         match simple_vector_ref(scope.context(), object_word, CLASS_KIND)? {
             kind if kind == Word::fixnum(0) => "BUILT-IN-CLASS",
             kind if kind == Word::fixnum(1) => "STRUCTURE-CLASS",
-            Word::NIL => "STANDARD-CLASS",
+            Word::NIL | mop::FORWARD_REFERENCED_KIND => "STANDARD-CLASS",
             _ => return Ok(None), // check-added-lines: allow(wildcard) reject unknown class-kind markers
         }
     };

@@ -38,6 +38,25 @@ fn allocating_car(
     Ok(first)
 }
 
+/// Build a list of one-element lists that hold `numbers`.
+fn nested_list(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    numbers: &[i64],
+) -> Result<Word, ObjectError> {
+    let Some((number, rest)) = numbers.split_first() else {
+        return Ok(Word::NIL);
+    };
+    let rest = nested_list(runtime, ctx, rest)?;
+    ncl_object::with_roots(ctx, &[rest], |ctx, roots| {
+        let [rest] = roots else {
+            return Err(ObjectError::Layout);
+        };
+        let element = ncl_object::make_cons(ctx, runtime, Word::fixnum(*number), Word::NIL)?;
+        ncl_object::make_cons(ctx, runtime, element, rest.get())
+    })
+}
+
 /// Search a new list `((1) (3) (5) (6))` for its last element with a `:key` that
 /// collects. Return whether that element moved during the search.
 fn find_last_while_collecting(
@@ -48,26 +67,27 @@ fn find_last_while_collecting(
     key: [Word; 2],
 ) -> Result<bool, ObjectError> {
     let [keyword, function] = key;
-    let mut list = Word::NIL;
-    for number in [6, 5, 3, 1] {
-        let element = ncl_object::make_cons(ctx, runtime, Word::fixnum(number), Word::NIL)?;
-        list = ncl_object::make_cons(ctx, runtime, element, list)?;
-    }
-    ncl_object::with_roots(ctx, &[list, item, keyword, function], |ctx, roots| {
-        let [list, item, keyword, function] = roots else {
+    ncl_object::with_roots(ctx, &[item, keyword, function], |ctx, roots| {
+        let [item, keyword, function] = roots else {
             return Err(ObjectError::Layout);
         };
-        let before = last_element(ctx, list.get())?;
-        let args = [item.get(), list.get(), keyword.get(), function.get()];
-        let builtin = runtime
-            .function(ctx, "COMMON-LISP", operation)
-            .ok_or(ObjectError::UndefinedFunction)?;
-        ctx.set_gc_stress(true);
-        let found = runtime.call_builtin(ctx, FunctionObject::try_from(builtin)?, &args);
-        ctx.set_gc_stress(false);
-        let after = last_element(ctx, list.get())?;
-        assert_eq!(found, Ok(after), "{operation}");
-        Ok(before != after)
+        let list = nested_list(runtime, ctx, &[1, 3, 5, 6])?;
+        ncl_object::with_roots(ctx, &[list], |ctx, roots| {
+            let [list] = roots else {
+                return Err(ObjectError::Layout);
+            };
+            let before = last_element(ctx, list.get())?;
+            let args = [item.get(), list.get(), keyword.get(), function.get()];
+            let builtin = runtime
+                .function(ctx, "COMMON-LISP", operation)
+                .ok_or(ObjectError::UndefinedFunction)?;
+            ctx.set_gc_stress(true);
+            let found = runtime.call_builtin(ctx, FunctionObject::try_from(builtin)?, &args);
+            ctx.set_gc_stress(false);
+            let after = last_element(ctx, list.get())?;
+            assert_eq!(found, Ok(after), "{operation}");
+            Ok(before != after)
+        })
     })
 }
 

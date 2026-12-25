@@ -4,8 +4,8 @@
 use std::ptr::NonNull;
 
 use ncl_conditions::{
-    ConditionError, compute_restarts, condition_class, find_restart, make_condition, pop_cleanup,
-    push_cleanup, push_handler, push_restart,
+    ConditionClass, ConditionError, compute_restarts, condition_class, find_restart,
+    make_condition, pop_cleanup, push_cleanup, push_handler, push_restart, signal,
 };
 use ncl_object::{
     FunctionObject, HeapRootedWord, ObjectError, Package, Runtime, StorageCondition, ThreadContext,
@@ -923,5 +923,124 @@ fn warnings_and_slot_readers_report_each_failed_allocation() -> Result<(), Condi
         let (_, outcome) = sweep((CL, name, &[Condition]), forget_common_lisp)?;
         assert!(outcome.is_err(), "{name}: {outcome:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn unhandled_errors_without_a_report_stop_execution() -> Result<(), ConditionError> {
+    let calls: [Call<'_>; 2] = [
+        (CL, "ERROR", &[Symbol("SIMPLE-ERROR")]),
+        (CL, "CERROR", &[Text("go on"), Symbol("SIMPLE-ERROR")]),
+    ];
+    for case in calls {
+        let (runtime, mut ctx) = with_restart()?;
+        let outcome = call(&runtime, &mut ctx, case)?;
+        assert_eq!(outcome, Err(ObjectError::Unsupported), "{case:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn pushing_handlers_reports_bad_arguments_and_a_broken_chain() -> Result<(), ConditionError> {
+    let error = List(&[Symbol("ERROR")]);
+    let car = List(&[Symbol("CAR")]);
+    let two = List(&[Symbol("ERROR"), Symbol("ERROR")]);
+    let (runtime, mut ctx) = with_restart()?;
+    // Only the conditions are registered, so there is no `TYPEP` for other specifiers.
+    for case in [
+        (EXT, "PUSH-HANDLER-GROUP", &[two, car][..]),
+        (EXT, "PUSH-HANDLER", &[Symbol("INTEGER"), Symbol("CAR")][..]),
+    ] {
+        let outcome = call(&runtime, &mut ctx, case)?;
+        assert!(outcome.is_err(), "{case:?}: {outcome:?}");
+    }
+    ctx.set_condition_handler_head(Word::fixnum(1));
+    for case in [
+        (EXT, "PUSH-HANDLER", &[Symbol("ERROR"), Symbol("CAR")][..]),
+        (EXT, "PUSH-HANDLER-GROUP", &[error, car][..]),
+    ] {
+        let outcome = call(&runtime, &mut ctx, case)?;
+        assert!(outcome.is_err(), "{case:?}: {outcome:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_first_handler_that_cannot_be_allocated_leaves_no_chain() -> Result<(), ConditionError> {
+    let (runtime, mut ctx) = unregistered()?;
+    ncl_conditions::register(&runtime)?;
+    let class = condition_class(&mut ctx, &runtime, "ERROR").ok_or(ObjectError::Layout)?;
+    fail_allocation_after(&mut ctx, 0)?;
+    let pushed = push_handler(&mut ctx, &runtime, class, Word::NIL);
+    fail_allocation_after(&mut ctx, usize::MAX)?;
+    assert!(pushed.is_err());
+    assert_eq!(ctx.condition_handler_head(), Word::NIL);
+    Ok(())
+}
+
+#[test]
+fn a_truncated_record_stops_a_signal_and_a_push() -> Result<(), ConditionError> {
+    // Tag 0 marks a handler record and tag 1 a restart record.
+    for tag in [Word::fixnum(0), Word::fixnum(1)] {
+        let (runtime, mut ctx) = with_restart()?;
+        let record = make_simple_vector(&mut ctx, &runtime, &[tag])?;
+        ctx.set_condition_handler_head(record);
+        let signaled = call(&runtime, &mut ctx, (CL, "SIGNAL", &[Condition]))?;
+        assert!(signaled.is_err(), "{tag:?}: {signaled:?}");
+        let arguments = [Symbol("ERROR"), Symbol("CAR")];
+        let pushed = call(&runtime, &mut ctx, (EXT, "PUSH-HANDLER", &arguments))?;
+        assert!(pushed.is_err(), "{tag:?}: {pushed:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_malformed_type_test_record_is_an_error_when_signaled() -> Result<(), ConditionError> {
+    let dotted_satisfies = Cons(&Symbol("SATISFIES"), &Fixnum(1));
+    for specifier in [
+        dotted_satisfies,
+        Cons(&Symbol("AND"), &Fixnum(1)),
+        List(&[Symbol("AND"), dotted_satisfies]),
+    ] {
+        let (runtime, mut ctx) = with_restart()?;
+        with_fixnum_evaluator(&mut ctx);
+        let test = argument(&runtime, &mut ctx, Cons(&Nil, &specifier))?;
+        let class = ConditionClass::from_word(test.get());
+        push_handler(&mut ctx, &runtime, class, Word::NIL)?;
+        let outcome = call(&runtime, &mut ctx, (CL, "SIGNAL", &[Condition]))?;
+        assert!(outcome.is_err(), "{specifier:?}: {outcome:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_class_with_a_broken_superclass_is_an_error() -> Result<(), ConditionError> {
+    let (runtime, mut ctx) = with_restart()?;
+    define_probe(&runtime, &mut ctx, Nil, Nil)?;
+    let arguments = [Symbol("HEIR"), List(&[Symbol("PROBE")]), Nil, Nil, Nil];
+    call(
+        &runtime,
+        &mut ctx,
+        (EXT, "DEFINE-CONDITION-CLASS", &arguments),
+    )??;
+    let class = condition_class(&mut ctx, &runtime, "PROBE").ok_or(ObjectError::Layout)?;
+    let class = HeapRootedWord::new(&ctx, class.as_word())?;
+    let made = call(
+        &runtime,
+        &mut ctx,
+        (CL, "MAKE-CONDITION", &[Symbol("HEIR")]),
+    )??;
+    let made = HeapRootedWord::new(&ctx, made)?;
+    let handled = condition_class(&mut ctx, &runtime, "WARNING").ok_or(ObjectError::Layout)?;
+    // The superclass follows the name in a class descriptor.
+    simple_vector_set(&mut ctx, class.get(), 1, Word::fixnum(1))?;
+
+    for name in ["PROBE", "HEIR"] {
+        let again = call(&runtime, &mut ctx, (CL, "MAKE-CONDITION", &[Symbol(name)]))?;
+        assert!(again.is_err(), "{name}: {again:?}");
+    }
+    assert!(signal(&mut ctx, made.get()).is_err());
+    push_handler(&mut ctx, &runtime, handled, Word::NIL)?;
+    assert!(signal(&mut ctx, made.get()).is_err());
     Ok(())
 }

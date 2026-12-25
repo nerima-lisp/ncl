@@ -147,11 +147,7 @@ pub fn signal_matched(ctx: &mut ThreadContext, condition: Word) -> Result<bool, 
                 && handles(ctx, depth, class.get(), condition.get(), handler_class)?
             {
                 // A type test may have moved the record.
-                let records::ClusterRecord::Handler(handler) =
-                    records::ClusterRecord::from_word(ctx, record.get())?
-                else {
-                    return Err(ConditionError::ChainCorrupt);
-                };
+                let handler = records::HandlerRecord::from_word(record.get());
                 let function = handler.function(ctx)?;
                 if transfers_control(ctx, depth, function, condition.get())? {
                     return Ok(true);

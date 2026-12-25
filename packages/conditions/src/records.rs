@@ -41,6 +41,10 @@ impl ClusterRecord {
 }
 
 impl HandlerRecord {
+    pub(crate) const fn from_word(word: Word) -> Self {
+        Self(word)
+    }
+
     pub(crate) fn class(self, ctx: &ThreadContext) -> Result<Word, ObjectError> {
         simple_vector_ref(ctx, self.0, HANDLER_CLASS)
     }

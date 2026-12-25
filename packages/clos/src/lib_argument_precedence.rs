@@ -119,7 +119,12 @@ fn apply_argument_precedence<'ctx>(
     order: ncl_object::Handle<'ctx>,
 ) -> Result<(), ObjectError> {
     let order = form_elements(scope.context(), scope.get(order).as_word())?;
-    let order = scope.root_many(&order.into_iter().map(Local::from_word).collect::<Vec<_>>());
+    let order = scope.root_many(
+        &order
+            .into_iter()
+            .map(Local::<Word>::from_word)
+            .collect::<Vec<_>>(),
+    );
     let Some(lambda_list) = generic_lambda_list(scope, runtime, name)? else {
         return Err(defgeneric_program_error(scope));
     };

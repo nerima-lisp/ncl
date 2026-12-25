@@ -94,6 +94,15 @@ fn a_wrong_number_of_arguments_around_lambda_list_keywords_signals_program_error
             &["(f :b 1)", "(f nil nil)", "(f :b 1 :allow-other-keys nil)"],
         ),
         rejected(
+            "leftmost-allow-other-keys",
+            "(defun f (&key a) a)",
+            &[
+                "(f :allow-other-keys nil :allow-other-keys t :b 1)",
+                "(f :b 1 :allow-other-keys nil :allow-other-keys t)",
+                "(funcall (complement #'(lambda (&key) t)) :allow-other-keys nil :allow-other-keys t :foo t)",
+            ],
+        ),
+        rejected(
             "local-empty-key",
             "(defun run () (flet ((f (&key) 1)) (f :b 1)))",
             &["(run)"],
@@ -165,6 +174,11 @@ fn calls_at_the_bounds_of_the_lambda_list_are_accepted() {
             "empty-key",
             "(progn (defun f (&key) 1) (list (f) (f :allow-other-keys t)))",
             "(1 1)",
+        ),
+        CliEvalCase::new(
+            "leftmost-allow-other-keys",
+            "(progn (defun f (&key a) a) (f :b 1 :allow-other-keys t :allow-other-keys nil :a 2))",
+            "2",
         ),
         CliEvalCase::new(
             "empty-key-allowing-others",

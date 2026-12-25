@@ -61,6 +61,64 @@ fn vectors_of_nil_are_strings_but_not_base_strings() {
     ]);
 }
 
+/// CLHS STRING: `(string size)` is the union of `(array c (size))` for every
+/// subtype `c` of `character`.
+#[test]
+fn a_sized_string_type_includes_the_vectors_of_nil() {
+    check(&[
+        (
+            "(let ((v (make-array 3 :element-type nil)))
+               (mapcar (lambda (type) (if (typep v type) 1 0))
+                       '((string 3) (string *) (simple-string 3) (simple-string *)
+                         (string 2) (simple-string 2) (base-string 3) (base-string *)
+                         (simple-base-string 3))))",
+            "(1 1 1 1 0 0 0 0 0)",
+        ),
+        (
+            "(let ((v (make-array 3 :element-type nil :adjustable t)))
+               (list (typep v '(string 3)) (typep v '(simple-string 3))))",
+            "(T NIL)",
+        ),
+        (
+            "(mapcar (lambda (type) (if (typep \"abc\" type) 1 0))
+                     '((string 3) (string *) (simple-string 3) (string 2) (base-string 3)))",
+            "(1 1 1 0 1)",
+        ),
+        (
+            "(mapcar (lambda (pair) (multiple-value-list (subtypep (car pair) (cadr pair))))
+                     '(((string *) (vector character)) ((string 17) (vector character 17))
+                       ((simple-string *) (simple-array character (*)))
+                       ((simple-string 17) (simple-array character (17)))
+                       ((vector character 17) (string 17)) ((vector nil 17) (string 17))
+                       ((string 17) string) (string (string *)) ((string 17) (string 16))
+                       ((base-string 17) (string 17)) ((string 17) (base-string 17))))",
+            "((NIL T) (NIL T) (NIL T) (NIL T) (T T) (T T) (T T) (T T) (NIL T) (T T) (NIL T))",
+        ),
+    ]);
+}
+
+#[test]
+fn coercing_to_a_sized_string_type_makes_a_vector_of_characters() {
+    check(&[
+        (
+            "(mapcar (lambda (type)
+                       (let ((made (coerce '(#\\a #\\b) type)))
+                         (list made (array-element-type made))))
+                     '((string 2) (string *) (simple-string 2) (simple-string *)))",
+            "((\"ab\" CHARACTER) (\"ab\" CHARACTER) (\"ab\" CHARACTER) (\"ab\" CHARACTER))",
+        ),
+        ("(array-element-type (coerce '() '(string 0)))", "CHARACTER"),
+        (
+            "(let ((v (make-array 2 :element-type nil))) (eq v (coerce v '(string 2))))",
+            "T",
+        ),
+        (
+            "(handler-case (coerce '(#\\a) '(or (string 1) (vector t))) (type-error () :error))",
+            ":ERROR",
+        ),
+    ]);
+}
+
 #[test]
 fn an_empty_vector_of_nil_equals_the_empty_string() {
     check(&[

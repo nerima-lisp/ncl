@@ -3,7 +3,7 @@
 use ncl_lib_macros::{list, register, symbol};
 use ncl_object::{
     FunctionObject, HeapRootedWord, ObjectError, Runtime, StorageCondition, ThreadContext, Word,
-    make_cons,
+    make_cons, set_symbol_plist,
 };
 
 const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);
@@ -157,6 +157,32 @@ fn hash_table_iterator_reports_each_failed_allocation() -> Result<(), ObjectErro
         "WITH-HASH-TABLE-ITERATOR",
         &[List(&[Symbol("NEXT"), Symbol("TABLE")]), Fixnum(1)],
     )])
+}
+
+#[test]
+fn variable_definers_report_each_failed_allocation() -> Result<(), ObjectError> {
+    sweep_expansions(&[
+        ("DEFVAR", &[Symbol("V"), Fixnum(1), Fixnum(2)]),
+        ("DEFPARAMETER", &[Symbol("V"), Fixnum(1), Fixnum(2)]),
+        ("DEFINE-SYMBOL-MACRO", &[Symbol("V"), Fixnum(1)]),
+    ])
+}
+
+#[test]
+fn get_rejects_a_non_symbol_and_a_malformed_property_list() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = registered()?;
+    let name = build(&runtime, &mut ctx, &Symbol("P"))?;
+    let odd = build(&runtime, &mut ctx, &List(&[Symbol("KEY")]))?;
+    set_symbol_plist(&mut ctx, name.get(), odd.get())?;
+    let function = runtime
+        .function(&mut ctx, "COMMON-LISP", "GET")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let function = FunctionObject::try_from(function)?;
+    for object in [Word::fixnum(1), name.get()] {
+        let result = runtime.call_builtin(&mut ctx, function, &[object, Word::NIL]);
+        assert_eq!(result, Err(ObjectError::TypeError), "{object:?}");
+    }
+    Ok(())
 }
 
 #[test]

@@ -663,10 +663,11 @@ fn equalp_compares_a_ratio_with_huge_parts_against_a_double() {
 fn equality_compares_numbers_of_one_representation_by_value() {
     let (runtime, mut ctx, functions) = setup();
     let mut numbers = Vec::new();
-    for low in [1_u64, 1, 2] {
-        let bignum: Word = ncl_object::make_bignum_from_limbs(&mut ctx, &runtime, false, &[low, 1])
-            .unwrap_or_else(|error| panic!("bignum: {error:?}"))
-            .into();
+    for low in [1_u32, 1, 2] {
+        let bignum: Word =
+            ncl_object::make_bignum_from_limbs(&mut ctx, &runtime, false, &[0, 0, low])
+                .unwrap_or_else(|error| panic!("bignum: {error:?}"))
+                .into();
         let ratio: Word = ncl_object::make_ratio(
             &mut ctx,
             &runtime,

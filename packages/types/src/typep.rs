@@ -2,8 +2,8 @@
 
 use ncl_object::{
     ArrayElementType, BuiltinFunctionCaller, Complex, FunctionArguments, FunctionCaller,
-    FunctionDesignator, HeapRootedWord, Instance, MultipleValues, ObjectRef, Package, Runtime,
-    ThreadContext, Word, array_dimensions, car, cdr, classify_object, complex_real, get,
+    FunctionDesignator, HeapRootedWord, Instance, MultipleValues, ObjectError, ObjectRef, Package,
+    Runtime, ThreadContext, Word, array_dimensions, car, cdr, classify_object, complex_real, get,
     instance_class, layout, specialized_array_element_type, symbol_package,
 };
 
@@ -86,11 +86,7 @@ fn typep_named(
         NamedType::List => Ok(object.is_list()),
         NamedType::Null => Ok(object == Word::NIL),
         NamedType::Atom => Ok(!object.is_cons()),
-        NamedType::Function => Ok(is_function(ctx, object)),
-        NamedType::CompiledFunction => Ok(matches!(
-            classify_object(ctx, object),
-            ObjectRef::Function(_)
-        )),
+        NamedType::Function | NamedType::CompiledFunction => Ok(is_function(ctx, object)),
         NamedType::Number => Ok(is_number(ctx, object)),
         NamedType::Real => Ok(is_real(ctx, object)),
         NamedType::Rational => Ok(is_rational(ctx, object)),
@@ -158,6 +154,7 @@ fn call_predicate(
         | Value::Symbol(_)
         | Value::Keyword(_)
         | Value::Float(_)
+        | Value::Ratio { .. }
         | Value::Opaque(_) => return Err(TypeError::CannotInvoke(predicate.clone())),
     };
     FunctionDesignator::try_from_word(ctx, symbol)
@@ -253,11 +250,24 @@ fn complex_in(ctx: &ThreadContext, object: Word, set: &TypeSet) -> Result<bool, 
 
 /// Whether `object` is an array that `set` contains.
 fn array_in(ctx: &ThreadContext, object: Word, set: &TypeSet) -> Result<bool, TypeError> {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "Non-array object kinds are in no array type."
-    )]
-    let (element, simple) = match classify_object(ctx, object) {
+    let Some((element, simple)) = array_element(ctx, object)? else {
+        return Ok(false);
+    };
+    Ok(set
+        .array_shapes(element, simple)
+        .contains(&array_dimensions(ctx, object)?))
+}
+
+/// The element type and simplicity of an array, or `None` for other objects.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "Non-array object kinds are in no array type."
+)]
+pub(crate) fn array_element(
+    ctx: &ThreadContext,
+    object: Word,
+) -> Result<Option<(Element, bool)>, ObjectError> {
+    Ok(Some(match classify_object(ctx, object) {
         ObjectRef::SimpleVector(_) => (Element::T, true),
         ObjectRef::String(_) => (Element::Character, true),
         ObjectRef::SpecializedArray(word) => {
@@ -275,11 +285,8 @@ fn array_in(ctx: &ThreadContext, object: Word, set: &TypeSet) -> Result<bool, Ty
                 ncl_arrays::simple_array_p(ctx, word)?,
             )
         }
-        _ => return Ok(false), // check-added-lines: allow(wildcard) other kinds are no array
-    };
-    Ok(set
-        .array_shapes(element, simple)
-        .contains(&array_dimensions(ctx, object)?))
+        _ => return Ok(None), // check-added-lines: allow(wildcard) other kinds are no array
+    }))
 }
 
 const fn element_of(element: ArrayElementType) -> Element {
@@ -345,8 +352,8 @@ fn is_rational(ctx: &ThreadContext, object: Word) -> bool {
 }
 
 /// CLHS 2.1.3: a standard character is a graphic ASCII character or newline.
-fn is_standard_char(code: u32) -> bool {
-    code == 10 || (32..=126).contains(&code)
+pub(crate) const fn is_standard_char(code: u32) -> bool {
+    matches!(code, 10 | 32..=126)
 }
 
 pub(crate) fn is_keyword(ctx: &ThreadContext, object: Word) -> Result<bool, TypeError> {
@@ -372,7 +379,8 @@ fn value_matches(ctx: &ThreadContext, object: Word, value: &Value) -> Result<boo
         | Value::String(_)
         | Value::Symbol(_)
         | Value::Keyword(_)
-        | Value::Float(_) => Ok(false),
+        | Value::Float(_)
+        | Value::Ratio { .. } => Ok(false),
     };
     identical.map_err(TypeError::from).and_then(|identical| {
         if identical {

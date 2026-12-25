@@ -186,6 +186,13 @@ pub enum Value {
     },
     /// The bit pattern of a double float.
     Float(u64),
+    /// A ratio whose parts are fixnums.
+    Ratio {
+        /// The numerator.
+        numerator: i64,
+        /// The denominator.
+        denominator: i64,
+    },
     /// An object whose identity is meaningful but whose domain shape is not
     /// modeled by this crate.
     Opaque(u64),

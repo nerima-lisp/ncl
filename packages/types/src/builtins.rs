@@ -13,6 +13,7 @@ use ncl_object::{
 
 use crate::{NamedType, TypeSpecifier, subtypep};
 
+mod type_of;
 mod upgraded_complex_part_type;
 
 const OBJECT: Parameter = Parameter {
@@ -117,6 +118,8 @@ fn type_of_name(ctx: &ThreadContext, object: Word) -> Result<&'static str, Objec
         ObjectRef::Symbol(_) => {
             if object == Word::NIL {
                 "NULL"
+            } else if object == Word::TRUE {
+                "BOOLEAN"
             } else if crate::typep::is_keyword(ctx, object).map_err(|_| ObjectError::TypeError)? {
                 "KEYWORD"
             } else {
@@ -124,18 +127,6 @@ fn type_of_name(ctx: &ThreadContext, object: Word) -> Result<&'static str, Objec
             }
         }
         ObjectRef::HashTable(_) => "HASH-TABLE",
-        ObjectRef::String(_) => "SIMPLE-STRING",
-        ObjectRef::SimpleVector(_) => "SIMPLE-VECTOR",
-        ObjectRef::SpecializedArray(_) => {
-            if ncl_object::specialized_array_element_type(ctx, object)?
-                == ncl_object::ArrayElementType::Bit
-            {
-                "SIMPLE-BIT-VECTOR"
-            } else {
-                "SIMPLE-ARRAY"
-            }
-        }
-        ObjectRef::Array(_) => "ARRAY",
         ObjectRef::Function(_) => "COMPILED-FUNCTION",
         ObjectRef::Closure(_) => "FUNCTION",
         ObjectRef::Structure(_) => "STRUCTURE-OBJECT",
@@ -159,6 +150,9 @@ fn type_of_builtin(
     let object = args.required(0)?;
     if let Some(class_type) = crate::instance_type::instance_class_type(ctx, runtime, object)? {
         return Ok(class_type);
+    }
+    if let Some(narrow) = type_of::narrow_type(ctx, runtime, object)? {
+        return Ok(narrow);
     }
     let name = type_of_name(ctx, object)?;
     intern_common_lisp(ctx, runtime, name)

@@ -20,8 +20,7 @@ pub enum Leaf {
     Keyword,
     Symbol,
     Package,
-    CompiledFunction,
-    Closure,
+    Function,
     HashTable,
     Stream,
     RandomState,
@@ -37,7 +36,7 @@ pub enum Leaf {
     Other,
 }
 
-const LEAVES: usize = 17;
+const LEAVES: usize = 16;
 
 /// Upgraded array element types. Types that are equivalent share one entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,9 +55,11 @@ pub enum Element {
     Unsigned,
     /// Floating point numbers.
     Float,
+    /// `nil`: an array that can hold no element.
+    Nil,
 }
 
-const ELEMENTS: [Element; 7] = [
+const ELEMENTS: [Element; 8] = [
     Element::T,
     Element::Bit,
     Element::Character,
@@ -66,6 +67,7 @@ const ELEMENTS: [Element; 7] = [
     Element::Signed,
     Element::Unsigned,
     Element::Float,
+    Element::Nil,
 ];
 
 const FIXNUM_MAX: i128 = (1 << 62) - 1;
@@ -135,7 +137,7 @@ pub struct TypeSet {
     floats: Intervals,
     characters: Intervals,
     /// Indexed by element type, then by simplicity (non-simple first).
-    arrays: [[Shapes; 2]; 7],
+    arrays: [[Shapes; 2]; 8],
     /// A union of `car` by `cdr` rectangles.
     conses: Vec<(Component, Component)>,
 }
@@ -319,8 +321,7 @@ fn leaf_index(leaf: Leaf) -> usize {
         Leaf::Keyword => 2,
         Leaf::Symbol => 3,
         Leaf::Package => 4,
-        Leaf::CompiledFunction => 5,
-        Leaf::Closure => 6,
+        Leaf::Function => 5,
         Leaf::HashTable => 7,
         Leaf::Stream => 8,
         Leaf::RandomState => 9,
@@ -330,7 +331,7 @@ fn leaf_index(leaf: Leaf) -> usize {
         Leaf::ComplexRational => 13,
         Leaf::ComplexFloat => 14,
         Leaf::Other => 15,
-        Leaf::NegativeZero => 16,
+        Leaf::NegativeZero => 6,
     }
 }
 

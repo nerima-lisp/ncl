@@ -223,6 +223,9 @@ fn call_with_heap_rooted_arguments(
             .call_builtin_if_registered(context, function, arguments, values)
             .ok_or(ncl_object::ObjectError::Unbound)?
     });
+    if matches!(result, Err(ncl_object::ObjectError::TypeError)) {
+        diag_builtin(context, rooted_function, arguments);
+    }
     let arguments_popped = unregister_heap_roots(
         object,
         root_tokens.iter_mut().rev().filter_map(Option::take),
@@ -232,6 +235,34 @@ fn call_with_heap_rooted_arguments(
         return Err(ncl_object::ObjectError::RootStackCorrupted);
     }
     result
+}
+
+fn diag_builtin(context: &mut ThreadContext, function: Word, arguments: &[Word]) {
+    let name = ncl_object::function_name(context, ncl_object::Function::from_word(function))
+        .map_or(Word::NIL, |name| name);
+    eprintln!("ncl-diag: builtin {}", diag_word(context, name));
+    for argument in arguments {
+        eprintln!("ncl-diag:   argument {}", diag_word(context, *argument));
+    }
+}
+
+fn diag_word(context: &mut ThreadContext, word: Word) -> String {
+    if word == Word::NIL {
+        return "NIL".to_owned();
+    }
+    if let Some(number) = word.as_fixnum() {
+        return number.to_string();
+    }
+    if word.is_cons() {
+        let car = ncl_object::car(context, word).map_or(Word::NIL, |car| car);
+        return format!("(cons {} ...)", diag_word(context, car));
+    }
+    if let Ok(name) = ncl_object::symbol_name(context, word) {
+        return ncl_compiler_front::form::word_string(context, name)
+            .map_or_else(|_| "symbol".to_owned(), |name| format!("symbol {name}"));
+    }
+    ncl_compiler_front::form::word_string(context, word)
+        .map_or_else(|_| "object".to_owned(), |text| format!("string {text:?}"))
 }
 
 fn publish_result(

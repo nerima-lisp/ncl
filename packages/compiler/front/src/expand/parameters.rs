@@ -217,13 +217,12 @@ impl FormExpander<'_> {
     /// proclaimed special is also noted so the lambda declares it, as `let`
     /// does for its bindings.
     fn bind_parameter(&mut self, word: Word) -> Result<SymbolRef, FrontError> {
+        let symbol = HeapRootedWord::new(self.ctx(), word)?;
         let is_special = symbol_is_special(self.ctx(), word).unwrap_or(false);
         let name = self.variable(word)?;
+        self.bind_local_variable(&symbol, &name, is_special)?;
         if is_special {
-            self.env.bind_special(name.clone());
             self.parameter_specials.push(name.clone());
-        } else {
-            self.env.bind_variable(name.clone(), None);
         }
         Ok(name)
     }

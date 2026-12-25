@@ -213,7 +213,7 @@ fn setq(
             continue;
         }
         let name = expander.variable(place.get())?;
-        if expander.env().lookup_symbol_macro(&name).is_some() {
+        if expander.names_symbol_macro(&name, place.get())? {
             return Err(FrontError::MalformedForm {
                 operator: kind.symbol(),
                 detail: format!("{name} is a symbol macro and cannot be assigned"),

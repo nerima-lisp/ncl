@@ -1,16 +1,15 @@
 //! The lexical environment object handed to macro functions.
 //!
 //! The environment is a list of `(kind name . definition)` entries, innermost
-//! first, where `kind` is `:FUNCTION`, `:MACRO`, or `:SYMBOL-MACRO`. A macro
-//! entry holds the compiled expander, which takes the macro call and its
-//! environment object, and a symbol-macro entry holds `(expansion)` as source.
-//! It is `NIL` when no such definition is in scope.
+//! first, where `kind` is `:FUNCTION`, `:MACRO`, `:SYMBOL-MACRO`, or
+//! `:VARIABLE`. A macro entry holds the compiled expander, which takes the macro
+//! call and its environment object, and a symbol-macro entry holds `(expansion)`
+//! as source. A variable has an entry only where it hides a symbol macro. The
+//! list is `NIL` when there is no entry in scope.
 
 use std::rc::Rc;
 
-use ncl_object::{
-    HeapRootedWord, ObjectError, Package, Word, car, cdr, make_cons, with_heap_rooted_slice,
-};
+use ncl_object::{HeapRootedWord, ObjectError, Package, Word, car, cdr, make_cons};
 
 use super::FormExpander;
 use crate::env::MacroBinding;
@@ -26,6 +25,8 @@ pub enum LocalKind {
     Macro,
     /// A `symbol-macrolet` symbol macro.
     SymbolMacro,
+    /// A variable that hides a symbol macro.
+    Variable,
 }
 
 impl LocalKind {
@@ -34,6 +35,7 @@ impl LocalKind {
             Self::Function => "FUNCTION",
             Self::Macro => "MACRO",
             Self::SymbolMacro => "SYMBOL-MACRO",
+            Self::Variable => "VARIABLE",
         }
     }
 }
@@ -72,7 +74,7 @@ impl FormExpander<'_> {
         let tail = HeapRootedWord::new(self.ctx, tail)?;
         let entry = make_cons(self.ctx, self.runtime, keyword.get(), tail.get())?;
         let entry = HeapRootedWord::new(self.ctx, entry)?;
-        let outer = self.local_environment_head();
+        let outer = self.environment_object();
         let environment = make_cons(self.ctx, self.runtime, entry.get(), outer)?;
         self.local_definitions
             .push(HeapRootedWord::new(self.ctx, environment)?);
@@ -121,52 +123,32 @@ impl FormExpander<'_> {
         Ok(())
     }
 
-    fn local_environment_head(&self) -> Word {
-        self.local_definitions
-            .last()
-            .map_or(Word::NIL, HeapRootedWord::get)
+    /// Bind the variable `symbol`, whose name is `name`, in the innermost scope.
+    ///
+    /// A binding that hides a symbol macro is also recorded as an environment
+    /// entry, so that a macro function does not expand the name.
+    pub(crate) fn bind_local_variable(
+        &mut self,
+        symbol: &HeapRootedWord,
+        name: &SymbolRef,
+        is_special: bool,
+    ) -> Result<(), FrontError> {
+        if self.names_symbol_macro(name, symbol.get())? {
+            let entry = make_cons(self.ctx, self.runtime, symbol.get(), Word::NIL)?;
+            self.define_local(LocalKind::Variable, entry)?;
+        }
+        if is_special {
+            self.env.bind_special(name.clone());
+        } else {
+            self.env.bind_variable(name.clone(), None);
+        }
+        Ok(())
     }
 
     /// The environment object for a macro call at the current position.
-    ///
-    /// A symbol macro that a variable binding shadows is left out.
-    pub(super) fn environment_object(&mut self) -> Result<Word, FrontError> {
-        let mut entries = Vec::new();
-        let mut hidden = false;
-        let cursor = HeapRootedWord::new(self.ctx, self.local_environment_head())?;
-        while cursor.get().is_cons() {
-            let entry = car(self.ctx, cursor.get())?;
-            let entry = HeapRootedWord::new(self.ctx, entry)?;
-            if self.is_shadowed_symbol_macro(entry.get())? {
-                hidden = true;
-            } else {
-                entries.push(entry);
-            }
-            let next = cdr(self.ctx, cursor.get())?;
-            cursor.set(next);
-        }
-        if !hidden {
-            return Ok(self.local_environment_head());
-        }
-        let words = entries.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
-        with_heap_rooted_slice(self.ctx, &words, |ctx, entries| {
-            let result = HeapRootedWord::new(ctx, Word::NIL)?;
-            for entry in entries.iter().rev() {
-                result.set(make_cons(ctx, self.runtime, entry.get(), result.get())?);
-            }
-            Ok(result.get())
-        })
-        .map_err(FrontError::from)
-    }
-
-    fn is_shadowed_symbol_macro(&mut self, entry: Word) -> Result<bool, FrontError> {
-        let kind = car(self.ctx, entry)?;
-        if self.symbol(kind)?.name != LocalKind::SymbolMacro.keyword() {
-            return Ok(false);
-        }
-        let tail = cdr(self.ctx, entry)?;
-        let name = car(self.ctx, tail)?;
-        let name = self.symbol(name)?;
-        Ok(self.env.lookup_symbol_macro(&name).is_none())
+    pub(super) fn environment_object(&self) -> Word {
+        self.local_definitions
+            .last()
+            .map_or(Word::NIL, HeapRootedWord::get)
     }
 }

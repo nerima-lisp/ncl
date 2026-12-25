@@ -4,8 +4,7 @@
 //! be expanded again. They live apart from `expand` to keep both files small.
 
 use ncl_object::{
-    HeapRootedWord, HeapRootedWords, ObjectRef, Package, Runtime, ThreadContext, Word, car,
-    symbol_is_macro,
+    HeapRootedWord, ObjectRef, Package, Runtime, ThreadContext, Word, car, symbol_is_macro,
 };
 
 use crate::ast::{Expr, FunctionDesignator, Operator};
@@ -70,6 +69,9 @@ impl<'a> FormExpander<'a> {
         }
         if name.is_keyword() {
             return Ok(Step::Done(Expr::Constant(Literal::Symbol(name))));
+        }
+        if let Some(form) = self.global_symbol_macro(&name, word)? {
+            return Ok(Step::Retry { name, form });
         }
         Ok(Step::Done(Expr::Variable(name)))
     }
@@ -158,10 +160,10 @@ impl<'a> FormExpander<'a> {
         }))
     }
 
-    /// Replace the top-level form in `form` while its operator is a macro that
-    /// `keep` does not hold back, leaving the subforms alone. File processing
-    /// uses this to find the top-level forms that a macro call stands for (CLHS
-    /// 3.2.3.1). The local macros in scope are those that
+    /// Replace the top-level form in `form` while it is a symbol macro, or a call
+    /// of a macro that `keep` does not hold back, leaving the subforms alone.
+    /// File processing uses this to find the top-level forms that a macro form
+    /// stands for (CLHS 3.2.3.1). The local macros in scope are those that
     /// [`Self::enter_top_level_macros`] added.
     ///
     /// # Errors
@@ -187,18 +189,18 @@ impl<'a> FormExpander<'a> {
         Ok(())
     }
 
-    /// The macro and replacement of `form`, when it is a call of a macro that
-    /// `keep` does not hold back.
+    /// The macro and replacement of `form`, when it is a symbol macro or a call
+    /// of a macro that `keep` does not hold back.
     fn top_level_macro_step(
         &mut self,
         form: &HeapRootedWord,
         keep: impl Fn(&SymbolRef) -> bool,
     ) -> Result<Option<(SymbolRef, Word)>, FrontError> {
-        let elements = if form.get().is_cons() {
-            self.elements(form.get())?
-        } else {
-            HeapRootedWords::default()
-        };
+        if !form.get().is_cons() {
+            let expansion = self.symbol_macro_source(form.get())?;
+            return Ok(expansion.map(|(name, source)| (name, source.get())));
+        }
+        let elements = self.elements(form.get())?;
         let Some(head) = elements.first() else {
             return Ok(None);
         };
@@ -224,7 +226,7 @@ impl<'a> FormExpander<'a> {
         let Some(binding) = self.env.lookup_macro(name).cloned() else {
             return Ok(None);
         };
-        let environment = self.environment_object()?;
+        let environment = self.environment_object();
         Self::call_local_macro(
             &mut self.caller,
             self.ctx,
@@ -285,7 +287,7 @@ impl<'a> FormExpander<'a> {
         if let Some(replacement) = self.substitute_places(macro_name, elements)? {
             return Ok(replacement);
         }
-        let environment = self.environment_object()?;
+        let environment = self.environment_object();
         Self::call_global_macro(
             &mut self.caller,
             self.ctx,

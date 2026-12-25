@@ -368,12 +368,14 @@ impl<'a> FormExpander<'a> {
         kind: LambdaListKind,
     ) -> Result<LambdaExpr, FrontError> {
         let mark = self.parameter_specials.len();
+        let outer_definitions = self.local_definition_mark();
         self.env.push_scope();
         let lambda_list = self.expand_lambda_list(lambda_list_form.get(), kind)?;
         let global_specials = self.parameter_specials.split_off(mark);
         let body = self.expand_rooted_body(body_forms)?;
         self.apply_declarations(&body.declarations);
         self.env.pop_scope();
+        self.leave_local_definitions(outer_definitions);
         let mut declarations = body.declarations;
         if !global_specials.is_empty() {
             declarations.push(Declaration::Special(global_specials));

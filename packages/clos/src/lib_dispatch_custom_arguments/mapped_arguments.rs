@@ -51,7 +51,7 @@ pub fn corresponding_optional_forms<'ctx>(
     let mut preceding = scope.root_many(&[]);
     let whole = whole.map(|variable| (variable, arguments_symbol));
     for (variable, form) in whole.into_iter().chain(mapped.bindings.iter().copied()) {
-        let binding = make_form(scope, runtime, &[variable, form])?;
+        let binding = make_form(scope, runtime, &<[_; 2]>::from((variable, form)))?;
         dispatch_push_handle(scope, &mut preceding, binding);
     }
     let default = bind_values(scope, runtime, &preceding, init_form)?;

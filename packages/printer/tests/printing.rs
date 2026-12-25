@@ -651,3 +651,32 @@ fn unreadable_object_printing_reports_a_sink_failure_at_every_position() {
         );
     }
 }
+
+#[test]
+fn floats_outside_the_positional_range_print_an_exponent() {
+    let (runtime, mut ctx) = context();
+    let options = PrintOptions::new();
+    // CLHS 22.1.3.1.3: positional for zero and 10^-3 <= |x| < 10^7.
+    for (value, expected) in [
+        (0.0, "0.0"),
+        (-0.0, "-0.0"),
+        (0.001, "0.001"),
+        (0.000_999, "9.99E-4"),
+        (9_999_999.0, "9999999.0"),
+        (9_999_999.5, "9999999.5"),
+        (1e7, "1.0E7"),
+        (-1e7, "-1.0E7"),
+        (12_345_678.9, "1.23456789E7"),
+        (-1.5e-5, "-1.5E-5"),
+        (f64::MAX, "1.7976931348623157E308"),
+        (5e-324, "5.0E-324"),
+        (f64::NEG_INFINITY, "#<DOUBLE-FLOAT -Infinity>"),
+        (f64::NAN, "#<DOUBLE-FLOAT NaN>"),
+    ] {
+        let double = make_double(&mut ctx, &runtime, value).unwrap();
+        assert_eq!(
+            print(&runtime, &mut ctx, double.as_word(), &options),
+            expected
+        );
+    }
+}

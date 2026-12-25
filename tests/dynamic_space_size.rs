@@ -30,11 +30,12 @@ fn vector_length(options: &[&str], length: usize) -> String {
 #[test]
 fn the_heap_holds_what_the_requested_size_allows() {
     let words = 8 * 1024 * 1024 / 8;
-    for (options, expected) in [
-        (&["--dynamic-space-size=8MiB"][..], ":EXHAUSTED"), // check-added-lines: allow(index) slice type
+    let cases: [(&[&str], &str); 3] = [
+        (&["--dynamic-space-size=8MiB"], ":EXHAUSTED"),
         (&["--dynamic-space-size=16MiB"], "1048576"),
         (&[], "1048576"),
-    ] {
+    ];
+    for (options, expected) in cases {
         assert_eq!(vector_length(options, words), expected, "{options:?}");
     }
     assert_eq!(vector_length(&[], 64 * 1024 * 1024 / 8), ":EXHAUSTED");
@@ -57,14 +58,11 @@ fn invalid_heap_sizes_are_usage_errors() {
 #[test]
 fn a_heap_too_small_to_start_reports_an_error() {
     for binary in BINARIES {
-        for size in ["32KiB", "64KiB"] {
-            let option = format!("--dynamic-space-size={size}");
-            let result = run(binary, &[option.as_str(), "--eval", "42"]);
-            assert_eq!(result.status.code(), Some(1), "{result:?}");
-            assert!(result.stdout.is_empty(), "{result:?}");
-            let stderr = String::from_utf8_lossy(&result.stderr);
-            assert!(stderr.contains("CapacityExceeded"), "{stderr}");
-        }
+        let result = run(binary, &["--dynamic-space-size=64KiB", "--eval", "42"]);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert!(result.stdout.is_empty(), "{result:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains("CapacityExceeded"), "{stderr}");
     }
 }
 

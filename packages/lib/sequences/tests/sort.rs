@@ -338,7 +338,7 @@ fn sort_writes_strings_bit_vectors_and_only_the_active_part_of_a_vector() -> Res
         let sorted = fixture.call("SORT", &[array, less])?;
         for (index, value) in expected.into_iter().enumerate() {
             assert_eq!(
-                ncl_arrays::array_row_major_ref(&mut fixture.ctx, sorted, index)?,
+                ncl_arrays::array_row_major_ref(&fixture.ctx, sorted, index)?,
                 Word::fixnum(value)
             );
         }

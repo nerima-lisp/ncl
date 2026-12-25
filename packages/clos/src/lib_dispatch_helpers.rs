@@ -121,8 +121,7 @@ fn dispatch_method_match(
     }
     let mut specificity = Vec::with_capacity(specializers.len());
     for (specializer, argument) in specializers.iter().zip(arguments) {
-        let fields = form_elements(ctx, *specializer)?;
-        let designator = *fields.get(1).ok_or(ObjectError::TypeError)?;
+        let designator = specializer_designator(ctx, runtime, *specializer)?;
         if let Some(value) = dispatch_eql_specializer(ctx, designator)? {
             if !ncl_lib_numbers::eql_words(ctx, *argument, value) {
                 return Ok(None);
@@ -130,7 +129,7 @@ fn dispatch_method_match(
             specificity.push(usize::MAX);
             continue;
         }
-        if designator == Word::TRUE || symbol_name_string(ctx, designator)? == "T" {
+        if is_universal_designator(ctx, designator)? {
             specificity.push(0);
             continue;
         }

@@ -220,6 +220,7 @@ fn compute_applicable_methods_builtin(
     let matches = lib_dispatch_selection::applicable_entries(
         &mut scope,
         runtime,
+        name,
         &arguments,
         &entries,
     )?;

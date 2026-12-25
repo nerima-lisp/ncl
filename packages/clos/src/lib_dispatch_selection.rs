@@ -1,6 +1,6 @@
 use super::{
-    MethodCombination, ObjectError, Runtime, Scope, Word, dispatch_list_to_handles,
-    dispatch_method_match,
+    MethodCombination, ObjectError, Runtime, Scope, Word, argument_precedence,
+    dispatch_list_to_handles, dispatch_method_match, specificity_in_order,
 };
 
 pub struct ApplicableMethods {
@@ -16,13 +16,16 @@ pub struct ApplicableEntry<'ctx> {
     qualifier_list: ncl_object::Handle<'ctx>,
 }
 
-/// The registry entries applicable to `arguments`, most specific first.
+/// The `entries` of the generic function `name` that are applicable to
+/// `arguments`, most specific first.
 pub fn applicable_entries<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
     arguments: &ncl_object::HandleVec<'ctx>,
     entries: &ncl_object::HandleVec<'ctx>,
 ) -> Result<Vec<ApplicableEntry<'ctx>>, ObjectError> {
+    let precedence = argument_precedence(scope, runtime, name)?;
     let argument_words = arguments
         .iter()
         .map(|handle| scope.get(*handle).as_word())
@@ -43,7 +46,7 @@ pub fn applicable_entries<'ctx>(
                 function,
                 qualifier_list,
             };
-            matches.push((specificity, entry));
+            matches.push((specificity_in_order(specificity, &precedence)?, entry));
         }
     }
     matches.sort_by(|left, right| right.0.cmp(&left.0));
@@ -56,13 +59,11 @@ pub fn collect_applicable_methods<'ctx>(
     combination: ncl_object::Handle<'ctx>,
     combination_kind: MethodCombination,
     order: ncl_object::Handle<'ctx>,
-    arguments: &ncl_object::HandleVec<'ctx>,
-    entries: &ncl_object::HandleVec<'ctx>,
+    applicable: Vec<ApplicableEntry<'ctx>>,
 ) -> Result<ApplicableMethods, ObjectError> {
     let around_qualifier = scope.intern(runtime, "KEYWORD", "AROUND")?;
     let before_qualifier = scope.intern(runtime, "KEYWORD", "BEFORE")?;
     let after_qualifier = scope.intern(runtime, "KEYWORD", "AFTER")?;
-    let matches = applicable_entries(scope, runtime, arguments, entries)?;
     let mut groups = ApplicableMethods {
         before: Vec::new(),
         primary: Vec::new(),
@@ -73,7 +74,7 @@ pub fn collect_applicable_methods<'ctx>(
         function,
         qualifier_list,
         ..
-    } in matches
+    } in applicable
     {
         let function = scope.get(function).as_word();
         let qualifiers = dispatch_list_to_handles(scope, qualifier_list)?;

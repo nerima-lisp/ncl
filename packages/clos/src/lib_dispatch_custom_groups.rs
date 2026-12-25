@@ -1,6 +1,7 @@
 use super::{
     COMMON_LISP, MultipleValues, ObjectError, Runtime, Scope, Word, dispatch_list_to_handles,
     dispatch_method_match, dispatch_push_handle, intern_names, lisp_equal_word,
+    specificity_in_order,
 };
 
 pub struct CustomMethodGroupSelection<'ctx> {
@@ -31,6 +32,7 @@ pub fn collect_custom_method_groups<'ctx, C: ncl_object::FunctionCaller>(
     .groups)
 }
 
+#[cfg(test)]
 pub fn collect_custom_method_group_selection<'ctx, C: ncl_object::FunctionCaller>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
@@ -40,6 +42,35 @@ pub fn collect_custom_method_group_selection<'ctx, C: ncl_object::FunctionCaller
     caller: &mut C,
     values: &mut MultipleValues,
 ) -> Result<CustomMethodGroupSelection<'ctx>, ObjectError> {
+    let candidates = CustomMethodCandidates {
+        arguments,
+        entries,
+        precedence: &[],
+    };
+    select_custom_method_groups(scope, runtime, group_specs, &candidates, caller, values)
+}
+
+/// The methods of one generic function and the arguments to select them by.
+pub struct CustomMethodCandidates<'a, 'ctx> {
+    pub arguments: &'a ncl_object::HandleVec<'ctx>,
+    pub entries: &'a ncl_object::HandleVec<'ctx>,
+    /// See `argument_precedence`.
+    pub precedence: &'a [usize],
+}
+
+pub fn select_custom_method_groups<'ctx, C: ncl_object::FunctionCaller>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    group_specs: ncl_object::Handle<'ctx>,
+    candidates: &CustomMethodCandidates<'_, 'ctx>,
+    caller: &mut C,
+    values: &mut MultipleValues,
+) -> Result<CustomMethodGroupSelection<'ctx>, ObjectError> {
+    let CustomMethodCandidates {
+        arguments,
+        entries,
+        precedence,
+    } = *candidates;
     let specs = dispatch_list_to_handles(scope, group_specs)?;
     let argument_words = arguments
         .iter()
@@ -51,12 +82,11 @@ pub fn collect_custom_method_group_selection<'ctx, C: ncl_object::FunctionCaller
         let specializers = scope
             .get(*method.as_slice().first().ok_or(ObjectError::TypeError)?)
             .as_word();
-        method_specificities.push(dispatch_method_match(
-            scope.context_mut(),
-            runtime,
-            specializers,
-            &argument_words,
-        )?);
+        let specificity =
+            dispatch_method_match(scope.context_mut(), runtime, specializers, &argument_words)?
+                .map(|specificity| specificity_in_order(specificity, precedence))
+                .transpose()?;
+        method_specificities.push(specificity);
     }
     let mut method_order = method_specificities
         .iter()

@@ -1,7 +1,7 @@
 use super::{
     Local, MultipleValues, ObjectError, Runtime, Scope, Word, call_method,
-    dispatch_list_to_handles, dispatch_push_handle, short_combination_descriptor, symbol_function,
-    tail_handles,
+    dispatch_list_to_handles, dispatch_push_handle, remaining_methods,
+    short_combination_descriptor, symbol_function,
 };
 
 #[derive(Clone, Copy)]
@@ -96,7 +96,7 @@ pub fn invoke_standard_effective_method<'ctx, C: ncl_object::FunctionCaller>(
         .as_slice()
         .first()
         .ok_or(ObjectError::UndefinedFunction)?;
-    let rest = tail_handles(scope, primary);
+    let rest = remaining_methods(scope, primary);
     let next = scope.make_list(runtime, &rest)?;
     let result = call_method(
         scope,

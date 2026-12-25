@@ -30,24 +30,6 @@ fn object_protocol_registrations() -> Vec<Registration> {
     .collect()
 }
 
-/// The value of the keyword argument `name` in `arguments`, leftmost first.
-fn keyword_argument(
-    ctx: &ThreadContext,
-    arguments: &[Word],
-    name: &str,
-) -> Result<Option<Word>, ObjectError> {
-    let (pairs, remainder) = arguments.as_chunks::<2>();
-    if !remainder.is_empty() {
-        return Err(ObjectError::TypeError);
-    }
-    for &[key, value] in pairs {
-        if symbol_name_string(ctx, key)? == name {
-            return Ok(Some(value));
-        }
-    }
-    Ok(None)
-}
-
 fn allocate_instance_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -57,13 +39,38 @@ fn allocate_instance_builtin(
     let class = args.required(0)?;
     if !is_class_metaobject(ctx, runtime, class)?
         || simple_vector_length(ctx, class)? <= CLASS_EFFECTIVE_SLOTS
-        || simple_vector_ref(ctx, class, CLASS_KIND)? != Word::NIL
     {
+        return Err(method_protocol_type_error(ctx, class));
+    }
+    if simple_vector_ref(ctx, class, CLASS_KIND)? != Word::NIL {
+        return allocate_structure(ctx, runtime, class);
+    }
+    if !mop::class_is_finalized(ctx, class)? {
         return Err(method_protocol_type_error(ctx, class));
     }
     let slot_count = class_effective_slots(ctx, class)?.len();
     let slots = vec![Word::UNBOUND; slot_count]; // check-added-lines: allow(unbound) instances start with unbound slots
     make_instance(ctx, runtime, class, &slots)
+}
+
+/// CLHS ALLOCATE-INSTANCE: a new structure, whose slots hold NIL, when `class`
+/// is the class of a structure layout.
+fn allocate_structure(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    class: Word,
+) -> Result<Word, ObjectError> {
+    let name = simple_vector_ref(ctx, class, CLASS_NAME)?;
+    if matches!(classify_object(ctx, name), ObjectRef::Symbol(_))
+        && let Some(layout) = runtime.structure_layout_for_symbol(ctx, name)
+        && runtime.structure_class(ctx, layout) == Some(class)
+    {
+        let count = runtime
+            .structure_layout_size(layout)
+            .ok_or(ObjectError::Layout)?;
+        return ncl_object::make_structure(ctx, runtime, layout, &vec![Word::NIL; count]);
+    }
+    Err(method_protocol_type_error(ctx, class))
 }
 
 fn make_instances_obsolete_builtin(
@@ -82,12 +89,26 @@ fn ensure_generic_function_builtin(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let options = args.as_slice().get(1..).unwrap_or(&[]);
-    let lambda_list = keyword_argument(ctx, options, "LAMBDA-LIST")?;
     let mut scope = Scope::new(ctx);
     let written_name = scope.root(Local::from_word(args.required(0)?));
-    let supplied_lambda_list =
-        scope.root(Local::from_word(lambda_list.unwrap_or(Word::NIL)));
+    let options = rest_argument_handles(&mut scope, args);
+    let [lambda_list, precedence, ..] = keyword_arguments(
+        &mut scope,
+        runtime,
+        options.as_slice(),
+        [
+            "LAMBDA-LIST",
+            "ARGUMENT-PRECEDENCE-ORDER",
+            "DECLARE",
+            "DOCUMENTATION",
+            "ENVIRONMENT",
+            "GENERIC-FUNCTION-CLASS",
+            "METHOD-CLASS",
+            "METHOD-COMBINATION",
+        ],
+    )?;
+    let nil = scope.root(Local::from_word(Word::NIL));
+    let supplied_lambda_list = lambda_list.unwrap_or(nil);
     let setf_generic = setf_generic_name(&mut scope, runtime, written_name)?;
     let name = setf_generic
         .as_ref()
@@ -134,7 +155,11 @@ fn ensure_generic_function_builtin(
             let arity = required_parameter_count(scope.context(), list)?;
             set_generic_required_arity(&mut scope, runtime, name, arity)?;
             set_generic_lambda_list(&mut scope, runtime, name, supplied_lambda_list)?;
+            set_argument_precedence(&mut scope, runtime, name, &[])?;
         }
+    }
+    if let Some(precedence) = precedence {
+        apply_argument_precedence(&mut scope, runtime, name, precedence)?;
     }
     values.clear();
     symbol_function(scope.context(), scope.get(name).as_word())
@@ -162,13 +187,21 @@ fn make_load_form_saving_slots_builtin(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let object = args.required(0)?;
-    let options = args.as_slice().get(1..).unwrap_or(&[]);
-    let selected = keyword_argument(ctx, options, "SLOT-NAMES")?
-        .map(|names| form_elements(ctx, names))
+    let mut scope = Scope::new(ctx);
+    let object = scope.root::<Word>(Local::from_word(args.required(0)?));
+    let options = rest_argument_handles(&mut scope, args);
+    let [selected, _environment] = keyword_arguments(
+        &mut scope,
+        runtime,
+        options.as_slice(),
+        ["SLOT-NAMES", "ENVIRONMENT"],
+    )?;
+    let selected = selected
+        .map(|names| form_elements(scope.context(), scope.get(names).as_word()))
         .transpose()?;
+    let object = scope.get(object).as_word();
+    drop(scope);
     if let ObjectRef::Structure(_) = classify_object(ctx, object) {
-        // Structure layouts carry no slot names to select by.
         if selected.is_some() {
             return Err(ObjectError::TypeError);
         }
@@ -246,15 +279,15 @@ fn structure_load_forms(
         .structure_layout_size(layout)
         .ok_or(ObjectError::Layout)?;
     let slots = (0..count)
-        .map(|index| ncl_object::structure_ref(ctx, object, index))
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|index| Ok((index, ncl_object::structure_ref(ctx, object, index)?)))
+        .collect::<Result<Vec<_>, ObjectError>>()?;
 
     let mut scope = Scope::new(ctx);
     let object: ncl_object::Handle<'_> = scope.root(Local::from_word(object));
     let slots = slots
         .into_iter()
-        .map(|value| scope.root(Local::from_word(value)))
-        .collect::<Vec<ncl_object::Handle<'_>>>();
+        .map(|(index, value)| (index, scope.root(Local::from_word(value))))
+        .collect::<Vec<(usize, ncl_object::Handle<'_>)>>();
     let [progn, make, set] = intern_names(
         &mut scope,
         runtime,
@@ -280,7 +313,7 @@ fn structure_load_forms(
     let quoted_object = quoted(&mut scope, runtime, object)?;
     let mut forms = scope.root_many(&[]);
     macro_push_handle(&mut scope, &mut forms, progn);
-    for (index, value) in slots.into_iter().enumerate() {
+    for (index, value) in slots {
         let index = scope.root(Local::from_word(fixnum(index)?));
         let quoted_value = quoted(&mut scope, runtime, value)?;
         let assignment = make_form(

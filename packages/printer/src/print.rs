@@ -269,12 +269,12 @@ impl<'a> Printer<'a> {
     fn print_random_state(&mut self, object: Word) -> Result<bool, PrintError> {
         let instance = Instance::from_word(object);
         let class = instance_class(&*self.ctx, instance)?;
-        if self.runtime.class(self.ctx, "RANDOM-STATE") != Some(class) {
+        if self.runtime.library_word("RANDOM-STATE") != Some(class) {
             return Ok(false);
         }
-        let Some(seed) = slot_ref(&*self.ctx, instance, 0)?.as_fixnum() else {
-            return Ok(false);
-        };
+        let seed = slot_ref(&*self.ctx, instance, 0)?
+            .as_fixnum()
+            .ok_or(ObjectError::TypeError)?;
         if self.options.readably() {
             let object = HeapRootedWord::new(self.ctx, object)?;
             if variable_value(self.ctx, self.runtime, "*READ-EVAL*")? == Word::NIL {

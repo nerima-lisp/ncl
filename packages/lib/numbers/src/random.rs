@@ -282,6 +282,20 @@ fn random_state_p_builtin(
     })
 }
 
+/// `(%random-state-from-seed seed)`: the state that a printed random state names.
+fn random_state_from_seed_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let seed = args.required(0)?;
+    match seed.as_fixnum() {
+        Some(seed) => make_state(ctx, runtime, seed),
+        None => Err(type_error(ctx, runtime, seed, "FIXNUM")),
+    }
+}
+
 /// Register random-state support.
 pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
     let mut package = runtime
@@ -333,6 +347,14 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
             BuiltinName::new("RANDOM-STATE-P"),
         ),
         BuiltinImplementation::direct(descriptor, random_state_p_builtin),
+    )?;
+    runtime.register_builtin(
+        ctx,
+        BuiltinIdentifier::new(
+            BuiltinPackage::NclExt,
+            BuiltinName::new("%RANDOM-STATE-FROM-SEED"),
+        ),
+        BuiltinImplementation::direct(descriptor, random_state_from_seed_builtin),
     )?;
     Ok(())
 }

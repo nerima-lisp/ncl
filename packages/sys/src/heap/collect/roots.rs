@@ -1,6 +1,7 @@
 use super::super::Word;
+use super::LiveSet;
 use super::weak_mark::WeakMarkContext;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 pub(super) struct RootSnapshot {
     pub(super) root_slots: Vec<*mut Word>,
@@ -99,8 +100,8 @@ impl super::super::Heap {
         state: &mut super::super::State,
         roots: &RootSnapshot,
         full: bool,
-    ) -> HashSet<usize> {
-        let mut live = HashSet::new();
+    ) -> LiveSet {
+        let mut live = LiveSet::new(state.objects.len());
         let mut stack = Vec::new();
         let mut weak_kv = HashMap::new();
         let mut pending_weak_tables = Vec::new();

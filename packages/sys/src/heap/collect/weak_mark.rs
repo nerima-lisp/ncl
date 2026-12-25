@@ -1,12 +1,12 @@
 use super::{
-    HASH_TABLE_HIGH_WATER, HASH_TABLE_KV, HASH_TABLE_MARKER, HashMap, HashSet, VECTOR_DATA,
+    HASH_TABLE_HIGH_WATER, HASH_TABLE_KV, HASH_TABLE_MARKER, HashMap, LiveSet, VECTOR_DATA,
     Weakness, Word,
 };
 use crate::heap::scan;
 pub(super) struct WeakMarkContext<'a> {
     pub(super) state: &'a super::super::State,
     pub(super) full: bool,
-    pub(super) live: &'a mut HashSet<usize>,
+    pub(super) live: &'a mut LiveSet,
     pub(super) stack: &'a mut Vec<usize>,
     pub(super) weak_kv: &'a mut HashMap<usize, Weakness>,
     pub(super) pending: &'a mut Vec<usize>,
@@ -44,7 +44,7 @@ impl WeakMarkContext<'_> {
             let pending = std::mem::take(self.pending);
             let old_live_count = self.live.len();
             for index in pending {
-                if self.live.contains(&index)
+                if self.live.contains(index)
                     && let Some(weakness) =
                         super::super::Heap::hash_table_weakness(self.state, index)
                 {
@@ -66,7 +66,7 @@ impl WeakMarkContext<'_> {
                     .copied()
                     .map(Word::from_bits)
                     .and_then(|value| super::super::Heap::find(self.state, value))
-                && !self.live.contains(&next)
+                && !self.live.contains(next)
             {
                 self.stack.push(next);
             }
@@ -80,7 +80,7 @@ impl WeakMarkContext<'_> {
             return;
         };
         self.weak_kv.insert(kv, weakness);
-        if !self.live.contains(&kv) {
+        if !self.live.contains(kv) {
             self.stack.push(kv);
         }
         let marker = words.get(HASH_TABLE_MARKER).copied().map(Word::from_bits);
@@ -131,7 +131,7 @@ impl WeakMarkContext<'_> {
 
     fn mark_value(&mut self, value: Word) {
         if let Some(index) = super::super::Heap::find(self.state, value)
-            && !self.live.contains(&index)
+            && !self.live.contains(index)
         {
             self.stack.push(index);
         }
@@ -144,7 +144,7 @@ impl WeakMarkContext<'_> {
 
 pub(super) fn referent_is_live(
     state: &super::super::State,
-    live: &HashSet<usize>,
+    live: &LiveSet,
     full: bool,
     value: Word,
 ) -> bool {
@@ -152,7 +152,12 @@ pub(super) fn referent_is_live(
         return true;
     }
     super::super::Heap::find(state, value).is_some_and(|index| {
-        live.contains(&index) || (!full && state.objects[index].generation >= 2)
+        live.contains(index)
+            || (!full
+                && state
+                    .objects
+                    .get(index)
+                    .is_some_and(|object| object.generation >= 2))
     })
 }
 

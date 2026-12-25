@@ -107,6 +107,7 @@ impl Context<'_> {
                 let (subscripts, value) = rest.split_at(3);
                 let packed = self.native_entry(f, "%PACK-SUBSCRIPTS-3", subscripts.to_vec())?;
                 let args = [array, &[packed], value].concat();
+                f.safepoint()?;
                 self.native_entry(f, "%AREF-SET-PACKED-3", args)?
             }
         };

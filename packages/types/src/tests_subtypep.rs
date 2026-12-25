@@ -152,3 +152,17 @@ fn unusable_class_descriptors_never_answer_that_a_class_is_a_subtype() {
         assert!(answer.is_err(), "{name}");
     }
 }
+
+/// Whether two unrelated classes are disjoint depends on the second one's
+/// superclasses too, so a broken graph there is reported.
+#[test]
+fn a_broken_second_class_graph_is_reported_when_looking_for_structure_classes() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    define(&mut ctx, &runtime, "STRUCTURE-OBJECT", Word::NIL);
+    define(&mut ctx, &runtime, "SOUND", Word::NIL);
+    define(&mut ctx, &runtime, "SCALAR", Word::fixnum(5));
+    let answer = subtypep_with_class_graph(&mut ctx, &runtime, &class("SOUND"), &class("SCALAR"));
+    assert!(answer.is_err());
+}

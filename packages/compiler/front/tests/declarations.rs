@@ -370,7 +370,6 @@ fn nil_and_t_name_functions_but_not_variables() {
 #[test]
 fn a_type_that_is_not_a_plain_symbol_abbreviates_a_type_declaration() {
     let mut f = Fixture::new();
-    f.cl("TYPE");
     let x = f.user("X");
     let compound = f.form("INTEGER", &[Word::fixnum(0), Word::fixnum(5)]);
     let specifier = f.list(&[compound, x]);
@@ -387,6 +386,22 @@ fn a_type_that_is_not_a_plain_symbol_abbreviates_a_type_declaration() {
         let (datum, names) = typed(parse_one(&mut f, specifier));
         assert_eq!(datum, Literal::T);
         assert_eq!(names, ["X"]);
+    }
+    let specifier = f.list(&[Word::NIL, x]);
+    let (datum, names) = typed(parse_one(&mut f, specifier));
+    assert_eq!(datum, Literal::Nil);
+    assert_eq!(names, ["X"]);
+}
+
+#[test]
+fn a_form_that_is_not_a_declare_form_has_no_declarations() {
+    let mut f = Fixture::new();
+    let other = f.form("LET", &[]);
+    for form in [Word::NIL, other] {
+        assert!(matches!(
+            f.declarations(form),
+            Err(FrontError::MalformedDeclaration { .. })
+        ));
     }
 }
 

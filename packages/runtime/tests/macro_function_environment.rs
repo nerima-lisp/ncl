@@ -57,3 +57,30 @@ fn a_third_argument_is_a_program_error() {
         ":PROGRAM-ERROR",
     );
 }
+
+#[test]
+fn malformed_arguments_of_definition_accessors_are_errors() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(macro-function 1)",
+        "(macro-function 'car '(1))",
+        "(setf (macro-function 1) #'car)",
+        "(setf (macro-function 'mf-name) 1)",
+        "(compiler-macro-function 1)",
+        "(compiler-macro-function '(mf-name mf-name))",
+        "(compiler-macro-function '(setf 1))",
+        "(compiler-macro-function '(setf))",
+        "(setf (compiler-macro-function 1) nil)",
+        "(setf (compiler-macro-function 'mf-name) 1)",
+        "(progn (setf (symbol-plist 'mf-plist) 5) (compiler-macro-function 'mf-plist))",
+        "(progn (setf (symbol-plist 'mf-plist) 5) (setf (compiler-macro-function 'mf-plist) nil))",
+        "(progn (setf (symbol-plist 'mf-plist) 5) (setf (documentation 'mf-plist 'variable) \"text\"))",
+        "(setf (get 1 'a) 1)",
+    ] {
+        let source = format!("(handler-case (progn (eval '{form}) :accepted) (error () :error))");
+        let value = runtime
+            .eval(&source)
+            .unwrap_or_else(|error| panic!("evaluation failed for {source}: {error}"));
+        assert_eq!(runtime.format_result(value), ":ERROR", "{form}");
+    }
+}

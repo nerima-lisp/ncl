@@ -74,19 +74,18 @@ pub fn set_slot_specs(
     let entry = HeapRootedWord::new(ctx, Word::NIL)?;
     let initargs = HeapRootedWord::new(ctx, Word::NIL)?;
     let name = HeapRootedWord::new(ctx, Word::NIL)?;
-    for pair in words.as_slice().chunks_exact(2).rev() {
-        if let [initarg, initform] = pair {
-            let text = crate::register::symbol_text(ctx, initarg.get())?;
-            name.set(make_string(
-                ctx,
-                runtime,
-                &text.chars().collect::<Vec<_>>(),
-            )?);
-            initargs.set(make_cons(ctx, runtime, initarg.get(), Word::NIL)?);
-            entry.set(make_cons(ctx, runtime, initargs.get(), initform.get())?);
-            entry.set(make_cons(ctx, runtime, name.get(), entry.get())?);
-            list.set(make_cons(ctx, runtime, entry.get(), list.get())?);
-        }
+    let (pairs, _) = words.as_slice().as_chunks::<2>();
+    for [initarg, initform] in pairs.iter().rev() {
+        let text = crate::register::symbol_text(ctx, initarg.get())?;
+        name.set(make_string(
+            ctx,
+            runtime,
+            &text.chars().collect::<Vec<_>>(),
+        )?);
+        initargs.set(make_cons(ctx, runtime, initarg.get(), Word::NIL)?);
+        entry.set(make_cons(ctx, runtime, initargs.get(), initform.get())?);
+        entry.set(make_cons(ctx, runtime, name.get(), entry.get())?);
+        list.set(make_cons(ctx, runtime, entry.get(), list.get())?);
     }
     simple_vector_set(ctx, class.get(), SLOTS_SLOT, list.get())
 }

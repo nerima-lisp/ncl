@@ -9,7 +9,7 @@ use ncl_object::{
     Arity, ArrayElementType, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier,
     BuiltinImplementation, BuiltinName, BuiltinPackage, FunctionObject, HeapRootedWord, LambdaList,
     MultipleValues, ObjectError, Package, Parameter, ParameterType, Runtime, RustBuiltin,
-    ThreadContext, Word, make_cons, make_instance, make_simple_vector, make_string,
+    ThreadContext, Word, make_cons, make_instance, make_simple_vector, make_string, make_structure,
     set_symbol_value,
 };
 use ncl_printer::{CharSink, PrintError, PrintOptions, write};
@@ -214,6 +214,38 @@ fn a_sink_failure_at_every_position_stops_the_printer() {
         &[&quoted, &pair, &vector, &matrix, &pair, &stream],
     );
 
+    assert_every_character_can_fail(&runtime, &mut ctx, &object);
+}
+
+#[test]
+fn a_sink_failure_stops_the_printing_of_a_structure() {
+    let (runtime, mut ctx) = context();
+    let one = HeapRootedWord::new(&ctx, Word::fixnum(1)).unwrap();
+    let name = symbol(&runtime, &mut ctx, "POINT");
+    let descriptors = ["X", "Y"].map(|slot| {
+        let slot = symbol(&runtime, &mut ctx, slot);
+        let descriptor = make_simple_vector(&mut ctx, &runtime, &[slot.get()]).unwrap();
+        HeapRootedWord::new(&ctx, descriptor).unwrap()
+    });
+    let slots = descriptors.each_ref().map(HeapRootedWord::get);
+    let slots = make_simple_vector(&mut ctx, &runtime, &slots).unwrap();
+    let class = [name.get(), Word::NIL, Word::NIL, Word::NIL, slots];
+    let class = make_simple_vector(&mut ctx, &runtime, &class).unwrap();
+    let layout = runtime.register_structure_layout(2).unwrap();
+    runtime
+        .register_structure_class_with_parent(&mut ctx, layout, None, name.get(), class)
+        .unwrap();
+    let point = make_structure(&mut ctx, &runtime, layout, &[one.get(), one.get()]).unwrap();
+    let point = HeapRootedWord::new(&ctx, point).unwrap();
+    assert_every_character_can_fail(&runtime, &mut ctx, &point);
+}
+
+/// Prints `object` whole, and then into sinks that fail at each character.
+fn assert_every_character_can_fail(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    object: &HeapRootedWord,
+) {
     let options = PrintOptions::new().with_circle(true);
     for options in [
         options,
@@ -224,14 +256,14 @@ fn a_sink_failure_at_every_position_stops_the_printer() {
             remaining: usize::MAX,
             written: String::new(),
         };
-        write(&mut ctx, &runtime, object.get(), &mut whole, &options).unwrap();
+        write(ctx, runtime, object.get(), &mut whole, &options).unwrap();
         for remaining in 0..whole.written.chars().count() {
             let mut sink = LimitedSink {
                 remaining,
                 written: String::new(),
             };
             assert_eq!(
-                write(&mut ctx, &runtime, object.get(), &mut sink, &options),
+                write(ctx, runtime, object.get(), &mut sink, &options),
                 Err(PrintError::Sink("full".to_owned()))
             );
             assert!(whole.written.starts_with(&sink.written));

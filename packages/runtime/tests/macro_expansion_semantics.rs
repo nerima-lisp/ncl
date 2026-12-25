@@ -145,6 +145,39 @@ fn defpackage_imports_of_missing_symbols_are_correctable_package_errors() -> Tes
 }
 
 #[test]
+fn defpackage_corrects_the_missing_names_among_a_thousand_imports() -> TestResult {
+    let names = (0..1000)
+        .map(|index| format!("\"N{index}\""))
+        .collect::<Vec<_>>();
+    let present = names
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| index % 500 != 499)
+        .map(|(_, name)| name.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let names = names.join(" ");
+    let mut runtime = Runtime::new()?;
+    for (option, target) in [
+        (":import-from", "NCL-GAPS-MANY-A"),
+        (":shadowing-import-from", "NCL-GAPS-MANY-B"),
+    ] {
+        let source = format!("{target}-SOURCE");
+        let value = runtime.eval(&format!(
+            "(let ((signaled 0) (imported 0)) \
+               (eval '(defpackage \"{source}\" (:use) (:export {present}))) \
+               (handler-bind ((package-error (lambda (c) (incf signaled) (continue c)))) \
+                 (eval '(defpackage \"{target}\" (:use) ({option} \"{source}\" {names})))) \
+               (do-symbols (s \"{target}\") \
+                 (when (eq (symbol-package s) (find-package \"{source}\")) (incf imported))) \
+               (list signaled imported))"
+        ))?;
+        assert_eq!(runtime.format_result(value), "(2 1000)", "{option}");
+    }
+    Ok(())
+}
+
+#[test]
 fn modify_macros_expand_symbol_macro_places_once() -> TestResult {
     assert_session(&[
         (

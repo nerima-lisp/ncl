@@ -1,4 +1,5 @@
 use super::*;
+use crate::form::{list, symbol};
 
 fn expand(
     ctx: &mut ThreadContext,
@@ -94,6 +95,8 @@ fn defpackage_adds_one_cons_per_name() -> Result<()> {
         &["NICKNAMES"],
         &["SHADOW"],
         &["EXPORT"],
+        &["IMPORT-FROM", "COMMON-LISP"],
+        &["SHADOWING-IMPORT-FROM", "COMMON-LISP"],
     ];
     let mut size = |option: &[&str], count: usize| -> Result<usize> {
         let mut clause = Vec::new();

@@ -15,13 +15,14 @@ const ALLOCATING_CAR_PARAMETERS: &[Parameter] = &[Parameter {
     ty: ParameterType::Any,
 }];
 
-fn last_element(ctx: &ThreadContext, mut list: Word) -> Result<Word, ObjectError> {
-    let mut last = Word::NIL;
-    while list != Word::NIL {
-        last = ncl_object::car(ctx, list)?;
-        list = ncl_object::cdr(ctx, list)?;
+fn last_element(ctx: &ThreadContext, list: Word) -> Result<Word, ObjectError> {
+    let mut element = Word::NIL;
+    let mut rest = list;
+    while rest != Word::NIL {
+        element = ncl_object::car(ctx, rest)?;
+        rest = ncl_object::cdr(ctx, rest)?;
     }
-    Ok(last)
+    Ok(element)
 }
 
 /// Return the car of the element, read before the allocation that moves it.
@@ -47,16 +48,16 @@ fn find_last_while_collecting(
     key: [Word; 2],
 ) -> Result<bool, ObjectError> {
     let [keyword, function] = key;
-    ncl_object::with_roots(ctx, &[Word::NIL, item, keyword, function], |ctx, roots| {
+    let mut list = Word::NIL;
+    for number in [6, 5, 3, 1] {
+        let element = ncl_object::make_cons(ctx, runtime, Word::fixnum(number), Word::NIL)?;
+        list = ncl_object::make_cons(ctx, runtime, element, list)?;
+    }
+    ncl_object::with_roots(ctx, &[list, item, keyword, function], |ctx, roots| {
         let [list, item, keyword, function] = roots else {
             return Err(ObjectError::Layout);
         };
-        for number in [6, 5, 3, 1] {
-            let element = ncl_object::make_cons(ctx, runtime, Word::fixnum(number), Word::NIL)?;
-            list.set(ncl_object::make_cons(ctx, runtime, element, list.get())?);
-        }
-        let last = |ctx: &ThreadContext| last_element(ctx, list.get());
-        let before = last(ctx)?;
+        let before = last_element(ctx, list.get())?;
         let args = [item.get(), list.get(), keyword.get(), function.get()];
         let builtin = runtime
             .function(ctx, "COMMON-LISP", operation)
@@ -64,7 +65,7 @@ fn find_last_while_collecting(
         ctx.set_gc_stress(true);
         let found = runtime.call_builtin(ctx, FunctionObject::try_from(builtin)?, &args);
         ctx.set_gc_stress(false);
-        let after = last(ctx)?;
+        let after = last_element(ctx, list.get())?;
         assert_eq!(found, Ok(after), "{operation}");
         Ok(before != after)
     })

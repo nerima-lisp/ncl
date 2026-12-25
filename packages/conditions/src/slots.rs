@@ -75,7 +75,8 @@ pub fn set_slot_specs(
     let initargs = HeapRootedWord::new(ctx, Word::NIL)?;
     let name = HeapRootedWord::new(ctx, Word::NIL)?;
     let (pairs, _) = words.as_slice().as_chunks::<2>();
-    for [initarg, initform] in pairs.iter().rev() {
+    for pair in pairs.iter().rev() {
+        let [initarg, initform] = pair;
         let text = crate::register::symbol_text(ctx, initarg.get())?;
         name.set(make_string(
             ctx,

@@ -153,16 +153,17 @@ fn unusable_class_descriptors_never_answer_that_a_class_is_a_subtype() {
     }
 }
 
-/// Whether two unrelated classes are disjoint depends on the second one's
-/// superclasses too, so a broken graph there is reported.
+/// Whether a named type and an unrelated class are disjoint depends on that
+/// class's superclasses too, so a broken graph there is reported.
 #[test]
 fn a_broken_second_class_graph_is_reported_when_looking_for_structure_classes() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     define(&mut ctx, &runtime, "STRUCTURE-OBJECT", Word::NIL);
-    define(&mut ctx, &runtime, "SOUND", Word::NIL);
+    define(&mut ctx, &runtime, "SYMBOL", Word::NIL);
     define(&mut ctx, &runtime, "SCALAR", Word::fixnum(5));
-    let answer = subtypep_with_class_graph(&mut ctx, &runtime, &class("SOUND"), &class("SCALAR"));
+    let sub = TypeSpecifier::Named(NamedType::Symbol);
+    let answer = subtypep_with_class_graph(&mut ctx, &runtime, &sub, &class("SCALAR"));
     assert!(answer.is_err());
 }

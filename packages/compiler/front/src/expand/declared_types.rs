@@ -1,4 +1,8 @@
-use ncl_object::{HeapRootedWord, ObjectRef, Runtime, ThreadContext, Word, make_cons};
+use ncl_clos::is_class_metaobject;
+use ncl_object::{
+    HeapRootedWord, HeapRootedWords, ObjectError, ObjectRef, Package, Runtime, ThreadContext, Word,
+    car, make_cons,
+};
 
 use crate::declaration::{Declaration, parse_declare_form};
 use crate::error::FrontError;
@@ -25,7 +29,7 @@ impl FormExpander<'_> {
         let mut changed = false;
         for declaration in elements.iter().skip(1) {
             let declaration = HeapRootedWord::new(self.ctx, declaration.get())?;
-            let declaration_elements = match self.elements(declaration.get()) {
+            let mut declaration_elements = match self.elements(declaration.get()) {
                 Ok(elements) => elements,
                 Err(FrontError::ImproperList) => {
                     rewritten.push(declaration);
@@ -33,6 +37,16 @@ impl FormExpander<'_> {
                 }
                 Err(error) => return Err(error),
             };
+            if self.starts_with_type(&declaration_elements)? {
+                let package = self.runtime.find_package(self.ctx, "COMMON-LISP");
+                let (operator, _) = Package::from_word(package.ok_or(ObjectError::Layout)?)
+                    .find_symbol_by_name(self.ctx, "TYPE")?
+                    .ok_or(ObjectError::Layout)?;
+                let full = make_cons(self.ctx, self.runtime, operator, declaration.get())?;
+                declaration.set(full);
+                declaration_elements = self.elements(full)?;
+                changed = true;
+            }
             let Some(specifier) = declaration_elements.first() else {
                 rewritten.push(declaration);
                 continue;
@@ -59,7 +73,11 @@ impl FormExpander<'_> {
                     .ok_or(FrontError::ImproperList)?
                     .get(),
             )?;
-            let expanded = self.expand_declared_type(type_specifier.get())?;
+            let expanded = if is_class_metaobject(self.ctx, self.runtime, type_specifier.get())? {
+                Word::TRUE
+            } else {
+                self.expand_declared_type(type_specifier.get())?
+            };
             let expanded = HeapRootedWord::new(self.ctx, expanded)?;
             if expanded.get() == type_specifier.get() {
                 rewritten.push(declaration);
@@ -88,6 +106,28 @@ impl FormExpander<'_> {
         let rewritten_form = HeapRootedWord::new(self.ctx, rewritten_form)?;
         let datum = self.datum(rewritten_form.get())?;
         parse_declare_form(&datum)
+    }
+
+    /// Whether a declaration is the abbreviation `(type name*)` of
+    /// `(type type name*)` with a type that is not a plain symbol.
+    fn starts_with_type(&mut self, elements: &HeapRootedWords) -> Result<bool, FrontError> {
+        let Some(head) = elements.first().map(HeapRootedWord::get) else {
+            return Ok(false);
+        };
+        if head == Word::TRUE {
+            return Ok(true);
+        }
+        if head.is_cons() {
+            let operator = car(self.ctx, head)?;
+            return Ok(matches!(
+                classify_form(self.ctx, operator),
+                ObjectRef::Symbol(_)
+            ));
+        }
+        if matches!(classify_form(self.ctx, head), ObjectRef::Symbol(_)) {
+            return Ok(self.symbol(head)?.is_named("COMMON-LISP", "T"));
+        }
+        Ok(is_class_metaobject(self.ctx, self.runtime, head)?)
     }
 
     fn expand_declared_type(&mut self, specifier: Word) -> Result<Word, FrontError> {

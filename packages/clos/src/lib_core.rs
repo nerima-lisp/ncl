@@ -217,7 +217,12 @@ fn class_object_metaclass(
         .ok_or(ObjectError::Layout)
 }
 
-fn is_class_metaobject(
+/// Whether `object` is a class object, even one that no longer has its name.
+///
+/// # Errors
+///
+/// Returns an object layout error when the class of class objects is absent.
+pub fn is_class_metaobject(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     object: Word,

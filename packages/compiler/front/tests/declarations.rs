@@ -9,8 +9,10 @@ mod forms;
 
 use forms::Fixture;
 
-use ncl_compiler_front::{Declaration, Expr, FrontError, LexicalEnv, Quality, TypeSpecifier};
-use ncl_object::Word;
+use ncl_compiler_front::{
+    Declaration, Expr, FrontError, LexicalEnv, Literal, Quality, SymbolRef, TypeSpecifier,
+};
+use ncl_object::{Word, make_simple_vector};
 
 /// Build a `(declare specifier*)` form.
 fn declare(f: &mut Fixture, specifiers: &[Word]) -> Word {
@@ -311,5 +313,136 @@ fn an_ftype_without_a_function_type_gives_no_result_hint() {
                 .iter()
                 .any(|op| matches!(op.kind, ncl_ir::OpKind::TypeHint { .. }))
         }));
+    }
+}
+
+/// The name of the type and of the variables that a type declaration gives.
+fn typed(declaration: Declaration) -> (Literal, Vec<String>) {
+    match declaration {
+        Declaration::Type {
+            type_specifier,
+            names,
+        } => (
+            type_specifier.into_form(),
+            names.into_iter().map(|name| name.name).collect(),
+        ),
+        other => panic!("expected Type, got {other:?}"),
+    }
+}
+
+fn cl_literal(name: &str) -> Literal {
+    Literal::Symbol(SymbolRef::interned("COMMON-LISP", name))
+}
+
+#[test]
+fn nil_and_t_name_functions_but_not_variables() {
+    let mut f = Fixture::new();
+    let function_type = f.cl("FUNCTION");
+    for (word, name) in [(Word::NIL, "NIL"), (Word::TRUE, "T")] {
+        let expected = SymbolRef::interned("COMMON-LISP", name);
+        let ftype = f.form("FTYPE", &[function_type, word]);
+        assert!(
+            matches!(parse_one(&mut f, ftype), Declaration::Ftype { name, .. } if name == expected)
+        );
+        let inline = f.form("INLINE", &[word]);
+        assert!(
+            matches!(parse_one(&mut f, inline), Declaration::Inline(names) if names == [expected.clone()])
+        );
+        let notinline = f.form("NOTINLINE", &[word]);
+        assert!(
+            matches!(parse_one(&mut f, notinline), Declaration::Notinline(names) if names == [expected.clone()])
+        );
+        let special = f.form("SPECIAL", &[word]);
+        let form = declare(&mut f, &[special]);
+        assert!(matches!(
+            f.declarations(form),
+            Err(FrontError::MalformedDeclaration { .. })
+        ));
+    }
+    let number = f.form("INLINE", &[Word::fixnum(1)]);
+    let form = declare(&mut f, &[number]);
+    assert!(matches!(
+        f.declarations(form),
+        Err(FrontError::MalformedDeclaration { .. })
+    ));
+}
+
+#[test]
+fn a_type_that_is_not_a_plain_symbol_abbreviates_a_type_declaration() {
+    let mut f = Fixture::new();
+    f.cl("TYPE");
+    let x = f.user("X");
+    let compound = f.form("INTEGER", &[Word::fixnum(0), Word::fixnum(5)]);
+    let specifier = f.list(&[compound, x]);
+    let (datum, names) = typed(parse_one(&mut f, specifier));
+    assert!(
+        matches!(&datum, Literal::Cons(head, _) if **head == cl_literal("INTEGER")),
+        "{datum:?}"
+    );
+    assert_eq!(names, ["X"]);
+
+    let t = f.cl("T");
+    for t in [Word::TRUE, t] {
+        let specifier = f.list(&[t, x]);
+        let (datum, names) = typed(parse_one(&mut f, specifier));
+        assert_eq!(datum, Literal::T);
+        assert_eq!(names, ["X"]);
+    }
+}
+
+/// Register a class descriptor of the short layout and return it.
+fn class_object(f: &mut Fixture, name: &str) -> Word {
+    let text = f.string(name);
+    let class = make_simple_vector(&mut f.ctx, &f.runtime, &[text, Word::NIL, Word::NIL]).unwrap();
+    f.runtime.define_class(&mut f.ctx, name, class).unwrap();
+    class
+}
+
+#[test]
+fn a_class_object_widens_the_declared_type_to_t() {
+    let mut f = Fixture::new();
+    class_object(&mut f, "STANDARD-CLASS");
+    let class = class_object(&mut f, "INTEGER");
+    let x = f.user("X");
+    let type_name = f.cl("TYPE");
+    for elements in [vec![class, x], vec![type_name, class, x]] {
+        let specifier = f.list(&elements);
+        let (datum, names) = typed(parse_one(&mut f, specifier));
+        assert_eq!(datum, Literal::T);
+        assert_eq!(names, ["X"]);
+    }
+    let ftype = f.form("FTYPE", &[class, x]);
+    assert!(matches!(
+        parse_one(&mut f, ftype),
+        Declaration::Ftype { type_specifier, name }
+            if type_specifier.form() == &Literal::T && name.name == "X"
+    ));
+}
+
+#[test]
+fn an_object_that_names_no_type_is_not_a_declaration() {
+    let mut f = Fixture::new();
+    class_object(&mut f, "STANDARD-CLASS");
+    class_object(&mut f, "INTEGER");
+    let x = f.user("X");
+    let one = Word::fixnum(1);
+    let text = f.string("INTEGER");
+    let imitation =
+        make_simple_vector(&mut f.ctx, &f.runtime, &[text, Word::NIL, Word::NIL]).unwrap();
+    let heads = [
+        one,
+        text,
+        imitation,
+        make_simple_vector(&mut f.ctx, &f.runtime, &[]).unwrap(),
+        f.list(&[one, one]),
+        f.list(&[text]),
+    ];
+    for head in heads {
+        let specifier = f.list(&[head, x]);
+        let form = declare(&mut f, &[specifier]);
+        assert!(matches!(
+            f.declarations(form),
+            Err(FrontError::MalformedDeclaration { .. })
+        ));
     }
 }

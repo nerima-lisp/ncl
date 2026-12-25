@@ -137,11 +137,11 @@ impl Declaration {
                 };
                 Ok(Self::Ftype {
                     type_specifier: TypeSpecifier::new((*type_specifier).clone()),
-                    name: literal_symbol(name)?,
+                    name: function_name(name)?,
                 })
             }
-            "INLINE" => Ok(Self::Inline(symbol_list(arguments)?)),
-            "NOTINLINE" => Ok(Self::Notinline(symbol_list(arguments)?)),
+            "INLINE" => Ok(Self::Inline(function_names(arguments)?)),
+            "NOTINLINE" => Ok(Self::Notinline(function_names(arguments)?)),
             "DYNAMIC-EXTENT" => Ok(Self::DynamicExtent(variable_list(arguments)?)),
             "IGNORE" => Ok(Self::Ignore(variable_list(arguments)?)),
             "IGNORABLE" => Ok(Self::Ignorable(variable_list(arguments)?)),
@@ -194,6 +194,21 @@ fn literal_symbol(literal: &Literal) -> Result<SymbolRef, FrontError> {
         Literal::Symbol(symbol) => Ok(symbol.clone()),
         _ => Err(malformed("expected a symbol")),
     }
+}
+
+/// Extract a function name. `NIL` and `T` name functions like any other
+/// symbol, although they cannot name variables.
+fn function_name(literal: &Literal) -> Result<SymbolRef, FrontError> {
+    match literal {
+        Literal::Nil => Ok(SymbolRef::interned("COMMON-LISP", "NIL")),
+        Literal::T => Ok(SymbolRef::interned("COMMON-LISP", "T")),
+        _ => literal_symbol(literal), // check-added-lines: allow(wildcard) every other datum must be a symbol
+    }
+}
+
+/// Extract the function names of `inline` and `notinline`.
+fn function_names(literals: &[&Literal]) -> Result<Vec<SymbolRef>, FrontError> {
+    literals.iter().map(|item| function_name(item)).collect()
 }
 
 /// Extract a list of symbols.

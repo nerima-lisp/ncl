@@ -69,7 +69,7 @@ const DIRECT_BUILTINS: [DirectBuiltin; 29] = [
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("%CLASS-NAME-SET"),
         arity: BuiltinArity::Two,
-        callback: set_class_name_builtin,
+        callback: lib_standard_generics::write_class_name,
     },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
@@ -248,6 +248,7 @@ fn builtin_manifest() -> Vec<Registration> {
     }
     registrations.extend(lib_method_combination_eval::registrations());
     registrations.extend(generic_method_registrations());
+    registrations.extend(lib_standard_generics::registrations());
     registrations.extend(macro_registrations());
     for (name, required, optional, callback) in [
         ("FIND-CLASS", ARGS_1, FIND_CLASS_OPTIONAL, find_class_builtin as ncl_object::RustBuiltin),
@@ -422,5 +423,6 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     }
     register_setf_writers(&mut ctx, runtime)?;
     initialize_defaulted_generic_functions(&mut ctx, runtime)?;
+    lib_standard_generics::initialize(&mut ctx, runtime)?;
     Ok(())
 }

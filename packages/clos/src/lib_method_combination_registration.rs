@@ -1,8 +1,8 @@
 use super::{
     Builtin, BuiltinArgs, BuiltinIdentifier, BuiltinImplementation, BuiltinName, BuiltinPackage,
-    COMMON_LISP, LambdaList, Local, MultipleValues, NCL_MOP, ObjectError, Package, Registration,
-    Runtime, Scope, ThreadContext, Word, allocate_standard_method, class_name_builtin,
-    clos_dispatch_builtin, dispatch_push_handle, method_registry_entry,
+    COMMON_LISP, Handle, LambdaList, Local, MultipleValues, NCL_MOP, ObjectError, Package,
+    Registration, Runtime, Scope, ThreadContext, Word, allocate_standard_method,
+    class_name_builtin, clos_dispatch_builtin, dispatch_push_handle, method_registry_entry,
     set_generic_function_mapping, set_generic_required_arity, set_method_registry, symbol_function,
 };
 
@@ -123,49 +123,75 @@ pub fn initialize_defaulted_generic_function(
     generic: DefaultedGenericFunction,
 ) -> Result<(), ObjectError> {
     let mut scope = Scope::new(ctx);
-    let generic_name = scope.intern(runtime, COMMON_LISP, generic.name)?;
-    let generic_function_word =
-        symbol_function(scope.context(), scope.get(generic_name).as_word())?;
-    let generic_function = scope.root(Local::from_word(generic_function_word));
+    let name = scope.intern(runtime, COMMON_LISP, generic.name)?;
+    initialize_generic_function(
+        &mut scope,
+        runtime,
+        name,
+        generic.parameters,
+        &[("T", generic.default_method)],
+    )
+}
 
-    let method_function_name = scope.intern(runtime, NCL_MOP, generic.default_method)?;
-    let method_function_word =
-        symbol_function(scope.context(), scope.get(method_function_name).as_word())?;
-    let method_function = scope.root(Local::from_word(method_function_word));
+/// Make the function of the symbol `name` a standard generic function with one
+/// method for each of `methods`: the class that the first parameter
+/// specializes on, and the `NCL-MOP` name of the method function.
+pub fn initialize_generic_function<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: Handle<'ctx>,
+    parameters: &[&str],
+    methods: &[(&str, &str)],
+) -> Result<(), ObjectError> {
+    let function = symbol_function(scope.context(), scope.get(name).as_word())?;
+    let function = scope.root(Local::from_word(function));
+    let mut entries = scope.root_many(&[]);
+    for (class, method_function) in methods {
+        let entry = initial_method_entry(scope, runtime, parameters, class, method_function)?;
+        dispatch_push_handle(scope, &mut entries, entry);
+    }
+    let registry = scope.make_list(runtime, &entries)?;
+    set_method_registry(scope, runtime, name, registry)?;
+    set_generic_function_mapping(scope, runtime, function, name)?;
+    set_generic_required_arity(scope, runtime, name, parameters.len())
+}
 
-    let t = scope.intern(runtime, COMMON_LISP, "T")?;
+fn initial_method_entry<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    parameters: &[&str],
+    class: &str,
+    method_function: &str,
+) -> Result<Handle<'ctx>, ObjectError> {
+    let function_name = scope.intern(runtime, NCL_MOP, method_function)?;
+    let function = symbol_function(scope.context(), scope.get(function_name).as_word())?;
+    let function = scope.root(Local::from_word(function));
+    let classes = std::iter::once(class).chain(std::iter::repeat("T"));
     let mut specializers = scope.root_many(&[]);
-    for parameter in generic.parameters {
+    for (parameter, class) in parameters.iter().zip(classes) {
         let parameter = scope.intern(runtime, NCL_MOP, parameter)?;
-        let mut specializer_fields = scope.root_many(&[]);
-        dispatch_push_handle(&mut scope, &mut specializer_fields, parameter);
-        dispatch_push_handle(&mut scope, &mut specializer_fields, t);
-        let specializer = scope.make_list(runtime, &specializer_fields)?;
-        dispatch_push_handle(&mut scope, &mut specializers, specializer);
+        let class = scope.intern(runtime, COMMON_LISP, class)?;
+        let mut fields = scope.root_many(&[]);
+        dispatch_push_handle(scope, &mut fields, parameter);
+        dispatch_push_handle(scope, &mut fields, class);
+        let specializer = scope.make_list(runtime, &fields)?;
+        dispatch_push_handle(scope, &mut specializers, specializer);
     }
     let specializers = scope.make_list(runtime, &specializers)?;
-
-    let method = allocate_standard_method(&mut scope, runtime)?;
+    let method = allocate_standard_method(scope, runtime)?;
     let nil = scope.root(Local::from_word(Word::NIL));
     let unknown = scope.root(Local::from_word(Word::TRUE));
-    let entry = method_registry_entry(
-        &mut scope,
+    method_registry_entry(
+        scope,
         runtime,
         specializers,
         nil,
-        method_function,
+        function,
         method,
         nil,
         nil,
         unknown,
-    )?;
-    let mut entries = scope.root_many(&[]);
-    dispatch_push_handle(&mut scope, &mut entries, entry);
-    let registry = scope.make_list(runtime, &entries)?;
-    set_method_registry(&mut scope, runtime, generic_name, registry)?;
-    set_generic_function_mapping(&mut scope, runtime, generic_function, generic_name)?;
-    set_generic_required_arity(&mut scope, runtime, generic_name, generic.parameters.len())?;
-    Ok(())
+    )
 }
 
 pub fn generic_method_registrations() -> Vec<Registration> {
@@ -247,7 +273,7 @@ pub fn generic_method_registrations() -> Vec<Registration> {
     ]
 }
 
-fn adapted_registration(
+pub fn adapted_registration(
     package: BuiltinPackage,
     name: &'static str,
     lambda_list: LambdaList,
@@ -277,16 +303,26 @@ pub fn dispatch_standard_generic_function(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
+    dispatch_generic_function(ctx, runtime, (COMMON_LISP, name), args.as_slice(), values)
+}
+
+/// Call the generic function of the symbol `(package, name)`.
+pub fn dispatch_generic_function(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    (package, name): (&str, &str),
+    args: &[Word],
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let arguments = scope.root_many(
         &args
-            .as_slice()
             .iter()
             .copied()
             .map(Local::from_word)
             .collect::<Vec<_>>(),
     );
-    let name = scope.intern(runtime, COMMON_LISP, name)?;
+    let name = scope.intern(runtime, package, name)?;
     let argument_list = scope.make_list(runtime, &arguments)?;
     let dispatch_args = [
         scope.get(name).as_word(),

@@ -98,6 +98,13 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
             crate::to_string::register(ctx, runtime, name)
         } else if name == "PRINT-NOT-READABLE-OBJECT" {
             crate::opaque::register_print_not_readable_object(ctx, runtime)
+        } else if name == "PRINT-OBJECT" {
+            let identifier = BuiltinIdentifier::new(
+                BuiltinPackage::CommonLisp,
+                BuiltinName::new("PRINT-OBJECT"),
+            );
+            let lambda_list = LambdaList::fixed(&[OBJECT_PARAMETER, STREAM_PARAMETER]);
+            register_adapted(ctx, runtime, identifier, lambda_list, print_object_default)
         } else if name == "OBJECT-IDENTITY" {
             crate::opaque::register_object_identity(ctx, runtime)
         } else if let Some((identifier, lambda_list, function)) = pretty_builtin(package, name) {
@@ -282,6 +289,34 @@ fn print_without_dispatch(
     {
         return Ok(());
     }
+    write_rendered(ctx, runtime, object, stream, options)
+}
+
+/// `(PRINT-OBJECT object stream)` without user-defined methods.
+fn print_object_default(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let object = HeapRootedWord::new(ctx, args.required(0)?)?;
+    let stream = HeapRootedWord::new(ctx, args.required(1)?)?;
+    if !matches!(classify_object(ctx, object.get()), ObjectRef::Structure(_))
+        || !invoke_structure_print_function(ctx, runtime, object.get(), stream.get())?
+    {
+        let options = PrintOptions::from_specials(ctx, runtime);
+        write_rendered(ctx, runtime, &object, &stream, options)?;
+    }
+    Ok(object.get())
+}
+
+fn write_rendered(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: &HeapRootedWord,
+    stream: &HeapRootedWord,
+    options: PrintOptions,
+) -> Result<(), ObjectError> {
     let rendered = write_to_string(ctx, runtime, object.get(), &options)
         .map_err(|error| builtin_error(ctx, runtime, &error))?;
     let rendered = HeapRootedWord::new(ctx, rendered)?;

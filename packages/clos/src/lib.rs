@@ -11,7 +11,7 @@ pub mod mop;
 use ncl_lib_streams::Stream;
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinFunctionCaller, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, Fixnum, FunctionObject, Instance, LambdaList, Local,
+    BuiltinName, BuiltinPackage, Fixnum, FunctionObject, Handle, Instance, LambdaList, Local,
     MultipleValues, ObjectError, ObjectRef, ObjectType, Package, Runtime, Scope, ThreadContext,
     Word, car, cdr, classify_object, instance_class, make_instance as allocate_instance,
     simple_vector_length, simple_vector_ref, slot_ref, slot_set, symbol_function,
@@ -64,6 +64,7 @@ mod lib_dispatch_selection;
 mod lib_method_combination_eval;
 mod lib_method_combination_macro;
 mod lib_method_combination_registration;
+mod lib_standard_generics;
 mod lib_stream_generics;
 mod mop_names;
 use lib_method_combination_registration::{

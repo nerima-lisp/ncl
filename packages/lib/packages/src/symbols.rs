@@ -6,6 +6,8 @@ mod gentemp;
 mod make_symbol;
 #[path = "predicates.rs"]
 mod predicates;
+#[path = "special_operator_functions.rs"]
+mod special_operator_functions;
 #[path = "symbol_registration.rs"]
 mod symbol_registration;
 use gentemp::gentemp;

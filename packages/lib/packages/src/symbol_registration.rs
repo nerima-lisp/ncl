@@ -142,6 +142,7 @@ pub(super) fn register(runtime: &Runtime) -> Result<(), ObjectError> {
             BuiltinImplementation::direct(direct(one, 1), symbol_value_builtin),
         )
         .and_then(|_| register_setf_symbol_plist(&mut ctx, runtime, two))
+        .and_then(|()| super::special_operator_functions::register(&mut ctx, runtime))
 }
 
 fn register_setf_symbol_plist(

@@ -115,7 +115,7 @@ pub(super) fn get_place(
     runtime: &Runtime,
     args: &[Word],
 ) -> Result<ncl_object::SetfExpansion, ObjectError> {
-    if args.len() != 2 {
+    if !(2..=3).contains(&args.len()) {
         return Err(ObjectError::TypeError);
     }
     ncl_object::with_roots(ctx, args, |ctx, roots| {
@@ -124,7 +124,9 @@ pub(super) fn get_place(
             let mut variable = symbol(ctx, runtime, "NCL::STORE")?;
             ncl_object::with_root(ctx, &mut variable, |ctx, variable| {
                 let temporaries = fresh_temporaries(ctx, runtime, roots.len())?;
-                let [first, second] = temporaries.as_slice() else {
+                // The default, when present, is evaluated once in order but
+                // takes no part in the store.
+                let [first, second, ..] = temporaries.as_slice() else {
                     return Err(ObjectError::TypeError);
                 };
                 let mut store_form = list(
@@ -135,7 +137,9 @@ pub(super) fn get_place(
                 ncl_object::with_root(ctx, &mut store_form, |ctx, store_form| {
                     let mut get = symbol(ctx, runtime, "GET")?;
                     ncl_object::with_root(ctx, &mut get, |ctx, get| {
-                        let access_form = list(ctx, runtime, &[*get, first.get(), second.get()])?;
+                        let mut access_elements = vec![*get];
+                        access_elements.extend(temporaries.iter().map(HeapRootedWord::get));
+                        let access_form = list(ctx, runtime, &access_elements)?;
                         Ok(ncl_object::SetfExpansion {
                             temporary_variables: temporaries
                                 .iter()

@@ -2,7 +2,7 @@
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, CellError, FunctionObject, HeapRootedWord, LambdaList, LispError,
-    ObjectError, Runtime, ThreadContext, Word, make_cons, rplaca, set_symbol_macro,
+    ObjectError, ObjectType, Runtime, ThreadContext, Word, make_cons, rplaca, set_symbol_macro,
     symbol_function, symbol_is_macro, symbol_name, symbol_plist,
 };
 
@@ -43,8 +43,15 @@ const DOCUMENTATION_TYPE: ncl_object::Parameter = ncl_object::Parameter {
     ty: ncl_object::ParameterType::Any,
 };
 
-fn checked_symbol(ctx: &ThreadContext, value: Word) -> Result<Word, ObjectError> {
-    symbol_name(ctx, value).map(|_| value)
+fn checked_symbol(ctx: &mut ThreadContext, value: Word) -> Result<Word, ObjectError> {
+    if symbol_name(ctx, value).is_err() {
+        ctx.set_pending_lisp_error(LispError::TypeError {
+            datum: value,
+            expected: ObjectType::Symbol,
+        });
+        return Err(ObjectError::TypeError);
+    }
+    Ok(value)
 }
 
 fn checked_function(value: Word) -> Result<Word, ObjectError> {
@@ -242,7 +249,7 @@ fn plist_property(
 }
 
 pub fn get_property(ctx: &ThreadContext, name: Word, property: Word) -> Result<Word, ObjectError> {
-    checked_symbol(ctx, name)?;
+    symbol_name(ctx, name)?;
     Ok(plist_property(ctx, symbol_plist(ctx, name)?, property)?.unwrap_or(Word::NIL))
 }
 
@@ -321,7 +328,10 @@ fn get_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
-    get_property(ctx, args.required(0)?, args.required(1)?)
+    let name = checked_symbol(ctx, args.required(0)?)?;
+    let value = plist_property(ctx, symbol_plist(ctx, name)?, args.required(1)?)?;
+    let default = args.get(2);
+    Ok(value.or(default).unwrap_or(Word::NIL))
 }
 
 fn set_get_builtin(
@@ -416,7 +426,7 @@ const BUILTINS: &[(BuiltinPackage, &str, ncl_object::RustBuiltin, LambdaList)] =
         CL,
         "GET",
         get_builtin,
-        LambdaList::fixed(&[SYMBOL, PROPERTY]),
+        LambdaList::with_optional(&[SYMBOL, PROPERTY], &[VALUE]),
     ),
     (
         CL,

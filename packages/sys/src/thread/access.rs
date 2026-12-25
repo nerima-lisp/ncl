@@ -257,6 +257,28 @@ impl<'a> ThreadAccess<'a> {
         crate::read_object_word(self.thread, object, slot)
     }
 
+    /// Run `look` on the widetag and payload words of a header object under one
+    /// heap lock. `look` must not use the heap. `None` without a header object.
+    pub fn with_object_words<T>(
+        &self,
+        object: Word,
+        look: impl FnOnce(u8, &dyn Fn(usize) -> Option<Word>) -> T,
+    ) -> Option<T> {
+        self.thread.heap()?.with_words(object, look)
+    }
+
+    /// Store `value` in the payload slot `choose` picks, with its write barrier,
+    /// under one heap lock. `choose` must not use the heap. `None` when nothing
+    /// was stored.
+    pub fn store_chosen_object_word(
+        &mut self,
+        object: Word,
+        value: Word,
+        choose: impl FnOnce(u8, &dyn Fn(usize) -> Option<Word>) -> Option<usize>,
+    ) -> Option<()> {
+        self.thread.heap()?.store_chosen_word(object, value, choose)
+    }
+
     /// Write a header-object payload word through this thread.
     pub fn write_object_word(&mut self, object: Word, slot: usize, value: Word) -> bool {
         crate::write_object_word(self.thread, object, slot, value)

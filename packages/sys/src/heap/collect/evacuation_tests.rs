@@ -3,6 +3,7 @@
 use super::super::{Heap, State};
 use super::reclaim::{EvacuationPages, allocate_copy};
 use crate::heap::LOGICAL_PAGE_SIZE;
+use crate::heap_state::PageMetadata;
 use crate::{HeapConfig, PageKind, StorageCondition, Thread, TypeTag, Word};
 use std::cell::Cell;
 
@@ -114,4 +115,42 @@ fn one_collection_of_a_full_heap_frees_the_pages_that_fit_elsewhere() -> Result<
     }
     heap.unregister_thread(&thread);
     Ok(())
+}
+
+#[test]
+fn nothing_is_copied_without_a_page_that_can_hold_it() {
+    let heap = heap_of(4);
+    let mut state = heap.lock_state();
+    leave_room(&mut state, 0, PageKind::Cons, 40);
+    let mut evacuation = EvacuationPages::resume(&state.pages);
+    let source = [0; 2];
+    let mut copy = |state: &mut State, kind, generation, words| {
+        let source = source.as_ptr();
+        allocate_copy(state, &mut evacuation, kind, generation, source, words)
+            .map(|(_, _, page, _)| page)
+    };
+
+    for (kind, generation, words) in [
+        (PageKind::HeaderObject, 2, 0),
+        (PageKind::HeaderObject, 2, PAGE_WORDS),
+        (PageKind::HeaderObject, 2, usize::MAX),
+        (PageKind::HeaderObject, 0, 2),
+        (PageKind::Large, 2, 2),
+    ] {
+        assert_eq!(copy(&mut state, kind, generation, words), None);
+    }
+
+    let range = state.page_range.take();
+    assert_eq!(copy(&mut state, PageKind::Cons, 2, 2), None);
+    assert_eq!(copy(&mut state, PageKind::HeaderObject, 2, 2), None);
+    state.page_range = range;
+    assert!(state.pages.iter().skip(1).all(PageMetadata::is_free));
+
+    for page in state.pages.iter_mut().skip(1) {
+        page.kind = Some(PageKind::Static);
+    }
+    state.pages.push(PageMetadata::default());
+    assert_eq!(copy(&mut state, PageKind::HeaderObject, 2, 2), None);
+    assert!(state.pages.last().is_some_and(PageMetadata::is_free));
+    assert_eq!(copy(&mut state, PageKind::Cons, 2, 2), Some(0));
 }

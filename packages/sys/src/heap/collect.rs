@@ -404,5 +404,8 @@ impl super::Heap {
 #[path = "collect/evacuation_tests.rs"]
 mod evacuation_tests;
 #[cfg(test)]
+#[path = "collect/reclaim_tests.rs"]
+mod reclaim_tests;
+#[cfg(test)]
 #[path = "collect/tests.rs"]
 mod tests;

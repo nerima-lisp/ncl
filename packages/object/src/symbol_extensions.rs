@@ -245,6 +245,56 @@ pub fn set_symbol_plist(
     Ok(())
 }
 
+/// The form that the global symbol macro named `symbol` expands to.
+///
+/// `DEFINE-SYMBOL-MACRO` records it on the property list under
+/// `NCL::SYMBOL-MACRO`. The search ends where a program made that list improper
+/// or circular.
+///
+/// # Errors
+/// Returns a type or storage error when the word is not a symbol.
+pub fn global_symbol_macro(
+    ctx: &mut ThreadContext,
+    runtime: &crate::Runtime,
+    symbol: Word,
+) -> Result<Option<Word>, ObjectError> {
+    let mut plist = symbol_plist(ctx, symbol)?;
+    if !plist.is_cons() {
+        return Ok(None);
+    }
+    let Some(package) = runtime.find_package(ctx, "NCL") else {
+        return Ok(None);
+    };
+    let Some((property, _)) =
+        crate::Package::from_word(package).find_symbol_by_name(ctx, "SYMBOL-MACRO")?
+    else {
+        return Ok(None);
+    };
+    let mut checkpoint = plist;
+    let mut steps = 0_usize;
+    let mut limit = 1_usize;
+    while plist.is_cons() {
+        let rest = crate::cdr(ctx, plist)?;
+        if !rest.is_cons() {
+            break;
+        }
+        if crate::car(ctx, plist)? == property {
+            return crate::car(ctx, rest).map(Some);
+        }
+        plist = crate::cdr(ctx, rest)?;
+        if plist == checkpoint {
+            break;
+        }
+        steps += 1;
+        if steps == limit {
+            checkpoint = plist;
+            steps = 0;
+            limit = limit.saturating_mul(2);
+        }
+    }
+    Ok(None)
+}
+
 /// Read a symbol's name object.
 ///
 /// # Errors

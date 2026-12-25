@@ -1,13 +1,15 @@
 //! Reading the lexical environment object a macro call receives.
 //!
 //! `ncl-compiler-front` builds the object: a list of `(kind name . definition)`
-//! entries, innermost first, where `kind` is `:FUNCTION`, `:MACRO`, or
-//! `:SYMBOL-MACRO`. A macro's definition is its compiled expander and a symbol
-//! macro's is `(expansion)`. `NIL` is the global environment.
+//! entries, innermost first, where `kind` is `:FUNCTION`, `:MACRO`,
+//! `:SYMBOL-MACRO`, or `:VARIABLE`. A macro's definition is its compiled expander
+//! and a symbol macro's is `(expansion)`. A variable has an entry only where it
+//! hides a symbol macro. `NIL` is the global environment.
 
 use ncl_object::{
-    HeapRootedWord, MultipleValues, ObjectError, Package, Runtime, ThreadContext, Word, car, cdr,
-    symbol_function, symbol_is_macro, symbol_name,
+    HeapRootedWord, LispError, MultipleValues, ObjectError, Package, ProgramError, Runtime,
+    ThreadContext, Word, car, cdr, global_symbol_macro, symbol_function, symbol_is_constant,
+    symbol_is_macro, symbol_is_special, symbol_name,
 };
 
 use crate::function_call::call_designator;
@@ -88,9 +90,35 @@ pub fn local_operator(
     )
 }
 
+/// Check that `name` is a symbol that a global symbol macro can have. The name
+/// of a global variable signals a `PROGRAM-ERROR` (CLHS `DEFINE-SYMBOL-MACRO`).
+pub fn ensure_symbol_macro_name(ctx: &mut ThreadContext, name: Word) -> Result<(), ObjectError> {
+    if symbol_is_special(ctx, name)? || symbol_is_constant(ctx, name)? {
+        ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::GlobalVariable));
+        return Err(ObjectError::TypeError);
+    }
+    Ok(())
+}
+
+/// The expansion of the atom `form`, or `None` when it is not a symbol macro.
+fn expand_symbol_macro(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    form: &HeapRootedWord,
+    environment: Word,
+) -> Result<Option<Word>, ObjectError> {
+    if symbol_name(ctx, form.get()).is_err() {
+        return Ok(None);
+    }
+    let kinds = ["SYMBOL-MACRO", "VARIABLE"];
+    match find(ctx, runtime, environment, form.get(), &kinds)? {
+        Some(entry) if entry.kind == 0 => car(ctx, entry.definition).map(Some),
+        Some(_) => Ok(None),
+        None => global_symbol_macro(ctx, runtime, form.get()),
+    }
+}
+
 /// Expand `form` once in `environment`, or `None` when it is not a macro form.
-///
-/// A symbol macro is found in `environment` only.
 pub fn expand_once(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -100,14 +128,7 @@ pub fn expand_once(
     let form = HeapRootedWord::new(ctx, form)?;
     let environment = HeapRootedWord::new(ctx, environment)?;
     if !form.get().is_cons() {
-        let found = find(
-            ctx,
-            runtime,
-            environment.get(),
-            form.get(),
-            &["SYMBOL-MACRO"],
-        )?;
-        return found.map(|entry| car(ctx, entry.definition)).transpose();
+        return expand_symbol_macro(ctx, runtime, &form, environment.get());
     }
     let head = car(ctx, form.get())?;
     if symbol_name(ctx, head).is_err() {

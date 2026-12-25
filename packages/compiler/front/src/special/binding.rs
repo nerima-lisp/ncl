@@ -53,42 +53,31 @@ fn let_form(
     // declarations an `Expr::Let` carries, so a synthesized
     // `Declaration::Special` is how that fact crosses the boundary.
     let mut global_specials = Vec::new();
-    if sequential {
-        for specification in specifications.iter() {
-            let (name, is_special, value) = binding(expander, kind, specification.get())?;
-            let value = value
-                .map(|value| expander.expand(value.get()))
-                .transpose()?;
-            if is_special {
-                global_specials.push(name.clone());
-                expander.env_mut().bind_special(name.clone());
-            } else {
-                expander.env_mut().bind_variable(name.clone(), None);
-            }
-            bindings.push(LetBinding { name, value });
+    let mark = expander.local_definition_mark();
+    let mut parallel = Vec::new();
+    for specification in specifications.iter() {
+        let (variable, value) = binding(expander, kind, specification.get())?;
+        let value = value
+            .map(|value| expander.expand(value.get()))
+            .transpose()?;
+        let name = variable.name.clone();
+        if variable.is_special {
+            global_specials.push(name.clone());
         }
-    } else {
-        for specification in specifications.iter() {
-            let (name, is_special, value) = binding(expander, kind, specification.get())?;
-            let value = value
-                .map(|value| expander.expand(value.get()))
-                .transpose()?;
-            if is_special {
-                global_specials.push(name.clone());
-            }
-            bindings.push(LetBinding { name, value });
+        if sequential {
+            variable.bind(expander)?;
+        } else {
+            parallel.push(variable);
         }
-        for bound in &bindings {
-            if global_specials.contains(&bound.name) {
-                expander.env_mut().bind_special(bound.name.clone());
-            } else {
-                expander.env_mut().bind_variable(bound.name.clone(), None);
-            }
-        }
+        bindings.push(LetBinding { name, value });
+    }
+    for variable in parallel {
+        variable.bind(expander)?;
     }
     let body = expander.expand_rooted_declared_body(body_forms)?;
     expander.apply_declarations(&body.declarations);
     expander.env_mut().pop_scope();
+    expander.leave_local_definitions(mark);
     let mut declarations = body.declarations;
     if !global_specials.is_empty() {
         declarations.push(Declaration::Special(global_specials));
@@ -101,19 +90,41 @@ fn let_form(
     })
 }
 
+/// The variable of one `let` binding.
+struct LetVariable {
+    symbol: HeapRootedWord,
+    name: SymbolRef,
+    /// Whether the variable is globally proclaimed special.
+    is_special: bool,
+}
+
+impl LetVariable {
+    fn new(expander: &mut FormExpander<'_>, symbol: Word) -> Result<Self, FrontError> {
+        let symbol = HeapRootedWord::new(expander.ctx(), symbol)?;
+        let is_special = symbol_is_special(expander.ctx(), symbol.get()).unwrap_or(false);
+        let name = expander.variable(symbol.get())?;
+        Ok(Self {
+            symbol,
+            name,
+            is_special,
+        })
+    }
+
+    fn bind(&self, expander: &mut FormExpander<'_>) -> Result<(), FrontError> {
+        expander.bind_local_variable(&self.symbol, &self.name, self.is_special)
+    }
+}
+
 /// One `let` binding: a symbol, or a `(symbol [init])` list.
 ///
-/// Returns the binding's name, whether it is globally proclaimed special, and
-/// its rooted init form, if any.
+/// Returns the binding's variable and its rooted init form, if any.
 fn binding(
     expander: &mut FormExpander<'_>,
     kind: SpecialForm,
     specification: Word,
-) -> Result<(SymbolRef, bool, Option<HeapRootedWord>), FrontError> {
+) -> Result<(LetVariable, Option<HeapRootedWord>), FrontError> {
     if !specification.is_cons() {
-        let is_special = symbol_is_special(expander.ctx(), specification).unwrap_or(false);
-        let name = expander.variable(specification)?;
-        return Ok((name, is_special, None));
+        return Ok((LetVariable::new(expander, specification)?, None));
     }
     let elements = expander.elements(specification)?;
     let Some((name, rest)) = elements.split_first() else {
@@ -128,13 +139,12 @@ fn binding(
             detail: "a binding takes a name and at most one init form".to_owned(),
         });
     }
-    let is_special = symbol_is_special(expander.ctx(), name.get()).unwrap_or(false);
-    let name = expander.variable(name.get())?;
+    let variable = LetVariable::new(expander, name.get())?;
     let init_form = rest
         .first()
         .map(|init| HeapRootedWord::new(expander.ctx(), init.get()))
         .transpose()?;
-    Ok((name, is_special, init_form))
+    Ok((variable, init_form))
 }
 
 /// `(progv symbols values form*)`.

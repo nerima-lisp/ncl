@@ -4,7 +4,7 @@
 //! is substituted before the macro that stores into the place is expanded.
 //! That macro then evaluates each subform of the place once, in order.
 
-use ncl_object::{HeapRootedWord, Package, Word, car};
+use ncl_object::{HeapRootedWord, Package, Word, car, global_symbol_macro, symbol_is_constant};
 
 use super::declared_types::list_from_words;
 use super::{FormExpander, SYMBOL_MACRO_LIMIT};
@@ -57,7 +57,7 @@ impl FormExpander<'_> {
         form: &HeapRootedWord,
         remaining: usize,
     ) -> Result<HeapRootedWord, FrontError> {
-        if let Some(source) = self.symbol_macro_source(form.get())? {
+        if let Some((_, source)) = self.symbol_macro_source(form.get())? {
             let remaining = remaining.checked_sub(1).ok_or_else(unassignable)?;
             return self.follow_place(&source, remaining);
         }
@@ -75,26 +75,55 @@ impl FormExpander<'_> {
         Ok(HeapRootedWord::new(self.ctx, form.get())?)
     }
 
-    /// The source form `form` expands to, if it names a symbol macro that does
-    /// not expand to a constant.
-    fn symbol_macro_source(&mut self, form: Word) -> Result<Option<HeapRootedWord>, FrontError> {
+    /// The name of the symbol macro `form` and the source form it expands to. A
+    /// symbol macro that expands to a constant is left out.
+    pub(super) fn symbol_macro_source(
+        &mut self,
+        form: Word,
+    ) -> Result<Option<(SymbolRef, HeapRootedWord)>, FrontError> {
         let Ok(name) = self.symbol(form) else {
             return Ok(None);
         };
-        let followed = self
-            .env
-            .lookup_symbol_macro(&name)
-            .is_some_and(|definition| !matches!(definition.expansion, Expr::Constant(_)));
-        if !followed {
+        let source = if let Some(definition) = self.env.lookup_symbol_macro(&name) {
+            if matches!(definition.expansion, Expr::Constant(_)) {
+                return Ok(None);
+            }
+            self.symbol_macro_places
+                .iter()
+                .rev()
+                .find(|(bound, _)| *bound == name)
+                .map(|(_, source)| source.get())
+        } else {
+            self.global_symbol_macro(&name, form)?.filter(|source| {
+                source.is_cons()
+                    || symbol_is_constant(self.ctx, *source).is_ok_and(|constant| !constant)
+            })
+        };
+        let source = source.map(|source| HeapRootedWord::new(self.ctx, source));
+        Ok(source.transpose()?.map(|source| (name, source)))
+    }
+
+    /// The form that the global symbol macro `symbol`, whose name is `name`,
+    /// expands to, unless a variable in scope hides it.
+    pub(super) fn global_symbol_macro(
+        &mut self,
+        name: &SymbolRef,
+        symbol: Word,
+    ) -> Result<Option<Word>, FrontError> {
+        if self.env.binds_variable(name) {
             return Ok(None);
         }
-        let source = self
-            .symbol_macro_places
-            .iter()
-            .rev()
-            .find(|(bound, _)| *bound == name)
-            .map(|(_, source)| HeapRootedWord::new(self.ctx, source.get()));
-        Ok(source.transpose()?)
+        Ok(global_symbol_macro(self.ctx, self.runtime, symbol)?)
+    }
+
+    /// Whether a reference to `symbol`, whose name is `name`, is a symbol macro.
+    pub(crate) fn names_symbol_macro(
+        &mut self,
+        name: &SymbolRef,
+        symbol: Word,
+    ) -> Result<bool, FrontError> {
+        Ok(self.env.lookup_symbol_macro(name).is_some()
+            || self.global_symbol_macro(name, symbol)?.is_some())
     }
 
     fn is_the_form(&mut self, form: Word) -> Result<bool, FrontError> {

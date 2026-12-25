@@ -447,9 +447,9 @@ fn define_symbol_macro(
         let parts = roots.iter().map(|value| **value).collect::<Vec<_>>();
         ensure_form_operator(ctx, runtime, &parts, "DEFINE-SYMBOL-MACRO")?;
         let part = |index: usize| roots.get(index).ok_or(ObjectError::TypeError);
-        ensure_symbol(ctx, part(1)?.get())?;
+        crate::environment::ensure_symbol_macro_name(ctx, part(1)?.get())?;
         let expansion = quote(ctx, runtime, part(2)?.get())?;
-        property_definition(ctx, runtime, part(1)?.get(), "SYMBOL-MACRO", expansion)
+        property_definition(ctx, runtime, part(1)?.get(), "NCL::SYMBOL-MACRO", expansion)
     })
 }
 

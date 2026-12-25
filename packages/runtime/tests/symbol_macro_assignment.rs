@@ -92,3 +92,22 @@ fn assignments_through_symbol_macros_survive_collection() -> TestResult {
     assert_eq!(runtime.format_result(value), "(12 1)");
     Ok(())
 }
+
+#[test]
+fn define_symbol_macro_does_not_evaluate_the_expansion() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (form, expected) in [
+        ("(defvar *evaluations* 0)", "*EVALUATIONS*"),
+        (
+            "(define-symbol-macro counter (incf *evaluations*))",
+            "COUNTER",
+        ),
+        ("*evaluations*", "0"),
+        ("(define-symbol-macro missing no-such-variable)", "MISSING"),
+    ] {
+        let value = runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+        assert_eq!(runtime.format_result(value), expected, "{form}");
+    }
+}

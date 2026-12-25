@@ -440,6 +440,43 @@ fn define_setf_expander_rejects_malformed_definitions() -> Result<(), ObjectErro
 }
 
 #[test]
+fn symbol_macro_definitions_quote_the_expansion() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let name = symbol(&mut ctx, &runtime, "PLACE")?;
+    let operator = symbol(&mut ctx, &runtime, "DEFINE-SYMBOL-MACRO")?;
+    let car = symbol(&mut ctx, &runtime, "CAR")?;
+    let expansion = list(&mut ctx, &runtime, &[car, name])?;
+    let form = list(&mut ctx, &runtime, &[operator, name, expansion])?;
+    let expanded = call(&runtime, &mut ctx, "DEFINE-SYMBOL-MACRO", form)?;
+    let definition = elements(&mut ctx, expanded)?;
+    let setf = elements(&mut ctx, definition[1])?;
+    let value = elements(&mut ctx, setf[2])?;
+    assert_eq!(value[0], symbol(&mut ctx, &runtime, "QUOTE")?);
+    assert_eq!(value[1], expansion);
+    Ok(())
+}
+
+#[test]
+fn malformed_symbol_macro_definitions_are_rejected() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let name = symbol(&mut ctx, &runtime, "PLACE")?;
+    let operator = symbol(&mut ctx, &runtime, "DEFINE-SYMBOL-MACRO")?;
+    for words in [
+        vec![operator],
+        vec![operator, name],
+        vec![operator, Word::fixnum(1), Word::NIL],
+    ] {
+        let form = list(&mut ctx, &runtime, &words)?;
+        let result = call(&runtime, &mut ctx, "DEFINE-SYMBOL-MACRO", form);
+        assert!(
+            matches!(result, Err(ObjectError::TypeError)),
+            "{words:?}: {result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn callback_registry_covers_requested_definers() {
     for name in [
         "DEFUN",

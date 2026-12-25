@@ -397,12 +397,13 @@ fn define_symbol_macro(
     _values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
     let parts = form_elements(ctx, required(args, 0)?)?;
-    ncl_object::with_roots(ctx, &parts, |ctx, parts| {
-        let parts = parts.iter().map(|value| **value).collect::<Vec<_>>();
+    ncl_object::with_roots(ctx, &parts, |ctx, roots| {
+        let parts = roots.iter().map(|value| **value).collect::<Vec<_>>();
         ensure_form_operator(ctx, runtime, &parts, "DEFINE-SYMBOL-MACRO")?;
-        let name = ensure_symbol(ctx, parts.get(1).copied().ok_or(ObjectError::TypeError)?)?;
-        let expansion = parts.get(2).copied().ok_or(ObjectError::TypeError)?;
-        property_definition(ctx, runtime, name, "SYMBOL-MACRO", expansion)
+        let part = |index: usize| roots.get(index).ok_or(ObjectError::TypeError);
+        ensure_symbol(ctx, part(1)?.get())?;
+        let expansion = quote(ctx, runtime, part(2)?.get())?;
+        property_definition(ctx, runtime, part(1)?.get(), "SYMBOL-MACRO", expansion)
     })
 }
 

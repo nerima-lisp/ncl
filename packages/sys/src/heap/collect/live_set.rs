@@ -11,6 +11,7 @@ pub(in crate::heap) struct LiveSet {
     bits: Vec<u64>,
     count: usize,
     first_copy: usize,
+    moved_from: Vec<bool>,
 }
 
 impl LiveSet {
@@ -20,6 +21,7 @@ impl LiveSet {
             bits: vec![0; object_count.div_ceil(BITS)],
             count: 0,
             first_copy: object_count,
+            moved_from: Vec::new(),
         }
     }
 
@@ -43,6 +45,23 @@ impl LiveSet {
         self.bits
             .get(index / BITS)
             .is_some_and(|bits| bits & (1_u64 << (index % BITS)) != 0)
+    }
+
+    /// Record that this collection moved an object away from `page`.
+    pub(super) fn note_moved_from(&mut self, page: usize) {
+        if page >= self.moved_from.len() {
+            self.moved_from.resize(page + 1, false);
+        }
+        if let Some(moved) = self.moved_from.get_mut(page) {
+            *moved = true;
+        }
+    }
+
+    /// Whether this collection moved any object away from `page`. A word that
+    /// refers to another page keeps its address.
+    pub(super) fn moved_from(&self, page: Option<usize>) -> bool {
+        page.and_then(|page| self.moved_from.get(page))
+            .is_some_and(|moved| *moved)
     }
 
     pub(super) const fn len(&self) -> usize {

@@ -1,8 +1,8 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::signal::signal_file_error;
 use crate::load::{keyword_arguments, keyword_name, signal_file_failure};
-use crate::{Runtime, compile, file_environment};
+use crate::{Runtime, RuntimeError, compile, file_environment};
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, HeapRootedWord, LambdaList, MultipleValues, ObjectError, Parameter,
@@ -82,6 +82,20 @@ fn output_file(
     Ok(merged)
 }
 
+/// Signal a `FILE-ERROR` about the output file `path`.
+fn signal_output_failure(
+    ctx: &mut ThreadContext,
+    object: &ObjectRuntime,
+    path: &Path,
+) -> ObjectError {
+    match ncl_lib_pathnames::from_host_path(ctx, object, path)
+        .and_then(|pathname| HeapRootedWord::new(ctx, pathname))
+    {
+        Ok(pathname) => signal_file_error(ctx, object, &pathname),
+        Err(error) => error,
+    }
+}
+
 fn compile_file_builtin(
     ctx: &mut ThreadContext,
     object: &ObjectRuntime,
@@ -111,6 +125,9 @@ fn compile_file_builtin(
             });
         let result = match compiled {
             Ok(()) => Ok(()),
+            Err(RuntimeError::Io { path, .. }) if Path::new(&path) == output_path => {
+                Err(signal_output_failure(ctx, object, &output_path))
+            }
             Err(error) => Err(signal_file_failure(
                 ctx,
                 object,
@@ -123,7 +140,7 @@ fn compile_file_builtin(
         result
     })?;
     let Ok(output_truename) = std::fs::canonicalize(&output_path) else {
-        return Err(signal_file_error(ctx, object, &designator));
+        return Err(signal_output_failure(ctx, object, &output_path));
     };
     with_heap_rooted_slice(ctx, &[Word::NIL], |ctx, roots| {
         let output = roots.first().ok_or(ObjectError::Layout)?;

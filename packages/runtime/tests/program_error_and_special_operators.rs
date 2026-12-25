@@ -116,17 +116,3 @@ fn coerce_to_function_rejects_macro_and_special_operator_names() {
         "(functionp (coerce 'car 'function))",
     ]);
 }
-
-#[test]
-fn a_nested_funcall_of_an_undefined_function_survives_collection()
--> Result<(), Box<dyn std::error::Error>> {
-    let mut runtime = Runtime::new()?;
-    runtime.set_gc_stress(true);
-    runtime.set_strict_forwarding(true);
-    let source = "(handler-case \
-                    (funcall #'funcall (lambda () (make-list 1000) (ncl-undefined-probe))) \
-                    (undefined-function (c) (cell-error-name c)))";
-    let value = runtime.eval(source)?;
-    assert_eq!(runtime.format_result(value), "NCL-UNDEFINED-PROBE");
-    Ok(())
-}

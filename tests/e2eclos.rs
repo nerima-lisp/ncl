@@ -23,12 +23,12 @@ fn compiled_clos_baseline_asserts_ansi_output() {
         Case {
             name: "class-of-integer",
             source: "(class-name (class-of 3))",
-            stdout: "\"INTEGER\"",
+            stdout: "INTEGER",
         },
         Case {
             name: "class-of-nil",
             source: "(class-name (class-of nil))",
-            stdout: "\"NULL\"",
+            stdout: "NULL",
         },
     ];
     for case in cases {
@@ -58,7 +58,7 @@ fn compiled_clos_builtin_class_objects_have_their_metaclass() {
     assert!(output.stderr.is_empty(), "stderr={:?}", output.stderr);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim_end(),
-        "(\"T\" \"NULL\" T NIL T T T NIL)"
+        "(T NULL T NIL T T T NIL)"
     );
 }
 
@@ -363,7 +363,7 @@ fn compiled_clos_class_of_and_empty_class_definition_are_observable() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim_end(),
-        "(EMPTY-PROBE \"CONS\" \"DOUBLE-FLOAT\")"
+        "(EMPTY-PROBE CONS DOUBLE-FLOAT)"
     );
 }
 

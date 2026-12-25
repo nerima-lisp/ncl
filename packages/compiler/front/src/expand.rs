@@ -31,7 +31,8 @@ pub(crate) use local_environment::LocalKind;
 /// How many times one form is re-expanded before the expander gives up.
 const MACROEXPANSION_LIMIT: usize = 256;
 
-/// How many symbol macros one reference follows before the expander stops.
+/// How many symbol macros one reference follows, and how deep their expansions
+/// nest, before the expander stops.
 pub(super) const SYMBOL_MACRO_LIMIT: usize = 64;
 
 /// Which lambda list syntax to parse.
@@ -62,10 +63,12 @@ pub struct FormExpander<'a> {
     caller: Option<&'a mut dyn MacroCaller>,
     registry: &'a MacroRegistry,
     env: LexicalEnv,
-    /// The source form of each compound symbol macro in scope, innermost last.
+    /// The source form of each local symbol macro in scope, innermost last.
     pub(crate) symbol_macro_places: Vec<(SymbolRef, HeapRootedWord)>,
     /// How many assignments through symbol macros are being expanded.
     assignment_depth: usize,
+    /// How many symbol macro references are being expanded.
+    symbol_macro_depth: usize,
     uninterned: UninternedTable,
     /// The environment list after each local definition in scope.
     local_definitions: Vec<HeapRootedWord>,
@@ -100,6 +103,7 @@ impl<'a> FormExpander<'a> {
             env: LexicalEnv::new(),
             symbol_macro_places: Vec::new(),
             assignment_depth: 0,
+            symbol_macro_depth: 0,
             uninterned,
             local_definitions: Vec::new(),
             parameter_specials: Vec::new(),

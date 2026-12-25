@@ -84,32 +84,25 @@ impl FormExpander<'_> {
         let Ok(name) = self.symbol(form) else {
             return Ok(None);
         };
-        let source = if let Some(definition) = self.env.lookup_symbol_macro(&name) {
-            if matches!(definition.expansion, Expr::Constant(_)) {
-                return Ok(None);
-            }
-            self.symbol_macro_places
-                .iter()
-                .rev()
-                .find(|(bound, _)| *bound == name)
-                .map(|(_, source)| source.get())
-        } else {
-            self.global_symbol_macro(&name, form)?.filter(|source| {
-                source.is_cons()
-                    || symbol_is_constant(self.ctx, *source).is_ok_and(|constant| !constant)
-            })
-        };
-        let source = source.map(|source| HeapRootedWord::new(self.ctx, source));
+        let form = self.symbol_macro_form(&name, form)?.filter(|form| {
+            form.is_cons() || symbol_is_constant(self.ctx, *form).is_ok_and(|constant| !constant)
+        });
+        let source = form.map(|form| HeapRootedWord::new(self.ctx, form));
         Ok(source.transpose()?.map(|source| (name, source)))
     }
 
-    /// The form that the global symbol macro `symbol`, whose name is `name`,
-    /// expands to, unless a variable in scope hides it.
-    pub(super) fn global_symbol_macro(
+    /// The form that a reference to `symbol`, whose name is `name`, stands for,
+    /// or `None` when it is not a symbol macro.
+    pub(super) fn symbol_macro_form(
         &mut self,
         name: &SymbolRef,
         symbol: Word,
     ) -> Result<Option<Word>, FrontError> {
+        if self.env.lookup_symbol_macro(name).is_some() {
+            let mut sources = self.symbol_macro_places.iter().rev();
+            let source = sources.find(|(bound, _)| bound == name);
+            return Ok(source.map(|(_, source)| source.get()));
+        }
         if self.env.binds_variable(name) {
             return Ok(None);
         }
@@ -122,8 +115,7 @@ impl FormExpander<'_> {
         name: &SymbolRef,
         symbol: Word,
     ) -> Result<bool, FrontError> {
-        Ok(self.env.lookup_symbol_macro(name).is_some()
-            || self.global_symbol_macro(name, symbol)?.is_some())
+        Ok(self.symbol_macro_form(name, symbol)?.is_some())
     }
 
     fn is_the_form(&mut self, form: Word) -> Result<bool, FrontError> {

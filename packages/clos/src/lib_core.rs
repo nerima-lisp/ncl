@@ -297,6 +297,10 @@ pub fn class_of(
                 ncl_lib_streams::character::StreamClass::File => "FILE-STREAM",
                 ncl_lib_streams::character::StreamClass::String => "STRING-STREAM",
                 ncl_lib_streams::character::StreamClass::TwoWay => "TWO-WAY-STREAM",
+                ncl_lib_streams::character::StreamClass::Broadcast => "BROADCAST-STREAM",
+                ncl_lib_streams::character::StreamClass::Echo => "ECHO-STREAM",
+                ncl_lib_streams::character::StreamClass::Concatenated => "CONCATENATED-STREAM",
+                ncl_lib_streams::character::StreamClass::Synonym => "SYNONYM-STREAM",
             }
         } else if matches!(object_ref, ObjectRef::Readtable(_)) {
             "READTABLE"

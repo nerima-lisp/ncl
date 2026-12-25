@@ -40,6 +40,14 @@ pub enum StreamClass {
     String,
     /// A two-way stream.
     TwoWay,
+    /// A broadcast stream.
+    Broadcast,
+    /// An echo stream.
+    Echo,
+    /// A concatenated stream.
+    Concatenated,
+    /// A synonym stream.
+    Synonym,
 }
 
 /// Classify a stream from its implementation state. Closing a stream keeps its class.
@@ -55,11 +63,11 @@ pub fn stream_class(ctx: &ThreadContext, stream: Stream) -> Result<StreamClass, 
         | StreamKind::Closed
         | StreamKind::StandardInput
         | StreamKind::StandardOutput
-        | StreamKind::StandardError
-        | StreamKind::Broadcast
-        | StreamKind::Echo
-        | StreamKind::Concatenated
-        | StreamKind::Synonym => StreamClass::Generic,
+        | StreamKind::StandardError => StreamClass::Generic,
         StreamKind::StandardTwoWay | StreamKind::TwoWay => StreamClass::TwoWay,
+        StreamKind::Broadcast => StreamClass::Broadcast,
+        StreamKind::Echo => StreamClass::Echo,
+        StreamKind::Concatenated => StreamClass::Concatenated,
+        StreamKind::Synonym => StreamClass::Synonym,
     })
 }

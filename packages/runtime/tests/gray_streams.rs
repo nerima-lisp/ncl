@@ -327,3 +327,30 @@ fn gray_write_sequence_writes_every_element_of_a_long_string_in_order() {
         assert_eq!(value.as_fixnum(), Some(1), "{source}");
     }
 }
+
+#[test]
+fn composite_streams_are_instances_of_their_own_classes() {
+    for (stream, class) in [
+        ("(make-broadcast-stream)", "broadcast-stream"),
+        ("(make-concatenated-stream)", "concatenated-stream"),
+        (
+            "(make-echo-stream (make-string-input-stream \"a\") (make-string-output-stream))",
+            "echo-stream",
+        ),
+        ("(make-synonym-stream '*standard-input*)", "synonym-stream"),
+    ] {
+        let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+        let source = format!(
+            "(let ((stream {stream}))
+               (list (eq (class-of stream) (find-class '{class}))
+                     (typep stream '{class})
+                     (typep stream 'stream)
+                     (typep stream 'file-stream)
+                     (progn (close stream) (typep stream '{class}))))"
+        );
+        let value = runtime
+            .eval(&source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(runtime.format_result(value), "(T T T NIL T)", "{source}");
+    }
+}

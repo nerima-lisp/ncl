@@ -8,9 +8,9 @@ use ncl_conditions::{
     make_condition, pop_cleanup, push_cleanup, push_handler, push_restart, signal,
 };
 use ncl_object::{
-    FunctionObject, HeapRootedWord, Instance, ObjectError, Package, Runtime, StorageCondition,
-    ThreadContext, Word, make_cons, make_instance, make_simple_vector, make_string,
-    set_symbol_value, simple_vector_set, slot_set, symbol_value,
+    ConditionHandlerInvoker, FunctionObject, HeapRootedWord, Instance, ObjectError, Package,
+    Runtime, StorageCondition, ThreadContext, Word, make_cons, make_instance, make_simple_vector,
+    make_string, set_symbol_value, simple_vector_set, slot_set, symbol_value,
 };
 
 const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);
@@ -695,6 +695,55 @@ fn define_probe(
     let parents = List(&[Symbol("ERROR")]);
     let arguments = [Symbol("PROBE"), parents, slots, Nil, defaults];
     call(runtime, ctx, (EXT, "DEFINE-CONDITION-CLASS", &arguments))??;
+    Ok(())
+}
+
+/// Call `name` on an instance of a subclass of `parent` that has a report function, with
+/// `invoker` answering every call into Lisp.
+fn report_unhandled(
+    name: &str,
+    parent: &str,
+    invoker: ConditionHandlerInvoker,
+    printer: bool,
+) -> Result<Result<Word, ObjectError>, ConditionError> {
+    let (runtime, mut ctx) = with_restart()?;
+    let parents = List(&[Symbol(parent)]);
+    let arguments = [Symbol("PROBE"), parents, Nil, Nil, Nil];
+    let words = root_arguments(&runtime, &mut ctx, &arguments)?;
+    let function = builtin(&runtime, &mut ctx, CL, "CONTINUE")?.as_word();
+    words.get(3).ok_or(ObjectError::Layout)?.set(function);
+    call_rooted(&runtime, &mut ctx, EXT, "DEFINE-CONDITION-CLASS", &words)?;
+    if printer {
+        let function = builtin(&runtime, &mut ctx, CL, "CONTINUE")?.as_word();
+        runtime.define_function(&mut ctx, CL, "PRINC-TO-STRING", function)?;
+    }
+    ctx.set_evaluator_runtime(NonNull::<()>::dangling().as_ptr());
+    ctx.set_condition_handler_invoker(invoker);
+    let probe: Call<'_> = (CL, "MAKE-CONDITION", &[Symbol("PROBE")]);
+    let probe = call(&runtime, &mut ctx, probe)??;
+    let probe = HeapRootedWord::new(&ctx, probe)?;
+    let mut words = Vec::new();
+    if name == "CERROR" {
+        words.push(argument(&runtime, &mut ctx, Text("go on"))?);
+    }
+    words.push(probe);
+    Ok(call_rooted(&runtime, &mut ctx, CL, name, &words))
+}
+
+#[test]
+fn a_report_function_of_an_unhandled_condition_may_fail() -> Result<(), ConditionError> {
+    for name in ["BREAK", "CERROR", "ERROR", "INVOKE-DEBUGGER"] {
+        let outcome = report_unhandled(name, "ERROR", fail, false)?;
+        assert_eq!(outcome, Err(ObjectError::Unsupported), "{name}");
+        let outcome = report_unhandled(name, "ERROR", return_a_fixnum, true)?;
+        assert_eq!(outcome, Err(ObjectError::Unsupported), "{name}");
+        let outcome = report_unhandled(name, "ERROR", fail, true)?;
+        assert_eq!(outcome, Err(ObjectError::TypeError), "{name}");
+    }
+    let outcome = report_unhandled("WARN", "WARNING", return_a_fixnum, true)?;
+    assert_eq!(outcome, Ok(Word::NIL));
+    let outcome = report_unhandled("WARN", "WARNING", fail, true)?;
+    assert_eq!(outcome, Err(ObjectError::TypeError));
     Ok(())
 }
 

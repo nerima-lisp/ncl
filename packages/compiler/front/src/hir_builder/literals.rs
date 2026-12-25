@@ -49,8 +49,13 @@ impl BuildContext<'_> {
             } => HirLiteral::String(value.clone()),
             Literal::Pathname(value) => HirLiteral::Pathname(value.clone()),
             Literal::SharedPathname { namestring, .. } => HirLiteral::Pathname(namestring.clone()),
-            Literal::Cons(car, cdr) => {
-                HirLiteral::Cons(Box::new(self.literal(car)?), Box::new(self.literal(cdr)?))
+            Literal::List(list) => {
+                let elements = list
+                    .elements()
+                    .iter()
+                    .map(|item| self.literal(item))
+                    .collect::<Result<Vec<_>, _>>()?;
+                HirLiteral::list(elements, self.literal(list.tail())?)
             }
             Literal::Vector(items) => HirLiteral::Vector(
                 items

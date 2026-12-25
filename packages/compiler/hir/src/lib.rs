@@ -40,7 +40,7 @@ pub use ids::{
     SourceOriginId, SymbolId, TypeId, TypeSpecConstId, ValueId,
 };
 pub use node::{
-    CallTarget, CompileTimeSituation, DefinitionKind, LetBinding, LetKind, Literal,
+    CallTarget, CompileTimeSituation, DefinitionKind, LetBinding, LetKind, ListLiteral, Literal,
     LiteralElementType, LocalFunctionDefinition, MultipleValueOperation, Node, NodeArena, NodeKind,
     NumberLiteral, RuntimeCheckKind, TagbodyTag, VariableTarget,
 };

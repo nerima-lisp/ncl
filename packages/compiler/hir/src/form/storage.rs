@@ -382,10 +382,7 @@ impl HirForm {
             Literal::Symbol(symbol) | Literal::GlobalFunction(symbol) => {
                 self.verify_symbol(*symbol)
             }
-            Literal::Cons(car, cdr) => {
-                self.verify_literal(car)?;
-                self.verify_literal(cdr)
-            }
+            Literal::List(list) => list.parts().try_for_each(|item| self.verify_literal(item)),
             Literal::Vector(items)
             | Literal::Array {
                 elements: items, ..

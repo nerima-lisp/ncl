@@ -2,6 +2,7 @@ use super::Runtime;
 use crate::RuntimeError;
 mod function_entries_tests;
 mod global_function_tests;
+mod list_tests;
 mod package_tests;
 mod pathname_tests;
 mod runtime_error_tests;
@@ -409,9 +410,23 @@ fn malformed_array_constants_return_errors() -> Result<(), String> {
     let cases = [
         vec![Constant::HeldObject { identity: 9 }],
         vec![Constant::Structure {
-            kind: StructureKind::Cons,
+            kind: StructureKind::List,
             elements: Vec::new(),
         }],
+        vec![
+            Constant::Nil,
+            Constant::Structure {
+                kind: StructureKind::List,
+                elements: vec![ConstantIndex(0)],
+            },
+        ],
+        vec![
+            Constant::Nil,
+            Constant::Structure {
+                kind: StructureKind::List,
+                elements: vec![ConstantIndex(0), ConstantIndex(7)],
+            },
+        ],
         vec![
             Constant::Fixnum(1),
             Constant::Structure {

@@ -106,9 +106,9 @@ fn numeric_and_atomic_literals_preserve_source_values() -> TestResult<()> {
 fn nested_and_array_literals_preserve_shape_and_storage_type() -> TestResult<()> {
     let (id, mut builder, _fixture) = context(52);
     let mut expressions = vec![
-        Expr::Constant(FrontLiteral::Cons(
-            Box::new(FrontLiteral::fixnum(1)),
-            Box::new(FrontLiteral::Nil),
+        Expr::Constant(FrontLiteral::list(
+            vec![FrontLiteral::fixnum(1)],
+            FrontLiteral::Nil,
         )),
         Expr::Constant(FrontLiteral::Vector(vec![
             FrontLiteral::Nil,
@@ -154,9 +154,9 @@ fn nested_and_array_literals_preserve_shape_and_storage_type() -> TestResult<()>
     // CLHS HyperSpec Body/15_ab
     assert_eq!(
         actual.first(),
-        Some(&HirLiteral::Cons(
-            Box::new(HirLiteral::Number(NumberLiteral::Fixnum(1))),
-            Box::new(HirLiteral::Nil)
+        Some(&HirLiteral::list(
+            vec![HirLiteral::Number(NumberLiteral::Fixnum(1))],
+            HirLiteral::Nil
         ))
     );
     assert_eq!(

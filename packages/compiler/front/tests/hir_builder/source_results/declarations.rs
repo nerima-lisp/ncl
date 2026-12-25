@@ -97,7 +97,7 @@ fn assert_function_type(form: &HirForm, metadata: &ScopeMetadata) {
     assert!(metadata.declarations.iter().any(|declaration| matches!(declaration,
         HirDeclaration::Ftype { type_id, source_specifier, .. }
             if matches!(form.types().get(*type_id).map(ncl_hir::ClType::kind), Some(ClTypeKind::Opaque { .. }))
-                && matches!(form.type_spec_constant(*source_specifier), Some(ncl_hir::Literal::Cons(_, _)))
+                && matches!(form.type_spec_constant(*source_specifier), Some(ncl_hir::Literal::List(_)))
     )));
 }
 

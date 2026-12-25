@@ -1,7 +1,7 @@
 //! Lowering quoted and self-evaluating literals to `ncl-ir` constants.
 //!
 //! The constant table holds scalars, symbols, strings, and descriptors, plus
-//! structural entries (cons, vector, array, bignum, ratio, complex) that
+//! structural entries (list, vector, array, bignum, ratio, complex) that
 //! reference earlier table entries by index.
 
 use ncl_ir::{
@@ -36,7 +36,7 @@ pub(super) fn lower_literal(
             f.word_constant(descriptor)
         }
         Literal::Number(number) => lower_number(f, number),
-        Literal::Cons(_, _) | Literal::Vector(_) => {
+        Literal::List(_) | Literal::Vector(_) => {
             let descriptor = structure_constant(f, literal)?;
             f.word_constant(descriptor)
         }
@@ -89,7 +89,7 @@ fn lower_pathname(f: &mut FunctionLowerer, namestring: &[char]) -> Result<ValueI
 
 fn structure_constant(f: &mut FunctionLowerer, literal: &Literal) -> Result<Constant, LowerError> {
     let (kind, children): (StructureKind, Vec<&Literal>) = match literal {
-        Literal::Cons(car, cdr) => (StructureKind::Cons, vec![car, cdr]),
+        Literal::List(list) => (StructureKind::List, list.parts().collect()),
         Literal::Vector(elements) => (StructureKind::SimpleVector, elements.iter().collect()),
         Literal::SpecializedArray {
             element_type,
@@ -214,7 +214,7 @@ pub(super) fn scalar_or_structure_constant(
             identity: *identity,
         }),
         Literal::Number(number) => number_literal_constant(f, number),
-        Literal::Cons(_, _) | Literal::Vector(_) => structure_constant(f, literal),
+        Literal::List(_) | Literal::Vector(_) => structure_constant(f, literal),
         Literal::Array { identity, .. } | Literal::SpecializedArray { identity, .. } => {
             let index = array_constant_index(f, literal, *identity)?;
             Ok(Constant::Object(index))
@@ -266,7 +266,7 @@ pub(super) fn scalar_or_structure_constant(
 /// Lower a numeric literal to a constant-table entry, recursively lowering
 /// the numerator/denominator or real/imaginary parts of ratios and
 /// complexes into their own earlier entries (mirroring how
-/// [`structure_constant`] lowers cons/vector elements).
+/// [`structure_constant`] lowers list/vector elements).
 fn number_literal_constant(
     f: &mut FunctionLowerer,
     number: &NumberLiteral,

@@ -193,13 +193,11 @@ fn unsupported_member_values_retain_the_source_type_opaque() -> TestResult<()> {
     // CLHS MEMBER type specifiers denote the listed objects; HIR retains unmodeled values as source constants.
     // CLHS HyperSpec Body/t_member
     assert_eq!(operands, &[OpaqueOperand::Constant(source_constant)]);
-    let Some(ncl_hir::Literal::Cons(operator, arguments)) =
-        form.type_spec_constant(source_constant)
-    else {
+    let Some(ncl_hir::Literal::List(source)) = form.type_spec_constant(source_constant) else {
         return Err(std::io::Error::other("MEMBER source type constant is missing").into());
     };
-    let ncl_hir::Literal::Symbol(operator) = operator.as_ref() else {
-        return Err(std::io::Error::other("MEMBER source type operator is missing").into());
+    let [ncl_hir::Literal::Symbol(operator), member] = source.elements() else {
+        return Err(std::io::Error::other("MEMBER source type has the wrong shape").into());
     };
     assert!(
         builder
@@ -209,13 +207,10 @@ fn unsupported_member_values_retain_the_source_type_opaque() -> TestResult<()> {
                 |symbol| symbol.package() == Some("COMMON-LISP") && symbol.name() == "MEMBER"
             )
     );
-    let ncl_hir::Literal::Cons(member, tail) = arguments.as_ref() else {
-        return Err(std::io::Error::other("MEMBER source value is missing").into());
-    };
     assert!(matches!(
-        member.as_ref(),
+        member,
         ncl_hir::Literal::String(chars) if chars.as_slice() == ['x']
     ));
-    assert!(matches!(tail.as_ref(), ncl_hir::Literal::Nil));
+    assert!(matches!(source.tail(), ncl_hir::Literal::Nil));
     Ok(())
 }

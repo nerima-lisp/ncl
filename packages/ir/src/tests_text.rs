@@ -670,7 +670,7 @@ fn text_round_trips_extended_constant_descriptors() {
             limbs: vec![0x89ab_cdef, 0x0123_4567],
         },
         Constant::Structure {
-            kind: StructureKind::Cons,
+            kind: StructureKind::List,
             elements: vec![ConstantIndex(0), ConstantIndex(1)],
         },
         Constant::Structure {

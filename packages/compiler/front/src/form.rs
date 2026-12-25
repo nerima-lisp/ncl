@@ -123,7 +123,7 @@ pub fn literal(
                     word_string(ctx, name).map(Literal::Package)
                 }
             }),
-        ObjectRef::Cons(_) => cons_literal(ctx, runtime, table, word),
+        ObjectRef::Cons(_) => list_literal(ctx, runtime, table, word),
         ObjectRef::String(_) => {
             let characters = word_characters(ctx, word)?;
             let identity = table.string_identity(ctx, word)?;
@@ -286,18 +286,32 @@ fn symbol_literal(
     Ok(Literal::Symbol(reference))
 }
 
-/// Convert a cons word into a [`Literal::Cons`].
-fn cons_literal(
+/// Convert a cons word into a [`Literal::List`].
+///
+/// The checkpoint, moved at every power of two, meets the cursor again when
+/// the conses form a circle, which no literal represents.
+fn list_literal(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     table: &mut UninternedTable,
     word: Word,
 ) -> Result<Literal, FrontError> {
-    let head = car(ctx, word)?;
-    let tail = cdr(ctx, word)?;
-    let head = literal(ctx, runtime, table, head)?;
-    let tail = literal(ctx, runtime, table, tail)?;
-    Ok(Literal::Cons(Box::new(head), Box::new(tail)))
+    let mut elements = Vec::new();
+    let mut cursor = word;
+    let mut checkpoint = word;
+    while cursor.is_cons() {
+        let element = car(ctx, cursor)?;
+        cursor = cdr(ctx, cursor)?;
+        elements.push(literal(ctx, runtime, table, element)?);
+        if cursor == checkpoint {
+            return Err(FrontError::UnsupportedLiteral);
+        }
+        if elements.len().is_power_of_two() {
+            checkpoint = cursor;
+        }
+    }
+    let tail = literal(ctx, runtime, table, cursor)?;
+    Ok(Literal::list(elements, tail))
 }
 
 /// Convert a simple-vector word into a [`Literal::Vector`].

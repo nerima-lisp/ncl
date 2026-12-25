@@ -33,9 +33,12 @@ fn setf_function_names_expand_to_global_fdefinition_calls() {
             panic!("expected global call");
         };
         assert!(name.is_common_lisp("FDEFINITION"));
-        let expected_name = Literal::Cons(
-            Box::new(Literal::Symbol(SymbolRef::interned("COMMON-LISP", "SETF"))),
-            Box::new(Literal::Cons(Box::new(expected), Box::new(Literal::Nil))),
+        let expected_name = Literal::list(
+            vec![
+                Literal::Symbol(SymbolRef::interned("COMMON-LISP", "SETF")),
+                expected,
+            ],
+            Literal::Nil,
         );
         assert_eq!(arguments, vec![Expr::Constant(expected_name)]);
     }

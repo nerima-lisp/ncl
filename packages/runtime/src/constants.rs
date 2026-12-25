@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use ncl_arrays::{ArrayOptions, array_row_major_set, make_array};
@@ -9,42 +10,23 @@ use ncl_object::{
 
 use crate::RuntimeError;
 
+/// Materialize `constant`, whose operands are earlier entries of its table.
+///
+/// The caller keeps the `previous` cells rooted, so a collection updates them.
 pub fn resolve_constant(
     ctx: &mut ThreadContext,
     runtime: &ObjectRuntime,
     constant: &ncl_ir::Constant,
-    previous: &[Word],
+    previous: &[Cell<Word>],
     uninterned_symbols: &mut HashMap<u32, HeapRootedWord>,
     literal_objects: &mut HashMap<u32, HeapRootedWord>,
 ) -> Result<Word, RuntimeError> {
-    ncl_object::with_roots(ctx, previous, |ctx, previous| {
-        let resolved = |index: &ncl_ir::ConstantIndex| -> Result<Word, ObjectError> {
-            previous
-                .get(usize::try_from(index.0).map_err(|_| ObjectError::Layout)?)
-                .map(|value| **value)
-                .ok_or(ObjectError::Layout)
-        };
-        Ok(resolve_constant_value(
-            ctx,
-            runtime,
-            constant,
-            &resolved,
-            uninterned_symbols,
-            literal_objects,
-        ))
-    })
-    .map_err(RuntimeError::from)
-    .and_then(std::convert::identity)
-}
-
-fn resolve_constant_value(
-    ctx: &mut ThreadContext,
-    runtime: &ObjectRuntime,
-    constant: &ncl_ir::Constant,
-    resolved: &impl Fn(&ncl_ir::ConstantIndex) -> Result<Word, ObjectError>,
-    uninterned_symbols: &mut HashMap<u32, HeapRootedWord>,
-    literal_objects: &mut HashMap<u32, HeapRootedWord>,
-) -> Result<Word, RuntimeError> {
+    let resolved = |index: &ncl_ir::ConstantIndex| -> Result<Word, ObjectError> {
+        previous
+            .get(usize::try_from(index.0).map_err(|_| ObjectError::Layout)?)
+            .map(Cell::get)
+            .ok_or(ObjectError::Layout)
+    };
     let value = match constant {
         ncl_ir::Constant::Package(name) => {
             return runtime
@@ -78,7 +60,7 @@ fn resolve_constant_value(
             make_string(ctx, runtime, &text.chars().collect::<Vec<_>>())?
         }
         ncl_ir::Constant::Structure { kind, elements } => {
-            resolve_structure_constant(ctx, runtime, kind, elements, resolved)?
+            resolve_structure_constant(ctx, runtime, kind, elements, &resolved)?
         }
         ncl_ir::Constant::DoubleFloat(value) => make_double(ctx, runtime, *value)?.as_word(),
         ncl_ir::Constant::SingleFloat(value) => {
@@ -116,23 +98,27 @@ fn resolve_structure_constant(
     elements: &[ncl_ir::ConstantIndex],
     resolved: &impl Fn(&ncl_ir::ConstantIndex) -> Result<Word, ObjectError>,
 ) -> Result<Word, ObjectError> {
-    let values = elements
-        .iter()
-        .map(resolved)
-        .collect::<Result<Vec<_>, ObjectError>>()?;
+    let values = || {
+        elements
+            .iter()
+            .map(resolved)
+            .collect::<Result<Vec<_>, ObjectError>>()
+    };
     match kind {
-        ncl_ir::StructureKind::Cons => {
-            let [car, cdr] = values.as_slice() else {
+        ncl_ir::StructureKind::List => {
+            let Some((tail, cars @ [_, ..])) = elements.split_last() else {
                 return Err(ObjectError::Layout);
             };
-            make_cons(ctx, runtime, *car, *cdr)
+            cars.iter().rev().try_fold(resolved(tail)?, |list, car| {
+                make_cons(ctx, runtime, resolved(car)?, list)
+            })
         }
-        ncl_ir::StructureKind::SimpleVector => make_simple_vector(ctx, runtime, &values),
+        ncl_ir::StructureKind::SimpleVector => make_simple_vector(ctx, runtime, &values()?),
         ncl_ir::StructureKind::GlobalFunction => {
-            let [name] = values.as_slice() else {
+            let [name] = values()?[..] else {
                 return Err(ObjectError::Layout);
             };
-            let function = ncl_object::symbol_function(ctx, *name)?;
+            let function = ncl_object::symbol_function(ctx, name)?;
             if !matches!(
                 ncl_object::classify_object(ctx, function),
                 ncl_object::ObjectRef::Function(_) | ncl_object::ObjectRef::Closure(_)
@@ -142,23 +128,23 @@ fn resolve_structure_constant(
             Ok(function)
         }
         ncl_ir::StructureKind::Pathname => {
-            let [namestring] = values.as_slice() else {
+            let [namestring] = values()?[..] else {
                 return Err(ObjectError::Layout);
             };
-            let length = ncl_object::string_length(ctx, *namestring)?;
+            let length = ncl_object::string_length(ctx, namestring)?;
             let text = (0..length)
-                .map(|index| ncl_object::string_ref(ctx, *namestring, index))
+                .map(|index| ncl_object::string_ref(ctx, namestring, index))
                 .collect::<Result<String, _>>()?;
             ncl_lib_pathnames::from_host_path(ctx, runtime, std::path::Path::new(&text))
         }
         ncl_ir::StructureKind::SpecializedArray { element_type } => {
             let element_type = runtime_specialized_array_element_type(*element_type);
-            make_specialized_array(ctx, runtime, element_type, &values)
+            make_specialized_array(ctx, runtime, element_type, &values()?)
         }
         ncl_ir::StructureKind::Array {
             dimensions,
             element_type,
-        } => resolve_general_array(ctx, runtime, dimensions, *element_type, &values),
+        } => resolve_general_array(ctx, runtime, dimensions, *element_type, &values()?),
     }
 }
 

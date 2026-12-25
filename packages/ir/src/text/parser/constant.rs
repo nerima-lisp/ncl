@@ -65,7 +65,7 @@ pub(super) fn constant_read(r: &mut Reader<'_>) -> Result<Constant, ParseError> 
 
 fn structure_kind_read(r: &mut Reader<'_>) -> Result<StructureKind, ParseError> {
     Ok(match r.u()? {
-        0 => StructureKind::Cons,
+        0 => StructureKind::List,
         1 => StructureKind::SimpleVector,
         4 => StructureKind::Pathname,
         5 => StructureKind::GlobalFunction,

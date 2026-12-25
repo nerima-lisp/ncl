@@ -468,8 +468,8 @@ fn composite_literals_reject_invalid_nested_symbol_identities() -> TestResult<()
         uninterned: None,
     });
     let literals = [
-        Literal::Cons(Box::new(invalid.clone()), Box::new(Literal::Nil)),
-        Literal::Cons(Box::new(Literal::Nil), Box::new(invalid.clone())),
+        Literal::list(vec![invalid.clone()], Literal::Nil),
+        Literal::list(vec![Literal::Nil], invalid.clone()),
         Literal::Vector(vec![Literal::Nil, invalid.clone()]),
         Literal::Array {
             identity: 1,

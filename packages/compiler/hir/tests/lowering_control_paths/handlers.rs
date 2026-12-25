@@ -162,14 +162,14 @@ fn lower_progv_return() -> TestResult<ncl_hir::lower::Lowered> {
     let symbols_list = literal(
         &mut builder,
         scope,
-        Literal::Cons(Box::new(Literal::Symbol(special)), Box::new(Literal::Nil)),
+        Literal::list(vec![Literal::Symbol(special)], Literal::Nil),
     )?;
     let values_list = literal(
         &mut builder,
         scope,
-        Literal::Cons(
-            Box::new(Literal::Number(ncl_hir::NumberLiteral::Fixnum(5))),
-            Box::new(Literal::Nil),
+        Literal::list(
+            vec![Literal::Number(ncl_hir::NumberLiteral::Fixnum(5))],
+            Literal::Nil,
         ),
     )?;
     let returned_form = literal(

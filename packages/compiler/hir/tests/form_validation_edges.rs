@@ -101,9 +101,9 @@ fn nested_foreign_type_literal_is_rejected_without_consuming_a_constant_id()
     let foreign_form = FormId::new(CompilationUnitId::new(65), 0);
     let mut builder = builder(form)?;
     let foreign_symbol = SymbolId::try_from_index(foreign_form.compilation_unit(), 0)?;
-    let nested_literal = Literal::Vector(vec![Literal::Cons(
-        Box::new(Literal::Symbol(foreign_symbol)),
-        Box::new(Literal::True),
+    let nested_literal = Literal::Vector(vec![Literal::list(
+        vec![Literal::Symbol(foreign_symbol)],
+        Literal::True,
     )]);
 
     assert_eq!(
@@ -160,9 +160,9 @@ fn unknown_declaration_verification_rejects_an_uninterned_nested_symbol()
         ScopeMetadata {
             declarations: vec![HirDeclaration::Unknown {
                 name: declaration_name,
-                arguments: vec![Literal::Vector(vec![Literal::Cons(
-                    Box::new(Literal::Nil),
-                    Box::new(Literal::Symbol(hidden_operand)),
+                arguments: vec![Literal::Vector(vec![Literal::list(
+                    vec![Literal::Nil],
+                    Literal::Symbol(hidden_operand),
                 )])],
             }],
             policy: OptimizationPolicy::default(),

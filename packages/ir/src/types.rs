@@ -137,7 +137,9 @@ pub enum ArrayElementType {
 /// The shape of a frozen heap object described by a constant.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StructureKind {
-    Cons,
+    /// One or more cons cells: every element but the last is a car, and the
+    /// last element is the final cdr.
+    List,
     SimpleVector,
     /// A pathname constructed from one namestring constant.
     Pathname,

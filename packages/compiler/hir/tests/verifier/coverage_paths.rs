@@ -118,9 +118,9 @@ fn declaration_variants_preserve_symbols_types_and_opaque_operands() -> Result<(
         },
         HirDeclaration::Unknown {
             name: unknown_name,
-            arguments: vec![Literal::Cons(
-                Box::new(Literal::Symbol(operand_a)),
-                Box::new(Literal::Vector(vec![Literal::Symbol(operand_b)])),
+            arguments: vec![Literal::list(
+                vec![Literal::Symbol(operand_a)],
+                Literal::Vector(vec![Literal::Symbol(operand_b)]),
             )],
         },
     ];

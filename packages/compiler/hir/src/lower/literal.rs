@@ -39,11 +39,9 @@ impl FunctionLowerer<'_> {
             Literal::Character(character) => Constant::Character(*character),
             Literal::String(characters) => Constant::StringBytes(encode_utf8(characters)),
             Literal::Pathname(_) => return Self::unsupported(node, "pathname-literal"),
-            Literal::Cons(car, cdr) => self.structure_constant(
-                node,
-                StructureKind::Cons,
-                vec![car.as_ref(), cdr.as_ref()],
-            )?,
+            Literal::List(list) => {
+                self.structure_constant(node, StructureKind::List, list.parts().collect())?
+            }
             Literal::Vector(elements) => self.structure_constant(
                 node,
                 StructureKind::SimpleVector,

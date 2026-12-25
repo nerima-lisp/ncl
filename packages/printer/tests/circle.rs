@@ -196,6 +196,43 @@ fn hidden_list_elements_do_not_give_a_label() {
     }
 }
 
+#[test] // CLHS 22.4 *PRINT-CIRCLE*: the list after QUOTE can be a shared object.
+fn a_quote_form_with_a_labelled_tail_prints_as_a_list() {
+    let (runtime, mut ctx) = context();
+    let quote = symbol(&runtime, &mut ctx, "COMMON-LISP", "QUOTE");
+    let one = HeapRootedWord::new(&ctx, Word::fixnum(1)).unwrap();
+    let form = list(&runtime, &mut ctx, &[&quote, &one]);
+    let tail = cdr(&ctx, form.get()).unwrap();
+    let tail = HeapRootedWord::new(&ctx, tail).unwrap();
+    let shared = list(&runtime, &mut ctx, &[&tail, &form]);
+
+    let cycle = list(&runtime, &mut ctx, &[&quote, &one]);
+    let cycle_tail = cdr(&ctx, cycle.get()).unwrap();
+    let cycle_tail = HeapRootedWord::new(&ctx, cycle_tail).unwrap();
+    rplaca(&mut ctx, cycle_tail.get(), cycle.get()).unwrap();
+    let pair = make_cons(&mut ctx, &runtime, cycle_tail.get(), cycle.get()).unwrap();
+    let pair = HeapRootedWord::new(&ctx, pair).unwrap();
+
+    let outer = make_cons(&mut ctx, &runtime, quote.get(), cycle_tail.get()).unwrap();
+    let outer = HeapRootedWord::new(&ctx, outer).unwrap();
+
+    for (object, length, expected) in [
+        (&outer, Some(0), "'#1='#1#"),
+        (&outer, Some(1), "(QUOTE . #1=((QUOTE . #1#)))"),
+        (&pair, Some(1), "(#1=((QUOTE . #1#)) ...)"),
+        (&cycle_tail, None, "#1=((QUOTE . #1#))"),
+        (&cycle, None, "#1='#1#"),
+        (&shared, None, "(#1=(1) (QUOTE . #1#))"),
+        (&form, None, "'1"),
+    ] {
+        let options = PrintOptions::new().with_circle(true).with_length(length);
+        assert_eq!(
+            render(&runtime, &mut ctx, object, &options).unwrap(),
+            expected
+        );
+    }
+}
+
 #[test] // CLHS 22.4 *PRINT-CIRCLE*: a structure can take part in a cycle.
 fn a_structure_that_refers_to_itself_has_a_label() {
     let (runtime, mut ctx) = context();

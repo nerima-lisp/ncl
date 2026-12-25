@@ -10,10 +10,16 @@ use crate::print::Printer;
 
 impl Printer<'_> {
     /// Print a cons as a list, a dotted pair, or a quote abbreviation.
+    ///
+    /// An abbreviation has no place for the label of the tail. When
+    /// `*print-length*` is zero, a list does not show the tail either.
     pub fn print_cons(&mut self, list: Word) -> Result<(), PrintError> {
-        if let Some(abbreviation) = abbreviation(self.ctx, list)? {
+        let tail = cdr(self.ctx, list)?;
+        let shows_tail = self.options.length().is_none_or(|length| length.get() > 0);
+        if !(shows_tail && self.tail_is_shared(tail))
+            && let Some(abbreviation) = abbreviation(self.ctx, list)?
+        {
             self.write_str(abbreviation)?;
-            let tail = cdr(self.ctx, list)?;
             let quoted = car(self.ctx, tail)?;
             return self.print(quoted);
         }

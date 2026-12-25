@@ -1,4 +1,4 @@
-//! `TYPEP` refuses type specifiers it cannot walk.
+//! What `TYPEP` answers for type specifiers it cannot walk.
 
 #![expect(
     clippy::unwrap_used,
@@ -16,7 +16,7 @@ fn symbol(runtime: &Runtime, ctx: &mut ThreadContext, name: &str) -> Word {
 }
 
 #[test]
-fn improper_and_value_type_specifiers_are_refused() {
+fn improper_specifiers_match_nothing_and_value_types_are_refused() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
@@ -26,19 +26,28 @@ fn improper_and_value_type_specifiers_are_refused() {
             .unwrap();
     let one = Word::fixnum(1);
 
-    let mut specifiers = vec![symbol(&runtime, &mut ctx, "VALUES")];
-    for operator in ["VALUES", "FUNCTION", "NOT", "AND", "OR"] {
+    let mut refused = vec![symbol(&runtime, &mut ctx, "VALUES")];
+    for operator in ["VALUES", "FUNCTION"] {
         let operator = symbol(&runtime, &mut ctx, operator);
-        specifiers.push(make_cons(&mut ctx, &runtime, operator, one).unwrap());
+        refused.push(make_cons(&mut ctx, &runtime, operator, one).unwrap());
+    }
+    for specifier in refused {
+        let result = runtime.call_builtin(&mut ctx, typep, &[one, specifier]);
+        assert!(result.is_err(), "{specifier:?}: {result:?}");
+        let _ = ctx.take_pending_lisp_error();
+    }
+
+    let mut unmatched = Vec::new();
+    for operator in ["NOT", "AND", "OR"] {
+        let operator = symbol(&runtime, &mut ctx, operator);
+        unmatched.push(make_cons(&mut ctx, &runtime, operator, one).unwrap());
     }
     let and = symbol(&runtime, &mut ctx, "AND");
     let integer = symbol(&runtime, &mut ctx, "INTEGER");
     let improper = make_cons(&mut ctx, &runtime, integer, one).unwrap();
-    specifiers.push(make_cons(&mut ctx, &runtime, and, improper).unwrap());
-
-    for specifier in specifiers {
+    unmatched.push(make_cons(&mut ctx, &runtime, and, improper).unwrap());
+    for specifier in unmatched {
         let result = runtime.call_builtin(&mut ctx, typep, &[one, specifier]);
-        assert!(result.is_err(), "{specifier:?}: {result:?}");
-        let _ = ctx.take_pending_lisp_error();
+        assert_eq!(result, Ok(Word::NIL), "{specifier:?}");
     }
 }

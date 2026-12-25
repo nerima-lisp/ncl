@@ -83,6 +83,80 @@ impl Heap {
         Some(())
     }
 
+    /// Read a word that `object` holds or leads to, under one acquisition of the
+    /// heap lock. `follow` sees the widetag and payload words of `object` and
+    /// names the header object to read, which may be `object` itself; `look`
+    /// sees that one. Neither may use the heap.
+    pub(crate) fn read_followed<R, T>(
+        &self,
+        object: Word,
+        follow: impl FnOnce(u8, &[u64]) -> Option<(Word, R)>,
+        look: impl FnOnce(R, u8, &[u64]) -> Option<T>,
+    ) -> Option<T> {
+        let mut state = self.lock_state();
+        let (index, found) = self.follow(&mut state, object, follow)?;
+        let (widetag, payload) = Self::header_object(&state, index)?;
+        let seen = look(found, widetag, payload);
+        drop(state);
+        seen
+    }
+
+    /// Store `value` in a payload slot of an object that `object` is or leads to,
+    /// under one acquisition of the heap lock. `follow` names the object as in
+    /// `read_followed` and `choose` picks its slot. `None` when nothing was
+    /// stored.
+    ///
+    /// The store is recorded for the collector when `value` refers to a heap
+    /// object. The collector neither traces nor moves any other word, so an old
+    /// object need not be remembered for one.
+    pub(crate) fn store_followed<R>(
+        &self,
+        object: Word,
+        value: Word,
+        follow: impl FnOnce(u8, &[u64]) -> Option<(Word, R)>,
+        choose: impl FnOnce(R, u8, &[u64]) -> Option<usize>,
+    ) -> Option<()> {
+        let mut state = self.lock_state();
+        let (index, found) = self.follow(&mut state, object, follow)?;
+        let (widetag, payload) = Self::header_object(&state, index)?;
+        let slot = choose(found, widetag, payload)?;
+        let words = &mut state.objects.get_mut(index)?.words;
+        *words.get_mut(1..)?.get_mut(slot)? = value.bits();
+        if Self::is_heap_pointer(value) {
+            Self::mark_cards(&mut state, index, slot..slot.checked_add(1)?);
+        }
+        drop(state);
+        Some(())
+    }
+
+    fn follow<R>(
+        &self,
+        state: &mut State,
+        object: Word,
+        follow: impl FnOnce(u8, &[u64]) -> Option<(Word, R)>,
+    ) -> Option<(usize, R)> {
+        let index = self.find_for_mutator(state, object)?;
+        let (widetag, payload) = Self::header_object(state, index)?;
+        let (target, found) = follow(widetag, payload)?;
+        let index = if target == object {
+            index
+        } else {
+            self.find_for_mutator(state, target)?
+        };
+        Some((index, found))
+    }
+
+    /// The widetag and payload words of the header object at `index`.
+    fn header_object(state: &State, index: usize) -> Option<(u8, &[u64])> {
+        let entry = state.objects.get(index)?;
+        if entry.kind == PageKind::Cons {
+            return None;
+        }
+        let (header, payload) = entry.words.split_first()?;
+        let widetag = u8::try_from(header & WIDETAG_MASK).unwrap_or(0);
+        Some((widetag, payload))
+    }
+
     fn look_at<T>(
         state: &State,
         index: usize,

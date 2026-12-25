@@ -323,6 +323,34 @@ impl<'a> ThreadAccess<'a> {
         self.thread.with_object_words(object, look)
     }
 
+    /// Read a word that `object` holds or leads to, under one heap lock. `follow`
+    /// sees the widetag and payload words of `object` and names the header object
+    /// to read, which may be `object` itself; `look` sees that one. Neither may
+    /// use the heap.
+    pub fn read_followed<R, T>(
+        &self,
+        object: Word,
+        follow: impl FnOnce(u8, &[u64]) -> Option<(Word, R)>,
+        look: impl FnOnce(R, u8, &[u64]) -> Option<T>,
+    ) -> Option<T> {
+        self.thread.heap()?.read_followed(object, follow, look)
+    }
+
+    /// Store `value`, with its write barrier, in a payload slot of an object that
+    /// `object` is or leads to, under one heap lock. `follow` names the object as
+    /// in `read_followed` and `choose` picks its slot. `None` when nothing was
+    /// stored.
+    pub fn store_followed<R>(
+        &mut self,
+        object: Word,
+        value: Word,
+        follow: impl FnOnce(u8, &[u64]) -> Option<(Word, R)>,
+        choose: impl FnOnce(R, u8, &[u64]) -> Option<usize>,
+    ) -> Option<()> {
+        let heap = self.thread.heap()?;
+        heap.store_followed(object, value, follow, choose)
+    }
+
     /// Store `value` in the payload slot `choose` picks, with its write barrier,
     /// under one heap lock. `choose` must not use the heap. `None` when nothing
     /// was stored.

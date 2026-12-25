@@ -94,7 +94,7 @@ fn typep_with_class_designators(
         }
     }
     let object = HeapRootedWord::new(ctx, object)?;
-    match ncl_types::parse_type_specifier(ctx, type_specifier)
+    match ncl_types::parse_type_specifier_with_runtime(ctx, runtime, type_specifier)
         .and_then(|specifier| ncl_types::typep(ctx, runtime, object.get(), &specifier))
     {
         Ok(matches) => Ok(matches),

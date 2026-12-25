@@ -227,8 +227,6 @@ pub enum ProgramError {
     },
     UnknownKeyword,
     OddKeywordArguments,
-    /// A symbol macro was given the name of a global variable.
-    GlobalVariable,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArithmeticError {

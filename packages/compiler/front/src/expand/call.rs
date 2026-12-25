@@ -61,8 +61,8 @@ impl<'a> FormExpander<'a> {
             return Ok(Step::Done(Expr::Constant(Literal::Nil)));
         }
         let name = self.symbol(word)?;
-        if let Some(expansion) = self.symbol_macro_expansion(&name) {
-            return Ok(Step::Done(expansion));
+        if let Some(form) = self.symbol_macro_form(&name, word)? {
+            return self.expand_symbol_macro(name, form);
         }
         if name.is_named("COMMON-LISP", "T") {
             return Ok(Step::Done(Expr::Constant(Literal::T)));
@@ -70,31 +70,22 @@ impl<'a> FormExpander<'a> {
         if name.is_keyword() {
             return Ok(Step::Done(Expr::Constant(Literal::Symbol(name))));
         }
-        if let Some(form) = self.global_symbol_macro(&name, word)? {
-            return Ok(Step::Retry { name, form });
-        }
         Ok(Step::Done(Expr::Variable(name)))
     }
 
-    /// Resolve a symbol macro, following a chain of symbol macros.
-    ///
-    /// A symbol macro expands to the form recorded by `symbol-macrolet`; when
-    /// that form is itself a bare reference to another symbol macro, the chain
-    /// is followed so `(symbol-macrolet ((x y) (y 1)) x)` resolves to `1`.
-    fn symbol_macro_expansion(&self, name: &SymbolRef) -> Option<Expr> {
-        let mut expansion = self.env.lookup_symbol_macro(name)?.expansion.clone();
-        let mut remaining = SYMBOL_MACRO_LIMIT;
-        while remaining > 0 {
-            let Expr::Variable(inner) = &expansion else {
-                break;
-            };
-            let Some(next) = self.env.lookup_symbol_macro(inner) else {
-                break;
-            };
-            expansion = next.expansion.clone();
-            remaining -= 1;
+    /// Expand `form`, which the symbol macro `name` stands for, in the lexical
+    /// environment of the reference.
+    fn expand_symbol_macro(&mut self, name: SymbolRef, form: Word) -> Result<Step, FrontError> {
+        if self.symbol_macro_depth == SYMBOL_MACRO_LIMIT {
+            return Err(FrontError::MacroExpansion {
+                name,
+                detail: "expansion limit exceeded".to_owned(),
+            });
         }
-        Some(expansion)
+        self.symbol_macro_depth += 1;
+        let expanded = self.expand(form);
+        self.symbol_macro_depth -= 1;
+        expanded.map(Step::Done)
     }
 
     /// Expand a cons form.

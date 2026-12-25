@@ -7,11 +7,13 @@
 //! hides a symbol macro. `NIL` is the global environment.
 
 use ncl_object::{
-    HeapRootedWord, LispError, MultipleValues, ObjectError, Package, ProgramError, Runtime,
-    ThreadContext, Word, car, cdr, global_symbol_macro, symbol_function, symbol_is_constant,
-    symbol_is_macro, symbol_is_special, symbol_name,
+    HeapRootedWord, MultipleValues, ObjectError, Package, Runtime, ThreadContext, Word, car, cdr,
+    global_symbol_macro, symbol_function, symbol_is_constant, symbol_is_macro, symbol_is_special,
+    symbol_name,
 };
 
+use crate::defining::quote;
+use crate::form::{list, symbol};
 use crate::function_call::call_designator;
 
 /// The innermost local definition of a name in the function namespace.
@@ -90,14 +92,19 @@ pub fn local_operator(
     )
 }
 
-/// Check that `name` is a symbol that a global symbol macro can have. The name
-/// of a global variable signals a `PROGRAM-ERROR` (CLHS `DEFINE-SYMBOL-MACRO`).
-pub fn ensure_symbol_macro_name(ctx: &mut ThreadContext, name: Word) -> Result<(), ObjectError> {
-    if symbol_is_special(ctx, name)? || symbol_is_constant(ctx, name)? {
-        ctx.set_pending_lisp_error(LispError::ProgramError(ProgramError::GlobalVariable));
-        return Err(ObjectError::TypeError);
-    }
-    Ok(())
+/// Whether the symbol `name` names a global variable or a constant, which a
+/// global symbol macro cannot (CLHS `DEFINE-SYMBOL-MACRO`).
+pub fn names_global_variable(ctx: &ThreadContext, name: Word) -> Result<bool, ObjectError> {
+    Ok(symbol_is_special(ctx, name)? || symbol_is_constant(ctx, name)?)
+}
+
+/// A form that signals a `PROGRAM-ERROR` when it is evaluated.
+pub fn program_error_form(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+    let condition = symbol(ctx, runtime, "PROGRAM-ERROR")?;
+    let condition = quote(ctx, runtime, condition)?;
+    let condition = HeapRootedWord::new(ctx, condition)?;
+    let operator = symbol(ctx, runtime, "ERROR")?;
+    list(ctx, runtime, &[operator, condition.get()])
 }
 
 /// The expansion of the atom `form`, or `None` when it is not a symbol macro.

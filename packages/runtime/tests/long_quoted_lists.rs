@@ -56,11 +56,11 @@ fn pairs(count: usize) -> Result<String, std::fmt::Error> {
     Ok(text)
 }
 
-/// A form whose value is `list` copied out of a symbol macro's expansion.
+/// A form whose value is `list` copied into a local macro's expander.
 ///
 /// `load` keeps the object of a plain `quote` form instead of converting it.
 fn converted(list: &str) -> String {
-    format!("(symbol-macrolet ((l '{list})) l)")
+    format!("(macrolet ((l () (list 'quote '{list}))) (l))")
 }
 
 fn check(runtime: &mut Runtime, forms: &[(&str, &str)]) -> TestResult {

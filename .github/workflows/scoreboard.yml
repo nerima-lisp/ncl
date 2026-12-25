@@ -21,6 +21,12 @@ on:
         default: '3'
         type: choice
         options: ['3', '1']
+      suites:
+        description: Measure every suite, or only cl-bench without waiting for the ANSI shards
+        required: true
+        default: all
+        type: choice
+        options: ['all', 'cl-bench']
 
 permissions:
   actions: read
@@ -55,6 +61,7 @@ jobs:
   ansi-preflight:
     name: Load the ANSI suite before the shards (${{ matrix.platform }})
     needs: ncl-build
+    if: ${{ inputs.suites != 'cl-bench' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -326,4 +333,70 @@ jobs:
             ${{ runner.temp }}/ansi-test-sbcl-*.*
             ${{ runner.temp }}/ansi-test-sbcl-report-*.json
             ${{ runner.temp }}/ansi-test-ncl-report-*.json
+          if-no-files-found: warn
+
+  cl-bench:
+    name: Measure cl-bench only (${{ matrix.platform }})
+    needs: ncl-build
+    if: ${{ inputs.suites == 'cl-bench' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    strategy:
+      matrix:
+        include:
+          - {platform: linux, runner: ubuntu-latest}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ncl-release-${{ matrix.platform }}
+          path: ${{ runner.temp }}/ncl-release
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: ${{ matrix.platform }}
+      - name: Measure SBCL cl-bench
+        timeout-minutes: 60
+        run: |
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench-sbcl")"
+          results="$RUNNER_TEMP/cl-bench-sbcl.json"
+          set +e
+          python3 conformance/cl-bench/driver_supervisor.py \
+            --engine sbcl \
+            --runner "$SBCL_BIN" \
+            --driver conformance/cl-bench/sbcl-driver.lisp \
+            --cwd "$corpus" \
+            --minimum-sample-seconds 0.000001 \
+            --child-timeout-seconds 300 > "$results"
+          status=$?
+          set -e
+          if [ "$status" -gt 1 ]; then
+            exit "$status"
+          fi
+          test -s "$results"
+          printf 'NCL_CL_BENCH_SBCL_RESULTS=%s\n' "$results" >> "$GITHUB_ENV"
+      - name: Measure NCL cl-bench
+        run: |
+          set -euo pipefail
+          chmod +x "$RUNNER_TEMP/ncl-release/ncl"
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench-ncl")"
+          results="$RUNNER_TEMP/cl-bench-ncl.json"
+          export NCL_CL_BENCH_CHECKPOINT="$RUNNER_TEMP/cl-bench-ncl-checkpoint.jsonl"
+          status=0
+          (cd "$corpus" && timeout 17400 "$GITHUB_WORKSPACE/conformance/cl-bench/ncl-driver.sh" \
+            "$RUNNER_TEMP/ncl-release/ncl" default) > "$results" || status=$?
+          test "$status" -le 1
+          jq -r '"passed \([.benchmarks[] | select(.status == "passed")] | length) of \(.benchmarks | length)",
+            (.benchmarks | to_entries[] | select(.value.status != "passed")
+              | "\(.key)\t\(.value.status)\t\(.value.stage)\t\(.value.condition // "" | gsub("\\s+"; " ") | .[-200:])")' "$results"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cl-bench-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/cl-bench-sbcl.json
+            ${{ runner.temp }}/cl-bench-ncl.json
+            ${{ runner.temp }}/cl-bench-ncl-checkpoint.jsonl
           if-no-files-found: warn

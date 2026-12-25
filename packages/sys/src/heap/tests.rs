@@ -10,6 +10,8 @@ mod metadata;
 mod object_index;
 #[path = "tests/pages.rs"]
 mod pages;
+#[path = "tests/word_ranges.rs"]
+mod word_ranges;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;

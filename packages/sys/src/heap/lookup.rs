@@ -52,16 +52,33 @@ impl Heap {
         value: Word,
         choose: impl FnOnce(u8, &dyn Fn(usize) -> Option<Word>) -> Option<usize>,
     ) -> Option<()> {
+        self.store_chosen_words(object, core::iter::once(value), choose)
+    }
+
+    /// Store `values` in consecutive payload slots from the one `choose` picks
+    /// and record every store for the collector, under one acquisition of the
+    /// heap lock. Nothing is stored unless every value has a slot. Neither
+    /// `values` nor `choose` may use the heap.
+    pub(crate) fn store_chosen_words(
+        &self,
+        object: Word,
+        values: impl ExactSizeIterator<Item = Word>,
+        choose: impl FnOnce(u8, &dyn Fn(usize) -> Option<Word>) -> Option<usize>,
+    ) -> Option<()> {
         let mut state = self.lock_state();
         let index = self.find_for_mutator(&mut state, object)?;
-        let slot = Self::look_at(&state, index, choose)??;
-        let target = state
+        let first = Self::look_at(&state, index, choose)??;
+        let end = first.checked_add(values.len())?;
+        let targets = state
             .objects
             .get_mut(index)?
             .words
-            .get_mut(slot.checked_add(1)?)?;
-        *target = value.bits();
-        Self::mark_card(&mut state, index, slot);
+            .get_mut(1..)?
+            .get_mut(first..end)?;
+        for (target, value) in targets.iter_mut().zip(values) {
+            *target = value.bits();
+        }
+        Self::mark_cards(&mut state, index, first..end);
         drop(state);
         Some(())
     }

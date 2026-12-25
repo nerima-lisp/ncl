@@ -33,6 +33,31 @@ impl AtomicObjectWordCell {
     }
 }
 
+impl Thread {
+    /// Run `look` on the widetag and payload words of a header object under one
+    /// heap lock. `look` must not use the heap. `None` without a header object.
+    pub fn with_object_words<T>(
+        &self,
+        object: Word,
+        look: impl FnOnce(u8, &dyn Fn(usize) -> Option<Word>) -> T,
+    ) -> Option<T> {
+        self.heap()?.with_words(object, look)
+    }
+
+    /// Store `values` in consecutive payload slots from the one `choose` picks,
+    /// with their write barriers, under one heap lock. Neither `values` nor
+    /// `choose` may use the heap. `None` when nothing was stored, which includes
+    /// values that do not all fit.
+    pub fn store_chosen_object_words(
+        &mut self,
+        object: Word,
+        values: impl ExactSizeIterator<Item = Word>,
+        choose: impl FnOnce(u8, &dyn Fn(usize) -> Option<Word>) -> Option<usize>,
+    ) -> Option<()> {
+        self.heap()?.store_chosen_words(object, values, choose)
+    }
+}
+
 /// Acquire-load a function entry or symbol function cell.
 #[must_use]
 pub fn load_object_word_acquire(
@@ -295,7 +320,7 @@ impl<'a> ThreadAccess<'a> {
         object: Word,
         look: impl FnOnce(u8, &dyn Fn(usize) -> Option<Word>) -> T,
     ) -> Option<T> {
-        self.thread.heap()?.with_words(object, look)
+        self.thread.with_object_words(object, look)
     }
 
     /// Store `value` in the payload slot `choose` picks, with its write barrier,

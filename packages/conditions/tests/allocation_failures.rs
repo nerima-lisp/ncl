@@ -10,7 +10,7 @@ use ncl_conditions::{
 use ncl_object::{
     FunctionObject, HeapRootedWord, Instance, ObjectError, Package, Runtime, StorageCondition,
     ThreadContext, Word, make_cons, make_instance, make_simple_vector, make_string,
-    set_symbol_value, slot_set, symbol_value,
+    set_symbol_value, simple_vector_set, slot_set, symbol_value,
 };
 
 const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);
@@ -355,7 +355,7 @@ fn a_missing_package_is_made_again_or_reported() -> Result<(), ConditionError> {
 
 #[test]
 fn a_malformed_designator_is_an_error() -> Result<(), ConditionError> {
-    let calls: [Call<'_>; 19] = [
+    let calls: [Call<'_>; 28] = [
         (CL, "MAKE-CONDITION", &[Fixnum(1)]),
         (CL, "MAKE-CONDITION", &[Symbol("CAR")]),
         (CL, "SIGNAL", &[Fixnum(1)]),

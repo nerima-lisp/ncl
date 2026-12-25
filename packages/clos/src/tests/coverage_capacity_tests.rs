@@ -142,6 +142,63 @@ fn an_unfinished_generic_definition_leaves_the_name_undefined() -> Result<(), Ob
 }
 
 #[test]
+fn method_expansion_recovers_after_capacity_exhaustion() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let mut symbol = |package: &str, name: &str| scope.intern(&runtime, package, name);
+    let defmethod = symbol(COMMON_LISP, "DEFMETHOD")?;
+    let name = symbol("NCL", "CAPACITY-METHOD")?;
+    let value = symbol("NCL", "VALUE")?;
+    let integer = symbol(COMMON_LISP, "INTEGER")?;
+    let key = symbol(COMMON_LISP, "&KEY")?;
+    let option = symbol("NCL", "OPTION")?;
+    let lambda = symbol(COMMON_LISP, "LAMBDA")?;
+    let function = symbol(COMMON_LISP, "FUNCTION")?;
+    let next = symbol(COMMON_LISP, "CALL-NEXT-METHOD")?;
+    let next_p = symbol(COMMON_LISP, "NEXT-METHOD-P")?;
+    let words = [scope.get(value).as_word(), scope.get(integer).as_word()];
+    let specializer = list(&mut scope, &runtime, &words)?;
+    let words = [specializer, key, option].map(|handle| scope.get(handle).as_word());
+    let lambda_list = list(&mut scope, &runtime, &words)?;
+    let words = [scope.get(next).as_word(), scope.get(value).as_word()];
+    let call = list(&mut scope, &runtime, &words)?;
+    let words = [scope.get(value).as_word()];
+    let parameters = list(&mut scope, &runtime, &words)?;
+    let words = [lambda, parameters, call].map(|handle| scope.get(handle).as_word());
+    let closure = list(&mut scope, &runtime, &words)?;
+    let words = [function, next].map(|handle| scope.get(handle).as_word());
+    let next_function = list(&mut scope, &runtime, &words)?;
+    let words = [function, next_p].map(|handle| scope.get(handle).as_word());
+    let next_p_function = list(&mut scope, &runtime, &words)?;
+    let words = [
+        defmethod,
+        name,
+        lambda_list,
+        closure,
+        next_function,
+        next_p_function,
+        call,
+    ]
+    .map(|handle| scope.get(handle).as_word());
+    let form = list(&mut scope, &runtime, &words)?;
+    let input = [scope.get(form).as_word()];
+    drop(scope);
+    check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
+        let expansion = defmethod_macro_builtin(
+            ctx,
+            &runtime,
+            &BuiltinArgs::new(input),
+            &mut MultipleValues::new(),
+        )?;
+        assert!(expansion.is_cons());
+        Ok(true)
+    })
+}
+
+#[test]
 fn method_combination_expansion_recovers_after_capacity_exhaustion() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();

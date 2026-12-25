@@ -6,7 +6,7 @@
 //! distinct circular structures do not terminate.
 
 use ncl_arrays::{array_element_type, array_has_fill_pointer_p, array_row_major_ref, fill_pointer};
-use ncl_hash_tables::HashTable;
+use ncl_hash_tables::{HashTable, HashTest};
 use ncl_lib_numbers::real_words_equal;
 use ncl_object::{
     ArrayElementType, Bignum, Complex, DoubleFloat, LispError, ObjectError, ObjectRef, Ratio,
@@ -337,8 +337,34 @@ fn defer_slots(
     Ok(true)
 }
 
-/// Defers the values that two hash tables hold under the same keys, as the test
-/// of the tables compares them.
+/// The value that `entries`, taken from a table with `test`, hold under `key`.
+///
+/// The test of a table takes bit vectors and strings that are not simple by
+/// identity. In `EQUAL` and `EQUALP` tables, a key that the test does not find is
+/// therefore looked up with [`equal`], which compares their contents.
+fn value_under(
+    ctx: &ThreadContext,
+    test: HashTest,
+    entries: &[(Word, Word)],
+    key: Word,
+) -> Result<Option<Word>, ObjectError> {
+    for &(other_key, value) in entries {
+        if test.matches(ctx, other_key, key)? {
+            return Ok(Some(value));
+        }
+    }
+    if matches!(test, HashTest::Equal | HashTest::Equalp) {
+        for &(other_key, value) in entries {
+            if equal(ctx, other_key, key)? {
+                return Ok(Some(value));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Defers the values that two hash tables hold under the same keys, as
+/// [`value_under`] finds them.
 fn defer_values(
     ctx: &ThreadContext,
     left: Word,
@@ -358,14 +384,7 @@ fn defer_values(
     for (key, value) in entries {
         // `HashTable::get` may rehash and so needs a mutable context; a scan
         // keeps the comparison read-only.
-        let mut matched = None;
-        for &(other_key, other_value) in &others {
-            if test.matches(ctx, other_key, key)? {
-                matched = Some(other_value);
-                break;
-            }
-        }
-        let Some(other_value) = matched else {
+        let Some(other_value) = value_under(ctx, test, &others, key)? else {
             return Ok(false);
         };
         pending.push((other_value, value));

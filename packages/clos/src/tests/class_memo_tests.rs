@@ -11,7 +11,8 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     Ok((runtime, ctx))
 }
 
-/// A standard class with one slot, whose name and initarg are `name`.
+/// A standard class with one slot, whose name and initarg are `name` and which
+/// has no initform.
 fn class_with_slot<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
@@ -19,7 +20,8 @@ fn class_with_slot<'ctx>(
     name: Word,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
     let superclass = scope.root::<Word>(Local::from_word(superclass));
-    let descriptor = ncl_object::make_simple_vector(scope.context_mut(), runtime, &[name, name])?;
+    let descriptor =
+        ncl_object::make_simple_vector(scope.context_mut(), runtime, &[name, name, Word::NIL])?;
     let slots = ncl_object::make_simple_vector(scope.context_mut(), runtime, &[descriptor])?;
     let superclass = scope.get(superclass).as_word();
     let class = make_class(
@@ -48,7 +50,8 @@ fn computes<'ctx>(
         class,
         |scope| {
             computed = true;
-            scope.make_list(runtime, &root_words(scope, &[Word::fixnum(1)]))
+            let value = root_words(scope, &[Word::fixnum(1)]);
+            scope.make_list(runtime, &value)
         },
     )?;
     let value = form_elements(scope.context(), scope.get(value).as_word())?;
@@ -100,6 +103,16 @@ fn a_memo_lasts_until_what_it_depends_on_changes() -> Result<(), ObjectError> {
     assert!(!computes(&mut scope, &runtime, child)?);
 
     define_shared_initialize(&mut scope, &runtime, &[("NCL", "X"), ("NCL", "Y")])?;
+    assert!(computes(&mut scope, &runtime, child)?);
+    assert!(!computes(&mut scope, &runtime, child)?);
+
+    let words = [scope.get(child).as_word(), Word::fixnum(502), Word::TRUE];
+    set_initfunction_builtin(
+        scope.context_mut(),
+        &runtime,
+        &BuiltinArgs::new(&words),
+        &mut MultipleValues::new(),
+    )?;
     assert!(computes(&mut scope, &runtime, child)?);
     assert!(!computes(&mut scope, &runtime, child)?);
 

@@ -16,10 +16,14 @@ const MEMO_DEFINITIONS: usize = 2;
 const DEFINITION_FIELDS: [usize; 3] = [CLASS_DIRECT_SUPERCLASS, CLASS_SLOTS, CLASS_EFFECTIVE_SLOTS];
 
 /// Each class of the precedence list of `class` and its `DEFINITION_FIELDS`, or
-/// `None` when one of them is not a complete class descriptor.
+/// `None` when `class` has no such list or one of them is not a complete class
+/// descriptor.
 fn class_definitions(ctx: &ThreadContext, class: Word) -> Result<Option<Vec<Word>>, ObjectError> {
+    let Ok(precedence) = mop::class_precedence_order(ctx, class) else {
+        return Ok(None);
+    };
     let mut words = Vec::new();
-    for ancestor in mop::class_precedence_order(ctx, class)? {
+    for ancestor in precedence {
         if !matches!(classify_object(ctx, ancestor), ObjectRef::SimpleVector(_))
             || simple_vector_length(ctx, ancestor)? <= CLASS_DEFAULT_INITARGS
         {
@@ -117,14 +121,19 @@ pub fn class_memo<'ctx>(
     let full = known.len() >= CLASS_MEMO_LIMIT;
     let entries = scope.root(Local::from_word(if full { Word::NIL } else { entries }));
 
-    let value = compute(scope)?;
-    let class_word = scope.get(class).as_word();
+    // Read before the value, so that a change in between makes the entry stale.
     let Some(definitions) = class_definitions(scope.context(), class_word)? else {
-        return Ok(value);
+        return compute(scope);
     };
-    let mut fields = vec![class_word, scope.get(value).as_word()];
-    fields.extend(definitions);
-    let fields = root_words(scope, &fields);
+    let definitions = root_words(scope, &definitions);
+    let value = compute(scope)?;
+    let mut fields = scope.root_many(&[]);
+    for field in std::iter::once(class)
+        .chain(std::iter::once(value))
+        .chain(definitions.iter().copied())
+    {
+        dispatch_push_handle(scope, &mut fields, field);
+    }
     let entry = scope.make_simple_vector(runtime, &fields)?;
     let entries = scope.make_cons(runtime, entry, entries)?;
     let mut fields = scope.root_many(&[]);

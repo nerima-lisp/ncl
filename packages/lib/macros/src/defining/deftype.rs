@@ -1,13 +1,12 @@
-use ncl_object::{ObjectError, Runtime, ThreadContext, Word};
+use ncl_object::{HeapRootedWords, ObjectError, Runtime, ThreadContext, Word};
 use ncl_types::declaration_names::check_type_name;
 
 use crate::form::{list, symbol};
 
 use super::deftype_lambda_list::deftype_lambda_list;
-use super::macro_definition::{MacroParameters, macro_function_lambda};
 use super::{
-    DEFTYPE_PROPERTY, ensure_form_operator, ensure_symbol, form_elements, property_definition,
-    required,
+    DEFTYPE_PROPERTY, MacroParameters, block_expander_lambda, ensure_form_operator, ensure_symbol,
+    form_elements, property_definition, required,
 };
 
 pub(super) fn deftype(
@@ -45,35 +44,22 @@ fn deftype_definition(
         };
         let mut lambda_list = deftype_lambda_list(ctx, runtime, lambda_list.get())?;
         ncl_object::with_root(ctx, &mut lambda_list, |ctx, lambda_list| {
-            let mut block_symbol = symbol(ctx, runtime, "BLOCK")?;
-            ncl_object::with_root(ctx, &mut block_symbol, |ctx, block_symbol| {
-                let mut block_parts = vec![*block_symbol, name.get()];
-                block_parts.extend(body.iter().map(|form| form.get()));
-                let mut block = list(ctx, runtime, &block_parts)?;
-                ncl_object::with_root(ctx, &mut block, |ctx, block| {
-                    let function_body = [*block];
-                    let mut lambda = macro_function_lambda(
-                        ctx,
-                        runtime,
-                        name.get(),
-                        lambda_list.get(),
-                        &function_body,
-                        MacroParameters::Form,
-                    )?;
-                    ncl_object::with_root(ctx, &mut lambda, |ctx, lambda| {
-                        let mut function_symbol = symbol(ctx, runtime, "FUNCTION")?;
-                        ncl_object::with_root(ctx, &mut function_symbol, |ctx, function_symbol| {
-                            let mut function = list(ctx, runtime, &[*function_symbol, *lambda])?;
-                            ncl_object::with_root(ctx, &mut function, |ctx, function| {
-                                property_definition(
-                                    ctx,
-                                    runtime,
-                                    name.get(),
-                                    DEFTYPE_PROPERTY,
-                                    *function,
-                                )
-                            })
-                        })
+            let body = body.iter().map(|form| form.get()).collect::<Vec<_>>();
+            let body = HeapRootedWords::new(ctx, &body)?;
+            let mut lambda = block_expander_lambda(
+                ctx,
+                runtime,
+                name.get(),
+                lambda_list.get(),
+                body.as_slice(),
+                MacroParameters::Form,
+            )?;
+            ncl_object::with_root(ctx, &mut lambda, |ctx, lambda| {
+                let mut function_symbol = symbol(ctx, runtime, "FUNCTION")?;
+                ncl_object::with_root(ctx, &mut function_symbol, |ctx, function_symbol| {
+                    let mut function = list(ctx, runtime, &[*function_symbol, *lambda])?;
+                    ncl_object::with_root(ctx, &mut function, |ctx, function| {
+                        property_definition(ctx, runtime, name.get(), DEFTYPE_PROPERTY, *function)
                     })
                 })
             })

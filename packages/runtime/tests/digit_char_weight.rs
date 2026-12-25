@@ -16,6 +16,7 @@ fn a_bignum_weight_has_no_digit() {
         assert_eq!(runtime.format_result(value), expected, "{source}");
     }
     assert!(runtime.eval("(digit-char -1)").is_err());
+    assert!(runtime.eval("(digit-char 'a)").is_err());
     assert!(
         runtime
             .eval("(digit-char -10000000000000000000000)")

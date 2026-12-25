@@ -28,13 +28,15 @@ pub fn load_spill_address(
     address: Reg,
 ) -> Result<(), CodegenError> {
     let offset = spill_slot_offset(allocation, value)?;
-    if offset <= 4095 {
+    if let Ok(imm) = u16::try_from(offset)
+        && imm <= 4095
+    {
         return emit(
             assembler,
             Inst::SubImm {
                 rd: RegOrSp::Reg(address),
                 rn: RegOrSp::Reg(Reg(29)),
-                imm: u16::try_from(offset).map_err(|_| CodegenError::FrameOverflow)?,
+                imm,
                 shift: false,
             },
         );

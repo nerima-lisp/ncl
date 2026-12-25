@@ -30,6 +30,9 @@ impl WeakMarkContext<'_> {
                 let Some(object) = self.state.objects.get(index) else {
                     continue;
                 };
+                if self.live.is_settled(index, object) {
+                    continue;
+                }
                 for slot in self.layouts.reference_words(object) {
                     if object.weak.is_some() && slot == 1 {
                         continue;

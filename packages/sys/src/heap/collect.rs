@@ -6,6 +6,8 @@ use crate::heap::pages::{PageError, PageRange};
 mod live_set;
 #[path = "collect/reclaim.rs"]
 mod reclaim;
+#[path = "collect/remembered.rs"]
+mod remembered;
 #[path = "collect/roots.rs"]
 mod roots;
 #[path = "collect/weak_mark.rs"]
@@ -49,6 +51,14 @@ impl super::Heap {
             return Err(error);
         }
         Self::begin_collection_state(&mut state);
+        #[cfg(feature = "test-support")]
+        if !full
+            && self
+                .strict_forwarding
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            test_support::assert_remembered_set_is_complete(&state);
+        }
         let roots = Self::snapshot_roots(&state);
         let mut live = Self::mark_roots(&mut state, &roots, full);
         Self::move_live_objects(&mut state, &mut live);

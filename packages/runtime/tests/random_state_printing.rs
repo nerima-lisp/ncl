@@ -57,3 +57,31 @@ fn a_seed_must_be_a_fixnum() {
         "SEED",
     )]);
 }
+
+#[test]
+fn a_user_class_with_the_same_name_is_not_a_random_state() {
+    assert_results(&[
+        (
+            "(progn (defpackage :rng (:use :cl) (:shadow #:random-state)) nil)",
+            "NIL",
+        ),
+        (
+            "(progn (defclass rng::random-state () ((seed :initform 5))) nil)",
+            "NIL",
+        ),
+        (
+            "(search \"FROM-SEED\" (prin1-to-string (make-instance 'rng::random-state)))",
+            "NIL",
+        ),
+        (
+            "(let ((state (make-random-state t)))
+               (random-state-p (read-from-string (write-to-string state :readably t))))",
+            "T",
+        ),
+        (
+            "(progn (defclass rng::random-state () ())
+                    (stringp (prin1-to-string (make-instance 'rng::random-state))))",
+            "T",
+        ),
+    ]);
+}

@@ -78,6 +78,9 @@ pub fn list(ctx: &mut ThreadContext, word: Word) -> Result<Vec<Word>, FrontError
 
 /// Convert a symbol word into a [`SymbolRef`].
 ///
+/// A symbol whose home package was deleted has no name that finds it again, so
+/// it is identified like an uninterned one.
+///
 /// # Errors
 ///
 /// Returns [`FrontError::Object`] when the word is not a symbol.
@@ -90,12 +93,15 @@ pub fn symbol_ref(
         return Ok(SymbolRef::interned("COMMON-LISP", "NIL"));
     }
     let name = word_string(ctx, symbol_name(ctx, word)?)?;
-    let package = symbol_package(ctx, word)?;
+    let mut package = symbol_package(ctx, word)?;
+    if package != Word::NIL {
+        package = Package::from_word(package).name(ctx)?;
+    }
     if package == Word::NIL {
         let identity = table.identity(ctx, word)?;
         return Ok(SymbolRef::uninterned(name, identity));
     }
-    let package = word_string(ctx, Package::from_word(package).name(ctx)?)?;
+    let package = word_string(ctx, package)?;
     Ok(SymbolRef::interned(package, name))
 }
 

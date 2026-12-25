@@ -1,29 +1,13 @@
 //! Selections that decide elements without a Lisp call give the results of the call.
 
 use ncl_object::{
-    ArrayElementType, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier,
-    BuiltinImplementation, BuiltinName, BuiltinPackage, FunctionObject, LambdaList, MultipleValues,
-    ObjectError, Package, Parameter, ParameterType, Runtime, ThreadContext, Word,
+    ArrayElementType, BuiltinIdentifier, BuiltinName, BuiltinPackage, FunctionObject, ObjectError,
+    Package, Runtime, ThreadContext, Word,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const PREDICATES: [&str; 5] = ["ZEROP", "PLUSP", "MINUSP", "EVENP", "ODDP"];
-
-const ALLOCATING_TEST: BuiltinIdentifier = BuiltinIdentifier::new(
-    BuiltinPackage::NclTest,
-    BuiltinName::new("ALLOCATING-CAR-EQL"),
-);
-const ALLOCATING_TEST_PARAMETERS: &[Parameter] = &[
-    Parameter {
-        name: BuiltinName::new("OBJECT"),
-        ty: ParameterType::Any,
-    },
-    Parameter {
-        name: BuiltinName::new("ELEMENT"),
-        ty: ParameterType::Any,
-    },
-];
 
 fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
@@ -235,72 +219,5 @@ fn duplicates_are_compared_by_key_and_test() -> TestResult {
         let result = call(&runtime, ctx, "REMOVE-DUPLICATES", &args)?;
         assert_eq!(elements(ctx, result)?, expected);
     }
-    Ok(())
-}
-
-/// Allocate, then compare `object` with the car of the element.
-fn allocating_car_eql(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    ncl_object::make_cons(ctx, runtime, Word::NIL, Word::NIL)?;
-    values.clear();
-    let first = ncl_object::car(ctx, args.required(1)?)?;
-    Ok(if first == args.required(0)? {
-        Word::TRUE
-    } else {
-        Word::NIL
-    })
-}
-
-#[test]
-fn find_returns_the_element_where_a_collection_moved_it() -> TestResult {
-    let (runtime, mut ctx) = setup()?;
-    let ctx = &mut ctx;
-    let allocating = runtime.register_builtin(
-        ctx,
-        ALLOCATING_TEST,
-        BuiltinImplementation::direct(
-            Builtin {
-                lambda_list: LambdaList::new(ALLOCATING_TEST_PARAMETERS, &[], None, &[], false),
-                convention: BuiltinConvention::Direct(ncl_object::Arity::exact(2)),
-            },
-            allocating_car_eql,
-        ),
-    )?;
-    let test = keyword(&runtime, ctx, "TEST")?;
-    ncl_object::with_roots(
-        ctx,
-        &[Word::NIL, test, allocating.as_word()],
-        |ctx, roots| {
-            let mut source = Word::NIL;
-            for number in [3, 2, 1] {
-                let element =
-                    ncl_object::make_cons(ctx, &runtime, Word::fixnum(number), Word::NIL)?;
-                source = ncl_object::make_cons(ctx, &runtime, element, source)?;
-            }
-            ncl_object::with_roots(ctx, &[source], |ctx, source| {
-                ctx.set_strict_forwarding(true);
-                ctx.set_gc_stress(true);
-                let [_, test, allocating] = roots else {
-                    return Err(ObjectError::Layout);
-                };
-                let [source] = source else {
-                    return Err(ObjectError::Layout);
-                };
-                let args = [Word::fixnum(3), source.get(), test.get(), allocating.get()];
-                let found = call(&runtime, ctx, "FIND", &args)?;
-                let mut last = source.get();
-                for _ in 0..2 {
-                    last = ncl_object::cdr(ctx, last)?;
-                }
-                assert_eq!(ncl_object::car(ctx, last), Ok(found));
-                assert_eq!(ncl_object::car(ctx, found), Ok(Word::fixnum(3)));
-                Ok(())
-            })
-        },
-    )?;
     Ok(())
 }

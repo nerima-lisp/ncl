@@ -54,8 +54,7 @@ fn defclass_slot<'ctx>(
         let key_name = symbol_name_string(scope.context(), key_word)?;
         let value_is_nil = scope.get(value).as_word() == Word::NIL;
         match key_name.trim_start_matches(':') {
-            "INITARG" if !value_is_nil => slot.initargs.push(value),
-            "INITARG" => {}
+            "INITARG" => slot.initargs.push(value),
             "READER" if !value_is_nil => slot.readers.push(value),
             "WRITER" if !value_is_nil => slot.writers.push(value),
             "ACCESSOR" if !value_is_nil => slot.accessors.push(value),
@@ -153,9 +152,7 @@ fn defclass_superclass<'ctx>(
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
     let mut direct_superclasses = scope.root_many(&[]);
     for superclass in supers.iter().copied() {
-        let superclass_word = scope.get(superclass).as_word();
-        let class = class_designator(scope.context_mut(), runtime, superclass_word)?;
-        let class = scope.root(Local::from_word(class));
+        let class = superclass_named(scope, runtime, superclass)?;
         macro_push_handle(scope, &mut direct_superclasses, class);
     }
     if direct_superclasses.len() > 1 {
@@ -182,10 +179,11 @@ fn defclass_register<'ctx>(
     let mut descriptors = scope.root_many(&[]);
     let nil: ncl_object::Handle<'_> = scope.root(Local::from_word(Word::NIL));
     for slot in slots {
-        // One initarg is stored as itself and several as a list.
+        // One initarg is stored as itself, several as a list, and so is a lone
+        // NIL, which names an argument too.
         let initarg = match slot.initargs.as_slice() {
             [] => nil,
-            [only] => *only,
+            [only] if scope.get(*only).as_word() != Word::NIL => *only,
             several => make_form(scope, runtime, several)?,
         };
         // check-added-lines: allow(unbound) replaced by %CLOS-SET-INITFUNCTION
@@ -425,11 +423,14 @@ fn defclass_macro_builtin(
     if !defclass_options_are_valid(&mut scope, &options)? {
         return definition_error_expansion(&mut scope, runtime, name);
     }
-    let superclass = defclass_superclass(&mut scope, runtime, supers.as_slice())?;
     // CLHS DEFCLASS: later forms of the same file can name the class. One that
-    // exists already is redefined only when the form is evaluated.
+    // exists already is redefined only when the form is evaluated, and one with
+    // an undefined superclass is defined only then.
     let name_word = scope.get(name).as_word();
-    if lookup_class_designator(scope.context_mut(), runtime, name_word)?.is_none() {
+    if lookup_class_designator(scope.context_mut(), runtime, name_word)?.is_none()
+        && superclasses_are_defined(&mut scope, runtime, supers.as_slice())?
+    {
+        let superclass = defclass_superclass(&mut scope, runtime, supers.as_slice())?;
         defclass_register(&mut scope, runtime, name, superclass, &slots)?;
     }
     let define_class = scope.intern(runtime, COMMON_LISP, "%CLOS-DEFINE-CLASS")?;

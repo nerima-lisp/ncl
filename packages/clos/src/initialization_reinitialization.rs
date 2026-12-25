@@ -1,6 +1,6 @@
 fn reinitialize_instance_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
@@ -13,6 +13,15 @@ fn reinitialize_instance_builtin(
         scope.context(),
         instance,
     )?));
+    if is_standard_class(scope.context(), scope.get(class).as_word())? {
+        let instance_word = scope.get(instance_handle).as_word();
+        let calls = [
+            ("REINITIALIZE-INSTANCE", vec![instance_word]),
+            ("SHARED-INITIALIZE", vec![instance_word, Word::NIL]),
+        ];
+        check_initargs(&mut scope, runtime, class, &initargs, calls)?;
+    }
+    let instance = Instance::from_word(scope.get(instance_handle).as_word());
     update_supplied_slots(&mut scope, instance, class, &initargs)?;
     values.clear();
     Ok(scope.get(instance_handle).as_word())

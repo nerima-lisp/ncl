@@ -298,6 +298,13 @@ fn make_instance_builtin(
     let class: Handle<'_, Word> = scope.root(Local::from_word(args.required(0)?));
     let requested_class = scope.get(class).as_word();
     let class_word = resolve_class(scope.context_mut(), runtime, requested_class)?;
+    if !ncl_clos::mop::class_is_instantiable(scope.context(), class_word)? {
+        return Err(type_error(
+            scope.context_mut(),
+            class_word,
+            ObjectType::Instance,
+        ));
+    }
     let class: Handle<'_, Word> = scope.root(Local::from_word(class_word));
     let initarg_words = defaulted_initargs(&mut scope, runtime, class, supplied, values)?;
     let initarg_locals: Vec<Local<'_, Word>> = initarg_words

@@ -162,7 +162,9 @@ fn change_class_builtin(
             values,
         );
     }
-    if !is_standard_class(scope.context(), new_class)? {
+    if !is_standard_class(scope.context(), new_class)?
+        || !ncl_clos::mop::class_is_finalized(scope.context(), new_class)?
+    {
         return Err(type_error(
             scope.context_mut(),
             new_class,

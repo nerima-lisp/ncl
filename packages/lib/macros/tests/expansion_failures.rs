@@ -639,3 +639,35 @@ fn storing_documentation_reports_each_failed_allocation() -> Result<(), ObjectEr
     assert!(allocations > 0);
     Ok(())
 }
+
+#[test]
+fn macro_definers_report_each_failed_allocation() -> Result<(), ObjectError> {
+    let body = Symbol("X");
+    let lambda_list = List(&[Symbol("X")]);
+    let setf_name = List(&[Symbol("SETF"), Symbol("F")]);
+    sweep_expansions(&[
+        ("DEFMACRO", &[Symbol("M"), lambda_list, body]),
+        ("DEFINE-COMPILER-MACRO", &[Symbol("F"), lambda_list, body]),
+        ("DEFINE-COMPILER-MACRO", &[setf_name, lambda_list, body]),
+    ])
+}
+
+#[test]
+fn improper_macro_definitions_are_refused() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = registered()?;
+    let one = Fixnum(1);
+    let improper_name = Dotted(&Symbol("SETF"), &one);
+    for (name, operands) in [
+        ("DEFMACRO", Dotted(&Symbol("M"), &one)),
+        ("DEFINE-COMPILER-MACRO", List(&[improper_name, Nil])),
+    ] {
+        let operator = symbol(&mut ctx, &runtime, name)?;
+        let operands = build(&runtime, &mut ctx, &operands)?;
+        let form = make_cons(&mut ctx, &runtime, operator.get(), operands.get())?;
+        let form = HeapRootedWord::new(&mut ctx, form)?;
+        let result = call(&runtime, &mut ctx, name, &form);
+        assert!(result.is_err(), "{name}: {result:?}");
+        let _ = ctx.take_pending_lisp_error();
+    }
+    Ok(())
+}

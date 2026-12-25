@@ -1,7 +1,6 @@
 /// CLHS 3.5.1: the value of each `accepted` keyword argument, leftmost first.
-/// Signals PROGRAM-ERROR for a key that is not a symbol and, without
-/// `:ALLOW-OTHER-KEYS`, for a key that is not accepted. An odd number of
-/// arguments is an error.
+/// Signals PROGRAM-ERROR for an odd number of arguments, for a key that is not a
+/// symbol and, without `:ALLOW-OTHER-KEYS`, for a key that is not accepted.
 fn keyword_arguments<'ctx, const N: usize>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
@@ -10,7 +9,10 @@ fn keyword_arguments<'ctx, const N: usize>(
 ) -> Result<[Option<ncl_object::Handle<'ctx>>; N], ObjectError> {
     let (pairs, remainder) = arguments.as_chunks::<2>();
     if !remainder.is_empty() {
-        return Err(ObjectError::TypeError);
+        return Err(keyword_program_error(
+            scope,
+            ncl_object::ProgramError::OddKeywordArguments,
+        ));
     }
     let keys = intern_names(scope, runtime, accepted.map(|name| ("KEYWORD", name)))?;
     let allow = scope.intern(runtime, "KEYWORD", "ALLOW-OTHER-KEYS")?;

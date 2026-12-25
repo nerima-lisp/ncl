@@ -187,8 +187,15 @@ fn a_structure_class_allocates_and_saves_its_slots() -> Result<(), ObjectError> 
     let (_, all) = forms(&mut ctx, &[environment, Word::NIL])?;
     // PROGN and one assignment for each slot.
     assert_eq!(assignments(&ctx, &all)?, 3);
-    assert!(forms(&mut ctx, &[key, names]).is_err());
+    let (_, one) = forms(&mut ctx, &[key, names])?;
+    assert_eq!(assignments(&ctx, &one)?, 2);
     assert!(forms(&mut ctx, &[key]).is_err());
+    assert_eq!(
+        ctx.take_pending_lisp_error(),
+        Some(ncl_object::LispError::ProgramError(
+            ncl_object::ProgramError::OddKeywordArguments
+        ))
+    );
     assert!(forms(&mut ctx, &[key, second]).is_err());
     Ok(())
 }

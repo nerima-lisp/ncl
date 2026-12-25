@@ -30,6 +30,7 @@ fn multidimensional_displaced_and_adjusted_arrays_preserve_values() -> Result<()
     assert_eq!(array_element_type(&ctx, array)?, ArrayElementType::T);
     assert_eq!(array_displacement(&ctx, array)?, (Word::NIL, 0));
     assert!(adjustable_array_p(&ctx, array)?);
+    assert_eq!(simple_array_p(&ctx, array), Ok(false));
     assert!(!array_has_fill_pointer_p(&ctx, array)?);
     assert_eq!(fill_pointer(&ctx, array), Err(ObjectError::TypeError));
     array_row_major_set(&mut ctx, array, 3, Word::fixnum(9))?;
@@ -64,6 +65,9 @@ fn multidimensional_displaced_and_adjusted_arrays_preserve_values() -> Result<()
         &runtime,
         &[Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)],
     )?;
+    for object in [Word::fixnum(1), target] {
+        assert_eq!(simple_array_p(&ctx, object), Err(ObjectError::TypeError));
+    }
     let displaced = make_array(
         &mut ctx,
         &runtime,
@@ -112,38 +116,6 @@ fn assert_adjust_array_preserves_fill_pointer(
     assert_eq!(array_row_major_ref(ctx, adjusted, 0)?, Word::fixnum(5));
     assert_eq!(array_row_major_ref(ctx, adjusted, 1)?, Word::fixnum(5));
     assert_eq!(array_row_major_ref(ctx, adjusted, 2)?, Word::fixnum(9));
-    Ok(())
-}
-
-#[test]
-fn simple_array_p_accepts_only_expressly_simple_heap_arrays() -> Result<(), ObjectError> {
-    let runtime = Runtime::new()?;
-    let mut ctx = ThreadContext::new();
-    ctx.register(&runtime)?;
-    for (adjustable, fill_pointer, simple) in [
-        (false, None, true),
-        (true, None, false),
-        (false, Some(1), false),
-    ] {
-        let array = make_array(
-            &mut ctx,
-            &runtime,
-            &[2],
-            ArrayOptions {
-                element_type: ArrayElementType::T,
-                initial_element: Word::NIL,
-                adjustable,
-                fill_pointer,
-                displaced_to: None,
-                displaced_index_offset: 0,
-            },
-        )?;
-        assert_eq!(simple_array_p(&ctx, array), Ok(simple));
-    }
-    let simple_vector = make_simple_vector(&mut ctx, &runtime, &[Word::NIL])?;
-    for object in [Word::fixnum(1), simple_vector] {
-        assert_eq!(simple_array_p(&ctx, object), Err(ObjectError::TypeError));
-    }
     Ok(())
 }
 
@@ -207,6 +179,7 @@ fn vector_push_pop_and_invalid_array_operations_return_values() -> Result<(), Ob
             displaced_index_offset: 0,
         },
     )?;
+    assert_eq!(simple_array_p(&ctx, fixed), Ok(false));
     assert_eq!(
         vector_push_extend(&mut ctx, &runtime, fixed, Word::fixnum(8), 1),
         Err(ObjectError::TypeError)
@@ -240,6 +213,7 @@ fn assert_rank_zero_rejects_vector_push(
             displaced_index_offset: 0,
         },
     )?;
+    assert_eq!(simple_array_p(ctx, rank_zero), Ok(true));
     write(
         ctx,
         rank_zero,

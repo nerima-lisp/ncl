@@ -37,31 +37,75 @@ fn unsupported_type_default(ctx: &mut ThreadContext, runtime: &Runtime) -> Objec
     )
 }
 
-/// A value of the declared type for a variable that has no initial value yet.
-pub(super) fn typed_placeholder(emit: &mut Emit<'_>, type_spec: usize) -> Result<usize> {
-    typed_placeholder_with_candidates(
-        emit,
-        type_spec,
-        &[Word::NIL, Word::fixnum(0), Word::character(0)],
-    )
+/// What happens to a variable that is bound without an initial value.
+#[derive(Clone, Copy)]
+pub(super) enum Unset {
+    /// The loop assigns the variable before the body runs.
+    Assigned,
+    /// The variable keeps the default value of its type.
+    Kept,
+}
+
+/// The value a variable is bound to, and the type to declare for it.
+pub(super) struct TypedValue {
+    pub value: usize,
+    pub type_spec: usize,
+}
+
+/// The binding of a variable that has no initial value yet.
+///
+/// When no known value has the declared type, a variable that is about to be
+/// assigned is bound to `nil`, and its declaration admits that.
+pub(super) fn typed_placeholder(
+    emit: &mut Emit<'_>,
+    type_spec: usize,
+    unset: Unset,
+) -> Result<TypedValue> {
+    let candidates = [Word::NIL, Word::fixnum(0), Word::character(0)];
+    match (value_of_type(emit, type_spec, &candidates)?, unset) {
+        (Some(value), _) => Ok(TypedValue { value, type_spec }),
+        (None, Unset::Kept) => Err(unsupported_type_default(emit.ctx, emit.runtime)),
+        (None, Unset::Assigned) => {
+            let value = emit.nil();
+            widened(emit, type_spec, value)
+        }
+    }
+}
+
+/// The binding of a total, which starts at zero whatever its declared type is.
+pub(super) fn typed_total(emit: &mut Emit<'_>, type_spec: usize) -> Result<TypedValue> {
+    if let Some(value) = value_of_type(emit, type_spec, &[Word::fixnum(0)])? {
+        return Ok(TypedValue { value, type_spec });
+    }
+    let value = emit.fixnum(0);
+    widened(emit, type_spec, value)
 }
 
 pub(super) fn typed_numeric_placeholder(emit: &mut Emit<'_>, type_spec: usize) -> Result<usize> {
-    typed_placeholder_with_candidates(emit, type_spec, &[Word::fixnum(0)])
+    value_of_type(emit, type_spec, &[Word::fixnum(0)])?
+        .ok_or_else(|| unsupported_type_default(emit.ctx, emit.runtime))
 }
 
-fn typed_placeholder_with_candidates(
+/// Bind to `value` under the type `(or (eql value) type-spec)`.
+fn widened(emit: &mut Emit<'_>, type_spec: usize, value: usize) -> Result<TypedValue> {
+    let only = emit.form("EQL", &[value])?;
+    let type_spec = emit.form("OR", &[only, type_spec])?;
+    Ok(TypedValue { value, type_spec })
+}
+
+/// A candidate, or else a float zero or an empty string, of the given type.
+fn value_of_type(
     emit: &mut Emit<'_>,
     type_spec: usize,
     candidates: &[Word],
-) -> Result<usize> {
+) -> Result<Option<usize>> {
     let runtime = emit.runtime;
     let type_spec = expanded_type(emit, type_spec)?;
     for candidate in candidates.iter().copied() {
         if let Some(candidate) =
             typed_candidate_matches(emit.ctx, runtime, &mut emit.held, type_spec, candidate)?
         {
-            return Ok(emit.word(candidate));
+            return Ok(Some(emit.word(candidate)));
         }
     }
 
@@ -75,10 +119,10 @@ fn typed_placeholder_with_candidates(
         let index = emit.word(value);
         let value = emit.get(index)?;
         if typed_candidate_matches(emit.ctx, runtime, &mut emit.held, type_spec, value)?.is_some() {
-            return Ok(index);
+            return Ok(Some(index));
         }
     }
-    Err(unsupported_type_default(emit.ctx, runtime))
+    Ok(None)
 }
 
 /// The held index of the type specifier with its `deftype` names expanded.
@@ -150,11 +194,9 @@ fn typed_candidate_matches(
     let candidate = held.pop().ok_or(ObjectError::TypeError)?;
     match check {
         Ok(true) => Ok(Some(candidate)),
-        Ok(false) => Ok(None),
         Err(ObjectError::TypeError) if invalid_type => Err(invalid_type_specifier(ctx, runtime)),
-        Err(ObjectError::TypeError | ObjectError::UndefinedFunction) => {
-            Err(unsupported_type_default(ctx, runtime))
-        }
+        Err(ObjectError::UndefinedFunction) => Err(unsupported_type_default(ctx, runtime)),
+        Ok(false) | Err(ObjectError::TypeError) => Ok(None),
         Err(error) => Err(error),
     }
 }

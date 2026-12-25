@@ -3,7 +3,7 @@
 use super::destructure::Variables;
 use super::driver::declare_type;
 use super::held::{Emit, Form};
-use super::typed::typed_numeric_placeholder;
+use super::typed::{TypedValue, typed_total};
 use super::{AccumulatorKind, Result};
 
 /// Kinds that may share one variable.
@@ -87,9 +87,9 @@ impl Accumulators {
         };
         let initial = match (category, clause.type_spec) {
             (Category::Total, Some(spec)) => {
-                let initial = typed_numeric_placeholder(emit, spec)?;
-                declare_type(emit, &mut self.variables, spec, variable)?;
-                initial
+                let TypedValue { value, type_spec } = typed_total(emit, spec)?;
+                declare_type(emit, &mut self.variables, type_spec, variable)?;
+                value
             }
             (Category::Total, None) => emit.fixnum(0),
             (Category::List | Category::Extremum, _) => emit.nil(),

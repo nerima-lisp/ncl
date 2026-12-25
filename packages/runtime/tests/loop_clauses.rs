@@ -558,3 +558,60 @@ fn for_equals_takes_its_first_value_after_the_clauses_before_it() {
         ),
     ]);
 }
+
+#[test]
+fn a_type_without_a_known_default_is_accepted_for_an_assigned_variable() {
+    check(&[
+        (
+            "(loop for f of-type function in (list #'car #'cdr) collect (funcall f '(1 2)))",
+            "(1 (2))",
+        ),
+        (
+            "(loop for f of-type function = #'car repeat 1 collect (funcall f '(1 2)))",
+            "(1)",
+        ),
+        (
+            "(loop for (f x) of-type (function t) in (list (list #'car '(1 2)) (list #'cdr '(3 4))) collect (funcall f x))",
+            "(1 (4))",
+        ),
+        (
+            "(loop with (f g) of-type function = (list #'car #'cdr) repeat 1 collect (list (funcall f '(1 2)) (funcall g '(1 2))))",
+            "((1 (2)))",
+        ),
+        (
+            "(loop for i of-type (integer 5 10) in '(5 6) collect i)",
+            "(5 6)",
+        ),
+        (
+            "(loop for f of-type function in '() finally (return f))",
+            "NIL",
+        ),
+    ]);
+}
+
+#[test]
+fn a_total_starts_at_zero_when_its_type_excludes_zero() {
+    check(&[
+        (
+            "(loop for i from 1 to 4 sum (complex i (1+ i)) of-type complex)",
+            "#C(10 14)",
+        ),
+        ("(loop for i in '(5 1) sum i of-type (integer 5 10))", "6"),
+        (
+            "(loop for i in '(1 2) count i into n of-type (integer 1 *) finally (return n))",
+            "2",
+        ),
+        ("(loop for i in '() sum i of-type complex)", "0"),
+    ]);
+}
+
+#[test]
+fn a_with_variable_that_keeps_its_default_needs_a_value_of_its_type() {
+    for form in [
+        "(loop with f of-type function return f)",
+        "(loop with (f g) of-type function return f)",
+    ] {
+        let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+        assert!(runtime.eval(form).is_err(), "{form}");
+    }
+}

@@ -4,8 +4,9 @@
 use super::{
     Driver, Phase, assignment, cursor_driver, exit_when, is_simple, stepping_driver, temporary,
 };
-use crate::r#loop::destructure::Variables;
+use crate::r#loop::destructure::{Initial, Variables};
 use crate::r#loop::held::Emit;
+use crate::r#loop::typed::Unset;
 use crate::r#loop::{HashIterationKind, PackageIterationKind, Result};
 
 /// `(let ((entries nil)) (maphash <collect> table) (nreverse entries))`.
@@ -39,7 +40,7 @@ pub(super) fn list_driver(
     // `ON` a simple variable steps that variable through the tails itself.
     let visible = on && is_simple(emit, variable)?;
     let cursor = if visible {
-        variables.declare(emit, variable, type_spec, Some(sequence))?;
+        variables.declare(emit, variable, type_spec, Initial::Form(sequence))?;
         variable
     } else {
         temporary(emit, variables, sequence)?
@@ -115,8 +116,13 @@ fn snapshot_driver(
 ) -> Result<Driver> {
     let mut first = Phase::default();
     for reader in readers {
-        let assigns =
-            variables.destructure(emit, reader.pattern, reader.type_spec, reader.source)?;
+        let assigns = variables.destructure(
+            emit,
+            reader.pattern,
+            reader.type_spec,
+            reader.source,
+            Unset::Assigned,
+        )?;
         if reader.reads_end {
             first.bounds.extend(assigns);
         } else {

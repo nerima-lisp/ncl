@@ -2,10 +2,11 @@
 
 use super::accumulator::{Accumulate, Accumulators};
 use super::clause::{HeldLoopClause, WithVariable};
-use super::destructure::Variables;
+use super::destructure::{Initial, Variables};
 use super::driver::{Loop, driver, emit_group, repeat};
 use super::held::Emit;
 use super::holding::hold_clauses;
+use super::typed::Unset;
 use super::{
     ConditionalKind, LoopAst, ObjectError, Result, Runtime, ThreadContext, Word, string_length,
     string_ref, symbol_name,
@@ -134,14 +135,21 @@ impl Expander<'_, '_> {
             let initial = has_init.then_some(init);
             match variable {
                 WithVariable::Simple(variable) => {
+                    let initial = initial.map_or(Initial::Unset(Unset::Kept), Initial::Form);
                     scope.declare(self.emit, variable, type_spec, initial)?;
                 }
                 WithVariable::Pattern(pattern) => {
                     let value = self.emit.gensym()?;
                     let nil = self.emit.nil();
                     let initial = initial.unwrap_or(nil);
+                    let unset = if has_init {
+                        Unset::Assigned
+                    } else {
+                        Unset::Kept
+                    };
                     scope.bind(self.emit, value, initial)?;
-                    let assignments = scope.destructure(self.emit, pattern, type_spec, value)?;
+                    let assignments =
+                        scope.destructure(self.emit, pattern, type_spec, value, unset)?;
                     if has_init {
                         scope.setup.extend(assignments);
                     }

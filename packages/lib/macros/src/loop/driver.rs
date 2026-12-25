@@ -2,9 +2,9 @@
 //! on every later one.
 
 use super::clause::HeldLoopClause;
-use super::destructure::Variables;
+use super::destructure::{Initial, Variables};
 use super::held::Emit;
-use super::typed::{type_declaration, typed_numeric_placeholder};
+use super::typed::{Unset, type_declaration, typed_numeric_placeholder};
 use super::{ArithmeticPart, LimitDirection, ObjectError, Result, StepDirection, Word};
 use sequence::{hash_driver, list_driver, package_driver, vector_driver};
 
@@ -126,7 +126,7 @@ fn assignment(
     source: usize,
 ) -> Result<Phase> {
     if is_simple(emit, pattern)? {
-        variables.declare(emit, pattern, type_spec, None)?;
+        variables.declare(emit, pattern, type_spec, Initial::Unset(Unset::Assigned))?;
         return Ok(Phase {
             steps: vec![(pattern, source)],
             ..Phase::default()
@@ -136,7 +136,7 @@ fn assignment(
     let value = temporary(emit, variables, nil)?;
     Ok(Phase {
         steps: vec![(value, source)],
-        assigns: variables.destructure(emit, pattern, type_spec, value)?,
+        assigns: variables.destructure(emit, pattern, type_spec, value, Unset::Assigned)?,
         ..Phase::default()
     })
 }
@@ -201,7 +201,7 @@ fn arithmetic(
                     (None, Some(type_spec)) => typed_numeric_placeholder(emit, type_spec)?,
                     (None, None) => emit.fixnum(0),
                 };
-                variables.declare(emit, variable, spec.type_spec, Some(initial))?;
+                variables.declare(emit, variable, spec.type_spec, Initial::Form(initial))?;
             }
             ArithmeticPart::Limit => {
                 if let Some((kind, value)) = spec.limit {

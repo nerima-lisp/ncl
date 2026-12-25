@@ -307,11 +307,7 @@ fn builtin_manifest() -> Vec<Registration> {
                 convention: ncl_object::BuiltinConvention::Adapted,
             },
             structure_make_builtin,
-            |args| {
-                Ok((0..args.len())
-                    .filter_map(|index| args.get(index))
-                    .collect())
-            },
+            |args| Ok(args.as_slice().to_vec()),
         ),
     });
     registrations

@@ -133,7 +133,10 @@ fn documentation_takes_user_methods() {
 #[test]
 fn documentation_keeps_its_first_methods() {
     check(
-        &["(defun ncl-described () \"first\" nil)"],
+        &[
+            "(defun ncl-described () nil)",
+            "(setf (documentation 'ncl-described 'function) \"first\")",
+        ],
         "(list (documentation 'ncl-described 'function) \
                (setf (documentation 'ncl-described 'function) \"second\") \
                (documentation 'ncl-described 'function) \

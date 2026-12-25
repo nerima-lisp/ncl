@@ -416,7 +416,8 @@ fn class_object(f: &mut Fixture, name: &str) -> Word {
 #[test]
 fn a_class_object_widens_the_declared_type_to_t() {
     let mut f = Fixture::new();
-    class_object(&mut f, "STANDARD-CLASS");
+    // A descriptor of three fields is a condition class.
+    class_object(&mut f, "NCL-MOP::CONDITION-CLASS");
     let class = class_object(&mut f, "INTEGER");
     let x = f.user("X");
     let type_name = f.cl("TYPE");

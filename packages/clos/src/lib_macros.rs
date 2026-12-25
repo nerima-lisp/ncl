@@ -184,8 +184,8 @@ fn defgeneric_macro_builtin(
     if !defgeneric_options_valid(&mut scope, runtime, generic_lambda_list, &options)? {
         return definition_error_expansion(&mut scope, runtime, name);
     }
-    let Ok(method_combination) = defgeneric_method_combination(&mut scope, runtime, &options)
-    else {
+    let method_combination = defgeneric_method_combination(&mut scope, runtime, &options);
+    let Some(method_combination) = unless_malformed(method_combination)? else {
         return definition_error_expansion(&mut scope, runtime, name);
     };
     let (progn, quoted_name, ensure_generic) =
@@ -331,15 +331,12 @@ fn defgeneric_method_forms<'ctx>(
             for field in fields.iter().copied().skip(1) {
                 macro_push_handle(scope, &mut method_form_values, field);
             }
-            let Ok(method_form) = scope.make_list(runtime, &method_form_values) else {
+            let method_form = scope.make_list(runtime, &method_form_values)?;
+            let expansion = defmethod_macro_expansion(scope, runtime, method_form, true);
+            let Some(expansion) = unless_malformed(expansion)? else {
                 return Ok(None);
             };
-            let Ok(expansion) = defmethod_macro_expansion(scope, runtime, method_form, true) else {
-                return Ok(None);
-            };
-            let Ok(expansion_forms) = macro_list_to_handles(scope, expansion) else {
-                return Ok(None);
-            };
+            let expansion_forms = macro_list_to_handles(scope, expansion)?;
             for expanded_form in expansion_forms.iter().copied().skip(1) {
                 macro_push_handle(scope, &mut method_forms, expanded_form);
             }
@@ -352,6 +349,15 @@ fn defgeneric_method_forms<'ctx>(
         }
     }
     Ok(Some(method_forms))
+}
+
+/// `None` when `result` rejects the shape of a form. An error that the form did
+/// not cause, such as an exhausted heap, stays an error.
+fn unless_malformed<T>(result: Result<T, ObjectError>) -> Result<Option<T>, ObjectError> {
+    match result {
+        Err(ObjectError::TypeError) => Ok(None),
+        result => result.map(Some),
+    }
 }
 
 fn definition_error_expansion<'ctx>(

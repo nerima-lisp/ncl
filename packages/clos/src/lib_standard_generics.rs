@@ -302,10 +302,10 @@ fn set_documentation(
     )
 }
 
-fn no_load_form(
-    scope: &mut Scope<'_>,
+fn no_load_form<'ctx>(
+    scope: &mut Scope<'ctx>,
     runtime: &Runtime,
-    object: Handle<'_>,
+    object: Handle<'ctx>,
 ) -> Result<ObjectError, ObjectError> {
     let object = scope.get(object).as_word();
     let arguments = scope.root_many(&[Local::from_word(object)]);

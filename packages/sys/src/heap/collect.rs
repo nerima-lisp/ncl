@@ -8,7 +8,7 @@ mod reclaim;
 mod roots;
 #[path = "collect/weak_mark.rs"]
 mod weak_mark;
-use reclaim::allocate_copy;
+use reclaim::{EvacuationPages, allocate_copy};
 #[path = "collect/constants.rs"]
 mod constants;
 #[path = "collect/finish.rs"]
@@ -100,6 +100,7 @@ impl super::Heap {
         live: &mut HashSet<usize>,
     ) -> HashMap<usize, usize> {
         let mut moved = HashMap::new();
+        let mut evacuation = EvacuationPages::resume(&state.pages);
         let original_len = state.objects.len();
         for index in 0..original_len {
             let Some(source) = state.objects.get(index) else {
@@ -118,9 +119,14 @@ impl super::Heap {
             let weak = source.weak;
             let finalizer = source.finalizer;
             let source_pointer = source.words.as_ptr();
-            let Some((new_address, new_words, page, offset)) =
-                allocate_copy(&mut *state, kind, generation, source_pointer, words)
-            else {
+            let Some((new_address, new_words, page, offset)) = allocate_copy(
+                &mut *state,
+                &mut evacuation,
+                kind,
+                generation,
+                source_pointer,
+                words,
+            ) else {
                 continue;
             };
             let copy = Object {

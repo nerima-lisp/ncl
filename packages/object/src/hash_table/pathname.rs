@@ -4,17 +4,23 @@ use super::HashTest;
 use super::equality::{equal, string_equal};
 use crate::object_access::get;
 use crate::{
-    ObjectError, ThreadContext, instance_offset, simple_vector_length, simple_vector_ref, widetag,
+    ObjectError, ObjectRef, ThreadContext, classify_object, instance_offset, simple_vector_length,
+    simple_vector_ref, symbol_name, widetag,
 };
 use ncl_sys::Word;
 
-const CLASS_NAMES: [&str; 2] = ["PATHNAME", "LOGICAL-PATHNAME"];
+const PHYSICAL_CLASS_NAME: &str = "PATHNAME";
+const CLASS_NAMES: [&str; 2] = [PHYSICAL_CLASS_NAME, "LOGICAL-PATHNAME"];
+const VERSION_SLOT: usize = 1;
 
 /// The slots of a pathname, or `None` for any other object.
 ///
 /// A built-in class object is a vector that starts with its name as a string.
 /// The name of a class that a program defines is a symbol, so such a class is
 /// never taken for a pathname class.
+///
+/// The version `:NEWEST` of a physical pathname is given as `NIL`: the host file
+/// system keeps one version of each file, so both name the same file.
 ///
 /// # Errors
 /// Returns an error for an invalid heap layout.
@@ -43,13 +49,28 @@ fn class_and_slots(
         return Ok(None);
     }
     let slots = get(ctx, word, widetag::INSTANCE, instance_offset::SLOT_VECTOR)?;
-    (0..simple_vector_length(ctx, slots)?)
+    let mut slots = (0..simple_vector_length(ctx, slots)?)
         .map(|index| simple_vector_ref(ctx, slots, index))
-        .collect::<Result<Vec<_>, _>>()
-        .map(|slots| Some((class, slots)))
+        .collect::<Result<Vec<_>, _>>()?;
+    if string_equal(ctx, name, PHYSICAL_CLASS_NAME)
+        && let Some(version) = slots.get_mut(VERSION_SLOT)
+        && is_newest(ctx, *version)?
+    {
+        *version = Word::NIL;
+    }
+    Ok(Some((class, slots)))
 }
 
-/// Whether both objects are pathnames of the same class with `EQUAL` slots.
+/// Whether a version is `:NEWEST`. Every symbol that is a version is a keyword.
+fn is_newest(ctx: &ThreadContext, version: Word) -> Result<bool, ObjectError> {
+    Ok(
+        matches!(classify_object(ctx, version), ObjectRef::Symbol(_))
+            && string_equal(ctx, symbol_name(ctx, version)?, "NEWEST"),
+    )
+}
+
+/// Whether both objects are pathnames of the same class with `EQUAL`
+/// [`pathname_slots`].
 ///
 /// # Errors
 /// Returns an error for an invalid heap layout.

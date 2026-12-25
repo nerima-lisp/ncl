@@ -43,6 +43,25 @@ fn a_labels_function_names_itself_by_identity() -> Result<(), Box<dyn std::error
 }
 
 #[test]
+fn labels_functions_call_the_local_functions_around_them() -> Result<(), Box<dyn std::error::Error>>
+{
+    assert_forms(&[
+        (
+            "(flet ((g (x) (* x 10))) (labels ((f (n) (if (= n 0) (g 4) (f (- n 1))))) (f 2)))",
+            "40",
+        ),
+        (
+            "(let ((base 100)) (flet ((g (x) (+ x base))) (labels ((ev (n) (if (= n 0) (g 1) (od (- n 1)))) (od (n) (if (= n 0) (+ base (g 2)) (ev (- n 1))))) (list (ev 2) (ev 1)))))",
+            "(101 202)",
+        ),
+        (
+            "(labels ((g () #'g)) (labels ((f (k) (if (= k 0) (list (g) #'f) (f (- k 1))))) (let ((r (f 1))) (list (eq (first r) #'g) (eq (second r) #'f)))))",
+            "(T T)",
+        ),
+    ])
+}
+
+#[test]
 fn setq_without_pairs_returns_nil() -> Result<(), Box<dyn std::error::Error>> {
     assert_forms(&[
         ("(setq)", "NIL"),

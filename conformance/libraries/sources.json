@@ -37,7 +37,20 @@
     },
     "closer-mop": {
       "url": "https://beta.quicklisp.org/archive/closer-mop/2026-01-01/closer-mop-20260101-git.tgz",
-      "sha256": "bea987c69b906d9a94b5e19e6d3f1665a1646d511f080076637195ed4bc7089f"
+      "sha256": "bea987c69b906d9a94b5e19e6d3f1665a1646d511f080076637195ed4bc7089f",
+      "patch": {
+        "path": "libraries/closer-mop/ncl.patch",
+        "files": {
+          "closer-mop-20260101-git/closer-mop-packages.lisp": {
+            "before": "f9f2d191ec909cdf318d83d6e9170f58e0e4e4c09a646dc5e33ca14205c1bcd4",
+            "after": "b3d04867bd24018b3388d113287de544809b40d79923a471484a6ee2087d56b8"
+          },
+          "closer-mop-20260101-git/closer-mop-shared.lisp": {
+            "before": "2529a96daab74b169eddaabd092411940f231c8cafed50a1d56cb89f006e1424",
+            "after": "d8e3dc26b07cea2e9ecf42262922c6f5273b74f1be987262029a819a40880108"
+          }
+        }
+      }
     },
     "trivial-gray-streams": {
       "url": "https://beta.quicklisp.org/archive/trivial-gray-streams/2024-10-12/trivial-gray-streams-20241012-git.tgz",

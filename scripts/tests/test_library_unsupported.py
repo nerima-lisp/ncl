@@ -56,6 +56,16 @@ UNSUPPORTED = {
     )],
     # usocket is not patched: the error is the undefined backend function.
     "usocket": [('(usocket:socket-connect "127.0.0.1" 1)', "SOCKET-CONNECT-INTERNAL")],
+    "closer-mop": [(f"(c2mop:{call})", name) for call, name in (
+        ("finalize-inheritance (find-class 'integer)", "FINALIZE-INHERITANCE"),
+        ("validate-superclass (find-class 'integer) (find-class 'number)", "VALIDATE-SUPERCLASS"),
+        ("ensure-class 'probe", "ENSURE-CLASS"),
+        ("compute-slots (find-class 'integer)", "COMPUTE-SLOTS"),
+        ("generic-function-methods #'car", "GENERIC-FUNCTION-METHODS"),
+        ("intern-eql-specializer 1", "INTERN-EQL-SPECIALIZER"),
+        ("ensure-method #'car '(lambda (a b) a b)", "GENERIC-FUNCTION-NAME"),
+        ("subclassp 'integer 'number", "cl::type-error"),
+    )],
 }
 
 # Forms that must be true, so that an error above is not a library that is broken.
@@ -79,6 +89,13 @@ SUPPORTED = {
     ],
     "static-vectors": [],
     "usocket": [],
+    "closer-mop": [
+        "(c2mop:classp (find-class 'integer))",
+        "(not (c2mop:classp 1))",
+        "(eq (find-class 'integer) (c2mop:ensure-finalized (find-class 'integer)))",
+        "(equal '(a) (c2mop:required-args '(a &rest b)))",
+        "(equal '(:name x) (c2mop:fix-slot-initargs '(:name x)))",
+    ],
 }
 
 
@@ -135,6 +152,9 @@ class Unsupported(unittest.TestCase):
 
     def test_usocket(self):
         self.check("usocket")
+
+    def test_closer_mop(self):
+        self.check("closer-mop")
 
 
 if __name__ == "__main__":

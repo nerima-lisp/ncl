@@ -50,6 +50,7 @@ The results for these libraries are measured on a patched copy of the pinned sou
 | bordeaux-threads     | =libraries/bordeaux-threads/ncl.patch=     | the =.asd= signals an error without =:thread-support=, and the v2 API creates a lock while loading |
 | cffi                 | =libraries/cffi/ncl.patch=                 | the =.asd= signals an error on an unlisted implementation |
 | static-vectors       | =libraries/static-vectors/ncl.patch=       | the =.asd= signals an error on an unlisted implementation |
+| closer-mop           | =libraries/closer-mop/ncl.patch=           | =closer-mop-packages.lisp= reads the first name to import as the package to import from on an unlisted implementation |
 
 A patch is what a library needs to be loadable (=load できる=); whether NCL loads it is what =results.json= records. It does not make all of it work: these features are not supported on NCL and signal an error when used.
 
@@ -60,8 +61,22 @@ A patch is what a library needs to be loadable (=load できる=); whether NCL l
 | cffi             | foreign memory allocation, loading libraries, symbol lookup, foreign function calls, callbacks, pointers to Lisp vector data |
 | static-vectors   | every static vector operation |
 | usocket          | every socket operation. The library is not patched, so =socket-connect= fails on the undefined backend function rather than a =usocket= condition |
+| closer-mop       | 57 of the 68 metaobject functions it re-exports, which signal =undefined-function=, and the 15 metaobject classes that =COMMON-LISP= does not export, which =find-class= rejects |
 
 In the =cffi= backend, =mem-ref= goes through =NCL-FFI=, which only accesses memory the runtime tracks. Without allocation, Lisp code has no pointer it can dereference.
+
+=NCL-MOP= exports the metaobject protocol names so that =closer-mop= can import them, and defines 11 of the functions. Some uses of =closer-mop= go wrong without an error:
+
+- =class-precedence-list=, =class-direct-superclasses=, =class-slots= and =class-direct-slots= return a vector where the protocol specifies a list.
+- =defclass= ignores =:metaclass=: the class is a =standard-class=, even when the named metaclass does not exist.
+- =defmethod= on an undefined function such as =validate-superclass= creates a generic function that NCL never calls.
+- =typep= with one of the 15 missing classes returns =nil=.
+
+=c2mop:subclassp= signals a =type-error=, because it passes the vector of =class-direct-superclasses= to =union=.
+
+=slot-definition-location= returns the =:initarg= of a =defclass= slot (=nil= without one) instead of its location, so =slot-value-using-class=, =slot-boundp-using-class= and =slot-makunbound-using-class= signal a =type-error= for them.
+
+A library that extends classes through =closer-mop= does not work correctly on NCL until the metaobject protocol is implemented (stage L2), even if it loads.
 
 =test_library_unsupported= checks these errors in the =conformance-libraries= workflow. It skips a library that NCL cannot load.
 

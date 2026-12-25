@@ -233,6 +233,15 @@ fn a_malformed_type_definition_is_an_error() {
 }
 
 #[test]
+fn a_structure_whose_package_has_no_name_is_an_error() {
+    assert_errors(&[
+        "(let ((*package* nil)) (macroexpand-1 (list 'defstruct (make-symbol \"DI-S\") 'a)))",
+        "(let ((name (intern \"X\" (make-package \"DI-GONE-1\" :use nil)))) (delete-package \"DI-GONE-1\") (eval `(defstruct ,name a)))",
+        "(let ((name (intern \"X\" (make-package \"DI-GONE-2\" :use nil)))) (delete-package \"DI-GONE-2\") (eval `(defstruct (di-s (:include ,name)) a)))",
+    ]);
+}
+
+#[test]
 fn a_boa_constructor_takes_a_keyword_that_differs_from_its_slot() {
     assert_form(
         "(progn (defstruct (di-boa (:constructor di-boa (&key ((:k a) 5)))) a) (list (di-boa-a (di-boa :k 7)) (di-boa-a (di-boa))))",

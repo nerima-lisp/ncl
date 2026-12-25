@@ -277,7 +277,7 @@ fn structure_calls_match_funcall() {
                      (x (direct-outcome (lambda () (common-lisp::%structure-set a i :new l))))
                      (y (direct-outcome
                           (lambda () (funcall #'common-lisp::%structure-set b i :new l)))))
-                (unless (and (equal (subst a :object x) (subst b :object y))
+                (unless (and (equal (subst :object a x) (subst :object b y))
                              (equal (direct-slots a) (direct-slots b)))
                   (push (list k i l x y) bad)))))))";
     assert_eq!(evaluate(&mut runtime, stores), "NIL");

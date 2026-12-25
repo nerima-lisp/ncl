@@ -93,6 +93,7 @@ fn element_types_select_the_result_representation() -> Result<(), ObjectError> {
     use Form::{Integer, List, Name};
     let (runtime, mut ctx) = setup()?;
     let cases = [
+        (List(&[Name("VECTOR"), Name("NIL")]), ArrayElementType::Nil),
         (List(&[Name("VECTOR"), Name("BIT")]), ArrayElementType::Bit),
         (
             List(&[Name("VECTOR"), List(&[Name("MOD"), Integer(2)])]),
@@ -127,8 +128,16 @@ fn element_types_select_the_result_representation() -> Result<(), ObjectError> {
         let result = concatenate(&mut ctx, &runtime, &result_type, &[])?;
         assert_eq!(ncl_arrays::array_element_type(&ctx, result)?, expected);
     }
+    assert_eq!(
+        concatenate(
+            &mut ctx,
+            &runtime,
+            &List(&[Name("VECTOR"), Name("NIL")]),
+            &[Word::fixnum(5)],
+        ),
+        Err(ObjectError::TypeError)
+    );
     for result_type in [
-        List(&[Name("VECTOR"), Name("NIL")]),
         List(&[Name("VECTOR"), Name("*")]),
         List(&[Name("VECTOR"), Name("SYMBOL")]),
         List(&[Name("VECTOR"), List(&[Name("OR"), Name("SYMBOL")])]),

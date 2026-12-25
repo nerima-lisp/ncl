@@ -324,51 +324,56 @@ fn conservative_scan_rejects_interior_and_wrong_tag() {
     drop(state);
 }
 
+/// One type for every closure, so that each generic accessor has a single
+/// instantiation that takes all of its paths.
+type Look = fn(u8, &dyn Fn(usize) -> Option<Word>) -> Option<usize>;
+
 #[test]
 fn chosen_words_are_read_and_stored_only_in_a_header_object() {
     let h = Heap::new(HeapConfig::default());
     let mut t = Thread::new();
+    let mut unregistered = Thread::new();
     assert_eq!(h.register_thread(&mut t), Ok(()));
     let object = h
         .alloc(&mut t, TypeTag { widetag: 12 }, 2)
         .unwrap_or(Word::NIL);
-    let value = Word::fixnum(7);
-    assert_eq!(h.store_chosen_word(object, value, |_, _| Some(1)), Some(()));
-    let seen = h.with_words(object, |widetag, payload| (widetag, payload(1)));
-    assert_eq!(seen, Some((12, Some(value))));
-    assert_eq!(h.store_chosen_word(object, value, |_, _| None), None);
-    assert_eq!(h.store_chosen_word(object, value, |_, _| Some(64)), None);
-    assert_eq!(
-        h.with_words(object, |_, payload| (payload(64), payload(usize::MAX))),
-        Some((None, None))
-    );
-    assert_eq!(
-        h.store_chosen_word(object, value, |_, _| Some(usize::MAX)),
-        None
-    );
-    assert_eq!(
-        h.store_chosen_word(Word::fixnum(1), value, |_, _| Some(0)),
-        None
-    );
-
     let cons = h
         .alloc_cons(&mut t, Word::NIL, Word::NIL)
         .unwrap_or(Word::NIL);
-    assert_eq!(h.with_words(cons, |_, _| ()), None);
-    assert_eq!(h.store_chosen_word(cons, value, |_, _| Some(0)), None);
-    assert_eq!(h.with_words(Word::fixnum(1), |_, _| ()), None);
-    h.unregister_thread(&t);
-}
+    let value = Word::fixnum(7);
+    let second: Look = |_, _| Some(1);
+    let none: Look = |_, _| None;
+    let far: Look = |_, _| Some(64);
+    let last: Look = |_, _| Some(usize::MAX);
+    let seen: Look = |widetag, payload| {
+        let outside = payload(64).is_none() && payload(usize::MAX).is_none();
+        let stored = payload(1).and_then(Word::as_fixnum)?;
+        usize::try_from(stored)
+            .ok()
+            .filter(|_| widetag == 12 && outside)
+    };
 
-#[test]
-fn an_unregistered_thread_reads_and_stores_no_object_words() {
-    let mut t = Thread::new();
+    assert_eq!(h.store_chosen_word(object, value, second), Some(()));
+    assert_eq!(h.with_words(object, seen), Some(Some(7)));
+    for choose in [none, far, last] {
+        assert_eq!(h.store_chosen_word(object, value, choose), None);
+    }
+    for other in [cons, Word::fixnum(1)] {
+        assert_eq!(h.with_words(other, seen), None);
+        assert_eq!(h.store_chosen_word(other, value, second), None);
+    }
+
+    let access = crate::ThreadAccess::new(&mut t);
+    assert_eq!(access.with_object_words(object, seen), Some(Some(7)));
     let mut access = crate::ThreadAccess::new(&mut t);
-    assert_eq!(access.with_object_words(Word::NIL, |_, _| ()), None);
     assert_eq!(
-        access.store_chosen_object_word(Word::NIL, Word::NIL, |_, _| Some(0)),
-        None
+        access.store_chosen_object_word(object, value, second),
+        Some(())
     );
+    let mut access = crate::ThreadAccess::new(&mut unregistered);
+    assert_eq!(access.with_object_words(object, seen), None);
+    assert_eq!(access.store_chosen_object_word(object, value, second), None);
+    h.unregister_thread(&t);
 }
 
 #[test]

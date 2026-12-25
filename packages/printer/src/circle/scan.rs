@@ -168,15 +168,14 @@ impl Scan<'_> {
             return vec![(head, 0), (tail, 0)];
         };
         if position == 0 && matches!(abbreviation(self.ctx, list), Ok(Some(_))) {
-            let mut visible = vec![(head, 0), (tail, 0)];
-            if length == 0 {
-                visible.extend(
-                    children(self.ctx, self.runtime, tail)
-                        .first()
-                        .map(|quoted| (*quoted, 0)),
-                );
+            if length > 0 {
+                return vec![(head, 0), (tail, 0)];
             }
-            return visible;
+            return children(self.ctx, self.runtime, tail)
+                .first()
+                .map(|quoted| (*quoted, 0))
+                .into_iter()
+                .collect();
         }
         if position >= length {
             return Vec::new();

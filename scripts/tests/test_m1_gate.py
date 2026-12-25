@@ -19,7 +19,6 @@ class M1GateTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.tmp = Path(self.directory.name)
         self.data = json.loads((FIXTURES / "pass.json").read_text())
-        self.data["scoreboards"] = self.data["scoreboards"][:1]
         self.sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         self.data["libraries"]["commit"] = self.sha
         for board in self.data["scoreboards"]:
@@ -42,7 +41,7 @@ class M1GateTest(unittest.TestCase):
         runs_path.write_text(json.dumps(self.runs if runs is None else runs))
         record = self.tmp / "record.json"
         env = dict(os.environ, PATH=f"{self.tmp}:{os.environ['PATH']}", M1_TEST_RUNS=str(runs_path))
-        result = subprocess.run(["python3", str(GATE), *files, "--scoreboard-run-id", "123", "--scoreboard-artifact-id", "11", "--libraries", str(libs), "--nightly-commit", self.sha, "--record", str(record)], cwd=ROOT, env=env, capture_output=True, text=True)
+        result = subprocess.run(["python3", str(GATE), *files, "--scoreboard-run-id", "123", "--scoreboard-run-id", "124", "--scoreboard-artifact-id", "11", "--scoreboard-artifact-id", "12", "--libraries", str(libs), "--nightly-commit", self.sha, "--record", str(record)], cwd=ROOT, env=env, capture_output=True, text=True)
         self.assertTrue(record.exists(), result.stderr)
         saved = json.loads(record.read_text())
         self.assertEqual(saved["result"], "pass" if result.returncode == 0 else "fail")
@@ -59,10 +58,9 @@ class M1GateTest(unittest.TestCase):
         self.assertEqual(saved["checks"]["G1-4"]["counts"]["passed"], 14)
 
     def test_each_gate_failure_fixture(self):
-        for index in (1, 3, 4, 5):
+        for index in range(1, 6):
             with self.subTest(gate=index):
                 data = json.loads((FIXTURES / f"g1-{index}-fail.json").read_text())
-                data["scoreboards"] = data["scoreboards"][:1]
                 data["libraries"]["commit"] = self.sha
                 for board in data["scoreboards"]:
                     board["run"]["commit_sha"] = self.sha
@@ -79,8 +77,18 @@ class M1GateTest(unittest.TestCase):
         data["scoreboards"].append(copy.deepcopy(data["scoreboards"][0]))
         result, saved = self.run_gate(data)
         self.assertEqual(result.returncode, 1)
-        self.assertFalse(saved["checks"]["G1-1"]["pass"])
-        self.assertFalse(saved["checks"]["G1-3"]["pass"])
+        for name in ("G1-1", "G1-2", "G1-3"):
+            self.assertFalse(saved["checks"][name]["pass"])
+
+    def test_missing_platform_fails(self):
+        for kept, gate, platform in ((0, "G1-2", "macOS arm64"), (1, "G1-1", "Linux x86_64")):
+            with self.subTest(missing=platform):
+                data = copy.deepcopy(self.data)
+                data["scoreboards"] = [data["scoreboards"][kept]]
+                result, saved = self.run_gate(data)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(f"missing {platform} scoreboard", saved["checks"][gate]["errors"])
+                self.assertEqual([name for name, check in saved["checks"].items() if not check["pass"]], ["G1-1", "G1-2", "G1-3"])
 
     def test_scoreboard_commit_mismatch(self):
         data = copy.deepcopy(self.data)
@@ -117,6 +125,7 @@ class M1GateTest(unittest.TestCase):
         data = copy.deepcopy(self.data)
         data["scoreboards"][0] = json.loads((FIXTURES / "scoreboard-2026-12-07.json").read_text())
         self.sha = data["scoreboards"][0]["run"]["commit_sha"]
+        data["scoreboards"][1]["run"]["commit_sha"] = self.sha
         data["libraries"]["commit"] = self.sha
         runs = [dict(run, headSha=self.sha) for run in self.runs]
         result, _ = self.run_gate(data, runs)

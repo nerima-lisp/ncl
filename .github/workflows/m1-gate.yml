@@ -4,8 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       scoreboard_run:
-        description: Scoreboard workflow run ID
+        description: Linux scoreboard workflow run ID
         required: true
+      macos_scoreboard_run:
+        description: macOS scoreboard workflow run ID; the gate fails when empty
+        required: false
       libraries_run:
         description: Library results workflow run ID
         required: true
@@ -32,6 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SCOREBOARD_RUN: ${{ inputs.scoreboard_run }}
+          MACOS_SCOREBOARD_RUN: ${{ inputs.macos_scoreboard_run }}
           LIBRARIES_RUN: ${{ inputs.libraries_run }}
           COMMIT: ${{ inputs.commit }}
         shell: bash
@@ -39,13 +43,23 @@ jobs:
           set -euo pipefail
           [[ "$SCOREBOARD_RUN" =~ ^[0-9]+$ && "$LIBRARIES_RUN" =~ ^[0-9]+$ ]]
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          linux_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SCOREBOARD_RUN/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "conformance-scoreboard-linux") | .id')
-          [[ "$linux_id" =~ ^[0-9]+$ ]]
-          gh run download "$SCOREBOARD_RUN" --name conformance-scoreboard-linux --dir "$RUNNER_TEMP/linux"
+          scoreboards=()
+          add_scoreboard() {
+            local platform="$1" run="$2" id files
+            [[ "$run" =~ ^[0-9]+$ ]]
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" --jq ".artifacts[] | select(.name == \"conformance-scoreboard-$platform\") | .id")
+            [[ "$id" =~ ^[0-9]+$ ]]
+            gh run download "$run" --name "conformance-scoreboard-$platform" --dir "$RUNNER_TEMP/$platform"
+            mapfile -t files < <(find "$RUNNER_TEMP/$platform" -path '*/scoreboard/*.json' -name "*-$COMMIT.json")
+            [[ ${#files[@]} == 1 ]]
+            scoreboards+=(--scoreboard "${files[0]}" --scoreboard-run-id "$run" --scoreboard-artifact-id "$id")
+          }
+          add_scoreboard linux "$SCOREBOARD_RUN"
+          if [[ -n "$MACOS_SCOREBOARD_RUN" ]]; then
+            add_scoreboard macos "$MACOS_SCOREBOARD_RUN"
+          fi
           gh run download "$LIBRARIES_RUN" --name conformance-libraries --dir "$RUNNER_TEMP/libraries"
-          mapfile -t linux < <(find "$RUNNER_TEMP/linux" -path '*/scoreboard/*.json' -name "*-$COMMIT.json")
-          [[ ${#linux[@]} == 1 ]]
-          python3 scripts/gates/m1_gate.py --scoreboard "${linux[0]}" --scoreboard-run-id "$SCOREBOARD_RUN" --scoreboard-artifact-id "$linux_id" --libraries "$RUNNER_TEMP/libraries/results.json" --nightly-commit "$COMMIT" --record "$RUNNER_TEMP/m1-gate.json"
+          python3 scripts/gates/m1_gate.py "${scoreboards[@]}" --libraries "$RUNNER_TEMP/libraries/results.json" --nightly-commit "$COMMIT" --record "$RUNNER_TEMP/m1-gate.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: Platform to measure; macos is separate evidence and runs only from a non-default ref
+        description: Platform to measure; M1 needs one run of each, and macos runs only from a non-default ref
         required: true
         default: linux
         type: choice

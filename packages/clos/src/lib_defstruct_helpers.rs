@@ -51,6 +51,20 @@ fn defstruct_slot_spec<'a>(
     }
     Ok((slot, initform, read_only))
 }
+/// The package for the functions of a structure: the home package of its name,
+/// or the current package when the name is uninterned.
+fn defstruct_package<'ctx>(
+    scope: &mut ncl_object::Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+) -> Result<Word, ObjectError> {
+    let home = ncl_object::symbol_package(scope.context(), scope.get(name).as_word())?;
+    if home != Word::NIL {
+        return Ok(home);
+    }
+    let variable = scope.intern(runtime, COMMON_LISP, "*PACKAGE*")?;
+    ncl_object::symbol_value(scope.context(), scope.get(variable).as_word())
+}
 fn defstruct_is_nil(ctx: &ThreadContext, value: Word) -> Result<bool, ObjectError> {
     if value == Word::NIL {
         return Ok(true);

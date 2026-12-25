@@ -20,8 +20,10 @@ fn defstruct_macro_builtin(
     };
     let name = *header.as_slice().first().ok_or(ObjectError::TypeError)?;
     let name_text = symbol_name_string(scope.context(), scope.get(name).as_word())?;
+    let name_word = scope.get(name).as_word();
+    ncl_types::declaration_names::check_type_name(scope.context_mut(), runtime, name_word)?;
     let definition_package = {
-        let package = ncl_object::symbol_package(scope.context(), scope.get(name).as_word())?;
+        let package = defstruct_package(&mut scope, runtime, name)?;
         let package_name = ncl_object::Package::from_word(package).name(scope.context())?;
         let length = ncl_object::string_length(scope.context(), package_name)?;
         (0..length)

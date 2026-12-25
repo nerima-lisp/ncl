@@ -19,14 +19,19 @@ pub struct StructureSymbol {
     pub name: String,
 }
 
+/// Stands for the package of an uninterned symbol. No package has this name.
+const UNINTERNED: &str = "\u{1}UNINTERNED";
+
 impl StructureSymbol {
     pub fn from_word(ctx: &ThreadContext, symbol: Word) -> Result<Self, ObjectError> {
         let name = symbol_text(ctx, crate::symbol_name(ctx, symbol)?)?;
-        let package = crate::Package::from_word(crate::symbol_package(ctx, symbol)?).name(ctx)?;
-        Ok(Self {
-            package: symbol_text(ctx, package)?,
-            name,
-        })
+        let package = crate::symbol_package(ctx, symbol)?;
+        let package = if package == Word::NIL {
+            UNINTERNED.to_owned()
+        } else {
+            symbol_text(ctx, crate::Package::from_word(package).name(ctx)?)?
+        };
+        Ok(Self { package, name })
     }
 
     pub fn qualified_name(&self) -> String {

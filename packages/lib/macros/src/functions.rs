@@ -6,6 +6,7 @@ use ncl_object::{
     Runtime, ThreadContext, Word, car, cdr, classify_object, set_symbol_special, string_length,
     string_ref, symbol_name,
 };
+use ncl_types::declaration_names::proclaim_declaration_names;
 
 const VALUE: ncl_object::Parameter = ncl_object::Parameter {
     name: BuiltinName::new("VALUE"),
@@ -108,7 +109,7 @@ fn values_list_builtin(
 
 fn proclaim_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
@@ -126,6 +127,9 @@ fn proclaim_builtin(
             symbol_name(ctx, *variable)?;
             set_symbol_special(ctx, *variable, true)?;
         }
+    }
+    if name == "DECLARATION" {
+        proclaim_declaration_names(ctx, runtime, arguments)?;
     }
     values.set(&[Word::NIL]);
     Ok(Word::NIL)

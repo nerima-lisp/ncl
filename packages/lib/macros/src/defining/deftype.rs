@@ -1,4 +1,5 @@
 use ncl_object::{ObjectError, Runtime, ThreadContext, Word};
+use ncl_types::declaration_names::check_type_name;
 
 use crate::form::{list, symbol};
 
@@ -17,6 +18,9 @@ pub(super) fn deftype(
 ) -> Result<Word, ObjectError> {
     let parts = form_elements(ctx, required(args, 0)?)?;
     ncl_object::with_roots(ctx, &parts, |ctx, parts| {
+        if let Some(name) = parts.get(1) {
+            check_type_name(ctx, runtime, **name)?;
+        }
         let parts = parts.iter().map(|value| **value).collect::<Vec<_>>();
         ensure_form_operator(ctx, runtime, &parts, "DEFTYPE")?;
         let name = ensure_symbol(ctx, required(&parts, 1)?)?;

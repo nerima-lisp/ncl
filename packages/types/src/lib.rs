@@ -7,6 +7,7 @@
 
 mod adapter;
 pub mod builtins;
+pub mod declaration_names;
 mod deftype;
 mod domain;
 pub mod error;

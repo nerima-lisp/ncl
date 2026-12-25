@@ -19,6 +19,7 @@ use crate::{PublishedFunction, RuntimeError};
 
 pub use crate::evaluator::EntryCodeLookup;
 pub use crate::evaluator::NativeInvocation;
+mod declaration_warning;
 mod macro_caller;
 mod write_barrier;
 

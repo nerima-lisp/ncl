@@ -127,5 +127,6 @@ const fn map_element_type(element_type: ncl_object::ArrayElementType) -> Literal
         ncl_object::ArrayElementType::Unsigned => LiteralElementType::Unsigned,
         ncl_object::ArrayElementType::SingleFloat => LiteralElementType::SingleFloat,
         ncl_object::ArrayElementType::DoubleFloat => LiteralElementType::DoubleFloat,
+        ncl_object::ArrayElementType::Nil => LiteralElementType::Nil,
     }
 }

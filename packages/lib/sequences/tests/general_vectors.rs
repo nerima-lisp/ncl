@@ -112,7 +112,7 @@ fn element_types_select_the_result_representation() -> Result<(), ObjectError> {
         ),
         (
             List(&[Name("VECTOR"), Name("FIXNUM")]),
-            ArrayElementType::Fixnum,
+            ArrayElementType::Signed,
         ),
         (
             List(&[Name("VECTOR"), Name("SINGLE-FLOAT")]),

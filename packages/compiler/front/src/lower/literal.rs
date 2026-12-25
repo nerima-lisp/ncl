@@ -175,6 +175,10 @@ const fn ir_specialized_array_element_type(
         ArrayElementType::T => Err(LowerError::Unsupported {
             form: "specialized array with element type T",
         }),
+        // check-added-lines: allow(unsupported) no literal stores elements of the empty type.
+        ArrayElementType::Nil => Err(LowerError::Unsupported {
+            form: "specialized array with element type NIL",
+        }),
     }
 }
 
@@ -189,6 +193,7 @@ const fn ir_array_element_type(element_type: ArrayElementType) -> IrArrayElement
         ArrayElementType::Unsigned => IrArrayElementType::Unsigned,
         ArrayElementType::SingleFloat => IrArrayElementType::SingleFloat,
         ArrayElementType::DoubleFloat => IrArrayElementType::DoubleFloat,
+        ArrayElementType::Nil => IrArrayElementType::Nil,
     }
 }
 

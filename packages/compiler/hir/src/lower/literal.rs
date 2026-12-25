@@ -195,6 +195,7 @@ const fn ir_array_element_type(element_type: LiteralElementType) -> ArrayElement
         LiteralElementType::Unsigned => ArrayElementType::Unsigned,
         LiteralElementType::SingleFloat => ArrayElementType::SingleFloat,
         LiteralElementType::DoubleFloat => ArrayElementType::DoubleFloat,
+        LiteralElementType::Nil => ArrayElementType::Nil,
     }
 }
 
@@ -210,6 +211,6 @@ const fn ir_specialized_array_element_type(
         LiteralElementType::Unsigned => Some(SpecializedArrayElementType::Unsigned),
         LiteralElementType::SingleFloat => Some(SpecializedArrayElementType::SingleFloat),
         LiteralElementType::DoubleFloat => Some(SpecializedArrayElementType::DoubleFloat),
-        LiteralElementType::T => None,
+        LiteralElementType::T | LiteralElementType::Nil => None,
     }
 }

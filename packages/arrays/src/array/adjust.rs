@@ -80,7 +80,9 @@ fn check_options(
         || options.displaced_to.is_some()
             && (options.initial_element.is_some() || options.contents.is_some())
         || options.displaced_to.is_none() && options.displaced_index_offset != 0
-        || options.initial_element.is_some() && options.contents.is_some()
+        || options.initial_element.is_some()
+            && (options.contents.is_some()
+                || array_element_type(ctx, object)? == ArrayElementType::Nil)
         || options
             .contents
             .is_some_and(|contents| contents.len() != total)
@@ -178,7 +180,9 @@ pub fn adjust_array(
                         for (index, value) in contents.iter().enumerate() {
                             array_row_major_set(ctx, *result, index, *value)?;
                         }
-                    } else if options.displaced_to.is_none() {
+                    } else if options.displaced_to.is_none()
+                        && element_type != ArrayElementType::Nil
+                    {
                         copy_elements(ctx, **object, &old_dimensions, *result, dimensions)?;
                     }
                     if !adjustable {

@@ -97,6 +97,7 @@ fn structure_kind_read(r: &mut Reader<'_>) -> Result<StructureKind, ParseError> 
                 6 => ArrayElementType::Unsigned,
                 7 => ArrayElementType::SingleFloat,
                 8 => ArrayElementType::DoubleFloat,
+                9 => ArrayElementType::Nil,
                 _ => return Err(ParseError("bad array element type".into())), // check-added-lines: allow(wildcard) encoded element type is validated explicitly
             };
             let dimensions = (0..r.u()?)

@@ -39,7 +39,11 @@ pub fn make_array(
     if displaced_to.is_some() && total.checked_add(displaced_index_offset).is_none() {
         return Err(ObjectError::Layout);
     }
-    validate_element(ctx, element_type, initial_element)?;
+    if element_type != ArrayElementType::Nil
+        || initial_element != element_type.default_initial_element()
+    {
+        validate_element(ctx, element_type, initial_element)?;
+    }
     if let Some(target) = displaced_to
         && let Ok(target_type) = super::array_element_type(ctx, target)
         && element_type != ArrayElementType::T
@@ -130,7 +134,8 @@ pub fn make_filled_vector(
         | ArrayElementType::Signed
         | ArrayElementType::Unsigned
         | ArrayElementType::SingleFloat
-        | ArrayElementType::DoubleFloat => return Err(ObjectError::Layout),
+        | ArrayElementType::DoubleFloat
+        | ArrayElementType::Nil => return Err(ObjectError::Layout),
     };
     validate_element(ctx, element_type, element)?;
     let length_word = Word::fixnum(i64::try_from(length).map_err(|_| ObjectError::Layout)?);

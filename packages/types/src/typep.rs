@@ -293,6 +293,7 @@ pub(crate) fn array_element(
 const fn element_of(element: ArrayElementType) -> Element {
     match element {
         ArrayElementType::T => Element::T,
+        ArrayElementType::Nil => Element::Nil,
         ArrayElementType::Bit => Element::Bit,
         ArrayElementType::Character | ArrayElementType::BaseChar => Element::Character,
         ArrayElementType::Fixnum => Element::Fixnum,

@@ -429,13 +429,26 @@ fn vector_length(ctx: &ThreadContext, size: &[Word]) -> Result<Option<LengthRang
     })
 }
 
+/// The upgraded type of a specifier that the type model can represent.
+fn upgraded_element(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    specifier: Word,
+) -> Option<ArrayElementType> {
+    let specifier = ncl_types::parse_type_specifier_with_runtime(ctx, runtime, specifier).ok()?;
+    ncl_types::upgraded_element(&specifier).map(ncl_types::Element::array_element_type)
+}
+
 /// Upgrade an element type specifier, or return `None` when it names no type.
 fn element_type(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     specifier: Word,
 ) -> Result<Option<ArrayElementType>, ObjectError> {
-    if specifier == Word::NIL || specifier == Word::TRUE {
+    if specifier == Word::NIL {
+        return Ok(Some(ArrayElementType::Nil));
+    }
+    if specifier == Word::TRUE {
         return Ok(Some(ArrayElementType::T));
     }
     let Some((name, operands)) = type_form(ctx, specifier)? else {
@@ -447,11 +460,16 @@ fn element_type(
         "CHARACTER" | "BASE-CHAR" | "STANDARD-CHAR" | "EXTENDED-CHAR" => {
             Some(ArrayElementType::Character)
         }
-        "FIXNUM" => Some(ArrayElementType::Fixnum),
+        "INTEGER" | "OR" | "AND" | "MEMBER" | "EQL"
+            if let Some(element) = upgraded_element(ctx, runtime, specifier) =>
+        {
+            Some(element)
+        }
         "MOD" if matches!(first, Some(1 | 2)) => Some(ArrayElementType::Bit),
+        "UNSIGNED-BYTE" if first == Some(1) => Some(ArrayElementType::Bit),
         "UNSIGNED-BYTE" | "MOD" => Some(ArrayElementType::Unsigned),
         "INTEGER" if first.is_some_and(|low| low >= 0) => Some(ArrayElementType::Unsigned),
-        "INTEGER" | "SIGNED-BYTE" => Some(ArrayElementType::Signed),
+        "INTEGER" | "SIGNED-BYTE" | "FIXNUM" => Some(ArrayElementType::Signed),
         "FLOAT" | "SHORT-FLOAT" | "SINGLE-FLOAT" => Some(ArrayElementType::SingleFloat),
         "DOUBLE-FLOAT" | "LONG-FLOAT" => Some(ArrayElementType::DoubleFloat),
         "*" | "OR" | "AND" | "NOT" | "MEMBER" | "EQL" | "SATISFIES" => Some(ArrayElementType::T),

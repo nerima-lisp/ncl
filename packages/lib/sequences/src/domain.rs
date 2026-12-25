@@ -108,7 +108,8 @@ pub fn vector_from(
         | ArrayElementType::Signed
         | ArrayElementType::Unsigned
         | ArrayElementType::SingleFloat
-        | ArrayElementType::DoubleFloat => {
+        | ArrayElementType::DoubleFloat
+        | ArrayElementType::Nil => {
             ncl_object::make_specialized_array(ctx, runtime, element_type, values)
         }
     }

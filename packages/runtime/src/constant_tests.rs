@@ -235,8 +235,8 @@ fn assert_specialized_constant_arrays(runtime: &Runtime, table: Word) -> Result<
                 // check-added-lines: allow(panic) test-only assertions
                 assert_eq!(second_actual.to_bits(), 2.5_f64.to_bits());
             }
-            ArrayElementType::T => {
-                return Err("T is not a specialized array element type".to_owned());
+            ArrayElementType::T | ArrayElementType::Nil => {
+                return Err("T and NIL are not specialized array element types".to_owned());
             }
         }
     }

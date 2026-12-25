@@ -7,7 +7,7 @@ use ncl_object::{
 };
 
 /// Return the active characters of a string, or `None` when `word` is not a
-/// string (CLHS: a vector specialized to a character type).
+/// string (CLHS: a vector specialized to a subtype of `character`).
 pub fn string_characters(ctx: &ThreadContext, word: Word) -> Result<Option<String>, ObjectError> {
     if matches!(classify_object(ctx, word), ObjectRef::String(_)) {
         return (0..string_length(ctx, word)?)
@@ -20,7 +20,7 @@ pub fn string_characters(ctx: &ThreadContext, word: Word) -> Result<Option<Strin
         ObjectRef::SpecializedArray(_) | ObjectRef::Array(_)
     ) || !matches!(
         array_element_type(ctx, word)?,
-        ArrayElementType::Character | ArrayElementType::BaseChar
+        ArrayElementType::Character | ArrayElementType::BaseChar | ArrayElementType::Nil
     ) {
         return Ok(None);
     }

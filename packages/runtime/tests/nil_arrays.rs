@@ -1,0 +1,169 @@
+//! Arrays whose element type is the empty type, and element type upgrading.
+
+use ncl_runtime::Runtime;
+
+fn check(cases: &[(&str, &str)]) {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let mut mismatches = Vec::new();
+    for (source, expected) in cases {
+        let printed = match runtime.eval(source) {
+            Ok(value) => runtime.format_result(value),
+            Err(error) => format!("error: {error}"),
+        };
+        if printed != *expected {
+            mismatches.push(format!("{source}\n  expected {expected}\n  got {printed}"));
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+#[test]
+fn vectors_of_nil_are_strings_but_not_base_strings() {
+    check(&[
+        (
+            "(let ((v (make-array 3 :element-type nil)))
+               (mapcar (lambda (type) (if (typep v type) 1 0))
+                       '(string simple-string (vector nil) (simple-array nil (3))
+                         base-string simple-base-string (vector character) (vector t)
+                         simple-vector bit-vector)))",
+            "(1 1 1 1 0 0 0 0 0 0)",
+        ),
+        (
+            "(let ((v (make-array 3 :element-type nil :adjustable t)))
+               (list (typep v 'string) (typep v 'simple-string) (type-of v)))",
+            "(T NIL STRING)",
+        ),
+        (
+            "(type-of (make-array 0 :element-type nil))",
+            "SIMPLE-STRING",
+        ),
+        (
+            "(array-element-type (make-array 0 :element-type nil))",
+            "NIL",
+        ),
+        ("(stringp (make-array 0 :element-type nil))", "T"),
+        (
+            "(mapcar (lambda (pair) (multiple-value-list (subtypep (car pair) (cadr pair))))
+                     '((string (vector character)) (string base-string)
+                       ((vector nil) string) ((vector nil) base-string)
+                       (base-string string) ((vector character) string)
+                       (simple-string (simple-array character (*)))))",
+            "((NIL T) (NIL T) (T T) (NIL T) (T T) (T T) (NIL T))",
+        ),
+    ]);
+}
+
+#[test]
+fn an_empty_vector_of_nil_equals_the_empty_string() {
+    check(&[
+        ("(equal (make-array 0 :element-type nil) \"\")", "T"),
+        ("(equal \"\" (make-array 0 :element-type nil))", "T"),
+        ("(equalp (make-array 0 :element-type nil) #())", "T"),
+        (
+            "(= (sxhash \"\") (sxhash (make-array 0 :element-type nil)))",
+            "T",
+        ),
+        (
+            "(let ((table (make-hash-table :test 'equal)))
+               (setf (gethash (make-array 0 :element-type nil) table) 1)
+               (gethash \"\" table))",
+            "1",
+        ),
+        ("(array-element-type (coerce nil '(vector nil)))", "NIL"),
+        ("(array-element-type (concatenate '(array nil (*))))", "NIL"),
+        (
+            "(concatenate 'string \"a\" (make-array 0 :element-type nil) \"b\")",
+            "\"ab\"",
+        ),
+        (
+            "(parse-integer (make-array 0 :element-type nil) :junk-allowed t)",
+            "NIL",
+        ),
+        (
+            "(write-to-string (make-array 0 :element-type nil) :escape t :readably nil)",
+            "\"\\\"\\\"\"",
+        ),
+    ]);
+}
+
+#[test]
+fn nothing_can_be_stored_in_an_array_of_nil() {
+    let rejected =
+        |form: &str| format!("(handler-case (progn {form} :stored) (type-error () :rejected))");
+    let forms = [
+        "(make-array 1 :element-type nil :initial-element #\\Nul)",
+        "(make-array 1 :element-type nil :initial-element nil)",
+        "(make-array 1 :element-type nil :initial-contents '(#\\a))",
+        "(setf (aref (make-array 1 :element-type nil) 0) #\\a)",
+        "(vector-push nil (make-array 1 :element-type nil :fill-pointer 0))",
+        "(coerce '(1) '(vector nil))",
+        "(concatenate '(vector nil) \"a\")",
+    ]
+    .map(rejected);
+    let cases: Vec<(&str, &str)> = forms
+        .iter()
+        .map(|form| (form.as_str(), ":REJECTED"))
+        .collect();
+    check(&cases);
+    check(&[(
+        "(let ((v (make-array '(1 2) :element-type nil :adjustable t)))
+           (adjust-array v '(2 3))
+           (list (array-dimensions v) (array-element-type v)))",
+        "((2 3) NIL)",
+    )]);
+}
+
+#[test]
+fn element_types_upgrade_by_the_objects_they_name() {
+    check(&[(
+        "(mapcar #'upgraded-array-element-type
+                 '(nil (or) (and bit character) (integer 1 0) (integer 0 (0))
+                   (integer 0 (1)) (mod 2) (unsigned-byte 1) (eql 1) (member 0 1)
+                   (integer 0 2) (eql 2) (unsigned-byte 8) (mod 9)
+                   (integer 0 100000000000000000000000000000000000)
+                   (signed-byte 1) fixnum integer (eql -1)
+                   (integer -100000000000000000000000000000000000 0)
+                   (member #\\a) standard-char (or bit character) symbol float))",
+        "(NIL NIL NIL NIL NIL BIT BIT BIT BIT BIT UNSIGNED-BYTE UNSIGNED-BYTE UNSIGNED-BYTE \
+         UNSIGNED-BYTE UNSIGNED-BYTE SIGNED-BYTE SIGNED-BYTE SIGNED-BYTE SIGNED-BYTE SIGNED-BYTE \
+         CHARACTER CHARACTER T T SINGLE-FLOAT)",
+    )]);
+}
+
+/// CLHS 15.1.2.1: if T1 is a subtype of T2, then so are their upgraded types.
+#[test]
+fn upgrading_preserves_the_subtype_relation() {
+    check(&[(
+        "(let ((types '(nil bit boolean base-char character standard-char t symbol
+                        (eql 0) (eql 1) (eql 2) (eql 255) (eql 4294967296) (eql -1)
+                        (integer 0 (1)) (integer 0 (2)) (integer 0 (256))
+                        (integer -1 (1)) (integer -128 (128)) (integer -4294967296 (4294967296))
+                        (unsigned-byte 1) (unsigned-byte 8) (signed-byte 8) (mod 2) (mod 9)
+                        fixnum bignum integer unsigned-byte signed-byte rational ratio real
+                        float short-float single-float double-float (float 0.0 1.0) complex
+                        function sequence list cons atom null (member a b) (member #\\a 1)
+                        (or bit character) (or fixnum float) (and integer (not bit)))))
+           (loop for a in types append
+             (loop for b in types
+                   when (and (subtypep a b)
+                             (not (subtypep (upgraded-array-element-type a)
+                                            (upgraded-array-element-type b))))
+                     collect (list a b))))",
+        "NIL",
+    )]);
+}
+
+#[test]
+fn an_array_belongs_to_the_type_named_by_its_element_type() {
+    check(&[(
+        "(loop for type in '(nil bit fixnum (eql 2) (integer 0 1) (integer -1 5) character
+                             standard-char single-float double-float (float 0.0) t symbol)
+               unless (and (typep (make-array 2 :element-type type) (list 'vector type))
+                           (typep (make-array '(1 2) :element-type type)
+                                  (list 'simple-array type '(1 2)))
+                           (typep (coerce nil (list 'vector type)) (list 'vector type))
+                           (typep (concatenate (list 'vector type)) (list 'vector type)))
+                 collect type)",
+        "NIL",
+    )]);
+}

@@ -4,16 +4,11 @@ use super::Runtime;
 use ncl_object::HeapRootedWord;
 
 /// Words of the filler blocks, largest first so the last ones returned are the smallest.
-pub(super) const FILLERS: [usize; 5] = [65_536, 4_096, 256, 16, 2];
+pub const FILLERS: [usize; 5] = [65_536, 4_096, 256, 16, 2];
 /// Small blocks held back so the returned space grows in fine steps.
-pub(super) const STEPS: usize = 512;
+pub const STEPS: usize = 512;
 
-pub(super) fn fill(
-    runtime: &mut Runtime,
-    size: usize,
-    limit: usize,
-    held: &mut Vec<HeapRootedWord>,
-) {
+pub fn fill(runtime: &mut Runtime, size: usize, limit: usize, held: &mut Vec<HeapRootedWord>) {
     for _ in 0..limit {
         let Ok(block) = ncl_object::allocate(&mut runtime.context, &runtime.object, 0x7f, size)
         else {

@@ -17,21 +17,15 @@ const fn machine_name() -> &'static str {
     }
 }
 
-const fn register_size_feature() -> &'static str {
-    if cfg!(target_pointer_width = "64") {
-        "64-BIT"
-    } else {
-        "32-BIT"
-    }
-}
+#[cfg(target_pointer_width = "64")]
+const REGISTER_SIZE_FEATURE: &str = "64-BIT";
+#[cfg(target_pointer_width = "32")]
+const REGISTER_SIZE_FEATURE: &str = "32-BIT";
 
-const fn endianness_feature() -> &'static str {
-    if cfg!(target_endian = "little") {
-        "LITTLE-ENDIAN"
-    } else {
-        "BIG-ENDIAN"
-    }
-}
+#[cfg(target_endian = "little")]
+const ENDIANNESS_FEATURE: &str = "LITTLE-ENDIAN";
+#[cfg(target_endian = "big")]
+const ENDIANNESS_FEATURE: &str = "BIG-ENDIAN";
 
 const fn software_name() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -149,8 +143,8 @@ fn register_features(ctx: &mut ThreadContext, object: &ObjectRuntime) -> Result<
         "UNIX",
         software_feature(),
         machine_name(),
-        register_size_feature(),
-        endianness_feature(),
+        REGISTER_SIZE_FEATURE,
+        ENDIANNESS_FEATURE,
     ] {
         object.add_feature(feature);
     }

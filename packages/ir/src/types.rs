@@ -120,6 +120,7 @@ pub enum SpecializedArrayElementType {
     Unsigned,
     SingleFloat,
     DoubleFloat,
+    Nil,
 }
 /// Element representation of a general array constant.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

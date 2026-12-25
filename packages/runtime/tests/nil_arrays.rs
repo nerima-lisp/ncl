@@ -147,6 +147,47 @@ fn an_empty_vector_of_nil_equals_the_empty_string() {
 }
 
 #[test]
+fn vectors_of_nil_with_a_length_can_be_hashed_and_printed() {
+    check(&[(
+        "(let ((v (make-array 3 :element-type nil)))
+           (list (= (sxhash v) (sxhash (make-array 3 :element-type nil)))
+                 (stringp (prin1-to-string v))))",
+        "(T T)",
+    )]);
+}
+
+#[test]
+fn arrays_of_nil_are_literals_of_compiled_code() {
+    check(&[(
+        "(mapcar (lambda (made)
+                   (let ((literal (funcall (compile nil (list 'lambda nil (list 'quote made)))))
+                         (evaluated (eval (list 'quote made))))
+                     (mapcar (lambda (v)
+                               (list (array-element-type v) (array-dimensions v)
+                                     (simple-string-p v)))
+                             (list literal evaluated))))
+                 (list (make-array 0 :element-type nil) (make-array 3 :element-type nil)
+                       (make-array '(1 2) :element-type nil)))",
+        "(((NIL (0) T) (NIL (0) T)) ((NIL (3) T) (NIL (3) T)) \
+         ((NIL (1 2) NIL) (NIL (1 2) NIL)))",
+    )]);
+}
+
+#[test]
+fn concatenate_upgrades_integer_types_beyond_the_machine_word() {
+    check(&[(
+        "(mapcar (lambda (type)
+                   (list (array-element-type (concatenate (list 'vector type) '(1)))
+                         (upgraded-array-element-type type)))
+                 '((unsigned-byte 128) (signed-byte 129) (mod 36893488147419103232)
+                   (integer 0 18446744073709551615) (integer (-1) 18446744073709551615)
+                   (integer -18446744073709551615 18446744073709551615)))",
+        "((UNSIGNED-BYTE UNSIGNED-BYTE) (SIGNED-BYTE SIGNED-BYTE) (UNSIGNED-BYTE UNSIGNED-BYTE) \
+         (UNSIGNED-BYTE UNSIGNED-BYTE) (UNSIGNED-BYTE UNSIGNED-BYTE) (SIGNED-BYTE SIGNED-BYTE))",
+    )]);
+}
+
+#[test]
 fn nothing_can_be_stored_in_an_array_of_nil() {
     let rejected =
         |form: &str| format!("(handler-case (progn {form} :stored) (type-error () :rejected))");

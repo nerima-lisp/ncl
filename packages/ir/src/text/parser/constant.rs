@@ -79,6 +79,7 @@ fn structure_kind_read(r: &mut Reader<'_>) -> Result<StructureKind, ParseError> 
                 5 => SpecializedArrayElementType::Unsigned,
                 6 => SpecializedArrayElementType::SingleFloat,
                 7 => SpecializedArrayElementType::DoubleFloat,
+                9 => SpecializedArrayElementType::Nil,
                 /* check-added-lines: allow(wildcard) Unknown encoded specialized element types are invalid. */
                 _ => {
                     return Err(ParseError("bad specialized array element type".into()));

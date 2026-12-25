@@ -77,6 +77,7 @@ include!("lib_argument_precedence.rs");
 include!("lib_find_method.rs");
 include!("lib_lambda_list.rs");
 include!("lib_dispatch_cache.rs");
+include!("lib_class_memo.rs");
 include!("lib_method_protocol.rs");
 include!("lib_keyword_arguments.rs");
 include!("lib_object_protocol.rs");

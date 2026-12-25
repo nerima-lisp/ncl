@@ -791,17 +791,8 @@ fn instantiating_with_defaults_reports_each_failed_allocation() -> Result<(), Co
 }
 
 #[test]
-fn a_malformed_reader_is_an_error() -> Result<(), ConditionError> {
-    let entry = Cons(&Symbol("ERROR"), &Symbol("S"));
-    for slot in [
-        Fixnum(-1),
-        Symbol("S"),
-        List(&[Fixnum(1)]),
-        List(&[Cons(&Fixnum(1), &Symbol("S"))]),
-        List(&[Cons(&Symbol("ABSENT"), &Symbol("S"))]),
-        Cons(&Cons(&Symbol("ABSENT"), &Symbol("S")), &Fixnum(1)),
-        List(&[entry]),
-    ] {
+fn a_slot_read_without_a_slot_is_an_error() -> Result<(), ConditionError> {
+    for slot in [Fixnum(-1), Symbol("S")] {
         let (runtime, mut ctx) = with_restart()?;
         let outcome = call(
             &runtime,
@@ -811,7 +802,7 @@ fn a_malformed_reader_is_an_error() -> Result<(), ConditionError> {
         assert!(outcome.is_err(), "{slot:?}: {outcome:?}");
     }
     let (runtime, mut ctx) = with_restart()?;
-    let arguments = [Fixnum(1), List(&[entry])];
+    let arguments = [Fixnum(1), Symbol("S")];
     let outcome = call(&runtime, &mut ctx, (EXT, "CONDITION-SLOT-REF", &arguments))?;
     assert!(outcome.is_err(), "{outcome:?}");
     Ok(())

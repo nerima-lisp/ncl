@@ -61,3 +61,29 @@ fn a_package_that_imported_a_called_function_uses_common_lisp() -> TestResult {
     assert_eq!(used, "T");
     Ok(())
 }
+
+#[test]
+fn a_long_form_defsetf_adds_no_symbol() -> TestResult {
+    let added = last_value(&[
+        "(defun externals () (let ((all '())) (do-external-symbols (s :cl all) (push s all))))",
+        "(defvar *before* (externals))",
+        "(defsetf place (object &optional index) (store) (list 'store object index store))",
+        "(set-difference (externals) *before*)",
+    ])?;
+    assert_eq!(added, "NIL");
+    Ok(())
+}
+
+#[test]
+fn a_package_uses_common_lisp_and_another_that_exports_an_ampersand_name() -> TestResult {
+    let used = last_value(&[
+        "(defsetf place (object) (store) (list 'store object store))",
+        "(make-package \"MACROS\" :use '())",
+        "(export (intern \"&MACRO\" \"MACROS\") \"MACROS\")",
+        "(make-package \"CLIENT\" :use '())",
+        "(use-package :cl \"CLIENT\")",
+        "(use-package \"MACROS\" \"CLIENT\")",
+    ])?;
+    assert_eq!(used, "T");
+    Ok(())
+}

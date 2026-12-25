@@ -33,6 +33,8 @@ fn with_root<T>(
 use crate::MOST_POSITIVE_FIXNUM;
 
 const STATE_SLOT: usize = 0;
+const STATE_SYMBOL: &str = "*RANDOM-STATE*";
+const STATE_CLASS: &str = "RANDOM-STATE";
 const INITIAL_SEED: i64 = 0x0135_79bd_f246_8acd;
 const ANY: Parameter = Parameter {
     name: BuiltinName::new("OBJECT"),
@@ -43,28 +45,29 @@ const RANDOM_REQUIRED: &[Parameter] = &[Parameter {
     ty: ParameterType::Number,
 }];
 
-fn random_state_class(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
-    if let Some(class) = runtime.class(ctx, "RANDOM-STATE") {
+fn define_state_class(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+    if let Some(class) = runtime.class(ctx, STATE_CLASS) {
         return Ok(class);
     }
-    runtime.define_class(ctx, "RANDOM-STATE", Word::fixnum(1))?;
-    runtime
-        .class(ctx, "RANDOM-STATE")
-        .ok_or(ObjectError::Layout)
+    runtime.define_class(ctx, STATE_CLASS, Word::fixnum(1))?;
+    runtime.class(ctx, STATE_CLASS).ok_or(ObjectError::Layout)
 }
 
-fn state_p(ctx: &mut ThreadContext, runtime: &Runtime, value: Word) -> Result<bool, ObjectError> {
+/// The word `register` stored under `name`.
+fn registered(runtime: &Runtime, name: &str) -> Result<Word, ObjectError> {
+    runtime.library_word(name).ok_or(ObjectError::Layout)
+}
+
+fn state_p(ctx: &ThreadContext, runtime: &Runtime, value: Word) -> Result<bool, ObjectError> {
     let ObjectRef::Instance(_) = classify_object(ctx, value) else {
         return Ok(false);
     };
     Ok(instance_class(ctx, ncl_object::Instance::from_word(value))?
-        == runtime
-            .class(ctx, "RANDOM-STATE")
-            .ok_or(ObjectError::Layout)?)
+        == registered(runtime, STATE_CLASS)?)
 }
 
 fn make_state(ctx: &mut ThreadContext, runtime: &Runtime, seed: i64) -> Result<Word, ObjectError> {
-    let mut class = random_state_class(ctx, runtime)?;
+    let mut class = registered(runtime, STATE_CLASS)?;
     with_root(ctx, &mut class, |ctx, class| {
         Ok(make_instance(
             ctx,
@@ -205,12 +208,8 @@ fn random_float(
 }
 
 /// The value of `*RANDOM-STATE*`.
-fn current_state(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
-    let package = runtime
-        .find_package(ctx, "COMMON-LISP")
-        .ok_or(ObjectError::PackageConflict)?;
-    let (symbol, _) = Package::from_word(package).intern(ctx, runtime, "*RANDOM-STATE*")?;
-    ncl_object::symbol_value(ctx, symbol)
+fn current_state(ctx: &ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+    ncl_object::symbol_value(ctx, registered(runtime, STATE_SYMBOL)?)
 }
 
 fn random_builtin(
@@ -289,10 +288,12 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
         .find_package(ctx, "COMMON-LISP")
         .ok_or(ObjectError::PackageConflict)?;
     with_root(ctx, &mut package, |ctx, package| {
-        let (mut symbol, _) =
-            Package::from_word(*package).intern(ctx, runtime, "*RANDOM-STATE*")?;
+        let (mut symbol, _) = Package::from_word(*package).intern(ctx, runtime, STATE_SYMBOL)?;
         with_root(ctx, &mut symbol, |ctx, symbol| {
             set_symbol_special(ctx, *symbol, true)?;
+            runtime.register_library_word(STATE_SYMBOL, *symbol);
+            let class = define_state_class(ctx, runtime)?;
+            runtime.register_library_word(STATE_CLASS, class);
             let mut state = make_state(ctx, runtime, INITIAL_SEED)?;
             with_root(ctx, &mut state, |ctx, state| {
                 set_symbol_value(ctx, *symbol, *state)

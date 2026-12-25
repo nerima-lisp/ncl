@@ -14,6 +14,7 @@ use crate::{
     ObjectError, PlaceExpander, ThreadContext, Word, make_string, with_root,
 };
 use ncl_sys::{Heap, HeapConfig, RootToken, StorageCondition};
+mod library_words;
 mod registry;
 mod setf_functions;
 
@@ -33,6 +34,7 @@ pub struct Runtime {
     setf_functions: Mutex<Option<RootedTable>>,
     pub(crate) packages: Mutex<Option<RootedTable>>,
     pub(crate) classes: Mutex<Option<RootedTable>>,
+    library_words: Mutex<HashMap<&'static str, RootedWord>>,
     pub(crate) features: Mutex<Vec<String>>,
     pub(crate) layouts: Mutex<HashMap<u32, usize>>,
     pub(crate) next_layout: Mutex<u32>,
@@ -109,6 +111,7 @@ impl Runtime {
             setf_functions: Mutex::new(None),
             packages: Mutex::new(None),
             classes: Mutex::new(None),
+            library_words: Mutex::new(HashMap::new()),
             features: Mutex::new(Vec::new()),
             layouts: Mutex::new(HashMap::new()),
             next_layout: Mutex::new(1),

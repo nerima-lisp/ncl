@@ -115,6 +115,47 @@ fn define_structure(
 }
 
 #[test]
+fn a_structure_class_is_named_when_its_definition_is_evaluated() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let name = symbol(&mut ctx, &runtime, "NCL", "PUBLISHED")?;
+    let expansion = define_structure(&mut ctx, &runtime, name, &[])?;
+    assert_eq!(lookup_class_designator(&mut ctx, &runtime, name), Ok(None));
+    let publication = *form_elements(&ctx, expansion)?
+        .get(1)
+        .ok_or(ObjectError::Layout)?;
+    let publication = form_elements(&ctx, publication)?;
+    let operator = symbol(
+        &mut ctx,
+        &runtime,
+        COMMON_LISP,
+        "%CLOS-NAME-STRUCTURE-CLASS",
+    )?;
+    let [actual, _, layout] = publication.as_slice() else {
+        return Err(ObjectError::Layout);
+    };
+    assert_eq!(*actual, operator);
+    run(
+        &mut ctx,
+        &runtime,
+        name_structure_class_builtin,
+        &[name, *layout],
+    )?;
+    let class = runtime.structure_class(&mut ctx, layout_argument(*layout)?);
+    assert!(class.is_some());
+    assert_eq!(lookup_class_designator(&mut ctx, &runtime, name), Ok(class));
+    for words in [
+        vec![],
+        vec![name],
+        vec![name, Word::NIL],
+        vec![name, Word::fixnum(4_000)],
+        vec![Word::fixnum(1), *layout],
+    ] {
+        assert!(run(&mut ctx, &runtime, name_structure_class_builtin, &words).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_structure_class_allocates_and_saves_its_slots() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
     let name = symbol(&mut ctx, &runtime, "NCL", "SAVED")?;

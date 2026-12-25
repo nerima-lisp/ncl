@@ -77,13 +77,37 @@ fn lookup_class_designator(
         let qualified_name = runtime.structure_class_name(ctx, value).ok();
         // A removed name leaves a placeholder that must not hide the next key.
         let keys = [qualified_name, Some(name)]; // check-added-lines: allow(index) Array literal, not indexing.
-        return Ok(keys.into_iter().flatten().find_map(|key| {
-            runtime
-                .class(ctx, &key)
-                .filter(|class| !is_class_placeholder(*class))
-        }));
+        for key in keys.into_iter().flatten() {
+            if let Some(class) = runtime.class(ctx, &key)
+                && !is_class_placeholder(class)
+            {
+                let hidden = is_unnamed_structure_class(ctx, runtime, value, class)?;
+                return Ok((!hidden).then_some(class));
+            }
+        }
+        return Ok(None);
     }
     Err(ObjectError::TypeError)
+}
+
+/// Whether `class` is the class of a DEFSTRUCT form named `name` that has
+/// expanded but has not been evaluated: `%CLOS-NAME-STRUCTURE-CLASS` registers
+/// the name with its package.
+fn is_unnamed_structure_class(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: Word,
+    class: Word,
+) -> Result<bool, ObjectError> {
+    if !matches!(classify_object(ctx, class), ObjectRef::SimpleVector(_))
+        || simple_vector_length(ctx, class)? <= CLASS_PROPER_NAME
+        || simple_vector_ref(ctx, class, CLASS_KIND)? != Word::fixnum(1)
+        || simple_vector_ref(ctx, class, CLASS_PROPER_NAME)? != name
+    {
+        return Ok(false);
+    }
+    let qualified_name = runtime.structure_class_name(ctx, name)?;
+    Ok(runtime.class(ctx, &qualified_name).is_none())
 }
 
 fn is_class_placeholder(class: Word) -> bool {

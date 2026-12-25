@@ -28,7 +28,7 @@ fn direct_registration(
     }
 }
 
-const DIRECT_BUILTINS: [DirectBuiltin; 28] = [
+const DIRECT_BUILTINS: [DirectBuiltin; 29] = [
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("%CLOS-DEFINE-CLASS"),
@@ -130,6 +130,12 @@ const DIRECT_BUILTINS: [DirectBuiltin; 28] = [
         name: BuiltinName::new("COPY-STRUCTURE"),
         arity: BuiltinArity::One,
         callback: structure_copy_builtin,
+    },
+    DirectBuiltin {
+        package: BuiltinPackage::CommonLisp,
+        name: BuiltinName::new("%CLOS-NAME-STRUCTURE-CLASS"),
+        arity: BuiltinArity::Two,
+        callback: name_structure_class_builtin,
     },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,

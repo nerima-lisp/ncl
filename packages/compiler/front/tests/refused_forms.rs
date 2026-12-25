@@ -5,11 +5,27 @@ mod forms;
 
 use forms::Fixture;
 
-use ncl_compiler_front::{FrontError, LambdaListKind};
-use ncl_object::{Word, make_cons};
+use ncl_compiler_front::{FrontError, LambdaListKind, MacroCaller, SymbolRef};
+use ncl_object::{Runtime, ThreadContext, Word, make_cons, set_symbol_macro};
 
 fn dotted(f: &mut Fixture, head: Word, tail: Word) -> Word {
     make_cons(&mut f.ctx, &f.runtime, head, tail).unwrap_or_else(|error| panic!("cons: {error:?}"))
+}
+
+/// Expands every global macro call to `NIL`.
+struct NilCaller;
+
+impl MacroCaller for NilCaller {
+    fn call_macro(
+        &mut self,
+        _ctx: &mut ThreadContext,
+        _runtime: &Runtime,
+        _name: &SymbolRef,
+        _form: Word,
+        _environment: Word,
+    ) -> Result<Word, FrontError> {
+        Ok(Word::NIL)
+    }
 }
 
 #[test]
@@ -128,5 +144,60 @@ fn places_that_cannot_be_followed_are_refused() {
         let form = f.form("SYMBOL-MACROLET", &[cycle, assignment]);
         let expanded = f.expand(form);
         assert!(expanded.is_err(), "{operator}: {expanded:?}");
+    }
+}
+
+#[test]
+fn a_typed_symbol_macro_place_is_assigned_through_setf() {
+    let mut f = Fixture::new();
+    f.cl("SETF");
+    let integer = f.cl("INTEGER");
+    let (a, v) = (f.user("A"), f.user("V"));
+    let typed = f.form("THE", &[integer, v]);
+    let definition = f.list(&[a, typed]);
+    let definitions = f.list(&[definition]);
+    let assignment = f.form("SETQ", &[a, Word::fixnum(1)]);
+    let form = f.form("SYMBOL-MACROLET", &[definitions, assignment]);
+    let expanded = f.expand(form);
+    assert!(expanded.is_ok(), "{expanded:?}");
+}
+
+#[test]
+fn assigning_a_symbol_macro_place_needs_setf() {
+    let mut f = Fixture::new();
+    let (a, v) = (f.user("A"), f.user("V"));
+    let place = f.form("CAR", &[v]);
+    let definition = f.list(&[a, place]);
+    let definitions = f.list(&[definition]);
+    let assignment = f.form("SETQ", &[a, Word::fixnum(1)]);
+    let form = f.form("SYMBOL-MACROLET", &[definitions, assignment]);
+    let expanded = f.expand(form);
+    assert!(
+        matches!(expanded, Err(FrontError::MalformedForm { .. })),
+        "{expanded:?}"
+    );
+}
+
+#[test]
+fn setf_places_that_cannot_be_followed_are_refused() {
+    let mut f = Fixture::new();
+    let setf = f.cl("SETF");
+    set_symbol_macro(&mut f.ctx, setf, true)
+        .unwrap_or_else(|error| panic!("macro flag: {error:?}"));
+    let (a, b) = (f.user("A"), f.user("B"));
+    let integer = f.cl("INTEGER");
+    let one = Word::fixnum(1);
+    let first = f.list(&[a, b]);
+    let second = f.list(&[b, a]);
+    let cycle = f.list(&[first, second]);
+    let typed = f.form("THE", &[integer, a]);
+    let the = f.cl("THE");
+    let improper = dotted(&mut f, the, one);
+
+    for place in [a, typed, improper] {
+        let assignment = f.form("SETF", &[place, one]);
+        let form = f.form("SYMBOL-MACROLET", &[cycle, assignment]);
+        let expanded = f.expand_with(form, &mut NilCaller);
+        assert!(expanded.is_err(), "{place:?}: {expanded:?}");
     }
 }

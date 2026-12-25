@@ -160,3 +160,27 @@ fn a_compiler_macro_treats_its_docstring_and_declaration_alike() -> Result<(), O
     assert_eq!(block[1..], [name, variable]);
     Ok(())
 }
+
+#[test]
+fn a_dotted_definition_or_setf_name_is_refused() -> Result<(), ObjectError> {
+    let mut fixture = Fixture::new()?;
+    let head = fixture.symbol("DEFINE-COMPILER-MACRO")?;
+    let setf = fixture.symbol("SETF")?;
+    let one = Word::fixnum(1);
+    let dotted_name = ncl_object::make_cons(&mut fixture.ctx, &fixture.runtime, setf, one)?;
+    let named = fixture.list(&[head, dotted_name, Word::NIL])?;
+    let dotted_form = ncl_object::make_cons(&mut fixture.ctx, &fixture.runtime, head, one)?;
+    let callback =
+        crate::callback_for("DEFINE-COMPILER-MACRO").ok_or(ObjectError::UndefinedFunction)?;
+    for form in [named, dotted_form] {
+        let result = callback(
+            &mut fixture.ctx,
+            &fixture.runtime,
+            &ncl_object::BuiltinArgs::new(&[form]),
+            &mut ncl_object::MultipleValues::new(),
+        );
+        assert!(result.is_err(), "{form:?}: {result:?}");
+        let _ = fixture.ctx.take_pending_lisp_error();
+    }
+    Ok(())
+}

@@ -50,4 +50,8 @@ fn improper_specifiers_match_nothing_and_value_types_are_refused() {
         let result = runtime.call_builtin(&mut ctx, typep, &[one, specifier]);
         assert_eq!(result, Ok(Word::NIL), "{specifier:?}");
     }
+
+    let list = make_cons(&mut ctx, &runtime, one, Word::NIL).unwrap();
+    let result = runtime.call_builtin(&mut ctx, typep, &[one, list]);
+    assert_eq!(result, Ok(Word::NIL), "{list:?}");
 }

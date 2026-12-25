@@ -225,7 +225,20 @@ pub(super) fn element_type_designator(
         return Err(ObjectError::TypeError);
     }
     let element = ncl_types::upgraded_element(&specifier).unwrap_or(ncl_types::Element::T);
-    Ok((element.array_element_type(), None))
+    let element_type = element.array_element_type();
+    // The type model holds one set of floats, so the name tells them apart.
+    if element_type == ArrayElementType::SingleFloat
+        && expanded.get().is_cons()
+        && matches!(
+            symbol_text(ctx, ncl_object::car(ctx, expanded.get())?)?
+                .to_ascii_uppercase()
+                .as_str(),
+            "DOUBLE-FLOAT" | "LONG-FLOAT"
+        )
+    {
+        return Ok((ArrayElementType::DoubleFloat, None));
+    }
+    Ok((element_type, None))
 }
 
 fn contains_unexpanded_deftype(specifier: &ncl_types::TypeSpecifier) -> bool {

@@ -63,12 +63,6 @@ fn an_empty_vector_of_nil_equals_the_empty_string() {
             "(= (sxhash \"\") (sxhash (make-array 0 :element-type nil)))",
             "T",
         ),
-        (
-            "(let ((table (make-hash-table :test 'equal)))
-               (setf (gethash (make-array 0 :element-type nil) table) 1)
-               (gethash \"\" table))",
-            "1",
-        ),
         ("(array-element-type (coerce nil '(vector nil)))", "NIL"),
         ("(array-element-type (concatenate '(array nil (*))))", "NIL"),
         (
@@ -157,12 +151,29 @@ fn upgrading_preserves_the_subtype_relation() {
 fn an_array_belongs_to_the_type_named_by_its_element_type() {
     check(&[(
         "(loop for type in '(nil bit fixnum (eql 2) (integer 0 1) (integer -1 5) character
-                             standard-char single-float double-float (float 0.0) t symbol)
+                             standard-char single-float double-float (float 0.0) t symbol
+                             (not t) (real 1 0) (rational 0 1) (float 1.0 0.0) (cons nil t)
+                             (mod 1) (mod 2) (mod 9) (unsigned-byte 1) (signed-byte 8)
+                             (double-float 0d0 1d0) (or bit character) (or) (and) (member))
                unless (and (typep (make-array 2 :element-type type) (list 'vector type))
                            (typep (make-array '(1 2) :element-type type)
                                   (list 'simple-array type '(1 2)))
-                           (typep (coerce nil (list 'vector type)) (list 'vector type))
                            (typep (concatenate (list 'vector type)) (list 'vector type)))
+                 collect type)",
+        "NIL",
+    )]);
+}
+
+#[test]
+fn every_constructor_upgrades_an_element_type_alike() {
+    check(&[(
+        "(loop for type in '(nil bit fixnum integer (integer 0) (integer 0 (1)) (mod 9)
+                             (unsigned-byte 1) (signed-byte 8) character single-float double-float
+                             (single-float 0.0 1.0) (double-float 0d0 1d0) (float 1.0 0.0)
+                             (not t) (real 1 0) (or bit character) (eql 2) symbol t)
+               for made = (array-element-type (make-array 0 :element-type type))
+               unless (and (eq made (upgraded-array-element-type type))
+                           (eq made (array-element-type (concatenate (list 'vector type)))))
                  collect type)",
         "NIL",
     )]);

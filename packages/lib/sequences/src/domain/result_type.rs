@@ -454,27 +454,26 @@ fn element_type(
     let Some((name, operands)) = type_form(ctx, specifier)? else {
         return Ok(None);
     };
-    let first = operands.first().and_then(|operand| operand.as_fixnum());
-    Ok(match name.as_str() {
-        "BIT" => Some(ArrayElementType::Bit),
-        "CHARACTER" | "BASE-CHAR" | "STANDARD-CHAR" | "EXTENDED-CHAR" => {
-            Some(ArrayElementType::Character)
-        }
-        "INTEGER" | "OR" | "AND" | "MEMBER" | "EQL"
-            if let Some(element) = upgraded_element(ctx, runtime, specifier) =>
+    if operands.is_empty()
+        && matches!(
+            name.as_str(),
+            "CHARACTER" | "BASE-CHAR" | "STANDARD-CHAR" | "EXTENDED-CHAR"
+        )
+    {
+        return Ok(Some(ArrayElementType::Character));
+    }
+    Ok(match upgraded_element(ctx, runtime, specifier) {
+        // The type model holds one set of floats, so the name tells them apart.
+        Some(ArrayElementType::SingleFloat)
+            if matches!(name.as_str(), "DOUBLE-FLOAT" | "LONG-FLOAT") =>
         {
-            Some(element)
+            Some(ArrayElementType::DoubleFloat)
         }
-        "MOD" if matches!(first, Some(1 | 2)) => Some(ArrayElementType::Bit),
-        "UNSIGNED-BYTE" if first == Some(1) => Some(ArrayElementType::Bit),
-        "UNSIGNED-BYTE" | "MOD" => Some(ArrayElementType::Unsigned),
-        "INTEGER" if first.is_some_and(|low| low >= 0) => Some(ArrayElementType::Unsigned),
-        "INTEGER" | "SIGNED-BYTE" | "FIXNUM" => Some(ArrayElementType::Signed),
-        "FLOAT" | "SHORT-FLOAT" | "SINGLE-FLOAT" => Some(ArrayElementType::SingleFloat),
-        "DOUBLE-FLOAT" | "LONG-FLOAT" => Some(ArrayElementType::DoubleFloat),
-        "*" | "OR" | "AND" | "NOT" | "MEMBER" | "EQL" | "SATISFIES" => Some(ArrayElementType::T),
-        name => (NamedType::from_name(name).is_some() || runtime.class(ctx, name).is_some())
-            .then_some(ArrayElementType::T),
+        Some(element) => Some(element),
+        None => (matches!(name.as_str(), "*" | "OR" | "AND" | "NOT" | "SATISFIES")
+            || NamedType::from_name(&name).is_some()
+            || runtime.class(ctx, &name).is_some())
+        .then_some(ArrayElementType::T),
     })
 }
 

@@ -118,12 +118,9 @@ impl<'a> TypedDefstruct<'a> {
     ) -> Result<ncl_object::Handle<'a, Word>, ObjectError> {
         let (access, element_type, kind, copy) = match self.representation {
             DefstructRepresentation::List => (DefstructAccess::List, None, "LIST", "COPY-LIST"),
-            DefstructRepresentation::Vector(element_type) => (
-                DefstructAccess::Vector,
-                element_type,
-                "VECTOR",
-                "COPY-SEQ",
-            ),
+            DefstructRepresentation::Vector(element_type) => {
+                (DefstructAccess::Vector, element_type, "VECTOR", "COPY-SEQ")
+            }
         };
         if self.named
             && let Some(element_type) = element_type
@@ -213,8 +210,14 @@ impl<'a> TypedDefstruct<'a> {
         element_type: ncl_object::Handle<'a, Word>,
     ) -> Result<(), ObjectError> {
         let element_type = scope.get(element_type).as_word();
+        // The general conversion reports every `TypeError` as a type error,
+        // which would turn an exhausted heap into one.
         let expanded =
-            ncl_types::expand_deftype_specifier(scope.context_mut(), runtime, element_type)?;
+            ncl_types::expand_deftype_specifier(scope.context_mut(), runtime, element_type)
+                .map_err(|error| match error {
+                    ncl_types::TypeError::Object(error) => error,
+                    error => ObjectError::from(error),
+                })?;
         let expanded: ncl_object::Handle<'_, Word> =
             scope.root(ncl_object::Local::from_word(expanded));
         let expanded = scope.get(expanded).as_word();
@@ -298,10 +301,8 @@ impl<'a> TypedDefstruct<'a> {
             return Err(ObjectError::TypeError);
         }
         let layout = macro_list_to_handles(scope, layout)?;
-        let (parent_kind, inherited) = layout
-            .as_slice()
-            .split_first()
-            .ok_or(ObjectError::Layout)?;
+        let (parent_kind, inherited) =
+            layout.as_slice().split_first().ok_or(ObjectError::Layout)?;
         if scope.get(*parent_kind).as_word() != scope.get(kind).as_word() {
             return Err(ObjectError::TypeError);
         }
@@ -335,6 +336,11 @@ impl<'a> TypedDefstruct<'a> {
                         chosen = descriptor;
                     }
                 }
+            } else if word != Word::NIL
+                && !matches!(classify_object(scope.context(), word), ObjectRef::Symbol(_))
+            {
+                // A cell is a slot descriptor, a structure name or padding.
+                return Err(ObjectError::TypeError);
             }
             macro_push_handle(scope, &mut cells, chosen);
         }
@@ -360,11 +366,7 @@ impl<'a> TypedDefstruct<'a> {
                     Number(index),
                     List(vec![Cl("LENGTH"), Atom(object)]),
                 ]),
-                List(vec![
-                    Cl("EQ"),
-                    access.read(object, index),
-                    quoted_name,
-                ]),
+                List(vec![Cl("EQ"), access.read(object, index), quoted_name]),
             ]));
         }
         // NTH signals on an improper list, which a predicate must not.

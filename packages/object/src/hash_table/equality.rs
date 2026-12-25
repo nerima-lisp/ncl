@@ -20,7 +20,7 @@ pub(super) fn equal(
 ) -> Result<bool, ObjectError> {
     match test {
         HashTest::Eq => Ok(left == right),
-        HashTest::Eql => Ok(left == right || numeric_equal(ctx, left, right)?),
+        HashTest::Eql => numeric_equal(ctx, left, right, false),
         HashTest::Equal => content_equal(ctx, left, right, false),
         HashTest::Equalp => content_equal(ctx, left, right, true),
     }
@@ -37,7 +37,10 @@ fn content_equal(
     let mut pending = Vec::new();
     let mut next = Some((left, right));
     while let Some((left, right)) = next.take().or_else(|| pending.pop()) {
-        if left == right || strings_equal(ctx, left, right, fold)? {
+        if left == right
+            || strings_equal(ctx, left, right, fold)?
+            || (fold && characters_equal(left, right))
+        {
             continue;
         }
         if left.is_cons() && right.is_cons() {
@@ -45,7 +48,7 @@ fn content_equal(
             pending.push((cons_part(ctx, left, 0)?, cons_part(ctx, right, 0)?));
         } else if left.is_cons()
             || right.is_cons()
-            || !(numeric_equal(ctx, left, right)? || pathnames_equal(ctx, left, right)?)
+            || !(numeric_equal(ctx, left, right, fold)? || pathnames_equal(ctx, left, right)?)
         {
             return Ok(false);
         }
@@ -86,6 +89,17 @@ fn strings_equal(
     Ok(true)
 }
 
+/// Whether both words are characters that differ at most in case.
+fn characters_equal(left: Word, right: Word) -> bool {
+    left.as_character()
+        .zip(right.as_character())
+        .is_some_and(|(left, right)| fold_character(left) == fold_character(right))
+}
+
+fn fold_character(code: u32) -> u32 {
+    char::from_u32(code).map_or(code, |character| u32::from(character.to_ascii_uppercase()))
+}
+
 pub fn string_equal(ctx: &ThreadContext, word: Word, value: &str) -> bool {
     string_length(ctx, word).ok() == Some(value.chars().count())
         && value
@@ -94,7 +108,19 @@ pub fn string_equal(ctx: &ThreadContext, word: Word, value: &str) -> bool {
             .all(|(index, character)| string_ref(ctx, word, index) == Ok(character))
 }
 
-fn numeric_equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, ObjectError> {
+/// The bits that identify a float. `EQUALP` compares numbers with `=`, which
+/// does not tell the two zeros apart.
+fn double_key(ctx: &ThreadContext, word: Word, fold: bool) -> Result<u64, ObjectError> {
+    let value = crate::double_value(ctx, crate::DoubleFloat::from_word(word))?;
+    Ok(if fold && value == 0.0 { 0.0 } else { value }.to_bits())
+}
+
+fn numeric_equal(
+    ctx: &ThreadContext,
+    left: Word,
+    right: Word,
+    fold: bool,
+) -> Result<bool, ObjectError> {
     // The parts of a ratio or complex may be immediate.
     if left == right {
         return Ok(true);
@@ -111,18 +137,19 @@ fn numeric_equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, O
                     == crate::bignum_limbs(ctx, crate::Bignum::from_word(right))?
         }
         Some(widetag::DOUBLE_FLOAT) => {
-            crate::double_value(ctx, crate::DoubleFloat::from_word(left))?.to_bits()
-                == crate::double_value(ctx, crate::DoubleFloat::from_word(right))?.to_bits()
+            double_key(ctx, left, fold)? == double_key(ctx, right, fold)?
         }
         Some(widetag::RATIO) => {
             numeric_equal(
                 ctx,
                 crate::ratio_numerator(ctx, crate::Ratio::from_word(left))?,
                 crate::ratio_numerator(ctx, crate::Ratio::from_word(right))?,
+                fold,
             )? && numeric_equal(
                 ctx,
                 crate::ratio_denominator(ctx, crate::Ratio::from_word(left))?,
                 crate::ratio_denominator(ctx, crate::Ratio::from_word(right))?,
+                fold,
             )?
         }
         Some(widetag::COMPLEX) => {
@@ -130,10 +157,12 @@ fn numeric_equal(ctx: &ThreadContext, left: Word, right: Word) -> Result<bool, O
                 ctx,
                 crate::complex_real(ctx, crate::Complex::from_word(left))?,
                 crate::complex_real(ctx, crate::Complex::from_word(right))?,
+                fold,
             )? && numeric_equal(
                 ctx,
                 crate::complex_imag(ctx, crate::Complex::from_word(left))?,
                 crate::complex_imag(ctx, crate::Complex::from_word(right))?,
+                fold,
             )?
         }
         _ => false,
@@ -147,9 +176,7 @@ pub(super) fn hash_key(
 ) -> Result<u64, ObjectError> {
     match test {
         HashTest::Eq => Ok(crate::hash_table::sxhash(word)),
-        HashTest::Eql => {
-            Ok(numeric_hash(ctx, word)?.unwrap_or_else(|| crate::hash_table::sxhash(word)))
-        }
+        HashTest::Eql => atom_hash(ctx, word, false),
         HashTest::Equal => content_hash(ctx, word, false, 0),
         HashTest::Equalp => content_hash(ctx, word, true, 0),
     }
@@ -182,7 +209,20 @@ fn content_hash(
             Ok(hash.rotate_left(7) ^ content_hash(ctx, slot, fold, depth + 1)?)
         });
     }
-    Ok(numeric_hash(ctx, word)?.unwrap_or_else(|| crate::hash_table::sxhash(word)))
+    atom_hash(ctx, word, fold)
+}
+
+/// The hash of a number by its value, and of any other object by its identity.
+/// With `fold`, characters that differ only in case hash alike.
+fn atom_hash(ctx: &ThreadContext, word: Word, fold: bool) -> Result<u64, ObjectError> {
+    if let Some(hash) = numeric_hash(ctx, word, fold)? {
+        return Ok(hash);
+    }
+    let key = match word.as_character() {
+        Some(code) if fold => Word::character(fold_character(code)),
+        Some(_) | None => word,
+    };
+    Ok(crate::hash_table::sxhash(key))
 }
 
 pub(super) fn string_hash(value: &str) -> u64 {
@@ -208,7 +248,7 @@ fn cons_part(ctx: &ThreadContext, word: Word, slot: usize) -> Result<Word, Objec
     ))
 }
 
-fn numeric_hash(ctx: &ThreadContext, word: Word) -> Result<Option<u64>, ObjectError> {
+fn numeric_hash(ctx: &ThreadContext, word: Word, fold: bool) -> Result<Option<u64>, ObjectError> {
     Ok(match ncl_sys::object_widetag(&ctx.thread, word) {
         Some(widetag::BIGNUM) => Some(
             crate::bignum_limbs(ctx, crate::Bignum::from_word(word))?
@@ -218,19 +258,17 @@ fn numeric_hash(ctx: &ThreadContext, word: Word) -> Result<Option<u64>, ObjectEr
                     |hash, limb| hash.rotate_left(5) ^ u64::from(limb),
                 ),
         ),
-        Some(widetag::DOUBLE_FLOAT) => {
-            Some(crate::double_value(ctx, crate::DoubleFloat::from_word(word))?.to_bits())
-        }
+        Some(widetag::DOUBLE_FLOAT) => Some(double_key(ctx, word, fold)?),
         Some(widetag::RATIO) => Some(
             content_hash(
                 ctx,
                 crate::ratio_numerator(ctx, crate::Ratio::from_word(word))?,
-                false,
+                fold,
                 0,
             )? ^ content_hash(
                 ctx,
                 crate::ratio_denominator(ctx, crate::Ratio::from_word(word))?,
-                false,
+                fold,
                 0,
             )?
             .rotate_left(11),
@@ -239,12 +277,12 @@ fn numeric_hash(ctx: &ThreadContext, word: Word) -> Result<Option<u64>, ObjectEr
             content_hash(
                 ctx,
                 crate::complex_real(ctx, crate::Complex::from_word(word))?,
-                false,
+                fold,
                 0,
             )? ^ content_hash(
                 ctx,
                 crate::complex_imag(ctx, crate::Complex::from_word(word))?,
-                false,
+                fold,
                 0,
             )?
             .rotate_left(11),

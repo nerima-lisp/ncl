@@ -298,6 +298,18 @@ fn later_forms_can_use_the_definitions_of_the_same_file() -> TestResult {
 }
 
 #[test]
+fn compile_file_proclaims_variables_special_without_initializing_them() -> TestResult {
+    check_stages(&[(
+        "(defvar *v* (note 1))
+         (defparameter *w* (note 2))
+         (eval-when (:compile-toplevel)
+           (note (let ((*v* 3) (*w* 4))
+                   (list (symbol-value '*v*) (symbol-value '*w*)))))",
+        ["(1 2)", "((3 4))", "(1 2)"],
+    )])
+}
+
+#[test]
 fn compile_file_reports_malformed_top_level_forms() -> TestResult {
     for (contents, expected) in [
         ("(eval-when)", "missing situations"),

@@ -25,7 +25,7 @@ fn pathname_constant_round_trips_in_ir_text() {
 
 #[test]
 fn text_rejects_invalid_array_element_type() {
-    let text = "fn @bad ir3 { 0,bad,0,0,1,b,3,9,0,1,0,0,0,5,0,0,0,0, }\n";
+    let text = "fn @bad ir3 { 0,bad,0,0,1,b,3,10,0,1,0,0,0,5,0,0,0,0, }\n";
     assert_eq!(
         parse(text),
         Err(ncl_ir::ParseError("bad array element type".into()))

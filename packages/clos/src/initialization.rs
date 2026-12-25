@@ -205,7 +205,8 @@ fn instance_argument(ctx: &mut ThreadContext, word: Word) -> Result<Instance, Ob
     }
 }
 
-fn class_slots(ctx: &ThreadContext, class: Word) -> Result<Vec<Word>, ObjectError> {
+/// The simple vector of the slot descriptors of `class`, or `NIL`.
+fn class_slot_vector(ctx: &ThreadContext, class: Word) -> Result<Word, ObjectError> {
     if !matches!(classify_object(ctx, class), ObjectRef::SimpleVector(_)) {
         return Err(ObjectError::TypeError);
     }
@@ -215,14 +216,20 @@ fn class_slots(ctx: &ThreadContext, class: Word) -> Result<Vec<Word>, ObjectErro
     } else {
         CLASS_SLOTS
     };
-    let descriptor = simple_vector_ref(ctx, class, field)?;
-    if descriptor == Word::NIL {
-        return Ok(Vec::new());
+    simple_vector_ref(ctx, class, field)
+}
+
+fn class_slots(ctx: &ThreadContext, class: Word) -> Result<Vec<Word>, ObjectError> {
+    match class_slot_vector(ctx, class)? {
+        Word::NIL => Ok(Vec::new()),
+        slots => vector_words(ctx, slots),
     }
-    let length = simple_vector_length(ctx, descriptor)?;
-    (0..length)
-        .map(|index| simple_vector_ref(ctx, descriptor, index))
-        .collect()
+}
+
+/// The words of a simple vector, read under one heap lock. They are not roots.
+fn vector_words(ctx: &ThreadContext, vector: Word) -> Result<Vec<Word>, ObjectError> {
+    let length = simple_vector_length(ctx, vector)?;
+    ctx.read_object_words(vector, ncl_object::widetag::SIMPLE_VECTOR, 1..length + 1)
 }
 
 fn slot_name_words(ctx: &ThreadContext, mut slot_names: Word) -> Result<Vec<Word>, ObjectError> {
@@ -306,14 +313,7 @@ fn make_instance_builtin(
         ));
     }
     let class: Handle<'_, Word> = scope.root(Local::from_word(class_word));
-    let initarg_words = defaulted_initargs(&mut scope, runtime, class, supplied, values)?;
-    let initarg_locals: Vec<Local<'_, Word>> = initarg_words
-        .iter()
-        .copied()
-        .map(Local::from_word)
-        .collect::<Vec<_>>();
-    let initargs = scope.root_many(&initarg_locals);
-    let slot_count = class_slots(scope.context(), scope.get(class).as_word())?.len();
+    let initargs = defaulted_initargs(&mut scope, runtime, class, supplied, values)?;
     let class_word = scope.get(class).as_word();
     let instance = if is_standard_class(scope.context(), class_word)? {
         // CLHS 7.1: MAKE-INSTANCE calls ALLOCATE-INSTANCE, which users extend.
@@ -327,6 +327,7 @@ fn make_instance_builtin(
         values.clear();
         instance_argument(scope.context_mut(), allocated)?
     } else {
+        let slot_count = class_slots(scope.context(), class_word)?.len();
         allocate_instance(
             scope.context_mut(),
             runtime,

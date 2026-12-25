@@ -5,9 +5,15 @@ fn shared_cell(
     index: usize,
 ) -> Result<Option<Word>, ObjectError> {
     let class = ncl_object::instance_class(ctx, instance)?;
-    let Some(slot) = class_slots(ctx, class)?.get(index).copied() else {
+    let slots = class_slot_vector(ctx, class)?;
+    if slots == Word::NIL || index >= simple_vector_length(ctx, slots)? {
         return Ok(None);
-    };
+    }
+    descriptor_cell(ctx, simple_vector_ref(ctx, slots, index)?)
+}
+
+/// `shared_cell` for the slot that `slot` describes.
+fn descriptor_cell(ctx: &ThreadContext, slot: Word) -> Result<Option<Word>, ObjectError> {
     if matches!(classify_object(ctx, slot), ObjectRef::SimpleVector(_))
         && simple_vector_length(ctx, slot)? > 3
     {
@@ -55,60 +61,76 @@ fn defaulted_initargs<'scope>(
     class: Handle<'scope, Word>,
     supplied: &[Word],
     values: &mut MultipleValues,
-) -> Result<Vec<Word>, ObjectError> {
+) -> Result<HandleVec<'scope, Word>, ObjectError> {
     let supplied = supplied
         .iter()
-        .map(|word| scope.root(Local::from_word(*word)))
+        .copied()
+        .map(Local::from_word)
+        .collect::<Vec<Local<'_, Word>>>();
+    let mut result = scope.root_many(&supplied);
+    let defaults = default_initargs(scope, runtime, class)?;
+    let defaults = scope.get(defaults).as_word();
+    if defaults == Word::NIL {
+        return Ok(result);
+    }
+    let defaults = slot_name_words(scope.context(), defaults)?
+        .into_iter()
+        .map(|entry| scope.root(Local::from_word(entry)))
         .collect::<Vec<Handle<'scope, Word>>>();
-    let mut result = supplied;
-    let precedence =
-        ncl_clos::mop::class_precedence_order(scope.context(), scope.get(class).as_word())?
-            .into_iter()
-            .map(|word| scope.root(Local::from_word(word)))
-            .collect::<Vec<Handle<'scope, Word>>>();
-    for ancestor in precedence {
-        let ancestor = scope.get(ancestor).as_word();
-        if !matches!(
-            classify_object(scope.context(), ancestor),
-            ObjectRef::SimpleVector(_)
-        ) || simple_vector_length(scope.context(), ancestor)? <= CLASS_DEFAULT_INITARGS
+    for entry in defaults {
+        let entry = scope.get(entry).as_word();
+        let key = ncl_object::car(scope.context(), entry)?;
+        if result
+            .iter()
+            .step_by(2)
+            .any(|present| scope.get(*present).as_word() == key)
         {
             continue;
         }
-        let mut defaults = simple_vector_ref(scope.context(), ancestor, CLASS_DEFAULT_INITARGS)?;
-        let mut entries: Vec<Handle<'scope, Word>> = Vec::new();
-        while defaults != Word::NIL {
-            let entry = ncl_object::car(scope.context(), defaults)?;
-            entries.push(scope.root(Local::from_word(entry)));
-            defaults = ncl_object::cdr(scope.context(), defaults)?;
-        }
-        for entry in entries {
-            let entry = scope.get(entry).as_word();
-            let key = ncl_object::car(scope.context(), entry)?;
-            if result
-                .iter()
-                .step_by(2)
-                .any(|present| scope.get(*present).as_word() == key)
-            {
-                continue;
-            }
-            let thunk = ncl_object::cdr(scope.context(), entry)?;
-            let key = scope.root(Local::from_word(key));
-            let thunk = scope.root(Local::from_word(thunk));
-            let no_arguments = scope.root_many(&[]);
-            let value = scope.call_function(
-                runtime,
-                thunk,
-                &no_arguments,
-                &mut BuiltinFunctionCaller,
-                values,
-            )?;
-            result.push(key);
-            result.push(value);
+        let thunk = ncl_object::cdr(scope.context(), entry)?;
+        let key = scope.root(Local::from_word(key));
+        let thunk = scope.root(Local::from_word(thunk));
+        let no_arguments = scope.root_many(&[]);
+        let value = scope.call_function(
+            runtime,
+            thunk,
+            &no_arguments,
+            &mut BuiltinFunctionCaller,
+            values,
+        )?;
+        // check-added-lines: allow(index) Array literal, not indexing.
+        for handle in [key, value] {
+            let word = scope.get(handle).as_word();
+            result.push(scope, Local::from_word(word));
         }
     }
-    Ok(result
-        .into_iter()
-        .map(|handle| scope.get(handle).as_word())
-        .collect())
+    Ok(result)
+}
+
+/// The `(initarg . initfunction)` entries of the class precedence list, the most
+/// specific class first.
+fn default_initargs<'scope>(
+    scope: &mut Scope<'scope>,
+    runtime: &Runtime,
+    class: Handle<'scope, Word>,
+) -> Result<Handle<'scope, Word>, ObjectError> {
+    let kind = "%CLOS-DEFAULT-INITARGS";
+    ncl_clos::class_memo(scope, runtime, kind, &[], class, |scope| {
+        let ctx = scope.context();
+        let mut entries = Vec::new();
+        for ancestor in ncl_clos::mop::class_precedence_order(ctx, scope.get(class).as_word())? {
+            if matches!(classify_object(ctx, ancestor), ObjectRef::SimpleVector(_))
+                && simple_vector_length(ctx, ancestor)? > CLASS_DEFAULT_INITARGS
+            {
+                let defaults = simple_vector_ref(ctx, ancestor, CLASS_DEFAULT_INITARGS)?;
+                entries.extend(slot_name_words(ctx, defaults)?);
+            }
+        }
+        let entries = entries
+            .into_iter()
+            .map(Local::from_word)
+            .collect::<Vec<_>>();
+        let entries = scope.root_many(&entries);
+        scope.make_list(runtime, &entries)
+    })
 }

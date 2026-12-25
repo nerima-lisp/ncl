@@ -35,6 +35,7 @@ pub const HIERARCHY: &[HierarchyRow] = &[
     HierarchyRow { name: "PACKAGE-ERROR", superclasses: &["ERROR"] },
     HierarchyRow { name: "CONTROL-ERROR", superclasses: &["ERROR"] },
     HierarchyRow { name: "PROGRAM-ERROR", superclasses: &["ERROR"] },
+    HierarchyRow { name: "SIMPLE-PROGRAM-ERROR", superclasses: &["SIMPLE-CONDITION", "PROGRAM-ERROR"] },
     HierarchyRow { name: "PARSE-ERROR", superclasses: &["ERROR"] },
     HierarchyRow { name: "READER-ERROR", superclasses: &["PARSE-ERROR", "STREAM-ERROR"] },
     HierarchyRow { name: "PRINT-NOT-READABLE", superclasses: &["ERROR"] },

@@ -41,6 +41,11 @@ pub const NCL_EXT: &[SymbolRow] = &[
     },
     SymbolRow {
         package: "NCL-EXT",
+        name: "SIMPLE-PROGRAM-ERROR",
+        kind: SymbolKind::Class,
+    },
+    SymbolRow {
+        package: "NCL-EXT",
         name: "DEPRECATION-CONDITION",
         kind: SymbolKind::Class,
     },

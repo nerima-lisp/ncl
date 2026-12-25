@@ -40,7 +40,12 @@ pub fn install(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectE
     let format_arguments_word = keyword(scope.context_mut(), runtime, "FORMAT-ARGUMENTS")?;
     let format_arguments = scope.root(Local::<Word>::from_word(format_arguments_word));
     // check-added-lines: allow(index) array literal, not indexing
-    for name in ["SIMPLE-CONDITION", "SIMPLE-ERROR", "SIMPLE-WARNING"] {
+    for name in [
+        "SIMPLE-CONDITION",
+        "SIMPLE-ERROR",
+        "SIMPLE-WARNING",
+        "SIMPLE-PROGRAM-ERROR",
+    ] {
         let class = runtime
             .class(scope.context_mut(), name)
             .ok_or(ObjectError::Layout)?;

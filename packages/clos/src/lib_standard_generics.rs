@@ -404,14 +404,14 @@ fn method_keywords(
         ],
     )?;
     let mut keywords = scope.root_many(&[]);
-    let mut allows_other_keys = false;
+    let mut is_open = false;
     let mut in_keywords = false;
     for parameter in parameters.iter().copied() {
         let word = scope.get(parameter).as_word();
         if word == scope.get(aux).as_word() {
             break;
         } else if word == scope.get(allow_other_keys).as_word() {
-            allows_other_keys = true;
+            is_open = true;
         } else if word == scope.get(key).as_word() {
             in_keywords = true;
         } else if in_keywords {
@@ -421,12 +421,7 @@ fn method_keywords(
     }
     let keywords = scope.make_list(runtime, &keywords)?;
     let keywords = scope.get(keywords).as_word();
-    let allows_other_keys = if allows_other_keys {
-        Word::TRUE
-    } else {
-        Word::NIL
-    };
-    values.set(&[keywords, allows_other_keys]);
+    values.set(&[keywords, if is_open { Word::TRUE } else { Word::NIL }]);
     Ok(keywords)
 }
 

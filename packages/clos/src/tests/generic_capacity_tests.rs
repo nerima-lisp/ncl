@@ -87,29 +87,33 @@ fn setf_method_expansions_recover_after_capacity_exhaustion() -> Result<(), Obje
         scope.get(method_form).as_word(),
     ];
     drop(scope);
-    for (position, builtin) in [
-        defgeneric_macro_builtin
-            as fn(
-                &mut ThreadContext,
-                &Runtime,
-                &BuiltinArgs<'_>,
-                &mut MultipleValues,
-            ) -> Result<Word, ObjectError>,
-        defmethod_macro_builtin,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let input = [*inputs.get(position).ok_or(ObjectError::Layout)?];
-        check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
-            let expansion = builtin(
-                ctx,
-                &runtime,
-                &BuiltinArgs::new(input),
-                &mut MultipleValues::new(),
-            )?;
-            Ok(symbol_name_string(ctx, car(ctx, expansion)?)? == "PROGN")
-        })?;
-    }
-    Ok(())
+    // Both forms stay rooted across the collections of either run.
+    ncl_object::with_rooted_slice(&mut ctx, &inputs, |ctx, rooted| {
+        for (position, builtin) in [
+            defgeneric_macro_builtin
+                as fn(
+                    &mut ThreadContext,
+                    &Runtime,
+                    &BuiltinArgs<'_>,
+                    &mut MultipleValues,
+                ) -> Result<Word, ObjectError>,
+            defmethod_macro_builtin,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let current = rooted.to_vec();
+            check_capacity_recovery(ctx, &runtime, &current, |ctx, input| {
+                let input = [*input.get(position).ok_or(ObjectError::Layout)?];
+                let expansion = builtin(
+                    ctx,
+                    &runtime,
+                    &BuiltinArgs::new(&input),
+                    &mut MultipleValues::new(),
+                )?;
+                Ok(symbol_name_string(ctx, car(ctx, expansion)?)? == "PROGN")
+            })?;
+        }
+        Ok(())
+    })
 }

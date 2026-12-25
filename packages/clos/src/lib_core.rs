@@ -267,13 +267,11 @@ pub fn class_of(
         } else if matches!(object_ref, ObjectRef::Array(_)) {
             non_simple_array_class_name(ctx, object)?
         } else if matches!(object_ref, ObjectRef::SpecializedArray(_)) {
-            if ncl_object::specialized_array_element_type(ctx, object)?
-                == ncl_object::ArrayElementType::Bit
-                && ncl_object::array_dimensions(ctx, object)?.len() == 1
-            {
-                "SIMPLE-BIT-VECTOR"
-            } else {
-                "SIMPLE-ARRAY"
+            let is_vector = ncl_object::array_dimensions(ctx, object)?.len() == 1;
+            match ncl_object::specialized_array_element_type(ctx, object)? {
+                ncl_object::ArrayElementType::Bit if is_vector => "SIMPLE-BIT-VECTOR",
+                ncl_object::ArrayElementType::Nil if is_vector => "SIMPLE-STRING",
+                _ => "SIMPLE-ARRAY", // check-added-lines: allow(wildcard) every other element type is a plain array
             }
         } else if matches!(object_ref, ObjectRef::HashTable(_)) {
             "HASH-TABLE"
@@ -339,7 +337,7 @@ fn non_simple_array_class_name(
         return Ok("ARRAY");
     }
     Ok(match ncl_arrays::array_element_type(ctx, array)? {
-        ncl_object::ArrayElementType::Character => "STRING",
+        ncl_object::ArrayElementType::Character | ncl_object::ArrayElementType::Nil => "STRING",
         ncl_object::ArrayElementType::Bit => "BIT-VECTOR",
         _ => "VECTOR", // check-added-lines: allow(wildcard) every other element type is a plain vector
     })

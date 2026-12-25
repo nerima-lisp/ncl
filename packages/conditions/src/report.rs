@@ -101,16 +101,42 @@ fn class_report(ctx: &ThreadContext, class: Word) -> Option<Word> {
     simple_vector_ref(ctx, class, crate::slots::REPORT_SLOT).ok()
 }
 
-/// The `:REPORT` function of a condition, called with the condition and a
-/// stream, or `None` when its class has no such function.
-#[must_use]
-pub fn report_function(ctx: &ThreadContext, condition: Word) -> Option<Word> {
-    let class = crate::condition_class_of(ctx, condition).ok()?.as_word();
-    class_report(ctx, class).filter(|&report| is_function(ctx, report))
+/// A function that writes the report of a condition, with what it is called on.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReportFunction {
+    /// The `:REPORT` function of the class, called with the condition and a
+    /// stream.
+    Class(Word),
+    /// The format control of a `SIMPLE-CONDITION`, called with a stream and the
+    /// elements of the list `arguments`.
+    FormatControl {
+        /// The function, such as one that `FORMATTER` makes.
+        control: Word,
+        /// The format arguments, which need not be a proper list.
+        arguments: Word,
+    },
 }
 
-/// The report of a condition no handler took: the text of its class's report
-/// function when it has one, and otherwise [`condition_report`].
+/// The function that reports a condition, or `None` when the condition is not
+/// reported by a function. A `:REPORT` of its class hides a format control.
+#[must_use]
+pub fn report_function(ctx: &ThreadContext, condition: Word) -> Option<ReportFunction> {
+    let class = crate::condition_class_of(ctx, condition).ok()?.as_word();
+    if let Some(report) = class_report(ctx, class) {
+        if is_function(ctx, report) {
+            return Some(ReportFunction::Class(report));
+        }
+        if string_text(ctx, report).is_some() {
+            return None;
+        }
+    }
+    let control = builtin_slot(ctx, condition, "FORMAT-CONTROL").ok()?;
+    let arguments = builtin_slot(ctx, condition, "FORMAT-ARGUMENTS").ok()?;
+    is_function(ctx, control).then_some(ReportFunction::FormatControl { control, arguments })
+}
+
+/// The report of a condition no handler took: the text that its report function
+/// writes when it has one, and otherwise [`condition_report`].
 ///
 /// A condition that a report function itself leaves unhandled is reported
 /// without calling report functions, so a function that signals its own

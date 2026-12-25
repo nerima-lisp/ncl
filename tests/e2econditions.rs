@@ -394,6 +394,65 @@ fn a_report_function_prints_a_condition_without_escaping() -> Result<(), Box<dyn
     ])
 }
 
+#[test]
+fn a_function_as_format_control_writes_the_report() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(string= (with-output-to-string (*error-output*) (warn (formatter \"mind ~A\") 1)) \
+                      (format nil \"WARNING: mind 1~%\"))",
+            "T",
+        ),
+        (
+            "(handler-case (error (formatter \"bad ~A\") 1) (error (c) (princ-to-string c)))",
+            "\"bad 1\"",
+        ),
+        (
+            "(princ-to-string (make-condition 'simple-error :format-control (formatter \"x\")))",
+            "\"x\"",
+        ),
+        (
+            "(format nil \"~A ~A\" \
+               (make-condition 'simple-error \
+                 :format-control #'(lambda (s a b) \
+                                     (make-list 5000) (gc) (write-string a s) (princ b s)) \
+                 :format-arguments (list (copy-seq \"moved\") 2)) \
+               'next)",
+            "\"moved2 NEXT\"",
+        ),
+        (
+            "(subseq (prin1-to-string (make-condition 'simple-error \
+                                        :format-control (formatter \"x\"))) \
+                     0 2)",
+            "\"#<\"",
+        ),
+        (
+            "(progn (define-condition worded (simple-error) () (:report \"own\")) \
+                    (princ-to-string (make-condition 'worded :format-control (formatter \"x\"))))",
+            "\"own\"",
+        ),
+    ])
+}
+
+#[test]
+fn improper_format_arguments_are_refused() -> Result<(), Box<dyn std::error::Error>> {
+    for arguments in [
+        "'(1 . 2)",
+        "7",
+        "(let ((tail (list 1))) (setf (cdr tail) tail) tail)",
+    ] {
+        assert_condition_form(
+            &format!(
+                "(let ((c (make-condition 'simple-error \
+                            :format-control #'(lambda (s &rest r) (princ (length r) s)) \
+                            :format-arguments {arguments}))) \
+                   (handler-case (princ-to-string c) (error () :refused)))"
+            ),
+            ":REFUSED",
+        )?;
+    }
+    Ok(())
+}
+
 /// The error output of a process whose evaluation of `form` fails.
 fn failure_output(form: &str) -> Result<String, Box<dyn std::error::Error>> {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_ncl"))
@@ -417,7 +476,12 @@ fn an_unhandled_condition_with_added_slots_keeps_its_standard_report()
 
 #[test]
 fn an_unhandled_condition_reports_through_its_function() -> Result<(), Box<dyn std::error::Error>> {
-    for signaling in ["error 'reported", "cerror \"go on\" 'reported"] {
+    for signaling in [
+        "error 'reported",
+        "cerror \"go on\" 'reported",
+        "error (formatter \"own ~A\") \"text\"",
+        "cerror \"go on\" (formatter \"own ~A\") \"text\"",
+    ] {
         let stderr = failure_output(&format!(
             "(progn (define-condition reported (error) () \
                       (:report (lambda (c s) (declare (ignore c)) (write-string \"own text\" s)))) \

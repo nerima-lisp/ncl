@@ -32,6 +32,19 @@ fn an_unhandled_condition_is_reported_by_its_function() -> TestResult {
 }
 
 #[test]
+fn a_function_as_format_control_reports_an_unhandled_condition() -> TestResult {
+    let mut runtime = Runtime::new()?;
+    for source in [
+        "(error (formatter \"bad ~A\") 1)",
+        "(cerror \"go on\" (formatter \"bad ~A\") 1)",
+        "(eval '(error (formatter \"bad ~A\") 1))",
+    ] {
+        assert_eq!(report(&mut runtime, source)?, "bad 1", "{source}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_condition_handled_outside_a_nested_evaluation_is_not_reported() -> TestResult {
     let mut runtime = Runtime::new()?;
     runtime.eval("(defvar *reports* 0)")?;

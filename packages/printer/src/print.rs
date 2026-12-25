@@ -3,10 +3,11 @@
 use std::collections::HashSet;
 
 use ncl_arrays::is_string;
+use ncl_conditions::ReportFunction;
 use ncl_object::{
-    Bignum, Complex, DoubleFloat, HeapRootedWord, ObjectRef, Ratio, Runtime, ThreadContext, Word,
-    classify_object, make_string, simple_vector_length, simple_vector_ref, structure_layout,
-    structure_ref, symbol_name,
+    Bignum, Complex, DoubleFloat, HeapRootedWord, HeapRootedWords, ObjectError, ObjectRef, Ratio,
+    Runtime, ThreadContext, Word, car, cdr, classify_object, make_string, simple_vector_length,
+    simple_vector_ref, structure_layout, structure_ref, symbol_name,
 };
 
 use crate::array::{bit_vector_length, string_characters};
@@ -348,6 +349,24 @@ pub fn write(
     result
 }
 
+/// The elements of `list`.
+///
+/// # Errors
+///
+/// Returns a type error when `list` is dotted or circular.
+fn list_elements(ctx: &ThreadContext, mut list: Word) -> Result<Vec<Word>, ObjectError> {
+    let mut elements = Vec::new();
+    let mut seen = HashSet::new();
+    while list != Word::NIL {
+        if !list.is_cons() || !seen.insert(list) {
+            return Err(ObjectError::TypeError);
+        }
+        elements.push(car(ctx, list)?);
+        list = cdr(ctx, list)?;
+    }
+    Ok(elements)
+}
+
 /// The text that the report function of a restart or condition writes, or
 /// `None` when `object` has no report function. The function runs with
 /// escaping off, as the printing that calls it does.
@@ -359,28 +378,36 @@ fn reported_text(
     if !matches!(classify_object(ctx, object), ObjectRef::Instance(_)) {
         return Ok(None);
     }
-    let restart = ncl_conditions::is_restart(ctx, runtime, object)?;
-    let function = if restart {
-        ncl_conditions::restart_report_function(ctx, object)?
+    // The function, and its arguments before and after the stream.
+    let (function, leading, trailing) = if ncl_conditions::is_restart(ctx, runtime, object)? {
+        let Some(function) = ncl_conditions::restart_report_function(ctx, object)? else {
+            return Ok(None);
+        };
+        (function, None, Vec::new())
     } else {
-        ncl_conditions::report_function(ctx, object)
-    };
-    let Some(function) = function else {
-        return Ok(None);
+        match ncl_conditions::report_function(ctx, object) {
+            None => return Ok(None),
+            Some(ReportFunction::Class(function)) => (function, Some(object), Vec::new()),
+            Some(ReportFunction::FormatControl { control, arguments }) => {
+                (control, None, list_elements(ctx, arguments)?)
+            }
+        }
     };
     let function = HeapRootedWord::new(ctx, function)?;
-    let object = HeapRootedWord::new(ctx, object)?;
+    let leading = HeapRootedWords::new(ctx, leading.as_slice())?;
+    let trailing = HeapRootedWords::new(ctx, &trailing)?;
     let unescaped = [
         ("*PRINT-ESCAPE*", Word::NIL),
         ("*PRINT-READABLY*", Word::NIL),
     ];
     let (text, ()) = with_specials(ctx, runtime, &unescaped, |ctx| {
         capture_output(ctx, runtime, false, |ctx, stream| {
-            let arguments = if restart {
-                vec![stream.get()]
-            } else {
-                vec![object.get(), stream.get()]
-            };
+            let arguments = leading
+                .iter()
+                .chain(std::iter::once(stream))
+                .chain(trailing.iter())
+                .map(HeapRootedWord::get)
+                .collect::<Vec<_>>();
             funcall(ctx, runtime, function.get(), &arguments).map(drop)
         })
     })?;

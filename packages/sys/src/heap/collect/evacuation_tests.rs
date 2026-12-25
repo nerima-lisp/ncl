@@ -37,7 +37,7 @@ fn copies_fill_the_room_of_closed_pages_once_no_page_is_free() {
     leave_room(&mut state, 2, PageKind::HeaderObject, 20);
     leave_room(&mut state, 3, PageKind::Cons, 40);
     let mut evacuation = EvacuationPages::resume(&state.pages);
-    let source = [0; PAGE_WORDS];
+    let source = vec![0; PAGE_WORDS];
     let mut copy = |words| {
         allocate_copy(
             &mut state,
@@ -61,6 +61,7 @@ fn copies_fill_the_room_of_closed_pages_once_no_page_is_free() {
     assert_eq!(copy(3), Some(4));
     assert_eq!(copy(2), Some(2));
     assert_eq!(copy(1), None);
+    drop(state);
 }
 
 /// Fill `slots` with records of `words` words that hold their own index.
@@ -153,4 +154,5 @@ fn nothing_is_copied_without_a_page_that_can_hold_it() {
     assert_eq!(copy(&mut state, PageKind::HeaderObject, 2, 2), None);
     assert!(state.pages.last().is_some_and(PageMetadata::is_free));
     assert_eq!(copy(&mut state, PageKind::Cons, 2, 2), Some(0));
+    drop(state);
 }

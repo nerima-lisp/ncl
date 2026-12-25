@@ -195,11 +195,13 @@ fn names_resolve_before_the_first_call_of_the_form() -> Result<(), RuntimeError>
 }
 
 #[test]
-fn a_child_that_cannot_be_lowered_stops_the_whole_progn() -> Result<(), RuntimeError> {
+fn a_progn_from_a_macro_stops_where_a_written_one_does() -> Result<(), RuntimeError> {
     let mut runtime = runtime()?;
     runtime.eval("(defmacro broken () '(progn (note) (go missing)))")?;
     assert!(run(&mut runtime, "(broken)").0.is_err());
-    assert_eq!(count(&mut runtime), Ok("0".to_owned()));
+    assert_eq!(count(&mut runtime), Ok("1".to_owned()));
+    assert!(run(&mut runtime, "(progn (note) (go missing))").0.is_err());
+    assert_eq!(count(&mut runtime), Ok("2".to_owned()));
     Ok(())
 }
 
@@ -241,7 +243,7 @@ fn a_progn_from_a_macro_is_evaluated_child_by_child() -> Result<(), RuntimeError
     )?;
     let (result, calls) = run(&mut runtime, "(mixed)");
     assert_eq!(result, Ok("4".to_owned()));
-    assert_eq!(calls, 2);
+    assert_eq!(calls, 3);
     assert_eq!(count(&mut runtime), Ok("4".to_owned()));
     Ok(())
 }

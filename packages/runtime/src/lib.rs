@@ -231,21 +231,34 @@ impl Runtime {
             };
             (expr, literals)
         });
-        outcome.map_err(|error| {
-            if matches!(error, ncl_compiler_front::FrontError::MacroExpansion { .. }) {
-                let mut pending = self.evaluator.pending_undefined_function_condition_mut();
-                match native_error::pending_object_error(
+        outcome.map_err(|error| self.expansion_error(error))
+    }
+    /// Replace the top-level form in `form` while it is a global macro call.
+    pub(crate) fn expand_global_macros(
+        &mut self,
+        form: &ncl_object::HeapRootedWord,
+    ) -> Result<(), RuntimeError> {
+        let registry = MacroRegistry::new();
+        let mut caller = RuntimeMacroCaller;
+        let mut expander = FormExpander::new(&mut self.context, &self.object, &registry);
+        expander.set_caller(&mut caller);
+        let outcome = expander.expand_global_macros(form);
+        outcome.map_err(|error| self.expansion_error(error))
+    }
+    fn expansion_error(&mut self, error: ncl_compiler_front::FrontError) -> RuntimeError {
+        if matches!(error, ncl_compiler_front::FrontError::MacroExpansion { .. }) {
+            let mut pending = self.evaluator.pending_undefined_function_condition_mut();
+            if let Ok(error @ RuntimeError::PendingCondition { .. }) =
+                native_error::pending_object_error(
                     &mut self.context,
                     ObjectError::TypeError,
                     &mut pending,
-                ) {
-                    Ok(error @ RuntimeError::PendingCondition { .. }) => return error,
-                    Err(error) => return error.into(),
-                    _ => {}
-                }
+                )
+            {
+                return error;
             }
-            error.into()
-        })
+        }
+        error.into()
     }
     fn compile_form_with_values(&mut self, form: Word) -> Result<(Word, Vec<Word>), RuntimeError> {
         let (expr, mut literals) = self.expand_form(form)?;

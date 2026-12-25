@@ -15,7 +15,12 @@ pub(super) fn eval_top_level(
     mode: TopLevelMode,
 ) -> Result<Word, RuntimeError> {
     let rooted_form = HeapRootedWord::new(&runtime.context, form)?;
-    let result = eval_top_level_inner(runtime, options, rooted_form.get(), mode);
+    // A `progn` or `eval-when` that a macro call yields is processed one form
+    // at a time, like a written one.
+    let result = keeping_readtable(runtime, options, |runtime| {
+        runtime.expand_global_macros(&rooted_form)
+    })
+    .and_then(|()| eval_top_level_inner(runtime, options, rooted_form.get(), mode));
     rooted_form.release().map_err(|_| {
         RuntimeError::Native("load: top-level form root stack corrupted".to_owned())
     })?;
@@ -198,16 +203,27 @@ fn eval_rooted(
     form: Word,
 ) -> Result<Word, RuntimeError> {
     let form_root = HeapRootedWord::new(&runtime.context, form)?;
-    let readtable_root =
-        HeapRootedWord::new(&runtime.context, options.readtable().object().as_word())?;
-
-    let evaluated = runtime.load_form(form_root.get());
-
-    let readtable = readtable_root.get();
-    readtable_root
+    let evaluated = keeping_readtable(runtime, options, |runtime| {
+        runtime.load_form(form_root.get())
+    });
+    form_root
         .release()
         .map_err(|_| RuntimeError::Native("load: form root stack corrupted".to_owned()))?;
-    form_root
+    evaluated
+}
+
+/// Run `evaluate` with the reader's readtable rooted, and refresh the cached
+/// word afterwards: evaluation can collect and move it.
+fn keeping_readtable<T>(
+    runtime: &mut Runtime,
+    options: &mut ReadOptions,
+    evaluate: impl FnOnce(&mut Runtime) -> Result<T, RuntimeError>,
+) -> Result<T, RuntimeError> {
+    let readtable_root =
+        HeapRootedWord::new(&runtime.context, options.readtable().object().as_word())?;
+    let evaluated = evaluate(runtime);
+    let readtable = readtable_root.get();
+    readtable_root
         .release()
         .map_err(|_| RuntimeError::Native("load: form root stack corrupted".to_owned()))?;
     options.set_readtable(Readtable::from_object(ObjectReadtable::from_word(

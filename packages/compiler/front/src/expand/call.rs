@@ -4,13 +4,14 @@
 //! be expanded again. They live apart from `expand` to keep both files small.
 
 use ncl_object::{
-    HeapRootedWord, ObjectRef, Package, Runtime, ThreadContext, Word, car, symbol_is_macro,
+    HeapRootedWord, HeapRootedWords, ObjectRef, Package, Runtime, ThreadContext, Word, car,
+    symbol_is_macro,
 };
 
 use crate::ast::{Expr, FunctionDesignator, Operator};
 use crate::env::MacroBinding;
 use crate::error::FrontError;
-use crate::expand::{FormExpander, SYMBOL_MACRO_LIMIT};
+use crate::expand::{FormExpander, MACROEXPANSION_LIMIT, SYMBOL_MACRO_LIMIT};
 use crate::form::classify_form;
 use crate::literal::Literal;
 use crate::macro_caller::MacroCaller;
@@ -142,30 +143,9 @@ impl<'a> FormExpander<'a> {
                 arguments,
             }));
         }
-        let inherited_macro = if name.package_name() == Some("COMMON-LISP-USER") {
-            let package = self
-                .runtime
-                .find_package(self.ctx, "COMMON-LISP")
-                .ok_or_else(|| FrontError::MacroExpansion {
-                    name: name.clone(),
-                    detail: "COMMON-LISP package is not present".to_owned(),
-                })?;
-            let (symbol, _) = Package::from_word(package)
-                .intern(self.ctx, self.runtime, &name.name)
-                .map_err(|error| FrontError::MacroExpansion {
-                    name: name.clone(),
-                    detail: error.to_string(),
-                })?;
-            symbol_is_macro(self.ctx, symbol)?
-                .then(|| SymbolRef::interned("COMMON-LISP", &name.name))
-        } else {
-            None
-        };
-        if inherited_macro.is_some() || symbol_is_macro(self.ctx, head.get())? {
-            let macro_name = inherited_macro.as_ref().unwrap_or(&name);
-            let replacement =
-                self.global_macro_replacement(macro_name, form.get(), elements.as_slice())?;
-            let name = inherited_macro.unwrap_or(name);
+        if let Some((name, replacement)) =
+            self.global_macro_call(&name, head, &form, elements.as_slice())?
+        {
             return Ok(Step::Retry {
                 name,
                 form: replacement,
@@ -186,6 +166,91 @@ impl<'a> FormExpander<'a> {
             operator: Operator::Name(name),
             arguments,
         }))
+    }
+
+    /// Replace the top-level form in `form` while its operator is a global
+    /// macro, leaving the subforms alone. `load` uses this to find the top level
+    /// forms that a macro call stands for (CLHS 3.2.3.1). No local binding is
+    /// in scope there.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FrontError`] when a macro cannot be called, or when expansion
+    /// exceeds the limit that [`Self::expand`] has.
+    pub fn expand_global_macros(&mut self, form: &HeapRootedWord) -> Result<(), FrontError> {
+        let mut remaining = MACROEXPANSION_LIMIT;
+        while let Some((name, replacement)) = self.global_macro_step(form)? {
+            if remaining == 0 {
+                return Err(FrontError::MacroExpansion {
+                    name,
+                    detail: "expansion limit exceeded".to_owned(),
+                });
+            }
+            remaining -= 1;
+            form.set(replacement);
+        }
+        Ok(())
+    }
+
+    /// The macro and replacement of `form`, when it is a global macro call.
+    fn global_macro_step(
+        &mut self,
+        form: &HeapRootedWord,
+    ) -> Result<Option<(SymbolRef, Word)>, FrontError> {
+        let elements = if form.get().is_cons() {
+            self.elements(form.get())?
+        } else {
+            HeapRootedWords::default()
+        };
+        let Some(head) = elements.first() else {
+            return Ok(None);
+        };
+        let Ok(name) = self.symbol(head.get()) else {
+            return Ok(None);
+        };
+        if name.name == "LAMBDA" || SpecialForm::from_symbol(&name).is_some() {
+            return Ok(None);
+        }
+        self.global_macro_call(&name, head, form, elements.as_slice())
+    }
+
+    /// The global macro that `form`, a call of `name`, expands with, and the
+    /// form that replaces it.
+    fn global_macro_call(
+        &mut self,
+        name: &SymbolRef,
+        head: &HeapRootedWord,
+        form: &HeapRootedWord,
+        elements: &[HeapRootedWord],
+    ) -> Result<Option<(SymbolRef, Word)>, FrontError> {
+        let inherited_macro = if name.package_name() == Some("COMMON-LISP-USER") {
+            let package = self
+                .runtime
+                .find_package(self.ctx, "COMMON-LISP")
+                .ok_or_else(|| FrontError::MacroExpansion {
+                    name: name.clone(),
+                    detail: "COMMON-LISP package is not present".to_owned(),
+                })?;
+            let (symbol, _) = Package::from_word(package)
+                .intern(self.ctx, self.runtime, &name.name)
+                .map_err(|error| FrontError::MacroExpansion {
+                    name: name.clone(),
+                    detail: error.to_string(),
+                })?;
+            symbol_is_macro(self.ctx, symbol)?
+                .then(|| SymbolRef::interned("COMMON-LISP", &name.name))
+        } else {
+            None
+        };
+        let macro_name = if let Some(inherited) = inherited_macro {
+            inherited
+        } else if symbol_is_macro(self.ctx, head.get())? {
+            name.clone()
+        } else {
+            return Ok(None);
+        };
+        let replacement = self.global_macro_replacement(&macro_name, form.get(), elements)?;
+        Ok(Some((macro_name, replacement)))
     }
 
     /// The form a global macro call is replaced with.

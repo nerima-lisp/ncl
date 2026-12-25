@@ -76,21 +76,20 @@ fn logical_pathname_rejects_hostless_unknown_and_unsuitable_pathspecs() {
     assert_eq!(runtime.format_result(value), "T");
 }
 
+/// CLHS BUILT-IN-CLASS: DEFCLASS signals an error for a subclass of a built-in
+/// class.
 #[test]
-fn logical_pathname_recognizes_subclasses() {
+fn logical_pathname_has_no_user_defined_subclasses() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     let value = runtime
         .eval(
-            r"(progn
-                 (defclass fixture-logical-pathname-child (logical-pathname) ())
-                 (let ((path (make-instance 'fixture-logical-pathname-child)))
-                   (and (typep path 'logical-pathname)
-                        (typep path 'pathname)
-                        (handler-case
-                          (and (pathnamep path)
-                               (eq path (pathname path))
-                               (eq path (logical-pathname path)))
-                          (type-error () nil)))))",
+            r"(and (typep (find-class 'logical-pathname) 'built-in-class)
+                   (handler-case
+                     (progn (eval '(defclass fixture-logical-pathname-child
+                                       (logical-pathname) ()))
+                            nil)
+                     (error () t))
+                   (null (find-class 'fixture-logical-pathname-child nil)))",
         )
         .unwrap_or_else(|error| panic!("logical pathname subclass evaluation: {error}"));
 

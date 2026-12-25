@@ -196,8 +196,13 @@ fn defgeneric_macro_builtin(
         return definition_error_expansion(&mut scope, runtime, name);
     };
 
-    let [setf, get, combination_key, generic_lambda_key, precedence_key] =
-        intern_names(&mut scope, runtime, DEFGENERIC_PLIST_NAMES)?;
+    let [
+        setf,
+        get,
+        combination_key,
+        generic_lambda_key,
+        precedence_key,
+    ] = intern_names(&mut scope, runtime, DEFGENERIC_PLIST_NAMES)?;
     let quoted_key = quoted(&mut scope, runtime, combination_key)?;
     let get_place = make_form(&mut scope, runtime, &[get, quoted_name, quoted_key])?;
     let quoted_combination = quoted(&mut scope, runtime, method_combination)?;
@@ -390,17 +395,27 @@ fn macro_push_handle<'ctx>(
 }
 
 fn macro_registrations() -> Vec<Registration> {
-    let macro_builtin = Builtin {
-        lambda_list: LambdaList::fixed(&[MACRO_FORM, MACRO_ENV]),
-        convention: ncl_object::BuiltinConvention::Adapted,
-    };
-    let macro_registration = |name, callback| Registration {
+    let with_lambda_list = |lambda_list, name, callback| Registration {
         identifier: BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
-        implementation: BuiltinImplementation::adapted(macro_builtin, callback, |args| {
-            Ok((0..args.len())
-                .filter_map(|index| args.get(index))
-                .collect())
-        }),
+        implementation: BuiltinImplementation::adapted(
+            Builtin {
+                lambda_list,
+                convention: ncl_object::BuiltinConvention::Adapted,
+            },
+            callback,
+            |args| {
+                Ok((0..args.len())
+                    .filter_map(|index| args.get(index))
+                    .collect())
+            },
+        ),
+    };
+    let macro_registration = |name, callback| {
+        with_lambda_list(
+            LambdaList::with_rest(&[MACRO_FORM], MACRO_ENV),
+            name,
+            callback,
+        )
     };
     vec![
         macro_registration("DEFCLASS", defclass_macro_builtin),
@@ -410,6 +425,14 @@ fn macro_registrations() -> Vec<Registration> {
             define_method_combination_macro_builtin,
         ),
         macro_registration("DEFMETHOD", defmethod_macro_builtin),
-        macro_registration("DEFSTRUCT", defstruct_macro_builtin),
+        with_lambda_list(
+            LambdaList::fixed(&[MACRO_FORM, MACRO_ENV]),
+            "DEFSTRUCT",
+            defstruct_macro_builtin,
+        ),
     ]
 }
+
+#[cfg(test)]
+#[path = "tests/definition_macro_tests.rs"]
+mod definition_macro_tests;

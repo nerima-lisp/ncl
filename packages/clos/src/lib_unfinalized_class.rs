@@ -1,5 +1,6 @@
 /// The class that `name` names. A name without a class gets one that waits for
-/// its definition, as CLHS 4.3.7 lets DEFCLASS name a superclass first.
+/// its definition, as CLHS 4.3.7 lets DEFCLASS name a superclass first. The
+/// names of `NCL-MOP` are fixed, so a missing class there is an error.
 fn superclass_named<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
@@ -9,7 +10,10 @@ fn superclass_named<'ctx>(
     if let Some(class) = lookup_class_designator(scope.context_mut(), runtime, name_word)? {
         return Ok(scope.root(Local::from_word(class)));
     }
-    if name_word == Word::NIL {
+    let metaobject_package = runtime.find_package(scope.context(), NCL_MOP);
+    if name_word == Word::NIL
+        || metaobject_package == Some(ncl_object::symbol_package(scope.context(), name_word)?)
+    {
         return Err(ObjectError::TypeError);
     }
     let class_name = symbol_name_string(scope.context(), name_word)?;

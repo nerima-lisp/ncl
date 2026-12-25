@@ -22,10 +22,11 @@ pub fn class_is_finalized(ctx: &ThreadContext, class: Word) -> Result<bool, Obje
     Ok(true)
 }
 
-/// Whether MAKE-INSTANCE makes instances of `class`: a finalized standard
-/// class, a condition class, or a descriptor that a Rust caller made without a
-/// name. The other built-in classes and the structure classes have
-/// constructors of their own.
+/// Whether MAKE-INSTANCE makes instances of `class`.
+///
+/// It does for a finalized standard class, a condition class, or a descriptor
+/// that a Rust caller made without a symbol or string for a name. The other
+/// built-in classes and the structure classes have constructors of their own.
 ///
 /// # Errors
 /// Returns an object error when a descriptor is malformed.
@@ -36,5 +37,10 @@ pub fn class_is_instantiable(ctx: &ThreadContext, class: Word) -> Result<bool, O
     if class_field(ctx, class, CLASS_KIND)? == Word::NIL {
         return class_is_finalized(ctx, class);
     }
-    Ok(class_field(ctx, class, CLASS_NAME)? == Word::NIL)
+    let name = class_field(ctx, class, CLASS_NAME)?;
+    Ok(name == Word::NIL
+        || !matches!(
+            classify_object(ctx, name),
+            ObjectRef::Symbol(_) | ObjectRef::String(_)
+        ))
 }

@@ -400,43 +400,34 @@ fn macro_push_handle<'ctx>(
     values.push(scope, ncl_object::Local::from_word(word));
 }
 
+/// CLHS MACRO-FUNCTION: a macro function takes a form and an environment.
 fn macro_registrations() -> Vec<Registration> {
-    let with_lambda_list = |lambda_list, name, callback| Registration {
-        identifier: BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
-        implementation: BuiltinImplementation::adapted(
-            Builtin {
-                lambda_list,
-                convention: ncl_object::BuiltinConvention::Adapted,
-            },
-            callback,
-            |args| {
-                Ok((0..args.len())
-                    .filter_map(|index| args.get(index))
-                    .collect())
-            },
+    [
+        (
+            "DEFCLASS",
+            defclass_macro_builtin as ncl_object::RustBuiltin,
         ),
-    };
-    let macro_registration = |name, callback| {
-        with_lambda_list(
-            LambdaList::with_rest(&[MACRO_FORM], MACRO_ENV),
-            name,
-            callback,
-        )
-    };
-    vec![
-        macro_registration("DEFCLASS", defclass_macro_builtin),
-        macro_registration("DEFGENERIC", defgeneric_macro_builtin),
-        macro_registration(
+        ("DEFGENERIC", defgeneric_macro_builtin),
+        (
             "DEFINE-METHOD-COMBINATION",
             define_method_combination_macro_builtin,
         ),
-        macro_registration("DEFMETHOD", defmethod_macro_builtin),
-        with_lambda_list(
-            LambdaList::fixed(&[MACRO_FORM, MACRO_ENV]),
-            "DEFSTRUCT",
-            defstruct_macro_builtin,
-        ),
+        ("DEFMETHOD", defmethod_macro_builtin),
+        ("DEFSTRUCT", defstruct_macro_builtin),
     ]
+    .into_iter()
+    .map(|(name, callback)| Registration {
+        identifier: BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
+        implementation: BuiltinImplementation::adapted(
+            Builtin {
+                lambda_list: LambdaList::fixed(&[MACRO_FORM, MACRO_ENV]),
+                convention: ncl_object::BuiltinConvention::Adapted,
+            },
+            callback,
+            |args| Ok(args.as_slice().to_vec()),
+        ),
+    })
+    .collect()
 }
 
 #[cfg(test)]

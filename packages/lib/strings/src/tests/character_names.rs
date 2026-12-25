@@ -35,9 +35,8 @@ fn character_names_and_string_designators_cover_remaining_cases() {
     for code in 0..=127_u32 {
         let character = Word::character(code);
         let name = call(&runtime, &mut ctx, "CHAR-NAME", &[character]);
-        if name != Word::NIL {
-            assert_eq!(call(&runtime, &mut ctx, "NAME-CHAR", &[name]), character);
-        }
+        assert_ne!(name, Word::NIL, "{code}");
+        assert_eq!(call(&runtime, &mut ctx, "NAME-CHAR", &[name]), character);
     }
     assert_eq!(
         call(&runtime, &mut ctx, "DIGIT-CHAR", &[Word::fixnum(5)]),
@@ -83,5 +82,36 @@ fn character_names_and_string_designators_cover_remaining_cases() {
             Err(ncl_object::ObjectError::TypeError)
         );
         assert_eq!(string_value(&ctx, input), "ab");
+    }
+}
+
+#[test]
+fn character_name_functions_reject_other_objects_and_unknown_names() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("context: {error:?}"));
+    crate::register(&runtime).unwrap_or_else(|error| panic!("register: {error:?}"));
+
+    for name in ["", "a", "Nosuch", "EXCLAMATION MARK", "é"] {
+        let name_word =
+            ncl_object::make_string(&mut ctx, &runtime, &name.chars().collect::<Vec<_>>())
+                .unwrap_or_else(|error| panic!("string: {error:?}"));
+        assert_eq!(
+            call(&runtime, &mut ctx, "NAME-CHAR", &[name_word]),
+            Word::NIL,
+            "{name:?}"
+        );
+    }
+    for (function, argument) in [
+        ("CHAR-NAME", Word::fixnum(33)),
+        ("CHAR-NAME", Word::NIL),
+        ("NAME-CHAR", Word::fixnum(33)),
+    ] {
+        assert_eq!(
+            call_result(&runtime, &mut ctx, function, &[argument]),
+            Err(ncl_object::ObjectError::TypeError),
+            "{function}"
+        );
     }
 }

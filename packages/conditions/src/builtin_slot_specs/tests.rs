@@ -61,6 +61,7 @@ fn install_propagates_missing_single_slot_classes() -> Result<(), ObjectError> {
         "SIMPLE-CONDITION",
         "SIMPLE-ERROR",
         "SIMPLE-WARNING",
+        "SIMPLE-PROGRAM-ERROR",
         "TYPE-ERROR",
         "ARITHMETIC-ERROR",
         "DIVISION-BY-ZERO",

@@ -1,7 +1,7 @@
 //! Binding special operators: `let`, `let*`, `progv`, `flet`, `labels`,
 //! `macrolet`, and `symbol-macrolet`.
 
-use ncl_object::{HeapRootedWord, Word, symbol_is_special};
+use ncl_object::{HeapRootedWord, Word, symbol_is_constant, symbol_is_special};
 
 use crate::ast::{Expr, LetBinding, LocalFunction, LocalMacro, SymbolMacro};
 use crate::declaration::Declaration;
@@ -278,6 +278,14 @@ fn symbol_macrolet(
                 detail: "a symbol macro takes a name and one expansion".to_owned(),
             });
         };
+        if symbol_is_constant(expander.ctx(), name.get()).unwrap_or(false)
+            || symbol_is_special(expander.ctx(), name.get()).unwrap_or(false)
+        {
+            return Err(FrontError::MalformedForm {
+                operator: kind.symbol(),
+                detail: "a symbol macro cannot name a constant or special variable".to_owned(),
+            });
+        }
         let name = expander.symbol(name.get())?;
         let source = HeapRootedWord::new(expander.ctx(), expansion.get())?;
         let expansion = expander.expand(source.get())?;
@@ -300,6 +308,16 @@ fn symbol_macrolet(
     expander.env_mut().pop_scope();
     expander.leave_local_definitions(mark);
     expander.symbol_macro_places.truncate(outer_places);
+    let declared_special = body.declarations.iter().any(|declaration| {
+        matches!(declaration, Declaration::Special(names)
+            if definitions.iter().any(|definition| names.contains(&definition.name)))
+    });
+    if declared_special {
+        return Err(FrontError::MalformedForm {
+            operator: kind.symbol(),
+            detail: "a symbol macro cannot be declared special".to_owned(),
+        });
+    }
     Ok(Expr::SymbolMacrolet {
         definitions,
         declarations: body.declarations,

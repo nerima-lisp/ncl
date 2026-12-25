@@ -289,6 +289,14 @@ fn finish_file_load(
             error,
             runtime.pending_undefined_function_condition(),
         )),
+        Err(FileLoadError::Runtime(RuntimeError::Front(error))) if error.is_syntax_error() => {
+            Err(crate::native_error::runtime_error_to_object_error(
+                ctx,
+                object,
+                RuntimeError::Front(error),
+                None,
+            ))
+        }
         Err(FileLoadError::Runtime(error @ (RuntimeError::Front(_) | RuntimeError::Lower(_)))) => {
             signal_load_error(ctx, object, &error.to_string())
         }

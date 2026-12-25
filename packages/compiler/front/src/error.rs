@@ -75,6 +75,28 @@ pub enum FrontError {
     Object(ObjectError),
 }
 
+impl FrontError {
+    /// Whether the source form itself is ill-formed, which CLHS reports as `PROGRAM-ERROR`.
+    #[must_use]
+    pub const fn is_syntax_error(&self) -> bool {
+        match self {
+            Self::ImproperList
+            | Self::WrongNumberOfForms { .. }
+            | Self::LambdaListOrder { .. }
+            | Self::DuplicateLambdaListKeyword { .. }
+            | Self::UnknownLambdaListKeyword { .. }
+            | Self::DuplicateName { .. }
+            | Self::MalformedDeclaration { .. }
+            | Self::InvalidOperator { .. }
+            | Self::MalformedForm { .. } => true,
+            Self::UnsupportedLiteral
+            | Self::DeletedPackageLiteral
+            | Self::MacroExpansion { .. }
+            | Self::Object(_) => false,
+        }
+    }
+}
+
 impl std::fmt::Display for FrontError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

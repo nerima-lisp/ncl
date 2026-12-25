@@ -29,8 +29,8 @@ fn failures_without_a_condition_keep_their_reason() -> Result<(), Box<dyn std::e
             "read error: UnmatchedRightParen",
         ),
         (
-            RuntimeError::Front(ncl_compiler_front::FrontError::ImproperList),
-            "front-end error: ImproperList",
+            RuntimeError::Front(ncl_compiler_front::FrontError::UnsupportedLiteral),
+            "front-end error: UnsupportedLiteral",
         ),
         (
             RuntimeError::Lower(ncl_compiler_front::LowerError::Ir {
@@ -55,6 +55,33 @@ fn failures_without_a_condition_keep_their_reason() -> Result<(), Box<dyn std::e
             "{expected}: {report:?}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn an_ill_formed_form_becomes_a_program_error_that_keeps_its_reason()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    runtime.context.set_gc_stress(true);
+    runtime.context.set_strict_forwarding(true);
+    let error = RuntimeError::Front(ncl_compiler_front::FrontError::ImproperList);
+    let converted =
+        runtime_error_to_object_error(&mut runtime.context, &runtime.object, error, None);
+
+    assert_eq!(converted, ObjectError::TypeError);
+    let condition = runtime
+        .context
+        .take_pending_condition()
+        .ok_or(ObjectError::Layout)?;
+    let class = ncl_conditions::condition_class_of(&runtime.context, condition)?;
+    let expected = ncl_conditions::ConditionIdentifier::SimpleProgramError
+        .class(&mut runtime.context, &runtime.object)
+        .ok_or(ObjectError::Layout)?;
+    assert_eq!(class.as_word(), expected.as_word());
+    assert_eq!(
+        ncl_conditions::condition_report(&runtime.context, condition).as_deref(),
+        Some("front-end error: ImproperList")
+    );
     Ok(())
 }
 

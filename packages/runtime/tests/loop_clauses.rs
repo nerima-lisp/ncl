@@ -63,6 +63,51 @@ fn accumulation_types_and_type_defaults() {
 }
 
 #[test]
+fn type_defaults_expand_deftype_names() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for definition in [
+        "(deftype ub8 () '(unsigned-byte 8))",
+        "(deftype octet () 'ub8)",
+        "(deftype ub (n) `(unsigned-byte ,n))",
+        "(deftype label () 'string)",
+    ] {
+        runtime
+            .eval(definition)
+            .unwrap_or_else(|error| panic!("{definition}: {error}"));
+    }
+    for (form, expected) in [
+        (
+            "(loop for i of-type ub8 from 0 below 3 collect i)",
+            "(0 1 2)",
+        ),
+        ("(loop for i of-type ub8 across #(7 8) collect i)", "(7 8)"),
+        ("(loop for i of-type octet in '(1 2) collect i)", "(1 2)"),
+        (
+            "(loop with x of-type (ub 8) repeat 1 collect (typep x '(unsigned-byte 8)))",
+            "(T)",
+        ),
+        (
+            "(loop with x of-type (or ub8 string) repeat 1 collect (typep x '(or (unsigned-byte 8) string)))",
+            "(T)",
+        ),
+        (
+            "(loop with s of-type label repeat 1 collect (stringp s))",
+            "(T)",
+        ),
+        ("(loop for i in '(1 2) sum i of-type octet)", "3"),
+        (
+            "(loop for (a b) of-type ub8 in '((1 2) (3 4)) collect (+ a b))",
+            "(3 7)",
+        ),
+    ] {
+        let value = runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+        assert_eq!(runtime.format_result(value), expected, "{form}");
+    }
+}
+
+#[test]
 fn clause_forms_can_leave_the_loop_block() {
     check(&[
         (

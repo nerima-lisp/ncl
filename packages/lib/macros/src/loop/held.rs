@@ -67,7 +67,7 @@ impl<'a> Emit<'a> {
         self.word(Word::fixnum(value))
     }
 
-    fn allocating(
+    pub fn allocating(
         &mut self,
         make: impl FnOnce(&mut ThreadContext, &Runtime, &[Word]) -> Result,
     ) -> Result<usize> {

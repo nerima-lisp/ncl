@@ -56,6 +56,7 @@ fn typed_placeholder_with_candidates(
     candidates: &[Word],
 ) -> Result<usize> {
     let runtime = emit.runtime;
+    let type_spec = expanded_type(emit, type_spec)?;
     for candidate in candidates.iter().copied() {
         if let Some(candidate) =
             typed_candidate_matches(emit.ctx, runtime, &mut emit.held, type_spec, candidate)?
@@ -78,6 +79,27 @@ fn typed_placeholder_with_candidates(
         }
     }
     Err(unsupported_type_default(emit.ctx, runtime))
+}
+
+/// The held index of the type specifier with its `deftype` names expanded.
+fn expanded_type(emit: &mut Emit<'_>, type_spec: usize) -> Result<usize> {
+    let mut invalid_type = false;
+    let expanded = emit.allocating(|ctx, runtime, held| {
+        let specifier = held.get(type_spec).copied().ok_or(ObjectError::TypeError)?;
+        ncl_types::expand_deftype_specifier(ctx, runtime, specifier).map_err(|error| {
+            if let ncl_types::TypeError::Object(error) = error
+                && (ctx.is_unwinding() || !matches!(error, ObjectError::TypeError))
+            {
+                return error;
+            }
+            invalid_type = true;
+            ObjectError::TypeError
+        })
+    });
+    if invalid_type {
+        return Err(invalid_type_specifier(emit.ctx, emit.runtime));
+    }
+    expanded
 }
 
 fn make_zero(ctx: &mut ThreadContext, runtime: &Runtime) -> Result {

@@ -114,6 +114,11 @@ fn every_name_of_a_class_reads_its_string() -> TestResult {
                      (documentation 'doc-alias 'type)))",
             "(\"c\" \"c\" \"c\")",
         ),
+        (
+            "(progn (setf (documentation (find-class 'ncl-ext::timeout) t) \"c\") \
+               (documentation 'ncl-ext::timeout 'type))",
+            "\"c\"",
+        ),
     ])
 }
 
@@ -124,6 +129,20 @@ fn a_symbol_that_only_shares_the_text_of_a_class_name_has_its_own_string() -> Te
             "(progn (eval '(defclass doc-shared () ())) \
                (setf (documentation 'doc-shared 'type) \"c\") \
                (list (documentation 'doc-shared 'type) (documentation :doc-shared 'type)))",
+            "(\"c\" NIL)",
+        ),
+        (
+            "(progn (eval '(define-condition doc-condition () ())) \
+               (setf (documentation 'doc-condition 'type) \"c\") \
+               (setf (documentation :doc-condition 'type) \"x\") \
+               (list (documentation 'doc-condition 'type) \
+                     (documentation (find-class 'doc-condition) t)))",
+            "(\"c\" \"c\")",
+        ),
+        (
+            "(progn (eval '(define-condition doc-condition () ())) \
+               (setf (documentation (find-class 'doc-condition) t) \"c\") \
+               (list (documentation 'doc-condition 'type) (documentation :doc-condition 'type)))",
             "(\"c\" NIL)",
         ),
         (

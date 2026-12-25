@@ -84,6 +84,7 @@ fn set_find_class_builtin(
         .structure_class_name(ctx, name)
         .ok()
         .filter(|qualified| runtime.class(ctx, qualified).is_some());
+    runtime.leave_structure_type_to_classes(ctx, name)?;
     let mut scope = Scope::new(ctx);
     let new_class: ncl_object::Handle<'_> = scope.root(Local::from_word(new_class));
     for key in std::iter::once(class_name).chain(qualified_name) {

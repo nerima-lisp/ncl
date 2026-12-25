@@ -34,6 +34,21 @@ fn typep_answers_structure_names() {
     );
     assert_eq!(answers, "(T NIL NIL NIL T NIL T T)");
 
+    for form in [
+        "(defstruct gone)",
+        "(defstruct alias)",
+        "(defparameter *gone* (make-gone))",
+        "(setf (find-class 'gone) nil)",
+        "(setf (find-class 'alias) (find-class 'base))",
+    ] {
+        evaluate(&mut runtime, form);
+    }
+    let answers = evaluate(
+        &mut runtime,
+        "(list (typep *gone* 'gone) (typep (make-base) 'alias))",
+    );
+    assert_eq!(answers, "(NIL T)");
+
     evaluate(&mut runtime, "(deftype other () 'integer)");
     let answers = evaluate(
         &mut runtime,

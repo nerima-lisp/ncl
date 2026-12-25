@@ -4,10 +4,12 @@ use crate::error::ReadError;
 use crate::input::CharSource;
 use crate::reader::{ReadOptions, ReaderLabels, read_form};
 use ncl_arrays::{
-    ArrayOptions, array_row_major_ref, array_row_major_set, make_array, make_filled_vector,
+    ArrayOptions, array_has_fill_pointer_p, array_row_major_ref, array_row_major_set, fill_pointer,
+    make_array, make_filled_vector,
 };
 use ncl_object::{
-    ArrayElementType, HeapRootedWord, HeapRootedWords, Runtime, ThreadContext, Word, car, cdr,
+    ArrayElementType, HeapRootedWord, HeapRootedWords, ObjectRef, Runtime, ThreadContext, Word,
+    car, cdr, classify_object,
 };
 
 pub(super) fn read_array(
@@ -86,10 +88,18 @@ fn collect_array_contents(
     } else {
         let dims =
             ncl_object::array_dimensions(ctx, value.get()).map_err(|_| ReadError::ArraySyntax)?;
-        let [length] = dims.as_slice() else {
+        let [capacity] = dims.as_slice() else {
             return Err(ReadError::ArraySyntax);
         };
-        for index in 0..*length {
+        // A vector's sequence contents stop at its fill pointer.
+        let length = if matches!(classify_object(ctx, value.get()), ObjectRef::Array(_))
+            && array_has_fill_pointer_p(ctx, value.get())?
+        {
+            fill_pointer(ctx, value.get())?
+        } else {
+            *capacity
+        };
+        for index in 0..length {
             children.push(ctx, array_row_major_ref(ctx, value.get(), index)?)?;
         }
     }

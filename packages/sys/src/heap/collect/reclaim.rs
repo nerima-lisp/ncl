@@ -9,45 +9,81 @@ use std::sync::atomic::Ordering;
 ///
 /// Each kind and generation has one page being filled. A copy that does not fit
 /// there opens the lowest free page instead, so finding room does not search the
-/// heap for every object. The closed page loses less than one `LARGE_OBJECT`.
-#[derive(Debug, Default)]
+/// heap for every object. Once no page is free, copies fill the room that closed
+/// pages have left, so an object stays in place only if it fits nowhere.
+#[derive(Debug)]
 pub(super) struct EvacuationPages {
-    open: [Option<usize>; 4],
+    targets: [EvacuationTarget; 4],
     /// No page below this one is free. Copying takes pages and frees none.
     lowest_free: usize,
+}
+
+#[derive(Debug)]
+struct EvacuationTarget {
+    kind: PageKind,
+    generation: u8,
+    open: Option<usize>,
+    /// No page of this kind and generation has more room once no page is free.
+    most_room: usize,
+}
+
+impl EvacuationTarget {
+    /// The emptiest page that collections have filled for this target.
+    fn emptiest_page(&self, pages: &[PageMetadata]) -> Option<usize> {
+        pages
+            .iter()
+            .enumerate()
+            .filter(|(_, page)| {
+                page.evacuation
+                    && page.kind == Some(self.kind)
+                    && page.generation == self.generation
+            })
+            .min_by_key(|(_, page)| page.used_bytes)
+            .map(|(index, _)| index)
+    }
+
+    fn open_room(&self, pages: &[PageMetadata]) -> usize {
+        self.open
+            .and_then(|page| pages.get(page))
+            .map_or(0, |page| LOGICAL_PAGE_SIZE.saturating_sub(page.used_bytes))
+    }
+
+    /// Open the page with the most room when no page is free. Every search but
+    /// the first follows a copy, so copies that fit nowhere do not search.
+    fn reopen(&mut self, pages: &[PageMetadata], bytes: usize) -> Option<usize> {
+        if bytes > self.most_room {
+            return None;
+        }
+        self.open = self.emptiest_page(pages);
+        self.most_room = self.open_room(pages);
+        self.open.filter(|_| bytes <= self.most_room)
+    }
 }
 
 impl EvacuationPages {
     /// Continue with the emptiest page that earlier collections left for each
     /// kind and generation.
     pub(super) fn resume(pages: &[PageMetadata]) -> Self {
-        let mut evacuation = Self::default();
-        for (page, metadata) in pages.iter().enumerate() {
-            if !metadata.evacuation {
-                continue;
-            }
-            let open = metadata
-                .kind
-                .and_then(|kind| evacuation.open_page(kind, metadata.generation));
-            if let Some(open) = open
-                && open
-                    .and_then(|current| pages.get(current))
-                    .is_none_or(|current| metadata.used_bytes < current.used_bytes)
-            {
-                *open = Some(page);
-            }
+        let targets = [
+            (PageKind::Cons, 1),
+            (PageKind::HeaderObject, 1),
+            (PageKind::Cons, 2),
+            (PageKind::HeaderObject, 2),
+        ]
+        .map(|(kind, generation)| {
+            let mut target = EvacuationTarget {
+                kind,
+                generation,
+                open: None,
+                most_room: LOGICAL_PAGE_SIZE,
+            };
+            target.open = target.emptiest_page(pages);
+            target
+        });
+        Self {
+            targets,
+            lowest_free: 0,
         }
-        evacuation
-    }
-
-    fn open_page(&mut self, kind: PageKind, generation: u8) -> Option<&mut Option<usize>> {
-        let kind = match kind {
-            PageKind::Cons => 0,
-            PageKind::HeaderObject => 1,
-            PageKind::Large | PageKind::Code | PageKind::Static => return None,
-        };
-        let generation = usize::from(generation.checked_sub(1)?);
-        self.open.get_mut(2 * generation + kind)
     }
 
     fn page_with_room(
@@ -57,16 +93,12 @@ impl EvacuationPages {
         generation: u8,
         bytes: usize,
     ) -> Option<usize> {
-        let open = *self.open_page(kind, generation)?;
-        if let Some(page) = open
-            && state.pages.get(page).is_some_and(|metadata| {
-                metadata
-                    .used_bytes
-                    .checked_add(bytes)
-                    .is_some_and(|end| end <= LOGICAL_PAGE_SIZE)
-            })
-        {
-            return Some(page);
+        let target = self
+            .targets
+            .iter_mut()
+            .find(|target| target.kind == kind && target.generation == generation)?;
+        if bytes <= target.open_room(&state.pages) {
+            return target.open;
         }
         let free = state
             .pages
@@ -74,7 +106,9 @@ impl EvacuationPages {
             .skip(self.lowest_free)
             .position(PageMetadata::is_free);
         self.lowest_free = free.map_or(state.pages.len(), |offset| self.lowest_free + offset);
-        free?;
+        if free.is_none() {
+            return target.reopen(&state.pages, bytes);
+        }
         let page = self.lowest_free;
         state.retire_page_forwardings(page);
         state.page_range.as_mut()?.take_page(page).ok()?;
@@ -83,7 +117,7 @@ impl EvacuationPages {
         metadata.kind = Some(kind);
         metadata.generation = generation;
         metadata.evacuation = true;
-        *self.open_page(kind, generation)? = Some(page);
+        target.open = Some(page);
         Some(page)
     }
 }

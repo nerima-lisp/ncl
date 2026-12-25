@@ -336,3 +336,111 @@ fn conservative_root_pins_object_address() {
     }
     assert!(t.pop_root(token));
 }
+
+/// Fill ten one-page objects with ones, drop them, and collect.
+fn drop_ten_filled_pages(heap: &Heap, thread: &mut Thread) -> Result<(), StorageCondition> {
+    use crate::heap::pages::LOGICAL_PAGE_SIZE;
+
+    let words = LOGICAL_PAGE_SIZE / std::mem::size_of::<u64>() - 1;
+    let kept = std::cell::Cell::new(Word::NIL);
+    let token = thread.push_root_cell(&kept);
+    for _ in 0..10 {
+        let object = heap.alloc_large(thread, TypeTag { widetag: 0x55 }, words)?;
+        for slot in 1..=words {
+            assert!(heap.write_word_at(object, slot, Word::from_bits(u64::MAX)));
+        }
+        kept.set(heap.alloc_cons(thread, object, kept.get())?);
+    }
+    assert!(thread.pop_root(token));
+    thread.callee_saved = [0; 16];
+    thread.stack_bounds = None;
+    thread.conservative_roots.clear();
+    assert_eq!(heap.collect(true), Ok(()));
+    Ok(())
+}
+
+fn committed_groups(heap: &Heap) -> Vec<usize> {
+    let state = heap.lock_state();
+    let groups = state.page_range.as_ref().map_or_else(Vec::new, |range| {
+        (0..range.group_count())
+            .filter(|group| range.is_group_committed(*group) == Some(true))
+            .collect()
+    });
+    drop(state);
+    groups
+}
+
+fn heap_with_interval(groups: usize) -> Heap {
+    use crate::heap::pages::LOGICAL_PAGE_SIZE;
+
+    let default = Heap::new(HeapConfig::default());
+    let group_bytes = default
+        .lock_state()
+        .page_range
+        .as_ref()
+        .map_or(LOGICAL_PAGE_SIZE, PageRange::group_bytes);
+    Heap::new(HeapConfig {
+        bytes_considered_between_gcs: groups * group_bytes,
+        ..HeapConfig::default()
+    })
+}
+
+#[test]
+fn a_collection_keeps_the_lowest_empty_groups_for_the_next_interval() -> Result<(), StorageCondition>
+{
+    let heap = heap_with_interval(3);
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    drop_ten_filled_pages(&heap, &mut thread)?;
+
+    assert_eq!(committed_groups(&heap), vec![0, 1, 2]);
+    let state = heap.lock_state();
+    assert!(
+        state
+            .objects
+            .iter()
+            .all(|object| !object.alive && object.words.is_empty()),
+        "records of a kept group must not view pages that allocation takes again"
+    );
+    drop(state);
+    assert!(heap.alloc_cons(&mut thread, Word::NIL, Word::NIL).is_ok());
+    assert_eq!(committed_groups(&heap), vec![0, 1, 2]);
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
+#[test]
+fn a_collection_keeps_at_most_sixteen_mebibytes_of_empty_groups() -> Result<(), StorageCondition> {
+    let heap = Heap::new(HeapConfig {
+        bytes_considered_between_gcs: 32 * 1024 * 1024,
+        ..HeapConfig::default()
+    });
+    let mut release = heap.release_surplus_groups();
+    let mut state = heap.lock_state();
+    let range = state
+        .page_range
+        .as_mut()
+        .ok_or(StorageCondition::PageOperationFailed)?;
+    let kept = 16 * 1024 * 1024 / range.group_bytes();
+    for group in 0..=kept {
+        let page = range.pages_in_group(group).map(|pages| pages.start);
+        assert_eq!(page.map(|page| range.commit_page(page)), Some(Ok(())));
+        assert_eq!(release(range, group), Ok(()));
+    }
+    drop(state);
+    assert_eq!(committed_groups(&heap), (0..kept).collect::<Vec<_>>());
+    Ok(())
+}
+
+#[test]
+fn strict_forwarding_gives_every_empty_group_back() -> Result<(), StorageCondition> {
+    let heap = heap_with_interval(3);
+    heap.set_strict_forwarding(true);
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    drop_ten_filled_pages(&heap, &mut thread)?;
+
+    assert_eq!(committed_groups(&heap), Vec::<usize>::new());
+    heap.unregister_thread(&thread);
+    Ok(())
+}

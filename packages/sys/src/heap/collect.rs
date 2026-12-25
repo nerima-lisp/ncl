@@ -32,7 +32,7 @@ struct HashTableCleanupData {
 impl super::Heap {
     #[cfg(test)]
     pub(crate) fn collect(&self, full: bool) -> Result<(), PageError> {
-        self.collect_with_decommit(full, PageRange::decommit_group)
+        self.collect_with_decommit(full, self.release_surplus_groups())
     }
 
     pub(crate) fn collect_with_decommit(

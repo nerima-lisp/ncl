@@ -41,11 +41,12 @@ fn superclass_named<'ctx>(
 }
 
 /// CLHS BUILT-IN-CLASS: a built-in class can be neither redefined nor named as
-/// a superclass by DEFCLASS.
+/// a superclass by DEFCLASS. The same goes for STRUCTURE-OBJECT, the superclass
+/// of every structure class.
 ///
 /// # Errors
 ///
-/// Returns a type error when one of `designators` names a built-in class.
+/// Returns a type error when one of `designators` names such a class.
 fn reject_built_in_classes<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
@@ -53,10 +54,12 @@ fn reject_built_in_classes<'ctx>(
 ) -> Result<(), ObjectError> {
     for designator in designators.iter().copied() {
         let word = scope.get(designator).as_word();
-        if let Some(class) = lookup_class_designator(scope.context_mut(), runtime, word)?
-            && simple_vector_length(scope.context(), class)? > CLASS_KIND
-            && simple_vector_ref(scope.context(), class, CLASS_KIND)? == ClassKind::BuiltIn.word()
-        {
+        let Some(class) = lookup_class_designator(scope.context_mut(), runtime, word)? else {
+            continue;
+        };
+        let is_built_in = !is_condition_descriptor(scope.context(), class)?
+            && simple_vector_ref(scope.context(), class, CLASS_KIND)? == ClassKind::BuiltIn.word();
+        if is_built_in || runtime.class(scope.context_mut(), "STRUCTURE-OBJECT") == Some(class) {
             return Err(ObjectError::TypeError);
         }
     }

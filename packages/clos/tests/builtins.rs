@@ -198,17 +198,18 @@ fn standard_classes_have_registered_metaobjects_and_supported_precedence() {
     }
 
     let standard_class = runtime.class(&mut ctx, "STANDARD-CLASS").unwrap();
-    for name in [
-        "CLASS",
-        "STANDARD-OBJECT",
-        "STANDARD-CLASS",
-        "CONDITION",
-        "ERROR",
+    let condition_class = runtime.class(&mut ctx, "NCL-MOP::CONDITION-CLASS").unwrap();
+    for (name, metaclass) in [
+        ("CLASS", standard_class),
+        ("STANDARD-OBJECT", standard_class),
+        ("STANDARD-CLASS", standard_class),
+        ("CONDITION", condition_class),
+        ("ERROR", condition_class),
     ] {
         let class = runtime.class(&mut ctx, name).unwrap();
         assert_eq!(
             runtime.call_builtin(&mut ctx, class_of, &[class]),
-            Ok(standard_class),
+            Ok(metaclass),
             "{name} metaclass"
         );
     }
@@ -424,13 +425,18 @@ fn figure_4_8_classes_installed_by_core_layers_have_metaobjects() {
     assert_eq!(classes.len(), 75);
 
     let class_of = function(&runtime, &mut ctx, "CLASS-OF");
-    let built_in_class = runtime.class(&mut ctx, "BUILT-IN-CLASS").unwrap();
-    let standard_class = runtime.class(&mut ctx, "STANDARD-CLASS").unwrap();
+    let metaclasses = [
+        "BUILT-IN-CLASS",
+        "STANDARD-CLASS",
+        "STRUCTURE-CLASS",
+        "NCL-MOP::CONDITION-CLASS",
+    ]
+    .map(|name| runtime.class(&mut ctx, name).unwrap());
     for name in classes {
         let class = runtime.class(&mut ctx, name).unwrap();
         let metaclass = runtime.call_builtin(&mut ctx, class_of, &[class]).unwrap();
         assert!(
-            metaclass == built_in_class || metaclass == standard_class,
+            metaclasses.contains(&metaclass),
             "{name} was not replaced by a class metaobject"
         );
     }

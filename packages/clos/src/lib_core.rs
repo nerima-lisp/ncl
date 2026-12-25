@@ -200,10 +200,8 @@ fn class_object_metaclass(
         }
     }
     let object_word = scope.get(object).as_word();
-    let metaclass_name = if length <= CLASS_EFFECTIVE_SLOTS {
-        // Condition descriptors use a shorter layout, but the registered
-        // descriptor identity and name above still establish the class object.
-        "STANDARD-CLASS"
+    let metaclass_name = if is_condition_descriptor(scope.context(), object_word)? {
+        CONDITION_CLASS_KEY
     } else {
         match simple_vector_ref(scope.context(), object_word, CLASS_KIND)? {
             kind if kind == Word::fixnum(0) => "BUILT-IN-CLASS",

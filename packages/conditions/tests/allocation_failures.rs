@@ -5,12 +5,12 @@ use std::ptr::NonNull;
 
 use ncl_conditions::{
     ConditionClass, ConditionError, compute_restarts, condition_class, find_restart,
-    make_condition, pop_cleanup, push_cleanup, push_handler, push_restart, signal,
+    make_condition, pop_cleanup, push_cleanup, push_handler, push_restart, signal, signal_matched,
 };
 use ncl_object::{
     ConditionHandlerInvoker, FunctionObject, HeapRootedWord, Instance, ObjectError, Package,
-    Runtime, StorageCondition, ThreadContext, Word, make_cons, make_instance, make_simple_vector,
-    make_string, set_symbol_value, simple_vector_set, slot_set, symbol_value,
+    Runtime, StorageCondition, ThreadContext, Word, instance_class, make_cons, make_instance,
+    make_simple_vector, make_string, set_symbol_value, simple_vector_set, slot_set, symbol_value,
 };
 
 const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);
@@ -1106,5 +1106,198 @@ fn a_class_with_a_broken_superclass_is_an_error() -> Result<(), ConditionError> 
     assert!(signal(&mut ctx, made.get()).is_err());
     push_handler(&mut ctx, &runtime, handled, Word::NIL)?;
     assert!(signal(&mut ctx, made.get()).is_err());
+    Ok(())
+}
+
+/// A class descriptor that holds `slots`: a name, a superclass, and slot specs.
+fn descriptor(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    slots: &[Argument<'_>],
+) -> Result<HeapRootedWord, ConditionError> {
+    let slots = root_arguments(runtime, ctx, slots)?;
+    let words = slots.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
+    let class = make_simple_vector(ctx, runtime, &words)?;
+    Ok(HeapRootedWord::new(ctx, class)?)
+}
+
+/// Read the slot `S` of an instance of `class`.
+fn read_slot_of(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    class: &HeapRootedWord,
+) -> Result<Result<Word, ObjectError>, ConditionError> {
+    let name = argument(runtime, ctx, Symbol("S"))?;
+    let instance = make_instance(ctx, runtime, class.get(), &[])?;
+    let instance = HeapRootedWord::new(ctx, instance.as_word())?;
+    let arguments = [instance, name];
+    let outcome = call_rooted(runtime, ctx, EXT, "CONDITION-SLOT-REF", &arguments);
+    Ok(outcome)
+}
+
+#[test]
+fn an_unregistered_thread_cannot_push_a_handler() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    let class = ConditionClass::from_word(Word::NIL);
+    let pushed = push_handler(&mut ctx, &runtime, class, Word::NIL);
+    assert!(pushed.is_err(), "{pushed:?}");
+    assert_eq!(ctx.condition_handler_head(), Word::NIL);
+    Ok(())
+}
+
+#[test]
+fn a_restart_instance_without_its_slots_is_an_error() -> Result<(), ConditionError> {
+    let calls: [Call<'_>; 4] = [
+        (CL, "SIGNAL", &[Condition]),
+        (CL, "INVOKE-RESTART-INTERACTIVELY", &[Restart]),
+        (EXT, "ASSOCIATE-RESTARTS", &[Condition, Restarts]),
+        (EXT, "DISSOCIATE-RESTARTS", &[Restarts]),
+    ];
+    for case in calls {
+        let (runtime, mut ctx) = with_restart()?;
+        let restart = ctx.condition_handler_head();
+        let class = instance_class(&ctx, Instance::from_word(restart))?;
+        let restart = make_instance(&mut ctx, &runtime, class, &[Word::NIL])?;
+        ctx.set_condition_handler_head(restart.as_word());
+        let outcome = call(&runtime, &mut ctx, case)?;
+        assert!(outcome.is_err(), "{case:?}: {outcome:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_handler_behind_a_restart_without_a_depth_is_not_run() -> Result<(), ConditionError> {
+    for is_type_test in [false, true] {
+        let (runtime, mut ctx) = with_restart()?;
+        with_fixnum_evaluator(&mut ctx);
+        let condition = argument(&runtime, &mut ctx, Condition)?;
+        let test = argument(&runtime, &mut ctx, Cons(&Nil, &Symbol("INTEGER")))?;
+        let class = if is_type_test {
+            ConditionClass::from_word(test.get())
+        } else {
+            condition_class(&mut ctx, &runtime, "ERROR").ok_or(ObjectError::Layout)?
+        };
+        push_handler(&mut ctx, &runtime, class, Word::NIL)?;
+        // The previous record is the last slot, so the depth after it is missing.
+        let mut slots = vec![Word::NIL; 5];
+        slots.push(ctx.condition_handler_head());
+        let restart = make_instance(&mut ctx, &runtime, Word::fixnum(1), &slots)?;
+        ctx.set_condition_handler_head(restart.as_word());
+        let matched = signal_matched(&mut ctx, condition.get());
+        assert!(matched.is_err(), "{is_type_test}: {matched:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_instance_of_a_class_with_a_broken_superclass_is_an_error() -> Result<(), ConditionError> {
+    for superclass in [Cons(&Fixnum(1), &Fixnum(1)), Fixnum(1)] {
+        let (runtime, mut ctx) = with_restart()?;
+        let class = descriptor(&runtime, &mut ctx, &[Nil, superclass, Nil])?;
+        let read = read_slot_of(&runtime, &mut ctx, &class)?;
+        assert!(read.is_err(), "{superclass:?}: {read:?}");
+        let handled = condition_class(&mut ctx, &runtime, "ERROR").ok_or(ObjectError::Layout)?;
+        push_handler(&mut ctx, &runtime, handled, Word::NIL)?;
+        let instance = make_instance(&mut ctx, &runtime, class.get(), &[])?;
+        let matched = signal_matched(&mut ctx, instance.as_word());
+        assert!(matched.is_err(), "{superclass:?}: {matched:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_slot_read_through_a_broken_ancestor_is_an_error() -> Result<(), ConditionError> {
+    let (runtime, mut ctx) = with_restart()?;
+    let without_slots = descriptor(&runtime, &mut ctx, &[Nil, Nil])?;
+    let read = read_slot_of(&runtime, &mut ctx, &without_slots)?;
+    assert!(read.is_err(), "{read:?}");
+
+    let dotted = Cons(&Fixnum(1), &Fixnum(1));
+    let parent = descriptor(&runtime, &mut ctx, &[Text("CONDITION"), dotted, Nil])?;
+    let class = descriptor(&runtime, &mut ctx, &[Nil, Nil, Nil])?;
+    simple_vector_set(&mut ctx, class.get(), 1, parent.get())?;
+    let read = read_slot_of(&runtime, &mut ctx, &class)?;
+    assert!(read.is_err(), "{read:?}");
+    Ok(())
+}
+
+#[test]
+fn a_broken_second_superclass_is_an_error_when_instantiated() -> Result<(), ConditionError> {
+    let (runtime, mut ctx) = with_restart()?;
+    define_probe(&runtime, &mut ctx, Nil, Nil)?;
+    let broken = argument(&runtime, &mut ctx, List(&[Fixnum(1)]))?;
+    let error = condition_class(&mut ctx, &runtime, "ERROR").ok_or(ObjectError::Layout)?;
+    let parents = make_cons(&mut ctx, &runtime, error.as_word(), broken.get())?;
+    let parents = HeapRootedWord::new(&ctx, parents)?;
+    let class = condition_class(&mut ctx, &runtime, "PROBE").ok_or(ObjectError::Layout)?;
+    simple_vector_set(&mut ctx, class.as_word(), 1, parents.get())?;
+    let arguments = [Symbol("PROBE")];
+    let made = call(&runtime, &mut ctx, (CL, "MAKE-CONDITION", &arguments))?;
+    assert!(made.is_err(), "{made:?}");
+    Ok(())
+}
+
+/// Define `PROBE` with `slots`, then define it again with `arguments`. Return whether both
+/// definitions share a descriptor.
+fn redefine_probe(
+    slots: Argument<'_>,
+    arguments: &[Argument<'_>],
+) -> Result<Result<bool, ObjectError>, ConditionError> {
+    let (runtime, mut ctx) = with_restart()?;
+    define_probe(&runtime, &mut ctx, slots, Nil)?;
+    let old = condition_class(&mut ctx, &runtime, "PROBE").ok_or(ObjectError::Layout)?;
+    let old = HeapRootedWord::new(&ctx, old.as_word())?;
+    let case: Call<'_> = (EXT, "DEFINE-CONDITION-CLASS", arguments);
+    if let Err(error) = call(&runtime, &mut ctx, case)? {
+        return Ok(Err(error));
+    }
+    let new = condition_class(&mut ctx, &runtime, "PROBE").ok_or(ObjectError::Layout)?;
+    Ok(Ok(new.as_word() == old.get()))
+}
+
+#[test]
+fn a_redefinition_shares_the_descriptor_of_the_same_shape() -> Result<(), ConditionError> {
+    let parents = List(&[Symbol("ERROR")]);
+    let two_parents = List(&[Symbol("ERROR"), Symbol("WARNING")]);
+    for (symbol, parents, shared) in [
+        (Symbol("PROBE"), parents, true),
+        (Symbol("PROBE"), List(&[Symbol("WARNING")]), false),
+        (Symbol("PROBE"), two_parents, false),
+        (Keyword("PROBE"), parents, false),
+    ] {
+        let outcome = redefine_probe(Nil, &[symbol, parents, Nil, Nil, Nil])?;
+        assert_eq!(outcome, Ok(shared), "{symbol:?} {parents:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_redefinition_with_malformed_slots_is_an_error() -> Result<(), ConditionError> {
+    let slots = List(&[List(&[Symbol("S"), Nil])]);
+    let improper = Fixnum(1);
+    let unnamed = List(&[Fixnum(1)]);
+    let parents = List(&[Symbol("ERROR")]);
+    for (old, new) in [
+        (improper, slots),
+        (unnamed, slots),
+        (slots, improper),
+        (slots, unnamed),
+    ] {
+        let outcome = redefine_probe(old, &[Symbol("PROBE"), parents, new, Nil, Nil])?;
+        assert!(outcome.is_err(), "{old:?} {new:?}: {outcome:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_redefinition_of_a_class_with_broken_superclasses_is_an_error() -> Result<(), ConditionError> {
+    let (runtime, mut ctx) = with_restart()?;
+    define_probe(&runtime, &mut ctx, Nil, Nil)?;
+    let dotted = argument(&runtime, &mut ctx, Cons(&Fixnum(1), &Fixnum(1)))?;
+    let class = condition_class(&mut ctx, &runtime, "PROBE").ok_or(ObjectError::Layout)?;
+    simple_vector_set(&mut ctx, class.as_word(), 1, dotted.get())?;
+    let again = define_probe(&runtime, &mut ctx, Nil, Nil);
+    assert!(again.is_err(), "{again:?}");
     Ok(())
 }

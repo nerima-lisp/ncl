@@ -15,6 +15,11 @@ use crate::pathname::{
 };
 use crate::wild_operations::designator_components;
 
+#[path = "filesystem/expand.rs"]
+mod expand;
+
+use expand::expand_pattern;
+
 /// The canonical path of an existing file, in directory syntax when it is a directory.
 pub fn canonical_path(path: &Path) -> Result<PathBuf, std::io::Error> {
     std::fs::canonicalize(path).map(directory_syntax)
@@ -81,7 +86,6 @@ pub fn directory_builtin(
     if let Err(error) = expand_pattern(&pattern, &mut matches) {
         return Err(io_error(ctx, &error, args.required(0)?));
     }
-    matches.sort();
     with_rooted_slice(ctx, &[Word::NIL], |ctx, roots| {
         for path in matches.into_iter().rev() {
             let pathname = pathname_from_path(ctx, runtime, &directory_syntax(path))?;
@@ -145,72 +149,6 @@ fn build_directory_list(
     let marker = scope.intern(runtime, "KEYWORD", marker)?;
     list = scope.make_cons(runtime, marker, list)?;
     Ok(scope.get(list).as_word())
-}
-
-fn expand_pattern(pattern: &Path, matches: &mut Vec<PathBuf>) -> std::io::Result<()> {
-    let mut current = if pattern.is_absolute() {
-        PathBuf::from(std::path::MAIN_SEPARATOR.to_string())
-    } else {
-        PathBuf::from(".")
-    };
-    let components = pattern
-        .components()
-        .filter_map(|component| match component {
-            Component::RootDir | Component::Prefix(_) => None,
-            Component::Normal(value) => Some(value.to_string_lossy().into_owned()),
-            Component::ParentDir => Some("..".to_owned()),
-            Component::CurDir => Some(".".to_owned()),
-        })
-        .collect::<Vec<_>>();
-    expand_pattern_components(&components, 0, &mut current, matches)
-}
-
-fn expand_pattern_components(
-    components: &[String],
-    index: usize,
-    current: &mut PathBuf,
-    matches: &mut Vec<PathBuf>,
-) -> std::io::Result<()> {
-    let Some(component) = components.get(index) else {
-        if current.exists() {
-            matches.push(current.clone());
-        }
-        return Ok(());
-    };
-    let is_last = index + 1 == components.len();
-    if component.contains('*') || component.contains('?') {
-        let entries = match std::fs::read_dir(&*current) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        for entry in entries {
-            let entry = entry?;
-            if !wildcard_match(component, &entry.file_name().to_string_lossy()) {
-                continue;
-            }
-            let mut path = entry.path();
-            if is_last {
-                matches.push(path);
-            } else if path.is_dir() {
-                expand_pattern_components(components, index + 1, &mut path, matches)?;
-            }
-        }
-        return Ok(());
-    }
-    current.push(component);
-    if is_last {
-        if current.exists() {
-            matches.push(current.clone());
-        }
-        current.pop();
-        return Ok(());
-    }
-    if current.is_dir() {
-        expand_pattern_components(components, index + 1, current, matches)?;
-    }
-    current.pop();
-    Ok(())
 }
 
 pub fn wildcard_match(pattern: &str, value: &str) -> bool {
@@ -291,6 +229,10 @@ mod tests {
     #[cfg(test)]
     #[path = "builtins.rs"]
     mod builtins;
+
+    #[cfg(test)]
+    #[path = "directory.rs"]
+    mod directory;
 
     struct TestDirectory(PathBuf);
 

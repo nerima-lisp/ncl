@@ -294,7 +294,8 @@ fn match_directory(pattern: &[String], value: &[String], captures: &mut Director
     match_directory(rest, tail, captures)
 }
 
-fn component_matches(pattern: Option<&str>, value: Option<&str>) -> bool {
+/// Whether a name or type `value` fits `pattern`; an unspecified pattern fits anything.
+pub fn component_matches(pattern: Option<&str>, value: Option<&str>) -> bool {
     pattern.is_none_or(|pattern| {
         pattern == "*" || value.is_some_and(|value| wildcard_match(pattern, value))
     })

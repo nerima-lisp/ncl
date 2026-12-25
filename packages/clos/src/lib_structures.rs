@@ -14,14 +14,15 @@ fn structure_make_builtin(
     ncl_object::make_structure(ctx, runtime, layout, &slots)
 }
 
-/// Signal a `TYPE-ERROR` naming `object` unless it is a structure.
+/// The first argument, or a `TYPE-ERROR` naming it unless it is a structure.
 fn require_structure(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
-    object: Word,
-) -> Result<(), ObjectError> {
+    args: &BuiltinArgs<'_>,
+) -> Result<Word, ObjectError> {
+    let object = args.required(0)?;
     match ncl_object::structure_layout(ctx, object) {
-        Ok(_) => Ok(()),
+        Ok(_) => Ok(object),
         Err(_) => Err(ncl_conditions::type_error(ctx, runtime, object, "STRUCTURE-OBJECT")),
     }
 }
@@ -32,10 +33,10 @@ fn structure_ref_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    require_structure(ctx, runtime, args.required(0)?)?;
+    let object = require_structure(ctx, runtime, args)?;
     let index = usize::try_from(Fixnum::try_from_word(args.required(1)?).map_err(|_| ObjectError::TypeError)?.value())
         .map_err(|_| ObjectError::TypeError)?;
-    ncl_object::structure_ref(ctx, args.required(0)?, index)
+    ncl_object::structure_ref(ctx, object, index)
 }
 
 fn structure_set_builtin(
@@ -44,11 +45,11 @@ fn structure_set_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    require_structure(ctx, runtime, args.required(0)?)?;
+    let object = require_structure(ctx, runtime, args)?;
     let index = usize::try_from(Fixnum::try_from_word(args.required(1)?).map_err(|_| ObjectError::TypeError)?.value())
         .map_err(|_| ObjectError::TypeError)?;
     let value = args.required(2)?;
-    ncl_object::structure_set(ctx, args.required(0)?, index, value)?;
+    ncl_object::structure_set(ctx, object, index, value)?;
     Ok(value)
 }
 
@@ -77,8 +78,8 @@ fn structure_copy_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    require_structure(ctx, runtime, args.required(0)?)?;
-    copy_structure(ctx, runtime, args.required(0)?)
+    let object = require_structure(ctx, runtime, args)?;
+    copy_structure(ctx, runtime, object)
 }
 
 fn copy_structure(

@@ -59,3 +59,50 @@ fn structure_accessors_and_copiers_name_a_non_structure() -> Result<(), Box<dyn 
         ("(setf (point-x 7) 1)", "(7 STRUCTURE-OBJECT)"),
     ])
 }
+
+#[test]
+fn structure_and_condition_accessors_name_the_wrong_argument()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let value = runtime.eval(
+        "(progn (defstruct probe a) \
+           (mapcar (lambda (thunk) (handler-case (funcall thunk) (type-error () :type-error))) \
+             (list (lambda () (probe-a 1)) \
+                   (lambda () (setf (probe-a 1) 2)) \
+                   (lambda () (copy-probe 1)) \
+                   (lambda () (cell-error-name 1)) \
+                   (lambda () (unbound-slot-instance 1)) \
+                   (lambda () (stream-error-stream 1)) \
+                   (lambda () (file-error-pathname 1)) \
+                   (lambda () (package-error-package 1)))))",
+    )?;
+    assert_eq!(
+        runtime.format_result(value),
+        "(:TYPE-ERROR :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR :TYPE-ERROR \
+         :TYPE-ERROR)"
+    );
+    Ok(())
+}
+
+#[test]
+fn array_operators_signal_errors_for_wrong_arguments() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let value = runtime.eval(
+        "(mapcar (lambda (thunk) (handler-case (funcall thunk) (error () :error))) \
+           (list (lambda () (row-major-aref 1 0)) \
+                 (lambda () (array-total-size 1)) \
+                 (lambda () (array-dimensions 1)) \
+                 (lambda () (array-in-bounds-p 1 0)) \
+                 (lambda () (array-row-major-index 1)) \
+                 (lambda () (array-rank 1)) \
+                 (lambda () (array-dimension 1 0)) \
+                 (lambda () (array-dimension \"ab\" :x)) \
+                 (lambda () (setf (aref 1 0) 2)) \
+                 (lambda () (setf (sbit 1 0) 1))))",
+    )?;
+    assert_eq!(
+        runtime.format_result(value),
+        "(:ERROR :ERROR :ERROR :ERROR :ERROR :ERROR :ERROR :ERROR :ERROR :ERROR)"
+    );
+    Ok(())
+}

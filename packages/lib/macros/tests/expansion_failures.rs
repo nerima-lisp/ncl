@@ -220,3 +220,141 @@ fn function_builtins_refuse_malformed_arguments() -> Result<(), ObjectError> {
     }
     Ok(())
 }
+
+/// `(operator operand*)` as an object to build.
+fn form<'a>(
+    items: &'a [Object<'a>],
+) -> impl Fn(&Runtime, &mut ThreadContext) -> Result<HeapRootedWord, ObjectError> + 'a {
+    move |runtime, ctx| build(runtime, ctx, &List(items))
+}
+
+fn operator<'a>(items: &[Object<'a>]) -> &'a str {
+    match items.first() {
+        Some(Symbol(name)) => name,
+        _ => panic!("a macro form starts with its operator: {items:?}"),
+    }
+}
+
+#[test]
+fn condition_macros_report_each_failed_allocation() -> Result<(), ObjectError> {
+    let x = Symbol("X");
+    let report = List(&[Symbol("KEYWORD::REPORT"), Symbol("F")]);
+    let restart = List(&[
+        Symbol("R"),
+        List(&[x]),
+        Symbol("KEYWORD::INTERACTIVE"),
+        Symbol("F"),
+        Symbol("KEYWORD::TEST"),
+        Symbol("G"),
+        x,
+    ]);
+    let plain = List(&[Symbol("R"), Nil, Fixnum(1)]);
+    let quoted = List(&[Symbol("QUOTE"), x]);
+    let slot = List(&[
+        x,
+        Symbol("KEYWORD::INITARG"),
+        Symbol("KEYWORD::X"),
+        Symbol("KEYWORD::INITFORM"),
+        Fixnum(1),
+        Symbol("KEYWORD::READER"),
+        Symbol("R"),
+        Symbol("KEYWORD::ACCESSOR"),
+        Symbol("A"),
+    ]);
+    let slots = List(&[slot, Symbol("Y")]);
+    let defaults = List(&[
+        Symbol("KEYWORD::DEFAULT-INITARGS"),
+        Symbol("KEYWORD::X"),
+        Fixnum(2),
+    ]);
+    let cases: &[&[Object<'_>]] = &[
+        &[Symbol("CHECK-TYPE"), x, Symbol("INTEGER")],
+        &[Symbol("CHECK-TYPE"), Fixnum(1), Symbol("INTEGER")],
+        &[Symbol("CHECK-TYPE"), Nil, Symbol("NULL")],
+        &[Symbol("CHECK-TYPE"), quoted, Symbol("SYMBOL")],
+        &[
+            Symbol("CHECK-TYPE"),
+            List(&[Symbol("CAR"), x]),
+            Symbol("INTEGER"),
+        ],
+        &[Symbol("ASSERT"), x],
+        &[Symbol("ASSERT"), x, Nil, Symbol("F"), Fixnum(1)],
+        &[
+            Symbol("WITH-SIMPLE-RESTART"),
+            List(&[Symbol("R"), Symbol("F")]),
+        ],
+        &[
+            Symbol("WITH-SIMPLE-RESTART"),
+            List(&[Symbol("R"), Symbol("F"), x]),
+            x,
+            x,
+        ],
+        &[Symbol("WITH-SIMPLE-RESTART"), List(&[Symbol("R")]), x],
+        &[Symbol("RESTART-CASE"), x, restart, plain],
+        &[
+            Symbol("RESTART-CASE"),
+            List(&[Symbol("F"), x]),
+            List(&[Symbol("R"), Nil, report]),
+        ],
+        &[Symbol("RESTART-CASE"), List(&[Symbol("SIGNAL"), x]), plain],
+        &[
+            Symbol("RESTART-CASE"),
+            List(&[Symbol("ERROR"), x, x]),
+            plain,
+        ],
+        &[Symbol("RESTART-CASE"), List(&[Symbol("WARN"), x]), plain],
+        &[
+            Symbol("RESTART-CASE"),
+            List(&[Symbol("CERROR"), x, x, x]),
+            plain,
+        ],
+        &[Symbol("RESTART-CASE"), List(&[Symbol("CERROR")]), plain],
+        &[Symbol("RESTART-CASE"), List(&[Symbol("CERROR"), x]), plain],
+        &[Symbol("RESTART-CASE"), List(&[Symbol("ERROR")]), plain],
+        &[Symbol("DEFINE-CONDITION"), x, Nil, Nil],
+        &[
+            Symbol("DEFINE-CONDITION"),
+            x,
+            List(&[Symbol("ERROR")]),
+            slots,
+            List(&[Symbol("KEYWORD::REPORT"), Symbol("F")]),
+            defaults,
+        ],
+    ];
+    for &case in cases {
+        let name = operator(case);
+        let allocations = sweep(name, registered, form(case), |runtime, ctx, form| {
+            call(runtime, ctx, name, form).map(drop)
+        })?;
+        assert!(allocations > 0, "{case:?} allocates nothing");
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_condition_macro_calls_are_refused() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = registered()?;
+    let x = Symbol("X");
+    let cases: &[&[Object<'_>]] = &[
+        &[Symbol("CHECK-TYPE")],
+        &[Symbol("CHECK-TYPE"), x],
+        &[Symbol("ASSERT")],
+        &[Symbol("WITH-SIMPLE-RESTART")],
+        &[Symbol("WITH-SIMPLE-RESTART"), x],
+        &[Symbol("WITH-SIMPLE-RESTART"), Nil],
+        &[Symbol("DEFINE-CONDITION")],
+        &[Symbol("DEFINE-CONDITION"), x],
+        &[Symbol("DEFINE-CONDITION"), x, Nil],
+        &[Symbol("DEFINE-CONDITION"), x, Nil, List(&[Fixnum(1)])],
+        &[Symbol("DEFINE-CONDITION"), x, Nil, List(&[Dotted(&x, &x)])],
+        &[Symbol("DEFINE-CONDITION"), x, Nil, Nil, Fixnum(1)],
+    ];
+    for &case in cases {
+        let name = operator(case);
+        let form = build(&runtime, &mut ctx, &List(case))?;
+        let result = call(&runtime, &mut ctx, name, &form);
+        assert!(result.is_err(), "{case:?}: {result:?}");
+        let _ = ctx.take_pending_lisp_error();
+    }
+    Ok(())
+}

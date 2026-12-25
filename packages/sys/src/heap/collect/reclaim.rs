@@ -76,9 +76,7 @@ impl EvacuationPages {
         free?;
         let page = self.lowest_free;
         state.retire_page_forwardings(page);
-        let range = state.page_range.as_mut()?;
-        range.commit_page(page).ok()?;
-        range.clear_page(page).ok()?;
+        state.page_range.as_mut()?.take_page(page).ok()?;
         let metadata = state.pages.get_mut(page)?;
         metadata.reset();
         metadata.kind = Some(kind);

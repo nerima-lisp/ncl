@@ -227,6 +227,23 @@ fn a_global_macro_yields_top_level_forms() -> TestResult {
 }
 
 #[test]
+fn a_symbol_macro_yields_top_level_forms() -> TestResult {
+    let stages = ["(2)", "(1)", "(2)"];
+    check_stages(&[
+        (
+            "(define-symbol-macro both (progn (eval-when (:compile-toplevel) (note 1)) (note 2)))
+             both",
+            stages,
+        ),
+        (
+            "(symbol-macrolet ((both (progn (eval-when (:compile-toplevel) (note 1)) (note 2))))
+               both)",
+            stages,
+        ),
+    ])
+}
+
+#[test]
 fn operators_without_a_body_do_nothing() -> TestResult {
     check_stages(&[(
         "(progn) (locally) (eval-when (:compile-toplevel :load-toplevel :execute))
@@ -273,6 +290,10 @@ fn later_forms_can_use_the_definitions_of_the_same_file() -> TestResult {
         (
             "(macrolet ((define (name value) `(defmacro ,name () ,value))) (define m 1))
              (note (m))",
+            ["(1)", "NIL", "(1)"],
+        ),
+        (
+            "(define-symbol-macro one 1) (note one)",
             ["(1)", "NIL", "(1)"],
         ),
         (

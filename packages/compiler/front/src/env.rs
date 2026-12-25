@@ -78,6 +78,16 @@ struct Frame {
     tags: Vec<GoTag>,
 }
 
+impl Frame {
+    /// Whether the scope binds `name` as a variable. A type declaration alone
+    /// binds nothing.
+    fn binds_variable(&self, name: &SymbolRef) -> bool {
+        self.variables
+            .iter()
+            .any(|bound| bound.name() == name && bound.type_specifier().is_none())
+    }
+}
+
 /// A stack of lexical scopes.
 #[derive(Clone, Debug, Default)]
 pub struct LexicalEnv {
@@ -236,13 +246,16 @@ impl LexicalEnv {
                     .iter()
                     .rev()
                     .find(|entry| entry.name == *name);
-                let shadowed = frame
-                    .variables
-                    .iter()
-                    .any(|bound| bound.name() == name && bound.type_specifier().is_none());
-                (found.is_some() || !shadowed).then_some(found)
+                (found.is_some() || !frame.binds_variable(name)).then_some(found)
             })
             .find_map(|found| found)
+    }
+
+    /// Whether a scope binds `name` as a variable, which hides the global
+    /// symbol macro of that name.
+    #[must_use]
+    pub fn binds_variable(&self, name: &SymbolRef) -> bool {
+        self.frames.iter().any(|frame| frame.binds_variable(name))
     }
 
     /// Whether `name` is an enclosing block name.

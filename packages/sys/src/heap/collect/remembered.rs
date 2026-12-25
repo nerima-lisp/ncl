@@ -42,8 +42,14 @@ impl Heap {
     }
 
     /// Restore the remembered set once every word names the final place of its
-    /// referent.
-    pub(super) fn refresh_remembered(state: &mut State, live: &LiveSet, layouts: &Layouts) {
+    /// referent. The collection may have written the marker of a weak table into
+    /// any of the `weak_entries` vectors.
+    pub(super) fn refresh_remembered(
+        state: &mut State,
+        live: &LiveSet,
+        layouts: &Layouts,
+        weak_entries: impl Iterator<Item = usize>,
+    ) {
         let mut read = IndexSet::new(state.objects.len());
         let mut kept = IndexSet::new(state.objects.len());
         for (index, _) in state.dirty_cards.iter().copied() {
@@ -57,20 +63,19 @@ impl Heap {
                 kept.insert(index);
             }
         }
-        let promoted: Vec<_> = state
-            .objects
-            .iter()
-            .enumerate()
-            .skip(live.first_copy())
-            .filter(|(_, object)| {
+        let found: Vec<_> = (live.first_copy()..state.objects.len())
+            .chain(weak_entries)
+            .filter_map(|index| Some((index, state.objects.get(index)?)))
+            .filter(|(index, object)| {
                 object.alive
                     && object.generation >= OLD_GENERATION
+                    && !kept.contains(*index)
                     && Self::refers_to_young(state, layouts, object)
             })
             .map(|(index, object)| (index, object.start / CARD_SIZE))
             .collect();
         state.dirty_cards.retain(|(index, _)| kept.contains(*index));
-        state.dirty_cards.extend(promoted);
+        state.dirty_cards.extend(found);
     }
 
     fn refers_to_young(state: &State, layouts: &Layouts, object: &Object) -> bool {

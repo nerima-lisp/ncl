@@ -140,7 +140,10 @@ fn a_slot_keeps_the_initargs_it_is_given() -> Result<(), ObjectError> {
     let mut scope = Scope::new(&mut ctx);
     let only = scope.intern(&runtime, "KEYWORD", "ONLY")?;
     let only = scope.get(only).as_word();
-    assert_eq!(initargs, [only, Word::NIL, Word::NIL]);
+    // CLHS 7.1.1: the name of an initialization argument can be NIL.
+    let named_nil = initargs.get(1).copied().ok_or(ObjectError::TypeError)?;
+    assert_eq!(form_elements(scope.context(), named_nil)?, [Word::NIL]);
+    assert_eq!(initargs, [only, named_nil, Word::NIL]);
     // Only a class-allocated slot has a cell for its value.
     for slot in slots {
         assert_eq!(simple_vector_length(scope.context(), slot)?, 3);

@@ -230,6 +230,19 @@ fn class_slot(ctx: &ThreadContext, class: Word, index: usize) -> Result<Word, Ob
         .ok_or(ObjectError::Layout)
 }
 
+/// The entry of slot `index` in what `slot_initializations` returned, or an
+/// error when the class has no such slot any more.
+fn slot_initialization(
+    ctx: &ThreadContext,
+    initializations: Word,
+    index: usize,
+) -> Result<Word, ObjectError> {
+    if index >= simple_vector_length(ctx, initializations)? {
+        return Err(ObjectError::Layout);
+    }
+    simple_vector_ref(ctx, initializations, index)
+}
+
 /// Whether the `slot_names` of SHARED-INITIALIZE, a list or `T`, name slot
 /// `index` of `class`.
 fn names_slot(
@@ -254,11 +267,18 @@ fn initialize_slots<'scope>(
     initargs: &HandleVec<'scope, Word>,
     values: &mut MultipleValues,
 ) -> Result<(), ObjectError> {
-    let initializations = slot_initializations(scope, runtime, class)?;
+    let mut initializations = slot_initializations(scope, runtime, class)?;
     let slot_count = simple_vector_length(scope.context(), scope.get(initializations).as_word())?;
+    let mut initform_ran = false;
     for index in 0..slot_count {
-        let entry =
-            simple_vector_ref(scope.context(), scope.get(initializations).as_word(), index)?;
+        // CLHS 4.3.6: an initform can redefine the class, and the slots after
+        // it follow the new definition.
+        if initform_ran {
+            initializations = slot_initializations(scope, runtime, class)?;
+            initform_ran = false;
+        }
+        let known = scope.get(initializations).as_word();
+        let entry = slot_initialization(scope.context(), known, index)?;
         let keys = slot_name_words(scope.context(), ncl_object::car(scope.context(), entry)?)?;
         let initarg_words = scope
             .get_many(initargs)
@@ -278,6 +298,7 @@ fn initialize_slots<'scope>(
         if !names_slot(scope.context(), names, class_word, index)? {
             continue;
         }
+        initform_ran = true;
         let function = scope.root(Local::from_word(initfunction));
         let no_arguments = scope.root_many(&[]);
         let value = scope.call_function(

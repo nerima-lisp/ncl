@@ -200,3 +200,72 @@ fn make_instance_follows_the_methods_of_shared_initialize() -> Result<(), Object
     }
     Ok(())
 }
+
+/// The function of no arguments that runs `callback`.
+fn initfunction(
+    scope: &mut Scope<'_>,
+    runtime: &Runtime,
+    name: &'static str,
+    callback: ncl_object::RustBuiltin,
+) -> Result<Word, ObjectError> {
+    let implementation = BuiltinImplementation::direct(
+        Builtin {
+            lambda_list: LambdaList::fixed(&[]),
+            convention: ncl_object::BuiltinConvention::Direct(ncl_object::Arity::exact(0)),
+        },
+        callback,
+    );
+    let identifier = BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name));
+    runtime.register_builtin(scope.context_mut(), identifier, implementation)?;
+    runtime
+        .function(scope.context_mut(), COMMON_LISP, name)
+        .ok_or(ObjectError::UndefinedFunction)
+}
+
+/// CLHS 4.3.6: the slots that are left follow the new definition of the class.
+#[test]
+fn an_initform_that_redefines_a_later_initform_takes_effect() -> Result<(), ObjectError> {
+    const REDEFINED: &str = "REDEFINED";
+    const LATER_SLOT: Word = Word::fixnum(506);
+    const OLD: Word = Word::fixnum(1);
+    const NEW: Word = Word::fixnum(2);
+    let redefine: ncl_object::RustBuiltin = |ctx, runtime, _, values| {
+        let class = runtime.class(ctx, REDEFINED).ok_or(ObjectError::Layout)?;
+        let function = runtime
+            .function(ctx, COMMON_LISP, "%TEST-NEW")
+            .ok_or(ObjectError::UndefinedFunction)?;
+        let words = [class, LATER_SLOT, function];
+        set_initfunction_builtin(ctx, runtime, &BuiltinArgs::new(&words), values)?;
+        Ok(OLD)
+    };
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    initfunction(&mut scope, &runtime, "%TEST-NEW", |_, _, _, _| Ok(NEW))?;
+    let old = initfunction(&mut scope, &runtime, "%TEST-OLD", |_, _, _, _| Ok(OLD))?;
+    let first = initfunction(&mut scope, &runtime, "%TEST-REDEFINE", redefine)?;
+
+    let mut descriptors = scope.root_many(&[]);
+    for fields in [
+        [Word::fixnum(505), Word::NIL, first],
+        [LATER_SLOT, Word::NIL, old],
+    ] {
+        let fields = root_words(&mut scope, &fields);
+        let descriptor = scope.make_simple_vector(&runtime, &fields)?;
+        dispatch_push_handle(&mut scope, &mut descriptors, descriptor);
+    }
+    let slots = scope.make_simple_vector(&runtime, &descriptors)?;
+    let slots = scope.get(slots).as_word();
+    let nil = Word::NIL;
+    let class = make_class(scope.context_mut(), &runtime, nil, nil, slots, nil)?;
+    runtime.define_class(scope.context_mut(), REDEFINED.to_owned(), class)?;
+
+    let function = runtime
+        .function(scope.context_mut(), COMMON_LISP, "MAKE-INSTANCE")
+        .ok_or(ObjectError::UndefinedFunction)?;
+    let function = FunctionObject::try_from(function)?;
+    let instance = runtime.call_builtin(scope.context_mut(), function, &[class])?;
+    let instance = Instance::from_word(instance);
+    assert_eq!(slot_ref(scope.context(), instance, 0)?, OLD);
+    assert_eq!(slot_ref(scope.context(), instance, 1)?, NEW);
+    Ok(())
+}

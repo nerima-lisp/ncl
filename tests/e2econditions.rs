@@ -391,3 +391,60 @@ fn a_report_function_prints_a_condition_without_escaping() -> Result<(), Box<dyn
         ),
     ])
 }
+
+/// The error output of a process whose evaluation of `form` fails.
+fn failure_output(form: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ncl"))
+        .args(["--eval", form])
+        .output()?;
+    assert!(!output.status.success(), "{form}");
+    Ok(String::from_utf8(output.stderr)?)
+}
+
+#[test]
+fn an_unhandled_condition_with_added_slots_keeps_its_standard_report()
+-> Result<(), Box<dyn std::error::Error>> {
+    let stderr = failure_output(
+        "(progn (define-condition extended (type-error) ((extra :initarg :extra))) \
+                (error 'extended :extra 2 :datum 1 :expected-type 'symbol))",
+    )?;
+    let report = "native error: The value 1 is not of type SYMBOL.";
+    assert!(stderr.contains(report), "{stderr}");
+    Ok(())
+}
+
+#[test]
+fn an_unhandled_condition_reports_through_its_function() -> Result<(), Box<dyn std::error::Error>> {
+    for signaling in ["error 'reported", "cerror \"go on\" 'reported"] {
+        let stderr = failure_output(&format!(
+            "(progn (define-condition reported (error) () \
+                      (:report (lambda (c s) (declare (ignore c)) (write-string \"own text\" s)))) \
+                    ({signaling}))"
+        ))?;
+        assert!(stderr.contains("own text"), "{stderr}");
+    }
+    let mut runtime = Runtime::new()?;
+    runtime.eval("(defvar *reports* 0)")?;
+    runtime.eval(
+        "(define-condition recurring (error) () \
+           (:report (lambda (c s) (declare (ignore s)) (incf *reports*) (error c))))",
+    )?;
+    assert!(runtime.eval("(error 'recurring)").is_err());
+    let reports = runtime.eval("*reports*")?;
+    assert_eq!(runtime.format_result(reports), "1");
+    assert_forms(&[
+        (
+            "(progn (define-condition cautioned (warning) () \
+                      (:report (lambda (c s) (declare (ignore c)) (write-string \"own text\" s)))) \
+                    (let ((text (with-output-to-string (*error-output*) (warn 'cautioned)))) \
+                      (if (search \"own text\" text) t nil)))",
+            "T",
+        ),
+        (
+            "(progn (define-condition leaving (error) ((leave :initarg :leave :reader leave)) \
+                      (:report (lambda (c s) (declare (ignore s)) (funcall (leave c))))) \
+                    (block done (error 'leaving :leave #'(lambda () (return-from done :left)))))",
+            ":LEFT",
+        ),
+    ])
+}

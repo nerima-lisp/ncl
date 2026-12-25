@@ -147,7 +147,7 @@ fn invoke_debugger(
         set_symbol_value(ctx, symbol.get(), hook.get())?;
         result?;
     }
-    let report = crate::condition_report(ctx, condition.get());
+    let report = crate::report::unhandled_report(ctx, runtime, &condition)?;
     Err(abort_unhandled(
         ctx,
         condition.get(),
@@ -171,7 +171,7 @@ fn break_builtin(
     let condition =
         condition_argument(ctx, runtime, control.get(), "SIMPLE-CONDITION", &arguments)?;
     let condition = HeapRootedWord::new(ctx, condition)?;
-    let report = crate::condition_report(ctx, condition.get());
+    let report = crate::report::unhandled_report(ctx, runtime, &condition)?;
     Err(abort_unhandled(
         ctx,
         condition.get(),

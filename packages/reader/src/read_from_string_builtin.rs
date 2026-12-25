@@ -5,12 +5,10 @@ use ncl_object::{
 };
 
 use crate::builtin_arguments::{bounded_range, keyword_values};
-use crate::builtin_support::{dynamic_read_options, pending_type_error, signal_reader_error};
+use crate::builtin_support::{pending_type_error, read_from_source, signal_reader_error};
 use crate::call::call_common_lisp;
-use crate::reader::{Datum, read_datum};
-use crate::readtable::{SyntaxKind, syntax_kind};
 use crate::string_argument::string_characters;
-use crate::{CharSource, ReadError, StringSource};
+use crate::{ReadError, StringSource};
 
 const REQUIRED: &[Parameter] = &[Parameter {
     name: BuiltinName::new("STRING"),
@@ -105,49 +103,26 @@ fn read_from_string_rooted(
         .skip(options.start)
         .collect::<String>();
     let mut source = StringSource::new(&text);
-    let (read_options, readtable_root) = match dynamic_read_options(ctx, runtime) {
-        Ok(options) => options,
-        Err(error) => return signal_string_error(ctx, runtime, &text, &error),
-    };
-    let datum = match read_datum(ctx, runtime, &mut source, &read_options) {
-        Ok(Some(datum)) => datum,
+    let preserve_whitespace = options.preserve_whitespace;
+    let form = match read_from_source(ctx, runtime, &mut source, preserve_whitespace, false) {
+        Ok(Some(form)) => form,
         Ok(None) if options.eof_error_p => {
             return signal_string_error(ctx, runtime, &text, &ReadError::UnexpectedEof);
         }
-        Ok(None) => Datum::delimited(
-            options
-                .eof_value_index
-                .and_then(|index| arguments.get(index))
-                .map_or(Word::NIL, HeapRootedWord::get),
-        ),
+        Ok(None) => options
+            .eof_value_index
+            .and_then(|index| arguments.get(index))
+            .map_or(Word::NIL, HeapRootedWord::get),
         Err(error) => return signal_string_error(ctx, runtime, &text, &error),
     };
-    if !options.preserve_whitespace
-        && datum.ends_in_token
-        && let Ok(Some(ch)) = source.peek_char(ctx, runtime)
-    {
-        // dynamic_read_options rejected NIL; this root is not replaced while reading.
-        let readtable = crate::Readtable::from_object(ncl_readtables::Readtable::from_word(
-            readtable_root.get(),
-        ));
-        match syntax_kind(ctx, readtable, ch) {
-            Ok(SyntaxKind::Whitespace) => {
-                if let Err(error) = source.read_char(ctx, runtime) {
-                    return signal_string_error(ctx, runtime, &text, &error);
-                }
-            }
-            Ok(_) => {}
-            Err(error) => return signal_string_error(ctx, runtime, &text, &error),
-        }
-    }
     let position = options
         .start
         .checked_add(source.position())
         .and_then(|value| i64::try_from(value).ok())
         .map(Word::fixnum)
         .ok_or(ObjectError::Layout)?;
-    values.set(&[datum.word, position]);
-    Ok(datum.word)
+    values.set(&[form, position]);
+    Ok(form)
 }
 
 /// Signal `error` with a string stream over `text` as its stream, because

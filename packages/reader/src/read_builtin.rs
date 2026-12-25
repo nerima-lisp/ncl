@@ -7,11 +7,10 @@ use ncl_object::{
 };
 
 use crate::builtin_support::{
-    character_argument, dynamic_read_options, live_special_value, signal_end_of_file,
-    signal_reader_error,
+    character_argument, dynamic_read_options, live_special_value, read_from_source,
+    signal_end_of_file, signal_reader_error,
 };
-use crate::reader::{ReaderLabels, read_datum, read_list_until};
-use crate::readtable::{SyntaxKind, readtable_from_word, syntax_kind};
+use crate::reader::{ReaderLabels, read_list_until};
 use crate::{CharSource, LispStreamSource, ReadError};
 
 const fn parameter(name: &'static str) -> Parameter {
@@ -122,33 +121,6 @@ fn read_object(
 
 fn is_true(argument: Option<&HeapRootedWord>) -> bool {
     argument.is_some_and(|word| word.get() != Word::NIL)
-}
-
-/// Read one form, consuming the whitespace that ended a token unless asked to
-/// preserve it. A recursive read may be inside a backquote it cannot see.
-fn read_from_source(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    source: &mut LispStreamSource,
-    preserve_whitespace: bool,
-    recursive: bool,
-) -> Result<Option<Word>, ReadError> {
-    let (options, readtable) = dynamic_read_options(ctx, runtime)?;
-    if recursive {
-        options.set_open_backquotes(None);
-    }
-    let Some(datum) = read_datum(ctx, runtime, source, &options)? else {
-        return Ok(None);
-    };
-    let form = HeapRootedWord::new(ctx, datum.word)?;
-    if !preserve_whitespace
-        && datum.ends_in_token
-        && let Some(ch) = source.peek_char(ctx, runtime)?
-        && syntax_kind(ctx, readtable_from_word(readtable.get())?, ch)? == SyntaxKind::Whitespace
-    {
-        source.read_char(ctx, runtime)?;
-    }
-    Ok(Some(form.get()))
 }
 
 fn read_delimited_list_builtin(

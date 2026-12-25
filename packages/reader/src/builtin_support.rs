@@ -7,10 +7,12 @@ use ncl_object::{
     symbol_value,
 };
 
-use crate::readtable::readtablep;
+use crate::reader::read_rooted;
+use crate::readtable::{SyntaxKind, readtablep, syntax_kind};
 use crate::token::{intern_common_lisp, intern_in};
 use crate::{
-    FloatFormat, ReadBase, ReadError, ReadEvaluation, ReadOptions, ReadSuppression, Readtable,
+    CharSource, FloatFormat, ReadBase, ReadError, ReadEvaluation, ReadOptions, ReadSuppression,
+    Readtable,
 };
 
 pub fn dynamic_read_options(
@@ -65,6 +67,32 @@ pub fn dynamic_read_options(
     options.set_default_float_format(float_format);
     options.set_current_package(current_package)?;
     Ok((options, readtable))
+}
+
+/// Read one form, consuming the whitespace that ended a token unless asked to
+/// preserve it. A recursive read may be inside a backquote it cannot see.
+pub fn read_from_source(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    source: &mut dyn CharSource,
+    preserve_whitespace: bool,
+    recursive: bool,
+) -> Result<Option<Word>, ReadError> {
+    let (options, readtable) = dynamic_read_options(ctx, runtime)?;
+    if recursive {
+        options.set_open_backquotes(None);
+    }
+    let Some((form, ends_in_token)) = read_rooted(ctx, runtime, source, &options)? else {
+        return Ok(None);
+    };
+    if !preserve_whitespace
+        && ends_in_token
+        && let Some(ch) = source.peek_char(ctx, runtime)?
+        && syntax_kind(ctx, Readtable::from_word(readtable.get()), ch)? == SyntaxKind::Whitespace
+    {
+        source.read_char(ctx, runtime)?;
+    }
+    Ok(Some(form.get()))
 }
 
 pub fn pending_integer_range_type_error(

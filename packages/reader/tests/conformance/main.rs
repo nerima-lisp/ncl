@@ -11,6 +11,7 @@
 mod backquotes;
 mod conditions;
 mod dispatch;
+mod failing_streams;
 mod features;
 mod labels;
 mod numbers;

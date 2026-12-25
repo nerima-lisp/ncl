@@ -97,12 +97,12 @@ enum Fault {
 }
 
 fn list(lisp: &mut Lisp, items: &[&HeapRootedWord]) -> HeapRootedWord {
-    let list = lisp.root(Word::NIL);
+    let head = lisp.root(Word::NIL);
     for item in items.iter().rev() {
-        let cons = make_cons(&mut lisp.ctx, &lisp.runtime, item.get(), list.get()).unwrap();
-        list.set(cons);
+        let cons = make_cons(&mut lisp.ctx, &lisp.runtime, item.get(), head.get()).unwrap();
+        head.set(cons);
     }
-    list
+    head
 }
 
 /// Place the fault at each source call of `name` in turn, until it comes too late

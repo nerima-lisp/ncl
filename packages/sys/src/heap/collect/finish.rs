@@ -1,5 +1,5 @@
 use super::super::Word;
-use super::super::scan;
+use super::super::scan::Layouts;
 use super::LiveSet;
 use super::reclaim::reclaim_empty_pages;
 use crate::heap::{PageError, PageRange};
@@ -71,20 +71,17 @@ impl super::super::Heap {
             }
         }
         let weak_kv = Self::weak_kv_indices(state, live);
+        let layouts = Layouts::of(state);
         for index in 0..state.objects.len() {
-            if !state.objects.get(index).is_some_and(|object| object.alive) {
+            let Some(object) = state.objects.get(index).filter(|object| object.alive) else {
                 continue;
-            }
+            };
             if weak_kv.contains_key(&index) {
                 continue;
             }
-            for slot in scan::layout(state, index) {
-                if slot == 1
-                    && state
-                        .objects
-                        .get(index)
-                        .is_some_and(|object| object.weak.is_some())
-                {
+            let weak = object.weak.is_some();
+            for slot in layouts.reference_words(object) {
+                if slot == 1 && weak {
                     continue;
                 }
                 if let Some(value) = state
@@ -93,6 +90,7 @@ impl super::super::Heap {
                     .and_then(|object| object.words.get(slot))
                     .copied()
                     .map(Word::from_bits)
+                    && live.moved_from(state.page_index(value.address()))
                     && let Some(address) = Self::relocated_address(state, live, value)
                     && let Some(word) = state
                         .objects

@@ -110,6 +110,7 @@ impl super::Heap {
             let weak = source.weak;
             let finalizer = source.finalizer;
             let source_pointer = source.words.as_ptr();
+            let source_page = state.page_index(source.start);
             let Some((new_address, new_words, page, offset)) = allocate_copy(
                 &mut *state,
                 &mut evacuation,
@@ -141,6 +142,9 @@ impl super::Heap {
                 continue;
             };
             source.forwarded_to = Some(new_index);
+            if let Some(page) = source_page {
+                live.note_moved_from(page);
+            }
             source.alive = false;
             if source.kind != PageKind::Cons
                 && let Some(header) = source.words.first_mut()
@@ -158,8 +162,11 @@ impl super::Heap {
     }
 
     fn is_hash_table(state: &super::State, index: usize) -> bool {
-        state.objects[index].kind != PageKind::Cons
-            && state.objects[index].words.first().copied() == Some(u64::from(HASH_TABLE_WIDETAG))
+        state.objects.get(index).is_some_and(|object| {
+            object.widetag == HASH_TABLE_WIDETAG
+                && object.kind != PageKind::Cons
+                && object.words.first().copied() == Some(u64::from(HASH_TABLE_WIDETAG))
+        })
     }
     fn hash_table_weakness(state: &super::State, index: usize) -> Option<Weakness> {
         if !Self::is_hash_table(state, index) {
@@ -400,6 +407,9 @@ impl super::Heap {
     }
 }
 
+#[cfg(test)]
+#[path = "collect/concurrent_tests.rs"]
+mod concurrent_tests;
 #[cfg(test)]
 #[path = "collect/evacuation_tests.rs"]
 mod evacuation_tests;

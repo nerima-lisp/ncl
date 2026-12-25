@@ -2,9 +2,10 @@ use super::{
     HASH_TABLE_HIGH_WATER, HASH_TABLE_KV, HASH_TABLE_MARKER, HashMap, LiveSet, VECTOR_DATA,
     Weakness, Word,
 };
-use crate::heap::scan;
+use crate::heap::scan::Layouts;
 pub(super) struct WeakMarkContext<'a> {
     pub(super) state: &'a super::super::State,
+    pub(super) layouts: &'a Layouts,
     pub(super) full: bool,
     pub(super) live: &'a mut LiveSet,
     pub(super) stack: &'a mut Vec<usize>,
@@ -26,15 +27,14 @@ impl WeakMarkContext<'_> {
                 if self.weak_kv.contains_key(&index) {
                     continue;
                 }
-                for slot in scan::layout(self.state, index) {
-                    if self.state.objects[index].weak.is_some() && slot == 1 {
+                let Some(object) = self.state.objects.get(index) else {
+                    continue;
+                };
+                for slot in self.layouts.reference_words(object) {
+                    if object.weak.is_some() && slot == 1 {
                         continue;
                     }
-                    if let Some(value) = self.state.objects[index]
-                        .words
-                        .get(slot)
-                        .copied()
-                        .map(Word::from_bits)
+                    if let Some(value) = object.words.get(slot).copied().map(Word::from_bits)
                         && let Some(next) = super::super::Heap::find(self.state, value)
                     {
                         self.stack.push(next);
@@ -58,8 +58,11 @@ impl WeakMarkContext<'_> {
     }
 
     fn mark_table(&mut self, table: usize, weakness: Weakness) {
-        let words = &self.state.objects[table].words;
-        for slot in scan::layout(self.state, table) {
+        let Some(object) = self.state.objects.get(table) else {
+            return;
+        };
+        let words = &object.words;
+        for slot in self.layouts.reference_words(object) {
             if slot != HASH_TABLE_KV
                 && let Some(next) = words
                     .get(slot)

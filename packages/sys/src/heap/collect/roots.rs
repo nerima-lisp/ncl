@@ -1,6 +1,7 @@
 use super::super::Word;
 use super::LiveSet;
 use super::weak_mark::WeakMarkContext;
+use crate::heap::scan::Layouts;
 use std::collections::HashMap;
 
 pub(super) struct RootSnapshot {
@@ -179,6 +180,7 @@ impl super::super::Heap {
         }
         let mut mark = WeakMarkContext {
             state,
+            layouts: &Layouts::of(state),
             full,
             live: &mut live,
             stack: &mut stack,

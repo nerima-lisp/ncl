@@ -99,6 +99,7 @@ pub fn call_designator(
                 return Err(error);
             }
         };
+        let rooted_designator = HeapRootedWord::new(ctx, designator_word)?;
         let arguments = rooted.get(1..).ok_or(ObjectError::Layout)?;
         let mut caller = BuiltinFunctionCaller;
         caller
@@ -111,10 +112,7 @@ pub fn call_designator(
             )
             .map_err(|error| {
                 if matches!(error, ObjectError::Unbound | ObjectError::UndefinedFunction) {
-                    match rooted.first() {
-                        Some(&designator) => undefined_function(ctx, designator),
-                        None => ObjectError::Layout,
-                    }
+                    undefined_function(ctx, rooted_designator.get())
                 } else {
                     error
                 }

@@ -144,6 +144,26 @@ fn another_property_keeps_the_stored_methods() -> Result<(), ObjectError> {
     Ok(())
 }
 
+/// `(setf (get 'cached 'table) (make-array 40 :initial-element 'table))`.
+#[test]
+fn a_vector_among_the_properties_is_not_a_cache() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let top = scope.intern(&runtime, COMMON_LISP, "T")?;
+    let table = scope.intern(&runtime, "NCL", "TABLE")?;
+    let name = define(&mut scope, &runtime, &["X"], &[(top, TOP_METHOD)])?;
+    let elements = [scope.get(table).as_word(); 40];
+    let elements = root_words(&mut scope, &elements);
+    let vector = scope.make_simple_vector(&runtime, &elements)?;
+    set_symbol_plist_property(&mut scope, &runtime, name, table, vector)?;
+    for _ in 0..2 {
+        let result = call(&mut scope, &runtime, name, &[Word::fixnum(7)])?;
+        assert_eq!(result, Word::TRUE);
+        assert_eq!(stored_entries(&mut scope, &runtime, name)?, Some(1));
+    }
+    Ok(())
+}
+
 #[test]
 fn stored_calls_survive_collections() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;

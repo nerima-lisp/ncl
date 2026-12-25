@@ -8,7 +8,7 @@ type Callback = fn(
     &mut MultipleValues,
 ) -> Result<Word, ObjectError>;
 
-pub(super) fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
+pub fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
@@ -58,7 +58,7 @@ fn run(
 }
 
 /// `define_qualified` for methods without a qualifier.
-pub(super) fn define<'ctx>(
+pub fn define<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     lambda_list: &[&str],
@@ -74,7 +74,7 @@ pub(super) fn define<'ctx>(
 /// Gives the generic function `name` the lambda list `lambda_list` and one
 /// method for each `(qualifier, specializer, function)`: the first method calls
 /// the first function name, and so on.
-pub(super) fn define_qualified<'ctx>(
+pub fn define_qualified<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     lambda_list: &[&str],
@@ -134,7 +134,7 @@ pub(super) fn define_qualified<'ctx>(
     Ok(name)
 }
 
-pub(super) fn call<'ctx>(
+pub fn call<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     name: ncl_object::Handle<'ctx>,
@@ -152,7 +152,7 @@ pub(super) fn call<'ctx>(
     run(scope, runtime, clos_dispatch_builtin, &words)
 }
 
-pub(super) fn stored_entries<'ctx>(
+pub fn stored_entries<'ctx>(
     scope: &mut Scope<'ctx>,
     _runtime: &Runtime,
     name: ncl_object::Handle<'ctx>,
@@ -162,7 +162,7 @@ pub(super) fn stored_entries<'ctx>(
     Ok(cache.map(|(_, cache)| cache.entries_length / cache.entry_width()))
 }
 
-pub(super) fn class_named(
+pub fn class_named(
     scope: &mut Scope<'_>,
     runtime: &Runtime,
     name: &str,

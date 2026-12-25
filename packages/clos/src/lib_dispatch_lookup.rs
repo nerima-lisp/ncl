@@ -49,12 +49,8 @@ struct DispatchCache {
 
 impl DispatchCache {
     /// The words of the cache, or `None` when `vector` is not one: the first
-    /// field of a cache is the `indicator` that it has on the property list.
-    fn read(
-        ctx: &ThreadContext,
-        vector: Word,
-        indicator: Word,
-    ) -> Result<Option<Self>, ObjectError> {
+    /// field of a cache is the unbound marker, which no Lisp program can store.
+    fn read(ctx: &ThreadContext, vector: Word) -> Result<Option<Self>, ObjectError> {
         if vector == Word::NIL || vector.is_cons() || vector.is_fixnum() {
             return Ok(None);
         }
@@ -64,7 +60,7 @@ impl DispatchCache {
         };
         let Some((
             &[
-                key,
+                marker,
                 generation_cell,
                 generation,
                 combination,
@@ -84,7 +80,7 @@ impl DispatchCache {
         else {
             return Err(ObjectError::Layout);
         };
-        if key != indicator {
+        if !marker.is_unbound() {
             return Ok(None);
         }
         let [cells, values, keys] = properties.as_chunks::<CACHE_PROPERTIES>().0 else {
@@ -162,10 +158,9 @@ fn stored_dispatch_cache(
     mut plist: Word,
 ) -> Result<Option<(Word, DispatchCache)>, ObjectError> {
     while plist.is_cons() {
-        let indicator = car(ctx, plist)?;
         let value_cell = cdr(ctx, plist)?;
         let value = car(ctx, value_cell)?;
-        if let Some(cache) = DispatchCache::read(ctx, value, indicator)? {
+        if let Some(cache) = DispatchCache::read(ctx, value)? {
             return Ok(Some((value, cache)));
         }
         plist = cdr(ctx, value_cell)?;
@@ -200,12 +195,12 @@ fn current_dispatch_cache(
         return Ok(None);
     }
     // The property list has another property. The next call finds the same conses.
-    let fields = std::iter::once(plist).chain(cells).collect::<Vec<_>>();
+    let [methods, combination, precedence, lambda_list] = cells;
     ctx.write_object_words(
         vector,
         ncl_object::widetag::SIMPLE_VECTOR,
         1 + CACHE_PLIST,
-        fields.into_iter(),
+        [plist, methods, combination, precedence, lambda_list].into_iter(),
     )?;
     Ok(Some((vector, cache)))
 }

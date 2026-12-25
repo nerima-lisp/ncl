@@ -205,9 +205,23 @@ fn concatenate_upgrades_integer_types_beyond_the_machine_word() {
                          (upgraded-array-element-type type)))
                  '((unsigned-byte 128) (signed-byte 129) (mod 36893488147419103232)
                    (integer 0 18446744073709551615) (integer (-1) 18446744073709551615)
-                   (integer -18446744073709551615 18446744073709551615)))",
+                   (integer -18446744073709551615 18446744073709551615)
+                   (integer * 18446744073709551616) (integer 18446744073709551616)))",
         "((UNSIGNED-BYTE UNSIGNED-BYTE) (SIGNED-BYTE SIGNED-BYTE) (UNSIGNED-BYTE UNSIGNED-BYTE) \
-         (UNSIGNED-BYTE UNSIGNED-BYTE) (UNSIGNED-BYTE UNSIGNED-BYTE) (SIGNED-BYTE SIGNED-BYTE))",
+         (UNSIGNED-BYTE UNSIGNED-BYTE) (UNSIGNED-BYTE UNSIGNED-BYTE) (SIGNED-BYTE SIGNED-BYTE) \
+         (SIGNED-BYTE SIGNED-BYTE) (UNSIGNED-BYTE UNSIGNED-BYTE))",
+    )]);
+}
+
+#[test]
+fn concatenate_rejects_malformed_integer_types() {
+    check(&[(
+        "(mapcar (lambda (type)
+                   (handler-case (progn (concatenate (list 'vector type) '(1)) :made)
+                     (error () :rejected)))
+                 '((unsigned-byte -1) (unsigned-byte foo) (unsigned-byte 8 8) (signed-byte 0)
+                   (mod 0) (mod -36893488147419103232)))",
+        "(:REJECTED :REJECTED :REJECTED :REJECTED :REJECTED :REJECTED)",
     )]);
 }
 

@@ -2,9 +2,8 @@
 
 use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
-    ArrayElementType, HeapRootedWord, LispError, Local, ObjectError, ObjectRef, Package, Runtime,
-    Scope, ThreadContext, Word, classify_object, string_length, string_ref, symbol_name,
-    with_roots,
+    ArrayElementType, HeapRootedWord, LispError, Local, ObjectError, Package, Runtime, Scope,
+    ThreadContext, Word, with_roots,
 };
 use ncl_types::NamedType;
 
@@ -257,26 +256,15 @@ fn length_error<T>(
     Err(ObjectError::TypeError)
 }
 
-fn symbol_text(ctx: &ThreadContext, word: Word) -> Result<Option<String>, ObjectError> {
-    let ObjectRef::Symbol(symbol) = classify_object(ctx, word) else {
-        return Ok(None);
-    };
-    let name = symbol_name(ctx, symbol)?;
-    (0..string_length(ctx, name)?)
-        .map(|index| string_ref(ctx, name, index))
-        .collect::<Result<String, _>>()
-        .map(Some)
-}
-
 /// Split a type specifier into its name and operands.
 fn type_form(
     ctx: &ThreadContext,
     specifier: Word,
 ) -> Result<Option<(String, Vec<Word>)>, ObjectError> {
     if !specifier.is_cons() {
-        return Ok(symbol_text(ctx, specifier)?.map(|name| (name, Vec::new())));
+        return Ok(super::symbol_text(ctx, specifier)?.map(|name| (name, Vec::new())));
     }
-    let Some(name) = symbol_text(ctx, ncl_object::car(ctx, specifier)?)? else {
+    let Some(name) = super::symbol_text(ctx, ncl_object::car(ctx, specifier)?)? else {
         return Ok(None);
     };
     let operands = super::sequence_value(ctx, ncl_object::cdr(ctx, specifier)?)
@@ -423,7 +411,8 @@ fn vector_length(ctx: &ThreadContext, size: &[Word]) -> Result<Option<LengthRang
         [] => Some(LengthRange::ANY),
         [size] => match size.as_fixnum() {
             Some(size) => usize::try_from(size).ok().map(LengthRange::exactly),
-            None => (symbol_text(ctx, *size)?.as_deref() == Some("*")).then_some(LengthRange::ANY),
+            None => (super::symbol_text(ctx, *size)?.as_deref() == Some("*"))
+                .then_some(LengthRange::ANY),
         },
         _ => None, // check-added-lines: allow(wildcard) vector types take at most one size
     })

@@ -211,6 +211,7 @@ const fn ir_specialized_array_element_type(
         LiteralElementType::Unsigned => Some(SpecializedArrayElementType::Unsigned),
         LiteralElementType::SingleFloat => Some(SpecializedArrayElementType::SingleFloat),
         LiteralElementType::DoubleFloat => Some(SpecializedArrayElementType::DoubleFloat),
-        LiteralElementType::T | LiteralElementType::Nil => None,
+        LiteralElementType::Nil => Some(SpecializedArrayElementType::Nil),
+        LiteralElementType::T => None,
     }
 }

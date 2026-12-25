@@ -243,7 +243,8 @@ impl Place {
     }
 }
 
-/// Read one specialized array element from its object representation.
+/// Read one specialized array element from its object representation. An array
+/// of `nil` never stores an element, so every read yields its default.
 ///
 /// # Errors
 /// Returns [`ObjectError`] for an invalid array, element, or index.
@@ -261,6 +262,9 @@ pub fn specialized_array_ref(
     if place.element_type == ArrayElementType::Bit {
         let word = place.word.as_fixnum().ok_or(ObjectError::Layout)?;
         return Ok(Word::fixnum(word >> place.shift & 1));
+    }
+    if place.element_type == ArrayElementType::Nil {
+        return Ok(place.word);
     }
     validate_array_element(ctx, place.element_type, place.word)
 }

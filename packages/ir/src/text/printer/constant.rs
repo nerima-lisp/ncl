@@ -110,6 +110,7 @@ fn structure_kind(w: &mut Writer, kind: &crate::StructureKind) {
                 crate::SpecializedArrayElementType::Unsigned => 5,
                 crate::SpecializedArrayElementType::SingleFloat => 6,
                 crate::SpecializedArrayElementType::DoubleFloat => 7,
+                crate::SpecializedArrayElementType::Nil => 9,
             });
         }
         crate::StructureKind::Array {

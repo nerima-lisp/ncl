@@ -210,7 +210,7 @@ fn default_initargs_and_initforms_yield_to_supplied_values_and_propagate_exits()
                 (list (c4-a (make-condition 'c4 :a 1 :b 2)) \
                       (handler-case (make-condition 'c4 :a 1) (simple-error () :default)) \
                       (handler-case (make-condition 'c4 :b 2) (simple-error () :initform)) \
-                      (handler-case (c5-x (make-condition 'error)) (type-error () :reader))))",
+                      (handler-case (c5-x (make-condition 'error)) (error () :reader))))",
         "(1 :DEFAULT :INITFORM :READER)",
     )
 }
@@ -242,4 +242,48 @@ fn a_redeclared_slot_keeps_its_initarg_and_takes_the_new_initform()
     )?;
     assert_eq!(runtime.format_result(value), "(7 2)");
     Ok(())
+}
+
+#[test]
+fn a_reader_is_a_method_on_a_shared_generic_function() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(progn \
+               (defclass part () ((name :initarg :name :accessor part-name))) \
+               (define-condition missing-part (error) ((name :initarg :name :reader part-name))) \
+               (list (part-name (make-instance 'part :name 1)) \
+                     (part-name (make-condition 'missing-part :name 2))))",
+            "(1 2)",
+        ),
+        (
+            "(progn \
+               (define-condition lost-item (error) ((name :initarg :name :reader item-name))) \
+               (defclass item () ((name :initarg :name :accessor item-name))) \
+               (list (item-name (make-condition 'lost-item :name 1)) \
+                     (item-name (make-instance 'item :name 2))))",
+            "(1 2)",
+        ),
+        (
+            "(progn \
+               (define-condition open-reader (error) ((x :initarg :x :reader open-x))) \
+               (defmethod open-x ((value integer)) (- value)) \
+               (list (open-x (make-condition 'open-reader :x 1)) (open-x 5)))",
+            "(1 -5)",
+        ),
+        (
+            "(progn \
+               (define-condition outer (error) ((a :initarg :a :reader nearest))) \
+               (define-condition inner (outer) ((b :initarg :b :reader nearest))) \
+               (list (nearest (make-condition 'inner :a 1 :b 2)) \
+                     (nearest (make-condition 'outer :a 1))))",
+            "(2 1)",
+        ),
+        (
+            "(progn \
+               (define-condition told (error) () (:report \"told\")) \
+               (let ((x (make-condition (find-class 'told)))) \
+                 (list (typep x 'told) (string= (princ-to-string x) \"told\"))))",
+            "(T T)",
+        ),
+    ])
 }

@@ -109,23 +109,21 @@ fn expand_slots<'ctx>(
         spec_forms.push(form(scope, runtime, "CONS", &[quoted_slot, declaration])?);
 
         for reader in slot.readers {
-            let instance_parameter = super::handler_case::fresh(scope, runtime)?;
-            let lambda_list = cons_list(scope, runtime, &[instance_parameter])?;
-            // Classes may share a reader over differently named slots, so the
-            // reader records which slot each class declared it for.
-            let quoted_reader = form(scope, runtime, "QUOTE", &[reader])?;
-            let indicator = scope.intern(runtime, "KEYWORD", "CONDITION-SLOTS")?;
-            let names = form(scope, runtime, "GET", &[quoted_reader, indicator])?;
-            let entry = form(scope, runtime, "CONS", &[class_name, quoted_slot])?;
-            let added = form(scope, runtime, "CONS", &[entry, names])?;
-            reader_forms.push(form(scope, runtime, "SETF", &[names, added])?);
+            let instance = super::handler_case::fresh(scope, runtime)?;
+            let specialized = cons_list(scope, runtime, &[instance, class_name])?;
+            let lambda_list = cons_list(scope, runtime, &[specialized])?;
             let body = form(
                 scope,
                 runtime,
                 "NCL-EXT::CONDITION-SLOT-REF",
-                &[instance_parameter, names],
+                &[instance, quoted_slot],
             )?;
-            reader_forms.push(form(scope, runtime, "DEFUN", &[reader, lambda_list, body])?);
+            reader_forms.push(form(
+                scope,
+                runtime,
+                "DEFMETHOD",
+                &[reader, lambda_list, body],
+            )?);
         }
     }
     Ok((list_form(scope, runtime, &spec_forms)?, reader_forms))
@@ -158,8 +156,7 @@ pub(super) fn expand(
 
     let slot_specs_word = values.get(2).ok_or(ObjectError::TypeError)?.get();
     let slot_words = scope.list_to_handle_vec(Local::from_word(slot_specs_word))?;
-    let (slots_form, extra_forms) =
-        expand_slots(&mut scope, runtime, quoted_name, slot_words.as_slice())?;
+    let (slots_form, extra_forms) = expand_slots(&mut scope, runtime, name, slot_words.as_slice())?;
 
     let mut report_form = word_handle(&mut scope, Word::NIL);
     let mut default_forms = Vec::new();

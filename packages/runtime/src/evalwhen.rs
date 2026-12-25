@@ -8,17 +8,41 @@ use ncl_object::{ObjectRef, Word, classify_object};
 pub enum TopLevelMode {
     /// Evaluate, as `eval` and `load` of a source file do.
     Execute,
-    /// Evaluate what `compile-file` left for load time.
-    LoadFasl,
+    /// Evaluate what `compile-file` left for load time. `compile_time_too` is
+    /// the setting that `compile-file` had for the same form.
+    LoadFasl { compile_time_too: bool },
+    /// Evaluate only the definitions of a body that `compile-file` evaluated and
+    /// did not leave for load time. A FASL load compiles the later forms again,
+    /// so they need the definitions again.
+    LoadDefinitions,
     /// Compile, and also evaluate when `compile_time_too` is set.
     CompileFile { compile_time_too: bool },
 }
 
+/// What a mode does with a form that is not a definition it needs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OrdinaryForm {
+    /// Compile and run it.
+    Evaluate,
+    /// Compile it without running it.
+    Compile,
+    /// Leave it alone.
+    Skip,
+}
+
 impl TopLevelMode {
-    /// Whether an ordinary form is compiled without being evaluated.
-    pub fn compiles_only(self) -> bool {
-        self == Self::CompileFile {
-            compile_time_too: false,
+    /// What becomes of an ordinary form.
+    pub const fn ordinary_form(self) -> OrdinaryForm {
+        match self {
+            Self::Execute
+            | Self::LoadFasl { .. }
+            | Self::CompileFile {
+                compile_time_too: true,
+            } => OrdinaryForm::Evaluate,
+            Self::CompileFile {
+                compile_time_too: false,
+            } => OrdinaryForm::Compile,
+            Self::LoadDefinitions => OrdinaryForm::Skip,
         }
     }
 }
@@ -36,23 +60,22 @@ impl Situations {
     /// 3-7).
     const fn body_mode(self, mode: TopLevelMode) -> Option<TopLevelMode> {
         match mode {
-            TopLevelMode::Execute => {
+            TopLevelMode::Execute | TopLevelMode::LoadDefinitions => {
                 if self.execute {
                     Some(mode)
                 } else {
                     None
                 }
             }
-            TopLevelMode::LoadFasl => {
-                if self.load {
-                    Some(mode)
-                } else {
-                    None
+            TopLevelMode::LoadFasl { compile_time_too } => {
+                match (self.load, self.compiler_evaluates(compile_time_too)) {
+                    (true, compile_time_too) => Some(TopLevelMode::LoadFasl { compile_time_too }),
+                    (false, true) => Some(TopLevelMode::LoadDefinitions),
+                    (false, false) => None,
                 }
             }
             TopLevelMode::CompileFile { compile_time_too } => {
-                let evaluates = self.compile || (self.execute && compile_time_too);
-                match (self.load, evaluates) {
+                match (self.load, self.compiler_evaluates(compile_time_too)) {
                     (true, compile_time_too) => {
                         Some(TopLevelMode::CompileFile { compile_time_too })
                     }
@@ -61,6 +84,11 @@ impl Situations {
                 }
             }
         }
+    }
+
+    /// Whether `compile-file` evaluates the body.
+    const fn compiler_evaluates(self, compile_time_too: bool) -> bool {
+        self.compile || (self.execute && compile_time_too)
     }
 }
 

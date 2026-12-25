@@ -1,6 +1,5 @@
-use crate::evalwhen::{TopLevelMode, eval_when_mode};
+use crate::evalwhen::{OrdinaryForm, TopLevelMode, eval_when_mode};
 use crate::{Runtime, RuntimeError};
-use ncl_compiler_front::SymbolRef;
 use ncl_compiler_front::form::word_string;
 use ncl_object::{
     HeapRootedWord, HeapRootedWords, ObjectRef, Runtime as ObjectRuntime, Word, classify_object,
@@ -11,7 +10,7 @@ use ncl_readtables::Readtable as ObjectReadtable;
 
 /// The definitions that later forms of the same file need while they are
 /// compiled, so `compile-file` evaluates them (CLHS 3.2.3.1.1).
-const COMPILE_TIME_DEFINITIONS: [&str; 10] = [
+const COMPILE_TIME_DEFINITIONS: [&str; 11] = [
     "DEFMACRO",
     "DEFINE-COMPILER-MACRO",
     "DEFINE-SYMBOL-MACRO",
@@ -20,14 +19,33 @@ const COMPILE_TIME_DEFINITIONS: [&str; 10] = [
     "DEFINE-SETF-EXPANDER",
     "DEFSTRUCT",
     "DEFINE-CONDITION",
+    "DEFCONSTANT",
     "DEFPACKAGE",
     "IN-PACKAGE",
 ];
 
-/// Whether `operator` names a definition that `compile-file` also evaluates.
-pub fn is_compile_time_definition(operator: &SymbolRef) -> bool {
-    operator.package_name() == Some("COMMON-LISP")
-        && COMPILE_TIME_DEFINITIONS.contains(&operator.name.as_str())
+/// The other definitions, which [`TopLevelMode::LoadDefinitions`] evaluates too.
+const OTHER_DEFINITIONS: [&str; 8] = [
+    "DECLAIM",
+    "DEFCLASS",
+    "DEFGENERIC",
+    "DEFINE-METHOD-COMBINATION",
+    "DEFMETHOD",
+    "DEFPARAMETER",
+    "DEFUN",
+    "DEFVAR",
+];
+
+/// Whether `mode`, which does not evaluate ordinary forms, evaluates a call of
+/// the `COMMON-LISP` macro `name`.
+fn evaluates_definition(mode: TopLevelMode, name: &str) -> bool {
+    match mode.ordinary_form() {
+        OrdinaryForm::Evaluate => false,
+        OrdinaryForm::Compile => COMPILE_TIME_DEFINITIONS.contains(&name),
+        OrdinaryForm::Skip => {
+            COMPILE_TIME_DEFINITIONS.contains(&name) || OTHER_DEFINITIONS.contains(&name)
+        }
+    }
 }
 
 pub(super) fn eval_top_level(
@@ -54,26 +72,28 @@ fn process(
     // Evaluation expands the local macros itself, and nothing else here
     // depends on the forms inside.
     if mode == TopLevelMode::Execute && !enclosing.is_empty() {
-        return process_ordinary(runtime, options, form, enclosing, true);
+        return process_ordinary(runtime, options, form, enclosing, OrdinaryForm::Evaluate);
     }
-    let evaluates = !mode.compiles_only();
+    let ordinary = mode.ordinary_form();
     // A `progn` or `eval-when` that a macro call yields is processed one form
     // at a time, like a written one.
     keeping_readtable(runtime, options, |runtime| {
-        runtime.expand_top_level_macros(form, enclosing, !evaluates)
+        runtime.expand_top_level_macros(form, enclosing, |name| {
+            name.package_name() == Some("COMMON-LISP") && evaluates_definition(mode, &name.name)
+        })
     })?;
     if !matches!(
         classify_object(&runtime.context, form.get()),
         ObjectRef::Cons(_)
     ) {
-        return process_ordinary(runtime, options, form, enclosing, evaluates);
+        return process_ordinary(runtime, options, form, enclosing, ordinary);
     }
     let elements = ncl_compiler_front::form::list(&mut runtime.context, form.get())?;
     let Some((head, arguments)) = elements.split_first() else {
-        return process_ordinary(runtime, options, form, enclosing, evaluates);
+        return process_ordinary(runtime, options, form, enclosing, ordinary);
     };
     let Some(name) = top_level_name(&runtime.context, &runtime.object, *head)? else {
-        return process_ordinary(runtime, options, form, enclosing, evaluates);
+        return process_ordinary(runtime, options, form, enclosing, ordinary);
     };
     let (body_start, body_mode, encloses) = if name == "PROGN" {
         (0, mode, false)
@@ -91,21 +111,19 @@ fn process(
             leading_declarations(&mut runtime.context, &runtime.object, after_definitions);
         (1 + declarations, mode, true)
     } else {
-        let evaluates = evaluates || COMPILE_TIME_DEFINITIONS.contains(&name.as_str());
-        return process_ordinary(runtime, options, form, enclosing, evaluates);
+        let treatment = if evaluates_definition(mode, &name) {
+            OrdinaryForm::Evaluate
+        } else {
+            ordinary
+        };
+        return process_ordinary(runtime, options, form, enclosing, treatment);
     };
     let (Some(start), Some(body)) = (elements.get(..=body_start), arguments.get(body_start..))
     else {
-        return process_ordinary(runtime, options, form, enclosing, evaluates);
+        return process_ordinary(runtime, options, form, enclosing, ordinary);
     };
     if body.is_empty() {
-        return process_ordinary(
-            runtime,
-            options,
-            form,
-            enclosing,
-            !body_mode.compiles_only(),
-        );
+        return process_ordinary(runtime, options, form, enclosing, body_mode.ordinary_form());
     }
     let body = HeapRootedWords::new(&runtime.context, body)?;
     let outer = enclosing.len();
@@ -121,8 +139,7 @@ fn process(
     processed.map(|()| result.get())
 }
 
-/// Compile a form that has no top-level forms inside, and run it when
-/// `evaluates` is set.
+/// Treat a form that has no top-level forms inside as `treatment` says.
 ///
 /// The form is held by a heap root across the call, which needs the whole
 /// `Runtime` and therefore excludes a [`ncl_object::Scope`] borrowed from its
@@ -132,7 +149,7 @@ fn process_ordinary(
     options: &mut ReadOptions,
     form: &HeapRootedWord,
     enclosing: &[HeapRootedWords],
-    evaluates: bool,
+    treatment: OrdinaryForm,
 ) -> Result<Word, RuntimeError> {
     let whole = HeapRootedWord::new(&runtime.context, form.get())?;
     for start in enclosing.iter().rev() {
@@ -151,12 +168,10 @@ fn process_ordinary(
             )?);
         }
     }
-    keeping_readtable(runtime, options, |runtime| {
-        if evaluates {
-            runtime.load_form(whole.get())
-        } else {
-            runtime.compile_only(whole.get()).map(|()| Word::NIL)
-        }
+    keeping_readtable(runtime, options, |runtime| match treatment {
+        OrdinaryForm::Evaluate => runtime.load_form(whole.get()),
+        OrdinaryForm::Compile => runtime.compile_only(whole.get()).map(|()| Word::NIL),
+        OrdinaryForm::Skip => Ok(Word::NIL),
     })
 }
 

@@ -8,7 +8,7 @@ use ncl_object::{
 use crate::keywords::keyword_arguments;
 
 use super::{
-    base_directory, default_pathname, keyword_name, path_from_word, path_name, path_type,
+    base_directory, keyword_name, path_from_word, path_name, path_type,
     pathname_from_path_with_version, pathname_version_from_designator, string_to_rust,
     valid_pathname_version, with_trailing_separator,
 };
@@ -53,10 +53,12 @@ pub fn make_pathname_builtin(
     } else {
         false
     };
+    // Without :DEFAULTS only the host would come from
+    // *DEFAULT-PATHNAME-DEFAULTS*, and host pathnames have none.
     let defaults = if let Some(index) = options.get("DEFAULTS") {
         path_from_word(ctx, runtime, args.get(*index).ok_or(ObjectError::Layout)?)?
     } else {
-        default_pathname(ctx, runtime)?
+        PathBuf::new()
     };
     let directory = if let Some(index) = options.get("DIRECTORY") {
         directory_from_word(
@@ -96,7 +98,7 @@ pub fn make_pathname_builtin(
             None => name,
         };
         path.push(filename);
-    } else if path != Path::new("/") {
+    } else if !path.as_os_str().is_empty() && path != Path::new("/") {
         path = with_trailing_separator(path);
     }
     let version = if let Some(index) = options.get("VERSION") {

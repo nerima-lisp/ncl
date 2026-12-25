@@ -230,7 +230,7 @@ pub fn default_pathname(
 }
 
 pub fn base_directory(path: &Path) -> PathBuf {
-    if path.to_string_lossy().ends_with(std::path::MAIN_SEPARATOR) {
+    if path.as_os_str().is_empty() || path.to_string_lossy().ends_with(std::path::MAIN_SEPARATOR) {
         path.to_path_buf()
     } else {
         path.parent()

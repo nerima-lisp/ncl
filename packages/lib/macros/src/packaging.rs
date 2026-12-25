@@ -108,18 +108,53 @@ fn held_quote(
     held_form(ctx, runtime, held, "QUOTE", &[index])
 }
 
-fn held_list_form(
+/// Hold `(QUOTE (name...))` with the string of each designator at `indexes`.
+///
+/// The names are one constant, so the depth of the form does not grow with
+/// their number.
+fn held_quoted_names(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     held: &mut Vec<Word>,
     indexes: &[usize],
 ) -> Result<usize> {
-    let nil = held_symbol(ctx, runtime, held, "NIL")?;
-    let mut tail = held_quote(ctx, runtime, held, nil)?;
-    for index in indexes.iter().rev() {
-        tail = held_form(ctx, runtime, held, "CONS", &[*index, tail])?;
-    }
-    Ok(tail)
+    let names = indexes
+        .iter()
+        .map(|index| held_designator_string(ctx, runtime, held, *index))
+        .collect::<Result<Vec<_>>>()?;
+    let names = held_list(ctx, runtime, held, &names)?;
+    held_quote(ctx, runtime, held, names)
+}
+
+/// Hold `(MAPCAR (FUNCTION (LAMBDA (name) body)) (QUOTE (name...)))` for the
+/// designators at `indexes`, where the body refers to the variable `name`.
+fn held_map_names(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut Vec<Word>,
+    (name, body): (usize, usize),
+    indexes: &[usize],
+) -> Result<usize> {
+    let parameters = held_list(ctx, runtime, held, &[name])?;
+    let lambda = held_form(ctx, runtime, held, "LAMBDA", &[parameters, body])?;
+    let function = held_form(ctx, runtime, held, "FUNCTION", &[lambda])?;
+    let names = held_quoted_names(ctx, runtime, held, indexes)?;
+    held_form(ctx, runtime, held, "MAPCAR", &[function, names])
+}
+
+/// Hold the form that interns the designators at `indexes` in `package` and
+/// exports the symbols.
+fn held_export(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut Vec<Word>,
+    indexes: &[usize],
+    package: usize,
+) -> Result<usize> {
+    let name = held_allocation(ctx, held, |ctx| fresh_symbol(ctx, runtime))?;
+    let intern = held_form(ctx, runtime, held, "INTERN", &[name, package])?;
+    let symbols = held_map_names(ctx, runtime, held, (name, intern), indexes)?;
+    held_form(ctx, runtime, held, "EXPORT", &[symbols, package])
 }
 
 fn held_designator_string(
@@ -153,11 +188,7 @@ fn held_make_package(
 ) -> Result<usize> {
     let mut indexes = vec![name];
     if !nicknames.is_empty() {
-        let values = nicknames
-            .iter()
-            .map(|index| held_designator_string(ctx, runtime, held, *index))
-            .collect::<Result<Vec<_>>>()?;
-        let nickname_data = held_list_form(ctx, runtime, held, &values)?;
+        let nickname_data = held_quoted_names(ctx, runtime, held, nicknames)?;
         let nicknames_key = held_string(ctx, runtime, held, "NICKNAMES")?;
         indexes.extend([nicknames_key, nickname_data]);
     }
@@ -351,11 +382,7 @@ pub(crate) fn defpackage(
         )?];
 
         if !shadow_indexes.is_empty() {
-            let shadow_names = shadow_indexes
-                .iter()
-                .map(|index| held_designator_string(ctx, runtime, &mut held, *index))
-                .collect::<Result<Vec<_>>>()?;
-            let shadow_data = held_list_form(ctx, runtime, &mut held, &shadow_names)?;
+            let shadow_data = held_quoted_names(ctx, runtime, &mut held, &shadow_indexes)?;
             statements.push(held_form(
                 ctx,
                 runtime,
@@ -411,25 +438,12 @@ pub(crate) fn defpackage(
         }
 
         if !export_indexes.is_empty() {
-            let mut interned = Vec::with_capacity(export_indexes.len());
-            for export_index in export_indexes {
-                let export_designator =
-                    held_designator_string(ctx, runtime, &mut held, export_index)?;
-                interned.push(held_form(
-                    ctx,
-                    runtime,
-                    &mut held,
-                    "INTERN",
-                    &[export_designator, find_existing],
-                )?);
-            }
-            let export_list = held_list_form(ctx, runtime, &mut held, &interned)?;
-            statements.push(held_form(
+            statements.push(held_export(
                 ctx,
                 runtime,
                 &mut held,
-                "EXPORT",
-                &[export_list, find_existing],
+                &export_indexes,
+                find_existing,
             )?);
         }
 

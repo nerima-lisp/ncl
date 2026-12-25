@@ -70,6 +70,82 @@ fn defpackage_expands_to_progn_of_creation_use_shadow_and_export() -> Result<()>
     Ok(())
 }
 
+fn conses(ctx: &mut ThreadContext, form: Word) -> Result<usize> {
+    if !form.is_cons() {
+        return Ok(0);
+    }
+    let elements = crate::form::elements(ctx, form)?;
+    let mut count = elements.len();
+    for element in elements {
+        count += conses(ctx, element)?;
+    }
+    Ok(count)
+}
+
+/// Code repeated for every name makes the compiler's cost grow faster than the
+/// number of names, so another name may add only its element of a quoted list.
+#[test]
+fn defpackage_adds_one_cons_per_name() -> Result<()> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+
+    let options: &[&[&str]] = &[
+        &["NICKNAMES"],
+        &["SHADOW"],
+        &["EXPORT"],
+    ];
+    let mut size = |option: &[&str], count: usize| -> Result<usize> {
+        let mut clause = Vec::new();
+        for text in option {
+            clause.push(symbol(&mut ctx, &runtime, text)?);
+        }
+        for index in 0..count {
+            clause.push(symbol(&mut ctx, &runtime, &format!("NAME-{index}"))?);
+        }
+        let clause = list(&mut ctx, &runtime, &clause)?;
+        let defpackage = symbol(&mut ctx, &runtime, "DEFPACKAGE")?;
+        let name = symbol(&mut ctx, &runtime, "MANY-NAMES")?;
+        let form = list(&mut ctx, &runtime, &[defpackage, name, clause])?;
+        let expansion = expand(&mut ctx, &runtime, defpackage_adapter, form)?;
+        conses(&mut ctx, expansion)
+    };
+    for option in options {
+        assert_eq!(size(option, 50)? - size(option, 1)?, 49, "{option:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn defpackage_exports_one_quoted_list_of_names() -> Result<()> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+
+    let defpackage = symbol(&mut ctx, &runtime, "DEFPACKAGE")?;
+    let name = symbol(&mut ctx, &runtime, "QUOTED")?;
+    let option = symbol(&mut ctx, &runtime, "EXPORT")?;
+    let first = symbol(&mut ctx, &runtime, "FIRST-NAME")?;
+    let second = symbol(&mut ctx, &runtime, "SECOND-NAME")?;
+    let clause = list(&mut ctx, &runtime, &[option, first, second])?;
+    let form = list(&mut ctx, &runtime, &[defpackage, name, clause])?;
+
+    let expansion = expand(&mut ctx, &runtime, defpackage_adapter, form)?;
+    let statements = crate::form::elements(&mut ctx, expansion)?;
+    let export = crate::form::elements(&mut ctx, statements[2])?;
+    assert_eq!(export[0], option);
+    let mapcar = crate::form::elements(&mut ctx, export[1])?;
+    assert_eq!(mapcar[0], symbol(&mut ctx, &runtime, "MAPCAR")?);
+    let quoted = crate::form::elements(&mut ctx, mapcar[2])?;
+    assert_eq!(quoted[0], symbol(&mut ctx, &runtime, "QUOTE")?);
+    let names = crate::form::elements(&mut ctx, quoted[1])?
+        .into_iter()
+        .map(|name| designator_text(&ctx, name))
+        .collect::<Result<Vec<_>>>()?;
+    assert_eq!(names, ["FIRST-NAME", "SECOND-NAME"]);
+    Ok(())
+}
+
 #[test]
 fn defpackage_rejects_unknown_options() -> Result<()> {
     let runtime = Runtime::new()?;

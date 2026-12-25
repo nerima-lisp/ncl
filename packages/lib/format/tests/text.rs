@@ -291,3 +291,42 @@ fn form_feed_repeated_tildes_and_unknown_named_characters_are_emitted() {
     assert_eq!(run("a~3&b", &[], &mut ctx, &runtime), "a\n\n\nb");
     assert_eq!(run("a~0&b", &[], &mut ctx, &runtime), "ab");
 }
+
+#[test] // CLHS 22.3.1.1
+fn the_colon_modifier_names_every_character_that_is_not_graphic() {
+    let (runtime, mut ctx) = context();
+    for character in '\0'..='\u{ff}' {
+        let expected = if character.is_control() || character == ' ' {
+            ncl_object::char_name(character)
+                .unwrap_or("no name")
+                .to_owned()
+        } else {
+            character.to_string()
+        };
+        let argument = Word::character(u32::from(character));
+        assert_eq!(
+            run("~:C", &[argument], &mut ctx, &runtime),
+            expected,
+            "{character:?}"
+        );
+    }
+}
+
+#[test] // CLHS 22.3.1.1
+fn the_at_modifier_writes_what_the_reader_reads() {
+    let (runtime, mut ctx) = context();
+    for (character, expected) in [
+        ('\0', "#\\Nul"),
+        ('\u{0001}', "#\\Soh"),
+        ('\u{001b}', "#\\Esc"),
+        ('\u{0085}', "#\\Next-Line"),
+        ('!', "#\\!"),
+    ] {
+        let argument = Word::character(u32::from(character));
+        assert_eq!(
+            run("~@C", &[argument], &mut ctx, &runtime),
+            expected,
+            "{character:?}"
+        );
+    }
+}

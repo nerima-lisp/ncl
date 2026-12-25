@@ -11,6 +11,7 @@ pub use specifier::{bounds, upgraded_element};
 
 use crate::Value;
 use crate::interval::{Domain, Intervals, Num, Openness};
+use ncl_object::ArrayElementType;
 
 /// Kinds of object that are not refined any further, except by identity.
 #[derive(Clone, Copy)]
@@ -43,11 +44,13 @@ const LEAVES: usize = 16;
 pub enum Element {
     /// Any object.
     T,
+    /// No object.
+    Nil,
     /// `bit`.
     Bit,
     /// `character`.
     Character,
-    /// `fixnum`.
+    /// `fixnum`, whose arrays belong to the types of [`Element::Signed`] arrays.
     Fixnum,
     /// Signed integers.
     Signed,
@@ -57,11 +60,28 @@ pub enum Element {
     Float,
 }
 
+impl Element {
+    /// The array representation that `make-array` chooses for this element type.
+    #[must_use]
+    pub const fn array_element_type(self) -> ArrayElementType {
+        match self {
+            Self::T => ArrayElementType::T,
+            Self::Nil => ArrayElementType::Nil,
+            Self::Bit => ArrayElementType::Bit,
+            Self::Character => ArrayElementType::Character,
+            Self::Fixnum | Self::Signed => ArrayElementType::Signed,
+            Self::Unsigned => ArrayElementType::Unsigned,
+            Self::Float => ArrayElementType::SingleFloat,
+        }
+    }
+}
+
+/// The element types that specifiers upgrade to.
 const ELEMENTS: [Element; 7] = [
     Element::T,
+    Element::Nil,
     Element::Bit,
     Element::Character,
-    Element::Fixnum,
     Element::Signed,
     Element::Unsigned,
     Element::Float,
@@ -277,6 +297,11 @@ impl TypeSet {
 
     /// The array shapes of one element type and simplicity.
     pub fn array_shapes(&self, element: Element, simple: bool) -> Shapes {
+        let element = if element == Element::Fixnum {
+            Element::Signed
+        } else {
+            element
+        };
         ELEMENTS
             .iter()
             .zip(&self.arrays)

@@ -174,6 +174,7 @@ const fn runtime_array_element_type(element_type: ncl_ir::ArrayElementType) -> A
         ncl_ir::ArrayElementType::Unsigned => ArrayElementType::Unsigned,
         ncl_ir::ArrayElementType::SingleFloat => ArrayElementType::SingleFloat,
         ncl_ir::ArrayElementType::DoubleFloat => ArrayElementType::DoubleFloat,
+        ncl_ir::ArrayElementType::Nil => ArrayElementType::Nil,
     }
 }
 
@@ -222,7 +223,9 @@ const fn default_array_element(element_type: ArrayElementType) -> Word {
         | ArrayElementType::Fixnum
         | ArrayElementType::Signed
         | ArrayElementType::Unsigned => Word::fixnum(0),
-        ArrayElementType::Character | ArrayElementType::BaseChar => Word::character(0),
+        ArrayElementType::Character | ArrayElementType::BaseChar | ArrayElementType::Nil => {
+            Word::character(0)
+        }
         ArrayElementType::T | ArrayElementType::SingleFloat | ArrayElementType::DoubleFloat => {
             Word::NIL
         }

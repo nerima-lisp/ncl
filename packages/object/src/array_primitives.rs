@@ -17,6 +17,8 @@ pub enum ArrayElementType {
     Unsigned = 6,
     SingleFloat = 7,
     DoubleFloat = 8,
+    /// The empty type: no value is an element.
+    Nil = 9,
 }
 
 impl ArrayElementType {
@@ -37,6 +39,7 @@ impl ArrayElementType {
             Self::Unsigned => 6,
             Self::SingleFloat => 7,
             Self::DoubleFloat => 8,
+            Self::Nil => 9,
         })
     }
 
@@ -50,7 +53,8 @@ impl ArrayElementType {
             | Self::Signed
             | Self::Unsigned
             | Self::SingleFloat
-            | Self::DoubleFloat => 1,
+            | Self::DoubleFloat
+            | Self::Nil => 1,
         }
     }
 
@@ -83,11 +87,14 @@ impl ArrayElementType {
     }
 
     /// The value new elements take when the caller supplies no initial element.
+    ///
+    /// A vector of element type `nil` is a string, whose readers expect
+    /// characters, although no value is an element of it.
     #[must_use]
     pub const fn default_initial_element(self) -> Word {
         match self {
             Self::Bit | Self::Fixnum | Self::Signed | Self::Unsigned => Word::fixnum(0),
-            Self::Character | Self::BaseChar => Word::character(0),
+            Self::Character | Self::BaseChar | Self::Nil => Word::character(0),
             Self::T | Self::SingleFloat | Self::DoubleFloat => Word::NIL,
         }
     }
@@ -107,6 +114,7 @@ impl ArrayElementType {
             Some(6) => Ok(Self::Unsigned),
             Some(7) => Ok(Self::SingleFloat),
             Some(8) => Ok(Self::DoubleFloat),
+            Some(9) => Ok(Self::Nil),
             // check-added-lines: allow(wildcard) unsupported element type codes return a layout error
             _ => Err(ObjectError::Layout),
         }
@@ -137,6 +145,7 @@ pub fn validate_array_element(
             _ => false,
         },
         ArrayElementType::SingleFloat | ArrayElementType::DoubleFloat | ArrayElementType::T => true,
+        ArrayElementType::Nil => false,
     };
     valid.then_some(value).ok_or(ObjectError::TypeError)
 }

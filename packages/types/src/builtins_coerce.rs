@@ -291,6 +291,7 @@ fn coerce_to_vector(
             make_string(ctx, runtime, &chars)
         }
         Element::Bit => make_specialized_array(ctx, runtime, ArrayElementType::Bit, &elements),
+        Element::Nil => make_specialized_array(ctx, runtime, ArrayElementType::Nil, &elements),
         Element::T => make_simple_vector(ctx, runtime, &elements),
         Element::Fixnum => checked_vector(ctx, runtime, ArrayElementType::Fixnum, &elements),
         Element::Signed => checked_vector(ctx, runtime, ArrayElementType::Signed, &elements),

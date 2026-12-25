@@ -14,6 +14,7 @@ fn element_type_decoding_and_low_level_array_access_are_explicit() {
         (6, ArrayElementType::Unsigned),
         (7, ArrayElementType::SingleFloat),
         (8, ArrayElementType::DoubleFloat),
+        (9, ArrayElementType::Nil),
     ] {
         assert_eq!(
             ArrayElementType::from_word(Word::fixnum(value)),
@@ -21,7 +22,7 @@ fn element_type_decoding_and_low_level_array_access_are_explicit() {
         );
     }
     assert_eq!(
-        ArrayElementType::from_word(Word::fixnum(9)),
+        ArrayElementType::from_word(Word::fixnum(10)),
         Err(crate::ObjectError::Layout)
     );
     assert_eq!(

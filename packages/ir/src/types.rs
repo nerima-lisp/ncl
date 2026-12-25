@@ -133,6 +133,7 @@ pub enum ArrayElementType {
     Unsigned,
     SingleFloat,
     DoubleFloat,
+    Nil,
 }
 /// The shape of a frozen heap object described by a constant.
 #[derive(Clone, Debug, Eq, PartialEq)]

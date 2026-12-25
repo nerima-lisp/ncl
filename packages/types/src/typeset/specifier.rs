@@ -91,10 +91,10 @@ fn named_set(named: NamedType) -> TypeSet {
             Some((Num::Int(0), Openness::Closed)),
             Some((Num::Int(1), Openness::Closed)),
         ),
-        NamedType::String | NamedType::BaseString => vectors(&[Element::Character], false),
-        NamedType::SimpleString | NamedType::SimpleBaseString => {
-            vectors(&[Element::Character], true)
-        }
+        NamedType::String => vectors(&[Element::Character, Element::Nil], false),
+        NamedType::SimpleString => vectors(&[Element::Character, Element::Nil], true),
+        NamedType::BaseString => vectors(&[Element::Character], false),
+        NamedType::SimpleBaseString => vectors(&[Element::Character], true),
         NamedType::BitVector => vectors(&[Element::Bit], false),
         NamedType::SimpleBitVector => vectors(&[Element::Bit], true),
         NamedType::Vector => vectors(&ELEMENTS, false),
@@ -267,57 +267,37 @@ fn array_bounds(element_type: Option<&TypeSpecifier>, shapes: &Shapes, simple: b
 }
 
 /// The element type `make-array` gives an array declared with `spec`, or
-/// `None` when an unexpanded name leaves it open. The array builtins choose by
-/// the spelling of the specifier rather than by the objects it describes.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "Every other specifier makes a general array."
-)]
+/// `None` when an unexpanded name leaves it open.
+///
+/// CLHS 15.1.2.1: the answer contains `spec`, and a subtype of `spec` upgrades
+/// to a subtype of the answer. Choosing the first set that contains `spec`
+/// ensures both, because every set comes after all of its subsets.
 pub fn upgraded_element(spec: &TypeSpecifier) -> Option<Element> {
-    Some(match spec {
-        TypeSpecifier::Named(named) => match named {
-            NamedType::Bit => Element::Bit,
-            NamedType::Character | NamedType::BaseChar => Element::Character,
-            NamedType::Fixnum => Element::Fixnum,
-            NamedType::Integer => Element::Signed,
-            NamedType::Float
-            | NamedType::ShortFloat
-            | NamedType::SingleFloat
-            | NamedType::DoubleFloat
-            | NamedType::LongFloat => Element::Float,
-            _ => Element::T, // check-added-lines: allow(wildcard) other names upgrade to T
-        },
-        TypeSpecifier::IntegerRange { low, .. } => match low {
-            IntegerBound::Inclusive(low) | IntegerBound::Exclusive(low) if *low >= 0 => {
-                Element::Unsigned
-            }
-            IntegerBound::Unbounded | IntegerBound::Inclusive(_) | IntegerBound::Exclusive(_) => {
-                Element::Signed
-            }
-        },
-        _ if names_unexpanded(spec) => return None,
-        TypeSpecifier::Member(_)
-        | TypeSpecifier::Eql(_)
-        | TypeSpecifier::Or(_)
-        | TypeSpecifier::And(_) => narrow_element(spec),
-        _ => Element::T, // check-added-lines: allow(wildcard) compound specifiers make general arrays
-    })
-}
-
-/// CLHS 15.1.2.1: a subtype of `bit` or of `character` upgrades as that type
-/// does. The empty type is a subtype of both and stays general.
-fn narrow_element(spec: &TypeSpecifier) -> Element {
+    if names_unexpanded(spec) {
+        return None;
+    }
+    // NCL has no extended characters, but the name still asks for a string.
+    if *spec == TypeSpecifier::Named(NamedType::ExtendedChar) {
+        return Some(Element::Character);
+    }
     let set = bounds(spec).upper;
-    let within = |named| set.is_subset(&bounds(&TypeSpecifier::Named(named)).lower);
-    if within(NamedType::Nil) {
-        Element::T
+    let within = |named| set.is_subset(&named_set(named));
+    let natural = || integers(Some((Num::Int(0), Openness::Closed)), None);
+    Some(if set.is_empty() {
+        Element::Nil
     } else if within(NamedType::Bit) {
         Element::Bit
+    } else if set.is_subset(&natural()) {
+        Element::Unsigned
+    } else if within(NamedType::Integer) {
+        Element::Signed
     } else if within(NamedType::Character) {
         Element::Character
+    } else if within(NamedType::Float) {
+        Element::Float
     } else {
         Element::T
-    }
+    })
 }
 
 #[expect(

@@ -22,11 +22,12 @@ pub fn vector_length(ctx: &ThreadContext, object: Word) -> Result<usize, ObjectE
     Ok(length)
 }
 
-/// Whether `object` is a string: a vector of characters, simple or not.
+/// Whether `object` is a string: a vector whose element type is a subtype of
+/// `character`, which includes `nil`.
 #[must_use]
 pub fn is_string(ctx: &ThreadContext, object: Word) -> bool {
     matches!(
         array_element_type(ctx, object),
-        Ok(ArrayElementType::Character | ArrayElementType::BaseChar)
+        Ok(ArrayElementType::Character | ArrayElementType::BaseChar | ArrayElementType::Nil)
     ) && array_dimensions(ctx, object).is_ok_and(|dimensions| dimensions.len() == 1)
 }

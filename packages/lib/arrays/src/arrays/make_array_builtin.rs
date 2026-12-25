@@ -5,7 +5,7 @@ use ncl_object::package::truth;
 use ncl_object::{
     Bignum, BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, ThreadContext, Word,
     bignum_limbs, bignum_sign, classify_object, make_simple_vector, make_specialized_array,
-    make_string, with_rooted_slice,
+    make_string, validate_array_element, with_rooted_slice,
 };
 
 use super::helpers::{
@@ -15,14 +15,14 @@ use super::symbol_text;
 
 fn named_element_type(name: &str) -> Option<ArrayElementType> {
     match name.to_ascii_uppercase().as_str() {
-        "NIL" | "T" => Some(ArrayElementType::T),
+        "NIL" => Some(ArrayElementType::Nil),
+        "T" => Some(ArrayElementType::T),
         "BIT" => Some(ArrayElementType::Bit),
         // NCL has one character repertoire, so every character type upgrades alike.
         "CHARACTER" | "BASE-CHAR" | "STANDARD-CHAR" | "EXTENDED-CHAR" => {
             Some(ArrayElementType::Character)
         }
-        "FIXNUM" => Some(ArrayElementType::Fixnum),
-        "INTEGER" | "SIGNED-BYTE" => Some(ArrayElementType::Signed),
+        "INTEGER" | "SIGNED-BYTE" | "FIXNUM" => Some(ArrayElementType::Signed),
         "UNSIGNED-BYTE" => Some(ArrayElementType::Unsigned),
         "FLOAT" | "SHORT-FLOAT" | "SINGLE-FLOAT" => Some(ArrayElementType::SingleFloat),
         "DOUBLE-FLOAT" | "LONG-FLOAT" => Some(ArrayElementType::DoubleFloat),
@@ -30,29 +30,51 @@ fn named_element_type(name: &str) -> Option<ArrayElementType> {
     }
 }
 
-fn integer_is_negative(ctx: &ThreadContext, value: Word) -> Result<bool, ObjectError> {
+/// An integer, or the closest `i128` to one that does not fit.
+fn saturating_integer(ctx: &ThreadContext, value: Word) -> Result<i128, ObjectError> {
     match classify_object(ctx, value) {
-        ObjectRef::Fixnum(value) => Ok(value < 0),
-        ObjectRef::Bignum(value) => bignum_sign(ctx, Bignum::from_word(value)),
+        ObjectRef::Fixnum(value) => Ok(i128::from(value)),
+        ObjectRef::Bignum(value) => {
+            let value = Bignum::from_word(value);
+            let negative = bignum_sign(ctx, value)?;
+            let magnitude =
+                bignum_limbs(ctx, value)?
+                    .into_iter()
+                    .rev()
+                    .try_fold(0_i128, |high, limb| {
+                        high.checked_mul(1 << u32::BITS)?
+                            .checked_add(i128::from(limb))
+                    });
+            Ok(match (magnitude, negative) {
+                (Some(magnitude), false) => magnitude,
+                (Some(magnitude), true) => -magnitude,
+                (None, false) => i128::MAX,
+                (None, true) => i128::MIN,
+            })
+        }
         // check-added-lines: allow(wildcard) type bounds must be integers
         _ => Err(ObjectError::TypeError),
     }
 }
 
-fn integer_bound(ctx: &ThreadContext, value: Word) -> Result<Option<bool>, ObjectError> {
+/// The bound that `value` names, moved by `inward` when it is exclusive, or
+/// `None` when it is unbounded.
+fn integer_bound(
+    ctx: &ThreadContext,
+    value: Word,
+    inward: i128,
+) -> Result<Option<i128>, ObjectError> {
     match classify_object(ctx, value) {
-        ObjectRef::Fixnum(_) | ObjectRef::Bignum(_) => Ok(Some(integer_is_negative(ctx, value)?)),
         ObjectRef::Symbol(_) if symbol_text(ctx, value)? == "*" => Ok(None),
-        ObjectRef::Cons(_) => {
-            let bounds = list_values(ctx, value)?;
-            match bounds.as_slice() {
-                [bound] => Ok(Some(integer_is_negative(ctx, *bound)?)),
-                // check-added-lines: allow(wildcard) exclusive bounds must contain one integer.
-                _ => Err(ObjectError::TypeError),
-            }
-        }
-        // check-added-lines: allow(wildcard) malformed integer bounds are rejected
-        _ => Err(ObjectError::TypeError),
+        ObjectRef::Cons(_) => match list_values(ctx, value)?.as_slice() {
+            [bound] => Ok(Some(
+                saturating_integer(ctx, *bound)?.saturating_add(inward),
+            )),
+            // check-added-lines: allow(wildcard) exclusive bounds must contain one integer.
+            _ => Err(ObjectError::TypeError),
+        },
+        // check-added-lines: allow(wildcard) every other bound must be an integer
+        _ => saturating_integer(ctx, value).map(Some),
     }
 }
 
@@ -90,14 +112,19 @@ fn integer_element_type(
     lower: Option<Word>,
     upper: Option<Word>,
 ) -> Result<ArrayElementType, ObjectError> {
-    let lower = lower.map(|bound| integer_bound(ctx, bound)).transpose()?;
-    if let Some(upper) = upper {
-        integer_bound(ctx, upper)?;
-    }
-    Ok(if lower.flatten().is_some_and(|is_negative| !is_negative) {
-        ArrayElementType::Unsigned
-    } else {
+    let bound = |value: Option<Word>, inward| {
+        value.map_or(Ok(None), |value| integer_bound(ctx, value, inward))
+    };
+    let lower = bound(lower, 1)?.unwrap_or(i128::MIN);
+    let upper = bound(upper, -1)?.unwrap_or(i128::MAX);
+    Ok(if lower > upper {
+        ArrayElementType::Nil
+    } else if lower < 0 {
         ArrayElementType::Signed
+    } else if upper <= 1 {
+        ArrayElementType::Bit
+    } else {
+        ArrayElementType::Unsigned
     })
 }
 
@@ -156,7 +183,11 @@ fn fast_element_type_designator(
                         }
                         "UNSIGNED-BYTE" => {
                             byte_size(ctx, *width)?;
-                            Ok((ArrayElementType::Unsigned, None))
+                            Ok(if *width == Word::fixnum(1) {
+                                (ArrayElementType::Bit, None)
+                            } else {
+                                (ArrayElementType::Unsigned, None)
+                            })
                         }
                         _ => Err(ObjectError::TypeError), // check-added-lines: allow(wildcard) reject unsupported element type names
                     }
@@ -190,45 +221,11 @@ pub(super) fn element_type_designator(
     let specifier = ncl_types::parse_type_specifier_with_runtime(ctx, runtime, expanded.get())
         .map_err(|_| ObjectError::TypeError)?;
 
-    if let Some(element_type) = array_element_type_from_specifier(&specifier) {
-        return Ok((element_type, None));
-    }
     if contains_unexpanded_deftype(&specifier) {
         return Err(ObjectError::TypeError);
     }
-    Ok((ArrayElementType::T, None))
-}
-
-fn array_element_type_from_specifier(
-    specifier: &ncl_types::TypeSpecifier,
-) -> Option<ArrayElementType> {
-    match specifier {
-        ncl_types::TypeSpecifier::Class(_) => Some(ArrayElementType::T),
-        ncl_types::TypeSpecifier::Named(named) => Some(match named {
-            ncl_types::NamedType::Character
-            | ncl_types::NamedType::BaseChar
-            | ncl_types::NamedType::StandardChar
-            | ncl_types::NamedType::ExtendedChar => ArrayElementType::Character,
-            ncl_types::NamedType::Fixnum => ArrayElementType::Fixnum,
-            ncl_types::NamedType::Integer => ArrayElementType::Signed,
-            ncl_types::NamedType::Float
-            | ncl_types::NamedType::ShortFloat
-            | ncl_types::NamedType::SingleFloat => ArrayElementType::SingleFloat,
-            ncl_types::NamedType::DoubleFloat | ncl_types::NamedType::LongFloat => {
-                ArrayElementType::DoubleFloat
-            }
-            _ => ArrayElementType::T, // check-added-lines: allow(wildcard) other named types upgrade to T
-        }),
-        ncl_types::TypeSpecifier::Member(_)
-        | ncl_types::TypeSpecifier::Eql(_)
-        | ncl_types::TypeSpecifier::Or(_)
-        | ncl_types::TypeSpecifier::And(_) => match ncl_types::upgraded_element(specifier)? {
-            ncl_types::Element::Bit => Some(ArrayElementType::Bit),
-            ncl_types::Element::Character => Some(ArrayElementType::Character),
-            _ => None, // check-added-lines: allow(wildcard) other sets use T
-        },
-        _ => None, // check-added-lines: allow(wildcard) other parsed specifiers use T
-    }
+    let element = ncl_types::upgraded_element(&specifier).unwrap_or(ncl_types::Element::T);
+    Ok((element.array_element_type(), None))
 }
 
 fn contains_unexpanded_deftype(specifier: &ncl_types::TypeSpecifier) -> bool {
@@ -321,7 +318,8 @@ fn make_simple_representation(
         | ArrayElementType::Signed
         | ArrayElementType::Unsigned
         | ArrayElementType::SingleFloat
-        | ArrayElementType::DoubleFloat => Err(ObjectError::Layout),
+        | ArrayElementType::DoubleFloat
+        | ArrayElementType::Nil => Err(ObjectError::Layout),
     }
 }
 
@@ -403,7 +401,9 @@ pub(super) fn make_array_builtin(
         let option =
             |position: Option<usize>| position.and_then(|index| options.get(index).copied());
         let supplied = |position| option(position).filter(|value| *value != Word::NIL);
-        let initial_element = option(initial_element);
+        let initial_element = option(initial_element)
+            .map(|element| validate_array_element(ctx, element_type, element))
+            .transpose()?;
         let default_element = element_type.default_initial_element();
         let array_options = ArrayOptions {
             element_type,

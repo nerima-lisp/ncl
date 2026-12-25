@@ -224,7 +224,7 @@ fn upgraded_array_element_type_handles_non_class_designators() {
 
         assert_eq!(
             runtime.format_result(result),
-            "(FIXNUM UNSIGNED-BYTE CHARACTER)",
+            "(SIGNED-BYTE UNSIGNED-BYTE CHARACTER)",
             "compile={compile}"
         );
     }

@@ -1,0 +1,57 @@
+--- a/closer-mop-20260101-git/closer-mop-packages.lisp
++++ b/closer-mop-20260101-git/closer-mop-packages.lisp
+@@ -19,7 +19,7 @@
+   #+(and lispworks (not (or lispworks4 lispworks5)))
+   (:import-from #:hcl #:with-hash-table-locked)
+ 
+-  #-(or clisp scl mezzano sicl)
++  #-(or clisp scl mezzano sicl ncl)
+   (:import-from
+    #+abcl      #:ext
+    #+allegro   #:excl
+@@ -47,6 +47,7 @@
+    #+scl       #:clos
+    #+mezzano   #:mezzano.clos
+    #+sicl      #:sicl-clos
++   #+ncl       #:ncl-mop
+ 
+    #:direct-slot-definition
+    #:effective-slot-definition
+--- a/closer-mop-20260101-git/closer-mop-shared.lisp
++++ b/closer-mop-20260101-git/closer-mop-shared.lisp
+@@ -55,7 +55,7 @@
+            (when (eq (class-of superclass) (find-class ',superclass))
+              (validate-superclass class (class-prototype (find-class ',class))))))))
+ 
+-#+(or clisp scl mezzano)
++#+(or clisp scl mezzano ncl)
+ (progn
+   (declaim (inline classp))
+ 
+@@ -606,7 +606,7 @@
+       `(cl:defmethod ,@(cdr form))))
+ )
+ 
+-#+(or allegro clisp cmu mcl scl)
++#+(or allegro clisp cmu mcl scl ncl)
+ (defun ensure-method (gf lambda-expression
+                          &key (qualifiers ())
+                          (lambda-list (cadr lambda-expression))
+@@ -619,7 +619,7 @@
+                         finally (return (nconc args rest)))
+                  ,@(cddr lambda-expression))))
+ 
+-    #+(or allegro clisp cmu scl)
++    #+(or allegro clisp cmu scl ncl)
+     (funcall (compile nil `(lambda () ,form)))
+ 
+     #+mcl (eval form)))
+@@ -666,7 +666,7 @@
+ (define-modify-macro nconcf (&rest lists) nconc)
+ 
+ (defun fix-slot-initargs (initargs)
+-  #+(or abcl allegro clisp clozure ecl clasp lispworks mcl mezzano sbcl)
++  #+(or abcl allegro clisp clozure ecl clasp lispworks mcl mezzano sbcl ncl)
+   initargs
+ 
+   #+(or cmu scl)

@@ -13,8 +13,8 @@ use crate::domain;
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinFunctionCaller, BuiltinIdentifier,
     BuiltinImplementation, BuiltinName, BuiltinPackage, Fixnum, LambdaList, List, Local,
-    MultipleValues, ObjectError, Parameter, ParameterType, Runtime, Scope, Sequence, ThreadContext,
-    Word,
+    MultipleValues, ObjectError, ObjectType, Parameter, ParameterType, Runtime, Scope, Sequence,
+    ThreadContext, Word,
 };
 const OBJECT: Parameter = Parameter {
     name: BuiltinName::new("object"),
@@ -376,11 +376,12 @@ fn register_direct(
     )?;
     Ok(())
 }
-fn callback_word(
-    ctx: &ThreadContext,
-    word: Word,
-) -> Result<ncl_object::typed::FunctionDesignator, ObjectError> {
-    ncl_object::typed::FunctionDesignator::try_from_word(ctx, word)
+/// Reject an argument that is neither a function nor a symbol.
+fn require_callback(ctx: &mut ThreadContext, word: Word) -> Result<(), ObjectError> {
+    if ncl_object::typed::FunctionDesignator::try_from_word(ctx, word).is_err() {
+        return domain::type_error(ctx, word, ObjectType::Function);
+    }
+    Ok(())
 }
 type SelectionOperation = fn(
     &mut ThreadContext,

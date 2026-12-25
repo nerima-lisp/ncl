@@ -140,6 +140,42 @@ fn sequence_builtins_name_the_argument_that_is_not_a_sequence() -> Result<(), Ob
 }
 
 #[test]
+fn mapping_builtins_name_the_argument_that_is_not_a_function() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let bad = Word::fixnum(5);
+    let items = list(&mut ctx, &runtime, &[Word::fixnum(1)])?;
+    let items = HeapRootedWord::new(&ctx, items)?;
+    let (items, nil) = (items.get(), Word::NIL);
+    let cases: &[(&str, &[Word])] = &[
+        ("EVERY", &[bad, items]),
+        ("SOME", &[bad, items]),
+        ("NOTANY", &[bad, items]),
+        ("NOTEVERY", &[bad, items]),
+        ("EVERY", &[bad, nil]),
+        ("MAP", &[nil, bad, items]),
+        ("MAP-INTO", &[items, bad, items]),
+        ("MAPCAR", &[bad, items]),
+        ("MAPC", &[bad, items]),
+        ("MAPCAN", &[bad, items]),
+        ("MAPLIST", &[bad, items]),
+        ("MAPL", &[bad, items]),
+        ("MAPCON", &[bad, items]),
+        ("REDUCE", &[bad, items]),
+    ];
+    for (name, arguments) in cases {
+        assert_eq!(
+            signalled(&mut ctx, &runtime, name, arguments),
+            Some(LispError::TypeError {
+                datum: bad,
+                expected: ObjectType::Function
+            }),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn list_builtins_name_the_argument_that_is_not_a_list() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
     let atom = builtin(&mut ctx, &runtime, "ATOM")?;

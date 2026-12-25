@@ -1,6 +1,6 @@
 use super::{
     BuiltinArgs, BuiltinFunctionCaller, MultipleValues, ObjectError, Runtime, Scope, ThreadContext,
-    Word, callback_word, domain, keep_result, list_map_entry, order_set_entry, root_args,
+    Word, domain, keep_result, list_map_entry, order_set_entry, require_callback, root_args,
     sequence_arg, word_at, words,
 };
 use crate::domain::keywords::parse_keywords;
@@ -157,7 +157,7 @@ pub fn reduce_entry(
     let function = word_at(&scope, &handles, 0)?;
     let sequence_word = word_at(&scope, &handles, 1)?;
     let sequence = sequence_arg(scope.context_mut(), sequence_word)?;
-    callback_word(scope.context(), function)?;
+    require_callback(scope.context_mut(), function)?;
     let rooted = words(&scope, &handles);
     let options = parse_reduce_options(
         scope.context_mut(),

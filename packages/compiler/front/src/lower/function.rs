@@ -191,6 +191,18 @@ impl FunctionLowerer {
         self.word_constant(Constant::Nil)
     }
 
+    /// Append a symbol that Lisp code gets to see. `nil` and `t` are immediate
+    /// words, while [`Self::symbol`] addresses the symbols that hold their cells.
+    pub(super) fn symbol_value_word(&mut self, symbol: &SymbolRef) -> Result<ValueId, LowerError> {
+        if symbol.is_common_lisp("NIL") {
+            self.nil()
+        } else if symbol.is_common_lisp("T") {
+            self.word_constant(Constant::T)
+        } else {
+            self.symbol(symbol)
+        }
+    }
+
     /// Append the `Word` descriptor for a symbol.
     pub(super) fn symbol(&mut self, symbol: &SymbolRef) -> Result<ValueId, LowerError> {
         self.word_constant(super::symbol_constant(symbol)?)

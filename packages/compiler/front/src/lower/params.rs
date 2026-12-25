@@ -211,7 +211,7 @@ impl Context<'_> {
             };
             let mut allowed = f.nil()?;
             for key in list.keys.iter().rev() {
-                let keyword = f.symbol(&key.keyword)?;
+                let keyword = f.symbol_value_word(&key.keyword)?;
                 f.safepoint()?;
                 allowed = f.one(
                     OpKind::Builtin {
@@ -238,7 +238,7 @@ impl Context<'_> {
             }
             for key in &list.keys {
                 let name = param_name(&key.name)?;
-                let keyword = f.symbol(&key.keyword)?;
+                let keyword = f.symbol_value_word(&key.keyword)?;
                 f.safepoint()?;
                 let value = f.one(
                     OpKind::Builtin {

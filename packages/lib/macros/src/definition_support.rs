@@ -73,7 +73,7 @@ fn fdefinition_builtin(
     };
     let Some(function) = function.and_then(|word| FunctionObject::try_from(word).ok()) else {
         ctx.set_pending_lisp_error(LispError::CellError(CellError::UndefinedFunction {
-            name: args.required(0)?,
+            name: ncl_object::cell_owner(ctx, args.required(0)?),
         }));
         return Err(ObjectError::UndefinedFunction);
     };

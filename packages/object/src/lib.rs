@@ -109,7 +109,7 @@ pub use structure::{
     StructureLayout, make_structure, structure_layout, structure_ref, structure_set,
 };
 pub use symbol_extensions::{
-    bound_symbol_value, cell_symbol, set_symbol_constant, set_symbol_macro,
+    bound_symbol_value, cell_owner, cell_symbol, set_symbol_constant, set_symbol_macro,
     set_symbol_package_locked, set_symbol_plist, set_symbol_special, set_symbol_special_operator,
     set_symbol_value, symbol_flags, symbol_function, symbol_is_constant, symbol_is_macro,
     symbol_is_package_locked, symbol_is_special, symbol_is_special_operator, symbol_name,

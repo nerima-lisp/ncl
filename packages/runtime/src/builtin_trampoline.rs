@@ -309,7 +309,7 @@ extern "C" fn undefined_function_dispatch(
     )]
     match ncl_sys::with_native_context(thread, |invocation: &mut NativeInvocation<'_>| {
         let error = LispError::CellError(CellError::UndefinedFunction {
-            name: Word::from_bits(symbol),
+            name: ncl_object::cell_owner(invocation.context, Word::from_bits(symbol)),
         });
         let condition = match ncl_conditions::condition_from_lisp_error(
             invocation.context,

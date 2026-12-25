@@ -270,20 +270,14 @@ fn word_characters(ctx: &ThreadContext, word: Word) -> Result<Vec<char>, FrontEr
     Ok(characters)
 }
 
-/// Convert a symbol word, folding `nil` and `t` into their literals.
+/// Convert a heap symbol word. `nil` and `t` are immediate words, which
+/// [`literal`] folds into their literals before it gets here.
 fn symbol_literal(
     ctx: &mut ThreadContext,
     table: &mut UninternedTable,
     symbol: Word,
 ) -> Result<Literal, FrontError> {
-    let reference = symbol_ref(ctx, table, symbol)?;
-    if reference.is_named("COMMON-LISP", "NIL") {
-        return Ok(Literal::Nil);
-    }
-    if reference.is_named("COMMON-LISP", "T") {
-        return Ok(Literal::T);
-    }
-    Ok(Literal::Symbol(reference))
+    symbol_ref(ctx, table, symbol).map(Literal::Symbol)
 }
 
 /// Convert a cons word into a [`Literal::Cons`].

@@ -262,3 +262,33 @@ fn a_malformed_compound_specifier_matches_nothing() {
     }
     assert!(runtime.eval("(function car cdr)").is_err());
 }
+
+#[test]
+fn a_call_of_t_or_nil_names_that_symbol_in_the_condition() {
+    check(&[
+        (
+            "(handler-case (t) (undefined-function (c) (eq (cell-error-name c) 't)))",
+            "T",
+        ),
+        (
+            "(handler-case (nil) (undefined-function (c) (eq (cell-error-name c) 'nil)))",
+            "T",
+        ),
+        (
+            "(handler-case (funcall #'t) (undefined-function (c) (eq (cell-error-name c) 't)))",
+            "T",
+        ),
+        (
+            "(handler-case (t) (undefined-function (c) (eq (eval (list 'quote (cell-error-name c))) 't)))",
+            "T",
+        ),
+    ]);
+}
+
+#[test]
+fn t_and_nil_work_as_keyword_names() {
+    check(&[(
+        "(funcall (lambda (&key ((t x) 0) ((nil y) 0)) (list x y)) 't 1 'nil 2)",
+        "(1 2)",
+    )]);
+}

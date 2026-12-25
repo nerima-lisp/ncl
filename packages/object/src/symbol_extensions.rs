@@ -68,6 +68,25 @@ pub fn cell_symbol(ctx: &ThreadContext, symbol: Word) -> Result<Word, ObjectErro
     Ok(symbol)
 }
 
+/// The symbol whose cells `cells` holds: the inverse of [`cell_symbol`].
+///
+/// A symbol that compiled code hands back to Lisp has to go through this, so that
+/// a cell symbol is never observable.
+#[must_use]
+pub fn cell_owner(ctx: &ThreadContext, cells: Word) -> Word {
+    // Before the canonical symbols exist there are no cell symbols either.
+    canonical_symbols(ctx, |symbols| {
+        if cells == symbols.nil_cells.get() {
+            Word::NIL
+        } else if cells == symbols.true_cells.get() {
+            Word::TRUE
+        } else {
+            cells
+        }
+    })
+    .unwrap_or(cells)
+}
+
 fn export_canonical_symbol(
     ctx: &mut ThreadContext,
     runtime: &crate::Runtime,

@@ -255,6 +255,21 @@ impl PageRange {
         Ok(())
     }
 
+    /// Give a free logical page zeroed backing, writing it once.
+    pub(crate) fn take_page(&mut self, page: usize) -> Result<(), PageError> {
+        let group = self
+            .group_for_page(page)
+            .ok_or(PageError::PageOutOfBounds)?;
+        #[cfg(target_os = "macos")]
+        let reclaimed = self.reusable_groups.get(group) == Some(&false);
+        #[cfg(not(target_os = "macos"))]
+        let reclaimed = true;
+        if reclaimed && self.is_group_committed(group) == Some(true) {
+            return self.clear_page(page);
+        }
+        self.commit_page(page)
+    }
+
     /// Zero a logical page that is already committed, for safe page reuse.
     pub(crate) fn clear_page(&self, page: usize) -> Result<(), PageError> {
         let group = self

@@ -444,3 +444,27 @@ fn strict_forwarding_gives_every_empty_group_back() -> Result<(), StorageConditi
     heap.unregister_thread(&thread);
     Ok(())
 }
+
+#[test]
+fn objects_on_reused_pages_start_zeroed() -> Result<(), StorageCondition> {
+    use crate::heap::pages::LOGICAL_PAGE_SIZE;
+
+    let heap = heap_with_interval(10);
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    drop_ten_filled_pages(&heap, &mut thread)?;
+    let kept = committed_groups(&heap);
+
+    let small = heap.alloc(&mut thread, TypeTag { widetag: 0x55 }, 100)?;
+    let next = heap.alloc(&mut thread, TypeTag { widetag: 0x55 }, 100)?;
+    let large_words = 2 * LOGICAL_PAGE_SIZE / std::mem::size_of::<u64>() - 1;
+    let large = heap.alloc_large(&mut thread, TypeTag { widetag: 0x55 }, large_words)?;
+    assert_eq!(committed_groups(&heap), kept, "no page needed new backing");
+    for (object, words) in [(small, 100), (next, 100), (large, large_words)] {
+        for slot in 1..=words {
+            assert_eq!(heap.read_word(object, slot), Some(Word::from_bits(0)));
+        }
+    }
+    heap.unregister_thread(&thread);
+    Ok(())
+}

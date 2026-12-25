@@ -27,9 +27,7 @@ use expander_lambda::block_expander_lambda;
 pub use expander_lambda::local_macro_lambda;
 mod setf_expander;
 use deftype::deftype;
-use macro_definition::{
-    MacroParameters, finish_function_definition, macro_function_definition, macro_function_lambda,
-};
+use macro_definition::{MacroParameters, finish_function_definition, macro_function_lambda};
 use setf_expander::define_setf_expander;
 
 const DEFINITION_PROPERTY: &str = "NCL::DEFINITION";

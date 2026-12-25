@@ -14,7 +14,7 @@ type Result<T = Word> = std::result::Result<T, ObjectError>;
 /// Wrap an already-built `(lambda ...)` form as `(setf (accessor 'name)
 /// (function lambda))`, shared by ordinary functions and macro functions
 /// (whose lambda lists are built differently; see
-/// [`macro_function_definition`]).
+/// [`macro_function_lambda`]).
 pub(super) fn finish_function_definition(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -127,52 +127,6 @@ fn strip_environment(
     Ok(result)
 }
 
-/// Build a macro function's `(lambda (whole environment) body...)`, where
-/// `body` first
-/// destructures `(cdr whole)` against `lambda_list` (see
-/// [`crate::destructuring`]) and, if the pattern led with `&whole var`,
-/// binds `var` to the entire call form (operator included) rather than just
-/// the arguments, matching CLHS 3.4.4.
-///
-/// Calling the compiled function with the whole call form and the environment
-/// object (see `ncl-runtime`'s `RuntimeMacroCaller::call_macro`) replaces
-/// the previous convention of spreading each argument across registers,
-/// which also fixes a reported non-deterministic crash: the register/rest
-/// marshalling path in `call_macro_function` did not keep arguments beyond
-/// the fourth rooted consistently, which `&rest`/`&body` macros with wide
-/// argument lists could trip under GC pressure.
-///
-/// Every `Word` this function receives is copied into `held` before any
-/// allocation, and every later use re-reads it from `held` rather than
-/// keeping the original binding, so a garbage collection triggered by one
-/// of the intermediate `list`/`symbol` calls cannot leave a stale reference
-/// (see the `held_*` helpers in [`crate::destructuring`]).
-pub(super) fn macro_function_definition(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    name: Word,
-    accessor: &str,
-    lambda_list: Word,
-    body: &[Word],
-) -> Result {
-    let mut name = name;
-    ncl_object::with_root(ctx, &mut name, |ctx, name| {
-        let lambda = macro_function_lambda_impl(
-            ctx,
-            runtime,
-            name.get(),
-            lambda_list,
-            body,
-            if accessor == "COMPILER-MACRO-FUNCTION" {
-                MacroParameters::CompilerMacro
-            } else {
-                MacroParameters::FormAndEnvironment
-            },
-        )?;
-        finish_function_definition(ctx, runtime, name.get(), accessor, lambda)
-    })
-}
-
 /// Build the lambda used by a macro function without choosing its storage place.
 pub(super) fn macro_function_lambda(
     ctx: &mut ThreadContext,
@@ -196,6 +150,26 @@ pub(super) enum MacroParameters {
     CompilerMacro,
 }
 
+/// Build a macro function's `(lambda (whole environment) body...)`, where
+/// `body` first
+/// destructures `(cdr whole)` against `lambda_list` (see
+/// [`crate::destructuring`]) and, if the pattern led with `&whole var`,
+/// binds `var` to the entire call form (operator included) rather than just
+/// the arguments, matching CLHS 3.4.4.
+///
+/// Calling the compiled function with the whole call form and the environment
+/// object (see `ncl-runtime`'s `RuntimeMacroCaller::call_macro`) replaces
+/// the previous convention of spreading each argument across registers,
+/// which also fixes a reported non-deterministic crash: the register/rest
+/// marshalling path in `call_macro_function` did not keep arguments beyond
+/// the fourth rooted consistently, which `&rest`/`&body` macros with wide
+/// argument lists could trip under GC pressure.
+///
+/// Every `Word` this function receives is copied into `held` before any
+/// allocation, and every later use re-reads it from `held` rather than
+/// keeping the original binding, so a garbage collection triggered by one
+/// of the intermediate `list`/`symbol` calls cannot leave a stale reference
+/// (see the `held_*` helpers in [`crate::destructuring`]).
 fn macro_function_lambda_impl(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

@@ -172,10 +172,10 @@ fn new_dispatch_cache<'ctx>(
     else {
         return Err(ObjectError::Layout);
     };
-    let [key_word, cell, eql_values] =
-        [key, cell, eql_values].map(|handle| scope.get(handle).as_word());
+    let [cell, eql_values] = [cell, eql_values].map(|handle| scope.get(handle).as_word());
     let head: [Word; CACHE_FIELDS] = [
-        key_word,
+        // check-added-lines: allow(unbound) marks the vector as a dispatch cache
+        Word::UNBOUND,
         cell,
         generation,
         combination,
@@ -250,18 +250,20 @@ fn cache_continuation<'ctx>(
     let Some(stored) = symbol_plist_property(scope, name, key)? else {
         return Ok(());
     };
-    let classes = selector_classes(scope, runtime, arguments, arguments.len())?;
-    let [stored_word, key_word] = [stored, key].map(|handle| scope.get(handle).as_word());
-    let usable = DispatchCache::read(scope.context(), stored_word, key_word)?
+    let usable = DispatchCache::read(scope.context(), scope.get(stored).as_word())?
         .is_some_and(|cache| dispatch_cache_has_state(&cache, &handle_words(scope, state)));
     let vector = if usable {
         stored
     } else {
         new_dispatch_cache(scope, runtime, name, key, entries, state)?
     };
-    let [vector_word, key_word] = [vector, key].map(|handle| scope.get(handle).as_word());
-    let cache =
-        DispatchCache::read(scope.context(), vector_word, key_word)?.ok_or(ObjectError::Layout)?;
+    let read_cache = |scope: &Scope<'ctx>| {
+        DispatchCache::read(scope.context(), scope.get(vector).as_word())?
+            .ok_or(ObjectError::Layout)
+    };
+    let positions = read_cache(scope)?.positions;
+    let classes = selector_classes(scope, runtime, arguments, positions)?;
+    let cache = read_cache(scope)?;
     let argument_words = handle_words(scope, arguments);
     let class_words = handle_words(scope, &classes);
     let ctx = scope.context();
@@ -276,9 +278,8 @@ fn cache_continuation<'ctx>(
     let selector = root_words(scope, &selector);
     let keywords = dispatch_entry_keywords(scope, runtime, name, arguments, entries)?;
 
-    let [vector_word, key_word] = [vector, key].map(|handle| scope.get(handle).as_word());
+    let cache = read_cache(scope)?;
     let ctx = scope.context();
-    let cache = DispatchCache::read(ctx, vector_word, key_word)?.ok_or(ObjectError::Layout)?;
     let known = cache.entry_words(ctx)?;
     let continuation = scope.get(continuation).as_word();
     let (is_core, function, next, builtin) = match selected_call(ctx, runtime, continuation)? {

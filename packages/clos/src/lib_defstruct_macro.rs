@@ -194,6 +194,8 @@ fn defstruct_macro_builtin(
         Word::fixnum(1),
     )?;
     let class: ncl_object::Handle<'_, Word> = scope.root(ncl_object::Local::from_word(class));
+    let name_word = scope.get(name).as_word();
+    runtime.structure_class_name(scope.context(), name_word)?;
     let class_word = scope.get(class).as_word();
     runtime.define_class(scope.context_mut(), name_text.clone(), class_word)?;
     advance_class_generation(&mut scope, runtime)?;

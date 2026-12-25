@@ -265,8 +265,10 @@ fn a_stored_call_still_checks_its_arguments() -> Result<(), ObjectError> {
             call(&mut scope, &runtime, name, accepted)?;
             assert_eq!(stored_entries(&mut scope, &runtime, name)?, Some(1));
             assert!(call(&mut scope, &runtime, name, rejected).is_err());
+            assert!(scope.context_mut().take_pending_lisp_error().is_some());
         }
         assert!(call(&mut scope, &runtime, name, &[]).is_err());
+        assert!(scope.context_mut().take_pending_lisp_error().is_some());
     }
     Ok(())
 }

@@ -9,12 +9,18 @@ on:
     - cron: '17 3 * * 1'
   workflow_dispatch:
     inputs:
+      platform:
+        description: Platform to measure; macos is separate evidence and runs only from a non-default ref
+        required: true
+        default: linux
+        type: choice
+        options: [linux, macos]
       max_parallel:
         description: ANSI shard jobs to run at once (the organization has 20 job slots in total)
         required: true
         default: '8'
         type: choice
-        options: ['8', '12', '16', '20']
+        options: ['4', '8', '12', '16', '20']
       ncl_attempts:
         description: Runs of each failing NCL test; the first failure already decides the verdict
         required: true
@@ -29,13 +35,19 @@ permissions:
 jobs:
   ncl-build:
     name: Build NCL release (${{ matrix.platform }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform == 'macos' && 'macos-15' || 'ubuntu-latest' }}
     strategy:
       matrix:
-        include:
-          - {platform: linux, runner: ubuntu-latest}
+        platform: ["${{ inputs.platform || 'linux' }}"]
     timeout-minutes: 30
     steps:
+      # The next scoreboard run takes its previous report from the newest
+      # completed run on the default branch, whatever platform that run measured.
+      - name: Refuse a macOS measurement on the default branch
+        if: inputs.platform == 'macos' && github.ref_name == github.event.repository.default_branch
+        run: |
+          echo "::error::dispatch platform=macos from a non-default ref"
+          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -55,12 +67,11 @@ jobs:
   ansi-preflight:
     name: Load the ANSI suite before the shards (${{ matrix.platform }})
     needs: ncl-build
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform == 'macos' && 'macos-15' || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       matrix:
-        include:
-          - {platform: linux, runner: ubuntu-latest}
+        platform: ["${{ inputs.platform || 'linux' }}"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -98,7 +109,7 @@ jobs:
   ansi-shard:
     name: Measure ANSI shard ${{ matrix.shard }} (${{ matrix.policy }}, ${{ matrix.platform }})
     needs: [ncl-build, ansi-preflight]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform == 'macos' && 'macos-15' || 'ubuntu-latest' }}
     timeout-minutes: 180
     env:
       SOURCE_REVISION: ${{ github.sha }}
@@ -108,9 +119,7 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
         policy: [safety-3, speed-3-safety-1]
-        platform: [linux]
-        include:
-          - {platform: linux, runner: ubuntu-latest}
+        platform: ["${{ inputs.platform || 'linux' }}"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -184,12 +193,11 @@ jobs:
     name: Merge conformance scoreboard (${{ matrix.platform }})
     needs: [ncl-build, ansi-preflight, ansi-shard]
     if: ${{ always() && needs.ncl-build.result == 'success' && needs.ansi-preflight.result == 'success' }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform == 'macos' && 'macos-15' || 'ubuntu-latest' }}
     timeout-minutes: 360
     strategy:
       matrix:
-        include:
-          - {platform: linux, runner: ubuntu-latest}
+        platform: ["${{ inputs.platform || 'linux' }}"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -22,13 +22,17 @@ runs:
         curl --fail --location --retry 3 --output "$archive" "$url"
         printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
         tar -xjf "$archive" -C "$RUNNER_TEMP"
-        arch=x86-64-linux
+        case "$PLATFORM" in
+          linux) arch=x86-64-linux suffix= ;;
+          macos) arch=arm64-darwin suffix=.roswell ;;
+          *) echo "::error::no SBCL layout for platform $PLATFORM"; exit 1 ;;
+        esac
         sbcl_dir="$RUNNER_TEMP/sbcl-$version-$arch"
         sbcl_prefix="$RUNNER_TEMP/sbcl"
         (cd "$sbcl_dir" && sh ./install.sh --prefix="$sbcl_prefix")
         sbcl_bin="$sbcl_prefix/bin/sbcl"
         case "$("$sbcl_bin" --version)" in
-          "SBCL $version") ;;
+          "SBCL $version"|"SBCL $version$suffix") ;;
           *) exit 1 ;;
         esac
         printf 'SBCL_BIN=%s\n' "$sbcl_bin" >> "$GITHUB_ENV"

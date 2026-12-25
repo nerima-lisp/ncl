@@ -25,7 +25,7 @@ use crate::form::{fresh_symbol, list, symbol};
 
 mod names;
 mod options;
-use names::{held_export, held_quoted_names};
+use names::{held_export, held_map_names, held_quoted_names};
 use options::{designator_text, ensure_disjoint_names, single_option};
 
 type Result<T = Word> = std::result::Result<T, ObjectError>;
@@ -182,7 +182,7 @@ fn held_package_error(
     Ok([condition, key, package])
 }
 
-/// Hold a form that yields the symbol `name` of `package`.
+/// Hold a form that yields the symbol of `package` that the form `name` names.
 ///
 /// A missing symbol signals a correctable `PACKAGE-ERROR`, and continuing
 /// interns the symbol (CLHS `DEFPACKAGE`, `:import-from`).
@@ -193,7 +193,6 @@ fn held_imported_symbol(
     name: usize,
     package: usize,
 ) -> Result<usize> {
-    let name = held_designator_string(ctx, runtime, held, name)?;
     let found = held_allocation(ctx, held, |ctx| fresh_symbol(ctx, runtime))?;
     let status = held_allocation(ctx, held, |ctx| fresh_symbol(ctx, runtime))?;
     let variables = held_list(ctx, runtime, held, &[found, status])?;
@@ -213,7 +212,7 @@ fn held_imported_symbol(
     )
 }
 
-/// Hold `(operator (LIST symbol...) target)` for one `:import-from` or
+/// Hold `(operator symbols target)` for one `:import-from` or
 /// `:shadowing-import-from` clause.
 fn held_import(
     ctx: &mut ThreadContext,
@@ -224,11 +223,9 @@ fn held_import(
     target: usize,
 ) -> Result<usize> {
     let source_package = held_quote(ctx, runtime, held, source_package)?;
-    let symbols = names
-        .into_iter()
-        .map(|name| held_imported_symbol(ctx, runtime, held, name, source_package))
-        .collect::<Result<Vec<_>>>()?;
-    let symbols = held_form(ctx, runtime, held, "LIST", &symbols)?;
+    let name = held_allocation(ctx, held, |ctx| fresh_symbol(ctx, runtime))?;
+    let imported = held_imported_symbol(ctx, runtime, held, name, source_package)?;
+    let symbols = held_map_names(ctx, runtime, held, (name, imported), &names)?;
     held_form(ctx, runtime, held, operator, &[symbols, target])
 }
 

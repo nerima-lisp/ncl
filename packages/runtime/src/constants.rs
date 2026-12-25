@@ -240,6 +240,9 @@ const fn default_array_element(element_type: ArrayElementType) -> Word {
 }
 
 #[cfg(test)]
+mod failure_tests;
+
+#[cfg(test)]
 mod reference_tests;
 
 #[cfg(test)]

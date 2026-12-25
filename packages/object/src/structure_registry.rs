@@ -29,9 +29,7 @@ impl StructureSymbol {
         let package = if package == Word::NIL {
             UNINTERNED_PACKAGE.to_owned()
         } else {
-            crate::Package::from_word(package)
-                .name(ctx)
-                .and_then(|name| symbol_text(ctx, name))?
+            symbol_text(ctx, crate::Package::from_word(package).name(ctx)?)?
         };
         Ok(Self { package, name })
     }

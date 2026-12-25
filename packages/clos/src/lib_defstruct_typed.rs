@@ -68,17 +68,12 @@ fn clear_sequence_layout<'a>(
     runtime: &Runtime,
     name: ncl_object::Handle<'a, Word>,
 ) -> Result<(), ObjectError> {
-    scope
-        .intern(runtime, "NCL", SEQUENCE_LAYOUT_KEY_NAME)
-        .and_then(|key| {
-            symbol_plist_property(scope, name, key).and_then(|layout| {
-                if layout.is_none() {
-                    return Ok(());
-                }
-                let nil = scope.root(ncl_object::Local::from_word(Word::NIL));
-                set_symbol_plist_property(scope, runtime, name, key, nil)
-            })
-        })
+    let key = scope.intern(runtime, "NCL", SEQUENCE_LAYOUT_KEY_NAME)?;
+    if symbol_plist_property(scope, name, key)?.is_some() {
+        let nil = scope.root(ncl_object::Local::from_word(Word::NIL));
+        set_symbol_plist_property(scope, runtime, name, key, nil)?;
+    }
+    Ok(())
 }
 
 /// Add `(defun name (object) body)` to `forms`.
@@ -92,13 +87,11 @@ fn push_unary<'a>(
         ncl_object::Handle<'a, Word>,
     ) -> Result<Sexp<'a>, ObjectError>,
 ) -> Result<(), ObjectError> {
-    scope
-        .intern(runtime, "NCL", "OBJECT")
-        .and_then(|object| {
-            body(scope, object)
-                .and_then(|body| defstruct_unary(name, object, body).build(scope, runtime))
-        })
-        .map(|definition| macro_push_handle(scope, forms, definition))
+    let object = scope.intern(runtime, "NCL", "OBJECT")?;
+    let body = body(scope, object)?;
+    let definition = defstruct_unary(name, object, body).build(scope, runtime)?;
+    macro_push_handle(scope, forms, definition);
+    Ok(())
 }
 
 /// A `DEFSTRUCT` with `:TYPE`: a plain list or vector, with no class.
@@ -204,12 +197,12 @@ impl<'a> TypedDefstruct<'a> {
             access,
         };
         defstruct_accessors(scope, runtime, &readers, &cells, &mut forms)?;
-        let expansion = quoted(scope, runtime, self.name).and_then(|quoted_name| {
-            macro_push_handle(scope, &mut forms, quoted_name);
-            make_progn(scope, runtime, &forms)
-        })?;
+        let quoted_name = quoted(scope, runtime, self.name)?;
+        macro_push_handle(scope, &mut forms, quoted_name);
+        let expansion = make_progn(scope, runtime, &forms)?;
         // Written last, so that a rejected definition keeps the previous layout.
-        set_symbol_plist_property(scope, runtime, self.name, key, layout).map(|()| expansion)
+        set_symbol_plist_property(scope, runtime, self.name, key, layout)?;
+        Ok(expansion)
     }
 
     /// A `:NAMED` vector stores its name, so the element type must admit it.
@@ -220,26 +213,21 @@ impl<'a> TypedDefstruct<'a> {
         element_type: ncl_object::Handle<'a, Word>,
     ) -> Result<(), ObjectError> {
         let element_type = scope.get(element_type).as_word();
-        ncl_types::expand_deftype_specifier(scope.context_mut(), runtime, element_type)
-            .map_err(ObjectError::from)
-            .and_then(|expanded| {
-                let expanded: ncl_object::Handle<'_, Word> =
-                    scope.root(ncl_object::Local::from_word(expanded));
-                let expanded = scope.get(expanded).as_word();
-                let name_word = scope.get(name).as_word();
-                typep_with_class_designators(scope.context_mut(), runtime, name_word, expanded)
-            })
-            .and_then(|fits| {
-                if fits {
-                    return Ok(());
-                }
-                defstruct_error(
-                    scope,
-                    runtime,
-                    "The element type of the :NAMED structure ~S cannot hold its name.",
-                    name,
-                )
-            })
+        let expanded =
+            ncl_types::expand_deftype_specifier(scope.context_mut(), runtime, element_type)?;
+        let expanded: ncl_object::Handle<'_, Word> =
+            scope.root(ncl_object::Local::from_word(expanded));
+        let expanded = scope.get(expanded).as_word();
+        let name_word = scope.get(name).as_word();
+        if typep_with_class_designators(scope.context_mut(), runtime, name_word, expanded)? {
+            return Ok(());
+        }
+        defstruct_error(
+            scope,
+            runtime,
+            "The element type of the :NAMED structure ~S cannot hold its name.",
+            name,
+        )
     }
 
     /// The `(kind . cells)` list an including structure reads back. Two slots
@@ -279,11 +267,8 @@ impl<'a> TypedDefstruct<'a> {
         name: ncl_object::Handle<'a, Word>,
     ) -> Result<Option<ncl_object::Handle<'a, Word>>, ObjectError> {
         if named {
-            return symbol_name_string(scope.context(), scope.get(name).as_word()).and_then(
-                |name_text| {
-                    predicate.resolve(scope, runtime, package, || format!("{name_text}-P"))
-                },
-            );
+            let name_text = symbol_name_string(scope.context(), scope.get(name).as_word())?;
+            return predicate.resolve(scope, runtime, package, || format!("{name_text}-P"));
         }
         if matches!(predicate, DefstructName::Named(_)) {
             return defstruct_error(

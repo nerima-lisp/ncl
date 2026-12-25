@@ -2,8 +2,8 @@
 
 use ncl_hash_tables::{HashTable, HashTest, Weakness};
 use ncl_object::{
-    Package, Runtime, ThreadContext, Word, allocate, function_offset, make_cons, make_string,
-    make_symbol, pop_root, push_root, widetag,
+    ArrayElementType, Package, Runtime, ThreadContext, Word, allocate, function_offset, make_cons,
+    make_string, make_symbol, pop_root, push_root, specialized_array_offset, widetag,
 };
 use ncl_packages::PackageOperations;
 use ncl_sys::CodePtr;
@@ -144,8 +144,18 @@ fn allocate_objects(
             Record::Vector(elements) => {
                 allocate(ctx, runtime, widetag::SIMPLE_VECTOR, elements.len() + 1)?
             }
-            Record::SpecializedArray { elements, .. } => {
-                allocate(ctx, runtime, widetag::SPECIALIZED_ARRAY, elements.len() + 2)?
+            Record::SpecializedArray {
+                element_type,
+                elements,
+            } => {
+                let element_type =
+                    ArrayElementType::from_word(Word::fixnum(i64::from(*element_type)))?;
+                allocate(
+                    ctx,
+                    runtime,
+                    widetag::SPECIALIZED_ARRAY,
+                    element_type.data_words(elements.len()) + specialized_array_offset::DATA,
+                )?
             }
             Record::HashTable { test, weakness, .. } => HashTable::new(
                 ctx,

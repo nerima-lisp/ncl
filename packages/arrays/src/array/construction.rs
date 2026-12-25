@@ -2,21 +2,7 @@ use super::{
     ArrayElementType, ArrayOptions, ObjectError, Runtime, ThreadContext, Word, allocate, layout,
     metadata_offset, validate_element, with_roots, write,
 };
-use ncl_object::{put, with_root};
-
-const fn element_type_code(element_type: ArrayElementType) -> i64 {
-    match element_type {
-        ArrayElementType::T => 0,
-        ArrayElementType::Bit => 1,
-        ArrayElementType::Character => 2,
-        ArrayElementType::BaseChar => 3,
-        ArrayElementType::Fixnum => 4,
-        ArrayElementType::Signed => 5,
-        ArrayElementType::Unsigned => 6,
-        ArrayElementType::SingleFloat => 7,
-        ArrayElementType::DoubleFloat => 8,
-    }
-}
+use ncl_object::with_root;
 
 /// Allocate a general, possibly displaced, multidimensional array.
 ///
@@ -77,7 +63,7 @@ pub fn make_array(
         let write_meta = |ctx: &mut ThreadContext, slot: usize, value: Word| {
             write(ctx, object, slot, value, layout::widetag::NON_SIMPLE_ARRAY)
         };
-        write_meta(ctx, 0, Word::fixnum(element_type_code(element_type)))?;
+        write_meta(ctx, 0, element_type.as_word())?;
         write_meta(
             ctx,
             1,
@@ -136,18 +122,10 @@ pub fn make_filled_vector(
     length: usize,
     element: Word,
 ) -> Result<Word, ObjectError> {
-    let (tag, length_slot, data_offset) = match element_type {
-        ArrayElementType::T => (layout::widetag::SIMPLE_VECTOR, 0, 1),
-        ArrayElementType::Character | ArrayElementType::BaseChar => (
-            layout::widetag::STRING,
-            layout::string_offset::LENGTH,
-            layout::string_offset::DATA,
-        ),
-        ArrayElementType::Bit => (
-            layout::widetag::SPECIALIZED_ARRAY,
-            layout::specialized_array_offset::LENGTH,
-            layout::specialized_array_offset::DATA,
-        ),
+    let tag = match element_type {
+        ArrayElementType::T => layout::widetag::SIMPLE_VECTOR,
+        ArrayElementType::Character | ArrayElementType::BaseChar => layout::widetag::STRING,
+        ArrayElementType::Bit => layout::widetag::SPECIALIZED_ARRAY,
         ArrayElementType::Fixnum
         | ArrayElementType::Signed
         | ArrayElementType::Unsigned
@@ -155,27 +133,37 @@ pub fn make_filled_vector(
         | ArrayElementType::DoubleFloat => return Err(ObjectError::Layout),
     };
     validate_element(ctx, element_type, element)?;
-    let words = length.checked_add(data_offset).ok_or(ObjectError::Layout)?;
     let length_word = Word::fixnum(i64::try_from(length).map_err(|_| ObjectError::Layout)?);
+    let packed = element_type == ArrayElementType::Bit;
+    let header = [element_type.as_word(), length_word];
+    let header = header.get(usize::from(!packed)..).unwrap_or_default();
+    let data_words = element_type.data_words(length);
+    let words = data_words
+        .checked_add(header.len())
+        .ok_or(ObjectError::Layout)?;
     let mut element = element;
     with_root(ctx, &mut element, |ctx, element| {
         let object = allocate(ctx, runtime, tag, words)?;
-        let element_type_written = if element_type == ArrayElementType::Bit {
-            put(
-                ctx,
-                object,
-                layout::specialized_array_offset::ELEMENT_TYPE,
-                Word::fixnum(element_type_code(element_type)),
-            )
-        } else {
-            Ok(())
+        ctx.write_object_words(object, tag, 0, header.iter().copied())?;
+        let filled = |count: usize| {
+            if packed && *element == Word::fixnum(1) {
+                Word::fixnum((1 << count) - 1)
+            } else {
+                *element
+            }
         };
-        element_type_written
-            .and_then(|()| put(ctx, object, length_slot, length_word))
-            .and_then(|()| {
-                (data_offset..words).try_for_each(|index| put(ctx, object, index, *element))
-            })
-            .map(|()| object)
+        let full = filled(ArrayElementType::BITS_PER_WORD);
+        let last = filled(match length % ArrayElementType::BITS_PER_WORD {
+            0 => ArrayElementType::BITS_PER_WORD,
+            rest => rest,
+        });
+        ctx.write_object_words(
+            object,
+            tag,
+            header.len(),
+            (0..data_words).map(|word| if word + 1 == data_words { last } else { full }),
+        )?;
+        Ok(object)
     })
 }
 

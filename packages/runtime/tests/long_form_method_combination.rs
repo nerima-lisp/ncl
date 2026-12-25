@@ -230,7 +230,38 @@ fn long_form_arguments_bind_defaults_and_supplied_flags() {
     let omitted = runtime
         .eval("(ncl-long-argument-defaults-test 5)")
         .unwrap_or_else(|error| panic!("omitted arguments failed: {error}"));
-    assert_eq!(runtime.format_result(omitted), "(NIL NIL 13 NIL :METHOD)");
+    assert_eq!(runtime.format_result(omitted), "(11 NIL 13 NIL :METHOD)");
+}
+
+#[test]
+fn an_omitted_optional_argument_takes_the_init_form_of_the_arguments_option() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (source, expected) in [
+        (
+            "(progn
+               (define-method-combination ncl-long-optional-init () ((methods *))
+                 (:arguments x &optional (y :y y-p) (z (list 'list y) z-p))
+                 `(list ,x ,y ,y-p ,z ,z-p ,@(mapcar (lambda (m) `(call-method ,m)) methods)))
+               (defgeneric ncl-long-optional-init-test (x &optional y z)
+                 (:method-combination ncl-long-optional-init))
+               (defmethod ncl-long-optional-init-test ((x integer) &optional (y 2) z)
+                 (declare (ignore z))
+                 y)
+               t)",
+            "T",
+        ),
+        ("(ncl-long-optional-init-test 0)", "(0 :Y NIL (:Y) NIL 2)"),
+        (
+            "(ncl-long-optional-init-test 0 nil nil)",
+            "(0 NIL T NIL T NIL)",
+        ),
+        ("(ncl-long-optional-init-test 0 1 3)", "(0 1 T 3 T 1)"),
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(runtime.format_result(value), expected, "{source}");
+    }
 }
 
 #[test]

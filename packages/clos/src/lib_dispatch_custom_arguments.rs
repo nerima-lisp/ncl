@@ -109,30 +109,26 @@ pub fn map_custom_arguments<'ctx, C: ncl_object::FunctionCaller>(
 
     let optional_start = generic_sections.required.len();
     for (index, parameter) in argument_sections.optional.iter().copied().enumerate() {
-        let corresponding_optional = index < generic_sections.optional.len();
-        let form = if corresponding_optional {
-            argument_nth_form(scope, runtime, arguments_symbol, optional_start + index)?
-        } else {
-            match parameter.init_form {
-                Some(init_form) => {
-                    evaluate_form_in_bindings(scope, runtime, init_form, &mapped.bindings, caller)?
-                }
-                None => scope.root(Local::from_word(Word::NIL)),
+        let default = match parameter.init_form {
+            Some(init_form) => {
+                evaluate_form_in_bindings(scope, runtime, init_form, &mapped.bindings, caller)?
             }
+            None => scope.root(Local::from_word(Word::NIL)),
+        };
+        let (form, supplied_form) = if index < generic_sections.optional.len() {
+            let position = optional_start + index;
+            let supplied =
+                argument_optional_supplied_form(scope, runtime, arguments_symbol, position)?;
+            let value = argument_nth_form(scope, runtime, arguments_symbol, position)?;
+            let if_symbol = scope.intern(runtime, COMMON_LISP, "IF")?;
+            let form = make_form(scope, runtime, &[if_symbol, supplied, value, default])?;
+            (form, supplied)
+        } else {
+            (default, scope.root(Local::from_word(Word::NIL)))
         };
         dispatch_push_handle(scope, &mut mapped.forms, form);
         mapped.bindings.push((parameter.variable, form));
         if let Some(supplied_p) = parameter.supplied_p {
-            let supplied_form = if corresponding_optional {
-                argument_optional_supplied_form(
-                    scope,
-                    runtime,
-                    arguments_symbol,
-                    optional_start + index,
-                )?
-            } else {
-                scope.root(Local::from_word(Word::NIL))
-            };
             let supplied_keyword = parameter.supplied_p_keyword.ok_or(ObjectError::TypeError)?;
             dispatch_push_handle(scope, &mut mapped.optional_supplied, supplied_keyword);
             dispatch_push_handle(scope, &mut mapped.optional_supplied, supplied_form);

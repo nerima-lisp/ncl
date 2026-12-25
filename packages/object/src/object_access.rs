@@ -1,4 +1,5 @@
 use crate::{ObjectError, ThreadContext};
+use core::ops::Range;
 use ncl_sys::Word;
 
 #[macro_export]
@@ -46,12 +47,69 @@ pub fn put(
 /// Returns [`ObjectError::TypeError`] if the object's widetag differs from `tag`.
 /// Returns [`ObjectError::Storage`] if the thread cannot read the object slot.
 pub fn get(ctx: &ThreadContext, object: Word, tag: u8, slot: usize) -> Result<Word, ObjectError> {
-    if ncl_sys::object_widetag(&ctx.thread, object) != Some(tag) {
-        return Err(ObjectError::TypeError);
+    ctx.thread
+        .with_object_words(object, |widetag, payload| {
+            (widetag == tag).then(|| payload(slot))
+        })
+        .flatten()
+        .ok_or(ObjectError::TypeError)?
+        .ok_or(ObjectError::Storage(
+            ncl_sys::StorageCondition::ThreadNotRegistered,
+        ))
+}
+
+impl ThreadContext {
+    /// Read the payload slots `slots` of an object whose widetag is `tag`, under
+    /// one heap lock.
+    ///
+    /// The words are not roots: a collection leaves them stale.
+    ///
+    /// # Errors
+    /// Returns [`ObjectError::TypeError`] if the object's widetag differs from `tag`.
+    /// Returns [`ObjectError::Layout`] if a slot is outside the object.
+    pub fn read_object_words(
+        &self,
+        object: Word,
+        tag: u8,
+        slots: Range<usize>,
+    ) -> Result<Vec<Word>, ObjectError> {
+        self.thread
+            .with_object_words(object, |widetag, payload| {
+                (widetag == tag).then(|| slots.map(payload).collect::<Option<Vec<_>>>())
+            })
+            .flatten()
+            .ok_or(ObjectError::TypeError)?
+            .ok_or(ObjectError::Layout)
     }
-    ncl_sys::read_object_word(&ctx.thread, object, slot).ok_or(ObjectError::Storage(
-        ncl_sys::StorageCondition::ThreadNotRegistered,
-    ))
+
+    /// Write `values` to consecutive payload slots from `first` of an object whose
+    /// widetag is `tag`, with their write barriers, under one heap lock.
+    ///
+    /// Nothing is written on an error. `values` must not use the heap.
+    ///
+    /// # Errors
+    /// Returns [`ObjectError::TypeError`] if the object's widetag differs from `tag`,
+    /// or if it is a symbol, whose function cell only takes atomic stores.
+    /// Returns [`ObjectError::Layout`] if the values do not all fit in the object.
+    pub fn write_object_words(
+        &mut self,
+        object: Word,
+        tag: u8,
+        first: usize,
+        values: impl ExactSizeIterator<Item = Word>,
+    ) -> Result<(), ObjectError> {
+        let mut accepted = false;
+        self.thread
+            .store_chosen_object_words(object, values, |widetag, _| {
+                accepted = widetag == tag && widetag != crate::widetag::SYMBOL;
+                accepted.then_some(first)
+            })
+            .ok_or(if accepted {
+                ObjectError::Layout
+            } else {
+                ObjectError::TypeError
+            })
+    }
 }
 
 /// Convert a host-sized index to a Lisp fixnum.
@@ -65,10 +123,15 @@ pub fn fix(value: usize) -> Result<Word, ObjectError> {
 }
 
 pub fn get_function(ctx: &ThreadContext, object: Word, slot: usize) -> Result<Word, ObjectError> {
-    match ncl_sys::object_widetag(&ctx.thread, object) {
-        Some(crate::widetag::SIMPLE_FUN | crate::widetag::CLOSURE) => {
-            ncl_sys::read_object_word(&ctx.thread, object, slot).ok_or(ObjectError::Layout)
-        }
-        _ => Err(ObjectError::TypeError),
-    }
+    ctx.thread
+        .with_object_words(object, |widetag, payload| {
+            matches!(
+                widetag,
+                crate::widetag::SIMPLE_FUN | crate::widetag::CLOSURE
+            )
+            .then(|| payload(slot))
+        })
+        .flatten()
+        .ok_or(ObjectError::TypeError)?
+        .ok_or(ObjectError::Layout)
 }

@@ -73,7 +73,7 @@ fn a_named_character_given_the_syntax_of_a_letter_reads_as_a_symbol()
 fn format_and_the_reader_agree_with_char_name() -> Result<(), Box<dyn std::error::Error>> {
     check(&[
         (
-            r##"(let ((bad nil) (count 0))
+            r#"(let ((bad nil) (count 0))
                   (dotimes (code 256 (list count bad))
                     (let ((c (code-char code)))
                       (unless (graphic-char-p c)
@@ -82,7 +82,7 @@ fn format_and_the_reader_agree_with_char_name() -> Result<(), Box<dyn std::error
                                      (string= (with-output-to-string (s)
                                                 (funcall (formatter "~:C") s c))
                                               (char-name c)))
-                          (push code bad))))))"##,
+                          (push code bad))))))"#,
             "(65 NIL)",
         ),
         (
@@ -103,18 +103,18 @@ fn format_and_the_reader_agree_with_char_name() -> Result<(), Box<dyn std::error
 #[test]
 fn unknown_names_and_other_objects_are_refused() -> Result<(), Box<dyn std::error::Error>> {
     check(&[
-        (r##"(name-char "Nosuch")"##, "NIL"),
-        (r##"(char-name (code-char 233))"##, "NIL"),
+        (r#"(name-char "Nosuch")"#, "NIL"),
+        (r"(char-name (code-char 233))", "NIL"),
         (
             r##"(handler-case (read-from-string "#\\Nosuch_name") (reader-error () :refused))"##,
             ":REFUSED",
         ),
         (
-            r##"(handler-case (char-name 33) (type-error (e) (list (type-error-datum e) (type-error-expected-type e))))"##,
+            r"(handler-case (char-name 33) (type-error (e) (list (type-error-datum e) (type-error-expected-type e))))",
             "(33 CHARACTER)",
         ),
         (
-            r##"(handler-case (name-char 33) (type-error (e) (type-error-datum e)))"##,
+            r"(handler-case (name-char 33) (type-error (e) (type-error-datum e)))",
             "33",
         ),
     ])

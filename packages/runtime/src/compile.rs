@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::{Runtime, RuntimeError};
 use ncl_object::Word;
@@ -11,26 +11,27 @@ pub fn source(runtime: &mut Runtime, source: &str) -> Result<Word, RuntimeError>
     runtime.eval(source)
 }
 
-pub fn file(runtime: &mut Runtime, path: &Path) -> Result<Word, RuntimeError> {
-    file_to(runtime, path, &path.with_extension("fasl"))
+/// Compile the source file at `path` and return the path of the FASL beside it.
+pub fn file(runtime: &mut Runtime, path: &Path) -> Result<PathBuf, RuntimeError> {
+    let output_path = path.with_extension("fasl");
+    file_to(runtime, path, &output_path)?;
+    Ok(output_path)
 }
 
 /// Compile the source file at `path`, writing the FASL to `output_path`.
-pub fn file_to(
-    runtime: &mut Runtime,
-    path: &Path,
-    output_path: &Path,
-) -> Result<Word, RuntimeError> {
+pub fn file_to(runtime: &mut Runtime, path: &Path, output_path: &Path) -> Result<(), RuntimeError> {
     let bytes = std::fs::read(path).map_err(|error| RuntimeError::Io {
         path: path.display().to_string(),
         error,
     })?;
     let contents = String::from_utf8(bytes)
         .map_err(|_| RuntimeError::Native("source file is not valid UTF-8".to_owned()))?;
-    let value = crate::load::source_forms_with_mode(
+    crate::load::source_forms_with_mode(
         runtime,
         &contents,
-        crate::evalwhen::TopLevelMode::CompileFile,
+        crate::evalwhen::TopLevelMode::CompileFile {
+            compile_time_too: false,
+        },
     )?;
     // This first FASL format deliberately stores source, so load recompiles it.
     // Native code, constants, and fixups are reserved for the persistent FASL format.
@@ -52,8 +53,7 @@ pub fn file_to(
     std::fs::write(output_path, bytes).map_err(|error| RuntimeError::Io {
         path: output_path.display().to_string(),
         error,
-    })?;
-    Ok(value)
+    })
 }
 
 pub fn is_fasl(bytes: &[u8]) -> bool {

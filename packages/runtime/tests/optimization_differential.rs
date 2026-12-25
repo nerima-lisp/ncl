@@ -52,19 +52,16 @@ fn run_scalar_inlining_gvn(mode: OptimizationMode) -> Outcome {
     format_outcome(&mut runtime, result)
 }
 
-fn run_file(mode: OptimizationMode, path: &Path, operation: FileOperation) -> Outcome {
+fn load_file(mode: OptimizationMode, path: &Path) -> Outcome {
     let mut runtime = runtime(mode, false);
-    let result = match operation {
-        FileOperation::Load => runtime.load_file(path),
-        FileOperation::Compile => runtime.compile_file(path),
-    };
+    let result = runtime.load_file(path);
     format_outcome(&mut runtime, result)
 }
 
-#[derive(Clone, Copy)]
-enum FileOperation {
-    Load,
-    Compile,
+fn compile_file(mode: OptimizationMode, path: &Path) -> Result<PathBuf, String> {
+    runtime(mode, false)
+        .compile_file(path)
+        .map_err(|error| error.to_string())
 }
 
 fn source_path() -> PathBuf {
@@ -126,18 +123,9 @@ fn optimized_and_unoptimized_file_entrypoints_match() {
     let fasl = path.with_extension("fasl");
 
     for mode in [OptimizationMode::Default, OptimizationMode::Off] {
-        assert_eq!(
-            run_file(mode, &path, FileOperation::Load),
-            Ok("13".to_owned())
-        );
-        assert_eq!(
-            run_file(mode, &path, FileOperation::Compile),
-            Ok("13".to_owned())
-        );
-        assert_eq!(
-            run_file(mode, &fasl, FileOperation::Load),
-            Ok("13".to_owned())
-        );
+        assert_eq!(load_file(mode, &path), Ok("13".to_owned()));
+        assert_eq!(compile_file(mode, &path), Ok(fasl.clone()));
+        assert_eq!(load_file(mode, &fasl), Ok("13".to_owned()));
     }
 
     std::fs::remove_file(&path).unwrap_or_else(|error| panic!("source cleanup failed: {error}"));

@@ -161,14 +161,17 @@ impl Runtime {
     pub fn compile(&mut self, source: &str) -> Result<Word, RuntimeError> {
         self.with_evaluator_access(|runtime| compile::source(runtime, source))
     }
-    /// Compile and execute all forms in a source file.
+    /// Compile the forms in a source file and return the path of the FASL.
+    ///
+    /// Only what CLHS 3.2.3.1 asks for at compile time is executed: definitions
+    /// that later forms need, and the matching `eval-when` bodies.
     ///
     /// # Errors
     /// Returns a file, reader, front-end, lowering, or native execution error.
     pub fn compile_file(
         &mut self,
         path: impl AsRef<std::path::Path>,
-    ) -> Result<Word, RuntimeError> {
+    ) -> Result<std::path::PathBuf, RuntimeError> {
         let path = path.as_ref();
         let pathname = file_environment::absolute_path(path)?;
         let truename = std::fs::canonicalize(&pathname).map_err(|error| RuntimeError::Io {
@@ -181,7 +184,7 @@ impl Runtime {
             let restored = runtime.context.leave_progv().map_err(RuntimeError::from);
             match (compiled, restored) {
                 (Err(error), _) | (Ok(_), Err(error)) => Err(error),
-                (Ok(value), Ok(())) => Ok(value),
+                (Ok(output), Ok(())) => Ok(output),
             }
         })
     }
@@ -233,16 +236,30 @@ impl Runtime {
         });
         outcome.map_err(|error| self.expansion_error(error))
     }
-    /// Replace the top-level form in `form` while it is a global macro call.
-    pub(crate) fn expand_global_macros(
+    /// Replace the top-level form in `form` while it is a macro call, with the
+    /// macros of the `enclosing` operators in scope. `keep_definitions` leaves
+    /// the definitions that `compile-file` evaluates unexpanded.
+    pub(crate) fn expand_top_level_macros(
         &mut self,
         form: &ncl_object::HeapRootedWord,
+        enclosing: &[ncl_object::HeapRootedWords],
+        keep_definitions: bool,
     ) -> Result<(), RuntimeError> {
         let registry = MacroRegistry::new();
         let mut caller = RuntimeMacroCaller;
         let mut expander = FormExpander::new(&mut self.context, &self.object, &registry);
         expander.set_caller(&mut caller);
-        let outcome = expander.expand_global_macros(form);
+        let outcome = enclosing
+            .iter()
+            .filter_map(|start| start.first().zip(start.get(1)))
+            .try_for_each(|(operator, definitions)| {
+                expander.enter_top_level_macros(operator, definitions)
+            })
+            .and_then(|()| {
+                expander.expand_top_level_macros(form, |name| {
+                    keep_definitions && load::is_compile_time_definition(name)
+                })
+            });
         outcome.map_err(|error| self.expansion_error(error))
     }
     fn expansion_error(&mut self, error: ncl_compiler_front::FrontError) -> RuntimeError {
@@ -259,6 +276,11 @@ impl Runtime {
             }
         }
         error.into()
+    }
+    /// Compile `form` without running it.
+    pub(crate) fn compile_only(&mut self, form: Word) -> Result<(), RuntimeError> {
+        let (expr, mut literals) = self.expand_form(form)?;
+        self.compile_form(&expr, &mut literals).map(drop)
     }
     fn compile_form_with_values(&mut self, form: Word) -> Result<(Word, Vec<Word>), RuntimeError> {
         let (expr, mut literals) = self.expand_form(form)?;

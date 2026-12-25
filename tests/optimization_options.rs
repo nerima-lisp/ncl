@@ -64,7 +64,10 @@ fn optimization_options_apply_to_file_modes() {
 
         let compiled = output(ncl().args([option.as_str(), "--compile-file", &path]));
         assert!(compiled.status.success(), "{compiled:?}");
-        assert_eq!(String::from_utf8_lossy(&compiled.stdout), "43\n");
+        assert_eq!(
+            String::from_utf8_lossy(&compiled.stdout),
+            format!("{fasl}\n")
+        );
 
         let reloaded = output(ncl().args([option.as_str(), "--load", &fasl]));
         assert!(reloaded.status.success(), "{reloaded:?}");

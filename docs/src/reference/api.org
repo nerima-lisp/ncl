@@ -8,7 +8,7 @@ This page documents the current command-line surface. The language and Rust APIs
 | =ncl --eval SOURCE=         | Evaluates one source string and prints its value. | 0 or 1      |
 | =ncl --load FILE=           | Loads a file and prints its final value.          | 0 or 1      |
 | =ncl --script FILE=         | Loads a file without printing its final value.    | 0 or 1      |
-| =ncl --compile-file FILE=   | Compiles a file.                                  | 0 or 1      |
+| =ncl --compile-file FILE=   | Compiles a file and prints the path of its FASL.  | 0 or 1      |
 | =ncl=                       | Reads forms from the interactive REPL.            | 0 or 1      |
 
 These options come before the invocation options in the table:

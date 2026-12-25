@@ -29,6 +29,7 @@ use read_options::{apply_current_read_flags, common_lisp_variable_value};
 pub use support::print_loaded_value;
 use support::{host_architecture, in_package_name, write_standard_output};
 use top_level::eval_top_level;
+pub use top_level::is_compile_time_definition;
 
 pub fn file(runtime: &mut Runtime, path: &Path) -> Result<Word, RuntimeError> {
     file_with_options(runtime, path, FileLoadOptions::default()).map_err(|error| match error {
@@ -124,7 +125,7 @@ fn file_contents(
         return source_forms_with_print(
             runtime,
             &source,
-            TopLevelMode::Execute,
+            TopLevelMode::LoadFasl,
             options.print_results,
             true,
         )

@@ -113,7 +113,7 @@ fn a_fill_pointer_vector_keeps_its_vector_class() {
     assert_eval(
         "(list (class-name (class-of (make-array '(3) :element-type 'character :fill-pointer t)))
            (class-name (class-of (make-array '(10) :fill-pointer t :adjustable t))))",
-        "(\"STRING\" \"VECTOR\")",
+        "(STRING VECTOR)",
     );
 }
 

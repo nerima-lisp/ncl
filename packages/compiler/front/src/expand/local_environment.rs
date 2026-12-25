@@ -95,10 +95,7 @@ impl FormExpander<'_> {
         let lambda = caller.local_macro_lambda(self.ctx, self.runtime, name, definition)?;
         // The caller compiles the expander on its own, without this
         // expansion's objects, so its constants must be self-contained.
-        let holds = std::mem::replace(&mut self.uninterned.holds_constants, false);
-        let expander = self.expand(lambda);
-        self.uninterned.holds_constants = holds;
-        let expander = expander?;
+        let expander = self.expand_by_value(lambda)?;
         let Some(caller) = self.caller.as_mut() else {
             return Ok(None);
         };

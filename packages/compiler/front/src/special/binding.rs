@@ -280,7 +280,8 @@ fn symbol_macrolet(
         };
         let name = expander.variable(name.get())?;
         let source = HeapRootedWord::new(expander.ctx(), expansion.get())?;
-        let expansion = expander.expand(source.get())?;
+        // A local macro expander in the body compiles this expansion too.
+        let expansion = expander.expand_by_value(source.get())?;
         definitions.push(SymbolMacro { name, expansion });
         sources.push(source);
     }

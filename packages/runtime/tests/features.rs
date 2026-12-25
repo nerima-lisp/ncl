@@ -19,6 +19,8 @@ fn features_names_the_implementation_and_host() {
         "#+(or darwin linux) 1 #-(or darwin linux) 0",
         "#+(or x86-64 arm64) 1 #-(or x86-64 arm64) 0",
         "#+sbcl 0 #-sbcl 1",
+        "(if (and (member :64-bit *features*) (member :little-endian *features*)) 1 0)",
+        "#+(and 64-bit little-endian (not 32-bit) (not big-endian)) 1 #-(and 64-bit little-endian (not 32-bit) (not big-endian)) 0",
     ] {
         assert_eq!(eval(&mut runtime, source), "1", "{source}");
     }

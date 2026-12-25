@@ -51,6 +51,16 @@ fn a_special_operator_has_a_function_object_that_is_undefined_when_called() {
                  (list (eq (cell-error-name c) 'let) (cell-error-name c))))",
             "(T LET)",
         ),
+        (
+            "(handler-case (mapcar (fdefinition 'if) '(1)) \
+               (undefined-function (c) (cell-error-name c)))",
+            "IF",
+        ),
+        (
+            "(handler-case (multiple-value-call (fdefinition 'quote) 1) \
+               (undefined-function (c) (cell-error-name c)))",
+            "QUOTE",
+        ),
     ]);
 }
 
@@ -77,8 +87,12 @@ fn the_report_of_an_ill_formed_special_form_names_the_operator()
     let mut runtime = Runtime::new()?;
     let source = "(handler-case (eval '(if)) (program-error (c) (princ-to-string c)))";
     let value = runtime.eval(source)?;
-    let report = runtime.format_result(value);
-    assert!(report.contains("IF"), "{source}: {report}");
+    // The printed string escapes its quotes.
+    let report = runtime.format_result(value).replace('\\', "");
+    assert!(
+        report.contains("WrongNumberOfForms") && report.contains("name: \"if\""),
+        "{source}: {report}"
+    );
     Ok(())
 }
 

@@ -25,6 +25,23 @@ fn function_designator(ctx: &ThreadContext, word: Word) -> Result<FunctionDesign
     FunctionDesignator::try_from_word(ctx, word).map_err(|_| ObjectError::TypeError)
 }
 
+/// Record `UNDEFINED-FUNCTION` for a failed call, naming a function object by its name.
+fn undefined_function(ctx: &mut ThreadContext, designator: Word) -> ObjectError {
+    let name = match function_designator(ctx, designator) {
+        Ok(FunctionDesignator::Function(function)) => {
+            match function_name(ctx, ncl_object::Function::from_word(function.as_word())) {
+                Ok(name) => name,
+                Err(error) => return error,
+            }
+        }
+        Ok(FunctionDesignator::Symbol(_)) | Err(_) => designator,
+    };
+    ctx.set_pending_lisp_error(LispError::CellError(
+        ncl_object::CellError::UndefinedFunction { name },
+    ));
+    ObjectError::UndefinedFunction
+}
+
 pub fn call_designator(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -61,10 +78,7 @@ pub fn call_designator(
             .call_builtin(ctx, resolved, arguments)
             .map_err(|error| {
                 if matches!(error, ObjectError::Unbound | ObjectError::UndefinedFunction) {
-                    ctx.set_pending_lisp_error(LispError::CellError(
-                        ncl_object::CellError::UndefinedFunction { name: designator },
-                    ));
-                    ObjectError::UndefinedFunction
+                    undefined_function(ctx, designator)
                 } else {
                     error
                 }
@@ -95,12 +109,10 @@ pub fn call_designator(
             )
             .map_err(|error| {
                 if matches!(error, ObjectError::Unbound | ObjectError::UndefinedFunction) {
-                    ctx.set_pending_lisp_error(LispError::CellError(
-                        ncl_object::CellError::UndefinedFunction {
-                            name: designator_word,
-                        },
-                    ));
-                    ObjectError::UndefinedFunction
+                    match rooted.first() {
+                        Some(&designator) => undefined_function(ctx, designator),
+                        None => ObjectError::Layout,
+                    }
                 } else {
                     error
                 }

@@ -5,8 +5,19 @@ use ncl_object::{
     FunctionObject, LispError, ObjectError, ProgramError, Runtime, ThreadContext, Word, make_cons,
 };
 
-const UNKNOWN_KEYWORD: Option<LispError> =
-    Some(LispError::ProgramError(ProgramError::UnknownKeyword));
+const UNKNOWN_KEYWORD: Word = Word::fixnum(1);
+
+fn convert_unknown_keyword(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    error: LispError,
+) -> Result<Word, ObjectError> {
+    if error == LispError::ProgramError(ProgramError::UnknownKeyword) {
+        Ok(UNKNOWN_KEYWORD)
+    } else {
+        Err(ObjectError::Unsupported)
+    }
+}
 
 struct Checker {
     ctx: ThreadContext,
@@ -19,6 +30,7 @@ impl Checker {
         let runtime = Runtime::new()?;
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)?;
+        runtime.register_lisp_error_converter(convert_unknown_keyword);
         let function = runtime
             .function(&mut ctx, "NCL-EXT", "CHECK-KEYWORDS")
             .and_then(|word| FunctionObject::try_from(word).ok())
@@ -46,26 +58,28 @@ impl Checker {
         })
     }
 
-    /// Check `arguments` as compiled code does, and return the recorded error.
-    fn check(
+    /// Whether the checker accepts `arguments`; a refusal must be the unknown
+    /// keyword program error.
+    fn accepts(
         &mut self,
         arguments: &[Word],
         allow_other_keys: Word,
         allowed: &[Word],
-    ) -> Result<Option<LispError>, ObjectError> {
+    ) -> Result<bool, ObjectError> {
         let arguments = self.list(arguments)?;
         let allowed = self.list(allowed)?;
-        let result = self.runtime.call_builtin_from_generated_code(
+        let result = self.runtime.call_builtin(
             &mut self.ctx,
             self.function,
             &[arguments, allow_other_keys, allowed],
         );
-        let recorded = self.ctx.take_pending_lisp_error();
-        match (result, recorded) {
-            (Ok(_), None) => Ok(None),
-            (Err(ObjectError::TypeError), Some(error)) => Ok(Some(error)),
+        match (result, self.ctx.take_pending_condition()) {
+            (Ok(_), None) => Ok(true),
+            (Err(ObjectError::TypeError), Some(condition)) if condition == UNKNOWN_KEYWORD => {
+                Ok(false)
+            }
             (Err(error), _) => Err(error),
-            (Ok(_), Some(error)) => panic!("accepted call recorded {error:?}"),
+            (Ok(_), Some(_)) => Err(ObjectError::ControlError),
         }
     }
 }
@@ -77,18 +91,13 @@ fn an_empty_allowed_list_accepts_no_indicator() -> Result<(), ObjectError> {
     let unknown = checker.keyword("UNKNOWN")?;
     let allow = checker.keyword("ALLOW-OTHER-KEYS")?;
 
-    assert_eq!(checker.check(&[], Word::NIL, &[])?, None);
-    assert_eq!(checker.check(&[allow, Word::NIL], Word::NIL, &[])?, None);
+    assert!(checker.accepts(&[], Word::NIL, &[])?);
+    assert!(checker.accepts(&[allow, Word::NIL], Word::NIL, &[])?);
     for indicator in [Word::NIL, unknown] {
-        assert_eq!(
-            checker.check(&[indicator, one], Word::NIL, &[])?,
-            UNKNOWN_KEYWORD
-        );
-        assert_eq!(checker.check(&[indicator, one], Word::TRUE, &[])?, None);
-        assert_eq!(
-            checker.check(&[indicator, one], Word::NIL, &[indicator])?,
-            None
-        );
+        let arguments = [indicator, one];
+        assert!(!checker.accepts(&arguments, Word::NIL, &[])?);
+        assert!(checker.accepts(&arguments, Word::TRUE, &[])?);
+        assert!(checker.accepts(&arguments, Word::NIL, &[indicator])?);
     }
     Ok(())
 }
@@ -101,15 +110,15 @@ fn the_leftmost_allow_other_keys_decides() -> Result<(), ObjectError> {
     let allow = checker.keyword("ALLOW-OTHER-KEYS")?;
 
     for (first, second, expected) in [
-        (Word::NIL, Word::TRUE, UNKNOWN_KEYWORD),
-        (Word::TRUE, Word::NIL, None),
+        (Word::NIL, Word::TRUE, false),
+        (Word::TRUE, Word::NIL, true),
     ] {
         for arguments in [
             [allow, first, allow, second, unknown, one],
             [unknown, one, allow, first, allow, second],
             [allow, first, unknown, one, allow, second],
         ] {
-            assert_eq!(checker.check(&arguments, Word::NIL, &[])?, expected);
+            assert_eq!(checker.accepts(&arguments, Word::NIL, &[])?, expected);
         }
     }
     Ok(())

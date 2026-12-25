@@ -194,12 +194,8 @@ fn defstruct_macro_builtin(
         Word::fixnum(1),
     )?;
     let class: ncl_object::Handle<'_, Word> = scope.root(ncl_object::Local::from_word(class));
-    let name_word = scope.get(name).as_word();
-    let qualified_class_name = runtime.structure_class_name(scope.context(), name_word)?;
     let class_word = scope.get(class).as_word();
     runtime.define_class(scope.context_mut(), name_text.clone(), class_word)?;
-    let class_word = scope.get(class).as_word();
-    runtime.define_class(scope.context_mut(), qualified_class_name, class_word)?;
     if let Some(print_function) = print_function {
         let key = scope.intern(runtime, "NCL", "%STRUCTURE-PRINT-FUNCTION")?;
         set_symbol_plist_property(&mut scope, runtime, name, key, print_function)?;
@@ -238,6 +234,14 @@ fn defstruct_macro_builtin(
         cells.push(&mut scope, ncl_object::Local::from_word(descriptor));
     }
     let mut forms = scope.root_many(&[]);
+    let quoted_name = quoted(&mut scope, runtime, name)?;
+    let publication = Sexp::List(vec![
+        Sexp::Cl("%CLOS-NAME-STRUCTURE-CLASS"),
+        Sexp::Atom(quoted_name),
+        Sexp::Number(usize::try_from(layout.as_u32()).map_err(|_| ObjectError::TypeError)?),
+    ])
+    .build(&mut scope, runtime)?;
+    macro_push_handle(&mut scope, &mut forms, publication);
     let constructors = defstruct_constructor_names(
         &mut scope,
         runtime,
@@ -284,7 +288,6 @@ fn defstruct_macro_builtin(
     // result: CLHS requires the structure *name* back, so it must be the
     // quoted symbol, not a bare one (which would compile as a read of the
     // variable of that name, which `defstruct` never binds).
-    let quoted_name = quoted(&mut scope, runtime, name)?;
     macro_push_handle(&mut scope, &mut forms, quoted_name);
     let expansion = make_progn(&mut scope, runtime, &forms)?;
     // Cleared last, so that a rejected definition keeps the sequence layout.

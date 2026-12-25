@@ -316,6 +316,8 @@ fn a_failing_nested_call_names_the_function_after_it_moves() {
         )
         .unwrap();
     let function = runtime.function(&mut ctx, "COMMON-LISP", NAME).unwrap();
+    // A stale stack alias would pin the function object and keep it in place.
+    ctx.thread_access().set_conservative_scan_for_test(false);
     ctx.set_gc_stress(true);
     ctx.set_strict_forwarding(true);
     let mut values = MultipleValues::default();
@@ -331,7 +333,7 @@ fn a_failing_nested_call_names_the_function_after_it_moves() {
     else {
         panic!("expected a pending undefined-function error");
     };
-    let package = runtime.find_package(&mut ctx, "COMMON-LISP").unwrap();
+    let package = runtime.find_package(&ctx, "COMMON-LISP").unwrap();
     let (symbol, _) = Package::from_word(package)
         .intern(&mut ctx, &runtime, NAME)
         .unwrap();

@@ -13,16 +13,25 @@ pub fn sub(ctx: &mut ThreadContext, runtime: &Runtime, args: &[Word]) -> Result<
     let ns = args_numbers(ctx, args)?;
     let first = ns.first().cloned().ok_or(ObjectError::TypeError)?;
     let value = if ns.len() == 1 {
-        match first {
-            Number::Integer(value) => Number::from_integer(Integer::from_i128(value).negate()),
-            Number::BigInteger(value) => Number::from_integer(value.negate()),
-            value => sub_pair(Number::Integer(0), value)?,
-        }
+        negate(first)
     } else {
         ns.iter().skip(1).cloned().try_fold(first, sub_pair)?
     };
     word(ctx, runtime, value)
 }
+
+/// `value` with the sign of each part flipped, float zeros included.
+fn negate(value: Number) -> Number {
+    match value {
+        Number::Integer(value) => Number::from_integer(Integer::from_i128(value).negate()),
+        Number::BigInteger(value) => Number::from_integer(value.negate()),
+        Number::Ratio(numerator, denominator) => Number::Ratio(numerator.negate(), denominator),
+        Number::Float(value) => Number::Float(-value),
+        Number::Complex(real, imag) => Number::Complex(-real, -imag),
+        Number::ExactComplex(parts) => Number::ExactComplex(Box::new(parts.map(negate))),
+    }
+}
+
 pub fn mul(ctx: &mut ThreadContext, runtime: &Runtime, args: &[Word]) -> Result<Word, ObjectError> {
     let ns = args_numbers(ctx, args)?;
     let value = ns.into_iter().try_fold(Number::Integer(1), mul_pair)?;

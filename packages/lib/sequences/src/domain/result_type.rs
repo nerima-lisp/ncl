@@ -462,6 +462,7 @@ fn element_type(
     {
         return Ok(Some(ArrayElementType::Character));
     }
+    let integers = super::integer_element_type(ctx, &name, &operands)?;
     Ok(match upgraded_element(ctx, runtime, specifier) {
         // The type model holds one set of floats, so the name tells them apart.
         Some(ArrayElementType::SingleFloat)
@@ -470,6 +471,7 @@ fn element_type(
             Some(ArrayElementType::DoubleFloat)
         }
         Some(element) => Some(element),
+        None if integers.is_some() => integers,
         None => (matches!(name.as_str(), "*" | "OR" | "AND" | "NOT" | "SATISFIES")
             || NamedType::from_name(&name).is_some()
             || runtime.class(ctx, &name).is_some())

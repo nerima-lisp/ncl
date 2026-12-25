@@ -68,6 +68,39 @@ pub fn sequence_value(ctx: &ThreadContext, word: Word) -> Result<Sequence, Objec
     }
 }
 
+/// The upgraded type of the integer type `(name . operands)`, judged by the sign
+/// of its lower bound alone. `None` when `name` names no integer type.
+fn integer_element_type(
+    ctx: &ThreadContext,
+    name: &str,
+    operands: &[Word],
+) -> Result<Option<ArrayElementType>, ObjectError> {
+    let unsigned = match (name, operands) {
+        ("UNSIGNED-BYTE" | "MOD", _) => true,
+        ("SIGNED-BYTE", _) | ("INTEGER", []) => false,
+        ("INTEGER", [low, ..]) => {
+            let (bound, least) = if low.is_cons() {
+                (ncl_object::car(ctx, *low)?, -1)
+            } else {
+                (*low, 0)
+            };
+            match (bound.as_fixnum(), classify_object(ctx, bound)) {
+                (Some(bound), _) => bound >= least,
+                (None, ObjectRef::Bignum(bound)) => {
+                    !ncl_object::bignum_sign(ctx, ncl_object::Bignum::from_word(bound))?
+                }
+                (None, _) => false,
+            }
+        }
+        (_, _) => return Ok(None),
+    };
+    Ok(Some(if unsigned {
+        ArrayElementType::Unsigned
+    } else {
+        ArrayElementType::Signed
+    }))
+}
+
 fn has_fill_pointer(ctx: &ThreadContext, array: Word) -> Result<bool, ObjectError> {
     Ok(matches!(classify_object(ctx, array), ObjectRef::Array(_))
         && ncl_arrays::array_has_fill_pointer_p(ctx, array)?)

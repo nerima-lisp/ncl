@@ -221,7 +221,26 @@ fn macrolet(
     let Some((definitions_word, body_forms)) = arguments.split_first() else {
         return Err(special::arity(kind, "a definition list", 0));
     };
-    let definition_forms = expander.elements(definitions_word.get())?;
+    let mark = expander.local_definition_mark();
+    let definitions = enter_macrolet(expander, kind, definitions_word.get())?;
+    let body = expander.expand_rooted_declared_body(body_forms)?;
+    expander.apply_declarations(&body.declarations);
+    expander.env_mut().pop_scope();
+    expander.leave_local_definitions(mark);
+    Ok(Expr::Macrolet {
+        definitions,
+        declarations: body.declarations,
+        body: body.forms,
+    })
+}
+
+/// Open a scope holding the local macros of a `macrolet` definition list.
+fn enter_macrolet(
+    expander: &mut FormExpander<'_>,
+    kind: SpecialForm,
+    definitions: Word,
+) -> Result<Vec<LocalMacro>, FrontError> {
+    let definition_forms = expander.elements(definitions)?;
     let mut compiled = Vec::with_capacity(definition_forms.len());
     for definition in definition_forms.iter() {
         let elements = expander.elements(definition.get())?;
@@ -240,21 +259,12 @@ fn macrolet(
     }
     // The macros of one `macrolet` are not visible in its own definitions.
     expander.env_mut().push_scope();
-    let mark = expander.local_definition_mark();
     let mut definitions = Vec::with_capacity(compiled.len());
     for ((name, function), source) in compiled.into_iter().zip(definition_forms.iter()) {
         expander.define_local_macro(name.clone(), source.get(), function)?;
         definitions.push(LocalMacro { name });
     }
-    let body = expander.expand_rooted_declared_body(body_forms)?;
-    expander.apply_declarations(&body.declarations);
-    expander.env_mut().pop_scope();
-    expander.leave_local_definitions(mark);
-    Ok(Expr::Macrolet {
-        definitions,
-        declarations: body.declarations,
-        body: body.forms,
-    })
+    Ok(definitions)
 }
 
 /// `(symbol-macrolet definition* declaration* form*)`.
@@ -267,7 +277,28 @@ fn symbol_macrolet(
     let Some((definitions_word, body_forms)) = arguments.split_first() else {
         return Err(special::arity(kind, "a definition list", 0));
     };
-    let definition_forms = expander.elements(definitions_word.get())?;
+    let mark = expander.local_definition_mark();
+    let outer_places = expander.symbol_macro_places.len();
+    let definitions = enter_symbol_macrolet(expander, kind, definitions_word.get())?;
+    let body = expander.expand_rooted_declared_body(body_forms)?;
+    expander.apply_declarations(&body.declarations);
+    expander.env_mut().pop_scope();
+    expander.leave_local_definitions(mark);
+    expander.symbol_macro_places.truncate(outer_places);
+    Ok(Expr::SymbolMacrolet {
+        definitions,
+        declarations: body.declarations,
+        body: body.forms,
+    })
+}
+
+/// Open a scope holding the symbol macros of a `symbol-macrolet` definition list.
+fn enter_symbol_macrolet(
+    expander: &mut FormExpander<'_>,
+    kind: SpecialForm,
+    definitions: Word,
+) -> Result<Vec<SymbolMacro>, FrontError> {
+    let definition_forms = expander.elements(definitions)?;
     let mut definitions = Vec::with_capacity(definition_forms.len());
     let mut sources = Vec::with_capacity(definition_forms.len());
     for definition in definition_forms.iter() {
@@ -286,8 +317,6 @@ fn symbol_macrolet(
         sources.push(source);
     }
     expander.env_mut().push_scope();
-    let mark = expander.local_definition_mark();
-    let outer_places = expander.symbol_macro_places.len();
     for ((definition, form), source) in definitions.iter().zip(definition_forms.iter()).zip(sources)
     {
         expander.env_mut().bind_symbol_macro(definition.clone());
@@ -296,16 +325,31 @@ fn symbol_macrolet(
             .symbol_macro_places
             .push((definition.name.clone(), source));
     }
-    let body = expander.expand_rooted_declared_body(body_forms)?;
-    expander.apply_declarations(&body.declarations);
-    expander.env_mut().pop_scope();
-    expander.leave_local_definitions(mark);
-    expander.symbol_macro_places.truncate(outer_places);
-    Ok(Expr::SymbolMacrolet {
-        definitions,
-        declarations: body.declarations,
-        body: body.forms,
-    })
+    Ok(definitions)
+}
+
+impl FormExpander<'_> {
+    /// Bring the macros of an enclosing `macrolet` or `symbol-macrolet` into
+    /// scope for [`Self::expand_top_level_macros`]. The scope stays open. Any
+    /// other `operator` binds no macro and changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FrontError`] when a definition is malformed or cannot be
+    /// compiled.
+    pub fn enter_top_level_macros(
+        &mut self,
+        operator: &HeapRootedWord,
+        definitions: &HeapRootedWord,
+    ) -> Result<(), FrontError> {
+        let kind = SpecialForm::from_symbol(&self.symbol(operator.get())?);
+        if let Some(kind @ SpecialForm::Macrolet) = kind {
+            enter_macrolet(self, kind, definitions.get())?;
+        } else if let Some(kind @ SpecialForm::SymbolMacrolet) = kind {
+            enter_symbol_macrolet(self, kind, definitions.get())?;
+        }
+        Ok(())
+    }
 }
 
 /// The names a local function definition introduces.

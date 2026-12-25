@@ -40,8 +40,11 @@ fn eval_load_script_and_repl_use_runtime() {
 
     let compile_file = output(ncl().args(["--compile-file", path_str(&path)]));
     assert!(compile_file.status.success());
-    assert_eq!(String::from_utf8_lossy(&compile_file.stdout).trim(), "43");
     let fasl = path.with_extension("fasl");
+    assert_eq!(
+        String::from_utf8_lossy(&compile_file.stdout).trim(),
+        path_str(&fasl)
+    );
     assert!(fasl.is_file());
     let load_fasl = output(ncl().args(["--load", path_str(&fasl)]));
     assert!(load_fasl.status.success());

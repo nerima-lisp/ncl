@@ -17,7 +17,7 @@ fn compile_file_applies_declaim_and_proclaim_special_at_compile_time() {
         .compile_file(&source)
         .unwrap_or_else(|error| panic!("COMPILE-FILE with DECLAIM failed: {error}"));
     let result = runtime
-        .eval("(let ((*ncl-declaim-state* :bound)) (ncl-declaim-reader))")
+        .eval("(let ((*ncl-declaim-state* :bound)) (symbol-value '*ncl-declaim-state*))")
         .unwrap_or_else(|error| panic!("proclaimed special variable was not dynamic: {error}"));
     assert_eq!(runtime.format_result(result), ":BOUND");
 

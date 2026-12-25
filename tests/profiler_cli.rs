@@ -217,7 +217,7 @@ fn load_mode_prints_the_loaded_form_result() {
 }
 
 #[test]
-fn compile_file_mode_prints_the_compiled_form_result() {
+fn compile_file_mode_prints_the_fasl_path() {
     let path = std::env::temp_dir().join(format!(
         "ncl-profiler-compile-file-{}.lisp",
         std::process::id()
@@ -234,7 +234,10 @@ fn compile_file_mode_prints_the_compiled_form_result() {
     }
 
     assert!(result.status.success(), "{result:?}");
-    assert_eq!(String::from_utf8_lossy(&result.stdout), ADDITION_OUTPUT);
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout),
+        format!("{}\n", fasl.display())
+    );
     assert!(result.stderr.is_empty());
 }
 

@@ -717,9 +717,9 @@ fn load_evaluates_top_level_forms_and_honors_eval_when_situations() {
                     (locally \
                       (declare (special *r5-load-locally*)) \
                       (setq *r5-load-locally* :locally)) \
-                    (eval-when (:load-toplevel) \
+                    (eval-when (:execute) \
                       (setq *r5-load-active-eval-when* :loaded)) \
-                    (eval-when (:compile-toplevel) \
+                    (eval-when (:compile-toplevel :load-toplevel) \
                       (setq *r5-load-inactive-eval-when* :unexpected))";
     test_value(fs::write(&source, contents));
     let mut runtime = test_value(Runtime::new());

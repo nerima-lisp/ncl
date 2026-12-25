@@ -323,7 +323,7 @@ fn load_file_executes_source_and_reports_missing_files() {
         "compile_file did not create FASL output"
     );
     assert_eq!(runtime.format_result(value), "43");
-    assert_eq!(runtime.format_result(compiled), "43");
+    assert_eq!(compiled, fasl_path);
     let missing = runtime.load_file(path.with_extension("missing"));
     assert!(matches!(missing, Err(RuntimeError::Io { .. })));
     fs::remove_file(path).unwrap_or_else(|error| panic!("source file cleanup failed: {error}"));

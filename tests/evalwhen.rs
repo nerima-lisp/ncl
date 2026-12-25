@@ -53,35 +53,43 @@ fn load_toplevel_situation_runs() {
 }
 
 #[test]
-fn compile_file_runs_compile_toplevel_and_later_macro() {
+fn compile_file_uses_an_earlier_macro_and_prints_the_fasl_path() {
     let path = temp_source(
         "evalwhen-compile",
         "(eval-when (:compile-toplevel :load-toplevel :execute) (defmacro m () 1)) (m)",
     );
-    let compiled = ncl()
-        .args(["--compile-file", path_str(&path)])
-        .output()
-        .unwrap_or_else(|error| panic!("ncl failed to start: {error}"));
-    assert!(compiled.status.success());
-    assert_eq!(String::from_utf8_lossy(&compiled.stdout).trim(), "1");
     let fasl = path.with_extension("fasl");
+    for (mode, file, printed) in [
+        ("--compile-file", &path, path_str(&fasl)),
+        ("--load", &fasl, "1"),
+    ] {
+        let result = ncl()
+            .args([mode, path_str(file)])
+            .output()
+            .unwrap_or_else(|error| panic!("ncl failed to start: {error}"));
+        assert!(result.status.success());
+        assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), printed);
+    }
     fs::remove_file(path).unwrap_or_else(|error| panic!("source cleanup failed: {error}"));
     fs::remove_file(fasl).unwrap_or_else(|error| panic!("fasl cleanup failed: {error}"));
 }
 
 #[test]
-fn compile_file_evaluates_compile_toplevel_side_effects() {
+fn compile_file_runs_only_the_compile_toplevel_side_effects() {
     let path = temp_source(
         "evalwhen-side-effect",
-        "(eval-when (:compile-toplevel) (setq *x* 1)) *x*",
+        "(eval-when (:compile-toplevel) (princ \"compile;\")) (princ \"load;\")",
     );
     let compiled = ncl()
         .args(["--compile-file", path_str(&path)])
         .output()
         .unwrap_or_else(|error| panic!("ncl failed to start: {error}"));
     assert!(compiled.status.success());
-    assert_eq!(String::from_utf8_lossy(&compiled.stdout).trim(), "1");
     let fasl = path.with_extension("fasl");
+    assert_eq!(
+        String::from_utf8_lossy(&compiled.stdout).trim(),
+        format!("compile;{}", path_str(&fasl))
+    );
     fs::remove_file(path).unwrap_or_else(|error| panic!("source cleanup failed: {error}"));
     fs::remove_file(fasl).unwrap_or_else(|error| panic!("fasl cleanup failed: {error}"));
 }

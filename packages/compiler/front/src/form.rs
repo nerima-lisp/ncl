@@ -191,7 +191,7 @@ fn convert(
                     word_string(ctx, name).map(Literal::Package)
                 }
             }),
-        ObjectRef::Cons(_) => cons_literal(ctx, runtime, table, word),
+        ObjectRef::Cons(_) => list_literal(ctx, runtime, table, word),
         ObjectRef::String(_) => {
             let characters = word_characters(ctx, word)?;
             let identity = table.string_identity(ctx, word)?;
@@ -348,18 +348,24 @@ fn symbol_literal(
     symbol_ref(ctx, table, symbol).map(Literal::Symbol)
 }
 
-/// Convert a cons word into a [`Literal::Cons`].
-fn cons_literal(
+/// Convert a cons word into a [`Literal::List`].
+///
+/// [`literal`] has refused circular conses, so the chain ends.
+fn list_literal(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     table: &mut UninternedTable,
     word: Word,
 ) -> Result<Literal, FrontError> {
-    let head = car(ctx, word)?;
-    let tail = cdr(ctx, word)?;
-    let head = convert(ctx, runtime, table, head)?;
-    let tail = convert(ctx, runtime, table, tail)?;
-    Ok(Literal::Cons(Box::new(head), Box::new(tail)))
+    let mut elements = Vec::new();
+    let mut cursor = word;
+    while cursor.is_cons() {
+        let element = car(ctx, cursor)?;
+        cursor = cdr(ctx, cursor)?;
+        elements.push(convert(ctx, runtime, table, element)?);
+    }
+    let tail = convert(ctx, runtime, table, cursor)?;
+    Ok(Literal::list(elements, tail))
 }
 
 /// Convert a simple-vector word into a [`Literal::Vector`].

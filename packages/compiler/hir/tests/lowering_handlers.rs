@@ -145,7 +145,7 @@ fn assert_progv_receives_its_symbol_and_value_lists(
 ) -> TestResult<()> {
     assert_eq!(region.binding_targets.len(), 2);
     let Some(Constant::Structure {
-        kind: StructureKind::Cons,
+        kind: StructureKind::List,
         elements: symbol_elements,
     }) = constant_for_value(function, region.binding_targets[0])
     else {
@@ -165,7 +165,7 @@ fn assert_progv_receives_its_symbol_and_value_lists(
     );
 
     let Some(Constant::Structure {
-        kind: StructureKind::Cons,
+        kind: StructureKind::List,
         elements: value_elements,
     }) = constant_for_value(function, region.binding_targets[1])
     else {
@@ -277,14 +277,14 @@ fn progv_normal_exit_leaves_its_dynamic_binding_and_returns_the_body_value() -> 
     let symbols_list = literal(
         &mut builder,
         scope,
-        Literal::Cons(Box::new(Literal::Symbol(special)), Box::new(Literal::Nil)),
+        Literal::list(vec![Literal::Symbol(special)], Literal::Nil),
     )?;
     let values_list = literal(
         &mut builder,
         scope,
-        Literal::Cons(
-            Box::new(Literal::Number(NumberLiteral::Fixnum(5))),
-            Box::new(Literal::Nil),
+        Literal::list(
+            vec![Literal::Number(NumberLiteral::Fixnum(5))],
+            Literal::Nil,
         ),
     )?;
     let body_value = literal(

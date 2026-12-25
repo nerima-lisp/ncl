@@ -9,14 +9,7 @@ fn symbol(name: &str) -> Literal {
 }
 
 fn list(items: impl IntoIterator<Item = Literal>) -> Literal {
-    items
-        .into_iter()
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .fold(Literal::Nil, |tail, head| {
-            Literal::Cons(Box::new(head), Box::new(tail))
-        })
+    Literal::list(items.into_iter().collect(), Literal::Nil)
 }
 
 fn compound(name: &str, operands: impl IntoIterator<Item = Literal>) -> Literal {

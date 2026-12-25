@@ -17,7 +17,7 @@ fn function_constant_survives_collection_inside_list() -> Result<(), String> {
         },
         Constant::Nil,
         Constant::Structure {
-            kind: StructureKind::Cons,
+            kind: StructureKind::List,
             elements: vec![ConstantIndex(1), ConstantIndex(2)],
         },
     ];

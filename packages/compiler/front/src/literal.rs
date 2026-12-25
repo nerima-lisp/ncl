@@ -42,6 +42,35 @@ pub enum NumberLiteral {
     },
 }
 
+/// A chain of conses: its elements in order and the atom that ends it.
+///
+/// [`Literal::list`] is the only constructor, so there is at least one element
+/// and the tail is never a list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ListLiteral {
+    elements: Vec<Literal>,
+    tail: Box<Literal>,
+}
+
+impl ListLiteral {
+    /// The elements, in order.
+    #[must_use]
+    pub fn elements(&self) -> &[Literal] {
+        &self.elements
+    }
+
+    /// The last cdr: `nil` for a proper list.
+    #[must_use]
+    pub const fn tail(&self) -> &Literal {
+        &self.tail
+    }
+
+    /// The elements in order, then the last cdr.
+    pub fn parts(&self) -> impl Iterator<Item = &Literal> {
+        self.elements.iter().chain(std::iter::once(&*self.tail))
+    }
+}
+
 /// A datum that the AST can represent without holding a heap value.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -85,8 +114,8 @@ pub enum Literal {
         /// The object's identity within this expansion.
         identity: u32,
     },
-    /// A cons cell.
-    Cons(Box<Self>, Box<Self>),
+    /// One or more cons cells.
+    List(ListLiteral),
     /// A simple vector.
     Vector(Vec<Self>),
     /// A general array, in row-major order.
@@ -112,6 +141,24 @@ pub enum Literal {
 }
 
 impl Literal {
+    /// Build the list of `elements` that ends in `tail`.
+    ///
+    /// A list as `tail` continues the same chain, and no elements yield `tail`.
+    #[must_use]
+    pub fn list(mut elements: Vec<Self>, tail: Self) -> Self {
+        let tail = match tail {
+            Self::List(rest) => {
+                elements.extend(rest.elements);
+                rest.tail
+            }
+            atom => Box::new(atom),
+        };
+        if elements.is_empty() {
+            return *tail;
+        }
+        Self::List(ListLiteral { elements, tail })
+    }
+
     /// Build a fixnum literal.
     #[must_use]
     pub const fn fixnum(value: i64) -> Self {
@@ -127,7 +174,7 @@ impl Literal {
     /// Whether this datum evaluates to itself when it appears as a form.
     #[must_use]
     pub const fn is_self_evaluating(&self) -> bool {
-        !matches!(self, Self::Symbol(_) | Self::Cons(_, _))
+        !matches!(self, Self::Symbol(_) | Self::List(_))
     }
 
     /// Collect a proper list of data into a vector.
@@ -136,17 +183,12 @@ impl Literal {
     /// [`FrontError::ImproperList`](crate::FrontError::ImproperList).
     #[must_use]
     pub fn list_elements(&self) -> Option<Vec<&Self>> {
-        let mut elements = Vec::new();
-        let mut cursor = self;
-        loop {
-            match cursor {
-                Self::Nil => return Some(elements),
-                Self::Cons(car, cdr) => {
-                    elements.push(car);
-                    cursor = cdr;
-                }
-                _ => return None,
-            }
+        if matches!(self, Self::Nil) {
+            return Some(Vec::new());
         }
+        let Self::List(list) = self else {
+            return None;
+        };
+        matches!(*list.tail, Self::Nil).then(|| list.elements.iter().collect())
     }
 }

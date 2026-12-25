@@ -23,8 +23,7 @@ impl FormExpander<'_> {
             return parse_declare_form(&Literal::Nil);
         };
         let operator = self.datum(operator.get())?;
-        let mut declarations =
-            parse_declare_form(&Literal::Cons(Box::new(operator), Box::new(Literal::Nil)))?;
+        let mut declarations = parse_declare_form(&Literal::list(vec![operator], Literal::Nil))?;
         for specifier in specifiers {
             declarations.push(self.declaration(specifier)?);
         }

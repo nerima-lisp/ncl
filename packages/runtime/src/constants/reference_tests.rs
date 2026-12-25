@@ -58,7 +58,7 @@ fn referencing_constants_follow_their_operands_through_collections() -> Result<(
             literal.clone(),
             literal,
             integer(3),
-            structure(StructureKind::Cons, &[5, 0]),
+            structure(StructureKind::List, &[5, 0]),
             integer(5),
             structure(StructureKind::SimpleVector, &[7, 5, 6]),
             integer(7),
@@ -118,7 +118,7 @@ fn referencing_constants_reject_operands_that_do_not_precede_them() -> Result<()
             value: unknown,
         },
         Constant::Structure {
-            kind: StructureKind::Cons,
+            kind: StructureKind::List,
             elements: vec![known, unknown],
         },
         Constant::Ratio {

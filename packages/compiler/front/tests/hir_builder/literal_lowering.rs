@@ -183,9 +183,9 @@ fn vectors_and_array_literals_lower_with_rank_element_type_and_identity() -> Tes
     ];
     assert_eq!(element_types.len(), mir_element_types.len());
     let mut expressions = vec![
-        Expr::Constant(FrontLiteral::Cons(
-            Box::new(FrontLiteral::fixnum(2)),
-            Box::new(FrontLiteral::Nil),
+        Expr::Constant(FrontLiteral::list(
+            vec![FrontLiteral::fixnum(2)],
+            FrontLiteral::Nil,
         )),
         Expr::Constant(FrontLiteral::Vector(vec![
             FrontLiteral::fixnum(4),
@@ -223,7 +223,7 @@ fn vectors_and_array_literals_lower_with_rank_element_type_and_identity() -> Tes
     // CLHS HyperSpec Body/t_array
     for function in [&hir.entry, &baseline.entry] {
         assert!(function.constants.iter().any(|constant| matches!(constant,
-            Constant::Structure { kind: StructureKind::Cons, elements } if elements.len() == 2
+            Constant::Structure { kind: StructureKind::List, elements } if elements.len() == 2
         )));
         assert!(function.constants.iter().any(|constant| matches!(constant,
             Constant::Structure { kind: StructureKind::SimpleVector, elements } if elements.len() == 2
@@ -268,15 +268,12 @@ fn opaque_type_specifier_storage_retains_nested_array_literals() -> TestResult<(
         element_type: ArrayElementType::T,
         elements: vec![FrontLiteral::Nil, FrontLiteral::T],
     };
-    let source_specifier = FrontLiteral::Cons(
-        Box::new(FrontLiteral::Symbol(SymbolRef::interned(
-            "COMMON-LISP-USER",
-            "CUSTOM-TYPE",
-        ))),
-        Box::new(FrontLiteral::Cons(
-            Box::new(source_array),
-            Box::new(FrontLiteral::Nil),
-        )),
+    let source_specifier = FrontLiteral::list(
+        vec![
+            FrontLiteral::Symbol(SymbolRef::interned("COMMON-LISP-USER", "CUSTOM-TYPE")),
+            source_array,
+        ],
+        FrontLiteral::Nil,
     );
     let expr = Expr::The {
         type_specifier: TypeSpecifier::new(source_specifier),
@@ -299,14 +296,15 @@ fn opaque_type_specifier_storage_retains_nested_array_literals() -> TestResult<(
     let stored = form
         .type_spec_constant(source_id)
         .ok_or_else(|| std::io::Error::other("stored type specifier is missing"))?;
-    assert!(matches!(stored, HirLiteral::Cons(operator, arguments)
-        if matches!(operator.as_ref(), HirLiteral::Symbol(id)
-            if builder.symbols().get(*id).is_some_and(|symbol| symbol.name() == "CUSTOM-TYPE"))
-        && matches!(arguments.as_ref(), HirLiteral::Cons(array, tail)
-            if matches!(array.as_ref(), HirLiteral::SpecializedArray {
-                identity: 74, element_type: LiteralElementType::T, elements,
-            } if elements == &[HirLiteral::Nil, HirLiteral::True])
-            && tail.as_ref() == &HirLiteral::Nil)));
+    let HirLiteral::List(stored) = stored else {
+        return Err(std::io::Error::other("stored type specifier is not a list").into());
+    };
+    assert!(matches!(stored.elements(), [
+        HirLiteral::Symbol(id),
+        HirLiteral::SpecializedArray { identity: 74, element_type: LiteralElementType::T, elements },
+    ] if builder.symbols().get(*id).is_some_and(|symbol| symbol.name() == "CUSTOM-TYPE")
+        && elements == &[HirLiteral::Nil, HirLiteral::True]));
+    assert_eq!(stored.tail(), &HirLiteral::Nil);
 
     let (hir, _baseline) = lower_both_and_verify(&builder, &form, &expr)?;
     let elements = assert_array_storage(
@@ -334,12 +332,12 @@ fn opaque_type_specifier_storage_retains_nested_array_literals() -> TestResult<(
 #[test]
 fn quoted_global_function_lowers_through_both_compilers() -> TestResult<()> {
     let (id, mut builder, _fixture) = context(160);
-    let expr = Expr::Constant(FrontLiteral::Cons(
-        Box::new(FrontLiteral::GlobalFunction(SymbolRef::interned(
+    let expr = Expr::Constant(FrontLiteral::list(
+        vec![FrontLiteral::GlobalFunction(SymbolRef::interned(
             "COMMON-LISP",
             "CAR",
-        ))),
-        Box::new(FrontLiteral::Nil),
+        ))],
+        FrontLiteral::Nil,
     ));
     let form = build(&mut builder, id, &expr, "quoted global function")?;
     let (hir, baseline) = lower_both_and_verify(&builder, &form, &expr)?;

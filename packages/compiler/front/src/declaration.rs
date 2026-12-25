@@ -122,7 +122,7 @@ impl Declaration {
         let name = match head {
             Literal::Symbol(name) => name,
             Literal::Nil | Literal::T => return Self::parse_abbreviated_type(elements),
-            Literal::Cons(operator, _) if matches!(**operator, Literal::Symbol(_)) => {
+            Literal::List(list) if matches!(list.elements(), [Literal::Symbol(_), ..]) => {
                 return Self::parse_abbreviated_type(elements);
             }
             _ => return Err(malformed("specifier starts with no symbol or type")), // check-added-lines: allow(wildcard) no other datum names a declaration or a type

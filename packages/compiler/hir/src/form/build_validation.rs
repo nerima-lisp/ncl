@@ -213,10 +213,9 @@ impl BuilderValidation for HirFormBuilder {
             Literal::Symbol(symbol) | Literal::GlobalFunction(symbol) => {
                 self.register_symbol(*symbol)
             }
-            Literal::Cons(car, cdr) => {
-                self.register_literal_symbols(car)?;
-                self.register_literal_symbols(cdr)
-            }
+            Literal::List(list) => list
+                .parts()
+                .try_for_each(|item| self.register_literal_symbols(item)),
             Literal::Vector(items)
             | Literal::Array {
                 elements: items, ..

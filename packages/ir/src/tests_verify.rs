@@ -1284,7 +1284,7 @@ fn verifier_checks_each_composite_constant_reference() {
                 ),
                 (
                     Constant::Structure {
-                        kind: StructureKind::Cons,
+                        kind: StructureKind::List,
                         elements: vec![a, b],
                     },
                     first == 0 && second == 0,

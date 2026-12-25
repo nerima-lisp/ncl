@@ -8,8 +8,11 @@ use crate::ids::{
     ValueId,
 };
 
+#[path = "node/literal.rs"]
+mod literal;
 #[path = "node/multiple_values.rs"]
 mod multiple_values;
+pub use literal::{ListLiteral, Literal, LiteralElementType, NumberLiteral};
 pub use multiple_values::MultipleValueOperation;
 
 /// Storage for nodes in one top-level form.
@@ -252,111 +255,6 @@ pub enum NodeKind {
         /// Whether the value is promised not to be modified.
         read_only: bool,
     },
-}
-
-/// A literal datum represented without runtime heap pointers.
-#[derive(Clone, Debug, Eq, PartialEq)]
-#[non_exhaustive]
-pub enum Literal {
-    /// The empty list.
-    Nil,
-    /// The canonical true symbol.
-    True,
-    /// A symbol reference.
-    Symbol(SymbolId),
-    /// A package resolved through its name.
-    Package(String),
-    /// A global function resolved through its interned name.
-    GlobalFunction(SymbolId),
-    /// A numeric datum.
-    Number(NumberLiteral),
-    /// A Unicode scalar value stored as its code point.
-    Character(u32),
-    /// A string as Unicode scalar values.
-    String(Vec<char>),
-    /// A pathname namestring as Unicode scalar values.
-    Pathname(Vec<char>),
-    /// A cons datum.
-    Cons(Box<Self>, Box<Self>),
-    /// A vector datum.
-    Vector(Vec<Self>),
-    /// A general array datum in row-major order.
-    Array {
-        /// The identity used to preserve sharing of this source literal object.
-        identity: u32,
-        /// The extent of each axis, as returned by ARRAY-DIMENSIONS.
-        dimensions: Vec<usize>,
-        /// The array's storage element representation.
-        element_type: LiteralElementType,
-        /// Row-major elements.
-        elements: Vec<Self>,
-    },
-    /// A rank-one specialized simple array; its element count is its length.
-    SpecializedArray {
-        /// The identity used to preserve sharing of this source literal object.
-        identity: u32,
-        /// The array's storage element representation.
-        element_type: LiteralElementType,
-        /// Row-major elements.
-        elements: Vec<Self>,
-    },
-}
-
-/// Numeric literal forms supported by the front-end datum model.
-#[derive(Clone, Debug, Eq, PartialEq)]
-#[non_exhaustive]
-pub enum NumberLiteral {
-    /// A fixnum.
-    Fixnum(i64),
-    /// A bignum in little-endian 32-bit limbs.
-    Bignum {
-        /// Whether the integer is negative.
-        negative: bool,
-        /// Little-endian 32-bit limbs.
-        limbs: Vec<u32>,
-    },
-    /// A ratio of numeric values.
-    Ratio {
-        /// The numerator.
-        numerator: Box<Self>,
-        /// The denominator.
-        denominator: Box<Self>,
-    },
-    /// A single-precision float's IEEE 754 bit pattern.
-    SingleFloat(u32),
-    /// A double-precision float's IEEE 754 bit pattern.
-    DoubleFloat(u64),
-    /// A complex number.
-    Complex {
-        /// The real part.
-        real: Box<Self>,
-        /// The imaginary part.
-        imaginary: Box<Self>,
-    },
-}
-
-/// Storage representation for literal array elements.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[non_exhaustive]
-pub enum LiteralElementType {
-    /// General Lisp objects.
-    T,
-    /// One-bit values.
-    Bit,
-    /// Characters.
-    Character,
-    /// Base characters.
-    BaseChar,
-    /// Fixnums.
-    Fixnum,
-    /// Signed integers.
-    Signed,
-    /// Unsigned integers.
-    Unsigned,
-    /// Single-precision floats.
-    SingleFloat,
-    /// Double-precision floats.
-    DoubleFloat,
 }
 
 /// The target identity of a function call or function reference.

@@ -173,7 +173,7 @@ fn declarations_and_type_specifiers_retain_meaning_and_source_data() -> TestResu
         .ok_or_else(|| std::io::Error::other("type declaration source constant is missing"))?;
     assert!(matches!(
         form.type_spec_constant(type_constant),
-        Some(ncl_hir::Literal::Cons(_, _))
+        Some(ncl_hir::Literal::List(_))
     ));
     assert!(optimize_seen && inline_seen);
     assert!(has_node(

@@ -375,7 +375,7 @@ fn a_type_that_is_not_a_plain_symbol_abbreviates_a_type_declaration() {
     let specifier = f.list(&[compound, x]);
     let (datum, names) = typed(parse_one(&mut f, specifier));
     assert!(
-        matches!(&datum, Literal::Cons(head, _) if **head == cl_literal("INTEGER")),
+        matches!(&datum, Literal::List(list) if list.elements().first() == Some(&cl_literal("INTEGER"))),
         "{datum:?}"
     );
     assert_eq!(names, ["X"]);

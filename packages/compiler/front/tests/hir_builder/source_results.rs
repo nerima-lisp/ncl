@@ -30,14 +30,7 @@ fn literal_symbol(name: &str) -> Literal {
 }
 
 fn literal_list(items: impl IntoIterator<Item = Literal>) -> Literal {
-    items
-        .into_iter()
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .fold(Literal::Nil, |tail, head| {
-            Literal::Cons(Box::new(head), Box::new(tail))
-        })
+    Literal::list(items.into_iter().collect(), Literal::Nil)
 }
 
 fn compound_type(name: &str, operands: impl IntoIterator<Item = Literal>) -> Literal {

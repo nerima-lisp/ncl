@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 
 use ncl_object::{HeapRootedWord, Word};
@@ -51,7 +52,7 @@ impl Runtime {
         uninterned_symbols: &mut HashMap<u32, HeapRootedWord>,
         literal_objects: &mut HashMap<u32, HeapRootedWord>,
     ) -> Result<Word, RuntimeError> {
-        let mut values = Vec::with_capacity(function.constants.len() + 1);
+        let mut values = Vec::with_capacity(function.constants.len());
         let mut roots = Vec::with_capacity(function.constants.len());
         let mut failure = Ok(());
         // No early return in this loop: the roots point into `values`.
@@ -63,18 +64,22 @@ impl Runtime {
                 uninterned_symbols,
                 literal_objects,
             ) {
-                Ok(value) => values.push(value),
+                Ok(value) => values.push(Cell::new(value)),
                 Err(error) => {
                     failure = Err(error);
                     break;
                 }
             }
             if let Some(value) = values.last_mut() {
-                roots.push(ncl_object::push_root(&mut self.context, value));
+                roots.push(ncl_object::push_root(&mut self.context, value.get_mut()));
             }
         }
         let result = failure.and_then(|()| {
-            values.push(Word::NIL);
+            let values = values
+                .iter()
+                .map(Cell::get)
+                .chain([Word::NIL])
+                .collect::<Vec<_>>();
             ncl_object::make_simple_vector(&mut self.context, &self.object, &values)
                 .map_err(Into::into)
         });
@@ -88,7 +93,7 @@ impl Runtime {
         &mut self,
         constant: &ncl_ir::Constant,
         pending_functions: &BTreeMap<u32, PublishedFunction>,
-        values: &[Word],
+        values: &[Cell<Word>],
         uninterned_symbols: &mut HashMap<u32, HeapRootedWord>,
         literal_objects: &mut HashMap<u32, HeapRootedWord>,
     ) -> Result<Word, RuntimeError> {

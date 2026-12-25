@@ -95,7 +95,7 @@ pub(super) fn constant(w: &mut Writer, c: &Constant) {
 
 fn structure_kind(w: &mut Writer, kind: &crate::StructureKind) {
     match kind {
-        crate::StructureKind::Cons => w.u(0),
+        crate::StructureKind::List => w.u(0),
         crate::StructureKind::SimpleVector => w.u(1),
         crate::StructureKind::Pathname => w.u(4),
         crate::StructureKind::GlobalFunction => w.u(5),

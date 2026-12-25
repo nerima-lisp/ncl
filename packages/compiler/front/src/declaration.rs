@@ -105,29 +105,31 @@ impl Declaration {
     /// # Errors
     ///
     /// Returns [`FrontError::MalformedDeclaration`] when the specifier is not a
-    /// proper list headed by a symbol, or when a recognised specifier has the
+    /// proper list headed by a symbol or a type, or when a recognised specifier has the
     /// wrong shape.
     pub fn parse(specifier: &Literal) -> Result<Self, FrontError> {
         let elements = specifier
             .list_elements()
             .ok_or_else(|| malformed("specifier is not a proper list"))?;
+        Self::parse_elements(&elements)
+    }
+
+    /// Parse the elements of one declaration specifier.
+    pub(crate) fn parse_elements(elements: &[&Literal]) -> Result<Self, FrontError> {
         let Some((head, arguments)) = elements.split_first() else {
             return Err(malformed("empty specifier"));
         };
-        let Literal::Symbol(name) = head else {
-            return Err(malformed("specifier does not start with a symbol"));
+        let name = match head {
+            Literal::Symbol(name) => name,
+            Literal::Nil | Literal::T => return Self::parse_abbreviated_type(elements),
+            Literal::Cons(operator, _) if matches!(**operator, Literal::Symbol(_)) => {
+                return Self::parse_abbreviated_type(elements);
+            }
+            _ => return Err(malformed("specifier starts with no symbol or type")), // check-added-lines: allow(wildcard) no other datum names a declaration or a type
         };
         match name.name.as_str() {
             "SPECIAL" => Ok(Self::Special(symbol_list(arguments)?)),
-            "TYPE" => {
-                let (type_specifier, names) = arguments
-                    .split_first()
-                    .ok_or_else(|| malformed("type declaration has no type"))?;
-                Ok(Self::Type {
-                    type_specifier: TypeSpecifier::new((*type_specifier).clone()),
-                    names: symbol_list(names)?,
-                })
-            }
+            "TYPE" => Self::parse_abbreviated_type(arguments),
             "FTYPE" => {
                 let (type_specifier, names) = arguments
                     .split_first()
@@ -151,6 +153,18 @@ impl Declaration {
                 arguments: arguments.iter().map(|item| (*item).clone()).collect(),
             }),
         }
+    }
+
+    /// Parse the elements of `(type_specifier name*)`, which abbreviates
+    /// `(type type_specifier name*)`.
+    pub(crate) fn parse_abbreviated_type(elements: &[&Literal]) -> Result<Self, FrontError> {
+        let (type_specifier, names) = elements
+            .split_first()
+            .ok_or_else(|| malformed("type declaration has no type"))?;
+        Ok(Self::Type {
+            type_specifier: TypeSpecifier::new((*type_specifier).clone()),
+            names: symbol_list(names)?,
+        })
     }
 }
 

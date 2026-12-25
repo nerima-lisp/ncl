@@ -174,3 +174,16 @@ fn malformed_definitions_are_rejected() {
         assert!(f.expand(form).is_err(), "{operator}");
     }
 }
+
+#[test]
+fn declared_types_and_names_are_accepted_by_default() {
+    let mut f = Fixture::new();
+    let x = f.user("X");
+    let derived = f.user("DERIVED");
+    let unknown = f.user("UNKNOWN");
+    let typed = f.form("TYPE", &[derived, x]);
+    let named = f.list(&[unknown, x]);
+    let declare = f.form("DECLARE", &[typed, named]);
+    let form = f.form("LOCALLY", &[declare, Word::fixnum(1)]);
+    assert!(f.expand_with(form, &mut GlobalOnly).is_ok());
+}

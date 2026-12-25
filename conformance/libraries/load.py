@@ -146,7 +146,10 @@ def evaluate(ncl, form, registry, timeout):
     output = done.stdout.decode("utf-8", "replace").strip()
     if done.returncode == 0:
         return {"status": "passed", "detail": ""}, output
-    detail = first_line(done.stderr, done.stdout) or f"exit {done.returncode}"
+    lines = done.stderr.decode("utf-8", "replace").splitlines()
+    print("\n".join(lines[-250:]), file=sys.stderr)
+    plain = "\n".join(line for line in lines if line.startswith("ncl:")).encode()
+    detail = first_line(plain or done.stderr, done.stdout) or f"exit {done.returncode}"
     return {"status": "failed", "detail": detail}, output
 
 

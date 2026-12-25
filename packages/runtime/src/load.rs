@@ -377,6 +377,19 @@ pub fn keyword_name(
     ))
 }
 
+fn diag_form(ctx: &mut ThreadContext, form: Word) -> String {
+    let Ok(elements) = ncl_compiler_front::form::list(ctx, form) else {
+        return "<atom>".to_owned();
+    };
+    let names = elements.iter().take(2).map(|word| {
+        match symbol_name(ctx, *word).map(|name| word_string(ctx, name)) {
+            Ok(Ok(name)) => name,
+            _ => "_".to_owned(),
+        }
+    });
+    names.collect::<Vec<_>>().join(" ")
+}
+
 const LOAD_PATH: &[Parameter] = &[Parameter {
     name: BuiltinName::new("FILESPEC"),
     ty: ParameterType::Any,
@@ -476,6 +489,7 @@ fn source_forms_with_print(
             } else {
                 in_package_name(&runtime.context, form)?
             };
+            eprintln!("ncl-diag: load {}", diag_form(&mut runtime.context, form));
             result_root.set(eval_top_level(runtime, &mut current_options, form, mode)?);
             if let Some(package) = package {
                 current_options.set_current_package(package)?;

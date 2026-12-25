@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 #[path = "heap/allocation.rs"]
 mod allocation;
+#[path = "heap/barrier.rs"]
+mod barrier;
 #[path = "heap/code_retirement.rs"]
 mod code_retirement;
 #[path = "heap/collect.rs"]
@@ -428,23 +430,6 @@ impl Heap {
                     state.objects[index].words[*slot] = value.bits();
                 }
             }
-        }
-    }
-    pub(crate) fn barrier(&self, object: Word, slot: usize) {
-        let mut state = self.lock_state();
-        if let Some(index) = self.find_for_mutator(&mut state, object) {
-            Self::mark_card(&mut state, index, slot);
-        }
-    }
-    fn mark_card(state: &mut State, index: usize, slot: usize) {
-        if let Some(entry) = state.objects.get(index)
-            && entry.generation > 0
-            && slot < entry.words.len()
-            && let Some(address) = slot
-                .checked_mul(8)
-                .and_then(|offset| entry.start.checked_add(offset))
-        {
-            state.dirty_cards.insert((index, address / CARD_SIZE));
         }
     }
     pub(crate) fn make_weak(&self, value: Word, weakness: Weakness) -> Word {

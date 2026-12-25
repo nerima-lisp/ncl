@@ -1,11 +1,12 @@
 //! Runtime support for definition-related accessors and generalized places.
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
-    BuiltinName, BuiltinPackage, CellError, FunctionObject, LambdaList, LispError, ObjectError,
-    Runtime, ThreadContext, Word, make_cons, rplaca, set_symbol_macro, symbol_function,
-    symbol_is_macro, symbol_name, symbol_plist,
+    BuiltinName, BuiltinPackage, CellError, FunctionObject, HeapRootedWord, LambdaList, LispError,
+    ObjectError, Runtime, ThreadContext, Word, make_cons, rplaca, set_symbol_macro,
+    symbol_function, symbol_is_macro, symbol_name, symbol_plist,
 };
 
+use crate::environment::{LocalOperator, local_operator};
 use crate::form::{list, symbol};
 
 #[path = "definition_support_documentation.rs"]
@@ -31,6 +32,10 @@ const PROPERTY: ncl_object::Parameter = ncl_object::Parameter {
 };
 const VALUE: ncl_object::Parameter = ncl_object::Parameter {
     name: BuiltinName::new("VALUE"),
+    ty: ncl_object::ParameterType::Any,
+};
+const ENVIRONMENT: ncl_object::Parameter = ncl_object::Parameter {
+    name: BuiltinName::new("ENVIRONMENT"),
     ty: ncl_object::ParameterType::Any,
 };
 const DOCUMENTATION_TYPE: ncl_object::Parameter = ncl_object::Parameter {
@@ -114,17 +119,26 @@ fn set_fdefinition_builtin(
     })
 }
 
+/// `(macro-function symbol &optional environment)`. A local definition in
+/// `environment` hides the global one, and a local function is not a macro.
 fn macro_function_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut ncl_object::MultipleValues,
 ) -> Result<Word, ObjectError> {
     let name = checked_symbol(ctx, args.required(0)?)?;
-    if !symbol_is_macro(ctx, name)? {
+    let name = HeapRootedWord::new(ctx, name)?;
+    let environment = args.get(1).unwrap_or(Word::NIL);
+    match local_operator(ctx, runtime, environment, name.get())? {
+        Some(LocalOperator::Function) => return Ok(Word::NIL),
+        Some(LocalOperator::Macro(expander)) => return Ok(expander),
+        None => {}
+    }
+    if !symbol_is_macro(ctx, name.get())? {
         return Ok(Word::NIL);
     }
-    let function = symbol_function(ctx, name)?;
+    let function = symbol_function(ctx, name.get())?;
     Ok(FunctionObject::try_from(function).map_or(Word::NIL, Word::from))
 }
 
@@ -372,7 +386,7 @@ const BUILTINS: &[(BuiltinPackage, &str, ncl_object::RustBuiltin, LambdaList)] =
         CL,
         "MACRO-FUNCTION",
         macro_function_builtin,
-        LambdaList::fixed(&[SYMBOL]),
+        LambdaList::with_optional(&[SYMBOL], &[ENVIRONMENT]),
     ),
     (
         BuiltinPackage::NclExt,

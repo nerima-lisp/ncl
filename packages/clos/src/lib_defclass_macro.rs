@@ -176,6 +176,19 @@ fn defclass_register<'ctx>(
     superclass: ncl_object::Handle<'ctx>,
     slots: &[SlotSpec<'ctx>],
 ) -> Result<(), ObjectError> {
+    let registered = register_class_definition(scope, runtime, name, superclass, slots);
+    // A failed redefinition may have changed some of the classes.
+    advance_class_generation(scope, runtime)?;
+    registered
+}
+
+fn register_class_definition<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+    superclass: ncl_object::Handle<'ctx>,
+    slots: &[SlotSpec<'ctx>],
+) -> Result<(), ObjectError> {
     let mut descriptors = scope.root_many(&[]);
     let nil: ncl_object::Handle<'_> = scope.root(Local::from_word(Word::NIL));
     for slot in slots {

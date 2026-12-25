@@ -95,6 +95,7 @@ fn set_find_class_builtin(
         };
         runtime.define_class(scope.context_mut(), key, entry)?;
     }
+    advance_class_generation(&mut scope, runtime)?;
     Ok(scope.get(new_class).as_word())
 }
 
@@ -117,5 +118,6 @@ fn name_structure_class_builtin(
         let class = runtime.structure_class(ctx, layout).ok_or(ObjectError::Layout)?;
         runtime.define_class(ctx, key, class)?;
     }
+    advance_class_generation(&mut Scope::new(ctx), runtime)?;
     Ok(Word::NIL)
 }

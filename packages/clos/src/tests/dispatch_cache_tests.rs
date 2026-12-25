@@ -1,0 +1,286 @@
+use super::*;
+use crate::register;
+
+type Callback = fn(
+    &mut ThreadContext,
+    &Runtime,
+    &BuiltinArgs<'_>,
+    &mut MultipleValues,
+) -> Result<Word, ObjectError>;
+
+fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    make_current_package(&mut ctx, &runtime, "NCL")?;
+    runtime.register_builtin(
+        &mut ctx,
+        BuiltinIdentifier::new(
+            BuiltinPackage::CommonLisp,
+            BuiltinName::new("%ARGUMENT-COUNT"),
+        ),
+        BuiltinImplementation::adapted(
+            Builtin {
+                lambda_list: LambdaList::with_rest(ARGS_1, ARGUMENT),
+                convention: ncl_object::BuiltinConvention::Adapted,
+            },
+            argument_count,
+            |args| Ok(args.as_slice().to_vec()),
+        ),
+    )?;
+    Ok((runtime, ctx))
+}
+
+fn argument_count(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    i64::try_from(args.as_slice().len())
+        .map(Word::fixnum)
+        .map_err(|_| ObjectError::Layout)
+}
+
+fn run(
+    scope: &mut Scope<'_>,
+    runtime: &Runtime,
+    builtin: Callback,
+    words: &[Word],
+) -> Result<Word, ObjectError> {
+    builtin(
+        scope.context_mut(),
+        runtime,
+        &BuiltinArgs::new(words),
+        &mut MultipleValues::new(),
+    )
+}
+
+/// Gives the generic function `name` the lambda list `lambda_list` and one
+/// method for each `(specializers, function)`: the first method calls the
+/// first function name, and so on.
+fn define<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    lambda_list: &[&str],
+    methods: &[(ncl_object::Handle<'ctx>, &str)],
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let name = scope.intern(runtime, "NCL", "CACHED")?;
+    let mut parameters = scope.root_many(&[]);
+    for parameter in lambda_list {
+        let package = if parameter.starts_with('&') {
+            COMMON_LISP
+        } else {
+            "NCL"
+        };
+        let parameter = scope.intern(runtime, package, parameter)?;
+        dispatch_push_handle(scope, &mut parameters, parameter);
+    }
+    let parameters = scope.make_list(runtime, &parameters)?;
+    set_generic_lambda_list(scope, runtime, name, parameters)?;
+    let nil = scope.root(Local::from_word(Word::NIL));
+    let variable = scope.intern(runtime, "NCL", "X")?;
+    let mut entries = scope.root_many(&[]);
+    for (specializer, function) in methods.iter().copied() {
+        let specializer = make_form(scope, runtime, &[variable, specializer])?;
+        let specializers = make_form(scope, runtime, &[specializer])?;
+        let function = scope.intern(runtime, COMMON_LISP, function)?;
+        let function = symbol_function(scope.context(), scope.get(function).as_word())?;
+        let function = scope.root(Local::from_word(function));
+        let entry = make_form(
+            scope,
+            runtime,
+            &[specializers, nil, function, nil, nil, nil, parameters],
+        )?;
+        dispatch_push_handle(scope, &mut entries, entry);
+    }
+    let registry = scope.make_list(runtime, &entries)?;
+    set_method_registry(scope, runtime, name, registry)?;
+    Ok(name)
+}
+
+fn call<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+    arguments: &[Word],
+) -> Result<Word, ObjectError> {
+    let arguments = scope.root_many(
+        &arguments
+            .iter()
+            .copied()
+            .map(Local::from_word)
+            .collect::<Vec<_>>(),
+    );
+    let arguments = scope.make_list(runtime, &arguments)?;
+    let words = [name, arguments].map(|handle| scope.get(handle).as_word());
+    run(scope, runtime, clos_dispatch_builtin, &words)
+}
+
+fn stored_entries<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+) -> Result<Option<usize>, ObjectError> {
+    let key = scope.intern(runtime, "NCL", DISPATCH_CACHE_KEY_NAME)?;
+    let Some(cache) = current_dispatch_cache(scope, name, key)? else {
+        return Ok(None);
+    };
+    let entries = simple_vector_ref(scope.context(), scope.get(cache).as_word(), CACHE_ENTRIES)?;
+    form_elements(scope.context(), entries).map(|entries| Some(entries.len()))
+}
+
+fn class_named<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: &str,
+) -> Result<Word, ObjectError> {
+    let name = scope.intern(runtime, COMMON_LISP, name)?;
+    let name = scope.get(name).as_word();
+    class_designator(scope.context_mut(), runtime, name)
+}
+
+#[test]
+fn a_repeated_call_uses_the_stored_methods_until_the_methods_change() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let integer = scope.intern(&runtime, COMMON_LISP, "INTEGER")?;
+    let top = scope.intern(&runtime, COMMON_LISP, "T")?;
+    let methods = [(integer, "CLASS-OF"), (top, "%CLOS-NEXT-METHOD-P")];
+    let name = define(&mut scope, &runtime, &["X"], &methods)?;
+    let integer_class = class_named(&mut scope, &runtime, "INTEGER")?;
+    assert_eq!(stored_entries(&mut scope, &runtime, name)?, None);
+    for argument in [7, 8] {
+        let result = call(&mut scope, &runtime, name, &[Word::fixnum(argument)])?;
+        assert_eq!(result, integer_class);
+        assert_eq!(stored_entries(&mut scope, &runtime, name)?, Some(1));
+    }
+    assert_eq!(call(&mut scope, &runtime, name, &[Word::NIL])?, Word::NIL);
+    assert_eq!(stored_entries(&mut scope, &runtime, name)?, Some(2));
+
+    let name = define(&mut scope, &runtime, &["X"], &methods[1..])?;
+    assert_eq!(stored_entries(&mut scope, &runtime, name)?, None);
+    let result = call(&mut scope, &runtime, name, &[Word::fixnum(7)])?;
+    assert_eq!(result, Word::TRUE);
+    Ok(())
+}
+
+#[test]
+fn an_eql_specializer_separates_arguments_of_one_class() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let eql = scope.intern(&runtime, COMMON_LISP, "EQL")?;
+    let integer = scope.intern(&runtime, COMMON_LISP, "INTEGER")?;
+    let mut methods = vec![(integer, "CLASS-OF")];
+    for value in 0..20 {
+        let value = scope.root(Local::from_word(Word::fixnum(value)));
+        let specializer = make_form(&mut scope, &runtime, &[eql, value])?;
+        methods.push((specializer, "%CLOS-NEXT-METHOD-P"));
+    }
+    let name = define(&mut scope, &runtime, &["X"], &methods)?;
+    let integer_class = class_named(&mut scope, &runtime, "INTEGER")?;
+    for _ in 0..2 {
+        for argument in [0, 1] {
+            let result = call(&mut scope, &runtime, name, &[Word::fixnum(argument)])?;
+            assert_eq!(result, Word::TRUE);
+        }
+        for argument in [20, 21] {
+            let result = call(&mut scope, &runtime, name, &[Word::fixnum(argument)])?;
+            assert_eq!(result, integer_class);
+        }
+        assert_eq!(stored_entries(&mut scope, &runtime, name)?, Some(3));
+    }
+    for argument in 2..20 {
+        call(&mut scope, &runtime, name, &[Word::fixnum(argument)])?;
+        let stored = stored_entries(&mut scope, &runtime, name)?;
+        assert!(stored.is_some_and(|stored| stored <= DISPATCH_CACHE_LIMIT));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_class_name_that_moves_invalidates_the_stored_methods() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let alias = scope.intern(&runtime, "NCL", "CACHED-ALIAS")?;
+    let top = scope.intern(&runtime, COMMON_LISP, "T")?;
+    for (class, expected) in [("INTEGER", None), ("SYMBOL", Some(Word::TRUE))] {
+        let class = class_named(&mut scope, &runtime, class)?;
+        let words = [scope.get(alias).as_word(), class];
+        run(&mut scope, &runtime, set_find_class_builtin, &words)?;
+        let key = scope.intern(&runtime, "NCL", "CACHED")?;
+        if expected.is_none() {
+            let methods = [(alias, "CLASS-OF"), (top, "%CLOS-NEXT-METHOD-P")];
+            define(&mut scope, &runtime, &["X"], &methods)?;
+        }
+        let result = call(&mut scope, &runtime, key, &[Word::fixnum(7)])?;
+        let integer_class = class_named(&mut scope, &runtime, "INTEGER")?;
+        assert_eq!(result, expected.unwrap_or(integer_class));
+        assert_eq!(stored_entries(&mut scope, &runtime, key)?, Some(1));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_stored_call_still_checks_its_arguments() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let top = scope.intern(&runtime, COMMON_LISP, "T")?;
+    let methods = [(top, "%ARGUMENT-COUNT")];
+    let size = scope.intern(&runtime, "KEYWORD", "SIZE")?;
+    let other = scope.intern(&runtime, "KEYWORD", "OTHER")?;
+    let [size, other] = [size, other].map(|key| scope.get(key).as_word());
+    let one = Word::fixnum(1);
+    let cases: [(&[&str], &[Word], &[Word]); 3] = [
+        (&["X"], &[one], &[one, one]),
+        (
+            &["X", "&KEY", "SIZE"],
+            &[one, size, one],
+            &[one, other, one],
+        ),
+        (&["X", "&KEY", "SIZE"], &[one], &[one, size]),
+    ];
+    for (lambda_list, accepted, rejected) in cases {
+        let name = define(&mut scope, &runtime, lambda_list, &methods)?;
+        for _ in 0..2 {
+            call(&mut scope, &runtime, name, accepted)?;
+            assert_eq!(stored_entries(&mut scope, &runtime, name)?, Some(1));
+            assert!(call(&mut scope, &runtime, name, rejected).is_err());
+        }
+        assert!(call(&mut scope, &runtime, name, &[]).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_repeated_call_accepts_what_the_first_one_accepted() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let top = scope.intern(&runtime, COMMON_LISP, "T")?;
+    let other = scope.intern(&runtime, "KEYWORD", "OTHER")?;
+    let allow = scope.intern(&runtime, "KEYWORD", "ALLOW-OTHER-KEYS")?;
+    let [other, allow] = [other, allow].map(|key| scope.get(key).as_word());
+    let one = Word::fixnum(1);
+    let cases: [(&[&str], &[Word]); 4] = [
+        (&["X", "&REST", "MORE"], &[one, one]),
+        (&["X", "&KEY", "&ALLOW-OTHER-KEYS"], &[one, other, one]),
+        (&["X", "&OPTIONAL", "Y"], &[one, one]),
+        (&["X", "&KEY"], &[one, other, one, allow, one]),
+    ];
+    for (lambda_list, arguments) in cases {
+        let name = define(
+            &mut scope,
+            &runtime,
+            lambda_list,
+            &[(top, "%ARGUMENT-COUNT")],
+        )?;
+        for _ in 0..2 {
+            let result = call(&mut scope, &runtime, name, arguments)?;
+            let supplied = i64::try_from(arguments.len()).map_err(|_| ObjectError::Layout)?;
+            assert_eq!(result, Word::fixnum(supplied));
+        }
+        assert_eq!(stored_entries(&mut scope, &runtime, name)?, Some(1));
+    }
+    Ok(())
+}

@@ -32,6 +32,7 @@ fn superclass_named<'ctx>(
     let class = scope.root(Local::from_word(class));
     let class_word = scope.get(class).as_word();
     runtime.define_class(scope.context_mut(), class_name, class_word)?;
+    advance_class_generation(scope, runtime)?;
     Ok(class)
 }
 

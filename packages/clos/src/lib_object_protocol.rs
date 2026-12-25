@@ -202,10 +202,7 @@ fn make_load_form_saving_slots_builtin(
     let object = scope.get(object).as_word();
     drop(scope);
     if let ObjectRef::Structure(_) = classify_object(ctx, object) {
-        if selected.is_some() {
-            return Err(ObjectError::TypeError);
-        }
-        return structure_load_forms(ctx, runtime, object, values);
+        return structure_load_forms(ctx, runtime, object, selected.as_deref(), values);
     }
     let instance = instance_arg(ctx, object)?;
     let class = instance_class(ctx, instance)?;
@@ -266,20 +263,45 @@ fn make_load_form_saving_slots_builtin(
     Ok(creation)
 }
 
+/// The names of the cells of a structure of `layout`, in cell order.
+fn structure_slot_names(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    layout: ncl_object::StructureLayout,
+) -> Result<Vec<Word>, ObjectError> {
+    let class = runtime
+        .structure_class(ctx, layout)
+        .ok_or(ObjectError::Layout)?;
+    class_effective_slots(ctx, class)?
+        .into_iter()
+        .map(|slot| slot_key(ctx, slot))
+        .collect()
+}
+
 /// The load forms of a structure: an empty one of the same layout, then one
-/// assignment for each slot.
+/// assignment for each slot, or for each `selected` one.
 fn structure_load_forms(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     object: Word,
+    selected: Option<&[Word]>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let layout = ncl_object::structure_layout(ctx, object)?;
     let count = runtime
         .structure_layout_size(layout)
         .ok_or(ObjectError::Layout)?;
+    let saved = match selected {
+        None => vec![true; count],
+        Some(selected) => structure_slot_names(ctx, runtime, layout)?
+            .iter()
+            .map(|name| selected.contains(name))
+            .collect(),
+    };
     let slots = (0..count)
-        .map(|index| Ok((index, ncl_object::structure_ref(ctx, object, index)?)))
+        .zip(saved)
+        .filter(|(_, saved)| *saved)
+        .map(|(index, _)| Ok((index, ncl_object::structure_ref(ctx, object, index)?)))
         .collect::<Result<Vec<_>, ObjectError>>()?;
 
     let mut scope = Scope::new(ctx);

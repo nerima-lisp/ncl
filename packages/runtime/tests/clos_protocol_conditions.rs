@@ -65,7 +65,10 @@ fn ensure_generic_function_creates_and_updates_generics() {
             ("(ensure-generic-function 'car)", ":ERROR"),
             ("(ensure-generic-function 'when)", ":PROGRAM-ERROR"),
             ("(ensure-generic-function 42)", ":PROGRAM-ERROR"),
-            ("(ensure-generic-function 'fresh :lambda-list)", ":ERROR"),
+            (
+                "(ensure-generic-function 'fresh :lambda-list)",
+                ":PROGRAM-ERROR",
+            ),
         ],
     );
 }
@@ -98,12 +101,12 @@ fn load_forms_rebuild_instances_and_structures() {
             ("(record-a (rebuild (make-record :a 7)))", "7"),
             (
                 "(make-load-form-saving-slots (make-record) :slot-names '(a))",
-                ":ERROR",
+                "(%STRUCTURE-MAKE 1 NIL)",
             ),
             ("(make-load-form-saving-slots 5)", ":ERROR"),
             (
                 "(make-load-form-saving-slots (make-instance 'saved) :slot-names)",
-                ":ERROR",
+                ":PROGRAM-ERROR",
             ),
             (
                 "(slot-boundp (allocate-instance (find-class 'saved)) 'a)",

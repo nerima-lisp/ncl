@@ -97,3 +97,25 @@ fn set_find_class_builtin(
     }
     Ok(scope.get(new_class).as_word())
 }
+
+/// `(%CLOS-NAME-STRUCTURE-CLASS 'name layout)`: gives the class of `layout` its
+/// name. DEFSTRUCT makes the class when it expands, for the `:INCLUDE` options
+/// of the same file, but FIND-CLASS finds it only once this has registered the
+/// name with its package.
+fn name_structure_class_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let name = args.required(0)?;
+    let layout = args.required(1).and_then(layout_argument)?;
+    let class_name = symbol_name_string(ctx, name)?;
+    let qualified_name = runtime.structure_class_name(ctx, name)?;
+    // check-added-lines: allow(index) Array literal, not indexing.
+    for key in [class_name, qualified_name] {
+        let class = runtime.structure_class(ctx, layout).ok_or(ObjectError::Layout)?;
+        runtime.define_class(ctx, key, class)?;
+    }
+    Ok(Word::NIL)
+}

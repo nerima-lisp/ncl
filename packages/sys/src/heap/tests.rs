@@ -380,6 +380,8 @@ fn a_conservative_lookup_rejects_a_moved_object_and_a_function_pointer() {
         .alloc(&mut t, TypeTag { widetag: 9 }, 2)
         .unwrap_or(Word::NIL);
     let function = Word::pointer(closure.address(), crate::LowTag::Function);
+    // Publishes the pending allocation, which a conservative lookup cannot see.
+    assert_eq!(h.widetag(closure), Some(9));
     let mut state = h.lock_state();
     assert!(Heap::find_conservative(&state, closure).is_some());
     assert_eq!(Heap::find_conservative(&state, function), None);

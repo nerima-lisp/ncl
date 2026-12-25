@@ -21,7 +21,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
 
 fn pattern(length: usize) -> Vec<bool> {
     (0..length)
-        .map(|index| index % 3 == 0 || index % 32 == 31)
+        .map(|index| index.is_multiple_of(3) || index % 32 == 31)
         .collect()
 }
 

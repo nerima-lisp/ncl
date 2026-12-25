@@ -47,11 +47,11 @@ fn call(
     runtime.call_builtin(ctx, function, args)
 }
 
-fn left(index: usize) -> bool {
-    index % 2 == 0
+const fn left(index: usize) -> bool {
+    index.is_multiple_of(2)
 }
 
-fn right(index: usize) -> bool {
+const fn right(index: usize) -> bool {
     index % 4 < 2
 }
 

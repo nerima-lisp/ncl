@@ -1,6 +1,6 @@
 //! Reads and writes of the words of a heap object.
 
-use ncl_object::{ThreadContext, Word, object_widetag};
+use ncl_object::{ThreadContext, Word};
 
 /// The words of one header object, as an entry sees them.
 pub(super) struct Words<'a> {
@@ -27,31 +27,30 @@ impl Words<'_> {
 }
 
 /// Answer `look` from the words of `object`. `None` when `object` has no header.
+/// `look` runs under the heap lock and must not use the heap.
 pub(super) fn read<T>(
     context: &mut ThreadContext,
     object: Word,
     look: impl FnOnce(&Words<'_>) -> Option<T>,
 ) -> Option<T> {
-    let widetag = object_widetag(context, object)?;
-    let access = context.thread_access();
-    let payload = |slot| access.read_object_word(object, slot);
-    look(&Words {
-        widetag,
-        payload: &payload,
-    })
+    context
+        .thread_access()
+        .with_object_words(object, |widetag, payload| look(&Words { widetag, payload }))
+        .flatten()
 }
 
 /// Store `value` in the payload slot `choose` picks, and record the store for
-/// the collector. `None` when nothing was stored.
+/// the collector. `None` when nothing was stored. `choose` runs under the heap
+/// lock and must not use the heap.
 pub(super) fn write(
     context: &mut ThreadContext,
     object: Word,
     value: Word,
     choose: impl FnOnce(&Words<'_>) -> Option<usize>,
 ) -> Option<()> {
-    let slot = read(context, object, choose)?;
-    let mut access = context.thread_access();
-    access.write_object_word(object, slot, value).then(|| {
-        access.write_barrier(object, slot);
-    })
+    context
+        .thread_access()
+        .store_chosen_object_word(object, value, |widetag, payload| {
+            choose(&Words { widetag, payload })
+        })
 }

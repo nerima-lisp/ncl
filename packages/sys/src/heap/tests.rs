@@ -323,3 +323,31 @@ fn conservative_scan_rejects_interior_and_wrong_tag() {
     assert!(!state.objects.iter().any(|candidate| candidate.alive));
     drop(state);
 }
+
+#[test]
+fn chosen_words_are_read_and_stored_only_in_a_header_object() {
+    let h = Heap::new(HeapConfig::default());
+    let mut t = Thread::new();
+    assert_eq!(h.register_thread(&mut t), Ok(()));
+    let object = h
+        .alloc(&mut t, TypeTag { widetag: 12 }, 2)
+        .unwrap_or(Word::NIL);
+    let value = Word::fixnum(7);
+    assert_eq!(h.store_chosen_word(object, value, |_, _| Some(1)), Some(()));
+    let seen = h.with_words(object, |widetag, payload| (widetag, payload(1)));
+    assert_eq!(seen, Some((12, Some(value))));
+    assert_eq!(h.store_chosen_word(object, value, |_, _| None), None);
+    assert_eq!(h.store_chosen_word(object, value, |_, _| Some(64)), None);
+    assert_eq!(
+        h.with_words(object, |_, payload| payload(usize::MAX)),
+        Some(None)
+    );
+
+    let cons = h
+        .alloc_cons(&mut t, Word::NIL, Word::NIL)
+        .unwrap_or(Word::NIL);
+    assert_eq!(h.with_words(cons, |_, _| ()), None);
+    assert_eq!(h.store_chosen_word(cons, value, |_, _| Some(0)), None);
+    assert_eq!(h.with_words(Word::fixnum(1), |_, _| ()), None);
+    h.unregister_thread(&t);
+}

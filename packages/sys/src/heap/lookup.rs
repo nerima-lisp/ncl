@@ -1,4 +1,4 @@
-use super::{Heap, PageKind, State, Word};
+use super::{CARD_SIZE, Heap, PageKind, State, WIDETAG_MASK, Word};
 use std::sync::atomic::Ordering;
 
 const CLOSURE_WIDETAG: u8 = 9;
@@ -27,6 +27,67 @@ impl Heap {
         let address = object.start;
         drop(state);
         Some(Word::pointer(address, tag))
+    }
+
+    /// Run `look` on the header widetag and payload words of `object` under one
+    /// acquisition of the heap lock. `look` must not use the heap.
+    pub(crate) fn with_words<T>(
+        &self,
+        object: Word,
+        look: impl FnOnce(u8, &dyn Fn(usize) -> Option<Word>) -> T,
+    ) -> Option<T> {
+        let mut state = self.lock_state();
+        let index = self.find_for_mutator(&mut state, object)?;
+        Self::look_at(&state, index, look)
+    }
+
+    /// Store `value` in the payload slot `choose` picks and record the store for
+    /// the collector, under one acquisition of the heap lock. `choose` must not
+    /// use the heap.
+    pub(crate) fn store_chosen_word(
+        &self,
+        object: Word,
+        value: Word,
+        choose: impl FnOnce(u8, &dyn Fn(usize) -> Option<Word>) -> Option<usize>,
+    ) -> Option<()> {
+        let mut state = self.lock_state();
+        let index = self.find_for_mutator(&mut state, object)?;
+        let slot = Self::look_at(&state, index, choose)??;
+        let target = state
+            .objects
+            .get_mut(index)?
+            .words
+            .get_mut(slot.checked_add(1)?)?;
+        *target = value.bits();
+        Self::mark_card(&mut state, index, slot);
+        Some(())
+    }
+
+    fn look_at<T>(
+        state: &State,
+        index: usize,
+        look: impl FnOnce(u8, &dyn Fn(usize) -> Option<Word>) -> T,
+    ) -> Option<T> {
+        let entry = state.objects.get(index)?;
+        let header = (entry.kind != PageKind::Cons).then(|| entry.words.first().copied())??;
+        let widetag = u8::try_from(header & WIDETAG_MASK).unwrap_or(0);
+        let payload = |slot: usize| {
+            let bits = entry.words.get(slot.checked_add(1)?)?;
+            Some(Word::from_bits(*bits))
+        };
+        Some(look(widetag, &payload))
+    }
+
+    pub(super) fn mark_card(state: &mut State, index: usize, slot: usize) {
+        if let Some(entry) = state.objects.get(index)
+            && entry.generation > 0
+            && slot < entry.words.len()
+            && let Some(address) = slot
+                .checked_mul(8)
+                .and_then(|offset| entry.start.checked_add(offset))
+        {
+            state.dirty_cards.insert((index, address / CARD_SIZE));
+        }
     }
 
     pub(super) fn find_raw(state: &State, value: Word) -> Option<usize> {

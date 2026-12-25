@@ -95,3 +95,14 @@ fn defpackage_exports_a_thousand_names() {
         "1000"
     );
 }
+
+#[test]
+fn defpackage_imports_a_thousand_names() {
+    let names = thousand_names();
+    assert_eq!(
+        eval_defpackage(&format!(
+            "(progn (defpackage \"NCL-DEFPKG4-FROM\" (:use) (:export {names})) (defpackage \"NCL-DEFPKG4-INTO\" (:use) (:import-from \"NCL-DEFPKG4-FROM\" {names})) (let ((count 0)) (do-symbols (symbol \"NCL-DEFPKG4-INTO\") (when (eq (symbol-package symbol) (find-package \"NCL-DEFPKG4-FROM\")) (incf count))) count))"
+        )),
+        "1000"
+    );
+}

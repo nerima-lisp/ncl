@@ -21,126 +21,17 @@
 use ncl_object::{MultipleValues, ObjectError, Runtime, ThreadContext, Word};
 
 use crate::defining::{form_elements, required};
-use crate::form::{fresh_symbol, list, symbol};
+use crate::form::fresh_symbol;
 
+mod held;
 mod options;
+use held::{
+    held_allocation, held_designator_string, held_ensure_operator, held_form, held_list,
+    held_map_names, held_quote, held_quoted_names, held_string, held_symbol, held_value,
+};
 use options::{designator_text, ensure_disjoint_names, single_option};
 
 type Result<T = Word> = std::result::Result<T, ObjectError>;
-
-fn held_value(held: &[Word], index: usize) -> Result<Word> {
-    held.get(index).copied().ok_or(ObjectError::TypeError)
-}
-
-/// Verify that `held[0]` is the symbol `name`, re-rooting `held` across the
-/// (possibly allocating, first-use) lookup of that symbol.
-///
-/// `defining::ensure_form_operator` cannot be reused here: it interns its
-/// own comparison symbol without taking `held`'s current backing storage as
-/// a root, so under `gc_stress` an allocation inside it can leave every
-/// value already copied into `held` pointing at stale, pre-collection
-/// addresses.
-fn held_ensure_operator(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    name: &str,
-) -> Result<()> {
-    held_symbol(ctx, runtime, held, name)?;
-    let operator = held.pop().ok_or(ObjectError::TypeError)?;
-    if held.first() == Some(&operator) {
-        Ok(())
-    } else {
-        Err(ObjectError::TypeError)
-    }
-}
-
-/// Append the word that `allocate` creates, refreshing `held` across it.
-fn held_allocation(
-    ctx: &mut ThreadContext,
-    held: &mut Vec<Word>,
-    allocate: impl FnOnce(&mut ThreadContext) -> Result<Word>,
-) -> Result<usize> {
-    let (value, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
-        let value = allocate(ctx)?;
-        let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
-        Ok((value, refreshed))
-    })?;
-    *held = refreshed;
-    held.push(value);
-    Ok(held.len() - 1)
-}
-
-/// Build `(value-at-index...)` from already-held values and append it.
-fn held_list(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    indexes: &[usize],
-) -> Result<usize> {
-    let values = indexes
-        .iter()
-        .map(|index| held_value(held, *index))
-        .collect::<Result<Vec<_>>>()?;
-    held_allocation(ctx, held, |ctx| list(ctx, runtime, &values))
-}
-
-/// Build `(operator arg-at-index...)` from already-held values and append it.
-fn held_form(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    operator: &str,
-    indexes: &[usize],
-) -> Result<usize> {
-    let mut form = Vec::with_capacity(indexes.len() + 1);
-    form.push(held_symbol(ctx, runtime, held, operator)?);
-    form.extend_from_slice(indexes);
-    held_list(ctx, runtime, held, &form)
-}
-
-fn held_quote(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    index: usize,
-) -> Result<usize> {
-    held_form(ctx, runtime, held, "QUOTE", &[index])
-}
-
-/// Hold `(QUOTE (name...))` with the string of each designator at `indexes`.
-///
-/// The names are one constant, so the depth of the form does not grow with
-/// their number.
-fn held_quoted_names(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    indexes: &[usize],
-) -> Result<usize> {
-    let names = indexes
-        .iter()
-        .map(|index| held_designator_string(ctx, runtime, held, *index))
-        .collect::<Result<Vec<_>>>()?;
-    let names = held_list(ctx, runtime, held, &names)?;
-    held_quote(ctx, runtime, held, names)
-}
-
-/// Hold `(MAPCAR (FUNCTION (LAMBDA (name) body)) (QUOTE (name...)))` for the
-/// designators at `indexes`, where the body refers to the variable `name`.
-fn held_map_names(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    (name, body): (usize, usize),
-    indexes: &[usize],
-) -> Result<usize> {
-    let parameters = held_list(ctx, runtime, held, &[name])?;
-    let lambda = held_form(ctx, runtime, held, "LAMBDA", &[parameters, body])?;
-    let function = held_form(ctx, runtime, held, "FUNCTION", &[lambda])?;
-    let names = held_quoted_names(ctx, runtime, held, indexes)?;
-    held_form(ctx, runtime, held, "MAPCAR", &[function, names])
-}
 
 /// Hold the form that interns the designators at `indexes` in `package` and
 /// exports the symbols.
@@ -155,26 +46,6 @@ fn held_export(
     let intern = held_form(ctx, runtime, held, "INTERN", &[name, package])?;
     let symbols = held_map_names(ctx, runtime, held, (name, intern), indexes)?;
     held_form(ctx, runtime, held, "EXPORT", &[symbols, package])
-}
-
-fn held_designator_string(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    index: usize,
-) -> Result<usize> {
-    let word = held_value(held, index)?;
-    let text = designator_text(ctx, word)?;
-    held_string(ctx, runtime, held, &text)
-}
-
-fn held_symbol(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    name: &str,
-) -> Result<usize> {
-    held_allocation(ctx, held, |ctx| symbol(ctx, runtime, name))
 }
 
 fn held_make_package(
@@ -203,18 +74,6 @@ fn held_make_package(
     held_form(ctx, runtime, held, "MAKE-PACKAGE", &indexes)
 }
 
-fn held_string(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    text: &str,
-) -> Result<usize> {
-    let chars: Vec<char> = text.chars().collect();
-    held_allocation(ctx, held, |ctx| {
-        ncl_object::make_string(ctx, runtime, &chars)
-    })
-}
-
 /// Hold `'PACKAGE-ERROR :PACKAGE package`, the arguments that make `ERROR` or
 /// `CERROR` signal a `PACKAGE-ERROR` about `package`.
 fn held_package_error(
@@ -229,7 +88,7 @@ fn held_package_error(
     Ok([condition, key, package])
 }
 
-/// Hold a form that yields the symbol `name` of `package`.
+/// Hold a form that yields the symbol of `package` that the form `name` names.
 ///
 /// A missing symbol signals a correctable `PACKAGE-ERROR`, and continuing
 /// interns the symbol (CLHS `DEFPACKAGE`, `:import-from`).
@@ -240,7 +99,6 @@ fn held_imported_symbol(
     name: usize,
     package: usize,
 ) -> Result<usize> {
-    let name = held_designator_string(ctx, runtime, held, name)?;
     let found = held_allocation(ctx, held, |ctx| fresh_symbol(ctx, runtime))?;
     let status = held_allocation(ctx, held, |ctx| fresh_symbol(ctx, runtime))?;
     let variables = held_list(ctx, runtime, held, &[found, status])?;
@@ -260,7 +118,7 @@ fn held_imported_symbol(
     )
 }
 
-/// Hold `(operator (LIST symbol...) target)` for one `:import-from` or
+/// Hold `(operator symbols target)` for one `:import-from` or
 /// `:shadowing-import-from` clause.
 fn held_import(
     ctx: &mut ThreadContext,
@@ -271,11 +129,9 @@ fn held_import(
     target: usize,
 ) -> Result<usize> {
     let source_package = held_quote(ctx, runtime, held, source_package)?;
-    let symbols = names
-        .into_iter()
-        .map(|name| held_imported_symbol(ctx, runtime, held, name, source_package))
-        .collect::<Result<Vec<_>>>()?;
-    let symbols = held_form(ctx, runtime, held, "LIST", &symbols)?;
+    let name = held_allocation(ctx, held, |ctx| fresh_symbol(ctx, runtime))?;
+    let imported = held_imported_symbol(ctx, runtime, held, name, source_package)?;
+    let symbols = held_map_names(ctx, runtime, held, (name, imported), &names)?;
     held_form(ctx, runtime, held, operator, &[symbols, target])
 }
 

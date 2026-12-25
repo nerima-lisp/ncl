@@ -206,13 +206,17 @@ fn compare(
 ) -> Result<bool, ObjectError> {
     Ok(call_predicate(ctx, runtime, function, &[a, b])? != Word::NIL)
 }
+/// Reorder `sequence` in place so that `predicate` orders its keys.
+///
+/// The merge sort is stable and calls `predicate` `O(n log n)` times. It
+/// permutes indices while the callbacks run, so an error or non-local exit from
+/// `predicate` or `key_fn` leaves the sequence unchanged.
 pub fn sort(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     sequence: Word,
     predicate: Word,
     key_fn: Word,
-    stable: bool,
 ) -> Result<Word, ObjectError> {
     let values = super::sequence_argument(ctx, sequence)
         .and_then(|sequence| super::selection::sequence_values(ctx, sequence))?;
@@ -234,54 +238,70 @@ pub fn sort(
             };
             scope.set(*key_value_handle, Local::from_word(keyed));
         }
-        let mut order: Vec<usize> = Vec::with_capacity(values.len());
-        for index in 0..values.len() {
-            let mut position = order.len();
-            for (offset, &other) in order.iter().enumerate() {
-                let current_key = word(
-                    scope,
-                    *key_values.iter().nth(index).ok_or(ObjectError::Layout)?,
-                );
-                let other_key = word(
-                    scope,
-                    *key_values.iter().nth(other).ok_or(ObjectError::Layout)?,
-                );
-                let predicate_word = word(scope, predicate_handle);
-                if compare(
-                    scope.context_mut(),
-                    runtime,
-                    predicate_word,
-                    current_key,
-                    other_key,
-                )? {
-                    position = offset;
-                    break;
+        let order = merge_sort(values.len(), |left, right| {
+            let keys = key_values.as_slice();
+            let left = word(scope, *keys.get(left).ok_or(ObjectError::Layout)?);
+            let right = word(scope, *keys.get(right).ok_or(ObjectError::Layout)?);
+            let predicate = word(scope, predicate_handle);
+            compare(scope.context_mut(), runtime, predicate, left, right)
+        })?;
+        let sorted = order
+            .into_iter()
+            .map(|index| value_handles.get(index).copied().ok_or(ObjectError::Layout));
+        let target = word(scope, sequence_handle);
+        match super::sequence_value(scope.context(), target)? {
+            // One pass over the conses: indexing a list from its head for every
+            // element would be quadratic.
+            Sequence::List(_) => {
+                let mut cursor = target;
+                for handle in sorted {
+                    let value = word(scope, handle?);
+                    ncl_object::rplaca(scope.context_mut(), cursor, value)?;
+                    cursor = ncl_object::cdr(scope.context(), cursor)?;
                 }
             }
-            if !stable
-                && position < order.len()
-                && word(
-                    scope,
-                    *key_values.iter().nth(index).ok_or(ObjectError::Layout)?,
-                ) == word(
-                    scope,
-                    *key_values
-                        .iter()
-                        .nth(*order.get(position).ok_or(ObjectError::Layout)?)
-                        .ok_or(ObjectError::Layout)?,
-                )
-            {
-                position += 1;
+            sequence => {
+                for (i, handle) in sorted.enumerate() {
+                    let value = word(scope, handle?);
+                    super::filter::set_value(scope.context_mut(), sequence, i, value)?;
+                }
             }
-            order.insert(position, index);
-        }
-        for (i, index) in order.into_iter().enumerate() {
-            let value = word(scope, *value_handles.get(index).ok_or(ObjectError::Layout)?);
-            let sequence = super::sequence_value(scope.context(), word(scope, sequence_handle))?;
-            super::filter::set_value(scope.context_mut(), sequence, i, value)?;
         }
         Ok(word(scope, sequence_handle))
     })
+}
+
+/// The indices `0..length` in the stable order that `precedes` defines, found
+/// bottom up: every pass doubles the width of the sorted runs.
+fn merge_sort(
+    length: usize,
+    mut precedes: impl FnMut(usize, usize) -> Result<bool, ObjectError>,
+) -> Result<Vec<usize>, ObjectError> {
+    let mut order = (0..length).collect::<Vec<_>>();
+    let mut merged = Vec::with_capacity(length);
+    let mut width = 1;
+    while width < length {
+        merged.clear();
+        for pair in order.chunks(width.saturating_mul(2)) {
+            let (mut left, mut right) = pair.split_at(width.min(pair.len()));
+            while let (Some((&first, left_rest)), Some((&second, right_rest))) =
+                (left.split_first(), right.split_first())
+            {
+                if precedes(second, first)? {
+                    merged.push(second);
+                    right = right_rest;
+                } else {
+                    merged.push(first);
+                    left = left_rest;
+                }
+            }
+            merged.extend_from_slice(left);
+            merged.extend_from_slice(right);
+        }
+        std::mem::swap(&mut order, &mut merged);
+        width = width.saturating_mul(2);
+    }
+    Ok(order)
 }
 pub(super) fn set_operation(
     ctx: &mut ThreadContext,

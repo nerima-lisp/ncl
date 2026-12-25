@@ -336,12 +336,11 @@ pub(super) fn order_set_entry(
     let result = operation(scope.context_mut(), runtime, first, second, options);
     keep_result(&mut scope, result)
 }
-pub(super) fn set_sort_entry(
+pub(super) fn sort_entry(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
-    stable: bool,
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let handles = root_args(&mut scope, args)?;
@@ -360,26 +359,9 @@ pub(super) fn set_sort_entry(
         sequence,
         predicate,
         options.key.unwrap_or(Word::NIL),
-        stable,
     );
     values.clear();
     keep_result(&mut scope, result)
-}
-pub(super) fn sort_entry(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    set_sort_entry(ctx, runtime, args, values, false)
-}
-pub(super) fn stable_sort_entry(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    set_sort_entry(ctx, runtime, args, values, true)
 }
 pub(super) fn merge_entry(
     ctx: &mut ThreadContext,

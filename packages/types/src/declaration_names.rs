@@ -130,8 +130,13 @@ pub fn check_type_name(
     Ok(())
 }
 
+/// Whether the standard symbol `name` is a type by itself.
+///
+/// `VALUES` is not: it only starts a compound type specifier.
 fn is_standard_type(name: &str) -> bool {
-    NamedType::from_name(name).is_some() || matches!(name, "SIGNED-BYTE" | "UNSIGNED-BYTE" | "BIT")
+    name != "VALUES"
+        && (NamedType::from_name(name).is_some()
+            || matches!(name, "SIGNED-BYTE" | "UNSIGNED-BYTE" | "BIT"))
 }
 
 fn is_symbol(ctx: &ThreadContext, word: Word) -> bool {

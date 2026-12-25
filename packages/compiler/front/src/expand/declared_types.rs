@@ -81,7 +81,8 @@ impl FormExpander<'_> {
     /// `None` when no type in it needs an expansion.
     ///
     /// `(type name*)` abbreviates `(type type name*)`, and every type but a
-    /// plain symbol is expanded there too.
+    /// plain symbol is expanded there too. `(values type*)`, a common extension
+    /// that declares the values of a function, is recognized and has no effect.
     fn declared_type_index(&mut self, head: &HeapRootedWord) -> Result<Option<usize>, FrontError> {
         let word = head.get();
         if word.is_cons() || is_class_metaobject(self.ctx, self.runtime, word)? {
@@ -93,13 +94,14 @@ impl FormExpander<'_> {
         {
             return Ok(None);
         }
-        let name = self.symbol(word)?.name;
-        if !is_standard_declaration(&name)
+        let symbol = self.symbol(word)?;
+        if !is_standard_declaration(&symbol.name)
+            && !symbol.is_common_lisp("VALUES")
             && let Some(caller) = self.caller.as_deref_mut()
         {
             caller.check_declaration_name(self.ctx, self.runtime, head.get())?;
         }
-        Ok(matches!(name.as_str(), "TYPE" | "FTYPE").then_some(1))
+        Ok(matches!(symbol.name.as_str(), "TYPE" | "FTYPE").then_some(1))
     }
 
     fn expand_declared_type(&mut self, specifier: Word) -> Result<Word, FrontError> {

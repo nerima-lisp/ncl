@@ -79,6 +79,11 @@ fn a_recognized_declaration_signals_no_warning() {
             "(declaim (declaration di-name))",
             "(let ((x 1)) (declare (di-name x)) x)",
         ),
+        ("nil", "(let ((x 1)) (declare (values fixnum)) x)"),
+        (
+            "(declaim (declaration values))",
+            "(let ((x 1)) (declare (values fixnum)) x)",
+        ),
     ] {
         assert_warnings(setup, form, "0");
     }
@@ -134,6 +139,11 @@ fn a_declaration_name_may_be_proclaimed_twice() {
         "(progn (proclaim '(declaration di-a di-b)) (proclaim '(declaration di-b di-a)))",
         "NIL",
     );
+}
+
+#[test]
+fn an_uninterned_symbol_that_names_no_class_finds_none() {
+    assert_form("(find-class (make-symbol \"NO-SUCH-CLASS\") nil)", "NIL");
 }
 
 #[test]

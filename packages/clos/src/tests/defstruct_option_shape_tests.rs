@@ -8,6 +8,8 @@ pub(super) enum Datum<'a> {
     Uninterned(&'a str),
     Word(Word),
     List(&'a [Self]),
+    /// A list whose last element is the final CDR.
+    Dotted(&'a [Self]),
 }
 
 use Datum::{Keyword as K, Text};
@@ -29,6 +31,20 @@ fn build<'ctx>(
             Ok(scope.root(Local::from_word(symbol)))
         }
         Datum::Word(word) => Ok(scope.root(Local::from_word(word))),
+        Datum::Dotted(items) => {
+            let Some((last, heads)) = items.split_last() else {
+                return Err(ObjectError::Layout);
+            };
+            let mut tail = build(scope, runtime, *last)?;
+            for item in heads.iter().rev() {
+                let head = build(scope, runtime, *item)?;
+                let head = scope.get(head).as_word();
+                let rest = scope.get(tail).as_word();
+                let cell = ncl_object::make_cons(scope.context_mut(), runtime, head, rest)?;
+                tail = scope.root(Local::from_word(cell));
+            }
+            Ok(tail)
+        }
         Datum::List(items) => {
             let mut values = scope.root_many(&[]);
             for item in items {
@@ -241,6 +257,18 @@ fn malformed_options_are_rejected() {
                 Datum::Word(Word::fixnum(1)),
             ]),
         ]),
+    ] {
+        let header = [S("S"), option];
+        assert!(defined_functions(&[L(&header)]).is_err());
+    }
+}
+
+#[test]
+fn dotted_option_lists_are_rejected() {
+    for option in [
+        L(&[K("TYPE"), Datum::Dotted(&[S("VECTOR"), S("T")])]),
+        L(&[K("INCLUDE"), Datum::Dotted(&[S("BASE"), S("A")])]),
+        L(&[K("INCLUDE"), S("BASE"), Datum::Dotted(&[S("A"), S("B")])]),
     ] {
         let header = [S("S"), option];
         assert!(defined_functions(&[L(&header)]).is_err());

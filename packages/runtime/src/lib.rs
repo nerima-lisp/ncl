@@ -394,6 +394,8 @@ mod condition_conversion_tests;
 #[cfg(test)]
 mod tests_clos_exhaustion;
 #[cfg(test)]
+mod tests_compile_failures;
+#[cfg(test)]
 mod tests_runtime;
 #[cfg(test)]
 mod tests_uninterned_symbols;

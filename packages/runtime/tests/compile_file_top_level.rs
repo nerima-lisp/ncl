@@ -297,6 +297,11 @@ fn later_forms_can_use_the_definitions_of_the_same_file() -> TestResult {
             ["(1)", "NIL", "(1)"],
         ),
         (
+            "(defconstant +n+ 1) (defmacro m () (list 'quote (list +n+)))
+             (note (m)) (note #.+n+)",
+            ["((1) 1)", "NIL", "((1) 1)"],
+        ),
+        (
             "(deftype small () '(integer 0 9)) (note (typep 1 'small))",
             ["(T)", "NIL", "(T)"],
         ),

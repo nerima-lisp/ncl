@@ -100,7 +100,7 @@ fn find_method_builtin(
             continue;
         }
         let method_specializers_word = scope.get(method_specializers).as_word();
-        let stored = method_designators(scope.context(), method_specializers_word)?;
+        let stored = method_designators(scope.context_mut(), runtime, method_specializers_word)?;
         let supplied = form_elements(scope.context(), scope.get(specializers).as_word())?;
         if specializers_equal(scope.context_mut(), runtime, &stored, &supplied)? {
             let method = *fields.as_slice().get(3).ok_or(ObjectError::Layout)?;
@@ -124,14 +124,15 @@ const fn wrong_specializer_count(ctx: &mut ThreadContext, expected: usize) -> Ob
     ObjectError::TypeError
 }
 
-/// Returns the specializer of each `(parameter specializer)` entry in a registry list.
-fn method_designators(ctx: &ThreadContext, specializers: Word) -> Result<Vec<Word>, ObjectError> {
+/// Returns the specializer of each entry in a registry list.
+fn method_designators(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    specializers: Word,
+) -> Result<Vec<Word>, ObjectError> {
     form_elements(ctx, specializers)?
         .into_iter()
-        .map(|entry| {
-            let fields = form_elements(ctx, entry)?;
-            fields.get(1).copied().ok_or(ObjectError::TypeError)
-        })
+        .map(|entry| specializer_designator(ctx, runtime, entry))
         .collect()
 }
 
@@ -141,8 +142,8 @@ fn method_specializers_equal(
     left: Word,
     right: Word,
 ) -> Result<bool, ObjectError> {
-    let left = method_designators(ctx, left)?;
-    let right = method_designators(ctx, right)?;
+    let left = method_designators(ctx, runtime, left)?;
+    let right = method_designators(ctx, runtime, right)?;
     specializers_equal(ctx, runtime, &left, &right)
 }
 

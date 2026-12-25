@@ -146,25 +146,13 @@ fn defgeneric_options_valid<'ctx>(
         if name_word != scope.get(precedence).as_word() {
             continue;
         }
-        let parameters = macro_list_to_handles(scope, lambda_list)?;
-        let mut required = Vec::new();
-        for parameter in parameters.iter().copied() {
-            let word = scope.get(parameter).as_word();
-            if matches!(
-                ncl_object::classify_object(scope.context(), word),
-                ncl_object::ObjectRef::Symbol(_)
-            ) && symbol_name_string(scope.context(), word)?.starts_with('&')
-            {
-                break;
-            }
-            required.push(word);
-        }
         let order = fields
             .iter()
             .skip(1)
             .map(|handle| scope.get(*handle).as_word())
             .collect::<Vec<_>>();
-        if order.len() != required.len() || required.iter().any(|word| !order.contains(word)) {
+        let lambda_list = scope.get(lambda_list).as_word();
+        if precedence_positions(scope.context(), lambda_list, &order)?.is_none() {
             return Ok(false);
         }
     }
@@ -208,7 +196,7 @@ fn defgeneric_macro_builtin(
         return definition_error_expansion(&mut scope, runtime, name);
     };
 
-    let [setf, get, combination_key, generic_lambda_key] =
+    let [setf, get, combination_key, generic_lambda_key, precedence_key] =
         intern_names(&mut scope, runtime, DEFGENERIC_PLIST_NAMES)?;
     let quoted_key = quoted(&mut scope, runtime, combination_key)?;
     let get_place = make_form(&mut scope, runtime, &[get, quoted_name, quoted_key])?;
@@ -220,6 +208,15 @@ fn defgeneric_macro_builtin(
         &[get, quoted_name, quoted_generic_lambda_key],
     )?;
     let quoted_generic_lambda_list = quoted(&mut scope, runtime, generic_lambda_list)?;
+    let precedence =
+        defgeneric_argument_precedence(&mut scope, runtime, generic_lambda_list, &options)?;
+    let quoted_precedence = quoted(&mut scope, runtime, precedence)?;
+    let quoted_precedence_key = quoted(&mut scope, runtime, precedence_key)?;
+    let precedence_place = make_form(
+        &mut scope,
+        runtime,
+        &[get, quoted_name, quoted_precedence_key],
+    )?;
     let set_method_combination = make_form(
         &mut scope,
         runtime,
@@ -229,6 +226,8 @@ fn defgeneric_macro_builtin(
             quoted_combination,
             generic_lambda_place,
             quoted_generic_lambda_list,
+            precedence_place,
+            quoted_precedence,
         ],
     )?;
 
@@ -392,7 +391,7 @@ fn macro_push_handle<'ctx>(
 
 fn macro_registrations() -> Vec<Registration> {
     let macro_builtin = Builtin {
-        lambda_list: LambdaList::with_rest(&[MACRO_FORM], MACRO_ENV),
+        lambda_list: LambdaList::fixed(&[MACRO_FORM, MACRO_ENV]),
         convention: ncl_object::BuiltinConvention::Adapted,
     };
     let macro_registration = |name, callback| Registration {

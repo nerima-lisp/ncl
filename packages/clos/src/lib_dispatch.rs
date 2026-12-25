@@ -63,12 +63,17 @@ fn clos_add_method_builtin(
     let encoded = scope.root(Local::from_word(args.required(1)?));
     let (specializers, qualifier, qualifier_list, origin, lambda_list) =
         method_definition_parts(&mut scope, runtime, encoded)?;
+    let specializers = specializers_with_classes(&mut scope, runtime, specializers)?;
     let function = scope.root(Local::from_word(
         FunctionObject::try_from(args.required(2)?)?.as_word(),
     ));
-    let generic_function_word = symbol_function(scope.context(), scope.get(name).as_word())?;
-    let generic_function = scope.root(Local::from_word(generic_function_word));
-    set_generic_function_mapping(&mut scope, runtime, generic_function, name)?;
+    // TRACE may have put a wrapper in the function cell of a known generic function.
+    if !generic_function_registered_for_name(&mut scope, runtime, name)? {
+        let generic_function_word =
+            symbol_function(scope.context(), scope.get(name).as_word())?;
+        let generic_function = scope.root(Local::from_word(generic_function_word));
+        set_generic_function_mapping(&mut scope, runtime, generic_function, name)?;
+    }
     if generic_required_arity(&mut scope, runtime, name)?.is_none() {
         let arity = dispatch_list_to_handles(&mut scope, specializers)?.len();
         set_generic_required_arity(&mut scope, runtime, name, arity)?;
@@ -153,6 +158,12 @@ fn invoke_core<'ctx, C: ncl_object::FunctionCaller>(
     let before = dispatch_list_to_handles(scope, before)?;
     let primary = dispatch_list_to_handles(scope, primary)?;
     let after = dispatch_list_to_handles(scope, after)?;
+    // Only standard combination leaves a next method, which needs the name.
+    let primary = if combination_kind == MethodCombination::Standard {
+        primary
+    } else {
+        methods_only(scope, &primary)
+    };
     let short_combination = match combination_kind {
         MethodCombination::Standard => {
             return lib_dispatch_effective_methods::invoke_standard_effective_method(
@@ -246,7 +257,7 @@ fn invoke_continuation<'ctx, C: ncl_object::FunctionCaller>(
             values,
         );
     }
-    let rest = tail_handles(scope, &next);
+    let rest = remaining_methods(scope, &next);
     let next = scope.make_list(runtime, &rest)?;
     call_method(
         scope,
@@ -364,14 +375,16 @@ fn clos_dispatch_builtin(
     {
         return Err(ObjectError::TypeError);
     }
+    let applicable = lib_dispatch_selection::applicable_entries(
+        &mut scope, runtime, name, &arguments, &entries,
+    )?;
     let groups = lib_dispatch_selection::collect_applicable_methods(
         &mut scope,
         runtime,
         combination,
         combination_kind,
         order,
-        &arguments,
-        &entries,
+        applicable,
     )?;
     if groups.primary.is_empty() {
         return invoke_without_primary_method(
@@ -386,14 +399,7 @@ fn clos_dispatch_builtin(
             .map(Local::from_word)
             .collect::<Vec<_>>(),
     );
-    let primary = scope.root_many(
-        &groups
-            .primary
-            .iter()
-            .copied()
-            .map(Local::from_word)
-            .collect::<Vec<_>>(),
-    );
+    let primary = methods_with_generic_name(&mut scope, &groups.primary, name);
     let after = scope.root_many(
         &groups
             .after

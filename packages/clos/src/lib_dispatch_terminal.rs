@@ -6,12 +6,17 @@ fn clos_call_next_method_builtin(
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let next_methods = scope.root(Local::from_word(args.required(0)?));
-    let supplied = scope.root(Local::from_word(args.required(1)?));
-    let argument_list = supplied;
+    let argument_list = scope.root(Local::from_word(args.required(1)?));
+    let original = args
+        .get(2)
+        .map(|original| scope.root(Local::from_word(original)));
     if scope.get(next_methods).as_word() == Word::NIL {
         return Err(ObjectError::UndefinedFunction);
     }
     let arguments = dispatch_list_to_handles(&mut scope, argument_list)?;
+    if let Some(original) = original {
+        require_same_applicable_methods(&mut scope, runtime, next_methods, original, &arguments)?;
+    }
     let mut caller = BuiltinFunctionCaller;
     let result = invoke_continuation(
         &mut scope,

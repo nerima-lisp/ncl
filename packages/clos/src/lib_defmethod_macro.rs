@@ -457,17 +457,23 @@ fn rewrite_method_form<'ctx>(
         return make_form(
             scope,
             runtime,
-            &[rewrite.call_next, rewrite.next_methods, supplied],
+            &[
+                rewrite.call_next,
+                rewrite.next_methods,
+                supplied,
+                rewrite.current_arguments,
+            ],
         );
     }
     if operator_word == scope.get(rewrite.next_method_p_name).as_word()
         || operator_word == scope.get(rewrite.next_method_p_user_name).as_word()
     {
-        return make_form(
-            scope,
-            runtime,
-            &[rewrite.next_method_p, rewrite.next_methods],
-        );
+        // The builtin rejects the arguments that NEXT-METHOD-P does not take.
+        let mut call = vec![rewrite.next_method_p, rewrite.next_methods];
+        for value in fields.as_slice().iter().skip(1).copied() {
+            call.push(rewrite_method_form(scope, runtime, value, rewrite)?);
+        }
+        return make_form(scope, runtime, &call);
     }
     let mut rewritten = scope.root_many(&[]);
     for field in fields.iter().copied() {

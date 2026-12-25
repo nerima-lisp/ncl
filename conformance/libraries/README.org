@@ -62,6 +62,11 @@ A patch is what a library needs to be loadable (=load できる=); whether NCL l
 | static-vectors   | every static vector operation |
 | usocket          | every socket operation. The library is not patched, so =socket-connect= fails on the undefined backend function rather than a =usocket= condition |
 | closer-mop       | 57 of the 68 metaobject functions it re-exports, which signal =undefined-function=, and the 15 metaobject classes that =COMMON-LISP= does not export, which =find-class= rejects |
+| closer-mop       | =ensure-method=, which signals =undefined-function= for =generic-function-name= |
+| closer-mop       | =ensure-generic-function=, which signals =undefined-function= |
+| closer-mop       | =compute-effective-method-function=, which signals =undefined-function= |
+| closer-mop       | =warn-on-defmethod-without-generic-function=, which signals =unbound-variable= |
+| closer-mop       | =defmethod= on the 11 metaobject functions that NCL defines, which signals =program-error= |
 
 In the =cffi= backend, =mem-ref= goes through =NCL-FFI=, which only accesses memory the runtime tracks. Without allocation, Lisp code has no pointer it can dereference.
 
@@ -71,6 +76,7 @@ In the =cffi= backend, =mem-ref= goes through =NCL-FFI=, which only accesses mem
 - =defclass= ignores =:metaclass=: the class is a =standard-class=, even when the named metaclass does not exist.
 - =defmethod= on an undefined function such as =validate-superclass= creates a generic function that NCL never calls.
 - =typep= with one of the 15 missing classes returns =nil=.
+- =defgeneric= ignores =:generic-function-class= and =:method-class=: the result is a standard generic function, even when the named class does not exist.
 
 =c2mop:subclassp= signals a =type-error=, because it passes the vector of =class-direct-superclasses= to =union=.
 

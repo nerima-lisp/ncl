@@ -63,26 +63,30 @@ pub fn read(
     source: &mut dyn CharSource,
     opts: &ReadOptions,
 ) -> Result<Option<Word>, ReadError> {
-    read_datum(ctx, runtime, source, opts).map(|datum| datum.map(|datum| datum.word))
+    read_rooted(ctx, runtime, source, opts).map(|form| form.map(|(form, _)| form.get()))
 }
 
-/// Like [`read`], and tell whether the form ended in a token.
-pub fn read_datum(
+/// Like [`read`], and tell whether the form ended in a token. The form is rooted,
+/// so the caller can go on reading from `source`.
+pub fn read_rooted(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     source: &mut dyn CharSource,
     opts: &ReadOptions,
-) -> Result<Option<Datum>, ReadError> {
+) -> Result<Option<(HeapRootedWord, bool)>, ReadError> {
     if opts.read_base().is_dynamic() {
         opts.cache_read_base(opts.read_base().value());
     }
-    let rt = ncl_object::HeapRootedWord::new(ctx, opts.readtable().object().as_word())?;
+    let slot = HeapRootedWord::new(ctx, opts.readtable().object().as_word())?;
     let mut labels = ReaderLabels::new();
-    let datum = read_nested_datum(ctx, runtime, source, opts, &rt, &mut labels)?;
-    if datum.is_none() && source.peek_char(ctx, runtime)? == Some(')') {
+    if let Some(datum) = read_nested_datum(ctx, runtime, source, opts, &slot, &mut labels)? {
+        slot.set(datum.word);
+        return Ok(Some((slot, datum.ends_in_token)));
+    }
+    if source.peek_char(ctx, runtime)? == Some(')') {
         return Err(ReadError::UnmatchedRightParen);
     }
-    Ok(datum)
+    Ok(None)
 }
 
 /// Read the next form, preserving any trailing whitespace.

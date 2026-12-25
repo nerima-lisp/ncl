@@ -181,11 +181,14 @@ impl Context<'_> {
         let caught = f.fresh_value();
         let handler = self.block(f, vec![(Ty::Word, caught)]);
         self.leave(f, region_id)?;
-        // `throw` hands over one value but leaves its own argument count behind.
-        self.publish_single_value(f)?;
+        let received = if self.preserve_multiple_values {
+            Self::restore_multiple_values(f, caught)?
+        } else {
+            caught
+        };
         f.terminate(Terminator::Jump {
             target: exit,
-            args: vec![caught],
+            args: vec![received],
         })?;
         self.regions.push(HandlerRegion {
             id: region_id,
@@ -217,11 +220,16 @@ impl Context<'_> {
         if f.is_terminated() {
             return Ok(value);
         }
+        let thrown_value = if self.preserve_multiple_values {
+            Self::capture_multiple_values(f, value)?
+        } else {
+            value
+        };
         f.safepoint()?;
         let thrown = f.one(
             OpKind::Builtin {
                 name: "throw".to_owned(),
-                args: vec![tag, value],
+                args: vec![tag, thrown_value],
                 specialization: None,
                 specialization_disabled: self.specialization_disabled(),
             },

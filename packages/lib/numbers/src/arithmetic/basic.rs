@@ -112,7 +112,7 @@ pub fn signum(
                 let (r, i) = n.to_rectangular()?;
                 let d = r.hypot(i);
                 if d == 0.0 {
-                    Number::Complex(0.0, 0.0)
+                    Number::Complex(r, i)
                 } else {
                     Number::Complex(r / d, i / d)
                 }

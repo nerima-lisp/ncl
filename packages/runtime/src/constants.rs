@@ -254,7 +254,81 @@ mod tests {
     };
     use ncl_object::{ArrayElementType, HeapRootedWord, array_dimensions, simple_vector_ref};
 
+    use super::resolve_constant;
     use crate::Runtime;
+
+    #[test]
+    fn constants_that_cannot_be_built_are_reported() {
+        let structure = |kind, elements: &[u32]| Constant::Structure {
+            kind,
+            elements: elements.iter().copied().map(ConstantIndex).collect(),
+        };
+        let array = |dimensions, elements: &[u32]| {
+            let element_type = IrArrayElementType::T;
+            structure(
+                StructureKind::Array {
+                    dimensions,
+                    element_type,
+                },
+                elements,
+            )
+        };
+        let absent = ConstantIndex(9);
+        let present = ConstantIndex(0);
+        let rejected = [
+            Constant::Package("NO-SUCH-PACKAGE".to_owned()),
+            Constant::Object(absent),
+            Constant::HeldObject { identity: 1 },
+            Constant::LiteralObject {
+                identity: 1,
+                value: absent,
+            },
+            Constant::StringBytes(vec![0xff]),
+            Constant::Symbol {
+                package: "NO-SUCH-PACKAGE".to_owned(),
+                name: "NAME".to_owned(),
+            },
+            Constant::Ratio {
+                numerator: absent,
+                denominator: present,
+            },
+            Constant::Ratio {
+                numerator: present,
+                denominator: absent,
+            },
+            Constant::Complex {
+                real: absent,
+                imaginary: present,
+            },
+            Constant::Complex {
+                real: present,
+                imaginary: absent,
+            },
+            structure(StructureKind::Cons, &[9]),
+            structure(StructureKind::Cons, &[0]),
+            structure(StructureKind::GlobalFunction, &[]),
+            structure(StructureKind::GlobalFunction, &[0]),
+            structure(StructureKind::Pathname, &[]),
+            structure(StructureKind::Pathname, &[0]),
+            array(vec![usize::MAX, 2], &[0]),
+            array(vec![2], &[0]),
+        ];
+        let accepted = Runtime::new().map(|mut runtime| {
+            rejected.iter().position(|constant| {
+                resolve_constant(
+                    &mut runtime.context,
+                    &runtime.object,
+                    constant,
+                    &[ncl_object::Word::fixnum(1)],
+                    &mut HashMap::new(),
+                    &mut HashMap::new(),
+                )
+                .is_ok()
+            })
+        });
+        // check-added-lines: allow(panic) test-only assertions
+        assert!(matches!(accepted, Ok(None)), "{accepted:?}");
+    }
 
     #[test]
     fn general_array_constants_cover_element_types_and_empty_defaults() -> Result<(), String> {

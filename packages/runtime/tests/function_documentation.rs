@@ -20,5 +20,9 @@ fn a_function_object_has_no_documentation_of_its_own() {
         assert_eq!(runtime.format_result(value), expected, "{source}");
     }
     assert!(runtime.eval("(documentation 1 t)").is_err());
+    runtime
+        .eval("(setf (get 'broken 'ncl::documentation) 1)")
+        .unwrap_or_else(|error| panic!("malformed documentation: {error}"));
+    assert!(runtime.eval("(documentation 'broken t)").is_err());
     assert!(runtime.eval("(find-class 'nil)").is_err());
 }

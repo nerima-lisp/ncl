@@ -12,7 +12,8 @@ use forms::Fixture;
 
 use ncl_arrays::{ArrayOptions, array_row_major_set, make_array};
 use ncl_compiler_front::{
-    Expr, FormExpander, Literal, LowerError, MacroRegistry, lower_toplevel, lower_toplevel_for_eval,
+    Expr, FormExpander, Literal, LowerError, MacroRegistry, SymbolRef, lower_toplevel,
+    lower_toplevel_for_eval,
 };
 use ncl_ir::{
     ArrayElementType, Compare, Constant, Function, HandlerKind, OpKind,
@@ -1754,5 +1755,36 @@ fn a_block_that_never_returns_can_be_an_operand() {
                 lowered.entry
             );
         }
+    }
+}
+
+/// Rule: a form that leaves early skips what would have consumed its value.
+#[test]
+fn an_exit_in_a_throw_tag_or_prog1_first_form_lowers_nothing_after_it() {
+    let name = SymbolRef::interned("COMMON-LISP-USER", "B");
+    let leave = Expr::ReturnFrom {
+        name: name.clone(),
+        value: None,
+    };
+    for body in [
+        Expr::Throw {
+            tag: Box::new(leave.clone()),
+            value: Box::new(Expr::Constant(Literal::Nil)),
+        },
+        Expr::MultipleValueProg1 {
+            first: Box::new(leave),
+            forms: vec![Expr::Constant(Literal::Nil)],
+        },
+    ] {
+        let block = Expr::Block {
+            name: name.clone(),
+            body: vec![body],
+        };
+        let lowered = lower_toplevel(&block).expect("lower");
+        assert_verifies(&lowered.entry);
+        assert!(!any_op(&lowered.entry, |op| matches!(
+            op,
+            OpKind::Builtin { name, .. } if name == "throw"
+        )));
     }
 }

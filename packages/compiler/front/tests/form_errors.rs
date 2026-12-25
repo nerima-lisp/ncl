@@ -251,3 +251,35 @@ fn a_holding_expander_refers_to_instances_and_arrays_themselves() {
     .unwrap_or_else(|error| panic!("array: {error:?}"));
     assert_held(&mut ctx, &runtime, array);
 }
+
+#[test]
+fn a_heap_symbol_that_is_nil_or_t_of_common_lisp_converts_to_that_literal() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("context: {error:?}"));
+    let holder = Package::new(&mut ctx, &runtime, "SYMBOL-HOLDER")
+        .unwrap_or_else(|error| panic!("package: {error:?}"))
+        .as_word();
+    let mut table = UninternedTable::new(&mut ctx);
+    for (name, expected) in [("NIL", Literal::Nil), ("T", Literal::T)] {
+        let symbol = Package::from_word(holder)
+            .intern(&mut ctx, &runtime, name)
+            .unwrap_or_else(|error| panic!("intern: {error:?}"))
+            .0;
+        let common_lisp = runtime
+            .find_package(&ctx, "COMMON-LISP")
+            .unwrap_or_else(|| panic!("the common lisp package must exist"));
+        ncl_object::put(
+            &mut ctx,
+            symbol,
+            ncl_object::symbol_offset::PACKAGE,
+            common_lisp,
+        )
+        .unwrap_or_else(|error| panic!("home package: {error:?}"));
+        assert!(symbol != Word::NIL && symbol != Word::TRUE);
+        let converted = literal(&mut ctx, &runtime, &mut table, symbol)
+            .unwrap_or_else(|error| panic!("literal: {error:?}"));
+        assert_eq!(converted, expected);
+    }
+}

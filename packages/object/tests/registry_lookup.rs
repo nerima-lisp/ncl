@@ -41,3 +41,13 @@ fn registry_lookups_succeed_on_an_exhausted_heap() -> Result<(), ObjectError> {
         Ok(())
     })
 }
+
+#[test]
+fn a_structure_name_must_be_a_symbol() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+
+    assert!(runtime.structure_class_name(&ctx, Word::fixnum(1)).is_err());
+    Ok(())
+}

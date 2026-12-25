@@ -21,6 +21,14 @@ mod defstruct_tests {
         Ok(scope.get(result).as_word())
     }
 
+    #[test]
+    fn the_list_helper_reports_a_context_that_cannot_allocate() {
+        let refused = Runtime::new()
+            .map(|runtime| list(&mut ThreadContext::new(), &runtime, &[Word::NIL]).is_err());
+        // check-added-lines: allow(panic) test-only assertions
+        assert!(matches!(refused, Ok(true)));
+    }
+
     fn contains(ctx: &ThreadContext, value: Word, target: Word) -> Result<bool, ObjectError> {
         if value == target || !value.is_cons() {
             return Ok(value == target);

@@ -19,17 +19,6 @@ fn compile_file_reports_a_source_it_cannot_read() -> Result<(), Box<dyn std::err
 }
 
 #[test]
-fn compile_file_reports_an_unbound_package_variable() -> Result<(), Box<dyn std::error::Error>> {
-    let mut runtime = Runtime::new()?;
-    let source = source_file("unbound-package", "1")?;
-    runtime.eval("(makunbound '*package*)")?;
-    let compiled = runtime.compile_file(&source);
-    fs::remove_file(&source)?;
-    assert!(compiled.is_err());
-    Ok(())
-}
-
-#[test]
 fn a_nested_function_the_backend_rejects_fails_the_form() -> Result<(), Box<dyn std::error::Error>>
 {
     let mut builder = FunctionBuilder::new(

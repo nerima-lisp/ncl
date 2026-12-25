@@ -1593,7 +1593,7 @@ fn an_escaping_block_hands_its_handler_values_defined_outside_the_region() {
 }
 
 #[test]
-fn a_catch_handler_publishes_one_value() {
+fn a_catch_handler_restores_the_thrown_values() {
     let mut fx = Fixture::new();
     let quote = fx.cl("QUOTE");
     let symbol = fx.user("A");
@@ -1604,11 +1604,14 @@ fn a_catch_handler_publishes_one_value() {
     let expr = fx.expand(form).expect("expand");
     let function = lower_toplevel_for_eval(&expr).expect("EVAL lower").entry;
     assert_verifies(&function);
+    assert!(!function.handler_regions.is_empty());
     for region in &function.handler_regions {
         assert!(function.blocks.iter().any(|block| {
             block.id == region.handler
-                && block.ops.iter().any(|op| {
-                    matches!(&op.kind, OpKind::SetMultipleValues { values } if values.len() == 1)
+                && block.params.first().is_some_and(|received| {
+                    block.ops.iter().any(|op| {
+                        matches!(&op.kind, OpKind::CallClosure { args, .. } if args.get(1) == Some(&received.value))
+                    })
                 })
         }));
     }

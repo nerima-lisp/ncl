@@ -17,14 +17,13 @@ use ncl_object::{
     classify_object,
 };
 
-const UNSUPPORTED_KEYWORDS: [&str; 7] = [
+const UNSUPPORTED_KEYWORDS: [&str; 6] = [
     "&KEY",
     "&ALLOW-OTHER-KEYS",
     "&AUX",
     "&BODY",
     "&ENVIRONMENT",
     "&WHOLE",
-    "&MACRO",
 ];
 const PLACE_ONLY_KEYWORDS: [&str; 2] = ["&OPTIONAL", "&REST"];
 const UNSUPPORTED_DECLARATIONS: [&str; 4] = ["SPECIAL", "TYPE", "FTYPE", "DYNAMIC-EXTENT"];

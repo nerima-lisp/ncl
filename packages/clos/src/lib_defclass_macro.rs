@@ -150,6 +150,7 @@ fn defclass_superclass<'ctx>(
     runtime: &Runtime,
     supers: &[ncl_object::Handle<'ctx>],
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    reject_built_in_classes(scope, runtime, supers)?;
     let mut direct_superclasses = scope.root_many(&[]);
     for superclass in supers.iter().copied() {
         let class = superclass_named(scope, runtime, superclass)?;
@@ -279,6 +280,7 @@ fn define_class_builtin(
     let slots = macro_list_to_handles(&mut scope, slots)?;
     let slots =
         defclass_slots(&mut scope, slots.as_slice())?.ok_or(ObjectError::TypeError)?;
+    reject_built_in_classes(&mut scope, runtime, &[name])?;
     let superclass = defclass_superclass(&mut scope, runtime, supers.as_slice())?;
     defclass_register(&mut scope, runtime, name, superclass, &slots)?;
     Ok(Word::NIL)

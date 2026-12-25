@@ -102,9 +102,9 @@ fn nil_empty_type_and_null_class_are_distinct_lisp_designators() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     let result = runtime
         .eval(
-            "(and (eq (find-class 'nil) (find-class 'null)) \
+            "(and (null (find-class 'nil nil)) \
                  (not (typep nil nil)) \
-                 (typep nil (find-class 'nil)) \
+                 (typep nil (find-class 'null)) \
                  (typep nil 'null) \
                  (subtypep 'nil (find-class 'integer)) \
                  (typep 17 (list 'and (find-class 'integer) (find-class 't))) \

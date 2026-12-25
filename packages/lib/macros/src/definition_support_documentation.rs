@@ -38,6 +38,13 @@ pub(super) fn documentation_builtin(
         }
         return Package::from_word(name).documentation(ctx);
     }
+    // A function object keeps no documentation string of its own.
+    if matches!(
+        classify_object(ctx, name),
+        ObjectRef::Function(_) | ObjectRef::Closure(_)
+    ) {
+        return Ok(Word::NIL);
+    }
     if !matches!(classify_object(ctx, name), ObjectRef::Symbol(_)) {
         return Err(ObjectError::TypeError);
     }

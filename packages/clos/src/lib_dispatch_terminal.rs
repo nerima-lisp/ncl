@@ -51,10 +51,13 @@ fn lookup_class_designator(
     runtime: &Runtime,
     value: Word,
 ) -> Result<Option<Word>, ObjectError> {
-    if value == Word::TRUE || value == Word::NIL {
-        let name = if value == Word::TRUE { "T" } else { "NULL" };
+    // NIL names the empty type and no class; the class of `nil` is NULL.
+    if value == Word::NIL {
+        return Ok(None);
+    }
+    if value == Word::TRUE {
         return Ok(runtime
-            .class(ctx, name)
+            .class(ctx, "T")
             .filter(|class| !is_class_placeholder(*class)));
     }
     if matches!(classify_object(ctx, value), ObjectRef::SimpleVector(_)) {

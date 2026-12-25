@@ -7,7 +7,7 @@ fn defstruct_constructor_nil_omits_constructor_and_rejects_bad_header_options()
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     register(&runtime)?;
-    make_current_package(&mut ctx, &runtime, "NCL");
+    make_current_package(&mut ctx, &runtime, "NCL")?;
     let mut scope = Scope::new(&mut ctx);
     let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
     let defun = scope.intern(&runtime, COMMON_LISP, "DEFUN")?;

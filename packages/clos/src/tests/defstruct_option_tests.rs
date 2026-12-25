@@ -3,6 +3,9 @@ use super::*;
 #[path = "defstruct_constructor_tests.rs"]
 mod defstruct_constructor_tests;
 
+#[path = "defstruct_failure_tests.rs"]
+mod defstruct_failure_tests;
+
 #[path = "defstruct_flat_option_tests.rs"]
 mod defstruct_flat_option_tests;
 
@@ -18,7 +21,7 @@ fn defstruct_header_predicate_and_copier_options() -> Result<(), ObjectError> {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     register(&runtime)?;
-    make_current_package(&mut ctx, &runtime, "NCL");
+    make_current_package(&mut ctx, &runtime, "NCL")?;
     let mut scope = Scope::new(&mut ctx);
     let defstruct = scope.intern(&runtime, COMMON_LISP, "DEFSTRUCT")?;
     let defun = scope.intern(&runtime, COMMON_LISP, "DEFUN")?;

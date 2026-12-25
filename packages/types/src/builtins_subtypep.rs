@@ -8,11 +8,10 @@ fn subtypep_with_class_graph(
         return Ok((true, true));
     }
     if let (Some(sub_name), Some(sup_name)) = (class_name_for_type(sub), class_name_for_type(sup))
-        && let (Some(sub_class), Some(sup_class)) =
-            registered_class_descriptor(ctx, runtime, sub_name).and_then(|sub_class| {
-                registered_class_descriptor(ctx, runtime, sup_name)
-                    .map(|sup_class| (sub_class, sup_class))
-            })?
+        && let (Some(sub_class), Some(sup_class)) = (
+            registered_class_descriptor(ctx, runtime, sub_name)?,
+            registered_class_descriptor(ctx, runtime, sup_name)?,
+        )
     {
         if class_is_subclass(ctx, sub_class, sup_class)? {
             return Ok((true, true));
@@ -207,13 +206,7 @@ fn either_is_structure_class(
     first: Word,
     second: Word,
 ) -> Result<bool, ObjectError> {
-    is_structure_class(ctx, runtime, first).and_then(|found| {
-        if found {
-            Ok(true)
-        } else {
-            is_structure_class(ctx, runtime, second)
-        }
-    })
+    Ok(is_structure_class(ctx, runtime, first)? || is_structure_class(ctx, runtime, second)?)
 }
 
 fn is_structure_class(
@@ -221,11 +214,11 @@ fn is_structure_class(
     runtime: &Runtime,
     class: Word,
 ) -> Result<bool, ObjectError> {
-    registered_class_descriptor(ctx, runtime, "STRUCTURE-OBJECT").and_then(|found| {
-        found.map_or(Ok(false), |structure_object| {
-            class_is_subclass(ctx, class, structure_object)
-        })
-    })
+    let Some(structure_object) = registered_class_descriptor(ctx, runtime, "STRUCTURE-OBJECT")?
+    else {
+        return Ok(false);
+    };
+    class_is_subclass(ctx, class, structure_object)
 }
 
 fn class_is_subclass(
@@ -253,10 +246,8 @@ fn class_is_subclass(
                 if !rest.is_cons() {
                     return Err(ObjectError::Layout);
                 }
-                let (head, tail) =
-                    car(ctx, rest).and_then(|head| cdr(ctx, rest).map(|tail| (head, tail)))?;
-                pending.push(head);
-                rest = tail;
+                pending.push(car(ctx, rest)?);
+                rest = cdr(ctx, rest)?;
             }
         } else {
             pending.push(direct);

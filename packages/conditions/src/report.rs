@@ -2,13 +2,21 @@
 //! condition, and the default message an unhandled `ERROR`/`WARN`/`CERROR`
 //! prints.
 
+use std::cell::Cell;
+
 use ncl_object::{
-    FunctionObject, ThreadContext, Word, car, cdr, simple_vector_length, simple_vector_ref,
+    FunctionObject, HeapRootedWord, ObjectError, Runtime, ThreadContext, Word, car, cdr,
+    simple_vector_length, simple_vector_ref,
 };
 
 use crate::class::class_named;
 use crate::register::{string_text, symbol_text};
 use crate::slots::builtin_slot;
+
+thread_local! {
+    /// Whether [`unhandled_report`] is calling a report function.
+    static REPORTING: Cell<bool> = const { Cell::new(false) };
+}
 
 /// Best-effort `PRINC`-style rendering of a single value for report text.
 ///
@@ -100,6 +108,40 @@ pub fn report_function(ctx: &ThreadContext, condition: Word) -> Option<Word> {
     FunctionObject::try_from(class_report(ctx, class)?)
         .ok()
         .map(FunctionObject::as_word)
+}
+
+/// The report of a condition no handler took: the text of its class's report
+/// function when it has one, and otherwise [`condition_report`].
+///
+/// A condition that a report function itself leaves unhandled is reported
+/// without calling report functions, so a function that signals its own
+/// condition does not recur.
+///
+/// # Errors
+/// Returns the failure of the report function, or the exit it took, after
+/// writing [`condition_report`] to the process error stream.
+pub fn unhandled_report(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    condition: &HeapRootedWord,
+) -> Result<Option<String>, ObjectError> {
+    let default = condition_report(ctx, condition.get());
+    if REPORTING.get() || report_function(ctx, condition.get()).is_none() {
+        return Ok(default);
+    }
+    let Some(printer) = runtime.function(ctx, "COMMON-LISP", "PRINC-TO-STRING") else {
+        return Ok(default);
+    };
+    REPORTING.set(true);
+    let text = ctx.invoke_condition_handler(printer, &[condition.get()]);
+    REPORTING.set(false);
+    match text {
+        Ok(text) => Ok(string_text(ctx, text).or(default)),
+        Err(error) => {
+            eprintln!("{}", default.unwrap_or_default());
+            Err(error)
+        }
+    }
 }
 
 /// Render a condition's report text.

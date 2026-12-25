@@ -211,7 +211,7 @@ pub fn error(ctx: &mut ThreadContext, condition: Word) -> Result<(), ConditionEr
 }
 
 /// Leave the non-local exit that stops execution after an unhandled condition.
-fn record_unhandled(ctx: &mut ThreadContext) -> ConditionError {
+pub fn record_unhandled(ctx: &mut ThreadContext) -> ConditionError {
     // check-added-lines: allow(unsupported) unhandled condition propagation
     ctx.set_pending(ncl_object::ObjectError::Unsupported);
     ctx.set_non_local_exit(true);
@@ -279,7 +279,25 @@ pub fn cerror(
     continue_args: Word,
     condition: Word,
 ) -> Result<(), ConditionError> {
-    let matched = ncl_object::with_roots(ctx, &[continue_args, condition], |ctx, roots| {
+    if signal_continuable(ctx, runtime, continue_args, condition)? {
+        Ok(())
+    } else {
+        Err(record_unhandled(ctx))
+    }
+}
+
+/// Signal a condition with [`cerror`]'s `CONTINUE` restart active, reporting
+/// whether a handler continued or transferred control elsewhere.
+///
+/// # Errors
+/// Returns the failures of [`signal_matched`] and of allocating the restart.
+pub fn signal_continuable(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    continue_args: Word,
+    condition: Word,
+) -> Result<bool, ConditionError> {
+    ncl_object::with_roots(ctx, &[continue_args, condition], |ctx, roots| {
         let continue_args = roots.first().ok_or(ncl_object::ObjectError::Layout)?;
         let condition = roots.get(1).ok_or(ncl_object::ObjectError::Layout)?;
         let name = make_string(ctx, runtime, &"CONTINUE".chars().collect::<Vec<_>>())?;
@@ -316,12 +334,7 @@ pub fn cerror(
             result.map_err(condition_object_error)
         })
     })
-    .map_err(ConditionError::from)?;
-    if matched {
-        Ok(())
-    } else {
-        Err(record_unhandled(ctx))
-    }
+    .map_err(ConditionError::from)
 }
 
 const fn condition_object_error(error: ConditionError) -> ncl_object::ObjectError {

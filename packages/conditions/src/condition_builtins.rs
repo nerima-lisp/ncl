@@ -10,7 +10,8 @@ use ncl_object::{
 };
 
 use crate::class::{class_name_string, class_named};
-use crate::report::condition_report;
+use crate::handler::{record_unhandled, signal_continuable};
+use crate::report::unhandled_report;
 
 pub const ONE_ANY: &[Parameter] = &[Parameter {
     name: BuiltinName::new("VALUE"),
@@ -318,32 +319,35 @@ fn signal_error_condition(
     let condition =
         condition_argument(ctx, runtime, value.get(), "SIMPLE-ERROR", format_arguments)?;
     let condition = HeapRootedWord::new(ctx, condition)?;
-    let report = condition_report(ctx, condition.get());
-    let result = crate::error(ctx, condition.get()).map_err(|error| match error {
-        crate::ConditionError::Unhandled => {
-            // check-added-lines: allow(unsupported) preserve unhandled condition propagation
-            ObjectError::Unsupported
-        }
-        error @ (crate::ConditionError::NotACondition
-        | crate::ConditionError::RestartNotFound
-        | crate::ConditionError::ChainCorrupt
-        | crate::ConditionError::Object(_)) => condition_object_error(error),
-    });
-    match result {
+    match crate::signal(ctx, condition.get()) {
         Ok(()) => Ok(Word::NIL),
-        // check-added-lines: allow(unsupported) report unhandled condition
-        Err(ObjectError::Unsupported) => {
-            ctx.set_pending_condition(condition.get());
-            // check-added-lines: allow(unsupported) report unhandled condition
-            // check-added-lines: allow(unsupported) report unhandled condition
-            if let Some(message) = report.or_else(|| string_text(ctx, value.get())) {
-                eprintln!("{message}");
-            }
-            // check-added-lines: allow(unsupported) unhandled condition propagation
-            Err(ObjectError::Unsupported) // check-added-lines: allow(unsupported) propagate unhandled condition
+        Err(crate::ConditionError::Unhandled) => {
+            Err(leave_unhandled(ctx, runtime, &condition, value))
         }
-        Err(error) => Err(error),
+        Err(error) => Err(condition_object_error(error)),
     }
+}
+
+/// Report a condition no handler took, made from `datum`, and leave it pending
+/// with the exit that stops execution. A report function that fails or exits
+/// takes its place.
+fn leave_unhandled(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    condition: &HeapRootedWord,
+    datum: &HeapRootedWord,
+) -> ObjectError {
+    let report = match unhandled_report(ctx, runtime, condition) {
+        Ok(report) => report,
+        Err(error) => return error,
+    };
+    record_unhandled(ctx);
+    ctx.set_pending_condition(condition.get());
+    if let Some(message) = report.or_else(|| string_text(ctx, datum.get())) {
+        eprintln!("{message}");
+    }
+    // check-added-lines: allow(unsupported) propagate unhandled condition
+    ObjectError::Unsupported
 }
 
 fn warn_builtin(
@@ -370,10 +374,10 @@ fn warn_builtin(
         return Err(type_error(ctx, runtime, condition, "WARNING"));
     }
     let condition = HeapRootedWord::new(ctx, condition)?;
-    let report = condition_report(ctx, condition.get());
     let matched = crate::handler::signal_muffleable(ctx, runtime, condition.get())
         .map_err(condition_object_error)?;
     if !matched {
+        let report = unhandled_report(ctx, runtime, &condition)?;
         let message = report.or_else(|| string_text(ctx, value.get()));
         write_warning(ctx, runtime, &message.unwrap_or_default())?;
     }
@@ -415,19 +419,11 @@ fn cerror_builtin(
     let condition = HeapRootedWord::new(ctx, condition)?;
     let continue_args = argument_list(ctx, runtime, &format_arguments)?;
     let continue_args = HeapRootedWord::new(ctx, continue_args)?;
-    match crate::cerror(ctx, runtime, continue_args.get(), condition.get()) {
-        Ok(()) => Ok(Word::NIL),
-        Err(crate::ConditionError::Unhandled) => {
-            ctx.set_pending_condition(condition.get());
-            let message =
-                condition_report(ctx, condition.get()).or_else(|| string_text(ctx, datum.get()));
-            if let Some(message) = message {
-                eprintln!("{message}");
-            }
-            // check-added-lines: allow(unsupported) propagate unhandled condition
-            Err(ObjectError::Unsupported)
-        }
-        Err(error) => Err(condition_object_error(error)),
+    let matched = signal_continuable(ctx, runtime, continue_args.get(), condition.get());
+    if matched.map_err(condition_object_error)? {
+        Ok(Word::NIL)
+    } else {
+        Err(leave_unhandled(ctx, runtime, &condition, &datum))
     }
 }
 

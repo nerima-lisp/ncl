@@ -1,5 +1,6 @@
+use super::super::Word;
 use super::super::scan;
-use super::super::{HashMap, HashSet, Word};
+use super::LiveSet;
 use super::reclaim::reclaim_empty_pages;
 use crate::heap::{PageError, PageRange};
 
@@ -10,12 +11,7 @@ pub(super) struct CollectionFinish {
 
 impl super::super::Heap {
     /// Release code whose `CODE` object died and follow the ones that moved.
-    fn retire_dead_code(
-        state: &mut super::super::State,
-        moved: &HashMap<usize, usize>,
-        live: &HashSet<usize>,
-        full: bool,
-    ) {
+    fn retire_dead_code(state: &mut super::super::State, live: &LiveSet, full: bool) {
         let dead: Vec<usize> = state
             .managed_code
             .owners()
@@ -28,7 +24,7 @@ impl super::super::Heap {
         }
         let mut managed = std::mem::take(&mut state.managed_code);
         for owner in managed.owners_mut() {
-            if let Some(address) = Self::relocated_address(state, moved, *owner) {
+            if let Some(address) = Self::relocated_address(state, live, *owner) {
                 *owner = Self::relocated_word(*owner, address);
             }
         }
@@ -38,15 +34,14 @@ impl super::super::Heap {
     pub(super) fn finish_collection(
         state: &mut super::super::State,
         root_slots: &[*mut Word],
-        moved: &HashMap<usize, usize>,
-        live: &HashSet<usize>,
+        live: &LiveSet,
         full: bool,
         decommit_group: impl FnMut(&mut PageRange, usize) -> Result<(), PageError>,
     ) -> CollectionFinish {
         for root in root_slots.iter().copied().filter(|root| !root.is_null()) {
             // SAFETY: registered root slots remain valid and uniquely mutable by their owner.
             let value = unsafe { *root };
-            if let Some(address) = Self::relocated_address(state, moved, value) {
+            if let Some(address) = Self::relocated_address(state, live, value) {
                 // SAFETY: the root slot is registered and points to a valid Word.
                 unsafe {
                     *root = Self::relocated_word(value, address);
@@ -58,7 +53,7 @@ impl super::super::Heap {
             unsafe {
                 if (*thread).has_native_frame_snapshot() {
                     let _ = (*thread).scan_native_frame(&state.code_registry, |value| {
-                        Self::relocated_address(state, moved, value)
+                        Self::relocated_address(state, live, value)
                             .map_or(value, |address| Self::relocated_word(value, address))
                     });
                 } else {
@@ -68,7 +63,7 @@ impl super::super::Heap {
                         &state.code_registry,
                         &mut (*thread).frame_registers,
                         |value| {
-                            Self::relocated_address(state, moved, value)
+                            Self::relocated_address(state, live, value)
                                 .map_or(value, |address| Self::relocated_word(value, address))
                         },
                     );
@@ -98,7 +93,7 @@ impl super::super::Heap {
                     .and_then(|object| object.words.get(slot))
                     .copied()
                     .map(Word::from_bits)
-                    && let Some(address) = Self::relocated_address(state, moved, value)
+                    && let Some(address) = Self::relocated_address(state, live, value)
                     && let Some(word) = state
                         .objects
                         .get_mut(index)
@@ -108,9 +103,9 @@ impl super::super::Heap {
                 }
             }
         }
-        Self::clear_dead_hash_table_entries(state, moved, live, full);
-        Self::retire_dead_code(state, moved, live, full);
-        Self::clear_dead_weak_and_collect(state, moved, live, full);
+        Self::clear_dead_hash_table_entries(state, live, full);
+        Self::retire_dead_code(state, live, full);
+        Self::clear_dead_weak_and_collect(state, live, full);
         let decommit_result = reclaim_empty_pages(state, decommit_group);
         state.dirty_cards = state
             .dirty_cards

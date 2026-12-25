@@ -1,13 +1,16 @@
-use super::{FORWARDED_FLAG, HashMap, HashSet, Object, PageKind, Weakness, Word};
+use super::{FORWARDED_FLAG, HashMap, Object, PageKind, Weakness, Word};
 #[path = "collect/weak_cleanup.rs"]
 mod weak_cleanup;
 use crate::heap::pages::{PageError, PageRange};
+#[path = "collect/live_set.rs"]
+mod live_set;
 #[path = "collect/reclaim.rs"]
 mod reclaim;
 #[path = "collect/roots.rs"]
 mod roots;
 #[path = "collect/weak_mark.rs"]
 mod weak_mark;
+pub(super) use live_set::LiveSet;
 use reclaim::{EvacuationPages, allocate_copy};
 #[path = "collect/constants.rs"]
 mod constants;
@@ -48,21 +51,14 @@ impl super::Heap {
         Self::begin_collection_state(&mut state);
         let roots = Self::snapshot_roots(&state);
         let mut live = Self::mark_roots(&mut state, &roots, full);
-        let moved = Self::move_live_objects(&mut state, &mut live);
+        Self::move_live_objects(&mut state, &mut live);
         #[cfg(feature = "test-support")]
-        let registered_root_slots_before_collection =
-            test_support::snapshot_root_slots(&roots.root_slots);
+        let expected_root_words =
+            test_support::expected_root_words(&state, &live, &roots.root_slots);
         let finish::CollectionFinish {
             hooks,
             decommit_result,
-        } = Self::finish_collection(
-            &mut state,
-            &roots.root_slots,
-            &moved,
-            &live,
-            full,
-            decommit_group,
-        );
+        } = Self::finish_collection(&mut state, &roots.root_slots, &live, full, decommit_group);
         let available = self.config.dynamic_space_size.saturating_sub(state.used);
         self.available_bytes
             .store(available, std::sync::atomic::Ordering::Release);
@@ -71,9 +67,9 @@ impl super::Heap {
         test_support::record_root_slot_status(
             self,
             &state,
+            &live,
             &roots.root_slots,
-            &moved,
-            &registered_root_slots_before_collection,
+            &expected_root_words,
         );
         let compaction_result = state.compact_objects_if_needed();
         let collection_result = decommit_result.and(compaction_result);
@@ -95,22 +91,17 @@ impl super::Heap {
         collection_result
     }
 
-    fn move_live_objects(
-        state: &mut super::State,
-        live: &mut HashSet<usize>,
-    ) -> HashMap<usize, usize> {
-        let mut moved = HashMap::new();
+    fn move_live_objects(state: &mut super::State, live: &mut LiveSet) {
         let mut evacuation = EvacuationPages::resume(&state.pages);
         let original_len = state.objects.len();
         for index in 0..original_len {
             let Some(source) = state.objects.get(index) else {
                 continue;
             };
-            if !live.contains(&index) || source.generation >= 2 || source.pinned {
+            if !live.contains(index) || source.generation >= 2 || source.pinned {
                 continue;
             }
             let words = source.words.len();
-            let old_address = source.start;
             let kind = source.kind;
             let widetag = source.widetag;
             let generation = source.survived.saturating_add(1).min(2);
@@ -159,13 +150,11 @@ impl super::Heap {
                     *discriminant = 0;
                 }
             }
-            moved.insert(old_address, new_address);
             metadata.add_object_start(offset, new_index);
             metadata.incoming_forwarders.push(index);
             state.objects.push(copy);
             live.insert(new_index);
         }
-        moved
     }
 
     fn is_hash_table(state: &super::State, index: usize) -> bool {
@@ -191,9 +180,9 @@ impl super::Heap {
             _ => None,
         }
     }
-    fn weak_kv_indices(state: &super::State, live: &HashSet<usize>) -> HashMap<usize, Weakness> {
+    fn weak_kv_indices(state: &super::State, live: &LiveSet) -> HashMap<usize, Weakness> {
         let mut result = HashMap::new();
-        for &index in live {
+        for index in live.indices() {
             if !state.objects.get(index).is_some_and(|object| object.alive) {
                 continue;
             }
@@ -212,12 +201,7 @@ impl super::Heap {
         }
         result
     }
-    fn clear_dead_hash_table_entries(
-        state: &mut super::State,
-        moved: &HashMap<usize, usize>,
-        live: &HashSet<usize>,
-        full: bool,
-    ) {
+    fn clear_dead_hash_table_entries(state: &mut super::State, live: &LiveSet, full: bool) {
         for table in 0..state.objects.len() {
             if !state.objects[table].alive {
                 continue;
@@ -237,7 +221,6 @@ impl super::Heap {
                         cleanup.weakness,
                         position,
                     ),
-                    moved,
                     live,
                     full,
                 ));
@@ -282,8 +265,7 @@ impl super::Heap {
     fn clear_dead_hash_table_entry(
         state: &mut super::State,
         entry: (usize, usize, usize, u64, Weakness, usize),
-        moved: &HashMap<usize, usize>,
-        live: &HashSet<usize>,
+        live: &LiveSet,
         full: bool,
     ) -> bool {
         let (table, kv, index_vector, marker, weakness, position) = entry;
@@ -318,10 +300,10 @@ impl super::Heap {
                 position,
             )
         } else {
-            let relocated_key = Self::relocated_address(state, moved, key)
+            let relocated_key = Self::relocated_address(state, live, key)
                 .map_or(key, |address| Self::relocated_word(key, address))
                 .bits();
-            let relocated_value = Self::relocated_address(state, moved, value)
+            let relocated_value = Self::relocated_address(state, live, value)
                 .map_or(value, |address| Self::relocated_word(value, address))
                 .bits();
             let Some(key_slot) = state.objects[kv].words.get_mut(key_offset) else {
@@ -394,17 +376,13 @@ impl super::Heap {
         *count_slot = Word::fixnum(new_count).bits();
     }
 
-    fn clear_dead_weak_and_collect(
-        state: &mut super::State,
-        moved: &HashMap<usize, usize>,
-        live: &HashSet<usize>,
-        full: bool,
-    ) {
+    fn clear_dead_weak_and_collect(state: &mut super::State, live: &LiveSet, full: bool) {
         for index in 0..state.objects.len() {
-            weak_cleanup::update_weak_slot(state, moved, live, index, full);
+            weak_cleanup::update_weak_slot(state, live, index, full);
         }
         for index in 0..state.objects.len() {
-            if !state.objects[index].alive || live.contains(&index) {
+            if live.contains(index) || !state.objects.get(index).is_some_and(|object| object.alive)
+            {
                 continue;
             }
             if !full && state.objects[index].generation >= 2 {

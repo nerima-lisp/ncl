@@ -3,7 +3,7 @@
 use ncl_lib_macros::{list, register, symbol};
 use ncl_object::{
     FunctionObject, HeapRootedWord, ObjectError, Runtime, StorageCondition, ThreadContext, Word,
-    car, cdr, make_cons, set_symbol_plist,
+    car, cdr, make_cons, make_string, set_symbol_plist,
 };
 
 const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);
@@ -605,5 +605,37 @@ fn a_bare_variable_is_bound_to_nil() -> Result<(), ObjectError> {
         let explicit = expand(List(&[Symbol("X"), Nil]))?;
         assert!(same_form(&ctx, bare.get(), explicit.get())?, "{name}");
     }
+    Ok(())
+}
+
+#[test]
+fn storing_documentation_reports_each_failed_allocation() -> Result<(), ObjectError> {
+    let allocations = sweep(
+        "DOCUMENTATION-SET",
+        registered,
+        |runtime, ctx| {
+            let name = build(runtime, ctx, &Symbol("DOCUMENTED"))?;
+            let kind = build(runtime, ctx, &Symbol("FUNCTION"))?;
+            let text = make_string(ctx, runtime, &['d'])?;
+            let text = HeapRootedWord::new(ctx, text)?;
+            let arguments = list(ctx, runtime, &[name.get(), kind.get(), text.get()])?;
+            HeapRootedWord::new(ctx, arguments)
+        },
+        |runtime, ctx, arguments| {
+            let second = cdr(ctx, arguments.get())?;
+            let third = cdr(ctx, second)?;
+            let words = [
+                car(ctx, arguments.get())?,
+                car(ctx, second)?,
+                car(ctx, third)?,
+            ];
+            let function = runtime
+                .function(ctx, "NCL-EXT", "DOCUMENTATION-SET")
+                .ok_or(ObjectError::UndefinedFunction)?;
+            let function = FunctionObject::try_from(function)?;
+            runtime.call_builtin(ctx, function, &words).map(drop)
+        },
+    )?;
+    assert!(allocations > 0);
     Ok(())
 }

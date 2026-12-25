@@ -15,6 +15,9 @@ fn setup() -> (Runtime, ThreadContext) {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ctx.set_strict_forwarding(true);
+    // The test thread's Rust stack is scanned conservatively, which would pin
+    // the registered objects and hide whether the table's roots follow them.
+    ctx.thread_access().set_conservative_scan_for_test(false);
     (runtime, ctx)
 }
 

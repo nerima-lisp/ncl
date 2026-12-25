@@ -254,7 +254,9 @@ fn epsilons_are_the_smallest_values_that_change_one() {
 
 /// The draws from the initial `*RANDOM-STATE*`, computed from the xorshift
 /// recurrence: looking the symbol and class up once must not change them, also
-/// after a collection has moved both.
+/// with a full collection between the draws. CLOS is not registered here, so the
+/// cached class is a placeholder, and the test does not assert that any object
+/// moved.
 #[test]
 fn the_default_state_keeps_its_sequence_across_collections() {
     let (runtime, mut ctx) = setup();

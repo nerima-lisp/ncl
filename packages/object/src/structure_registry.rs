@@ -65,13 +65,13 @@ impl crate::Runtime {
         layout: crate::StructureLayout,
     ) -> Option<bool> {
         let expected = self.structure_layout_for_symbol(ctx, symbol)?;
-        {
-            let registry = self.structure_registry.lock().ok()?;
-            let defined_once =
-                |id: u32| registry.by_layout.contains_key(&id) && !registry.redefined.contains(&id);
-            if !defined_once(expected.into()) || !defined_once(layout.into()) {
-                return None;
-            }
+        let registry = self.structure_registry.lock().ok()?;
+        let defined_once =
+            |id: u32| registry.by_layout.contains_key(&id) && !registry.redefined.contains(&id);
+        let decidable = defined_once(expected.into()) && defined_once(layout.into());
+        drop(registry);
+        if !decidable {
+            return None;
         }
         Some(self.structure_layout_is_a(layout, expected))
     }
@@ -87,11 +87,11 @@ impl crate::Runtime {
         symbol: Word,
     ) -> Result<(), ObjectError> {
         if let Some(layout) = self.structure_layout_for_symbol(ctx, symbol) {
-            let mut registry = self
-                .structure_registry
+            self.structure_registry
                 .lock()
-                .map_err(|_| ObjectError::Layout)?;
-            registry.redefined.insert(layout.into());
+                .map_err(|_| ObjectError::Layout)?
+                .redefined
+                .insert(layout.into());
         }
         Ok(())
     }

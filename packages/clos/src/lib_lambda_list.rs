@@ -35,10 +35,7 @@ fn lambda_shape<'ctx>(
     let parameters = dispatch_list_to_handles(scope, lambda_list)?;
     for parameter in parameters.iter().copied() {
         let word = scope.get(parameter).as_word();
-        let marker = if matches!(
-            classify_object(scope.context(), word),
-            ObjectRef::Symbol(_)
-        ) {
+        let marker = if matches!(classify_object(scope.context(), word), ObjectRef::Symbol(_)) {
             symbol_name_string(scope.context(), word)?
         } else {
             String::new()
@@ -239,24 +236,19 @@ fn check_generic_call<'ctx>(
     Ok(())
 }
 
-/// CLHS 7.1.2: signals PROGRAM-ERROR for an initialization argument that is
-/// neither `declared` by a slot nor a `&KEY` of a method applicable to one of
-/// the `calls`.
+/// The initialization arguments that CLHS 7.1.2 lets a caller supply: a list of
+/// the `declared` ones and the `&KEY` names of every method applicable to one of
+/// the `calls`, or `T` when such a method takes any keyword.
 ///
 /// # Errors
-/// Returns an object error for an invalid argument or a malformed registry.
-pub fn check_initialization_arguments<'ctx>(
+/// Returns an object error for a malformed registry.
+pub fn accepted_initialization_arguments<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
-    initargs: &ncl_object::HandleVec<'ctx>,
     declared: Vec<ncl_object::Handle<'ctx>>,
     calls: &[(&str, ncl_object::HandleVec<'ctx>)],
-) -> Result<(), ObjectError> {
-    if initargs.is_empty() {
-        return Ok(());
-    }
-    let mut accepted = declared;
-    let mut any_keyword = false;
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let mut keywords = declared;
     for (name, arguments) in calls {
         let name = scope.intern(runtime, COMMON_LISP, name)?;
         let registry = method_registry(scope, runtime, name)?;
@@ -270,30 +262,54 @@ pub fn check_initialization_arguments<'ctx>(
                 continue;
             }
             let shape = lambda_shape(scope, runtime, lambda_list)?;
-            any_keyword |= shape.allow_other_keys;
-            accepted.extend(shape.keywords);
+            if shape.allow_other_keys {
+                return Ok(scope.root(Local::from_word(Word::TRUE)));
+            }
+            keywords.extend(shape.keywords);
         }
     }
+    let mut accepted = scope.root_many(&[]);
+    for keyword in keywords {
+        dispatch_push_handle(scope, &mut accepted, keyword);
+    }
+    scope.make_list(runtime, &accepted)
+}
+
+/// CLHS 7.1.2: signals PROGRAM-ERROR for an initialization argument that is not
+/// one of `accepted`, which `accepted_initialization_arguments` returned.
+///
+/// # Errors
+/// Returns an object error for an invalid argument.
+pub fn check_initialization_arguments<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    initargs: &ncl_object::HandleVec<'ctx>,
+    accepted: ncl_object::Handle<'ctx>,
+) -> Result<(), ObjectError> {
     let allow = scope.intern(runtime, "KEYWORD", "ALLOW-OTHER-KEYS")?;
-    let words = initargs
-        .iter()
-        .map(|handle| scope.get(*handle).as_word())
-        .collect::<Vec<_>>();
+    let words = handle_words(scope, initargs);
     let (pairs, remainder) = words.as_chunks::<2>();
     if !remainder.is_empty() {
         return Err(defgeneric_program_error(scope));
     }
-    let allow = scope.get(allow).as_word();
-    any_keyword |= pairs
-        .iter()
-        .find(|[key, _]| *key == allow)
-        .is_some_and(|[_, value]| *value != Word::NIL);
-    for &[key, _] in pairs {
-        if !any_keyword && key != allow && !contains_word(scope, &accepted, key) {
-            return Err(defgeneric_program_error(scope));
-        }
+    let [allow, accepted] = [allow, accepted].map(|handle| scope.get(handle).as_word());
+    let any_keyword = accepted == Word::TRUE
+        || pairs
+            .iter()
+            .find(|[key, _]| *key == allow)
+            .is_some_and(|[_, value]| *value != Word::NIL);
+    if any_keyword {
+        return Ok(());
     }
-    Ok(())
+    let accepted = form_elements(scope.context(), accepted)?;
+    if pairs
+        .iter()
+        .all(|[key, _]| *key == allow || accepted.contains(key))
+    {
+        Ok(())
+    } else {
+        Err(defgeneric_program_error(scope))
+    }
 }
 
 /// The lambda list of a generic function that DEFMETHOD creates: the method's
@@ -307,10 +323,7 @@ fn implicit_generic_lambda_list<'ctx>(
     let mut section = LambdaSection::Required;
     for parameter in method_lambda_list.iter().copied() {
         let word = scope.get(parameter).as_word();
-        let marker = if matches!(
-            classify_object(scope.context(), word),
-            ObjectRef::Symbol(_)
-        ) {
+        let marker = if matches!(classify_object(scope.context(), word), ObjectRef::Symbol(_)) {
             symbol_name_string(scope.context(), word)?
         } else {
             String::new()
@@ -361,8 +374,8 @@ fn method_parameters_allowing_keys<'ctx>(
         .iter()
         .map(|handle| scope.get(*handle).as_word())
         .collect::<Vec<_>>();
-    let needs_marker = words.contains(&scope.get(key).as_word())
-        && !words.contains(&scope.get(allow).as_word());
+    let needs_marker =
+        words.contains(&scope.get(key).as_word()) && !words.contains(&scope.get(allow).as_word());
     let aux_word = scope.get(aux).as_word();
     let end = words
         .iter()

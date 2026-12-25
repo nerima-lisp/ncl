@@ -57,14 +57,14 @@ const DIRECT_CALLS: &[(&str, &str, usize, Direct)] = &[
     (
         CL,
         "%STRUCTURE-REF",
-        2,
-        Direct::Builtin("%%STRUCTURE-REF-2"),
+        3,
+        Direct::Builtin("%%STRUCTURE-REF-3"),
     ),
     (
         CL,
         "%STRUCTURE-SET",
-        3,
-        Direct::Builtin("%%STRUCTURE-SET-3"),
+        4,
+        Direct::Builtin("%%STRUCTURE-SET-4"),
     ),
     (CL, "%STRUCTURE-P", 2, Direct::Builtin("%%STRUCTURE-P-2")),
 ];

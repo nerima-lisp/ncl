@@ -55,8 +55,8 @@ const ENTRIES: [(&str, &str, usize, &str); 41] = [
     (EXT, "AREF-SET", 4, "%AREF-SET-4"),
     (CL, "SVREF", 2, "%SVREF-2"),
     (EXT, "SVREF-SET", 3, "%SVREF-SET-3"),
-    (CL, "%STRUCTURE-REF", 2, "%%STRUCTURE-REF-2"),
-    (CL, "%STRUCTURE-SET", 3, "%%STRUCTURE-SET-3"),
+    (CL, "%STRUCTURE-REF", 3, "%%STRUCTURE-REF-3"),
+    (CL, "%STRUCTURE-SET", 4, "%%STRUCTURE-SET-4"),
     (CL, "%STRUCTURE-P", 2, "%%STRUCTURE-P-2"),
 ];
 

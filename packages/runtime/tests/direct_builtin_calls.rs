@@ -226,9 +226,19 @@ fn structure_calls_match_funcall() {
         "(defun direct-objects ()
            (list (make-direct-point :x 1 :y 2) (make-direct-point3 :x 3 :z 4)
                  5 nil (vector 1 2)))",
+        "(defun direct-layout (o)
+           (dotimes (i 200)
+             (if (common-lisp::%structure-p o i) (return i))))",
+        // Every layout of the fixtures, and two words that name none.
+        "(defun direct-layouts ()
+           (let ((all (list -1 'a)))
+             (dotimes (i 200 all)
+               (dolist (o (direct-objects))
+                 (if (and (common-lisp::%structure-p o i) (not (member i all)))
+                     (push i all))))))",
         // `EQUALP` compares structures by identity, so read the slots.
         "(defun direct-slots (o)
-           (flet ((slot (i) (funcall #'common-lisp::%structure-ref o i)))
+           (flet ((slot (i) (funcall #'common-lisp::%structure-ref o i (direct-layout o))))
              (cond ((direct-point3-p o) (list (slot 0) (slot 1) (slot 2)))
                    ((direct-point-p o) (list (slot 0) (slot 1)))
                    ((vectorp o) (list (svref o 0) (svref o 1)))
@@ -239,10 +249,12 @@ fn structure_calls_match_funcall() {
     let reads = "(let ((bad '()))
         (dotimes (k (length (direct-objects)) bad)
           (dolist (i (list -1 0 1 2 3 9 'a))
-            (let* ((o (nth k (direct-objects)))
-                   (x (direct-outcome (lambda () (common-lisp::%structure-ref o i))))
-                   (y (direct-outcome (lambda () (funcall #'common-lisp::%structure-ref o i)))))
-              (unless (equal x y) (push (list :ref k i x y) bad)))))
+            (dolist (l (direct-layouts))
+              (let* ((o (nth k (direct-objects)))
+                     (x (direct-outcome (lambda () (common-lisp::%structure-ref o i l))))
+                     (y (direct-outcome
+                          (lambda () (funcall #'common-lisp::%structure-ref o i l)))))
+                (unless (equal x y) (push (list :ref k i l x y) bad))))))
         (dotimes (k (length (direct-objects)) bad)
           (dotimes (i 200)
             (let* ((o (nth k (direct-objects)))
@@ -259,13 +271,15 @@ fn structure_calls_match_funcall() {
     let stores = "(let ((bad '()))
         (dotimes (k (length (direct-objects)) bad)
           (dolist (i (list -1 0 1 2 3 9 'a))
-            (let* ((a (nth k (direct-objects)))
-                   (b (nth k (direct-objects)))
-                   (x (direct-outcome (lambda () (common-lisp::%structure-set a i :new))))
-                   (y (direct-outcome (lambda () (funcall #'common-lisp::%structure-set b i :new)))))
-              (unless (and (equal (subst a :object x) (subst b :object y))
-                           (equal (direct-slots a) (direct-slots b)))
-                (push (list k i x y) bad))))))";
+            (dolist (l (direct-layouts))
+              (let* ((a (nth k (direct-objects)))
+                     (b (nth k (direct-objects)))
+                     (x (direct-outcome (lambda () (common-lisp::%structure-set a i :new l))))
+                     (y (direct-outcome
+                          (lambda () (funcall #'common-lisp::%structure-set b i :new l)))))
+                (unless (and (equal (subst a :object x) (subst b :object y))
+                             (equal (direct-slots a) (direct-slots b)))
+                  (push (list k i l x y) bad)))))))";
     assert_eq!(evaluate(&mut runtime, stores), "NIL");
     assert_eq!(
         evaluate(

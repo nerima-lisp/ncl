@@ -148,6 +148,38 @@ fn output_spec(ctx: &mut ThreadContext, runtime: &Runtime, spec: Word) -> Result
     })
 }
 
+/// Hold the body forms at `1..end` as one form, without the declarations they
+/// start with, and count those declarations.
+fn rooted_held_body(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut HeapRootedWords,
+    end: usize,
+) -> Result<(usize, usize)> {
+    let forms = held.iter().take(end).skip(1).map(HeapRootedWord::get);
+    let declarations = crate::iteration::leading_declaration_count(ctx, runtime, forms)?;
+    let forms = (1 + declarations..end).collect::<Vec<_>>();
+    let body = rooted_held_form(ctx, runtime, held, "PROGN", &forms)?;
+    Ok((declarations, body))
+}
+
+/// Hold `(operator bindings declaration* body)`, so that the declarations a
+/// body starts with apply to the stream variable.
+fn rooted_held_binding(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    held: &mut HeapRootedWords,
+    operator: &str,
+    bindings: usize,
+    declarations: usize,
+    body: usize,
+) -> Result<usize> {
+    let mut parts = vec![bindings];
+    parts.extend(1..=declarations);
+    parts.push(body);
+    rooted_held_form(ctx, runtime, held, operator, &parts)
+}
+
 /// Hold `(MAP NIL (LAMBDA (char) (VECTOR-PUSH-EXTEND char string)) output)`.
 fn rooted_held_append(
     ctx: &mut ThreadContext,
@@ -202,13 +234,7 @@ fn expand_output(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRoote
         stream = rooted_held_form(ctx, runtime, &mut held, "PROGN", &creation)?;
     }
     let stream_binding = rooted_held_list(ctx, runtime, &mut held, &[variable, stream])?;
-    let body = rooted_held_form(
-        ctx,
-        runtime,
-        &mut held,
-        "LOCALLY",
-        &(1..body_end).collect::<Vec<_>>(),
-    )?;
+    let (declarations, body) = rooted_held_body(ctx, runtime, &mut held, body_end)?;
     let output = rooted_held_form(
         ctx,
         runtime,
@@ -224,11 +250,27 @@ fn expand_output(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRoote
         let append = rooted_held_append(ctx, runtime, &mut held, target, output)?;
         let protected =
             rooted_held_form(ctx, runtime, &mut held, "UNWIND-PROTECT", &[body, append])?;
-        rooted_held_form(ctx, runtime, &mut held, "LET*", &[bindings, protected])?
+        rooted_held_binding(
+            ctx,
+            runtime,
+            &mut held,
+            "LET*",
+            bindings,
+            declarations,
+            protected,
+        )?
     } else {
         let bindings = rooted_held_list(ctx, runtime, &mut held, &[stream_binding])?;
         let result = rooted_held_form(ctx, runtime, &mut held, "PROGN", &[body, output])?;
-        rooted_held_form(ctx, runtime, &mut held, "LET", &[bindings, result])?
+        rooted_held_binding(
+            ctx,
+            runtime,
+            &mut held,
+            "LET",
+            bindings,
+            declarations,
+            result,
+        )?
     };
     held.get(expansion)
         .map(HeapRootedWord::get)
@@ -358,13 +400,7 @@ fn expand_input(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRooted
         &[variable_index, stream],
     )?);
     let bindings = rooted_held_list(ctx, runtime, &mut held, &bindings)?;
-    let body = rooted_held_form(
-        ctx,
-        runtime,
-        &mut held,
-        "LOCALLY",
-        &(1..values.len()).collect::<Vec<_>>(),
-    )?;
+    let (declarations, body) = rooted_held_body(ctx, runtime, &mut held, values.len())?;
     let body = if has_index {
         let mut position =
             rooted_held_form(ctx, runtime, &mut held, "FILE-POSITION", &[variable_index])?;
@@ -383,7 +419,15 @@ fn expand_input(ctx: &mut ThreadContext, runtime: &Runtime, values: &[HeapRooted
         body
     };
     let operator = if keeps_start { "LET*" } else { "LET" };
-    let expansion = rooted_held_form(ctx, runtime, &mut held, operator, &[bindings, body])?;
+    let expansion = rooted_held_binding(
+        ctx,
+        runtime,
+        &mut held,
+        operator,
+        bindings,
+        declarations,
+        body,
+    )?;
     held.get(expansion)
         .map(HeapRootedWord::get)
         .ok_or(ObjectError::Layout)

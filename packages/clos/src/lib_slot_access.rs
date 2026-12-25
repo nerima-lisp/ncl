@@ -223,6 +223,7 @@ fn set_initfunction_builtin(
         let descriptor = simple_vector_ref(ctx, slots, index)?;
         if slot_key(ctx, descriptor)? == slot_name {
             ncl_object::simple_vector_set(ctx, descriptor, 2, args.required(2)?)?;
+            advance_class_generation(&mut Scope::new(ctx), runtime)?;
             return Ok(Word::NIL);
         }
     }

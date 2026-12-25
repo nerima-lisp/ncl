@@ -72,6 +72,19 @@ fn the_expansion_is_expanded_where_the_reference_is() -> TestResult {
             "(3 3)",
         ),
         ("(let ((x 4)) (flet ((m (y) (* y y))) free))", "16"),
+        (
+            "(symbol-macrolet ((x g)) (let ((g 9)) (list x (setf x 8) x g *c*)))",
+            "(9 8 8 8 (1 2 3))",
+        ),
+        (
+            "(symbol-macrolet ((x (list g))) (list x (let ((g 9)) x)))",
+            "((1) (9))",
+        ),
+        (
+            "(symbol-macrolet ((a 1)) (symbol-macrolet ((b a)) (list b (let ((a 2)) (incf b) b))))",
+            "(1 3)",
+        ),
+        ("(symbol-macrolet ((g 7) (x g)) x)", "7"),
     ])
 }
 
@@ -244,8 +257,12 @@ fn a_global_variable_cannot_become_a_symbol_macro() -> TestResult {
         let value = runtime.eval(&source)?;
         assert_eq!(runtime.format_result(value), ":REJECTED", "{source}");
     }
-    let value = runtime.eval("(list *variable* constant)")?;
-    assert_eq!(runtime.format_result(value), "(1 1)");
+    let value = runtime.eval(
+        "(list *variable* constant \
+               (handler-case (define-symbol-macro constant 1) (program-error () :rejected)) \
+               (when nil (define-symbol-macro constant 1)))",
+    )?;
+    assert_eq!(runtime.format_result(value), "(1 1 :REJECTED NIL)");
     Ok(())
 }
 
@@ -253,7 +270,7 @@ fn a_global_variable_cannot_become_a_symbol_macro() -> TestResult {
 fn an_expansion_that_is_no_place_is_not_assigned() -> TestResult {
     let mut runtime = Runtime::new()?;
     runtime.eval(PLACES)?;
-    runtime.eval("(define-symbol-macro itself itself)")?;
+    runtime.eval("(define-symbol-macro itself itself) (define-symbol-macro grows (car grows))")?;
     for (source, expected) in [
         ("(setq five 1)", "is a symbol macro and cannot be assigned"),
         ("(setf five 1)", ""),
@@ -263,6 +280,12 @@ fn an_expansion_that_is_no_place_is_not_assigned() -> TestResult {
         ),
         ("itself", "expansion limit exceeded"),
         ("(list itself)", "expansion limit exceeded"),
+        ("grows", "expansion limit exceeded"),
+        ("(setq grows 1)", "expansion limit exceeded"),
+        (
+            "(symbol-macrolet ((a (list b)) (b (list a))) a)",
+            "expansion limit exceeded",
+        ),
     ] {
         let error = runtime
             .eval(source)

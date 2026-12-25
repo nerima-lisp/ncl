@@ -1,8 +1,5 @@
 //! Expression lowering for the IR v2 path.
 
-#[path = "expr/symbol_cell.rs"]
-mod symbol_cell;
-
 use ncl_ir::{Constant, Convert, FunctionId, OpKind, Prim, Ty, ValueId};
 
 use crate::ast::{EvalSituation, Expr, FunctionDesignator, LambdaExpr, Operator};
@@ -16,8 +13,9 @@ use super::super::lambda;
 use super::super::literal::lower_literal;
 use super::Context;
 use super::analysis::lambda_mentions_exit;
+use super::dynamic_binding::special_names;
 use super::lambda_entry::open_lambda;
-use super::params::{analyze_lambda, bind_captures};
+use super::params::bind_captures;
 
 fn is_closure_designator(expr: &Expr) -> bool {
     match expr {
@@ -140,10 +138,11 @@ impl Context<'_> {
         local_functions: Option<(&[crate::ast::LocalFunction], bool)>,
     ) -> Result<ValueId, LowerError> {
         self.push_declarations(declarations);
+        let specials = special_names(declarations);
         let result = if let Some((definitions, recursive)) = local_functions {
-            self.lower_local_functions(f, definitions, body, recursive)
+            self.lower_local_functions(f, definitions, &specials, body, recursive)
         } else {
-            self.lower_body(f, body)
+            self.lower_body_declaring(f, &specials, body)
         };
         self.pop_declarations();
         result
@@ -230,11 +229,6 @@ impl Context<'_> {
                 },
                 Ty::Word,
             );
-        }
-        if let Operator::Name(name) = operator
-            && let Some(result) = self.lower_symbol_cell_call(f, name, &values)?
-        {
-            return self.apply_function_hint(f, operator, result);
         }
         if let Operator::Name(name) = operator
             && ((matches!(name.name.as_str(), "+" | "*" | "-" | "<") && values.len() == 2)
@@ -370,7 +364,7 @@ impl Context<'_> {
         f: &mut FunctionLowerer,
         lambda: &LambdaExpr,
     ) -> Result<ValueId, LowerError> {
-        self.lower_lambda_value_with(f, lambda, &[], None)
+        self.lower_lambda_value_with(f, lambda, &[])
     }
 
     pub(super) fn lower_lambda_value_with(
@@ -378,7 +372,6 @@ impl Context<'_> {
         f: &mut FunctionLowerer,
         lambda: &LambdaExpr,
         extra_captures: &[(SymbolRef, Slot)],
-        self_name: Option<&SymbolRef>,
     ) -> Result<ValueId, LowerError> {
         let mut captures = lambda::collect_captures(f, lambda);
         for (name, slot) in extra_captures {
@@ -395,7 +388,7 @@ impl Context<'_> {
                 captures.push((target.capture.clone(), slot));
             }
         }
-        let id = self.lower_lambda(lambda, &captures, &function_captures, self_name)?;
+        let id = self.lower_lambda(lambda, &captures, &function_captures)?;
         let entry = f.word_constant(Constant::FunctionEntry(id))?;
         let capture_values = captures
             .iter()
@@ -420,7 +413,6 @@ impl Context<'_> {
         lambda: &LambdaExpr,
         captures: &[super::super::lambda::Capture],
         function_captures: &[super::super::lambda::FunctionCapture],
-        self_name: Option<&SymbolRef>,
     ) -> Result<FunctionId, LowerError> {
         let id = self.module.fresh_function();
         let mut nested = open_lambda(id, &lambda.lambda_list)?;
@@ -446,26 +438,7 @@ impl Context<'_> {
             self.preserve_multiple_values,
         );
         child.lexical_facts = inherited_facts;
-        let analysis = analyze_lambda(lambda);
-        child.bind_required(&mut nested, &lambda.lambda_list, 1, &analysis)?;
-        if let Some(name) = self_name {
-            let callee = nested.one(OpKind::LoadFunctionObject, Ty::Word)?;
-            nested.env().bind_function(FunctionEntry {
-                name: name.clone(),
-                callee,
-            });
-        }
-        child.bind_optional(&mut nested, &lambda.lambda_list, 1, &analysis)?;
-        child.bind_rest_and_keys(&mut nested, &lambda.lambda_list, &analysis)?;
-        child.bind_aux(&mut nested, &lambda.lambda_list, &analysis)?;
-        child.push_declarations(&lambda.declarations);
-        if !nested.is_terminated() {
-            let value = child.lower_body(&mut nested, &lambda.body)?;
-            if !nested.is_terminated() {
-                nested.return_value(value)?;
-            }
-        }
-        child.pop_declarations();
+        child.lower_lambda_body(&mut nested, lambda)?;
         let mut function = nested.into_function();
         function.handler_regions = child.regions;
         self.module.push_function(function);

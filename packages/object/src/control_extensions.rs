@@ -12,6 +12,9 @@ impl ThreadContext {
         slot: usize,
         value: Word,
     ) -> Result<(), ObjectError> {
+        if matches!(object, Word::NIL | Word::TRUE) {
+            return Err(ObjectError::TypeError);
+        }
         let symbol_function = slot == symbol_offset::FUNCTION
             && ncl_sys::object_widetag(&self.thread, object) == Some(widetag::SYMBOL);
         let written = if symbol_function {

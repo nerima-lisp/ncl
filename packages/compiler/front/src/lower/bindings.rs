@@ -17,7 +17,7 @@ use super::super::function::FunctionLowerer;
 use super::Context;
 use super::analysis::lambda_mentions_exit;
 use super::lambda_entry::open_lambda;
-use super::params::{analyze_lambda, bind_captures};
+use super::params::bind_captures;
 
 type RecursiveCaptures = (Vec<(SymbolRef, Slot)>, Vec<SymbolRef>);
 
@@ -265,12 +265,13 @@ impl Context<'_> {
         &mut self,
         f: &mut FunctionLowerer,
         definitions: &[crate::ast::LocalFunction],
+        specials: &[SymbolRef],
         body: &[Expr],
         recursive: bool,
     ) -> Result<ValueId, LowerError> {
         f.env().push();
         if recursive {
-            return self.lower_recursive_functions(f, definitions, body);
+            return self.lower_recursive_functions(f, definitions, specials, body);
         }
         let mut entries = Vec::with_capacity(definitions.len());
         for definition in definitions {
@@ -282,7 +283,7 @@ impl Context<'_> {
         for entry in entries {
             f.env().bind_function(entry);
         }
-        let value = self.lower_body(f, body)?;
+        let value = self.lower_body_declaring(f, specials, body)?;
         f.env().pop();
         Ok(value)
     }
@@ -295,6 +296,7 @@ impl Context<'_> {
         &mut self,
         f: &mut FunctionLowerer,
         definitions: &[crate::ast::LocalFunction],
+        specials: &[SymbolRef],
         body: &[Expr],
     ) -> Result<ValueId, LowerError> {
         let ids = definitions
@@ -368,19 +370,7 @@ impl Context<'_> {
                 self.preserve_multiple_values,
             );
             child.lexical_facts = inherited_facts;
-            let analysis = analyze_lambda(&definition.lambda);
-            child.bind_required(&mut nested, &definition.lambda.lambda_list, 1, &analysis)?;
-            child.bind_optional(&mut nested, &definition.lambda.lambda_list, 1, &analysis)?;
-            child.bind_rest_and_keys(&mut nested, &definition.lambda.lambda_list, &analysis)?;
-            child.bind_aux(&mut nested, &definition.lambda.lambda_list, &analysis)?;
-            child.push_declarations(&definition.lambda.declarations);
-            if !nested.is_terminated() {
-                let value = child.lower_body(&mut nested, &definition.lambda.body)?;
-                if !nested.is_terminated() {
-                    nested.return_value(value)?;
-                }
-            }
-            child.pop_declarations();
+            child.lower_lambda_body(&mut nested, &definition.lambda)?;
             let mut function = nested.into_function();
             function.handler_regions = child.regions;
             child.module.push_function(function);
@@ -420,7 +410,7 @@ impl Context<'_> {
                 callee: closure,
             });
         }
-        let value = self.lower_body(f, body)?;
+        let value = self.lower_body_declaring(f, specials, body)?;
         f.env().pop();
         Ok(value)
     }

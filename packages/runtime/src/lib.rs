@@ -210,12 +210,24 @@ impl Runtime {
     fn clear_pending_undefined_function_condition(&self) {
         self.evaluator.clear_pending_undefined_function_condition();
     }
-    fn expand_form(&mut self, form: Word) -> Result<ncl_compiler_front::ast::Expr, RuntimeError> {
+    /// Expand `form`, returning the live objects its literals refer to.
+    fn expand_form(
+        &mut self,
+        form: Word,
+    ) -> Result<(ncl_compiler_front::ast::Expr, direct::SharedLiterals), RuntimeError> {
         let registry = MacroRegistry::new();
         let mut caller = RuntimeMacroCaller;
         let mut expander = FormExpander::new(&mut self.context, &self.object, &registry);
         expander.set_caller(&mut caller);
-        expander.expand(form).map_err(|error| {
+        expander.hold_constants();
+        let outcome = expander.expand(form).map(|expr| {
+            let literals = direct::SharedLiterals {
+                uninterned_symbols: expander.take_uninterned_symbols().collect(),
+                literal_objects: expander.take_objects().collect(),
+            };
+            (expr, literals)
+        });
+        outcome.map_err(|error| {
             if matches!(error, ncl_compiler_front::FrontError::MacroExpansion { .. }) {
                 let mut pending = self.evaluator.pending_undefined_function_condition_mut();
                 match native_error::pending_object_error(
@@ -232,8 +244,8 @@ impl Runtime {
         })
     }
     fn compile_form_with_values(&mut self, form: Word) -> Result<(Word, Vec<Word>), RuntimeError> {
-        let expr = self.expand_form(form)?;
-        self.compile_expr(&expr, &mut direct::SharedLiterals::default())
+        let (expr, mut literals) = self.expand_form(form)?;
+        self.compile_expr(&expr, &mut literals)
     }
     fn compile_expr(
         &mut self,

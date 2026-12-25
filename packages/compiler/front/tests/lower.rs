@@ -11,7 +11,9 @@ mod forms;
 use forms::Fixture;
 
 use ncl_arrays::{ArrayOptions, array_row_major_set, make_array};
-use ncl_compiler_front::{Expr, Literal, LowerError, lower_toplevel, lower_toplevel_for_eval};
+use ncl_compiler_front::{
+    Expr, FormExpander, Literal, LowerError, MacroRegistry, lower_toplevel, lower_toplevel_for_eval,
+};
 use ncl_ir::{
     ArrayElementType, Compare, Constant, Function, HandlerKind, OpKind,
     SpecializedArrayElementType, StructureKind, Terminator, verify,
@@ -100,6 +102,41 @@ fn lowers_car_and_cdr_to_checked_primitives() {
             });
         assert_eq!(args.map(Vec::len), Some(1), "{name} primitive operand");
     }
+}
+
+#[test]
+fn lowers_a_held_general_array_form_to_the_array_itself() {
+    let mut fx = Fixture::new();
+    let array = make_array(
+        &mut fx.ctx,
+        &fx.runtime,
+        &[2, 1],
+        ArrayOptions {
+            element_type: ObjectArrayElementType::T,
+            initial_element: Word::NIL,
+            adjustable: false,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )
+    .expect("array allocation");
+
+    let registry = MacroRegistry::new();
+    let mut expander = FormExpander::new(&mut fx.ctx, &fx.runtime, &registry);
+    expander.hold_constants();
+    let expr = expander.expand(array).expect("expand array literal");
+    let lowered = lower_toplevel(&expr).expect("lower array literal");
+    assert_verifies(&lowered.entry);
+
+    assert!(
+        matches!(
+            lowered.entry.constants.as_slice(),
+            [Constant::HeldObject { .. }]
+        ),
+        "the array is not rebuilt from its parts: {:?}",
+        lowered.entry.constants
+    );
 }
 
 #[test]

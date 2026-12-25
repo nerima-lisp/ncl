@@ -496,3 +496,18 @@ fn composite_literals_reject_invalid_nested_symbol_identities() -> TestResult<()
     }
     Ok(())
 }
+
+#[test]
+fn a_held_object_literal_is_rejected_as_unrepresentable() -> TestResult<()> {
+    let id = FormId::new(CompilationUnitId::new(217), 0);
+    let mut builder = HirBuilder::new(id.compilation_unit());
+    let expr = Expr::Constant(Literal::Object { identity: 1 });
+    let (origins, origin) = source_origin(id, "held object")?;
+    assert!(matches!(
+        builder.build_form(id, &expr, origins, origin),
+        Err(HirBuildError::Unrepresentable(
+            UnsupportedHirForm::HeldObject
+        ))
+    ));
+    Ok(())
+}

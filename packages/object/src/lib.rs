@@ -69,6 +69,7 @@ pub use function::{function_code, function_lambda_list};
 pub use function_call::{BuiltinFunctionCaller, FunctionArguments, FunctionCaller};
 pub use function_names::function_name_base;
 pub use gc::register;
+pub use hash_table::eql;
 pub use instance::{Instance, instance_class, make_instance, slot_ref, slot_set};
 pub use layout::{
     array_offset, code_offset, function_offset, instance_offset, number_offset, readtable_offset,
@@ -108,11 +109,11 @@ pub use structure::{
     StructureLayout, make_structure, structure_layout, structure_ref, structure_set,
 };
 pub use symbol_extensions::{
-    bound_symbol_value, set_symbol_constant, set_symbol_macro, set_symbol_package_locked,
-    set_symbol_plist, set_symbol_special, set_symbol_special_operator, set_symbol_value,
-    symbol_flags, symbol_function, symbol_is_constant, symbol_is_macro, symbol_is_package_locked,
-    symbol_is_special, symbol_is_special_operator, symbol_name, symbol_package, symbol_plist,
-    symbol_value,
+    bound_symbol_value, cell_symbol, set_symbol_constant, set_symbol_macro,
+    set_symbol_package_locked, set_symbol_plist, set_symbol_special, set_symbol_special_operator,
+    set_symbol_value, symbol_flags, symbol_function, symbol_is_constant, symbol_is_macro,
+    symbol_is_package_locked, symbol_is_special, symbol_is_special_operator, symbol_name,
+    symbol_package, symbol_plist, symbol_value,
 };
 pub use typed::{
     ArithmeticError, Array, CellError, Character, Closure, Cons, ControlError, FileError, Fixnum,

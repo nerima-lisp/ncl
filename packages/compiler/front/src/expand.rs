@@ -4,7 +4,9 @@
 //! AST. Macroexpansion goes through [`MacroCaller`]; the expander never
 //! reverse-depends on the runtime.
 
-use ncl_object::{HeapRootedWord, HeapRootedWords, ObjectRef, Runtime, ThreadContext, Word, car};
+use ncl_object::{
+    HeapRootedWord, HeapRootedWords, ObjectError, ObjectRef, Runtime, ThreadContext, Word, car,
+};
 use ncl_types::lambda_body::{LambdaBodyElement, split_lambda_body_prefix};
 
 use crate::ast::{Expr, LambdaExpr};
@@ -13,11 +15,11 @@ use crate::declaration::Declaration;
 use crate::env::LexicalEnv;
 use crate::error::FrontError;
 use crate::form::{self, UninternedTable, classify_form};
-use crate::literal::Literal;
 use crate::macro_caller::MacroCaller;
 use crate::symbols::SymbolRef;
 
 mod call;
+mod constants;
 mod declared_types;
 mod local_environment;
 mod parameters;
@@ -67,6 +69,9 @@ pub struct FormExpander<'a> {
     uninterned: UninternedTable,
     /// The environment list after each local definition in scope.
     local_definitions: Vec<HeapRootedWord>,
+    /// The globally special parameters of the lambda lists being expanded,
+    /// innermost last.
+    parameter_specials: Vec<SymbolRef>,
 }
 
 impl std::fmt::Debug for FormExpander<'_> {
@@ -97,6 +102,7 @@ impl<'a> FormExpander<'a> {
             assignment_depth: 0,
             uninterned,
             local_definitions: Vec::new(),
+            parameter_specials: Vec::new(),
         }
     }
 
@@ -361,26 +367,23 @@ impl<'a> FormExpander<'a> {
         body_forms: &[HeapRootedWord],
         kind: LambdaListKind,
     ) -> Result<LambdaExpr, FrontError> {
+        let mark = self.parameter_specials.len();
         self.env.push_scope();
         let lambda_list = self.expand_lambda_list(lambda_list_form.get(), kind)?;
+        let global_specials = self.parameter_specials.split_off(mark);
         let body = self.expand_rooted_body(body_forms)?;
         self.apply_declarations(&body.declarations);
         self.env.pop_scope();
+        let mut declarations = body.declarations;
+        if !global_specials.is_empty() {
+            declarations.push(Declaration::Special(global_specials));
+        }
         Ok(LambdaExpr {
             lambda_list,
-            declarations: body.declarations,
+            declarations,
             docstring: body.docstring,
             body: body.forms,
         })
-    }
-
-    /// Convert a form into a [`Literal`] datum.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`FrontError`] when the object is not representable.
-    pub fn datum(&mut self, word: Word) -> Result<Literal, FrontError> {
-        form::literal(self.ctx, self.runtime, &mut self.uninterned, word)
     }
 
     /// Convert a symbol word into a [`SymbolRef`].
@@ -395,6 +398,19 @@ impl<'a> FormExpander<'a> {
     /// The symbol that stands for the local function `(setf base)`.
     pub(crate) fn setf_name(&mut self, base: &SymbolRef) -> SymbolRef {
         self.uninterned.setf_name(base)
+    }
+
+    /// Convert a word in a variable position into a [`SymbolRef`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`FrontError`] when the word is not a symbol or is the constant
+    /// `T`.
+    pub fn variable(&mut self, word: Word) -> Result<SymbolRef, FrontError> {
+        if word == Word::TRUE {
+            return Err(ObjectError::TypeError.into());
+        }
+        self.symbol(word)
     }
 
     /// Collect the elements of a proper list.

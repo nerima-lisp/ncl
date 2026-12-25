@@ -364,7 +364,7 @@ fn scalar_constant(constant: &Constant) -> ScalarType {
         | Constant::LiteralObject { .. }
         | Constant::FunctionEntry(_)
         | Constant::Unbound => ScalarType::NonNumber,
-        Constant::Object(_) => ScalarType::Unknown,
+        Constant::Object(_) | Constant::HeldObject { .. } => ScalarType::Unknown,
     }
 }
 

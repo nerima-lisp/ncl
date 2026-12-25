@@ -78,6 +78,7 @@ pub(super) fn check_op(
                     | crate::Constant::Package(_)
                     | crate::Constant::UninternedSymbol { .. }
                     | crate::Constant::StringBytes(_)
+                    | crate::Constant::HeldObject { .. }
                     | crate::Constant::Bignum { .. }
                     | crate::Constant::Nil
                     | crate::Constant::T
@@ -335,6 +336,7 @@ const fn constant_type(constant: &crate::Constant) -> Ty {
         | crate::Constant::UninternedSymbol { .. }
         | crate::Constant::Object(_)
         | crate::Constant::LiteralObject { .. }
+        | crate::Constant::HeldObject { .. }
         | crate::Constant::StringBytes(_)
         | crate::Constant::Structure { .. }
         | crate::Constant::Bignum { .. }

@@ -11,14 +11,80 @@ use super::super::env::Slot;
 use super::super::error::LowerError;
 use super::super::function::FunctionLowerer;
 use super::Context;
+use super::dynamic_binding::{DynamicBinding, special_names};
+
+/// How the parameters of one lambda are being bound.
+struct Parameters {
+    analysis: capture::Analysis,
+    specials: Vec<SymbolRef>,
+    /// The dynamic bindings of special parameters, outermost first.
+    open: Vec<DynamicBinding>,
+}
 
 impl Context<'_> {
-    pub(super) fn bind_required(
+    /// Bind the parameters of `lambda` and lower its body into `f`, which was
+    /// opened by [`open_lambda`](super::lambda_entry::open_lambda). A special
+    /// parameter is dynamically bound as soon as it has its value, so a later
+    /// initialization form sees it.
+    pub(super) fn lower_lambda_body(
+        &mut self,
+        f: &mut FunctionLowerer,
+        lambda: &LambdaExpr,
+    ) -> Result<(), LowerError> {
+        let list = &lambda.lambda_list;
+        let mut parameters = Parameters {
+            analysis: analyze_lambda(lambda),
+            specials: special_names(&lambda.declarations),
+            open: Vec::new(),
+        };
+        self.bind_required(f, list, 1, &mut parameters)?;
+        self.bind_optional(f, list, 1, &mut parameters)?;
+        self.bind_rest_and_keys(f, list, &mut parameters)?;
+        self.bind_aux(f, list, &mut parameters)?;
+        self.push_declarations(&lambda.declarations);
+        let value = if f.is_terminated() {
+            f.fresh_value()
+        } else {
+            self.lower_body_declaring(f, &parameters.specials, &lambda.body)?
+        };
+        parameters
+            .open
+            .iter()
+            .rev()
+            .try_fold(value, |value, binding| {
+                self.close_dynamic_binding(f, binding, value)
+            })
+            .and_then(|value| {
+                self.pop_declarations();
+                if f.is_terminated() {
+                    Ok(())
+                } else {
+                    f.return_value(value)
+                }
+            })
+    }
+
+    fn bind_parameter(
+        &mut self,
+        f: &mut FunctionLowerer,
+        name: &SymbolRef,
+        value: ValueId,
+        parameters: &mut Parameters,
+    ) -> Result<(), LowerError> {
+        if parameters.specials.contains(name) {
+            self.open_dynamic_binding(f, name, value)
+                .map(|binding| parameters.open.push(binding))
+        } else {
+            bind_let(f, name, value, &parameters.analysis)
+        }
+    }
+
+    fn bind_required(
         &mut self,
         f: &mut FunctionLowerer,
         list: &LambdaList,
         base: usize,
-        analysis: &capture::Analysis,
+        parameters: &mut Parameters,
     ) -> Result<(), LowerError> {
         let names = list
             .required
@@ -32,18 +98,18 @@ impl Context<'_> {
                 },
                 Ty::Word,
             )?;
-            bind_let(f, name, loaded, analysis)?;
+            self.bind_parameter(f, name, loaded, parameters)?;
         }
         self.push_declarations_shadowing(&[], &names);
         Ok(())
     }
 
-    pub(super) fn bind_optional(
+    fn bind_optional(
         &mut self,
         f: &mut FunctionLowerer,
         list: &LambdaList,
         base: usize,
-        analysis: &capture::Analysis,
+        parameters: &mut Parameters,
     ) -> Result<(), LowerError> {
         for (offset, optional) in list.optional.iter().enumerate() {
             let name = param_name(&optional.name)?;
@@ -104,22 +170,22 @@ impl Context<'_> {
             })?;
             f.position(merge)?;
             let mut shadowed = vec![name.clone()];
-            bind_let(f, &name, value_slot, analysis)?;
+            self.bind_parameter(f, &name, value_slot, parameters)?;
             if let Some(supplied_p) = &optional.supplied_p {
                 let supplied_name = param_name(supplied_p)?;
                 shadowed.push(supplied_name.clone());
-                bind_let(f, &supplied_name, flag_slot, analysis)?;
+                self.bind_parameter(f, &supplied_name, flag_slot, parameters)?;
             }
             self.push_declarations_shadowing(&[], &shadowed);
         }
         Ok(())
     }
 
-    pub(super) fn bind_rest_and_keys(
+    fn bind_rest_and_keys(
         &mut self,
         f: &mut FunctionLowerer,
         list: &LambdaList,
-        analysis: &capture::Analysis,
+        parameters: &mut Parameters,
     ) -> Result<(), LowerError> {
         let rest = if list.rest.is_some() || !list.keys.is_empty() {
             Some(Self::make_rest_list(f, list)?)
@@ -131,7 +197,7 @@ impl Context<'_> {
             let value = rest.ok_or_else(|| LowerError::Ir {
                 detail: "rest parameter has no argument list".to_owned(),
             })?;
-            bind_let(f, &rest_name, value, analysis)?;
+            self.bind_parameter(f, &rest_name, value, parameters)?;
             self.push_declarations_shadowing(&[], std::slice::from_ref(&rest_name));
         }
         if !list.keys.is_empty() {
@@ -195,11 +261,11 @@ impl Context<'_> {
                 )?;
                 let value = self.bind_keyword_default(f, key, value, supplied)?;
                 let mut shadowed = vec![name.clone()];
-                bind_let(f, &name, value, analysis)?;
+                self.bind_parameter(f, &name, value, parameters)?;
                 if let Some(supplied_p) = &key.supplied_p {
                     let supplied_name = param_name(supplied_p)?;
                     shadowed.push(supplied_name.clone());
-                    bind_let(f, &supplied_name, supplied, analysis)?;
+                    self.bind_parameter(f, &supplied_name, supplied, parameters)?;
                 }
                 self.push_declarations_shadowing(&[], &shadowed);
             }
@@ -207,11 +273,11 @@ impl Context<'_> {
         Ok(())
     }
 
-    pub(super) fn bind_aux(
+    fn bind_aux(
         &mut self,
         f: &mut FunctionLowerer,
         list: &LambdaList,
-        analysis: &capture::Analysis,
+        parameters: &mut Parameters,
     ) -> Result<(), LowerError> {
         for aux in &list.aux {
             let value = match aux.default.as_ref() {
@@ -222,7 +288,7 @@ impl Context<'_> {
                 return Ok(());
             }
             let name = param_name(&aux.name)?;
-            bind_let(f, &name, value, analysis)?;
+            self.bind_parameter(f, &name, value, parameters)?;
             self.push_declarations_shadowing(&[], std::slice::from_ref(&name));
         }
         Ok(())
@@ -305,7 +371,7 @@ impl Context<'_> {
 }
 
 /// Analyze every form of a lambda that can see its parameters.
-pub(super) fn analyze_lambda(lambda: &LambdaExpr) -> capture::Analysis {
+fn analyze_lambda(lambda: &LambdaExpr) -> capture::Analysis {
     let list = &lambda.lambda_list;
     let forms = list
         .optional

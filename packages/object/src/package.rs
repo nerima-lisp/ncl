@@ -207,6 +207,17 @@ impl Package {
         }
         Ok(None)
     }
+    /// Export an existing symbol word under `name` while bootstrapping.
+    pub(crate) fn insert_external(
+        self,
+        ctx: &mut ThreadContext,
+        runtime: &Runtime,
+        name: Word,
+        symbol: Word,
+    ) -> Result<(), ObjectError> {
+        get(ctx, self.0, widetag::PACKAGE, EXTERNAL)
+            .and_then(|table| HashTable::from_word(table).insert(ctx, runtime, name, symbol))
+    }
     /// Intern a symbol by name, returning its symbol and status.
     ///
     /// A symbol newly interned in KEYWORD is external, constant, and its own value.

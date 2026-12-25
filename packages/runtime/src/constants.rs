@@ -60,6 +60,10 @@ fn resolve_constant_value(
         // check-added-lines: allow(unbound) IR explicitly represents this sentinel.
         ncl_ir::Constant::Unbound => Word::UNBOUND,
         ncl_ir::Constant::Object(index) => resolved(index)?,
+        ncl_ir::Constant::HeldObject { identity } => literal_objects
+            .get(identity)
+            .ok_or(ObjectError::Layout)?
+            .get(),
         ncl_ir::Constant::LiteralObject { identity, value } => {
             if let Some(object) = literal_objects.get(identity) {
                 object.get()
@@ -86,7 +90,7 @@ fn resolve_constant_value(
                 .ok_or(ObjectError::Layout)?;
             Package::from_word(package_word)
                 .intern(ctx, runtime, name)
-                .map(|(symbol, _)| symbol)?
+                .and_then(|(symbol, _)| ncl_object::cell_symbol(ctx, symbol))?
         }
         ncl_ir::Constant::UninternedSymbol { identity, name } => {
             crate::uninterned_symbols::resolve(ctx, runtime, *identity, name, uninterned_symbols)?

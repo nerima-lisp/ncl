@@ -134,9 +134,24 @@ pub fn literal(
         }
         ObjectRef::SimpleVector(_) => vector_literal(ctx, runtime, table, word),
         ObjectRef::SpecializedArray(array) => specialized_array_literal(ctx, runtime, table, array),
-        ObjectRef::Array(_) => array_literal(ctx, runtime, table, word),
+        ObjectRef::Array(_) if !table.holds_constants => array_literal(ctx, runtime, table, word),
+        ObjectRef::Array(_)
+        | ObjectRef::HashTable(_)
+        | ObjectRef::Structure(_)
+        | ObjectRef::Readtable(_)
+        | ObjectRef::Stream(_)
+            if table.holds_constants =>
+        {
+            held_literal(ctx, table, word)
+        }
         ObjectRef::Function(_) | ObjectRef::Closure(_) => {
-            global_function_name(ctx, table, word).map(Literal::GlobalFunction)
+            match global_function_name(ctx, table, word) {
+                // A function without a global name can only be referred to itself.
+                Err(FrontError::UnsupportedLiteral) if table.holds_constants => {
+                    held_literal(ctx, table, word)
+                }
+                name => name.map(Literal::GlobalFunction),
+            }
         }
         ObjectRef::Instance(_) => pathname_literal(ctx, runtime, table, word),
         ObjectRef::Bignum(_)
@@ -184,12 +199,14 @@ fn pathname_literal(
     table: &mut UninternedTable,
     word: Word,
 ) -> Result<Literal, FrontError> {
-    let Some(class) = runtime.class(ctx, "PATHNAME") else {
-        return Err(FrontError::UnsupportedLiteral);
-    };
     let instance = Instance::from_word(word);
-    if instance_class(ctx, instance)? != class {
-        return Err(FrontError::UnsupportedLiteral);
+    let class = instance_class(ctx, instance)?;
+    if runtime.class(ctx, "PATHNAME") != Some(class) {
+        return if table.holds_constants {
+            held_literal(ctx, table, word)
+        } else {
+            Err(FrontError::UnsupportedLiteral)
+        };
     }
     let namestring = slot_ref(ctx, instance, 0)?;
     let namestring = word_characters(ctx, namestring)?;
@@ -312,7 +329,7 @@ fn array_literal(
 ) -> Result<Literal, FrontError> {
     let dimensions = array_dimensions(ctx, word)?;
     let element_type = array_element_type(ctx, word)?;
-    let identity = table.array_identity(ctx, word)?;
+    let identity = table.object_identity(ctx, word)?;
     let total = dimensions
         .iter()
         .try_fold(1_usize, |size, dimension| size.checked_mul(*dimension))
@@ -332,6 +349,16 @@ fn array_literal(
         element_type,
         elements,
     })
+}
+
+/// Refer to `word` itself rather than to a copy of it.
+pub(crate) fn held_literal(
+    ctx: &mut ThreadContext,
+    table: &mut UninternedTable,
+    word: Word,
+) -> Result<Literal, FrontError> {
+    let identity = table.object_identity(ctx, word)?;
+    Ok(Literal::Object { identity })
 }
 
 /// Convert a specialized-array word into a typed literal.

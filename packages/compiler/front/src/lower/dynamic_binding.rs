@@ -1,6 +1,8 @@
 //! Dynamic (special-variable) binding for `let`/`let*`.
 
-use ncl_ir::{HandlerKind, HandlerRegion, HandlerRegionId, OpKind, Terminator, Ty, ValueId};
+use ncl_ir::{
+    BlockId, HandlerKind, HandlerRegion, HandlerRegionId, OpKind, Terminator, Ty, ValueId,
+};
 
 use crate::ast::Expr;
 use crate::declaration::Declaration;
@@ -11,6 +13,16 @@ use super::super::error::LowerError;
 use super::super::function::FunctionLowerer;
 use super::Context;
 use super::params::bind_let;
+
+/// An open dynamic binding, waiting for [`Context::close_dynamic_binding`].
+pub(super) struct DynamicBinding {
+    symbols: ValueId,
+    values: ValueId,
+    region_id: HandlerRegionId,
+    first_new_region: usize,
+    start: BlockId,
+    first_new_block: usize,
+}
 
 struct LetScope<'a> {
     specials: &'a [SymbolRef],
@@ -23,7 +35,7 @@ struct LetScope<'a> {
 /// `(special name*)` locally in the body, and those the front end folded in
 /// from a prior global proclamation (`defvar`, `defparameter`, `declaim`, or
 /// `proclaim`).
-fn special_names(declarations: &[Declaration]) -> Vec<SymbolRef> {
+pub(super) fn special_names(declarations: &[Declaration]) -> Vec<SymbolRef> {
     declarations
         .iter()
         .filter_map(|declaration| match declaration {
@@ -111,7 +123,7 @@ impl Context<'_> {
     ) -> Result<ValueId, LowerError> {
         let Some((binding, rest)) = bindings.split_first() else {
             self.push_declarations_shadowing(scope.declarations, scope.shadowed);
-            let result = self.lower_body(f, body);
+            let result = self.lower_body_declaring(f, scope.specials, body);
             self.pop_declarations();
             return result;
         };
@@ -151,7 +163,7 @@ impl Context<'_> {
             (bindings.split_first(), values.split_first())
         else {
             self.push_declarations_shadowing(scope.declarations, scope.shadowed);
-            let result = self.lower_body(f, body);
+            let result = self.lower_body_declaring(f, scope.specials, body);
             self.pop_declarations();
             return result;
         };
@@ -165,15 +177,25 @@ impl Context<'_> {
         }
     }
 
-    /// Dynamically rebind one special variable's global value cell around
-    /// `continuation`, restoring the previous value (bound or unbound) when
-    /// leaving normally and when a non-local exit unwinds past this point.
-    ///
-    /// This reuses exactly the `progv` handler-region machinery (the same
-    /// GC-safe binding stack, established via [`HandlerKind::Progv`] and the
-    /// `EnterProgv`/`LeaveProgv` runtime functions): a `let`/`let*` binding
-    /// that names a special variable behaves precisely like a one-variable
-    /// `progv` wrapped around the rest of the form.
+    /// Lower `body` with every name in `specials` referring to its dynamic
+    /// binding, including a name the body's declarations mention without
+    /// binding it.
+    pub(super) fn lower_body_declaring(
+        &mut self,
+        f: &mut FunctionLowerer,
+        specials: &[SymbolRef],
+        body: &[Expr],
+    ) -> Result<ValueId, LowerError> {
+        f.env().push();
+        for name in specials {
+            f.env().bind_special(name.clone());
+        }
+        let result = self.lower_body(f, body);
+        f.env().pop();
+        result
+    }
+
+    /// Dynamically rebind one special variable around `continuation`.
     fn lower_dynamic_binding(
         &mut self,
         f: &mut FunctionLowerer,
@@ -181,6 +203,29 @@ impl Context<'_> {
         value: ValueId,
         continuation: impl FnOnce(&mut Self, &mut FunctionLowerer) -> Result<ValueId, LowerError>,
     ) -> Result<ValueId, LowerError> {
+        self.open_dynamic_binding(f, name, value)
+            .and_then(|binding| {
+                continuation(self, f)
+                    .and_then(|inner| self.close_dynamic_binding(f, &binding, inner))
+            })
+    }
+
+    /// Rebind one special variable's global value cell until the matching
+    /// [`Self::close_dynamic_binding`], restoring the previous value (bound or
+    /// unbound) when leaving normally and when a non-local exit unwinds past
+    /// this point. Bindings close in the reverse order of opening.
+    ///
+    /// This reuses exactly the `progv` handler-region machinery (the same
+    /// GC-safe binding stack, established via [`HandlerKind::Progv`] and the
+    /// `EnterProgv`/`LeaveProgv` runtime functions): a binding that names a
+    /// special variable behaves precisely like a one-variable `progv` wrapped
+    /// around the rest of the form.
+    pub(super) fn open_dynamic_binding(
+        &mut self,
+        f: &mut FunctionLowerer,
+        name: &SymbolRef,
+        value: ValueId,
+    ) -> Result<DynamicBinding, LowerError> {
         let symbol = f.symbol(name)?;
         let nil = f.nil()?;
         f.safepoint()?;
@@ -207,9 +252,30 @@ impl Context<'_> {
         self.next_region += 1;
         let first_new_region = self.regions.len();
         let start = self.enter(f, region_id)?;
-        let first_new_block = self.blocks.len();
-        let inner = continuation(self, f)?;
-        let protected = self.protected_blocks(f, start, first_new_block, first_new_region);
+        f.env().bind_special(name.clone());
+        Ok(DynamicBinding {
+            symbols,
+            values,
+            region_id,
+            first_new_region,
+            start,
+            first_new_block: self.blocks.len(),
+        })
+    }
+
+    /// End `binding`, yielding `inner` on the path that leaves it normally.
+    pub(super) fn close_dynamic_binding(
+        &mut self,
+        f: &mut FunctionLowerer,
+        binding: &DynamicBinding,
+        inner: ValueId,
+    ) -> Result<ValueId, LowerError> {
+        let protected = self.protected_blocks(
+            f,
+            binding.start,
+            binding.first_new_block,
+            binding.first_new_region,
+        );
         let body_end = f.current_block();
         let normal_path = !f.is_terminated();
         let merge = if normal_path {
@@ -220,26 +286,26 @@ impl Context<'_> {
         };
         if let Some((merge, _)) = merge {
             f.position(body_end)?;
-            self.leave(f, region_id)?;
+            self.leave(f, binding.region_id)?;
             f.terminate(Terminator::Jump {
                 target: merge,
                 args: vec![inner],
             })?;
         }
         let handler = self.block(f, Vec::new());
-        self.leave(f, region_id)?;
+        self.leave(f, binding.region_id)?;
         let restored_value = f.nil()?;
         f.terminate(Terminator::Return {
             values: vec![restored_value],
         })?;
         self.regions.push(HandlerRegion {
-            id: region_id,
+            id: binding.region_id,
             kind: HandlerKind::Progv,
             protected,
             handler,
             cleanup: None,
             catch_tag: None,
-            binding_targets: vec![symbols, values],
+            binding_targets: vec![binding.symbols, binding.values],
             depth: 0,
             parent: None,
         });

@@ -17,17 +17,19 @@ use crate::symbols::SymbolRef;
 pub struct UninternedTable {
     epoch: u64,
     identities: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
-    arrays: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
+    objects: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
     specialized_arrays: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
     pathnames: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
     strings: HashMap<Word, u32>, // check-added-lines: allow(word-table) Rebuilt from rooted keys after every collection.
     identity_roots: Vec<RootedIdentity>,
-    array_roots: Vec<RootedIdentity>,
+    object_roots: Vec<RootedIdentity>,
     specialized_array_roots: Vec<RootedIdentity>,
     pathname_roots: Vec<RootedIdentity>,
     string_roots: Vec<RootedIdentity>,
     setf_names: HashMap<SymbolRef, u32>,
     next: u32,
+    /// Whether constants refer to the objects written rather than to copies.
+    pub(crate) holds_constants: bool,
 }
 
 #[derive(Debug)]
@@ -62,23 +64,24 @@ impl UninternedTable {
         Ok(identity)
     }
 
-    /// Assign an expansion-local identity to a general array.
+    /// Assign an expansion-local identity to an object that the compiled code
+    /// refers to directly, holding the object until [`Self::take_objects`].
     ///
     /// # Errors
-    /// Returns an object-layer error when the array cannot be rooted.
-    pub fn array_identity(
+    /// Returns an object-layer error when the object cannot be rooted.
+    pub fn object_identity(
         &mut self,
         ctx: &mut ThreadContext,
-        array: Word,
+        object: Word,
     ) -> Result<u32, ObjectError> {
         self.refresh(ctx);
-        if let Some(identity) = self.arrays.get(&array) {
+        if let Some(identity) = self.objects.get(&object) {
             return Ok(*identity);
         }
         let identity = Self::take_identity(&mut self.next);
-        let word = HeapRootedWord::new(ctx, array)?;
-        self.array_roots.push(RootedIdentity { identity, word });
-        self.arrays.insert(array, identity);
+        let word = HeapRootedWord::new(ctx, object)?;
+        self.object_roots.push(RootedIdentity { identity, word });
+        self.objects.insert(object, identity);
         Ok(identity)
     }
 
@@ -156,6 +159,23 @@ impl UninternedTable {
         SymbolRef::uninterned(format!("(SETF {base})"), identity)
     }
 
+    /// Hand over the objects held by [`Self::object_identity`] with their
+    /// identities.
+    pub fn take_objects(&mut self) -> impl Iterator<Item = (u32, HeapRootedWord)> + use<> {
+        self.objects.clear();
+        std::mem::take(&mut self.object_roots)
+            .into_iter()
+            .map(|rooted| (rooted.identity, rooted.word))
+    }
+
+    /// Hand over the uninterned symbols with their identities.
+    pub fn take_symbols(&mut self) -> impl Iterator<Item = (u32, HeapRootedWord)> + use<> {
+        self.identities.clear();
+        std::mem::take(&mut self.identity_roots)
+            .into_iter()
+            .map(|rooted| (rooted.identity, rooted.word))
+    }
+
     /// Rebuild the lookup maps from the rooted keys after a collection.
     fn refresh(&mut self, ctx: &mut ThreadContext) {
         let epoch = ctx.thread_access().heap_epoch();
@@ -164,7 +184,7 @@ impl UninternedTable {
         }
         self.epoch = epoch;
         Self::rebuild(&mut self.identities, &self.identity_roots);
-        Self::rebuild(&mut self.arrays, &self.array_roots);
+        Self::rebuild(&mut self.objects, &self.object_roots);
         Self::rebuild(&mut self.specialized_arrays, &self.specialized_array_roots);
         Self::rebuild(&mut self.pathnames, &self.pathname_roots);
         Self::rebuild(&mut self.strings, &self.string_roots);

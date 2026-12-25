@@ -6,7 +6,7 @@
 
 use ncl_arrays::{ArrayElementType, ArrayOptions, make_array};
 use ncl_compiler_front::form::{UninternedTable, list, literal, number_literal};
-use ncl_compiler_front::{FormExpander, FrontError, MacroRegistry};
+use ncl_compiler_front::{FormExpander, FrontError, Literal, MacroRegistry};
 use ncl_object::{
     ObjectError, Package, Runtime, ThreadContext, Word, make_cons, make_instance,
     make_simple_vector, make_symbol, make_value_cell,
@@ -26,7 +26,7 @@ fn an_unregistered_context_reports_root_failure() {
     let mut table = UninternedTable::new(&mut ctx);
     for result in [
         table.identity(&mut ctx, Word::NIL),
-        table.array_identity(&mut ctx, Word::NIL),
+        table.object_identity(&mut ctx, Word::NIL),
         table.specialized_array_identity(&mut ctx, Word::NIL),
     ] {
         assert!(matches!(result, Err(ObjectError::Layout)));
@@ -206,4 +206,48 @@ fn an_unsupported_object_is_rejected_directly_and_as_an_element() {
         literal(&mut ctx, &runtime, &mut table, array),
         Err(FrontError::UnsupportedLiteral)
     ));
+}
+
+/// Assert that an expander holding constants refers to `object` itself.
+fn assert_held(ctx: &mut ThreadContext, runtime: &Runtime, object: Word) {
+    let registry = MacroRegistry::new();
+    let mut expander = FormExpander::new(ctx, runtime, &registry);
+    expander.hold_constants();
+    let Ok(Literal::Object { identity }) = expander.datum(object) else {
+        panic!("the object must be referred to by identity");
+    };
+    let held = expander
+        .take_objects()
+        .map(|(identity, word)| (identity, word.get()))
+        .collect::<Vec<_>>();
+    assert_eq!(held, [(identity, object)]);
+}
+
+#[test]
+fn a_holding_expander_refers_to_instances_and_arrays_themselves() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("context: {error:?}"));
+    ncl_arrays::register_layouts(&runtime).unwrap_or_else(|error| panic!("layouts: {error:?}"));
+    let instance = make_instance(&mut ctx, &runtime, Word::fixnum(9), &[])
+        .unwrap_or_else(|error| panic!("instance: {error:?}"));
+    assert_held(&mut ctx, &runtime, instance.as_word());
+    let cell = make_value_cell(&mut ctx, &runtime, Word::NIL)
+        .unwrap_or_else(|error| panic!("cell: {error:?}"));
+    let array = make_array(
+        &mut ctx,
+        &runtime,
+        &[1],
+        ArrayOptions {
+            element_type: ArrayElementType::T,
+            initial_element: cell,
+            adjustable: true,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )
+    .unwrap_or_else(|error| panic!("array: {error:?}"));
+    assert_held(&mut ctx, &runtime, array);
 }

@@ -1,8 +1,8 @@
 //! Object-independent parser for type specifier forms.
 
 use crate::{
-    ArrayDimension, ArrayDimensions, IntegerBound, NamedType, NumberKind, RealBound, TypeError,
-    TypeSpecifier, Value,
+    ArrayDimension, ArrayDimensions, IntegerBound, NamedType, NumberKind, ObjectKind, RealBound,
+    TypeError, TypeSpecifier, Value,
 };
 
 /// A runtime-independent type specifier form.
@@ -230,10 +230,25 @@ fn parse_single_value(items: &[TypeForm]) -> Result<Value, TypeError> {
 }
 
 fn parse_satisfies(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
-    let TypeForm::Symbol(name) = single(items)? else {
+    let TypeForm::Value(predicate) = single(items)? else {
         return Err(TypeError::InvalidForm);
     };
-    Ok(TypeSpecifier::Satisfies(name.clone()))
+    match predicate {
+        Value::Nil
+        | Value::True
+        | Value::Symbol(_)
+        | Value::Object {
+            kind: ObjectKind::Symbol | ObjectKind::Keyword,
+            ..
+        } => Ok(TypeSpecifier::Satisfies(predicate.clone())),
+        Value::Integer(_)
+        | Value::Character(_)
+        | Value::String(_)
+        | Value::Keyword(_)
+        | Value::Float(_)
+        | Value::Object { .. }
+        | Value::Opaque(_) => Err(TypeError::CannotInvoke(predicate.clone())),
+    }
 }
 
 fn parse_cons(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {

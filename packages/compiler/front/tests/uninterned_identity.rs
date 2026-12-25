@@ -223,7 +223,7 @@ fn arrays_keep_one_identity_across_a_collection() {
     let specialized_root = push_heap_root(&runtime, &mut specialized);
 
     let array_identity = table
-        .array_identity(&mut ctx, *array)
+        .object_identity(&mut ctx, *array)
         .unwrap_or_else(|error| panic!("array identity: {error:?}"));
     let specialized_identity = table
         .specialized_array_identity(&mut ctx, *specialized)
@@ -233,7 +233,7 @@ fn arrays_keep_one_identity_across_a_collection() {
 
     assert_eq!(
         table
-            .array_identity(&mut ctx, *array)
+            .object_identity(&mut ctx, *array)
             .unwrap_or_else(|error| panic!("repeated array identity: {error:?}")),
         array_identity,
         "an array must keep one identity across a collection"

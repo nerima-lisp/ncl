@@ -84,7 +84,7 @@ impl Lisp {
 
     fn check(&mut self, object: Word, text: &str) -> bool {
         let spec = self.spec(text);
-        typep(&mut self.ctx, object, &spec).unwrap()
+        typep(&mut self.ctx, &self.runtime, object, &spec).unwrap()
     }
 }
 
@@ -395,7 +395,10 @@ fn values_survive_the_round_trip_through_the_object_layer() {
     ] {
         let word = serialize_value(&mut lisp.ctx, &lisp.runtime, &value).unwrap();
         let spec = TypeSpecifier::Eql(value.clone());
-        assert!(typep(&mut lisp.ctx, word, &spec).unwrap(), "{value:?}");
+        assert!(
+            typep(&mut lisp.ctx, &lisp.runtime, word, &spec).unwrap(),
+            "{value:?}"
+        );
     }
     assert!(serialize_value(&mut lisp.ctx, &lisp.runtime, &Value::Opaque(1)).is_err());
 }
@@ -405,9 +408,9 @@ fn specifiers_read_with_a_runtime_keep_object_operands() {
     let mut lisp = Lisp::new();
     let form = lisp.form("(OR (MEMBER CAR :A) (EQL 1))");
     let spec = parse_type_specifier_with_runtime(&mut lisp.ctx, &lisp.runtime, form).unwrap();
-    assert!(typep(&mut lisp.ctx, Word::fixnum(1), &spec).unwrap());
+    assert!(typep(&mut lisp.ctx, &lisp.runtime, Word::fixnum(1), &spec).unwrap());
     let car = lisp.atom("CAR");
-    assert!(typep(&mut lisp.ctx, car, &spec).unwrap());
+    assert!(typep(&mut lisp.ctx, &lisp.runtime, car, &spec).unwrap());
 }
 
 #[test]
@@ -473,9 +476,9 @@ fn member_and_eql_tell_symbols_apart_by_identity() {
     let upper = lisp.atom("A");
     let other = lisp.symbol("KEYWORD", "A");
     let spec = lisp.spec("(MEMBER A)");
-    assert!(typep(&mut lisp.ctx, upper, &spec).unwrap());
-    assert!(!typep(&mut lisp.ctx, lower, &spec).unwrap());
-    assert!(!typep(&mut lisp.ctx, other, &spec).unwrap());
+    assert!(typep(&mut lisp.ctx, &lisp.runtime, upper, &spec).unwrap());
+    assert!(!typep(&mut lisp.ctx, &lisp.runtime, lower, &spec).unwrap());
+    assert!(!typep(&mut lisp.ctx, &lisp.runtime, other, &spec).unwrap());
     let lower_eql = lisp.spec("(EQL a)");
     let answer = subtypep(&lower_eql, &spec).unwrap();
     assert_eq!(answer, (false, true));
@@ -500,5 +503,5 @@ fn member_operands_survive_a_collection_during_parsing() {
     // A register in the parser may have pinned the symbol until here.
     lisp.ctx.collect(true).unwrap();
     assert_ne!(!symbol.get().bits(), inverted, "the symbol did not move");
-    assert!(typep(&mut lisp.ctx, symbol.get(), &spec).unwrap());
+    assert!(typep(&mut lisp.ctx, &lisp.runtime, symbol.get(), &spec).unwrap());
 }

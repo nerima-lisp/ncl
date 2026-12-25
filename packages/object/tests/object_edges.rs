@@ -8,13 +8,7 @@ use ncl_sys::{LowTag, StorageCondition, Word};
 
 #[test]
 fn classify_covers_immediate_and_pointer_lowtags() {
-    assert_eq!(
-        classify(Word::TRUE),
-        ObjectRef::Other {
-            word: Word::TRUE,
-            widetag: 0,
-        }
-    );
+    assert_eq!(classify(Word::TRUE), ObjectRef::Symbol(Word::TRUE));
     let function = Word::pointer(0x1000, LowTag::Function);
     let instance = Word::pointer(0x2000, LowTag::Instance);
     assert_eq!(classify(function), ObjectRef::Function(function));
@@ -100,4 +94,15 @@ fn accessors_return_type_and_bounds_errors() {
 fn string_set_rejects_a_value_that_is_not_a_string() {
     let mut ctx = ThreadContext::new();
     assert!(ncl_object::string_set(&mut ctx, Word::fixnum(1), 0, 'a').is_err());
+}
+
+#[test]
+fn the_constant_bit_of_nil_and_t_cannot_be_cleared() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("Runtime::new failed: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    for symbol in [Word::NIL, Word::TRUE] {
+        assert!(ncl_object::set_symbol_constant(&mut ctx, symbol, false).is_err());
+    }
 }

@@ -19,20 +19,8 @@ use crate::invoke::CompiledForm;
 use crate::{Runtime, RuntimeError};
 
 /// Operators the compiler may open-code instead of calling the global function.
-const OPEN_CODED: [&str; 13] = [
-    "+",
-    "*",
-    "-",
-    "<",
-    "1+",
-    "1-",
-    "CAR",
-    "CDR",
-    "CONS",
-    "FUNCALL",
-    "SYMBOL-VALUE",
-    "symbol-value",
-    "set-symbol-value",
+const OPEN_CODED: [&str; 10] = [
+    "+", "*", "-", "<", "1+", "1-", "CAR", "CDR", "CONS", "FUNCALL",
 ];
 
 /// Fewest argument slots a direct call provides; shorter lists are padded with
@@ -65,10 +53,10 @@ impl Runtime {
         if self.pass_runner.is_some() {
             return self.eval_form(form);
         }
-        let expr = self.expand_form(form)?;
+        let (expr, mut literals) = self.expand_form(form)?;
         let mut compiled = Vec::new();
         let result = self
-            .prepare(&expr, &mut SharedLiterals::default(), &mut compiled)
+            .prepare(&expr, &mut literals, &mut compiled)
             .and_then(|step| self.run_step(&step, &compiled));
         result.map(|(value, _)| value)
     }

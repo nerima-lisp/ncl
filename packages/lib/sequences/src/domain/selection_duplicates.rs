@@ -1,20 +1,9 @@
-use super::{SelectionOptions, bounds, call_one, matches, scope_roots};
+use super::{
+    InlineTest, SelectionOptions, bounds, call_rooted, element, matches, rooted_cells,
+    rooted_elements, visiting_order,
+};
 use ncl_object::{FunctionCaller, ObjectError, Runtime, ThreadContext, Word};
-
-fn rooted_options(
-    roots: &[Word],
-    options: SelectionOptions,
-) -> Result<SelectionOptions, ObjectError> {
-    let key = *roots.first().ok_or(ObjectError::Layout)?;
-    let test = *roots.get(1).ok_or(ObjectError::Layout)?;
-    let test_not = *roots.get(2).ok_or(ObjectError::Layout)?;
-    Ok(SelectionOptions {
-        key: options.key.map(|_| key),
-        test: options.test.map(|_| test),
-        test_not: options.test_not.map(|_| test_not),
-        ..options
-    })
-}
+use std::cell::Cell;
 
 pub fn remove_duplicates<C: FunctionCaller>(
     ctx: &mut ThreadContext,
@@ -23,69 +12,84 @@ pub fn remove_duplicates<C: FunctionCaller>(
     values: &[Word], // check-added-lines: allow(index) slice type
     options: SelectionOptions,
 ) -> Result<Vec<Word>, ObjectError> {
-    scope_roots(ctx, values, |ctx, rooted_values| {
-        let option_words = [
-            options.key.unwrap_or(Word::NIL),
+    if options.count.is_some() {
+        return Err(ObjectError::TypeError);
+    }
+    let (start, end) = bounds(options, values.len())?;
+    rooted_elements(ctx, &mut values.to_vec(), |ctx, items| {
+        let mut tests = [
             options.test.unwrap_or(Word::NIL),
             options.test_not.unwrap_or(Word::NIL),
         ];
-        scope_roots(ctx, &option_words, |ctx, option_roots| {
-            let options = rooted_options(option_roots, options)?;
-            if options.count.is_some() {
-                return Err(ObjectError::TypeError);
-            }
-            let (start, end) = bounds(options, rooted_values.len())?;
-            let keyed_values = vec![Word::NIL; rooted_values.len()];
-            scope_roots(ctx, &keyed_values, |ctx, rooted_keys| {
-                for index in start..end {
-                    let item = *rooted_values.get(index).ok_or(ObjectError::Layout)?;
-                    let keyed = if let Some(key) = rooted_options(option_roots, options)?.key {
-                        call_one(caller, ctx, runtime, key, item)?
-                    } else {
-                        item
-                    };
-                    *rooted_keys.get_mut(index).ok_or(ObjectError::Layout)? = keyed;
-                }
-
-                let candidates = if options.from_end {
-                    (start..end).collect::<Vec<_>>()
-                } else {
-                    (start..end).rev().collect::<Vec<_>>()
-                };
-                let mut removed = vec![false; rooted_values.len()];
-                let mut retained = Vec::new();
-                for index in candidates {
-                    let mut duplicate = false;
-                    for &previous in &retained {
-                        let candidate = *rooted_keys.get(index).ok_or(ObjectError::Layout)?;
-                        let prior = *rooted_keys.get(previous).ok_or(ObjectError::Layout)?;
-                        let options = SelectionOptions {
-                            key: None,
-                            count: None,
-                            ..rooted_options(option_roots, options)?
-                        };
-                        if matches(caller, ctx, runtime, options, candidate, prior)? {
-                            duplicate = true;
-                            break;
+        let removed = if let Some(key) = options.key {
+            let mut keys = vec![Word::NIL; items.len()];
+            rooted_cells(ctx, &mut tests, |ctx, tests| {
+                rooted_cells(ctx, &mut keys, |ctx, keys| {
+                    rooted_cells(ctx, &mut [key], |ctx, designator| {
+                        for index in start..end {
+                            let key = element(designator, 0)?;
+                            let item = element(items, index)?;
+                            let keyed = call_rooted(caller, ctx, runtime, key, &[item])?;
+                            keys.get(index).ok_or(ObjectError::Layout)?.set(keyed);
                         }
-                    }
-                    if duplicate {
-                        *removed.get_mut(index).ok_or(ObjectError::Layout)? = true;
-                    } else {
-                        retained.push(index);
-                    }
-                }
-
-                let mut result = Vec::with_capacity(
-                    rooted_values.len() - removed.iter().filter(|&&v| v).count(),
-                );
-                for (index, value) in rooted_values.iter().enumerate() {
-                    if !*removed.get(index).ok_or(ObjectError::Layout)? {
-                        result.push(*value);
-                    }
-                }
-                Ok(result)
+                        Ok(())
+                    })?;
+                    duplicates(ctx, runtime, caller, keys, options, tests)
+                })
             })
-        })
+        } else {
+            rooted_cells(ctx, &mut tests, |ctx, tests| {
+                duplicates(ctx, runtime, caller, items, options, tests)
+            })
+        }?;
+        Ok(items
+            .iter()
+            .zip(removed)
+            .filter(|(_, removed)| !removed)
+            .map(|(item, _)| item.get())
+            .collect())
     })
+}
+
+/// Mark every element whose key matches the key of one that is kept. `keys` and
+/// `tests`, the `:test` and `:test-not` functions, are rooted.
+fn duplicates<C: FunctionCaller>(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    caller: &mut C,
+    keys: &[Cell<Word>],
+    options: SelectionOptions,
+    tests: &[Cell<Word>],
+) -> Result<Vec<bool>, ObjectError> {
+    let (start, end) = bounds(options, keys.len())?;
+    let inline = InlineTest::of(ctx, runtime, options);
+    let mut removed = vec![false; keys.len()];
+    let mut retained = Vec::new();
+    for index in visiting_order(start, end, !options.from_end) {
+        let mut duplicate = false;
+        for previous in retained.iter().copied() {
+            let candidate = element(keys, index)?;
+            let prior = element(keys, previous)?;
+            duplicate = match inline.and_then(|test| test.matches(ctx, candidate, prior)) {
+                Some(matched) => matched,
+                None => {
+                    let options = SelectionOptions {
+                        test: options.test.map(|_| element(tests, 0)).transpose()?,
+                        test_not: options.test_not.map(|_| element(tests, 1)).transpose()?,
+                        ..options
+                    };
+                    matches(caller, ctx, runtime, options, candidate, prior)?
+                }
+            };
+            if duplicate {
+                break;
+            }
+        }
+        if duplicate {
+            *removed.get_mut(index).ok_or(ObjectError::Layout)? = true;
+        } else {
+            retained.push(index);
+        }
+    }
+    Ok(removed)
 }

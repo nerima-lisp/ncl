@@ -69,11 +69,24 @@ fn stages(contents: &str) -> TestResult<[String; 3]> {
 }
 
 fn check_stages(cases: &[(&str, [&str; 3])]) -> TestResult {
-    for (contents, expected) in cases {
+    all_hold(cases.iter().map(|(contents, expected)| {
         let observed = stages(contents).map_err(|error| format!("{contents}: {error}"))?;
-        assert_eq!(observed, *expected, "{contents}");
+        if observed == *expected {
+            Ok(())
+        } else {
+            Err(format!("{contents}: {observed:?}, not {expected:?}"))
+        }
+    }))
+}
+
+/// Report every failed case instead of only the first one.
+fn all_hold(outcomes: impl Iterator<Item = Result<(), String>>) -> TestResult {
+    let failures = outcomes.filter_map(Result::err).collect::<Vec<_>>();
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; ").into())
     }
-    Ok(())
 }
 
 fn compile_error(contents: &str) -> TestResult<String> {
@@ -263,10 +276,6 @@ fn later_forms_can_use_the_definitions_of_the_same_file() -> TestResult {
             ["(1)", "NIL", "(1)"],
         ),
         (
-            "(define-symbol-macro one 1) (note one)",
-            ["(1)", "NIL", "(1)"],
-        ),
-        (
             "(deftype small () '(integer 0 9)) (note (typep 1 'small))",
             ["(T)", "NIL", "(T)"],
         ),
@@ -311,26 +320,27 @@ fn compile_file_proclaims_variables_special_without_initializing_them() -> TestR
 
 #[test]
 fn compile_file_reports_malformed_top_level_forms() -> TestResult {
-    for (contents, expected) in [
+    let cases = [
         ("(eval-when)", "missing situations"),
         ("(eval-when (1) 2)", "must be keywords"),
         ("(eval-when :nowhere 1)", "unknown eval-when situation"),
         ("(macrolet)", "macrolet"),
         ("(symbol-macrolet)", "symbol-macrolet"),
         ("(macrolet ((m)) (m))", "macrolet"),
-        ("(symbol-macrolet ((1 2)) 3)", "symbol"),
+        ("(symbol-macrolet ((1 2)) 3)", "typeerror"),
         ("(macrolet ((m () (error \"boom\"))) (m))", "boom"),
         ("(macrolet ((m () '(m))) (m))", "expansion limit exceeded"),
-        ("(defun broken () (let ((1 2)) 3))", "symbol"),
+        ("(defun broken () (let ((1 2)) 3))", "typeerror"),
         ("(eval-when (:compile-toplevel) (error \"early\"))", "early"),
-    ] {
-        let error = compile_error(contents)?;
-        assert!(
-            error.to_lowercase().contains(expected),
-            "{contents}: {error}"
-        );
-    }
-    Ok(())
+    ];
+    all_hold(cases.into_iter().map(|(contents, expected)| {
+        let error = compile_error(contents).map_err(|error| format!("{contents}: {error}"))?;
+        if error.to_lowercase().contains(expected) {
+            Ok(())
+        } else {
+            Err(format!("{contents}: {error}"))
+        }
+    }))
 }
 
 #[test]

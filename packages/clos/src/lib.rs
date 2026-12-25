@@ -57,6 +57,7 @@ mod lib_dispatch_selection;
 mod lib_method_combination_eval;
 mod lib_method_combination_macro;
 mod lib_method_combination_registration;
+mod mop_names;
 use lib_method_combination_registration::{
     generic_method_registrations, initialize_defaulted_generic_functions,
     register_method_combination_packages,

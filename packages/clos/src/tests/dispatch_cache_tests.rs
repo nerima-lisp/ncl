@@ -97,9 +97,12 @@ fn define_qualified<'ctx>(
     let variable = scope.intern(runtime, "NCL", "X")?;
     let mut entries = scope.root_many(&[]);
     for (qualifier, specializer, function) in methods.iter().copied() {
-        let qualifier = match qualifier {
-            Some(qualifier) => scope.intern(runtime, "KEYWORD", qualifier)?,
-            None => nil,
+        let (qualifier, qualifiers) = match qualifier {
+            Some(qualifier) => {
+                let qualifier = scope.intern(runtime, "KEYWORD", qualifier)?;
+                (qualifier, make_form(scope, runtime, &[qualifier])?)
+            }
+            None => (nil, nil),
         };
         let specializer = make_form(scope, runtime, &[variable, specializer])?;
         let specializers = make_form(scope, runtime, &[specializer])?;
@@ -109,7 +112,15 @@ fn define_qualified<'ctx>(
         let entry = make_form(
             scope,
             runtime,
-            &[specializers, qualifier, function, nil, nil, nil, parameters],
+            &[
+                specializers,
+                qualifier,
+                function,
+                nil,
+                qualifiers,
+                nil,
+                parameters,
+            ],
         )?;
         dispatch_push_handle(scope, &mut entries, entry);
     }
@@ -313,15 +324,19 @@ fn a_repeated_call_keeps_the_qualified_methods() -> Result<(), ObjectError> {
         ("AFTER", Word::TRUE),
     ];
     for (qualifier, expected) in cases {
-        let methods = [
+        let mut methods = [
             (Some(qualifier), top, "CLASS-OF"),
             (None, top, "%CLOS-NEXT-METHOD-P"),
         ];
-        let name = define_qualified(&mut scope, &runtime, &["X"], &methods)?;
+        // The qualifier decides the result, not the order of the methods.
         for _ in 0..2 {
-            let result = call(&mut scope, &runtime, name, &[Word::fixnum(7)])?;
-            assert_eq!(result, expected);
-            assert_eq!(stored_entries(&mut scope, &runtime, name)?, Some(1));
+            let name = define_qualified(&mut scope, &runtime, &["X"], &methods)?;
+            for _ in 0..2 {
+                let result = call(&mut scope, &runtime, name, &[Word::fixnum(7)])?;
+                assert_eq!(result, expected, "{qualifier}");
+                assert_eq!(stored_entries(&mut scope, &runtime, name)?, Some(1));
+            }
+            methods.reverse();
         }
     }
     Ok(())

@@ -36,7 +36,7 @@ pub struct Runtime {
     pub(crate) features: Mutex<Vec<String>>,
     pub(crate) layouts: Mutex<HashMap<u32, usize>>,
     pub(crate) next_layout: Mutex<u32>,
-    structure_registry: Mutex<StructureRegistry>,
+    pub(crate) structure_registry: Mutex<StructureRegistry>,
     layouts_registered: Mutex<bool>,
     pub(crate) builtins: Mutex<Vec<crate::builtin::BuiltinEntry>>,
     pub(crate) builtin_addresses: Mutex<HashMap<BuiltinIdentifier, usize>>,

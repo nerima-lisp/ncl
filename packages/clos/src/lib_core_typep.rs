@@ -45,6 +45,11 @@ fn typep_with_class_designators(
     if type_specifier == Word::NIL {
         return Ok(false);
     }
+    if let Ok(layout) = ncl_object::structure_layout(ctx, object)
+        && let Some(answer) = runtime.structure_type_by_layout(ctx, type_specifier, layout)
+    {
+        return Ok(answer);
+    }
     if let Ok(expected) = class_designator(ctx, runtime, type_specifier) {
         let actual = class_of(ctx, runtime, object)?;
         if class_is_subclass(ctx, actual, expected)? {

@@ -1,0 +1,170 @@
+//! Standard generic functions of `COMMON-LISP` whose first methods are Rust
+//! builtins: MAKE-LOAD-FORM, FUNCTION-KEYWORDS, DOCUMENTATION, PRINT-OBJECT and
+//! the SETF functions of CLASS-NAME and DOCUMENTATION.
+
+use ncl_runtime::Runtime;
+
+fn check(setup: &[&str], form: &str, expected: &str) {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in setup {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form} failed: {error}"));
+    }
+    let value = runtime
+        .eval(form)
+        .unwrap_or_else(|error| panic!("{form} failed: {error}"));
+    assert_eq!(runtime.format_result(value), expected, "{form}");
+}
+
+const OBJECTS: &str = "(progn \
+    (defclass ncl-plain () ()) \
+    (defstruct ncl-record) \
+    (define-condition ncl-notice (condition) ()))";
+
+#[test]
+fn the_functions_are_standard_generic_functions() {
+    check(
+        &[],
+        "(mapcar (lambda (function) (if (typep function 'standard-generic-function) t nil)) \
+                 (list #'make-load-form #'function-keywords #'documentation #'print-object \
+                       #'(setf class-name) #'(setf documentation)))",
+        "(T T T T T T)",
+    );
+}
+
+#[test]
+fn make_load_form_has_methods_that_signal_an_error() {
+    check(
+        &[OBJECTS],
+        "(mapcar (lambda (object) \
+                   (list (length (compute-applicable-methods #'make-load-form (list object))) \
+                         (length (compute-applicable-methods #'make-load-form (list object nil))) \
+                         (handler-case (make-load-form object) (error () 'signaled)))) \
+                 (list (make-instance 'ncl-plain) (make-ncl-record) (make-condition 'ncl-notice)))",
+        "((1 1 SIGNALED) (1 1 SIGNALED) (1 1 SIGNALED))",
+    );
+}
+
+#[test]
+fn make_load_form_finds_a_named_class_again() {
+    check(
+        &[OBJECTS],
+        "(mapcar (lambda (name) (eq (find-class name) (eval (make-load-form (find-class name))))) \
+                 '(ncl-plain ncl-record ncl-notice integer standard-object))",
+        "(T T T T T)",
+    );
+}
+
+#[test]
+fn make_load_form_rejects_a_class_without_a_proper_name() {
+    check(
+        &[OBJECTS],
+        "(let ((class (find-class 'ncl-plain))) \
+           (setf (find-class 'ncl-plain) nil) \
+           (handler-case (make-load-form class) (error () 'signaled)))",
+        "SIGNALED",
+    );
+}
+
+#[test]
+fn make_load_form_takes_user_methods() {
+    check(
+        &[
+            OBJECTS,
+            "(defmethod make-load-form ((object ncl-plain) &optional environment) \
+               (declare (ignore environment)) '(make-instance 'ncl-plain))",
+        ],
+        "(typep (eval (make-load-form (make-instance 'ncl-plain))) 'ncl-plain)",
+        "T",
+    );
+}
+
+#[test]
+fn function_keywords_reads_the_lambda_list_of_the_method() {
+    check(
+        &["(defgeneric ncl-keyed (x &key &allow-other-keys))"],
+        "(list (multiple-value-list (function-keywords \
+                 (defmethod ncl-keyed ((x integer) &key a (b 1) ((:c d) 2 d-p)) \
+                   (list a b d d-p)))) \
+               (multiple-value-list (function-keywords \
+                 (defmethod ncl-keyed ((x symbol) &key a &allow-other-keys) a))) \
+               (multiple-value-list (function-keywords \
+                 (defmethod ncl-keyed ((x string) &rest rest) rest))))",
+        "(((:A :B :C) NIL) ((:A) T) (NIL NIL))",
+    );
+}
+
+#[test]
+fn setf_class_name_takes_user_methods_and_renames_classes() {
+    check(
+        &[
+            OBJECTS,
+            "(defclass ncl-labelled () ((label :initform nil :accessor ncl-label)))",
+            "(defmethod (setf class-name) (name (object ncl-labelled)) \
+               (setf (ncl-label object) name))",
+        ],
+        "(let ((class (find-class 'ncl-plain)) (object (make-instance 'ncl-labelled))) \
+           (list (setf (class-name class) 'ncl-renamed) (class-name class) \
+                 (funcall #'(setf class-name) 'ncl-again class) (class-name class) \
+                 (setf (class-name object) 'tag) (ncl-label object)))",
+        "(NCL-RENAMED NCL-RENAMED NCL-AGAIN NCL-AGAIN TAG TAG)",
+    );
+}
+
+#[test]
+fn documentation_takes_user_methods() {
+    check(
+        &[
+            "(defclass ncl-documented () ((text :initform nil)))",
+            "(defmethod documentation ((object ncl-documented) (type (eql t))) \
+               (slot-value object 'text))",
+            "(defmethod (setf documentation) \
+                 ((text string) (object ncl-documented) (type (eql t))) \
+               (setf (slot-value object 'text) text))",
+        ],
+        "(let ((object (make-instance 'ncl-documented))) \
+           (list (documentation object t) (setf (documentation object t) \"text\") \
+                 (documentation object t)))",
+        "(NIL \"text\" \"text\")",
+    );
+}
+
+#[test]
+fn documentation_keeps_its_first_methods() {
+    check(
+        &["(defun ncl-described () \"first\" nil)"],
+        "(list (documentation 'ncl-described 'function) \
+               (setf (documentation 'ncl-described 'function) \"second\") \
+               (documentation 'ncl-described 'function) \
+               (funcall #'(setf documentation) \"third\" 'ncl-described 'function) \
+               (documentation #'ncl-described 'function))",
+        "(\"first\" \"second\" \"second\" \"third\" \"third\")",
+    );
+}
+
+#[test]
+fn print_object_writes_like_the_printer() {
+    check(
+        &["(defstruct ncl-pair left)"],
+        "(mapcar (lambda (object) \
+                   (string= (with-output-to-string (stream) (print-object object stream)) \
+                            (with-output-to-string (stream) (write object :stream stream)))) \
+                 (list 1 \"text\" 'symbol '(1 \"a\") (make-ncl-pair :left 2)))",
+        "(T T T T T)",
+    );
+}
+
+#[test]
+fn a_user_print_object_method_reaches_the_next_method() {
+    check(
+        &[
+            "(defstruct ncl-pair left)",
+            "(defmethod print-object ((object ncl-pair) stream) \
+               (write-string \"<\" stream) (call-next-method) (write-string \">\" stream) object)",
+        ],
+        "(let ((text (with-output-to-string (stream) (prin1 (make-ncl-pair :left 2) stream)))) \
+           (list (char text 0) (char text 1) (char text (1- (length text)))))",
+        "(#\\< #\\# #\\>)",
+    );
+}

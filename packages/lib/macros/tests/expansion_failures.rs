@@ -661,10 +661,10 @@ fn improper_macro_definitions_are_refused() -> Result<(), ObjectError> {
         ("DEFMACRO", Dotted(&Symbol("M"), &one)),
         ("DEFINE-COMPILER-MACRO", List(&[improper_name, Nil])),
     ] {
-        let operator = symbol(&mut ctx, &runtime, name)?;
         let operands = build(&runtime, &mut ctx, &operands)?;
-        let form = make_cons(&mut ctx, &runtime, operator.get(), operands.get())?;
-        let form = HeapRootedWord::new(&mut ctx, form)?;
+        let operator = symbol(&mut ctx, &runtime, name)?;
+        let form = make_cons(&mut ctx, &runtime, operator, operands.get())?;
+        let form = HeapRootedWord::new(&ctx, form)?;
         let result = call(&runtime, &mut ctx, name, &form);
         assert!(result.is_err(), "{name}: {result:?}");
         let _ = ctx.take_pending_lisp_error();

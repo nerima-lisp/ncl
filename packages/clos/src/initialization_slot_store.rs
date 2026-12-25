@@ -6,20 +6,18 @@ fn shared_cell(
 ) -> Result<Option<Word>, ObjectError> {
     let class = ncl_object::instance_class(ctx, instance)?;
     let slots = class_slot_vector(ctx, class)?;
-    if slots == Word::NIL || index >= simple_vector_length(ctx, slots)? {
-        return Ok(None);
+    if let Some(slot) = vector_element(ctx, slots, index) {
+        return Ok(descriptor_cell(ctx, slot));
     }
-    descriptor_cell(ctx, simple_vector_ref(ctx, slots, index)?)
+    if slots != Word::NIL {
+        simple_vector_length(ctx, slots)?;
+    }
+    Ok(None)
 }
 
 /// `shared_cell` for the slot that `slot` describes.
-fn descriptor_cell(ctx: &ThreadContext, slot: Word) -> Result<Option<Word>, ObjectError> {
-    if matches!(classify_object(ctx, slot), ObjectRef::SimpleVector(_))
-        && simple_vector_length(ctx, slot)? > 3
-    {
-        return simple_vector_ref(ctx, slot, 3).map(Some);
-    }
-    Ok(None)
+fn descriptor_cell(ctx: &ThreadContext, slot: Word) -> Option<Word> {
+    vector_element(ctx, slot, 3)
 }
 
 /// The stored word of slot `index`, wherever the slot is allocated.
@@ -109,6 +107,9 @@ fn defaulted_initargs<'scope>(
 
 /// The `(initarg . initfunction)` entries of the class precedence list, the most
 /// specific class first.
+///
+/// # Errors
+/// Returns a type error for a class that MAKE-INSTANCE makes no instance of.
 fn default_initargs<'scope>(
     scope: &mut Scope<'scope>,
     runtime: &Runtime,
@@ -116,9 +117,14 @@ fn default_initargs<'scope>(
 ) -> Result<Handle<'scope, Word>, ObjectError> {
     let kind = "%CLOS-DEFAULT-INITARGS";
     ncl_clos::class_memo(scope, runtime, kind, &[], class, |scope| {
+        let class_word = scope.get(class).as_word();
+        if !ncl_clos::mop::class_is_instantiable(scope.context(), class_word)? {
+            let expected = ObjectType::Instance;
+            return Err(type_error(scope.context_mut(), class_word, expected));
+        }
         let ctx = scope.context();
         let mut entries = Vec::new();
-        for ancestor in ncl_clos::mop::class_precedence_order(ctx, scope.get(class).as_word())? {
+        for ancestor in ncl_clos::mop::class_precedence_order(ctx, class_word)? {
             if matches!(classify_object(ctx, ancestor), ObjectRef::SimpleVector(_))
                 && simple_vector_length(ctx, ancestor)? > CLASS_DEFAULT_INITARGS
             {

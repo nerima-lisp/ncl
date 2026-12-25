@@ -69,7 +69,28 @@ fn check_make_instance_initargs<'scope>(
     } else {
         compute(scope)?
     };
+    let accepted_word = scope.get(accepted).as_word();
+    if accepts_every_key(scope, accepted_word, initargs)? {
+        return Ok(());
+    }
     ncl_clos::check_initialization_arguments(scope, runtime, initargs, accepted)
+}
+
+/// Whether `accepted`, a list of keys or `T`, has every key of `initargs`. The
+/// arguments may be valid without that: `:ALLOW-OTHER-KEYS` allows any key.
+fn accepts_every_key<'scope>(
+    scope: &Scope<'scope>,
+    accepted: Word,
+    initargs: &HandleVec<'scope, Word>,
+) -> Result<bool, ObjectError> {
+    if accepted == Word::TRUE {
+        return Ok(true);
+    }
+    let accepted = slot_name_words(scope.context(), accepted)?;
+    Ok(initargs
+        .iter()
+        .step_by(2)
+        .all(|key| accepted.contains(&scope.get(*key).as_word())))
 }
 
 /// The keys that initialize the slots of `class`.
@@ -260,7 +281,7 @@ fn slot_initializations<'scope>(
             } else {
                 initfunction
             };
-            let cell = descriptor_cell(ctx, slot)?.unwrap_or(Word::NIL);
+            let cell = descriptor_cell(ctx, slot).unwrap_or(Word::NIL);
             let keys = slot_keys(ctx, class_word, slot)?;
             let initfunction = scope.root(Local::from_word(initfunction));
             let cell = scope.root(Local::from_word(cell));
@@ -374,9 +395,16 @@ fn next_initfunction<'scope>(
     let [names, class] = [slot_names, class].map(|handle| scope.get(handle).as_word());
     let target = Instance::from_word(scope.get(instance).as_word());
     let ctx = scope.context_mut();
+    // An initform can change the class of the instance.
+    let same_class = ncl_object::instance_class(ctx, target)? == class;
     let initializations = initializations.as_chunks::<SLOT_INITIALIZATION_FIELDS>().0;
     for index in slots {
         let &[keys, initfunction, cell] = initializations.get(index).ok_or(ObjectError::Layout)?;
+        let cell = if same_class {
+            cell
+        } else {
+            shared_cell(ctx, target, index)?.unwrap_or(Word::NIL)
+        };
         let slot = SlotInitialization { keys, cell };
         if let Some(value) = slot.supplied(ctx, &initargs)? {
             slot.write(ctx, target, index, value)?;

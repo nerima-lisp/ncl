@@ -141,7 +141,7 @@ impl MacroCaller for RuntimeMacroCaller {
         runtime: &ObjectRuntime,
         name: Word,
     ) -> Result<(), FrontError> {
-        super::declaration_warning::check(ctx, runtime, name, &self.evaluator)
+        super::declaration_warning::check(ctx, runtime, name)
     }
 
     fn local_macro_lambda(

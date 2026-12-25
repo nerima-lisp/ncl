@@ -20,7 +20,7 @@ use ncl_object::{
     string_length, string_ref, symbol_name,
 };
 
-use crate::class::{NAME_SLOT, class_named, wire_superclasses};
+use crate::class::{NAME_SLOT, direct_parents, superclass_of, wire_superclasses};
 use crate::slots::{DEFAULT_INITARGS_SLOT, REPORT_SLOT, SLOTS_SLOT};
 
 /// The length of a descriptor `DEFINE-CONDITION` makes.
@@ -50,15 +50,28 @@ fn symbol_list_names(ctx: &ThreadContext, mut list: Word) -> Result<Vec<String>,
     Ok(names)
 }
 
+/// Whether two lists of slot specs declare the same names in the same order.
+fn same_slot_names(ctx: &ThreadContext, mut old: Word, mut new: Word) -> Result<bool, ObjectError> {
+    while old != Word::NIL && new != Word::NIL {
+        if car(ctx, car(ctx, old)?)? != car(ctx, car(ctx, new)?)? {
+            return Ok(false);
+        }
+        old = cdr(ctx, old)?;
+        new = cdr(ctx, new)?;
+    }
+    Ok(old == new)
+}
+
 /// The descriptor a redefinition of `name` rewrites: the one the same symbol
-/// defined before. `None` when a new parent inherits from it, because rewriting
-/// it would make the class graph cyclic.
+/// defined before with the same direct slots and parents. Instances hold their
+/// slots by position, so any other redefinition needs a descriptor of its own.
 fn redefinable_class(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     name: &str,
     symbol: Word,
     parents: &[String],
+    slots: Word,
 ) -> Result<Option<Word>, ObjectError> {
     let Some(class) = runtime.class(ctx, name) else {
         return Ok(None);
@@ -68,14 +81,17 @@ fn redefinable_class(
     {
         return Ok(None);
     }
-    for parent in parents {
-        if let Some(parent) = runtime.class(ctx, parent)
-            && class_named(ctx, parent, name)?
-        {
+    let old_parents = direct_parents(ctx, superclass_of(ctx, class)?)?;
+    if old_parents.len() != parents.len() {
+        return Ok(None);
+    }
+    for (old, parent) in old_parents.into_iter().zip(parents) {
+        if runtime.class(ctx, parent) != Some(old) {
             return Ok(None);
         }
     }
-    Ok(Some(class))
+    let old_slots = simple_vector_ref(ctx, class, SLOTS_SLOT)?;
+    Ok(same_slot_names(ctx, old_slots, slots)?.then_some(class))
 }
 
 /// `(ncl-ext::define-condition-class name-symbol parent-symbols slot-specs
@@ -115,7 +131,14 @@ fn define_condition_class_builtin(
     }
     // Subclasses and instances hold the descriptor itself, and methods apply by
     // its identity, so redefining a condition rewrites it in place.
-    let reused = redefinable_class(ctx, runtime, &name_text, argument(0)?, &parent_names)?;
+    let reused = redefinable_class(
+        ctx,
+        runtime,
+        &name_text,
+        argument(0)?,
+        &parent_names,
+        argument(2)?,
+    )?;
     let descriptor = if let Some(class) = reused {
         HeapRootedWord::new(ctx, class)?
     } else {

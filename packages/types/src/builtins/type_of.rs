@@ -3,8 +3,8 @@
 use ncl_arrays::{is_string, vector_length};
 use ncl_object::{
     Bignum, Handle, Local, ObjectError, ObjectRef, Runtime, Scope, ThreadContext, Word,
-    array_dimensions, bignum_sign, classify_object, simple_vector_length, simple_vector_ref,
-    string_ref, structure_layout,
+    array_dimensions, bignum_sign, classify_object, simple_vector_ref, string_ref,
+    structure_layout,
 };
 
 use super::coercion::call_common_lisp;
@@ -13,6 +13,8 @@ use crate::typep::{array_element, is_standard_char};
 use crate::typeset::Element;
 
 const COMMON_LISP: &str = "COMMON-LISP";
+/// Where ncl-clos keeps CLASS-NAME in the class descriptors it makes.
+const CLASS_PROPER_NAME: usize = 5;
 const MOST_POSITIVE_FIXNUM: i64 = i64::MAX >> 1;
 
 /// CLHS TYPE-OF 1.a: the answer is a recognizable subtype of every built-in
@@ -160,13 +162,7 @@ fn class_type(
     runtime: &Runtime,
     class: Word,
 ) -> Result<Word, ObjectError> {
-    // ncl-clos keeps CLASS-NAME in field 5, apart from the defining name.
-    let field = if simple_vector_length(ctx, class)? > 5 {
-        5
-    } else {
-        0
-    };
-    let name = simple_vector_ref(ctx, class, field)?;
+    let name = simple_vector_ref(ctx, class, CLASS_PROPER_NAME)?;
     if is_string(ctx, name) {
         let name = (0..vector_length(ctx, name)?)
             .map(|index| string_ref(ctx, name, index))

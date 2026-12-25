@@ -4,8 +4,9 @@
 
 use ncl_arrays::{ArrayOptions, make_array};
 use ncl_object::{
-    ArrayElementType, HeapRootedWord, Package, Runtime, ThreadContext, Word, make_bignum_from_i128,
-    make_cons, make_double, make_ratio, make_simple_vector, make_specialized_array, make_string,
+    ArrayElementType, HeapRootedWord, ObjectError, Package, Runtime, ThreadContext, Word,
+    make_bignum_from_i128, make_cons, make_double, make_ratio, make_simple_vector,
+    make_specialized_array, make_string,
 };
 use ncl_types::{
     NumberKind, RealBound, TypeError, TypeSpecifier, Value, parse_type_specifier,
@@ -23,6 +24,13 @@ impl Lisp {
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime).unwrap();
         Self { runtime, ctx }
+    }
+
+    fn fail_allocation_after(&mut self, count: usize) {
+        self.ctx
+            .thread_access()
+            .set_fail_allocation_after_for_test(count)
+            .unwrap();
     }
 
     fn symbol(&mut self, package: &str, name: &str) -> Word {
@@ -604,6 +612,27 @@ fn values_survive_the_round_trip_through_the_object_layer() {
         );
     }
     assert!(serialize_value(&mut lisp.ctx, &lisp.runtime, &Value::Opaque(1)).is_err());
+}
+
+#[test]
+fn serializing_a_heap_value_reports_exhausted_storage() {
+    let mut lisp = Lisp::new();
+    for value in [
+        Value::String("ab".to_owned()),
+        Value::Float(1.5_f64.to_bits()),
+        Value::Ratio {
+            numerator: 1,
+            denominator: 2,
+        },
+    ] {
+        lisp.fail_allocation_after(0);
+        let result = serialize_value(&mut lisp.ctx, &lisp.runtime, &value);
+        lisp.fail_allocation_after(usize::MAX);
+        assert!(
+            matches!(result, Err(TypeError::Object(ObjectError::Storage(_)))),
+            "{value:?}: {result:?}"
+        );
+    }
 }
 
 #[test]

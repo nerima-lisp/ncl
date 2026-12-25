@@ -193,6 +193,15 @@ fn closed_integer(bound: Bound, lower: bool) -> Option<Bound> {
     Some(Some((Num::Int(value), Openness::Closed)))
 }
 
+/// The double next to `float`.
+const fn neighbor(float: f64, above: bool) -> f64 {
+    if above {
+        float.next_up()
+    } else {
+        float.next_down()
+    }
+}
+
 /// Move an endpoint that equals no double to the nearest double on its inner
 /// side. Rounding the operands of a ratio leaves the first guess a few doubles
 /// away at most.
@@ -207,16 +216,16 @@ fn double_endpoint(bound: Bound, lower: bool) -> Bound {
             denominator,
         } => nearest(i128::from(numerator)) / nearest(i128::from(denominator)),
     };
-    let (outside, inward, outward): (_, fn(f64) -> f64, fn(f64) -> f64) = if lower {
-        (Ordering::Less, f64::next_up, f64::next_down)
+    let outside = if lower {
+        Ordering::Less
     } else {
-        (Ordering::Greater, f64::next_down, f64::next_up)
+        Ordering::Greater
     };
     while Num::Float(inner).compare(num) == outside {
-        inner = inward(inner);
+        inner = neighbor(inner, lower);
     }
-    while Num::Float(outward(inner)).compare(num) != outside {
-        inner = outward(inner);
+    while Num::Float(neighbor(inner, !lower)).compare(num) != outside {
+        inner = neighbor(inner, !lower);
     }
     Some(if Num::Float(inner).compare(num) == Ordering::Equal {
         (Num::Float(inner), openness)

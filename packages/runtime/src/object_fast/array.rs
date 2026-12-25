@@ -1,9 +1,12 @@
 //! `AREF`, `SVREF` and their setters, for fixnum subscripts in bounds.
 
+mod packed;
+
 use std::ptr::NonNull;
 
 use ncl_object::{
-    BuiltinPackage, ThreadContext, Word, array_offset, simple_vector_offset, widetag,
+    ArrayElementType, BuiltinPackage, ThreadContext, Word, array_offset, simple_vector_offset,
+    validate_array_element, widetag,
 };
 use ncl_sys::Thread;
 
@@ -87,7 +90,22 @@ fn fixnum(index: usize) -> Option<Word> {
     i64::try_from(index).ok().map(Word::fixnum)
 }
 
-/// Store into an array whose element type is `T`, whose code is zero.
+/// Whether an array of the element type coded by `element_type` takes `value`.
+/// The first test answers for an integer without the heap lock; the generic
+/// setter's own check answers for everything else.
+fn accepts(context: &ThreadContext, element_type: Word, value: Word) -> bool {
+    let Ok(element_type) = ArrayElementType::from_word(element_type) else {
+        return false;
+    };
+    let integer = value.as_fixnum();
+    let decided = match element_type {
+        ArrayElementType::Signed => integer.is_some(),
+        ArrayElementType::Unsigned => integer.is_some_and(|integer| integer >= 0),
+        _ => false, // check-added-lines: allow(wildcard) other types cost the check no lock
+    };
+    decided || validate_array_element(context, element_type, value).is_ok()
+}
+
 fn set_element(
     context: &mut ThreadContext,
     array: Word,
@@ -100,7 +118,7 @@ fn set_element(
             storage,
             index,
             element_type,
-        } if element_type == Word::fixnum(0) => {
+        } if accepts(context, element_type, value) => {
             words::write(context, storage, value, |words| {
                 vector_slot(words, fixnum(index)?)
             })?;
@@ -142,6 +160,27 @@ extern "C" fn aref_2(thread: NonNull<Thread>, array: Word, row: Word, column: Wo
             BuiltinPackage::CommonLisp,
             "AREF",
             [array, row, column],
+        );
+    };
+    word
+}
+
+extern "C" fn aref_3(
+    thread: NonNull<Thread>,
+    array: Word,
+    plane: Word,
+    row: Word,
+    column: Word,
+) -> Word {
+    let answer = in_context(thread, |context| {
+        element(context, array, &[plane, row, column])
+    });
+    let Some(word) = answer else {
+        return call_generic(
+            thread,
+            BuiltinPackage::CommonLisp,
+            "AREF",
+            [array, plane, row, column],
         );
     };
     word
@@ -209,10 +248,19 @@ extern "C" fn svref_set(thread: NonNull<Thread>, vector: Word, index: Word, valu
 }
 
 /// `(registration name, entry address)` for every entry of this module.
-pub(super) fn entries() -> [Entry; 6] {
+pub(super) fn entries() -> [Entry; 9] {
     [
         ("%AREF-2", ncl_sys::function_address!(aref_1)),
         ("%AREF-3", ncl_sys::function_address!(aref_2)),
+        ("%AREF-4", ncl_sys::function_address!(aref_3)),
+        (
+            "%PACK-SUBSCRIPTS-3",
+            ncl_sys::function_address!(packed::pack_subscripts),
+        ),
+        (
+            "%AREF-SET-PACKED-3",
+            ncl_sys::function_address!(packed::aref_set_packed),
+        ),
         ("%AREF-SET-3", ncl_sys::function_address!(aref_set_1)),
         ("%AREF-SET-4", ncl_sys::function_address!(aref_set_2)),
         ("%SVREF-2", ncl_sys::function_address!(svref)),

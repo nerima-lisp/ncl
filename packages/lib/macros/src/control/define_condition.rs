@@ -155,11 +155,18 @@ pub(super) fn expand(
         for accessor in [slot.reader, slot.accessor].into_iter().flatten() {
             let instance_parameter = super::handler_case::fresh(&mut scope, runtime)?;
             let lambda_list = cons_list(&mut scope, runtime, &[instance_parameter])?;
+            let quoted_accessor = form(&mut scope, runtime, "QUOTE", &[accessor])?;
+            let instance = form(
+                &mut scope,
+                runtime,
+                "OR",
+                &[instance_parameter, quoted_accessor],
+            )?;
             let body = form(
                 &mut scope,
                 runtime,
                 "NCL-EXT::CONDITION-SLOT-REF",
-                &[instance_parameter, index_literal],
+                &[instance, index_literal],
             )?;
             let defun_form = form(&mut scope, runtime, "DEFUN", &[accessor, lambda_list, body])?;
             extra_forms.push(defun_form);

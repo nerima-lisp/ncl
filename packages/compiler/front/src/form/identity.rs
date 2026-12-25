@@ -34,7 +34,9 @@ pub struct UninternedTable {
 /// uninterned [`SymbolRef`]s carry.
 #[derive(Debug)]
 pub struct Identities {
+    /// The uninterned symbols that were met.
     pub symbols: HashMap<u32, HeapRootedWord>,
+    /// The strings, pathnames and arrays that were met.
     pub literal_objects: HashMap<u32, HeapRootedWord>,
 }
 

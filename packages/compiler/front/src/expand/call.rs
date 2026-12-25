@@ -242,10 +242,13 @@ impl<'a> FormExpander<'a> {
         } else {
             None
         };
-        if inherited_macro.is_none() && !symbol_is_macro(self.ctx, head.get())? {
+        let macro_name = if let Some(inherited) = inherited_macro {
+            inherited
+        } else if symbol_is_macro(self.ctx, head.get())? {
+            name.clone()
+        } else {
             return Ok(None);
-        }
-        let macro_name = inherited_macro.unwrap_or_else(|| name.clone());
+        };
         let replacement = self.global_macro_replacement(&macro_name, form.get(), elements)?;
         Ok(Some((macro_name, replacement)))
     }

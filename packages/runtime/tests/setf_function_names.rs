@@ -139,3 +139,44 @@ fn undefined_function_names_signal_undefined_function_with_the_name() {
         assert_eq!(runtime.format_result(value), expected, "{source}");
     }
 }
+
+#[test]
+fn an_uninterned_symbol_names_a_setf_generic_function() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (source, expected) in [
+        (
+            "(eval (let ((g (make-symbol \"PLACE\")))
+                     `(progn
+                        (defmethod (setf ,g) ((x t) (y cons)) (return-from ,g (setf (car y) x)))
+                        (let ((c (cons 1 2)))
+                          (list (fboundp ',g)
+                                (typep (fdefinition '(setf ,g)) 'standard-generic-function)
+                                (funcall (fdefinition '(setf ,g)) 3 c)
+                                c)))))",
+            "(NIL T 3 (3 . 2))",
+        ),
+        (
+            "(eval (let ((g (make-symbol \"PLACE\")))
+                     `(progn
+                        (defgeneric (setf ,g) (x y) (:method (x (y integer)) (list :integer x y)))
+                        (defmethod (setf ,g) (x (y cons)) (list :cons x y))
+                        (list (funcall (fdefinition '(setf ,g)) 1 2)
+                              (funcall (fdefinition '(setf ,g)) 1 '(2))))))",
+            "((:INTEGER 1 2) (:CONS 1 (2)))",
+        ),
+        (
+            "(eval (let ((g (make-symbol \"PLACE\")) (h (make-symbol \"PLACE\")))
+                     `(progn
+                        (defmethod (setf ,g) (x (y t)) (list :first x y))
+                        (defmethod (setf ,h) (x (y t)) (list :second x y))
+                        (list (funcall (fdefinition '(setf ,g)) 1 2)
+                              (funcall (fdefinition '(setf ,h)) 1 2)))))",
+            "((:FIRST 1 2) (:SECOND 1 2))",
+        ),
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(runtime.format_result(value), expected, "{source}");
+    }
+}

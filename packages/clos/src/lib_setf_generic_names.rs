@@ -8,8 +8,7 @@ struct SetfGenericName<'ctx> {
 /// Returns `None` for a symbol name.
 ///
 /// # Errors
-/// Returns a type error for a cons that is not `(setf symbol)`, and for an uninterned base symbol,
-/// which has no package-qualified name to derive the proxy from.
+/// Returns a type error for a cons that is not `(setf symbol)`.
 fn setf_generic_name<'ctx>(
     scope: &mut ncl_object::Scope<'ctx>,
     runtime: &Runtime,
@@ -23,7 +22,8 @@ fn setf_generic_name<'ctx>(
     let base = scope.root(ncl_object::Local::from_word(base));
     let package = ncl_object::symbol_package(scope.context(), scope.get(base).as_word())?;
     if package == Word::NIL {
-        return Err(ObjectError::TypeError);
+        let proxy = uninterned_setf_proxy(scope, runtime, base)?;
+        return Ok(Some(SetfGenericName { proxy, base }));
     }
     let package_name = ncl_object::Package::from_word(package).name(scope.context())?;
     let proxy_name = format!(
@@ -33,6 +33,27 @@ fn setf_generic_name<'ctx>(
     );
     let proxy = scope.intern(runtime, "NCL", &proxy_name)?;
     Ok(Some(SetfGenericName { proxy, base }))
+}
+
+/// Returns the proxy of a symbol without a package. Its name does not identify it, so its plist
+/// keeps the proxy.
+fn uninterned_setf_proxy<'ctx>(
+    scope: &mut ncl_object::Scope<'ctx>,
+    runtime: &Runtime,
+    base: ncl_object::Handle<'ctx>,
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let key = scope.intern(runtime, "NCL", SETF_GENERIC_PROXY_KEY_NAME)?;
+    if let Some(proxy) = symbol_plist_property(scope, base, key)? {
+        return Ok(proxy);
+    }
+    let base_name = symbol_name_string(scope.context(), scope.get(base).as_word())?;
+    let proxy_name = format!("(SETF #:{base_name})").chars().collect::<Vec<_>>();
+    let proxy_name = scope.make_string(runtime, &proxy_name)?;
+    let proxy_name = scope.get(proxy_name).as_word();
+    let proxy = ncl_object::make_symbol(scope.context_mut(), runtime, proxy_name)?;
+    let proxy = scope.root(ncl_object::Local::from_word(proxy));
+    set_symbol_plist_property(scope, runtime, base, key, proxy)?;
+    Ok(proxy)
 }
 
 /// Builds `(setf (fdefinition '(setf name)) (function proxy))`.

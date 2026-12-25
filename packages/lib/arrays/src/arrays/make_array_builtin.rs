@@ -295,7 +295,7 @@ fn character_value(value: Word) -> Result<char, ObjectError> {
         .ok_or(ObjectError::TypeError)
 }
 
-/// NCL represents a simple general, character, or bit vector without array
+/// NCL represents a simple general, character, bit, or nil vector without array
 /// metadata. Other element types stay general arrays: their values can be heap
 /// objects, which an image cannot save from a specialized array.
 const fn has_simple_representation(element_type: ArrayElementType) -> bool {
@@ -305,6 +305,7 @@ const fn has_simple_representation(element_type: ArrayElementType) -> bool {
             | ArrayElementType::Character
             | ArrayElementType::BaseChar
             | ArrayElementType::Bit
+            | ArrayElementType::Nil
     )
 }
 
@@ -326,13 +327,14 @@ fn make_simple_representation(
                 .collect::<Result<Vec<_>, _>>()?;
             make_string(ctx, runtime, &characters)
         }
-        ArrayElementType::Bit => make_specialized_array(ctx, runtime, element_type, values),
+        ArrayElementType::Bit | ArrayElementType::Nil => {
+            make_specialized_array(ctx, runtime, element_type, values)
+        }
         ArrayElementType::Fixnum
         | ArrayElementType::Signed
         | ArrayElementType::Unsigned
         | ArrayElementType::SingleFloat
-        | ArrayElementType::DoubleFloat
-        | ArrayElementType::Nil => Err(ObjectError::Layout),
+        | ArrayElementType::DoubleFloat => Err(ObjectError::Layout),
     }
 }
 

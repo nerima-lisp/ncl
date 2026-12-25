@@ -157,6 +157,7 @@ pub fn adjust_array(
                             | ArrayElementType::Character
                             | ArrayElementType::BaseChar
                             | ArrayElementType::Bit
+                            | ArrayElementType::Nil
                     );
                 let mut result = if simple {
                     make_filled_vector(ctx, runtime, element_type, total, **initial)?

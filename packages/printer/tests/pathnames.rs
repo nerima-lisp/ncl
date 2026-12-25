@@ -8,12 +8,13 @@ use ncl_object::{
 use ncl_printer::{PrintError, PrintOptions, StringSink, write};
 
 fn printed_instance(class: &str, namestring: &str, options: &PrintOptions) -> String {
-    print_instance(class, namestring, options).unwrap()
+    print_instance(class, namestring, Word::NIL, options).unwrap()
 }
 
 fn print_instance(
     class: &str,
     namestring: &str,
+    type_only: Word,
     options: &PrintOptions,
 ) -> Result<String, PrintError> {
     let runtime = Runtime::new().unwrap();
@@ -26,7 +27,7 @@ fn print_instance(
     let mut sink = StringSink::new();
     let printed = with_root(&mut ctx, &mut text, |ctx, text| {
         let class = runtime.class(ctx, class).unwrap();
-        let object = make_instance(ctx, &runtime, class, &[*text, Word::NIL])?;
+        let object = make_instance(ctx, &runtime, class, &[*text, Word::NIL, type_only])?;
         Ok(write(ctx, &runtime, object.into(), &mut sink, options))
     })
     .unwrap();
@@ -55,9 +56,25 @@ fn a_pathname_prints_as_its_namestring() {
 fn a_logical_pathname_has_no_readable_form() {
     let readable = PrintOptions::new().with_readably(true);
     assert!(matches!(
-        print_instance("LOGICAL-PATHNAME", "HOST:A.B", &readable),
+        print_instance("LOGICAL-PATHNAME", "HOST:A.B", Word::NIL, &readable),
         Err(PrintError::NotReadable(_))
     ));
+}
+
+#[test] // CLHS *PRINT-READABLY*: the reader makes the name `.txt` of `#P".txt"`.
+fn a_type_without_a_name_has_no_readable_form() {
+    let options = PrintOptions::new();
+    let printed = print_instance("PATHNAME", ".txt", Word::TRUE, &options);
+    assert_eq!(printed.unwrap(), "#P\".txt\"");
+    let readable = options.with_readably(true);
+    assert!(matches!(
+        print_instance("PATHNAME", ".txt", Word::TRUE, &readable),
+        Err(PrintError::NotReadable(_))
+    ));
+    assert_eq!(
+        printed_instance("PATHNAME", ".txt", &readable),
+        "#P\".txt\""
+    );
 }
 
 #[test]

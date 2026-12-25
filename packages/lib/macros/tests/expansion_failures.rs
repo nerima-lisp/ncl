@@ -152,6 +152,14 @@ fn environment_macros_report_each_failed_allocation() -> Result<(), ObjectError>
 }
 
 #[test]
+fn hash_table_iterator_reports_each_failed_allocation() -> Result<(), ObjectError> {
+    sweep_expansions(&[(
+        "WITH-HASH-TABLE-ITERATOR",
+        &[List(&[Symbol("NEXT"), Symbol("TABLE")]), Fixnum(1)],
+    )])
+}
+
+#[test]
 fn package_macros_report_each_failed_allocation() -> Result<(), ObjectError> {
     sweep_expansions(&[
         ("IN-PACKAGE", &[Symbol("P")]),

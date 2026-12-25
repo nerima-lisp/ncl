@@ -394,3 +394,35 @@ fn a_conservative_lookup_rejects_a_moved_object_and_a_function_pointer() {
     drop(state);
     h.unregister_thread(&t);
 }
+
+#[test]
+fn a_thread_registers_only_after_the_requested_stop_ends() {
+    let heap = Arc::new(Heap::new(HeapConfig::default()));
+    let mut stop_world = heap
+        .stop_world
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    stop_world.requested = true;
+    drop(stop_world);
+
+    let (registered_sender, registered_receiver) = std::sync::mpsc::channel();
+    let worker_heap = Arc::clone(&heap);
+    let worker = thread::spawn(move || {
+        let mut thread = Thread::new();
+        let registered = worker_heap.register_thread(&mut thread);
+        registered_sender.send(registered).ok();
+        worker_heap.unregister_thread(&thread);
+    });
+    let timeout = std::time::Duration::from_millis(100);
+    assert!(registered_receiver.recv_timeout(timeout).is_err());
+
+    stop_world = heap
+        .stop_world
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    stop_world.requested = false;
+    drop(stop_world);
+    heap.stop_world_ready.notify_all();
+    assert_eq!(registered_receiver.recv(), Ok(Ok(())));
+    assert!(worker.join().is_ok());
+}

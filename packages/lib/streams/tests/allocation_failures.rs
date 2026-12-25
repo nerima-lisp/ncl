@@ -13,6 +13,7 @@ const ALLOCATION_LIMIT: usize = 512;
 #[derive(Clone, Copy, Debug)]
 enum Argument<'a> {
     Nil,
+    True,
     Fixnum(i64),
     Text(&'a str),
     Keyword(&'a str),
@@ -22,7 +23,7 @@ enum Argument<'a> {
     Call(&'a str, &'a [Self]),
 }
 
-use Argument::{Call, Fixnum, Keyword, Nil, Text, Width};
+use Argument::{Call, Fixnum, Keyword, Nil, Text, True, Width};
 
 fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
@@ -49,6 +50,7 @@ fn build(
 ) -> Result<HeapRootedWord, ObjectError> {
     let word = match argument {
         Nil => Word::NIL,
+        True => Word::TRUE,
         Fixnum(value) => Word::fixnum(*value),
         Text(text) => make_string(ctx, runtime, &text.chars().collect::<Vec<_>>())?,
         Keyword(name) => symbol(runtime, ctx, "KEYWORD", name)?,
@@ -124,7 +126,7 @@ fn opening_and_reading_report_each_failed_allocation() -> Result<(), Box<dyn std
         Keyword("ELEMENT-TYPE"),
         Width("UNSIGNED-BYTE", 128),
     ];
-    let cases: [(&str, &[Argument<'_>]); 4] = [
+    let cases: [(&str, &[Argument<'_>]); 5] = [
         ("OPEN", wide),
         (
             "OPEN",
@@ -132,6 +134,10 @@ fn opening_and_reading_report_each_failed_allocation() -> Result<(), Box<dyn std
         ),
         ("READ-BYTE", &[Call("OPEN", wide)]),
         ("MAKE-STRING-OUTPUT-STREAM", &[Keyword("ELEMENT-TYPE"), Nil]),
+        (
+            "PEEK-CHAR",
+            &[True, Call("MAKE-STRING-INPUT-STREAM", &[Text(" a")])],
+        ),
     ];
     let results = cases.map(|(builtin, arguments)| sweep(builtin, arguments));
     std::fs::remove_file(&path)?;

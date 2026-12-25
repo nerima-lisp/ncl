@@ -19,6 +19,14 @@ on:
         options:
           - safety-3
           - speed-3-safety-1
+      platform:
+        description: Runner to measure on; macos reuses the Linux SBCL pass list
+        required: true
+        default: linux
+        type: choice
+        options:
+          - linux
+          - macos
       source_run:
         description: scoreboard.yml run id whose artifact holds the SBCL pass list
         required: true
@@ -32,7 +40,7 @@ on:
 
 
 concurrency:
-  group: chapter-${{ inputs.ref }}-${{ inputs.chapters }}-${{ inputs.policy }}
+  group: chapter-${{ inputs.ref }}-${{ inputs.chapters }}-${{ inputs.policy }}-${{ inputs.platform }}
   cancel-in-progress: true
 
 permissions:
@@ -42,7 +50,7 @@ permissions:
 jobs:
   chapter:
     name: Measure chapters
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.platform == 'macos' && 'macos-15' || 'ubuntu-latest' }}
     timeout-minutes: 300
     env:
       CHAPTERS: ${{ inputs.chapters }}
@@ -121,6 +129,7 @@ jobs:
             echo "### Measured"
             echo "- ncl commit: $(git rev-parse HEAD)"
             echo "- policy: $POLICY"
+            echo "- runner: $RUNNER_OS $RUNNER_ARCH"
           } >> "$GITHUB_STEP_SUMMARY"
           failed=0
           for chapter in $CHAPTERS; do

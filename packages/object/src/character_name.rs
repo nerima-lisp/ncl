@@ -1,7 +1,7 @@
 //! Character names shared by `CHAR-NAME`, `NAME-CHAR`, the reader and the printer.
 //!
 //! ASCII graphic characters carry their Unicode names with spaces replaced by
-//! underscores, as SBCL spells them.
+//! underscores, and Space and the control characters the names SBCL gives them.
 
 const FIRST_GRAPHIC: u8 = b'!';
 
@@ -103,17 +103,73 @@ const GRAPHIC_NAMES: [&str; 94] = [
 ];
 
 /// The first name of each character is the one `CHAR-NAME` returns.
-const NON_GRAPHIC_NAMES: [(char, &[&str]); 10] = [
+const NON_GRAPHIC_NAMES: [(char, &[&str]); 66] = [
     ('\0', &["Nul", "Null"]),
+    ('\u{1}', &["Soh"]),
+    ('\u{2}', &["Stx"]),
+    ('\u{3}', &["Etx"]),
+    ('\u{4}', &["Eot"]),
+    ('\u{5}', &["Enq"]),
+    ('\u{6}', &["Ack"]),
     ('\u{7}', &["Bel", "Bell"]),
     ('\u{8}', &["Backspace"]),
     ('\t', &["Tab"]),
     ('\n', &["Newline", "Linefeed"]),
+    ('\u{b}', &["Vt"]),
     ('\u{c}', &["Page"]),
     ('\r', &["Return"]),
+    ('\u{e}', &["So"]),
+    ('\u{f}', &["Si"]),
+    ('\u{10}', &["Dle"]),
+    ('\u{11}', &["Dc1"]),
+    ('\u{12}', &["Dc2"]),
+    ('\u{13}', &["Dc3"]),
+    ('\u{14}', &["Dc4"]),
+    ('\u{15}', &["Nak"]),
+    ('\u{16}', &["Syn"]),
+    ('\u{17}', &["Etb"]),
+    ('\u{18}', &["Can"]),
+    ('\u{19}', &["Em"]),
+    ('\u{1a}', &["Sub"]),
     ('\u{1b}', &["Esc", "Escape", "Altmode"]),
+    ('\u{1c}', &["Fs"]),
+    ('\u{1d}', &["Gs"]),
+    ('\u{1e}', &["Rs"]),
+    ('\u{1f}', &["Us"]),
     (' ', &["Space"]),
     ('\u{7f}', &["Rubout", "Delete"]),
+    ('\u{80}', &["U80"]),
+    ('\u{81}', &["U81"]),
+    ('\u{82}', &["Break-Permitted"]),
+    ('\u{83}', &["No-Break-Permitted"]),
+    ('\u{84}', &["U84"]),
+    ('\u{85}', &["Next-Line"]),
+    ('\u{86}', &["Start-Selected-Area"]),
+    ('\u{87}', &["End-Selected-Area"]),
+    ('\u{88}', &["Character-Tabulation-Set"]),
+    ('\u{89}', &["Character-Tabulation-With-Justification"]),
+    ('\u{8a}', &["Line-Tabulation-Set"]),
+    ('\u{8b}', &["Partial-Line-Forward"]),
+    ('\u{8c}', &["Partial-Line-Backward"]),
+    ('\u{8d}', &["Reverse-Linefeed"]),
+    ('\u{8e}', &["Single-Shift-Two"]),
+    ('\u{8f}', &["Single-Shift-Three"]),
+    ('\u{90}', &["Device-Control-String"]),
+    ('\u{91}', &["Private-Use-One"]),
+    ('\u{92}', &["Private-Use-Two"]),
+    ('\u{93}', &["Set-Transmit-State"]),
+    ('\u{94}', &["Cancel-Character"]),
+    ('\u{95}', &["Message-Waiting"]),
+    ('\u{96}', &["Start-Guarded-Area"]),
+    ('\u{97}', &["End-Guarded-Area"]),
+    ('\u{98}', &["Start-String"]),
+    ('\u{99}', &["U99"]),
+    ('\u{9a}', &["Single-Character-Introducer"]),
+    ('\u{9b}', &["Control-Sequence-Introducer"]),
+    ('\u{9c}', &["String-Terminator"]),
+    ('\u{9d}', &["Operating-System-Command"]),
+    ('\u{9e}', &["Privacy-Message"]),
+    ('\u{9f}', &["Application-Program-Command"]),
 ];
 
 /// Return the name of `character`, if it has one.

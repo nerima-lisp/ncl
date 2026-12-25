@@ -95,21 +95,16 @@ fn array_type(
             Element::T => "SIMPLE-VECTOR",
             Element::Bit => "SIMPLE-BIT-VECTOR",
             Element::Character => "SIMPLE-BASE-STRING",
-            Element::Fixnum
-            | Element::Signed
-            | Element::Unsigned
-            | Element::Float
-            | Element::Nil => return simple_vector_of_any_element(ctx, runtime).map(Some),
+            Element::Fixnum | Element::Signed | Element::Unsigned | Element::Float => {
+                return simple_vector_of_any_element(ctx, runtime).map(Some);
+            }
         },
         (true, false) => match element {
             Element::Bit => "BIT-VECTOR",
             Element::Character => "BASE-STRING",
-            Element::T
-            | Element::Fixnum
-            | Element::Signed
-            | Element::Unsigned
-            | Element::Float
-            | Element::Nil => "VECTOR",
+            Element::T | Element::Fixnum | Element::Signed | Element::Unsigned | Element::Float => {
+                "VECTOR"
+            }
         },
     };
     intern_common_lisp(ctx, runtime, name).map(Some)

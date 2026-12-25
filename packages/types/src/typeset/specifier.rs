@@ -91,12 +91,10 @@ fn named_set(named: NamedType) -> TypeSet {
             Some((Num::Int(0), Openness::Closed)),
             Some((Num::Int(1), Openness::Closed)),
         ),
-        // CLHS STRING: the vectors whose element type is a subtype of
-        // `character`, which `nil` is too.
-        NamedType::String => vectors(&[Element::Character, Element::Nil], false),
-        NamedType::SimpleString => vectors(&[Element::Character, Element::Nil], true),
-        NamedType::BaseString => vectors(&[Element::Character], false),
-        NamedType::SimpleBaseString => vectors(&[Element::Character], true),
+        NamedType::String | NamedType::BaseString => vectors(&[Element::Character], false),
+        NamedType::SimpleString | NamedType::SimpleBaseString => {
+            vectors(&[Element::Character], true)
+        }
         NamedType::BitVector => vectors(&[Element::Bit], false),
         NamedType::SimpleBitVector => vectors(&[Element::Bit], true),
         NamedType::Vector => vectors(&ELEMENTS, false),
@@ -287,7 +285,6 @@ pub fn upgraded_element(spec: &TypeSpecifier) -> Option<Element> {
             | NamedType::SingleFloat
             | NamedType::DoubleFloat
             | NamedType::LongFloat => Element::Float,
-            NamedType::Nil => Element::Nil,
             _ => Element::T, // check-added-lines: allow(wildcard) other names upgrade to T
         },
         TypeSpecifier::IntegerRange { low, .. } => match low {

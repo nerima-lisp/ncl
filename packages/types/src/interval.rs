@@ -202,36 +202,54 @@ const fn neighbor(float: f64, above: bool) -> f64 {
     }
 }
 
-/// Move an endpoint that equals no double to the nearest double on its inner
-/// side. Rounding the operands of a ratio leaves the first guess a few doubles
-/// away at most.
-fn double_endpoint(bound: Bound, lower: bool) -> Bound {
-    let (num, openness) = bound?;
-    let nearest = |integer: i128| format!("{integer}").parse::<f64>().unwrap_or(f64::NAN);
-    let mut inner = match num {
-        Num::Float(_) => return bound,
-        Num::Int(value) => nearest(value),
-        Num::Ratio {
-            numerator,
-            denominator,
-        } => nearest(i128::from(numerator)) / nearest(i128::from(denominator)),
-    };
+/// The double nearest to `num` on the inner side of it. `guess` is a few doubles
+/// away at most, because it only rounds the parts of `num`.
+fn inner_double(num: Num, guess: f64, lower: bool) -> f64 {
     let outside = if lower {
         Ordering::Less
     } else {
         Ordering::Greater
     };
+    let mut inner = guess;
     while Num::Float(inner).compare(num) == outside {
         inner = neighbor(inner, lower);
     }
     while Num::Float(neighbor(inner, !lower)).compare(num) != outside {
         inner = neighbor(inner, !lower);
     }
-    Some(if Num::Float(inner).compare(num) == Ordering::Equal {
-        (Num::Float(inner), openness)
-    } else {
-        (Num::Float(inner), Openness::Closed)
-    })
+    inner
+}
+
+/// Turn a float-domain endpoint into a closed double, or `None` when no double
+/// lies on the inner side of it. Doubles are discrete, so ranges that meet at
+/// one endpoint leave no gap between them.
+fn closed_double(bound: Bound, lower: bool) -> Option<Bound> {
+    let Some((num, openness)) = bound else {
+        return Some(None);
+    };
+    let nearest = |integer: i128| format!("{integer}").parse::<f64>().unwrap_or(f64::NAN);
+    let inner = match num {
+        Num::Float(float) => float,
+        Num::Int(value) => inner_double(num, nearest(value), lower),
+        Num::Ratio {
+            numerator,
+            denominator,
+        } => {
+            let guess = nearest(i128::from(numerator)) / nearest(i128::from(denominator));
+            inner_double(num, guess, lower)
+        }
+    };
+    let excluded = openness == Openness::Open && Num::Float(inner).compare(num) == Ordering::Equal;
+    if !excluded {
+        return Some(Some((Num::Float(inner), Openness::Closed)));
+    }
+    if inner.is_nan() {
+        // NaN orders nothing, so it has no neighbor to move to.
+        return Some(bound);
+    }
+    let next = neighbor(inner, lower);
+    // Nothing lies beyond an infinity.
+    (next != inner).then_some(Some((Num::Float(next), Openness::Closed)))
 }
 
 /// The tighter of two endpoints on the same side.
@@ -293,7 +311,12 @@ impl Intervals {
             (low, high) = (closed_low, closed_high);
         }
         if self.domain == Domain::Dense {
-            (low, high) = (double_endpoint(low, true), double_endpoint(high, false));
+            let (Some(closed_low), Some(closed_high)) =
+                (closed_double(low, true), closed_double(high, false))
+            else {
+                return;
+            };
+            (low, high) = (closed_low, closed_high);
         }
         if let (Some((a, a_open)), Some((b, b_open))) = (low, high) {
             match a.compare(b) {

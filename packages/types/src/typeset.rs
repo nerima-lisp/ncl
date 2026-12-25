@@ -55,11 +55,9 @@ pub enum Element {
     Unsigned,
     /// Floating point numbers.
     Float,
-    /// `nil`: an array that can hold no element.
-    Nil,
 }
 
-const ELEMENTS: [Element; 8] = [
+const ELEMENTS: [Element; 7] = [
     Element::T,
     Element::Bit,
     Element::Character,
@@ -67,7 +65,6 @@ const ELEMENTS: [Element; 8] = [
     Element::Signed,
     Element::Unsigned,
     Element::Float,
-    Element::Nil,
 ];
 
 const FIXNUM_MAX: i128 = (1 << 62) - 1;
@@ -137,7 +134,7 @@ pub struct TypeSet {
     floats: Intervals,
     characters: Intervals,
     /// Indexed by element type, then by simplicity (non-simple first).
-    arrays: [[Shapes; 2]; 8],
+    arrays: [[Shapes; 2]; 7],
     /// A union of `car` by `cdr` rectangles.
     conses: Vec<(Component, Component)>,
 }

@@ -31,8 +31,9 @@ fn accepted_initargs<'scope, const N: usize>(
     ncl_clos::accepted_initialization_arguments(scope, runtime, declared, &calls)
 }
 
-/// `check_initargs` for the generic functions that MAKE-INSTANCE calls. No `EQL`
-/// specializer names the new `instance`, so the methods depend on its class only.
+/// `check_initargs` for the generic functions that MAKE-INSTANCE calls. The
+/// accepted arguments are remembered for `class` when `instance` is a direct
+/// instance of it; a user method of ALLOCATE-INSTANCE may return another one.
 fn check_make_instance_initargs<'scope>(
     scope: &mut Scope<'scope>,
     runtime: &Runtime,
@@ -49,23 +50,25 @@ fn check_make_instance_initargs<'scope>(
         "SHARED-INITIALIZE",
     ];
     let [allocate, initialize, shared] = generics;
-    let accepted = ncl_clos::class_memo(
-        scope,
-        runtime,
-        "%CLOS-MAKE-INSTANCE-INITARGS",
-        &generics,
-        class,
-        |scope| {
-            let [class_word, instance_word] =
-                [class, instance].map(|handle| scope.get(handle).as_word());
-            let calls = [
-                (allocate, vec![class_word]),
-                (initialize, vec![instance_word]),
-                (shared, vec![instance_word, Word::TRUE]),
-            ];
-            accepted_initargs(scope, runtime, class, calls)
-        },
-    )?;
+    let compute = |scope: &mut Scope<'scope>| {
+        let [class_word, instance_word] =
+            [class, instance].map(|handle| scope.get(handle).as_word());
+        let calls = [
+            (allocate, vec![class_word]),
+            (initialize, vec![instance_word]),
+            (shared, vec![instance_word, Word::TRUE]),
+        ];
+        accepted_initargs(scope, runtime, class, calls)
+    };
+    let [class_word, instance_word] = [class, instance].map(|handle| scope.get(handle).as_word());
+    let instance_class =
+        ncl_object::instance_class(scope.context(), Instance::from_word(instance_word))?;
+    let accepted = if instance_class == class_word {
+        let kind = "%CLOS-MAKE-INSTANCE-INITARGS";
+        ncl_clos::class_memo(scope, runtime, kind, &generics, class, compute)?
+    } else {
+        compute(scope)?
+    };
     ncl_clos::check_initialization_arguments(scope, runtime, initargs, accepted)
 }
 

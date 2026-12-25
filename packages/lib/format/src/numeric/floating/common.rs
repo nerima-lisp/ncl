@@ -44,70 +44,35 @@ pub(super) fn exponential_core(
     if scale > 0 && scale >= digits_i32.saturating_add(2) {
         return Err(invalid(directive));
     }
-    if scale < 0 && scale <= digits_i32.saturating_neg() {
+    if scale <= 0 && scale <= digits_i32.saturating_neg() {
         return Err(invalid(directive));
     }
-    let order = if value == 0.0 {
-        0
-    } else {
-        decimal_exponent(value).ok_or_else(|| invalid(directive))?
-    };
-    let exponent = order
-        .checked_add(1)
-        .and_then(|e| e.checked_sub(scale))
-        .ok_or_else(|| invalid(directive))?;
     let magnitude = value.abs();
-    let factor = 10.0_f64.powi(exponent);
+    let factor = 10.0_f64.powi(1_i32.saturating_sub(scale));
     if magnitude != 0.0 && (!factor.is_finite() || factor == 0.0) {
         return Ok(magnitude.to_string());
     }
-    let mut mantissa = if magnitude == 0.0 {
-        0.0
-    } else {
-        magnitude / factor
-    };
-    let fraction = if scale > 0 {
-        let scale = usize::try_from(scale).map_err(|_| invalid(directive))?;
-        digits
-            .checked_add(1)
-            .and_then(|value| value.checked_sub(scale))
-            .ok_or_else(|| invalid(directive))?
-    } else {
-        digits
-    };
-    check_precision(fraction, directive)?;
-    let mut exponent = exponent;
-    let mut body = format!("{mantissa:.fraction$}");
-    let limit = match scale.cmp(&0) {
-        std::cmp::Ordering::Greater => 10.0_f64.powi(scale),
-        std::cmp::Ordering::Equal => 1.0,
-        std::cmp::Ordering::Less => 0.1_f64.powi(scale.saturating_neg()),
-    };
-    if limit == 0.0 || !limit.is_finite() {
+    if !10.0_f64.powi(scale.saturating_abs()).is_finite() {
         return Err(invalid(directive));
     }
-    if value != 0.0 && mantissa >= limit {
-        exponent = exponent.checked_add(1).ok_or_else(|| invalid(directive))?;
-        mantissa /= 10.0;
-        body = format!("{mantissa:.fraction$}");
-    }
-    if !body.contains('.') {
-        body.push('.');
-    }
-    let mut integer = body.split('.').next().unwrap_or("0").to_owned();
-    let required_integer = if scale > 0 {
-        usize::try_from(scale).map_err(|_| invalid(directive))?
-    } else {
-        1
-    };
-    if integer.len() < required_integer {
-        let zeros = repeated('0', required_integer - integer.len(), directive)?;
-        integer = format!("{zeros}{integer}");
-        body = format!(
-            "{integer}.{}",
-            body.split_once('.').map_or("", |(_, fraction)| fraction)
-        );
-    }
+    let integer_digits = usize::try_from(scale).unwrap_or(0);
+    let leading_zeros = usize::try_from(scale.saturating_neg()).unwrap_or(0);
+    let significant = digits
+        .checked_add(usize::from(scale > 0))
+        .and_then(|count| count.checked_sub(leading_zeros))
+        .ok_or_else(|| invalid(directive))?;
+    let (decimal, order) =
+        decimal_digits(magnitude, significant).ok_or_else(|| invalid(directive))?;
+    let (integer, fraction) = decimal
+        .split_at_checked(integer_digits)
+        .ok_or_else(|| invalid(directive))?;
+    let integer = if integer.is_empty() { "0" } else { integer };
+    let leading_zeros = repeated('0', leading_zeros, directive)?;
+    let body = format!("{integer}.{leading_zeros}{fraction}");
+    let exponent = order
+        .checked_add(1)
+        .and_then(|exponent| exponent.checked_sub(scale))
+        .ok_or_else(|| invalid(directive))?;
     let negative_exponent = exponent < 0;
     let exponent_digits = exponent.unsigned_abs().to_string();
     let padding = exponent_width
@@ -166,17 +131,15 @@ pub(super) fn free_float(
     word: Word,
     value: f64,
 ) -> Result<String, FormatError> {
-    let text = if matches!(classify_object(state.ctx, word), ObjectRef::DoubleFloat(_)) {
+    if !value.is_finite() && matches!(classify_object(state.ctx, word), ObjectRef::DoubleFloat(_)) {
         let options = PrintOptions::new()
             .with_escape(false)
             .with_readably(false)
             .with_radix(false);
-        FormatOutput::render(state, word, &options, directive)?
-    } else {
-        value.abs().to_string()
-    };
-    let mut magnitude = text.strip_prefix('-').unwrap_or(&text).to_owned();
-    if !magnitude.contains('.') && !magnitude.contains('e') && !magnitude.contains('E') {
+        return FormatOutput::render(state, word, &options, directive);
+    }
+    let mut magnitude = value.abs().to_string();
+    if !magnitude.contains('.') {
         magnitude.push_str(".0");
     }
     Ok(magnitude)
@@ -241,6 +204,22 @@ pub(super) fn decimal_order(value: f64) -> Option<i32> {
         return Some(1);
     }
     decimal_exponent(value).and_then(|exponent| exponent.checked_add(1))
+}
+
+/// The first `count` significant decimal digits of `magnitude` and the power of
+/// ten of the first one. Digits past the shortest round-tripping form are zeros.
+fn decimal_digits(magnitude: f64, count: usize) -> Option<(String, i32)> {
+    let split = |text: String| {
+        let (mantissa, order) = text.split_once('e')?;
+        Some((mantissa.replace('.', ""), order.parse::<i32>().ok()?))
+    };
+    let (mut digits, order) = split(format!("{magnitude:e}"))?;
+    if digits.len() > count {
+        let precision = count.checked_sub(1)?;
+        return split(format!("{magnitude:.precision$e}"));
+    }
+    digits.extend(std::iter::repeat_n('0', count - digits.len()));
+    Some((digits, order))
 }
 
 fn decimal_exponent(value: f64) -> Option<i32> {

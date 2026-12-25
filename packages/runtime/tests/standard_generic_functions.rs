@@ -1,6 +1,6 @@
 //! Standard generic functions of `COMMON-LISP` whose first methods are Rust
-//! builtins: MAKE-LOAD-FORM, FUNCTION-KEYWORDS, DOCUMENTATION, PRINT-OBJECT and
-//! the SETF functions of CLASS-NAME and DOCUMENTATION.
+//! builtins: MAKE-LOAD-FORM, FUNCTION-KEYWORDS, NO-NEXT-METHOD, DOCUMENTATION,
+//! PRINT-OBJECT and the SETF functions of CLASS-NAME and DOCUMENTATION.
 
 use ncl_runtime::Runtime;
 
@@ -27,9 +27,57 @@ fn the_functions_are_standard_generic_functions() {
     check(
         &[],
         "(mapcar (lambda (function) (if (typep function 'standard-generic-function) t nil)) \
-                 (list #'make-load-form #'function-keywords #'documentation #'print-object \
-                       #'(setf class-name) #'(setf documentation)))",
-        "(T T T T T T)",
+                 (list #'make-load-form #'function-keywords #'no-next-method #'documentation \
+                       #'print-object #'(setf class-name) #'(setf documentation)))",
+        "(T T T T T T T)",
+    );
+}
+
+#[test]
+fn every_standard_generic_function_is_defined_and_has_documentation_or_none() {
+    check(
+        &[],
+        "(mapcan (lambda (name) \
+                   (let ((text (documentation (symbol-function name) t))) \
+                     (if (or (null text) (stringp text)) nil (list name)))) \
+                 '(add-method allocate-instance change-class class-name \
+                   compute-applicable-methods describe-object documentation find-method \
+                   function-keywords initialize-instance make-instance \
+                   make-instances-obsolete make-load-form method-qualifiers \
+                   no-applicable-method no-next-method print-object \
+                   reinitialize-instance remove-method shared-initialize slot-missing \
+                   slot-unbound update-instance-for-different-class \
+                   update-instance-for-redefined-class))",
+        "NIL",
+    );
+}
+
+#[test]
+fn no_next_method_signals_an_error_about_the_method() {
+    check(
+        &["(defgeneric ncl-lonely (x) (:method ((x integer)) x))"],
+        "(let ((method (find-method #'ncl-lonely nil (list (find-class 'integer))))) \
+           (handler-case (no-next-method #'ncl-lonely method 1) \
+             (simple-error (condition) \
+               (list (eq method (first (simple-condition-format-arguments condition))) \
+                     (eq #'ncl-lonely \
+                         (second (simple-condition-format-arguments condition)))))))",
+        "(T T)",
+    );
+}
+
+#[test]
+fn no_next_method_takes_user_methods() {
+    check(
+        &[
+            "(defgeneric ncl-lonely (x) (:method ((x integer)) x))",
+            "(defmethod no-next-method \
+                 ((function (eql #'ncl-lonely)) method &rest arguments) \
+               (declare (ignore method)) arguments)",
+        ],
+        "(no-next-method #'ncl-lonely \
+           (find-method #'ncl-lonely nil (list (find-class 'integer))) 1 2)",
+        "(1 2)",
     );
 }
 
@@ -169,5 +217,41 @@ fn a_user_print_object_method_reaches_the_next_method() {
         "(let ((text (with-output-to-string (stream) (prin1 (make-ncl-pair :left 2) stream)))) \
            (list (char text 0) (char text 1) (char text (1- (length text)))))",
         "(#\\< #\\# #\\>)",
+    );
+}
+
+#[test]
+fn print_object_calls_the_structure_print_function() {
+    check(
+        &["(defstruct (ncl-shown (:print-function \
+             (lambda (object stream depth) \
+               (declare (ignore object depth)) (write-string \"shown\" stream)))))"],
+        "(with-output-to-string (stream) (print-object (make-ncl-shown) stream))",
+        "\"shown\"",
+    );
+}
+
+#[test]
+fn print_object_passes_on_the_error_of_a_structure_print_function() {
+    check(
+        &["(defstruct (ncl-broken (:print-function \
+             (lambda (object stream depth) \
+               (declare (ignore object stream depth)) (error \"broken\")))))"],
+        "(handler-case \
+             (with-output-to-string (stream) (print-object (make-ncl-broken) stream)) \
+           (simple-error () 'signaled))",
+        "SIGNALED",
+    );
+}
+
+#[test]
+fn print_object_signals_an_unreadable_object() {
+    check(
+        &[],
+        "(handler-case \
+             (with-output-to-string (stream) \
+               (let ((*print-readably* t)) (print-object #'car stream))) \
+           (print-not-readable () 'signaled))",
+        "SIGNALED",
     );
 }

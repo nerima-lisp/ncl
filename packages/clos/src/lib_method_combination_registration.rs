@@ -405,21 +405,33 @@ fn no_applicable_method_default_method_builtin(
     let mut scope = Scope::new(ctx);
     let generic_function: ncl_object::Handle<'_, Word> =
         scope.root(Local::from_word(args.required(2)?));
-    let format_control = scope.make_string(
+    Err(simple_error(
+        &mut scope,
         runtime,
-        &"No applicable method for generic function ~S."
-            .chars()
-            .collect::<Vec<_>>(),
-    )?;
-    let argument_values =
-        scope.root_many(&[Local::from_word(scope.get(generic_function).as_word())]);
-    let format_arguments = scope.make_list(runtime, &argument_values)?;
-    let pending_error = ncl_object::LispError::SimpleError {
+        "No applicable method for generic function ~S.",
+        &[generic_function],
+    )?)
+}
+
+/// Make a `SIMPLE-ERROR` pending and return the error that reports it.
+pub fn simple_error<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    control: &str,
+    arguments: &[Handle<'ctx>],
+) -> Result<ObjectError, ObjectError> {
+    let mut rooted = scope.root_many(&[]);
+    for argument in arguments {
+        dispatch_push_handle(scope, &mut rooted, *argument);
+    }
+    let format_arguments = scope.make_list(runtime, &rooted)?;
+    let format_control = scope.make_string(runtime, &control.chars().collect::<Vec<_>>())?;
+    let error = ncl_object::LispError::SimpleError {
         format_control: scope.get(format_control).as_word(),
         format_arguments: scope.get(format_arguments).as_word(),
     };
-    scope.context_mut().set_pending_lisp_error(pending_error);
-    Err(ObjectError::TypeError)
+    scope.context_mut().set_pending_lisp_error(error);
+    Ok(ObjectError::TypeError)
 }
 
 #[cfg(test)]

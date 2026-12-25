@@ -1,7 +1,12 @@
 use super::super::{Heap, State};
-use super::{HashMap, PageKind, Word};
+use super::{LiveSet, PageKind, Word};
 
-pub(super) fn snapshot_root_slots(root_slots: &[*mut Word]) -> Vec<(*mut Word, Word)> {
+/// Pair each registered slot with the word it must hold after the collection.
+pub(super) fn expected_root_words(
+    state: &State,
+    live: &LiveSet,
+    root_slots: &[*mut Word],
+) -> Vec<(*mut Word, Word)> {
     root_slots
         .iter()
         .copied()
@@ -9,7 +14,7 @@ pub(super) fn snapshot_root_slots(root_slots: &[*mut Word]) -> Vec<(*mut Word, W
         .map(|root| {
             // SAFETY: registered root slots remain valid through collection.
             let value = unsafe { *root };
-            (root, value)
+            (root, expected_word_after_move(state, live, value))
         })
         .collect()
 }
@@ -17,13 +22,22 @@ pub(super) fn snapshot_root_slots(root_slots: &[*mut Word]) -> Vec<(*mut Word, W
 pub(super) fn record_root_slot_status(
     heap: &Heap,
     state: &State,
+    live: &LiveSet,
     root_slots: &[*mut Word],
-    moved: &HashMap<usize, usize>,
-    roots_before_collection: &[(*mut Word, Word)],
+    expected_words: &[(*mut Word, Word)],
 ) {
-    let slots_were_forwarded = roots_match_moved_map(moved, roots_before_collection);
+    let slots_were_forwarded = expected_words.iter().all(|(root, expected)| {
+        // SAFETY: snapshotted registered root slots remain valid through collection.
+        let actual = unsafe { **root };
+        actual == *expected
+    });
+    let moved_objects = state
+        .objects
+        .iter()
+        .filter(|object| live.copy_of(object).is_some())
+        .count();
     heap.moved_objects_last_gc_for_test
-        .store(moved.len(), std::sync::atomic::Ordering::Relaxed);
+        .store(moved_objects, std::sync::atomic::Ordering::Relaxed);
     let slots_are_live = all_root_slots_live(state, root_slots);
     heap.registered_root_slots_live_and_forwarded_for_test
         .store(
@@ -44,18 +58,7 @@ fn all_root_slots_live(state: &State, root_slots: &[*mut Word]) -> bool {
         })
 }
 
-fn roots_match_moved_map(moved: &HashMap<usize, usize>, roots: &[(*mut Word, Word)]) -> bool {
-    let mut slots_match = true;
-    for (root, original) in roots.iter().copied() {
-        let expected = expected_root_word_after_move(moved, original);
-        // SAFETY: snapshotted registered root slots remain valid through collection.
-        let actual = unsafe { *root };
-        slots_match &= actual == expected;
-    }
-    slots_match
-}
-
-fn expected_root_word_after_move(moved: &HashMap<usize, usize>, original: Word) -> Word {
+fn expected_word_after_move(state: &State, live: &LiveSet, original: Word) -> Word {
     let tag = if original.is_cons() {
         crate::LowTag::List
     } else if is_other_pointer(original) {
@@ -63,10 +66,12 @@ fn expected_root_word_after_move(moved: &HashMap<usize, usize>, original: Word) 
     } else {
         return original;
     };
-    moved
-        .get(&original.address())
-        .copied()
-        .map_or(original, |address| Word::pointer(address, tag))
+    state
+        .object_index_at(original.address())
+        .and_then(|index| state.objects.get(index))
+        .and_then(|object| live.copy_of(object))
+        .and_then(|copy| state.objects.get(copy))
+        .map_or(original, |copy| Word::pointer(copy.start, tag))
 }
 
 fn root_value_is_live(state: &State, value: Word) -> bool {

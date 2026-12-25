@@ -1,5 +1,5 @@
 use super::super::super::{Heap, HeapConfig, ReferenceLayout, TypeTag, Weakness};
-use super::super::{HashMap, HashSet};
+use super::super::LiveSet;
 use crate::{LowTag, Thread, Word};
 
 #[test]
@@ -36,8 +36,10 @@ fn full_collection_clears_weak_value_outside_the_live_set() {
     let weak_index = Heap::find(&state, weak).unwrap_or(usize::MAX);
     let weak_immediate_index = Heap::find(&state, weak_immediate).unwrap_or(usize::MAX);
     let referent_index = Heap::find(&state, referent).unwrap_or(usize::MAX);
-    let live = HashSet::from([weak_index, weak_immediate_index]);
-    Heap::clear_dead_weak_and_collect(&mut state, &HashMap::new(), &live, true);
+    let mut live = LiveSet::new(state.objects.len());
+    live.insert(weak_index);
+    live.insert(weak_immediate_index);
+    Heap::clear_dead_weak_and_collect(&mut state, &live, true);
 
     assert_eq!(state.objects[weak_index].words[1], Word::NIL.bits());
     assert_eq!(
@@ -81,17 +83,17 @@ fn live_weak_value_tracks_relocated_referent() -> Result<(), String> {
         .ok_or("referent should have a page")?;
     let weak_index = Heap::find(&state, weak).unwrap_or(usize::MAX);
     let referent_index = Heap::find(&state, referent).unwrap_or(usize::MAX);
-    let mut live = HashSet::from([weak_index, referent_index]);
-    let moved = Heap::move_live_objects(&mut state, &mut live);
-    let new_referent_address = moved
-        .get(&old_referent_address)
-        .copied()
+    let mut live = LiveSet::new(state.objects.len());
+    live.insert(weak_index);
+    live.insert(referent_index);
+    Heap::move_live_objects(&mut state, &mut live);
+    let new_referent_address = Heap::relocated_address(&state, &live, referent)
         .ok_or("live referent should have moved")?;
+    assert_ne!(new_referent_address, old_referent_address);
     let weak_index = Heap::find(&state, weak).unwrap_or(usize::MAX);
     let finish = Heap::finish_collection(
         &mut state,
         &[],
-        &moved,
         &live,
         true,
         crate::heap::PageRange::decommit_group,

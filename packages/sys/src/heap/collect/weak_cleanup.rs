@@ -1,9 +1,8 @@
-use super::{HashMap, HashSet, Word};
+use super::{LiveSet, Word};
 
 pub(super) fn update_weak_slot(
     state: &mut super::super::State,
-    moved: &HashMap<usize, usize>,
-    live: &HashSet<usize>,
+    live: &LiveSet,
     index: usize,
     full: bool,
 ) {
@@ -19,7 +18,7 @@ pub(super) fn update_weak_slot(
         .copied()
         .map_or(Word::NIL, Word::from_bits);
     let replacement = if super::weak_mark::referent_is_live(state, live, full, value) {
-        super::super::Heap::relocated_address(state, moved, value)
+        super::super::Heap::relocated_address(state, live, value)
             .map(|address| super::super::Heap::relocated_word(value, address))
     } else {
         Some(Word::NIL)

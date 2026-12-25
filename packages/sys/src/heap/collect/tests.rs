@@ -1,6 +1,6 @@
 use super::super::Heap;
-use super::PageError;
 use super::reclaim::{EvacuationPages, allocate_copy, reclaim_empty_pages};
+use super::{LiveSet, PageError};
 use crate::heap::LOGICAL_PAGE_SIZE;
 use crate::heap_state::{HeapWords, Object};
 use crate::{HeapConfig, PageKind, SafepointState, StorageCondition, Thread, TypeTag, Word};
@@ -451,6 +451,46 @@ fn survivors_stay_in_place_when_no_page_is_free() -> Result<(), StorageCondition
     let tail = heap.read_word(before, 1).unwrap_or(Word::NIL);
     assert_eq!(heap.read_word(tail, 0), Some(record));
     assert_eq!(heap.read_word(record, 1), Some(Word::fixnum(41)));
+    assert!(thread.pop_root(token));
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
+#[test]
+fn only_words_to_objects_this_collection_moved_are_relocated() -> Result<(), StorageCondition> {
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    // The dropped object leaves a free page below the first cons, so the second
+    // move does not take the page that holds the first forwarder.
+    let words = LOGICAL_PAGE_SIZE / core::mem::size_of::<u64>() - 1;
+    heap.alloc_large(&mut thread, TypeTag { widetag: 0x55 }, words)?;
+    let root = std::cell::Cell::new(heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?);
+    let token = thread.push_root_cell(&root);
+    let stale = root.get();
+    thread.callee_saved = [0; 16];
+    thread.stack_bounds = None;
+    thread.conservative_roots.clear();
+    assert_eq!(heap.collect(true), Ok(()));
+    let current = root.get();
+    assert_ne!(current, stale);
+
+    let mut state = heap.lock_state();
+    let current_index = Heap::find_raw(&state, current);
+    let mut live = LiveSet::new(state.objects.len());
+    assert!(current_index.is_some_and(|index| live.insert(index)));
+    Heap::move_live_objects(&mut state, &mut live);
+
+    let forwarder = Heap::find_raw(&state, stale).and_then(|index| state.objects.get(index));
+    assert_eq!(
+        forwarder.map(|object| object.forwarded_to),
+        Some(current_index)
+    );
+    assert_eq!(Heap::relocated_address(&state, &live, stale), None);
+    let copy = state.objects.last().map(|object| object.start);
+    assert_ne!(copy, Some(current.address()));
+    assert_eq!(Heap::relocated_address(&state, &live, current), copy);
+    drop(state);
     assert!(thread.pop_root(token));
     heap.unregister_thread(&thread);
     Ok(())

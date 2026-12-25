@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 pub struct StructureRegistry {
     pub by_layout: HashMap<u32, StructureDescription>,
     pub by_symbol: HashMap<StructureSymbol, u32>,
-    /// Every layout of a name that has been registered more than once.
+    /// Layouts whose name no longer says which class it means: it was
+    /// registered more than once, or its class was set by hand.
     redefined: HashSet<u32>,
 }
 
@@ -58,8 +59,9 @@ impl crate::Runtime {
     /// structure type named `symbol`.
     ///
     /// `None` when `symbol` names no structure layout, or when either name has
-    /// been registered more than once: the numbers then do not say which
-    /// definition a name means.
+    /// been registered more than once or passed to
+    /// [`Self::leave_structure_type_to_classes`]: the numbers then do not say
+    /// which class a name means.
     #[must_use]
     pub fn structure_type_by_layout(
         &self,
@@ -77,6 +79,26 @@ impl crate::Runtime {
             }
         }
         Some(self.structure_layout_is_a(layout, expected))
+    }
+
+    /// Stop deciding the structure type `symbol` from layout numbers, because
+    /// its class is being set by hand.
+    ///
+    /// # Errors
+    /// Returns `Layout` if the structure registry lock is poisoned.
+    pub fn leave_structure_type_to_classes(
+        &self,
+        ctx: &ThreadContext,
+        symbol: Word,
+    ) -> Result<(), ObjectError> {
+        if let Some(layout) = self.structure_layout_for_symbol(ctx, symbol) {
+            let mut registry = self
+                .structure_registry
+                .lock()
+                .map_err(|_| ObjectError::Layout)?;
+            registry.redefined.insert(layout.into());
+        }
+        Ok(())
     }
 }
 

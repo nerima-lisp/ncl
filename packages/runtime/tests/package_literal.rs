@@ -47,6 +47,43 @@ fn deleted_package_literal_is_rejected() -> Result<(), Box<dyn std::error::Error
 }
 
 #[test]
+fn a_symbol_of_a_deleted_package_keeps_its_identity() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    runtime.eval(
+        "(make-package \"PPN-HOME\") (make-package \"PPN-OTHER\") \
+         (defvar *ppn-symbol* (intern \"BAR\" \"PPN-HOME\")) \
+         (delete-package \"PPN-HOME\") (make-package \"PPN-HOME\")",
+    )?;
+    for (source, expected) in [
+        ("(eq *ppn-symbol* (eval (list 'quote *ppn-symbol*)))", "T"),
+        (
+            "(eq *ppn-symbol* (eval (list 'quote (intern \"BAR\" \"PPN-HOME\"))))",
+            "NIL",
+        ),
+        (
+            "(progn (eval (list 'defun *ppn-symbol* '() 7)) (funcall *ppn-symbol*))",
+            "7",
+        ),
+        (
+            "(progn (eval (list 'defmacro *ppn-symbol* '() 8)) (eval (list *ppn-symbol*)))",
+            "8",
+        ),
+        (
+            "(handler-case (eval (list 'export (list 'quote *ppn-symbol*) \"PPN-OTHER\")) \
+               (package-error () 'package-error) \
+               (error (condition) condition))",
+            "PACKAGE-ERROR",
+        ),
+    ] {
+        let value = runtime
+            .eval(source)
+            .map_err(|error| format!("{source}: {error:?}"))?;
+        assert_eq!(runtime.format_result(value), expected, "{source}");
+    }
+    Ok(())
+}
+
+#[test]
 fn compile_file_and_fasl_load_resolve_package_literals() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::temp_dir().join(format!("ncl-ppn-{}.lisp", std::process::id()));
     std::fs::write(

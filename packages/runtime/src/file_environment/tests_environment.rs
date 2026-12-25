@@ -313,6 +313,15 @@ fn compile_file_reports_unusable_files_and_options() {
                 (handler-case (compile-file \"/no/such/source.lisp\") \
                   (file-error (condition) (file-error-pathname condition))))",
     );
+    assert_true(
+        &mut runtime,
+        &format!(
+            "(equal \"/no/such/directory/out.fasl\" \
+                    (handler-case \
+                        (compile-file {file} :output-file \"/no/such/directory/out.fasl\") \
+                      (file-error (condition) (namestring (file-error-pathname condition)))))"
+        ),
+    );
     for form in [
         "(compile-file 42)".to_owned(),
         format!("(compile-file {file} :output-file 42)"),

@@ -1,9 +1,9 @@
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinFunctionCaller, BuiltinIdentifier,
     BuiltinImplementation, BuiltinName, BuiltinPackage, FunctionArguments, FunctionCaller,
-    FunctionDesignator, FunctionObject, LambdaList, LispError, MultipleValues, ObjectError,
-    ObjectType, Parameter, ParameterType, Runtime, ThreadContext, Word, car, cdr, function_name,
-    symbol_function,
+    FunctionDesignator, FunctionObject, HeapRootedWord, LambdaList, LispError, MultipleValues,
+    ObjectError, ObjectType, Parameter, ParameterType, Runtime, ThreadContext, Word, car, cdr,
+    function_name, symbol_function,
 };
 
 mod multiple_values;
@@ -75,20 +75,16 @@ pub fn call_designator(
         && runtime.builtin_allows_nested_evaluation(resolved)
     {
         // The nested call can move a function object, so report the rooted word.
-        return ncl_object::with_heap_rooted_mut_slice(runtime, &[designator], |rooted| {
-            runtime
-                .call_builtin(ctx, resolved, arguments)
-                .map_err(|error| {
-                    if matches!(error, ObjectError::Unbound | ObjectError::UndefinedFunction) {
-                        match rooted.first() {
-                            Some(&designator) => undefined_function(ctx, designator),
-                            None => ObjectError::Layout,
-                        }
-                    } else {
-                        error
-                    }
-                })
-        });
+        let rooted_designator = HeapRootedWord::new(ctx, designator)?;
+        return runtime
+            .call_builtin(ctx, resolved, arguments)
+            .map_err(|error| {
+                if matches!(error, ObjectError::Unbound | ObjectError::UndefinedFunction) {
+                    undefined_function(ctx, rooted_designator.get())
+                } else {
+                    error
+                }
+            });
     }
     ncl_object::with_heap_rooted_mut_slice(runtime, &rooted, |rooted| {
         let designator_word = *rooted.first().ok_or(ObjectError::Layout)?;

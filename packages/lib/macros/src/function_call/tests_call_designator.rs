@@ -324,6 +324,8 @@ fn a_failing_nested_call_names_the_function_after_it_moves() {
         Err(ObjectError::UndefinedFunction)
     );
     ctx.set_gc_stress(false);
+    let moved = runtime.function(&mut ctx, "COMMON-LISP", NAME).unwrap();
+    assert_ne!(moved, function, "the collection moves the function object");
     let Some(LispError::CellError(ncl_object::CellError::UndefinedFunction { name })) =
         ctx.take_pending_lisp_error()
     else {

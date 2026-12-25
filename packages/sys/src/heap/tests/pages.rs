@@ -446,6 +446,23 @@ fn strict_forwarding_gives_every_empty_group_back() -> Result<(), StorageConditi
 }
 
 #[test]
+fn releasing_all_groups_also_returns_the_ones_an_earlier_collection_kept()
+-> Result<(), StorageCondition> {
+    let heap = heap_with_interval(3);
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    drop_ten_filled_pages(&heap, &mut thread)?;
+    assert_eq!(committed_groups(&heap), vec![0, 1, 2]);
+
+    heap.set_release_all_groups(true);
+    assert_eq!(heap.collect(true), Ok(()));
+
+    assert_eq!(committed_groups(&heap), Vec::<usize>::new());
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
+#[test]
 fn objects_on_reused_pages_start_zeroed() -> Result<(), StorageCondition> {
     use crate::heap::pages::LOGICAL_PAGE_SIZE;
 

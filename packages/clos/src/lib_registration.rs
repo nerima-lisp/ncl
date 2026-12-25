@@ -409,6 +409,7 @@ pub fn register(runtime: &Runtime) -> Result<(), ObjectError> {
     let mut ctx = ThreadContext::new();
     ctx.register(runtime)?;
     register_method_combination_packages(&mut ctx, runtime)?;
+    class_generation_cell(&mut Scope::new(&mut ctx), runtime)?;
     mop_names::register(&mut ctx, runtime)?;
     register_classes(&mut ctx, runtime)?;
     ncl_conditions::wire_condition_root_to_t(&mut ctx, runtime)?;

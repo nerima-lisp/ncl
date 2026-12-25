@@ -57,14 +57,28 @@ fn run(
     )
 }
 
-/// Gives the generic function `name` the lambda list `lambda_list` and one
-/// method for each `(specializers, function)`: the first method calls the
-/// first function name, and so on.
+/// `define_qualified` for methods without a qualifier.
 fn define<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     lambda_list: &[&str],
     methods: &[(ncl_object::Handle<'ctx>, &str)],
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let methods = methods
+        .iter()
+        .map(|(specializer, function)| (None, *specializer, *function))
+        .collect::<Vec<_>>();
+    define_qualified(scope, runtime, lambda_list, &methods)
+}
+
+/// Gives the generic function `name` the lambda list `lambda_list` and one
+/// method for each `(qualifier, specializer, function)`: the first method calls
+/// the first function name, and so on.
+fn define_qualified<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    lambda_list: &[&str],
+    methods: &[(Option<&str>, ncl_object::Handle<'ctx>, &str)],
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
     let name = scope.intern(runtime, "NCL", "CACHED")?;
     let mut parameters = scope.root_many(&[]);
@@ -82,7 +96,11 @@ fn define<'ctx>(
     let nil = scope.root(Local::from_word(Word::NIL));
     let variable = scope.intern(runtime, "NCL", "X")?;
     let mut entries = scope.root_many(&[]);
-    for (specializer, function) in methods.iter().copied() {
+    for (qualifier, specializer, function) in methods.iter().copied() {
+        let qualifier = match qualifier {
+            Some(qualifier) => scope.intern(runtime, "KEYWORD", qualifier)?,
+            None => nil,
+        };
         let specializer = make_form(scope, runtime, &[variable, specializer])?;
         let specializers = make_form(scope, runtime, &[specializer])?;
         let function = scope.intern(runtime, COMMON_LISP, function)?;
@@ -91,7 +109,7 @@ fn define<'ctx>(
         let entry = make_form(
             scope,
             runtime,
-            &[specializers, nil, function, nil, nil, nil, parameters],
+            &[specializers, qualifier, function, nil, nil, nil, parameters],
         )?;
         dispatch_push_handle(scope, &mut entries, entry);
     }
@@ -281,6 +299,76 @@ fn a_repeated_call_accepts_what_the_first_one_accepted() -> Result<(), ObjectErr
             assert_eq!(result, Word::fixnum(supplied));
         }
         assert_eq!(stored_entries(&mut scope, &runtime, name)?, Some(1));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_repeated_call_keeps_the_qualified_methods() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let top = scope.intern(&runtime, COMMON_LISP, "T")?;
+    let integer_class = class_named(&mut scope, &runtime, "INTEGER")?;
+    let cases = [
+        ("AROUND", integer_class),
+        ("BEFORE", Word::TRUE),
+        ("AFTER", Word::TRUE),
+    ];
+    for (qualifier, expected) in cases {
+        let methods = [
+            (Some(qualifier), top, "CLASS-OF"),
+            (None, top, "%CLOS-NEXT-METHOD-P"),
+        ];
+        let name = define_qualified(&mut scope, &runtime, &["X"], &methods)?;
+        for _ in 0..2 {
+            let result = call(&mut scope, &runtime, name, &[Word::fixnum(7)])?;
+            assert_eq!(result, expected);
+            assert_eq!(stored_entries(&mut scope, &runtime, name)?, Some(1));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn methods_selected_before_a_change_are_not_used_after_it() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let top = scope.intern(&runtime, COMMON_LISP, "T")?;
+    let methods = [(top, "%CLOS-NEXT-METHOD-P")];
+    let integer_class = class_named(&mut scope, &runtime, "INTEGER")?;
+    let selected = scope.intern(&runtime, COMMON_LISP, "CLASS-OF")?;
+    let selected = symbol_function(scope.context(), scope.get(selected).as_word())?;
+    let selected = scope.root(Local::from_word(selected));
+    for change in ["NOTHING", "METHODS", "CLASSES"] {
+        let name = define(&mut scope, &runtime, &["X"], &methods)?;
+        let state = dispatch_state(&mut scope, &runtime, name)?;
+        let registry = method_registry(&mut scope, &runtime, name)?;
+        let entries = dispatch_list_to_handles(&mut scope, registry)?;
+        let arguments = root_words(&mut scope, &[Word::fixnum(7)]);
+        let continuation = make_form(&mut scope, &runtime, &[selected, name])?;
+        match change {
+            "METHODS" => {
+                define(&mut scope, &runtime, &["X"], &methods)?;
+            }
+            "CLASSES" => advance_class_generation(&mut scope, &runtime)?,
+            _ => {}
+        }
+        cache_continuation(
+            &mut scope,
+            &runtime,
+            name,
+            &arguments,
+            &entries,
+            &state,
+            continuation,
+        )?;
+        let expected = if change == "NOTHING" {
+            integer_class
+        } else {
+            Word::TRUE
+        };
+        let result = call(&mut scope, &runtime, name, &[Word::fixnum(7)])?;
+        assert_eq!(result, expected);
     }
     Ok(())
 }

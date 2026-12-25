@@ -139,6 +139,9 @@ fn has_reader<'a>(
         let reader = ncl_object::car(scope.context(), entry)?;
         let rest = ncl_object::cdr(scope.context(), entry)?;
         let position = ncl_object::car(scope.context(), rest)?;
+        if ncl_object::Fixnum::try_from_word(position).is_err() {
+            return Err(ObjectError::TypeError);
+        }
         if reader == accessor && Some(position) == index {
             return Ok(true);
         }
@@ -271,8 +274,11 @@ fn defstruct_allocation<'a>(
         ];
         for (index, value) in values.into_iter().enumerate() {
             if let Some(value) = value {
-                let place =
-                    Sexp::List(vec![Sexp::Cl("AREF"), Sexp::Atom(vector), Sexp::Number(index)]);
+                let place = Sexp::List(vec![
+                    Sexp::Cl("AREF"),
+                    Sexp::Atom(vector),
+                    Sexp::Number(index),
+                ]);
                 form.push(Sexp::List(vec![Sexp::Cl("SETF"), place, value]));
             }
         }
@@ -288,7 +294,11 @@ fn defstruct_allocation<'a>(
         DefstructAccess::List => "LIST",
     };
     let mut form = vec![Sexp::Cl(head)];
-    form.extend(values.into_iter().map(|value| value.unwrap_or(Sexp::Cl("NIL"))));
+    form.extend(
+        values
+            .into_iter()
+            .map(|value| value.unwrap_or(Sexp::Cl("NIL"))),
+    );
     Sexp::List(form)
 }
 
@@ -309,8 +319,7 @@ fn defstruct_boa_defaults<'a>(
             classify_object(scope.context(), value),
             ObjectRef::Symbol(_)
         ) {
-            Some(symbol_name_string(scope.context(), value)?)
-                .filter(|name| name.starts_with('&'))
+            Some(symbol_name_string(scope.context(), value)?).filter(|name| name.starts_with('&'))
         } else {
             None
         };
@@ -442,8 +451,7 @@ fn defstruct_constructors<'a>(
                     *value
                 } else {
                     let descriptor = scope.get(cell).as_word();
-                    let initform =
-                        ncl_object::simple_vector_ref(scope.context(), descriptor, 1)?;
+                    let initform = ncl_object::simple_vector_ref(scope.context(), descriptor, 1)?;
                     scope.root(ncl_object::Local::from_word(initform))
                 }
             };

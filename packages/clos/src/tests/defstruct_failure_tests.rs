@@ -245,7 +245,7 @@ fn including_definitions_reject_malformed_properties() -> Result<(), ObjectError
             typed_child,
         ),
     ];
-    for (parent, name, plist, child) in cases {
+    for (case, (parent, name, plist, child)) in cases.iter().enumerate() {
         let (runtime, mut ctx) = runtime_with_package()?;
         let mut scope = Scope::new(&mut ctx);
         expand(&mut scope, &runtime, parent)?;
@@ -254,7 +254,36 @@ fn including_definitions_reject_malformed_properties() -> Result<(), ObjectError
         let name = scope.get(name).as_word();
         let plist = scope.get(plist).as_word();
         ncl_object::set_symbol_plist(scope.context_mut(), name, plist)?;
-        assert!(expand(&mut scope, &runtime, child).is_err());
+        assert!(expand(&mut scope, &runtime, child).is_err(), "case {case}");
     }
+    Ok(())
+}
+
+/// A reader entry whose tail is not a list has no cell position to read.
+#[test]
+fn including_definitions_reject_a_dotted_reader_entry() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = runtime_with_package()?;
+    let mut scope = Scope::new(&mut ctx);
+    expand(&mut scope, &runtime, POINT)?;
+    let name = scope.intern(&runtime, "NCL", "POINT")?;
+    let plist = build(
+        &mut scope,
+        &runtime,
+        L(&[S("%STRUCTURE-READERS"), L(&[L(&[S("POINT-X")])])]),
+    )?;
+    let name = scope.get(name).as_word();
+    let plist = scope.get(plist).as_word();
+    let entries = ncl_object::car(scope.context(), ncl_object::cdr(scope.context(), plist)?)?;
+    let entry = ncl_object::car(scope.context(), entries)?;
+    ncl_object::rplacd(scope.context_mut(), entry, Word::fixnum(1))?;
+    ncl_object::set_symbol_plist(scope.context_mut(), name, plist)?;
+    let child: Definition<'_> = &[
+        L(&[S("CHILD"), L(&[Datum::Keyword("INCLUDE"), S("POINT")])]),
+        S("Z"),
+    ];
+    assert_eq!(
+        expand(&mut scope, &runtime, child),
+        Err(ObjectError::TypeError)
+    );
     Ok(())
 }

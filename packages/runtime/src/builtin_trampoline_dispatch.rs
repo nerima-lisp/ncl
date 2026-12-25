@@ -7,10 +7,14 @@ use ncl_sys::Thread;
 use std::ptr::NonNull;
 
 /// Record an error at the native boundary without retaining a transient exit.
-pub const fn record_boundary_error(context: &mut ThreadContext, error: ncl_object::ObjectError) {
+pub fn record_boundary_error(context: &mut ThreadContext, error: ncl_object::ObjectError) {
     match error {
         ncl_object::ObjectError::NonLocalExit if context.is_unwinding() => {}
         ncl_object::ObjectError::NonLocalExit => {
+            eprintln!(
+                "ncl-diag: exit without unwinding\n{}",
+                std::backtrace::Backtrace::force_capture()
+            );
             context.set_pending(ncl_object::ObjectError::ControlError);
         }
         other => context.set_pending(other),
@@ -223,7 +227,11 @@ fn call_with_heap_rooted_arguments(
             .call_builtin_if_registered(context, function, arguments, values)
             .ok_or(ncl_object::ObjectError::Unbound)?
     });
-    if matches!(result, Err(ncl_object::ObjectError::TypeError)) {
+    if let Err(
+        error @ (ncl_object::ObjectError::TypeError | ncl_object::ObjectError::ControlError),
+    ) = result
+    {
+        eprintln!("ncl-diag: error {error:?}");
         diag_builtin(context, rooted_function, arguments);
     }
     let arguments_popped = unregister_heap_roots(

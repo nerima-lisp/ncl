@@ -122,6 +122,10 @@ impl Runtime {
                 context.set_non_local_exit(true);
                 return Err(ObjectError::NonLocalExit.into());
             }
+            eprintln!(
+                "ncl-diag: escaped exit\n{}",
+                std::backtrace::Backtrace::force_capture()
+            );
             return Err(ObjectError::ControlError.into());
         }
         let value_count = usize::try_from(value_count).map_err(|_| ObjectError::Layout)?;

@@ -7,7 +7,7 @@ use ncl_object::{
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn options(element_type: ArrayElementType, fill_pointer: Option<usize>) -> ArrayOptions {
+const fn options(element_type: ArrayElementType, fill_pointer: Option<usize>) -> ArrayOptions {
     ArrayOptions {
         element_type,
         initial_element: Word::fixnum(0),
@@ -18,7 +18,7 @@ fn options(element_type: ArrayElementType, fill_pointer: Option<usize>) -> Array
     }
 }
 
-fn displaced(element_type: ArrayElementType, target: Word, offset: usize) -> ArrayOptions {
+const fn displaced(element_type: ArrayElementType, target: Word, offset: usize) -> ArrayOptions {
     ArrayOptions {
         displaced_to: Some(target),
         displaced_index_offset: offset,

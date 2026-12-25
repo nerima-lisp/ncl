@@ -114,8 +114,9 @@ fn only_a_full_collection_reads_old_objects_that_are_not_remembered() -> Result<
         let mut state = heap.lock_state();
         let roots = Heap::snapshot_roots(&state);
         let live = Heap::mark_roots(&mut state, &roots, full);
-        [parent.get(), child]
-            .map(|object| Heap::find(&state, object).is_some_and(|index| live.contains(index)))
+        let indices = [parent.get(), child].map(|object| Heap::find(&state, object));
+        drop(state);
+        indices.map(|index| index.is_some_and(|index| live.contains(index)))
     });
     assert_eq!(reached, [[true, false], [true, true]]);
     assert!(thread.pop_root(token));

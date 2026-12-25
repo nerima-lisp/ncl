@@ -314,3 +314,45 @@ fn malformed_method_definitions_are_rejected_when_expanded() {
     let cases = cases.each_ref().map(|form| (form.as_str(), ":ERROR"));
     check(&[], &cases);
 }
+
+#[test]
+fn string_qualifiers_are_compared_by_their_characters() {
+    check(
+        &[
+            "(defgeneric tagged (x))",
+            "(defmethod tagged \"ab\" ((x integer)) x)",
+            "(defun tagged-method (qualifier) \
+               (find-method #'tagged (list qualifier) (list (find-class 'integer)) nil))",
+        ],
+        &[
+            ("(if (tagged-method \"ab\") t nil)", "T"),
+            ("(tagged-method \"ax\")", "NIL"),
+            ("(tagged-method \"a\")", "NIL"),
+        ],
+    );
+}
+
+#[test]
+fn definitions_reached_by_less_common_options() {
+    check(
+        &["(defgeneric source (x))"],
+        &[
+            (
+                "(progn (setf (fdefinition 'alias) #'source) (defgeneric alias (x)))",
+                ":PROGRAM-ERROR",
+            ),
+            (
+                "(progn (defgeneric ranked (a b &optional c) (:argument-precedence-order b a)) \
+                        (defmethod ranked (a b &optional c) (list a b c)) \
+                        (ranked 1 2))",
+                "(1 2 NIL)",
+            ),
+            ("(defclass stray () () 5)", ":PROGRAM-ERROR"),
+            (
+                "(progn (defclass unnamed () ((a :initarg nil :initform 2))) \
+                        (slot-value (make-instance 'unnamed) 'a))",
+                "2",
+            ),
+        ],
+    );
+}

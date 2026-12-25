@@ -392,6 +392,9 @@ impl Runtime {
     }
 }
 #[cfg(test)]
+#[path = "tests/clos_direct_exhaustion.rs"]
+mod clos_direct_exhaustion_tests;
+#[cfg(test)]
 mod code_retirement_tests;
 #[cfg(test)]
 #[path = "tests/condition_conversion.rs"]

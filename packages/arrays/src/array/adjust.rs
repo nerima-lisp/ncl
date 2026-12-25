@@ -179,12 +179,7 @@ pub fn adjust_array(
                             array_row_major_set(ctx, *result, index, *value)?;
                         }
                     } else if options.displaced_to.is_none() {
-                        for index in 0..total {
-                            if let Some(old) = same_subscripts(&old_dimensions, dimensions, index) {
-                                let value = array_row_major_ref(ctx, **object, old)?;
-                                array_row_major_set(ctx, *result, index, value)?;
-                            }
-                        }
+                        copy_elements(ctx, **object, &old_dimensions, *result, dimensions)?;
                     }
                     if !adjustable {
                         return Ok(*result);
@@ -195,6 +190,55 @@ pub fn adjust_array(
             },
         )
     })
+}
+
+/// The object holding the elements of an array one to a payload word, its
+/// widetag, and the slot of its first element. `None` for an array that shares
+/// or packs its elements.
+fn own_words(ctx: &ThreadContext, array: Word) -> Result<Option<(Word, u8, usize)>, ObjectError> {
+    match widetag(ctx, array) {
+        Some(tag @ layout::widetag::SIMPLE_VECTOR) => {
+            Ok(Some((array, tag, layout::simple_vector_offset::DATA)))
+        }
+        Some(tag @ layout::widetag::STRING) => Ok(Some((array, tag, layout::string_offset::DATA))),
+        Some(tag @ layout::widetag::NON_SIMPLE_ARRAY) => {
+            if array_displacement(ctx, array)?.0 != Word::NIL {
+                return Ok(None);
+            }
+            let rank = super::length(ctx, array, tag, layout::array_offset::RANK)?;
+            let storage = super::read(ctx, array, metadata_offset(rank, 1), tag)?;
+            own_words(ctx, storage)
+        }
+        Some(_) | None => Ok(None),
+    }
+}
+
+/// Copy the elements of `old` to the same subscripts of `new`, an array with
+/// the same rank and element type.
+fn copy_elements(
+    ctx: &mut ThreadContext,
+    old: Word,
+    old_dimensions: &[usize],
+    new: Word,
+    new_dimensions: &[usize],
+) -> Result<(), ObjectError> {
+    if let (&[old_length], &[new_length]) = (old_dimensions, new_dimensions)
+        && let Some((source, source_tag, from)) = own_words(ctx, old)?
+        && let Some((target, target_tag, to)) = own_words(ctx, new)?
+    {
+        let end = from
+            .checked_add(old_length.min(new_length))
+            .ok_or(ObjectError::Layout)?;
+        let elements = ctx.read_object_words(source, source_tag, from..end)?;
+        return ctx.write_object_words(target, target_tag, to, elements.into_iter());
+    }
+    for index in 0..total_size(new_dimensions)? {
+        if let Some(same) = same_subscripts(old_dimensions, new_dimensions, index) {
+            let value = array_row_major_ref(ctx, old, same)?;
+            array_row_major_set(ctx, new, index, value)?;
+        }
+    }
+    Ok(())
 }
 
 /// Give `object` the shape and storage of `source`, an array of the same rank.

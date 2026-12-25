@@ -5,7 +5,9 @@ use ncl_runtime::Runtime;
 fn assert_forms(cases: &[(&str, &str)]) -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;
     for (source, expected) in cases {
-        let value = runtime.eval(source)?;
+        let value = runtime
+            .eval(source)
+            .map_err(|error| format!("{source}: {error}"))?;
         assert_eq!(runtime.format_result(value), *expected, "{source}");
     }
     Ok(())

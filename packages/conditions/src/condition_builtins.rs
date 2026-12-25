@@ -235,11 +235,15 @@ fn is_condition(ctx: &ThreadContext, value: Word) -> bool {
 
 /// Whether `value` is a format control: a string or a function.
 fn is_format_control(ctx: &ThreadContext, value: Word) -> bool {
-    string_text(ctx, value).is_some()
-        || matches!(
-            classify_object(ctx, value),
-            ObjectRef::Function(_) | ObjectRef::Closure(_)
-        )
+    string_text(ctx, value).is_some() || is_function(ctx, value)
+}
+
+/// Whether `value` is a `FUNCTION`.
+pub fn is_function(ctx: &ThreadContext, value: Word) -> bool {
+    matches!(
+        classify_object(ctx, value),
+        ObjectRef::Function(_) | ObjectRef::Closure(_)
+    )
 }
 
 fn argument_list(

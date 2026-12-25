@@ -3,6 +3,7 @@
 use ncl_arrays::{ArrayOptions, array_row_major_set, make_array};
 use ncl_object::{
     ArrayElementType, FunctionObject, ObjectError, Package, Runtime, ThreadContext, Word,
+    make_specialized_array,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -97,6 +98,28 @@ fn elements_come_from_the_part_of_the_storage_the_header_selects() -> TestResult
         assert_holds(&runtime, ctx, nested, [5, 7])?;
         let empty = make_array(ctx, &runtime, &[0], options(element_type, None))?;
         assert_holds(&runtime, ctx, empty, [0, 0])?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_header_over_a_specialized_array_selects_its_part() -> TestResult {
+    let runtime = Runtime::new()?;
+    let mut context = ThreadContext::new();
+    let ctx = &mut context;
+    ctx.register(&runtime)?;
+    ncl_lib_numbers::register(&runtime)?;
+    ncl_lib_sequences::register(&runtime)?;
+    let numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(Word::fixnum);
+    for element_type in [
+        ArrayElementType::Fixnum,
+        ArrayElementType::Signed,
+        ArrayElementType::Unsigned,
+    ] {
+        let storage = make_specialized_array(ctx, &runtime, element_type, &numbers)?;
+        assert_holds(&runtime, ctx, storage, [1, 11])?;
+        let part = make_array(ctx, &runtime, &[5], displaced(element_type, storage, 3))?;
+        assert_holds(&runtime, ctx, part, [4, 9])?;
     }
     Ok(())
 }

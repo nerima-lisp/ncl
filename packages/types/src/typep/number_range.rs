@@ -32,8 +32,9 @@ pub(super) fn typep_number_range(
     if !of_kind {
         return Ok(false);
     }
+    // A NaN has no place in the order, so only an unbounded range holds it.
     let Some(value) = ExactReal::from_word(ctx, object)? else {
-        return Ok(false);
+        return Ok(low.is_none() && high.is_none());
     };
     Ok(satisfies(&low, &value, Ordering::Greater) && satisfies(&high, &value, Ordering::Less))
 }

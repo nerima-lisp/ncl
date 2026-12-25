@@ -251,3 +251,33 @@ fn epsilons_are_the_smallest_values_that_change_one() {
         assert!(1.0 - epsilon.next_down() >= 1.0, "{format}");
     }
 }
+
+/// The draws from the initial `*RANDOM-STATE*`, computed from the xorshift
+/// recurrence: looking the symbol and class up once must not change them, also
+/// after a collection has moved both.
+#[test]
+fn the_default_state_keeps_its_sequence_across_collections() {
+    let (runtime, mut ctx) = setup();
+    ctx.set_strict_forwarding(true);
+    ctx.collect(true).unwrap();
+    for expected in [185_090, 758_651, 479_889, 722_755] {
+        let value = call(&runtime, &mut ctx, "RANDOM", &[Word::fixnum(1_000_000)]).unwrap();
+        assert_eq!(value.as_fixnum(), Some(expected));
+        ctx.collect(true).unwrap();
+    }
+
+    let limit = ncl_object::make_double(&mut ctx, &runtime, 1.0)
+        .unwrap()
+        .into();
+    let limit = ncl_object::HeapRootedWord::new(&ctx, limit).unwrap();
+    for expected in [
+        0.578_124_164_151_592_5_f64,
+        0.835_477_731_600_022_6,
+        0.169_558_555_447_608_34,
+        0.509_364_319_254_591_9,
+    ] {
+        let value = call(&runtime, &mut ctx, "RANDOM", &[limit.get()]).unwrap();
+        assert_eq!(float(&ctx, value).to_bits(), expected.to_bits());
+        ctx.collect(true).unwrap();
+    }
+}

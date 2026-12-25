@@ -106,6 +106,30 @@ fn surplus_destructured_elements_signal_a_program_error() -> TestResult {
 }
 
 #[test]
+fn missing_destructured_elements_signal_a_program_error() -> TestResult {
+    assert_forms(
+        true,
+        &[
+            (
+                "(handler-case (destructuring-bind (a b) (list 1) (list a b)) \
+                   (program-error () :program-error))",
+                ":PROGRAM-ERROR",
+            ),
+            (
+                "(progn (defmacro two (a b) (list 'list a b)) \
+                   (handler-case (eval '(two 1)) (program-error () :program-error)))",
+                ":PROGRAM-ERROR",
+            ),
+            (
+                "(handler-case (eval '(macrolet ((two (a b) (list 'list a b))) (two 1))) \
+                   (program-error () :program-error))",
+                ":PROGRAM-ERROR",
+            ),
+        ],
+    )
+}
+
+#[test]
 fn sharp_a_reads_a_vector_up_to_its_fill_pointer() -> TestResult {
     assert_forms(
         true,

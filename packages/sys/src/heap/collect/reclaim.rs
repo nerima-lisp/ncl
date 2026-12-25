@@ -1,35 +1,79 @@
 use super::super::{HeapWords, PageKind};
 use crate::heap::{LOGICAL_PAGE_SIZE, PageError, PageRange};
+use crate::heap_state::PageMetadata;
 use core::ptr::NonNull;
-pub(super) fn allocate_copy(
-    state: &mut super::super::State,
-    kind: PageKind,
-    generation: u8,
-    source: *const u64,
-    words: usize,
-) -> Option<(usize, HeapWords, usize, usize)> {
-    let bytes = words.checked_mul(8)?;
-    if bytes == 0 || bytes >= LOGICAL_PAGE_SIZE {
-        return None;
+
+/// The pages one collection copies survivors to.
+///
+/// Each kind and generation has one page being filled. A copy that does not fit
+/// there opens the lowest free page instead, so finding room does not search the
+/// heap for every object. The closed page loses less than one `LARGE_OBJECT`.
+#[derive(Debug, Default)]
+pub(super) struct EvacuationPages {
+    open: [Option<usize>; 4],
+    /// No page below this one is free. Copying takes pages and frees none.
+    lowest_free: usize,
+}
+
+impl EvacuationPages {
+    /// Continue with the emptiest page that earlier collections left for each
+    /// kind and generation.
+    pub(super) fn resume(pages: &[PageMetadata]) -> Self {
+        let mut evacuation = Self::default();
+        for (page, metadata) in pages.iter().enumerate() {
+            if !metadata.evacuation {
+                continue;
+            }
+            let open = metadata
+                .kind
+                .and_then(|kind| evacuation.open_page(kind, metadata.generation));
+            if let Some(open) = open
+                && open
+                    .and_then(|current| pages.get(current))
+                    .is_none_or(|current| metadata.used_bytes < current.used_bytes)
+            {
+                *open = Some(page);
+            }
+        }
+        evacuation
     }
-    let page = state.pages.iter().position(|metadata| {
-        metadata.evacuation
-            && metadata.kind == Some(kind)
-            && metadata.generation == generation
-            && metadata
-                .used_bytes
-                .checked_add(bytes)
-                .is_some_and(|end| end <= LOGICAL_PAGE_SIZE)
-    });
-    let page = if let Some(page) = page {
-        page
-    } else {
-        let page = state.pages.iter().position(|metadata| {
-            metadata.kind.is_none()
-                && metadata.owner.is_none()
-                && metadata.extent_owner.is_none()
-                && !metadata.pinned
-        })?;
+
+    fn open_page(&mut self, kind: PageKind, generation: u8) -> Option<&mut Option<usize>> {
+        let kind = match kind {
+            PageKind::Cons => 0,
+            PageKind::HeaderObject => 1,
+            PageKind::Large | PageKind::Code | PageKind::Static => return None,
+        };
+        let generation = usize::from(generation.checked_sub(1)?);
+        self.open.get_mut(2 * generation + kind)
+    }
+
+    fn page_with_room(
+        &mut self,
+        state: &mut super::super::State,
+        kind: PageKind,
+        generation: u8,
+        bytes: usize,
+    ) -> Option<usize> {
+        let open = *self.open_page(kind, generation)?;
+        if let Some(page) = open
+            && state.pages.get(page).is_some_and(|metadata| {
+                metadata
+                    .used_bytes
+                    .checked_add(bytes)
+                    .is_some_and(|end| end <= LOGICAL_PAGE_SIZE)
+            })
+        {
+            return Some(page);
+        }
+        let free = state
+            .pages
+            .iter()
+            .skip(self.lowest_free)
+            .position(PageMetadata::is_free);
+        self.lowest_free = free.map_or(state.pages.len(), |offset| self.lowest_free + offset);
+        free?;
+        let page = self.lowest_free;
         state.retire_page_forwardings(page);
         let range = state.page_range.as_mut()?;
         range.commit_page(page).ok()?;
@@ -39,8 +83,24 @@ pub(super) fn allocate_copy(
         metadata.kind = Some(kind);
         metadata.generation = generation;
         metadata.evacuation = true;
-        page
-    };
+        *self.open_page(kind, generation)? = Some(page);
+        Some(page)
+    }
+}
+
+pub(super) fn allocate_copy(
+    state: &mut super::super::State,
+    evacuation: &mut EvacuationPages,
+    kind: PageKind,
+    generation: u8,
+    source: *const u64,
+    words: usize,
+) -> Option<(usize, HeapWords, usize, usize)> {
+    let bytes = words.checked_mul(8)?;
+    if bytes == 0 || bytes >= LOGICAL_PAGE_SIZE {
+        return None;
+    }
+    let page = evacuation.page_with_room(state, kind, generation, bytes)?;
     let offset = state.pages.get(page)?.used_bytes;
     let range = state.page_range.as_ref()?;
     let page_base = range.page_words_pointer(page)?;

@@ -1,6 +1,6 @@
 use super::super::Heap;
 use super::PageError;
-use super::reclaim::reclaim_empty_pages;
+use super::reclaim::{EvacuationPages, allocate_copy, reclaim_empty_pages};
 use crate::heap::LOGICAL_PAGE_SIZE;
 use crate::heap_state::{HeapWords, Object};
 use crate::{HeapConfig, PageKind, SafepointState, StorageCondition, Thread, TypeTag, Word};
@@ -333,4 +333,125 @@ fn collection_decommit_failure_restores_stw_and_surfaces_on_allocation() {
         assert_eq!(state.pending_page_error, None);
     }
     heap.unregister_thread(&thread);
+}
+
+#[test]
+fn survivors_fill_one_page_after_another_for_each_kind_and_generation()
+-> Result<(), StorageCondition> {
+    const ITEMS: usize = 1200;
+    const CONSES: usize = 2 * ITEMS;
+    const RECORD_WORDS: usize = 8;
+
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    let list = std::cell::Cell::new(Word::NIL);
+    let token = thread.push_root_cell(&list);
+    for index in 0..ITEMS {
+        let value = Word::fixnum(i64::try_from(index).unwrap_or(-1));
+        let record = heap.alloc(&mut thread, TypeTag { widetag: 0x55 }, RECORD_WORDS - 1)?;
+        assert!(heap.write_word_at(record, RECORD_WORDS - 1, value));
+        let item = heap.alloc_cons(&mut thread, value, record)?;
+        list.set(heap.alloc_cons(&mut thread, item, list.get())?);
+    }
+
+    for generation in [1, 2] {
+        assert_eq!(heap.collect(false), Ok(()));
+        let state = heap.lock_state();
+        for (kind, bytes) in [
+            (PageKind::Cons, CONSES * 16),
+            (PageKind::HeaderObject, ITEMS * RECORD_WORDS * 8),
+        ] {
+            let filled = state
+                .pages
+                .iter()
+                .filter(|page| page.kind == Some(kind) && page.generation == generation)
+                .count();
+            assert_eq!(filled, bytes.div_ceil(LOGICAL_PAGE_SIZE), "{kind:?}");
+        }
+        for object in state.objects.iter().filter(|object| object.alive) {
+            let page = state
+                .page_index(object.start)
+                .and_then(|page| state.pages.get(page));
+            assert_eq!(object.generation, generation);
+            assert!(page.is_some_and(|page| {
+                page.kind == Some(object.kind) && page.generation == object.generation
+            }));
+        }
+        drop(state);
+    }
+
+    let mut cell = list.get();
+    for index in (0..ITEMS).rev() {
+        let value = Some(Word::fixnum(i64::try_from(index).unwrap_or(-1)));
+        let item = heap.read_word(cell, 0).unwrap_or(Word::NIL);
+        let record = heap.read_word(item, 1).unwrap_or(Word::NIL);
+        assert_eq!(heap.read_word(item, 0), value);
+        assert_eq!(heap.read_word(record, RECORD_WORDS - 1), value);
+        cell = heap.read_word(cell, 1).unwrap_or(Word::NIL);
+    }
+    assert_eq!(cell, Word::NIL);
+    assert!(thread.pop_root(token));
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
+#[test]
+fn copying_resumes_on_the_emptiest_page_of_its_kind_and_generation() {
+    let heap = Heap::new(HeapConfig::default());
+    let mut state = heap.lock_state();
+    for (page, used_bytes) in [(0, 160), (1, 16), (2, 320)] {
+        let range = state.page_range.as_mut();
+        assert_eq!(range.map(|range| range.commit_page(page)), Some(Ok(())));
+        let metadata = &mut state.pages[page];
+        metadata.kind = Some(PageKind::Cons);
+        metadata.generation = 2;
+        metadata.evacuation = true;
+        metadata.used_bytes = used_bytes;
+    }
+    let mut evacuation = EvacuationPages::resume(&state.pages);
+    let source = [1, 2];
+    let mut copy = |kind, generation| {
+        allocate_copy(
+            &mut state,
+            &mut evacuation,
+            kind,
+            generation,
+            source.as_ptr(),
+            2,
+        )
+        .map(|(_, _, page, offset)| (page, offset))
+    };
+    assert_eq!(copy(PageKind::Cons, 2), Some((1, 16)));
+    assert_eq!(copy(PageKind::Cons, 1), Some((3, 0)));
+    assert_eq!(copy(PageKind::HeaderObject, 2), Some((4, 0)));
+    assert_eq!(copy(PageKind::Cons, 2), Some((1, 32)));
+}
+
+#[test]
+fn survivors_stay_in_place_when_no_page_is_free() -> Result<(), StorageCondition> {
+    let heap = Heap::new(HeapConfig {
+        dynamic_space_size: 2 * LOGICAL_PAGE_SIZE,
+        ..HeapConfig::default()
+    });
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    let list = std::cell::Cell::new(Word::NIL);
+    let token = thread.push_root_cell(&list);
+    let record = heap.alloc(&mut thread, TypeTag { widetag: 0x55 }, 1)?;
+    assert!(heap.write_word_at(record, 1, Word::fixnum(41)));
+    list.set(heap.alloc_cons(&mut thread, record, Word::NIL)?);
+    list.set(heap.alloc_cons(&mut thread, Word::fixnum(42), list.get())?);
+    let before = list.get();
+
+    assert_eq!(heap.collect(false), Ok(()));
+
+    assert_eq!(list.get(), before);
+    assert_eq!(heap.read_word(before, 0), Some(Word::fixnum(42)));
+    let tail = heap.read_word(before, 1).unwrap_or(Word::NIL);
+    assert_eq!(heap.read_word(tail, 0), Some(record));
+    assert_eq!(heap.read_word(record, 1), Some(Word::fixnum(41)));
+    assert!(thread.pop_root(token));
+    heap.unregister_thread(&thread);
+    Ok(())
 }

@@ -6,7 +6,7 @@
 
 use crate::form::fresh_symbol;
 use crate::{list, symbol};
-use ncl_object::{ObjectError, Runtime, ThreadContext, Word, make_string};
+use ncl_object::{ObjectError, Runtime, ThreadContext, Word};
 
 pub type Result<T = usize> = std::result::Result<T, ObjectError>;
 
@@ -37,22 +37,6 @@ pub fn held_symbol(
 ) -> Result {
     let (value, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
         let value = symbol(ctx, runtime, name)?;
-        let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
-        Ok((value, refreshed))
-    })?;
-    *held = refreshed;
-    Ok(held_push(held, value))
-}
-
-pub fn held_string(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    text: &str,
-) -> Result {
-    let chars = text.chars().collect::<Vec<_>>();
-    let (value, refreshed) = ncl_object::with_roots(ctx, held, |ctx, roots| {
-        let value = make_string(ctx, runtime, &chars)?;
         let refreshed = roots.iter().map(|root| **root).collect::<Vec<_>>();
         Ok((value, refreshed))
     })?;

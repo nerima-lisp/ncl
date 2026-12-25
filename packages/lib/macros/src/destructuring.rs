@@ -21,7 +21,6 @@ use ncl_object::{
 mod held;
 mod keys;
 pub use held::Result;
-use held::held_string;
 pub use held::{held_call, held_fresh, held_get, held_push, held_raw_list, held_symbol};
 use keys::walk_key;
 
@@ -56,17 +55,23 @@ fn is_marker(ctx: &ThreadContext, held: &[Word], word_index: usize, marker: &str
     Ok(symbol_text(ctx, word).is_ok_and(|text| text == marker))
 }
 
+/// `(error 'program-error)`, signalled when the list does not match the
+/// lambda list (CLHS 3.5.1.7).
+fn program_error_call(ctx: &mut ThreadContext, runtime: &Runtime, held: &mut Vec<Word>) -> Result {
+    let class = held_symbol(ctx, runtime, held, "PROGRAM-ERROR")?;
+    let quoted_class = held_call(ctx, runtime, held, "QUOTE", &[class])?;
+    held_call(ctx, runtime, held, "ERROR", &[quoted_class])
+}
+
 fn extract_next(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     held: &mut Vec<Word>,
     cursor: usize,
-    message: &str,
 ) -> Result {
     let consp = held_call(ctx, runtime, held, "CONSP", &[cursor])?;
     let element = held_call(ctx, runtime, held, "CAR", &[cursor])?;
-    let text = held_string(ctx, runtime, held, message)?;
-    let error_call = held_call(ctx, runtime, held, "ERROR", &[text])?;
+    let error_call = program_error_call(ctx, runtime, held)?;
     held_call(ctx, runtime, held, "IF", &[consp, element, error_call])
 }
 
@@ -75,12 +80,10 @@ fn advance_past(
     runtime: &Runtime,
     held: &mut Vec<Word>,
     cursor: usize,
-    message: &str,
 ) -> Result {
     let consp = held_call(ctx, runtime, held, "CONSP", &[cursor])?;
     let tail = held_call(ctx, runtime, held, "CDR", &[cursor])?;
-    let text = held_string(ctx, runtime, held, message)?;
-    let error_call = held_call(ctx, runtime, held, "ERROR", &[text])?;
+    let error_call = program_error_call(ctx, runtime, held)?;
     held_call(ctx, runtime, held, "IF", &[consp, tail, error_call])
 }
 
@@ -185,21 +188,9 @@ fn walk(
         if is_marker(ctx, held, element, "&ALLOW-OTHER-KEYS")? {
             return Err(ObjectError::TypeError);
         }
-        let value = extract_next(
-            ctx,
-            runtime,
-            held,
-            cursor,
-            "destructuring-bind: too few elements",
-        )?;
+        let value = extract_next(ctx, runtime, held, cursor)?;
         bind_target(ctx, runtime, held, element, value, bindings)?;
-        let advanced = advance_past(
-            ctx,
-            runtime,
-            held,
-            cursor,
-            "destructuring-bind: too few elements",
-        )?;
+        let advanced = advance_past(ctx, runtime, held, cursor)?;
         bindings.push((cursor, advanced));
         remaining = tail;
     }
@@ -222,9 +213,7 @@ fn reject_surplus(
     bindings: &mut Vec<(usize, usize)>,
 ) -> std::result::Result<(), ObjectError> {
     let null_check = held_call(ctx, runtime, held, "NULL", &[cursor])?;
-    let class = held_symbol(ctx, runtime, held, "PROGRAM-ERROR")?;
-    let quoted_class = held_call(ctx, runtime, held, "QUOTE", &[class])?;
-    let error_call = held_call(ctx, runtime, held, "ERROR", &[quoted_class])?;
+    let error_call = program_error_call(ctx, runtime, held)?;
     let unless_call = held_call(ctx, runtime, held, "UNLESS", &[null_check, error_call])?;
     let ignored = held_fresh(ctx, runtime, held)?;
     bindings.push((ignored, unless_call));

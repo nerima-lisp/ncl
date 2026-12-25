@@ -18,12 +18,6 @@ fn expand_pattern(
     expand_destructuring_bind(ctx, runtime, pattern, value, &[body])
 }
 
-fn string_text(ctx: &ThreadContext, string: Word) -> Result<String, ObjectError> {
-    (0..ncl_object::string_length(ctx, string)?)
-        .map(|index| ncl_object::string_ref(ctx, string, index))
-        .collect()
-}
-
 fn binding_value(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -292,10 +286,9 @@ fn key_values_can_bind_a_nested_pattern() -> Result<(), ObjectError> {
         let error = elements(&mut ctx, too_short)?;
         assert_eq!(error.len(), 2);
         assert_eq!(error[0], symbol(&mut ctx, &runtime, "ERROR")?);
-        assert_eq!(
-            string_text(&ctx, error[1])?,
-            "destructuring-bind: too few elements"
-        );
+        let class = elements(&mut ctx, error[1])?;
+        assert_eq!(class[0], symbol(&mut ctx, &runtime, "QUOTE")?);
+        assert_eq!(class[1], symbol(&mut ctx, &runtime, "PROGRAM-ERROR")?);
     }
     Ok(())
 }

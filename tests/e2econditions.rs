@@ -287,3 +287,29 @@ fn a_reader_is_a_method_on_a_shared_generic_function() -> Result<(), Box<dyn std
         ),
     ])
 }
+
+#[test]
+fn redefining_a_parent_keeps_its_subclasses_and_instances() -> Result<(), Box<dyn std::error::Error>>
+{
+    assert_forms(&[
+        (
+            "(progn \
+               (define-condition ancestor (error) ((x :initarg :x :reader ancestor-x))) \
+               (define-condition heir (ancestor) ()) \
+               (defparameter *old* (make-condition 'heir :x 1)) \
+               (define-condition ancestor (error) ((x :initarg :x :reader ancestor-x))) \
+               (list (ancestor-x *old*) \
+                     (ancestor-x (make-condition 'heir :x 2)) \
+                     (typep *old* 'ancestor)))",
+            "(1 2 T)",
+        ),
+        (
+            "(progn \
+               (define-condition upper (error) ()) \
+               (define-condition lower (upper) ()) \
+               (define-condition upper (lower) ()) \
+               (typep (make-condition 'upper) 'lower))",
+            "T",
+        ),
+    ])
+}

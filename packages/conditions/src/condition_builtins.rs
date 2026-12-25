@@ -5,8 +5,8 @@ use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, LambdaList, MultipleValues,
     ObjectError, ObjectRef, Package, Parameter, ParameterType, Runtime, ThreadContext, Word,
-    classify_object, make_cons, make_string, simple_vector_length,
-    string_length, string_ref, symbol_name, symbol_value,
+    classify_object, make_cons, make_string, simple_vector_length, string_length, string_ref,
+    symbol_name, symbol_value,
 };
 
 use crate::class::{class_name_string, class_named};

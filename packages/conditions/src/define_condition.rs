@@ -16,11 +16,15 @@ use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, Instance, LambdaList,
     MultipleValues, ObjectError, Parameter, ParameterType, Runtime, ThreadContext, Word, car, cdr,
-    make_simple_vector, simple_vector_set, slot_ref, string_length, string_ref, symbol_name,
+    make_simple_vector, simple_vector_length, simple_vector_ref, simple_vector_set, slot_ref,
+    string_length, string_ref, symbol_name,
 };
 
-use crate::class::wire_superclasses;
-use crate::slots::{DEFAULT_INITARGS_SLOT, SLOTS_SLOT};
+use crate::class::{NAME_SLOT, class_named, wire_superclasses};
+use crate::slots::{DEFAULT_INITARGS_SLOT, REPORT_SLOT, SLOTS_SLOT};
+
+/// The length of a descriptor `DEFINE-CONDITION` makes.
+const DESCRIPTOR_LENGTH: usize = 5;
 
 const ANY: Parameter = Parameter {
     name: BuiltinName::new("VALUE"),
@@ -44,6 +48,34 @@ fn symbol_list_names(ctx: &ThreadContext, mut list: Word) -> Result<Vec<String>,
         list = cdr(ctx, list)?;
     }
     Ok(names)
+}
+
+/// The descriptor a redefinition of `name` rewrites: the one the same symbol
+/// defined before. `None` when a new parent inherits from it, because rewriting
+/// it would make the class graph cyclic.
+fn redefinable_class(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: &str,
+    symbol: Word,
+    parents: &[String],
+) -> Result<Option<Word>, ObjectError> {
+    let Some(class) = runtime.class(ctx, name) else {
+        return Ok(None);
+    };
+    if simple_vector_length(ctx, class).ok() != Some(DESCRIPTOR_LENGTH)
+        || simple_vector_ref(ctx, class, NAME_SLOT)? != symbol
+    {
+        return Ok(None);
+    }
+    for parent in parents {
+        if let Some(parent) = runtime.class(ctx, parent)
+            && class_named(ctx, parent, name)?
+        {
+            return Ok(None);
+        }
+    }
+    Ok(Some(class))
 }
 
 /// `(ncl-ext::define-condition-class name-symbol parent-symbols slot-specs
@@ -77,20 +109,30 @@ fn define_condition_class_builtin(
     };
 
     let name_text = symbol_text(ctx, argument(0)?)?;
-    let descriptor_value = make_simple_vector(
-        ctx,
-        runtime,
-        &[argument(0)?, Word::NIL, Word::NIL, argument(3)?, Word::NIL],
-    )?;
-    let descriptor = HeapRootedWord::new(ctx, descriptor_value)?;
-    simple_vector_set(ctx, descriptor.get(), SLOTS_SLOT, argument(2)?)?;
-    simple_vector_set(ctx, descriptor.get(), DEFAULT_INITARGS_SLOT, argument(4)?)?;
-    runtime.define_class(ctx, name_text.clone(), descriptor.get())?;
-
     let mut parent_names = symbol_list_names(ctx, argument(1)?)?;
     if parent_names.is_empty() {
         parent_names.push("CONDITION".to_owned());
     }
+    // Subclasses and instances hold the descriptor itself, and methods apply by
+    // its identity, so redefining a condition rewrites it in place.
+    let reused = redefinable_class(ctx, runtime, &name_text, argument(0)?, &parent_names)?;
+    let descriptor = if let Some(class) = reused {
+        HeapRootedWord::new(ctx, class)?
+    } else {
+        let value = make_simple_vector(
+            ctx,
+            runtime,
+            &[argument(0)?, Word::NIL, Word::NIL, Word::NIL, Word::NIL],
+        )?;
+        HeapRootedWord::new(ctx, value)?
+    };
+    simple_vector_set(ctx, descriptor.get(), REPORT_SLOT, argument(3)?)?;
+    simple_vector_set(ctx, descriptor.get(), SLOTS_SLOT, argument(2)?)?;
+    simple_vector_set(ctx, descriptor.get(), DEFAULT_INITARGS_SLOT, argument(4)?)?;
+    if reused.is_none() {
+        runtime.define_class(ctx, name_text.clone(), descriptor.get())?;
+    }
+
     let parent_refs: Vec<&str> = parent_names.iter().map(String::as_str).collect();
     wire_superclasses(ctx, runtime, &name_text, &parent_refs)?;
 

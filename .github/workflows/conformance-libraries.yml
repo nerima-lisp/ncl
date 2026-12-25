@@ -56,3 +56,35 @@ jobs:
         env:
           NCL: ${{ github.workspace }}/target/release/ncl
           LIBRARY_CACHE: ${{ runner.temp }}/library-cache
+
+  # A separate job: the report takes long and must not delay or fail results.json.
+  files:
+    name: Record every file that fails to load
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Build NCL
+        run: cargo build --locked --release
+      - name: Load the source files one form at a time
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/library-cache"
+          python3 -B conformance/libraries/load.py fetch --cache "$cache"
+          python3 -B conformance/libraries/load.py files --cache "$cache" \
+            --ncl target/release/ncl --commit "$(git rev-parse HEAD)" \
+            --run-id "$GITHUB_RUN_ID" --output "$RUNNER_TEMP/files.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conformance-library-files
+          path: ${{ runner.temp }}/files.json
+          if-no-files-found: error

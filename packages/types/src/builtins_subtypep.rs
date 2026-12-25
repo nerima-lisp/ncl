@@ -7,7 +7,13 @@ fn subtypep_with_class_graph(
     if sub == sup {
         return Ok((true, true));
     }
-    if let (Some(sub_name), Some(sup_name)) = (class_name_for_type(sub), class_name_for_type(sup))
+    // Every function is compiled, so the two names hold the same objects.
+    let sup_name = if *sup == TypeSpecifier::Named(NamedType::CompiledFunction) {
+        Some("FUNCTION")
+    } else {
+        class_name_for_type(sup)
+    };
+    if let (Some(sub_name), Some(sup_name)) = (class_name_for_type(sub), sup_name)
         && let (Some(sub_class), Some(sup_class)) = (
             registered_class_descriptor(ctx, runtime, sub_name)?,
             registered_class_descriptor(ctx, runtime, sup_name)?,

@@ -56,7 +56,7 @@ fn is_of_type(
 
 /// Call a `COMMON-LISP` function that another crate defines, or `None` when
 /// this runtime has no definition of it.
-fn call_common_lisp(
+pub(super) fn call_common_lisp(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     name: &str,
@@ -148,6 +148,19 @@ fn vector_target(spec: &TypeSpecifier) -> Option<(Element, Option<usize>)> {
             };
             (element(element_type), length)
         }
+        // The form `(string size)` is parsed to.
+        TypeSpecifier::Or(specs) => match specs.as_slice() {
+            [
+                characters,
+                TypeSpecifier::Array {
+                    element_type: Some(nil),
+                    ..
+                },
+            ] if **nil == TypeSpecifier::Named(NamedType::Nil) => {
+                return vector_target(characters);
+            }
+            _ => return None, // check-added-lines: allow(wildcard) other unions name no one vector
+        },
         _ => return None, // check-added-lines: allow(wildcard) not a vector
     })
 }
@@ -280,6 +293,7 @@ fn coerce_to_vector(
         return Err(ObjectError::TypeError);
     }
     match element {
+        Element::Nil if !elements.is_empty() => Err(ObjectError::TypeError),
         Element::Character => {
             let chars = elements
                 .iter()
@@ -292,7 +306,7 @@ fn coerce_to_vector(
             make_string(ctx, runtime, &chars)
         }
         Element::Bit => make_specialized_array(ctx, runtime, ArrayElementType::Bit, &elements),
-        Element::T => make_simple_vector(ctx, runtime, &elements),
+        Element::T | Element::Nil => make_simple_vector(ctx, runtime, &elements),
         Element::Fixnum => checked_vector(ctx, runtime, ArrayElementType::Fixnum, &elements),
         Element::Signed => checked_vector(ctx, runtime, ArrayElementType::Signed, &elements),
         Element::Unsigned => checked_vector(ctx, runtime, ArrayElementType::Unsigned, &elements),

@@ -38,18 +38,17 @@ pub(super) fn typep_number_range(
         }
         ObjectRef::Ratio(_) if kind != NumberKind::Float => {
             let ratio = Ratio::from_word(object);
-            let numerator = ratio_numerator(ctx, ratio)?;
-            let denominator = ratio_denominator(ctx, ratio)?;
-            let compare = |end: Num| {
-                match (end, numerator.as_fixnum(), denominator.as_fixnum()) {
-                (Num::Int(end), Some(numerator), Some(denominator)) => {
-                    i128::from(numerator).cmp(&end.saturating_mul(i128::from(denominator)))
-                }
-                _ => to_f64(ctx, object) // check-added-lines: allow(wildcard) every other pairing compares as doubles
-                    .map_or(Ordering::Equal, |value| Num::Float(value).compare(end)),
-            }
+            let exact = ratio_numerator(ctx, ratio)?
+                .as_fixnum()
+                .zip(ratio_denominator(ctx, ratio)?.as_fixnum())
+                .and_then(|(numerator, denominator)| Num::ratio(numerator, denominator));
+            // A part beyond a fixnum has no exact endpoint to stand for it.
+            let value = match exact {
+                Some(value) => value,
+                None => Num::Float(to_f64(ctx, object)?),
             };
-            satisfies(low, compare, Ordering::Greater) && satisfies(high, compare, Ordering::Less)
+            satisfies(low, |end| value.compare(end), Ordering::Greater)
+                && satisfies(high, |end| value.compare(end), Ordering::Less)
         }
         ObjectRef::DoubleFloat(_) if kind != NumberKind::Rational => {
             let value = Num::Float(to_f64(ctx, object)?);

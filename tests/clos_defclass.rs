@@ -120,7 +120,7 @@ fn a_fill_pointer_vector_keeps_its_vector_class() {
 #[test]
 fn type_of_and_find_class_accept_objects_without_a_named_class() {
     assert_eval(
-        "(list (eq (type-of #\\a) 'character)
+        "(list (eq (type-of #\\a) 'standard-char)
            (eq (type-of (list 1)) 'cons)
            (find-class (make-symbol \"NOPE\") nil))",
         "(T T NIL)",

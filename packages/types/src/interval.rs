@@ -6,6 +6,11 @@ use std::cmp::Ordering;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Num {
     Int(i128),
+    /// A rational that is not an integer; [`Num::ratio`] makes it.
+    Ratio {
+        numerator: i64,
+        denominator: i64,
+    },
     Float(f64),
 }
 
@@ -20,10 +25,69 @@ fn compare_int_float(int: i128, float: f64) -> Ordering {
     }
 }
 
+/// Compare a non-integer ratio with an integer: it lies strictly between its
+/// floor and the integer above.
+fn compare_ratio_int(numerator: i64, denominator: i64, int: i128) -> Ordering {
+    if int <= i128::from(numerator.div_euclid(denominator)) {
+        Ordering::Greater
+    } else {
+        Ordering::Less
+    }
+}
+
+/// Compare a ratio with a double without rounding: both are scaled by the
+/// power of two that makes the double an integer. A product that saturates
+/// has outgrown the other side, which stays below 2^116.
+fn compare_ratio_float(numerator: i64, denominator: i64, float: f64) -> Ordering {
+    if !float.is_finite() {
+        return 0.0_f64.partial_cmp(&float).unwrap_or(Ordering::Equal);
+    }
+    const FRACTION_BITS: u32 = 52;
+    let bits = float.to_bits();
+    let fraction = bits & ((1 << FRACTION_BITS) - 1);
+    let biased = (bits >> FRACTION_BITS) & 0x7FF;
+    let magnitude = i128::from(if biased == 0 {
+        fraction
+    } else {
+        fraction | (1 << FRACTION_BITS)
+    });
+    let significand = if float.is_sign_negative() {
+        -magnitude
+    } else {
+        magnitude
+    };
+    // `float` is `significand * 2^(exponent - 1075)`.
+    let exponent = biased.max(1);
+    let scaled = |value: i128, shift: u64| {
+        value.saturating_mul(2_i128.saturating_pow(u32::try_from(shift).unwrap_or(u32::MAX)))
+    };
+    scaled(i128::from(numerator), 1075_u64.saturating_sub(exponent)).cmp(&scaled(
+        significand * i128::from(denominator),
+        exponent.saturating_sub(1075),
+    ))
+}
+
 impl Num {
+    /// The quotient of two integers, or `None` unless the denominator is
+    /// positive.
+    pub fn ratio(numerator: i64, denominator: i64) -> Option<Self> {
+        if denominator <= 0 {
+            return None;
+        }
+        Some(if numerator % denominator == 0 {
+            Self::Int(i128::from(numerator / denominator))
+        } else {
+            Self::Ratio {
+                numerator,
+                denominator,
+            }
+        })
+    }
+
     fn is_integral(self) -> bool {
         match self {
             Self::Int(_) => true,
+            Self::Ratio { .. } => false,
             Self::Float(float) => float.fract() == 0.0,
         }
     }
@@ -33,6 +97,31 @@ impl Num {
             (Self::Int(a), Self::Int(b)) => a.cmp(&b),
             (Self::Int(a), Self::Float(b)) => compare_int_float(a, b),
             (Self::Float(a), Self::Int(b)) => compare_int_float(b, a).reverse(),
+            (
+                Self::Ratio {
+                    numerator,
+                    denominator,
+                },
+                Self::Int(int),
+            ) => compare_ratio_int(numerator, denominator, int),
+            (
+                Self::Ratio {
+                    numerator,
+                    denominator,
+                },
+                Self::Float(float),
+            ) => compare_ratio_float(numerator, denominator, float),
+            (
+                Self::Ratio {
+                    numerator: a,
+                    denominator: b,
+                },
+                Self::Ratio {
+                    numerator: c,
+                    denominator: d,
+                },
+            ) => (i128::from(a) * i128::from(d)).cmp(&(i128::from(c) * i128::from(b))),
+            (Self::Int(_) | Self::Float(_), Self::Ratio { .. }) => other.compare(self).reverse(),
             (Self::Float(a), Self::Float(b)) => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
         }
     }
@@ -76,6 +165,10 @@ fn closed_integer(bound: Bound, lower: bool) -> Option<Bound> {
     let value = match num {
         Num::Int(value) if openness == Openness::Open => value.saturating_add(step),
         Num::Int(value) => value,
+        Num::Ratio {
+            numerator,
+            denominator,
+        } => i128::from(numerator.div_euclid(denominator)) + i128::from(lower),
         Num::Float(float) => {
             let rounded = if lower { float.ceil() } else { float.floor() };
             let Ok(value) = format!("{rounded:.0}").parse::<i128>() else {
@@ -98,6 +191,38 @@ fn closed_integer(bound: Bound, lower: bool) -> Option<Bound> {
         }
     };
     Some(Some((Num::Int(value), Openness::Closed)))
+}
+
+/// Move an endpoint that equals no double to the nearest double on its inner
+/// side. Rounding the operands of a ratio leaves the first guess a few doubles
+/// away at most.
+fn double_endpoint(bound: Bound, lower: bool) -> Bound {
+    let (num, openness) = bound?;
+    let nearest = |integer: i128| format!("{integer}").parse::<f64>().unwrap_or(f64::NAN);
+    let mut inner = match num {
+        Num::Float(_) => return bound,
+        Num::Int(value) => nearest(value),
+        Num::Ratio {
+            numerator,
+            denominator,
+        } => nearest(i128::from(numerator)) / nearest(i128::from(denominator)),
+    };
+    let (outside, inward, outward): (_, fn(f64) -> f64, fn(f64) -> f64) = if lower {
+        (Ordering::Less, f64::next_up, f64::next_down)
+    } else {
+        (Ordering::Greater, f64::next_down, f64::next_up)
+    };
+    while Num::Float(inner).compare(num) == outside {
+        inner = inward(inner);
+    }
+    while Num::Float(outward(inner)).compare(num) != outside {
+        inner = outward(inner);
+    }
+    Some(if Num::Float(inner).compare(num) == Ordering::Equal {
+        (Num::Float(inner), openness)
+    } else {
+        (Num::Float(inner), Openness::Closed)
+    })
 }
 
 /// The tighter of two endpoints on the same side.
@@ -157,6 +282,9 @@ impl Intervals {
                 return;
             };
             (low, high) = (closed_low, closed_high);
+        }
+        if self.domain == Domain::Dense {
+            (low, high) = (double_endpoint(low, true), double_endpoint(high, false));
         }
         if let (Some((a, a_open)), Some((b, b_open))) = (low, high) {
             match a.compare(b) {

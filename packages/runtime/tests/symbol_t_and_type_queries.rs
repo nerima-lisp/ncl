@@ -26,7 +26,7 @@ fn t_dispatches_as_a_symbol() {
         ("(eq (class-of t) (find-class 'symbol))", "T"),
         (
             "(list (type-of t) (typep t 'symbol) (typep t 'boolean))",
-            "(SYMBOL T T)",
+            "(BOOLEAN T T)",
         ),
     ]);
 }

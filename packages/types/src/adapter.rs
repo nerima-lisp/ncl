@@ -3,8 +3,9 @@
 use std::rc::Rc;
 
 use ncl_object::{
-    DoubleFloat, HeapRootedWord, ObjectRef, ThreadContext, Word, classify_object, double_value,
-    string_length, string_ref, symbol_name,
+    DoubleFloat, HeapRootedWord, ObjectRef, Ratio, ThreadContext, Word, classify_object,
+    double_value, make_ratio, ratio_denominator, ratio_numerator, string_length, string_ref,
+    symbol_name,
 };
 
 use crate::text::string_to_upper;
@@ -41,6 +42,21 @@ pub(crate) fn from_word(ctx: &ThreadContext, word: Word) -> Result<Value, TypeEr
         ObjectRef::DoubleFloat(_) => Ok(Value::Float(
             double_value(ctx, DoubleFloat::from_word(word))?.to_bits(),
         )),
+        ObjectRef::Ratio(_) => {
+            let ratio = Ratio::from_word(word);
+            Ok(
+                match (
+                    ratio_numerator(ctx, ratio)?.as_fixnum(),
+                    ratio_denominator(ctx, ratio)?.as_fixnum(),
+                ) {
+                    (Some(numerator), Some(denominator)) => Value::Ratio {
+                        numerator,
+                        denominator,
+                    },
+                    (None, _) | (_, None) => Value::Opaque(word.bits()),
+                },
+            )
+        }
         ObjectRef::String(_) => {
             let length = string_length(ctx, word)?;
             let mut value = String::with_capacity(length);
@@ -87,6 +103,7 @@ pub(crate) fn operand_value(ctx: &ThreadContext, word: Word) -> Result<Value, Ty
         | Value::Character(_)
         | Value::String(_)
         | Value::Float(_)
+        | Value::Ratio { .. }
         | Value::Object { .. }) => return Ok(scalar),
     };
     Ok(Value::Object {
@@ -118,6 +135,16 @@ pub fn serialize_value(
         Value::Float(bits) => {
             Ok(ncl_object::make_double(ctx, runtime, f64::from_bits(*bits))?.into())
         }
+        Value::Ratio {
+            numerator,
+            denominator,
+        } => Ok(make_ratio(
+            ctx,
+            runtime,
+            Word::fixnum(*numerator),
+            Word::fixnum(*denominator),
+        )?
+        .into()),
         Value::Symbol(name) | Value::Keyword(name) => {
             let package_name = if matches!(value, Value::Keyword(_)) {
                 "KEYWORD"

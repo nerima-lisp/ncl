@@ -45,7 +45,7 @@ fn vectors(elements: &[Element], simple_only: bool) -> TypeSet {
 }
 
 fn named_set(named: NamedType) -> TypeSet {
-    use Leaf::{Closure, CompiledFunction, Keyword, Null, Symbol, True};
+    use Leaf::{Function, Keyword, Null, Symbol, True};
     let fixnum = (
         Some((Num::Int(FIXNUM_MIN), Openness::Closed)),
         Some((Num::Int(FIXNUM_MAX), Openness::Closed)),
@@ -57,8 +57,8 @@ fn named_set(named: NamedType) -> TypeSet {
         NamedType::Symbol => TypeSet::leaf(&[Null, True, Keyword, Symbol]),
         NamedType::Keyword => TypeSet::leaf(&[Keyword]),
         NamedType::Package => TypeSet::leaf(&[Leaf::Package]),
-        NamedType::Function => TypeSet::leaf(&[CompiledFunction, Closure]),
-        NamedType::CompiledFunction => TypeSet::leaf(&[CompiledFunction]),
+        // Every function is compiled before it can run.
+        NamedType::Function | NamedType::CompiledFunction => TypeSet::leaf(&[Function]),
         NamedType::Cons => TypeSet::cons(None, None),
         NamedType::List => named_set(NamedType::Cons).union(&TypeSet::leaf(&[Null])),
         NamedType::Null => TypeSet::leaf(&[Null]),
@@ -91,10 +91,12 @@ fn named_set(named: NamedType) -> TypeSet {
             Some((Num::Int(0), Openness::Closed)),
             Some((Num::Int(1), Openness::Closed)),
         ),
-        NamedType::String | NamedType::BaseString => vectors(&[Element::Character], false),
-        NamedType::SimpleString | NamedType::SimpleBaseString => {
-            vectors(&[Element::Character], true)
-        }
+        // CLHS STRING: the vectors whose element type is a subtype of
+        // `character`, which `nil` is too.
+        NamedType::String => vectors(&[Element::Character, Element::Nil], false),
+        NamedType::SimpleString => vectors(&[Element::Character, Element::Nil], true),
+        NamedType::BaseString => vectors(&[Element::Character], false),
+        NamedType::SimpleBaseString => vectors(&[Element::Character], true),
         NamedType::BitVector => vectors(&[Element::Bit], false),
         NamedType::SimpleBitVector => vectors(&[Element::Bit], true),
         NamedType::Vector => vectors(&ELEMENTS, false),
@@ -285,6 +287,7 @@ pub fn upgraded_element(spec: &TypeSpecifier) -> Option<Element> {
             | NamedType::SingleFloat
             | NamedType::DoubleFloat
             | NamedType::LongFloat => Element::Float,
+            NamedType::Nil => Element::Nil,
             _ => Element::T, // check-added-lines: allow(wildcard) other names upgrade to T
         },
         TypeSpecifier::IntegerRange { low, .. } => match low {
@@ -366,6 +369,13 @@ fn value_bounds(value: &Value) -> Bounds {
             set.floats = Intervals::range(Domain::Dense, end, end);
             set
         }
+        Value::Ratio {
+            numerator,
+            denominator,
+        } => match Num::ratio(*numerator, *denominator) {
+            Some(num) => reals(NumberKind::Rational, point(num), point(num)),
+            None => return Bounds::unknown(),
+        },
         Value::Character(code) => characters(&[(i128::from(*code), i128::from(*code))]),
         Value::Symbol(_)
         | Value::Object {
@@ -404,6 +414,10 @@ pub fn real_bound(bound: &RealBound) -> Option<Bound> {
     match value {
         Value::Integer(int) => Some(Some((Num::Int(i128::from(*int)), openness))),
         Value::Float(bits) => Some(Some((Num::Float(f64::from_bits(*bits)), openness))),
+        Value::Ratio {
+            numerator,
+            denominator,
+        } => Num::ratio(*numerator, *denominator).map(|num| Some((num, openness))),
         Value::Nil
         | Value::True
         | Value::Character(_)

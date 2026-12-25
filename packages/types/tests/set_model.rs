@@ -3,12 +3,12 @@
 //! `subtypep` and `typep` on specifiers read from their written form.
 
 use ncl_object::{
-    ArrayElementType, HeapRootedWord, Package, Runtime, ThreadContext, Word, make_cons,
-    make_double, make_ratio, make_simple_vector, make_specialized_array, make_string,
+    ArrayElementType, HeapRootedWord, Package, Runtime, ThreadContext, Word, make_bignum_from_i128,
+    make_cons, make_double, make_ratio, make_simple_vector, make_specialized_array, make_string,
 };
 use ncl_types::{
-    TypeError, TypeSpecifier, Value, parse_type_specifier, parse_type_specifier_with_runtime,
-    serialize_value, subtypep, typep,
+    NumberKind, RealBound, TypeError, TypeSpecifier, Value, parse_type_specifier,
+    parse_type_specifier_with_runtime, serialize_value, subtypep, typep,
 };
 
 struct Lisp {
@@ -39,6 +39,18 @@ impl Lisp {
             Word::TRUE
         } else if let Ok(integer) = text.parse::<i64>() {
             Word::fixnum(integer)
+        } else if let Some((Ok(numerator), Ok(denominator))) = text
+            .split_once('/')
+            .map(|(above, below)| (above.parse(), below.parse()))
+        {
+            make_ratio(
+                &mut self.ctx,
+                &self.runtime,
+                Word::fixnum(numerator),
+                Word::fixnum(denominator),
+            )
+            .unwrap()
+            .into()
         } else if let Ok(float) = text.parse::<f64>() {
             make_double(&mut self.ctx, &self.runtime, float)
                 .unwrap()
@@ -100,7 +112,22 @@ fn subtypep_compares_types_as_sets() {
         ("SIMPLE-STRING", "SIMPLE-ARRAY", YES),
         ("SIMPLE-BASE-STRING", "SIMPLE-ARRAY", YES),
         ("BASE-STRING", "STRING", YES),
-        ("STRING", "(VECTOR CHARACTER)", YES),
+        ("STRING", "(VECTOR CHARACTER)", NO),
+        ("STRING", "(OR (VECTOR CHARACTER) (VECTOR NIL))", YES),
+        ("(VECTOR NIL)", "STRING", YES),
+        ("(SIMPLE-ARRAY NIL (*))", "SIMPLE-STRING", YES),
+        ("(ARRAY NIL (*))", "BASE-STRING", NO),
+        ("STRING", "BASE-STRING", NO),
+        ("SIMPLE-STRING", "SIMPLE-BASE-STRING", NO),
+        ("SIMPLE-STRING", "(SIMPLE-ARRAY CHARACTER (*))", NO),
+        ("BASE-STRING", "(VECTOR CHARACTER)", YES),
+        ("(STRING 17)", "(VECTOR CHARACTER 17)", NO),
+        ("(VECTOR CHARACTER 17)", "(STRING 17)", YES),
+        ("(SIMPLE-STRING 17)", "(SIMPLE-ARRAY CHARACTER (17))", NO),
+        ("(BASE-STRING 17)", "(STRING 17)", YES),
+        ("(STRING 17)", "(STRING 18)", NO),
+        ("(STRING 17)", "STRING", YES),
+        ("STRING", "(STRING *)", YES),
         ("(VECTOR CHARACTER)", "STRING", YES),
         ("(SIMPLE-STRING 3)", "(STRING 3)", YES),
         ("(STRING 3)", "(SIMPLE-STRING 3)", NO),
@@ -121,7 +148,8 @@ fn subtypep_compares_types_as_sets() {
         ),
         ("(ARRAY (SIGNED-BYTE 8))", "ARRAY", YES),
         ("(ARRAY FLOAT)", "(ARRAY DOUBLE-FLOAT)", YES),
-        ("(ARRAY NIL)", "(ARRAY T)", YES),
+        ("(ARRAY NIL)", "(ARRAY T)", NO),
+        ("(ARRAY NIL)", "ARRAY", YES),
         ("(ARRAY SOMETHING)", "ARRAY", YES),
         ("(ARRAY SOMETHING)", "STRING", UNKNOWN),
         ("ARRAY", "(ARRAY SOMETHING)", UNKNOWN),
@@ -179,6 +207,52 @@ fn subtypep_compares_types_as_sets() {
         ("(REAL 0.5 1.5)", "(REAL 1 2)", NO),
         ("(INTEGER 1 3)", "(REAL 0.5 3.5)", YES),
         ("(REAL * *)", "REAL", YES),
+        ("(INTEGER 2 3)", "(REAL 3/2 7/2)", YES),
+        ("(INTEGER 1 3)", "(REAL 3/2 7/2)", NO),
+        ("(INTEGER 2 4)", "(REAL 3/2 7/2)", NO),
+        ("(AND INTEGER (REAL 3/2 7/2))", "(INTEGER 2 3)", YES),
+        ("(AND INTEGER (REAL -7/2 -3/2))", "(INTEGER -3 -2)", YES),
+        ("(AND INTEGER (REAL (-7/2) (-3/2)))", "(INTEGER -3 -2)", YES),
+        ("(INTEGER -3 -2)", "(REAL -7/2 -3/2)", YES),
+        ("(RATIONAL 0 (1/2))", "(RATIONAL 0 1/2)", YES),
+        ("(RATIONAL 0 1/2)", "(RATIONAL 0 (1/2))", NO),
+        ("(RATIONAL 1/3 3/8)", "(RATIONAL 1/11 8/21)", YES),
+        ("(RATIONAL 1/3 8/21)", "(RATIONAL 1/11 3/8)", NO),
+        ("(REAL 1/3 1/2)", "(REAL 0.25 0.5)", YES),
+        ("(REAL 1/3 1/2)", "(REAL 0.25 (0.5))", NO),
+        ("(REAL -1/2 -1/3)", "(REAL -0.5 -0.25)", YES),
+        ("(REAL 0.1 1)", "(REAL 1/10 1)", YES),
+        ("(REAL 1/10 1)", "(REAL 0.1 1)", NO),
+        ("(REAL 1/3 1/2)", "(REAL 5e-324 1)", YES),
+        ("(REAL 1/3 1/2)", "(REAL -1e300 1e300)", YES),
+        ("(REAL 1e300)", "(REAL 1/3)", YES),
+        ("(REAL 1/3 1/2)", "(REAL 1e300)", NO),
+        ("(REAL 1/3 1/2)", "(REAL -1e999 1e999)", YES),
+        ("(REAL 1/3 1/2)", "(REAL 1e999)", NO),
+        ("(FLOAT 1/3 1/2)", "(FLOAT 0.0 0.5)", YES),
+        ("(REAL 1/3 1/3)", "(EQL 1/3)", YES),
+        ("(REAL 1/2 1/2)", "(EQL 1/2)", NO),
+        ("(FLOAT 1/3 1)", "(FLOAT (1/3) 1)", YES),
+        ("(FLOAT 1/2 1)", "(FLOAT (1/2) 1)", NO),
+        ("(FLOAT 0 1/3)", "(FLOAT 0 (1/3))", YES),
+        ("(FLOAT 1/10 1)", "(FLOAT 0.1 1)", YES),
+        ("(FLOAT (1/10) 1)", "(FLOAT (0.1) 1)", NO),
+        (
+            "(FLOAT 331658525221951919/516834964551149911 1)",
+            "(FLOAT (331658525221951919/516834964551149911) 1)",
+            YES,
+        ),
+        (
+            "(FLOAT 0 4340150607237703328/2549614780854668567)",
+            "(FLOAT 0 (4340150607237703328/2549614780854668567))",
+            YES,
+        ),
+        ("(FLOAT 9007199254740993 9007199254740993)", "NIL", YES),
+        ("(EQL 1/2)", "(RATIONAL 1/2 1/2)", YES),
+        ("(RATIONAL 1/2 1/2)", "(MEMBER 1/2)", YES),
+        ("(MEMBER 1/2 1/3)", "RATIO", YES),
+        ("(EQL 1/2)", "INTEGER", NO),
+        ("(EQL 4/2)", "(EQL 2)", YES),
         ("SHORT-FLOAT", "LONG-FLOAT", YES),
         ("SINGLE-FLOAT", "DOUBLE-FLOAT", YES),
         ("(EQL 1.5)", "(FLOAT 1.0 2.0)", YES),
@@ -214,6 +288,7 @@ fn subtypep_compares_types_as_sets() {
             YES,
         ),
         ("COMPILED-FUNCTION", "(FUNCTION)", YES),
+        ("FUNCTION", "COMPILED-FUNCTION", YES),
         ("(FUNCTION (INTEGER) T)", "FUNCTION", YES),
         ("FUNCTION", "(FUNCTION (INTEGER) T)", UNKNOWN),
         ("NUMBER", "(OR REAL COMPLEX)", YES),
@@ -262,6 +337,15 @@ fn typep_follows_the_same_specifiers() {
     .unwrap()
     .into();
     let float = lisp.form("1.5");
+    let above_fixnums = make_bignum_from_i128(&mut lisp.ctx, &lisp.runtime, 1 << 70).unwrap();
+    let large_ratio = make_ratio(
+        &mut lisp.ctx,
+        &lisp.runtime,
+        above_fixnums.into(),
+        Word::fixnum(3),
+    )
+    .unwrap()
+    .into();
     let big = ncl_object::make_bignum_from_i128(&mut lisp.ctx, &lisp.runtime, 1_i128 << 70)
         .unwrap()
         .into();
@@ -312,6 +396,19 @@ fn typep_follows_the_same_specifiers() {
         (half, "(REAL 0 1)", true),
         (half, "(RATIONAL (0) (1))", true),
         (half, "(REAL 1 *)", false),
+        (half, "(REAL 1/2 1)", true),
+        (half, "(REAL (1/2) 1)", false),
+        (half, "(RATIONAL 1/3 (1/2))", false),
+        (half, "(EQL 1/2)", true),
+        (half, "(MEMBER 1/3 2)", false),
+        (large_ratio, "(REAL 1/2 *)", true),
+        (large_ratio, "(REAL * 1/2)", false),
+        (large_ratio, "(EQL 1/2)", false),
+        (five, "(REAL 9/2 11/2)", true),
+        (five, "(INTEGER 0 4)", false),
+        (five, "(REAL * 9/2)", false),
+        (float, "(REAL 3/2 2)", true),
+        (float, "(REAL (3/2) 2)", false),
         (half, "(REAL * 0.25)", false),
         (half, "(FLOAT 0.0 1.0)", false),
         (big, "(REAL 0 *)", true),
@@ -321,6 +418,10 @@ fn typep_follows_the_same_specifiers() {
         (string, "(STRING 2)", false),
         (string, "(VECTOR CHARACTER)", true),
         (string, "(VECTOR T)", false),
+        (string, "(VECTOR NIL)", false),
+        (string, "(SIMPLE-STRING 3)", true),
+        (string, "(BASE-STRING 3)", true),
+        (string, "COMPILED-FUNCTION", false),
         (string, "(ARRAY SOMETHING)", true),
         (string, "SEQUENCE", true),
         (vector, "(VECTOR FIXNUM)", false),
@@ -390,6 +491,10 @@ fn values_survive_the_round_trip_through_the_object_layer() {
         Value::Character(97),
         Value::String("ab".to_owned()),
         Value::Float(1.5_f64.to_bits()),
+        Value::Ratio {
+            numerator: -1,
+            denominator: 2,
+        },
         Value::Symbol("CAR".to_owned()),
         Value::Keyword("A".to_owned()),
     ] {
@@ -401,6 +506,42 @@ fn values_survive_the_round_trip_through_the_object_layer() {
         );
     }
     assert!(serialize_value(&mut lisp.ctx, &lisp.runtime, &Value::Opaque(1)).is_err());
+}
+
+#[test]
+fn an_endpoint_without_an_exact_value_leaves_the_range_undecided() {
+    let mut lisp = Lisp::new();
+    let above_fixnums = make_bignum_from_i128(&mut lisp.ctx, &lisp.runtime, 1 << 70).unwrap();
+    let seven = Word::fixnum(7);
+    let above_fixnums = HeapRootedWord::new(&lisp.ctx, above_fixnums.into()).unwrap();
+    let large = make_ratio(&mut lisp.ctx, &lisp.runtime, above_fixnums.get(), seven).unwrap();
+    let large = HeapRootedWord::new(&lisp.ctx, large.into()).unwrap();
+    let small = make_ratio(&mut lisp.ctx, &lisp.runtime, seven, above_fixnums.get()).unwrap();
+    let small = HeapRootedWord::new(&lisp.ctx, small.into()).unwrap();
+    let real = lisp.atom("REAL");
+    let mut specifiers = Vec::new();
+    for endpoint in [large, small] {
+        let tail = make_cons(&mut lisp.ctx, &lisp.runtime, endpoint.get(), Word::NIL).unwrap();
+        let form = make_cons(&mut lisp.ctx, &lisp.runtime, real, tail).unwrap();
+        specifiers.push(parse_type_specifier(&mut lisp.ctx, form).unwrap());
+    }
+    // The object layer makes no such ratio, but the public type admits it.
+    for denominator in [0, -2] {
+        let ratio = Value::Ratio {
+            numerator: 1,
+            denominator,
+        };
+        specifiers.push(TypeSpecifier::Eql(ratio.clone()));
+        specifiers.push(TypeSpecifier::NumberRange {
+            kind: NumberKind::Real,
+            low: RealBound::Unbounded,
+            high: RealBound::Exclusive(ratio),
+        });
+    }
+    let integer = lisp.spec("INTEGER");
+    for specifier in specifiers {
+        assert_eq!(subtypep(&integer, &specifier), Ok(UNKNOWN), "{specifier:?}");
+    }
 }
 
 #[test]

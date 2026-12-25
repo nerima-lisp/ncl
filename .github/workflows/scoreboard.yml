@@ -237,28 +237,26 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
-          run_data="$(gh api \
-            "repos/$GITHUB_REPOSITORY/actions/workflows/scoreboard.yml/runs?branch=$DEFAULT_BRANCH&status=completed&per_page=1" \
-            --jq '.workflow_runs[0] | if . == null then empty else "\(.id)\t\(.head_sha)" end')"
+          # A run can complete without this artifact (cl-bench only, cancelled),
+          # so look back over a fixed number of runs for one that has it.
+          runs="$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/scoreboard.yml/runs?branch=$DEFAULT_BRANCH&status=completed&per_page=20" \
+            --jq '.workflow_runs[] | "\(.id)\t\(.head_sha)"')"
           run_id=""
           head_sha=""
-          if [[ -n "$run_data" ]]; then
-            IFS=$'\t' read -r run_id head_sha <<< "$run_data"
-          fi
-          artifact_id=""
-          if [[ -n "$run_id" ]]; then
+          while IFS=$'\t' read -r candidate_id candidate_sha; do
+            [[ -n "$candidate_id" ]] || continue
             artifact_id="$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100" \
-              --jq ".artifacts[] | select(.name == \"conformance-scoreboard-$PLATFORM\" and (.expired | not)) | .id" \
-              | head -n 1)"
-          fi
-          if [[ -n "$artifact_id" ]]; then
-            printf 'run_id=%s\n' "$run_id" >> "$GITHUB_OUTPUT"
-            printf 'head_sha=%s\n' "$head_sha" >> "$GITHUB_OUTPUT"
-          else
-            printf 'run_id=\n' >> "$GITHUB_OUTPUT"
-            printf 'head_sha=\n' >> "$GITHUB_OUTPUT"
-          fi
+              "repos/$GITHUB_REPOSITORY/actions/runs/$candidate_id/artifacts?per_page=100" \
+              --jq ".artifacts[] | select(.name == \"conformance-scoreboard-$PLATFORM\" and (.expired | not)) | .id")"
+            if [[ -n "$artifact_id" ]]; then
+              run_id="$candidate_id"
+              head_sha="$candidate_sha"
+              break
+            fi
+          done <<< "$runs"
+          printf 'run_id=%s\n' "$run_id" >> "$GITHUB_OUTPUT"
+          printf 'head_sha=%s\n' "$head_sha" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         if: steps.previous_run.outputs.run_id != ''
         with:

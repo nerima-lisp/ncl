@@ -23,7 +23,9 @@ use ncl_object::{MultipleValues, ObjectError, Runtime, ThreadContext, Word};
 use crate::defining::{form_elements, required};
 use crate::form::{fresh_symbol, list, symbol};
 
+mod names;
 mod options;
+use names::{held_export, held_quoted_names};
 use options::{designator_text, ensure_disjoint_names, single_option};
 
 type Result<T = Word> = std::result::Result<T, ObjectError>;
@@ -108,20 +110,6 @@ fn held_quote(
     held_form(ctx, runtime, held, "QUOTE", &[index])
 }
 
-fn held_list_form(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    held: &mut Vec<Word>,
-    indexes: &[usize],
-) -> Result<usize> {
-    let nil = held_symbol(ctx, runtime, held, "NIL")?;
-    let mut tail = held_quote(ctx, runtime, held, nil)?;
-    for index in indexes.iter().rev() {
-        tail = held_form(ctx, runtime, held, "CONS", &[*index, tail])?;
-    }
-    Ok(tail)
-}
-
 fn held_designator_string(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -153,11 +141,7 @@ fn held_make_package(
 ) -> Result<usize> {
     let mut indexes = vec![name];
     if !nicknames.is_empty() {
-        let values = nicknames
-            .iter()
-            .map(|index| held_designator_string(ctx, runtime, held, *index))
-            .collect::<Result<Vec<_>>>()?;
-        let nickname_data = held_list_form(ctx, runtime, held, &values)?;
+        let nickname_data = held_quoted_names(ctx, runtime, held, nicknames)?;
         let nicknames_key = held_string(ctx, runtime, held, "NICKNAMES")?;
         indexes.extend([nicknames_key, nickname_data]);
     }
@@ -351,11 +335,7 @@ pub(crate) fn defpackage(
         )?];
 
         if !shadow_indexes.is_empty() {
-            let shadow_names = shadow_indexes
-                .iter()
-                .map(|index| held_designator_string(ctx, runtime, &mut held, *index))
-                .collect::<Result<Vec<_>>>()?;
-            let shadow_data = held_list_form(ctx, runtime, &mut held, &shadow_names)?;
+            let shadow_data = held_quoted_names(ctx, runtime, &mut held, &shadow_indexes)?;
             statements.push(held_form(
                 ctx,
                 runtime,
@@ -411,25 +391,12 @@ pub(crate) fn defpackage(
         }
 
         if !export_indexes.is_empty() {
-            let mut interned = Vec::with_capacity(export_indexes.len());
-            for export_index in export_indexes {
-                let export_designator =
-                    held_designator_string(ctx, runtime, &mut held, export_index)?;
-                interned.push(held_form(
-                    ctx,
-                    runtime,
-                    &mut held,
-                    "INTERN",
-                    &[export_designator, find_existing],
-                )?);
-            }
-            let export_list = held_list_form(ctx, runtime, &mut held, &interned)?;
-            statements.push(held_form(
+            statements.push(held_export(
                 ctx,
                 runtime,
                 &mut held,
-                "EXPORT",
-                &[export_list, find_existing],
+                &export_indexes,
+                find_existing,
             )?);
         }
 

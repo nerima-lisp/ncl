@@ -77,3 +77,21 @@ fn defpackage_shadow_hides_a_name_exported_by_a_used_package() {
         "(T :INTERNAL)"
     );
 }
+
+fn thousand_names() -> String {
+    (0..1000)
+        .map(|index| format!("\"N{index}\""))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn defpackage_exports_a_thousand_names() {
+    let names = thousand_names();
+    assert_eq!(
+        eval_defpackage(&format!(
+            "(progn (defpackage \"NCL-DEFPKG4-MANY\" (:use) (:export {names})) (let ((count 0)) (do-external-symbols (symbol \"NCL-DEFPKG4-MANY\") (incf count)) count))"
+        )),
+        "1000"
+    );
+}

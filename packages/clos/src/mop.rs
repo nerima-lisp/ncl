@@ -142,6 +142,8 @@ const fn descriptor(
     }
 }
 
+/// Class descriptor field containing its name.
+pub const CLASS_NAME: usize = 0;
 /// Class descriptor field containing its direct superclass descriptor.
 pub const CLASS_DIRECT_SUPERCLASS: usize = 1;
 /// Class descriptor field containing its effective slot descriptor vector.
@@ -366,7 +368,8 @@ fn class_finalized_p_builtin(
 ) -> Result<Word, ObjectError> {
     let class = args.required(0)?;
     let finalized = simple_vector_length(ctx, class)? > CLASS_EFFECTIVE_SLOTS
-        && class_field(ctx, class, CLASS_EFFECTIVE_SLOTS)? != Word::NIL;
+        && class_field(ctx, class, CLASS_EFFECTIVE_SLOTS)? != Word::NIL
+        && class_is_finalized(ctx, class)?;
     Ok(if finalized { Word::TRUE } else { Word::NIL })
 }
 
@@ -457,3 +460,5 @@ fn eql_specializer_object_builtin(
 pub fn implementation(descriptor: MopBuiltinDescriptor) -> BuiltinImplementation {
     BuiltinImplementation::direct(descriptor.builtin, descriptor.callback)
 }
+
+include!("mop_class_state.rs");

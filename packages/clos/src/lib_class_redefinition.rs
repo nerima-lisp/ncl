@@ -20,6 +20,10 @@ fn redefine_class(
     let Some(class) = redefinable_class(ctx, runtime, name)? else {
         return Ok(false);
     };
+    if !mop::class_is_finalized(ctx, class)? {
+        define_unfinalized_class(ctx, runtime, class, superclass, slots)?;
+        return Ok(true);
+    }
     for parent in direct_superclasses(ctx, superclass)? {
         if class_is_subclass(ctx, parent, class)? {
             return Ok(false);
@@ -27,7 +31,9 @@ fn redefine_class(
     }
     let effective = merged_slots(ctx, superclass, slots)?;
     let current = class_effective_slots(ctx, class)?;
-    let moves = instance_layout(ctx, &effective)? != instance_layout(ctx, &current)?;
+    // Instances of `class` cannot follow the slots that a superclass gets later.
+    let moves = inherits_unfinalized(ctx, superclass)?
+        || instance_layout(ctx, &effective)? != instance_layout(ctx, &current)?;
     let affected = if moves {
         vec![class]
     } else {
@@ -52,7 +58,8 @@ fn redefine_class(
     Ok(true)
 }
 
-/// The standard class that `name` names and that is itself named `name`.
+/// The class that `name` names and that is itself named `name`, when it is a
+/// standard class or waits for its definition.
 fn redefinable_class(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -62,7 +69,8 @@ fn redefinable_class(
         return Ok(None);
     };
     let redefinable = simple_vector_length(ctx, class)? > CLASS_DEFAULT_INITARGS
-        && simple_vector_ref(ctx, class, CLASS_KIND)? == Word::NIL
+        && [Word::NIL, mop::FORWARD_REFERENCED_KIND]
+            .contains(&simple_vector_ref(ctx, class, CLASS_KIND)?)
         && simple_vector_ref(ctx, class, CLASS_PROPER_NAME)? == name;
     Ok(redefinable.then_some(class))
 }

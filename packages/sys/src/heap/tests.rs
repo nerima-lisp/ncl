@@ -4,6 +4,8 @@ use super::*;
 mod code_retirement;
 #[path = "tests/forwarding.rs"]
 mod forwarding;
+#[path = "tests/lookup_paths.rs"]
+mod lookup_paths;
 #[path = "tests/metadata.rs"]
 mod metadata;
 #[path = "tests/object_index.rs"]

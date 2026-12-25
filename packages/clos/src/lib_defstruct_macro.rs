@@ -196,6 +196,7 @@ fn defstruct_macro_builtin(
     let class: ncl_object::Handle<'_, Word> = scope.root(ncl_object::Local::from_word(class));
     let class_word = scope.get(class).as_word();
     runtime.define_class(scope.context_mut(), name_text.clone(), class_word)?;
+    advance_class_generation(&mut scope, runtime)?;
     if let Some(print_function) = print_function {
         let key = scope.intern(runtime, "NCL", "%STRUCTURE-PRINT-FUNCTION")?;
         set_symbol_plist_property(&mut scope, runtime, name, key, print_function)?;

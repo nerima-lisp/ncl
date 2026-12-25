@@ -170,7 +170,10 @@ fn set_method_registry<'ctx>(
     registry: ncl_object::Handle<'ctx>,
 ) -> Result<(), ObjectError> {
     let key = method_registry_key(scope, runtime)?;
-    set_symbol_plist_property(scope, runtime, name, key, registry)
+    set_symbol_plist_property(scope, runtime, name, key, registry)?;
+    let cache = scope.intern(runtime, "NCL", DISPATCH_CACHE_KEY_NAME)?;
+    let empty = scope.root(Local::from_word(Word::NIL));
+    set_symbol_plist_property(scope, runtime, name, cache, empty)
 }
 
 fn method_registry_key<'ctx>(

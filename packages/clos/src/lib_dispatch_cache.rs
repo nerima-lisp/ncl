@@ -1,6 +1,6 @@
 /// The dispatch cache of a generic function, on the plist of its name.
 const DISPATCH_CACHE_KEY_NAME: &str = "%CLOS-DISPATCH-CACHE";
-/// A cons whose car counts the changes of the class table.
+/// A cons whose car is a new object after each change of the class table.
 const CLASS_GENERATION_KEY_NAME: &str = "%CLOS-CLASS-GENERATION";
 /// A full cache starts again, which bounds the search of a call that misses.
 const DISPATCH_CACHE_LIMIT: usize = 16;
@@ -46,22 +46,20 @@ fn class_generation_cell<'ctx>(
     if let Some(cell) = symbol_plist_property(scope, key, key)? {
         return Ok(cell);
     }
-    let zero = scope.root(Local::from_word(Word::fixnum(0)));
     let nil = scope.root(Local::from_word(Word::NIL));
-    let cell = scope.make_cons(runtime, zero, nil)?;
+    let generation = scope.make_cons(runtime, nil, nil)?;
+    let cell = scope.make_cons(runtime, generation, nil)?;
     set_symbol_plist_property(scope, runtime, key, key, cell)?;
     Ok(cell)
 }
 
-/// Invalidates every dispatch cache. Whatever changes the class that a name
+/// Invalidates every dispatch cache and class memo. Whatever changes the class that a name
 /// finds, or the superclasses of a class, calls this after the change.
 fn advance_class_generation(scope: &mut Scope<'_>, runtime: &Runtime) -> Result<(), ObjectError> {
     let cell = class_generation_cell(scope, runtime)?;
-    let cell = scope.get(cell).as_word();
-    let generation = car(scope.context(), cell)?
-        .as_fixnum()
-        .ok_or(ObjectError::Layout)?;
-    let next = Word::fixnum(generation.wrapping_add(1));
+    let nil = scope.root(Local::from_word(Word::NIL));
+    let next = scope.make_cons(runtime, nil, nil)?;
+    let [cell, next] = [cell, next].map(|handle| scope.get(handle).as_word());
     ncl_object::rplaca(scope.context_mut(), cell, next).map(|_| ())
 }
 
@@ -109,6 +107,40 @@ fn dispatch_cache_is_current(
     let first_value = CACHE_PROPERTY_KEYS + keys.len();
     for (index, value) in values.into_iter().enumerate() {
         if value != simple_vector_ref(ctx, cache, first_value + index)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The class generation and the values of `DISPATCH_PROPERTIES` on `name`.
+///
+/// A call takes them before it selects methods. When another thread changes one
+/// of them during the selection, what the call stores is out of date already.
+fn dispatch_state<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+) -> Result<ncl_object::HandleVec<'ctx>, ObjectError> {
+    let cell = class_generation_cell(scope, runtime)?;
+    let keys = intern_names(scope, runtime, DISPATCH_PROPERTIES)?;
+    let keys = keys.map(|key| scope.get(key).as_word());
+    let plist = ncl_object::symbol_plist(scope.context(), scope.get(name).as_word())?;
+    let mut words = vec![car(scope.context(), scope.get(cell).as_word())?];
+    words.extend(dispatch_properties(scope.context(), plist, keys)?);
+    Ok(root_words(scope, &words))
+}
+
+/// Whether `cache` was made with `state`.
+fn dispatch_cache_has_state(
+    ctx: &ThreadContext,
+    cache: Word,
+    state: &[Word],
+) -> Result<bool, ObjectError> {
+    let first_value = CACHE_PROPERTY_KEYS + DISPATCH_PROPERTIES.len();
+    let fields = std::iter::once(CACHE_GENERATION).chain(first_value..);
+    for (field, word) in fields.zip(state) {
+        if simple_vector_ref(ctx, cache, field)? != *word {
             return Ok(false);
         }
     }
@@ -270,6 +302,9 @@ fn current_dispatch_cache<'ctx>(
         return Ok(None);
     };
     let [name, cache_word] = [name, cache].map(|handle| scope.get(handle).as_word());
+    if cache_word == Word::NIL {
+        return Ok(None);
+    }
     Ok(dispatch_cache_is_current(scope.context(), name, cache_word)?.then_some(cache))
 }
 
@@ -304,13 +339,15 @@ fn specialized_positions<'ctx>(
     Ok((count, pairs))
 }
 
-/// Gives the generic function `name` an empty cache for its present `entries`.
+/// Gives the generic function `name` an empty cache for `entries`, its methods in
+/// `state`.
 fn new_dispatch_cache<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     name: ncl_object::Handle<'ctx>,
     key: ncl_object::Handle<'ctx>,
     entries: &ncl_object::HandleVec<'ctx>,
+    state: &ncl_object::HandleVec<'ctx>,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
     let cell = class_generation_cell(scope, runtime)?;
     let (positions, eql_values) = specialized_positions(scope, runtime, entries)?;
@@ -331,10 +368,11 @@ fn new_dispatch_cache<'ctx>(
     let [positions, required, positional] =
         [count(positions)?, count(required)?, count(positional)?];
     let variadic = if variadic { Word::TRUE } else { Word::NIL };
-    let generation = car(scope.context(), scope.get(cell).as_word())?;
+    let state = handle_words(scope, state);
+    let (generation, property_values) = state.split_first().ok_or(ObjectError::Layout)?;
     let mut words = vec![
         scope.get(cell).as_word(),
-        generation,
+        *generation,
         positions,
         scope.get(eql_values).as_word(),
         required,
@@ -342,11 +380,9 @@ fn new_dispatch_cache<'ctx>(
         variadic,
         Word::NIL,
     ];
-    let keys = property_keys.map(|key| scope.get(key).as_word());
-    let plist = ncl_object::symbol_plist(scope.context(), scope.get(name).as_word())?;
-    words.extend(keys);
-    words.extend(dispatch_properties(scope.context(), plist, keys)?);
-    let fields = scope.root_many(&words.into_iter().map(Local::from_word).collect::<Vec<_>>());
+    words.extend(property_keys.map(|key| scope.get(key).as_word()));
+    words.extend_from_slice(property_values);
+    let fields = root_words(scope, &words);
     let cache = scope.make_simple_vector(runtime, &fields)?;
     set_symbol_plist_property(scope, runtime, name, key, cache)?;
     Ok(cache)
@@ -384,19 +420,30 @@ fn dispatch_entry_keywords<'ctx>(
 }
 
 /// Stores the `continuation` of a call to the generic function `name`, whose
-/// methods are `entries`.
+/// methods in `state` are `entries`.
 fn cache_continuation<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     name: ncl_object::Handle<'ctx>,
     arguments: &ncl_object::HandleVec<'ctx>,
     entries: &ncl_object::HandleVec<'ctx>,
+    state: &ncl_object::HandleVec<'ctx>,
     continuation: ncl_object::Handle<'ctx>,
 ) -> Result<(), ObjectError> {
     let key = scope.intern(runtime, "NCL", DISPATCH_CACHE_KEY_NAME)?;
-    let cache = match current_dispatch_cache(scope, name, key)? {
-        Some(cache) => cache,
-        None => new_dispatch_cache(scope, runtime, name, key, entries)?,
+    // `set_method_registry` reserves the property. A call only replaces its value,
+    // because another thread may be adding a property to the same plist.
+    let Some(stored) = symbol_plist_property(scope, name, key)? else {
+        return Ok(());
+    };
+    let state_words = handle_words(scope, state);
+    let stored_word = scope.get(stored).as_word();
+    let usable = stored_word != Word::NIL
+        && dispatch_cache_has_state(scope.context(), stored_word, &state_words)?;
+    let cache = if usable {
+        stored
+    } else {
+        new_dispatch_cache(scope, runtime, name, key, entries, state)?
     };
     let Some(selector) = dispatch_selector(scope, runtime, cache, arguments)? else {
         return Ok(());

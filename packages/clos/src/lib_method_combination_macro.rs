@@ -2,7 +2,8 @@ use super::{
     BuiltinArgs, COMMON_LISP, Local, METHOD_COMBINATION_DEFINITION_KEY_NAME,
     METHOD_COMBINATION_FUNCTION_KEY_NAME, MultipleValues, ObjectError, ObjectRef, Runtime,
     SHORT_METHOD_COMBINATION_KEY_NAME, Scope, ThreadContext, Word, gensym, intern_names,
-    macro_list_to_handles, macro_push_handle, make_form, quoted, symbol_name_string,
+    macro_list_to_handles, macro_push_handle, make_form, quoted, set_symbol_plist_property,
+    symbol_name_string, symbol_plist_property,
 };
 
 static METHOD_COMBINATION_FUNCTION_COUNTER: std::sync::atomic::AtomicUsize =
@@ -131,6 +132,7 @@ pub fn define_method_combination_macro_builtin(
         runtime,
         &[defun, function_name, helper_lambda_list, body],
     )?;
+    note_method_combination(&mut scope, runtime, name, form, None)?;
     let expansion = method_combination_definition_expansion(
         &mut scope,
         runtime,
@@ -198,6 +200,7 @@ fn short_form_method_combination<'ctx>(
         }
     }
     let descriptor = make_form(scope, runtime, &[operator, identity])?;
+    note_method_combination(scope, runtime, name, form, Some(descriptor))?;
     let definition = property_assignment(
         scope,
         runtime,

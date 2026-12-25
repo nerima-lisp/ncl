@@ -5,9 +5,10 @@ use super::{
     set_position, simple_vector_length, simple_vector_ref, state_kind, stream_from_args,
     stream_or_default, stream_state, string_length, string_ref, unread,
 };
-use ncl_object::LispError;
+use crate::type_error::type_error;
 use ncl_object::typed::ConditionErrorData;
-use ncl_object::with_root;
+use ncl_object::{LispError, ObjectType, with_root};
+use ncl_readtables::{Readtable, has_whitespace_syntax};
 
 pub fn string_output_at_line_start(
     ctx: &ThreadContext,
@@ -189,8 +190,29 @@ fn classify_peek_type(ctx: &ThreadContext, value: Word) -> Result<PeekMode, Obje
     Err(ObjectError::TypeError)
 }
 
-const fn is_peek_whitespace(character: char) -> bool {
-    matches!(character, ' ' | '\t' | '\n' | '\x0c' | '\r')
+/// The value of `*READTABLE*`, or `NIL` when the variable has no value.
+fn peek_readtable(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<Word, ObjectError> {
+    let value = crate::standard::variable_value(ctx, runtime, "*READTABLE*")?;
+    if value.is_unbound() {
+        return Ok(Word::NIL);
+    }
+    if matches!(classify_object(ctx, value), ObjectRef::Readtable(_)) {
+        return Ok(value);
+    }
+    Err(type_error(ctx, value, ObjectType::Readtable))
+}
+
+/// Whether `character` is whitespace in `readtable`, or in standard syntax when `readtable` is
+/// `NIL`.
+fn is_peek_whitespace(
+    ctx: &ThreadContext,
+    readtable: Word,
+    character: char,
+) -> Result<bool, ObjectError> {
+    if readtable == Word::NIL {
+        return Ok(matches!(character, ' ' | '\t' | '\n' | '\x0c' | '\r'));
+    }
+    has_whitespace_syntax(ctx, Readtable::from_word(readtable), character)
 }
 
 fn peek_until(
@@ -202,26 +224,32 @@ fn peek_until(
     let mode = classify_peek_type(ctx, peek_type)?;
     let mut word = stream.into();
     with_root(ctx, &mut word, |ctx, word| {
-        loop {
-            let value = match peek_unit(ctx, runtime, Stream::from_word(*word))? {
-                Peeked::Unit(value) => value,
-                Peeked::Eof => return Ok(None),
-                Peeked::Unavailable => return Err(ObjectError::TypeError),
-            };
-            let character = value
-                .as_character()
-                .and_then(char::from_u32)
-                .ok_or(ObjectError::Layout)?;
-            let matches = match mode {
-                PeekMode::Next => true,
-                PeekMode::NonWhitespace => !is_peek_whitespace(character),
-                PeekMode::Character(target) => character == target,
-            };
-            if matches {
-                return Ok(Some(value));
+        let mut readtable = match mode {
+            PeekMode::NonWhitespace => peek_readtable(ctx, runtime)?,
+            PeekMode::Next | PeekMode::Character(_) => Word::NIL,
+        };
+        with_root(ctx, &mut readtable, |ctx, readtable| {
+            loop {
+                let value = match peek_unit(ctx, runtime, Stream::from_word(*word))? {
+                    Peeked::Unit(value) => value,
+                    Peeked::Eof => return Ok(None),
+                    Peeked::Unavailable => return Err(ObjectError::TypeError),
+                };
+                let character = value
+                    .as_character()
+                    .and_then(char::from_u32)
+                    .ok_or(ObjectError::Layout)?;
+                let matches = match mode {
+                    PeekMode::Next => true,
+                    PeekMode::NonWhitespace => !is_peek_whitespace(ctx, *readtable, character)?,
+                    PeekMode::Character(target) => character == target,
+                };
+                if matches {
+                    return Ok(Some(value));
+                }
+                next_unit(ctx, runtime, Stream::from_word(*word), Unit::Character)?;
             }
-            next_unit(ctx, runtime, Stream::from_word(*word), Unit::Character)?;
-        }
+        })
     })
 }
 

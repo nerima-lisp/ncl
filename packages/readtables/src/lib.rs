@@ -3,5 +3,6 @@
 mod readtable;
 
 pub use readtable::{
-    Readtable, make_readtable, readtable_case, readtable_dispatch, readtable_slot, readtable_syntax,
+    Readtable, SYNTAX_WHITESPACE, has_whitespace_syntax, make_readtable, readtable_case,
+    readtable_dispatch, readtable_slot, readtable_syntax,
 };

@@ -1,7 +1,10 @@
 use ncl_object::{
-    ObjectError, Runtime, ThreadContext, Word, allocate, get, put, readtable_offset, widetag,
-    with_roots,
+    ObjectError, Runtime, ThreadContext, Word, allocate, get, put, readtable_offset,
+    simple_vector_length, simple_vector_ref, widetag, with_roots,
 };
+
+/// Fixnum encoding of a whitespace entry in a readtable syntax table.
+pub const SYNTAX_WHITESPACE: i64 = 1;
 
 /// A typed handle to a Lisp readtable object.
 #[repr(transparent)]
@@ -85,3 +88,22 @@ readtable_accessor!(
     readtable_offset::CASE,
     "Read a readtable case mode."
 );
+
+/// Whether `character` has whitespace syntax in `object`. A character past the end of the syntax
+/// table is a constituent.
+///
+/// # Errors
+/// Returns an error when the object is not a readtable or its syntax table is malformed.
+pub fn has_whitespace_syntax(
+    ctx: &ThreadContext,
+    object: Readtable,
+    character: char,
+) -> Result<bool, ObjectError> {
+    let syntax = readtable_syntax(ctx, object)?;
+    let index = usize::try_from(u32::from(character)).map_err(|_| ObjectError::Layout)?;
+    if index >= simple_vector_length(ctx, syntax)? {
+        return Ok(false);
+    }
+    let entry = simple_vector_ref(ctx, syntax, index)?;
+    Ok(entry.as_fixnum() == Some(SYNTAX_WHITESPACE))
+}

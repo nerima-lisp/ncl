@@ -12,6 +12,7 @@ ncl-types = { path = "../../types" }
 ncl-conditions = { path = "../../conditions" }
 ncl-sys = { path = "../../sys" }
 ncl-streams = { path = "../../streams" }
+ncl-readtables = { path = "../../readtables" }
 
 [dev-dependencies]
 ncl-packages = { path = "../../packages" }

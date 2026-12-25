@@ -5,8 +5,8 @@ use ncl_object::{
     pop_root, push_root, simple_vector_ref,
 };
 use ncl_readtables::{
-    Readtable as ObjectReadtable, make_readtable, readtable_case as object_readtable_case,
-    readtable_dispatch, readtable_syntax,
+    Readtable as ObjectReadtable, SYNTAX_WHITESPACE, make_readtable,
+    readtable_case as object_readtable_case, readtable_dispatch, readtable_syntax,
 };
 
 use crate::error::ReadError;
@@ -26,8 +26,6 @@ const CASE_INVERT: i64 = 3;
 
 /// Fixnum encoding of a constituent syntax entry.
 pub const SYNTAX_CONSTITUENT: i64 = 0;
-/// Fixnum encoding of a whitespace syntax entry.
-const SYNTAX_WHITESPACE: i64 = 1;
 /// Offset of a standard macro entry: the fixnum is this plus the code of the
 /// standard character whose behaviour it has, so a copied entry keeps it.
 const SYNTAX_STANDARD_MACRO: i64 = 0x100;

@@ -105,6 +105,7 @@ ncl-lib-sequences	ncl-types	normal
 ncl-lib-streams	ncl-arrays	normal	
 ncl-lib-streams	ncl-conditions	normal	
 ncl-lib-streams	ncl-object	normal	
+ncl-lib-streams	ncl-readtables	normal	
 ncl-lib-streams	ncl-streams	normal	
 ncl-lib-streams	ncl-sys	normal	
 ncl-lib-streams	ncl-types	normal	

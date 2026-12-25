@@ -268,6 +268,7 @@ dependencies = [
  "ncl-conditions",
  "ncl-object",
  "ncl-packages",
+ "ncl-readtables",
  "ncl-streams",
  "ncl-sys",
  "ncl-types",

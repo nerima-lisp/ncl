@@ -111,12 +111,19 @@ pub fn lookup(
     runtime: &Runtime,
     name: &str,
 ) -> Result<Stream, ncl_object::ObjectError> {
+    variable_value(ctx, runtime, name).map(Stream::from_word)
+}
+
+/// The current value of the `COMMON-LISP` variable `name`.
+pub fn variable_value(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: &str,
+) -> Result<Word, ncl_object::ObjectError> {
     let mut package = runtime.ensure_package(ctx, "COMMON-LISP")?;
     with_root(ctx, &mut package, |ctx, package| {
         let (mut symbol, _) = Package::from_word(*package).intern(ctx, runtime, name)?;
-        with_root(ctx, &mut symbol, |ctx, symbol| {
-            Ok(Stream::from_word(symbol_value(ctx, *symbol)?))
-        })
+        with_root(ctx, &mut symbol, |ctx, symbol| symbol_value(ctx, *symbol))
     })
 }
 

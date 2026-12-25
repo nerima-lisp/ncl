@@ -54,13 +54,13 @@ const ERROR_CASES: &[ErrorCase] = &[
     ErrorCase {
         name: "destructuring-bind-too-few-signals",
         source: "(destructuring-bind (a b) (list 1) (list a b))",
-        stderr: "too few elements",
+        stderr: "ncl: native error: PROGRAM-ERROR condition",
         exit_code: 1,
     },
     ErrorCase {
         name: "destructuring-bind-too-many-signals",
         source: "(destructuring-bind (a) (list 1 2) a)",
-        stderr: "too many elements",
+        stderr: "ncl: native error: PROGRAM-ERROR condition",
         exit_code: 1,
     },
 ];

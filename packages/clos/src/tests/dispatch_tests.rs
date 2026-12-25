@@ -1813,7 +1813,7 @@
         let mut values = MultipleValues::new();
 
         reset_method_log();
-        let result = super::super::invoke_dispatch(
+        let continuation = super::super::dispatch_continuation(
             &mut scope,
             &runtime,
             standard,
@@ -1821,13 +1821,21 @@
             &primary,
             &after,
             &around_methods,
-            &arguments,
+        )
+        .expect("around continuation");
+        let [continuation, argument_list] =
+            [continuation, argument_list].map(|handle| scope.get(handle).as_word());
+        let result = super::super::invoke_continuation(
+            scope.context_mut(),
+            &runtime,
+            continuation,
+            &[Word::fixnum(7)],
             argument_list,
             &mut caller,
             &mut values,
         )
         .expect("around continuation result");
-        assert_eq!(scope.get(result).as_word(), Word::fixnum(17));
+        assert_eq!(result, Word::fixnum(17));
         assert_eq!(values.as_slice(), [Word::fixnum(17)]);
         assert_eq!(method_log(), [9, 2]);
     }

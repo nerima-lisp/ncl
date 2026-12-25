@@ -1,4 +1,5 @@
 include!("lib_dispatch_helpers.rs");
+include!("lib_dispatch_call.rs");
 
 fn clos_ensure_initialization_base_builtin(
     ctx: &mut ThreadContext,
@@ -93,272 +94,47 @@ fn clos_add_method_builtin(
     Ok(scope.get(method).as_word())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The call keeps rooted arguments, continuation, caller, and result values explicit."
-)]
-fn call_method<'ctx, C: ncl_object::FunctionCaller>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
-    function: ncl_object::Handle<'ctx>,
-    arguments: &ncl_object::HandleVec<'ctx>,
-    argument_list: ncl_object::Handle<'ctx>,
-    next: ncl_object::Handle<'ctx>,
-    caller: &mut C,
-    values: &mut MultipleValues,
-) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let function_word = scope.get(function).as_word();
-    let function_object = FunctionObject::try_from(function_word)?;
-    let mut call_args = scope.root_many(&[]);
-    if runtime
-        .builtin_descriptor(scope.context(), function_object)
-        .is_none()
-    {
-        dispatch_push_handle(scope, &mut call_args, next);
-        dispatch_push_handle(scope, &mut call_args, argument_list);
-    }
-    for argument in arguments.iter().copied() {
-        dispatch_push_handle(scope, &mut call_args, argument);
-    }
-    scope.call_function(runtime, function, &call_args, caller, values)
-}
-
-fn invoke_core<'ctx, C: ncl_object::FunctionCaller>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
-    effective_method: EffectiveMethod<'ctx>,
-    arguments: &ncl_object::HandleVec<'ctx>,
-    argument_list: ncl_object::Handle<'ctx>,
-    caller: &mut C,
-    values: &mut MultipleValues,
-) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let method_word = scope.get(effective_method).as_word();
-    let combination = scope.root(Local::from_word(simple_vector_ref(
-        scope.context(),
-        method_word,
-        1,
-    )?));
-    let before = scope.root(Local::from_word(simple_vector_ref(
-        scope.context(),
-        method_word,
-        2,
-    )?));
-    let primary = scope.root(Local::from_word(simple_vector_ref(
-        scope.context(),
-        method_word,
-        3,
-    )?));
-    let after = scope.root(Local::from_word(simple_vector_ref(
-        scope.context(),
-        method_word,
-        4,
-    )?));
-    let combination_kind = dispatch_combination_kind(scope, runtime, combination)?;
-    let before = dispatch_list_to_handles(scope, before)?;
-    let primary = dispatch_list_to_handles(scope, primary)?;
-    let after = dispatch_list_to_handles(scope, after)?;
-    // Only standard combination leaves a next method, which needs the name.
-    let primary = if combination_kind == MethodCombination::Standard {
-        primary
-    } else {
-        methods_only(scope, &primary)
-    };
-    let short_combination = match combination_kind {
-        MethodCombination::Standard => {
-            return lib_dispatch_effective_methods::invoke_standard_effective_method(
-                scope,
-                runtime,
-                &before,
-                &primary,
-                &after,
-                arguments,
-                argument_list,
-                caller,
-                values,
-            );
-        }
-        MethodCombination::And => lib_dispatch_effective_methods::ShortMethodCombination::And,
-        MethodCombination::Or => lib_dispatch_effective_methods::ShortMethodCombination::Or,
-        MethodCombination::Progn => lib_dispatch_effective_methods::ShortMethodCombination::Progn,
-        MethodCombination::Plus => lib_dispatch_effective_methods::ShortMethodCombination::Plus,
-        MethodCombination::Append => lib_dispatch_effective_methods::ShortMethodCombination::Append,
-        MethodCombination::List => lib_dispatch_effective_methods::ShortMethodCombination::List,
-        MethodCombination::Max => lib_dispatch_effective_methods::ShortMethodCombination::Max,
-        MethodCombination::Min => lib_dispatch_effective_methods::ShortMethodCombination::Min,
-        MethodCombination::Nconc => lib_dispatch_effective_methods::ShortMethodCombination::Nconc,
-        MethodCombination::CustomShort => {
-            return lib_dispatch_effective_methods::invoke_custom_short_effective_method(
-                scope,
-                runtime,
-                combination,
-                &primary,
-                arguments,
-                argument_list,
-                caller,
-                values,
-            );
-        }
-    };
-    lib_dispatch_effective_methods::invoke_short_effective_method(
-        scope,
-        runtime,
-        short_combination,
-        combination,
-        &primary,
-        arguments,
-        argument_list,
-        caller,
-        values,
-    )
-}
-
-fn invoke_continuation<'ctx, C: ncl_object::FunctionCaller>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
-    continuation: ncl_object::Handle<'ctx>,
-    arguments: &ncl_object::HandleVec<'ctx>,
-    argument_list: ncl_object::Handle<'ctx>,
-    caller: &mut C,
-    values: &mut MultipleValues,
-) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let value = scope.get(continuation).as_word();
-    if matches!(
-        classify_object(scope.context(), value),
-        ObjectRef::SimpleVector(_)
-    ) {
-        return invoke_core(
-            scope,
-            runtime,
-            continuation,
-            arguments,
-            argument_list,
-            caller,
-            values,
-        );
-    }
-    if value == Word::NIL {
-        return Err(ObjectError::UndefinedFunction);
-    }
-    let function = car(scope.context(), value)?;
-    let function = scope.root(Local::from_word(function));
-    if matches!(
-        classify_object(scope.context(), scope.get(function).as_word()),
-        ObjectRef::SimpleVector(_)
-    ) {
-        return invoke_core(
-            scope,
-            runtime,
-            function,
-            arguments,
-            argument_list,
-            caller,
-            values,
-        );
-    }
-    let next = next_continuation(scope.context(), value)?;
-    let next = scope.root(Local::from_word(next));
-    call_method(
-        scope,
-        runtime,
-        function,
-        arguments,
-        argument_list,
-        next,
-        caller,
-        values,
-    )
-}
-
-/// The continuation that calls the methods of the groups: a `:CLOS-CORE` vector,
-/// or the around methods and then that vector.
-fn dispatch_continuation<'ctx>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
-    combination: ncl_object::Handle<'ctx>,
-    before: &ncl_object::HandleVec<'ctx>,
-    primary: &ncl_object::HandleVec<'ctx>,
-    after: &ncl_object::HandleVec<'ctx>,
-    around: &ncl_object::HandleVec<'ctx>,
-) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let before_list = scope.make_list(runtime, before)?;
-    let primary_list = scope.make_list(runtime, primary)?;
-    let after_list = scope.make_list(runtime, after)?;
-    let tag = scope.intern(runtime, "KEYWORD", "CLOS-CORE")?;
-    let mut marker_values = scope.root_many(&[]);
-    // check-added-lines: allow(index) Array literal, not indexing.
-    for value in [tag, combination, before_list, primary_list, after_list] {
-        dispatch_push_handle(scope, &mut marker_values, value);
-    }
-    let marker = scope.make_simple_vector(runtime, &marker_values)?;
-    if around.is_empty() {
-        return Ok(marker);
-    }
-    let mut methods = scope.root_many(&[]);
-    for function in around.iter().copied() {
-        dispatch_push_handle(scope, &mut methods, function);
-    }
-    dispatch_push_handle(scope, &mut methods, marker);
-    scope.make_list(runtime, &methods)
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Method-combination dispatch needs each before, primary, after, and around sequence separately."
-)]
-fn invoke_dispatch<'ctx, C: ncl_object::FunctionCaller>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
-    combination: ncl_object::Handle<'ctx>,
-    before: &ncl_object::HandleVec<'ctx>,
-    primary: &ncl_object::HandleVec<'ctx>,
-    after: &ncl_object::HandleVec<'ctx>,
-    around: &ncl_object::HandleVec<'ctx>,
-    arguments: &ncl_object::HandleVec<'ctx>,
-    argument_list: ncl_object::Handle<'ctx>,
-    caller: &mut C,
-    values: &mut MultipleValues,
-) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let continuation =
-        dispatch_continuation(scope, runtime, combination, before, primary, after, around)?;
-    invoke_continuation(
-        scope,
-        runtime,
-        continuation,
-        arguments,
-        argument_list,
-        caller,
-        values,
-    )
-}
-
 fn clos_dispatch_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut scope = Scope::new(ctx);
-    let name = scope.root(Local::from_word(args.required(0)?));
-    let argument_list = scope.root(Local::from_word(args.required(1)?));
-    let arguments = dispatch_list_to_handles(&mut scope, argument_list)?;
-    if let Some(continuation) = cached_continuation(&mut scope, runtime, name, &arguments)? {
-        let mut caller = BuiltinFunctionCaller;
-        let result = invoke_continuation(
-            &mut scope,
+    let name = args.required(0)?;
+    let argument_list = args.required(1)?;
+    let arguments = form_elements(ctx, argument_list)?;
+    let caller = &mut BuiltinFunctionCaller;
+    let lookup = cached_call(ctx, name, &arguments, None)?;
+    if let CacheLookup::Found(call) = lookup {
+        return invoke_selected_call(
+            ctx,
             runtime,
-            continuation,
+            call,
             &arguments,
             argument_list,
-            &mut caller,
+            caller,
             values,
-        )?;
-        return Ok(scope.get(result).as_word());
+        );
+    }
+    let mut scope = Scope::new(ctx);
+    let name = scope.root(Local::from_word(name));
+    let argument_list = scope.root(Local::from_word(argument_list));
+    let arguments = root_words(&mut scope, &arguments);
+    if let CacheLookup::NeedsClasses(count) = lookup {
+        let classes = selector_classes(&mut scope, runtime, &arguments, count)?;
+        let [name, list] = [name, argument_list].map(|handle| scope.get(handle).as_word());
+        let words = handle_words(&scope, &arguments);
+        let classes = handle_words(&scope, &classes);
+        let ctx = scope.context_mut();
+        if let CacheLookup::Found(call) = cached_call(ctx, name, &words, Some(&classes))? {
+            return invoke_selected_call(ctx, runtime, call, &words, list, caller, values);
+        }
     }
     dispatch_uncached(&mut scope, runtime, name, &arguments, argument_list, values)
 }
 
-/// Selects the methods of a call that has no dispatch cache entry, calls them
-/// and, for the standard combination, stores them.
+/// Selects the methods of a call that has no dispatch cache entry, stores them
+/// when `combination_is_cacheable`, and calls them.
 fn dispatch_uncached<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
@@ -418,21 +194,16 @@ fn dispatch_uncached<'ctx>(
     let primary = methods_with_generic_name(scope, &groups.primary, name);
     let after = root_words(scope, &groups.after);
     let around = root_words(scope, &groups.around);
-    if combination_kind == MethodCombination::Standard {
-        // Without other groups, the primary methods are a continuation already.
-        let continuation = if before.is_empty() && after.is_empty() && around.is_empty() {
-            scope.make_list(runtime, &primary)?
-        } else {
-            dispatch_continuation(
-                scope,
-                runtime,
-                combination,
-                &before,
-                &primary,
-                &after,
-                &around,
-            )?
-        };
+    let continuation = dispatch_continuation(
+        scope,
+        runtime,
+        combination,
+        &before,
+        &primary,
+        &after,
+        &around,
+    )?;
+    if combination_is_cacheable(scope, runtime, combination, combination_kind)? {
         cache_continuation(
             scope,
             runtime,
@@ -443,21 +214,18 @@ fn dispatch_uncached<'ctx>(
             continuation,
         )?;
     }
-    let mut caller = BuiltinFunctionCaller;
-    let result = invoke_dispatch(
-        scope,
+    let [continuation, argument_list] =
+        [continuation, argument_list].map(|handle| scope.get(handle).as_word());
+    let arguments = handle_words(scope, arguments);
+    invoke_continuation(
+        scope.context_mut(),
         runtime,
-        combination,
-        &before,
-        &primary,
-        &after,
-        &around,
-        arguments,
+        continuation,
+        &arguments,
         argument_list,
-        &mut caller,
+        &mut BuiltinFunctionCaller,
         values,
-    )?;
-    Ok(scope.get(result).as_word())
+    )
 }
 
 fn invoke_without_primary_method<'ctx>(

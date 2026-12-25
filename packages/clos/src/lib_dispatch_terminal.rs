@@ -4,30 +4,41 @@ fn clos_call_next_method_builtin(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let mut scope = Scope::new(ctx);
-    let next_methods = scope.root(Local::from_word(args.required(0)?));
-    let argument_list = scope.root(Local::from_word(args.required(1)?));
-    let original = args
-        .get(2)
-        .map(|original| scope.root(Local::from_word(original)));
-    if scope.get(next_methods).as_word() == Word::NIL {
+    let next_methods = args.required(0)?;
+    let argument_list = args.required(1)?;
+    if next_methods == Word::NIL {
         return Err(ObjectError::UndefinedFunction);
     }
-    let arguments = dispatch_list_to_handles(&mut scope, argument_list)?;
-    if let Some(original) = original {
-        require_same_applicable_methods(&mut scope, runtime, next_methods, original, &arguments)?;
-    }
-    let mut caller = BuiltinFunctionCaller;
-    let result = invoke_continuation(
-        &mut scope,
+    let caller = &mut BuiltinFunctionCaller;
+    let arguments = form_elements(ctx, argument_list)?;
+    let Some(original) = args.get(2) else {
+        return invoke_continuation(
+            ctx,
+            runtime,
+            next_methods,
+            &arguments,
+            argument_list,
+            caller,
+            values,
+        );
+    };
+    let mut scope = Scope::new(ctx);
+    let [next_methods, argument_list, original] =
+        [next_methods, argument_list, original].map(|word| scope.root(Local::from_word(word)));
+    let arguments = root_words(&mut scope, &arguments);
+    require_same_applicable_methods(&mut scope, runtime, next_methods, original, &arguments)?;
+    let [next_methods, argument_list] =
+        [next_methods, argument_list].map(|handle| scope.get(handle).as_word());
+    let arguments = handle_words(&scope, &arguments);
+    invoke_continuation(
+        scope.context_mut(),
         runtime,
         next_methods,
         &arguments,
         argument_list,
-        &mut caller,
+        caller,
         values,
-    )?;
-    Ok(scope.get(result).as_word())
+    )
 }
 
 fn clos_next_method_p_builtin(

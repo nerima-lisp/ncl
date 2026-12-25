@@ -1,244 +1,216 @@
 use super::{
-    Local, MultipleValues, ObjectError, Runtime, Scope, Word, call_method,
-    dispatch_list_to_handles, dispatch_push_handle, remaining_methods,
-    short_combination_descriptor, symbol_function,
+    CORE_FIELDS, CORE_KINDS, Local, MethodCombination, MultipleValues, ObjectError, Runtime, Scope,
+    ThreadContext, Word, call_method_words, dispatch_list_to_handles, handle_words, root_words,
+    short_combination_descriptor, simple_vector_words, symbol_function, word_count,
 };
 
+/// A method of a `:CLOS-CORE` vector.
 #[derive(Clone, Copy)]
-pub enum ShortMethodCombination {
-    And,
-    Or,
-    Progn,
-    Plus,
-    Append,
-    List,
-    Max,
-    Min,
-    Nconc,
+struct CoreMethod<'ctx> {
+    function: ncl_object::Handle<'ctx>,
+    builtin: bool,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "The custom operator needs the selected methods and active call state."
-)]
-pub fn invoke_custom_short_effective_method<'ctx, C: ncl_object::FunctionCaller>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
+/// The rooted arguments of a call that several methods receive.
+struct CoreCall<'call, 'ctx, C> {
+    runtime: &'call Runtime,
     combination: ncl_object::Handle<'ctx>,
-    primary: &ncl_object::HandleVec<'ctx>,
-    arguments: &ncl_object::HandleVec<'ctx>,
+    arguments: ncl_object::HandleVec<'ctx>,
     argument_list: ncl_object::Handle<'ctx>,
-    caller: &mut C,
-    values: &mut MultipleValues,
-) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let descriptor =
-        short_combination_descriptor(scope, runtime, combination)?.ok_or(ObjectError::TypeError)?;
-    let descriptor = dispatch_list_to_handles(scope, descriptor)?;
-    let [operator, identity] = descriptor.as_slice() else {
-        return Err(ObjectError::TypeError);
-    };
-    let identity = scope.get(*identity).as_word() != Word::NIL;
-    let operator = *operator;
-    let nil = scope.root(Local::from_word(Word::NIL));
-    let mut results = scope.root_many(&[]);
-    for function in primary.iter().copied() {
-        let result = call_method(
-            scope,
-            runtime,
-            function,
-            arguments,
-            argument_list,
-            nil,
-            caller,
-            values,
-        )?;
-        dispatch_push_handle(scope, &mut results, result);
-    }
-    if let [only] = results.as_slice()
-        && identity
-    {
-        return Ok(*only);
-    }
-    let function = symbol_function(scope.context(), scope.get(operator).as_word())?;
-    let function = scope.root(Local::from_word(function));
-    scope.call_function(runtime, function, &results, caller, values)
+    caller: &'call mut C,
+    values: &'call mut MultipleValues,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Standard method combination receives each method group and the active call state separately."
-)]
-pub fn invoke_standard_effective_method<'ctx, C: ncl_object::FunctionCaller>(
-    scope: &mut Scope<'ctx>,
+impl<'ctx, C: ncl_object::FunctionCaller> CoreCall<'_, 'ctx, C> {
+    fn method(
+        &mut self,
+        scope: &mut Scope<'ctx>,
+        method: CoreMethod<'ctx>,
+        next: Word,
+    ) -> Result<Word, ObjectError> {
+        let [function, argument_list] =
+            [method.function, self.argument_list].map(|handle| scope.get(handle).as_word());
+        let arguments = handle_words(scope, &self.arguments);
+        call_method_words(
+            scope.context_mut(),
+            self.runtime,
+            function,
+            method.builtin,
+            next,
+            argument_list,
+            &arguments,
+            self.caller,
+            self.values,
+        )
+    }
+
+    /// The first method is the primary one, and the others are the after methods.
+    fn standard(
+        &mut self,
+        scope: &mut Scope<'ctx>,
+        before: &[CoreMethod<'ctx>],
+        others: &[CoreMethod<'ctx>],
+        next: ncl_object::Handle<'ctx>,
+    ) -> Result<Word, ObjectError> {
+        for method in before.iter().copied() {
+            self.method(scope, method, Word::NIL)?;
+        }
+        let (primary, after) = others.split_first().ok_or(ObjectError::UndefinedFunction)?;
+        let next = scope.get(next).as_word();
+        let result = self.method(scope, *primary, next)?;
+        if after.is_empty() {
+            return Ok(result);
+        }
+        let returned = if self.values.is_explicit() {
+            root_words(scope, self.values.as_slice())
+        } else {
+            root_words(scope, &[result])
+        };
+        let result = scope.root::<Word>(Local::from_word(result));
+        for method in after.iter().copied() {
+            self.method(scope, method, Word::NIL)?;
+        }
+        self.values.set(&handle_words(scope, &returned));
+        Ok(scope.get(result).as_word())
+    }
+
+    /// The result of the first method for which `stops` holds, or of the last one.
+    fn until(
+        &mut self,
+        scope: &mut Scope<'ctx>,
+        methods: &[CoreMethod<'ctx>],
+        stops: impl Fn(Word) -> bool,
+    ) -> Result<Word, ObjectError> {
+        let mut last = None;
+        for method in methods.iter().copied() {
+            let result = self.method(scope, method, Word::NIL)?;
+            if stops(result) {
+                return Ok(result);
+            }
+            last = Some(result);
+        }
+        last.ok_or(ObjectError::UndefinedFunction)
+    }
+
+    fn results(
+        &mut self,
+        scope: &mut Scope<'ctx>,
+        methods: &[CoreMethod<'ctx>],
+    ) -> Result<ncl_object::HandleVec<'ctx>, ObjectError> {
+        let mut results = scope.root_many(&[]);
+        for method in methods.iter().copied() {
+            let result = self.method(scope, method, Word::NIL)?;
+            results.push(scope, Local::from_word(result));
+        }
+        Ok(results)
+    }
+
+    fn operator(
+        &mut self,
+        scope: &mut Scope<'ctx>,
+        operator: ncl_object::Handle<'ctx>,
+        results: &ncl_object::HandleVec<'ctx>,
+    ) -> Result<Word, ObjectError> {
+        let function = symbol_function(scope.context(), scope.get(operator).as_word())?;
+        let function = scope.root(Local::from_word(function));
+        let result =
+            scope.call_function(self.runtime, function, results, self.caller, self.values)?;
+        Ok(scope.get(result).as_word())
+    }
+
+    /// A combination that `DEFINE-METHOD-COMBINATION` defined in its short form.
+    fn custom_short(
+        &mut self,
+        scope: &mut Scope<'ctx>,
+        methods: &[CoreMethod<'ctx>],
+    ) -> Result<Word, ObjectError> {
+        let descriptor = short_combination_descriptor(scope, self.runtime, self.combination)?
+            .ok_or(ObjectError::TypeError)?;
+        let descriptor = dispatch_list_to_handles(scope, descriptor)?;
+        let [operator, identity] = descriptor.as_slice() else {
+            return Err(ObjectError::TypeError);
+        };
+        let identity = scope.get(*identity).as_word() != Word::NIL;
+        let results = self.results(scope, methods)?;
+        if let [only] = results.as_slice()
+            && identity
+        {
+            return Ok(scope.get(*only).as_word());
+        }
+        self.operator(scope, *operator, &results)
+    }
+}
+
+/// Calls the methods of the `:CLOS-CORE` vector `core`. The words need no root:
+/// nothing allocates before this function roots them.
+pub fn invoke_core<C: ncl_object::FunctionCaller>(
+    ctx: &mut ThreadContext,
     runtime: &Runtime,
-    before: &ncl_object::HandleVec<'ctx>,
-    primary: &ncl_object::HandleVec<'ctx>,
-    after: &ncl_object::HandleVec<'ctx>,
-    arguments: &ncl_object::HandleVec<'ctx>,
-    argument_list: ncl_object::Handle<'ctx>,
+    core: Word,
+    arguments: &[Word],
+    argument_list: Word,
     caller: &mut C,
     values: &mut MultipleValues,
-) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    for function in before.iter().copied() {
-        let nil = scope.root(Local::from_word(Word::NIL));
-        call_method(
-            scope,
-            runtime,
-            function,
-            arguments,
-            argument_list,
-            nil,
-            caller,
-            values,
-        )?;
-    }
-    let first = *primary
-        .as_slice()
-        .first()
-        .ok_or(ObjectError::UndefinedFunction)?;
-    let rest = remaining_methods(scope, primary);
-    let next = scope.make_list(runtime, &rest)?;
-    let result = call_method(
-        scope,
+) -> Result<Word, ObjectError> {
+    let fields = simple_vector_words(ctx, core)?;
+    let Some((
+        &[
+            _tag,
+            combination,
+            _before,
+            _primary,
+            _after,
+            kind,
+            next,
+            before_count,
+        ],
+        calls,
+    )) = fields.split_first_chunk::<CORE_FIELDS>()
+    else {
+        return Err(ObjectError::Layout);
+    };
+    let kind = *CORE_KINDS
+        .get(word_count(kind)?)
+        .ok_or(ObjectError::Layout)?;
+    let mut scope = Scope::new(ctx);
+    let scope = &mut scope;
+    let methods = calls
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[function, builtin]| CoreMethod {
+            function: scope.root(Local::from_word(*function)),
+            builtin: *builtin != Word::NIL,
+        })
+        .collect::<Vec<_>>();
+    let mut call = CoreCall {
         runtime,
-        first,
-        arguments,
-        argument_list,
-        next,
+        combination: scope.root(Local::from_word(combination)),
+        arguments: root_words(scope, arguments),
+        argument_list: scope.root(Local::from_word(argument_list)),
         caller,
         values,
-    )?;
-    let returned_values = if values.is_explicit() {
-        scope.root_many(
-            &values
-                .as_slice()
-                .iter()
-                .copied()
-                .map(Local::<Word>::from_word)
-                .collect::<Vec<_>>(),
-        )
-    } else {
-        scope.root_many(&[Local::from_word(scope.get(result).as_word())])
     };
-    for function in after.iter().copied() {
-        let nil = scope.root(Local::from_word(Word::NIL));
-        call_method(
-            scope,
-            runtime,
-            function,
-            arguments,
-            argument_list,
-            nil,
-            caller,
-            values,
-        )?;
-    }
-    let returned = returned_values
-        .iter()
-        .map(|value| scope.get(*value).as_word())
-        .collect::<Vec<_>>();
-    values.set(&returned);
-    Ok(result)
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Short method combination receives its operator, name, primary methods, and active call state."
-)]
-pub fn invoke_short_effective_method<'ctx, C: ncl_object::FunctionCaller>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
-    combination: ShortMethodCombination,
-    combination_name: ncl_object::Handle<'ctx>,
-    primary: &ncl_object::HandleVec<'ctx>,
-    arguments: &ncl_object::HandleVec<'ctx>,
-    argument_list: ncl_object::Handle<'ctx>,
-    caller: &mut C,
-    values: &mut MultipleValues,
-) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let nil = scope.root(Local::from_word(Word::NIL));
-    match combination {
-        ShortMethodCombination::And => {
-            let mut last = None;
-            for function in primary.iter().copied() {
-                let result = call_method(
-                    scope,
-                    runtime,
-                    function,
-                    arguments,
-                    argument_list,
-                    nil,
-                    caller,
-                    values,
-                )?;
-                if scope.get(result).as_word() == Word::NIL {
-                    return Ok(result);
-                }
-                last = Some(result);
-            }
-            last.ok_or(ObjectError::UndefinedFunction)
+    match kind {
+        MethodCombination::Standard => {
+            let next = scope.root(Local::from_word(next));
+            let (before, others) = methods
+                .split_at_checked(word_count(before_count)?)
+                .ok_or(ObjectError::Layout)?;
+            call.standard(scope, before, others, next)
         }
-        ShortMethodCombination::Or => {
-            let mut last = None;
-            for function in primary.iter().copied() {
-                let result = call_method(
-                    scope,
-                    runtime,
-                    function,
-                    arguments,
-                    argument_list,
-                    nil,
-                    caller,
-                    values,
-                )?;
-                if scope.get(result).as_word() != Word::NIL {
-                    return Ok(result);
-                }
-                last = Some(result);
-            }
-            last.ok_or(ObjectError::UndefinedFunction)
-        }
-        ShortMethodCombination::Progn => {
-            let mut last = None;
-            for function in primary.iter().copied() {
-                last = Some(call_method(
-                    scope,
-                    runtime,
-                    function,
-                    arguments,
-                    argument_list,
-                    nil,
-                    caller,
-                    values,
-                )?);
-            }
-            last.ok_or(ObjectError::UndefinedFunction)
-        }
-        ShortMethodCombination::Plus
-        | ShortMethodCombination::Append
-        | ShortMethodCombination::List
-        | ShortMethodCombination::Max
-        | ShortMethodCombination::Min
-        | ShortMethodCombination::Nconc => {
-            let mut results = scope.root_many(&[]);
-            for function in primary.iter().copied() {
-                let result = call_method(
-                    scope,
-                    runtime,
-                    function,
-                    arguments,
-                    argument_list,
-                    nil,
-                    caller,
-                    values,
-                )?;
-                let result = scope.root(Local::from_word(scope.get(result).as_word()));
-                dispatch_push_handle(scope, &mut results, result);
-            }
-            let operator_word =
-                symbol_function(scope.context(), scope.get(combination_name).as_word())?;
-            let operator = scope.root(Local::from_word(operator_word));
-            scope.call_function(runtime, operator, &results, caller, values)
+        MethodCombination::And => call.until(scope, &methods, |result| result == Word::NIL),
+        MethodCombination::Or => call.until(scope, &methods, |result| result != Word::NIL),
+        MethodCombination::Progn => call.until(scope, &methods, |_| false),
+        MethodCombination::CustomShort => call.custom_short(scope, &methods),
+        MethodCombination::Plus
+        | MethodCombination::Append
+        | MethodCombination::List
+        | MethodCombination::Max
+        | MethodCombination::Min
+        | MethodCombination::Nconc => {
+            let results = call.results(scope, &methods)?;
+            call.operator(scope, call.combination, &results)
         }
     }
 }

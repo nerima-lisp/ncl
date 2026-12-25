@@ -70,8 +70,6 @@ fn method_combination_kind(
     }
 }
 
-type EffectiveMethod<'ctx> = ncl_object::Handle<'ctx>;
-
 fn dispatch_list_to_handles<'ctx>(
     scope: &mut Scope<'ctx>,
     handle: ncl_object::Handle<'ctx>,

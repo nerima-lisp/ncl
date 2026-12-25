@@ -3,7 +3,7 @@ use crate::register;
 
 const KIND: &str = "%CLASS-MEMO-TEST";
 
-fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
+pub(super) fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
@@ -13,7 +13,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
 
 /// A standard class with one slot, whose name and initarg are `name` and which
 /// has no initform.
-fn class_with_slot<'ctx>(
+pub(super) fn class_with_slot<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     superclass: Word,
@@ -202,7 +202,7 @@ fn make_instance_follows_the_methods_of_shared_initialize() -> Result<(), Object
 }
 
 /// The function of no arguments that runs `callback`.
-fn initfunction(
+pub(super) fn initfunction(
     scope: &mut Scope<'_>,
     runtime: &Runtime,
     name: &'static str,

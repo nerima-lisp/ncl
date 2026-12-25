@@ -237,13 +237,13 @@ impl Runtime {
         outcome.map_err(|error| self.expansion_error(error))
     }
     /// Replace the top-level form in `form` while it is a macro call, with the
-    /// macros of the `enclosing` operators in scope. `keep_definitions` leaves
-    /// the definitions that `compile-file` evaluates unexpanded.
+    /// macros of the `enclosing` operators in scope. A call of a macro that `keep`
+    /// holds back stays unexpanded.
     pub(crate) fn expand_top_level_macros(
         &mut self,
         form: &ncl_object::HeapRootedWord,
         enclosing: &[ncl_object::HeapRootedWords],
-        keep_definitions: bool,
+        keep: impl Fn(&ncl_compiler_front::SymbolRef) -> bool,
     ) -> Result<(), RuntimeError> {
         let registry = MacroRegistry::new();
         let mut caller = RuntimeMacroCaller;
@@ -255,11 +255,7 @@ impl Runtime {
             .try_for_each(|(operator, definitions)| {
                 expander.enter_top_level_macros(operator, definitions)
             })
-            .and_then(|()| {
-                expander.expand_top_level_macros(form, |name| {
-                    keep_definitions && load::is_compile_time_definition(name)
-                })
-            });
+            .and_then(|()| expander.expand_top_level_macros(form, keep));
         outcome.map_err(|error| self.expansion_error(error))
     }
     fn expansion_error(&mut self, error: ncl_compiler_front::FrontError) -> RuntimeError {

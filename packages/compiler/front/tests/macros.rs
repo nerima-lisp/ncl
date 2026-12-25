@@ -15,7 +15,7 @@ use ncl_compiler_front::{
     Declaration, Expr, FrontError, LexicalEnv, Literal, MacroBinding, MacroCaller, SymbolRef,
     TypeSpecifier, form,
 };
-use ncl_object::{Runtime, ThreadContext, Word, cdr, set_symbol_macro};
+use ncl_object::{Package, Runtime, ThreadContext, Word, cdr, set_symbol_macro};
 
 /// A macro caller that returns `:GLOBAL` from a global macro and `:LOCAL` from
 /// a local one, so a test can tell which path the expander took.
@@ -223,6 +223,22 @@ fn a_user_symbol_interned_before_the_standard_macro_calls_that_macro() {
     assert_eq!(
         caller.0,
         Some(SymbolRef::interned("COMMON-LISP", "LATE-STANDARD-MACRO"))
+    );
+}
+
+#[test]
+fn a_call_of_a_user_function_adds_no_symbol_to_common_lisp() {
+    let mut f = Fixture::new();
+    let name = "USER-FUNCTION-WITHOUT-DEFINITION";
+    let operator = f.user(name);
+    let form = f.list(&[operator]);
+
+    assert!(matches!(f.expand(form), Ok(Expr::Call { .. })));
+
+    let common_lisp = f.runtime.ensure_package(&mut f.ctx, "COMMON-LISP").unwrap();
+    assert_eq!(
+        Package::from_word(common_lisp).find_symbol_by_name(&mut f.ctx, name),
+        Ok(None)
     );
 }
 

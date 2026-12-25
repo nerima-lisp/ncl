@@ -217,18 +217,16 @@ fn registered_class_name(
         clippy::wildcard_enum_match_arm,
         reason = "Registered class names must be symbols or strings; other object kinds are rejected."
     )]
-    let name = match classify_object(scope.context(), name_word) {
-        ObjectRef::Symbol(_) => {
-            string_to_upper(scope.context(), symbol_name(scope.context(), name_word)?)?
-        }
-        ObjectRef::String(_) => {
-            let length = string_length(scope.context(), name_word)?;
-            (0..length)
-                .map(|index| string_ref(scope.context(), name_word, index))
-                .collect::<Result<String, _>>()?
-        }
+    let name_string = match classify_object(scope.context(), name_word) {
+        ObjectRef::Symbol(_) => symbol_name(scope.context(), name_word)?,
+        ObjectRef::String(_) => name_word,
         _ => return Ok(None), // check-added-lines: allow(wildcard) registered class names must be symbols or strings
     };
+    // The registry keeps the case of the name.
+    let length = string_length(scope.context(), name_string)?;
+    let name = (0..length)
+        .map(|index| string_ref(scope.context(), name_string, index))
+        .collect::<Result<String, _>>()?;
     let registered = runtime.class(scope.context_mut(), &name);
     if registered == Some(scope.get(object).as_word()) {
         Ok(Some(name))

@@ -1,18 +1,22 @@
 //! Condition class representation and the standard hierarchy.
 //!
 //! A condition class is a small descriptor object: a simple vector of
-//! `[name, superclass, slots]`, where `superclass` is the descriptor of the
+//! `[name, superclass, slots]`, where `name` is a string, or the symbol given to
+//! `define-condition`, `superclass` is the descriptor of the
 //! direct superclass (NIL at the root) and `slots` is a deferred slot
 //! specification reserved for `define-condition`. A condition instance is a
 //! CLOS-style `make_instance` whose class word is the descriptor. This is the
 //! minimal shape that L18 (`ncl-clos`) can later formalize into a real class.
+mod name;
+
 use crate::error::ConditionError;
+pub use name::class_name_string;
 use ncl_object::{
     Instance, Local, ObjectError, Runtime, Scope, ThreadContext, Word, car, cdr, instance_class,
     make_cons, make_instance, make_simple_vector, make_string, simple_vector_length,
     simple_vector_ref, simple_vector_set, string_length, string_ref,
 };
-/// Index of the class name string in a class descriptor.
+/// Index of the class name in a class descriptor.
 pub const NAME_SLOT: usize = 0;
 /// Index of the direct superclass descriptor in a class descriptor.
 ///
@@ -243,7 +247,7 @@ pub fn condition_class_name(
     ctx: &ThreadContext,
     class: ConditionClass,
 ) -> Result<Word, ConditionError> {
-    simple_vector_ref(ctx, class.as_word(), NAME_SLOT).map_err(ConditionError::from)
+    class_name_string(ctx, class.as_word()).map_err(ConditionError::from)
 }
 /// Construct a condition instance of `class` with the given slot values.
 ///
@@ -445,7 +449,7 @@ pub fn direct_parents(ctx: &ThreadContext, value: Word) -> Result<Vec<Word>, Obj
 /// # Errors
 /// Returns an object-layer error when a descriptor is not a vector.
 pub fn class_named(ctx: &ThreadContext, class: Word, name: &str) -> Result<bool, ObjectError> {
-    if string_equals(ctx, simple_vector_ref(ctx, class, NAME_SLOT)?, name)? {
+    if string_equals(ctx, class_name_string(ctx, class)?, name)? {
         return Ok(true);
     }
     for parent in direct_parents(ctx, superclass_of(ctx, class)?)? {

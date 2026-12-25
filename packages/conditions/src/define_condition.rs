@@ -16,7 +16,7 @@ use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, HeapRootedWord, HeapRootedWords, Instance, LambdaList,
     MultipleValues, ObjectError, Parameter, ParameterType, Runtime, ThreadContext, Word, car, cdr,
-    make_simple_vector, make_string, slot_ref, string_length, string_ref, symbol_name,
+    make_simple_vector, slot_ref, string_length, string_ref, symbol_name,
 };
 
 use crate::class::wire_superclasses;
@@ -70,13 +70,11 @@ fn define_condition_class_builtin(
     )?;
 
     let name_text = symbol_text(ctx, arguments.get(0).ok_or(ObjectError::Layout)?.get())?;
-    let name_word_value = make_string(ctx, runtime, &name_text.chars().collect::<Vec<_>>())?;
-    let name_word = HeapRootedWord::new(ctx, name_word_value)?;
     let descriptor_value = make_simple_vector(
         ctx,
         runtime,
         &[
-            name_word.get(),
+            arguments.get(0).ok_or(ObjectError::Layout)?.get(),
             Word::NIL,
             Word::NIL,
             arguments.get(3).ok_or(ObjectError::Layout)?.get(),

@@ -41,13 +41,15 @@ impl InlineTest {
     }
 }
 
+type FixnumPredicate = fn(i64) -> bool;
+
 /// The value a standard predicate has for every fixnum.
 pub(super) fn fixnum_predicate(
     ctx: &ThreadContext,
     runtime: &Runtime,
     predicate: Word,
-) -> Option<fn(i64) -> bool> {
-    const PREDICATES: [(&str, fn(i64) -> bool); 5] = [
+) -> Option<FixnumPredicate> {
+    const PREDICATES: [(&str, FixnumPredicate); 5] = [
         ("ZEROP", |number| number == 0),
         ("PLUSP", |number| number > 0),
         ("MINUSP", |number| number < 0),

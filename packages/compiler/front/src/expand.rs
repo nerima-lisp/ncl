@@ -12,7 +12,7 @@ use crate::compiler_macro::MacroRegistry;
 use crate::declaration::Declaration;
 use crate::env::LexicalEnv;
 use crate::error::FrontError;
-use crate::form::{self, UninternedTable, classify_form};
+use crate::form::{self, Identities, UninternedTable, classify_form};
 use crate::literal::Literal;
 use crate::macro_caller::MacroCaller;
 use crate::symbols::SymbolRef;
@@ -100,16 +100,10 @@ impl<'a> FormExpander<'a> {
         }
     }
 
-    /// The uninterned symbols that expansion met, each with the identity that
-    /// its [`SymbolRef`] carries.
-    pub fn uninterned_symbols(&self) -> impl Iterator<Item = (u32, Word)> + '_ {
-        self.uninterned.symbols()
-    }
-
-    /// The strings, pathnames and arrays that expansion met, each with the
-    /// identity its literal carries.
-    pub fn literal_objects(&self) -> impl Iterator<Item = (u32, Word)> + '_ {
-        self.uninterned.literal_objects()
+    /// The objects that expansion gave an identity.
+    #[must_use]
+    pub fn into_identities(self) -> Identities {
+        self.uninterned.into_identities()
     }
 
     /// Install the macro caller used for global and local macro calls.

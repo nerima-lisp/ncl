@@ -225,34 +225,31 @@ impl Runtime {
         &mut self,
         form: Word,
     ) -> Result<(ncl_compiler_front::ast::Expr, direct::SharedLiterals), RuntimeError> {
-        self.with_expander(|expander| {
+        self.with_expander(|mut expander| {
             let expr = expander.expand(form)?;
-            let symbols = expander.uninterned_symbols().collect::<Vec<_>>();
-            let objects = expander.literal_objects().collect::<Vec<_>>();
-            let mut literals = direct::SharedLiterals::default();
-            for (identity, symbol) in symbols {
-                let symbol = ncl_object::HeapRootedWord::new(expander.ctx(), symbol)?;
-                literals.uninterned_symbols.insert(identity, symbol);
-            }
-            for (identity, object) in objects {
-                let object = ncl_object::HeapRootedWord::new(expander.ctx(), object)?;
-                literals.literal_objects.insert(identity, object);
-            }
+            let identities = expander.into_identities();
+            let literals = direct::SharedLiterals {
+                uninterned_symbols: identities.symbols,
+                literal_objects: identities.literal_objects,
+            };
             Ok((expr, literals))
         })
     }
-    pub(crate) fn expand_global_macros(&mut self, form: Word) -> Result<Word, RuntimeError> {
-        self.with_expander(|expander| expander.expand_global_macros(form))
+    pub(crate) fn expand_global_macros(
+        &mut self,
+        form: &ncl_object::HeapRootedWord,
+    ) -> Result<(), RuntimeError> {
+        self.with_expander(|mut expander| expander.expand_global_macros(form))
     }
     fn with_expander<T>(
         &mut self,
-        expand: impl FnOnce(&mut FormExpander<'_>) -> Result<T, ncl_compiler_front::FrontError>,
+        expand: impl FnOnce(FormExpander<'_>) -> Result<T, ncl_compiler_front::FrontError>,
     ) -> Result<T, RuntimeError> {
         let registry = MacroRegistry::new();
         let mut caller = RuntimeMacroCaller::new(self.evaluator.clone());
         let mut expander = FormExpander::new(&mut self.context, &self.object, &registry);
         expander.set_caller(&mut caller);
-        expand(&mut expander).map_err(|error| {
+        expand(expander).map_err(|error| {
             if matches!(error, ncl_compiler_front::FrontError::MacroExpansion { .. }) {
                 let mut pending = self.evaluator.pending_undefined_function_condition_mut();
                 match native_error::pending_object_error(

@@ -30,6 +30,14 @@ pub struct UninternedTable {
     next: u32,
 }
 
+/// The rooted objects of one expansion, keyed by the identity its literals and
+/// uninterned [`SymbolRef`]s carry.
+#[derive(Debug)]
+pub struct Identities {
+    pub symbols: HashMap<u32, HeapRootedWord>,
+    pub literal_objects: HashMap<u32, HeapRootedWord>,
+}
+
 #[derive(Debug)]
 struct RootedIdentity {
     identity: u32,
@@ -62,25 +70,24 @@ impl UninternedTable {
         Ok(identity)
     }
 
-    /// Each symbol that has an identity, at its current address.
-    pub fn symbols(&self) -> impl Iterator<Item = (u32, Word)> + '_ {
-        self.identity_roots
-            .iter()
-            .map(|rooted| (rooted.identity, rooted.word.get()))
-    }
-
-    /// Each string, pathname and array that has an identity, at its current
-    /// address.
-    pub fn literal_objects(&self) -> impl Iterator<Item = (u32, Word)> + '_ {
-        [
-            &self.array_roots,
-            &self.specialized_array_roots,
-            &self.pathname_roots,
-            &self.string_roots,
-        ]
-        .into_iter()
-        .flatten()
-        .map(|rooted| (rooted.identity, rooted.word.get()))
+    /// Give up the roots, so that code built from this expansion can keep
+    /// referring to the objects it met.
+    #[must_use]
+    pub fn into_identities(self) -> Identities {
+        let keyed = |rooted: RootedIdentity| (rooted.identity, rooted.word);
+        Identities {
+            symbols: self.identity_roots.into_iter().map(keyed).collect(),
+            literal_objects: [
+                self.array_roots,
+                self.specialized_array_roots,
+                self.pathname_roots,
+                self.string_roots,
+            ]
+            .into_iter()
+            .flatten()
+            .map(keyed)
+            .collect(),
+        }
     }
 
     /// Assign an expansion-local identity to a general array.

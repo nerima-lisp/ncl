@@ -4,7 +4,8 @@
 //! be expanded again. They live apart from `expand` to keep both files small.
 
 use ncl_object::{
-    HeapRootedWord, ObjectRef, Package, Runtime, ThreadContext, Word, car, symbol_is_macro,
+    HeapRootedWord, HeapRootedWords, ObjectRef, Package, Runtime, ThreadContext, Word, car,
+    symbol_is_macro,
 };
 
 use crate::ast::{Expr, FunctionDesignator, Operator};
@@ -142,9 +143,9 @@ impl<'a> FormExpander<'a> {
                 arguments,
             }));
         }
-        if let Some(name) = self.global_macro_name(&name, head.get())? {
-            let replacement =
-                self.global_macro_replacement(&name, form.get(), elements.as_slice())?;
+        if let Some((name, replacement)) =
+            self.global_macro_call(&name, head, &form, elements.as_slice())?
+        {
             return Ok(Step::Retry {
                 name,
                 form: replacement,
@@ -167,73 +168,62 @@ impl<'a> FormExpander<'a> {
         }))
     }
 
-    /// Expand `form` while its operator is a global macro, leaving the subforms
-    /// alone. `load` uses this to find the top level forms that a macro call
-    /// stands for (CLHS 3.2.3.1).
+    /// Replace the top-level form in `form` while its operator is a global
+    /// macro, leaving the subforms alone. `load` uses this to find the top level
+    /// forms that a macro call stands for (CLHS 3.2.3.1). No local binding is
+    /// in scope there.
     ///
     /// # Errors
     ///
     /// Returns a [`FrontError`] when a macro cannot be called, or when expansion
     /// exceeds the limit that [`Self::expand`] has.
-    pub fn expand_global_macros(&mut self, form: Word) -> Result<Word, FrontError> {
-        let current = HeapRootedWord::new(self.ctx, form)?;
+    pub fn expand_global_macros(&mut self, form: &HeapRootedWord) -> Result<(), FrontError> {
         let mut remaining = MACROEXPANSION_LIMIT;
-        let result = loop {
-            match self.global_macro_step(current.get()) {
-                Ok(None) => break Ok(current.get()),
-                Ok(Some((name, _))) if remaining == 0 => {
-                    break Err(FrontError::MacroExpansion {
-                        name,
-                        detail: "expansion limit exceeded".to_owned(),
-                    });
-                }
-                Ok(Some((_, replacement))) => {
-                    remaining -= 1;
-                    current.set(replacement);
-                }
-                Err(error) => break Err(error),
+        while let Some((name, replacement)) = self.global_macro_step(form)? {
+            if remaining == 0 {
+                return Err(FrontError::MacroExpansion {
+                    name,
+                    detail: "expansion limit exceeded".to_owned(),
+                });
             }
-        };
-        current.release()?;
-        result
+            remaining -= 1;
+            form.set(replacement);
+        }
+        Ok(())
     }
 
     /// The macro and replacement of `form`, when it is a global macro call.
-    fn global_macro_step(&mut self, form: Word) -> Result<Option<(SymbolRef, Word)>, FrontError> {
-        if !form.is_cons() {
-            return Ok(None);
-        }
-        let form = HeapRootedWord::new(self.ctx, form)?;
-        let elements = self.elements(form.get())?;
+    fn global_macro_step(
+        &mut self,
+        form: &HeapRootedWord,
+    ) -> Result<Option<(SymbolRef, Word)>, FrontError> {
+        let elements = if form.get().is_cons() {
+            self.elements(form.get())?
+        } else {
+            HeapRootedWords::default()
+        };
         let Some(head) = elements.first() else {
             return Ok(None);
         };
-        if !matches!(classify_form(self.ctx, head.get()), ObjectRef::Symbol(_)) {
-            return Ok(None);
-        }
-        let name = self.symbol(head.get())?;
-        if self.is_named(head.get(), "LAMBDA")?
-            || SpecialForm::from_symbol(&name).is_some()
-            || self.env.lookup_macro(&name).is_some()
-            || self.env.lookup_function(&name)
-        {
-            return Ok(None);
-        }
-        let Some(name) = self.global_macro_name(&name, head.get())? else {
+        let Ok(name) = self.symbol(head.get()) else {
             return Ok(None);
         };
-        let replacement = self.global_macro_replacement(&name, form.get(), elements.as_slice())?;
-        Ok(Some((name, replacement)))
+        if name.name == "LAMBDA" || SpecialForm::from_symbol(&name).is_some() {
+            return Ok(None);
+        }
+        self.global_macro_call(&name, head, form, elements.as_slice())
     }
 
-    /// The global macro that a call whose operator is `head` expands with.
-    fn global_macro_name(
+    /// The global macro that `form`, a call of `name`, expands with, and the
+    /// form that replaces it.
+    fn global_macro_call(
         &mut self,
         name: &SymbolRef,
-        head: Word,
-    ) -> Result<Option<SymbolRef>, FrontError> {
-        let head = HeapRootedWord::new(self.ctx, head)?;
-        if name.package_name() == Some("COMMON-LISP-USER") {
+        head: &HeapRootedWord,
+        form: &HeapRootedWord,
+        elements: &[HeapRootedWord],
+    ) -> Result<Option<(SymbolRef, Word)>, FrontError> {
+        let inherited_macro = if name.package_name() == Some("COMMON-LISP-USER") {
             let package = self
                 .runtime
                 .find_package(self.ctx, "COMMON-LISP")
@@ -247,11 +237,17 @@ impl<'a> FormExpander<'a> {
                     name: name.clone(),
                     detail: error.to_string(),
                 })?;
-            if symbol_is_macro(self.ctx, symbol)? {
-                return Ok(Some(SymbolRef::interned("COMMON-LISP", &name.name)));
-            }
+            symbol_is_macro(self.ctx, symbol)?
+                .then(|| SymbolRef::interned("COMMON-LISP", &name.name))
+        } else {
+            None
+        };
+        if inherited_macro.is_none() && !symbol_is_macro(self.ctx, head.get())? {
+            return Ok(None);
         }
-        Ok(symbol_is_macro(self.ctx, head.get())?.then(|| name.clone()))
+        let macro_name = inherited_macro.unwrap_or_else(|| name.clone());
+        let replacement = self.global_macro_replacement(&macro_name, form.get(), elements)?;
+        Ok(Some((macro_name, replacement)))
     }
 
     /// The form a global macro call is replaced with.

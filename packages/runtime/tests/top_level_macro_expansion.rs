@@ -123,3 +123,45 @@ fn the_forms_of_a_written_progn_share_the_string_the_reader_made() -> TestResult
         "T",
     )
 }
+
+fn load_error(name: &str, contents: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let source =
+        std::env::temp_dir().join(format!("ncl-top-level-{name}-{}.lisp", std::process::id()));
+    std::fs::write(&source, contents)?;
+    let mut runtime = Runtime::new()?;
+    let loaded = runtime.load_file(&source);
+    std::fs::remove_file(&source)?;
+    match loaded {
+        Ok(value) => Err(format!("{contents} loaded {}", runtime.format_result(value)).into()),
+        Err(error) => Ok(error.to_string()),
+    }
+}
+
+#[test]
+fn a_top_level_macro_that_never_stops_expanding_is_an_error() -> TestResult {
+    let error = load_error("forever", "(defmacro forever () '(forever)) (forever)")?;
+    assert!(error.contains("expansion limit exceeded"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn a_top_level_form_that_cannot_be_expanded_is_an_error() -> TestResult {
+    for (name, contents) in [
+        ("boom", "(defmacro boom () (error \"boom\")) (boom)"),
+        ("dotted", "(car . 1)"),
+        ("number-operator", "(1 2)"),
+    ] {
+        load_error(name, contents)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_top_level_lambda_form_is_evaluated() -> TestResult {
+    check(
+        "lambda",
+        "(defvar *ran* nil) ((lambda () (setq *ran* t)))",
+        "*ran*",
+        "T",
+    )
+}

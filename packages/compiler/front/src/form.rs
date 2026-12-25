@@ -18,7 +18,7 @@ use crate::symbols::SymbolRef;
 
 mod identity;
 
-pub use identity::UninternedTable;
+pub use identity::{Identities, UninternedTable};
 
 /// Classify a word by its lowtag first, falling back to the widetag.
 ///

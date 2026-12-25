@@ -123,9 +123,20 @@ const fn no_object_type(ctx: &mut ThreadContext, type_specifier: Word) -> Object
 
 fn class_name_builtin(
     ctx: &mut ThreadContext,
-    _runtime: &Runtime,
+    runtime: &Runtime,
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    class_name(ctx, args.required(0)?)
+    let name = class_name(ctx, args.required(0)?)?;
+    if !matches!(classify_object(ctx, name), ObjectRef::String(_)) {
+        return Ok(name);
+    }
+    // The predefined classes keep their names as strings. Those of condition
+    // classes from other packages stay strings.
+    let text = string_word_to_string(ctx, name)?;
+    let package = runtime
+        .find_package(ctx, COMMON_LISP)
+        .ok_or(ObjectError::Layout)?;
+    let symbol = Package::from_word(package).find_symbol_by_name(ctx, &text)?;
+    Ok(symbol.map_or(name, |(symbol, _)| symbol))
 }

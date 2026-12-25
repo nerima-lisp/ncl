@@ -143,6 +143,11 @@ impl PageRange {
         self.committed_groups.len()
     }
 
+    /// Return the size of one host VM commit group.
+    pub(crate) const fn group_bytes(&self) -> usize {
+        self.pages_per_group * LOGICAL_PAGE_SIZE
+    }
+
     /// Return the commit-group index for a logical page, if it is in range.
     pub(crate) fn group_for_page(&self, page: usize) -> Option<usize> {
         (page < self.page_count()).then_some(page / self.pages_per_group)
@@ -195,7 +200,6 @@ impl PageRange {
     }
 
     /// Whether the page's host VM group currently has read/write backing.
-    #[cfg(test)]
     pub(crate) fn is_group_committed(&self, group: usize) -> Option<bool> {
         self.committed_groups.get(group).copied()
     }
@@ -206,7 +210,7 @@ impl PageRange {
             .group_for_page(page)
             .ok_or(PageError::PageOutOfBounds)?;
         let address = self.group_pointer(group)?;
-        let group_bytes = self.pages_per_group * LOGICAL_PAGE_SIZE;
+        let group_bytes = self.group_bytes();
         let committed = self
             .committed_groups
             .get_mut(group)
@@ -334,7 +338,7 @@ impl PageRange {
         if group >= self.group_count() {
             return Err(PageError::GroupOutOfBounds);
         }
-        let offset = group * self.pages_per_group * LOGICAL_PAGE_SIZE;
+        let offset = group * self.group_bytes();
         // SAFETY: group bounds keep the offset within the reserved mapping.
         NonNull::new(unsafe { self.base.as_ptr().add(offset) })
             .ok_or(PageError::AddressSpaceOverflow)

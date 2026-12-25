@@ -16,7 +16,7 @@ use crate::{DynamicSpaceSize, Thread};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Allocation volume between collections while free space is plentiful.
-const DEFAULT_COLLECTION_INTERVAL: usize = 16 * 1024 * 1024;
+pub(super) const DEFAULT_COLLECTION_INTERVAL: usize = 16 * 1024 * 1024;
 /// The smallest heap-wide budget, so a full heap does not collect on every page.
 const MINIMUM_BUDGET: usize = 4 * 1024 * 1024;
 

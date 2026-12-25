@@ -141,3 +141,31 @@ fn an_anonymous_function_may_appear_in_a_declared_type() {
         "1",
     )]);
 }
+
+#[test]
+fn a_local_macro_reads_a_symbol_macro_that_names_a_constant() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for (source, expected) in [
+        (
+            "(symbol-macrolet ((tb '(1))) (macrolet ((m () (car tb))) (m)))",
+            "1",
+        ),
+        (
+            r#"(symbol-macrolet ((tb "ab")) (macrolet ((m () (length tb))) (m)))"#,
+            "2",
+        ),
+        (
+            "(symbol-macrolet ((tb #(1 2 3))) (macrolet ((m () (svref tb 2))) (m)))",
+            "3",
+        ),
+        (
+            "(symbol-macrolet ((tb '((a 1) (b 2)))) (macrolet ((m () (list 'quote (mapcar #'car tb)))) (m)))",
+            "(A B)",
+        ),
+    ] {
+        let value = runtime
+            .eval(source)
+            .unwrap_or_else(|error| panic!("{source}: {error}"));
+        assert_eq!(runtime.format_result(value), expected, "{source}");
+    }
+}

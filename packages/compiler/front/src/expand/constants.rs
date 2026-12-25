@@ -3,6 +3,7 @@
 use ncl_object::{HeapRootedWord, ObjectRef, Word};
 
 use super::FormExpander;
+use crate::ast::Expr;
 use crate::error::FrontError;
 use crate::form;
 use crate::literal::Literal;
@@ -13,6 +14,15 @@ impl FormExpander<'_> {
     /// objects with [`Self::take_objects`].
     pub const fn hold_constants(&mut self) {
         self.uninterned.holds_constants = true;
+    }
+
+    /// Expand `form` with self-contained constants, for an expansion that
+    /// code compiled without this expansion's objects may reuse.
+    pub(crate) fn expand_by_value(&mut self, form: Word) -> Result<Expr, FrontError> {
+        let holds = std::mem::replace(&mut self.uninterned.holds_constants, false);
+        let expansion = self.expand(form);
+        self.uninterned.holds_constants = holds;
+        expansion
     }
 
     /// Convert the object of a constant form into a [`Literal`].

@@ -339,8 +339,16 @@ fn chosen_words_are_read_and_stored_only_in_a_header_object() {
     assert_eq!(h.store_chosen_word(object, value, |_, _| None), None);
     assert_eq!(h.store_chosen_word(object, value, |_, _| Some(64)), None);
     assert_eq!(
-        h.with_words(object, |_, payload| payload(usize::MAX)),
-        Some(None)
+        h.with_words(object, |_, payload| (payload(64), payload(usize::MAX))),
+        Some((None, None))
+    );
+    assert_eq!(
+        h.store_chosen_word(object, value, |_, _| Some(usize::MAX)),
+        None
+    );
+    assert_eq!(
+        h.store_chosen_word(Word::fixnum(1), value, |_, _| Some(0)),
+        None
     );
 
     let cons = h
@@ -349,5 +357,38 @@ fn chosen_words_are_read_and_stored_only_in_a_header_object() {
     assert_eq!(h.with_words(cons, |_, _| ()), None);
     assert_eq!(h.store_chosen_word(cons, value, |_, _| Some(0)), None);
     assert_eq!(h.with_words(Word::fixnum(1), |_, _| ()), None);
+    h.unregister_thread(&t);
+}
+
+#[test]
+fn an_unregistered_thread_reads_and_stores_no_object_words() {
+    let mut t = Thread::new();
+    let mut access = crate::ThreadAccess::new(&mut t);
+    assert_eq!(access.with_object_words(Word::NIL, |_, _| ()), None);
+    assert_eq!(
+        access.store_chosen_object_word(Word::NIL, Word::NIL, |_, _| Some(0)),
+        None
+    );
+}
+
+#[test]
+fn a_conservative_lookup_rejects_a_moved_object_and_a_function_pointer() {
+    let h = Heap::new(HeapConfig::default());
+    let mut t = Thread::new();
+    assert_eq!(h.register_thread(&mut t), Ok(()));
+    let closure = h
+        .alloc(&mut t, TypeTag { widetag: 9 }, 2)
+        .unwrap_or(Word::NIL);
+    let function = Word::pointer(closure.address(), crate::LowTag::Function);
+    let mut state = h.lock_state();
+    assert!(Heap::find_conservative(&state, closure).is_some());
+    assert_eq!(Heap::find_conservative(&state, function), None);
+    let index = Heap::find(&state, closure).unwrap_or(usize::MAX);
+    state.objects[index].alive = false;
+    state.objects[index].forwarded_to = Some(index);
+    assert_eq!(Heap::find_conservative(&state, closure), None);
+    state.objects[index].alive = true;
+    state.objects[index].forwarded_to = None;
+    drop(state);
     h.unregister_thread(&t);
 }

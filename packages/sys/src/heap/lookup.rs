@@ -1,4 +1,4 @@
-use super::{CARD_SIZE, Heap, PageKind, State, WIDETAG_MASK, Word};
+use super::{Heap, PageKind, State, WIDETAG_MASK, Word};
 use std::sync::atomic::Ordering;
 
 const CLOSURE_WIDETAG: u8 = 9;
@@ -38,7 +38,9 @@ impl Heap {
     ) -> Option<T> {
         let mut state = self.lock_state();
         let index = self.find_for_mutator(&mut state, object)?;
-        Self::look_at(&state, index, look)
+        let seen = Self::look_at(&state, index, look);
+        drop(state);
+        seen
     }
 
     /// Store `value` in the payload slot `choose` picks and record the store for
@@ -60,6 +62,7 @@ impl Heap {
             .get_mut(slot.checked_add(1)?)?;
         *target = value.bits();
         Self::mark_card(&mut state, index, slot);
+        drop(state);
         Some(())
     }
 
@@ -76,18 +79,6 @@ impl Heap {
             Some(Word::from_bits(*bits))
         };
         Some(look(widetag, &payload))
-    }
-
-    pub(super) fn mark_card(state: &mut State, index: usize, slot: usize) {
-        if let Some(entry) = state.objects.get(index)
-            && entry.generation > 0
-            && slot < entry.words.len()
-            && let Some(address) = slot
-                .checked_mul(8)
-                .and_then(|offset| entry.start.checked_add(offset))
-        {
-            state.dirty_cards.insert((index, address / CARD_SIZE));
-        }
     }
 
     pub(super) fn find_raw(state: &State, value: Word) -> Option<usize> {

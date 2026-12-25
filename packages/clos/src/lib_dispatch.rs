@@ -370,6 +370,7 @@ fn dispatch_uncached<'ctx>(
     if !has_method_registry(scope, runtime, name)? {
         return Err(ObjectError::UndefinedFunction);
     }
+    let state = dispatch_state(scope, runtime, name)?;
     let registry = method_registry(scope, runtime, name)?;
     let entries = dispatch_list_to_handles(scope, registry)?;
     check_generic_call(scope, runtime, name, arguments, &entries)?;
@@ -432,7 +433,15 @@ fn dispatch_uncached<'ctx>(
                 &around,
             )?
         };
-        cache_continuation(scope, runtime, name, arguments, &entries, continuation)?;
+        cache_continuation(
+            scope,
+            runtime,
+            name,
+            arguments,
+            &entries,
+            &state,
+            continuation,
+        )?;
     }
     let mut caller = BuiltinFunctionCaller;
     let result = invoke_dispatch(

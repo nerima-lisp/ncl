@@ -238,10 +238,13 @@ pub fn condition_from_lisp_error(
                 );
             }
         },
-        LispError::Object(ObjectError::TypeError) => (
-            ConditionIdentifier::TypeError,
-            words(&[Word::NIL, Word::NIL]),
-        ),
+        LispError::Object(ObjectError::TypeError) => {
+            eprintln!(
+                "ncl-diag: bare type error\n{}",
+                std::backtrace::Backtrace::force_capture()
+            );
+            (ConditionIdentifier::TypeError, words(&[Word::NIL, Word::NIL]))
+        }
         LispError::Object(ObjectError::Storage(_)) => {
             (ConditionIdentifier::StorageCondition, Vec::new())
         }

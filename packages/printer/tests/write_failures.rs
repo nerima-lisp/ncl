@@ -9,7 +9,8 @@ use ncl_object::{
     Arity, ArrayElementType, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier,
     BuiltinImplementation, BuiltinName, BuiltinPackage, FunctionObject, HeapRootedWord, LambdaList,
     MultipleValues, ObjectError, Package, Parameter, ParameterType, Runtime, RustBuiltin,
-    ThreadContext, Word, make_cons, make_simple_vector, make_string, set_symbol_value,
+    ThreadContext, Word, make_cons, make_instance, make_simple_vector, make_string,
+    set_symbol_value,
 };
 use ncl_printer::{CharSink, PrintError, PrintOptions, write};
 
@@ -342,4 +343,23 @@ fn is_stream(ctx: &ThreadContext, word: Word) -> bool {
         ncl_object::classify_object(ctx, word),
         ncl_object::ObjectRef::Stream(_)
     )
+}
+
+#[test]
+fn a_restart_without_its_slots_cannot_be_reported() {
+    let (runtime, mut ctx) = context();
+    ncl_conditions::register(&runtime).unwrap();
+    let class = runtime.class(&mut ctx, "RESTART").unwrap();
+    let restart = make_instance(&mut ctx, &runtime, class, &[]).unwrap();
+    let restart = HeapRootedWord::new(&ctx, restart.as_word()).unwrap();
+    let restarts = list(&runtime, &mut ctx, &[&restart]);
+    let options = PrintOptions::new().with_escape(false);
+    for object in [restart, restarts] {
+        let mut sink = LimitedSink {
+            remaining: usize::MAX,
+            written: String::new(),
+        };
+        let result = write(&mut ctx, &runtime, object.get(), &mut sink, &options);
+        assert!(result.is_err(), "{result:?}");
+    }
 }

@@ -1,7 +1,10 @@
 //! Integration tests for hash-table equality, weak entries, and regressions.
 
 use ncl_object::hash_table::{HashTable, HashTest, Weakness};
-use ncl_object::{Package, Runtime, ThreadContext, allocate, make_cons};
+use ncl_object::{
+    HeapRootedWord, ObjectError, Package, Runtime, ThreadContext, allocate, instance_offset,
+    make_cons, make_instance, make_simple_vector, make_string,
+};
 use ncl_sys::{HeapConfig, StorageCondition, Word};
 
 #[test]
@@ -188,4 +191,62 @@ fn equal_table_finds_a_list_key_longer_than_64_conses() {
         assert!(ncl_object::pop_root(&mut ctx, stored_root));
         assert!(ncl_object::pop_root(&mut ctx, table_root));
     }
+}
+
+fn pathname(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    class: &HeapRootedWord,
+    namestring: &str,
+) -> Result<HeapRootedWord, ObjectError> {
+    let namestring = make_string(ctx, runtime, &namestring.chars().collect::<Vec<_>>())?;
+    let pathname = make_instance(ctx, runtime, class.get(), &[namestring])?;
+    HeapRootedWord::new(ctx, pathname.into())
+}
+
+/// CLHS `EQUAL` compares pathnames component by component, so an `EQUAL` table
+/// reads the slots of both the stored key and the key it looks up.
+#[test]
+fn equal_tables_report_a_pathname_key_with_an_invalid_layout() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let class_name = make_string(&mut ctx, &runtime, &"PATHNAME".chars().collect::<Vec<_>>())?;
+    let class = make_simple_vector(&mut ctx, &runtime, &[class_name])?;
+    let class = HeapRootedWord::new(&ctx, class)?;
+
+    for test in [HashTest::Equal, HashTest::Equalp] {
+        let table = HashTable::new(&mut ctx, &runtime, test, Weakness::None)?;
+        let table = HeapRootedWord::new(&ctx, table.as_word())?;
+        let stored = pathname(&mut ctx, &runtime, &class, "a/b")?;
+        let same = pathname(&mut ctx, &runtime, &class, "a/b")?;
+        let other = pathname(&mut ctx, &runtime, &class, "a/c")?;
+        HashTable::from_word(table.get()).insert(
+            &mut ctx,
+            &runtime,
+            stored.get(),
+            Word::fixnum(7),
+        )?;
+        let lookup = |ctx: &mut ThreadContext, key: &HeapRootedWord| {
+            HashTable::from_word(table.get()).get(ctx, key.get())
+        };
+        assert_eq!(lookup(&mut ctx, &same), Ok(Some(Word::fixnum(7))));
+        assert_eq!(lookup(&mut ctx, &other), Ok(None));
+
+        // The slot vector is replaced by a fixnum in the stored key only, so
+        // the lookup hashes a valid key and fails while comparing the two.
+        ctx.write_object_slot(stored.get(), instance_offset::SLOT_VECTOR, Word::fixnum(1))?;
+        assert_eq!(lookup(&mut ctx, &same), Err(ObjectError::TypeError));
+
+        // Looking up the invalid pathname, alone or inside another pathname or
+        // a list, fails while hashing it.
+        let outer = make_instance(&mut ctx, &runtime, class.get(), &[stored.get()])?;
+        let outer = HeapRootedWord::new(&ctx, outer.into())?;
+        let list = make_cons(&mut ctx, &runtime, Word::NIL, stored.get())?;
+        let list = HeapRootedWord::new(&ctx, list)?;
+        for key in [&stored, &outer, &list] {
+            assert_eq!(lookup(&mut ctx, key), Err(ObjectError::TypeError));
+        }
+    }
+    Ok(())
 }

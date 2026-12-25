@@ -239,3 +239,37 @@ fn assert_rank_zero_rejects_vector_push(
     );
     Ok(())
 }
+
+#[test]
+fn flag_queries_report_a_malformed_flag_word() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let array = make_array(
+        &mut ctx,
+        &runtime,
+        &[2, 2],
+        ArrayOptions {
+            element_type: ArrayElementType::T,
+            initial_element: Word::NIL,
+            adjustable: false,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )?;
+    assert_eq!(simple_array_p(&ctx, array), Ok(true));
+    for flags in [Word::NIL, Word::fixnum(-1)] {
+        write(
+            &mut ctx,
+            array,
+            metadata_offset(2, 3),
+            flags,
+            layout::widetag::NON_SIMPLE_ARRAY,
+        )?;
+        for query in [simple_array_p, adjustable_array_p, array_has_fill_pointer_p] {
+            assert_eq!(query(&ctx, array), Err(ObjectError::Layout), "{flags:?}");
+        }
+    }
+    Ok(())
+}

@@ -5,7 +5,7 @@
     reason = "the fixtures unwrap setup and registration errors to fail immediately"
 )]
 
-use ncl_object::{FunctionObject, Runtime, ThreadContext, Word};
+use ncl_object::{FunctionObject, ObjectError, Runtime, StorageCondition, ThreadContext, Word};
 
 #[test]
 fn register_all_registers_clos() {
@@ -127,4 +127,53 @@ fn register_all_registers_callable_printer_and_format_builtins() {
         .unwrap();
     assert_eq!(runtime.call_builtin(&mut ctx, car, &[pair]).unwrap(), first);
     assert_eq!(ncl_object::cdr(&ctx, pair).unwrap(), second);
+}
+
+/// Fail one allocation of the registration after `count` successful ones, and
+/// tell which of three functions, in registration order, exist afterwards.
+fn register_all_failing_after(count: usize) -> (Result<(), ObjectError>, [bool; 3]) {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(count)
+        .unwrap();
+    let result = ncl_stdlib::register_all(&mut ctx, &runtime);
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)
+        .unwrap();
+    let registered = [
+        ("NCL-MOP", "%CLOSE-DEFAULT"),
+        ("NCL-MOP", "%OUTPUT-STREAM-P-DEFAULT"),
+        ("COMMON-LISP", "PATHNAMEP"),
+    ]
+    .map(|(package, name)| runtime.function(&mut ctx, package, name).is_some());
+    (result, registered)
+}
+
+#[test]
+fn register_all_stops_when_a_stream_generic_function_cannot_be_made() {
+    // More allocations than the whole registration makes.
+    const NEVER: usize = 1 << 20;
+    assert_eq!(register_all_failing_after(NEVER), (Ok(()), [true; 3]));
+
+    // Find the first allocation after the default method of `CLOSE`, the first
+    // of the stream generic functions, was registered.
+    let (mut before, mut after) = (0, NEVER);
+    while after - before > 1 {
+        let middle = usize::midpoint(before, after);
+        let (_, [close_default, ..]) = register_all_failing_after(middle);
+        if close_default {
+            after = middle;
+        } else {
+            before = middle;
+        }
+    }
+    assert_eq!(
+        register_all_failing_after(after),
+        (
+            Err(ObjectError::Storage(StorageCondition::CapacityExceeded)),
+            [true, false, false]
+        )
+    );
 }

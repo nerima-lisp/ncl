@@ -220,6 +220,8 @@ enum ExtraExpansionCase {
     InitiallyFinally,
     Named,
     Hash,
+    RangedIn,
+    RangedTotal,
 }
 
 #[expect(
@@ -265,6 +267,9 @@ fn extra_expansion_input(
     let hash_keys = symbol(ctx, runtime, "HASH-KEYS")?;
     let of = symbol(ctx, runtime, "OF")?;
     let y = symbol(ctx, runtime, "Y")?;
+    let into = symbol(ctx, runtime, "INTO")?;
+    let integer = symbol(ctx, runtime, "INTEGER")?;
+    let range = list(ctx, runtime, &[integer, Word::fixnum(5), Word::fixnum(10)])?;
     Ok(match case {
         ExtraExpansionCase::SimpleEquals => vec![for_word, x, equals, Word::NIL],
         ExtraExpansionCase::PatternEquals => {
@@ -356,6 +361,12 @@ fn extra_expansion_input(
             of,
             Word::NIL,
         ],
+        ExtraExpansionCase::RangedIn => {
+            vec![for_word, x, of_type, range, in_word, Word::NIL]
+        }
+        ExtraExpansionCase::RangedTotal => {
+            vec![sum, Word::fixnum(5), into, x, of_type, range]
+        }
     })
 }
 
@@ -415,10 +426,52 @@ fn extra_loop_expansion_propagates_allocation_failures() -> Result<(), ObjectErr
         ExtraExpansionCase::InitiallyFinally,
         ExtraExpansionCase::Named,
         ExtraExpansionCase::Hash,
+        ExtraExpansionCase::RangedIn,
+        ExtraExpansionCase::RangedTotal,
     ] {
         sweep_extra_expansion_failure(case)?;
     }
     Ok(())
+}
+
+/// A `WITH` variable without a value needs a default of its type. When there is
+/// none, the expansion is a type error, unless the heap is exhausted first.
+#[test]
+fn rejecting_a_type_without_a_default_reports_each_failed_allocation() -> Result<(), ObjectError> {
+    for count in 0..512 {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        let with_word = symbol(&mut ctx, &runtime, "WITH")?;
+        let x = symbol(&mut ctx, &runtime, "X")?;
+        let of_type = symbol(&mut ctx, &runtime, "OF-TYPE")?;
+        let integer = symbol(&mut ctx, &runtime, "INTEGER")?;
+        let range = list(
+            &mut ctx,
+            &runtime,
+            &[integer, Word::fixnum(5), Word::fixnum(10)],
+        )?;
+        let ast = parse_loop(&mut ctx, &runtime, &[with_word, x, of_type, range])?;
+        ctx.thread_access()
+            .set_fail_allocation_after_for_test(count)?;
+        let result = expand_loop_ast(&mut ctx, &runtime, &ast);
+        ctx.thread_access()
+            .set_fail_allocation_after_for_test(usize::MAX)?;
+        if result == Err(ObjectError::TypeError) {
+            assert!(count > 0);
+            assert!(ctx.take_pending_lisp_error().is_some());
+            return Ok(());
+        }
+        assert_eq!(
+            result,
+            Err(ObjectError::Storage(
+                ncl_object::StorageCondition::CapacityExceeded
+            )),
+            "allocation {count}"
+        );
+        assert!(ctx.take_pending_lisp_error().is_none());
+    }
+    Err(ObjectError::Layout)
 }
 
 fn sweep_handler_bind_failure(or_specifier: bool) -> Result<(), ObjectError> {

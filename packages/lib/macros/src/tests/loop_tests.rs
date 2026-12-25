@@ -1671,3 +1671,186 @@ fn mixed_compound_and_atomic_loop_body_is_not_simple() -> Result<(), ObjectError
     assert!(parse_loop(&mut ctx, &runtime, &[body, while_word, condition]).is_err());
     Ok(())
 }
+
+fn pending_message(ctx: &mut ThreadContext) -> Result<String, ObjectError> {
+    let Some(ncl_object::LispError::SimpleError { format_control, .. }) =
+        ctx.take_pending_lisp_error()
+    else {
+        return Err(ObjectError::Layout);
+    };
+    (0..ncl_object::string_length(ctx, format_control)?)
+        .map(|index| ncl_object::string_ref(ctx, format_control, index))
+        .collect()
+}
+
+/// Which of `values` the type that `expansion` declares for `variable` holds.
+fn admitted(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    expansion: Word,
+    variable: Word,
+    values: &[Word],
+) -> Result<Vec<bool>, ObjectError> {
+    let type_operator = symbol(ctx, runtime, "TYPE")?;
+    let declared = find_form(ctx, expansion, &|items| {
+        matches!(items, [operator, _, name] if *operator == type_operator && *name == variable)
+    })?
+    .and_then(|declaration| declaration.get(1).copied())
+    .ok_or(ObjectError::TypeError)?;
+    let specifier = ncl_types::parse_type_specifier(ctx, declared)?;
+    values
+        .iter()
+        .map(|value| Ok(ncl_types::typep(ctx, runtime, *value, &specifier)?))
+        .collect()
+}
+
+#[test]
+fn an_assigned_variable_admits_nil_when_its_type_has_no_known_value() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let for_word = symbol(&mut ctx, &runtime, "FOR")?;
+    let of_type = symbol(&mut ctx, &runtime, "OF-TYPE")?;
+    let in_word = symbol(&mut ctx, &runtime, "IN")?;
+    let integer = symbol(&mut ctx, &runtime, "INTEGER")?;
+    let items = symbol(&mut ctx, &runtime, "ITEMS")?;
+    let variable = symbol(&mut ctx, &runtime, "RANGED-VALUE")?;
+    let range = list(
+        &mut ctx,
+        &runtime,
+        &[integer, Word::fixnum(5), Word::fixnum(10)],
+    )?;
+    let ast = parse_loop(
+        &mut ctx,
+        &runtime,
+        &[for_word, variable, of_type, range, in_word, items],
+    )?;
+    let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
+    assert_eq!(initial_binding(&mut ctx, expansion, variable)?, Word::NIL);
+    assert_eq!(
+        admitted(
+            &mut ctx,
+            &runtime,
+            expansion,
+            variable,
+            &[
+                Word::NIL,
+                Word::fixnum(4),
+                Word::fixnum(5),
+                Word::fixnum(10),
+                Word::fixnum(11),
+            ],
+        )?,
+        [true, false, true, true, false]
+    );
+    Ok(())
+}
+
+/// CLHS 6.1.3: a `SUM` or `COUNT` total starts at zero whatever its type is.
+#[test]
+fn a_typed_total_starts_at_zero() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let sum = symbol(&mut ctx, &runtime, "SUM")?;
+    let into = symbol(&mut ctx, &runtime, "INTO")?;
+    let of_type = symbol(&mut ctx, &runtime, "OF-TYPE")?;
+    let integer = symbol(&mut ctx, &runtime, "INTEGER")?;
+    let fixnum = symbol(&mut ctx, &runtime, "FIXNUM")?;
+    let total = symbol(&mut ctx, &runtime, "TOTAL")?;
+    let range = list(
+        &mut ctx,
+        &runtime,
+        &[integer, Word::fixnum(5), Word::fixnum(10)],
+    )?;
+    for (type_spec, expected) in [
+        (fixnum, [true, true, true, true]),
+        (range, [true, false, true, false]),
+    ] {
+        let ast = parse_loop(
+            &mut ctx,
+            &runtime,
+            &[sum, Word::fixnum(5), into, total, of_type, type_spec],
+        )?;
+        let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
+        assert_eq!(
+            initial_binding(&mut ctx, expansion, total)?,
+            Word::fixnum(0)
+        );
+        assert_eq!(
+            admitted(
+                &mut ctx,
+                &runtime,
+                expansion,
+                total,
+                &[
+                    Word::fixnum(0),
+                    Word::fixnum(4),
+                    Word::fixnum(5),
+                    Word::fixnum(11),
+                ],
+            )?,
+            expected
+        );
+    }
+    Ok(())
+}
+
+/// A `DEFTYPE` expander that returns the form it was asked to expand.
+fn expand_to_itself(
+    _ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut ncl_object::MultipleValues,
+) -> Result<Word, ObjectError> {
+    args.required(0)
+}
+
+#[test]
+fn a_type_that_expands_to_itself_is_invalid_in_every_clause() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = fixture()?;
+    let expander = runtime.register_builtin(
+        &mut ctx,
+        BuiltinIdentifier::new(
+            BuiltinPackage::NclTest,
+            BuiltinName::new("EXPAND-TO-ITSELF"),
+        ),
+        BuiltinImplementation::direct(
+            Builtin {
+                lambda_list: LambdaList::fixed(&[FORM]),
+                convention: BuiltinConvention::Direct(ncl_object::Arity::exact(1)),
+            },
+            expand_to_itself,
+        ),
+    )?;
+    let endless = symbol(&mut ctx, &runtime, "ENDLESS")?;
+    let property = symbol(&mut ctx, &runtime, "NCL::DEFTYPE-EXPANDER")?;
+    let plist = list(&mut ctx, &runtime, &[property, expander.as_word()])?;
+    ncl_object::set_symbol_plist(&mut ctx, endless, plist)?;
+
+    let for_word = symbol(&mut ctx, &runtime, "FOR")?;
+    let with_word = symbol(&mut ctx, &runtime, "WITH")?;
+    let sum = symbol(&mut ctx, &runtime, "SUM")?;
+    let into = symbol(&mut ctx, &runtime, "INTO")?;
+    let of_type = symbol(&mut ctx, &runtime, "OF-TYPE")?;
+    let in_word = symbol(&mut ctx, &runtime, "IN")?;
+    let to_word = symbol(&mut ctx, &runtime, "TO")?;
+    let x = symbol(&mut ctx, &runtime, "X")?;
+    let one = Word::fixnum(1);
+    let clauses: [&[Word]; 4] = [
+        &[with_word, x, of_type, endless],
+        &[for_word, x, of_type, endless, in_word, Word::NIL],
+        &[for_word, x, of_type, endless, to_word, one],
+        &[sum, one, into, x, of_type, endless],
+    ];
+    for clause in clauses {
+        let ast = parse_loop(&mut ctx, &runtime, clause)?;
+        assert_eq!(
+            expand_loop_ast(&mut ctx, &runtime, &ast),
+            Err(ObjectError::TypeError),
+            "{clause:?}"
+        );
+        assert_eq!(
+            pending_message(&mut ctx)?,
+            "Invalid LOOP type specifier",
+            "{clause:?}"
+        );
+    }
+    Ok(())
+}

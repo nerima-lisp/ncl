@@ -5,6 +5,7 @@ mod global_function_tests;
 mod list_tests;
 mod package_tests;
 mod pathname_tests;
+mod rooting_tests;
 mod runtime_error_tests;
 use std::collections::{BTreeMap, HashMap};
 

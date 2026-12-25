@@ -183,6 +183,22 @@ impl EvaluatorAccess {
     }
 }
 
+/// Allocate code storage; when its capacity is exhausted, release dead code
+/// with a full collection and try once more.
+pub fn alloc_code_collecting(
+    bytes: usize,
+    alloc: &mut dyn FnMut(usize) -> Result<CodePtr, ncl_sys::CodeError>,
+    collect: &mut dyn FnMut() -> Result<(), ncl_object::ObjectError>,
+) -> Result<CodePtr, RuntimeError> {
+    match alloc(bytes) {
+        Err(ncl_sys::CodeError::CapacityExceeded) => {
+            collect()?;
+            Ok(alloc(bytes)?)
+        }
+        other => Ok(other?),
+    }
+}
+
 impl crate::Runtime {
     pub(crate) fn compile_native(
         &mut self,
@@ -201,16 +217,9 @@ impl crate::Runtime {
         let compiled =
             ncl_codegen::compile_function_x86_64_preserving_multiple_values(function, &abi);
         let compiled = compiled.map_err(|error| RuntimeError::Native(error.to_string()))?;
-        let code = alloc_code(compiled.code.len());
-        // Only the bounded JIT region of macOS can run out of code capacity.
-        let code = match code {
-            Err(ncl_sys::CodeError::CapacityExceeded) if cfg!(target_os = "macos") => {
-                self.context.collect(true)?;
-                alloc_code(compiled.code.len())
-            }
-            other => other,
-        };
-        let mut code = code?;
+        let mut code = alloc_code_collecting(compiled.code.len(), &mut alloc_code, &mut || {
+            self.context.collect(true)
+        })?;
         write_code(&mut code, 0, &compiled.code)?;
         Ok(NativeCompilation {
             code,

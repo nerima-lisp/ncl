@@ -342,14 +342,14 @@ impl Runtime {
         }
         let codes: Vec<Word> = nested.iter().map(|(_, code)| code.get()).collect();
         let siblings = ncl_object::make_simple_vector(&mut self.context, &self.object, &codes)?;
-        let siblings = ncl_object::HeapRootedWord::new(&self.context, siblings)?;
+        // Nothing below allocates or polls, so the vector needs no root.
         for code in nested.iter().map(|(_, code)| code).chain([entry_code]) {
             let constants = ncl_object::code_constants(
                 &self.context,
                 ncl_object::CodeObject::from_word(code.get()),
             )?;
             let last = ncl_object::simple_vector_length(&self.context, constants)? - 1;
-            ncl_object::simple_vector_set(&mut self.context, constants, last, siblings.get())?;
+            ncl_object::simple_vector_set(&mut self.context, constants, last, siblings)?;
         }
         Ok(())
     }

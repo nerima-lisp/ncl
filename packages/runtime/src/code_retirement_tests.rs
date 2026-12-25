@@ -1,7 +1,9 @@
 //! Release of published code, observed through the runtime's own heap.
 
+use crate::evaluator::alloc_code_collecting;
 use crate::{Runtime, RuntimeError, RuntimeOptions};
-use ncl_object::{HeapRootedWord, ThreadContext, Word};
+use ncl_object::{HeapRootedWord, ObjectError, ThreadContext, Word};
+use ncl_sys::{CodeError, CodePtr};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -183,4 +185,66 @@ fn a_pass_runner_that_removes_every_function_is_reported() -> Result<(), Runtime
         Err(RuntimeError::Native(message)) if message == "optimization removed entry function"
     ));
     Ok(())
+}
+
+/// Run the retry with `failures` injected capacity errors and report the
+/// outcome with the numbers of allocations and collections.
+fn allocate_with_exhaustion(failures: usize) -> (Result<usize, RuntimeError>, usize, usize) {
+    let (mut attempts, mut collections) = (0, 0);
+    let result = alloc_code_collecting(
+        8,
+        &mut |bytes| {
+            attempts += 1;
+            if attempts <= failures {
+                Err(CodeError::CapacityExceeded)
+            } else {
+                ncl_sys::alloc_code(bytes)
+            }
+        },
+        &mut || {
+            collections += 1;
+            Ok(())
+        },
+    );
+    (
+        result.map(|code| CodePtr::len(&code)),
+        attempts,
+        collections,
+    )
+}
+
+#[test]
+fn exhausted_code_capacity_is_retried_once_after_a_collection() {
+    assert!(matches!(allocate_with_exhaustion(0), (Ok(8), 1, 0)));
+    assert!(matches!(allocate_with_exhaustion(1), (Ok(8), 2, 1)));
+    assert!(matches!(allocate_with_exhaustion(2), (Err(_), 2, 1)));
+}
+
+#[test]
+fn a_failed_collection_stops_the_code_capacity_retry() {
+    let mut attempts = 0;
+    let result = alloc_code_collecting(
+        8,
+        &mut |_| {
+            attempts += 1;
+            Err(CodeError::CapacityExceeded)
+        },
+        &mut || Err(ObjectError::Layout),
+    );
+    assert!(matches!(
+        result,
+        Err(RuntimeError::Object(ObjectError::Layout))
+    ));
+    assert_eq!(attempts, 1);
+}
+
+#[test]
+fn other_code_allocation_errors_are_not_retried() {
+    let mut collections = 0;
+    let result = alloc_code_collecting(0, &mut ncl_sys::alloc_code, &mut || {
+        collections += 1;
+        Ok(())
+    });
+    assert!(result.is_err());
+    assert_eq!(collections, 0);
 }

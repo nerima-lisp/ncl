@@ -337,7 +337,8 @@ fn defer_slots(
     Ok(true)
 }
 
-/// Defers the values that two hash tables hold under matching keys.
+/// Defers the values that two hash tables hold under the same keys, as the test
+/// of the tables compares them.
 fn defer_values(
     ctx: &ThreadContext,
     left: Word,
@@ -346,25 +347,24 @@ fn defer_values(
 ) -> Result<bool, ObjectError> {
     let left = HashTable::from_word(left);
     let right = HashTable::from_word(right);
-    if left.test(ctx)? != right.test(ctx)? || left.count(ctx)? != right.count(ctx)? {
+    let test = left.test(ctx)?;
+    if test != right.test(ctx)? || left.count(ctx)? != right.count(ctx)? {
         return Ok(false);
     }
-    let mut entries = Vec::with_capacity(left.count(ctx)?);
+    let mut entries = Vec::new();
     left.for_each_entry(ctx, |key, value| entries.push((key, value)))?;
+    let mut others = Vec::new();
+    right.for_each_entry(ctx, |key, value| others.push((key, value)))?;
     for (key, value) in entries {
-        // `HashTable::get` requires `&mut ThreadContext` in its general
-        // signature; equality only reads, so a short-lived mutable borrow of
-        // a throwaway clone would be unsound. Instead we linearly scan
-        // `right`'s entries, which keeps this to a read-only pass.
+        // `HashTable::get` may rehash and so needs a mutable context; a scan
+        // keeps the comparison read-only.
         let mut matched = None;
-        right.for_each_entry(ctx, |other_key, other_value| {
-            // Best-effort equality: two keys are treated as the same entry
-            // when they are `eq`, `eql`, or content-equal, which covers every
-            // standard hash-table test.
-            if matched.is_none() && equal(ctx, other_key, key).unwrap_or(false) {
+        for &(other_key, other_value) in &others {
+            if test.matches(ctx, other_key, key)? {
                 matched = Some(other_value);
+                break;
             }
-        })?;
+        }
         let Some(other_value) = matched else {
             return Ok(false);
         };

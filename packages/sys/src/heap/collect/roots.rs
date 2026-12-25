@@ -135,11 +135,7 @@ impl super::super::Heap {
             conservative_indices.push(index);
         }
         if !full {
-            for (index, _) in state.dirty_cards.iter().copied() {
-                if state.objects.get(index).is_some_and(|object| object.alive) {
-                    stack.push(index);
-                }
-            }
+            Self::push_remembered(state, &mut live, &mut stack);
         }
         for root in roots.root_slots.iter().copied() {
             if !root.is_null() {
@@ -177,6 +173,9 @@ impl super::super::Heap {
                     stack.push(index);
                 }
             }
+        }
+        if !full {
+            Self::push_old_weak_tables(state, &mut stack);
         }
         let mut mark = WeakMarkContext {
             state,

@@ -76,7 +76,7 @@ impl super::super::Heap {
             let Some(object) = state.objects.get(index).filter(|object| object.alive) else {
                 continue;
             };
-            if weak_kv.contains_key(&index) {
+            if weak_kv.contains_key(&index) || live.is_settled(index, object) {
                 continue;
             }
             let weak = object.weak.is_some();
@@ -105,17 +105,7 @@ impl super::super::Heap {
         Self::retire_dead_code(state, live, full);
         Self::clear_dead_weak_and_collect(state, live, full);
         let decommit_result = reclaim_empty_pages(state, decommit_group);
-        state.dirty_cards = state
-            .dirty_cards
-            .iter()
-            .copied()
-            .filter(|(index, _)| {
-                state
-                    .objects
-                    .get(*index)
-                    .is_some_and(|object| object.alive && object.generation > 0)
-            })
-            .collect();
+        Self::refresh_remembered(state, live, &layouts);
         let hooks = state.after_gc_hooks.clone();
         for thread in state.threads.iter().copied() {
             // SAFETY: collection owns the stop-the-world phase, so mutator snapshots are not changing.

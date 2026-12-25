@@ -64,8 +64,8 @@ pub fn make_pathname_builtin(
         Some(index) => {
             let word = args.get(*index).ok_or(ObjectError::Layout)?;
             let specified = word != Word::NIL;
-            let base = PathBuf::from(defaults.directory_namestring());
-            let path = directory_from_word(ctx, runtime, word, &base, common_case)?;
+            // A supplied component is not merged with :DEFAULTS (CLHS MAKE-PATHNAME).
+            let path = directory_from_word(ctx, runtime, word, &PathBuf::new(), common_case)?;
             let (absolute, mut directory) = Components::directory_of(&path);
             if specified && !absolute && directory.is_empty() {
                 directory.push(HERE.to_owned());

@@ -159,7 +159,15 @@ fn an_explicit_relative_directory_is_not_an_unspecified_one() {
             ),
             (
                 r#"(namestring (make-pathname :directory '(:relative) :defaults "/a/b.c"))"#,
-                r#""/a/b.c""#,
+                r#""./b.c""#,
+            ),
+            (
+                r#"(namestring (make-pathname :directory '(:relative "s") :defaults "/a/b.c"))"#,
+                r#""s/b.c""#,
+            ),
+            (
+                r#"(namestring (make-pathname :directory nil :defaults "/a/b.c"))"#,
+                r#""b.c""#,
             ),
             (
                 r#"(namestring (merge-pathnames "/x/./y" "/a/b.c"))"#,

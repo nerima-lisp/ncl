@@ -1,3 +1,5 @@
+//! Single-binding runtime entry selection on both code generators.
+
 use std::cell::Cell;
 
 use ncl_codegen::{

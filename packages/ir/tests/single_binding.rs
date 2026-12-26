@@ -1,3 +1,5 @@
+//! Single-binding handler validation and text round trips.
+
 use ncl_ir::{
     BasicBlock, BlockId, Constant, ConstantIndex, Function, FunctionId, HandlerKind, HandlerRegion,
     HandlerRegionId, Op, OpKind, Terminator, Ty, ValueId, VerifyError, parse, verify,

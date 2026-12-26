@@ -1,5 +1,6 @@
 use super::{Graph, Id, Node, invalid};
 use crate::{Runtime, RuntimeError, RuntimeFunctionCaller};
+use ncl_object::hash_table::{HashTable, HashTest, Weakness};
 use ncl_object::typed::FunctionDesignator;
 use ncl_object::{
     Bignum, Complex, DoubleFloat, FunctionArguments, FunctionCaller, FunctionObject,
@@ -8,19 +9,31 @@ use ncl_object::{
     ratio_numerator, simple_vector_length, simple_vector_ref, string_length, string_ref,
     symbol_name, symbol_package,
 };
-use std::collections::HashMap;
-
-#[derive(Default)]
 pub struct Capture {
     forms: Vec<Id>,
     nodes: Vec<Node>,
     roots: Vec<HeapRootedWord>,
-    identities: HashMap<Word, usize>,
-    epoch: Option<u64>,
+    identities: HeapRootedWord,
     depth: usize,
 }
 
 impl Capture {
+    pub fn new(runtime: &mut Runtime) -> Result<Self, RuntimeError> {
+        let table = HashTable::new(
+            &mut runtime.context,
+            &runtime.object,
+            HashTest::Eq,
+            Weakness::None,
+        )?;
+        Ok(Self {
+            forms: Vec::new(),
+            nodes: Vec::new(),
+            roots: Vec::new(),
+            identities: HeapRootedWord::new(&runtime.context, table.as_word())?,
+            depth: 0,
+        })
+    }
+
     pub fn form(&mut self, runtime: &mut Runtime, form: Word) -> Result<(), RuntimeError> {
         let id = self.add(runtime, form)?;
         self.forms.push(id);
@@ -137,27 +150,28 @@ impl Capture {
         Ok(self.roots.get(index).ok_or_else(invalid)?.get())
     }
 
-    fn reserve(&mut self, runtime: &Runtime, word: Word) -> Result<(usize, bool), RuntimeError> {
-        let epoch = runtime.context.heap().ok_or_else(invalid)?.gc_epoch();
-        if self.epoch != Some(epoch) {
-            self.identities.clear();
-            self.identities.extend(
-                self.roots
-                    .iter()
-                    .enumerate()
-                    .map(|(index, root)| (root.get(), index)),
-            );
-            self.epoch = Some(epoch);
-        }
-        if let Some(index) = self.identities.get(&word) {
-            return Ok((*index, false));
+    fn reserve(
+        &mut self,
+        runtime: &mut Runtime,
+        word: Word,
+    ) -> Result<(usize, bool), RuntimeError> {
+        let word = HeapRootedWord::new(&runtime.context, word)?;
+        let table = HashTable::from_word(self.identities.get());
+        if let Some(index) = table.get(&mut runtime.context, word.get())? {
+            let index = index.as_fixnum().ok_or_else(invalid)?;
+            return Ok((usize::try_from(index).map_err(|_| invalid())?, false));
         }
         let index = self.nodes.len();
         u32::try_from(index).map_err(|_| invalid())?;
         self.roots
-            .push(HeapRootedWord::new(&runtime.context, word)?);
+            .push(HeapRootedWord::new(&runtime.context, word.get())?);
         self.nodes.push(Node::Nil);
-        self.identities.insert(word, index);
+        HashTable::from_word(self.identities.get()).insert(
+            &mut runtime.context,
+            &runtime.object,
+            word.get(),
+            Word::fixnum(i64::try_from(index).map_err(|_| invalid())?),
+        )?;
         Ok((index, true))
     }
 

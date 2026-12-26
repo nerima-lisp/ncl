@@ -261,12 +261,26 @@ impl Runtime {
         let Some(function_word) = self.heap.forwarded_word(function.as_word()) else {
             return false;
         };
+        if ncl_sys::widetag(&self.heap, function_word) != Some(crate::widetag::SIMPLE_FUN) {
+            return false;
+        }
+        let Some(index) = ncl_sys::read_word(
+            &self.heap,
+            function_word,
+            crate::function_offset::BUILTIN_INDEX,
+        )
+        .and_then(Word::as_fixnum)
+        .and_then(|value| usize::try_from(value).ok())
+        else {
+            return false;
+        };
         self.builtins
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-            .find(|entry| *entry.function == function_word)
-            .is_some_and(|entry| entry.implementation.nested_evaluation)
+            .get(index)
+            .is_some_and(|entry| {
+                *entry.function == function_word && entry.implementation.nested_evaluation
+            })
     }
 
     /// Return the native entry shared by builtins with no ISA-specific fast

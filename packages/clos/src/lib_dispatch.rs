@@ -1,58 +1,6 @@
 include!("lib_dispatch_helpers.rs");
 include!("lib_dispatch_call.rs");
 
-fn clos_ensure_initialization_base_builtin(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let mut scope = Scope::new(ctx);
-    let name = scope.root(Local::from_word(args.required(0)?));
-    let name_word = scope.get(name).as_word();
-    if !is_initialization_base_name(&mut scope, runtime, name)? {
-        return Ok(name_word);
-    }
-    let arity = initialization_base_arity(&mut scope, runtime, name)?;
-    if has_method_registry(&mut scope, runtime, name)? {
-        return Ok(name_word);
-    }
-    let function = symbol_function(scope.context(), name_word)?;
-    // check-added-lines: allow(unbound) absent function cells use this marker
-    if function == Word::UNBOUND {
-        return Err(ObjectError::UndefinedFunction);
-    }
-    let specializers = initialization_specializers(&mut scope, runtime, arity)?;
-    let function = scope.root(Local::from_word(function));
-    let qualifier = scope.root(Local::from_word(Word::NIL));
-    let method = allocate_standard_method(&mut scope, runtime)?;
-    let qualifier_list = scope.root(Local::from_word(Word::NIL));
-    let origin = scope.root(Local::from_word(Word::NIL));
-    let unknown = scope.root(Local::from_word(Word::TRUE));
-    let entry = method_registry_entry(
-        &mut scope,
-        runtime,
-        specializers,
-        qualifier,
-        function,
-        method,
-        qualifier_list,
-        origin,
-        unknown,
-    )?;
-    let registry = {
-        let mut values = scope.root_many(&[]);
-        dispatch_push_handle(&mut scope, &mut values, entry);
-        scope.make_list(runtime, &values)?
-    };
-    set_method_registry(&mut scope, runtime, name, registry)?;
-    let generic_function_word = symbol_function(scope.context(), scope.get(name).as_word())?;
-    let generic_function = scope.root(Local::from_word(generic_function_word));
-    set_generic_function_mapping(&mut scope, runtime, generic_function, name)?;
-    set_generic_required_arity(&mut scope, runtime, name, arity)?;
-    Ok(name_word)
-}
-
 fn clos_add_method_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -131,6 +79,117 @@ fn clos_dispatch_builtin(
         }
     }
     dispatch_uncached(&mut scope, runtime, name, &arguments, argument_list, values)
+}
+
+fn dispatch_cached_initialization(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: &str,
+    default_name: &str,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Option<Word>, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let arguments = root_words(&mut scope, args.as_slice());
+    let symbol = scope.intern(runtime, COMMON_LISP, name)?;
+    let words = handle_words(&scope, &arguments);
+    let symbol_word = scope.get(symbol).as_word();
+    let first = cached_call(scope.context_mut(), symbol_word, &words, None)?;
+    let selected = match first {
+        CacheLookup::Found(call) => Some(call),
+        CacheLookup::NeedsClasses(count) => {
+            let classes = selector_classes(&mut scope, runtime, &arguments, count)?;
+            let words = handle_words(&scope, &arguments);
+            let classes = handle_words(&scope, &classes);
+            let symbol_word = scope.get(symbol).as_word();
+            match cached_call(scope.context_mut(), symbol_word, &words, Some(&classes))? {
+                CacheLookup::Found(call) => Some(call),
+                CacheLookup::Missing | CacheLookup::NeedsClasses(_) => None,
+            }
+        }
+        CacheLookup::Missing => None,
+    };
+    if let Some(selected) = selected {
+        return invoke_initialization_selection(&mut scope, runtime, selected, &arguments, default_name, values).map(Some);
+    }
+    if let Some(result) = dispatch_uncached_initialization(&mut scope, runtime, symbol, &arguments, default_name, values)? {
+        return Ok(Some(result));
+    }
+    let argument_list = scope.make_list(runtime, &arguments)?;
+    let words = [scope.get(symbol).as_word(), scope.get(argument_list).as_word()];
+    clos_dispatch_builtin(scope.context_mut(), runtime, &BuiltinArgs::new(&words), values).map(Some)
+}
+
+fn invoke_initialization_selection<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    selected: SelectedCall,
+    arguments: &ncl_object::HandleVec<'ctx>,
+    default_name: &str,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    if let SelectedCall::Method { function, next: Word::NIL, builtin: true } = selected
+        && runtime.function(scope.context_mut(), NCL_MOP, default_name) == Some(function)
+    {
+        let implementation = runtime.builtin_implementation(scope.context(), FunctionObject::try_from(function)?)
+            .ok_or(ObjectError::UndefinedFunction)?;
+        let words = handle_words(scope, arguments);
+        return (implementation.function)(scope.context_mut(), runtime, &BuiltinArgs::new(&words), values);
+    }
+    let selected = match selected {
+        SelectedCall::Method { function, next, builtin } => {
+            let function = scope.root(Local::from_word(function));
+            let next = scope.root(Local::from_word(next));
+            let list = scope.make_list(runtime, arguments)?;
+            let call = SelectedCall::Method { function: scope.get(function).as_word(), next: scope.get(next).as_word(), builtin };
+            (call, list)
+        }
+        SelectedCall::Core(core) => {
+            let core = scope.root(Local::from_word(core));
+            let list = scope.make_list(runtime, arguments)?;
+            (SelectedCall::Core(scope.get(core).as_word()), list)
+        }
+    };
+    let words = handle_words(scope, arguments);
+    let list = scope.get(selected.1).as_word();
+    invoke_selected_call(scope.context_mut(), runtime, selected.0, &words, list, &mut BuiltinFunctionCaller, values)
+}
+
+fn dispatch_uncached_initialization<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: ncl_object::Handle<'ctx>,
+    arguments: &ncl_object::HandleVec<'ctx>,
+    default_name: &str,
+    values: &mut MultipleValues,
+) -> Result<Option<Word>, ObjectError> {
+    if !has_method_registry(scope, runtime, name)? { return Ok(None); }
+    let state = dispatch_state(scope, runtime, name)?;
+    let registry = method_registry(scope, runtime, name)?;
+    let entries = dispatch_list_to_handles(scope, registry)?;
+    check_generic_call(scope, runtime, name, arguments, &entries)?;
+    let (combination, order, _) = generic_method_combination(scope, runtime, name)?;
+    let helper_key = scope.intern(runtime, "NCL", METHOD_COMBINATION_FUNCTION_KEY_NAME)?;
+    if symbol_plist_property(scope, combination, helper_key)?
+        .is_some_and(|value| scope.get(value).as_word() != Word::NIL)
+        || dispatch_combination_kind(scope, runtime, combination)? != MethodCombination::Standard
+    {
+        return Ok(None);
+    }
+    let applicable = lib_dispatch_selection::applicable_entries(scope, runtime, name, arguments, &entries)?;
+    let groups = lib_dispatch_selection::collect_applicable_methods(scope, runtime, combination, MethodCombination::Standard, order, applicable)?;
+    if groups.primary.is_empty() { return Ok(None); }
+    let before = root_words(scope, &groups.before);
+    let primary = methods_with_generic_name(scope, &groups.primary, name);
+    let after = root_words(scope, &groups.after);
+    let around = root_words(scope, &groups.around);
+    let continuation = dispatch_continuation(scope, runtime, combination, &before, &primary, &after, &around)?;
+    if combination_is_cacheable(scope, runtime, combination, MethodCombination::Standard)? {
+        cache_continuation(scope, runtime, name, arguments, &entries, &state, continuation)?;
+    }
+    let continuation = scope.get(continuation).as_word();
+    let selected = selected_call(scope.context(), runtime, continuation)?;
+    invoke_initialization_selection(scope, runtime, selected, arguments, default_name, values).map(Some)
 }
 
 /// Selects the methods of a call that has no dispatch cache entry, stores them

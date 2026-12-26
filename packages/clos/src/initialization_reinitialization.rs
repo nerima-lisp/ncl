@@ -21,8 +21,9 @@ fn reinitialize_instance_builtin(
         ];
         check_initargs(&mut scope, runtime, class, &initargs, calls)?;
     }
-    let instance = Instance::from_word(scope.get(instance_handle).as_word());
-    update_supplied_slots(&mut scope, instance, class, &initargs)?;
+    let nil = scope.root(Local::from_word(Word::NIL));
+    let arguments = rooted_arguments(&mut scope, &[instance_handle, nil], &initargs);
+    call_common_lisp(&mut scope, runtime, "SHARED-INITIALIZE", &arguments, values)?;
     values.clear();
     Ok(scope.get(instance_handle).as_word())
 }

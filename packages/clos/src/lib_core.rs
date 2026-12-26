@@ -97,7 +97,11 @@ pub fn make_class(
     let class = scope.make_simple_vector(runtime, &class_handles)?;
     let identity = simple_vector_ref(scope.context(), scope.get(class).as_word(), CLASS_IDENTITY)?;
     let class_word = scope.get(class).as_word();
-    runtime.define_class(scope.context_mut(), class_identity_key(identity)?, class_word)?;
+    runtime.define_class(
+        scope.context_mut(),
+        class_identity_key(identity)?,
+        class_word,
+    )?;
     Ok(scope.get(class).as_word())
 }
 
@@ -121,18 +125,14 @@ fn has_class_identity(
         return Ok(false);
     }
     let identity = simple_vector_ref(ctx, object, CLASS_IDENTITY)?;
-    Ok(identity.is_fixnum()
-        && runtime.class(ctx, &class_identity_key(identity)?) == Some(object))
+    Ok(identity.is_fixnum() && runtime.class(ctx, &class_identity_key(identity)?) == Some(object))
 }
 
 fn slot_key(ctx: &ThreadContext, slot: Word) -> Result<Word, ObjectError> {
-    if matches!(classify_object(ctx, slot), ObjectRef::SimpleVector(_))
-        && simple_vector_length(ctx, slot)? > 0
-    {
-        simple_vector_ref(ctx, slot, 0)
-    } else {
-        Ok(slot)
-    }
+    let Ok(words) = ctx.read_object_words(slot, ncl_object::widetag::SIMPLE_VECTOR, 1..2) else {
+        return Ok(slot);
+    };
+    words.first().copied().ok_or(ObjectError::Layout)
 }
 
 fn class_effective_slots(ctx: &ThreadContext, class: Word) -> Result<Vec<Word>, ObjectError> {
@@ -165,11 +165,13 @@ pub fn class_name(ctx: &ThreadContext, class: Word) -> Result<Word, ObjectError>
     simple_vector_ref(ctx, class, field)
 }
 
-fn class_object_metaclass(
+/// The name in the class table of the class of `object`, or `None` when `object`
+/// is not a class object.
+fn class_object_metaclass_name(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     object: Word,
-) -> Result<Option<Word>, ObjectError> {
+) -> Result<Option<&'static str>, ObjectError> {
     if !matches!(classify_object(ctx, object), ObjectRef::SimpleVector(_)) {
         return Ok(None);
     }
@@ -200,18 +202,29 @@ fn class_object_metaclass(
         }
     }
     let object_word = scope.get(object).as_word();
-    let metaclass_name = if is_condition_descriptor(scope.context(), object_word)? {
-        CONDITION_CLASS_KEY
-    } else {
+    if is_condition_descriptor(scope.context(), object_word)? {
+        return Ok(Some(CONDITION_CLASS_KEY));
+    }
+    Ok(
         match simple_vector_ref(scope.context(), object_word, CLASS_KIND)? {
-            kind if kind == Word::fixnum(0) => "BUILT-IN-CLASS",
-            kind if kind == Word::fixnum(1) => "STRUCTURE-CLASS",
-            Word::NIL | mop::FORWARD_REFERENCED_KIND => "STANDARD-CLASS",
-            _ => return Ok(None), // check-added-lines: allow(wildcard) reject unknown class-kind markers
-        }
+            kind if kind == Word::fixnum(0) => Some("BUILT-IN-CLASS"),
+            kind if kind == Word::fixnum(1) => Some("STRUCTURE-CLASS"),
+            Word::NIL | mop::FORWARD_REFERENCED_KIND => Some("STANDARD-CLASS"),
+            _ => None, // check-added-lines: allow(wildcard) reject unknown class-kind markers
+        },
+    )
+}
+
+fn class_object_metaclass(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    object: Word,
+) -> Result<Option<Word>, ObjectError> {
+    let Some(name) = class_object_metaclass_name(ctx, runtime, object)? else {
+        return Ok(None);
     };
     runtime
-        .class(scope.context_mut(), metaclass_name)
+        .class(ctx, name)
         .filter(|class| *class != Word::UNBOUND && *class != Word::fixnum(1)) // check-added-lines: allow(unbound) class registry placeholders
         .map(Some)
         .ok_or(ObjectError::Layout)
@@ -221,13 +234,13 @@ fn class_object_metaclass(
 ///
 /// # Errors
 ///
-/// Returns an object layout error when the class of class objects is absent.
+/// Returns an object error when a descriptor cannot be read.
 pub fn is_class_metaobject(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     object: Word,
 ) -> Result<bool, ObjectError> {
-    Ok(class_object_metaclass(ctx, runtime, object)?.is_some())
+    Ok(class_object_metaclass_name(ctx, runtime, object)?.is_some())
 }
 
 /// Return the class of an object using the existing object-layer layouts.
@@ -354,24 +367,7 @@ pub fn make_instance(
     class: Word,
     slots: &[Word],
 ) -> Result<Word, ObjectError> {
-    let mut scope = ncl_object::Scope::new(ctx);
-    let class: ncl_object::Handle<'_, Word> = scope.root(ncl_object::Local::from_word(class));
-    let rooted_slots = scope.root_many(
-        &slots
-            .iter()
-            .copied()
-            .map(ncl_object::Local::<Word>::from_word)
-            .collect::<Vec<_>>(),
-    );
-    let slot_words = rooted_slots
-        .iter()
-        .map(|handle| scope.get(*handle).as_word())
-        .collect::<Vec<_>>();
-    let class_word = scope.get(class).as_word();
-    let instance = allocate_instance(scope.context_mut(), runtime, class_word, &slot_words)?;
-    let instance: ncl_object::Handle<'_, Word> =
-        scope.root(ncl_object::Local::from_word(instance.as_word()));
-    Ok(scope.get(instance).as_word())
+    allocate_instance(ctx, runtime, class, slots).map(Instance::as_word)
 }
 
 const fn typed_error(ctx: &mut ThreadContext, error: ncl_object::LispError) -> ObjectError {

@@ -3,9 +3,11 @@ use std::path::{Path, PathBuf};
 use crate::{Runtime, RuntimeError};
 use ncl_object::Word;
 
+pub(crate) mod graph;
+
 const FASL_FEATURES: u64 = 0;
 const PAYLOAD_MAGIC: &[u8] = b"NCLRTFASL";
-const PAYLOAD_VERSION: u16 = 1;
+const PAYLOAD_VERSION: u16 = 2;
 
 pub fn source(runtime: &mut Runtime, source: &str) -> Result<Word, RuntimeError> {
     runtime.eval(source)
@@ -26,15 +28,16 @@ pub fn file_to(runtime: &mut Runtime, path: &Path, output_path: &Path) -> Result
     })?;
     let contents = String::from_utf8(bytes)
         .map_err(|_| RuntimeError::Native("source file is not valid UTF-8".to_owned()))?;
-    crate::load::source_forms_with_mode(
+    let mut graph = graph::Capture::default();
+    crate::load::source_forms_with_capture(
         runtime,
         &contents,
         crate::evalwhen::TopLevelMode::CompileFile {
             compile_time_too: false,
         },
+        &mut graph,
     )?;
-    // This first FASL format deliberately stores source, so load recompiles it.
-    // Native code, constants, and fixups are reserved for the persistent FASL format.
+    let graph = graph.finish().encode()?;
     let fasl = ncl_objfile::Fasl {
         header: ncl_objfile::FaslHeader {
             architecture: host_architecture(),
@@ -46,7 +49,7 @@ pub fn file_to(runtime: &mut Runtime, path: &Path, output_path: &Path) -> Result
             constants: Vec::new(),
             symbols: Vec::new(),
             stack_maps: Vec::new(),
-            debug: encode_payload(contents.as_bytes())?,
+            debug: encode_payload(&graph)?,
         },
     };
     let bytes = ncl_objfile::FaslWriter::write(&fasl)?;
@@ -60,7 +63,7 @@ pub fn is_fasl(bytes: &[u8]) -> bool {
     bytes.get(..8) == Some(b"NCLFASL\0")
 }
 
-pub fn decode_payload(bytes: &[u8]) -> Result<String, RuntimeError> {
+pub fn decode_payload(bytes: &[u8]) -> Result<graph::Graph, RuntimeError> {
     let header_len = PAYLOAD_MAGIC.len() + 2 + 8 + 8;
     if bytes.len() < header_len || bytes.get(..PAYLOAD_MAGIC.len()) != Some(PAYLOAD_MAGIC) {
         return Err(RuntimeError::Native(
@@ -116,8 +119,7 @@ pub fn decode_payload(bytes: &[u8]) -> Result<String, RuntimeError> {
             "runtime FASL source hash mismatch".to_owned(),
         ));
     }
-    String::from_utf8(source.to_vec())
-        .map_err(|_| RuntimeError::Native("runtime FASL source is not valid UTF-8".to_owned()))
+    graph::Graph::decode(source)
 }
 
 fn encode_payload(source: &[u8]) -> Result<Vec<u8>, RuntimeError> {
@@ -144,5 +146,28 @@ const fn host_architecture() -> ncl_objfile::Architecture {
         ncl_objfile::Architecture::X86_64
     } else {
         ncl_objfile::Architecture::Aarch64
+    }
+}
+
+#[cfg(test)]
+mod payload_tests {
+    use super::{PAYLOAD_MAGIC, decode_payload, encode_payload, graph::Graph};
+
+    #[test]
+    fn rejects_legacy_and_corrupt_payloads() -> Result<(), Box<dyn std::error::Error>> {
+        let graph = Graph {
+            forms: vec![],
+            nodes: vec![],
+        };
+        let bytes = encode_payload(&graph.encode()?)?;
+        assert!(decode_payload(&bytes).is_ok());
+        let mut legacy = bytes.clone();
+        legacy[PAYLOAD_MAGIC.len()..PAYLOAD_MAGIC.len() + 2].copy_from_slice(&1_u16.to_le_bytes());
+        assert!(decode_payload(&legacy).is_err());
+        let mut corrupt = bytes;
+        let last = corrupt.last_mut().ok_or("empty payload")?;
+        *last ^= 1;
+        assert!(decode_payload(&corrupt).is_err());
+        Ok(())
     }
 }

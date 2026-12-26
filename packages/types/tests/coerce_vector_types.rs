@@ -1,8 +1,9 @@
 //! `COERCE` to compound vector types and to types that name no vector.
 
+use ncl_arrays::{ArrayElementType, ArrayOptions, make_array};
 use ncl_object::{
-    FunctionObject, HeapRootedWord, ObjectError, Package, Runtime, ThreadContext, Word, make_cons,
-    simple_vector_ref,
+    FunctionObject, HeapRootedWord, ObjectError, Package, Runtime, ThreadContext, Word,
+    array_offset, make_cons, put, simple_vector_ref,
 };
 
 struct Lisp {
@@ -146,6 +147,35 @@ fn an_object_without_elements_becomes_no_vector() -> Result<(), ObjectError> {
     let function = lisp.symbol("FUNCTION")?;
     for object in [Word::fixnum(3), dotted] {
         assert_eq!(lisp.coerce(object, function), Err(ObjectError::TypeError));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_damaged_array_is_reported_and_not_converted() -> Result<(), ObjectError> {
+    let mut lisp = Lisp::new()?;
+    let options = ArrayOptions {
+        element_type: ArrayElementType::T,
+        initial_element: Word::NIL,
+        adjustable: true,
+        fill_pointer: None,
+        displaced_to: None,
+        displaced_index_offset: 0,
+    };
+    let list = lisp.symbol("LIST")?;
+    let array = lisp.symbol("ARRAY")?;
+    let length = lisp.list(&[Word::fixnum(1)])?;
+    let sized = lisp.list(&[array, Word::TRUE, length])?;
+    let damaged = make_array(&mut lisp.ctx, &lisp.runtime, &[1], options)?;
+    let dimension = array_offset::DYNAMIC_BASE;
+    put(&mut lisp.ctx, damaged, dimension, Word::NIL)?;
+    for specifier in [list, sized] {
+        assert_eq!(lisp.coerce(damaged, specifier), Err(ObjectError::Layout));
+    }
+    // The dimension now claims elements that the storage does not have.
+    put(&mut lisp.ctx, damaged, dimension, Word::fixnum(9))?;
+    for specifier in [list, sized] {
+        assert!(lisp.coerce(damaged, specifier).is_err());
     }
     Ok(())
 }

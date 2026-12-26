@@ -101,3 +101,28 @@ fn file_load_initializes_a_read_time_instance() -> Result<(), Box<dyn std::error
     assert_eq!(runtime.format_result(value), "42");
     Ok(())
 }
+
+#[test]
+fn file_load_restores_the_class_in_an_instance_creation_form() -> Result<(), Box<dyn std::error::Error>>
+{
+    let path = std::env::temp_dir().join(format!("ncl-fasl-class-{}.lisp", std::process::id()));
+    let source = "
+        (eval-when (:compile-toplevel :load-toplevel :execute)
+          (defclass file-class-item () ((value :initarg :value :reader file-class-value)))
+          (defmethod make-load-form ((item file-class-item) &optional environment)
+            (declare (ignore environment))
+            `(make-instance ',(class-of item) :value ',(file-class-value item))))
+        (defparameter *file-class-loaded* #.(make-instance 'file-class-item :value 42))";
+    std::fs::write(&path, source)?;
+    let mut runtime = Runtime::new()?;
+    let fasl = runtime.compile_file(&path)?;
+    let loaded = runtime.load_file(&fasl);
+    std::fs::remove_file(path)?;
+    std::fs::remove_file(fasl)?;
+    loaded?;
+    let result = runtime.eval(
+        "(and (typep *file-class-loaded* 'file-class-item) (file-class-value *file-class-loaded*))",
+    )?;
+    assert_eq!(runtime.format_result(result), "42");
+    Ok(())
+}

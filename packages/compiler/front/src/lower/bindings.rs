@@ -323,12 +323,21 @@ impl Context<'_> {
                     callee: value,
                 });
             }
+            let referenced = capture::free_names(&definition.lambda).functions;
             for (target, target_id) in definitions.iter().zip(ids.iter().copied()) {
                 if target_id == id {
                     let callee = nested.one(OpKind::LoadFunctionObject, Ty::Word)?;
                     nested.env().bind_function(FunctionEntry {
                         name: target.name.clone(),
                         callee,
+                    });
+                    continue;
+                }
+                if !referenced.contains(&target.name) {
+                    let undefined = nested.fresh_value();
+                    nested.env().bind_function(FunctionEntry {
+                        name: target.name.clone(),
+                        callee: undefined,
                     });
                     continue;
                 }

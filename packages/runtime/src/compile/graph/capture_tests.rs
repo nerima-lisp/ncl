@@ -5,6 +5,31 @@ use ncl_object::{
 };
 
 #[test]
+fn pathname_literal_round_trips_through_capture_and_restore()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let original = runtime.eval("#p\"sample.lisp\"")?;
+    let original = HeapRootedWord::new(&runtime.context, original)?;
+    let mut capture = Capture::new(&mut runtime)?;
+    runtime.with_evaluator_access(|runtime| capture.form(runtime, original.get()))?;
+    let graph = capture.finish();
+    assert!(
+        graph
+            .nodes
+            .iter()
+            .any(|node| matches!(node, Node::Pathname(_)))
+    );
+    let graph = Graph::decode(&graph.encode()?)?;
+    let mut restore = Restore::new(&runtime, graph)?;
+    let restored = runtime.with_evaluator_access(|runtime| restore.form(runtime, 0))?;
+    assert_eq!(
+        runtime.format_result(restored),
+        runtime.format_result(original.get())
+    );
+    Ok(())
+}
+
+#[test]
 fn restore_rejects_invalid_values_and_excessive_depth() -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;
     let mut deep = (1..=256)

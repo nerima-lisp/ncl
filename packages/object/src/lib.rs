@@ -12,6 +12,7 @@ mod character_case;
 mod character_name;
 mod classify;
 mod code;
+mod common_lisp_symbols;
 pub mod cons;
 mod context;
 mod control_extensions;

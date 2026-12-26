@@ -77,6 +77,18 @@ impl Runtime {
             if let Some(nickname) = nickname {
                 self.register_standard_nickname(context, &mut package, nickname)?;
             }
+            if canonical_name == "COMMON-LISP" {
+                with_root(context, &mut package, |context, package| {
+                    for name in crate::common_lisp_symbols::COMMON_LISP_SYMBOLS {
+                        if matches!(*name, "NIL" | "T") {
+                            continue;
+                        }
+                        Package::from_word(*package)
+                            .intern_with_visibility(context, self, name, true)?;
+                    }
+                    Ok::<(), ObjectError>(())
+                })?;
+            }
             Ok(package)
         })
     }

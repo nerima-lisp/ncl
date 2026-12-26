@@ -230,5 +230,4 @@ fn set_default_initarg<'scope>(
     let defaults = make_form(scope, runtime, &[default])?;
     let [class, defaults] = [class, defaults].map(|handle| scope.get(handle).as_word());
     ncl_object::simple_vector_set(scope.context_mut(), class, CLASS_DEFAULT_INITARGS, defaults)
-        .map(|_| ())
 }

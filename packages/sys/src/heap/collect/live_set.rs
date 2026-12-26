@@ -44,7 +44,7 @@ impl IndexSet {
     }
 
     /// The members in ascending order.
-    fn indices(&self) -> impl Iterator<Item = usize> {
+    pub(super) fn indices(&self) -> impl Iterator<Item = usize> {
         self.bits.iter().enumerate().flat_map(|(position, bits)| {
             let bits = *bits;
             (0..BITS)

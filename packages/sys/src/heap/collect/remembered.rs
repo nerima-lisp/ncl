@@ -11,34 +11,62 @@ use super::live_set::{IndexSet, LiveSet, OLD_GENERATION};
 use crate::heap::scan::Layouts;
 
 impl Heap {
-    /// Give a minor collection the objects with dirty cards as roots, and let it
-    /// skip the other old ones.
-    pub(super) fn push_remembered(state: &State, live: &mut LiveSet, stack: &mut Vec<usize>) {
-        let mut remembered = IndexSet::new(state.objects.len());
-        for (index, _) in state.dirty_cards.iter().copied() {
-            if state.objects.get(index).is_some_and(|object| object.alive)
-                && remembered.insert(index)
-            {
-                stack.push(index);
-            }
-        }
-        live.remember(remembered);
+    /// The weak tables of every generation, dead ones included.
+    pub(super) fn weak_tables(state: &State) -> Vec<usize> {
+        (0..state.objects.len())
+            .filter(|index| state.objects.get(*index).is_some_and(|object| object.alive))
+            .filter(|index| Self::hash_table_weakness(state, *index).is_some())
+            .collect()
     }
 
-    /// Give a minor collection the old weak tables as roots: it decides about
-    /// their entries, but does not reach a table through old objects it skips.
+    /// Give a minor collection the objects with dirty cards as roots, and let it
+    /// skip the other old ones.
     ///
-    /// They belong on top of the stack. A table that is read after its entry
-    /// vector would find the entries already marked as strong references.
-    pub(super) fn push_old_weak_tables(state: &State, stack: &mut Vec<usize>) {
-        for (index, object) in state.objects.iter().enumerate() {
-            if object.alive
-                && object.generation >= OLD_GENERATION
-                && Self::hash_table_weakness(state, index).is_some()
-            {
-                stack.push(index);
+    /// Return the entry vectors of `weak_tables` among them instead of pushing
+    /// them. A vector that is read before its table would mark the entries as
+    /// strong references, and the table may still be reached last of all.
+    pub(super) fn push_remembered(
+        state: &State,
+        weak_tables: &[usize],
+        live: &mut LiveSet,
+        stack: &mut Vec<usize>,
+    ) -> Vec<usize> {
+        let mut remembered = IndexSet::new(state.objects.len());
+        for (index, _) in state.dirty_cards.iter().copied() {
+            if state.objects.get(index).is_some_and(|object| object.alive) {
+                remembered.insert(index);
             }
         }
+        let mut withheld = IndexSet::new(state.objects.len());
+        for table in weak_tables.iter().copied() {
+            if let Some(entries) = Self::hash_table_entries(state, table)
+                && remembered.contains(entries)
+            {
+                withheld.insert(entries);
+            }
+        }
+        stack.extend(
+            remembered
+                .indices()
+                .filter(|index| !withheld.contains(*index)),
+        );
+        live.remember(remembered);
+        withheld.indices().collect()
+    }
+
+    /// Give a minor collection the old ones of `weak_tables` as roots: it decides
+    /// about their entries, but does not reach a table through old objects it
+    /// skips.
+    ///
+    /// They belong on top of the stack, because another root can name an entry
+    /// vector directly.
+    pub(super) fn push_old_tables(state: &State, weak_tables: &[usize], stack: &mut Vec<usize>) {
+        stack.extend(weak_tables.iter().copied().filter(|index| {
+            state
+                .objects
+                .get(*index)
+                .is_some_and(|object| object.generation >= OLD_GENERATION)
+        }));
     }
 
     /// Restore the remembered set once every word names the final place of its

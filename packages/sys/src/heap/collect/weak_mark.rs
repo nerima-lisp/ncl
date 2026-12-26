@@ -14,7 +14,18 @@ pub(super) struct WeakMarkContext<'a> {
 }
 
 impl WeakMarkContext<'_> {
-    pub(super) fn drain(&mut self) {
+    /// Mark what the stack reaches, then what the vectors in `weak_entries` hold
+    /// if no table that was reached owns them.
+    ///
+    /// The table of such a vector is dead, but an old vector outlives it until
+    /// the next full collection, so its words have to stay valid.
+    pub(super) fn drain_with(&mut self, weak_entries: Vec<usize>) {
+        self.drain();
+        self.stack.extend(weak_entries);
+        self.drain();
+    }
+
+    fn drain(&mut self) {
         loop {
             while let Some(index) = self.stack.pop() {
                 if !self.live.insert(index) {
@@ -77,12 +88,7 @@ impl WeakMarkContext<'_> {
                 self.stack.push(next);
             }
         }
-        let Some(kv) = words
-            .get(HASH_TABLE_KV)
-            .copied()
-            .map(Word::from_bits)
-            .and_then(|value| super::super::Heap::find(self.state, value))
-        else {
+        let Some(kv) = super::super::Heap::hash_table_entries(self.state, table) else {
             return;
         };
         self.weak_kv.insert(kv, weakness);

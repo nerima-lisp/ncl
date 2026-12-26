@@ -197,6 +197,16 @@ impl super::Heap {
             _ => None,
         }
     }
+    /// The entry vector of a hash table.
+    fn hash_table_entries(state: &super::State, table: usize) -> Option<usize> {
+        let entries = state
+            .objects
+            .get(table)?
+            .words
+            .get(HASH_TABLE_KV)
+            .copied()?;
+        Self::find(state, Word::from_bits(entries))
+    }
     fn weak_kv_indices(state: &super::State, live: &LiveSet) -> HashMap<usize, Weakness> {
         let mut result = HashMap::new();
         for index in live.indices() {
@@ -206,13 +216,7 @@ impl super::Heap {
             let Some(weakness) = Self::hash_table_weakness(state, index) else {
                 continue;
             };
-            if let Some(kv) = state.objects[index]
-                .words
-                .get(HASH_TABLE_KV)
-                .copied()
-                .map(Word::from_bits)
-                .and_then(|value| Self::find(state, value))
-            {
+            if let Some(kv) = Self::hash_table_entries(state, index) {
                 result.insert(kv, weakness);
             }
         }
@@ -255,12 +259,7 @@ impl super::Heap {
     fn hash_table_cleanup_data(state: &super::State, table: usize) -> Option<HashTableCleanupData> {
         let weakness = Self::hash_table_weakness(state, table)?;
         let object = state.objects.get(table)?;
-        let key_values = object
-            .words
-            .get(HASH_TABLE_KV)
-            .copied()
-            .map(Word::from_bits)
-            .and_then(|value| Self::find(state, value))?;
+        let key_values = Self::hash_table_entries(state, table)?;
         let index_vector = object
             .words
             .get(HASH_TABLE_INDEX)

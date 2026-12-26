@@ -111,19 +111,19 @@ fn a_global_macro_is_expanded_through_the_caller() {
 fn registered_compiler_macros_expand_decline_and_propagate_errors() {
     let mut f = Fixture::new();
     f.cl("T");
-    let expanded = f.user("REGISTERED-EXPAND");
-    let expanded = ncl_object::HeapRootedWord::new(&f.ctx, expanded).unwrap();
+    let macro_name = f.user("REGISTERED-EXPAND");
+    let macro_name = ncl_object::HeapRootedWord::new(&f.ctx, macro_name).unwrap();
     let declined = f.user("REGISTERED-DECLINE");
     let declined = ncl_object::HeapRootedWord::new(&f.ctx, declined).unwrap();
     let failing = f.user("REGISTERED-FAIL");
     let failing = ncl_object::HeapRootedWord::new(&f.ctx, failing).unwrap();
-    let form_expanded = f.list(&[expanded.get(), Word::NIL]);
+    let form_expanded = f.list(&[macro_name.get(), Word::NIL]);
     let form_expanded = ncl_object::HeapRootedWord::new(&f.ctx, form_expanded).unwrap();
     let form_declined = f.list(&[declined.get(), Word::NIL]);
     let form_declined = ncl_object::HeapRootedWord::new(&f.ctx, form_declined).unwrap();
     let form_failing = f.list(&[failing.get(), Word::NIL]);
     let form_failing = ncl_object::HeapRootedWord::new(&f.ctx, form_failing).unwrap();
-    let form_wrong_arity = f.list(&[expanded.get()]);
+    let form_wrong_arity = f.list(&[macro_name.get()]);
     let form_wrong_arity = ncl_object::HeapRootedWord::new(&f.ctx, form_wrong_arity).unwrap();
     let mut registry = ncl_compiler_front::MacroRegistry::new();
     registry.insert(ncl_compiler_front::CompilerMacro {

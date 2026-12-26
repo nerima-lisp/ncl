@@ -1,6 +1,6 @@
 use super::{
     ObjectError, ObjectRef, Peeked, Runtime, Stream, StreamKind, ThreadContext, Word, call_gray,
-    car, cdr, classify_object, gray_input, is_gray, leaf_next, leaf_peek, leaf_unread,
+    car, cdr, classify_object, ensure_open, gray_input, is_gray, leaf_next, leaf_peek, leaf_unread,
     require_finite, simple_vector_ref, simple_vector_set, stream_state, write_byte_to_leaf,
     write_character_to_leaf,
 };
@@ -187,6 +187,26 @@ pub fn write_string_to_stream(
             }
             if writes_file(ctx, leaf) {
                 return write_string_to_file(ctx, leaf, *string, start, end);
+            }
+            if kind_of(ctx, leaf)? == StreamKind::StringOutput {
+                let mut leaf = leaf.into();
+                return with_root(ctx, &mut leaf, |ctx, leaf| {
+                    let mut offset = start;
+                    while offset < end {
+                        let end_chunk = end.min(offset.saturating_add(65_536));
+                        let words = ctx.read_object_words(
+                            *string,
+                            ncl_object::widetag::STRING,
+                            ncl_object::string_offset::DATA + offset
+                                ..ncl_object::string_offset::DATA + end_chunk,
+                        )?;
+                        let state = stream_state(ctx, Stream::from_word(*leaf))?;
+                        ensure_open(ctx, state)?;
+                        super::string_buffer::append(ctx, runtime, state, &words)?;
+                        offset = end_chunk;
+                    }
+                    Ok(())
+                });
             }
             let mut leaf = leaf.into();
             with_root(ctx, &mut leaf, |ctx, leaf| {

@@ -3,21 +3,13 @@
 
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, Runtime, Stream, StreamKind, ThreadContext, Word,
-    call_gray, car, cdr, each_sink, is_gray, kind_of, simple_vector_ref, stream_or_default,
+    call_gray, each_sink, is_gray, kind_of, stream_or_default,
 };
 use ncl_streams::stream_state;
 
 /// The characters written to a string output stream since its last newline.
 fn string_output_column(ctx: &ThreadContext, stream: Stream) -> Result<usize, ObjectError> {
-    // Slot 2 holds the written characters, newest first.
-    let mut output = simple_vector_ref(ctx, stream_state(ctx, stream)?, 2)?;
-    let newline = Word::character(u32::from('\n'));
-    let mut column = 0;
-    while output != Word::NIL && car(ctx, output)? != newline {
-        column += 1;
-        output = cdr(ctx, output)?;
-    }
-    Ok(column)
+    super::string_buffer::column(ctx, stream_state(ctx, stream)?)
 }
 
 /// `(NCL-EXT::%STREAM-COLUMN stream)`. The column of a stream that does not

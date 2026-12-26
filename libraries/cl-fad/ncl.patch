@@ -9,5 +9,39 @@
 -          dotcl)
 +          dotcl ncl)
      (error "~S is not supported on your implementation" 'getenv))
- 
+  
    (defun directory-from-environment (environment-variable-name)
+
+--- a/cl-fad-714257f064cbe326855701be1aa5ef1199f3c676/fad.lisp
++++ b/cl-fad-714257f064cbe326855701be1aa5ef1199f3c676/fad.lisp
+@@ -105,15 +105,17 @@
+   #-(or :ecl :clasp)
+   (let ((wildcard (directory-wildcard dirname)))
++    #+:ncl (directory (merge-pathnames (pathname "*")
++                                      (pathname-as-directory dirname)))
+     #+:abcl (system::list-directory dirname)
+     #+:sbcl (directory wildcard :resolve-symlinks follow-symlinks)
+     #+(or :cmu :scl :dotcl) (directory wildcard)
+     #+:lispworks (directory wildcard :link-transparency follow-symlinks)
+     #+(or :openmcl :digitool) (directory wildcard :directories t :follow-links follow-symlinks)
+     #+:allegro (directory wildcard :directories-are-files nil)
+     #+:clisp (nconc (directory wildcard :if-does-not-exist :keep)
+                     (directory (clisp-subdirectories-wildcard wildcard)))
+     #+:cormanlisp (nconc (directory wildcard)
+                          (cl::directory-subdirs dirname)))
+   #-(or :sbcl :cmu :scl :lispworks :openmcl :allegro :clisp :cormanlisp :ecl :abcl :digitool :clasp
+-        :dotcl)
++        :dotcl :ncl)
+   (error "LIST-DIRECTORY not implemented"))
+@@ -143,5 +143,6 @@
+   #+(or :cmu :scl :abcl) (or (probe-file (pathname-as-directory pathspec))
+                              (probe-file pathspec))
++  #+:ncl (or (probe-file (pathname-as-directory pathspec)) (probe-file pathspec))
+   #+:cormanlisp (or (and (ccl:directory-p pathspec)
+                          (pathname-as-directory pathspec))
+                     (probe-file pathspec))
+@@ -154,3 +155,3 @@
+   #-(or :sbcl :cmu :scl :lispworks :openmcl :allegro :clisp :cormanlisp :ecl :abcl :digitool :clasp
+-        :dotcl)
++        :dotcl :ncl)
+   (error "FILE-EXISTS-P not implemented"))

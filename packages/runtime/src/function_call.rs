@@ -39,27 +39,52 @@ impl FunctionCaller for RuntimeFunctionCaller {
         args: FunctionArguments<'_>,
         values: &mut MultipleValues,
     ) -> Result<Word, ObjectError> {
-        let designator_word = match designator {
-            FunctionDesignator::Function(function) => function.as_word(),
-            FunctionDesignator::Symbol(symbol) => symbol.into(),
+        let thread = ctx.thread_access().as_non_null();
+        let mut invocation = crate::evaluator::NativeInvocation {
+            object: runtime,
+            context: ctx,
         };
-        ctx.validate_forwarding(designator_word)?;
-        let function = resolve_function(ctx, designator)?;
-        ctx.validate_forwarding(function.as_word())?;
-        if let Some(result) =
-            runtime.call_builtin_if_registered(ctx, function, args.as_slice(), values)
-        {
-            let result = result?;
-            publish_context_values(ctx, result, values);
-            return Ok(result);
-        }
-
-        let result = ncl_object::with_heap_rooted_mut_slice(runtime, args.as_slice(), |args| {
-            call_native(ctx, runtime, function, args, values)
-        })?;
-        publish_context_values(ctx, result, values);
-        Ok(result)
+        let previous = ncl_sys::replace_native_context(
+            thread,
+            Some(std::ptr::NonNull::from(&mut invocation).cast()),
+        );
+        let result = call_function_inner(
+            invocation.context,
+            invocation.object,
+            designator,
+            args,
+            values,
+        );
+        let _ = ncl_sys::replace_native_context(thread, previous);
+        result
     }
+}
+
+fn call_function_inner(
+    ctx: &mut ThreadContext,
+    runtime: &ObjectRuntime,
+    designator: FunctionDesignator,
+    args: FunctionArguments<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let designator_word = match designator {
+        FunctionDesignator::Function(function) => function.as_word(),
+        FunctionDesignator::Symbol(symbol) => symbol.into(),
+    };
+    ctx.validate_forwarding(designator_word)?;
+    let function = resolve_function(ctx, designator)?;
+    ctx.validate_forwarding(function.as_word())?;
+    if let Some(result) = runtime.call_builtin_if_registered(ctx, function, args.as_slice(), values) {
+        let result = result?;
+        publish_context_values(ctx, result, values);
+        return Ok(result);
+    }
+
+    let result = ncl_object::with_heap_rooted_mut_slice(runtime, args.as_slice(), |args| {
+        call_native(ctx, runtime, function, args, values)
+    })?;
+    publish_context_values(ctx, result, values);
+    Ok(result)
 }
 
 fn publish_context_values(ctx: &mut ThreadContext, primary: Word, values: &MultipleValues) {

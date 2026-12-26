@@ -2,19 +2,19 @@ use crate::RuntimeError;
 
 mod capture;
 mod restore;
-pub(crate) use capture::Capture;
-pub(crate) use restore::Restore;
+pub use capture::Capture;
+pub use restore::Restore;
 
 type Id = u32;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Graph {
+pub struct Graph {
     pub forms: Vec<Id>,
     pub nodes: Vec<Node>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Node {
+pub enum Node {
     Nil,
     True,
     Fixnum(i64),

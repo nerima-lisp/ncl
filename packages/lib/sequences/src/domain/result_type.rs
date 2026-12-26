@@ -309,6 +309,7 @@ fn parse(
         ("CONS", [_, tail]) => cons_type(ctx, runtime, *tail).map(Some),
         ("OR", alternatives) => union_type(ctx, runtime, alternatives),
         ("AND", constraints) => intersection_type(ctx, runtime, constraints),
+        ("NOT", [excluded]) => parse(ctx, runtime, *excluded).map(|_| None),
         ("SIMPLE-VECTOR", size) => sized_vector(ctx, ArrayElementType::T, size),
         ("STRING" | "SIMPLE-STRING" | "BASE-STRING" | "SIMPLE-BASE-STRING", size) => {
             sized_vector(ctx, ArrayElementType::Character, size)
@@ -366,20 +367,17 @@ fn union_type(
 ) -> Result<Option<ResultType>, ObjectError> {
     with_roots(ctx, alternatives, |ctx, alternatives| {
         let mut union: Option<ResultType> = None;
+        let mut mixed = false;
         for alternative in alternatives {
-            let Some(parsed) = parse(ctx, runtime, alternative.get())? else {
-                return Ok(None);
-            };
-            if let Some(known) = &mut union {
-                if known.representation != parsed.representation {
-                    return Ok(None);
+            match (parse(ctx, runtime, alternative.get())?, &mut union) {
+                (Some(parsed), Some(known)) if known.representation == parsed.representation => {
+                    known.lengths.extend(parsed.lengths);
                 }
-                known.lengths.extend(parsed.lengths);
-            } else {
-                union = Some(parsed);
+                (Some(parsed), None) => union = Some(parsed),
+                (_, _) => mixed = true,
             }
         }
-        Ok(union)
+        Ok(union.filter(|_| !mixed))
     })
 }
 
@@ -392,21 +390,19 @@ fn intersection_type(
 ) -> Result<Option<ResultType>, ObjectError> {
     with_roots(ctx, constraints, |ctx, constraints| {
         let mut intersection: Option<ResultType> = None;
+        let mut disjoint = false;
         for constraint in constraints {
             let Some(parsed) = parse(ctx, runtime, constraint.get())? else {
                 continue;
             };
-            intersection = match intersection {
-                Some(known) => {
-                    let Some(narrowed) = known.intersection(&parsed) else {
-                        return Ok(None);
-                    };
-                    Some(narrowed)
-                }
+            let narrowed = match intersection {
+                Some(known) => known.intersection(&parsed),
                 None => Some(parsed),
             };
+            disjoint |= narrowed.is_none();
+            intersection = narrowed;
         }
-        Ok(intersection)
+        Ok(intersection.filter(|_| !disjoint))
     })
 }
 
@@ -465,7 +461,7 @@ fn element_type(
         return Ok(Some(ArrayElementType::T));
     }
     let Some((name, operands)) = type_form(ctx, specifier)? else {
-        return Ok(None);
+        return Ok(upgraded_element(ctx, runtime, specifier));
     };
     if operands.is_empty()
         && matches!(

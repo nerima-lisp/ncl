@@ -212,6 +212,7 @@ fn arguments_survive_a_collection_at_every_allocation() {
         )],
     );
     runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
     check(
         &mut runtime,
         &[
@@ -250,5 +251,5 @@ fn a_call_with_declared_keywords_does_not_need_the_runtime_helpers() {
             ("(mixed 0 1 :b 2)", "(0 1 T :NO-A NIL 2 T)"),
         ],
     );
-    assert!(runtime.eval("(keyed :c 1)").is_err());
+    assert!(runtime.eval("(keyed :c 1 :allow-other-keys t)").is_err());
 }

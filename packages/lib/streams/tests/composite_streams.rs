@@ -306,9 +306,9 @@ fn concatenated_input_stream_rejects_string_output() {
     let input = lisp.input("a");
     let concatenated = lisp.make("MAKE-CONCATENATED-STREAM", &[input]);
     let text = lisp.string("text");
-    assert!(
-        lisp.try_apply("WRITE-STRING", &[text, concatenated])
-            .is_err()
+    assert_eq!(
+        lisp.try_apply("WRITE-STRING", &[text, concatenated]),
+        Err(ObjectError::TypeError)
     );
 }
 

@@ -3,7 +3,9 @@
 //! An old object is remembered only for a store that puts a heap reference in it.
 
 use crate::heap::Heap;
-use crate::{HeapConfig, ReferenceLayout, StorageCondition, Thread, ThreadAccess, TypeTag, Word};
+use crate::{
+    HeapConfig, LowTag, ReferenceLayout, StorageCondition, Thread, ThreadAccess, TypeTag, Word,
+};
 use std::collections::HashSet;
 
 const VECTOR: TypeTag = TypeTag { widetag: 0x55 };
@@ -14,8 +16,7 @@ const SLOTS: usize = 2_000;
 /// The slot of a holder that leads to its storage.
 const STORAGE: usize = 1;
 
-fn heap_with_layouts(thread: &mut Thread) -> Result<Heap, StorageCondition> {
-    let heap = Heap::new(HeapConfig::default());
+fn register(heap: &Heap, thread: &mut Thread) -> Result<(), StorageCondition> {
     for (tag, boxed_from) in [(VECTOR, Some(1)), (NUMBER, None)] {
         let layout = ReferenceLayout {
             reference_words: Vec::new(),
@@ -23,8 +24,7 @@ fn heap_with_layouts(thread: &mut Thread) -> Result<Heap, StorageCondition> {
         };
         assert!(heap.register_layout(tag.widetag, layout).is_ok());
     }
-    heap.register_thread(thread)?;
-    Ok(heap)
+    heap.register_thread(thread)
 }
 
 /// An old vector whose `STORAGE` slot leads to another old vector.
@@ -46,6 +46,11 @@ fn collect_minor(heap: &Heap, thread: &mut Thread) {
 
 fn word_at(payload: &[u64], slot: usize) -> Option<Word> {
     payload.get(slot).copied().map(Word::from_bits)
+}
+
+/// `Heap::read_word` counts the header, which `Heap::write_word` does not.
+fn payload_word(heap: &Heap, object: Word, slot: usize) -> Option<Word> {
+    heap.with_words(object, |_, word| word(slot))?
 }
 
 /// Read `slot` of the object that the `link` slot of `object` holds, or of
@@ -83,8 +88,9 @@ fn store(
 #[test]
 fn a_store_is_recorded_exactly_when_its_value_refers_to_a_heap_object()
 -> Result<(), StorageCondition> {
+    let heap = Heap::new(HeapConfig::default());
     let mut thread = Thread::new();
-    let heap = heap_with_layouts(&mut thread)?;
+    register(&heap, &mut thread)?;
     let (holder, storage) = holder_and_storage(&heap, &mut thread)?;
     let cons = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
     let number = heap.alloc(&mut thread, NUMBER, 2)?;
@@ -100,6 +106,7 @@ fn a_store_is_recorded_exactly_when_its_value_refers_to_a_heap_object()
         (cons, true),
         (number, true),
         (storage, true),
+        (Word::pointer(number.address(), LowTag::Function), true),
     ] {
         for slot in [0, 700, SLOTS - 1] {
             for (object, link) in [(storage, None), (holder, Some(STORAGE))] {
@@ -111,7 +118,7 @@ fn a_store_is_recorded_exactly_when_its_value_refers_to_a_heap_object()
                 let stored = store(&mut thread, object, link, Some(slot), value);
                 assert_eq!(stored, Some(()));
                 assert_eq!(read(&mut thread, object, link, slot), Some(value));
-                assert_eq!(heap.read_word(storage, slot), Some(value));
+                assert_eq!(payload_word(&heap, storage, slot), Some(value));
                 let expected = if refers { recorded } else { HashSet::new() };
                 assert_eq!(take_cards(&heap), expected, "{value:?} in {slot}");
             }
@@ -124,8 +131,9 @@ fn a_store_is_recorded_exactly_when_its_value_refers_to_a_heap_object()
 #[test]
 fn a_minor_collection_keeps_young_objects_that_only_a_followed_store_reaches()
 -> Result<(), StorageCondition> {
+    let heap = Heap::new(HeapConfig::default());
     let mut thread = Thread::new();
-    let heap = heap_with_layouts(&mut thread)?;
+    register(&heap, &mut thread)?;
     let (holder, storage) = holder_and_storage(&heap, &mut thread)?;
     let link = Some(STORAGE);
 
@@ -142,15 +150,15 @@ fn a_minor_collection_keeps_young_objects_that_only_a_followed_store_reaches()
     assert_eq!(beside, Some(()));
     collect_minor(&heap, &mut thread);
 
-    let moved = heap.read_word(storage, 0);
+    let moved = payload_word(&heap, storage, 0);
     assert_ne!(moved, Some(cons), "moved");
     let car = moved.and_then(|cons| heap.read_word(cons, 0));
     assert_eq!(car, Some(Word::fixnum(41)));
-    let kept = heap.read_word(storage, SLOTS - 1);
+    let kept = payload_word(&heap, storage, SLOTS - 1);
     assert_ne!(kept, Some(number), "moved");
-    let bits = kept.and_then(|number| heap.read_word(number, 0));
+    let bits = kept.and_then(|number| payload_word(&heap, number, 0));
     assert_eq!(bits, Some(Word::from_bits(0x5a5a)));
-    assert_eq!(heap.read_word(storage, 1), Some(Word::fixnum(7)));
+    assert_eq!(payload_word(&heap, storage, 1), Some(Word::fixnum(7)));
     heap.unregister_thread(&thread);
     Ok(())
 }
@@ -158,8 +166,9 @@ fn a_minor_collection_keeps_young_objects_that_only_a_followed_store_reaches()
 #[test]
 fn an_immediate_that_replaces_a_young_reference_survives_and_frees_it()
 -> Result<(), StorageCondition> {
+    let heap = Heap::new(HeapConfig::default());
     let mut thread = Thread::new();
-    let heap = heap_with_layouts(&mut thread)?;
+    register(&heap, &mut thread)?;
     let (holder, storage) = holder_and_storage(&heap, &mut thread)?;
     let cons = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
     for value in [cons, Word::fixnum(9)] {
@@ -167,16 +176,73 @@ fn an_immediate_that_replaces_a_young_reference_survives_and_frees_it()
         assert_eq!(stored, Some(()));
     }
     collect_minor(&heap, &mut thread);
-    assert_eq!(heap.read_word(storage, 4), Some(Word::fixnum(9)));
+    assert_eq!(payload_word(&heap, storage, 4), Some(Word::fixnum(9)));
     assert_eq!(heap.forwarded_word(cons), None);
     heap.unregister_thread(&thread);
     Ok(())
 }
 
 #[test]
-fn a_target_or_slot_that_is_not_there_reads_and_stores_nothing() -> Result<(), StorageCondition> {
+fn a_target_still_in_the_allocation_log_is_found() -> Result<(), StorageCondition> {
+    let heap = Heap::new(HeapConfig::default());
     let mut thread = Thread::new();
-    let heap = heap_with_layouts(&mut thread)?;
+    register(&heap, &mut thread)?;
+    for reads in [false, true] {
+        let holder = heap.alloc(&mut thread, VECTOR, 2)?;
+        let storage = heap.alloc(&mut thread, VECTOR, 2)?;
+        assert!(heap.write_word(holder, STORAGE, storage));
+        assert_eq!(Heap::find(&heap.lock_state(), storage), None, "pending");
+        if reads {
+            let read = read(&mut thread, holder, Some(STORAGE), 0);
+            assert!(read.is_some());
+        } else {
+            let value = Word::fixnum(3);
+            let stored = store(&mut thread, holder, Some(STORAGE), Some(0), value);
+            assert_eq!(stored, Some(()));
+            assert_eq!(payload_word(&heap, storage, 0), Some(value));
+        }
+    }
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
+#[test]
+fn a_moved_target_leads_to_its_copy_unless_forwarding_is_strict() -> Result<(), StorageCondition> {
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    register(&heap, &mut thread)?;
+    let (holder, storage) = holder_and_storage(&heap, &mut thread)?;
+    let copy = heap.alloc_large(&mut thread, VECTOR, SLOTS)?;
+    assert!(heap.write_word(copy, 0, Word::fixnum(1)));
+    let mut state = heap.lock_state();
+    let from = Heap::find(&state, storage).unwrap_or(usize::MAX);
+    let to = Heap::find(&state, copy);
+    assert!(to.is_some());
+    state.objects[from].alive = false;
+    state.objects[from].forwarded_to = to;
+    drop(state);
+
+    let link = Some(STORAGE);
+    let first = Some(Word::fixnum(1));
+    assert_eq!(read(&mut thread, holder, link, 0), first);
+    let second = Word::fixnum(2);
+    assert_eq!(store(&mut thread, holder, link, Some(0), second), Some(()));
+    assert_eq!(payload_word(&heap, copy, 0), Some(second));
+
+    heap.set_strict_forwarding(true);
+    assert_eq!(read(&mut thread, holder, link, 0), None);
+    let third = Word::fixnum(3);
+    assert_eq!(store(&mut thread, holder, link, Some(0), third), None);
+    assert_eq!(payload_word(&heap, copy, 0), Some(second));
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
+#[test]
+fn a_target_or_slot_that_is_not_there_reads_and_stores_nothing() -> Result<(), StorageCondition> {
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    register(&heap, &mut thread)?;
     let (holder, storage) = holder_and_storage(&heap, &mut thread)?;
     let cons = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
     let (to_cons, to_fixnum, to_number) = (2, 3, 4);
@@ -214,7 +280,7 @@ fn a_target_or_slot_that_is_not_there_reads_and_stores_nothing() -> Result<(), S
 
     assert!(take_cards(&heap).is_empty());
     assert_eq!(heap.read_word(cons, 0), Some(Word::NIL));
-    assert_ne!(heap.read_word(storage, 0), Some(cons));
+    assert_ne!(payload_word(&heap, storage, 0), Some(cons));
 
     let mut state = heap.lock_state();
     let index = Heap::find(&state, storage).unwrap_or(usize::MAX);

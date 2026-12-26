@@ -76,6 +76,58 @@ fn apply_with_context(
     Ok((scope.get(result).as_word(), count))
 }
 
+#[test]
+fn diagnose_ensure_generic_evaluator_context() -> Result<(), RuntimeError> {
+    let mut runtime = Runtime::new()?;
+    let call = runtime.eval("(list 'ensure-generic-function 'fresh :lambda-list '(a b))")?;
+    let call = HeapRootedWord::new(&runtime.context, call)?;
+    assert!(runtime.context.evaluator_runtime().is_none());
+    assert_eq!(apply(&mut runtime, call.get()), Err(ObjectError::Layout));
+    let bound = runtime.eval("(fboundp 'fresh)")?;
+    assert_eq!(bound, Word::NIL);
+    runtime.with_evaluator_access(|runtime| {
+        assert!(apply(runtime, call.get()).is_ok());
+        Ok(())
+    })?;
+    let bound = runtime.eval("(if (fboundp 'fresh) t nil)")?;
+    assert_eq!(bound, Word::TRUE);
+    Ok(())
+}
+
+#[test]
+fn diagnose_ensure_generic_exhaustion_with_evaluator() -> Result<(), RuntimeError> {
+    let mut runtime = Runtime::new()?;
+    let call = runtime.eval("(list 'ensure-generic-function 'fresh :lambda-list '(a b))")?;
+    let call = HeapRootedWord::new(&runtime.context, call)?;
+    let mut steps = Vec::new();
+    fill(&mut runtime, 8, STEPS, &mut steps);
+    let mut rest = Vec::new();
+    for size in FILLERS {
+        fill(&mut runtime, size, usize::MAX, &mut rest);
+    }
+    fill(&mut runtime, 1, usize::MAX, &mut rest);
+    let mut failures = 0;
+    loop {
+        let result = runtime.with_evaluator_access(|runtime| Ok(apply(runtime, call.get())))?;
+        match result {
+            Ok(_) => break,
+            Err(ObjectError::Storage(StorageCondition::CapacityExceeded)) => failures += 1,
+            Err(error) => panic!("call {failures}: {error:?}"),
+        }
+        let returned = steps.pop().or_else(|| rest.pop());
+        assert!(returned.is_some(), "ensure-generic-function never recovered");
+        drop(returned);
+        runtime.context.collect(true)?;
+    }
+    assert!(failures > 0);
+    drop(steps);
+    drop(rest);
+    runtime.context.collect(true)?;
+    let bound = runtime.eval("(if (fboundp 'fresh) t nil)")?;
+    assert_eq!(bound, Word::TRUE);
+    Ok(())
+}
+
 /// Exhaust the heap, then return one block at a time until a call from `calls`
 /// succeeds. Every earlier call must report the exhausted heap, and `check`
 /// must answer `expected` about the value bound to `*answer*`.

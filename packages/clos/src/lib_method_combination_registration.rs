@@ -14,14 +14,6 @@ const NO_APPLICABLE_METHOD_ARGUMENTS: ncl_object::Parameter = ncl_object::Parame
     name: BuiltinName::new("FUNCTION-ARGUMENTS"),
     ty: ncl_object::ParameterType::Any,
 };
-const METHOD_NEXT_METHODS: ncl_object::Parameter = ncl_object::Parameter {
-    name: BuiltinName::new("NEXT-METHODS"),
-    ty: ncl_object::ParameterType::Any,
-};
-const METHOD_CURRENT_ARGUMENTS: ncl_object::Parameter = ncl_object::Parameter {
-    name: BuiltinName::new("CURRENT-ARGUMENTS"),
-    ty: ncl_object::ParameterType::Any,
-};
 const CLASS: ncl_object::Parameter = ncl_object::Parameter {
     name: BuiltinName::new("CLASS"),
     ty: ncl_object::ParameterType::Any,
@@ -143,11 +135,38 @@ pub fn initialize_generic_function<'ctx>(
     parameters: &[&str],
     methods: &[(&str, &str)],
 ) -> Result<(), ObjectError> {
+    let expanded = methods
+        .iter()
+        .map(|(class, function)| {
+            let mut classes = vec!["T"; parameters.len()];
+            if let Some(first) = classes.first_mut() {
+                *first = class;
+            }
+            (classes, *function)
+        })
+        .collect::<Vec<_>>();
+    let methods = expanded
+        .iter()
+        .map(|(classes, function)| (classes.as_slice(), *function))
+        .collect::<Vec<_>>();
+    initialize_generic_function_with_specializers(scope, runtime, name, parameters, &methods)
+}
+
+pub fn initialize_generic_function_with_specializers<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: Handle<'ctx>,
+    parameters: &[&str],
+    methods: &[(&[&str], &str)],
+) -> Result<(), ObjectError> {
     let function = symbol_function(scope.context(), scope.get(name).as_word())?;
+    if function == Word::UNBOUND {
+        return Err(ObjectError::UndefinedFunction);
+    }
     let function = scope.root(Local::from_word(function));
     let mut entries = scope.root_many(&[]);
-    for (class, method_function) in methods {
-        let entry = initial_method_entry(scope, runtime, parameters, class, method_function)?;
+    for (classes, method_function) in methods {
+        let entry = initial_method_entry(scope, runtime, parameters, classes, method_function)?;
         dispatch_push_handle(scope, &mut entries, entry);
     }
     let registry = scope.make_list(runtime, &entries)?;
@@ -160,17 +179,31 @@ fn initial_method_entry<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     parameters: &[&str],
-    class: &str,
+    classes: &[&str],
     method_function: &str,
 ) -> Result<Handle<'ctx>, ObjectError> {
+    if parameters.len() != classes.len() {
+        return Err(ObjectError::Layout);
+    }
     let function_name = scope.intern(runtime, NCL_MOP, method_function)?;
     let function = symbol_function(scope.context(), scope.get(function_name).as_word())?;
+    if function == Word::UNBOUND {
+        return Err(ObjectError::UndefinedFunction);
+    }
     let function = scope.root(Local::from_word(function));
-    let classes = std::iter::once(class).chain(std::iter::repeat("T"));
     let mut specializers = scope.root_many(&[]);
     for (parameter, class) in parameters.iter().zip(classes) {
+        if !runtime
+            .class(scope.context_mut(), class)
+            .is_some_and(|class| class != Word::UNBOUND && class != Word::fixnum(1))
+        {
+            return Err(ObjectError::Layout);
+        }
         let parameter = scope.intern(runtime, NCL_MOP, parameter)?;
-        let class = scope.intern(runtime, COMMON_LISP, class)?;
+        let (package, class) = class
+            .strip_prefix("NCL-MOP::")
+            .map_or((COMMON_LISP, *class), |name| (NCL_MOP, name));
+        let class = scope.intern(runtime, package, class)?;
         let mut fields = scope.root_many(&[]);
         dispatch_push_handle(scope, &mut fields, parameter);
         dispatch_push_handle(scope, &mut fields, class);
@@ -221,11 +254,7 @@ pub fn generic_method_registrations() -> Vec<Registration> {
             implementation: BuiltinImplementation::adapted(
                 Builtin {
                     lambda_list: LambdaList::with_rest(
-                        &[
-                            METHOD_NEXT_METHODS,
-                            METHOD_CURRENT_ARGUMENTS,
-                            NO_APPLICABLE_METHOD_GENERIC_FUNCTION,
-                        ],
+                        &[NO_APPLICABLE_METHOD_GENERIC_FUNCTION],
                         NO_APPLICABLE_METHOD_ARGUMENTS,
                     ),
                     convention: ncl_object::BuiltinConvention::Adapted,
@@ -404,7 +433,7 @@ fn no_applicable_method_default_method_builtin(
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
     let generic_function: ncl_object::Handle<'_, Word> =
-        scope.root(Local::from_word(args.required(2)?));
+        scope.root(Local::from_word(args.required(0)?));
     Err(simple_error(
         &mut scope,
         runtime,

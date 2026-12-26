@@ -119,31 +119,62 @@ fn dispatch_method_match(
     }
     let mut specificity = Vec::with_capacity(specializers.len());
     for (specializer, argument) in specializers.iter().zip(arguments) {
-        let designator = specializer_designator(ctx, runtime, *specializer)?;
-        if let Some(value) = dispatch_eql_specializer(ctx, designator)? {
-            if !ncl_lib_numbers::eql_words(ctx, *argument, value) {
-                return Ok(None);
-            }
-            specificity.push(usize::MAX);
-            continue;
-        }
-        if is_universal_designator(ctx, designator)? {
-            specificity.push(0);
-            continue;
-        }
-        let expected = class_designator(ctx, runtime, designator)?;
-        let actual = class_of(ctx, runtime, *argument)?;
-        if !class_is_subclass(ctx, actual, expected)? {
+        let Some(rank) = dispatch_specializer_match(ctx, runtime, *specializer, Some(*argument), None)? else {
             return Ok(None);
-        }
-        let precedence = mop::class_precedence_order(ctx, actual)?;
-        let rank = precedence
-            .iter()
-            .position(|class| *class == expected)
-            .ok_or(ObjectError::Layout)?;
-        specificity.push(precedence.len() - rank);
+        };
+        specificity.push(rank);
     }
     Ok(Some(specificity))
+}
+
+fn dispatch_specializer_match(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    specializer: Word,
+    argument: Option<Word>,
+    future_class: Option<Word>,
+) -> Result<Option<usize>, ObjectError> {
+    let designator = specializer_designator(ctx, runtime, specializer)?;
+    if let Some(value) = dispatch_eql_specializer(ctx, designator)? {
+        return Ok(argument.filter(|arg| ncl_lib_numbers::eql_words(ctx, *arg, value)).map(|_| usize::MAX));
+    }
+    if is_universal_designator(ctx, designator)? {
+        return Ok(Some(0));
+    }
+    let expected = class_designator(ctx, runtime, designator)?;
+    let actual = match (argument, future_class) {
+        (Some(argument), None) => class_of(ctx, runtime, argument)?,
+        (None, Some(class)) => class,
+        _ => return Err(ObjectError::Layout),
+    };
+    if !class_is_subclass(ctx, actual, expected)? {
+        return Ok(None);
+    }
+    let precedence = mop::class_precedence_order(ctx, actual)?;
+    let rank = precedence.iter().position(|class| *class == expected).ok_or(ObjectError::Layout)?;
+    Ok(Some(precedence.len() - rank))
+}
+
+fn dispatch_future_instance_match(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    specializers: Word,
+    class: Word,
+    trailing: &[Word],
+) -> Result<bool, ObjectError> {
+    let specializers = form_elements(ctx, specializers)?;
+    let Some((first, rest)) = specializers.split_first() else { return Ok(true); };
+    if rest.len() > trailing.len()
+        || dispatch_specializer_match(ctx, runtime, *first, None, Some(class))?.is_none()
+    {
+        return Ok(false);
+    }
+    for (specializer, argument) in rest.iter().zip(trailing) {
+        if dispatch_specializer_match(ctx, runtime, *specializer, Some(*argument), None)?.is_none() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn dispatch_eql_specializer(
@@ -170,73 +201,3 @@ fn dispatch_eql_specializer(
     Ok(None)
 }
 
-fn is_initialization_base_name<'ctx>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
-    name: ncl_object::Handle<'ctx>,
-) -> Result<bool, ObjectError> {
-    let name_word = scope.get(name).as_word();
-    for base in [
-        "INITIALIZE-INSTANCE",
-        "SHARED-INITIALIZE",
-        "MAKE-INSTANCE",
-        "REINITIALIZE-INSTANCE",
-        "ALLOCATE-INSTANCE",
-        "CHANGE-CLASS",
-        "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS",
-    ] {
-        let symbol = scope.intern(runtime, COMMON_LISP, base)?;
-        if name_word == scope.get(symbol).as_word() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// The number of required parameters of an initialization generic function.
-fn initialization_base_arity<'ctx>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
-    name: ncl_object::Handle<'ctx>,
-) -> Result<usize, ObjectError> {
-    let name_word = scope.get(name).as_word();
-    for base in [
-        "SHARED-INITIALIZE",
-        "CHANGE-CLASS",
-        "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS",
-    ] {
-        let symbol = scope.intern(runtime, COMMON_LISP, base)?;
-        if name_word == scope.get(symbol).as_word() {
-            return Ok(2);
-        }
-    }
-    Ok(1)
-}
-
-fn initialization_specializers<'ctx>(
-    scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
-    arity: usize,
-) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let variable = scope.intern(runtime, "NCL", "INSTANCE")?;
-    let class = scope.intern(runtime, COMMON_LISP, "T")?;
-    let specializer = {
-        let mut values = scope.root_many(&[]);
-        dispatch_push_handle(scope, &mut values, variable);
-        dispatch_push_handle(scope, &mut values, class);
-        scope.make_list(runtime, &values)?
-    };
-    let mut values = scope.root_many(&[]);
-    dispatch_push_handle(scope, &mut values, specializer);
-    if arity == 2 {
-        let slot_names = scope.intern(runtime, "NCL", "SECOND")?;
-        let slot_names_specializer = {
-            let mut fields = scope.root_many(&[]);
-            dispatch_push_handle(scope, &mut fields, slot_names);
-            dispatch_push_handle(scope, &mut fields, class);
-            scope.make_list(runtime, &fields)?
-        };
-        dispatch_push_handle(scope, &mut values, slot_names_specializer);
-    }
-    scope.make_list(runtime, &values)
-}

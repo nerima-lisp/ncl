@@ -155,6 +155,69 @@ fn fasl_load_does_not_depend_on_read_eval() -> TestResult {
 }
 
 #[test]
+fn fasl_preserves_circular_and_shared_cons_cells() -> TestResult {
+    check(&[(
+        "cons-identity",
+        "(let ((c '#1=(42 . #1#)) (v '#(#2=(42) #2#)))
+           (if (and (eq (cdr c) c) (eq (aref v 0) (aref v 1))) 42 0))",
+    )])
+}
+
+#[test]
+fn empty_fasl_is_rejected() -> TestResult {
+    let source = Source::new("empty-fasl", "")?;
+    std::fs::write(source.fasl(), [])?;
+    let loaded = run("--load", &source.fasl());
+    if loaded.status.success() {
+        return Err("empty FASL was accepted".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn each_fasl_load_reconstructs_a_fresh_instance() -> TestResult {
+    let source = Source::new(
+        "fresh-instance",
+        "(eval-when (:compile-toplevel :load-toplevel :execute)
+           (defclass fresh-item () ())
+           (defmethod make-load-form ((object fresh-item) &optional environment)
+             (declare (ignore object environment))
+             '(make-instance 'fresh-item)))
+         (defparameter *loaded-item* #.(make-instance 'fresh-item))",
+    )?;
+    let compiled = run("--compile-file", &source.0);
+    if !compiled.status.success() {
+        return Err(format!(
+            "compile-file: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        )
+        .into());
+    }
+    let pathname = source
+        .fasl()
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    let wrapper = Source::new(
+        "fresh-instance-wrapper",
+        &format!(
+            "(progn (load \"{pathname}\")
+                    (let ((first *loaded-item*))
+                      (load \"{pathname}\")
+                      (if (eq first *loaded-item*) 0 42)))"
+        ),
+    )?;
+    let loaded = run("--load", &wrapper.0);
+    if !loaded.status.success() {
+        return Err(format!("load: {}", String::from_utf8_lossy(&loaded.stderr)).into());
+    }
+    if String::from_utf8(loaded.stdout)?.trim() != "42" {
+        return Err("FASL loads shared an instance".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn shared_instance_remains_identical_in_a_new_process() -> TestResult {
     let source = Source::new(
         "shared-instance",

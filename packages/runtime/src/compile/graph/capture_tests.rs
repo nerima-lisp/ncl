@@ -106,8 +106,16 @@ fn file_load_initializes_a_read_time_instance() -> Result<(), Box<dyn std::error
         *visited = true;
         let node = graph.nodes.get(index).ok_or("invalid node")?;
         reachable.push(format!("{id}: {node:?}"));
-        if let Node::Cons(car, cdr) = node {
-            pending.extend([*car, *cdr]);
+        match node {
+            Node::Cons(car, cdr) => pending.extend([*car, *cdr]),
+            Node::Instance {
+                creation,
+                initialization,
+            } => {
+                pending.push(*creation);
+                pending.extend(initialization);
+            }
+            _ => {}
         }
     }
     runtime.eval("(progn (push :direct *file-init-events*) 42)")?;
@@ -122,9 +130,17 @@ fn file_load_initializes_a_read_time_instance() -> Result<(), Box<dyn std::error
     if let Err(error) = loaded {
         return Err(format!("load: {error}; events: {events}").into());
     }
-    assert_eq!(events, "(:CREATE :INIT)", "reachable nodes: {reachable:?}");
-    let value = runtime.eval("(slot-value *file-init-loaded* 'value)")?;
-    assert_eq!(runtime.format_result(value), "42");
+    let value = runtime.eval(
+        "(if (typep *file-init-loaded* 'file-init-item)
+             (slot-value *file-init-loaded* 'value)
+             :not-an-instance)",
+    )?;
+    let value = runtime.format_result(value);
+    assert_eq!(
+        events, "(:CREATE :INIT)",
+        "loaded value: {value}; reachable nodes: {reachable:?}"
+    );
+    assert_eq!(value, "42");
     Ok(())
 }
 

@@ -1,0 +1,61 @@
+name: M1 B14 paired comparison
+on:
+  push:
+    branches: [prof/m1-b14-compare]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 017e391d1a4b837e91dde700ca13c9143fa1c0a0
+          path: baseline
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: linux
+      - name: Build both binaries
+        run: |
+          cargo build --manifest-path baseline/Cargo.toml --target-dir "$RUNNER_TEMP/baseline-target" --locked --release
+          cargo build --locked --release
+      - name: Compare selected rows
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/m1-b14-compare"
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          rows=(WALK-LIST/SEQ BOEHM-GC SUM-PERMUTATIONS DIV2-TEST-1 DIV2-TEST-2)
+          status=0
+          python3 conformance/cl-bench/driver_supervisor.py --engine sbcl --runner "$SBCL_BIN" \
+            --driver conformance/cl-bench/sbcl-driver.lisp --cwd "$corpus" \
+            --minimum-sample-seconds 0.000001 --child-timeout-seconds 300 "${rows[@]}" \
+            > "$RUNNER_TEMP/m1-b14-compare/sbcl.json" || status=$?
+          test "$status" -le 1
+          test -s "$RUNNER_TEMP/m1-b14-compare/sbcl.json"
+          export NCL_CL_BENCH_SBCL_RESULTS="$RUNNER_TEMP/m1-b14-compare/sbcl.json"
+          for sample in baseline-1 candidate-1 candidate-2 baseline-2; do
+            case "$sample" in
+              baseline-*) binary="$RUNNER_TEMP/baseline-target/release/ncl" ;;
+              candidate-*) binary="$GITHUB_WORKSPACE/target/release/ncl" ;;
+            esac
+            status=0
+            (cd "$corpus" && "$GITHUB_WORKSPACE/conformance/cl-bench/ncl-driver.sh" \
+              "$binary" default "${rows[@]}") > "$RUNNER_TEMP/m1-b14-compare/$sample.json" || status=$?
+            test "$status" -le 1
+            test -s "$RUNNER_TEMP/m1-b14-compare/$sample.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-b14-compare
+          path: ${{ runner.temp }}/m1-b14-compare/
+          if-no-files-found: warn

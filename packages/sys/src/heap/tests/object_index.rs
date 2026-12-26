@@ -47,6 +47,13 @@ fn page_object_start_bitmap_uses_word_rank_and_keeps_extent_continuations_uninde
     assert_eq!(state.object_index_at(base + 63 * 8 + 1), None);
     assert_eq!(state.object_index_at(base + LOGICAL_PAGE_SIZE), None);
     assert_eq!(state.object_index_at(base + LOGICAL_PAGE_SIZE + 8), None);
+    assert_eq!(state.object_index_at(base - 1), None);
+    assert_eq!(state.object_index_at(usize::MAX), None);
+    let end = state.page_range.as_ref().and_then(|range| {
+        range.page_count().checked_mul(LOGICAL_PAGE_SIZE)?.checked_add(base)
+    });
+    assert!(end.is_some());
+    assert_eq!(end.and_then(|address| state.object_index_at(address)), None);
 
     state.pages[1].extent_owner = Some(10);
     assert_eq!(state.object_index_at(base + LOGICAL_PAGE_SIZE), None);

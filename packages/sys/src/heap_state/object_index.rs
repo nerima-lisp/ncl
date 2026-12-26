@@ -161,9 +161,12 @@ impl PageMetadata {
 impl State {
     pub(crate) fn object_index_at(&self, address: usize) -> Option<usize> {
         let range = self.page_range.as_ref()?;
-        let page = self.page_index(address)?;
-        let page_base = range.page_address(page)?;
-        let offset = address.checked_sub(page_base)?;
+        let relative = address.checked_sub(range.base_address())?;
+        let page = relative / LOGICAL_PAGE_SIZE;
+        if page >= range.page_count() {
+            return None;
+        }
+        let offset = relative % LOGICAL_PAGE_SIZE;
         let metadata = self.pages.get(page)?;
         let position = metadata.object_start_bitmap.as_ref()?.rank_of(offset)?;
         metadata

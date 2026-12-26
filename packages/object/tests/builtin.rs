@@ -585,12 +585,24 @@ fn arguments_follow_a_collection_inside_the_builtin() -> Result<(), ObjectError>
         let left = HeapRootedWord::new(&ctx, left)?;
         let right = make_cons(&mut ctx, &runtime, two, Word::NIL)?;
         let right = HeapRootedWord::new(&ctx, right)?;
-        let function = ncl_object::FunctionObject::try_from(function.get())?;
+        let callee = ncl_object::FunctionObject::try_from(function.get())?;
         assert_eq!(
-            runtime.call_builtin(&mut ctx, function, &[left.get(), right.get()]),
+            runtime.call_builtin(&mut ctx, callee, &[left.get(), right.get()]),
             Ok(expected[0])
         );
         assert_eq!(ctx.values(), &expected);
+
+        let mut values = MultipleValues::new();
+        let callee = ncl_object::FunctionObject::try_from(function.get())?;
+        let result = BuiltinFunctionCaller.call_function(
+            &mut ctx,
+            &runtime,
+            FunctionDesignator::Function(callee),
+            FunctionArguments::new(&[left.get(), right.get()]),
+            &mut values,
+        );
+        assert_eq!(result, Ok(expected[0]));
+        assert_eq!(values.as_slice(), &expected);
     }
     Ok(())
 }

@@ -137,40 +137,52 @@ impl FunctionCaller for BuiltinFunctionCaller {
             FunctionDesignator::Symbol(symbol) => symbol.into(),
         };
         ctx.validate_forwarding(designator_word)?;
-        let mut rooted_values = Vec::with_capacity(args.len() + 1);
-        rooted_values.push(designator_word);
-        rooted_values.extend_from_slice(args.as_slice());
-        crate::with_heap_rooted_mut_slice(runtime, &rooted_values, |rooted_values| {
-            let function = match designator {
-                FunctionDesignator::Function(_) => {
-                    FunctionObject::try_from(*rooted_values.first().ok_or(ObjectError::Layout)?)
-                        .map_err(|_| ObjectError::UndefinedFunction)?
+        let function = match designator {
+            FunctionDesignator::Function(_) => FunctionObject::try_from(designator_word),
+            FunctionDesignator::Symbol(_) => {
+                if symbol_is_macro(ctx, designator_word)? {
+                    return Err(ObjectError::UndefinedFunction);
                 }
-                FunctionDesignator::Symbol(_) => {
-                    let designator = rooted_values.first().ok_or(ObjectError::Layout)?;
-                    if symbol_is_macro(ctx, *designator)? {
-                        return Err(ObjectError::UndefinedFunction);
-                    }
-                    let word = crate::symbol_function(ctx, *designator)?;
-                    ctx.validate_forwarding(word)?;
-                    FunctionObject::try_from(word).map_err(|_| ObjectError::UndefinedFunction)?
-                }
-            };
-            let current_args = rooted_values.get_mut(1..).ok_or(ObjectError::Layout)?;
-            let result = if let Some(result) =
-                runtime.call_builtin_if_registered(ctx, function, current_args, values)
-            {
-                result?
-            } else {
-                call_native(ctx, runtime, function, current_args, values)?
-            };
-            if values.is_explicit() {
-                ctx.set_values(values.as_slice());
-            } else {
-                ctx.set_values(std::slice::from_ref(&result));
+                let word = crate::symbol_function(ctx, designator_word)?;
+                ctx.validate_forwarding(word)?;
+                FunctionObject::try_from(word)
             }
-            Ok(result)
-        })
+        }
+        .map_err(|_| ObjectError::UndefinedFunction)?;
+        let implementation = runtime.builtin_implementation(ctx, function);
+        let result = if implementation.is_some_and(|builtin| !builtin.nested_evaluation) {
+            runtime.call_registered_builtin_with_implementation(
+                ctx,
+                function,
+                args.as_slice(),
+                values,
+                implementation,
+            )?
+        } else {
+            let mut words = Vec::with_capacity(args.len() + 1);
+            words.push(function.as_word());
+            words.extend_from_slice(args.as_slice());
+            crate::with_heap_rooted_mut_slice(runtime, &words, |words| {
+                let (_, args) = words.split_first_mut().ok_or(ObjectError::Layout)?;
+                if implementation.is_some() {
+                    runtime.call_registered_builtin_with_implementation(
+                        ctx,
+                        function,
+                        args,
+                        values,
+                        implementation,
+                    )
+                } else {
+                    call_native(ctx, runtime, function, args, values)
+                }
+            })?
+        };
+        if values.is_explicit() {
+            ctx.set_values(values.as_slice());
+        } else {
+            ctx.set_values(std::slice::from_ref(&result));
+        }
+        Ok(result)
     }
 }
 

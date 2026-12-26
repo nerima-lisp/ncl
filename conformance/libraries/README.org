@@ -26,7 +26,7 @@ UIOP is tested separately from the 14-library matrix. Its source is the =uiop.li
 
 * ASDF
 
-The load target is the upstream ASDF 3.3.7 single file; UIOP is the copy inside that file. NCL does not load it yet. Apart from NCL's own defects, the file signals an error on any implementation whose =*features*= holds none of the names in its support list (=abcl=, =allegro=, ..., =sbcl=, =scl=, =xcl=), and =ncl= is not in that list.
+The load target is the upstream ASDF 3.3.7 single file; UIOP is the copy inside that file. In conformance-libraries run 51834781278, ASDF and all 14 pinned libraries passed their load checks, and all seven =test_library_unsupported.Unsupported.test_*= methods passed without skips. That run measured commit =b27227551cbd= (workflow head =7601f72cc4f7=). Loading does not imply that every library operation is supported; the remaining gaps are listed below. Apart from NCL's own defects, the unpatched file signals an error on an implementation whose =*features*= holds none of the names in its support list (=abcl=, =allegro=, ..., =sbcl=, =scl=, =xcl=), and =ncl= is not in that list.
 
 - source :: https://asdf.common-lisp.dev/archives/asdf-3.3.7.lisp
 - sha256 :: =874e8f235ea633a090c7ab2665b1f624d1910eb7f6fc10349a596085c1cbb189=
@@ -86,7 +86,21 @@ In the =cffi= backend, =mem-ref= goes through =NCL-FFI=, which only accesses mem
 
 A library that extends classes through =closer-mop= does not work correctly on NCL until the metaobject protocol is implemented (stage L2), even if it loads.
 
-=test_library_unsupported= checks these errors in the =conformance-libraries= workflow. It skips a library that NCL cannot load.
+The =test_library_unsupported= suite checks selected unsupported operations in the =conformance-libraries= workflow. In run 51834781278, all seven test methods completed without skips. The table below lists the calls checked by each method; it does not cover every unsupported operation listed above.
+
+
+
+| library | test method | calls that must signal the documented error |
+|---------+-------------+---------------------------------------------|
+| trivial-garbage | =test_trivial_garbage= | =finalize=, =cancel-finalization= |
+| bordeaux-threads | =test_bordeaux_threads= | v1/v2 =make-thread=, =current-thread=, =all-threads=, =thread-yield=; =make-condition-variable=, =make-semaphore=, =make-atomic-integer=, =with-timeout= |
+| cffi | =test_cffi= | =foreign-funcall=, =foreign-alloc=, =load-foreign-library=, =foreign-symbol-pointer=, =defcallback=, =with-pointer-to-vector-data= |
+| static-vectors | =test_static_vectors= | =make-static-vector=, =static-vector-pointer=, =free-static-vector= |
+| usocket | =test_usocket= | =socket-connect= (undefined backend function) |
+| closer-mop | =test_closer_mop= | =finalize-inheritance=, =validate-superclass=, =ensure-class=, =compute-slots=, =generic-function-methods=, =intern-eql-specializer=, =ensure-method=, =subclassp= |
+| cl-fad | =test_cl_fad= | =list-directory=, =file-exists-p=, =directory-exists-p=, =walk-directory= |
+
+Known operations without a call in this suite include =bordeaux-threads= thread name/join/interrupt/destroy/alive operations; CFFI pointer calls, varargs, calling a =defcfun=, =with-foreign-pointer= and =with-foreign-string=; =static-vectors:with-static-vector= and =with-static-vectors=; =cl-fad:delete-directory-and-files=; and all =usocket= operations other than =socket-connect=. The suite also does not cover most of the 57 unimplemented closer-mop functions, =ensure-generic-function=, =compute-effective-method-function=, =warn-on-defmethod-without-generic-function=, or the closer-mop operations that return a wrong value without signaling. Those items remain documented gaps, not verified error cases.
 
 The =trivial-gray-streams= patch does not connect =stream-read-sequence=, =stream-write-sequence= or =stream-file-position= to NCL, so methods on them are not reached from the =cl= functions even once the library loads.
 

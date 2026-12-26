@@ -681,7 +681,7 @@ fn improper_macro_definitions_are_refused() -> Result<(), ObjectError> {
         let operator = symbol(&mut ctx, &runtime, name)?;
         let form = make_cons(&mut ctx, &runtime, operator, operands.get())?;
         let form = HeapRootedWord::new(&ctx, form)?;
-        let result = call(&runtime, &mut ctx, name, &form);
+        let result = expand(&runtime, &mut ctx, name, &form);
         assert!(result.is_err(), "{name}: {result:?}");
         let _ = ctx.take_pending_lisp_error();
     }

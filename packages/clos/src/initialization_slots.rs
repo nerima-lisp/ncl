@@ -33,7 +33,8 @@ fn accepted_initargs<'scope, const N: usize>(
 
 /// `check_initargs` for the generic functions that MAKE-INSTANCE calls. The
 /// accepted arguments are remembered for `class` when `instance` is a direct
-/// instance of it; a user method of ALLOCATE-INSTANCE may return another one.
+/// instance of it; a user method of ALLOCATE-INSTANCE may return another one,
+/// or one that has methods of its own.
 fn check_make_instance_initargs<'scope>(
     scope: &mut Scope<'scope>,
     runtime: &Runtime,
@@ -65,7 +66,16 @@ fn check_make_instance_initargs<'scope>(
         ncl_object::instance_class(scope.context(), Instance::from_word(instance_word))?;
     let accepted = if instance_class == class_word {
         let kind = "%CLOS-MAKE-INSTANCE-INITARGS";
-        ncl_clos::class_memo(scope, runtime, kind, &generics, class, compute)?
+        let initializers = [initialize, shared];
+        ncl_clos::instance_memo(
+            scope,
+            runtime,
+            kind,
+            &generics,
+            &initializers,
+            class,
+            compute,
+        )?
     } else {
         compute(scope)?
     };

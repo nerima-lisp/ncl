@@ -198,6 +198,41 @@ pub fn class_memo<'ctx>(
     Ok(value)
 }
 
+/// The memo entry of a class whose instances have to be looked at one by one.
+const PER_INSTANCE: Word = Word::fixnum(0);
+
+/// `class_memo` for a value that depends on the methods applicable to a direct
+/// instance of `class`.
+///
+/// `initializers` are those of `generics` that take the instance as their first
+/// argument. While one of their methods has an `EQL` specializer for it, the
+/// instances of a class may differ, and `compute` runs for each of them. It must
+/// not return the fixnum 0, which marks such a class.
+///
+/// # Errors
+/// Returns the error of `compute`, or an object error for a malformed class or
+/// registry.
+pub fn instance_memo<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    kind: &'static str,
+    generics: &[&str],
+    initializers: &[&str],
+    class: ncl_object::Handle<'ctx>,
+    compute: impl Fn(&mut Scope<'ctx>) -> Result<ncl_object::Handle<'ctx>, ObjectError>,
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let remembered = class_memo(scope, runtime, kind, generics, class, |scope| {
+        if has_method_for_one_object(scope, runtime, initializers)? {
+            return Ok(scope.root(Local::from_word(PER_INSTANCE)));
+        }
+        compute(scope)
+    })?;
+    if scope.get(remembered).as_word() == PER_INSTANCE {
+        return compute(scope);
+    }
+    Ok(remembered)
+}
+
 /// The words of the memo under `key`; none when there is no memo.
 fn stored_memo(ctx: &ThreadContext, key: Word) -> Result<Vec<Word>, ObjectError> {
     match plist_value(ctx, key, key)? {
@@ -221,3 +256,7 @@ mod metaobject_failure_tests;
 #[cfg(test)]
 #[path = "tests/memo_failure_tests.rs"]
 mod memo_failure_tests;
+
+#[cfg(test)]
+#[path = "tests/per_instance_memo_tests.rs"]
+mod per_instance_memo_tests;

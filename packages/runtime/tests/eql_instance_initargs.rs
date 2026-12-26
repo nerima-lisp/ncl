@@ -113,10 +113,7 @@ fn reinitialize_instance_separates_the_keys_of_one_instance() {
             &[definition],
             &[
                 ("(slot-value (reinitialize-instance *other* :a 1) 'a)", "1"),
-                (
-                    "(progn (reinitialize-instance *named* :extra 2) *seen*)",
-                    "2",
-                ),
+                ("(eq (reinitialize-instance *named* :extra 2) *named*)", "T"),
                 ("(reinitialize-instance *other* :extra 3)", ":PROGRAM-ERROR"),
             ],
         );

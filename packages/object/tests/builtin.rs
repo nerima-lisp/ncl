@@ -141,6 +141,38 @@ fn registered_builtin_has_a_function_object_and_rust_call_boundary() {
 }
 
 #[test]
+fn a_native_entry_is_replaced_only_for_a_registered_builtin() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    assert_eq!(
+        runtime.set_builtin_entry(&ctx, TEST_ID, 64),
+        Err(ObjectError::Unbound)
+    );
+    let descriptor = Builtin {
+        lambda_list: LambdaList::new(REQUIRED_PARAMETERS, &[], None, &[], false),
+        convention: BuiltinConvention::Direct(Arity::exact(2)),
+    };
+    let implementation = BuiltinImplementation::direct(descriptor, add_builtin);
+    let function = runtime.register_builtin(&mut ctx, TEST_ID, implementation)?;
+    let entry_of = |ctx: &ThreadContext| {
+        ncl_object::function_entry(ctx, ncl_object::Function::from_word(function.as_word()))
+    };
+    runtime.set_builtin_entry(&ctx, TEST_ID, 64)?;
+    assert_eq!(entry_of(&ctx), Ok(64));
+    assert_eq!(
+        runtime.set_builtin_entry(&ctx, TEST_ID, usize::MAX),
+        Err(ObjectError::Layout)
+    );
+    assert_eq!(entry_of(&ctx), Ok(64));
+    assert_eq!(
+        runtime.call_builtin(&mut ctx, function, &[Word::fixnum(2), Word::fixnum(3)]),
+        Ok(Word::fixnum(5))
+    );
+    Ok(())
+}
+
+#[test]
 fn builtin_registry_follows_function_relocation() {
     let runtime = Runtime::new().unwrap_or_else(|error| panic!("Runtime::new failed: {error:?}"));
     let mut ctx = ThreadContext::new();

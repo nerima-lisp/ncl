@@ -36,21 +36,77 @@ fn allocate_instance_builtin(
     args: &BuiltinArgs<'_>,
     _values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let class = args.required(0)?;
-    if !is_class_metaobject(ctx, runtime, class)?
-        || is_condition_descriptor(ctx, class)?
-    {
-        return Err(method_protocol_type_error(ctx, class));
+    let mut scope = Scope::new(ctx);
+    let class = scope.root(Local::from_word(args.required(0)?));
+    let generation_cell = class_generation_cell(&mut scope, runtime)?;
+    let class_word = scope.get(class).as_word();
+    let generation = car(scope.context(), scope.get(generation_cell).as_word())?;
+    if !allocatable_classes(scope.context(), runtime, generation)?.contains(&class_word) {
+        // Read before the checks, so that a change in between has a new generation.
+        let generation = scope.root(Local::from_word(generation));
+        let ctx = scope.context_mut();
+        if !is_class_metaobject(ctx, runtime, class_word)?
+            || is_condition_descriptor(ctx, class_word)?
+        {
+            return Err(method_protocol_type_error(ctx, class_word));
+        }
+        if simple_vector_ref(ctx, class_word, CLASS_KIND)? != Word::NIL {
+            return allocate_structure(ctx, runtime, class_word);
+        }
+        if !mop::class_is_finalized(ctx, class_word)? {
+            return Err(method_protocol_type_error(ctx, class_word));
+        }
+        remember_allocatable(&mut scope, runtime, class, generation)?;
     }
-    if simple_vector_ref(ctx, class, CLASS_KIND)? != Word::NIL {
-        return allocate_structure(ctx, runtime, class);
-    }
-    if !mop::class_is_finalized(ctx, class)? {
-        return Err(method_protocol_type_error(ctx, class));
-    }
-    let slot_count = class_effective_slots(ctx, class)?.len();
+    let class_word = scope.get(class).as_word();
+    let slots = simple_vector_ref(scope.context(), class_word, CLASS_EFFECTIVE_SLOTS)?;
+    let slot_count = match slots {
+        Word::NIL => 0,
+        slots => simple_vector_length(scope.context(), slots)?,
+    };
     let slots = vec![Word::UNBOUND; slot_count]; // check-added-lines: allow(unbound) instances start with unbound slots
-    make_instance(ctx, runtime, class, &slots)
+    make_instance(scope.context_mut(), runtime, class_word, &slots)
+}
+
+/// The library word with the classes that ALLOCATE-INSTANCE accepted: a simple
+/// vector of a class generation and the finalized standard classes in it.
+const ALLOCATABLE_CLASSES: &str = "%CLOS-ALLOCATABLE-CLASSES";
+/// A full list starts again, which bounds its search.
+const ALLOCATABLE_LIMIT: usize = 64;
+
+/// The classes that ALLOCATE-INSTANCE accepted in this class `generation`.
+fn allocatable_classes(
+    ctx: &ThreadContext,
+    runtime: &Runtime,
+    generation: Word,
+) -> Result<Vec<Word>, ObjectError> {
+    let Some(accepted) = runtime.library_word(ALLOCATABLE_CLASSES) else {
+        return Ok(Vec::new());
+    };
+    let mut classes = simple_vector_words(ctx, accepted)?;
+    if classes.first() != Some(&generation) {
+        return Ok(Vec::new());
+    }
+    Ok(classes.split_off(1))
+}
+
+/// Adds `class` to the `allocatable_classes` of `generation`.
+fn remember_allocatable<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    class: ncl_object::Handle<'ctx>,
+    generation: ncl_object::Handle<'ctx>,
+) -> Result<(), ObjectError> {
+    let [class, generation] = [class, generation].map(|handle| scope.get(handle).as_word());
+    let mut known = allocatable_classes(scope.context(), runtime, generation)?;
+    if known.len() >= ALLOCATABLE_LIMIT {
+        known.clear();
+    }
+    let words = [generation, class].into_iter().chain(known);
+    let words = root_words(scope, &words.collect::<Vec<_>>());
+    let accepted = scope.make_simple_vector(runtime, &words)?;
+    runtime.register_library_word(ALLOCATABLE_CLASSES, scope.get(accepted).as_word());
+    Ok(())
 }
 
 /// CLHS ALLOCATE-INSTANCE: a new structure, whose slots hold NIL, when `class`
@@ -176,7 +232,13 @@ fn evaluate<'ctx>(
     let eval = scope.root(Local::from_word(eval));
     let mut arguments = scope.root_many(&[]);
     macro_push_handle(scope, &mut arguments, form);
-    scope.call_function(runtime, eval, &arguments, &mut BuiltinFunctionCaller, values)?;
+    scope.call_function(
+        runtime,
+        eval,
+        &arguments,
+        &mut BuiltinFunctionCaller,
+        values,
+    )?;
     Ok(())
 }
 
@@ -253,7 +315,11 @@ fn make_load_form_saving_slots_builtin(
     for (name, value) in pairs {
         let quoted_name = quoted(&mut scope, runtime, name)?;
         let quoted_value = quoted(&mut scope, runtime, value)?;
-        let place = make_form(&mut scope, runtime, &[slot_value, quoted_object, quoted_name])?;
+        let place = make_form(
+            &mut scope,
+            runtime,
+            &[slot_value, quoted_object, quoted_name],
+        )?;
         let assignment = make_form(&mut scope, runtime, &[setf, place, quoted_value])?;
         macro_push_handle(&mut scope, &mut forms, assignment);
     }

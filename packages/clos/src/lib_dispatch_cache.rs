@@ -19,14 +19,13 @@ fn class_generation_cell<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let key = scope.intern(runtime, "NCL", CLASS_GENERATION_KEY_NAME)?;
-    if let Some(cell) = symbol_plist_property(scope, key, key)? {
-        return Ok(cell);
+    if let Some(cell) = runtime.library_word(CLASS_GENERATION_KEY_NAME) {
+        return Ok(scope.root(Local::from_word(cell)));
     }
     let nil = scope.root(Local::from_word(Word::NIL));
     let generation = scope.make_cons(runtime, nil, nil)?;
     let cell = scope.make_cons(runtime, generation, nil)?;
-    set_symbol_plist_property(scope, runtime, key, key, cell)?;
+    runtime.register_library_word(CLASS_GENERATION_KEY_NAME, scope.get(cell).as_word());
     Ok(cell)
 }
 

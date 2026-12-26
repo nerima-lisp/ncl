@@ -2,7 +2,7 @@ use super::{
     STORAGE, STORAGE_INDEX, header_values, sequence_values, simple_values, specialized_values,
     vector_capacity,
 };
-use ncl_arrays::{ArrayOptions, make_array};
+use ncl_arrays::{ArrayOptions, make_array, make_filled_vector};
 use ncl_object::{
     ArrayElementType, ObjectError, Runtime, Sequence, SimpleVector, StringObject, ThreadContext,
     Word, array_offset, make_simple_vector, make_specialized_array, put, simple_vector_offset,
@@ -189,6 +189,25 @@ fn packed_bits_cross_word_boundaries_and_reject_damaged_storage() -> TestResult 
     )?;
     assert_eq!(
         specialized_values(&ctx, vector, 30..35),
+        Err(ObjectError::Layout)
+    );
+    Ok(())
+}
+
+#[test]
+fn nil_element_vector_reads_the_same_placeholders_as_aref() -> TestResult {
+    let (runtime, mut ctx) = setup()?;
+    let initial = ArrayElementType::Nil.default_initial_element();
+    let vector = make_filled_vector(&mut ctx, &runtime, ArrayElementType::Nil, 3, initial)?;
+    let sequence = Sequence::Array {
+        object: vector,
+        element_type: ArrayElementType::Nil,
+    };
+    assert_eq!(sequence_values(&ctx, sequence)?, vec![initial; 3]);
+    assert_eq!(specialized_values(&ctx, vector, 1..3)?, vec![initial; 2]);
+    assert_eq!(specialized_values(&ctx, vector, 3..3)?, []);
+    assert_eq!(
+        specialized_values(&ctx, vector, 2..4),
         Err(ObjectError::Layout)
     );
     Ok(())

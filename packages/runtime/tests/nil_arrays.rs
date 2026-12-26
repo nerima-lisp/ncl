@@ -18,6 +18,11 @@ fn check(cases: &[(&str, &str)]) {
 }
 
 #[test]
+fn nil_element_vector_length_does_not_reject_its_placeholders() {
+    check(&[("(length (make-array 3 :element-type nil))", "3")]);
+}
+
+#[test]
 fn vectors_of_nil_are_strings_but_not_base_strings() {
     check(&[
         (

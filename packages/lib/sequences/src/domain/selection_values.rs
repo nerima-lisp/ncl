@@ -133,6 +133,9 @@ fn specialized_values(
     let first = specialized_array_offset::DATA;
     let slots = first + elements.start..first + elements.end;
     let values = ctx.read_object_words(array, widetag::SPECIALIZED_ARRAY, slots)?;
+    if element_type == ArrayElementType::Nil {
+        return Ok(values);
+    }
     for value in values.iter().copied() {
         let valid_fixnum = match element_type {
             ArrayElementType::Fixnum | ArrayElementType::Signed => value.is_fixnum(),

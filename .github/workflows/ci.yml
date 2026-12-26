@@ -226,10 +226,46 @@ jobs:
           restore-prefixes-first-match: nix-${{ runner.os }}-
       - run: nix build --no-link .#checks.x86_64-linux.default
 
+  # rustc makes every coverage counter update atomic, which is slow on some hosted
+  # CPUs, so this job and the report job each run half of the tests.
+  coverage-shard:
+    name: Coverage tests (2/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: coverage
+          cache-workspace-crates: true
+          save-if: false
+      - uses: taiki-e/install-action@d4ce87473e2fdf9536e9dd9596103a05b6c0b656
+      - uses: taiki-e/install-action@b0013d5f9f4b093e7dd137e15df19632d52d6b6a
+      - run: cargo llvm-cov clean --locked --workspace
+      - run: cargo llvm-cov --locked --workspace --all-features --all-targets --no-report nextest --partition slice:2/2 --no-fail-fast --no-tests=fail
+        env:
+          CARGO_INCREMENTAL: "1"
+      - name: Merge the profiles of this half
+        run: |
+          set -euo pipefail
+          find target/llvm-cov-target -maxdepth 1 -name '*.profraw' > "$RUNNER_TEMP/profiles"
+          "$(rustc --print target-libdir)/../bin/llvm-profdata" merge -sparse \
+            -f "$RUNNER_TEMP/profiles" -o ncl-shard-2.profraw
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: coverage-shard-2
+          path: ncl-shard-2.profraw
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
   coverage:
     name: Coverage report
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -239,6 +275,7 @@ jobs:
           toolchain: 1.98.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
+          shared-key: coverage
           cache-workspace-crates: true
           cache-on-failure: true
       - uses: taiki-e/install-action@d4ce87473e2fdf9536e9dd9596103a05b6c0b656
@@ -248,9 +285,30 @@ jobs:
       - run: cargo llvm-cov clean --locked --workspace
       # rustc 1.98 drops the coverage of small cross-crate functions when it infers
       # them inlinable at opt-level 1. It skips that inference for incremental builds.
-      - run: cargo llvm-cov --locked --workspace --all-features --all-targets --no-report nextest --no-fail-fast --no-tests=fail
+      - run: cargo llvm-cov --locked --workspace --all-features --all-targets --no-report nextest --partition slice:1/2 --no-fail-fast --no-tests=fail
         env:
           CARGO_INCREMENTAL: "1"
+      - name: Wait for the other half
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARD: Coverage tests (2/2)
+        run: |
+          set -euo pipefail
+          for _ in $(seq 90); do
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+              --jq '.jobs[] | select(.name == env.SHARD) | .conclusion // .status')" || state=unreachable
+            case "$state" in
+              success) exit 0 ;;
+              queued|waiting|pending|requested|in_progress|unreachable) sleep 20 ;;
+              *) echo "::error::$SHARD ended as '$state'."; exit 1 ;;
+            esac
+          done
+          echo "::error::$SHARD did not finish within 30 minutes of this half."
+          exit 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: coverage-shard-2
+          path: target/llvm-cov-target
       - run: cargo llvm-cov report --locked --workspace --lcov --output-path lcov.info
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

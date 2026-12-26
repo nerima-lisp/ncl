@@ -111,6 +111,63 @@ fn destructuring_expansion_propagates_allocation_failures() -> Result<(), Object
 }
 
 #[test]
+fn duplicate_variable_requires_a_registered_program_error_class() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let with = symbol(&mut ctx, &runtime, "WITH")?;
+    let name = symbol(&mut ctx, &runtime, "X")?;
+    let ast = parse_loop(&mut ctx, &runtime, &[with, name, with, name])?;
+    assert_eq!(
+        expand_loop_ast(&mut ctx, &runtime, &ast),
+        Err(ObjectError::Layout)
+    );
+    Ok(())
+}
+
+#[test]
+fn duplicate_variable_condition_propagates_allocation_failures() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    ncl_conditions::register(&runtime)?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let with = symbol(&mut ctx, &runtime, "WITH")?;
+    let name = symbol(&mut ctx, &runtime, "X")?;
+    let input = [with, name, with, name];
+    ncl_object::with_rooted_slice(&mut ctx, &input, |ctx, roots| {
+        let mut failures = 0;
+        for count in 0..512 {
+            let ast = parse_loop(ctx, &runtime, roots)?;
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(count)?;
+            let result = expand_loop_ast(ctx, &runtime, &ast);
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(usize::MAX)?;
+            match result {
+                Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
+                    failures += 1;
+                }
+                Err(ObjectError::TypeError) => {
+                    let condition = ctx.take_pending_condition().ok_or(ObjectError::Layout)?;
+                    let class = ncl_conditions::condition_class_of(ctx, condition)
+                        .map_err(|_| ObjectError::Layout)?;
+                    assert_eq!(
+                        Some(class),
+                        ncl_conditions::condition_class(ctx, &runtime, "PROGRAM-ERROR")
+                    );
+                    assert!(failures > 0);
+                    assert_eq!(failures, count);
+                    return Ok(());
+                }
+                Err(error) => return Err(error),
+                Ok(_) => return Err(ObjectError::Layout),
+            }
+        }
+        Err(ObjectError::Layout)
+    })
+}
+
+#[test]
 fn package_expansion_propagates_allocation_failures() -> Result<(), ObjectError> {
     sweep_expansion_failure(ExpansionCase::Package)?;
     sweep_expansion_failure(ExpansionCase::TypedPackage)

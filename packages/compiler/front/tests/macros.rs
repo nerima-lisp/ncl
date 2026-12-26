@@ -254,6 +254,50 @@ fn a_macro_without_a_caller_reports_a_failure() {
     ));
 }
 
+struct FailingCaller(FrontError);
+
+impl MacroCaller for FailingCaller {
+    fn call_macro(
+        &mut self,
+        _ctx: &mut ThreadContext,
+        _runtime: &Runtime,
+        _name: &SymbolRef,
+        _form: Word,
+        _environment: Word,
+    ) -> Result<Word, FrontError> {
+        Err(self.0.clone())
+    }
+}
+
+#[test]
+fn compilation_preserves_macro_failures_without_a_condition() {
+    let mut f = Fixture::new();
+    let macro_name = f.user("FAILING-MACRO");
+    set_symbol_macro(&mut f.ctx, macro_name, true).unwrap();
+    let form = f.list(&[macro_name]);
+    let errors = [
+        FrontError::MacroExpansion {
+            name: SymbolRef::interned("COMMON-LISP-USER", "FAILING-MACRO"),
+            detail: "failure without condition".to_owned(),
+        },
+        FrontError::Object(ncl_object::ObjectError::NonLocalExit),
+    ];
+    for error in errors {
+        for hold in [false, true] {
+            let registry = ncl_compiler_front::MacroRegistry::new();
+            let mut caller = FailingCaller(error.clone());
+            let mut expander =
+                ncl_compiler_front::FormExpander::new(&mut f.ctx, &f.runtime, &registry);
+            expander.set_caller(&mut caller);
+            expander.defer_macro_errors();
+            if hold {
+                expander.hold_constants();
+            }
+            assert_eq!(expander.expand(form), Err(error.clone()));
+        }
+    }
+}
+
 #[test]
 fn a_local_macro_shadows_a_global_macro() {
     let mut f = Fixture::new();

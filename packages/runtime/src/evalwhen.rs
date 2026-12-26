@@ -37,7 +37,8 @@ impl TopLevelMode {
     pub const fn ordinary_form(self) -> OrdinaryForm {
         match self {
             Self::LoadFasl { .. } => OrdinaryForm::EvaluateFasl,
-            Self::Execute | Self::CompileFile {
+            Self::Execute
+            | Self::CompileFile {
                 compile_time_too: true,
             } => OrdinaryForm::Evaluate,
             Self::CompileFile {

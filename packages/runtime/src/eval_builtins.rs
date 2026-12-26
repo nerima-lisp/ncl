@@ -114,7 +114,8 @@ fn compile_builtin(
                 definition_word
             }
             Err(_) if definition_word.is_cons() => {
-                let (function, had_error) = compile_lambda_definition(ctx, object, definition_word)?;
+                let (function, had_error) =
+                    compile_lambda_definition(ctx, object, definition_word)?;
                 deferred = had_error;
                 function
             }
@@ -164,7 +165,9 @@ fn compile_lambda_definition(
     };
     let (result, undefined_function_condition, deferred) =
         ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
-            let (result, deferred) = runtime.track_deferred_errors(|runtime| runtime.compile_lambda_form_with_values(form.get()));
+            let (result, deferred) = runtime.track_deferred_errors(|runtime| {
+                runtime.compile_lambda_form_with_values(form.get())
+            });
             let condition = if matches!(&result, Err(RuntimeError::UndefinedFunction { .. })) {
                 runtime.pending_undefined_function_condition()
             } else {

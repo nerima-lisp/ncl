@@ -266,7 +266,10 @@ impl Runtime {
     fn track_deferred_errors<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (T, bool) {
         self.deferred_error_scopes.push(false);
         let result = f(self);
-        let deferred = self.deferred_error_scopes.pop().expect("compilation scope is present");
+        let deferred = self
+            .deferred_error_scopes
+            .pop()
+            .expect("compilation scope is present");
         (result, deferred)
     }
     /// Replace the top-level form in `form` while it is a macro call, with the

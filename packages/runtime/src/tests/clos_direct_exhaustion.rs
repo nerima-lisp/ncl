@@ -29,7 +29,7 @@ fn nth_call(
 }
 
 /// Apply the function named by the head of `call` to the rest of it.
-fn apply(runtime: &mut Runtime, call: Word) -> Result<Word, ObjectError> {
+fn apply(runtime: &mut Runtime, call: Word) -> Result<(Word, usize), ObjectError> {
     let mut scope = Scope::new(&mut runtime.context);
     let words = scope.list_to_handle_vec(Local::from_word(call))?;
     let name = *words.as_slice().first().ok_or(ObjectError::Layout)?;
@@ -41,14 +41,20 @@ fn apply(runtime: &mut Runtime, call: Word) -> Result<Word, ObjectError> {
         let word = scope.get(handle).as_word();
         arguments.push(&mut scope, Local::from_word(word));
     }
+    let mut values = MultipleValues::new();
     let result = scope.call_function(
         &runtime.object,
         function,
         &arguments,
         &mut BuiltinFunctionCaller,
-        &mut MultipleValues::new(),
+        &mut values,
     )?;
-    Ok(scope.get(result).as_word())
+    let count = if values.is_explicit() {
+        values.as_slice().len()
+    } else {
+        1
+    };
+    Ok((scope.get(result).as_word(), count))
 }
 
 /// Exhaust the heap, then return one block at a time until a call from `calls`
@@ -60,7 +66,7 @@ pub(super) fn recovers(
     check: &str,
     expected: &str,
 ) -> Result<(), RuntimeError> {
-    recovers_with_repetition(setup, calls, check, expected, true)
+    exercise(setup, calls, check, expected, Mode::Recover)
 }
 
 pub(super) fn recovers_fresh(
@@ -69,23 +75,60 @@ pub(super) fn recovers_fresh(
     check: &str,
     expected: &str,
 ) -> Result<(), RuntimeError> {
-    recovers_with_repetition(setup, calls, check, expected, false)
+    exercise(setup, calls, check, expected, Mode::Fresh)
 }
 
-fn recovers_with_repetition(
+pub(super) fn succeeds_when_full(
     setup: &[&str],
     calls: &str,
     check: &str,
     expected: &str,
-    repeat: bool,
 ) -> Result<(), RuntimeError> {
+    exercise(setup, calls, check, expected, Mode::Full)
+}
+
+pub(super) fn recovers_dispatch(
+    setup: &[&str],
+    calls: &str,
+    check: &str,
+    expected: &str,
+) -> Result<(), RuntimeError> {
+    exercise(setup, calls, check, expected, Mode::Dispatch)
+}
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Recover,
+    Fresh,
+    Full,
+    Dispatch,
+}
+
+fn exercise(
+    setup: &[&str],
+    calls: &str,
+    check: &str,
+    expected: &str,
+    mode: Mode,
+) -> Result<(), RuntimeError> {
+    let repeat = !matches!(mode, Mode::Fresh);
+    let expect_failure = !matches!(mode, Mode::Full);
+    let check_dispatch = matches!(mode, Mode::Dispatch);
     let mut runtime = Runtime::new()?;
     for source in setup {
         runtime.eval(source)?;
     }
-    runtime.eval("(defvar *answer*)")?;
+    runtime.eval(
+        "(defvar *answer*) (defvar *value-count*) (defvar *attempt*) (defvar *entered* nil)",
+    )?;
     let answer = runtime.eval("'*answer*")?;
     let answer = HeapRootedWord::new(&runtime.context, answer)?;
+    let count_symbol = runtime.eval("'*value-count*")?;
+    let count_symbol = HeapRootedWord::new(&runtime.context, count_symbol)?;
+    let attempt_symbol = runtime.eval("'*attempt*")?;
+    let attempt_symbol = HeapRootedWord::new(&runtime.context, attempt_symbol)?;
+    let entered_symbol = runtime.eval("'*entered*")?;
+    let entered_symbol = HeapRootedWord::new(&runtime.context, entered_symbol)?;
     let calls = runtime.eval(calls)?;
     let calls = HeapRootedWord::new(&runtime.context, calls)?;
     let mut steps = Vec::new();
@@ -99,12 +142,27 @@ fn recovers_with_repetition(
     let mut failures = 0_usize;
     loop {
         let call = nth_call(&runtime, calls.get(), failures, repeat)?;
+        ncl_object::set_symbol_value(&mut runtime.context, attempt_symbol.get(), call)?;
         match apply(&mut runtime, call) {
-            Ok(value) => {
+            Ok((value, count)) => {
                 ncl_object::set_symbol_value(&mut runtime.context, answer.get(), value)?;
+                let count = i64::try_from(count).map_err(|_| ObjectError::Layout)?;
+                ncl_object::set_symbol_value(
+                    &mut runtime.context,
+                    count_symbol.get(),
+                    Word::fixnum(count),
+                )?;
                 break;
             }
-            Err(ObjectError::Storage(StorageCondition::CapacityExceeded)) => failures += 1,
+            Err(ObjectError::Storage(StorageCondition::CapacityExceeded)) if expect_failure => {
+                if check_dispatch && failures == 0 {
+                    assert_eq!(
+                        ncl_object::symbol_value(&runtime.context, entered_symbol.get())?,
+                        Word::NIL
+                    );
+                }
+                failures += 1;
+            }
             Err(error) => panic!("call {failures} of {check}: {error:?}"),
         }
         let returned = steps.pop().or_else(|| rest.pop());
@@ -117,7 +175,39 @@ fn recovers_with_repetition(
     runtime.context.collect(true)?;
     let actual = runtime.eval(check)?;
     assert_eq!(runtime.format_result(actual), expected, "{check}");
-    assert!(failures > 0, "{check} never saw an exhausted heap");
+    assert!(
+        !expect_failure || failures > 0,
+        "{check} never saw an exhausted heap"
+    );
+    Ok(())
+}
+
+pub(super) fn succeeds_sequence_when_full(setup: &[&str], calls: &str) -> Result<(), RuntimeError> {
+    let mut runtime = Runtime::new()?;
+    for source in setup {
+        runtime.eval(source)?;
+    }
+    let calls = runtime.eval(calls)?;
+    let calls = HeapRootedWord::new(&runtime.context, calls)?;
+    let mut steps = Vec::new();
+    fill(&mut runtime, 8, STEPS, &mut steps);
+    let mut rest = Vec::new();
+    for size in FILLERS {
+        fill(&mut runtime, size, usize::MAX, &mut rest);
+    }
+    fill(&mut runtime, 1, usize::MAX, &mut rest);
+    let mut list = calls.get();
+    while list != Word::NIL {
+        let pair = ncl_object::car(&runtime.context, list)?;
+        let call = ncl_object::car(&runtime.context, pair)?;
+        let tail = ncl_object::cdr(&runtime.context, pair)?;
+        let expected = ncl_object::car(&runtime.context, tail)?;
+        let expected = HeapRootedWord::new(&runtime.context, expected)?;
+        let current = HeapRootedWord::new(&runtime.context, list)?;
+        let (actual, _) = apply(&mut runtime, call)?;
+        assert_eq!(actual, expected.get());
+        list = ncl_object::cdr(&runtime.context, current.get())?;
+    }
     Ok(())
 }
 

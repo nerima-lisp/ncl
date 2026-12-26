@@ -2,6 +2,22 @@
 
 use ncl_runtime::Runtime;
 
+#[test]
+fn unhandled_compiled_errors_retain_their_conditions() {
+    for source in [
+        "(funcall (compile nil '(lambda () (throw 'nosuch 1))))",
+        "(funcall (compile nil '(lambda () (car 9))))",
+        "(funcall (compile nil '(lambda () (error \"boom\"))))",
+    ] {
+        let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+        let result = runtime.eval(source);
+        assert!(
+            matches!(result, Err(ncl_runtime::RuntimeError::PendingCondition { .. })),
+            "{source}: {result:?}"
+        );
+    }
+}
+
 fn eval_compiled_zero_arg(runtime: &mut Runtime, lambda: &str) -> String {
     let source = format!("(funcall (compile nil '{lambda}))");
     let value = runtime

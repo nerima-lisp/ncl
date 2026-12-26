@@ -260,7 +260,65 @@ class Unsupported(unittest.TestCase):
             result, output = run(f'(eval (read-from-string {quoted(body)}))')
             self.assertEqual(result["status"], "passed", result["detail"])
             self.assertIn('"YES"', output)
-            self.assertTrue(outside_file.is_file())
+            self.assertEqual(outside_file.read_text(), "five")
+
+    def test_cl_fad_delete_through_ancestor_link(self):
+        with tempfile.TemporaryDirectory() as tree:
+            tree = pathlib.Path(tree)
+            asdf, registry = load.unpack(
+                pathlib.Path(CACHE).resolve(), load.manifest(), tree)
+            real_parent = tree / "real-parent"
+            real_parent.mkdir()
+            ancestor_link = tree / "ancestor-link"
+            os.symlink(real_parent, ancestor_link, target_is_directory=True)
+            through_link = ancestor_link / "delete-through-link"
+            (through_link / "nested").mkdir(parents=True)
+            (through_link / "nested" / "child").write_text("inside")
+            deleted = quoted(str(through_link))
+            form = (f'(progn (cl-fad:delete-directory-and-files {deleted}) '
+                    f'(null (probe-file {deleted})))')
+            body = f'(print (if (eval (read-from-string {quoted(form)})) "YES" "NO"))'
+            prelude = (f"(load {load.lisp_string(asdf)}) "
+                       '(funcall (find-symbol "LOAD-SYSTEM" "ASDF") :cl-fad)')
+            result, output = load.evaluate(
+                pathlib.Path(NCL).resolve(), f"(progn {prelude} {body})", registry, 300)
+            self.assertEqual(result["status"], "passed", result["detail"])
+            self.assertIn('"YES"', output)
+            self.assertFalse((real_parent / "delete-through-link").exists())
+            self.assertTrue(ancestor_link.is_symlink())
+            self.assertTrue(real_parent.is_dir())
+
+    def test_cl_fad_delete_symlinks(self):
+        with tempfile.TemporaryDirectory() as tree:
+            tree = pathlib.Path(tree)
+            asdf, registry = load.unpack(
+                pathlib.Path(CACHE).resolve(), load.manifest(), tree)
+            target = tree / "target"
+            target.mkdir()
+            keep = target / "keep"
+            keep.write_text("untouched")
+            root_link = tree / "root-link"
+            os.symlink(target, root_link, target_is_directory=True)
+            delete_root = tree / "delete-root"
+            delete_root.mkdir()
+            child_link = delete_root / "child-link"
+            os.symlink(target, child_link, target_is_directory=True)
+            root_name = quoted(str(root_link))
+            directory_name = quoted(str(delete_root))
+            form = (f'(progn (cl-fad:delete-directory-and-files {root_name}) '
+                    f'(cl-fad:delete-directory-and-files {directory_name}) '
+                    f'(and (null (probe-file {root_name})) '
+                    f'(null (probe-file {directory_name}))))')
+            body = f'(print (if (eval (read-from-string {quoted(form)})) "YES" "NO"))'
+            prelude = (f"(load {load.lisp_string(asdf)}) "
+                       '(funcall (find-symbol "LOAD-SYSTEM" "ASDF") :cl-fad)')
+            result, output = load.evaluate(
+                pathlib.Path(NCL).resolve(), f"(progn {prelude} {body})", registry, 300)
+            self.assertEqual(result["status"], "passed", result["detail"])
+            self.assertIn('"YES"', output)
+            self.assertFalse(root_link.is_symlink())
+            self.assertFalse(delete_root.exists())
+            self.assertEqual(keep.read_text(), "untouched")
 
     def test_trivial_gray_streams(self):
         self.check("trivial-gray-streams")

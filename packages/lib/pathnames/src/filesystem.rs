@@ -189,6 +189,30 @@ pub fn delete_file_builtin(
     }
 }
 
+/// Test the named entry itself without following a symbolic link.
+///
+/// # Errors
+///
+/// Signals a file error for I/O failures other than a missing path.
+pub fn symbolic_link_p_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let path = resolve_file(ctx, runtime, args)?;
+    let path: PathBuf = path.components().collect();
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => Ok(if metadata.file_type().is_symlink() {
+            Word::TRUE
+        } else {
+            Word::NIL
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Word::NIL),
+        Err(error) => Err(io_error(ctx, &error, args.required(0)?)),
+    }
+}
+
 /// Delete an existing empty directory without following a symbolic link.
 ///
 /// # Errors

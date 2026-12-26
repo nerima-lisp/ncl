@@ -28,7 +28,7 @@ use accessors::{
 pub use error::PathnameError;
 use filesystem::{
     delete_empty_directory_builtin, delete_file_builtin, directory_builtin,
-    file_write_date_builtin, probe_file_builtin, truename_builtin,
+    file_write_date_builtin, probe_file_builtin, symbolic_link_p_builtin, truename_builtin,
 };
 pub use named_file::opened_file;
 use pathname::{
@@ -60,12 +60,20 @@ const HOST: &[Parameter] = &[Parameter {
     name: BuiltinName::new("HOST"),
     ty: ParameterType::Any,
 }];
-const DELETE_EMPTY_DIRECTORY: (BuiltinPackage, &str, u8, ncl_object::RustBuiltin) = (
-    BuiltinPackage::NclExt,
-    "DELETE-EMPTY-DIRECTORY",
-    1,
-    delete_empty_directory_builtin,
-);
+const EXTENSION_BUILTINS: [(BuiltinPackage, &str, u8, ncl_object::RustBuiltin); 2] = [
+    (
+        BuiltinPackage::NclExt,
+        "DELETE-EMPTY-DIRECTORY",
+        1,
+        delete_empty_directory_builtin,
+    ),
+    (
+        BuiltinPackage::NclExt,
+        "SYMBOLIC-LINK-P",
+        1,
+        symbolic_link_p_builtin,
+    ),
+];
 
 /// Register the host pathname class, variables, and startup file operations.
 ///
@@ -114,7 +122,7 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     ]
     .into_iter()
     .map(|(name, arity, callback)| (BuiltinPackage::CommonLisp, name, arity, callback))
-    .chain([DELETE_EMPTY_DIRECTORY])
+    .chain(EXTENSION_BUILTINS)
     {
         register_fixed(ctx, runtime, package, name, arity, callback)?;
     }

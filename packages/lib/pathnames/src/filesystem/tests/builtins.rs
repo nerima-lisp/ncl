@@ -3,7 +3,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use super::super::{
     Runtime, delete_empty_directory_builtin, delete_file_builtin, directory_builtin,
-    expand_pattern, file_write_date_builtin, truename_builtin,
+    expand_pattern, file_write_date_builtin, symbolic_link_p_builtin, truename_builtin,
 };
 use super::{TestDirectory, runtime_and_context};
 use crate::accessors::pathname_directory_builtin;
@@ -320,5 +320,65 @@ fn delete_empty_directory_does_not_follow_a_directory_symlink() -> Result<(), st
     assert_file_error(&mut ctx, result);
     assert!(std::fs::symlink_metadata(&link)?.file_type().is_symlink());
     assert!(outside_file.is_file());
+    Ok(())
+}
+
+fn call_symbolic_link_p(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    path: &Path,
+) -> Result<Word, ncl_object::ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let pathname = crate::pathname::pathname_from_path(scope.context_mut(), runtime, path)?;
+    let pathname = scope.root::<Word>(Local::from_word(pathname));
+    let args = [scope.get(pathname).as_word()];
+    symbolic_link_p_builtin(
+        scope.context_mut(),
+        runtime,
+        &BuiltinArgs::new(&args),
+        &mut MultipleValues::new(),
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn symbolic_link_p_checks_the_entry_and_reports_errors() -> Result<(), std::io::Error> {
+    let root = TestDirectory::new()?;
+    let directory = root.0.join("directory");
+    let file = root.0.join("file");
+    let link = root.0.join("link");
+    let broken = root.0.join("broken");
+    std::fs::create_dir(&directory)?;
+    std::fs::write(&file, "contents")?;
+    std::os::unix::fs::symlink(&directory, &link)?;
+    std::os::unix::fs::symlink(root.0.join("missing-target"), &broken)?;
+
+    let (runtime, mut ctx) = runtime_and_context();
+    assert_eq!(
+        call_symbolic_link_p(&runtime, &mut ctx, &link),
+        Ok(Word::TRUE)
+    );
+    assert_eq!(
+        call_symbolic_link_p(&runtime, &mut ctx, &link.join("")),
+        Ok(Word::TRUE)
+    );
+    assert_eq!(
+        call_symbolic_link_p(&runtime, &mut ctx, &broken),
+        Ok(Word::TRUE)
+    );
+    assert_eq!(
+        call_symbolic_link_p(&runtime, &mut ctx, &directory),
+        Ok(Word::NIL)
+    );
+    assert_eq!(
+        call_symbolic_link_p(&runtime, &mut ctx, &file),
+        Ok(Word::NIL)
+    );
+    assert_eq!(
+        call_symbolic_link_p(&runtime, &mut ctx, &root.0.join("missing")),
+        Ok(Word::NIL)
+    );
+    let result = call_symbolic_link_p(&runtime, &mut ctx, &file.join("child"));
+    assert_file_error(&mut ctx, result);
     Ok(())
 }

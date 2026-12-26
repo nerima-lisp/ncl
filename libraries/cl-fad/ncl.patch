@@ -45,35 +45,31 @@
 -        :dotcl)
 +        :dotcl ncl)
    (error "FILE-EXISTS-P not implemented"))
-@@ -296,3 +296,31 @@
+@@ -296,3 +296,27 @@
 -  #-(or :allegro :sbcl :ccl-has-delete-directory)
 +  #+ncl
-+  (let* ((root (merge-pathnames (pathname-as-directory dirname)))
-+         (canonical (file-exists-p root)))
++  (let ((root (merge-pathnames (pathname-as-directory dirname))))
 +    (unless (member if-does-not-exist '(:error :ignore))
 +      (error "IF-DOES-NOT-EXIST must be one of :ERROR or :IGNORE."))
 +    (cond
-+      ((null canonical)
++      ((ncl-ext:symbolic-link-p root)
++       (delete-file (pathname-as-file root)))
++      ((null (file-exists-p root))
 +       (ecase if-does-not-exist
 +         (:error (error "~S is not a directory" dirname))
 +         (:ignore nil)))
-+      ((not (string= (namestring root) (namestring canonical)))
-+       (delete-file (pathname-as-file root)))
 +      (t
-+       (labels
-+           ((delete-entry (path)
-+              (let ((canonical (file-exists-p path)))
-+                (unless canonical
-+                  (error "File ~S does not exist." path))
-+                (cond
-+                  ((directory-pathname-p path)
-+                   (if (string= (namestring path) (namestring canonical))
-+                       (progn
-+                         (dolist (child (list-directory path))
-+                           (delete-entry child))
-+                         (ncl-ext:delete-empty-directory path))
-+                       (delete-file (pathname-as-file path))))
-+                  (t (delete-file path))))))
++       (labels ((delete-entry (path)
++                  (cond
++                    ((ncl-ext:symbolic-link-p path)
++                     (delete-file (pathname-as-file path)))
++                    ((null (file-exists-p path))
++                     (error "File ~S does not exist." path))
++                    ((directory-pathname-p path)
++                     (dolist (child (list-directory path))
++                       (delete-entry child))
++                     (ncl-ext:delete-empty-directory path))
++                    (t (delete-file path)))))
 +         (delete-entry root)))))
 +  #-(or :allegro :sbcl :ccl-has-delete-directory ncl)
    (walk-directory dirname

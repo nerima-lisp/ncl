@@ -295,7 +295,7 @@ pub fn allocation_has_user_method<'ctx>(
     }
     let default = scope.intern(runtime, "NCL-MOP", "%ALLOCATE-INSTANCE-DEFAULT")?;
     let function = symbol_function(scope.context(), scope.get(default).as_word())?;
-    let function = scope.root(Local::from_word(function));
+    let function: Handle<'_, Word> = scope.root(Local::from_word(function));
     let class_word = scope.get(class).as_word();
     let name_word = scope.get(name).as_word();
     let first = cached_call(scope.context_mut(), name_word, &[class_word], None)?;

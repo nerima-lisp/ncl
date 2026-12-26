@@ -2,6 +2,22 @@ use super::*;
 use crate::register;
 
 #[test]
+fn clos_registers_without_a_condition_hierarchy() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    assert!(runtime.class(&mut ctx, "CONDITION").is_none());
+    register(&runtime)?;
+    assert!(runtime.class(&mut ctx, "CONDITION").is_none());
+    assert!(
+        runtime
+            .class(&mut ctx, "STANDARD-GENERIC-FUNCTION")
+            .is_some()
+    );
+    Ok(())
+}
+
+#[test]
 fn default_methods_reject_missing_arguments() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();

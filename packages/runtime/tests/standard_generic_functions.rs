@@ -91,9 +91,12 @@ fn startup_methods_have_the_expected_specializers() {
                    (not (null (find-method (symbol-function (first entry)) nil \
                                   (mapcar #'find-class (rest entry)) nil)))) \
                  '((make-instance symbol) (make-instance standard-class) \
+                   (make-instance ncl-mop::condition-class) \
                    (allocate-instance standard-class) (allocate-instance structure-class) \
                    (initialize-instance standard-object) (reinitialize-instance standard-object) \
-                   (shared-initialize standard-object t) (change-class t symbol) \
+                   (shared-initialize standard-object t) \
+                   (initialize-instance condition) (reinitialize-instance condition) \
+                   (shared-initialize condition t) (change-class t symbol) \
                    (change-class standard-object standard-class) \
                    (update-instance-for-different-class standard-object standard-object) \
                    (make-instances-obsolete symbol) (make-instances-obsolete standard-class) \
@@ -101,7 +104,7 @@ fn startup_methods_have_the_expected_specializers() {
                    (remove-method standard-generic-function t) \
                    (compute-applicable-methods standard-generic-function t) \
                    (find-method standard-generic-function t t) (method-qualifiers standard-method)))",
-        "(T T T T T T T T T T T T T T T T T)",
+        "(T T T T T T T T T T T T T T T T T T T T T)",
     );
 }
 

@@ -149,7 +149,7 @@ pub fn initialize_generic_function<'ctx>(
         .iter()
         .map(|(classes, function)| (classes.as_slice(), *function))
         .collect::<Vec<_>>();
-    initialize_generic_function_with_specializers(scope, runtime, name, parameters, &methods)
+    initialize_generic_function_entries(scope, runtime, name, parameters, &methods, false)
 }
 
 pub fn initialize_generic_function_with_specializers<'ctx>(
@@ -159,14 +159,32 @@ pub fn initialize_generic_function_with_specializers<'ctx>(
     parameters: &[&str],
     methods: &[(&[&str], &str)],
 ) -> Result<(), ObjectError> {
+    initialize_generic_function_entries(scope, runtime, name, parameters, methods, true)
+}
+
+fn initialize_generic_function_entries<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    name: Handle<'ctx>,
+    parameters: &[&str],
+    methods: &[(&[&str], &str)],
+    resolve_classes: bool,
+) -> Result<(), ObjectError> {
     let function = symbol_function(scope.context(), scope.get(name).as_word())?;
-    if function.is_unbound() {
+    if resolve_classes && function.is_unbound() {
         return Err(ObjectError::UndefinedFunction);
     }
     let function = scope.root(Local::from_word(function));
     let mut entries = scope.root_many(&[]);
     for (classes, method_function) in methods {
-        let entry = initial_method_entry(scope, runtime, parameters, classes, method_function)?;
+        let entry = initial_method_entry(
+            scope,
+            runtime,
+            parameters,
+            classes,
+            method_function,
+            resolve_classes,
+        )?;
         dispatch_push_handle(scope, &mut entries, entry);
     }
     let registry = scope.make_list(runtime, &entries)?;
@@ -181,23 +199,28 @@ fn initial_method_entry<'ctx>(
     parameters: &[&str],
     classes: &[&str],
     method_function: &str,
+    resolve_classes: bool,
 ) -> Result<Handle<'ctx>, ObjectError> {
     if parameters.len() != classes.len() {
         return Err(ObjectError::Layout);
     }
     let function_name = scope.intern(runtime, NCL_MOP, method_function)?;
     let function = symbol_function(scope.context(), scope.get(function_name).as_word())?;
-    if function.is_unbound() {
+    if resolve_classes && function.is_unbound() {
         return Err(ObjectError::UndefinedFunction);
     }
     let function = scope.root(Local::from_word(function));
     let mut specializers = scope.root_many(&[]);
     for (parameter, class) in parameters.iter().zip(classes) {
-        let resolved = runtime
-            .class(scope.context_mut(), class)
-            .filter(|class| !class.is_unbound() && *class != Word::fixnum(1))
-            .ok_or(ObjectError::Layout)?;
-        let resolved = scope.root(Local::from_word(resolved));
+        let resolved = if resolve_classes {
+            let class = runtime
+                .class(scope.context_mut(), class)
+                .filter(|class| !class.is_unbound() && *class != Word::fixnum(1))
+                .ok_or(ObjectError::Layout)?;
+            Some(scope.root(Local::from_word(class)))
+        } else {
+            None
+        };
         let parameter = scope.intern(runtime, NCL_MOP, parameter)?;
         let (package, class) = class
             .strip_prefix("NCL-MOP::")
@@ -206,7 +229,9 @@ fn initial_method_entry<'ctx>(
         let mut fields = scope.root_many(&[]);
         dispatch_push_handle(scope, &mut fields, parameter);
         dispatch_push_handle(scope, &mut fields, class);
-        dispatch_push_handle(scope, &mut fields, resolved);
+        if let Some(resolved) = resolved {
+            dispatch_push_handle(scope, &mut fields, resolved);
+        }
         let specializer = scope.make_list(runtime, &fields)?;
         dispatch_push_handle(scope, &mut specializers, specializer);
     }

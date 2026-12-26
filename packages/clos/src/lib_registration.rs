@@ -124,7 +124,21 @@ standard_generic_entry!(remove_method_generic, "REMOVE-METHOD");
 standard_generic_entry!(compute_applicable_methods_generic, "COMPUTE-APPLICABLE-METHODS");
 standard_generic_entry!(make_instances_obsolete_generic, "MAKE-INSTANCES-OBSOLETE");
 standard_generic_entry!(method_qualifiers_generic, "METHOD-QUALIFIERS");
-standard_generic_entry!(find_method_generic, "FIND-METHOD");
+fn find_method_generic(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let arguments = root_words(&mut scope, args.as_slice());
+    let function = arguments.as_slice().first().copied().ok_or(ObjectError::TypeError)?;
+    find_method_generic_name(&mut scope, runtime, function)?;
+    let words = handle_words(&scope, &arguments);
+    lib_method_combination_registration::dispatch_standard_generic_function(
+        scope.context_mut(), runtime, "FIND-METHOD", &BuiltinArgs::new(&words), values,
+    )
+}
 standard_generic_entry!(make_instance_generic, "MAKE-INSTANCE");
 standard_generic_entry!(allocate_instance_generic, "ALLOCATE-INSTANCE");
 standard_generic_entry!(initialize_instance_generic, "INITIALIZE-INSTANCE");

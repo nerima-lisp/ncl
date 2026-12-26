@@ -24,8 +24,13 @@ fn runtime_exports_exactly_the_ansi_symbols() {
         );
     }
     let table = HashTable::from_word(
-        get(&runtime.context, package.as_word(), widetag::PACKAGE, EXTERNAL)
-            .unwrap_or_else(|error| panic!("external table: {error:?}")),
+        get(
+            &runtime.context,
+            package.as_word(),
+            widetag::PACKAGE,
+            EXTERNAL,
+        )
+        .unwrap_or_else(|error| panic!("external table: {error:?}")),
     );
     let mut count = 0;
     table

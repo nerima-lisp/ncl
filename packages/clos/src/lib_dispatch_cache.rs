@@ -142,6 +142,28 @@ fn specialized_positions<'ctx>(
     Ok((count, pairs))
 }
 
+/// Whether a method of one of `generics`, which are `COMMON-LISP` names, has an
+/// `EQL` specializer for its first argument.
+fn has_method_for_one_object(
+    scope: &mut Scope<'_>,
+    runtime: &Runtime,
+    generics: &[&str],
+) -> Result<bool, ObjectError> {
+    let first = count_word(0)?;
+    for generic in generics {
+        let name = scope.intern(runtime, COMMON_LISP, generic)?;
+        let registry = method_registry(scope, runtime, name)?;
+        let entries = dispatch_list_to_handles(scope, registry)?;
+        let (_, eql_values) = specialized_positions(scope, runtime, &entries)?;
+        let eql_values = handle_words(scope, &eql_values);
+        let mut positions = eql_values.iter().step_by(2);
+        if positions.any(|position| *position == first) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Gives the generic function `name` an empty cache for `entries`, its methods in
 /// `state`.
 fn new_dispatch_cache<'ctx>(

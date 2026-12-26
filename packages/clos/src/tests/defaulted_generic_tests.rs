@@ -45,7 +45,7 @@ fn startup_registration_rejects_invalid_method_descriptions() -> Result<(), Obje
     let mut scope = Scope::new(&mut ctx);
     let name = scope.intern(&runtime, COMMON_LISP, "MAKE-INSTANCE")?;
     let function = symbol_function(scope.context(), scope.get(name).as_word())?;
-    let function = scope.root(Local::from_word(function));
+    let function: Handle<'_, Word> = scope.root(Local::from_word(function));
     for methods in [
         &[(&["SYMBOL", "T"][..], "%MAKE-INSTANCE-DEFAULT")][..],
         &[(&["NCL-NO-SUCH-CLASS"][..], "%MAKE-INSTANCE-DEFAULT")][..],

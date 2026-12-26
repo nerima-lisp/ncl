@@ -222,11 +222,21 @@ impl Runtime {
         &mut self,
         form: Word,
     ) -> Result<(ncl_compiler_front::ast::Expr, direct::SharedLiterals), RuntimeError> {
+        self.expand_form_with_mode(form, false)
+    }
+    fn expand_form_with_mode(
+        &mut self,
+        form: Word,
+        compiling: bool,
+    ) -> Result<(ncl_compiler_front::ast::Expr, direct::SharedLiterals), RuntimeError> {
         let registry = MacroRegistry::new();
         let mut caller = RuntimeMacroCaller;
         let mut expander = FormExpander::new(&mut self.context, &self.object, &registry);
         expander.set_caller(&mut caller);
         expander.hold_constants();
+        if compiling {
+            expander.defer_macro_errors();
+        }
         let outcome = expander.expand(form).map(|expr| {
             let literals = direct::SharedLiterals {
                 uninterned_symbols: expander.take_uninterned_symbols().collect(),
@@ -275,8 +285,15 @@ impl Runtime {
     }
     /// Compile `form` without running it.
     pub(crate) fn compile_only(&mut self, form: Word) -> Result<(), RuntimeError> {
-        let (expr, mut literals) = self.expand_form(form)?;
+        let (expr, mut literals) = self.expand_form_with_mode(form, true)?;
         self.compile_form(&expr, &mut literals).map(drop)
+    }
+    fn compile_lambda_form_with_values(
+        &mut self,
+        form: Word,
+    ) -> Result<(Word, Vec<Word>), RuntimeError> {
+        let (expr, mut literals) = self.expand_form_with_mode(form, true)?;
+        self.compile_expr(&expr, &mut literals)
     }
     fn compile_form_with_values(&mut self, form: Word) -> Result<(Word, Vec<Word>), RuntimeError> {
         let (expr, mut literals) = self.expand_form(form)?;

@@ -33,7 +33,7 @@ fn loop_duplicate_variables_signal_during_expansion_and_when_compiled()
             ":CAUGHT",
         ),
         (
-            "(eval '(handler-case (loop for x from 1 for x from 2) (program-error () :caught)))",
+            "(handler-case (eval '(loop for x from 1 for x from 2)) (program-error () :caught))",
             ":CAUGHT",
         ),
         (
@@ -49,6 +49,16 @@ fn loop_duplicate_variables_signal_during_expansion_and_when_compiled()
             "(2 3)",
         ),
     ])
+}
+
+#[test]
+fn compile_defers_user_macro_condition_until_call() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[(
+        "(progn (defmacro fail-at-expansion () (error 'type-error :datum 42 :expected-type 'symbol)) \
+         (let ((f (compile nil '(lambda () (fail-at-expansion))))) \
+           (handler-case (funcall f) (type-error (c) (type-error-datum c)))))",
+        "42",
+    )])
 }
 
 #[test]

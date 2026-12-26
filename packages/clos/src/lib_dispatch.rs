@@ -138,14 +138,14 @@ fn invoke_initialization_selection<'ctx>(
     }
     let selected = match selected {
         SelectedCall::Method { function, next, builtin } => {
-            let function = scope.root(Local::from_word(function));
-            let next = scope.root(Local::from_word(next));
+            let function: Handle<'_, Word> = scope.root(Local::from_word(function));
+            let next: Handle<'_, Word> = scope.root(Local::from_word(next));
             let list = scope.make_list(runtime, arguments)?;
             let call = SelectedCall::Method { function: scope.get(function).as_word(), next: scope.get(next).as_word(), builtin };
             (call, list)
         }
         SelectedCall::Core(core) => {
-            let core = scope.root(Local::from_word(core));
+            let core: Handle<'_, Word> = scope.root(Local::from_word(core));
             let list = scope.make_list(runtime, arguments)?;
             (SelectedCall::Core(scope.get(core).as_word()), list)
         }

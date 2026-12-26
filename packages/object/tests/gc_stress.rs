@@ -341,3 +341,58 @@ fn a_closure_keeps_every_capture_in_order_across_collections() {
     assert!(ncl_object::pop_root(&mut ctx, shared_token));
     assert!(ncl_object::pop_root(&mut ctx, code_token));
 }
+
+#[test]
+fn a_structure_keeps_every_slot_in_order_across_collections() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let mut shared =
+        make_string(&mut ctx, &runtime, &['S']).unwrap_or_else(|error| panic!("string: {error:?}"));
+    let shared_token = ncl_object::push_root(&mut ctx, &mut shared);
+
+    for count in [0_u8, 1, 4, 200] {
+        let slots = (0..count)
+            .map(|index| {
+                if index % 2 == 0 {
+                    shared
+                } else {
+                    Word::fixnum(i64::from(index))
+                }
+            })
+            .collect::<Vec<_>>();
+        let layout = runtime
+            .register_structure_layout(slots.len())
+            .unwrap_or_else(|error| panic!("layout: {error:?}"));
+        let mut structure = make_structure(&mut ctx, &runtime, layout, &slots)
+            .unwrap_or_else(|error| panic!("structure: {error:?}"));
+        let structure_token = ncl_object::push_root(&mut ctx, &mut structure);
+        for full in [false, true] {
+            ctx.collect(full)
+                .unwrap_or_else(|error| panic!("collection: {error:?}"));
+        }
+
+        assert_eq!(
+            ncl_object::structure_layout(&ctx, structure),
+            Ok(layout),
+            "{count} slots"
+        );
+        for index in 0..count {
+            let expected = if index % 2 == 0 {
+                shared
+            } else {
+                Word::fixnum(i64::from(index))
+            };
+            assert_eq!(
+                ncl_object::structure_ref(&ctx, structure, usize::from(index)),
+                Ok(expected),
+                "slot {index} of {count}"
+            );
+        }
+        assert!(ncl_object::pop_root(&mut ctx, structure_token));
+    }
+    assert!(ncl_object::pop_root(&mut ctx, shared_token));
+}

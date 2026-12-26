@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -18,7 +19,8 @@ if any(row.get("status") not in {"passed", "failed", "timeout", "disabled"} for 
 
 failures = []
 for index, (name, row) in enumerate(rows.items()):
-    if row["status"] == "passed" or name == "WALK-LIST/MESS":
+    needed = {"CLOS/method+after", "WALK-LIST/SEQ", "fill-strings/adjustable"}
+    if name == "WALK-LIST/MESS" or (row["status"] == "passed" and name not in needed):
         continue
     prefix = output / f"profile-{index:02d}"
     command = supervisor._command(
@@ -30,7 +32,7 @@ for index, (name, row) in enumerate(rows.items()):
         log.write(f"benchmark: {name}\n")
         log.flush()
         result = subprocess.run(
-            ["timeout", "-s", "INT", "-k", "10", "45", "perf", "record", "-e", "cpu-clock", "-F", "199", "-g", "-o", str(prefix) + ".data", "--", *command],
+            ["timeout", "-s", "KILL", "75", "perf", "record", "-e", "cpu-clock", "-F", "199", "-g", "-o", str(prefix) + ".data", "--", "timeout", "--foreground", "-s", "KILL", "45", *command],
             cwd=corpus, stdout=log, stderr=log, check=False,
         )
         log.write(f"record exit: {result.returncode}\n")
@@ -42,7 +44,8 @@ for index, (name, row) in enumerate(rows.items()):
             stdout=report, stderr=report, check=False,
         )
         report.write(f"report exit: {result.returncode}\n")
-    if result.returncode:
+    contents = prefix.with_suffix(".txt").read_text()
+    if result.returncode or not re.search(r"^# Samples: [1-9]", contents, re.MULTILINE) or "failed to process sample" in contents:
         failures.append(name)
 if failures:
     raise RuntimeError(f"perf report failed for: {', '.join(failures)}")

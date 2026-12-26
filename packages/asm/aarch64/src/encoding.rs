@@ -1,5 +1,5 @@
 use crate::{EncodeError, Inst, Reg, RegOrSp, VReg};
-use encoding_helpers::{addsub, reg3, wide};
+use encoding_helpers::{AddSub, ImmediateShift, addsub, reg3, wide};
 
 #[path = "encoding_helpers.rs"]
 mod encoding_helpers;
@@ -320,7 +320,7 @@ pub fn encode(i: &Inst, _at: usize) -> Result<u32, EncodeError> {
         Inst::MovK { rd, imm, shift: s } => wide(0xF280_0000, *rd, *imm, *s, 1),
         Inst::MovN { rd, imm, shift: s } => wide(0x9280_0000, *rd, *imm, *s, 0),
         Inst::Mov { rd, rn } if matches!(rd, RegOrSp::Sp) || matches!(rn, RegOrSp::Sp) => {
-            addsub(*rd, *rn, 0, false, false)
+            addsub(*rd, *rn, 0, ImmediateShift::None, AddSub::Add)
         }
         Inst::Mov { rd, rn } => Ok(0xAA00_03E0 | rs(*rn) << 16 | rs(*rd)),
         Inst::AddImm {
@@ -328,13 +328,13 @@ pub fn encode(i: &Inst, _at: usize) -> Result<u32, EncodeError> {
             rn,
             imm,
             shift: s,
-        } => addsub(*rd, *rn, *imm, *s, false),
+        } => addsub(*rd, *rn, *imm, (*s).into(), AddSub::Add),
         Inst::SubImm {
             rd,
             rn,
             imm,
             shift: s,
-        } => addsub(*rd, *rn, *imm, *s, true),
+        } => addsub(*rd, *rn, *imm, (*s).into(), AddSub::Sub),
         Inst::Add {
             rd,
             rn,
@@ -424,13 +424,13 @@ pub fn encode(i: &Inst, _at: usize) -> Result<u32, EncodeError> {
             rn,
             imm,
             shift: s,
-        } => addsub(*rd, *rn, *imm, *s, false).map(|w| w | 1 << 29),
+        } => addsub(*rd, *rn, *imm, (*s).into(), AddSub::Add).map(|w| w | 1 << 29),
         Inst::SubsImm {
             rd,
             rn,
             imm,
             shift: s,
-        } => addsub(*rd, *rn, *imm, *s, true).map(|w| w | 1 << 29),
+        } => addsub(*rd, *rn, *imm, (*s).into(), AddSub::Sub).map(|w| w | 1 << 29),
         Inst::Cmn { rn, rm, shift: s } => reg3(0xAB00_001F, Reg(31), RegOrSp::Reg(*rn), *rm, *s),
         Inst::AndImm { rd, rn, imm: v } => logical_imm(0x9200_0000, *rd, *rn, *v),
         Inst::OrrImm { rd, rn, imm: v } => logical_imm(0xB200_0000, *rd, *rn, *v),

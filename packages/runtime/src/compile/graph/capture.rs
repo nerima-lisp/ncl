@@ -1,0 +1,213 @@
+use super::{Graph, Id, Node, invalid};
+use crate::{Runtime, RuntimeError, RuntimeFunctionCaller};
+use ncl_object::typed::FunctionDesignator;
+use ncl_object::{
+    Bignum, Complex, DoubleFloat, FunctionArguments, FunctionCaller, FunctionObject,
+    HeapRootedWord, MultipleValues, ObjectRef, Package, Ratio, Word, bignum_limbs, bignum_sign,
+    car, cdr, classify_object, complex_imag, complex_real, double_value, ratio_denominator,
+    ratio_numerator, simple_vector_length, simple_vector_ref, string_length, string_ref,
+    symbol_name, symbol_package,
+};
+
+#[derive(Default)]
+pub(crate) struct Capture {
+    forms: Vec<Id>,
+    nodes: Vec<Node>,
+    roots: Vec<HeapRootedWord>,
+    depth: usize,
+}
+
+impl Capture {
+    pub fn form(&mut self, runtime: &mut Runtime, form: Word) -> Result<(), RuntimeError> {
+        let id = self.add(runtime, form)?;
+        self.forms.push(id);
+        Ok(())
+    }
+
+    pub fn finish(self) -> Graph {
+        Graph {
+            forms: self.forms,
+            nodes: self.nodes,
+        }
+    }
+
+    fn add(&mut self, runtime: &mut Runtime, word: Word) -> Result<Id, RuntimeError> {
+        if self.depth >= 256 {
+            return Err(invalid());
+        }
+        self.depth += 1;
+        let result = self.add_inner(runtime, word);
+        self.depth -= 1;
+        result
+    }
+
+    fn add_inner(&mut self, runtime: &mut Runtime, word: Word) -> Result<Id, RuntimeError> {
+        if let Some(index) = self.roots.iter().position(|root| root.get() == word) {
+            return u32::try_from(index).map_err(|_| invalid());
+        }
+        let id = u32::try_from(self.nodes.len()).map_err(|_| invalid())?;
+        self.roots
+            .push(HeapRootedWord::new(&runtime.context, word)?);
+        self.nodes.push(Node::Nil);
+        let index = usize::try_from(id).map_err(|_| invalid())?;
+        let node = if word == Word::NIL {
+            Node::Nil
+        } else if word == Word::TRUE {
+            Node::True
+        } else {
+            match classify_object(&runtime.context, self.roots[index].get()) {
+                ObjectRef::Fixnum(value) => Node::Fixnum(value),
+                ObjectRef::Character(value) => {
+                    Node::Character(char::from_u32(value).ok_or_else(invalid)?)
+                }
+                ObjectRef::Bignum(_) => {
+                    let value = Bignum::from_word(self.roots[index].get());
+                    Node::Bignum {
+                        negative: bignum_sign(&runtime.context, value)?,
+                        limbs: bignum_limbs(&runtime.context, value)?,
+                    }
+                }
+                ObjectRef::DoubleFloat(_) => {
+                    let value = DoubleFloat::from_word(self.roots[index].get());
+                    Node::Double(double_value(&runtime.context, value)?.to_bits())
+                }
+                ObjectRef::Ratio(_) => {
+                    let value = Ratio::from_word(self.roots[index].get());
+                    let numerator = ratio_numerator(&runtime.context, value)?;
+                    let numerator = self.add(runtime, numerator)?;
+                    let value = Ratio::from_word(self.roots[index].get());
+                    let denominator = ratio_denominator(&runtime.context, value)?;
+                    let denominator = self.add(runtime, denominator)?;
+                    Node::Ratio(numerator, denominator)
+                }
+                ObjectRef::Complex(_) => {
+                    let value = Complex::from_word(self.roots[index].get());
+                    let real = complex_real(&runtime.context, value)?;
+                    let real = self.add(runtime, real)?;
+                    let value = Complex::from_word(self.roots[index].get());
+                    let imaginary = complex_imag(&runtime.context, value)?;
+                    let imaginary = self.add(runtime, imaginary)?;
+                    Node::Complex(real, imaginary)
+                }
+                ObjectRef::Symbol(_) => {
+                    let word = self.roots[index].get();
+                    let name = text(runtime, symbol_name(&runtime.context, word)?)?;
+                    let package = symbol_package(&runtime.context, word)?;
+                    let package = if package == Word::NIL {
+                        None
+                    } else {
+                        Some(text(
+                            runtime,
+                            Package::from_word(package).name(&runtime.context)?,
+                        )?)
+                    };
+                    Node::Symbol { package, name }
+                }
+                ObjectRef::String(_) => Node::String(text(runtime, self.roots[index].get())?),
+                ObjectRef::Package(_) => Node::Package(text(
+                    runtime,
+                    Package::from_word(self.roots[index].get()).name(&runtime.context)?,
+                )?),
+                ObjectRef::Cons(_) => {
+                    let first = car(&runtime.context, self.roots[index].get())?;
+                    let first = self.add(runtime, first)?;
+                    let rest = cdr(&runtime.context, self.roots[index].get())?;
+                    let rest = self.add(runtime, rest)?;
+                    Node::Cons(first, rest)
+                }
+                ObjectRef::SimpleVector(_) => {
+                    let length = simple_vector_length(&runtime.context, self.roots[index].get())?;
+                    let mut elements = Vec::with_capacity(length);
+                    for position in 0..length {
+                        let value =
+                            simple_vector_ref(&runtime.context, self.roots[index].get(), position)?;
+                        elements.push(self.add(runtime, value)?);
+                    }
+                    Node::Vector(elements)
+                }
+                ObjectRef::Instance(_) | ObjectRef::Structure(_) => {
+                    let pathname = call(runtime, "PATHNAMEP", &[self.roots[index].get()])?.0;
+                    if pathname != Word::NIL {
+                        let mut parts = [0; 6];
+                        for (position, (part, name)) in parts
+                            .iter_mut()
+                            .zip([
+                                "PATHNAME-HOST",
+                                "PATHNAME-DEVICE",
+                                "PATHNAME-DIRECTORY",
+                                "PATHNAME-NAME",
+                                "PATHNAME-TYPE",
+                                "PATHNAME-VERSION",
+                            ])
+                            .enumerate()
+                        {
+                            let value = call(runtime, name, &[self.roots[index].get()])?.0;
+                            if position == 0 && value != Word::NIL {
+                                return Err(RuntimeError::Native(
+                                    "unsupported logical pathname literal".to_owned(),
+                                ));
+                            }
+                            *part = self.add(runtime, value)?;
+                        }
+                        Node::Pathname(parts)
+                    } else {
+                        let (creation, values) =
+                            call(runtime, "MAKE-LOAD-FORM", &[self.roots[index].get()])?;
+                        let initialization = values
+                            .as_slice()
+                            .get(1)
+                            .copied()
+                            .filter(|value| *value != Word::NIL);
+                        let creation = HeapRootedWord::new(&runtime.context, creation)?;
+                        let initialization = initialization
+                            .map(|value| HeapRootedWord::new(&runtime.context, value))
+                            .transpose()?;
+                        let creation = self.add(runtime, creation.get())?;
+                        let initialization = initialization
+                            .map(|value| self.add(runtime, value.get()))
+                            .transpose()?;
+                        Node::Instance {
+                            creation,
+                            initialization,
+                        }
+                    }
+                }
+                _ => {
+                    return Err(RuntimeError::Native(
+                        "unsupported FASL literal object".to_owned(),
+                    ));
+                }
+            }
+        };
+        self.nodes[index] = node;
+        Ok(id)
+    }
+}
+
+fn text(runtime: &Runtime, word: Word) -> Result<String, RuntimeError> {
+    let length = string_length(&runtime.context, word)?;
+    (0..length)
+        .map(|index| string_ref(&runtime.context, word, index).map_err(RuntimeError::from))
+        .collect()
+}
+
+pub(super) fn call(
+    runtime: &mut Runtime,
+    name: &str,
+    arguments: &[Word],
+) -> Result<(Word, MultipleValues), RuntimeError> {
+    let function = runtime
+        .object
+        .function(&mut runtime.context, "COMMON-LISP", name)
+        .ok_or_else(invalid)?;
+    let function = FunctionObject::try_from(function)?;
+    let mut values = MultipleValues::new();
+    let first = RuntimeFunctionCaller.call_function(
+        &mut runtime.context,
+        &runtime.object,
+        FunctionDesignator::Function(function),
+        FunctionArguments::new(arguments),
+        &mut values,
+    )?;
+    Ok((first, values))
+}

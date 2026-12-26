@@ -67,14 +67,7 @@ UNSUPPORTED = {
         ("ensure-method #'car '(lambda (a b) a b)", "GENERIC-FUNCTION-NAME"),
         ("subclassp 'integer 'number", "cl::type-error"),
     )],
-    "cl-fad": [
-        ('(cl-fad:list-directory "/tmp/")', "LIST-DIRECTORY not implemented"),
-        *((form, "FILE-EXISTS-P not implemented") for form in (
-            '(cl-fad:file-exists-p "/tmp/")',
-            '(cl-fad:directory-exists-p "/tmp/")',
-            '(cl-fad:walk-directory "/tmp/" (function identity))',
-        )),
-    ],
+    "cl-fad": [],
 }
 
 # Forms that must be true, so that an error above is not a library that is broken.
@@ -202,6 +195,72 @@ class Unsupported(unittest.TestCase):
 
     def test_cl_fad(self):
         self.check("cl-fad")
+        with tempfile.TemporaryDirectory() as tree:
+            tree = pathlib.Path(tree)
+            asdf, registry = load.unpack(
+                pathlib.Path(CACHE).resolve(), load.manifest(), tree)
+            prelude = (f"(load {load.lisp_string(asdf)}) "
+                       '(funcall (find-symbol "LOAD-SYSTEM" "ASDF") :cl-fad)')
+
+            def run(body):
+                return load.evaluate(
+                    pathlib.Path(NCL).resolve(), f"(progn {prelude} {body})", registry, 300)
+
+            loaded, _ = run("t")
+            if loaded["status"] != "passed":
+                self.skipTest(f"NCL cannot load cl-fad: {loaded['detail']}")
+
+            root = tree / "listing"
+            nested = root / "nested"
+            nested.mkdir(parents=True)
+            (root / "extensionless").write_text("one")
+            (root / "file.txt").write_text("two")
+            (nested / "child").write_text("three")
+            expected_entries = [str(root / "extensionless"), str(root / "file.txt"),
+                                str(nested) + os.sep]
+            expected_files = [str(root / "extensionless"), str(root / "file.txt"),
+                              str(nested / "child")]
+            root_name = quoted(str(root))
+            file_name = quoted(str(root / "file.txt"))
+            missing_name = quoted(str(root / "missing"))
+            entries = " ".join(quoted(name) for name in expected_entries)
+            files = " ".join(quoted(name) for name in expected_files)
+            form = (
+                f"(let* ((root {root_name}) (file {file_name}) "
+                f"(entries (mapcar #'namestring (cl-fad:list-directory root)))) "
+                f"(and (equal (sort entries #'string<) "
+                f"(sort (list {entries}) #'string<)) "
+                f"(string= (namestring (cl-fad:file-exists-p file)) "
+                f"(namestring (truename file))) "
+                f"(null (cl-fad:file-exists-p {missing_name})) "
+                f"(let ((directory (cl-fad:directory-exists-p root))) "
+                f"(and directory (cl-fad:directory-pathname-p directory) "
+                f"(string= (namestring directory) "
+                f"(namestring (cl-fad:pathname-as-directory (truename root)))))) "
+                f"(let ((seen nil)) "
+                f"(cl-fad:walk-directory root (lambda (path) "
+                f"(push (namestring path) seen))) "
+                f"(equal (sort seen #'string<) (sort (list {files}) #'string<)))))")
+            body = f'(print (if {form} "YES" "NO"))'
+            result, output = run(f'(eval (read-from-string {quoted(body)}))')
+            self.assertEqual(result["status"], "passed", result["detail"])
+            self.assertIn('"YES"', output)
+
+            delete_root = tree / "delete-me"
+            (delete_root / "nested").mkdir(parents=True)
+            (delete_root / "nested" / "child").write_text("four")
+            outside = tree / "outside"
+            outside.mkdir()
+            outside_file = outside / "keep"
+            outside_file.write_text("five")
+            os.symlink(outside, delete_root / "escape", target_is_directory=True)
+            deleted = quoted(str(delete_root))
+            body = (f'(print (if (progn (cl-fad:delete-directory-and-files {deleted}) '
+                    f'(null (probe-file {deleted}))) "YES" "NO"))')
+            result, output = run(f'(eval (read-from-string {quoted(body)}))')
+            self.assertEqual(result["status"], "passed", result["detail"])
+            self.assertIn('"YES"', output)
+            self.assertTrue(outside_file.is_file())
 
     def test_trivial_gray_streams(self):
         self.check("trivial-gray-streams")

@@ -62,7 +62,6 @@ A patch is what a library needs to be loadable (=load できる=); whether NCL l
 | cffi             | foreign memory allocation, loading libraries, symbol lookup, foreign function calls, callbacks, pointers to Lisp vector data |
 | static-vectors   | every static vector operation |
 | usocket          | every socket operation. The library is not patched, so =socket-connect= fails on the undefined backend function rather than a =usocket= condition |
-| cl-fad           | =list-directory=, =file-exists-p=, =directory-exists-p= and =walk-directory= signal errors; =delete-directory-and-files= calls =walk-directory= and has no error-test call |
 | closer-mop       | 57 of the 68 metaobject functions it re-exports, which signal =undefined-function=, and the 15 metaobject classes that =COMMON-LISP= does not export, which =find-class= rejects |
 | closer-mop       | =ensure-class= signals =undefined-function=; =(make-instance 'standard-class)= returns an instance, but =ncl-mop:class-direct-superclasses= signals an error for it |
 | closer-mop       | =ensure-method=, which signals =undefined-function= for =generic-function-name= |
@@ -99,7 +98,8 @@ The =test_library_unsupported= suite checks selected unsupported operations in t
 | static-vectors | =test_static_vectors= | =make-static-vector=, =static-vector-pointer=, =free-static-vector= |
 | usocket | =test_usocket= | =socket-connect= (undefined backend function) |
 | closer-mop | =test_closer_mop= | =finalize-inheritance=, =validate-superclass=, =ensure-class=, =compute-slots=, =generic-function-methods=, =intern-eql-specializer=, =ensure-method=, =subclassp= |
-| cl-fad | =test_cl_fad= | =list-directory=, =file-exists-p=, =directory-exists-p=, =walk-directory= |
+
+The cl-fad NCL patch implements directory listing, existence checks, walking and recursive deletion. =test_cl_fad= checks exact pathname results and verifies that deletion leaves the target of an outside symbolic link intact. These assertions are awaiting verification on the corrected patch.
 
 Known operations without a matching error-test call include =bordeaux-threads= thread name/join/interrupt/destroy/alive operations; CFFI pointer calls, varargs, calling a =defcfun=, =with-foreign-pointer= and =with-foreign-string=; =static-vectors:with-static-vector= and =with-static-vectors=; and all =usocket= operations other than =socket-connect=. The suite also does not cover most of the 57 unimplemented closer-mop functions, =ensure-generic-function=, =compute-effective-method-function=, =warn-on-defmethod-without-generic-function=, or the closer-mop operations that return a wrong value without signaling. Those items remain documented gaps, not verified error cases.
 

@@ -89,6 +89,32 @@ fn vector(
 }
 
 #[test]
+fn specialized_character_vectors_support_sequence_reads() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let characters = [
+        Word::character(u32::from('A')),
+        Word::character(u32::from('z')),
+    ];
+    for element_type in [ArrayElementType::Character, ArrayElementType::BaseChar] {
+        let vector =
+            ncl_object::make_specialized_array(&mut ctx, &runtime, element_type, &characters)?;
+        let vector = ncl_object::HeapRootedWord::new(&mut ctx, vector)?;
+        assert_eq!(
+            call(&mut ctx, &runtime, "LENGTH", &[vector.get()])?,
+            Word::fixnum(2)
+        );
+        for (index, expected) in characters.iter().copied().enumerate() {
+            let index = i64::try_from(index).map_err(|_| ObjectError::Layout)?;
+            assert_eq!(
+                call(&mut ctx, &runtime, "ELT", &[vector.get(), Word::fixnum(index)])?,
+                expected
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn element_types_select_the_result_representation() -> Result<(), ObjectError> {
     use Form::{Integer, List, Name};
     let (runtime, mut ctx) = setup()?;

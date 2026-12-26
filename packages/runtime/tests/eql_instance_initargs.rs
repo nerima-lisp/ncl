@@ -114,8 +114,35 @@ fn reinitialize_instance_separates_the_keys_of_one_instance() {
             &[
                 ("(slot-value (reinitialize-instance *other* :a 1) 'a)", "1"),
                 ("(eq (reinitialize-instance *named* :extra 2) *named*)", "T"),
+                ("*seen*", "2"),
                 ("(reinitialize-instance *other* :extra 3)", ":PROGRAM-ERROR"),
+                ("*seen*", "2"),
             ],
         );
     }
+}
+
+#[test]
+fn allocation_after_method_can_add_an_initialization_keyword() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defparameter *after-allocation-value* nil)",
+        "(defclass ncl-after-allocation () ())",
+        "(defmethod allocate-instance :after \
+             ((class (eql (find-class 'ncl-after-allocation))) &rest args) \
+           (declare (ignore args)) \
+           (eval '(defmethod initialize-instance :after ((object ncl-after-allocation) &key extra) \
+                    (setq *after-allocation-value* extra))))",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let result = runtime
+        .eval(
+            "(progn (make-instance 'ncl-after-allocation :extra 23) \
+                                *after-allocation-value*)",
+        )
+        .unwrap_or_else(|error| panic!("allocation method: {error}"));
+    assert_eq!(runtime.format_result(result), "23");
 }

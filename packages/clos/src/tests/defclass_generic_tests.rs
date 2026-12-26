@@ -73,19 +73,32 @@ fn creation_and_reinitialization_keep_builtin_base_methods() -> Result<(), Objec
         let mut scope = Scope::new(&mut ctx);
         let symbol = scope.intern(&runtime, COMMON_LISP, name)?;
         let original = symbol_function(scope.context(), scope.get(symbol).as_word())?;
+        let original = scope.root(Local::from_word(original));
+        let default_name = match name {
+            "MAKE-INSTANCE" => "%MAKE-INSTANCE-DEFAULT",
+            "REINITIALIZE-INSTANCE" => "%REINITIALIZE-INSTANCE-DEFAULT",
+            _ => return Err(ObjectError::Layout),
+        };
+        let default = scope.intern(&runtime, NCL_MOP, default_name)?;
+        let default = symbol_function(scope.context(), scope.get(default).as_word())?;
+        let default = scope.root(Local::from_word(default));
         let registry = method_registry(&mut scope, &runtime, symbol)?;
         let registry = dispatch_list_to_handles(&mut scope, registry)?;
         assert!(!registry.is_empty());
+        let mut found_default = false;
         for method in registry.iter().copied() {
             let entry = dispatch_list_to_handles(&mut scope, method)?;
-            assert_ne!(scope.get(entry.as_slice()[2]).as_word(), original);
+            let function = scope.get(entry.as_slice()[2]).as_word();
+            assert_ne!(function, scope.get(original).as_word());
+            found_default |= function == scope.get(default).as_word();
         }
+        assert!(found_default);
         assert!(generic_function_registered_for_name(
             &mut scope, &runtime, symbol
         )?);
         assert_eq!(
             symbol_function(scope.context(), scope.get(symbol).as_word())?,
-            original
+            scope.get(original).as_word()
         );
     }
     Ok(())

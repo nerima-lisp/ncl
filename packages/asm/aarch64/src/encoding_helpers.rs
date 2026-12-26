@@ -29,18 +29,48 @@ pub fn wide(base: u32, rd: Reg, immv: u16, s: u8, _k: u8) -> Result<u32, EncodeE
     Ok(base | u32::from(immv) << 5 | u32::from(s / 16) << 21 | rs(rd.into()))
 }
 
-pub fn addsub(rd: RegOrSp, rn: RegOrSp, im: u16, s: bool, sub: bool) -> Result<u32, EncodeError> {
+pub enum ImmediateShift {
+    None,
+    Twelve,
+}
+
+impl From<bool> for ImmediateShift {
+    fn from(shift: bool) -> Self {
+        if shift {
+            Self::Twelve
+        } else {
+            Self::None
+        }
+    }
+}
+
+pub enum AddSub {
+    Add,
+    Sub,
+}
+
+pub fn addsub(
+    rd: RegOrSp,
+    rn: RegOrSp,
+    im: u16,
+    s: ImmediateShift,
+    op: AddSub,
+) -> Result<u32, EncodeError> {
     if im > 4095 {
         return Err(EncodeError::ImmediateOutOfRange {
             value: i64::from(im),
             bits: 12,
         });
     }
-    Ok((if sub { 0xD100_0000 } else { 0x9100_0000 })
-        | if s { 1 << 22 } else { 0 }
-        | u32::from(im) << 10
-        | rs(rn) << 5
-        | rs(rd))
+    let base = match op {
+        AddSub::Add => 0x9100_0000,
+        AddSub::Sub => 0xD100_0000,
+    };
+    let shift = match s {
+        ImmediateShift::None => 0,
+        ImmediateShift::Twelve => 1 << 22,
+    };
+    Ok(base | shift | u32::from(im) << 10 | rs(rn) << 5 | rs(rd))
 }
 
 pub fn reg3<R: Into<RegOrSp>>(

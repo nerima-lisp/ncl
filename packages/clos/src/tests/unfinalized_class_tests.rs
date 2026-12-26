@@ -344,3 +344,73 @@ fn a_class_name_outside_common_lisp_makes_no_symbol() -> Result<(), ObjectError>
     assert!(symbol.is_none());
     Ok(())
 }
+
+/// Bounds a sweep, far above the allocations of one definition.
+const ALLOCATION_LIMIT: usize = 8192;
+
+/// Defines `name` below `supers` in a fresh runtime whose allocation number
+/// `count` fails, after defining `earlier` below the same name.
+fn define_with_a_failed_allocation(
+    count: usize,
+    earlier: Option<&str>,
+    name: &str,
+    supers: &[&str],
+) -> Result<Result<Word, ObjectError>, ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    if let Some(subclass) = earlier {
+        define(&mut ctx, &runtime, subclass, &[name], &[("OWN", Word::TRUE)])?;
+    }
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(count)?;
+    let result = define(&mut ctx, &runtime, name, supers, &[("SLOT", Word::NIL)]);
+    ctx.thread_access()
+        .set_fail_allocation_after_for_test(usize::MAX)?;
+    Ok(result)
+}
+
+#[test]
+fn every_failed_allocation_of_a_late_definition_is_reported() -> Result<(), ObjectError> {
+    for (earlier, name, supers) in [
+        (None, "SWEPT", &["ABSENT"][..]), // check-added-lines: allow(index) slice type
+        (Some("WAITING"), "AWAITED", &[]),
+    ] {
+        let mut failures = 0;
+        while let Err(error) = define_with_a_failed_allocation(failures, earlier, name, supers)? {
+            let exhausted = ncl_object::StorageCondition::CapacityExceeded;
+            assert_eq!(error, ObjectError::Storage(exhausted), "{name} at {failures}");
+            failures += 1;
+            assert!(failures < ALLOCATION_LIMIT, "{name} never succeeded");
+        }
+        assert!(failures > 0, "{name} allocates nothing");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_broken_superclass_list_is_an_error() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let root = class(&mut ctx, &runtime, "T")?;
+    let improper = ncl_object::make_cons(&mut ctx, &runtime, root, Word::fixnum(1))?;
+    assert!(inherits_unfinalized(&ctx, improper).is_err());
+    assert!(inherits_unfinalized(&ctx, Word::fixnum(1)).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_broken_designator_is_not_accepted_as_a_superclass() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let unnamed = ncl_object::make_symbol(&mut ctx, &runtime, Word::fixnum(1))?;
+    let mut scope = Scope::new(&mut ctx);
+    let unnamed = scope.root(Local::from_word(unnamed));
+    assert!(reject_built_in_classes(&mut scope, &runtime, &[unnamed]).is_err());
+
+    let broken = scope.intern(&runtime, "NCL", "BROKEN")?;
+    // `1` would be read as the placeholder of a class that is not defined yet.
+    runtime.define_class(scope.context_mut(), "NCL::BROKEN", Word::fixnum(5))?;
+    runtime.define_class(scope.context_mut(), "BROKEN", Word::fixnum(5))?;
+    assert!(reject_built_in_classes(&mut scope, &runtime, &[broken]).is_err());
+
+    let number = scope.root(Local::from_word(Word::fixnum(1)));
+    assert!(superclass_named(&mut scope, &runtime, number).is_err());
+    Ok(())
+}

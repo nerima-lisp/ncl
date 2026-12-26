@@ -97,10 +97,17 @@ fn slot_access_through_a_malformed_class_is_an_error() {
             .unwrap()
             .into();
         let instance_token = ncl_object::push_root(&mut ctx, &mut instance);
-        for name in ["SLOT-VALUE", "SLOT-BOUNDP", "SLOT-MAKUNBOUND"] {
-            let function = builtin(&runtime, &mut ctx, name);
-            let result = runtime.call_builtin(&mut ctx, function, &[instance, Word::NIL]);
-            assert!(result.is_err(), "{name} with {words} words: {result:?}");
+        // A slot position skips the lookup by name, so the failure comes from
+        // reading or writing the slot itself.
+        for slot in [Word::NIL, Word::fixnum(0)] {
+            for name in ["SLOT-VALUE", "SLOT-BOUNDP", "SLOT-MAKUNBOUND"] {
+                let function = builtin(&runtime, &mut ctx, name);
+                let result = runtime.call_builtin(&mut ctx, function, &[instance, slot]);
+                assert!(result.is_err(), "{name} with {words} words: {result:?}");
+            }
+            let function = builtin(&runtime, &mut ctx, "SLOT-VALUE-SET");
+            let result = runtime.call_builtin(&mut ctx, function, &[instance, slot, Word::NIL]);
+            assert!(result.is_err(), "writing with {words} words: {result:?}");
         }
         assert!(ncl_object::pop_root(&mut ctx, instance_token));
         assert!(ncl_object::pop_root(&mut ctx, class_token));

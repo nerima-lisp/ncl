@@ -167,3 +167,28 @@ fn a_broken_second_class_graph_is_reported_when_looking_for_structure_classes() 
     let answer = subtypep_with_class_graph(&mut ctx, &runtime, &sub, &class("SCALAR"));
     assert!(answer.is_err());
 }
+
+#[test]
+fn a_broken_class_graph_is_reported_through_compound_forms() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    define(&mut ctx, &runtime, "BASE", Word::NIL);
+    define(&mut ctx, &runtime, "SCALAR", Word::fixnum(5));
+    let broken = || vec![class("SCALAR")];
+    let cases = [
+        (TypeSpecifier::Or(broken()), class("BASE")),
+        (class("SCALAR"), TypeSpecifier::Or(vec![class("BASE")])),
+        (TypeSpecifier::And(broken()), class("BASE")),
+        (class("SCALAR"), TypeSpecifier::And(vec![class("BASE")])),
+    ];
+    for (sub, sup) in cases {
+        let answer = subtypep_with_class_graph(&mut ctx, &runtime, &sub, &sup);
+        assert!(answer.is_err(), "{sub:?} {sup:?}");
+    }
+
+    define(&mut ctx, &runtime, "CONS", Word::fixnum(5));
+    let atom = TypeSpecifier::Named(NamedType::Atom);
+    let answer = subtypep_with_class_graph(&mut ctx, &runtime, &class("BASE"), &atom);
+    assert!(answer.is_err());
+}

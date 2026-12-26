@@ -21,8 +21,8 @@ fn composed_accessors_lower_in_evaluation_order() {
         let expression = fixture
             .expand(form)
             .unwrap_or_else(|error| panic!("expand {name}: {error}"));
-        let lowered = lower_toplevel(&expression)
-            .unwrap_or_else(|error| panic!("lower {name}: {error}"));
+        let lowered =
+            lower_toplevel(&expression).unwrap_or_else(|error| panic!("lower {name}: {error}"));
         assert!(verify(&lowered.entry).is_ok(), "{name}");
         let operations: Vec<_> = lowered
             .entry

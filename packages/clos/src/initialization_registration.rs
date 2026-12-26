@@ -15,6 +15,11 @@ pub fn register_initialization_builtins(
     ctx: &mut ThreadContext,
 ) -> Result<(), ObjectError> {
     for descriptor in builtin_descriptors() {
+        if descriptor.name.as_str() != "UPDATE-INSTANCE"
+            && ncl_clos::initialization_generic_registered(&mut ctx, runtime, descriptor.name.as_str())?
+        {
+            continue;
+        }
         runtime.register_builtin(
             ctx,
             BuiltinIdentifier::new(descriptor.package, descriptor.name),

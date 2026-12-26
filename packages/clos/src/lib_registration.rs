@@ -28,7 +28,7 @@ fn direct_registration(
     }
 }
 
-const DIRECT_BUILTINS: [DirectBuiltin; 29] = [
+const DIRECT_BUILTINS: [DirectBuiltin; 28] = [
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("%CLOS-DEFINE-CLASS"),
@@ -45,25 +45,25 @@ const DIRECT_BUILTINS: [DirectBuiltin; 29] = [
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("ADD-METHOD"),
         arity: BuiltinArity::Two,
-        callback: add_method_builtin,
+        callback: add_method_generic,
     },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("REMOVE-METHOD"),
         arity: BuiltinArity::Two,
-        callback: remove_method_builtin,
+        callback: remove_method_generic,
     },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("COMPUTE-APPLICABLE-METHODS"),
         arity: BuiltinArity::Two,
-        callback: compute_applicable_methods_builtin,
+        callback: compute_applicable_methods_generic,
     },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("MAKE-INSTANCES-OBSOLETE"),
         arity: BuiltinArity::One,
-        callback: make_instances_obsolete_builtin,
+        callback: make_instances_obsolete_generic,
     },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
@@ -175,12 +175,6 @@ const DIRECT_BUILTINS: [DirectBuiltin; 29] = [
     },
     DirectBuiltin {
         package: BuiltinPackage::CommonLisp,
-        name: BuiltinName::new("%CLOS-ENSURE-INITIALIZATION-BASE"),
-        arity: BuiltinArity::One,
-        callback: clos_ensure_initialization_base_builtin,
-    },
-    DirectBuiltin {
-        package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("%CLOS-DISPATCH"),
         arity: BuiltinArity::Two,
         callback: clos_dispatch_builtin,
@@ -195,7 +189,7 @@ const DIRECT_BUILTINS: [DirectBuiltin; 29] = [
         package: BuiltinPackage::CommonLisp,
         name: BuiltinName::new("METHOD-QUALIFIERS"),
         arity: BuiltinArity::One,
-        callback: mop::method_qualifiers_builtin,
+        callback: method_qualifiers_generic,
     },
     DirectBuiltin {
         package: BuiltinPackage::NclMop,
@@ -213,6 +207,124 @@ const FIND_CLASS_OPTIONAL: &[ncl_object::Parameter] = &[ERRORP_ARGUMENT, ENVIRON
 const FIND_CLASS_SET_ARGUMENTS: &[ncl_object::Parameter] = &[ARGUMENT, ARGUMENT];
 const TYPEP_OPTIONAL: &[ncl_object::Parameter] = &[ENVIRONMENT];
 
+macro_rules! standard_generic_entry {
+    ($function:ident, $name:literal) => {
+        fn $function(
+            ctx: &mut ThreadContext,
+            runtime: &Runtime,
+            args: &BuiltinArgs<'_>,
+            values: &mut MultipleValues,
+        ) -> Result<Word, ObjectError> {
+            let leading = match $name {
+                "MAKE-INSTANCE" | "ALLOCATE-INSTANCE" | "INITIALIZE-INSTANCE" | "REINITIALIZE-INSTANCE" => Some(1),
+                "SHARED-INITIALIZE" | "CHANGE-CLASS" | "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS" => Some(2),
+                _ => None,
+            };
+            if let Some(leading) = leading
+                && !args.as_slice().len().saturating_sub(leading).is_multiple_of(2)
+            {
+                ctx.set_pending_lisp_error(ncl_object::LispError::ProgramError(ncl_object::ProgramError::OddKeywordArguments));
+                return Err(ObjectError::TypeError);
+            }
+            if let Some(result) = call_internal_initialization(ctx, runtime, $name, args, values)? {
+                return Ok(result);
+            }
+            let default = match $name {
+                "MAKE-INSTANCE" => Some("%MAKE-INSTANCE-DEFAULT"),
+                "ALLOCATE-INSTANCE" => Some("%ALLOCATE-INSTANCE-DEFAULT"),
+                "INITIALIZE-INSTANCE" => Some("%INITIALIZE-INSTANCE-DEFAULT"),
+                "SHARED-INITIALIZE" => Some("%SHARED-INITIALIZE-DEFAULT"),
+                _ => None,
+            };
+            if let Some(default) = default
+                && let Some(result) = dispatch_cached_initialization(ctx, runtime, $name, default, args, values)?
+            {
+                return Ok(result);
+            }
+            lib_method_combination_registration::dispatch_standard_generic_function(
+                ctx, runtime, $name, args, values,
+            )
+        }
+    };
+}
+
+fn call_internal_initialization(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: &str,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Option<Word>, ObjectError> {
+    if !matches!(name, "MAKE-INSTANCE" | "INITIALIZE-INSTANCE" | "REINITIALIZE-INSTANCE" | "SHARED-INITIALIZE") {
+        return Ok(None);
+    }
+    let mut scope = Scope::new(ctx);
+    let rooted = root_words(&mut scope, args.as_slice());
+    let first = scope.get(*rooted.as_slice().first().ok_or(ObjectError::TypeError)?).as_word();
+    let class = if name == "MAKE-INSTANCE" {
+        first
+    } else if matches!(classify_object(scope.context(), first), ObjectRef::Instance(_)) {
+        instance_class(scope.context(), Instance::from_word(first))?
+    } else {
+        return Ok(None);
+    };
+    if !matches!(classify_object(scope.context(), class), ObjectRef::SimpleVector(_))
+        || !has_class_identity(scope.context_mut(), runtime, class)?
+        || simple_vector_ref(scope.context(), class, CLASS_KIND)? != Word::fixnum(0)
+        || !mop::class_is_instantiable(scope.context(), class)?
+    {
+        return Ok(None);
+    }
+    let class_name = simple_vector_ref(scope.context(), class, CLASS_NAME)?;
+    if matches!(classify_object(scope.context(), class_name), ObjectRef::Symbol(_) | ObjectRef::String(_)) {
+        return Ok(None);
+    }
+    let descriptor = initialization::builtin_descriptors().iter().find(|entry| entry.name.as_str() == name).ok_or(ObjectError::Layout)?;
+    let words = handle_words(&scope, &rooted);
+    (descriptor.callback)(scope.context_mut(), runtime, &BuiltinArgs::new(&words), values).map(Some)
+}
+
+standard_generic_entry!(add_method_generic, "ADD-METHOD");
+standard_generic_entry!(remove_method_generic, "REMOVE-METHOD");
+standard_generic_entry!(compute_applicable_methods_generic, "COMPUTE-APPLICABLE-METHODS");
+standard_generic_entry!(make_instances_obsolete_generic, "MAKE-INSTANCES-OBSOLETE");
+standard_generic_entry!(method_qualifiers_generic, "METHOD-QUALIFIERS");
+standard_generic_entry!(find_method_generic, "FIND-METHOD");
+standard_generic_entry!(make_instance_generic, "MAKE-INSTANCE");
+standard_generic_entry!(allocate_instance_generic, "ALLOCATE-INSTANCE");
+standard_generic_entry!(initialize_instance_generic, "INITIALIZE-INSTANCE");
+standard_generic_entry!(reinitialize_instance_generic, "REINITIALIZE-INSTANCE");
+standard_generic_entry!(shared_initialize_generic, "SHARED-INITIALIZE");
+standard_generic_entry!(change_class_generic, "CHANGE-CLASS");
+standard_generic_entry!(update_different_class_generic, "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS");
+
+fn make_instance_alias(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let arguments = root_words(&mut scope, args.as_slice());
+    let name = scope.intern(runtime, COMMON_LISP, "MAKE-INSTANCE")?;
+    let function = symbol_function(scope.context(), scope.get(name).as_word())?;
+    let function = scope.root(Local::from_word(function));
+    let result = scope.call_function(runtime, function, &arguments, &mut BuiltinFunctionCaller, values)?;
+    Ok(scope.get(result).as_word())
+}
+
+fn initialization_generic(name: &str) -> Option<(&'static str, ncl_object::RustBuiltin)> {
+    match name {
+        "MAKE-INSTANCE" => Some(("%MAKE-INSTANCE-DEFAULT", make_instance_generic)),
+        "INITIALIZE-INSTANCE" => Some(("%INITIALIZE-INSTANCE-DEFAULT", initialize_instance_generic)),
+        "REINITIALIZE-INSTANCE" => Some(("%REINITIALIZE-INSTANCE-DEFAULT", reinitialize_instance_generic)),
+        "SHARED-INITIALIZE" => Some(("%SHARED-INITIALIZE-DEFAULT", shared_initialize_generic)),
+        "CHANGE-CLASS" => Some(("%CHANGE-CLASS-DEFAULT", change_class_generic)),
+        "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS" => Some(("%UPDATE-DIFFERENT-CLASS-DEFAULT", update_different_class_generic)),
+        _ => None,
+    }
+}
+
 fn builtin_manifest() -> Vec<Registration> {
     let mut registrations = DIRECT_BUILTINS
         .iter()
@@ -225,6 +337,15 @@ fn builtin_manifest() -> Vec<Registration> {
             )
         })
         .collect::<Vec<_>>();
+    for (name, arity, callback) in [
+        ("%ADD-METHOD-DEFAULT", BuiltinArity::Two, add_method_builtin as ncl_object::RustBuiltin),
+        ("%REMOVE-METHOD-DEFAULT", BuiltinArity::Two, remove_method_builtin),
+        ("%COMPUTE-APPLICABLE-METHODS-DEFAULT", BuiltinArity::Two, compute_applicable_methods_builtin),
+        ("%MAKE-INSTANCES-OBSOLETE-DEFAULT", BuiltinArity::One, make_instances_obsolete_builtin),
+        ("%METHOD-QUALIFIERS-DEFAULT", BuiltinArity::One, mop::method_qualifiers_builtin),
+    ] {
+        registrations.push(direct_registration(BuiltinPackage::NclMop, name, arity, callback));
+    }
     registrations.extend(
         mop::builtin_descriptors()
             .iter()
@@ -235,6 +356,23 @@ fn builtin_manifest() -> Vec<Registration> {
     );
     for descriptor in initialization::builtin_descriptors() {
         let implementation = initialization::implementation(*descriptor);
+        if let Some((default, callback)) = initialization_generic(descriptor.name.as_str()) {
+            registrations.push(Registration {
+                identifier: BuiltinIdentifier::new(BuiltinPackage::NclMop, BuiltinName::new(default)),
+                implementation,
+            });
+            registrations.push(Registration {
+                identifier: BuiltinIdentifier::new(descriptor.package, descriptor.name),
+                implementation: BuiltinImplementation::adapted(descriptor.builtin, callback, |args| Ok(args.as_slice().to_vec())),
+            });
+            if descriptor.name.as_str() == "MAKE-INSTANCE" {
+                registrations.push(Registration {
+                    identifier: BuiltinIdentifier::new(BuiltinPackage::NclMop, descriptor.name),
+                    implementation: BuiltinImplementation::adapted(descriptor.builtin, make_instance_alias, |args| Ok(args.as_slice().to_vec())),
+                });
+            }
+            continue;
+        }
         registrations.push(Registration {
             identifier: BuiltinIdentifier::new(descriptor.package, descriptor.name),
             implementation,
@@ -287,6 +425,20 @@ fn builtin_manifest() -> Vec<Registration> {
         identifier: BuiltinIdentifier::new(
             BuiltinPackage::CommonLisp,
             BuiltinName::new("FIND-METHOD"),
+        ),
+        implementation: BuiltinImplementation::adapted(
+            Builtin {
+                lambda_list: LambdaList::with_optional(FIND_METHOD_ARGUMENTS, &[ERRORP_ARGUMENT]),
+                convention: ncl_object::BuiltinConvention::Adapted,
+            },
+            find_method_generic,
+            |args| Ok(args.as_slice().to_vec()),
+        ),
+    });
+    registrations.push(Registration {
+        identifier: BuiltinIdentifier::new(
+            BuiltinPackage::NclMop,
+            BuiltinName::new("%FIND-METHOD-DEFAULT"),
         ),
         implementation: BuiltinImplementation::adapted(
             Builtin {

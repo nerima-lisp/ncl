@@ -1,6 +1,6 @@
 use super::{Capture, Node};
 use crate::Runtime;
-use ncl_object::{HeapRootedWord, Package, symbol_function};
+use ncl_object::{HeapRootedWord, Package, Word, symbol_function};
 
 #[test]
 fn make_load_form_call_keeps_both_values() -> Result<(), Box<dyn std::error::Error>> {
@@ -33,6 +33,22 @@ fn make_load_form_call_keeps_both_values() -> Result<(), Box<dyn std::error::Err
     assert_eq!(current, registered, "MAKE-LOAD-FORM function differs");
     let object = runtime.eval("(make-instance 'capture-values-item)")?;
     let object = HeapRootedWord::new(&runtime.context, object)?;
+    let (explicit, explicit_values) = runtime.with_evaluator_access(|runtime| {
+        super::capture::call(runtime, "MAKE-LOAD-FORM", &[object.get(), Word::NIL])
+    })?;
+    let explicit = HeapRootedWord::new(&runtime.context, explicit)?;
+    let explicit_initialization = HeapRootedWord::new(
+        &runtime.context,
+        *explicit_values
+            .as_slice()
+            .get(1)
+            .ok_or("missing second value with explicit environment")?,
+    )?;
+    assert_eq!(runtime.format_result(explicit.get()), "(LIST :CREATED)");
+    assert_eq!(
+        runtime.format_result(explicit_initialization.get()),
+        "(LIST :INITIALIZED)"
+    );
     let (creation, values) = runtime.with_evaluator_access(|runtime| {
         super::capture::call(runtime, "MAKE-LOAD-FORM", &[object.get()])
     })?;

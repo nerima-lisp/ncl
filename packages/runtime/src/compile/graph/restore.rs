@@ -146,15 +146,7 @@ impl Restore {
                     .ok_or_else(invalid)?;
                 self.set(index, package)?;
             }
-            Node::Cons(car, cdr) => {
-                let word = make_cons(&mut runtime.context, &runtime.object, Word::NIL, Word::NIL)?;
-                self.set(index, word)?;
-                self.set_state(index, State::Initializing)?;
-                let car = self.object(runtime, car)?;
-                rplaca(&mut runtime.context, self.get(index)?, car)?;
-                let cdr = self.object(runtime, cdr)?;
-                rplacd(&mut runtime.context, self.get(index)?, cdr)?;
-            }
+            Node::Cons(car, cdr) => self.cons(runtime, index, car, cdr)?,
             Node::Vector(elements) => {
                 let word = make_simple_vector(
                     &mut runtime.context,
@@ -199,6 +191,51 @@ impl Restore {
             make_complex(&mut runtime.context, &runtime.object, first.get(), second)?.into()
         };
         self.set(index, value)
+    }
+
+    fn cons(
+        &mut self,
+        runtime: &mut Runtime,
+        index: usize,
+        car: Id,
+        cdr: Id,
+    ) -> Result<(), RuntimeError> {
+        let mut current = index;
+        let mut pair = (car, cdr);
+        let mut visited = Vec::new();
+        let word = make_cons(&mut runtime.context, &runtime.object, Word::NIL, Word::NIL)?;
+        self.set(current, word)?;
+        self.set_state(current, State::Initializing)?;
+        loop {
+            visited.push(current);
+            let car = self.object(runtime, pair.0)?;
+            rplaca(&mut runtime.context, self.get(current)?, car)?;
+            let next = usize::try_from(pair.1).map_err(|_| invalid())?;
+            let next_pair = if let (State::Unseen, Node::Cons(car, cdr)) = (
+                self.state(next)?,
+                self.graph.nodes.get(next).ok_or_else(invalid)?,
+            ) {
+                Some((*car, *cdr))
+            } else {
+                None
+            };
+            if let Some(next_pair) = next_pair {
+                self.set_state(next, State::Creating)?;
+                let word = make_cons(&mut runtime.context, &runtime.object, Word::NIL, Word::NIL)?;
+                self.set(next, word)?;
+                self.set_state(next, State::Initializing)?;
+                rplacd(&mut runtime.context, self.get(current)?, self.get(next)?)?;
+                current = next;
+                pair = next_pair;
+                continue;
+            }
+            let cdr = self.object(runtime, pair.1)?;
+            rplacd(&mut runtime.context, self.get(current)?, cdr)?;
+            for index in visited.into_iter().rev() {
+                self.set_state(index, State::Done)?;
+            }
+            return Ok(());
+        }
     }
 
     fn pathname(

@@ -276,6 +276,78 @@ pub fn accepted_initialization_arguments<'ctx>(
     scope.make_list(runtime, &accepted)
 }
 
+/// Tests whether ALLOCATE-INSTANCE has an applicable method besides its default.
+///
+/// # Errors
+/// Returns an object error for a malformed registry.
+pub fn allocation_has_user_method<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    class: ncl_object::Handle<'ctx>,
+) -> Result<bool, ObjectError> {
+    let name = scope.intern(runtime, COMMON_LISP, "ALLOCATE-INSTANCE")?;
+    let current = symbol_function(scope.context(), scope.get(name).as_word())?;
+    let current = scope.root(Local::from_word(current));
+    if generic_function_name(scope, runtime, current)?
+        .is_none_or(|registered| scope.get(registered).as_word() != scope.get(name).as_word())
+    {
+        return Ok(true);
+    }
+    let default = scope.intern(runtime, "NCL-MOP", "%ALLOCATE-INSTANCE-DEFAULT")?;
+    let function = symbol_function(scope.context(), scope.get(default).as_word())?;
+    let function = scope.root(Local::from_word(function));
+    let registry = method_registry(scope, runtime, name)?;
+    let entries = dispatch_list_to_handles(scope, registry)?;
+    let class_word = scope.get(class).as_word();
+    let arguments = root_words(scope, &[class_word]);
+    for entry in lib_dispatch_selection::applicable_entries(scope, runtime, name, &arguments, &entries)? {
+        let method = *entry.fields.as_slice().get(2).ok_or(ObjectError::Layout)?;
+        if scope.get(method).as_word() != scope.get(function).as_word() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Computes accepted initargs for a new instance without allocating it.
+///
+/// # Errors
+/// Returns an object error for a malformed class or method registry.
+pub fn accepted_new_instance_arguments<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    class: ncl_object::Handle<'ctx>,
+    declared: Vec<ncl_object::Handle<'ctx>>,
+) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let mut keywords = declared;
+    for name in ["ALLOCATE-INSTANCE", "INITIALIZE-INSTANCE", "SHARED-INITIALIZE"] {
+        let symbol = scope.intern(runtime, COMMON_LISP, name)?;
+        let registry = method_registry(scope, runtime, symbol)?;
+        let entries = dispatch_list_to_handles(scope, registry)?;
+        for entry in entries.iter().copied() {
+            let fields = dispatch_list_to_handles(scope, entry)?;
+            let specializers = *fields.as_slice().first().ok_or(ObjectError::Layout)?;
+            let specializers = scope.get(specializers).as_word();
+            let class_word = scope.get(class).as_word();
+            let applicable = if name == "ALLOCATE-INSTANCE" {
+                dispatch_method_match(scope.context_mut(), runtime, specializers, &[class_word])?.is_some()
+            } else {
+                let trailing: &[Word] = if name == "SHARED-INITIALIZE" { &[Word::TRUE] } else { &[] };
+                dispatch_future_instance_match(scope.context_mut(), runtime, specializers, class_word, trailing)?
+            };
+            if !applicable { continue; }
+            let lambda_list = *fields.as_slice().get(6).ok_or(ObjectError::Layout)?;
+            if scope.get(lambda_list).as_word() == Word::TRUE { continue; }
+            let shape = lambda_shape(scope, runtime, lambda_list)?;
+            if shape.allow_other_keys { return Ok(scope.root(Local::from_word(Word::TRUE))); }
+            keywords.extend(shape.keywords);
+        }
+    }
+    let mut accepted = scope.root_many(&[]);
+    for keyword in keywords { dispatch_push_handle(scope, &mut accepted, keyword); }
+    scope.make_list(runtime, &accepted)
+}
+
 /// CLHS 7.1.2: signals PROGRAM-ERROR for an initialization argument that is not
 /// one of `accepted`, which `accepted_initialization_arguments` returned.
 ///

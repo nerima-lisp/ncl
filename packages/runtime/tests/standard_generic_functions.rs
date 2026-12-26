@@ -36,6 +36,93 @@ fn the_functions_are_standard_generic_functions() {
 }
 
 #[test]
+fn all_standard_generic_functions_exist_at_startup() {
+    check(
+        &[],
+        "(remove-if (lambda (name) \
+                      (and (fboundp name) \
+                           (typep (symbol-function name) 'generic-function) \
+                           (typep (symbol-function name) 'standard-generic-function))) \
+                    '(add-method allocate-instance change-class class-name \
+                      compute-applicable-methods describe-object documentation find-method \
+                      function-keywords initialize-instance make-instance \
+                      make-instances-obsolete make-load-form method-qualifiers \
+                      no-applicable-method no-next-method print-object \
+                      reinitialize-instance remove-method shared-initialize slot-missing \
+                      slot-unbound update-instance-for-different-class \
+                      update-instance-for-redefined-class))",
+        "NIL",
+    );
+}
+
+#[test]
+fn standard_generic_function_specializers_select_make_instance() {
+    check(
+        &[
+            "(defgeneric ncl-gf-type-test (object))",
+            "(defmethod ncl-gf-type-test ((object t)) 3)",
+            "(defmethod ncl-gf-type-test ((object function)) 2)",
+            "(defmethod ncl-gf-type-test ((object generic-function)) 1)",
+        ],
+        "(multiple-value-list (values (ncl-gf-type-test #'make-instance) \
+                                     (ncl-gf-type-test #'cons) \
+                                     (ncl-gf-type-test 'symbol)))",
+        "(1 2 3)",
+    );
+    check(
+        &[
+            "(defgeneric ncl-standard-gf-type-test (object))",
+            "(defmethod ncl-standard-gf-type-test ((object t)) 3)",
+            "(defmethod ncl-standard-gf-type-test ((object function)) 2)",
+            "(defmethod ncl-standard-gf-type-test ((object standard-generic-function)) 1)",
+        ],
+        "(multiple-value-list (values (ncl-standard-gf-type-test #'make-instance) \
+                                     (ncl-standard-gf-type-test #'cons) \
+                                     (ncl-standard-gf-type-test 'symbol)))",
+        "(1 2 3)",
+    );
+}
+
+#[test]
+fn startup_methods_have_the_expected_specializers() {
+    check(
+        &[],
+        "(mapcar (lambda (entry) \
+                   (not (null (find-method (symbol-function (first entry)) nil \
+                                  (mapcar #'find-class (rest entry)) nil)))) \
+                 '((make-instance symbol) (make-instance standard-class) \
+                   (allocate-instance standard-class) (allocate-instance structure-class) \
+                   (initialize-instance standard-object) (reinitialize-instance standard-object) \
+                   (shared-initialize standard-object t) (change-class t symbol) \
+                   (change-class standard-object standard-class) \
+                   (update-instance-for-different-class standard-object standard-object) \
+                   (make-instances-obsolete symbol) (make-instances-obsolete standard-class) \
+                   (add-method standard-generic-function method) \
+                   (remove-method standard-generic-function t) \
+                   (compute-applicable-methods standard-generic-function t) \
+                   (find-method standard-generic-function t t) (method-qualifiers standard-method)))",
+        "(T T T T T T T T T T T T T T T T T)",
+    );
+}
+
+#[test]
+fn saved_make_instance_dispatches_again_after_resolving_a_name() {
+    check(
+        &[
+            "(defclass ncl-saved-instance () ())",
+            "(defparameter *ncl-saved-make-instance* #'make-instance)",
+            "(defparameter *ncl-saved-called* nil)",
+            "(defmethod make-instance :around ((class (eql (find-class 'ncl-saved-instance))) &rest args) \
+               (setq *ncl-saved-called* t) (call-next-method))",
+        ],
+        "(let ((object (funcall *ncl-saved-make-instance* 'ncl-saved-instance))) \
+           (list (eq *ncl-saved-make-instance* #'make-instance) *ncl-saved-called* \
+                 (typep object 'ncl-saved-instance)))",
+        "(T T T)",
+    );
+}
+
+#[test]
 fn every_standard_generic_function_is_defined_and_has_documentation_or_none() {
     check(
         &[],

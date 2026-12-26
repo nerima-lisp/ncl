@@ -117,6 +117,20 @@ fn generic_function_registered_for_name<'ctx>(
     Ok(false)
 }
 
+/// Returns whether the named function is registered as a generic function.
+///
+/// # Errors
+/// Returns an object error if the registry cannot be read.
+pub fn initialization_generic_registered(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    name: &str,
+) -> Result<bool, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let name = scope.intern(runtime, COMMON_LISP, name)?;
+    generic_function_registered_for_name(&mut scope, runtime, name)
+}
+
 fn generic_required_arity<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,

@@ -1,4 +1,160 @@
-use super::{Graph, Node};
+use super::{Capture, Graph, Node, Restore};
+use crate::{Runtime, RuntimeError};
+use ncl_object::HeapRootedWord;
+
+#[test]
+fn instance_capture_and_restore_recover_from_allocation_failures()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    runtime.eval(
+        "(defclass failure-injected-item () ())
+         (defmethod make-load-form ((item failure-injected-item) &optional environment)
+           (declare (ignore item environment))
+           (values '(make-instance 'failure-injected-item) '(values)))",
+    )?;
+    let object = runtime.eval("(make-instance 'failure-injected-item)")?;
+    let object = HeapRootedWord::new(&runtime.context, object)?;
+    let class = runtime.eval("(find-class 'failure-injected-item)")?;
+    let class = HeapRootedWord::new(&runtime.context, class)?;
+    let mut bytes = None;
+    let mut failures = 0;
+    for count in 0..2048 {
+        let mut capture = Capture::new(&mut runtime)?;
+        runtime
+            .context
+            .thread_access()
+            .set_fail_allocation_after_for_test(count)
+            .map_err(ncl_object::ObjectError::from)?;
+        let result = runtime.with_evaluator_access(|runtime| capture.form(runtime, object.get()));
+        runtime
+            .context
+            .thread_access()
+            .set_fail_allocation_after_for_test(usize::MAX)
+            .map_err(ncl_object::ObjectError::from)?;
+        if result.is_ok() {
+            bytes = Some(capture.finish().encode()?);
+            break;
+        }
+        failures += 1;
+    }
+    assert!(failures > 0);
+    let bytes = bytes.ok_or("capture did not recover")?;
+    let mut failures = 0;
+    let mut restored = false;
+    for count in 0..2048 {
+        let mut restore = Restore::new(&runtime, Graph::decode(&bytes)?)?;
+        runtime
+            .context
+            .thread_access()
+            .set_fail_allocation_after_for_test(count)
+            .map_err(ncl_object::ObjectError::from)?;
+        let result = runtime.with_evaluator_access(|runtime| restore.form(runtime, 0));
+        runtime
+            .context
+            .thread_access()
+            .set_fail_allocation_after_for_test(usize::MAX)
+            .map_err(ncl_object::ObjectError::from)?;
+        if let Ok(value) = result {
+            let value = HeapRootedWord::new(&runtime.context, value)?;
+            let (matches, _) = runtime.with_evaluator_access(|runtime| {
+                super::capture::call(runtime, "TYPEP", &[value.get(), class.get()])
+            })?;
+            assert_ne!(matches, ncl_object::Word::NIL);
+            restored = true;
+            break;
+        }
+        failures += 1;
+    }
+    assert!(failures > 0);
+    assert!(restored, "restore did not recover");
+    Ok(())
+}
+
+#[test]
+fn restore_propagates_failing_creation_and_initialization_forms()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    for (creation, initialization) in [(1, None), (2, Some(1))] {
+        let graph = Graph {
+            forms: vec![0],
+            nodes: vec![
+                Node::Instance {
+                    creation,
+                    initialization,
+                },
+                Node::Symbol {
+                    package: Some("COMMON-LISP-USER".into()),
+                    name: "FASL-UNBOUND-INITIALIZATION-TEST".into(),
+                },
+                Node::Fixnum(42),
+            ],
+        };
+        let graph = Graph::decode(&graph.encode()?)?;
+        let mut restore = Restore::new(&runtime, graph)?;
+        assert!(
+            runtime
+                .with_evaluator_access(|runtime| restore.form(runtime, 0))
+                .is_err()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn creation_dependencies_traverse_composite_nodes_and_reject_cycles()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut graph = Graph {
+        forms: vec![0],
+        nodes: vec![
+            Node::Instance {
+                creation: 2,
+                initialization: None,
+            },
+            Node::Instance {
+                creation: 8,
+                initialization: None,
+            },
+            Node::Vector(vec![3, 4, 5, 6, 7]),
+            Node::Pathname([8; 6]),
+            Node::Cons(1, 8),
+            Node::Ratio(9, 10),
+            Node::Complex(9, 10),
+            Node::Vector(vec![8, 8]),
+            Node::Nil,
+            Node::Fixnum(1),
+            Node::Fixnum(2),
+        ],
+    };
+    assert_eq!(Graph::decode(&graph.encode()?)?, graph);
+    *graph.nodes.get_mut(1).ok_or("missing instance")? = Node::Instance {
+        creation: 0,
+        initialization: None,
+    };
+    assert!(graph.encode().is_err());
+    Ok(())
+}
+
+#[test]
+fn capture_rejects_logical_pathnames_and_functions() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    for (source, expected) in [
+        (
+            "(progn (setf (logical-pathname-translations \"FASLHOST\") nil) (logical-pathname \"FASLHOST:FILE.LISP\"))",
+            "unsupported logical pathname literal",
+        ),
+        (
+            "(function (lambda (x) x))",
+            "unsupported FASL literal object",
+        ),
+    ] {
+        let value = runtime.eval(source)?;
+        let value = HeapRootedWord::new(&runtime.context, value)?;
+        let mut capture = Capture::new(&mut runtime)?;
+        let result = runtime.with_evaluator_access(|runtime| capture.form(runtime, value.get()));
+        assert!(matches!(result, Err(RuntimeError::Native(message)) if message.contains(expected)));
+    }
+    Ok(())
+}
 
 #[test]
 fn rejects_invalid_character_tag_string_and_trailing_bytes()

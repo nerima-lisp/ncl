@@ -1,3 +1,5 @@
+//! Integration tests for directly lowered composed list accessors.
+
 use ncl_runtime::Runtime;
 
 #[test]

@@ -18,22 +18,22 @@ fn a_satisfies_type_beside_a_class_leaves_subtypep_uncertain() {
         ("(progn (defclass ncl-subtype-a () ()) t)", "T"),
         (
             "(multiple-value-list
-               (subtypep (list 'or '(satisfies evenp) (find-class 'ncl-subtype-a)) 'integer))",
+               (subtypep '(or (satisfies evenp) ncl-subtype-a) 'integer))",
             "(NIL NIL)",
         ),
         (
             "(multiple-value-list
-               (subtypep 'integer (list 'or '(satisfies evenp) (find-class 'ncl-subtype-a))))",
+               (subtypep 'integer '(or (satisfies evenp) ncl-subtype-a)))",
             "(NIL NIL)",
         ),
         (
             "(multiple-value-list
-               (subtypep (list 'and '(satisfies evenp) (find-class 'ncl-subtype-a)) 'integer))",
+               (subtypep '(and (satisfies evenp) ncl-subtype-a) 'integer))",
             "(NIL NIL)",
         ),
         (
             "(multiple-value-list
-               (subtypep 'integer (list 'and '(satisfies evenp) (find-class 'ncl-subtype-a))))",
+               (subtypep 'integer '(and (satisfies evenp) ncl-subtype-a)))",
             "(NIL NIL)",
         ),
         (

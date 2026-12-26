@@ -2,10 +2,10 @@
 
 use std::{fs, path::PathBuf};
 
-use ncl_object::{ObjectError, Word};
+use ncl_object::{HeapRootedWord, ObjectError, StorageCondition, Word};
 
 use crate::Runtime;
-use crate::file_environment::signal::type_error;
+use crate::file_environment::signal::{TypeAtom, signal_file_error, type_error};
 
 fn assert_true(runtime: &mut Runtime, source: &str) {
     let value = runtime
@@ -420,4 +420,62 @@ fn nil_is_a_string_designator() {
         &mut runtime,
         "(progn (provide nil) (if (member \"NIL\" *modules* :test (function equal)) t nil))",
     );
+}
+
+const EXHAUSTED: ObjectError = ObjectError::Storage(StorageCondition::CapacityExceeded);
+/// Bounds each sweep, far above the allocations of one signal.
+const ALLOCATION_LIMIT: usize = 8192;
+
+/// Runs `signal` in a fresh runtime for each allocation failure, until it gets
+/// far enough to answer `TypeError` with its condition pending.
+fn sweep_signal(signal: impl Fn(&mut Runtime) -> ObjectError) {
+    for count in 0..ALLOCATION_LIMIT {
+        let mut runtime = runtime();
+        fail_allocation_after(&mut runtime, count);
+        let error = signal(&mut runtime);
+        fail_allocation_after(&mut runtime, usize::MAX);
+        if error == ObjectError::TypeError {
+            assert!(count > 0, "the signal allocates nothing");
+            return;
+        }
+        // Building the condition record reports exhaustion as a bad layout.
+        assert!(
+            error == EXHAUSTED || error == ObjectError::Layout,
+            "at allocation {count}: {error:?}"
+        );
+    }
+    panic!("the signal never succeeded");
+}
+
+fn fail_allocation_after(runtime: &mut Runtime, count: usize) {
+    runtime
+        .context
+        .thread_access()
+        .set_fail_allocation_after_for_test(count)
+        .unwrap_or_else(|error| panic!("allocation injection: {error:?}"));
+}
+
+#[test]
+fn a_type_error_reports_each_failed_allocation() {
+    sweep_signal(|runtime| {
+        type_error(
+            &mut runtime.context,
+            &runtime.object,
+            Word::fixnum(5),
+            &[
+                TypeAtom::Symbol("NCL-SWEEP-TYPE"),
+                TypeAtom::List(&[TypeAtom::Symbol("NCL-SWEEP-OPERATOR"), TypeAtom::Datum]),
+                TypeAtom::Integer(1),
+            ],
+        )
+    });
+}
+
+#[test]
+fn a_file_error_reports_each_failed_allocation() {
+    sweep_signal(|runtime| {
+        let pathname = HeapRootedWord::new(&runtime.context, Word::fixnum(1))
+            .unwrap_or_else(|error| panic!("root: {error}"));
+        signal_file_error(&mut runtime.context, &runtime.object, &pathname)
+    });
 }

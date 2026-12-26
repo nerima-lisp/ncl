@@ -118,6 +118,8 @@
                 cargo
                 rustfmt
                 clippy
+                tlaplus
+                jre
                 cargo-llvm-cov
                 llvmPackages_20.llvm
                 libiconv

@@ -3,7 +3,7 @@ use super::{
     Builtin, BuiltinArgs, BuiltinFunctionCaller, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, COMMON_LISP, FunctionObject, LambdaList, Local, MultipleValues,
     ObjectError, Runtime, Scope, ThreadContext, Word, call_method, dispatch_list_to_handles,
-    dispatch_push_handle, intern_names, symbol_function, symbol_name_string,
+    dispatch_push_handle, intern_names, method_entry, symbol_function, symbol_name_string,
 };
 
 static METHOD_FUNCTION_ALIAS_COUNTER: std::sync::atomic::AtomicUsize =
@@ -97,7 +97,19 @@ pub fn compile_custom_effective_method<'ctx, C: ncl_object::FunctionCaller>(
     caller: &mut C,
     values: &mut MultipleValues,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
-    let groups = scope.make_list(runtime, input.groups)?;
+    let mut groups = scope.root_many(&[]);
+    for group in input.groups.iter().copied() {
+        let entries = dispatch_list_to_handles(scope, group)?;
+        let mut methods = scope.root_many(&[]);
+        for entry in entries.iter().copied() {
+            let fields = dispatch_list_to_handles(scope, entry)?;
+            let method = *fields.as_slice().get(3).ok_or(ObjectError::Layout)?;
+            dispatch_push_handle(scope, &mut methods, method);
+        }
+        let group = scope.make_list(runtime, &methods)?;
+        dispatch_push_handle(scope, &mut groups, group);
+    }
+    let groups = scope.make_list(runtime, &groups)?;
     let unmatched_methods = scope.make_list(runtime, input.unmatched_methods)?;
     let mapped_arguments = scope.make_list(runtime, &input.mapped_arguments.forms)?;
     let builder_arguments = scope.root_many(&[
@@ -302,6 +314,11 @@ fn expand_method_form<'ctx>(
     runtime: &Runtime,
     method: ncl_object::Handle<'ctx>,
 ) -> Result<ncl_object::Handle<'ctx>, ObjectError> {
+    let method = if scope.get(method).as_word().is_cons() {
+        method
+    } else {
+        method_entry(scope, method)?
+    };
     let fields = dispatch_list_to_handles(scope, method)?;
     let is_make_method = fields.as_slice().first().copied().is_some_and(|operator| {
         let operator = scope.get(operator).as_word();

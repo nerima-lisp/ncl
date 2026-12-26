@@ -89,26 +89,29 @@ fn call_internal_initialization(
     if !matches!(name, "MAKE-INSTANCE" | "INITIALIZE-INSTANCE" | "REINITIALIZE-INSTANCE" | "SHARED-INITIALIZE") {
         return Ok(None);
     }
-    let mut scope = Scope::new(ctx);
-    let rooted = root_words(&mut scope, args.as_slice());
-    let first = scope.get(*rooted.as_slice().first().ok_or(ObjectError::TypeError)?).as_word();
+    let first = args.required(0)?;
     let class = if name == "MAKE-INSTANCE" {
         first
-    } else if matches!(classify_object(scope.context(), first), ObjectRef::Instance(_)) {
-        instance_class(scope.context(), Instance::from_word(first))?
+    } else if matches!(classify_object(ctx, first), ObjectRef::Instance(_)) {
+        instance_class(ctx, Instance::from_word(first))?
     } else {
         return Ok(None);
     };
-    if !matches!(classify_object(scope.context(), class), ObjectRef::SimpleVector(_))
-        || simple_vector_length(scope.context(), class)? <= CLASS_KIND
-        || simple_vector_ref(scope.context(), class, CLASS_KIND)? != Word::fixnum(0)
-        || !has_class_identity(scope.context_mut(), runtime, class)?
-        || !mop::class_is_instantiable(scope.context(), class)?
+    if !matches!(classify_object(ctx, class), ObjectRef::SimpleVector(_))
+        || simple_vector_length(ctx, class)? <= CLASS_KIND
     {
         return Ok(None);
     }
-    let class_name = simple_vector_ref(scope.context(), class, CLASS_NAME)?;
-    if matches!(classify_object(scope.context(), class_name), ObjectRef::Symbol(_) | ObjectRef::String(_)) {
+    let class_name = simple_vector_ref(ctx, class, CLASS_NAME)?;
+    if class_name != Word::NIL && matches!(classify_object(ctx, class_name), ObjectRef::Symbol(_) | ObjectRef::String(_)) {
+        return Ok(None);
+    }
+    let mut scope = Scope::new(ctx);
+    let rooted = root_words(&mut scope, args.as_slice());
+    if !has_class_identity(scope.context_mut(), runtime, class)?
+        || !mop::class_is_instantiable(scope.context(), class)?
+        || !mop::class_is_finalized(scope.context(), class)?
+    {
         return Ok(None);
     }
     let descriptor = initialization::builtin_descriptors().iter().find(|entry| entry.name.as_str() == name).ok_or(ObjectError::Layout)?;
@@ -157,7 +160,7 @@ fn initialization_generic(name: &str) -> Option<(&'static str, ncl_object::RustB
     }
 }
 
-fn builtin_manifest() -> Vec<Registration> {
+fn initial_builtin_registrations() -> Vec<Registration> {
     let mut registrations = DIRECT_BUILTINS
         .iter()
         .map(|builtin| {
@@ -216,6 +219,11 @@ fn builtin_manifest() -> Vec<Registration> {
             });
         }
     }
+    registrations
+}
+
+fn builtin_manifest() -> Vec<Registration> {
+    let mut registrations = initial_builtin_registrations();
     registrations.extend(lib_method_combination_eval::registrations());
     registrations.extend(generic_method_registrations());
     registrations.extend(lib_standard_generics::registrations());

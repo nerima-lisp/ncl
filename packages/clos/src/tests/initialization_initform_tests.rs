@@ -217,6 +217,18 @@ fn a_slot_descriptor_with_a_wrong_length_is_an_error() -> Result<(), ObjectError
 }
 
 #[test]
+fn reinitialization_reads_slot_metadata_after_an_earlier_call() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let name = Word::fixnum(419);
+    let class = class_with_slots(&mut ctx, &runtime, &[name], Word::NIL)?;
+    let instance = allocate_instance(&mut ctx, &runtime, class, &[Word::UNBOUND])?.as_word();
+    call(&mut ctx, &runtime, "REINITIALIZE-INSTANCE", &[instance])?;
+    ncl_object::simple_vector_set(&mut ctx, class, CLASS_EFFECTIVE_SLOTS, Word::fixnum(5))?;
+    assert!(call(&mut ctx, &runtime, "REINITIALIZE-INSTANCE", &[instance]).is_err());
+    Ok(())
+}
+
+#[test]
 fn malformed_direct_slots_are_an_error() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
     let name = Word::fixnum(422);

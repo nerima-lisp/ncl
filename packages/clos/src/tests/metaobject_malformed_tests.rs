@@ -36,6 +36,15 @@ fn instance_with_class<'ctx>(
     Ok(scope.root(Local::from_word(instance.as_word())))
 }
 
+fn registered_instance<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    slots: Word,
+) -> Result<Handle<'ctx>, ObjectError> {
+    let class = make_class(scope.context_mut(), runtime, Word::NIL, Word::NIL, slots, Word::NIL)?;
+    instance_with_class(scope, runtime, class)
+}
+
 fn call(
     scope: &mut Scope<'_>,
     runtime: &Runtime,
@@ -78,7 +87,7 @@ fn the_slots_of_a_malformed_class_are_errors() -> Result<(), ObjectError> {
     });
     let (plain, initialized, unlisted) = (plain?, initialized?, unlisted?);
 
-    let complete = instance_of(&mut scope, &runtime, [nil, plain, nil, plain])?;
+    let complete = registered_instance(&mut scope, &runtime, plain)?;
     let complete = scope.get(complete).as_word();
     let words = [complete, Word::TRUE, KEY, NUMBER];
     assert_eq!(
@@ -158,13 +167,13 @@ fn an_instance_of_another_class_is_initialized_with_the_arguments_of_the_class()
     )?;
     let mut scope = Scope::new(&mut ctx);
     let nil = Word::NIL;
-    let other = instance_of(&mut scope, &runtime, [nil; 4])?;
+    let other = registered_instance(&mut scope, &runtime, nil)?;
     let other = scope.get(other).as_word();
     let descriptor = vector(&mut scope, &runtime, &[KEY, KEY])?;
     let descriptor = scope.get(descriptor).as_word();
     let slots = vector(&mut scope, &runtime, &[descriptor])?;
     let slots = scope.get(slots).as_word();
-    let model = instance_of(&mut scope, &runtime, [nil, slots, nil, slots])?;
+    let model = registered_instance(&mut scope, &runtime, slots)?;
     let model = Instance::from_word(scope.get(model).as_word());
     let class = ncl_object::instance_class(scope.context(), model)?;
 
@@ -172,6 +181,70 @@ fn an_instance_of_another_class_is_initialized_with_the_arguments_of_the_class()
     assert_eq!(made, other);
     let undeclared = [class, NUMBER, other];
     assert!(call(&mut scope, &runtime, "MAKE-INSTANCE", &undeclared).is_err());
+    Ok(())
+}
+
+#[test]
+fn unregistered_class_vector_is_rejected_without_mutation() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let descriptor = vector(&mut scope, &runtime, &[Word::fixnum(431), Word::fixnum(432)])?;
+    let descriptor_word = scope.get(descriptor).as_word();
+    let slots = vector(&mut scope, &runtime, &[descriptor_word])?;
+    let slots_word = scope.get(slots).as_word();
+    let class = vector(&mut scope, &runtime, &[Word::NIL, Word::NIL, slots_word, Word::NIL, slots_word, Word::NIL, Word::NIL, Word::NIL])?;
+    let class_word = scope.get(class).as_word();
+    let instance = instance_with_class(&mut scope, &runtime, class_word)?;
+    for name in ["SHARED-INITIALIZE", "REINITIALIZE-INSTANCE", "MAKE-INSTANCE"] {
+        let class_word = scope.get(class).as_word();
+        let instance_word = scope.get(instance).as_word();
+        let words = match name {
+            "SHARED-INITIALIZE" => vec![instance_word, Word::TRUE, Word::fixnum(432), NUMBER],
+            "REINITIALIZE-INSTANCE" => vec![instance_word, Word::fixnum(432), NUMBER],
+            _ => vec![class_word, Word::fixnum(432), NUMBER],
+        };
+        assert!(call(&mut scope, &runtime, name, &words).is_err());
+        let instance_word = scope.get(instance).as_word();
+        assert_eq!(ncl_object::instance_class(scope.context(), Instance::from_word(instance_word))?, scope.get(class).as_word());
+        assert!(slot_ref(scope.context(), Instance::from_word(instance_word), 0)?.is_unbound());
+        for index in 0..8 {
+            let expected = if matches!(index, 2 | 4) {
+                scope.get(slots).as_word()
+            } else {
+                Word::NIL
+            };
+            assert_eq!(ncl_object::simple_vector_ref(scope.context(), scope.get(class).as_word(), index)?, expected);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn registered_class_with_malformed_slots_is_rejected() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let descriptor = vector(&mut scope, &runtime, &[Word::fixnum(431), Word::fixnum(432)])?;
+    let descriptor_word = scope.get(descriptor).as_word();
+    let slots = vector(&mut scope, &runtime, &[descriptor_word])?;
+    let slots_word = scope.get(slots).as_word();
+    let instance = registered_instance(&mut scope, &runtime, slots_word)?;
+    let instance_word = scope.get(instance).as_word();
+    let class = ncl_object::instance_class(scope.context(), Instance::from_word(instance_word))?;
+    let class: Handle<'_, Word> = scope.root(Local::from_word(class));
+    for field in [CLASS_SLOTS, CLASS_EFFECTIVE_SLOTS] {
+        let class_word = scope.get(class).as_word();
+        ncl_object::simple_vector_set(scope.context_mut(), class_word, field, NUMBER)?;
+    }
+    for name in ["SHARED-INITIALIZE", "REINITIALIZE-INSTANCE", "MAKE-INSTANCE"] {
+        let class_word = scope.get(class).as_word();
+        let instance_word = scope.get(instance).as_word();
+        let words = match name {
+            "SHARED-INITIALIZE" => vec![instance_word, Word::TRUE],
+            "REINITIALIZE-INSTANCE" => vec![instance_word, Word::fixnum(432), NUMBER],
+            _ => vec![class_word, Word::fixnum(432), NUMBER],
+        };
+        assert!(call(&mut scope, &runtime, name, &words).is_err(), "{name}");
+    }
     Ok(())
 }
 

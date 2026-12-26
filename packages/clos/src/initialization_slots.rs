@@ -293,16 +293,31 @@ fn slot_initializations<'scope>(
     scope: &mut Scope<'scope>,
     runtime: &Runtime,
     class: Handle<'scope, Word>,
+    include_initforms: bool,
 ) -> Result<Handle<'scope, Word>, ObjectError> {
-    let kind = "%CLOS-SLOT-INITIALIZATIONS";
-    ncl_clos::class_memo(scope, runtime, kind, &[], class, |scope| {
+    if include_initforms {
+        ncl_clos::class_memo(scope, runtime, "%CLOS-SLOT-INITIALIZATIONS", &[], class, |scope| {
+            build_slot_initializations(scope, runtime, class, true)
+        })
+    } else {
+        build_slot_initializations(scope, runtime, class, false)
+    }
+}
+
+fn build_slot_initializations<'scope>(
+    scope: &mut Scope<'scope>,
+    runtime: &Runtime,
+    class: Handle<'scope, Word>,
+    include_initforms: bool,
+) -> Result<Handle<'scope, Word>, ObjectError> {
         let slot_count = class_slots(scope.context(), scope.get(class).as_word())?.len();
         let mut fields = scope.root_many(&[]);
         for index in 0..slot_count {
             let class_word = scope.get(class).as_word();
             let ctx = scope.context();
             let slot = class_slot(ctx, class_word, index)?;
-            let has_initfunction = matches!(classify_object(ctx, slot), ObjectRef::SimpleVector(_))
+            let has_initfunction = include_initforms
+                && matches!(classify_object(ctx, slot), ObjectRef::SimpleVector(_))
                 && simple_vector_length(ctx, slot)? > 2;
             let initfunction = if has_initfunction {
                 slot_initfunction(ctx, class_word, slot)?
@@ -337,7 +352,6 @@ fn slot_initializations<'scope>(
             }
         }
         scope.make_simple_vector(runtime, &fields)
-    })
 }
 
 fn class_slot(ctx: &ThreadContext, class: Word, index: usize) -> Result<Word, ObjectError> {
@@ -371,29 +385,8 @@ fn initialize_slots<'scope>(
     initargs: &HandleVec<'scope, Word>,
     values: &mut MultipleValues,
 ) -> Result<(), ObjectError> {
-    if scope.get(slot_names).as_word() == Word::NIL {
-        let class_word = scope.get(class).as_word();
-        let slots = class_slots(scope.context(), class_word)?;
-        let initargs = scope
-            .get_many(initargs)
-            .into_iter()
-            .map(Local::as_word)
-            .collect::<Vec<_>>();
-        let target = Instance::from_word(scope.get(instance).as_word());
-        for (index, slot) in slots.into_iter().enumerate() {
-            let keys = slot_keys(scope.context(), class_word, slot)?;
-            if let Some([_, value]) = initargs
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .find(|[key, _]| keys.contains(key))
-            {
-                write_slot(scope.context_mut(), target, index, *value)?;
-            }
-        }
-        return Ok(());
-    }
-    let mut initializations = slot_initializations(scope, runtime, class)?;
+    let include_initforms = scope.get(slot_names).as_word() != Word::NIL;
+    let mut initializations = slot_initializations(scope, runtime, class, include_initforms)?;
     let known = scope.get(initializations).as_word();
     let slot_count = simple_vector_length(scope.context(), known)? / SLOT_INITIALIZATION_FIELDS;
     let mut slots = 0..slot_count;
@@ -424,7 +417,7 @@ fn initialize_slots<'scope>(
         }
         // CLHS 4.3.6: an initform can redefine the class, and the slots after
         // it follow the new definition.
-        initializations = slot_initializations(scope, runtime, class)?;
+        initializations = slot_initializations(scope, runtime, class, include_initforms)?;
     }
     Ok(())
 }

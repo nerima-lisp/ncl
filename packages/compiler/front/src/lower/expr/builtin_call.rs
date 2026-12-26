@@ -7,6 +7,7 @@ use super::{Context, FunctionLowerer, LowerError, SymbolRef};
 
 enum Direct {
     Prim(Prim),
+    ComposedPrim(Prim, Prim),
     /// The name under which the native entry's address is registered.
     Builtin(&'static str),
 }
@@ -25,6 +26,10 @@ const DIRECT_CALLS: &[(&str, &str, usize, Direct)] = &[
     (CL, "CONS", 2, Direct::Builtin("CONS")),
     (CL, "CAR", 1, Direct::Prim(Prim::Car)),
     (CL, "CDR", 1, Direct::Prim(Prim::Cdr)),
+    (CL, "CAAR", 1, Direct::ComposedPrim(Prim::Car, Prim::Car)),
+    (CL, "CADR", 1, Direct::ComposedPrim(Prim::Cdr, Prim::Car)),
+    (CL, "CDAR", 1, Direct::ComposedPrim(Prim::Car, Prim::Cdr)),
+    (CL, "CDDR", 1, Direct::ComposedPrim(Prim::Cdr, Prim::Cdr)),
     (CL, "=", 2, Direct::Builtin("%=-2")),
     (CL, "/=", 2, Direct::Builtin("%/=-2")),
     (CL, ">", 2, Direct::Builtin("%>-2")),
@@ -95,6 +100,21 @@ impl Context<'_> {
                 args,
                 condition: None,
             },
+            Direct::ComposedPrim(first, second) => {
+                let intermediate = f.one(
+                    OpKind::Prim {
+                        op: first.clone(),
+                        args,
+                        condition: None,
+                    },
+                    Ty::Word,
+                )?;
+                OpKind::Prim {
+                    op: second.clone(),
+                    args: vec![intermediate],
+                    condition: None,
+                }
+            }
             Direct::Builtin(entry) => OpKind::Builtin {
                 name: (*entry).to_owned(),
                 args,

@@ -164,3 +164,10 @@ fn argument_errors_report_each_failed_allocation() -> Result<(), ObjectError> {
     }
     Ok(())
 }
+
+#[test]
+fn writing_a_string_reports_each_failed_allocation() -> Result<(), ObjectError> {
+    let output = Call("MAKE-STRING-OUTPUT-STREAM", &[]);
+    assert_eq!(sweep("WRITE-STRING", &[Text("abc"), output])?, Ok(()));
+    Ok(())
+}

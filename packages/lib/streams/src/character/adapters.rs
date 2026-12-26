@@ -1,10 +1,9 @@
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Package, Runtime, STRING_INPUT,
-    STRING_OUTPUT, Stream, StreamKind, ThreadContext, Word, call_gray, car, cdr, classify_object,
-    each_sink, is_gray, kind_of, make_simple_vector, make_stream, make_string, simple_vector_ref,
-    simple_vector_set, stream_from_args, stream_or_default, string_length,
-    string_output_at_line_start, terpri_stream, with_root, write_character_to_leaf,
-    write_string_to_stream,
+    STRING_OUTPUT, Stream, StreamKind, ThreadContext, Word, call_gray, classify_object, each_sink,
+    is_gray, kind_of, make_simple_vector, make_stream, make_string, simple_vector_set,
+    stream_from_args, stream_or_default, string_length, string_output_at_line_start, terpri_stream,
+    with_root, write_character_to_leaf, write_string_to_stream,
 };
 use ncl_object::{LispError, ObjectType, ProgramError, symbol_package, with_roots};
 use ncl_streams::stream_state;
@@ -318,19 +317,7 @@ pub fn get_output_stream_string_adapter(
         return Err(named_type_error(ctx, runtime, stream.into(), name));
     }
     let state = stream_state(ctx, stream)?;
-    let mut list = simple_vector_ref(ctx, state, 2)?;
-    let mut characters = Vec::new();
-    while list != Word::NIL {
-        let value = car(ctx, list)?;
-        let character = if let ObjectRef::Character(code) = classify_object(ctx, value) {
-            char::from_u32(code).ok_or(ObjectError::Layout)?
-        } else {
-            return Err(ObjectError::Layout);
-        };
-        characters.push(character);
-        list = cdr(ctx, list)?;
-    }
-    characters.reverse();
+    let characters = super::string_buffer::contents(ctx, state)?;
     simple_vector_set(ctx, state, 1, Word::fixnum(0))?;
     simple_vector_set(ctx, state, 2, Word::NIL)?;
     make_string(ctx, runtime, &characters)

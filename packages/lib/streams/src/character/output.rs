@@ -1,10 +1,9 @@
 use super::pass_arguments;
 use super::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, Stream, StreamKind,
-    ThreadContext, Word, call_gray, classify_object, each_sink, ensure_open, is_gray, make_cons,
-    pop_root, position, push_root, set_position, simple_vector_length, simple_vector_ref,
-    simple_vector_set, state_kind, stream_from_args, stream_or_default, stream_state,
-    write_byte_to_stream, write_to_stream,
+    ThreadContext, Word, call_gray, classify_object, each_sink, ensure_open, is_gray, position,
+    set_position, simple_vector_length, simple_vector_set, state_kind, stream_from_args,
+    stream_or_default, stream_state, write_byte_to_stream, write_to_stream,
 };
 use crate::type_error::index_error;
 use crate::{DATA, POSITION};
@@ -47,19 +46,12 @@ pub fn write_character_to_leaf(
         | StreamKind::Concatenated
         | StreamKind::Synonym => return Err(ObjectError::TypeError),
         StreamKind::StringOutput => {
-            let mut state = state;
-            let token = push_root(ctx, &mut state);
-            let result = (|| {
-                let count = position(ctx, state, 1)?;
-                let list = simple_vector_ref(ctx, state, 2)?;
-                let next = make_cons(ctx, runtime, Word::character(u32::from(character)), list)?;
-                simple_vector_set(ctx, state, 2, next)?;
-                set_position(ctx, state, 1, count.saturating_add(1))
-            })();
-            if !pop_root(ctx, token) {
-                return Err(ObjectError::Layout);
-            }
-            result?;
+            super::string_buffer::append(
+                ctx,
+                runtime,
+                state,
+                &[Word::character(u32::from(character))],
+            )?;
         }
         StreamKind::StringInput | StreamKind::Data | StreamKind::FileInput | StreamKind::Closed => {
             if kind != StreamKind::Data {

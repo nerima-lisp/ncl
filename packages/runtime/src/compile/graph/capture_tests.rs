@@ -3,6 +3,26 @@ use crate::Runtime;
 use ncl_object::{HeapRootedWord, Package, Word, symbol_function};
 
 #[test]
+fn named_class_load_form_restores_the_same_class() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    runtime.eval("(defclass capture-class-item () ())")?;
+    let class = runtime.eval("(find-class 'capture-class-item)")?;
+    let class = HeapRootedWord::new(&runtime.context, class)?;
+    let (creation, values) = runtime.with_evaluator_access(|runtime| {
+        super::capture::call(runtime, "MAKE-LOAD-FORM", &[class.get()])
+    })?;
+    let creation = HeapRootedWord::new(&runtime.context, creation)?;
+    assert!(
+        values.as_slice().get(1).is_none_or(|value| *value == Word::NIL),
+        "class initialization value: {:?}",
+        values.as_slice()
+    );
+    let restored = runtime.with_evaluator_access(|runtime| runtime.eval_form(creation.get()))?;
+    assert_eq!(restored, class.get());
+    Ok(())
+}
+
+#[test]
 fn make_load_form_call_keeps_both_values() -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;
     runtime.eval(

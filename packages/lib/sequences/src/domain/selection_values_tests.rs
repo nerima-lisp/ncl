@@ -164,6 +164,7 @@ fn packed_bits_cross_word_boundaries_and_reject_damaged_storage() -> TestResult 
     for range in [0..1, 31..32, 32..33, 64..65] {
         assert_eq!(specialized_values(&ctx, vector, range.clone())?, bits[range]);
     }
+    assert_eq!(specialized_values(&ctx, vector, 1..1)?, []);
     assert_eq!(specialized_values(&ctx, vector, 65..65)?, []);
     assert_eq!(
         specialized_values(&ctx, vector, 65..66),

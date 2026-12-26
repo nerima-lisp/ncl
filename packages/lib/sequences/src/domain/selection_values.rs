@@ -3,8 +3,7 @@ use core::ops::Range;
 use ncl_object::{
     ArrayElementType, List, array_offset, car, cdr, make_cons, object_widetag,
     simple_vector_length, simple_vector_offset, specialized_array_element_type,
-    specialized_array_offset, specialized_array_ref, string_length, string_ref,
-    validate_array_element, widetag,
+    specialized_array_offset, string_length, string_ref, validate_array_element, widetag,
 };
 
 /// The header slots of a rank-one array that follow its dimension and fill pointer.
@@ -111,8 +110,24 @@ fn specialized_values(
         if elements.start > elements.end || elements.end > vector_capacity(ctx, array)? {
             return Err(ObjectError::Layout);
         }
+        if elements.is_empty() {
+            return Ok(Vec::new());
+        }
+        let width = ArrayElementType::BITS_PER_WORD;
+        let first_word = elements.start / width;
+        let end_word = elements.end.div_ceil(width);
+        let first = specialized_array_offset::DATA;
+        let slots = first.checked_add(first_word).ok_or(ObjectError::Layout)?
+            ..first.checked_add(end_word).ok_or(ObjectError::Layout)?;
+        let words = ctx.read_object_words(array, widetag::SPECIALIZED_ARRAY, slots)?;
         return elements
-            .map(|index| specialized_array_ref(ctx, array, index))
+            .map(|index| {
+                let word = words
+                    .get(index / width - first_word)
+                    .and_then(|word| word.as_fixnum())
+                    .ok_or(ObjectError::Layout)?;
+                Ok(Word::fixnum(word >> (index % width) & 1))
+            })
             .collect();
     }
     let first = specialized_array_offset::DATA;

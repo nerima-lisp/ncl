@@ -55,7 +55,7 @@ pub struct Runtime {
     context: ThreadContext,
     evaluator: EvaluatorService,
     object: Rc<ObjectRuntime>,
-    deferred_error_scopes: Vec<bool>,
+    deferred_error: bool,
 }
 #[derive(Debug)]
 pub(crate) struct PublishedFunction {
@@ -126,7 +126,7 @@ impl Runtime {
             context,
             evaluator,
             object,
-            deferred_error_scopes: Vec::new(),
+            deferred_error: false,
         };
         runtime.install_standard_functions(options)
     }
@@ -253,9 +253,7 @@ impl Runtime {
         });
         let diagnostics = expander.take_deferred_macro_errors();
         if !diagnostics.is_empty() {
-            for scope in &mut self.deferred_error_scopes {
-                *scope = true;
-            }
+            self.deferred_error = true;
         }
         for diagnostic in diagnostics {
             eprintln!("error: {diagnostic}");
@@ -264,12 +262,10 @@ impl Runtime {
     }
 
     fn track_deferred_errors<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (T, bool) {
-        self.deferred_error_scopes.push(false);
+        let outer = std::mem::replace(&mut self.deferred_error, false);
         let result = f(self);
-        let deferred = self
-            .deferred_error_scopes
-            .pop()
-            .expect("compilation scope is present");
+        let deferred = std::mem::replace(&mut self.deferred_error, outer);
+        self.deferred_error |= deferred;
         (result, deferred)
     }
     /// Replace the top-level form in `form` while it is a macro call, with the

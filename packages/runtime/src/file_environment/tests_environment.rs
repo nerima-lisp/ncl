@@ -187,6 +187,13 @@ fn compile_file_reports_deferred_errors_and_loads_later_forms() {
     assert_true(
         &mut runtime,
         &format!(
+            "(handler-case (progn (load {}) nil) (program-error () t))",
+            source.lisp()
+        ),
+    );
+    assert_true(
+        &mut runtime,
+        &format!(
             "(multiple-value-bind (path warnings failure) (compile-file {}) (and path warnings failure))",
             source.lisp()
         ),
@@ -196,6 +203,20 @@ fn compile_file_reports_deferred_errors_and_loads_later_forms() {
     assert_true(
         &mut runtime,
         "(handler-case (progn (deferred-loop) nil) (program-error () t))",
+    );
+}
+
+#[test]
+fn compile_file_without_errors_returns_nil_flags() {
+    let source = Scratch::new("compile-clean-flags", "(defvar *compile-clean-flags* 42)");
+    let _output = Scratch(source.0.with_extension("fasl"));
+    let mut runtime = runtime();
+    assert_true(
+        &mut runtime,
+        &format!(
+            "(multiple-value-bind (path warnings failure) (compile-file {}) (and path (null warnings) (null failure)))",
+            source.lisp()
+        ),
     );
 }
 

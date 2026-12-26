@@ -59,7 +59,8 @@ impl Runtime {
         // A custom pass runner observes compilation, so compile everything.
         if self.pass_runner.is_some() {
             return if compiling {
-                self.compile_lambda_form_with_values(form).map(|(value, _)| value)
+                self.compile_lambda_form_with_values(form)
+                    .map(|(value, _)| value)
             } else {
                 self.eval_form(form)
             };

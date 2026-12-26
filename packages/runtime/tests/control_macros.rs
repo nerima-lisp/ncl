@@ -52,11 +52,21 @@ fn loop_duplicate_variables_signal_during_expansion_and_when_compiled()
 }
 
 #[test]
-fn compile_reports_deferred_macro_errors_and_restores_dynamic_bindings() -> Result<(), Box<dyn std::error::Error>> {
+fn compile_reports_deferred_macro_errors_and_restores_dynamic_bindings()
+-> Result<(), Box<dyn std::error::Error>> {
     assert_forms(&[
-        ("(progn (defvar *v* 1) (defmacro bad2 () (let ((*v* 2)) (error \"boom\"))) (compile nil '(lambda () (bad2))) *v*)", "1"),
-        ("(multiple-value-bind (f warnings failure) (compile nil '(lambda () (bad2))) (list (functionp f) warnings failure (handler-case (funcall f) (error () :caught))))", "(T T T :CAUGHT)"),
-        ("(multiple-value-bind (f warnings failure) (compile nil '(lambda () 42)) (list (funcall f) warnings failure))", "(42 NIL NIL)"),
+        (
+            "(progn (defvar *v* 1) (defmacro bad2 () (let ((*v* 2)) (error \"boom\"))) (compile nil '(lambda () (bad2))) *v*)",
+            "1",
+        ),
+        (
+            "(multiple-value-bind (f warnings failure) (compile nil '(lambda () (bad2))) (list (functionp f) warnings failure (handler-case (funcall f) (error () :caught))))",
+            "(T T T :CAUGHT)",
+        ),
+        (
+            "(multiple-value-bind (f warnings failure) (compile nil '(lambda () 42)) (list (funcall f) warnings failure))",
+            "(42 NIL NIL)",
+        ),
     ])
 }
 

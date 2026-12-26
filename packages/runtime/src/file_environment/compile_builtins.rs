@@ -117,7 +117,9 @@ fn compile_file_builtin(
     let deferred = ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
         let compiled = file_environment::enter_compile_file(runtime, &pathname, &truename)
             .and_then(|()| {
-                let (compiled, deferred) = runtime.track_deferred_errors(|runtime| compile::file_to(runtime, &pathname, &output_path));
+                let (compiled, deferred) = runtime.track_deferred_errors(|runtime| {
+                    compile::file_to(runtime, &pathname, &output_path)
+                });
                 let restored = runtime.context.leave_progv();
                 compiled?;
                 restored?;

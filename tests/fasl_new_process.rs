@@ -275,9 +275,11 @@ fn shared_instance_remains_identical_in_a_new_process() -> TestResult {
     let source = Source::new(
         "shared-instance",
         "(eval-when (:compile-toplevel :load-toplevel :execute)
+           (defvar *saved-count* 0)
            (defclass saved-object () ())
            (defmethod make-load-form ((object saved-object) &optional environment)
              (declare (ignore object environment))
+             (incf *saved-count*)
              (princ \"made\")
              '(make-instance 'saved-object)))
          (eval-when (:compile-toplevel)
@@ -286,6 +288,7 @@ fn shared_instance_remains_identical_in_a_new_process() -> TestResult {
            #.(if (typep *saved-object* 'saved-object) *saved-object*
                  (error \"read-time saved object is not an instance\")))
          (defparameter *second-object* #.*saved-object*)
+         #.(progn (format t \"@@count=~A@@\" *saved-count*) nil)
          (if (eq *first-object* *second-object*) 42 0)",
     )?;
     let compiled = run("--compile-file", &source.0);

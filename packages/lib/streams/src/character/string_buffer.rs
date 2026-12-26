@@ -31,11 +31,14 @@ pub(super) fn append(
             let amount = (CHUNK - used).min(words.len() - offset);
             let next_count = count.checked_add(amount).ok_or(ObjectError::Layout)?;
             i64::try_from(next_count).map_err(|_| ObjectError::Layout)?;
+            let values = words
+                .get(offset..offset + amount)
+                .ok_or(ObjectError::Layout)?;
             ctx.write_object_words(
                 chunk,
                 widetag::STRING,
                 string_offset::DATA + used,
-                words[offset..offset + amount].iter().copied(),
+                values.iter().copied(),
             )?;
             set_position(ctx, *state, 1, next_count)?;
             offset += amount;

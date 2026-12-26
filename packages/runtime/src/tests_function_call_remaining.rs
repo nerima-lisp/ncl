@@ -1,6 +1,48 @@
 use super::*;
 
 #[test]
+fn runtime_function_caller_restores_the_previous_native_context() {
+    let mut runtime = Runtime::new().expect_ok("runtime");
+    let function = register_builtin(&mut runtime);
+    let function = ncl_object::HeapRootedWord::new(&runtime.context, function.as_word())
+        .expect_ok("function root");
+    let missing = runtime
+        .eval("'missing-native-context-test-function")
+        .expect_ok("symbol");
+    let missing = ncl_object::HeapRootedWord::new(&runtime.context, missing).expect_ok("symbol root");
+    let thread = runtime.context.thread_access().as_non_null();
+    let mut marker = 0_u8;
+    let marker = std::ptr::NonNull::from(&mut marker).cast();
+    let previous = ncl_sys::replace_native_context(thread, Some(marker));
+    let mut caller = RuntimeFunctionCaller;
+    let mut values = MultipleValues::new();
+    let success = caller.call_function(
+        &mut runtime.context,
+        &runtime.object,
+        FunctionDesignator::Function(
+            FunctionObject::try_from(function.get()).expect_ok("function"),
+        ),
+        FunctionArguments::new(&[Word::fixnum(2), Word::fixnum(3)]),
+        &mut values,
+    );
+    let restored_after_success = ncl_sys::replace_native_context(thread, Some(marker));
+    let missing = FunctionDesignator::try_from_word(&runtime.context, missing.get())
+        .expect_ok("designator");
+    let failure = caller.call_function(
+        &mut runtime.context,
+        &runtime.object,
+        missing,
+        FunctionArguments::new(&[]),
+        &mut values,
+    );
+    let restored_after_failure = ncl_sys::replace_native_context(thread, previous);
+    assert_eq!(success, Ok(Word::fixnum(5)));
+    assert!(failure.is_err());
+    assert_eq!(restored_after_success, Some(marker));
+    assert_eq!(restored_after_failure, Some(marker));
+}
+
+#[test]
 fn runtime_function_caller_preserves_unset_and_explicit_empty_results() {
     let mut runtime = Runtime::new().expect_ok("runtime");
     let function = register_empty_values_builtin(&mut runtime);

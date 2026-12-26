@@ -294,8 +294,10 @@ fn shared_instance_remains_identical_in_a_new_process() -> TestResult {
         )
         .into());
     }
-    if String::from_utf8(compiled.stdout)?.matches("made").count() != 1 {
-        return Err("MAKE-LOAD-FORM was not called exactly once".into());
+    let output = String::from_utf8(compiled.stdout)?;
+    let count = output.matches("made").count();
+    if count != 1 {
+        return Err(format!("MAKE-LOAD-FORM ran {count} times; compile output: {output:?}").into());
     }
     let loaded = run("--load", &source.fasl());
     if !loaded.status.success() {

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use crate::{Runtime, RuntimeError};
 use ncl_object::Word;
 
-pub(crate) mod graph;
+pub mod graph;
 
 const FASL_FEATURES: u64 = 0;
 const PAYLOAD_MAGIC: &[u8] = b"NCLRTFASL";

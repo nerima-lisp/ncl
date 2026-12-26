@@ -1,6 +1,51 @@
-use super::{Capture, Node};
+use super::{Capture, Graph, Node, Restore};
 use crate::Runtime;
-use ncl_object::{HeapRootedWord, Package, Word, symbol_function};
+use ncl_object::{HeapRootedWord, Package, Word, simple_vector_ref, symbol_function, symbol_package};
+
+#[test]
+fn literal_vector_round_trips_numbers_packages_and_shared_symbols()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let original = runtime.eval(
+        "(let ((symbol (make-symbol \"SHARED\")))
+           (vector #\\A 123456789012345678901234567890 1.5d0 2/3 #C(2 3)
+                   (find-package \"COMMON-LISP\") symbol symbol))",
+    )?;
+    let original = HeapRootedWord::new(&runtime.context, original)?;
+    let mut capture = Capture::new(&mut runtime)?;
+    runtime.with_evaluator_access(|runtime| capture.form(runtime, original.get()))?;
+    let bytes = capture.finish().encode()?;
+    let mut restore = Restore::new(&runtime, Graph::decode(&bytes)?)?;
+    let id = *restore.forms().first().ok_or("missing form")?;
+    let restored = runtime.with_evaluator_access(|runtime| restore.form(runtime, id))?;
+    let restored = HeapRootedWord::new(&runtime.context, restored)?;
+    for index in 0..5 {
+        let before = simple_vector_ref(&runtime.context, original.get(), index)?;
+        let after = simple_vector_ref(&runtime.context, restored.get(), index)?;
+        assert_eq!(runtime.format_result(before), runtime.format_result(after));
+    }
+    let package = simple_vector_ref(&runtime.context, restored.get(), 5)?;
+    assert_eq!(package, simple_vector_ref(&runtime.context, original.get(), 5)?);
+    let symbol = simple_vector_ref(&runtime.context, restored.get(), 6)?;
+    assert_eq!(symbol, simple_vector_ref(&runtime.context, restored.get(), 7)?);
+    assert_eq!(symbol_package(&runtime.context, symbol)?, Word::NIL);
+    Ok(())
+}
+
+#[test]
+fn literal_vector_can_refer_to_itself() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let vector = runtime.eval("(let ((v (vector nil))) (setf (aref v 0) v) v)")?;
+    let vector = HeapRootedWord::new(&runtime.context, vector)?;
+    let mut capture = Capture::new(&mut runtime)?;
+    runtime.with_evaluator_access(|runtime| capture.form(runtime, vector.get()))?;
+    let bytes = capture.finish().encode()?;
+    let mut restore = Restore::new(&runtime, Graph::decode(&bytes)?)?;
+    let id = *restore.forms().first().ok_or("missing form")?;
+    let restored = runtime.with_evaluator_access(|runtime| restore.form(runtime, id))?;
+    assert_eq!(simple_vector_ref(&runtime.context, restored, 0)?, restored);
+    Ok(())
+}
 
 #[test]
 fn named_class_load_form_restores_the_same_class() -> Result<(), Box<dyn std::error::Error>> {

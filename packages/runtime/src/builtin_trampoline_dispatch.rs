@@ -31,12 +31,9 @@ pub(super) extern "C" fn dispatch(
     a3: u64,
     rest: u64,
     function_object: u64,
-    thread_ptr: u64,
+    thread_ptr: *mut Thread,
 ) -> NativeCallResult {
-    let Ok(address) = usize::try_from(thread_ptr) else {
-        return error_result();
-    };
-    let Some(thread) = NonNull::new(std::ptr::without_provenance_mut::<Thread>(address)) else {
+    let Some(thread) = NonNull::new(thread_ptr) else {
         return error_result();
     };
     // `unwrap_or_else` is banned project-wide by `check_added_lines.py`

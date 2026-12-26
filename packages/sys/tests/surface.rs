@@ -16,6 +16,33 @@ use std::thread;
 use std::time::Duration;
 
 #[test]
+fn local_safepoint_request_does_not_block_later_registration() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let worker = thread::spawn(move || {
+        let heap = Heap::new(HeapConfig::default());
+        let mut first = Thread::new();
+        let result = register_thread(&heap, &mut first).and_then(|()| {
+            request_safepoint(&mut first);
+            ncl_sys::unregister_thread(&first);
+            let mut second = Thread::new();
+            register_thread(&heap, &mut second)?;
+            ncl_sys::poll_safepoint(&mut second);
+            let state = second.safepoint_state();
+            ncl_sys::unregister_thread(&second);
+            Ok(state)
+        });
+        let _ = sender.send(result);
+    });
+    // check-added-lines: allow(panic) test assertion
+    assert_eq!(
+        receiver.recv_timeout(Duration::from_secs(10)),
+        Ok(Ok(SafepointState::Running))
+    );
+    // check-added-lines: allow(panic) test assertion
+    assert!(worker.join().is_ok());
+}
+
+#[test]
 fn direct_native_failures_keep_typed_side_channel() {
     let heap = Heap::new(HeapConfig {
         dynamic_space_size: 8,

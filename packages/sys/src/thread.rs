@@ -187,10 +187,6 @@ impl Thread {
         if self.state == SafepointState::Running {
             self.state = SafepointState::PollRequested;
             self.safepoint_request = 1;
-            if let Some(heap) = self.heap {
-                // SAFETY: the heap pointer is installed by register_thread and remains valid while registered.
-                unsafe { (*heap).request_epoch() };
-            }
         }
     }
     pub(crate) fn publish_snapshot(&mut self) {
@@ -368,14 +364,8 @@ impl Thread {
     ) -> Option<ptr::NonNull<()>> {
         std::mem::replace(&mut self.native_context, context)
     }
-    pub(crate) fn with_native_context<T, R>(
-        &self,
-        callback: impl FnOnce(&mut T) -> R,
-    ) -> Option<R> {
-        let context = self.native_context?;
-        // SAFETY: the installing caller guarantees that the slot points to a
-        // live T until the synchronous native invocation returns.
-        Some(callback(unsafe { &mut *context.as_ptr().cast::<T>() }))
+    pub(crate) const fn native_context(&self) -> Option<ptr::NonNull<()>> {
+        self.native_context
     }
     /// Install a precise native frame and register snapshot for collection.
     pub fn set_frame_snapshot(&mut self, frames: Vec<Word>, registers: Vec<Word>) {

@@ -45,7 +45,7 @@ pub fn copy_native_words(address: u64, count: usize) -> Result<Vec<Word>, Native
         .checked_add(byte_count)
         .ok_or(NativeWordCopyError::AddressOutOfRange)?;
     isize::try_from(end).map_err(|_| NativeWordCopyError::AddressOutOfRange)?;
-    let pointer = std::ptr::without_provenance::<Word>(address);
+    let pointer = std::ptr::with_exposed_provenance::<Word>(address);
     Ok(copy_native_words_unchecked(pointer, count))
 }
 

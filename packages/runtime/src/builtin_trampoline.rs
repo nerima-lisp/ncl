@@ -249,7 +249,8 @@ extern "C" fn undefined_function_dispatch(
     let Ok(address) = usize::try_from(thread_ptr) else {
         return error_result();
     };
-    let Some(thread) = NonNull::new(std::ptr::without_provenance_mut::<Thread>(address)) else {
+    let Some(thread) = NonNull::new(std::ptr::with_exposed_provenance_mut::<Thread>(address))
+    else {
         return error_result();
     };
     #[expect(

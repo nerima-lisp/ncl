@@ -161,7 +161,7 @@ impl Graph {
                     let package = match input.byte()? {
                         0 => None,
                         1 => Some(input.string()?),
-                        _ => return Err(invalid()),
+                        2..=u8::MAX => return Err(invalid()),
                     };
                     Node::Symbol {
                         package,
@@ -183,7 +183,7 @@ impl Graph {
                     let initialization = match input.byte()? {
                         0 => None,
                         1 => Some(input.u32()?),
-                        _ => return Err(invalid()),
+                        2..=u8::MAX => return Err(invalid()),
                     };
                     Node::Instance {
                         creation,
@@ -203,7 +203,7 @@ impl Graph {
                     let negative = match input.byte()? {
                         0 => false,
                         1 => true,
-                        _ => return Err(invalid()),
+                        2..=u8::MAX => return Err(invalid()),
                     };
                     let count = input.count(4)?;
                     let mut limbs = Vec::with_capacity(count);
@@ -215,7 +215,7 @@ impl Graph {
                 12 => Node::Double(u64::from_le_bytes(input.array()?)),
                 13 => Node::Ratio(input.u32()?, input.u32()?),
                 14 => Node::Complex(input.u32()?, input.u32()?),
-                _ => return Err(invalid()),
+                15..=u8::MAX => return Err(invalid()),
             };
             nodes.push(node);
         }
@@ -241,12 +241,14 @@ impl Graph {
                 Some(Node::Fixnum(_) | Node::Bignum { .. } | Node::Ratio(..) | Node::Double(_))
             )
         };
-        let positive_integer = |id| match node(id) {
-            Some(Node::Fixnum(value)) => *value > 0,
-            Some(Node::Bignum { negative, limbs }) => {
+        let positive_integer = |id| {
+            if let Some(Node::Fixnum(value)) = node(id) {
+                *value > 0
+            } else if let Some(Node::Bignum { negative, limbs }) = node(id) {
                 !negative && limbs.iter().any(|limb| *limb != 0)
+            } else {
+                false
             }
-            _ => false,
         };
         if self.forms.iter().copied().any(|id| !valid(id)) {
             return Err(invalid());
@@ -300,8 +302,8 @@ impl Graph {
                 *visited = true;
                 match self.nodes.get(index).ok_or_else(invalid)? {
                     Node::Instance { .. } => {
-                        incoming[owner] += 1;
-                        successors[index].push(owner);
+                        *incoming.get_mut(owner).ok_or_else(invalid)? += 1;
+                        successors.get_mut(index).ok_or_else(invalid)?.push(owner);
                     }
                     Node::Cons(first, second)
                     | Node::Ratio(first, second)
@@ -323,17 +325,19 @@ impl Graph {
         let mut pending = self
             .nodes
             .iter()
+            .zip(&incoming)
             .enumerate()
-            .filter_map(|(index, node)| {
-                (matches!(node, Node::Instance { .. }) && incoming[index] == 0).then_some(index)
+            .filter_map(|(index, (node, count))| {
+                (matches!(node, Node::Instance { .. }) && *count == 0).then_some(index)
             })
             .collect::<Vec<_>>();
         let mut processed = 0_usize;
         while let Some(index) = pending.pop() {
             processed += 1;
-            for successor in &successors[index] {
-                incoming[*successor] -= 1;
-                if incoming[*successor] == 0 {
+            for successor in successors.get(index).ok_or_else(invalid)? {
+                let count = incoming.get_mut(*successor).ok_or_else(invalid)?;
+                *count = count.checked_sub(1).ok_or_else(invalid)?;
+                if *count == 0 {
                     pending.push(*successor);
                 }
             }
@@ -378,7 +382,7 @@ impl Input<'_> {
     }
 
     fn byte(&mut self) -> Result<u8, RuntimeError> {
-        Ok(self.array::<1>()?[0])
+        self.array::<1>()?.first().copied().ok_or_else(invalid)
     }
 
     fn u32(&mut self) -> Result<u32, RuntimeError> {

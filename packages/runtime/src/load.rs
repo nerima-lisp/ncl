@@ -124,6 +124,12 @@ fn file_contents(
         let graph = compile::decode_payload(&fasl.sections.debug)?;
         return fasl_forms(runtime, graph, options.print_results).map_err(FileLoadError::from);
     }
+    if path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("fasl"))
+    {
+        return Err(RuntimeError::Native("invalid FASL magic".to_owned()).into());
+    }
     if !options.external_format_supported {
         return Err(FileLoadError::UnsupportedExternalFormat);
     }

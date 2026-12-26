@@ -102,13 +102,19 @@ impl ImageFile {
             }
         };
         if reader.u8()? != POINTER_WIDTH {
-            return Err(invalid("pointer width"));
+            return Err(ImageError::InvalidField {
+                field: "pointer width",
+            });
         }
         if reader.u8()? != ENDIAN_LITTLE {
-            return Err(invalid("endianness"));
+            return Err(ImageError::InvalidField {
+                field: "endianness",
+            });
         }
         if reader.u8()? != header_size()? {
-            return Err(invalid("header size"));
+            return Err(ImageError::InvalidField {
+                field: "header size",
+            });
         }
         let _reserved = reader.u16()?;
         let object_count = reader.u32()? as usize;

@@ -175,3 +175,26 @@ fn saved_initialize_function_observes_added_and_removed_methods() {
         .unwrap_or_else(|error| panic!("saved initialization function: {error}"));
     assert_eq!(result, Word::TRUE);
 }
+
+#[test]
+fn unfinalized_class_does_not_evaluate_default_initargs() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defparameter *ncl-default-evaluations* 0)",
+        "(defclass ncl-forward-child (ncl-forward-parent) () \
+            (:default-initargs :x (incf *ncl-default-evaluations*)))",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let result = runtime
+        .eval(
+            "(let ((class (find-class 'ncl-forward-child))) \
+        (and (typep class 'standard-class) (not (ncl-mop::class-finalized-p class)) \
+             (handler-case (progn (make-instance class) nil) (error () t)) \
+             (zerop *ncl-default-evaluations*)))",
+        )
+        .unwrap_or_else(|error| panic!("unfinalized class: {error}"));
+    assert_eq!(result, Word::TRUE);
+}

@@ -103,7 +103,7 @@ The cl-fad NCL patch implements directory listing, existence checks, walking and
 
 Known operations without a matching error-test call include =bordeaux-threads= thread name/join/interrupt/destroy/alive operations; CFFI pointer calls, varargs, calling a =defcfun=, =with-foreign-pointer= and =with-foreign-string=; =static-vectors:with-static-vector= and =with-static-vectors=; and all =usocket= operations other than =socket-connect=. The suite also does not cover most of the 57 unimplemented closer-mop functions, =ensure-generic-function=, =compute-effective-method-function=, =warn-on-defmethod-without-generic-function=, or the closer-mop operations that return a wrong value without signaling. Those items remain documented gaps, not verified error cases.
 
-The =trivial-gray-streams= patch does not connect =stream-read-sequence=, =stream-write-sequence= or =stream-file-position= to NCL. The subclass test runs separate forms for =read-sequence=, =write-sequence= and =file-position= so a failing operation can be identified. Each form checks the buffer/index, returned sequence/written slice, or getter/setter values exactly.
+The =trivial-gray-streams= patch does not connect =stream-read-sequence=, =stream-write-sequence= or =stream-file-position= to NCL. In conformance run 51989281968, the separate subclass probes for =read-sequence=, =write-sequence= and =file-position= each failed with =PROGRAM-ERROR=. Each form checks the buffer/index, returned sequence/written slice, or getter/setter values exactly. In the same run, =test_cl_fad= passed its exact pathname and symbolic-link checks without skips.
 
 * Running the load test
 

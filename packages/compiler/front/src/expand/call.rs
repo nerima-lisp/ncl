@@ -112,7 +112,12 @@ impl<'a> FormExpander<'a> {
         if let Some(kind) = SpecialForm::from_symbol(&name) {
             return Ok(Step::Done(special::parse(self, kind, form.get())?));
         }
-        if let Some(replacement) = self.local_macro_replacement(&name, &form)? {
+        let local = self.local_macro_replacement(&name, &form);
+        let local = match local {
+            Ok(local) => local,
+            Err(error) => return self.defer_macro_error(error),
+        };
+        if let Some(replacement) = local {
             return Ok(Step::Retry {
                 name,
                 form: replacement,
@@ -126,9 +131,12 @@ impl<'a> FormExpander<'a> {
                 arguments,
             }));
         }
-        if let Some((name, replacement)) =
-            self.global_macro_call(&name, head, &form, elements.as_slice())?
-        {
+        let global = self.global_macro_call(&name, head, &form, elements.as_slice());
+        let global = match global {
+            Ok(global) => global,
+            Err(error) => return self.defer_macro_error(error),
+        };
+        if let Some((name, replacement)) = global {
             return Ok(Step::Retry {
                 name,
                 form: replacement,
@@ -148,6 +156,21 @@ impl<'a> FormExpander<'a> {
         Ok(Step::Done(Expr::Call {
             operator: Operator::Name(name),
             arguments,
+        }))
+    }
+
+    fn defer_macro_error(&mut self, error: FrontError) -> Result<Step, FrontError> {
+        if !matches!(error, FrontError::MacroExpansion { .. }) || !self.uninterned.holds_constants {
+            return Err(error);
+        }
+        let Some(condition) = self.ctx.take_pending_condition() else {
+            return Err(error);
+        };
+        let condition = HeapRootedWord::new(self.ctx, condition)?;
+        let condition = self.constant(condition.get())?;
+        Ok(Step::Done(Expr::Call {
+            operator: Operator::Name(SymbolRef::interned("COMMON-LISP", "ERROR")),
+            arguments: vec![Expr::Constant(condition)],
         }))
     }
 

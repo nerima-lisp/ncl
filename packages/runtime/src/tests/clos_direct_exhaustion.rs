@@ -162,7 +162,7 @@ fn exercise(
     loop {
         let call = nth_call(&runtime, calls.get(), failures, repeat)?;
         ncl_object::set_symbol_value(&mut runtime.context, attempt_symbol.get(), call)?;
-        match apply(&mut runtime, call) {
+        match runtime.with_evaluator_access(|runtime| Ok(apply(runtime, call)))? {
             Ok((value, count)) => {
                 ncl_object::set_symbol_value(&mut runtime.context, answer.get(), value)?;
                 let count = i64::try_from(count).map_err(|_| ObjectError::Layout)?;
@@ -223,7 +223,7 @@ pub fn succeeds_sequence_when_full(setup: &[&str], calls: &str) -> Result<(), Ru
         let expected = ncl_object::car(&runtime.context, tail)?;
         let expected = HeapRootedWord::new(&runtime.context, expected)?;
         let current = HeapRootedWord::new(&runtime.context, list)?;
-        let (actual, _) = apply(&mut runtime, call)?;
+        let (actual, _) = runtime.with_evaluator_access(|runtime| Ok(apply(runtime, call)))??;
         assert_eq!(actual, expected.get());
         list = ncl_object::cdr(&runtime.context, current.get())?;
     }

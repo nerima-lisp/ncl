@@ -1,5 +1,23 @@
 use super::*;
 
+#[test]
+fn page_object_index_keeps_sorted_starts_and_replaces_duplicates() {
+    let heap = Heap::new(HeapConfig::default());
+    let mut state = heap.lock_state();
+    let base = state.page_range.as_ref().map_or(0, PageRange::base_address);
+    for (offset, index) in [(8, 1), (24, 2), (16, 3), (24, 4), (0, 5)] {
+        state.pages[0].add_object_start(offset, index);
+    }
+    assert_eq!(
+        state.pages[0].object_starts,
+        [(0, 5), (8, 1), (16, 3), (24, 4)]
+    );
+    for (offset, index) in [(0, 5), (8, 1), (16, 3), (24, 4)] {
+        assert_eq!(state.object_index_at(base + offset), Some(index));
+    }
+    assert_eq!(state.object_index_at(base + 32), None);
+}
+
 #[cfg(debug_assertions)]
 #[test]
 #[should_panic(expected = "object start offset must be word aligned")]

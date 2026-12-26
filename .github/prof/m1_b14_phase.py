@@ -52,7 +52,7 @@ times = collections.Counter()
 for (start, phase), (finish, _) in zip(markers, markers[1:] + [(end, "end")]):
     times[phase] += finish - start
 samples = collections.defaultdict(collections.Counter)
-script = subprocess.run(["perf", "script", "-i", str(perf_data), "-F", "comm,time,ip,sym"], capture_output=True, text=True, check=True)
+script = subprocess.run(["perf", "script", "-i", str(perf_data), "-F", "comm,time,ip,sym,srcline"], capture_output=True, text=True, check=True)
 (output / "perf-script.txt").write_text(script.stdout)
 (output / "perf-script.stderr").write_text(script.stderr)
 timestamps = [stamp for stamp, _ in markers]

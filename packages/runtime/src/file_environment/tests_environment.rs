@@ -207,6 +207,32 @@ fn compile_file_reports_deferred_errors_and_loads_later_forms() {
 }
 
 #[test]
+fn fasl_retains_a_macro_error_when_a_later_expansion_would_succeed() {
+    let source = Scratch::new(
+        "compile-stateful-macro",
+        "(defun stateful-compiled () (fail-once))",
+    );
+    let output = Scratch(source.0.with_extension("fasl"));
+    let mut runtime = runtime();
+    assert_true(
+        &mut runtime,
+        "(progn (defvar *expansion-count* 0) (defmacro fail-once () (if (= (incf *expansion-count*) 1) (error \"first expansion\") 42)) t)",
+    );
+    assert_true(
+        &mut runtime,
+        &format!(
+            "(multiple-value-bind (path warnings failure) (compile-file {}) (and path warnings failure))",
+            source.lisp()
+        ),
+    );
+    assert_true(&mut runtime, &format!("(load {})", output.lisp()));
+    assert_true(
+        &mut runtime,
+        "(handler-case (progn (stateful-compiled) nil) (error () t))",
+    );
+}
+
+#[test]
 fn compile_file_without_errors_returns_nil_flags() {
     let source = Scratch::new("compile-clean-flags", "(defvar *compile-clean-flags* 42)");
     let _output = Scratch(source.0.with_extension("fasl"));

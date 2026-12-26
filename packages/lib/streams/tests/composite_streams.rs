@@ -170,7 +170,10 @@ fn string_sequence_ranges_and_broadcast_preserve_chunk_boundaries() {
     let boundary = lisp.keep(Word::fixnum(65_537));
     let empty = lisp.keep(Word::fixnum(3));
     lisp.apply("WRITE-SEQUENCE", &[source, first, start, empty, end, empty]);
-    lisp.apply("WRITE-SEQUENCE", &[source, first, start, one, end, boundary]);
+    lisp.apply(
+        "WRITE-SEQUENCE",
+        &[source, first, start, one, end, boundary],
+    );
     let expected = format!("{}λ", "a".repeat(65_535));
     assert_eq!(lisp.written(first), expected);
     assert_eq!(lisp.written(first), "");

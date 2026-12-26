@@ -1,4 +1,5 @@
-//! ALLOCATE-INSTANCE and CALL-NEXT-METHOD refuse malformed words.
+//! ALLOCATE-INSTANCE, CALL-NEXT-METHOD and the class functions refuse malformed
+//! words.
 
 #![expect(clippy::unwrap_used, reason = "Tests assert on builtin registration.")]
 
@@ -10,6 +11,8 @@ use ncl_object::{
 const NUMBER: Word = Word::fixnum(5);
 /// The field of a class with the vector of its effective slots.
 const EFFECTIVE_SLOTS: usize = 4;
+/// The field of a class with the marker of its kind.
+const KIND: usize = 3;
 
 fn setup() -> (Runtime, ThreadContext) {
     let runtime = Runtime::new().unwrap();
@@ -82,4 +85,43 @@ fn call_next_method_refuses_missing_and_improper_arguments() {
     assert_eq!(result, Err(ObjectError::UndefinedFunction));
     let result = call(&runtime, &mut ctx, "%CLOS-NEXT-METHOD-P", &[]);
     assert_eq!(result, Err(ObjectError::TypeError));
+}
+
+#[test]
+fn make_class_refuses_malformed_superclasses_and_slots() {
+    let (runtime, mut ctx) = setup();
+    let nil = Word::NIL;
+    for (superclasses, slots) in [(NUMBER, nil), (nil, NUMBER)] {
+        let result = ncl_clos::make_class(&mut ctx, &runtime, nil, superclasses, slots, nil);
+        assert_eq!(result, Err(ObjectError::TypeError));
+    }
+
+    let improper = ncl_object::make_cons(&mut ctx, &runtime, nil, NUMBER).unwrap();
+    let result = ncl_clos::make_class(&mut ctx, &runtime, nil, improper, nil, nil);
+    assert_eq!(result, Err(ObjectError::TypeError));
+
+    let superclass = class_without_slots(&runtime, &mut ctx);
+    ncl_object::simple_vector_set(&mut ctx, superclass, EFFECTIVE_SLOTS, NUMBER).unwrap();
+    let result = ncl_clos::make_class(&mut ctx, &runtime, nil, superclass, nil, nil);
+    assert_eq!(result, Err(ObjectError::TypeError));
+
+    assert_eq!(
+        ncl_clos::class_name(&ctx, NUMBER),
+        Err(ObjectError::TypeError)
+    );
+}
+
+#[test]
+fn a_vector_without_a_class_name_or_a_known_kind_is_not_a_class() {
+    let (runtime, mut ctx) = setup();
+    let unnamed = ncl_object::make_simple_vector(&mut ctx, &runtime, &[NUMBER; 4]).unwrap();
+    let result = ncl_clos::is_class_metaobject(&mut ctx, &runtime, unnamed);
+    assert_eq!(result, Ok(false));
+
+    let class = class_without_slots(&runtime, &mut ctx);
+    let result = ncl_clos::is_class_metaobject(&mut ctx, &runtime, class);
+    assert_eq!(result, Ok(true));
+    ncl_object::simple_vector_set(&mut ctx, class, KIND, NUMBER).unwrap();
+    let result = ncl_clos::is_class_metaobject(&mut ctx, &runtime, class);
+    assert_eq!(result, Ok(false));
 }

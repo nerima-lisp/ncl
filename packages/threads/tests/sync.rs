@@ -130,6 +130,10 @@ fn unknown_handles_are_rejected() {
         ncl_threads::mutex_owner(ctx, Word::fixnum(0)),
         Err(ThreadError::NotAMutex)
     ));
+    assert_eq!(
+        ncl_threads::get_spinlock(ctx, Word::fixnum(0)),
+        Err(ThreadError::NotAMutex)
+    );
 }
 
 #[test]
@@ -159,6 +163,15 @@ fn a_read_write_lock_admits_readers_then_a_writer() {
     assert_eq!(
         ncl_threads::rwlock_rdlock(ctx, lock, false, None).unwrap(),
         Word::NIL
+    );
+    assert_eq!(
+        ncl_threads::rwlock_rdlock(ctx, lock, true, Some(SHORT)),
+        Err(ThreadError::Timeout)
+    );
+    ncl_threads::rwlock_unlock(ctx, lock).unwrap();
+    assert_eq!(
+        ncl_threads::rwlock_rdlock(ctx, lock, true, Some(SHORT)).unwrap(),
+        Word::TRUE
     );
     ncl_threads::rwlock_unlock(ctx, lock).unwrap();
     assert_eq!(

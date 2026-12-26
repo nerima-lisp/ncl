@@ -257,7 +257,9 @@ fn each_fasl_load_reconstructs_a_fresh_instance() -> TestResult {
             "(progn (load \"{pathname}\")
                     (let ((first *loaded-item*))
                       (load \"{pathname}\")
-                      (if (eq first *loaded-item*) 0 42)))"
+                      (if (and (typep first 'fresh-item)
+                               (typep *loaded-item* 'fresh-item)
+                               (not (eq first *loaded-item*))) 42 0)))"
         ),
     )?;
     let loaded = run("--load", &wrapper.0);

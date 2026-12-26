@@ -1,3 +1,5 @@
+//! Tests for nested builtin identity across garbage collection.
+
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation,
     BuiltinName, BuiltinPackage, FunctionObject, HeapRootedWord, LambdaList, MultipleValues,
@@ -27,13 +29,13 @@ fn nested_lookup_checks_the_registered_identity_after_collection() -> Result<(),
         BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("NESTED-LOOKUP")),
         BuiltinImplementation::direct(descriptor, callback).with_nested_evaluation(),
     )?;
-    let nested = HeapRootedWord::new(&mut ctx, nested.as_word())?;
+    let nested = HeapRootedWord::new(&ctx, nested.as_word())?;
     let direct = runtime.register_builtin(
         &mut ctx,
         BuiltinIdentifier::new(BuiltinPackage::NclTest, BuiltinName::new("DIRECT-LOOKUP")),
         BuiltinImplementation::direct(descriptor, callback),
     )?;
-    let direct = HeapRootedWord::new(&mut ctx, direct.as_word())?;
+    let direct = HeapRootedWord::new(&ctx, direct.as_word())?;
     ctx.collect(true)?;
     let nested_function = FunctionObject::try_from(nested.get())?;
     let direct_function = FunctionObject::try_from(direct.get())?;

@@ -19,66 +19,64 @@ const ANY: Word = Word::fixnum(0);
 /// The vector that holds an element.
 struct Place {
     storage: Word,
-    /// The element's index in `storage`, as a fixnum.
-    index: Word,
+    /// The element's index in `storage`.
+    index: usize,
     /// The array's element type code.
     element_type: Word,
 }
 
-fn subscript(word: Word, bound: usize) -> Option<usize> {
-    let index = usize::try_from(word.as_fixnum()?).ok()?;
-    (index < bound).then_some(index)
-}
-
-fn vector_slot(words: &Words<'_>, index: Word) -> Option<usize> {
+fn vector_slot(words: &Words<'_>, index: usize) -> Option<usize> {
     if words.widetag != widetag::SIMPLE_VECTOR {
         return None;
     }
     let length = words.index(simple_vector_offset::LENGTH)?;
-    Some(simple_vector_offset::DATA + subscript(index, length)?)
+    (index < length).then_some(simple_vector_offset::DATA + index)
 }
 
-/// The element of a non-displaced array of `subscripts.len()` dimensions.
-fn array_place(words: &Words<'_>, subscripts: &[Word]) -> Option<Place> {
-    let rank = subscripts.len();
-    if words.widetag != widetag::NON_SIMPLE_ARRAY || words.index(array_offset::RANK)? != rank {
+/// The element of a non-displaced array of `N` dimensions.
+#[inline]
+fn array_place<const N: usize>(words: &Words<'_>, subscripts: &[Word; N]) -> Option<Place> {
+    if words.widetag != widetag::NON_SIMPLE_ARRAY || words.index(array_offset::RANK)? != N {
         return None;
     }
+    let (dimensions, metadata) = words.split::<N, 4>(array_offset::DYNAMIC_BASE)?;
+    let [_fill_pointer, storage, offset, flags] = metadata;
     let mut row_major = 0usize;
-    for (axis, &word) in subscripts.iter().enumerate() {
-        let dimension = words.index(array_offset::DYNAMIC_BASE + axis)?;
-        row_major = row_major
-            .checked_mul(dimension)?
-            .checked_add(subscript(word, dimension)?)?;
+    for (dimension, &subscript) in dimensions.into_iter().zip(subscripts) {
+        let dimension = words::index(dimension)?;
+        let subscript = words::index(subscript).filter(|&index| index < dimension)?;
+        row_major = row_major.checked_mul(dimension)?.checked_add(subscript)?;
     }
-    // After the dimensions: fill pointer, storage, storage offset, flags.
-    let metadata = array_offset::DYNAMIC_BASE + rank;
-    let flags = words.index(metadata + 3)?;
-    if u64::try_from(flags).ok()? & array_offset::FLAG_DISPLACED != 0 {
+    if u64::try_from(words::index(flags)?).ok()? & array_offset::FLAG_DISPLACED != 0 {
         return None;
     }
     Some(Place {
-        storage: words.word(metadata + 1)?,
-        index: fixnum(words.index(metadata + 2)?.checked_add(row_major)?)?,
+        storage,
+        index: words::index(offset)?.checked_add(row_major)?,
         element_type: words.word(array_offset::ELEMENT_TYPE)?,
     })
 }
 
 /// A simple vector holds its own elements, which can be any object.
-fn place(words: &Words<'_>, array: Word, subscripts: &[Word]) -> Option<Place> {
-    if let [index] = subscripts
+#[inline]
+fn place<const N: usize>(words: &Words<'_>, array: Word, subscripts: &[Word; N]) -> Option<Place> {
+    if let [index] = subscripts.as_slice()
         && words.widetag == widetag::SIMPLE_VECTOR
     {
         return Some(Place {
             storage: array,
-            index: *index,
+            index: words::index(*index)?,
             element_type: ANY,
         });
     }
     array_place(words, subscripts)
 }
 
-fn element(context: &mut ThreadContext, array: Word, subscripts: &[Word]) -> Option<Word> {
+fn element<const N: usize>(
+    context: &mut ThreadContext,
+    array: Word,
+    subscripts: &[Word; N],
+) -> Option<Word> {
     words::read_followed(
         context,
         array,
@@ -88,10 +86,6 @@ fn element(context: &mut ThreadContext, array: Word, subscripts: &[Word]) -> Opt
         },
         |index, words| words.word(vector_slot(words, index)?),
     )
-}
-
-fn fixnum(index: usize) -> Option<Word> {
-    i64::try_from(index).ok().map(Word::fixnum)
 }
 
 /// Whether an array of the element type coded by `element_type` takes `value`,
@@ -108,10 +102,10 @@ fn accepts(element_type: Word, value: Word) -> Option<bool> {
     }
 }
 
-fn set_element(
+fn set_element<const N: usize>(
     context: &mut ThreadContext,
     array: Word,
-    subscripts: &[Word],
+    subscripts: &[Word; N],
     value: Word,
 ) -> Option<Word> {
     let mut undecided = None;
@@ -142,6 +136,7 @@ fn set_element(
 }
 
 fn simple_vector_element(context: &mut ThreadContext, vector: Word, index: Word) -> Option<Word> {
+    let index = words::index(index)?;
     words::read(context, vector, |words| {
         words.word(vector_slot(words, index)?)
     })
@@ -153,6 +148,7 @@ fn set_simple_vector_element(
     index: Word,
     value: Word,
 ) -> Option<Word> {
+    let index = words::index(index)?;
     words::write(context, vector, value, |words| vector_slot(words, index))?;
     Some(value)
 }
@@ -296,11 +292,10 @@ mod tests {
         [0, 2, 2, 3, 0, 0, 0, 0].map(Word::fixnum)
     }
 
-    fn element_index(words: &[Word], subscripts: [i64; 2]) -> Option<i64> {
+    fn element_index(words: &[Word], subscripts: [i64; 2]) -> Option<usize> {
         let payload: Vec<u64> = words.iter().map(|word| word.bits()).collect();
         let looked = Words::new(widetag::NON_SIMPLE_ARRAY, &payload);
-        let Place { index, .. } = array_place(&looked, &subscripts.map(Word::fixnum))?;
-        index.as_fixnum()
+        array_place(&looked, &subscripts.map(Word::fixnum)).map(|Place { index, .. }| index)
     }
 
     #[test]
@@ -337,6 +332,6 @@ mod tests {
     #[test]
     fn a_vector_without_a_readable_length_has_no_slot() {
         let looked = Words::new(widetag::SIMPLE_VECTOR, &[]);
-        assert_eq!(vector_slot(&looked, Word::fixnum(0)), None);
+        assert_eq!(vector_slot(&looked, 0), None);
     }
 }

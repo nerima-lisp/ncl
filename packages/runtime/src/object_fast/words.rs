@@ -17,10 +17,25 @@ impl<'a> Words<'a> {
         self.payload.get(slot).copied().map(Word::from_bits)
     }
 
+    /// The first `N` words, the next `M` words, both counted from `slot`.
+    pub(super) fn split<const N: usize, const M: usize>(
+        &self,
+        slot: usize,
+    ) -> Option<([Word; N], [Word; M])> {
+        let (first, rest) = self.payload.get(slot..)?.split_first_chunk::<N>()?;
+        let next = rest.first_chunk::<M>()?;
+        Some((first.map(Word::from_bits), next.map(Word::from_bits)))
+    }
+
     /// The word at `slot` as a non-negative integer.
     pub(super) fn index(&self, slot: usize) -> Option<usize> {
-        usize::try_from(self.word(slot)?.as_fixnum()?).ok()
+        index(self.word(slot)?)
     }
+}
+
+/// `word` as a non-negative integer.
+pub(super) fn index(word: Word) -> Option<usize> {
+    usize::try_from(word.as_fixnum()?).ok()
 }
 
 /// Answer `look` from the words of `object`. `None` when `object` has no header.

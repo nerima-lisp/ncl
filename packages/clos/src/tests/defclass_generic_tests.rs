@@ -73,7 +73,7 @@ fn creation_and_reinitialization_keep_builtin_base_methods() -> Result<(), Objec
         let mut scope = Scope::new(&mut ctx);
         let symbol = scope.intern(&runtime, COMMON_LISP, name)?;
         let original = symbol_function(scope.context(), scope.get(symbol).as_word())?;
-        let original = scope.root(Local::from_word(original));
+        let original: Handle<'_, Word> = scope.root(Local::from_word(original));
         let default_name = match name {
             "MAKE-INSTANCE" => "%MAKE-INSTANCE-DEFAULT",
             "REINITIALIZE-INSTANCE" => "%REINITIALIZE-INSTANCE-DEFAULT",
@@ -81,7 +81,7 @@ fn creation_and_reinitialization_keep_builtin_base_methods() -> Result<(), Objec
         };
         let default = scope.intern(&runtime, NCL_MOP, default_name)?;
         let default = symbol_function(scope.context(), scope.get(default).as_word())?;
-        let default = scope.root(Local::from_word(default));
+        let default: Handle<'_, Word> = scope.root(Local::from_word(default));
         let registry = method_registry(&mut scope, &runtime, symbol)?;
         let registry = dispatch_list_to_handles(&mut scope, registry)?;
         assert!(!registry.is_empty());

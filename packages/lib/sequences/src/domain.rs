@@ -162,6 +162,25 @@ fn array_values(ctx: &ThreadContext, array: Word) -> Result<Vec<Word>, ObjectErr
         .collect()
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Representation {
+    List,
+    Vector(ArrayElementType),
+}
+
+impl Representation {
+    /// The representation that satisfies both operands of an `and` type.
+    fn intersection(self, other: Self) -> Option<Self> {
+        match (self, other) {
+            (Self::Vector(ArrayElementType::T), Self::Vector(element))
+            | (Self::Vector(element), Self::Vector(ArrayElementType::T)) => {
+                Some(Self::Vector(element))
+            }
+            (left, right) => (left == right).then_some(left),
+        }
+    }
+}
+
 /// Allocate the simple vector that represents `element_type`.
 pub fn vector_from(
     ctx: &mut ThreadContext,

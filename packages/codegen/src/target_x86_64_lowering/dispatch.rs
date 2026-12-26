@@ -172,7 +172,7 @@ fn try_dispatch_candidates(
                 emit_call(assembler)?;
                 lower_runtime_error_check(assembler, slots, abi)?;
             }
-            HandlerKind::UnwindProtect | HandlerKind::Progv => {
+            HandlerKind::UnwindProtect | HandlerKind::Progv | HandlerKind::SingleBinding => {
                 emit(assembler, Inst::Jmp(target))?;
             }
         }

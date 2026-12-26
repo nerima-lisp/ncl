@@ -2,14 +2,14 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::super::{
-    delete_file_builtin, directory_builtin, expand_pattern, file_write_date_builtin,
-    truename_builtin,
+    delete_empty_directory_builtin, delete_file_builtin, directory_builtin, expand_pattern,
+    file_write_date_builtin, truename_builtin, Runtime,
 };
-use super::{TestDirectory, runtime_and_context};
+use super::{runtime_and_context, TestDirectory};
 use crate::accessors::pathname_directory_builtin;
 use ncl_object::{
-    BuiltinArgs, Local, MultipleValues, ObjectRef, Scope, ThreadContext, Word, classify_object,
-    string_length, string_ref, symbol_name,
+    classify_object, string_length, string_ref, symbol_name, BuiltinArgs, Local, MultipleValues,
+    ObjectRef, Scope, ThreadContext, Word,
 };
 
 fn rust_string(ctx: &ThreadContext, word: Word) -> String {
@@ -244,4 +244,81 @@ fn delete_file_removes_the_path_and_file_write_date_rejects_it() {
         ),
         Err(ncl_object::ObjectError::TypeError)
     );
+}
+
+fn call_delete_empty(
+    runtime: &Runtime,
+    ctx: &mut ThreadContext,
+    path: &Path,
+) -> Result<Word, ncl_object::ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let pathname = crate::pathname::pathname_from_path(scope.context_mut(), runtime, path)?;
+    let pathname = scope.root::<Word>(Local::from_word(pathname));
+    let args = [scope.get(pathname).as_word()];
+    delete_empty_directory_builtin(
+        scope.context_mut(),
+        runtime,
+        &BuiltinArgs::new(&args),
+        &mut MultipleValues::new(),
+    )
+}
+
+fn assert_file_error(ctx: &mut ThreadContext, result: Result<Word, ncl_object::ObjectError>) {
+    assert_eq!(result, Err(ncl_object::ObjectError::TypeError));
+    assert!(matches!(
+        ctx.take_pending_lisp_error(),
+        Some(ncl_object::LispError::Condition(
+            ncl_object::typed::ConditionErrorData::FileError { .. }
+        ))
+    ));
+}
+
+#[test]
+fn delete_empty_directory_removes_only_an_empty_directory() -> Result<(), std::io::Error> {
+    let root = TestDirectory::new()?;
+    let empty = root.0.join("empty");
+    let populated = root.0.join("populated");
+    let file = root.0.join("file");
+    std::fs::create_dir(&empty)?;
+    std::fs::create_dir(&populated)?;
+    std::fs::write(populated.join("child"), "keep")?;
+    std::fs::write(&file, "keep")?;
+
+    let (runtime, mut ctx) = runtime_and_context();
+    assert_eq!(
+        call_delete_empty(&runtime, &mut ctx, &empty),
+        Ok(Word::TRUE)
+    );
+    assert!(!empty.exists());
+
+    let result = call_delete_empty(&runtime, &mut ctx, &populated);
+    assert_file_error(&mut ctx, result);
+    assert!(populated.is_dir());
+    assert!(populated.join("child").is_file());
+
+    let result = call_delete_empty(&runtime, &mut ctx, &file);
+    assert_file_error(&mut ctx, result);
+    assert!(file.is_file());
+
+    let result = call_delete_empty(&runtime, &mut ctx, &root.0.join("missing"));
+    assert_file_error(&mut ctx, result);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn delete_empty_directory_does_not_follow_a_directory_symlink() -> Result<(), std::io::Error> {
+    let root = TestDirectory::new()?;
+    let outside = TestDirectory::new()?;
+    let outside_file = outside.0.join("keep");
+    let link = root.0.join("outside");
+    std::fs::write(&outside_file, "keep")?;
+    std::os::unix::fs::symlink(&outside.0, &link)?;
+
+    let (runtime, mut ctx) = runtime_and_context();
+    let result = call_delete_empty(&runtime, &mut ctx, &link);
+    assert_file_error(&mut ctx, result);
+    assert!(std::fs::symlink_metadata(&link)?.file_type().is_symlink());
+    assert!(outside_file.is_file());
+    Ok(())
 }

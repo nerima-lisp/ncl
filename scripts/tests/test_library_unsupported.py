@@ -242,12 +242,18 @@ class Unsupported(unittest.TestCase):
             delete_root = tree / "delete-me"
             (delete_root / "nested").mkdir(parents=True)
             (delete_root / "nested" / "child").write_text("four")
+            outside = tree / "outside"
+            outside.mkdir()
+            outside_file = outside / "keep"
+            outside_file.write_text("five")
+            os.symlink(outside, delete_root / "escape", target_is_directory=True)
             deleted = quoted(str(delete_root))
             result, output = run(
                 f'(print (if (progn (cl-fad:delete-directory-and-files {deleted}) '
                 f'(null (probe-file {deleted}))) "YES" "NO"))')
             self.assertEqual(result["status"], "passed", result["detail"])
             self.assertIn('"YES"', output)
+            self.assertTrue(outside_file.is_file())
 
     def test_trivial_gray_streams(self):
         self.check("trivial-gray-streams")

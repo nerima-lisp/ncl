@@ -27,8 +27,8 @@ use accessors::{
 };
 pub use error::PathnameError;
 use filesystem::{
-    delete_file_builtin, directory_builtin, file_write_date_builtin, probe_file_builtin,
-    truename_builtin,
+    delete_empty_directory_builtin, delete_file_builtin, directory_builtin, file_write_date_builtin,
+    probe_file_builtin, truename_builtin,
 };
 pub use named_file::opened_file;
 use pathname::{
@@ -108,6 +108,22 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     ] {
         register_fixed(ctx, runtime, name, arity, callback)?;
     }
+    runtime
+        .register_builtin(
+            ctx,
+            BuiltinIdentifier::new(
+                BuiltinPackage::NclExt,
+                BuiltinName::new("DELETE-EMPTY-DIRECTORY"),
+            ),
+            BuiltinImplementation::direct(
+                Builtin {
+                    lambda_list: LambdaList::fixed(ONE_PATH),
+                    convention: BuiltinConvention::Direct(Arity::exact(1)),
+                },
+                delete_empty_directory_builtin,
+            ),
+        )
+        .map(|_| ())?;
     for (name, lambda_list, callback) in [
         (
             "MERGE-PATHNAMES",

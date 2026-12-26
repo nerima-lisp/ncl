@@ -122,16 +122,7 @@ impl Capture {
                     Package::from_word(self.root(index)?).name(&runtime.context)?,
                 )?),
                 ObjectRef::Cons(_) => self.cons(runtime, index)?,
-                ObjectRef::SimpleVector(_) => {
-                    let length = simple_vector_length(&runtime.context, self.root(index)?)?;
-                    let mut elements = Vec::with_capacity(length);
-                    for position in 0..length {
-                        let value =
-                            simple_vector_ref(&runtime.context, self.root(index)?, position)?;
-                        elements.push(self.add(runtime, value)?);
-                    }
-                    Node::Vector(elements)
-                }
+                ObjectRef::SimpleVector(_) => self.vector(runtime, index)?,
                 ObjectRef::Instance(_) | ObjectRef::Structure(_) => {
                     self.instance(runtime, index)?
                 }
@@ -200,6 +191,27 @@ impl Capture {
             }
             return self.nodes.get(start).cloned().ok_or_else(invalid);
         }
+    }
+
+    fn vector(&mut self, runtime: &mut Runtime, index: usize) -> Result<Node, RuntimeError> {
+        let package = runtime
+            .object
+            .find_package(&runtime.context, "COMMON-LISP")
+            .ok_or_else(invalid)?;
+        let class = Package::from_word(package)
+            .intern(&mut runtime.context, &runtime.object, "CLASS")?
+            .0;
+        let class = HeapRootedWord::new(&runtime.context, class)?;
+        if call(runtime, "TYPEP", &[self.root(index)?, class.get()])?.0 != Word::NIL {
+            return self.instance(runtime, index);
+        }
+        let length = simple_vector_length(&runtime.context, self.root(index)?)?;
+        let mut elements = Vec::with_capacity(length);
+        for position in 0..length {
+            let value = simple_vector_ref(&runtime.context, self.root(index)?, position)?;
+            elements.push(self.add(runtime, value)?);
+        }
+        Ok(Node::Vector(elements))
     }
 
     fn instance(&mut self, runtime: &mut Runtime, index: usize) -> Result<Node, RuntimeError> {

@@ -29,6 +29,25 @@ fn setup() -> (Runtime, ThreadContext) {
 }
 
 #[test]
+fn object_error_conversion_preserves_object_errors_and_maps_condition_failures() {
+    assert_eq!(
+        ncl_conditions::condition_object_error(ConditionError::Object(ObjectError::TypeError)),
+        ObjectError::TypeError
+    );
+    for error in [
+        ConditionError::Unhandled,
+        ConditionError::NotACondition,
+        ConditionError::RestartNotFound,
+        ConditionError::ChainCorrupt,
+    ] {
+        assert_eq!(
+            ncl_conditions::condition_object_error(error),
+            ObjectError::Layout
+        );
+    }
+}
+
+#[test]
 fn an_unhandled_warning_returns_and_a_handler_failure_propagates() {
     let (runtime, mut ctx) = setup();
     let class = condition_class(&mut ctx, &runtime, "SIMPLE-WARNING").unwrap();

@@ -121,17 +121,8 @@ fn file_contents(
     })?;
     if compile::is_fasl(&bytes) {
         let fasl = ncl_objfile::FaslReader::read(&bytes, host_architecture(), 0)?;
-        let source = compile::decode_payload(&fasl.sections.debug)?;
-        return source_forms_with_print(
-            runtime,
-            &source,
-            TopLevelMode::LoadFasl {
-                compile_time_too: false,
-            },
-            options.print_results,
-            true,
-        )
-        .map_err(FileLoadError::from);
+        let graph = compile::decode_payload(&fasl.sections.debug)?;
+        return fasl_forms(runtime, graph, options.print_results).map_err(FileLoadError::from);
     }
     if !options.external_format_supported {
         return Err(FileLoadError::UnsupportedExternalFormat);
@@ -435,6 +426,33 @@ fn source_forms_with_print(
     print_results: bool,
     use_dynamic_reader: bool,
 ) -> Result<Word, RuntimeError> {
+    source_forms_inner(
+        runtime,
+        source,
+        mode,
+        print_results,
+        use_dynamic_reader,
+        None,
+    )
+}
+
+pub(crate) fn source_forms_with_capture(
+    runtime: &mut Runtime,
+    source: &str,
+    mode: TopLevelMode,
+    capture: &mut compile::graph::Capture,
+) -> Result<Word, RuntimeError> {
+    source_forms_inner(runtime, source, mode, false, true, Some(capture))
+}
+
+fn source_forms_inner(
+    runtime: &mut Runtime,
+    source: &str,
+    mode: TopLevelMode,
+    print_results: bool,
+    use_dynamic_reader: bool,
+    mut capture: Option<&mut compile::graph::Capture>,
+) -> Result<Word, RuntimeError> {
     let mut input = StringSource::new(source);
     let mut options = None;
     let result_root = HeapRootedWord::new(&runtime.context, Word::NIL)?;
@@ -472,12 +490,28 @@ fn source_forms_with_print(
             else {
                 break;
             };
+            let form = HeapRootedWord::new(&runtime.context, form)?;
+            if let Some(capture) = capture.as_deref_mut() {
+                let readtable = HeapRootedWord::new(
+                    &runtime.context,
+                    current_options.readtable().object().as_word(),
+                )?;
+                capture.form(runtime, form.get())?;
+                current_options.set_readtable(Readtable::from_object(ObjectReadtable::from_word(
+                    readtable.get(),
+                )));
+            }
             let package = if use_dynamic_reader {
                 None
             } else {
-                in_package_name(&runtime.context, form)?
+                in_package_name(&runtime.context, form.get())?
             };
-            result_root.set(eval_top_level(runtime, &mut current_options, form, mode)?);
+            result_root.set(eval_top_level(
+                runtime,
+                &mut current_options,
+                form.get(),
+                mode,
+            )?);
             if let Some(package) = package {
                 current_options.set_current_package(package)?;
             }
@@ -492,4 +526,31 @@ fn source_forms_with_print(
         .release()
         .map_err(|_| RuntimeError::Native("load: result root stack corrupted".to_owned()))?;
     loaded
+}
+
+fn fasl_forms(
+    runtime: &mut Runtime,
+    graph: compile::graph::Graph,
+    print_results: bool,
+) -> Result<Word, RuntimeError> {
+    let mut restore = compile::graph::Restore::new(runtime, graph)?;
+    let forms = restore.forms().to_vec();
+    let result = HeapRootedWord::new(&runtime.context, Word::NIL)?;
+    for id in forms {
+        let form = restore.form(runtime, id)?;
+        let form = HeapRootedWord::new(&runtime.context, form)?;
+        let mut current_options = current_read_options(runtime, None)?;
+        result.set(eval_top_level(
+            runtime,
+            &mut current_options,
+            form.get(),
+            TopLevelMode::LoadFasl {
+                compile_time_too: false,
+            },
+        )?);
+        if print_results {
+            print_loaded_value(runtime, result.get())?;
+        }
+    }
+    Ok(result.get())
 }

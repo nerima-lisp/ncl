@@ -13,7 +13,10 @@ fn named_class_load_form_restores_the_same_class() -> Result<(), Box<dyn std::er
     })?;
     let creation = HeapRootedWord::new(&runtime.context, creation)?;
     assert!(
-        values.as_slice().get(1).is_none_or(|value| *value == Word::NIL),
+        values
+            .as_slice()
+            .get(1)
+            .is_none_or(|value| *value == Word::NIL),
         "class initialization value: {:?}",
         values.as_slice()
     );

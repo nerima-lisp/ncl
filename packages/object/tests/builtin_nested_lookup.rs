@@ -5,6 +5,7 @@ use ncl_object::{
     BuiltinName, BuiltinPackage, FunctionObject, HeapRootedWord, LambdaList, MultipleValues,
     ObjectError, Runtime, ThreadContext, Word, make_closure, make_code_object, make_simple_fun,
 };
+use ncl_sys::LowTag;
 
 fn callback(
     _ctx: &mut ThreadContext,
@@ -41,9 +42,14 @@ fn nested_lookup_checks_the_registered_identity_after_collection() -> Result<(),
     let direct_function = FunctionObject::try_from(direct.get())?;
     assert!(runtime.builtin_allows_nested_evaluation(nested_function));
     assert!(!runtime.builtin_allows_nested_evaluation(direct_function));
+    let missing = FunctionObject::try_from(Word::pointer(0x3000, LowTag::OtherPointer))?;
+    assert!(!runtime.builtin_allows_nested_evaluation(missing));
 
     let code = make_code_object(&mut ctx, &runtime, 0, 0, Word::NIL, Word::NIL, Word::NIL)?;
     let impostor = make_simple_fun(&mut ctx, &runtime, 1, Word::NIL, Word::NIL, code)?;
+    assert!(
+        !runtime.builtin_allows_nested_evaluation(FunctionObject::try_from(impostor.as_word())?)
+    );
     let index = ncl_object::get(
         &ctx,
         nested.get(),

@@ -54,6 +54,9 @@ fn reject_built_in_classes<'ctx>(
 ) -> Result<(), ObjectError> {
     for designator in designators.iter().copied() {
         let word = scope.get(designator).as_word();
+        if shadows_standard_symbol(scope.context_mut(), runtime, word)? {
+            continue;
+        }
         let Some(class) = lookup_class_designator(scope.context_mut(), runtime, word)? else {
             continue;
         };
@@ -64,6 +67,26 @@ fn reject_built_in_classes<'ctx>(
         }
     }
     Ok(())
+}
+
+/// Whether `designator` is a symbol other than the COMMON-LISP symbol of its
+/// name. Such a symbol names no standard class, although the class table also
+/// answers to the bare name.
+fn shadows_standard_symbol(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    designator: Word,
+) -> Result<bool, ObjectError> {
+    if designator == Word::TRUE || !matches!(classify_object(ctx, designator), ObjectRef::Symbol(_))
+    {
+        return Ok(false);
+    }
+    let name = symbol_name_string(ctx, designator)?;
+    let Some(package) = runtime.find_package(ctx, COMMON_LISP) else {
+        return Ok(false);
+    };
+    let standard = Package::from_word(package).find_symbol_by_name(ctx, &name)?;
+    Ok(standard.is_some_and(|(symbol, _)| symbol != designator))
 }
 
 /// Whether every one of the superclass designators names a class already.

@@ -313,6 +313,22 @@ fn concatenated_input_stream_rejects_string_output() {
 }
 
 #[test]
+fn broadcast_output_stream_rejects_character_input() {
+    let mut lisp = Lisp::new();
+    let output = lisp.output();
+    let broadcast = lisp.make("MAKE-BROADCAST-STREAM", &[output]);
+    let nil = lisp.keep(Word::NIL);
+    let character = lisp.keep(character('a'));
+    for (name, args) in [
+        ("READ-CHAR", vec![broadcast]),
+        ("PEEK-CHAR", vec![nil, broadcast]),
+        ("UNREAD-CHAR", vec![character, broadcast]),
+    ] {
+        assert_eq!(lisp.try_apply(name, &args), Err(ObjectError::TypeError));
+    }
+}
+
+#[test]
 fn sequences_move_through_strings_vectors_lists_and_byte_arrays() {
     let mut lisp = Lisp::new();
     let output = lisp.output();

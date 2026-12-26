@@ -151,7 +151,36 @@ const fn host_architecture() -> ncl_objfile::Architecture {
 
 #[cfg(test)]
 mod payload_tests {
-    use super::{PAYLOAD_MAGIC, decode_payload, encode_payload, graph::Graph};
+    use super::{PAYLOAD_MAGIC, decode_payload, encode_payload, file_to, graph::Graph};
+    use crate::{Runtime, RuntimeError};
+
+    #[test]
+    fn file_to_rejects_invalid_utf8_and_unwritable_output() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let directory = std::env::temp_dir().join(format!(
+            "ncl-compile-boundaries-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory)?;
+        let source = directory.join("source.lisp");
+        let output = directory.join("missing").join("result.fasl");
+        let mut runtime = Runtime::new()?;
+        std::fs::write(&source, [0xff])?;
+        let invalid = runtime.with_evaluator_access(|runtime| file_to(runtime, &source, &output));
+        std::fs::write(&source, "42")?;
+        let unwritable =
+            runtime.with_evaluator_access(|runtime| file_to(runtime, &source, &output));
+        std::fs::remove_file(&source)?;
+        std::fs::remove_dir(&directory)?;
+        assert!(
+            matches!(invalid, Err(RuntimeError::Native(message)) if message == "source file is not valid UTF-8")
+        );
+        assert!(matches!(unwritable, Err(RuntimeError::Io { .. })));
+        Ok(())
+    }
 
     #[test]
     fn rejects_legacy_and_corrupt_payloads() -> Result<(), Box<dyn std::error::Error>> {

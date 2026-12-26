@@ -33,3 +33,40 @@ fn instance_capture_invokes_make_load_form_once() -> Result<(), Box<dyn std::err
     assert_eq!(runtime.format_result(calls), "1");
     Ok(())
 }
+
+#[test]
+fn file_capture_keeps_a_read_time_instance() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::env::temp_dir().join(format!("ncl-fasl-instance-{}.lisp", std::process::id()));
+    let source = "
+        (eval-when (:compile-toplevel :load-toplevel :execute)
+          (defclass file-capture-item () ())
+          (defmethod make-load-form ((item file-capture-item) &optional environment)
+            (declare (ignore item environment))
+            (incf *file-capture-calls*)
+            '(make-instance 'file-capture-item)))
+        (eval-when (:compile-toplevel)
+          (defparameter *file-capture-object* (make-instance 'file-capture-item)))
+        (defparameter *file-capture-loaded* #.*file-capture-object*)";
+    std::fs::write(&path, source)?;
+    let mut runtime = Runtime::new()?;
+    runtime.eval("(defvar *file-capture-calls* 0)")?;
+    let fasl = runtime.compile_file(&path)?;
+    let bytes = std::fs::read(&fasl)?;
+    let image = ncl_objfile::FaslReader::read(&bytes, super::super::host_architecture(), 0)?;
+    let graph = super::super::decode_payload(&image.sections.debug)?;
+    let instances = graph
+        .nodes
+        .iter()
+        .filter(|node| matches!(node, Node::Instance { .. }))
+        .count();
+    let calls = runtime.eval("*file-capture-calls*")?;
+    let calls = runtime.format_result(calls);
+    std::fs::remove_file(path)?;
+    std::fs::remove_file(fasl)?;
+    assert_eq!(
+        instances, 1,
+        "captured instance count; method calls: {calls}"
+    );
+    assert_eq!(calls, "1");
+    Ok(())
+}

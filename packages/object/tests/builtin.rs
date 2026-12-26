@@ -5,8 +5,8 @@ use ncl_object::typed::FunctionDesignator;
 use ncl_object::{
     Arity, Builtin, BuiltinArgs, BuiltinConvention, BuiltinFunctionCaller, BuiltinIdentifier,
     BuiltinImplementation, BuiltinName, BuiltinPackage, FunctionArguments, FunctionCaller,
-    LambdaList, LispError, MultipleValues, ObjectError, Parameter, ParameterType, ProgramError,
-    Runtime, ThreadContext, make_closure, make_code_object, make_cons,
+    HeapRootedWord, LambdaList, LispError, MultipleValues, ObjectError, Parameter, ParameterType,
+    ProgramError, Runtime, ThreadContext, make_closure, make_code_object, make_cons,
 };
 use ncl_sys::Word;
 
@@ -542,4 +542,55 @@ fn builtin_arity_mismatch_records_a_program_error() {
         ),
         Err(ObjectError::TypeError)
     );
+}
+
+fn cars_after_a_collection(
+    ctx: &mut ThreadContext,
+    _runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    ctx.collect(true)?;
+    let left = ncl_object::car(ctx, args.required(0)?)?;
+    let right = ncl_object::car(ctx, args.required(1)?)?;
+    values.set(&[left, right]);
+    Ok(left)
+}
+
+#[test]
+fn arguments_follow_a_collection_inside_the_builtin() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let descriptor = Builtin {
+        lambda_list: LambdaList::new(REQUIRED_PARAMETERS, &[], None, &[], false),
+        convention: BuiltinConvention::Direct(Arity::exact(2)),
+    };
+    let (one, two) = (Word::fixnum(1), Word::fixnum(2));
+    for (implementation, expected) in [
+        (
+            BuiltinImplementation::direct(descriptor, cars_after_a_collection),
+            [one, two],
+        ),
+        (
+            BuiltinImplementation::adapted(descriptor, cars_after_a_collection, keyword_adapter),
+            [two, one],
+        ),
+    ] {
+        let function = runtime.register_builtin(&mut ctx, TEST_ID, implementation)?;
+        let function = HeapRootedWord::new(&ctx, function.as_word())?;
+        let left = make_cons(&mut ctx, &runtime, one, Word::NIL)?;
+        let left = HeapRootedWord::new(&ctx, left)?;
+        let right = make_cons(&mut ctx, &runtime, two, Word::NIL)?;
+        let right = HeapRootedWord::new(&ctx, right)?;
+        let function = ncl_object::FunctionObject::try_from(function.get())?;
+        assert_eq!(
+            runtime.call_builtin(&mut ctx, function, &[left.get(), right.get()]),
+            Ok(expected[0])
+        );
+        assert_eq!(ctx.values(), &expected);
+    }
+    Ok(())
 }

@@ -162,7 +162,10 @@ mod payload_tests {
         let bytes = encode_payload(&graph.encode()?)?;
         assert!(decode_payload(&bytes).is_ok());
         let mut legacy = bytes.clone();
-        legacy[PAYLOAD_MAGIC.len()..PAYLOAD_MAGIC.len() + 2].copy_from_slice(&1_u16.to_le_bytes());
+        legacy
+            .get_mut(PAYLOAD_MAGIC.len()..PAYLOAD_MAGIC.len() + 2)
+            .ok_or("missing version")?
+            .copy_from_slice(&1_u16.to_le_bytes());
         assert!(decode_payload(&legacy).is_err());
         let mut corrupt = bytes;
         let last = corrupt.last_mut().ok_or("empty payload")?;

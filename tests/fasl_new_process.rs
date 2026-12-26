@@ -187,6 +187,23 @@ fn fasl_preserves_circular_and_shared_cons_cells() -> TestResult {
 }
 
 #[test]
+fn fasl_graph_gc_stress_strict_forwarding() -> TestResult {
+    let source = Source::new(
+        "graph-gc",
+        "(let ((x '#1=(42 . #1#))) (if (eq (cdr x) x) 42 0))",
+    )?;
+    let mut runtime = ncl_runtime::Runtime::new()?;
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+    let fasl = runtime.compile_file(&source.0)?;
+    let value = runtime.load_file(fasl)?;
+    if runtime.format_result(value) != "42" {
+        return Err("FASL graph lost a circular reference during collection".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn empty_fasl_is_rejected() -> TestResult {
     let source = Source::new("empty-fasl", "")?;
     std::fs::write(source.fasl(), [])?;

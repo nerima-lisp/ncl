@@ -15,7 +15,7 @@ use ncl_readtables::Readtable as ObjectReadtable;
 
 mod gray;
 mod keywords;
-pub(crate) mod limited;
+pub mod limited;
 mod modules;
 mod read_options;
 mod stream;

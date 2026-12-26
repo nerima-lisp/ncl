@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::thread::LocalKey;
 
 use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, make_string};
 
@@ -24,31 +25,33 @@ pub use options::{current_read_suppression, is_read_suppressed};
 /// The `#n=` labels of one top-level read.
 pub type ReaderLabels = HashMap<i64, Label>;
 
-const MAX_READ_DEPTH: usize = 64;
+const MAX_READ_DEPTH: usize = 128;
+const MAX_MACRO_DEPTH: usize = 64;
 thread_local! {
     static READ_DEPTH: Cell<usize> = const { Cell::new(0) };
+    static MACRO_DEPTH: Cell<usize> = const { Cell::new(0) };
 }
 
-struct ReadDepth;
+struct ReadDepth(&'static LocalKey<Cell<usize>>);
 
 impl ReadDepth {
-    fn enter() -> Result<Self, ReadError> {
-        READ_DEPTH.with(|depth| {
+    fn enter(key: &'static LocalKey<Cell<usize>>, limit: usize) -> Result<Self, ReadError> {
+        key.with(|depth| {
             let current = depth.get();
-            if current >= MAX_READ_DEPTH {
+            if current >= limit {
                 return Err(ReadError::Object(ncl_object::ObjectError::Storage(
                     ncl_object::StorageCondition::CapacityExceeded,
                 )));
             }
             depth.set(current + 1);
-            Ok(Self)
+            Ok(Self(key))
         })
     }
 }
 
 impl Drop for ReadDepth {
     fn drop(&mut self) {
-        READ_DEPTH.with(|depth| depth.set(depth.get() - 1));
+        self.0.with(|depth| depth.set(depth.get() - 1));
     }
 }
 
@@ -217,7 +220,7 @@ fn read_step(
     labels: &mut ReaderLabels,
     c: char,
 ) -> Result<Option<Datum>, ReadError> {
-    let _depth = ReadDepth::enter()?;
+    let _depth = ReadDepth::enter(&READ_DEPTH, MAX_READ_DEPTH)?;
     let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, c)?;
     match kind {
         SyntaxKind::Constituent | SyntaxKind::SingleEscape | SyntaxKind::MultipleEscape => {
@@ -305,15 +308,19 @@ fn read_macro_char(
         MacroEntry::Standard(origin) => {
             read_standard_macro(ctx, runtime, source, opts, rt, labels, origin, c)
         }
-        MacroEntry::Function(function) => call_macro_function(
-            ctx,
-            runtime,
-            source,
-            function,
-            &[Word::character(u32::from(c))],
-        )
-        .map(|form| form.map(Datum::delimited)),
+        MacroEntry::Function(function) => {
+            let _depth = ReadDepth::enter(&MACRO_DEPTH, MAX_MACRO_DEPTH)?;
+            call_macro_function(
+                ctx,
+                runtime,
+                source,
+                function,
+                &[Word::character(u32::from(c))],
+            )
+            .map(|form| form.map(Datum::delimited))
+        }
         MacroEntry::Dispatch(table) => {
+            let _depth = ReadDepth::enter(&MACRO_DEPTH, MAX_MACRO_DEPTH)?;
             crate::dispatch::read_user_dispatch(ctx, runtime, source, table)
                 .map(|form| form.map(Datum::delimited))
         }

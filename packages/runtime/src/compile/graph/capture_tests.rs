@@ -5,6 +5,47 @@ use ncl_object::{
 };
 
 #[test]
+fn restore_rejects_invalid_values_and_excessive_depth() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let mut deep = (1..=256)
+        .map(|id| Node::Vector(vec![id]))
+        .collect::<Vec<_>>();
+    deep.push(Node::Nil);
+    for nodes in [
+        vec![Node::Fixnum(i64::MAX)],
+        vec![Node::Package("NCL-NONEXISTENT-FASL-PACKAGE".into())],
+        vec![Node::Symbol {
+            package: Some("NCL-NONEXISTENT-FASL-PACKAGE".into()),
+            name: "X".into(),
+        }],
+        deep,
+    ] {
+        let graph = Graph {
+            forms: vec![0],
+            nodes,
+        };
+        let graph = Graph::decode(&graph.encode()?)?;
+        let mut restore = Restore::new(&runtime, graph)?;
+        assert!(
+            runtime
+                .with_evaluator_access(|runtime| restore.form(runtime, 0))
+                .is_err()
+        );
+    }
+    let graph = Graph {
+        forms: vec![0],
+        nodes: vec![Node::Nil],
+    };
+    let mut restore = Restore::new(&runtime, graph)?;
+    assert!(
+        runtime
+            .with_evaluator_access(|runtime| restore.form(runtime, u32::MAX))
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn literal_vector_round_trips_numbers_packages_and_shared_symbols()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;

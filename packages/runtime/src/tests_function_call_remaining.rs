@@ -9,7 +9,8 @@ fn runtime_function_caller_restores_the_previous_native_context() {
     let missing = runtime
         .eval("'missing-native-context-test-function")
         .expect_ok("symbol");
-    let missing = ncl_object::HeapRootedWord::new(&runtime.context, missing).expect_ok("symbol root");
+    let missing =
+        ncl_object::HeapRootedWord::new(&runtime.context, missing).expect_ok("symbol root");
     let thread = runtime.context.thread_access().as_non_null();
     let mut marker = 0_u8;
     let marker = std::ptr::NonNull::from(&mut marker).cast();
@@ -26,8 +27,8 @@ fn runtime_function_caller_restores_the_previous_native_context() {
         &mut values,
     );
     let restored_after_success = ncl_sys::replace_native_context(thread, Some(marker));
-    let missing = FunctionDesignator::try_from_word(&runtime.context, missing.get())
-        .expect_ok("designator");
+    let missing =
+        FunctionDesignator::try_from_word(&runtime.context, missing.get()).expect_ok("designator");
     let failure = caller.call_function(
         &mut runtime.context,
         &runtime.object,

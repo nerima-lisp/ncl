@@ -1,8 +1,8 @@
 use super::{
-    AdjustOptions, ArrayElementType, MetadataField, ObjectError, Rank, Runtime, ThreadContext, Word,
-    adjust_array, adjustable_array_p, array_dimensions, array_element_type, array_row_major_ref,
-    array_row_major_set, fill_pointer, layout, metadata_offset, set_fill_pointer, validate_element,
-    with_roots,
+    AdjustOptions, ArrayElementType, MetadataField, ObjectError, Rank, Runtime, ThreadContext,
+    Word, adjust_array, adjustable_array_p, array_dimensions, array_element_type,
+    array_row_major_ref, array_row_major_set, fill_pointer, layout, metadata_offset,
+    set_fill_pointer, validate_element, with_roots,
 };
 
 /// The parts of a vector with a fill pointer that a push needs.

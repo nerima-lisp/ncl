@@ -29,6 +29,7 @@ pub fn wide(base: u32, rd: Reg, immv: u16, s: u8, _k: u8) -> Result<u32, EncodeE
     Ok(base | u32::from(immv) << 5 | u32::from(s / 16) << 21 | rs(rd.into()))
 }
 
+#[derive(Clone, Copy)]
 pub enum ImmediateShift {
     None,
     Twelve,
@@ -36,14 +37,11 @@ pub enum ImmediateShift {
 
 impl From<bool> for ImmediateShift {
     fn from(shift: bool) -> Self {
-        if shift {
-            Self::Twelve
-        } else {
-            Self::None
-        }
+        if shift { Self::Twelve } else { Self::None }
     }
 }
 
+#[derive(Clone, Copy)]
 pub enum AddSub {
     Add,
     Sub,

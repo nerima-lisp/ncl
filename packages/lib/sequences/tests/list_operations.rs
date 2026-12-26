@@ -25,6 +25,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "GET-PROPERTIES",
         "LIST",
         "LIST-LENGTH",
+        "LENGTH",
         "LISTP",
         "LAST",
         "LDIFF",
@@ -65,6 +66,45 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
     })
     .collect();
     (runtime, ctx, functions)
+}
+
+#[test]
+fn length_checks_list_spines() {
+    let (runtime, mut ctx, functions) = setup();
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "LENGTH", &[Word::NIL]),
+        Word::fixnum(0)
+    );
+    let list = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LIST",
+        &[Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)],
+    );
+    let root = ncl_object::HeapRootedWord::new(&ctx, list).unwrap();
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "LENGTH", &[root.get()]),
+        Word::fixnum(3)
+    );
+    let tail = ncl_object::cdr(&ctx, root.get()).unwrap();
+    let last = ncl_object::cdr(&ctx, tail).unwrap();
+    ncl_object::rplacd(&mut ctx, last, Word::fixnum(4)).unwrap();
+    assert_eq!(
+        call_result(&runtime, &mut ctx, &functions, "LENGTH", &[root.get()]),
+        Err(ObjectError::TypeError)
+    );
+    let tail = ncl_object::cdr(&ctx, root.get()).unwrap();
+    let last = ncl_object::cdr(&ctx, tail).unwrap();
+    ncl_object::rplacd(&mut ctx, last, tail).unwrap();
+    assert_eq!(
+        call_result(&runtime, &mut ctx, &functions, "LENGTH", &[root.get()]),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        call_result(&runtime, &mut ctx, &functions, "LENGTH", &[Word::fixnum(4)]),
+        Err(ObjectError::TypeError)
+    );
 }
 
 fn call_result(

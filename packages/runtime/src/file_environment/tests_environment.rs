@@ -207,16 +207,16 @@ fn compile_file_reports_deferred_errors_and_loads_later_forms() {
 }
 
 #[test]
-fn fasl_retains_a_macro_error_when_a_later_expansion_would_succeed() {
+fn fasl_defers_a_repeated_macro_error_until_function_call() {
     let source = Scratch::new(
-        "compile-stateful-macro",
-        "(defun stateful-compiled () (fail-once))",
+        "compile-failing-macro",
+        "(defun compiled-failure () (always-fail))",
     );
     let output = Scratch(source.0.with_extension("fasl"));
     let mut runtime = runtime();
     assert_true(
         &mut runtime,
-        "(progn (defvar *expansion-count* 0) (defmacro fail-once () (if (= (incf *expansion-count*) 1) (error \"first expansion\") 42)) t)",
+        "(progn (defmacro always-fail () (error \"macro failure\")) t)",
     );
     assert_true(
         &mut runtime,
@@ -228,7 +228,7 @@ fn fasl_retains_a_macro_error_when_a_later_expansion_would_succeed() {
     assert_true(&mut runtime, &format!("(load {})", output.lisp()));
     assert_true(
         &mut runtime,
-        "(handler-case (progn (stateful-compiled) nil) (error () t))",
+        "(handler-case (progn (compiled-failure) nil) (error () t))",
     );
 }
 

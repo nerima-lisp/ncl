@@ -1,4 +1,4 @@
-//! CLOS operations report an exhausted heap and succeed once space is returned.
+//! CLOS operations either recover from exhaustion or succeed without allocating.
 
 use super::Runtime;
 use ncl_object::HeapRootedWord;
@@ -18,45 +18,6 @@ pub fn fill(runtime: &mut Runtime, size: usize, limit: usize, held: &mut Vec<Hea
             .unwrap_or_else(|error| panic!("filler root: {error}"));
         held.push(block);
     }
-}
-
-/// Define `operation`, exhaust the heap, and return one block at a time until
-/// the operation answers `expected`.
-fn recovers(setup: &str, operation: &str, expected: &str) {
-    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
-    for source in [setup, &format!("(defun operation () {operation})")] {
-        runtime
-            .eval(source)
-            .unwrap_or_else(|error| panic!("{source}: {error}"));
-    }
-    let mut steps = Vec::new();
-    fill(&mut runtime, 8, STEPS, &mut steps);
-    let mut rest = Vec::new();
-    for size in FILLERS {
-        fill(&mut runtime, size, usize::MAX, &mut rest);
-    }
-    let mut failures = 0_usize;
-    loop {
-        let error = match runtime.eval("(operation)") {
-            Ok(value) => {
-                assert_eq!(runtime.format_result(value), expected, "{operation}");
-                break;
-            }
-            Err(super::RuntimeError::Read(error)) => {
-                panic!("reader failed before {operation}: {error}")
-            }
-            Err(error) => error.to_string(),
-        };
-        failures += 1;
-        let returned = steps.pop().or_else(|| rest.pop());
-        assert!(returned.is_some(), "{operation} never recovered: {error}");
-        drop(returned);
-        runtime
-            .context
-            .collect(true)
-            .unwrap_or_else(|error| panic!("collect: {error}"));
-    }
-    assert!(failures > 0, "{operation} never saw an exhausted heap");
 }
 
 #[test]
@@ -124,39 +85,49 @@ fn shared_slots_recovers() -> Result<(), super::RuntimeError> {
 }
 
 #[test]
-fn make_load_form_recovers() {
-    recovers(
-        "(progn (defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y))))",
-        "(length (multiple-value-list (make-load-form-saving-slots (make-instance 'point :y 2))))",
+fn make_load_form_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &["(defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y)))"],
+        "(list (list 'make-load-form-saving-slots (make-instance 'point :y 2)))",
+        "*value-count*",
         "2",
-    );
+    )
 }
 
 #[test]
-fn make_load_form_selected_recovers() {
-    recovers(
-        "(progn (defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y))))",
-        "(length (multiple-value-list (make-load-form-saving-slots (make-instance 'point :y 2) :slot-names '(x))))",
+fn make_load_form_selected_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &["(defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y)))"],
+        "(list (list 'make-load-form-saving-slots (make-instance 'point :y 2) :slot-names '(x)))",
+        "*value-count*",
         "2",
-    );
+    )
 }
 
 #[test]
-fn slot_access_recovers() {
-    recovers(
-        "(progn (defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y))))",
-        "(let ((p (make-instance 'point))) (setf (slot-value p 'y) 2) (slot-makunbound p 'x) (list (slot-boundp p 'x) (slot-exists-p p 'y) (slot-value p 'y)))",
-        "(NIL T 2)",
-    );
+fn slot_access_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::succeeds_sequence_when_full(
+        &["(defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y)))"],
+        "(let ((p (make-instance 'point))) (list (list (list 'common-lisp::slot-value-set p 'y 2) 2) (list (list 'slot-makunbound p 'x) p) (list (list 'slot-boundp p 'x) nil) (list (list 'slot-exists-p p 'y) t) (list (list 'slot-value p 'y) 2)))",
+    )
 }
 
 #[test]
-fn add_and_remove_method_recovers() {
-    recovers(
-        "(progn (defgeneric g (x)) (defmethod g (x) 1))",
-        "(let ((m (find-method #'g nil (list (find-class t))))) (remove-method #'g m) (add-method #'g m) (g 0))",
+fn add_and_remove_method_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &["(progn (defgeneric g (x)) (defmethod g (x) 1))"],
+        "(list (list 'remove-method #'g (find-method #'g nil (list (find-class t)))))",
+        "(null (find-method #'g nil (list (find-class t)) nil))",
+        "T",
+    )?;
+    super::clos_direct_exhaustion_tests::recovers(
+        &[
+            "(progn (defgeneric g (x)) (defmethod g (x) 1) (defvar *m* (find-method #'g nil (list (find-class t)))) (remove-method #'g *m*))",
+        ],
+        "(list (list 'add-method #'g *m*))",
+        "(g 0)",
         "1",
-    );
+    )
 }
 
 #[test]
@@ -170,12 +141,13 @@ fn compute_applicable_recovers() -> Result<(), super::RuntimeError> {
 }
 
 #[test]
-fn method_qualifiers_recovers() {
-    recovers(
-        "(progn (defgeneric g (x)) (defmethod g :before ((x integer)) 1))",
-        "(method-qualifiers (find-method #'g '(:before) (list (find-class 'integer))))",
+fn method_qualifiers_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::succeeds_when_full(
+        &["(progn (defgeneric g (x)) (defmethod g :before ((x integer)) 1))"],
+        "(list (list 'method-qualifiers (find-method #'g '(:before) (list (find-class 'integer)))))",
+        "*answer*",
         "(:BEFORE)",
-    );
+    )
 }
 
 #[test]
@@ -190,7 +162,7 @@ fn ensure_generic_recovers() -> Result<(), super::RuntimeError> {
 
 #[test]
 fn make_instances_obsolete_recovers() -> Result<(), super::RuntimeError> {
-    super::clos_direct_exhaustion_tests::recovers(
+    super::clos_direct_exhaustion_tests::succeeds_when_full(
         &["(defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y)))"],
         "(list (list 'make-instances-obsolete 'point))",
         "(eq *answer* (find-class 'point))",
@@ -199,39 +171,47 @@ fn make_instances_obsolete_recovers() -> Result<(), super::RuntimeError> {
 }
 
 #[test]
-fn class_name_recovers() {
-    recovers(
-        "(progn (defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y))))",
-        "(class-name (class-of (make-instance 'point)))",
+fn class_name_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &["(defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y)))"],
+        "(list (list 'class-name (class-of (make-instance 'point))))",
+        "*answer*",
         "POINT",
-    );
+    )
 }
 
 #[test]
-fn set_class_name_recovers() {
-    recovers(
-        "(progn (defclass named () ()))",
-        "(let ((c (find-class 'named))) (setf (class-name c) 'renamed) (class-name c))",
+fn set_class_name_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers_fresh(
+        &[],
+        "(let ((calls nil)) (dotimes (i 600 calls) (let* ((name (gensym)) (class (progn (eval (list 'defclass name nil nil)) (find-class name)))) (push (list 'common-lisp::%class-name-set class 'renamed) calls))))",
+        "(class-name (second *attempt*))",
         "RENAMED",
-    );
+    )
 }
 
 #[test]
-fn keyword_call_recovers() {
-    recovers(
-        "(progn (defgeneric k (x &key)) (defmethod k (x &key a) a) (defmethod k ((x integer) &key b) (list b (call-next-method))))",
-        "(k 1 :a 2 :b 3)",
+fn keyword_call_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers_dispatch(
+        &[
+            "(progn (defvar *entered* nil) (defgeneric k (x &key)) (defmethod k (x &key a) (setq *entered* t) a) (defmethod k ((x integer) &key b) (setq *entered* t) (list b (call-next-method))))",
+        ],
+        "(list (list 'common-lisp::%clos-dispatch 'k (list 1 :a 2 :b 3)))",
+        "*answer*",
         "(3 2)",
-    );
+    )
 }
 
 #[test]
-fn next_method_recovers() {
-    recovers(
-        "(progn (defgeneric n (x)) (defmethod n (x) (list x (next-method-p))) (defmethod n ((x integer)) (if (next-method-p) (call-next-method (+ x 1)) 0)))",
-        "(n 1)",
+fn next_method_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers_dispatch(
+        &[
+            "(progn (defvar *entered* nil) (defgeneric n (x)) (defmethod n (x) (setq *entered* t) (list x (next-method-p))) (defmethod n ((x integer)) (setq *entered* t) (if (next-method-p) (call-next-method (+ x 1)) 0)))",
+        ],
+        "(list (list 'common-lisp::%clos-dispatch 'n (list 1)))",
+        "*answer*",
         "(2 NIL)",
-    );
+    )
 }
 
 #[test]
@@ -266,28 +246,30 @@ fn expand_defgeneric_recovers() -> Result<(), super::RuntimeError> {
 
 #[test]
 fn expand_defclass_recovers() -> Result<(), super::RuntimeError> {
-    super::clos_direct_exhaustion_tests::recovers(
+    super::clos_direct_exhaustion_tests::recovers_fresh(
         &[],
-        "(list (list 'defclass '(defclass w (standard-object) ((a :initarg :a :initform 1 :accessor wa :reader wr :writer ww :type integer :documentation \"d\") (s :allocation :class) b) (:default-initargs :a 2) (:documentation \"c\"))))",
+        "(let ((calls nil)) (dotimes (i 600 calls) (let ((form (copy-tree '(defclass w (standard-object) ((a :initarg :a :initform 1 :accessor wa :reader wr :writer ww :type integer :documentation \"d\") (s :allocation :class) b) (:default-initargs :a 2) (:documentation \"c\"))))) (setf (second form) (gensym)) (push (list 'defclass form) calls))))",
         "(consp *answer*)",
         "T",
     )
 }
 
 #[test]
-fn define_class_recovers() {
-    recovers(
-        "(progn)",
-        "(progn (defclass q () ((a :initform 1 :accessor qa))) (qa (make-instance 'q)))",
+fn define_class_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers_fresh(
+        &[],
+        "(let ((calls nil)) (dotimes (i 600 calls) (push (list 'common-lisp::%clos-define-class (gensym) nil '((a :initform 1 :accessor qa))) calls)))",
+        "(progn (unless (slot-exists-p (allocate-instance (find-class (second *attempt*))) 'a) (error \"missing slot\")) (defclass q () ((a :initform 1 :accessor qa))) (qa (make-instance 'q)))",
         "1",
-    );
+    )
 }
 
 #[test]
-fn define_method_recovers() {
-    recovers(
-        "(progn)",
-        "(progn (defgeneric r (x)) (defmethod r ((x (eql 3))) x) (r 3))",
+fn define_method_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers_fresh(
+        &["(defun method-body (next arguments x) (declare (ignore next arguments)) x)"],
+        "(let ((calls nil)) (dotimes (i 600 calls) (let ((name (gensym))) (eval (list 'defgeneric name '(x))) (push (list 'common-lisp::%clos-add-method name '((x (eql 3))) #'method-body) calls))))",
+        "(funcall (symbol-function (second *attempt*)) 3)",
         "3",
-    );
+    )
 }

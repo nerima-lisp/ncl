@@ -73,7 +73,7 @@ impl Restore {
             State::Creating => return Err(invalid()),
             State::Unseen => {}
         }
-        self.states[index] = State::Creating;
+        self.set_state(index, State::Creating)?;
         let node = self.graph.nodes.get(index).ok_or_else(invalid)?.clone();
         match node {
             Node::Nil => self.set(index, Word::NIL)?,
@@ -104,7 +104,7 @@ impl Restore {
                 let first = self.object(runtime, numerator)?;
                 let first = HeapRootedWord::new(&runtime.context, first)?;
                 let second = self.object(runtime, denominator)?;
-                let value: Word = if matches!(&self.graph.nodes[index], Node::Ratio(..)) {
+                let value: Word = if matches!(self.graph.nodes.get(index), Some(Node::Ratio(..))) {
                     make_ratio(&mut runtime.context, &runtime.object, first.get(), second)?.into()
                 } else {
                     make_complex(&mut runtime.context, &runtime.object, first.get(), second)?.into()
@@ -148,7 +148,7 @@ impl Restore {
             Node::Cons(car, cdr) => {
                 let word = make_cons(&mut runtime.context, &runtime.object, Word::NIL, Word::NIL)?;
                 self.set(index, word)?;
-                self.states[index] = State::Initializing;
+                self.set_state(index, State::Initializing)?;
                 let car = self.object(runtime, car)?;
                 rplaca(&mut runtime.context, self.get(index)?, car)?;
                 let cdr = self.object(runtime, cdr)?;
@@ -161,7 +161,7 @@ impl Restore {
                     &vec![Word::NIL; elements.len()],
                 )?;
                 self.set(index, word)?;
-                self.states[index] = State::Initializing;
+                self.set_state(index, State::Initializing)?;
                 for (position, id) in elements.into_iter().enumerate() {
                     let value = self.object(runtime, id)?;
                     simple_vector_set(&mut runtime.context, self.get(index)?, position, value)?;
@@ -193,34 +193,34 @@ impl Restore {
                 let creation = self.object(runtime, creation)?;
                 let created = runtime.eval_form(creation)?;
                 self.set(index, created)?;
-                self.states[index] = State::Created;
+                self.set_state(index, State::Created)?;
                 self.initialize(runtime, index)?;
                 self.flush(runtime)?;
                 return self.get(index);
             }
         }
-        self.states[index] = State::Done;
+        self.set_state(index, State::Done)?;
         self.get(index)
     }
 
     fn initialize(&mut self, runtime: &mut Runtime, index: usize) -> Result<(), RuntimeError> {
-        if self.states[index] != State::Created {
+        if self.state(index)? != State::Created {
             return Ok(());
         }
-        let initialization = match &self.graph.nodes[index] {
-            Node::Instance { initialization, .. } => *initialization,
-            _ => return Err(invalid()),
+        let Some(Node::Instance { initialization, .. }) = self.graph.nodes.get(index) else {
+            return Err(invalid());
         };
+        let initialization = *initialization;
         if let Some(initialization) = initialization {
             let mut seen = vec![false; self.states.len()];
             if self.blocked(initialization, &mut seen)? {
                 return Ok(());
             }
-            self.states[index] = State::Initializing;
+            self.set_state(index, State::Initializing)?;
             let form = self.object(runtime, initialization)?;
             runtime.eval_form(form)?;
         }
-        self.states[index] = State::Done;
+        self.set_state(index, State::Done)?;
         Ok(())
     }
 
@@ -237,7 +237,7 @@ impl Restore {
                 Node::Instance {
                     creation,
                     initialization,
-                } => match self.states[index] {
+                } => match self.state(index)? {
                     State::Creating => return Ok(true),
                     State::Unseen => {
                         pending.push(*creation);
@@ -278,7 +278,7 @@ impl Restore {
                     .filter(|state| **state == State::Done)
                     .count();
                 for index in 0..self.states.len() {
-                    if self.states[index] == State::Created {
+                    if self.state(index)? == State::Created {
                         self.initialize(runtime, index)?;
                     }
                 }
@@ -303,5 +303,14 @@ impl Restore {
 
     fn get(&self, index: usize) -> Result<Word, RuntimeError> {
         Ok(self.roots.get(index).ok_or_else(invalid)?.get())
+    }
+
+    fn state(&self, index: usize) -> Result<State, RuntimeError> {
+        self.states.get(index).copied().ok_or_else(invalid)
+    }
+
+    fn set_state(&mut self, index: usize, state: State) -> Result<(), RuntimeError> {
+        *self.states.get_mut(index).ok_or_else(invalid)? = state;
+        Ok(())
     }
 }

@@ -4,6 +4,8 @@ mod capture;
 #[cfg(test)]
 mod capture_tests;
 mod restore;
+#[cfg(test)]
+mod validation_tests;
 pub use capture::Capture;
 pub use restore::Restore;
 

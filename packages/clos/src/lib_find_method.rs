@@ -45,34 +45,7 @@ fn find_method_builtin(
         scope.root(Local::from_word(args.required(2)?));
     let errorp: ncl_object::Handle<'_, Word> =
         scope.root(Local::from_word(args.get(3).unwrap_or(Word::TRUE)));
-    let function_word = scope.get(function).as_word();
-    if !matches!(
-        classify_object(scope.context(), function_word),
-        ObjectRef::Function(_) | ObjectRef::Closure(_)
-    ) {
-        return find_method_type_error(
-            scope.context_mut(),
-            runtime,
-            function_word,
-            "GENERIC-FUNCTION",
-        );
-    }
-    let Some(name) = generic_function_name(&mut scope, runtime, function)? else {
-        return find_method_type_error(
-            scope.context_mut(),
-            runtime,
-            function_word,
-            "GENERIC-FUNCTION",
-        );
-    };
-    if !has_method_registry(&mut scope, runtime, name)? {
-        return find_method_type_error(
-            scope.context_mut(),
-            runtime,
-            function_word,
-            "GENERIC-FUNCTION",
-        );
-    }
+    let name = find_method_generic_name(&mut scope, runtime, function)?;
 
     let supplied_specializer_list = scope.get(specializers).as_word();
     let supplied_specializers =
@@ -112,6 +85,22 @@ fn find_method_builtin(
     } else {
         Err(ObjectError::UndefinedFunction)
     }
+}
+
+fn find_method_generic_name<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    function: Handle<'ctx, Word>,
+) -> Result<Handle<'ctx, Word>, ObjectError> {
+    let word = scope.get(function).as_word();
+    if matches!(classify_object(scope.context(), word), ObjectRef::Function(_) | ObjectRef::Closure(_))
+        && let Some(name) = generic_function_name(scope, runtime, function)?
+        && has_method_registry(scope, runtime, name)?
+    {
+        return Ok(name);
+    }
+    let word = scope.get(function).as_word();
+    find_method_type_error(scope.context_mut(), runtime, word, "GENERIC-FUNCTION")
 }
 
 const fn wrong_specializer_count(ctx: &mut ThreadContext, expected: usize) -> ObjectError {
@@ -213,12 +202,12 @@ fn lisp_equal_word(
     }
 }
 
-fn find_method_type_error(
+fn find_method_type_error<T>(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     mut datum: Word,
     expected_name: &str,
-) -> Result<Word, ObjectError> {
+) -> Result<T, ObjectError> {
     ncl_object::with_root(ctx, &mut datum, |ctx, datum| {
         let mut package = runtime.ensure_package(ctx, COMMON_LISP)?;
         ncl_object::with_root(ctx, &mut package, |ctx, package| {

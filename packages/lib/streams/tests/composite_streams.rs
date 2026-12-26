@@ -301,6 +301,18 @@ fn constructors_reject_wrong_arguments() {
 }
 
 #[test]
+fn concatenated_input_stream_rejects_string_output() {
+    let mut lisp = Lisp::new();
+    let input = lisp.input("a");
+    let concatenated = lisp.make("MAKE-CONCATENATED-STREAM", &[input]);
+    let text = lisp.string("text");
+    assert!(
+        lisp.try_apply("WRITE-STRING", &[text, concatenated])
+            .is_err()
+    );
+}
+
+#[test]
 fn sequences_move_through_strings_vectors_lists_and_byte_arrays() {
     let mut lisp = Lisp::new();
     let output = lisp.output();

@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use ncl_object::{Runtime, ThreadContext, Word};
+use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word};
 
 use crate::ThreadError;
 use crate::state::{lock, make_named_object, read_handle, read_slot, write_slot};
@@ -331,6 +331,7 @@ fn spinlock_handle(ctx: &ThreadContext, spinlock: Word) -> Result<SyncHandle, Th
 /// cooperative interrupt is pending.
 pub fn get_spinlock(ctx: &mut ThreadContext, spinlock: Word) -> Result<Word, ThreadError> {
     let handle = spinlock_handle(ctx, spinlock)?;
+    let spinlock = HeapRootedWord::new(ctx, spinlock)?;
     block_until(ctx, None, |state| {
         let held = state.spinlocks.get_mut(&handle)?;
         if *held {
@@ -339,7 +340,7 @@ pub fn get_spinlock(ctx: &mut ThreadContext, spinlock: Word) -> Result<Word, Thr
         *held = true;
         Some(())
     })?;
-    write_slot(ctx, spinlock, SPINLOCK_HELD, Word::TRUE)?;
+    write_slot(ctx, spinlock.get(), SPINLOCK_HELD, Word::TRUE)?;
     Ok(Word::TRUE)
 }
 

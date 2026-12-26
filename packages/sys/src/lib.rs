@@ -59,8 +59,9 @@ pub use thread::{
 impl Thread {
     /// Push a precise root slot backed by interior-mutable storage.
     pub fn push_root_cell(&mut self, cell: &core::cell::Cell<Word>) -> RootToken {
-        let token = RootToken::spanning(self.roots.len(), 1);
-        self.roots.push(cell.as_ptr());
+        let mut thread = self.enter_lisp_state();
+        let token = RootToken::spanning(thread.roots.len(), 1);
+        thread.roots.push(cell.as_ptr());
         token
     }
 

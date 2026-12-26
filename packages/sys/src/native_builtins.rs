@@ -223,8 +223,7 @@ pub unsafe extern "C" fn native_safepoint(mut thread: NonNull<Thread>, frame: *m
     // SAFETY: the caller provides a valid registered thread.
     let thread = unsafe { thread.as_mut() };
     thread.capture_native_frame(frame.addr(), pc);
-    thread.enter_native();
+    thread.publish_snapshot();
     collect(thread, false);
-    thread.leave_native();
     thread.clear_safepoint_request();
 }

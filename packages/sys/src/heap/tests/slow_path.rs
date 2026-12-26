@@ -4,6 +4,81 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 #[test]
+fn native_safepoint_waiting_for_gate_is_a_parked_mutator() {
+    let heap = Arc::new(Heap::new(HeapConfig::default()));
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let (start_tx, start_rx) = mpsc::channel();
+    let worker_heap = Arc::clone(&heap);
+    let worker = thread::spawn(move || {
+        let mut thread = Thread::new();
+        assert!(worker_heap.register_thread(&mut thread).is_ok());
+        let mut code = crate::alloc_code(16).unwrap_or_else(|error| panic!("code: {error:?}"));
+        assert!(crate::publish_code(&mut code).is_ok());
+        let mut bytes = vec![0; 16];
+        bytes[4..6].copy_from_slice(&5_u16.to_le_bytes());
+        bytes[6..8].copy_from_slice(&5_u16.to_le_bytes());
+        bytes[8..10].copy_from_slice(&5_u16.to_le_bytes());
+        bytes.push(0b0001_0100);
+        let map =
+            crate::SafepointMap::decode(&bytes, 1).unwrap_or_else(|error| panic!("map: {error:?}"));
+        let metadata = crate::CodeObjectMetadata {
+            entry_offset: 0,
+            size: code.len(),
+            frame_words: 5,
+            function_name: "gate-test".to_owned(),
+            source_locations: Vec::new(),
+            constant_slots: Vec::new(),
+            safepoint_map: map,
+            debug_table: Vec::new(),
+        };
+        assert!(crate::register_code(&thread, &code, metadata).is_ok());
+        let mut frame = [Word::NIL; 8];
+        let pointer = std::ptr::from_mut(&mut thread);
+        assert!(ready_tx.send(pointer.expose_provenance()).is_ok());
+        assert!(start_rx.recv().is_ok());
+        // SAFETY: the thread is registered and the frame and map remain live through the call.
+        unsafe {
+            crate::native_safepoint(
+                std::ptr::NonNull::from(&mut thread),
+                frame[3..].as_mut_ptr().cast(),
+                code.address(),
+            )
+        };
+        worker_heap.unregister_thread(&thread);
+    });
+    let pointer = ready_rx.recv_timeout(Duration::from_secs(5)).unwrap_or(0);
+    let mut owner = Thread::new();
+    let gate = heap.acquire_slow_path_gate(&mut owner, None);
+    assert!(start_tx.send(()).is_ok());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut stop_world = heap
+        .stop_world
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    while !stop_world.gate_parked.contains(&pointer) {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        let (next, _) = heap
+            .stop_world_ready
+            .wait_timeout(stop_world, remaining)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        stop_world = next;
+    }
+    let is_gate_waiter = stop_world.gate_parked.contains(&pointer);
+    let is_parked_mutator = stop_world.parked.contains(&pointer);
+    drop(stop_world);
+    drop(gate);
+    assert!(worker.join().is_ok());
+    assert!(is_gate_waiter, "safepoint did not wait on the gate");
+    assert!(
+        is_parked_mutator,
+        "gate waiter was not counted as a parked mutator"
+    );
+}
+
+#[test]
 fn poisoned_slow_path_gate_remains_usable() {
     let heap = Heap::new(HeapConfig::default());
     let poison = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

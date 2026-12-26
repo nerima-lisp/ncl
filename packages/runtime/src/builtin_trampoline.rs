@@ -33,7 +33,7 @@
 use ncl_asm_aarch64::{Assembler as Aarch64Assembler, Inst as Aarch64Inst, Reg as Aarch64Reg};
 use ncl_asm_x86_64::{Assembler as X86Assembler, BinOp, Imm, Inst as X86Inst, Mem, Reg as X86Reg};
 use ncl_object::{
-    BuiltinIdentifier, BuiltinName, BuiltinPackage, CellError, FunctionObject, LispError, Package,
+    BuiltinIdentifier, BuiltinName, BuiltinPackage, CellError, FunctionObject, LispError,
     Runtime as ObjectRuntime, ThreadContext, Word, symbol_function,
 };
 use ncl_sys::{
@@ -139,13 +139,10 @@ extern "C" fn make_rest_list_native(
                 .map(|word| ncl_object::push_heap_root(object, word))
                 .collect::<Vec<_>>();
             let result = (|| {
-                let Some(package) = object.find_package(context, "NCL-EXT") else {
-                    context.set_pending(ncl_object::ObjectError::Layout);
-                    return Word::NIL.bits();
-                };
-                let Ok((name, _)) =
-                    Package::from_word(package).intern(context, object, "MAKE-REST-LIST")
-                else {
+                let Some(name) = object.builtin_symbol(BuiltinIdentifier::new(
+                    BuiltinPackage::NclExt,
+                    BuiltinName::new("MAKE-REST-LIST"),
+                )) else {
                     context.set_pending(ncl_object::ObjectError::Layout);
                     return Word::NIL.bits();
                 };
@@ -194,7 +191,7 @@ extern "C" fn keyword_check_native(
     _argc: u64,
     _start: u64,
 ) -> u64 {
-    call_keyword_builtin(thread_ptr, "CHECK-KEYWORDS", &[a0, a1, a2])
+    call_keyword_builtin(thread_ptr, "CHECK-KEYWORDS", [a0, a1, a2])
 }
 extern "C" fn keyword_value_native(
     thread_ptr: *mut Thread,
@@ -206,7 +203,7 @@ extern "C" fn keyword_value_native(
     _argc: u64,
     _start: u64,
 ) -> u64 {
-    call_keyword_builtin(thread_ptr, "KEYWORD-VALUE", &[a0, a1])
+    call_keyword_builtin(thread_ptr, "KEYWORD-VALUE", [a0, a1])
 }
 extern "C" fn keyword_supplied_native(
     thread_ptr: *mut Thread,
@@ -218,69 +215,18 @@ extern "C" fn keyword_supplied_native(
     _argc: u64,
     _start: u64,
 ) -> u64 {
-    call_keyword_builtin(thread_ptr, "KEYWORD-SUPPLIED-P", &[a0, a1])
+    call_keyword_builtin(thread_ptr, "KEYWORD-SUPPLIED-P", [a0, a1])
 }
-fn call_keyword_builtin(thread_ptr: *mut Thread, name: &str, words: &[u64]) -> u64 {
+fn call_keyword_builtin<const N: usize>(
+    thread_ptr: *mut Thread,
+    name: &'static str,
+    words: [u64; N],
+) -> u64 {
     let Some(thread) = NonNull::new(thread_ptr) else {
         return Word::NIL.bits();
     };
-    let Some(result) =
-        ncl_sys::with_native_context(thread, |invocation: &mut NativeInvocation<'_>| {
-            let context = &mut *invocation.context;
-            let object = invocation.object;
-            let mut arguments = words
-                .iter()
-                .copied()
-                .map(Word::from_bits)
-                .collect::<Vec<_>>();
-            let argument_tokens = arguments
-                .iter_mut()
-                .map(|word| ncl_object::push_heap_root(object, word))
-                .collect::<Vec<_>>();
-            let result = (|| {
-                let Some(package) = object.find_package(context, "NCL-EXT") else {
-                    context.set_pending(ncl_object::ObjectError::Layout);
-                    return Word::NIL.bits();
-                };
-                let Ok((symbol, _)) = Package::from_word(package).intern(context, object, name)
-                else {
-                    context.set_pending(ncl_object::ObjectError::Layout);
-                    return Word::NIL.bits();
-                };
-                let Ok(function_word) = symbol_function(context, symbol) else {
-                    context.set_pending(ncl_object::ObjectError::Unbound);
-                    return Word::NIL.bits();
-                };
-                let Ok(function) = FunctionObject::try_from(function_word) else {
-                    context.set_pending(ncl_object::ObjectError::Unbound);
-                    return Word::NIL.bits();
-                };
-                let mut rooted_function = function.as_word();
-                let function_token = ncl_object::push_heap_root(object, &mut rooted_function);
-                let result = FunctionObject::try_from(rooted_function).and_then(|function| {
-                    object.call_builtin_from_generated_code(context, function, &arguments)
-                });
-                let function_popped = ncl_object::unregister_heap_root(object, function_token);
-                if function_popped.is_err() {
-                    context.set_pending(ncl_object::ObjectError::RootStackCorrupted);
-                    return Word::NIL.bits();
-                }
-                match result {
-                    Ok(value) => value.bits(),
-                    Err(error) => signal_builtin_error(context, object, error),
-                }
-            })();
-            let arguments_popped = unregister_heap_roots(object, argument_tokens.into_iter().rev());
-            if arguments_popped.is_err() {
-                context.set_pending(ncl_object::ObjectError::RootStackCorrupted);
-                return Word::NIL.bits();
-            }
-            result
-        })
-    else {
-        return Word::NIL.bits();
-    };
-    result
+    let arguments = words.map(Word::from_bits);
+    crate::object_fast::call_generic(thread, BuiltinPackage::NclExt, name, arguments).bits()
 }
 /// Signal the condition a compiled call of the unbound `symbol` signals.
 pub fn call_undefined(symbol: u64, thread: u64) -> (u64, u64) {

@@ -86,5 +86,5 @@ pub(super) fn read_stream(
 }
 
 #[cfg(test)]
-#[path = "limited_tests.rs"]
+#[path = "tests_limited.rs"]
 mod tests;

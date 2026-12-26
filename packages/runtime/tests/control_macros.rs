@@ -101,9 +101,14 @@ fn compile_defers_user_macro_condition_until_call() -> Result<(), Box<dyn std::e
 #[test]
 fn fasl_load_with_pass_runner_defers_function_errors_and_propagates_load_errors()
 -> Result<(), Box<dyn std::error::Error>> {
+    let runs = std::rc::Rc::new(std::cell::Cell::new(0));
+    let runner_runs = runs.clone();
     let mut runtime = ncl_runtime::Runtime::with_options_and_pass_runner(
         ncl_runtime::RuntimeOptions::default(),
-        |passes, module| passes.run(module),
+        move |passes, module| {
+            runner_runs.set(runner_runs.get() + 1);
+            passes.run(module)
+        },
     )?;
     let source =
         std::env::temp_dir().join(format!("ncl-fasl-pass-runner-{}.lisp", std::process::id()));
@@ -113,7 +118,9 @@ fn fasl_load_with_pass_runner_defers_function_errors_and_propagates_load_errors(
          (defvar *after-pass-runner-fasl* 42)",
     )?;
     let fasl = runtime.compile_file(&source)?;
+    let runs_before_load = runs.get();
     runtime.load_file(&fasl)?;
+    assert!(runs.get() > runs_before_load);
     let result = runtime.eval(
         "(list *after-pass-runner-fasl* \
           (handler-case (progn (deferred-pass-runner) nil) (program-error () :caught)))",

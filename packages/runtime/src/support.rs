@@ -148,6 +148,11 @@ impl RuntimeAbi for NativeAbi<'_> {
                     .map_err(|error| RuntimeError::Native(error.to_string()))
                     .map_err(|_| AbiError::UnsupportedRuntimeFunction(function))
             }
+            RuntimeFunction::EnterSingleBinding => {
+                ncl_sys::function_address!(crate::nonlocal::native_enter_single_binding)
+                    .map_err(|error| RuntimeError::Native(error.to_string()))
+                    .map_err(|_| AbiError::UnsupportedRuntimeFunction(function))
+            }
             RuntimeFunction::LeaveProgv => {
                 ncl_sys::function_address!(crate::nonlocal::native_leave_progv)
                     .map_err(|error| RuntimeError::Native(error.to_string()))

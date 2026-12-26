@@ -116,8 +116,22 @@ pub extern "C" fn native_enter_progv(
     })
 }
 
+/// Establish one dynamic binding. See [`ThreadContext::enter_single_binding`].
+pub extern "C" fn native_enter_single_binding(
+    thread: NonNull<Thread>,
+    _region: u64,
+    symbol: Word,
+    value: Word,
+) -> Word {
+    with_context(thread, |ctx, object| {
+        if let Err(error) = ctx.enter_single_binding(symbol, value) {
+            crate::builtin_trampoline::signal_builtin_error(ctx, object, error);
+        }
+        Word::NIL
+    })
+}
+
 /// Leave the innermost `progv` frame. See [`ThreadContext::leave_progv`].
-///
 pub extern "C" fn native_leave_progv(thread: NonNull<Thread>, _region: u64) -> Word {
     with_context(thread, |ctx, object| {
         if let Err(error) = ctx.leave_progv() {

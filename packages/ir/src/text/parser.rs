@@ -407,6 +407,7 @@ fn handler_read(r: &mut Reader<'_>) -> Result<HandlerRegion, ParseError> {
         0 => HandlerKind::Catch,
         1 => HandlerKind::UnwindProtect,
         2 => HandlerKind::Progv,
+        3 => HandlerKind::SingleBinding,
         _ => return Err(ParseError("bad handler kind".into())),
     };
     let protected = (0..r.u()?)

@@ -86,7 +86,9 @@ pub fn proven_fixnum_values(function: &Function) -> HashSet<ValueId> {
                     }
                 }
             }
-            crate::HandlerKind::UnwindProtect | crate::HandlerKind::Progv => {
+            crate::HandlerKind::UnwindProtect
+            | crate::HandlerKind::Progv
+            | crate::HandlerKind::SingleBinding => {
                 for index in 0..handler.params.len() {
                     unknown_incoming.insert((handler.id, index));
                 }

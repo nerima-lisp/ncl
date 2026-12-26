@@ -28,6 +28,25 @@ fn a_parameter_named_by_a_global_special_is_visible_to_callees() {
 }
 
 #[test]
+fn nested_special_bindings_restore_values_and_initialization_order() {
+    check(&[
+        ("(defvar *binding-test* 10)", "*BINDING-TEST*"),
+        (
+            "(list (let ((*binding-test* 20)) (let ((*binding-test* 30)) *binding-test*)) *binding-test*)",
+            "(30 10)",
+        ),
+        (
+            "(let ((*binding-test* 20)) (let ((x *binding-test*) (*binding-test* 30)) (list x *binding-test*)))",
+            "(20 30)",
+        ),
+        (
+            "(list (catch 'done (let ((*binding-test* 20)) (throw 'done *binding-test*))) *binding-test*)",
+            "(20 10)",
+        ),
+    ]);
+}
+
+#[test]
 fn every_parameter_kind_binds_dynamically_and_later_init_forms_see_it() {
     check(&[
         (

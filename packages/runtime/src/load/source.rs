@@ -155,3 +155,30 @@ pub(super) fn fasl_forms(
     }
     Ok(result.get())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::fasl_forms;
+    use crate::Runtime;
+    use crate::compile::graph::{Graph, Node};
+    use ncl_object::Word;
+
+    #[test]
+    fn fasl_print_writes_the_loaded_value() -> Result<(), Box<dyn std::error::Error>> {
+        let mut runtime = Runtime::new()?;
+        runtime.eval(
+            "(defparameter *fasl-print-output* (make-string-output-stream))
+             (setq *standard-output* *fasl-print-output*)",
+        )?;
+        let graph = Graph {
+            forms: vec![0],
+            nodes: vec![Node::Fixnum(42)],
+        };
+        let value = runtime.with_evaluator_access(|runtime| fasl_forms(runtime, graph, true))?;
+        assert_eq!(value, Word::fixnum(42));
+        let position =
+            runtime.eval("(search \"42\" (get-output-stream-string *fasl-print-output*))")?;
+        assert_eq!(position, Word::fixnum(0));
+        Ok(())
+    }
+}

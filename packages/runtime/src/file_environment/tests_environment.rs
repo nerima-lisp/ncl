@@ -177,6 +177,17 @@ fn load_keywords_follow_the_common_lisp_argument_rules() {
 }
 
 #[test]
+fn compile_file_reports_deferred_errors_and_loads_later_forms() {
+    let source = Scratch::new("compile-deferred-loop", "(defun deferred-loop () (loop for x from 1 for x from 2))\n(defvar *after-deferred-loop* 42)");
+    let output = Scratch(source.0.with_extension("fasl"));
+    let mut runtime = runtime();
+    assert_true(&mut runtime, &format!("(multiple-value-bind (path warnings failure) (compile-file {}) (and path warnings failure))", source.lisp()));
+    assert_true(&mut runtime, &format!("(load {})", output.lisp()));
+    assert_true(&mut runtime, "(= *after-deferred-loop* 42)");
+    assert_true(&mut runtime, "(handler-case (progn (deferred-loop) nil) (program-error () t))");
+}
+
+#[test]
 fn compile_file_writes_the_requested_output_file() {
     let source = Scratch::new("compile-output", "(defvar *compiled-output* t)");
     let output = Scratch(

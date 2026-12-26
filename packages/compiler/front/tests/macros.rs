@@ -298,6 +298,42 @@ fn compilation_preserves_macro_failures_without_a_condition() {
     }
 }
 
+struct InvalidConditionCaller(Word);
+
+impl MacroCaller for InvalidConditionCaller {
+    fn call_macro(
+        &mut self,
+        ctx: &mut ThreadContext,
+        _runtime: &Runtime,
+        name: &SymbolRef,
+        _form: Word,
+        _environment: Word,
+    ) -> Result<Word, FrontError> {
+        ctx.set_pending_condition(self.0);
+        Err(FrontError::MacroExpansion {
+            name: name.clone(),
+            detail: "invalid condition".to_owned(),
+        })
+    }
+}
+
+#[test]
+fn compilation_propagates_failure_to_hold_a_macro_condition() {
+    let mut f = Fixture::new();
+    let macro_name = f.user("FAILING-MACRO");
+    set_symbol_macro(&mut f.ctx, macro_name, true).unwrap();
+    let form = f.list(&[macro_name]);
+    let cell = ncl_object::make_value_cell(&mut f.ctx, &f.runtime, Word::NIL).unwrap();
+    let mut caller = InvalidConditionCaller(cell);
+    let registry = ncl_compiler_front::MacroRegistry::new();
+    let mut expander = ncl_compiler_front::FormExpander::new(&mut f.ctx, &f.runtime, &registry);
+    expander.set_caller(&mut caller);
+    expander.defer_macro_errors();
+    expander.hold_constants();
+
+    assert_eq!(expander.expand(form), Err(FrontError::UnsupportedLiteral));
+}
+
 #[test]
 fn a_local_macro_shadows_a_global_macro() {
     let mut f = Fixture::new();

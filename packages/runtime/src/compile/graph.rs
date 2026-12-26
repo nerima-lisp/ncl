@@ -1,6 +1,8 @@
 use crate::RuntimeError;
 
 mod capture;
+#[cfg(test)]
+mod capture_tests;
 mod restore;
 pub use capture::Capture;
 pub use restore::Restore;

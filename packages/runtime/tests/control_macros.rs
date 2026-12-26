@@ -65,6 +65,17 @@ fn compile_defers_user_macro_condition_until_call() -> Result<(), Box<dyn std::e
               (type-error (c) (type-error-datum c)))",
             "42",
         ),
+        (
+            "(progn (defvar *local-macro-condition* nil) \
+              (let ((f (compile nil '(lambda () \
+                (macrolet ((local-failure () \
+                  (setq *local-macro-condition* (make-condition 'type-error :datum 17 :expected-type 'symbol)) \
+                  (error *local-macro-condition*))) \
+                  (local-failure)))))) \
+              (handler-case (funcall f) \
+                (type-error (c) (list (eq c *local-macro-condition*) (type-error-datum c))))))",
+            "(T 17)",
+        ),
     ])
 }
 

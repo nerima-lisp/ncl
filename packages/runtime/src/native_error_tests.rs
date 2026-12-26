@@ -1,7 +1,9 @@
 use ncl_object::{LispError, ObjectError};
-use ncl_sys::{NativeError, NativeOperation, Word};
+use ncl_sys::{NativeError, NativeOperation, StorageCondition, Word};
 
-use super::{native_failure, runtime_error_to_object_error};
+use super::{
+    native_condition, native_failure, runtime_error_to_object_error, signal_native_failure,
+};
 use crate::{Runtime, RuntimeError};
 
 fn pending_report(runtime: &mut Runtime) -> Result<Option<String>, ObjectError> {
@@ -123,5 +125,52 @@ fn a_reason_too_large_to_allocate_reports_the_storage_failure()
         "{converted:?}"
     );
     assert!(context.take_pending_lisp_error().is_none());
+    Ok(())
+}
+
+#[test]
+fn every_native_failure_has_its_condition() {
+    let value = Word::fixnum(7);
+    let fixnum_expected = format!("Lisp(TypeError {{ datum: {value:?}, expected: Fixnum }})");
+    let mismatch = |operation| NativeError::TypeMismatch {
+        operation,
+        operand: 0,
+        value,
+    };
+    for (error, expected) in [
+        (mismatch(NativeOperation::Add), fixnum_expected.as_str()),
+        (mismatch(NativeOperation::Mul), fixnum_expected.as_str()),
+        (
+            NativeError::NullThread {
+                operation: NativeOperation::Car,
+            },
+            "Object(Storage(ThreadNotRegistered))",
+        ),
+        (
+            NativeError::ThreadNotRegistered {
+                operation: NativeOperation::Car,
+            },
+            "Object(Storage(ThreadNotRegistered))",
+        ),
+        (mismatch(NativeOperation::Sub), "Object(TypeError)"),
+    ] {
+        assert_eq!(
+            format!("{:?}", native_condition(error)),
+            expected,
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
+fn an_object_condition_is_signalled_as_its_own_error() -> Result<(), ObjectError> {
+    let mut runtime = Runtime::new().map_err(|_error| ObjectError::Layout)?;
+    let error = ObjectError::Storage(StorageCondition::CapacityExceeded);
+    let signalled = signal_native_failure(
+        &mut runtime.context,
+        &runtime.object,
+        crate::NativeCondition::Object(error),
+    );
+    assert_eq!(signalled, error);
     Ok(())
 }

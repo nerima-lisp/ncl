@@ -80,3 +80,42 @@ fn package_iterator_rejects_a_dotted_package_list() {
         .is_err()
     );
 }
+
+#[test]
+fn makunbound_and_remprop_change_only_what_they_name() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    ncl_conditions::register(&runtime).unwrap();
+    register_package_builtins(&runtime).unwrap();
+    let package = runtime.ensure_package(&mut ctx, "PROPERTY-TESTS").unwrap();
+    let (symbol, _) = ncl_object::Package::from_word(package)
+        .intern(&mut ctx, &runtime, "PROPERTIES")
+        .unwrap();
+    ncl_object::set_symbol_value(&mut ctx, symbol, Word::fixnum(1)).unwrap();
+    assert_eq!(
+        call(&runtime, &mut ctx, "COMMON-LISP", "MAKUNBOUND", &[symbol]),
+        Ok(symbol)
+    );
+    assert_eq!(ncl_object::symbol_value(&ctx, symbol), Ok(Word::UNBOUND));
+
+    let mut plist = Word::NIL;
+    for word in [4, 3, 2, 1] {
+        plist = make_cons(&mut ctx, &runtime, Word::fixnum(word), plist).unwrap();
+    }
+    ncl_object::set_symbol_plist(&mut ctx, symbol, plist).unwrap();
+    for (indicator, removed) in [(3, Word::TRUE), (7, Word::NIL), (1, Word::TRUE)] {
+        assert_eq!(
+            call(
+                &runtime,
+                &mut ctx,
+                "COMMON-LISP",
+                "REMPROP",
+                &[symbol, Word::fixnum(indicator)],
+            ),
+            Ok(removed),
+            "{indicator}"
+        );
+    }
+    assert_eq!(ncl_object::symbol_plist(&ctx, symbol), Ok(Word::NIL));
+}

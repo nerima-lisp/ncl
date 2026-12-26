@@ -77,3 +77,59 @@ fn unreached_handler_region_is_dropped_with_its_blocks() {
 
     assert_lowers_to_verified_functions(&mut fx, form);
 }
+
+#[test]
+fn a_go_out_of_unwind_protect_is_found_inside_every_form() {
+    let mut fx = Fixture::new();
+    let tag = fx.user("TOP");
+    let flag = fx.user("V");
+    let local = fx.user("F");
+    let one = Word::fixnum(1);
+    let leave = fx.form("GO", &[tag]);
+    let protected = fx.form("UNWIND-PROTECT", &[leave, one]);
+
+    let lambda = fx.cl("LAMBDA");
+    let lambda = fx.list(&[lambda, Word::NIL, protected]);
+    let function = fx.form("FUNCTION", &[lambda]);
+    let definition = fx.list(&[local, Word::NIL, protected]);
+    let definitions = fx.list(&[definition]);
+    let binding = fx.list(&[flag, protected]);
+    let bindings = fx.list(&[binding]);
+    let empty = fx.list(&[]);
+    let execute = fx.list(&[]);
+    let situation = fx.list(&[execute]);
+
+    let wrappers = [
+        fx.list(&[lambda]),
+        fx.list(&[lambda, protected]),
+        function,
+        fx.form("FLET", &[definitions, one]),
+        fx.form("LABELS", &[empty, protected]),
+        fx.form("LOCALLY", &[protected]),
+        fx.form("MACROLET", &[empty, protected]),
+        fx.form("SYMBOL-MACROLET", &[empty, protected]),
+        fx.form("LET", &[bindings, one]),
+        fx.form("SETQ", &[flag, protected]),
+        fx.form("IF", &[one, one, protected]),
+        fx.form("BLOCK", &[tag, protected]),
+        fx.form("EVAL-WHEN", &[situation, protected]),
+        fx.form("TAGBODY", &[protected]),
+        fx.form("CATCH", &[one, protected]),
+        fx.form("PROGV", &[one, one, protected]),
+        fx.form("RETURN-FROM", &[tag, protected]),
+        fx.form("THROW", &[one, protected]),
+        fx.form("MULTIPLE-VALUE-CALL", &[one, protected]),
+        fx.form("MULTIPLE-VALUE-PROG1", &[one, protected]),
+        fx.form("THE", &[Word::TRUE, protected]),
+        fx.form("LOAD-TIME-VALUE", &[protected]),
+    ];
+    for wrapper in wrappers {
+        let tagbody = fx.form("TAGBODY", &[tag, wrapper]);
+        let form = fx.form("BLOCK", &[tag, tagbody]);
+        let expr = fx.expand(form).expect("expand fixture");
+        let lowered = lower_toplevel(&expr).expect("lower fixture");
+        for function in std::iter::once(&lowered.entry).chain(&lowered.nested) {
+            assert!(verify(function).is_ok(), "{}", function.name);
+        }
+    }
+}

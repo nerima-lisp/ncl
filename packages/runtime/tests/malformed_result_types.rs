@@ -89,6 +89,11 @@ fn a_malformed_constraint_of_an_and_type_is_a_type_error() {
             "(and vector (array t foo))",
             "(and vector (array t (-1)))",
             "(and vector (array t 1 1))",
+            "(and vector (or list vector (vector t -1)))",
+            "(and vector (or symbol (vector t -1)))",
+            "(and vector (and list string (vector t -1)))",
+            "(and vector (not (vector t -1)))",
+            "(and vector (vector 5))",
             "(and vector (array t (-1 2)))",
             "(and vector (array t (2 foo)))",
             "(and vector (array t (1 . 2)))",
@@ -142,6 +147,8 @@ fn a_constraint_that_leaves_the_representation_open_is_no_error() {
             "(and vector (array * *))",
             "(and vector (array t *))",
             "(and vector (or list vector))",
+            "(and vector (or list vector symbol))",
+            "(and vector (or))",
             "(and vector (satisfies vectorp))",
             "(and vector (not (integer 0 1)))",
             "(and vector (not list))",
@@ -151,4 +158,18 @@ fn a_constraint_that_leaves_the_representation_open_is_no_error() {
         "concatenate map merge",
         "(T T T)",
     );
+}
+
+#[test]
+fn a_class_object_names_an_element_type() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let made = runtime
+        .eval(
+            "(mapcar (lambda (type) (array-element-type (concatenate type '(1))))
+                     (let ((integer (find-class 'integer)))
+                       (list (list 'vector integer) (list 'and 'vector (list 'vector integer))
+                             (list 'vector (find-class 't)))))",
+        )
+        .unwrap_or_else(|error| panic!("class object: {error}"));
+    assert_eq!(runtime.format_result(made), "(SIGNED-BYTE SIGNED-BYTE T)");
 }

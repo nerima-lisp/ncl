@@ -36,3 +36,122 @@ fn rejects_invalid_node_flags_and_numeric_references() -> Result<(), Box<dyn std
     }
     Ok(())
 }
+
+#[test]
+fn rejects_truncated_node_payloads_and_out_of_range_edges() -> Result<(), Box<dyn std::error::Error>>
+{
+    let nodes = [
+        Node::Fixnum(42),
+        Node::Character('λ'),
+        Node::Symbol {
+            package: Some("COMMON-LISP".into()),
+            name: "CAR".into(),
+        },
+        Node::String("text".into()),
+        Node::Cons(1, 2),
+        Node::Vector(vec![1, 2]),
+        Node::Instance {
+            creation: 1,
+            initialization: Some(2),
+        },
+        Node::Pathname([1, 1, 1, 1, 1, 2]),
+        Node::Package("COMMON-LISP".into()),
+        Node::Bignum {
+            negative: true,
+            limbs: vec![1, 2],
+        },
+        Node::Double(1.5_f64.to_bits()),
+        Node::Ratio(1, 2),
+        Node::Complex(1, 2),
+    ];
+    for node in nodes {
+        let graph = Graph {
+            forms: vec![0],
+            nodes: vec![node, Node::Fixnum(1), Node::Fixnum(2)],
+        };
+        let bytes = graph.encode()?;
+        for end in 0..bytes.len() {
+            assert!(
+                Graph::decode(&bytes[..end]).is_err(),
+                "truncation at {end} of {:?}",
+                graph.nodes[0]
+            );
+        }
+    }
+    for (node, offsets) in [
+        (Node::Cons(1, 2), vec![13, 17]),
+        (Node::Vector(vec![1, 2]), vec![17, 21]),
+        (
+            Node::Instance {
+                creation: 1,
+                initialization: Some(2),
+            },
+            vec![13, 18],
+        ),
+        (
+            Node::Pathname([1, 1, 1, 1, 1, 2]),
+            vec![13, 17, 21, 25, 29, 33],
+        ),
+        (Node::Ratio(1, 2), vec![13, 17]),
+        (Node::Complex(1, 2), vec![13, 17]),
+    ] {
+        let graph = Graph {
+            forms: vec![0],
+            nodes: vec![node, Node::Fixnum(1), Node::Fixnum(2)],
+        };
+        let bytes = graph.encode()?;
+        for offset in offsets {
+            let mut invalid = bytes.clone();
+            invalid
+                .get_mut(offset..offset + 4)
+                .ok_or("missing edge")?
+                .copy_from_slice(&u32::MAX.to_le_bytes());
+            assert!(
+                Graph::decode(&invalid).is_err(),
+                "edge at {offset} of {:?}",
+                graph.nodes[0]
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn rejects_numeric_kind_mismatches_in_encoded_graphs() -> Result<(), Box<dyn std::error::Error>> {
+    for (tag, first, second) in [
+        (13, Node::Nil, Node::Fixnum(1)),
+        (13, Node::Fixnum(1), Node::Nil),
+        (13, Node::Fixnum(1), Node::Fixnum(0)),
+        (13, Node::Fixnum(1), Node::Fixnum(-1)),
+        (
+            13,
+            Node::Fixnum(1),
+            Node::Bignum {
+                negative: true,
+                limbs: vec![1],
+            },
+        ),
+        (
+            13,
+            Node::Fixnum(1),
+            Node::Bignum {
+                negative: false,
+                limbs: vec![0],
+            },
+        ),
+        (14, Node::Nil, Node::Fixnum(1)),
+        (14, Node::Fixnum(1), Node::Nil),
+    ] {
+        let graph = Graph {
+            forms: vec![0],
+            nodes: vec![Node::Cons(1, 2), first, second],
+        };
+        let mut bytes = graph.encode()?;
+        *bytes.get_mut(12).ok_or("missing tag")? = tag;
+        assert!(
+            Graph::decode(&bytes).is_err(),
+            "invalid numeric graph: {graph:?}"
+        );
+    }
+    Ok(())
+}

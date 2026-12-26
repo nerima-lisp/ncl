@@ -5,7 +5,7 @@ use ncl_codegen::{
     compile_function_x86_64,
 };
 use ncl_ir::{
-    BlockId, Constant, Function, FunctionBuilder, FunctionId, HandlerKind, HandlerRegion,
+    BlockId, Constant, Convert, Function, FunctionBuilder, FunctionId, HandlerKind, HandlerRegion,
     HandlerRegionId, OpKind, Terminator, Ty,
 };
 
@@ -38,8 +38,16 @@ impl RuntimeAbi for BindingAbi {
 fn binding_function() -> Result<Function, Box<dyn std::error::Error>> {
     let mut builder = FunctionBuilder::new(FunctionId(1), "single-binding", Vec::new(), Vec::new());
     let nil = builder.add_constant(Constant::Nil);
+    let number = builder.add_constant(Constant::Fixnum(27));
     let symbol = builder.push_op(OpKind::Const { result: nil }, &[Ty::Word])?[0];
-    let value = builder.push_op(OpKind::Const { result: nil }, &[Ty::Word])?[0];
+    let integer = builder.push_op(OpKind::Const { result: number }, &[Ty::I64])?[0];
+    let value = builder.push_op(
+        OpKind::Convert {
+            op: Convert::I64ToWord,
+            value: integer,
+        },
+        &[Ty::Word],
+    )?[0];
     let region = HandlerRegionId(0);
     builder.push_op(OpKind::EnterHandler { region }, &[])?;
     builder.push_op(OpKind::LeaveHandler { region }, &[])?;

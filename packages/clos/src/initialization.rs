@@ -297,6 +297,9 @@ fn make_instance_builtin(
         let arguments = rooted_arguments(&mut scope, &[class], &supplied);
         return call_common_lisp(&mut scope, runtime, "MAKE-INSTANCE", &arguments, values);
     }
+    if !ncl_clos::mop::class_is_instantiable(scope.context(), scope.get(class).as_word())? {
+        return Err(ObjectError::TypeError);
+    }
     let supplied_words = supplied
         .iter()
         .map(|handle| scope.get(*handle).as_word())

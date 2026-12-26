@@ -443,3 +443,5 @@ mod tests_uninterned_symbols;
 mod allocation_failure_tests;
 #[cfg(test)]
 mod macro_condition_tests;
+#[cfg(test)]
+mod compiled_condition_tests;

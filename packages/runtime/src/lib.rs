@@ -91,11 +91,16 @@ impl Runtime {
         time::register_builtins(&mut context, &object)?;
         eval_builtins::register(&mut context, &object)?;
         object_fast::install(&object)?;
+        let structure_make_stub = builtin_trampoline::install_structure_make(&object, &context)?;
         nonlocal::register_control_builtins(&mut context, &object)?;
         object.set_load_port(Box::new(load::RuntimeLoadPort));
         load::register_builtin(&mut context, &object)?;
         let evaluator = EvaluatorService::new(
-            vec![builtin_trampoline, undefined_function_stub],
+            vec![
+                builtin_trampoline,
+                undefined_function_stub,
+                structure_make_stub,
+            ],
             undefined_function_stub_address,
         );
         let storage_condition = ncl_conditions::condition_from_lisp_error(

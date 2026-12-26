@@ -115,10 +115,33 @@ fn definitions_made_for_the_compiler_serve_the_load() -> TestResult {
 
 #[test]
 fn read_time_side_effect_does_not_recur_in_a_new_process() -> TestResult {
-    check(&[(
+    let source = Source::new(
         "read-time-side-effect",
-        "(defun f () #.(progn (princ \"read-time\") 42)) (f)",
-    )])
+        "(defun f () #.(progn (princ \"@@read@@\") 42)) (f)",
+    )?;
+    let compiled = run("--compile-file", &source.0);
+    if !compiled.status.success() {
+        return Err(format!(
+            "compile-file: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        )
+        .into());
+    }
+    if String::from_utf8(compiled.stdout)?
+        .matches("@@read@@")
+        .count()
+        != 1
+    {
+        return Err("read-time form did not run exactly once during compilation".into());
+    }
+    let loaded = run("--load", &source.fasl());
+    if !loaded.status.success() {
+        return Err(format!("load: {}", String::from_utf8_lossy(&loaded.stderr)).into());
+    }
+    if String::from_utf8(loaded.stdout)?.trim() != "42" {
+        return Err("FASL load repeated read-time evaluation".into());
+    }
+    Ok(())
 }
 
 #[test]
@@ -170,6 +193,19 @@ fn empty_fasl_is_rejected() -> TestResult {
     let loaded = run("--load", &source.fasl());
     if loaded.status.success() {
         return Err("empty FASL was accepted".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn unsupported_literal_is_rejected_during_compilation() -> TestResult {
+    let source = Source::new(
+        "unsupported-literal",
+        "(defparameter *function* #.(function car))",
+    )?;
+    let compiled = run("--compile-file", &source.0);
+    if compiled.status.success() {
+        return Err("unsupported literal was accepted".into());
     }
     Ok(())
 }
@@ -320,18 +356,24 @@ fn load_form_dependencies_are_created_and_initialized_in_order() -> TestResult {
             "((:create a) (:create b) (:create c) (:init c) (:init b) (:init a))",
         ),
     ];
+    let mut failures = Vec::new();
     for (name, definitions, forms, checks, events) in cases {
         let source = setup
             .replace("SETUP", definitions)
             .replace("FORMS", forms)
             .replace("CHECKS", checks)
             .replace("EVENTS", events);
-        let actual = printed_by_the_load(name, &source)?;
-        if actual != "42" {
-            return Err(format!("{name}: {actual}").into());
+        match printed_by_the_load(name, &source) {
+            Ok(actual) if actual == "42" => {}
+            Ok(actual) => failures.push(format!("{name}: {actual}")),
+            Err(error) => failures.push(format!("{name}: {error}")),
         }
     }
-    Ok(())
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; ").into())
+    }
 }
 
 #[test]

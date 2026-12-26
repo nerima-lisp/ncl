@@ -49,7 +49,12 @@ fn apply(runtime: &mut Runtime, call: Word) -> Result<Word, ObjectError> {
 /// Exhaust the heap, then return one block at a time until a call from `calls`
 /// succeeds. Every earlier call must report the exhausted heap, and `check`
 /// must answer `expected` about the value bound to `*answer*`.
-fn recovers(setup: &[&str], calls: &str, check: &str, expected: &str) -> Result<(), RuntimeError> {
+pub(super) fn recovers(
+    setup: &[&str],
+    calls: &str,
+    check: &str,
+    expected: &str,
+) -> Result<(), RuntimeError> {
     let mut runtime = Runtime::new()?;
     for source in setup {
         runtime.eval(source)?;

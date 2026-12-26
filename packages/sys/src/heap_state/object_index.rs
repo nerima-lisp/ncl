@@ -122,6 +122,14 @@ impl PageMetadata {
             .get_or_insert_with(Box::default)
             .insert(word_offset);
         let offset = word_offset.byte_offset();
+        if self
+            .object_starts
+            .last()
+            .is_none_or(|(start, _)| *start < offset)
+        {
+            self.object_starts.push((offset, index));
+            return;
+        }
         match self
             .object_starts
             .binary_search_by_key(&offset, |(start, _)| *start)

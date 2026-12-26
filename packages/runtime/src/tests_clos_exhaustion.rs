@@ -81,7 +81,7 @@ fn make_instance_default_initargs_recovers() -> Result<(), super::RuntimeError> 
 
 #[test]
 fn shared_initialize_recovers() -> Result<(), super::RuntimeError> {
-    super::clos_direct_exhaustion_tests::recovers(
+    super::clos_direct_exhaustion_tests::recovers_fresh(
         &["(defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y)))"],
         "(let ((calls nil)) (dotimes (i 600 calls) (push (list 'shared-initialize (allocate-instance (find-class 'point)) t :y 2) calls)))",
         "(slot-value *answer* 'y)",
@@ -91,7 +91,7 @@ fn shared_initialize_recovers() -> Result<(), super::RuntimeError> {
 
 #[test]
 fn reinitialize_instance_recovers() -> Result<(), super::RuntimeError> {
-    super::clos_direct_exhaustion_tests::recovers(
+    super::clos_direct_exhaustion_tests::recovers_fresh(
         &["(defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y)))"],
         "(let ((calls nil)) (dotimes (i 600 calls) (push (list 'reinitialize-instance (make-instance 'point) :x 5) calls)))",
         "(point-x *answer*)",
@@ -101,7 +101,7 @@ fn reinitialize_instance_recovers() -> Result<(), super::RuntimeError> {
 
 #[test]
 fn change_class_recovers() -> Result<(), super::RuntimeError> {
-    super::clos_direct_exhaustion_tests::recovers(
+    super::clos_direct_exhaustion_tests::recovers_fresh(
         &[
             "(progn (defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y))) (defclass other () ((x :initarg :x) (z :initform 3))))",
         ],
@@ -113,7 +113,7 @@ fn change_class_recovers() -> Result<(), super::RuntimeError> {
 
 #[test]
 fn shared_slots_recovers() -> Result<(), super::RuntimeError> {
-    super::clos_direct_exhaustion_tests::recovers(
+    super::clos_direct_exhaustion_tests::recovers_fresh(
         &[
             "(progn (defclass s () ((n :allocation :class :initform 9) (m :initform 1))) (defclass s2 () ((n :allocation :class) (k :initform 2))))",
         ],
@@ -183,7 +183,7 @@ fn ensure_generic_recovers() -> Result<(), super::RuntimeError> {
     super::clos_direct_exhaustion_tests::recovers(
         &[],
         "(list (list 'ensure-generic-function 'fresh :lambda-list '(a b)))",
-        "(progn (fboundp 'fresh) t)",
+        "(if (fboundp 'fresh) t nil)",
         "T",
     )
 }
@@ -193,7 +193,7 @@ fn make_instances_obsolete_recovers() -> Result<(), super::RuntimeError> {
     super::clos_direct_exhaustion_tests::recovers(
         &["(defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y)))"],
         "(list (list 'make-instances-obsolete 'point))",
-        "(progn *answer* t)",
+        "(eq *answer* (find-class 'point))",
         "T",
     )
 }

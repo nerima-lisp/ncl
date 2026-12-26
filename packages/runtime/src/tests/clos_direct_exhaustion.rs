@@ -9,13 +9,18 @@ use ncl_object::{
     StorageCondition, Word,
 };
 
-/// The call used by attempt `attempt`: the list element at that index, or the
-/// last one once the list runs out.
-fn nth_call(runtime: &Runtime, calls: Word, attempt: usize) -> Result<Word, ObjectError> {
+/// The call used by `attempt`, repeating the last only when allowed.
+fn nth_call(
+    runtime: &Runtime,
+    calls: Word,
+    attempt: usize,
+    repeat: bool,
+) -> Result<Word, ObjectError> {
     let mut cell = calls;
     for _ in 0..attempt {
         let next = ncl_object::cdr(&runtime.context, cell)?;
         if next == Word::NIL {
+            assert!(repeat, "ran out of fresh calls after {attempt} failures");
             break;
         }
         cell = next;
@@ -55,6 +60,25 @@ pub(super) fn recovers(
     check: &str,
     expected: &str,
 ) -> Result<(), RuntimeError> {
+    recovers_with_repetition(setup, calls, check, expected, true)
+}
+
+pub(super) fn recovers_fresh(
+    setup: &[&str],
+    calls: &str,
+    check: &str,
+    expected: &str,
+) -> Result<(), RuntimeError> {
+    recovers_with_repetition(setup, calls, check, expected, false)
+}
+
+fn recovers_with_repetition(
+    setup: &[&str],
+    calls: &str,
+    check: &str,
+    expected: &str,
+    repeat: bool,
+) -> Result<(), RuntimeError> {
     let mut runtime = Runtime::new()?;
     for source in setup {
         runtime.eval(source)?;
@@ -74,7 +98,7 @@ pub(super) fn recovers(
     fill(&mut runtime, 1, usize::MAX, &mut rest);
     let mut failures = 0_usize;
     loop {
-        let call = nth_call(&runtime, calls.get(), failures)?;
+        let call = nth_call(&runtime, calls.get(), failures, repeat)?;
         match apply(&mut runtime, call) {
             Ok(value) => {
                 ncl_object::set_symbol_value(&mut runtime.context, answer.get(), value)?;
@@ -128,7 +152,7 @@ const FRESH_INSTANCES: &str = "(let ((calls '())) \
     calls)";
 
 fn change_class_recovers(target: &str) -> Result<(), RuntimeError> {
-    recovers(
+    recovers_fresh(
         &[
             "(defclass old () ((x :initarg :x)))",
             "(defclass new () ((x :initarg :x) (z :initarg :z :initform 3) \

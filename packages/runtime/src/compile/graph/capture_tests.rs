@@ -1,6 +1,6 @@
 use super::{Capture, Node};
 use crate::Runtime;
-use ncl_object::HeapRootedWord;
+use ncl_object::{HeapRootedWord, Package, symbol_function};
 
 #[test]
 fn make_load_form_call_keeps_both_values() -> Result<(), Box<dyn std::error::Error>> {
@@ -18,6 +18,19 @@ fn make_load_form_call_keeps_both_values() -> Result<(), Box<dyn std::error::Err
         runtime.format_result(direct),
         "((LIST :CREATED) (LIST :INITIALIZED))"
     );
+    let package = runtime
+        .object
+        .find_package(&runtime.context, "COMMON-LISP")
+        .ok_or("missing COMMON-LISP")?;
+    let symbol = Package::from_word(package)
+        .intern(&mut runtime.context, &runtime.object, "MAKE-LOAD-FORM")?
+        .0;
+    let current = symbol_function(&runtime.context, symbol)?;
+    let registered = runtime
+        .object
+        .function(&mut runtime.context, "COMMON-LISP", "MAKE-LOAD-FORM")
+        .ok_or("missing MAKE-LOAD-FORM")?;
+    assert_eq!(current, registered, "MAKE-LOAD-FORM function differs");
     let object = runtime.eval("(make-instance 'capture-values-item)")?;
     let object = HeapRootedWord::new(&runtime.context, object)?;
     let (creation, values) = runtime.with_evaluator_access(|runtime| {

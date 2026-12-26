@@ -70,6 +70,7 @@ pub struct FormExpander<'a> {
     /// How many symbol macro references are being expanded.
     symbol_macro_depth: usize,
     defer_macro_errors: bool,
+    deferred_macro_errors: Vec<String>,
     uninterned: UninternedTable,
     /// The environment list after each local definition in scope.
     local_definitions: Vec<HeapRootedWord>,
@@ -106,6 +107,7 @@ impl<'a> FormExpander<'a> {
             assignment_depth: 0,
             symbol_macro_depth: 0,
             defer_macro_errors: false,
+            deferred_macro_errors: Vec::new(),
             uninterned,
             local_definitions: Vec::new(),
             parameter_specials: Vec::new(),
@@ -120,6 +122,11 @@ impl<'a> FormExpander<'a> {
     /// Defer conditions from macro expansion until the compiled form runs.
     pub const fn defer_macro_errors(&mut self) {
         self.defer_macro_errors = true;
+    }
+
+    /// Take diagnostics for macro conditions deferred during this expansion.
+    pub fn take_deferred_macro_errors(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.deferred_macro_errors)
     }
 
     /// The object-layer context.

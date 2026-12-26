@@ -48,11 +48,23 @@ enum Step {
 impl Runtime {
     /// Evaluate a form read by `load`, directly when it is simple enough.
     pub(crate) fn load_form(&mut self, form: Word) -> Result<Word, RuntimeError> {
+        self.load_form_with_mode(form, false)
+    }
+
+    pub(crate) fn load_fasl_form(&mut self, form: Word) -> Result<Word, RuntimeError> {
+        self.load_form_with_mode(form, true)
+    }
+
+    fn load_form_with_mode(&mut self, form: Word, compiling: bool) -> Result<Word, RuntimeError> {
         // A custom pass runner observes compilation, so compile everything.
         if self.pass_runner.is_some() {
-            return self.eval_form(form);
+            return if compiling {
+                self.compile_lambda_form_with_values(form).map(|(value, _)| value)
+            } else {
+                self.eval_form(form)
+            };
         }
-        let (expr, mut literals) = self.expand_form(form)?;
+        let (expr, mut literals) = self.expand_form_with_mode(form, compiling)?;
         let mut compiled = Vec::new();
         let result = self
             .prepare(&expr, &mut literals, &mut compiled)

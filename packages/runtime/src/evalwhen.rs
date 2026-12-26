@@ -24,6 +24,8 @@ pub enum TopLevelMode {
 pub enum OrdinaryForm {
     /// Compile and run it.
     Evaluate,
+    /// Compile and run a form from a FASL, deferring macro errors.
+    EvaluateFasl,
     /// Compile it without running it.
     Compile,
     /// Leave it alone.
@@ -34,9 +36,8 @@ impl TopLevelMode {
     /// What becomes of an ordinary form.
     pub const fn ordinary_form(self) -> OrdinaryForm {
         match self {
-            Self::Execute
-            | Self::LoadFasl { .. }
-            | Self::CompileFile {
+            Self::LoadFasl { .. } => OrdinaryForm::EvaluateFasl,
+            Self::Execute | Self::CompileFile {
                 compile_time_too: true,
             } => OrdinaryForm::Evaluate,
             Self::CompileFile {

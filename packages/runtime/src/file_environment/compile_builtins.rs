@@ -114,17 +114,17 @@ fn compile_file_builtin(
     let Some(pointer) = ctx.evaluator_runtime() else {
         return Err(ObjectError::Layout);
     };
-    ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
+    let deferred = ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
         let compiled = file_environment::enter_compile_file(runtime, &pathname, &truename)
             .and_then(|()| {
-                let compiled = compile::file_to(runtime, &pathname, &output_path);
+                let (compiled, deferred) = runtime.track_deferred_errors(|runtime| compile::file_to(runtime, &pathname, &output_path));
                 let restored = runtime.context.leave_progv();
                 compiled?;
                 restored?;
-                Ok(())
+                Ok(deferred)
             });
         let result = match compiled {
-            Ok(()) => Ok(()),
+            Ok(deferred) => Ok(deferred),
             Err(RuntimeError::Io { path, .. }) if Path::new(&path) == output_path => {
                 Err(signal_output_failure(ctx, object, &output_path))
             }
@@ -149,7 +149,8 @@ fn compile_file_builtin(
             object,
             &output_truename,
         )?);
-        values.set(&[output.get(), Word::NIL, Word::NIL]);
+        let flag = if deferred { Word::TRUE } else { Word::NIL };
+        values.set(&[output.get(), flag, flag]);
         Ok(output.get())
     })
 }

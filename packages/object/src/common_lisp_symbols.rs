@@ -1,4 +1,4 @@
-pub(crate) const COMMON_LISP_SYMBOLS: &str = include_str!("common_lisp_symbols.txt");
+pub const COMMON_LISP_SYMBOLS: &str = include_str!("common_lisp_symbols.txt");
 
 #[cfg(test)]
 mod tests {

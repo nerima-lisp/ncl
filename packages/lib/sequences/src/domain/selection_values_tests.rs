@@ -133,7 +133,6 @@ fn a_word_the_element_type_excludes_is_refused() -> TestResult {
         (ArrayElementType::Fixnum, Word::NIL),
         (ArrayElementType::Signed, Word::NIL),
         (ArrayElementType::Unsigned, Word::fixnum(-1)),
-        (ArrayElementType::Bit, Word::fixnum(2)),
     ] {
         let ones = [Word::fixnum(1); 3];
         let numbers = make_specialized_array(&mut ctx, &runtime, element_type, &ones)?;
@@ -150,5 +149,38 @@ fn a_word_the_element_type_excludes_is_refused() -> TestResult {
             "{element_type:?}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn packed_bits_cross_word_boundaries_and_reject_damaged_storage() -> TestResult {
+    let (runtime, mut ctx) = setup()?;
+    let bits: Vec<_> = (0..65)
+        .map(|index| Word::fixnum(i64::from(index % 3 == 0)))
+        .collect();
+    let vector = make_specialized_array(&mut ctx, &runtime, ArrayElementType::Bit, &bits)?;
+    assert_eq!(specialized_values(&ctx, vector, 0..65)?, bits);
+    assert_eq!(specialized_values(&ctx, vector, 30..35)?, bits[30..35]);
+    for range in [0..1, 31..32, 32..33, 64..65] {
+        assert_eq!(specialized_values(&ctx, vector, range.clone())?, bits[range]);
+    }
+    assert_eq!(specialized_values(&ctx, vector, 65..65)?, []);
+    assert_eq!(
+        specialized_values(&ctx, vector, 65..66),
+        Err(ObjectError::Layout)
+    );
+    let reversed = core::ops::Range { start: 2, end: 1 };
+    assert_eq!(
+        specialized_values(&ctx, vector, reversed),
+        Err(ObjectError::Layout)
+    );
+    let header = header_over(&mut ctx, &runtime, vector)?;
+    put(&mut ctx, header, STORAGE_INDEX, Word::fixnum(30))?;
+    assert_eq!(header_values(&ctx, header)?, Some(bits[30..34].to_vec()));
+    put(&mut ctx, vector, specialized_array_offset::DATA + 1, Word::NIL)?;
+    assert_eq!(
+        specialized_values(&ctx, vector, 30..35),
+        Err(ObjectError::Layout)
+    );
     Ok(())
 }

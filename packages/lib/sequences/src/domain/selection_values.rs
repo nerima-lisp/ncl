@@ -3,7 +3,8 @@ use core::ops::Range;
 use ncl_object::{
     ArrayElementType, List, array_offset, car, cdr, make_cons, object_widetag,
     simple_vector_length, simple_vector_offset, specialized_array_element_type,
-    specialized_array_offset, string_length, string_ref, validate_array_element, widetag,
+    specialized_array_offset, specialized_array_ref, string_length, string_ref,
+    validate_array_element, widetag,
 };
 
 /// The header slots of a rank-one array that follow its dimension and fill pointer.
@@ -106,6 +107,14 @@ fn specialized_values(
     elements: Range<usize>,
 ) -> Result<Vec<Word>, ObjectError> {
     let element_type = specialized_array_element_type(ctx, array)?;
+    if element_type == ArrayElementType::Bit {
+        if elements.start > elements.end || elements.end > vector_capacity(ctx, array)? {
+            return Err(ObjectError::Layout);
+        }
+        return elements
+            .map(|index| specialized_array_ref(ctx, array, index))
+            .collect();
+    }
     let first = specialized_array_offset::DATA;
     let slots = first + elements.start..first + elements.end;
     let values = ctx.read_object_words(array, widetag::SPECIALIZED_ARRAY, slots)?;

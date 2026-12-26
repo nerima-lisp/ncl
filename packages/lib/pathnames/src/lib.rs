@@ -27,8 +27,8 @@ use accessors::{
 };
 pub use error::PathnameError;
 use filesystem::{
-    delete_file_builtin, directory_builtin, file_write_date_builtin, probe_file_builtin,
-    truename_builtin,
+    delete_empty_directory_builtin, delete_file_builtin, directory_builtin,
+    file_write_date_builtin, probe_file_builtin, truename_builtin,
 };
 pub use named_file::opened_file;
 use pathname::{
@@ -92,7 +92,7 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
         })
     })?;
 
-    for (name, arity, callback) in [
+    for (package, name, arity, callback) in [
         ("PATHNAME", 1, pathname_builtin as ncl_object::RustBuiltin),
         ("PATHNAMEP", 1, pathnamep_builtin),
         ("PATHNAME-VERSION", 1, pathname_version_builtin),
@@ -105,8 +105,16 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
         ("TRUENAME", 1, truename_builtin),
         ("DELETE-FILE", 1, delete_file_builtin),
         ("FILE-WRITE-DATE", 1, file_write_date_builtin),
-    ] {
-        register_fixed(ctx, runtime, name, arity, callback)?;
+    ]
+    .into_iter()
+    .map(|(name, arity, callback)| (BuiltinPackage::CommonLisp, name, arity, callback))
+    .chain([(
+        BuiltinPackage::NclExt,
+        "DELETE-EMPTY-DIRECTORY",
+        1,
+        delete_empty_directory_builtin as ncl_object::RustBuiltin,
+    )]) {
+        register_fixed(ctx, runtime, package, name, arity, callback)?;
     }
     for (name, lambda_list, callback) in [
         (
@@ -235,6 +243,7 @@ fn register_pathname_class(ctx: &mut ThreadContext, runtime: &Runtime) -> Result
 fn register_fixed(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
+    package: BuiltinPackage,
     name: &'static str,
     arity: u8,
     callback: ncl_object::RustBuiltin,
@@ -247,7 +256,7 @@ fn register_fixed(
     runtime
         .register_builtin(
             ctx,
-            BuiltinIdentifier::new(BuiltinPackage::CommonLisp, BuiltinName::new(name)),
+            BuiltinIdentifier::new(package, BuiltinName::new(name)),
             BuiltinImplementation::direct(
                 Builtin {
                     lambda_list: LambdaList::fixed(parameters),

@@ -189,6 +189,25 @@ pub fn delete_file_builtin(
     }
 }
 
+/// Delete an existing empty directory without following a symbolic link.
+///
+/// # Errors
+///
+/// Returns a file error when the pathname is missing, is not a directory, names a symbolic link,
+/// or the directory is not empty.
+pub fn delete_empty_directory_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    _values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let path = resolve_file(ctx, runtime, args)?;
+    match std::fs::remove_dir(path) {
+        Ok(()) => Ok(Word::TRUE),
+        Err(error) => Err(io_error(ctx, &error, args.required(0)?)),
+    }
+}
+
 /// Seconds from the start of universal time (1900) to the Unix epoch.
 const UNIX_EPOCH_UNIVERSAL: i64 = 2_208_988_800;
 

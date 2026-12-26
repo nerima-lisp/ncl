@@ -256,8 +256,11 @@ fn an_object_that_starts_a_page_is_found_as_any_other() -> Result<(), StorageCon
         words.push(heap.alloc(&mut thread, NUMBER, 7)?);
         words.push(heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?);
     }
-    let as_function = |word: &Word| Word::pointer(word.address(), LowTag::Function);
-    words.extend(words.clone().iter().map(as_function));
+    let untagged = words.clone();
+    for tag in [LowTag::Function, LowTag::Instance] {
+        let retagged = |word: &Word| Word::pointer(word.address(), tag);
+        words.extend(untagged.iter().map(retagged));
+    }
 
     let mut state = heap.lock_state();
     assert_eq!(state.flush_pending_allocations(), Ok(()));
@@ -286,6 +289,22 @@ fn an_object_that_starts_a_page_is_found_as_any_other() -> Result<(), StorageCon
     }
     state.objects[moved].forwarded_to = None;
     assert_eq!(heap.find_followed(&mut state, words[0]), None, "dead");
+
+    // The next object must not answer for one that left the start of its page.
+    let starts_page = |word: &&Word| Heap::find_first_on_page(&state, **word).is_some();
+    let small = words.iter().skip(2).find(starts_page).copied();
+    let small = small.unwrap_or(Word::NIL);
+    let index = Heap::find(&state, small);
+    let mut pages = state.pages.iter_mut();
+    let page = pages.find(|page| page.object_starts.first().map(|start| start.1) == index);
+    if let Some(page) = page {
+        assert!(page.object_starts.len() > 1);
+        page.object_starts.remove(0);
+        page.rebuild_object_start_bitmap();
+    }
+    assert!(index.is_some());
+    assert_eq!(Heap::find_first_on_page(&state, small), None);
+    compare(&mut state);
     drop(state);
     heap.unregister_thread(&thread);
     Ok(())

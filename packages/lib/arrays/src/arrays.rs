@@ -163,22 +163,18 @@ fn vector_push_extend_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
-    values: &mut MultipleValues,
+    _: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let extension = args.as_slice().get(2).copied().unwrap_or(Word::fixnum(1));
     let extension = usize::try_from(extension.as_fixnum().ok_or(ObjectError::TypeError)?)
         .map_err(|_| ObjectError::TypeError)?;
-    let (index, adjusted) = vector_push_extend(
+    let (index, _) = vector_push_extend(
         ctx,
         runtime,
         args.required(1)?,
         args.required(0)?,
         extension,
     )?;
-    values.set(&[
-        Word::fixnum(i64::try_from(index).map_err(|_| ObjectError::Layout)?),
-        adjusted,
-    ]);
     Ok(Word::fixnum(
         i64::try_from(index).map_err(|_| ObjectError::Layout)?,
     ))

@@ -27,6 +27,12 @@ const DIRECT_CALLS: &[(&str, &str, usize, Direct)] = &[
     (CL, "1+", 1, Direct::Builtin("1+")),
     (CL, "1-", 1, Direct::Builtin("1-")),
     (CL, "CONS", 2, Direct::Builtin("CONS")),
+    (
+        CL,
+        "VECTOR-PUSH-EXTEND",
+        2,
+        Direct::Builtin("%VECTOR-PUSH-EXTEND-2"),
+    ),
     (CL, "CAR", 1, Direct::Prim(Prim::Car)),
     (CL, "CDR", 1, Direct::Prim(Prim::Cdr)),
     (CL, "CAAR", 1, Direct::ComposedPrim(Prim::Car, Prim::Car)),

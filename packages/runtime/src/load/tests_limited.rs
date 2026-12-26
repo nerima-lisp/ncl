@@ -1,6 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "test inputs")]
 
-use super::{TextError, read_bounded, read_text};
+use super::{LIMIT, TextError, read_bounded, read_file, read_stream, read_text};
+use ncl_object::{HeapRootedWord, ObjectError, Runtime, ThreadContext, Word};
 use std::io;
 
 #[test]
@@ -38,4 +39,61 @@ fn character_input_counts_utf8_bytes_and_terminates() {
     );
     assert!(matches!(result, Err(TextError::TooLarge)));
     assert_eq!(count, 5);
+}
+
+#[test]
+fn oversized_file_is_rejected() -> io::Result<()> {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(io::Error::other)?
+        .as_nanos();
+    let path =
+        std::env::temp_dir().join(format!("ncl-limited-{}-{unique}.lisp", std::process::id()));
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    let result = file.set_len(u64::try_from(LIMIT).unwrap() + 1);
+    let read_result = result.and_then(|()| read_file(&path));
+    drop(file);
+    std::fs::remove_file(&path)?;
+    assert_eq!(read_result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+    Ok(())
+}
+
+#[test]
+fn stream_read_preserves_an_unavailable_read_char_error() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let stream = HeapRootedWord::new(&ctx, Word::NIL)?;
+    assert_eq!(
+        read_stream(&mut ctx, &runtime, &stream),
+        Err(ObjectError::UndefinedFunction)
+    );
+    Ok(())
+}
+
+#[test]
+fn bounded_input_propagates_reader_errors() {
+    struct FailingReader;
+    impl io::Read for FailingReader {
+        fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::from(io::ErrorKind::PermissionDenied))
+        }
+    }
+    assert_eq!(
+        read_bounded(FailingReader, 4).unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+    assert!(matches!(
+        read_text(|| Err::<Option<char>, _>(io::ErrorKind::UnexpectedEof), 4),
+        Err(TextError::Input(io::ErrorKind::UnexpectedEof))
+    ));
+    if let Ok(limit) = usize::try_from(u64::MAX) {
+        assert_eq!(
+            read_bounded(io::empty(), limit).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
 }

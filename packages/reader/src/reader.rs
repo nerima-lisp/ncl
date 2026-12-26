@@ -1,5 +1,6 @@
 //! The recursive reader and its public entry points.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word, make_string};
@@ -22,6 +23,34 @@ pub use options::{current_read_suppression, is_read_suppressed};
 
 /// The `#n=` labels of one top-level read.
 pub type ReaderLabels = HashMap<i64, Label>;
+
+const MAX_READ_DEPTH: usize = 64;
+thread_local! {
+    static READ_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+struct ReadDepth;
+
+impl ReadDepth {
+    fn enter() -> Result<Self, ReadError> {
+        READ_DEPTH.with(|depth| {
+            let current = depth.get();
+            if current >= MAX_READ_DEPTH {
+                return Err(ReadError::Object(ncl_object::ObjectError::Storage(
+                    ncl_object::StorageCondition::CapacityExceeded,
+                )));
+            }
+            depth.set(current + 1);
+            Ok(Self)
+        })
+    }
+}
+
+impl Drop for ReadDepth {
+    fn drop(&mut self) {
+        READ_DEPTH.with(|depth| depth.set(depth.get() - 1));
+    }
+}
 
 /// What a `#n=` label stands for.
 #[derive(Debug)]
@@ -188,6 +217,7 @@ fn read_step(
     labels: &mut ReaderLabels,
     c: char,
 ) -> Result<Option<Datum>, ReadError> {
+    let _depth = ReadDepth::enter()?;
     let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, c)?;
     match kind {
         SyntaxKind::Constituent | SyntaxKind::SingleEscape | SyntaxKind::MultipleEscape => {

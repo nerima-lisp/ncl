@@ -25,7 +25,10 @@ pub enum ParseErrorKind {
     UnexpectedTerminator,
     UnterminatedConstruct { expected: char },
     UnterminatedFunctionName,
+    NestingLimit,
 }
+
+const MAX_NESTING: usize = 64;
 
 /// Parse a FORMAT control string into a recursive directive sequence.
 ///
@@ -37,6 +40,7 @@ pub fn parse(control: &str) -> Result<FormatControl, ParseError> {
     let mut parser = Parser {
         characters: control.chars().collect(),
         index: 0,
+        depth: 0,
     };
     let parsed = parser.parse_parts(Boundary {
         terminator: None,
@@ -134,6 +138,7 @@ fn mark_layout_conflicts(control: &mut FormatControl, string_uses_layout: bool) 
 struct Parser {
     characters: Vec<char>,
     index: usize,
+    depth: usize,
 }
 
 struct ParsedParts {
@@ -155,6 +160,16 @@ struct Boundary {
 
 impl Parser {
     fn parse_parts(&mut self, boundary: Boundary) -> Result<ParsedParts, ParseError> {
+        if self.depth > MAX_NESTING {
+            return Err(Self::error(self.index, None, ParseErrorKind::NestingLimit));
+        }
+        self.depth += 1;
+        let result = self.parse_parts_inner(boundary);
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_parts_inner(&mut self, boundary: Boundary) -> Result<ParsedParts, ParseError> {
         let mut parts = Vec::new();
         let mut literal = String::new();
         while let Some(character) = self.characters.get(self.index).copied() {

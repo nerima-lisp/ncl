@@ -19,6 +19,12 @@ pub(super) fn format_error_to_object_error(
     arguments: &[Word],
     stream: Option<Word>,
 ) -> ObjectError {
+    if matches!(
+        error.kind,
+        FormatErrorKind::Parse(ParseErrorKind::NestingLimit)
+    ) {
+        return ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded);
+    }
     if let Some(mut stream) = stream {
         return match with_root(ctx, &mut stream, |ctx, stream| {
             Ok(record_format_error(
@@ -133,6 +139,7 @@ const fn format_error_cause(error: &FormatErrorKind) -> FormatErrorCause {
                 }
             }
             ParseErrorKind::UnterminatedFunctionName => FormatParseError::UnterminatedFunctionName,
+            ParseErrorKind::NestingLimit => FormatParseError::InvalidParameter,
         }),
         FormatErrorKind::MissingArgument => FormatErrorCause::MissingArgument,
         FormatErrorKind::WrongArgumentType => FormatErrorCause::WrongArgumentType,

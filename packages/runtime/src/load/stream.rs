@@ -5,7 +5,7 @@ use ncl_object::{
     ThreadContext, Word, classify_object,
 };
 
-use super::support::{call_output_builtin, write_standard_output};
+use super::support::write_standard_output;
 use super::{FileLoadOptions, TopLevelMode, signal_file_failure, source_forms_with_print};
 use crate::{Runtime, RuntimeError, file_environment};
 
@@ -26,19 +26,7 @@ fn read_to_end(
     object: &ObjectRuntime,
     stream: &HeapRootedWord,
 ) -> Result<String, ObjectError> {
-    let mut text = String::new();
-    loop {
-        let next = call_output_builtin(
-            ctx,
-            object,
-            "READ-CHAR",
-            &[stream.get(), Word::NIL, Word::NIL],
-        )?;
-        let ObjectRef::Character(code) = classify_object(ctx, next) else {
-            return Ok(text);
-        };
-        text.push(char::from_u32(code).ok_or(ObjectError::Layout)?);
-    }
+    super::limited::read_stream(ctx, object, stream)
 }
 
 fn contents(

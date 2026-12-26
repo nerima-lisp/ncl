@@ -18,6 +18,10 @@ pub const FORMAT_VERSION: u16 = 2;
 const POINTER_WIDTH: u8 = 8;
 const ENDIAN_LITTLE: u8 = 1;
 
+#[cfg(test)]
+#[path = "tests_format_limits.rs"]
+mod tests_format_limits;
+
 /// A parsed image payload with its header fields.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImageFile {
@@ -125,19 +129,19 @@ impl ImageFile {
             })?;
 
         let mut reader = Reader::new(payload);
-        let mut objects = Vec::with_capacity(object_count);
+        let mut objects = checked_section(&reader, object_count, 5, "object count")?;
         for _ in 0..object_count {
             objects.push(get_record(&mut reader)?);
         }
-        let mut roots = Vec::with_capacity(root_count);
+        let mut roots = checked_section(&reader, root_count, 5, "root count")?;
         for _ in 0..root_count {
             roots.push(get_ref(&mut reader)?);
         }
-        let mut code = Vec::with_capacity(code_count);
+        let mut code = checked_section(&reader, code_count, 14, "code count")?;
         for _ in 0..code_count {
             code.push(get_code(&mut reader)?);
         }
-        let mut features = Vec::with_capacity(feature_count);
+        let mut features = checked_section(&reader, feature_count, 4, "feature count")?;
         for _ in 0..feature_count {
             features.push(reader.string()?);
         }
@@ -150,6 +154,22 @@ impl ImageFile {
             features,
         })
     }
+}
+
+fn checked_section<T>(
+    reader: &Reader<'_>,
+    count: usize,
+    minimum_size: usize,
+    field: &'static str,
+) -> Result<Vec<T>, ImageError> {
+    if count > (reader.bytes.len() - reader.pos) / minimum_size {
+        return Err(invalid(field));
+    }
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| invalid(field))?;
+    Ok(values)
 }
 
 /// Return the header size as a byte.

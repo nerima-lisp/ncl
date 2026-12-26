@@ -60,6 +60,12 @@ const HOST: &[Parameter] = &[Parameter {
     name: BuiltinName::new("HOST"),
     ty: ParameterType::Any,
 }];
+const DELETE_EMPTY_DIRECTORY: (BuiltinPackage, &str, u8, ncl_object::RustBuiltin) = (
+    BuiltinPackage::NclExt,
+    "DELETE-EMPTY-DIRECTORY",
+    1,
+    delete_empty_directory_builtin,
+);
 
 /// Register the host pathname class, variables, and startup file operations.
 ///
@@ -108,12 +114,7 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     ]
     .into_iter()
     .map(|(name, arity, callback)| (BuiltinPackage::CommonLisp, name, arity, callback))
-    .chain([(
-        BuiltinPackage::NclExt,
-        "DELETE-EMPTY-DIRECTORY",
-        1,
-        delete_empty_directory_builtin as ncl_object::RustBuiltin,
-    )]) {
+    .chain([DELETE_EMPTY_DIRECTORY]) {
         register_fixed(ctx, runtime, package, name, arity, callback)?;
     }
     for (name, lambda_list, callback) in [

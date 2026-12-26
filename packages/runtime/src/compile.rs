@@ -166,7 +166,9 @@ mod payload_tests {
         *bad_magic.first_mut().ok_or("missing magic")? ^= 1;
         assert!(decode_payload(&bad_magic).is_err());
         let mut bad_length = bytes.clone();
-        *bad_length.get_mut(PAYLOAD_MAGIC.len() + 2).ok_or("missing length")? ^= 1;
+        *bad_length
+            .get_mut(PAYLOAD_MAGIC.len() + 2)
+            .ok_or("missing length")? ^= 1;
         assert!(decode_payload(&bad_length).is_err());
         let mut legacy = bytes.clone();
         legacy

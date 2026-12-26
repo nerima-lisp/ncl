@@ -1,6 +1,8 @@
 use super::{Capture, Graph, Node, Restore};
 use crate::Runtime;
-use ncl_object::{HeapRootedWord, Package, Word, simple_vector_ref, symbol_function, symbol_package};
+use ncl_object::{
+    HeapRootedWord, Package, Word, simple_vector_ref, symbol_function, symbol_package,
+};
 
 #[test]
 fn literal_vector_round_trips_numbers_packages_and_shared_symbols()
@@ -25,9 +27,15 @@ fn literal_vector_round_trips_numbers_packages_and_shared_symbols()
         assert_eq!(runtime.format_result(before), runtime.format_result(after));
     }
     let package = simple_vector_ref(&runtime.context, restored.get(), 5)?;
-    assert_eq!(package, simple_vector_ref(&runtime.context, original.get(), 5)?);
+    assert_eq!(
+        package,
+        simple_vector_ref(&runtime.context, original.get(), 5)?
+    );
     let symbol = simple_vector_ref(&runtime.context, restored.get(), 6)?;
-    assert_eq!(symbol, simple_vector_ref(&runtime.context, restored.get(), 7)?);
+    assert_eq!(
+        symbol,
+        simple_vector_ref(&runtime.context, restored.get(), 7)?
+    );
     assert_eq!(symbol_package(&runtime.context, symbol)?, Word::NIL);
     Ok(())
 }

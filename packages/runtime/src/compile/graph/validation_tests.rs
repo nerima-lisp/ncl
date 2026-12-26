@@ -1,6 +1,37 @@
 use super::{Graph, Node};
 
 #[test]
+fn rejects_invalid_character_tag_string_and_trailing_bytes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let character = Graph {
+        forms: vec![0],
+        nodes: vec![Node::Character('A')],
+    };
+    let mut bytes = character.encode()?;
+    bytes
+        .get_mut(13..17)
+        .ok_or("missing character")?
+        .copy_from_slice(&0x11_0000_u32.to_le_bytes());
+    assert!(Graph::decode(&bytes).is_err());
+
+    let string = Graph {
+        forms: vec![0],
+        nodes: vec![Node::String("x".into())],
+    };
+    let bytes = string.encode()?;
+    let mut invalid_utf8 = bytes.clone();
+    *invalid_utf8.last_mut().ok_or("missing string")? = 0xff;
+    assert!(Graph::decode(&invalid_utf8).is_err());
+    let mut unknown_tag = bytes.clone();
+    *unknown_tag.get_mut(12).ok_or("missing tag")? = 0xff;
+    assert!(Graph::decode(&unknown_tag).is_err());
+    let mut trailing = bytes;
+    trailing.push(0);
+    assert!(Graph::decode(&trailing).is_err());
+    Ok(())
+}
+
+#[test]
 fn rejects_invalid_node_flags_and_numeric_references() -> Result<(), Box<dyn std::error::Error>> {
     let nodes = [
         Node::Symbol {

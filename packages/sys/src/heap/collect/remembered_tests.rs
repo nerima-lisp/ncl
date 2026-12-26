@@ -243,6 +243,152 @@ fn an_old_entry_vector_is_remembered_when_a_young_marker_replaces_a_key()
     Ok(())
 }
 
+/// Allocate a key-weak table with room for one pair, which is free without a
+/// `pair`.
+fn table_of_one(
+    heap: &Heap,
+    thread: &mut Thread,
+    pair: Option<[Word; 2]>,
+) -> Result<Word, StorageCondition> {
+    let marker = heap.alloc_cons(thread, Word::NIL, Word::NIL)?;
+    let [key, value] = pair.unwrap_or([marker, Word::fixnum(-1)]);
+    let entries = heap.alloc(thread, VECTOR, 3)?;
+    heap.write_words(entries, &[(1, Word::fixnum(2))]);
+    heap.write_words(entries, &[(VECTOR_DATA, key), (VECTOR_DATA + 1, value)]);
+    weak_table(heap, thread, marker, entries, 1)
+}
+
+fn store(heap: &Heap, object: Word, slot: usize, value: Word) {
+    assert!(heap.write_word_at(object, slot, value));
+    heap.barrier(object, slot);
+}
+
+/// Put a key that nothing else holds into the only pair of `table`.
+fn insert_unheld_key(
+    heap: &Heap,
+    thread: &mut Thread,
+    table: Word,
+) -> Result<(), StorageCondition> {
+    let key = heap.alloc_cons(thread, Word::fixnum(7), Word::NIL)?;
+    let entries = heap.read_word(table, HASH_TABLE_KV).unwrap_or(Word::NIL);
+    store(heap, entries, VECTOR_DATA, key);
+    Ok(())
+}
+
+/// The count that one minor collection leaves in a young weak table with an
+/// unheld key, when only an old object behind another old one refers to it.
+fn count_behind_old_objects() -> Result<Option<Word>, StorageCondition> {
+    let heap = strict_heap_with_tables();
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    let holder = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
+    let outer = Cell::new(heap.alloc_cons(&mut thread, holder, Word::NIL)?);
+    let token = thread.push_root_cell(&outer);
+    thread.read_only_from(&[0; 4]);
+    for _ in 0..2 {
+        assert_eq!(heap.collect(false), Ok(()));
+    }
+    let holder = heap.read_word(outer.get(), 0).unwrap_or(Word::NIL);
+    let table = table_of_one(&heap, &mut thread, None)?;
+    store(&heap, holder, 0, table);
+    assert_eq!(heap.collect(false), Ok(()));
+
+    let table = heap.read_word(holder, 0).unwrap_or(Word::NIL);
+    insert_unheld_key(&heap, &mut thread, table)?;
+    assert_eq!(generation(&heap, table), Some(1));
+    assert!(!is_remembered(&heap, outer.get()));
+    assert_eq!(heap.collect(false), Ok(()));
+    let table = heap.read_word(holder, 0).unwrap_or(Word::NIL);
+    let count = heap.read_word(table, HASH_TABLE_COUNT);
+    assert!(thread.pop_root(token));
+    heap.unregister_thread(&thread);
+    Ok(count)
+}
+
+#[test]
+fn a_young_weak_table_behind_old_objects_always_drops_a_dead_key() -> Result<(), StorageCondition> {
+    let mut counts = Vec::new();
+    for _ in 0..64 {
+        counts.push(count_behind_old_objects()?);
+    }
+    assert_eq!(counts, [Some(Word::fixnum(0)); 64]);
+    Ok(())
+}
+
+#[test]
+fn a_weak_table_reached_through_a_pending_entry_drops_a_dead_key() -> Result<(), StorageCondition> {
+    let heap = strict_heap_with_tables();
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    let key = Cell::new(heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?);
+    let key_token = thread.push_root_cell(&key);
+    let inner = table_of_one(&heap, &mut thread, None)?;
+    let outer = table_of_one(&heap, &mut thread, Some([key.get(), inner]))?;
+    let key_or_value = Word::fixnum(4);
+    heap.write_words(outer, &[(HASH_TABLE_WEAKNESS, key_or_value)]);
+    let outer = Cell::new(outer);
+    let outer_token = thread.push_root_cell(&outer);
+    thread.read_only_from(&[0; 4]);
+    let inner = || {
+        let entries = heap.read_word(outer.get(), HASH_TABLE_KV)?;
+        heap.read_word(entries, VECTOR_DATA + 1)
+    };
+    assert_eq!(heap.collect(false), Ok(()));
+    insert_unheld_key(&heap, &mut thread, inner().unwrap_or(Word::NIL))?;
+    assert_eq!(heap.collect(false), Ok(()));
+
+    let count = |table| heap.read_word(table, HASH_TABLE_COUNT);
+    assert_eq!(count(outer.get()), Some(Word::fixnum(1)));
+    assert_eq!(inner().and_then(count), Some(Word::fixnum(0)));
+    assert!(thread.pop_root(outer_token));
+    assert!(thread.pop_root(key_token));
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
+fn table_count(heap: &Heap) -> usize {
+    let state = heap.lock_state();
+    let tables = state
+        .objects
+        .iter()
+        .filter(|object| object.alive && object.widetag == HASH_TABLE_WIDETAG)
+        .count();
+    drop(state);
+    tables
+}
+
+#[test]
+fn a_dead_young_weak_table_is_freed_before_its_old_entry_vector() -> Result<(), StorageCondition> {
+    let heap = strict_heap_with_tables();
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    let entries = heap.alloc(&mut thread, VECTOR, 3)?;
+    heap.write_words(entries, &[(1, Word::fixnum(2)), (2, Word::fixnum(0))]);
+    heap.write_words(entries, &[(3, Word::fixnum(0))]);
+    let root = Cell::new(entries);
+    let token = thread.push_root_cell(&root);
+    thread.read_only_from(&[0; 4]);
+    for _ in 0..2 {
+        assert_eq!(heap.collect(false), Ok(()));
+    }
+    let entries = root.get();
+    assert!(thread.pop_root(token));
+    let marker = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
+    let table = weak_table(&heap, &mut thread, marker, entries, 1)?;
+    insert_unheld_key(&heap, &mut thread, table)?;
+    assert_eq!(generation(&heap, entries), Some(2));
+    assert_eq!(table_count(&heap), 1);
+
+    for _ in 0..2 {
+        assert_eq!(heap.collect(false), Ok(()));
+        assert_eq!(table_count(&heap), 0);
+        let key = heap.read_word(entries, VECTOR_DATA).unwrap_or(Word::NIL);
+        assert_eq!(heap.read_word(key, 0), Some(Word::fixnum(7)));
+    }
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
 #[cfg(feature = "test-support")]
 #[test]
 #[should_panic(expected = "without a dirty card")]

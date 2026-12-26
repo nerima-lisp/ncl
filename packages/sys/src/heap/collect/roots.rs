@@ -134,9 +134,13 @@ impl super::super::Heap {
             }
             conservative_indices.push(index);
         }
-        if !full {
-            Self::push_remembered(state, &mut live, &mut stack);
-        }
+        let (weak_tables, weak_entries) = if full {
+            (Vec::new(), Vec::new())
+        } else {
+            let tables = Self::weak_tables(state);
+            let entries = Self::push_remembered(state, &tables, &mut live, &mut stack);
+            (tables, entries)
+        };
         for root in roots.root_slots.iter().copied() {
             if !root.is_null() {
                 // SAFETY: registered root slots outlive registration.
@@ -174,9 +178,7 @@ impl super::super::Heap {
                 }
             }
         }
-        if !full {
-            Self::push_old_weak_tables(state, &mut stack);
-        }
+        Self::push_old_tables(state, &weak_tables, &mut stack);
         let mut mark = WeakMarkContext {
             state,
             layouts: &Layouts::of(state),
@@ -186,7 +188,7 @@ impl super::super::Heap {
             weak_kv: &mut weak_kv,
             pending: &mut pending_weak_tables,
         };
-        mark.drain();
+        mark.drain_with(weak_entries);
         live
     }
 }

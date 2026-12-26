@@ -44,8 +44,29 @@ pub use strings::string_text;
 mod vector_ops;
 pub use vector_ops::{vector_pop, vector_push, vector_push_extend};
 
-const fn metadata_offset(rank: usize, field: usize) -> usize {
-    layout::array_offset::DYNAMIC_BASE + rank + field
+#[derive(Clone, Copy)]
+struct Rank(usize);
+
+#[derive(Clone, Copy)]
+enum MetadataField {
+    FillPointer,
+    Storage,
+    Offset,
+    Flags,
+}
+
+const fn metadata_offset(rank: Rank, field: MetadataField) -> usize {
+    let field = match field {
+        MetadataField::FillPointer => 0,
+        MetadataField::Storage => 1,
+        MetadataField::Offset => 2,
+        MetadataField::Flags => 3,
+    };
+    layout::array_offset::DYNAMIC_BASE + rank.0 + field
+}
+
+const fn metadata_end(rank: Rank) -> usize {
+    layout::array_offset::DYNAMIC_BASE + rank.0 + 4
 }
 
 pub(crate) fn read(
@@ -117,7 +138,7 @@ fn array_flags(ctx: &ThreadContext, object: Word, rank: usize) -> Result<u64, Ob
         read(
             ctx,
             object,
-            metadata_offset(rank, 3),
+            metadata_offset(Rank(rank), MetadataField::Flags),
             layout::widetag::NON_SIMPLE_ARRAY,
         )?
         .as_fixnum()
@@ -172,14 +193,14 @@ pub fn array_displacement(ctx: &ThreadContext, object: Word) -> Result<(Word, us
     let target = read(
         ctx,
         object,
-        metadata_offset(rank, 1),
+        metadata_offset(Rank(rank), MetadataField::Storage),
         layout::widetag::NON_SIMPLE_ARRAY,
     )?;
     let offset = usize::try_from(
         read(
             ctx,
             object,
-            metadata_offset(rank, 2),
+            metadata_offset(Rank(rank), MetadataField::Offset),
             layout::widetag::NON_SIMPLE_ARRAY,
         )?
         .as_fixnum()
@@ -237,7 +258,7 @@ pub fn fill_pointer(ctx: &ThreadContext, object: Word) -> Result<usize, ObjectEr
         ctx,
         object,
         layout::widetag::NON_SIMPLE_ARRAY,
-        metadata_offset(rank, 0),
+        metadata_offset(Rank(rank), MetadataField::FillPointer),
     )
 }
 
@@ -267,7 +288,7 @@ pub fn set_fill_pointer(
     write(
         ctx,
         object,
-        metadata_offset(rank, 0),
+        metadata_offset(Rank(rank), MetadataField::FillPointer),
         Word::fixnum(i64::try_from(value).map_err(|_| ObjectError::Layout)?),
         layout::widetag::NON_SIMPLE_ARRAY,
     )?;
@@ -284,14 +305,14 @@ fn storage_slot(
     let storage = read(
         ctx,
         object,
-        metadata_offset(rank, 1),
+        metadata_offset(Rank(rank), MetadataField::Storage),
         layout::widetag::NON_SIMPLE_ARRAY,
     )?;
     let offset = length(
         ctx,
         object,
         layout::widetag::NON_SIMPLE_ARRAY,
-        metadata_offset(rank, 2),
+        metadata_offset(Rank(rank), MetadataField::Offset),
     )?;
     let target = offset.checked_add(index).ok_or(ObjectError::Layout)?;
     Ok((storage, target))

@@ -1,6 +1,6 @@
 use super::{
     ArrayElementType, ArrayOptions, ObjectError, Runtime, ThreadContext, Word, allocate, layout,
-    metadata_offset, validate_element,
+    validate_element,
 };
 use ncl_object::{fix, with_root};
 
@@ -58,7 +58,7 @@ pub fn make_array(
         flags |= layout::array_offset::FLAG_DISPLACED;
     }
     let rank = dimensions.len();
-    let words = metadata_offset(rank, 4);
+    let words = crate::metadata_end(crate::Rank(rank));
     let mut header = Vec::with_capacity(words);
     header.extend([element_type.as_word(), fix(rank)?]);
     for dimension in dimensions {

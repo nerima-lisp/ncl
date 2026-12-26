@@ -1,6 +1,6 @@
 use super::{
-    AdjustOptions, ArrayElementType, ObjectError, Runtime, ThreadContext, Word, adjust_array,
-    adjustable_array_p, array_dimensions, array_element_type, array_row_major_ref,
+    AdjustOptions, ArrayElementType, MetadataField, ObjectError, Rank, Runtime, ThreadContext, Word,
+    adjust_array, adjustable_array_p, array_dimensions, array_element_type, array_row_major_ref,
     array_row_major_set, fill_pointer, layout, metadata_offset, set_fill_pointer, validate_element,
     with_roots,
 };
@@ -29,7 +29,7 @@ impl FillVector {
                         .ok_or(ObjectError::Layout)
                 };
                 let rank = index(layout::array_offset::RANK)?;
-                let flags = word(metadata_offset(rank, 3))?
+                let flags = word(metadata_offset(Rank(rank), MetadataField::Flags))?
                     .as_fixnum()
                     .and_then(|flags| u64::try_from(flags).ok())
                     .ok_or(ObjectError::Layout)?;
@@ -43,9 +43,9 @@ impl FillVector {
                     } else {
                         0
                     },
-                    fill: index(metadata_offset(rank, 0))?,
-                    storage: word(metadata_offset(rank, 1))?,
-                    offset: index(metadata_offset(rank, 2))?,
+                    fill: index(metadata_offset(Rank(rank), MetadataField::FillPointer))?,
+                    storage: word(metadata_offset(Rank(rank), MetadataField::Storage))?,
+                    offset: index(metadata_offset(Rank(rank), MetadataField::Offset))?,
                 })
             })
             .ok_or(ObjectError::TypeError)?
@@ -85,7 +85,12 @@ pub fn vector_push(
         array_row_major_set(ctx, vector.storage, index, value)?;
     }
     let next = i64::try_from(vector.fill + 1).map_err(|_| ObjectError::Layout)?;
-    ncl_object::put(ctx, object, metadata_offset(1, 0), Word::fixnum(next))?;
+    ncl_object::put(
+        ctx,
+        object,
+        metadata_offset(Rank(1), MetadataField::FillPointer),
+        Word::fixnum(next),
+    )?;
     Ok(Some(vector.fill))
 }
 

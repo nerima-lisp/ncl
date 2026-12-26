@@ -42,6 +42,9 @@ fn recovers(setup: &str, operation: &str, expected: &str) {
                 assert_eq!(runtime.format_result(value), expected, "{operation}");
                 break;
             }
+            Err(super::RuntimeError::Read(error)) => {
+                panic!("reader failed before {operation}: {error}")
+            }
             Err(error) => error.to_string(),
         };
         failures += 1;

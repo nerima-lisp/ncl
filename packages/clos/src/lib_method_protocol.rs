@@ -105,7 +105,7 @@ fn install_method_entry<'ctx>(
     if let Some(arity) = generic_required_arity(scope, runtime, name)?
         && dispatch_list_to_handles(scope, specializers)?.len() != arity
     {
-        return Err(ObjectError::TypeError);
+        return Err(defgeneric_program_error(scope));
     }
     if let Some(generic) = generic_lambda_list(scope, runtime, name)? {
         require_congruent(scope, runtime, generic, entry)?;

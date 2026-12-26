@@ -54,7 +54,7 @@ fn is_standard_class(ctx: &ThreadContext, class: Word) -> Result<bool, ObjectErr
     )
 }
 
-/// Calls CHANGE-CLASS again with the class object, and returns the instance.
+/// Calls CHANGE-CLASS again with the class object and returns its values.
 fn change_class_to<'scope>(
     scope: &mut Scope<'scope>,
     runtime: &Runtime,
@@ -70,9 +70,7 @@ fn change_class_to<'scope>(
         let word = scope.get(handle).as_word();
         arguments.push(scope, Local::from_word(word));
     }
-    call_common_lisp(scope, runtime, "CHANGE-CLASS", &arguments, values)?;
-    values.clear();
-    Ok(scope.get(instance).as_word())
+    call_common_lisp(scope, runtime, "CHANGE-CLASS", &arguments, values)
 }
 
 /// Gives the instance its new class, and returns a copy in the previous state.
@@ -225,16 +223,6 @@ fn update_for_different_class_builtin(
     let class = instance_argument(scope.context_mut(), current_word)?;
     let class = ncl_object::instance_class(scope.context(), class)?;
     let class: Handle<'_, Word> = scope.root(Local::from_word(class));
-    let [previous_instance, current_instance] =
-        [previous, current].map(|handle| scope.get(handle).as_word());
-    let calls = [
-        (
-            "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS",
-            vec![previous_instance, current_instance],
-        ),
-        ("SHARED-INITIALIZE", vec![current_instance, Word::TRUE]),
-    ];
-    check_initargs(&mut scope, runtime, class, &initargs, calls)?;
     let current_word = scope.get(current).as_word();
     let instance = instance_argument(scope.context_mut(), current_word)?;
     let previous_instance = {
@@ -246,8 +234,8 @@ fn update_for_different_class_builtin(
         scope.context(),
         &class_slots(scope.context(), previous_class)?,
     )?;
-    let class = scope.get(class).as_word();
-    let local_slots = class_slots(scope.context(), class)?
+    let class_word = scope.get(class).as_word();
+    let local_slots = class_slots(scope.context(), class_word)?
         .into_iter()
         .enumerate()
         .filter_map(
@@ -270,6 +258,16 @@ fn update_for_different_class_builtin(
         names.push(&mut scope, Local::from_word(word));
     }
     let names = scope.make_list(runtime, &names)?;
+    let [previous_instance, current_instance, names_word] =
+        [previous, current, names].map(|handle| scope.get(handle).as_word());
+    let calls = [
+        (
+            "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS",
+            vec![previous_instance, current_instance],
+        ),
+        ("SHARED-INITIALIZE", vec![current_instance, names_word]),
+    ];
+    check_initargs(&mut scope, runtime, class, &initargs, calls)?;
 
     let mut arguments = scope.root_many(&[]);
     for handle in std::iter::once(current)

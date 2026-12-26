@@ -1,21 +1,32 @@
 use super::*;
 
 #[test]
-fn initialization_registry_lookup_recovers_after_capacity_exhaustion() -> Result<(), ObjectError> {
+fn initialization_dispatch_recovers_after_capacity_exhaustion() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
     register(&runtime)?;
-    let mut scope = Scope::new(&mut ctx);
-    let name = scope.intern(&runtime, COMMON_LISP, "MAKE-INSTANCE")?;
-    let input = [scope.get(name).as_word()];
-    drop(scope);
+    let class = runtime
+        .class(&mut ctx, "STANDARD-OBJECT")
+        .ok_or(ObjectError::Layout)?;
+    let function = runtime
+        .function(&mut ctx, COMMON_LISP, "MAKE-INSTANCE")
+        .ok_or(ObjectError::Layout)?;
+    let input = [class, function];
     check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
-        let mut scope = Scope::new(ctx);
-        let name = scope.root(Local::from_word(*input.first().ok_or(ObjectError::Layout)?));
-        assert!(generic_function_registered_for_name(
-            &mut scope, &runtime, name
-        )?);
+        let class = *input.first().ok_or(ObjectError::Layout)?;
+        let object = make_instance_generic(
+            ctx,
+            &runtime,
+            &BuiltinArgs::new(&[class]),
+            &mut MultipleValues::new(),
+        )?;
+        let actual = instance_class(ctx, Instance::from_word(object))?;
+        assert_eq!(actual, *input.first().ok_or(ObjectError::Layout)?);
+        let function = runtime
+            .function(ctx, COMMON_LISP, "MAKE-INSTANCE")
+            .ok_or(ObjectError::Layout)?;
+        assert_eq!(function, *input.get(1).ok_or(ObjectError::Layout)?);
         Ok(true)
     })
 }

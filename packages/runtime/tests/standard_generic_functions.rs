@@ -106,6 +106,31 @@ fn startup_methods_have_the_expected_specializers() {
 }
 
 #[test]
+fn distinct_default_specializers_have_distinct_unqualified_methods() {
+    check(
+        &[],
+        "(let ((by-name (find-method #'make-instance nil (list (find-class 'symbol)))) \
+               (by-class (find-method #'make-instance nil (list (find-class 'standard-class))))) \
+           (and (not (eq by-name by-class)) (null (method-qualifiers by-name)) \
+                (null (method-qualifiers by-class))))",
+        "T",
+    );
+}
+
+#[test]
+fn find_method_agrees_with_applicable_startup_methods() {
+    check(
+        &[],
+        "(let* ((class (find-class 'standard-object)) \
+                (symbol-method (find-method #'make-instance nil (list (find-class 'symbol)))) \
+                (class-method (find-method #'make-instance nil (list (find-class 'standard-class))))) \
+           (and (member symbol-method (compute-applicable-methods #'make-instance '(standard-object))) \
+                (member class-method (compute-applicable-methods #'make-instance (list class))) t))",
+        "T",
+    );
+}
+
+#[test]
 fn saved_make_instance_dispatches_again_after_resolving_a_name() {
     check(
         &[
@@ -119,6 +144,38 @@ fn saved_make_instance_dispatches_again_after_resolving_a_name() {
            (list (eq *ncl-saved-make-instance* #'make-instance) *ncl-saved-called* \
                  (typep object 'ncl-saved-instance)))",
         "(T T T)",
+    );
+}
+
+#[test]
+fn find_method_default_distinguishes_omitted_errorp_from_nil() {
+    check(
+        &[],
+        "(list (null (find-method #'make-instance nil (list (find-class 'integer)) nil)) \
+               (handler-case \
+                   (progn (find-method #'make-instance nil (list (find-class 'integer))) nil) \
+                 (error () t)))",
+        "(T T)",
+    );
+}
+
+#[test]
+fn missing_applicable_method_signals_a_condition() {
+    check(
+        &[],
+        "(handler-case (progn (make-instance 1) nil) (error () t))",
+        "T",
+    );
+}
+
+#[test]
+fn no_applicable_method_receives_the_generic_function() {
+    check(
+        &[],
+        "(handler-case (progn (make-instance 1) nil) \
+           (simple-error (condition) \
+             (eq (first (simple-condition-format-arguments condition)) #'make-instance)))",
+        "T",
     );
 }
 
@@ -323,6 +380,18 @@ fn update_instance_for_redefined_class_initializes_the_added_slots() {
                           account nil nil nil :owner 'somebody) \
                         (slot-value account 'owner))))",
         "(NIL 0 SOMEBODY)",
+    );
+}
+
+#[test]
+fn update_instance_for_redefined_class_rejects_unknown_initargs() {
+    check(
+        &[ACCOUNT],
+        "(let ((account (allocate-instance (find-class 'ncl-account)))) \
+           (handler-case \
+             (progn (update-instance-for-redefined-class account nil nil nil :unknown 1) nil) \
+             (program-error () t)))",
+        "T",
     );
 }
 

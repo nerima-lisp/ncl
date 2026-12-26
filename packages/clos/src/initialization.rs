@@ -5,7 +5,7 @@ use ncl_object::{
     BuiltinName, BuiltinPackage, Instance, LambdaList, LispError, MultipleValues, ObjectError,
     ObjectRef, ObjectType, Parameter, ParameterType, ProgramError, Runtime, ThreadContext, Word,
     classify_object, make_instance as allocate_instance, simple_vector_length, simple_vector_ref,
-    slot_ref, slot_set, string_length, string_ref, symbol_name,
+    slot_ref, slot_set,
 };
 use ncl_object::{Handle, HandleVec, Local, Scope};
 
@@ -262,14 +262,6 @@ fn slot_name_words(ctx: &ThreadContext, mut slot_names: Word) -> Result<Vec<Word
     Ok(names)
 }
 
-fn symbol_name_string(ctx: &ThreadContext, symbol: Word) -> Result<String, ObjectError> {
-    let name = symbol_name(ctx, symbol)?;
-    let length = string_length(ctx, name)?;
-    (0..length)
-        .map(|index| string_ref(ctx, name, index))
-        .collect()
-}
-
 fn resolve_class(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -279,11 +271,7 @@ fn resolve_class(
         return Ok(value);
     }
     if matches!(classify_object(ctx, value), ObjectRef::Symbol(_)) {
-        let name = symbol_name_string(ctx, value)?;
-        return runtime
-            .class(ctx, &name)
-            // check-added-lines: allow(unbound) class placeholder
-            .filter(|class| *class != Word::UNBOUND)
+        return ncl_clos::lookup_class_designator(ctx, runtime, value)?
             .ok_or(ObjectError::TypeError);
     }
     Err(type_error(ctx, value, ObjectType::SimpleVector))
@@ -402,6 +390,40 @@ fn shared_initialize_builtin(
     )?;
     values.clear();
     Ok(scope.get(instance_handle).as_word())
+}
+
+/// Applies the default UPDATE-INSTANCE-FOR-REDEFINED-CLASS method.
+///
+/// # Errors
+/// Returns an error for invalid arguments or a failed initialization call.
+pub fn update_for_redefined_class_builtin(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+) -> Result<Word, ObjectError> {
+    let mut scope = Scope::new(ctx);
+    let instance = scope.root(Local::from_word(args.required(0)?));
+    let added = scope.root(Local::from_word(args.required(1)?));
+    let discarded = scope.root(Local::from_word(args.required(2)?));
+    let plist = scope.root(Local::from_word(args.required(3)?));
+    let initargs = rooted_initargs(&mut scope, args, 4)?;
+    let instance_word = scope.get(instance).as_word();
+    let object = instance_argument(scope.context_mut(), instance_word)?;
+    let class = ncl_object::instance_class(scope.context(), object)?;
+    let class = scope.root(Local::from_word(class));
+    let [instance_word, added_word, discarded_word, plist_word] =
+        [instance, added, discarded, plist].map(|handle| scope.get(handle).as_word());
+    let calls = [
+        (
+            "UPDATE-INSTANCE-FOR-REDEFINED-CLASS",
+            vec![instance_word, added_word, discarded_word, plist_word],
+        ),
+        ("SHARED-INITIALIZE", vec![instance_word, added_word]),
+    ];
+    check_initargs(&mut scope, runtime, class, &initargs, calls)?;
+    let arguments = rooted_arguments(&mut scope, &[instance, added], &initargs);
+    call_common_lisp(&mut scope, runtime, "SHARED-INITIALIZE", &arguments, values)
 }
 
 include!("initialization_slot_store.rs");

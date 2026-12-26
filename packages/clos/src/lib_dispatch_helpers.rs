@@ -119,7 +119,7 @@ fn dispatch_method_match(
     }
     let mut specificity = Vec::with_capacity(specializers.len());
     for (specializer, argument) in specializers.iter().zip(arguments) {
-        let Some(rank) = dispatch_specializer_match(ctx, runtime, *specializer, Some(*argument), None)? else {
+        let Some(rank) = dispatch_specializer_match(ctx, runtime, *specializer, SelectorArgument::Actual(*argument))? else {
             return Ok(None);
         };
         specificity.push(rank);
@@ -127,25 +127,31 @@ fn dispatch_method_match(
     Ok(Some(specificity))
 }
 
+enum SelectorArgument {
+    Actual(Word),
+    Future(Word),
+}
+
 fn dispatch_specializer_match(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     specializer: Word,
-    argument: Option<Word>,
-    future_class: Option<Word>,
+    argument: SelectorArgument,
 ) -> Result<Option<usize>, ObjectError> {
     let designator = specializer_designator(ctx, runtime, specializer)?;
     if let Some(value) = dispatch_eql_specializer(ctx, designator)? {
-        return Ok(argument.filter(|arg| ncl_lib_numbers::eql_words(ctx, *arg, value)).map(|_| usize::MAX));
+        return Ok(match argument {
+            SelectorArgument::Actual(argument) if ncl_lib_numbers::eql_words(ctx, argument, value) => Some(usize::MAX),
+            SelectorArgument::Actual(_) | SelectorArgument::Future(_) => None,
+        });
     }
     if is_universal_designator(ctx, designator)? {
         return Ok(Some(0));
     }
     let expected = class_designator(ctx, runtime, designator)?;
-    let actual = match (argument, future_class) {
-        (Some(argument), None) => class_of(ctx, runtime, argument)?,
-        (None, Some(class)) => class,
-        _ => return Err(ObjectError::Layout),
+    let actual = match argument {
+        SelectorArgument::Actual(argument) => class_of(ctx, runtime, argument)?,
+        SelectorArgument::Future(class) => class,
     };
     if !class_is_subclass(ctx, actual, expected)? {
         return Ok(None);
@@ -165,12 +171,12 @@ fn dispatch_future_instance_match(
     let specializers = form_elements(ctx, specializers)?;
     let Some((first, rest)) = specializers.split_first() else { return Ok(true); };
     if rest.len() > trailing.len()
-        || dispatch_specializer_match(ctx, runtime, *first, None, Some(class))?.is_none()
+        || dispatch_specializer_match(ctx, runtime, *first, SelectorArgument::Future(class))?.is_none()
     {
         return Ok(false);
     }
     for (specializer, argument) in rest.iter().zip(trailing) {
-        if dispatch_specializer_match(ctx, runtime, *specializer, Some(*argument), None)?.is_none() {
+        if dispatch_specializer_match(ctx, runtime, *specializer, SelectorArgument::Actual(*argument))?.is_none() {
             return Ok(false);
         }
     }

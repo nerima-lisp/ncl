@@ -160,7 +160,7 @@ pub fn initialize_generic_function_with_specializers<'ctx>(
     methods: &[(&[&str], &str)],
 ) -> Result<(), ObjectError> {
     let function = symbol_function(scope.context(), scope.get(name).as_word())?;
-    if function == Word::UNBOUND {
+    if function.is_unbound() {
         return Err(ObjectError::UndefinedFunction);
     }
     let function = scope.root(Local::from_word(function));
@@ -187,18 +187,17 @@ fn initial_method_entry<'ctx>(
     }
     let function_name = scope.intern(runtime, NCL_MOP, method_function)?;
     let function = symbol_function(scope.context(), scope.get(function_name).as_word())?;
-    if function == Word::UNBOUND {
+    if function.is_unbound() {
         return Err(ObjectError::UndefinedFunction);
     }
     let function = scope.root(Local::from_word(function));
     let mut specializers = scope.root_many(&[]);
     for (parameter, class) in parameters.iter().zip(classes) {
-        if !runtime
+        let resolved = runtime
             .class(scope.context_mut(), class)
-            .is_some_and(|class| class != Word::UNBOUND && class != Word::fixnum(1))
-        {
-            return Err(ObjectError::Layout);
-        }
+            .filter(|class| !class.is_unbound() && *class != Word::fixnum(1))
+            .ok_or(ObjectError::Layout)?;
+        let resolved = scope.root(Local::from_word(resolved));
         let parameter = scope.intern(runtime, NCL_MOP, parameter)?;
         let (package, class) = class
             .strip_prefix("NCL-MOP::")
@@ -207,6 +206,7 @@ fn initial_method_entry<'ctx>(
         let mut fields = scope.root_many(&[]);
         dispatch_push_handle(scope, &mut fields, parameter);
         dispatch_push_handle(scope, &mut fields, class);
+        dispatch_push_handle(scope, &mut fields, resolved);
         let specializer = scope.make_list(runtime, &fields)?;
         dispatch_push_handle(scope, &mut specializers, specializer);
     }

@@ -4,9 +4,8 @@ use super::lib_method_combination_registration::{
     adapted_registration, dispatch_standard_generic_function, initialize_generic_function,
 };
 use super::{
-    BuiltinArgs, BuiltinFunctionCaller, BuiltinName, BuiltinPackage, COMMON_LISP, LambdaList,
-    Local, MultipleValues, ObjectError, Registration, Runtime, Scope, ThreadContext, Word,
-    symbol_function,
+    BuiltinArgs, BuiltinName, BuiltinPackage, COMMON_LISP, LambdaList, MultipleValues, ObjectError,
+    Registration, Runtime, Scope, ThreadContext, Word, initialization,
 };
 
 const NAME: &str = "UPDATE-INSTANCE-FOR-REDEFINED-CLASS";
@@ -39,7 +38,7 @@ pub fn registrations() -> [Registration; 2] {
             BuiltinPackage::NclMop,
             DEFAULT_METHOD,
             LAMBDA_LIST,
-            initialize_added_slots,
+            initialization::update_for_redefined_class_builtin,
         ),
     ]
 }
@@ -69,36 +68,4 @@ fn update_instance(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     dispatch_standard_generic_function(ctx, runtime, NAME, args, values)
-}
-
-/// CLHS UPDATE-INSTANCE-FOR-REDEFINED-CLASS: the method on STANDARD-OBJECT calls
-/// SHARED-INITIALIZE with the instance, the added slots and the initargs.
-fn initialize_added_slots(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    args: &BuiltinArgs<'_>,
-    values: &mut MultipleValues,
-) -> Result<Word, ObjectError> {
-    let initargs = args
-        .as_slice()
-        .get(PARAMETERS.len()..)
-        .ok_or(ObjectError::TypeError)?;
-    let mut words = vec![
-        Local::from_word(args.required(0)?),
-        Local::from_word(args.required(1)?),
-    ];
-    words.extend(initargs.iter().copied().map(Local::from_word));
-    let mut scope = Scope::new(ctx);
-    let arguments = scope.root_many(&words);
-    let function = scope.intern(runtime, COMMON_LISP, "SHARED-INITIALIZE")?;
-    let function = symbol_function(scope.context(), scope.get(function).as_word())?;
-    let function = scope.root(Local::from_word(function));
-    let result = scope.call_function(
-        runtime,
-        function,
-        &arguments,
-        &mut BuiltinFunctionCaller,
-        values,
-    )?;
-    Ok(scope.get(result).as_word())
 }

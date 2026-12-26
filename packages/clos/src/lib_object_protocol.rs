@@ -147,11 +147,16 @@ fn make_instances_obsolete_builtin(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let designator = args.required(0)?;
+    let named = matches!(classify_object(ctx, designator), ObjectRef::Symbol(_));
     let class = class_designator(ctx, runtime, designator)?;
-    if matches!(classify_object(ctx, designator), ObjectRef::Symbol(_)) {
-        return lib_method_combination_registration::dispatch_generic_function(
-            ctx, runtime, (COMMON_LISP, "MAKE-INSTANCES-OBSOLETE"), &[class], values,
-        );
+    if named {
+        let mut scope = Scope::new(ctx);
+        let arguments = root_words(&mut scope, &[class]);
+        let name = scope.intern(runtime, COMMON_LISP, "MAKE-INSTANCES-OBSOLETE")?;
+        let function = symbol_function(scope.context(), scope.get(name).as_word())?;
+        let function = scope.root(Local::from_word(function));
+        let result = scope.call_function(runtime, function, &arguments, &mut BuiltinFunctionCaller, values)?;
+        return Ok(scope.get(result).as_word());
     }
     Ok(class)
 }

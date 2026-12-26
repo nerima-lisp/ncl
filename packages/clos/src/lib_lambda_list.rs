@@ -296,17 +296,47 @@ pub fn allocation_has_user_method<'ctx>(
     let default = scope.intern(runtime, "NCL-MOP", "%ALLOCATE-INSTANCE-DEFAULT")?;
     let function = symbol_function(scope.context(), scope.get(default).as_word())?;
     let function = scope.root(Local::from_word(function));
+    let class_word = scope.get(class).as_word();
+    let name_word = scope.get(name).as_word();
+    let first = cached_call(scope.context_mut(), name_word, &[class_word], None)?;
+    let cached = match first {
+        CacheLookup::Found(call) => Some(call),
+        CacheLookup::NeedsClasses(count) => {
+            let class_word = scope.get(class).as_word();
+            let arguments = root_words(scope, &[class_word]);
+            let classes = selector_classes(scope, runtime, &arguments, count)?;
+            let words = handle_words(scope, &arguments);
+            let classes = handle_words(scope, &classes);
+            let name_word = scope.get(name).as_word();
+            match cached_call(scope.context_mut(), name_word, &words, Some(&classes))? {
+                CacheLookup::Found(call) => Some(call),
+                CacheLookup::Missing | CacheLookup::NeedsClasses(_) => None,
+            }
+        }
+        CacheLookup::Missing => None,
+    };
+    if let Some(call) = cached {
+        return Ok(!matches!(call,
+            SelectedCall::Method { function: selected, next: Word::NIL, builtin: true }
+                if selected == scope.get(function).as_word()));
+    }
     let registry = method_registry(scope, runtime, name)?;
     let entries = dispatch_list_to_handles(scope, registry)?;
     let class_word = scope.get(class).as_word();
     let arguments = root_words(scope, &[class_word]);
+    let mut has_default = false;
     for entry in lib_dispatch_selection::applicable_entries(scope, runtime, name, &arguments, &entries)? {
         let method = *entry.fields.as_slice().get(2).ok_or(ObjectError::Layout)?;
-        if scope.get(method).as_word() != scope.get(function).as_word() {
+        let qualifiers = *entry.fields.as_slice().get(4).ok_or(ObjectError::Layout)?;
+        if has_default
+            || scope.get(method).as_word() != scope.get(function).as_word()
+            || scope.get(qualifiers).as_word() != Word::NIL
+        {
             return Ok(true);
         }
+        has_default = true;
     }
-    Ok(false)
+    Ok(!has_default)
 }
 
 /// Computes accepted initargs for a new instance without allocating it.

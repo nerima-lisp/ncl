@@ -65,9 +65,10 @@ class TLCChecks(unittest.TestCase):
 
 class ProtocolMapChecks(unittest.TestCase):
     def test_m5_changed_source_without_spec_is_rejected(self):
-        rows = check_protocol_map.parse_map(Path(check_protocol_map.MAP).read_text())
+        root = Path(__file__).resolve().parents[2]
+        rows = check_protocol_map.parse_map((root / check_protocol_map.MAP).read_text())
         errors = check_protocol_map.violations(
-            rows, {"packages/sys/src/code/retire.rs"}, lambda path: Path(path).is_file()
+            rows, {"packages/sys/src/code/retire.rs"}, lambda path: (root / path).is_file()
         )
         self.assertTrue(errors)
 

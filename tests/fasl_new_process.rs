@@ -282,7 +282,9 @@ fn shared_instance_remains_identical_in_a_new_process() -> TestResult {
              '(make-instance 'saved-object)))
          (eval-when (:compile-toplevel)
            (defparameter *saved-object* (make-instance 'saved-object)))
-         (defparameter *first-object* #.*saved-object*)
+         (defparameter *first-object*
+           #.(if (typep *saved-object* 'saved-object) *saved-object*
+                 (error \"read-time saved object is not an instance\")))
          (defparameter *second-object* #.*saved-object*)
          (if (eq *first-object* *second-object*) 42 0)",
     )?;

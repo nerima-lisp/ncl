@@ -8,13 +8,12 @@ use ncl_object::{ObjectError, Word};
 
 #[test]
 fn rejects_null_thread_and_missing_native_context() -> Result<(), Box<dyn std::error::Error>> {
-    let null = dispatch(0, 0, 0, 0, 0, 0, 0, 0);
+    let null = dispatch(0, 0, 0, 0, 0, 0, 0, std::ptr::null_mut());
     assert_eq!(null.count, 0);
     assert_eq!(null.value, Word::NIL.bits());
     let mut runtime = Runtime::new()?;
     let thread = runtime.context.thread_access().as_non_null();
-    let address = u64::try_from(thread.as_ptr().addr())?;
-    let result = dispatch(0, 0, 0, 0, 0, 0, 0, address);
+    let result = dispatch(0, 0, 0, 0, 0, 0, 0, thread.as_ptr());
     assert_eq!(result.count, 0);
     assert_eq!(result.value, Word::NIL.bits());
     assert_eq!(runtime.context.take_pending(), None);

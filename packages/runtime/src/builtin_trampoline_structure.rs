@@ -27,11 +27,9 @@ extern "C" fn structure_make(
     a3: u64,
     rest: u64,
     function_object: u64,
-    thread_ptr: u64,
+    thread_ptr: *mut Thread,
 ) -> NativeCallResult {
-    let made = usize::try_from(thread_ptr)
-        .ok()
-        .and_then(|address| NonNull::new(std::ptr::without_provenance_mut::<Thread>(address)))
+    let made = NonNull::new(thread_ptr)
         .and_then(|thread| {
             ncl_sys::with_native_context(thread, |invocation: &mut NativeInvocation<'_>| {
                 make(invocation, argc, [a0, a1, a2, a3], rest)
@@ -142,7 +140,7 @@ mod tests {
         let mut runtime = Runtime::new()?;
         let thread = runtime.context.thread_access().as_non_null().as_ptr();
         let one = Word::fixnum(1).bits();
-        for address in [0, u64::try_from(thread.addr())?] {
+        for address in [std::ptr::null_mut(), thread] {
             let result = structure_make(one, one, 0, 0, 0, 0, 0, address);
             assert_eq!((result.value, result.count), (Word::NIL.bits(), 0));
         }

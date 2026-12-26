@@ -258,7 +258,12 @@ impl Runtime {
 
     /// Signal what a compiled call of the unbound `symbol` signals.
     fn call_undefined(&mut self, symbol: Word) -> Result<(Word, Vec<Word>), RuntimeError> {
-        let thread = self.context.thread_access().as_non_null().as_ptr().addr();
+        let thread = self
+            .context
+            .thread_access()
+            .as_non_null()
+            .as_ptr()
+            .expose_provenance();
         let thread = u64::try_from(thread).map_err(|_| ObjectError::Layout)?;
         self.context.set_multiple_value_area(&[Word::NIL])?;
         self.invoke_native(|_| crate::builtin_trampoline::call_undefined(symbol.bits(), thread))
@@ -282,7 +287,8 @@ impl Runtime {
         let count = i64::try_from(count).map_err(|_| ObjectError::Layout)?;
         let count = Word::fixnum(count).bits();
         let rest = arguments.get_mut(4..).ok_or(ObjectError::Layout)?;
-        let rest = u64::try_from(rest.as_mut_ptr().addr()).map_err(|_| ObjectError::Layout)?;
+        let rest = u64::try_from(rest.as_mut_ptr().expose_provenance())
+            .map_err(|_| ObjectError::Layout)?;
         // Compiled code publishes one value before the call.
         self.context.set_multiple_value_area(&[Word::NIL])?;
         self.invoke_native(|context| {

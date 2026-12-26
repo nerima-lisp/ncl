@@ -48,7 +48,7 @@ pub(super) fn current_stack_bounds() -> Option<(usize, usize)> {
 
 #[cfg(target_os = "linux")]
 pub(super) fn current_stack_bounds() -> Option<(usize, usize)> {
-    let mut attr = [0_u8; 128];
+    let mut attr = [0_usize; 128 / std::mem::size_of::<usize>()];
     let mut start = ptr::null_mut();
     let mut size = 0;
     // SAFETY: pthread attributes are written to platform ABI storage and destroyed after use.

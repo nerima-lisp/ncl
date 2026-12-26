@@ -103,3 +103,76 @@ fn a_copy_of_an_accepted_class_has_no_instances() -> Result<(), ObjectError> {
     }
     Ok(())
 }
+
+#[test]
+fn the_list_of_accepted_classes_is_bounded() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let mut classes = Vec::new();
+    for _ in 0..=ALLOCATABLE_LIMIT {
+        let class = class_with_slot(&mut scope, &runtime, Word::NIL, Word::fixnum(902))?;
+        classes.push(class);
+        let class = scope.get(class).as_word();
+        run(&mut scope, &runtime, allocate_instance_builtin, &[class])?;
+        let cell = class_generation_cell(&mut scope, &runtime)?;
+        let generation = car(scope.context(), scope.get(cell).as_word())?;
+        let accepted = allocatable_classes(scope.context(), &runtime, generation)?;
+        let class = classes.last().map(|class| scope.get(*class).as_word());
+        assert_eq!(accepted.first().copied(), class);
+        assert!(accepted.len() <= ALLOCATABLE_LIMIT);
+    }
+    for class in classes {
+        let class = scope.get(class).as_word();
+        run(&mut scope, &runtime, allocate_instance_builtin, &[class])?;
+    }
+    Ok(())
+}
+
+/// A descriptor that `make_class` did not make is a class by its name.
+#[test]
+fn a_descriptor_made_by_hand_has_instances() -> Result<(), ObjectError> {
+    const NAME: &str = "HAND-MADE-CLASS";
+    let (runtime, mut ctx) = setup()?;
+    let mut scope = Scope::new(&mut ctx);
+    let [name, slot] = intern_names(
+        &mut scope,
+        &runtime,
+        [("NCL", NAME), ("NCL", "HAND-MADE-SLOT")],
+    )?;
+    let nil = scope.root::<Word>(Local::from_word(Word::NIL));
+    let slot_word = scope.get(slot).as_word();
+    let one_slot = root_words(&mut scope, &[slot_word]);
+    let one_slot = scope.make_simple_vector(&runtime, &one_slot)?;
+    for (effective, count) in [(nil, 0), (one_slot, 1)] {
+        let mut fields = scope.root_many(&[]);
+        // check-added-lines: allow(index) Array literal, not indexing.
+        for field in [name, nil, nil, nil, effective, name] {
+            dispatch_push_handle(&mut scope, &mut fields, field);
+        }
+        let class = scope.make_simple_vector(&runtime, &fields)?;
+        let class = scope.get(class).as_word();
+        runtime.define_class(scope.context_mut(), NAME.to_owned(), class)?;
+        advance_class_generation(&mut scope, &runtime)?;
+        let class = runtime
+            .class(scope.context_mut(), NAME)
+            .ok_or(ObjectError::Layout)?;
+        let instance = run(&mut scope, &runtime, allocate_instance_builtin, &[class])?;
+        let place = Instance::from_word(instance);
+        assert_eq!(
+            slot_ref(scope.context(), place, count),
+            Err(ObjectError::TypeError)
+        );
+        if count == 1 {
+            let value = Word::fixnum(3);
+            let slot = scope.get(slot).as_word();
+            run(
+                &mut scope,
+                &runtime,
+                slot_set_builtin,
+                &[instance, slot, value],
+            )?;
+            assert_eq!(slot_ref(scope.context(), place, 0), Ok(value));
+        }
+    }
+    Ok(())
+}

@@ -489,7 +489,7 @@ fn initialization_method_expansion_preserves_registered_generic() -> Result<(), 
     let registered = list_words(&mut scope, conditional[1])?;
     assert_eq!(
         symbol_name_string(scope.context(), registered[0])?,
-        "%CLOS-GENERERIC-FUNCTION-REGISTERED-P"
+        "%CLOS-GENERIC-FUNCTION-REGISTERED-P"
     );
     Ok(())
 }

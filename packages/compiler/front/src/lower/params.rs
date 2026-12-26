@@ -1,9 +1,9 @@
 //! Lambda parameter and capture binding for the IR v2 path.
 
-use ncl_ir::{Compare, Constant, Convert, OpKind, Param, Terminator, Ty, ValueId};
+use ncl_ir::{BlockId, Compare, Constant, Convert, OpKind, Param, Terminator, Ty, ValueId};
 
-use crate::ast::LambdaExpr;
-use crate::lambda_list::{LambdaList, ParamName};
+use crate::ast::{Expr, LambdaExpr};
+use crate::lambda_list::{KeyParam, LambdaList, ParamName};
 use crate::symbols::SymbolRef;
 
 use super::super::capture;
@@ -12,6 +12,15 @@ use super::super::error::LowerError;
 use super::super::function::FunctionLowerer;
 use super::Context;
 use super::dynamic_binding::{DynamicBinding, special_names};
+
+#[path = "keyword_params.rs"]
+mod keyword_params;
+use keyword_params::inline_keyword_pairs;
+
+/// The value of a parameter and whether an argument supplied it, both `Word`s.
+type Argument = (ValueId, ValueId);
+/// An operator with its left and right operands.
+type Comparison = (Compare, ValueId, ValueId);
 
 /// How the parameters of one lambda are being bound.
 struct Parameters {
@@ -92,12 +101,7 @@ impl Context<'_> {
             .map(param_name)
             .collect::<Result<Vec<_>, _>>()?;
         for (offset, name) in names.iter().enumerate() {
-            let loaded = f.one(
-                OpKind::LoadArg {
-                    index: param_index(base + offset)?,
-                },
-                Ty::Word,
-            )?;
+            let loaded = load_argument(f, base + offset)?;
             self.bind_parameter(f, name, loaded, parameters)?;
         }
         self.push_declarations_shadowing(&[], &names);
@@ -112,72 +116,62 @@ impl Context<'_> {
         parameters: &mut Parameters,
     ) -> Result<(), LowerError> {
         for (offset, optional) in list.optional.iter().enumerate() {
-            let name = param_name(&optional.name)?;
-            let argc_word = f.one(OpKind::LoadArg { index: 0 }, Ty::Word)?;
-            let argc = f.one(
-                OpKind::Convert {
-                    op: Convert::WordToI64,
-                    value: argc_word,
-                },
-                Ty::I64,
-            )?;
-            let threshold = f.fixnum(i64::try_from(list.required.len() + offset + 1).map_err(
-                |_| LowerError::Ir {
-                    detail: "optional parameter index does not fit i64".to_owned(),
-                },
-            )?)?;
-            let present = f.one(
-                OpKind::Compare {
-                    op: Compare::Ge,
-                    left: argc,
-                    right: threshold,
-                },
-                Ty::Bool,
-            )?;
-            let branch = f.current_block();
-            let value_slot = f.fresh_value();
-            let flag_slot = f.fresh_value();
-            let supplied = self.block(f, Vec::new());
-            let default = self.block(f, Vec::new());
-            let merge = self.block(f, vec![(Ty::Word, value_slot), (Ty::Word, flag_slot)]);
-            f.position(branch)?;
-            f.terminate(Terminator::Branch {
-                condition: present,
-                then_target: supplied,
-                then_args: Vec::new(),
-                else_target: default,
-                else_args: Vec::new(),
-            })?;
-            f.position(default)?;
-            let default_value = match optional.default.as_ref() {
-                Some(form) => self.lower_expr(f, form)?,
-                None => f.nil()?,
-            };
-            if !f.is_terminated() {
-                let absent = f.nil()?;
-                f.terminate(Terminator::Jump {
-                    target: merge,
-                    args: vec![default_value, absent],
-                })?;
-            }
-            f.position(supplied)?;
-            let parameter = param_index(base + list.required.len() + offset)?;
-            let supplied_value = f.one(OpKind::LoadArg { index: parameter }, Ty::Word)?;
-            let present_flag = f.word_constant(ncl_ir::Constant::T)?;
-            f.terminate(Terminator::Jump {
-                target: merge,
-                args: vec![supplied_value, present_flag],
-            })?;
-            f.position(merge)?;
-            let mut shadowed = vec![name.clone()];
-            self.bind_parameter(f, &name, value_slot, parameters)?;
-            if let Some(supplied_p) = &optional.supplied_p {
-                let supplied_name = param_name(supplied_p)?;
-                shadowed.push(supplied_name.clone());
-                self.bind_parameter(f, &supplied_name, flag_slot, parameters)?;
-            }
-            self.push_declarations_shadowing(&[], &shadowed);
+            let position = list.required.len() + offset;
+            let value = load_argument(f, base + position)?;
+            let argc = supplied_count(f)?;
+            let threshold = argument_count(f, position + 1)?;
+            let supplied = (Compare::Ge, argc, threshold);
+            let argument = self.supply_default(f, supplied, value, optional.default.as_ref())?;
+            let names = (&optional.name, optional.supplied_p.as_ref());
+            self.bind_supplied(f, names, argument, parameters)?;
         }
+        Ok(())
+    }
+
+    /// The argument of a parameter, which is `value` if the comparison
+    /// `supplied` holds and the value of `default` otherwise.
+    fn supply_default(
+        &mut self,
+        f: &mut FunctionLowerer,
+        supplied: Comparison,
+        value: ValueId,
+        default: Option<&Expr>,
+    ) -> Result<Argument, LowerError> {
+        let present = f.word_constant(Constant::T)?;
+        let absent = f.nil()?;
+        let start = f.current_block();
+        let argument = (f.fresh_value(), f.fresh_value());
+        let given = self.block(f, Vec::new());
+        let missing = self.block(f, Vec::new());
+        let merge = self.block(f, argument_params(&[argument]));
+        branch(f, start, supplied, given, missing)?;
+        jump(f, given, merge, &[(value, present)])?;
+        f.position(missing)?;
+        let value = default.map_or(Ok(absent), |form| self.lower_expr(f, form))?;
+        if !f.is_terminated() {
+            let end = f.current_block();
+            jump(f, end, merge, &[(value, absent)])?;
+        }
+        f.position(merge).map(|()| argument)
+    }
+
+    /// Bind a parameter and its supplied-p variable, if it has one.
+    fn bind_supplied(
+        &mut self,
+        f: &mut FunctionLowerer,
+        (name, supplied_p): (&ParamName, Option<&ParamName>),
+        (value, supplied): Argument,
+        parameters: &mut Parameters,
+    ) -> Result<(), LowerError> {
+        let name = param_name(name)?;
+        self.bind_parameter(f, &name, value, parameters)?;
+        let mut shadowed = vec![name];
+        if let Some(supplied_p) = supplied_p {
+            let supplied_name = param_name(supplied_p)?;
+            self.bind_parameter(f, &supplied_name, supplied, parameters)?;
+            shadowed.push(supplied_name);
+        }
+        self.push_declarations_shadowing(&[], &shadowed);
         Ok(())
     }
 
@@ -187,91 +181,46 @@ impl Context<'_> {
         list: &LambdaList,
         parameters: &mut Parameters,
     ) -> Result<(), LowerError> {
+        if let Some(pairs) = inline_keyword_pairs(list) {
+            let arguments = self.match_keywords(f, list, pairs)?;
+            return list
+                .keys
+                .iter()
+                .zip(arguments)
+                .try_for_each(|(key, argument)| self.bind_key(f, key, argument, parameters));
+        }
         let takes_keywords = list.key_section || !list.keys.is_empty();
-        let rest = if list.rest.is_some() || takes_keywords {
-            Some(Self::make_rest_list(f, list)?)
-        } else {
-            None
-        };
+        if list.rest.is_none() && !takes_keywords {
+            return Ok(());
+        }
+        let rest = Self::make_rest_list(f, list)?;
         if let Some(rest_name) = &list.rest {
             let rest_name = param_name(rest_name)?;
-            let value = rest.ok_or_else(|| LowerError::Ir {
-                detail: "rest parameter has no argument list".to_owned(),
-            })?;
-            self.bind_parameter(f, &rest_name, value, parameters)?;
+            self.bind_parameter(f, &rest_name, rest, parameters)?;
             self.push_declarations_shadowing(&[], std::slice::from_ref(&rest_name));
         }
         if takes_keywords {
-            let rest = rest.ok_or_else(|| LowerError::Ir {
-                detail: "keyword parameters have no argument list".to_owned(),
-            })?;
-            let allow_other_keys = if list.allow_other_keys {
-                f.word_constant(Constant::T)?
-            } else {
-                f.nil()?
-            };
-            let mut allowed = f.nil()?;
-            for key in list.keys.iter().rev() {
-                let keyword = f.symbol_value_word(&key.keyword)?;
-                f.safepoint()?;
-                allowed = f.one(
-                    OpKind::Builtin {
-                        name: "CONS".to_owned(),
-                        args: vec![keyword, allowed],
-                        specialization: None,
-                        specialization_disabled: self.specialization_disabled(),
-                    },
-                    Ty::Word,
-                )?;
-            }
-            {
-                let check_arguments = vec![rest, allow_other_keys, allowed];
-                f.safepoint()?;
-                f.one(
-                    OpKind::Builtin {
-                        name: "check-keywords".to_owned(),
-                        args: check_arguments,
-                        specialization: None,
-                        specialization_disabled: self.specialization_disabled(),
-                    },
-                    Ty::Word,
-                )?;
-            }
+            self.check_keywords(f, list, rest)?;
             for key in &list.keys {
-                let name = param_name(&key.name)?;
-                let keyword = f.symbol_value_word(&key.keyword)?;
-                f.safepoint()?;
-                let value = f.one(
-                    OpKind::Builtin {
-                        name: "keyword-value".to_owned(),
-                        args: vec![rest, keyword],
-                        specialization: None,
-                        specialization_disabled: self.specialization_disabled(),
-                    },
-                    Ty::Word,
-                )?;
-                f.safepoint()?;
-                let supplied = f.one(
-                    OpKind::Builtin {
-                        name: "keyword-supplied-p".to_owned(),
-                        args: vec![rest, keyword],
-                        specialization: None,
-                        specialization_disabled: self.specialization_disabled(),
-                    },
-                    Ty::Word,
-                )?;
-                let value = self.bind_keyword_default(f, key, value, supplied)?;
-                let mut shadowed = vec![name.clone()];
-                self.bind_parameter(f, &name, value, parameters)?;
-                if let Some(supplied_p) = &key.supplied_p {
-                    let supplied_name = param_name(supplied_p)?;
-                    shadowed.push(supplied_name.clone());
-                    self.bind_parameter(f, &supplied_name, supplied, parameters)?;
-                }
-                self.push_declarations_shadowing(&[], &shadowed);
+                let argument = self.find_keyword(f, key, rest)?;
+                self.bind_key(f, key, argument, parameters)?;
             }
         }
         Ok(())
+    }
+
+    fn bind_key(
+        &mut self,
+        f: &mut FunctionLowerer,
+        key: &KeyParam,
+        (value, supplied): Argument,
+        parameters: &mut Parameters,
+    ) -> Result<(), LowerError> {
+        let nil = f.nil()?;
+        let supplied = (Compare::Ne, supplied, nil);
+        let argument = self.supply_default(f, supplied, value, key.default.as_ref())?;
+        let names = (&key.name, key.supplied_p.as_ref());
+        self.bind_supplied(f, names, argument, parameters)
     }
 
     fn bind_aux(
@@ -296,78 +245,9 @@ impl Context<'_> {
     }
 
     fn make_rest_list(f: &mut FunctionLowerer, list: &LambdaList) -> Result<ValueId, LowerError> {
-        let start = list.required.len() + list.optional.len();
-        let start = i64::try_from(start).map_err(|_| LowerError::Ir {
-            detail: "rest parameter index does not fit i64".to_owned(),
-        })?;
-        let start = f.fixnum(start)?;
-        let start = f.one(
-            OpKind::Convert {
-                op: Convert::I64ToWord,
-                value: start,
-            },
-            Ty::Word,
-        )?;
-        let argc = f.one(OpKind::LoadArg { index: 0 }, Ty::Word)?;
-        f.safepoint()?;
-        f.one(
-            OpKind::Builtin {
-                name: "make-rest-list".to_owned(),
-                args: vec![argc, start],
-                specialization: None,
-                specialization_disabled: false,
-            },
-            Ty::Word,
-        )
-    }
-
-    fn bind_keyword_default(
-        &mut self,
-        f: &mut FunctionLowerer,
-        key: &crate::lambda_list::KeyParam,
-        value: ValueId,
-        supplied: ValueId,
-    ) -> Result<ValueId, LowerError> {
-        let nil = f.nil()?;
-        let condition = f.one(
-            OpKind::Compare {
-                op: Compare::Ne,
-                left: supplied,
-                right: nil,
-            },
-            Ty::Bool,
-        )?;
-        let start = f.current_block();
-        let present = self.block(f, Vec::new());
-        let default = self.block(f, Vec::new());
-        let result = f.fresh_value();
-        let merge = self.block(f, vec![(Ty::Word, result)]);
-        f.position(start)?;
-        f.terminate(Terminator::Branch {
-            condition,
-            then_target: present,
-            then_args: Vec::new(),
-            else_target: default,
-            else_args: Vec::new(),
-        })?;
-        f.position(present)?;
-        f.terminate(Terminator::Jump {
-            target: merge,
-            args: vec![value],
-        })?;
-        f.position(default)?;
-        let default_value = match key.default.as_ref() {
-            Some(form) => self.lower_expr(f, form)?,
-            None => f.nil()?,
-        };
-        if !f.is_terminated() {
-            f.terminate(Terminator::Jump {
-                target: merge,
-                args: vec![default_value],
-            })?;
-        }
-        f.position(merge)?;
-        Ok(result)
+        let start = Self::argc(f, list.required.len() + list.optional.len())?;
+        let argc = load_argument(f, 0)?;
+        runtime_helper(f, "make-rest-list", vec![argc, start], false)
     }
 }
 
@@ -400,19 +280,97 @@ pub(super) fn lambda_params(list: &LambdaList) -> Result<Vec<Param>, LowerError>
         name: "argc".to_owned(),
         ty: Ty::Word,
     }];
-    for name in &list.required {
+    let optional = list.optional.iter().map(|optional| &optional.name);
+    for name in list.required.iter().chain(optional) {
         params.push(Param {
             name: param_name(name)?.name,
             ty: Ty::Word,
         });
     }
-    for optional in &list.optional {
-        params.push(Param {
-            name: param_name(&optional.name)?.name,
-            ty: Ty::Word,
-        });
-    }
+    let keyword_words = inline_keyword_pairs(list).map_or(0, |pairs| 2 * pairs);
+    params.extend((0..keyword_words).map(|index| Param {
+        name: format!("keyword-argument-{index}"),
+        ty: Ty::Word,
+    }));
     Ok(params)
+}
+
+fn argument_count(f: &mut FunctionLowerer, count: usize) -> Result<ValueId, LowerError> {
+    f.fixnum(i64::try_from(count).map_err(|_| LowerError::Ir {
+        detail: "argument count does not fit i64".to_owned(),
+    })?)
+}
+
+/// The number of arguments of the call, as an `I64`.
+fn supplied_count(f: &mut FunctionLowerer) -> Result<ValueId, LowerError> {
+    let value = load_argument(f, 0)?;
+    let op = Convert::WordToI64;
+    f.one(OpKind::Convert { op, value }, Ty::I64)
+}
+
+fn load_argument(f: &mut FunctionLowerer, index: usize) -> Result<ValueId, LowerError> {
+    let index = param_index(index)?;
+    f.one(OpKind::LoadArg { index }, Ty::Word)
+}
+
+fn runtime_helper(
+    f: &mut FunctionLowerer,
+    name: &str,
+    args: Vec<ValueId>,
+    specialization_disabled: bool,
+) -> Result<ValueId, LowerError> {
+    f.safepoint()?;
+    f.one(
+        OpKind::Builtin {
+            name: name.to_owned(),
+            args,
+            specialization: None,
+            specialization_disabled,
+        },
+        Ty::Word,
+    )
+}
+
+/// The parameters of a block that takes `arguments` from [`jump`].
+fn argument_params(arguments: &[Argument]) -> Vec<(Ty, ValueId)> {
+    arguments
+        .iter()
+        .flat_map(|(value, supplied)| [(Ty::Word, *value), (Ty::Word, *supplied)])
+        .collect()
+}
+
+/// End the block `from` with a jump that passes `arguments` to `target`.
+fn jump(
+    f: &mut FunctionLowerer,
+    from: BlockId,
+    target: BlockId,
+    arguments: &[Argument],
+) -> Result<(), LowerError> {
+    let args = arguments
+        .iter()
+        .flat_map(|(value, supplied)| [*value, *supplied])
+        .collect();
+    f.position(from)?;
+    f.terminate(Terminator::Jump { target, args })
+}
+
+/// End the block `from` with a branch to `holds` or `fails` by the comparison.
+fn branch(
+    f: &mut FunctionLowerer,
+    from: BlockId,
+    (op, left, right): Comparison,
+    holds: BlockId,
+    fails: BlockId,
+) -> Result<(), LowerError> {
+    f.position(from)?;
+    let condition = f.one(OpKind::Compare { op, left, right }, Ty::Bool)?;
+    f.terminate(Terminator::Branch {
+        condition,
+        then_target: holds,
+        then_args: Vec::new(),
+        else_target: fails,
+        else_args: Vec::new(),
+    })
 }
 
 pub(super) fn bind_captures(

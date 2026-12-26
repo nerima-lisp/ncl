@@ -1134,7 +1134,7 @@ fn assert_vector_builtin_edges(
         )?,
         Word::fixnum(2)
     );
-    assert_eq!(ctx.values(), &[Word::fixnum(2), vector]);
+    assert_eq!(ctx.values(), &[Word::fixnum(2)]);
     assert_eq!(
         call(runtime, ctx, "FILL-POINTER", &[vector])?,
         Word::fixnum(3)

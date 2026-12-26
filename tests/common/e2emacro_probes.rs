@@ -161,7 +161,7 @@ pub const PROBES: &[Probe] = &[
     Probe {
         name: "backquote-nested",
         source: "(let ((x 5)) ``(a ,,x))",
-        expected: "(QUASIQUOTE (A (UNQUOTE 5)))",
+        expected: "(COMMON-LISP::QUASIQUOTE (A (COMMON-LISP::UNQUOTE 5)))",
     },
     Probe {
         name: "backquote-vector",

@@ -101,7 +101,7 @@ fn load_forms_rebuild_instances_and_structures() {
             ("(record-a (rebuild (make-record :a 7)))", "7"),
             (
                 "(make-load-form-saving-slots (make-record) :slot-names '(a))",
-                "(%STRUCTURE-MAKE 1 NIL)",
+                "(COMMON-LISP::%STRUCTURE-MAKE 1 NIL)",
             ),
             ("(make-load-form-saving-slots 5)", ":ERROR"),
             (

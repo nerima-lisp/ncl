@@ -692,7 +692,7 @@ fn no_applicable_method_receives_generic_function_and_original_arguments() {
                 (:method-combination ncl-no-applicable-method-progn))
               (defmethod ncl-no-applicable-method-test ((value integer) marker) :method)
               (list
-                (if (%clos-generic-function-registered-p 'cl:no-applicable-method)
+                (if (cl::%clos-generic-function-registered-p 'cl:no-applicable-method)
                     :registered
                     :unregistered)
                 (handler-case

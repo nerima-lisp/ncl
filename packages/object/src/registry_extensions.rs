@@ -72,15 +72,6 @@ impl Runtime {
             }
             let mut package = Package::new(context, self, canonical_name)?.as_word();
             with_root(context, &mut package, |context, package| {
-                if canonical_name == "COMMON-LISP" {
-                    for name in crate::common_lisp_symbols::COMMON_LISP_SYMBOLS.lines() {
-                        if matches!(name, "NIL" | "T") {
-                            continue;
-                        }
-                        Package::from_word(*package)
-                            .intern_with_visibility(context, self, name, true)?;
-                    }
-                }
                 self.register_package_name(context, *package, *name_word)
             })?;
             if let Some(nickname) = nickname {

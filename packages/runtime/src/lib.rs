@@ -32,6 +32,8 @@ mod support;
 #[cfg(test)]
 mod tests_file_environment;
 #[cfg(test)]
+mod tests_common_lisp_exports;
+#[cfg(test)]
 mod tests_function_call_drain;
 mod time;
 mod uninterned_symbols;
@@ -134,6 +136,7 @@ impl Runtime {
         ] {
             self.eval(source)?;
         }
+        ncl_object::intern_standard_common_lisp_symbols(&mut self.context, &self.object)?;
         self.context.set_values(&[]);
         let _ = self.context.set_multiple_value_area(&[]);
         self.options = options;

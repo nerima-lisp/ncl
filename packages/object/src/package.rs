@@ -233,16 +233,6 @@ impl Package {
         runtime: &Runtime,
         name: &str,
     ) -> Result<(Word, FindStatus), ObjectError> {
-        self.intern_with_visibility(ctx, runtime, name, false)
-    }
-
-    pub(crate) fn intern_with_visibility(
-        self,
-        ctx: &mut ThreadContext,
-        runtime: &Runtime,
-        name: &str,
-        export: bool,
-    ) -> Result<(Word, FindStatus), ObjectError> {
         let mut package = self.0;
         crate::with_root(ctx, &mut package, |ctx, package| {
             Self::from_word(*package).ensure_unlocked(ctx)?;
@@ -260,7 +250,9 @@ impl Package {
                         *package,
                     )?;
                     let keyword = runtime.find_package(ctx, "KEYWORD") == Some(*package);
-                    let external = keyword || export;
+                    let external = keyword
+                        || (runtime.find_package(ctx, "COMMON-LISP") == Some(*package)
+                            && crate::common_lisp_symbols::is_standard(name));
                     let table_slot = if external { EXTERNAL } else { INTERNAL };
                     let status = if table_slot == EXTERNAL {
                         FindStatus::External

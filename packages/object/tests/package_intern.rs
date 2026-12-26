@@ -107,13 +107,13 @@ fn intern_reuses_external_and_inherited_symbols_without_heap_allocation() {
         .unwrap_or_else(|| panic!("COMMON-LISP package missing"));
     let common_token = push_root(&mut ctx, &mut common);
     let (mut external, status) = Package::from_word(common)
-        .intern(&mut ctx, &runtime, "BORROWED-EXTERNAL")
+        .intern(&mut ctx, &runtime, "CAR")
         .unwrap_or_else(|error| panic!("external intern: {error:?}"));
     assert_eq!(status, FindStatus::External);
     let external_token = push_root(&mut ctx, &mut external);
     let allocated = ctx.thread_access().bytes_cons_since_gc();
     let (same_external, status) = Package::from_word(common)
-        .intern(&mut ctx, &runtime, "BORROWED-EXTERNAL")
+        .intern(&mut ctx, &runtime, "CAR")
         .unwrap_or_else(|error| panic!("external reintern: {error:?}"));
     assert_eq!((same_external, status), (external, FindStatus::External));
     assert_eq!(ctx.thread_access().bytes_cons_since_gc(), allocated);
@@ -136,7 +136,7 @@ fn intern_reuses_external_and_inherited_symbols_without_heap_allocation() {
         .unwrap_or_else(|error| panic!("set use list: {error:?}"));
 
     let (inherited, status) = Package::from_word(user)
-        .intern(&mut ctx, &runtime, "BORROWED-EXTERNAL")
+        .intern(&mut ctx, &runtime, "CAR")
         .unwrap_or_else(|error| panic!("inherited intern: {error:?}"));
     assert_eq!((inherited, status), (external, FindStatus::Inherited));
     let (local, status) = Package::from_word(user)

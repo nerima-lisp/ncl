@@ -122,20 +122,73 @@ fn read_time_side_effect_does_not_recur_in_a_new_process() -> TestResult {
 }
 
 #[test]
+fn fasl_load_does_not_depend_on_read_eval() -> TestResult {
+    let source = Source::new(
+        "read-eval",
+        "(defun f () #.(progn (princ \"read-time\") 42))",
+    )?;
+    let compiled = run("--compile-file", &source.0);
+    if !compiled.status.success() {
+        return Err(format!(
+            "compile-file: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        )
+        .into());
+    }
+    let pathname = source
+        .fasl()
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    let wrapper = Source::new(
+        "read-eval-wrapper",
+        &format!("(let ((*read-eval* nil)) (load \"{pathname}\") (f))"),
+    )?;
+    let loaded = run("--load", &wrapper.0);
+    if !loaded.status.success() {
+        return Err(format!("load: {}", String::from_utf8_lossy(&loaded.stderr)).into());
+    }
+    if String::from_utf8(loaded.stdout)?.trim() != "42" {
+        return Err("FASL load repeated read-time evaluation".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn shared_instance_remains_identical_in_a_new_process() -> TestResult {
-    check(&[(
+    let source = Source::new(
         "shared-instance",
         "(eval-when (:compile-toplevel :load-toplevel :execute)
            (defclass saved-object () ())
            (defmethod make-load-form ((object saved-object) &optional environment)
              (declare (ignore object environment))
+             (princ \"made\")
              '(make-instance 'saved-object)))
          (eval-when (:compile-toplevel)
            (defparameter *saved-object* (make-instance 'saved-object)))
          (defparameter *first-object* #.*saved-object*)
          (defparameter *second-object* #.*saved-object*)
          (if (eq *first-object* *second-object*) 42 0)",
-    )])
+    )?;
+    let compiled = run("--compile-file", &source.0);
+    if !compiled.status.success() {
+        return Err(format!(
+            "compile-file: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        )
+        .into());
+    }
+    if String::from_utf8(compiled.stdout)?.matches("made").count() != 1 {
+        return Err("MAKE-LOAD-FORM was not called exactly once".into());
+    }
+    let loaded = run("--load", &source.fasl());
+    if !loaded.status.success() {
+        return Err(format!("load: {}", String::from_utf8_lossy(&loaded.stderr)).into());
+    }
+    if String::from_utf8(loaded.stdout)?.trim() != "42" {
+        return Err("shared instance was not restored once".into());
+    }
+    Ok(())
 }
 
 #[test]
@@ -175,26 +228,41 @@ fn load_form_dependencies_are_created_and_initialized_in_order() -> TestResult {
       FORMS
       (if (and CHECKS (equal (reverse *events*) 'EVENTS)) 42 0)";
     let cases = [
-        ("order-4", "(setf (slot-value *bb* 'init) *aa*)",
-         "(defparameter *b* #.*bb*) (defparameter *a* #.*aa*)",
-         "(eq (slot-value *b* 'init) *a*)",
-         "((:create b) (:create a) (:init a) (:init b))"),
-        ("order-7", "(setf (slot-value *bb* 'make) *aa* (slot-value *aa* 'init) *bb*)",
-         "(defparameter *a* #.*aa*) (defparameter *b* #.*bb*)",
-         "(and (eq (slot-value *b* 'make) *a*) (eq (slot-value *a* 'init) *b*))",
-         "((:create a) (:create b) (:init b) (:init a))"),
-        ("order-12", "(setf (slot-value *bb* 'init) *aa* (slot-value *cc* 'init) *bb*)",
-         "(defparameter *c* #.*cc*) (defparameter *b* #.*bb*) (defparameter *a* #.*aa*)",
-         "(and (eq (slot-value *c* 'init) *b*) (eq (slot-value *b* 'init) *a*))",
-         "((:create c) (:create b) (:create a) (:init a) (:init b) (:init c))"),
-        ("order-13", "(setf (slot-value *bb* 'make) *aa* (slot-value *cc* 'make) *bb* (slot-value *aa* 'init) *cc* (slot-value *bb* 'init) *cc*)",
-         "(defparameter *a* #.*aa*) (defparameter *b* #.*bb*) (defparameter *c* #.*cc*)",
-         "(and (eq (slot-value *b* 'make) *a*) (eq (slot-value *c* 'make) *b*) (eq (slot-value *a* 'init) *c*) (eq (slot-value *b* 'init) *c*))",
-         "((:create a) (:create b) (:create c) (:init c) (:init b) (:init a))"),
+        (
+            "order-4",
+            "(setf (slot-value *bb* 'init) *aa*)",
+            "(defparameter *b* #.*bb*) (defparameter *a* #.*aa*)",
+            "(eq (slot-value *b* 'init) *a*)",
+            "((:create b) (:create a) (:init a) (:init b))",
+        ),
+        (
+            "order-7",
+            "(setf (slot-value *bb* 'make) *aa* (slot-value *aa* 'init) *bb*)",
+            "(defparameter *a* #.*aa*) (defparameter *b* #.*bb*)",
+            "(and (eq (slot-value *b* 'make) *a*) (eq (slot-value *a* 'init) *b*))",
+            "((:create a) (:create b) (:init b) (:init a))",
+        ),
+        (
+            "order-12",
+            "(setf (slot-value *bb* 'init) *aa* (slot-value *cc* 'init) *bb*)",
+            "(defparameter *c* #.*cc*) (defparameter *b* #.*bb*) (defparameter *a* #.*aa*)",
+            "(and (eq (slot-value *c* 'init) *b*) (eq (slot-value *b* 'init) *a*))",
+            "((:create c) (:create b) (:create a) (:init a) (:init b) (:init c))",
+        ),
+        (
+            "order-13",
+            "(setf (slot-value *bb* 'make) *aa* (slot-value *cc* 'make) *bb* (slot-value *aa* 'init) *cc* (slot-value *bb* 'init) *cc*)",
+            "(defparameter *a* #.*aa*) (defparameter *b* #.*bb*) (defparameter *c* #.*cc*)",
+            "(and (eq (slot-value *b* 'make) *a*) (eq (slot-value *c* 'make) *b*) (eq (slot-value *a* 'init) *c*) (eq (slot-value *b* 'init) *c*))",
+            "((:create a) (:create b) (:create c) (:init c) (:init b) (:init a))",
+        ),
     ];
     for (name, definitions, forms, checks, events) in cases {
-        let source = setup.replace("SETUP", definitions).replace("FORMS", forms)
-            .replace("CHECKS", checks).replace("EVENTS", events);
+        let source = setup
+            .replace("SETUP", definitions)
+            .replace("FORMS", forms)
+            .replace("CHECKS", checks)
+            .replace("EVENTS", events);
         let actual = printed_by_the_load(name, &source)?;
         if actual != "42" {
             return Err(format!("{name}: {actual}").into());

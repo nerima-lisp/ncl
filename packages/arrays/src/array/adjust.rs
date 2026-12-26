@@ -1,10 +1,10 @@
 //! `ADJUST-ARRAY`.
 
 use super::{
-    ArrayElementType, ArrayOptions, ObjectError, Runtime, ThreadContext, Word, adjustable_array_p,
-    array_dimensions, array_displacement, array_element_type, array_has_fill_pointer_p,
-    array_row_major_ref, array_row_major_set, fill_pointer, layout, make_array, make_filled_vector,
-    metadata_offset, widetag, write,
+    ArrayElementType, ArrayOptions, MetadataField, ObjectError, Rank, Runtime, ThreadContext, Word,
+    adjustable_array_p, array_dimensions, array_displacement, array_element_type,
+    array_has_fill_pointer_p, array_row_major_ref, array_row_major_set, fill_pointer, layout,
+    make_array, make_filled_vector, metadata_offset, widetag, write,
 };
 use ncl_object::{with_rooted_slice, with_roots};
 
@@ -211,7 +211,12 @@ fn own_words(ctx: &ThreadContext, array: Word) -> Result<Option<(Word, u8, usize
                 return Ok(None);
             }
             let rank = super::length(ctx, array, tag, layout::array_offset::RANK)?;
-            let storage = super::read(ctx, array, metadata_offset(rank, 1), tag)?;
+            let storage = super::read(
+                ctx,
+                array,
+                metadata_offset(Rank(rank), MetadataField::Storage),
+                tag,
+            )?;
             own_words(ctx, storage)
         }
         Some(_) | None => Ok(None),
@@ -253,7 +258,7 @@ fn replace(
     source: Word,
     rank: usize,
 ) -> Result<(), ObjectError> {
-    for slot in layout::array_offset::DYNAMIC_BASE..metadata_offset(rank, 4) {
+    for slot in layout::array_offset::DYNAMIC_BASE..crate::metadata_end(Rank(rank)) {
         let value = super::read(ctx, source, slot, layout::widetag::NON_SIMPLE_ARRAY)?;
         write(ctx, object, slot, value, layout::widetag::NON_SIMPLE_ARRAY)?;
     }

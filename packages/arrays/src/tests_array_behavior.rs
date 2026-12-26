@@ -217,14 +217,14 @@ fn assert_rank_zero_rejects_vector_push(
     write(
         ctx,
         rank_zero,
-        metadata_offset(0, 0),
+        metadata_offset(Rank(0), MetadataField::FillPointer),
         Word::fixnum(0),
         layout::widetag::NON_SIMPLE_ARRAY,
     )?;
     write(
         ctx,
         rank_zero,
-        metadata_offset(0, 3),
+        metadata_offset(Rank(0), MetadataField::Flags),
         Word::fixnum(
             i64::try_from(layout::array_offset::FLAG_HAS_FILL_POINTER)
                 .map_err(|_| ObjectError::Layout)?,
@@ -241,7 +241,7 @@ fn assert_rank_zero_rejects_vector_push(
         let written = write(
             ctx,
             rank_zero,
-            metadata_offset(0, 3),
+            metadata_offset(Rank(0), MetadataField::Flags),
             flags,
             layout::widetag::NON_SIMPLE_ARRAY,
         );

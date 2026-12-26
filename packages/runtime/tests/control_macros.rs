@@ -13,6 +13,45 @@ fn assert_forms(cases: &[(&str, &str)]) -> Result<(), Box<dyn std::error::Error>
 }
 
 #[test]
+fn loop_duplicate_variables_signal_during_expansion_and_when_compiled()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[
+        (
+            "(handler-case (macroexpand-1 '(loop for x from 1 for x from 2)) (program-error () :caught))",
+            ":CAUGHT",
+        ),
+        (
+            "(handler-case (macroexpand-1 '(loop with x = 1 and x = 2)) (program-error () :caught))",
+            ":CAUGHT",
+        ),
+        (
+            "(handler-case (macroexpand-1 '(loop for (x x) in '((1 2)))) (program-error () :caught))",
+            ":CAUGHT",
+        ),
+        (
+            "(handler-case (macroexpand-1 '(loop for x from 1 sum x into x)) (program-error () :caught))",
+            ":CAUGHT",
+        ),
+        (
+            "(eval '(handler-case (loop for x from 1 for x from 2) (program-error () :caught)))",
+            ":CAUGHT",
+        ),
+        (
+            "(funcall (compile nil '(lambda () (handler-case (loop for x from 1 for x from 2) (program-error () :caught)))))",
+            ":CAUGHT",
+        ),
+        (
+            "(loop for x from 1 to 3 sum x into total count x into total finally (return total))",
+            "9",
+        ),
+        (
+            "(loop with x = 1 for y from 1 to 2 collect (+ x y))",
+            "(2 3)",
+        ),
+    ])
+}
+
+#[test]
 fn psetq_returns_nil() -> Result<(), Box<dyn std::error::Error>> {
     assert_forms(&[
         (

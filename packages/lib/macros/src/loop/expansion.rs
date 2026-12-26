@@ -303,7 +303,21 @@ impl Expander<'_, '_> {
     }
 
     fn finish(mut self, start: usize) -> Result<usize> {
-        if self.accumulators.invalid || self.rebinds_a_variable()? {
+        if self.rebinds_a_variable()? {
+            let condition = ncl_conditions::make_typed_condition(
+                self.emit.ctx,
+                self.emit.runtime,
+                ncl_conditions::ConditionIdentifier::ProgramError,
+                &[],
+            )
+            .map_err(|error| match error {
+                ncl_conditions::ConditionError::Object(error) => error,
+                _ => ObjectError::Layout,
+            })?;
+            self.emit.ctx.set_pending_condition(condition.as_word());
+            return Err(ObjectError::TypeError);
+        }
+        if self.accumulators.invalid {
             let condition = self.emit.sym("PROGRAM-ERROR")?;
             let condition = self.emit.quote(condition)?;
             return self.emit.form("ERROR", &[condition]);

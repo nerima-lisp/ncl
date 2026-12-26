@@ -1591,8 +1591,9 @@ fn package_iteration_expansion_propagates_heap_capacity_failures() -> Result<(),
 }
 
 #[test]
-fn hash_iteration_binding_one_name_twice_expands_to_a_program_error() -> Result<(), ObjectError> {
+fn hash_iteration_binding_one_name_twice_signals_program_error() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = fixture()?;
+    ncl_conditions::register(&runtime)?;
     let key = symbol(&mut ctx, &runtime, "KEY")?;
     let table = symbol(&mut ctx, &runtime, "TABLE")?;
     let ast = LoopAst {
@@ -1606,11 +1607,17 @@ fn hash_iteration_binding_one_name_twice_expands_to_a_program_error() -> Result<
             using: Some((HashIterationKind::Value, key)),
         })],
     };
-    let expansion = expand_loop_ast(&mut ctx, &runtime, &ast)?;
-    let signal = elements(&mut ctx, expansion)?;
-    assert_eq!(signal[0], symbol(&mut ctx, &runtime, "ERROR")?);
-    let condition = elements(&mut ctx, signal[1])?;
-    assert_eq!(condition[1], symbol(&mut ctx, &runtime, "PROGRAM-ERROR")?);
+    assert_eq!(
+        expand_loop_ast(&mut ctx, &runtime, &ast),
+        Err(ObjectError::TypeError)
+    );
+    let condition = ctx.take_pending_condition().ok_or(ObjectError::Layout)?;
+    let class =
+        ncl_conditions::condition_class_of(&ctx, condition).map_err(|_| ObjectError::Layout)?;
+    assert_eq!(
+        Some(class),
+        ncl_conditions::condition_class(&mut ctx, &runtime, "PROGRAM-ERROR")
+    );
     Ok(())
 }
 

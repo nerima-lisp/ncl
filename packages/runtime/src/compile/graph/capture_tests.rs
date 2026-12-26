@@ -11,6 +11,13 @@ fn make_load_form_call_keeps_both_values() -> Result<(), Box<dyn std::error::Err
            (declare (ignore item environment))
            (values '(list :created) '(list :initialized)))",
     )?;
+    let direct = runtime.eval(
+        "(multiple-value-list (make-load-form (make-instance 'capture-values-item)))",
+    )?;
+    assert_eq!(
+        runtime.format_result(direct),
+        "((LIST :CREATED) (LIST :INITIALIZED))"
+    );
     let object = runtime.eval("(make-instance 'capture-values-item)")?;
     let object = HeapRootedWord::new(&runtime.context, object)?;
     let (creation, values) = runtime.with_evaluator_access(|runtime| {

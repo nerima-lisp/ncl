@@ -1,6 +1,6 @@
 use super::{
     BuiltinArgs, DATA, MultipleValues, ObjectError, ObjectRef, POSITION, Runtime, Stream,
-    StreamKind, ThreadContext, Unit, Word, call_gray, call_gray_values, car, classify_object,
+    StreamKind, ThreadContext, Unit, Word, call_gray, call_gray_values, classify_object,
     ensure_open, gray_input, is_gray, make_string, next_unit, peek_unit, position, resolve,
     set_position, simple_vector_length, simple_vector_ref, state_kind, stream_from_args,
     stream_or_default, stream_state, string_length, string_ref, unread,

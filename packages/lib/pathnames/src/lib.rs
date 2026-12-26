@@ -114,7 +114,8 @@ pub fn register(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Object
     ]
     .into_iter()
     .map(|(name, arity, callback)| (BuiltinPackage::CommonLisp, name, arity, callback))
-    .chain([DELETE_EMPTY_DIRECTORY]) {
+    .chain([DELETE_EMPTY_DIRECTORY])
+    {
         register_fixed(ctx, runtime, package, name, arity, callback)?;
     }
     for (name, lambda_list, callback) in [

@@ -1,3 +1,5 @@
+//! Common Lisp package export and symbol identity contracts.
+
 use ncl_runtime::Runtime;
 
 #[test]

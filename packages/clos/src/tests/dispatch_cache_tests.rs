@@ -48,14 +48,14 @@ fn initialization_cache_and_normal_dispatch_make_equivalent_instances() -> Resul
     let (runtime, mut ctx) = setup()?;
     let class = runtime.class(&mut ctx, "STANDARD-OBJECT").ok_or(ObjectError::Layout)?;
     let mut scope = Scope::new(&mut ctx);
-    let class = scope.root(Local::from_word(class));
+    let class: Handle<'_, Word> = scope.root(Local::from_word(class));
     for _ in 0..2 {
         let words = [scope.get(class).as_word()];
         let object = dispatch_cached_initialization(
             scope.context_mut(), &runtime, "MAKE-INSTANCE", "%MAKE-INSTANCE-DEFAULT",
             &BuiltinArgs::new(&words), &mut MultipleValues::new(),
         )?.ok_or(ObjectError::Layout)?;
-        let object = scope.root(Local::from_word(object));
+        let object: Handle<'_, Word> = scope.root(Local::from_word(object));
         let actual = instance_class(scope.context(), Instance::from_word(scope.get(object).as_word()))?;
         assert_eq!(actual, scope.get(class).as_word());
     }

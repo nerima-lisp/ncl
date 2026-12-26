@@ -153,6 +153,54 @@ fn a_word_the_element_type_excludes_is_refused() -> TestResult {
 }
 
 #[test]
+fn specialized_character_values_are_checked_when_read() -> TestResult {
+    let (runtime, mut ctx) = setup()?;
+    let characters = [
+        Word::character(u32::from('a')),
+        Word::character(u32::from('Z')),
+    ];
+    for element_type in [ArrayElementType::Character, ArrayElementType::BaseChar] {
+        let vector = make_specialized_array(&mut ctx, &runtime, element_type, &characters)?;
+        let sequence = Sequence::Array {
+            object: vector,
+            element_type,
+        };
+        assert_eq!(sequence_values(&ctx, sequence)?, characters);
+        put(
+            &mut ctx,
+            vector,
+            specialized_array_offset::DATA + 1,
+            Word::NIL,
+        )?;
+        assert_eq!(sequence_values(&ctx, sequence), Err(ObjectError::TypeError));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_bit_vector_with_short_storage_returns_layout_error() -> TestResult {
+    let (runtime, mut ctx) = setup()?;
+    let vector = make_specialized_array(
+        &mut ctx,
+        &runtime,
+        ArrayElementType::Bit,
+        &[Word::fixnum(1)],
+    )?;
+    put(
+        &mut ctx,
+        vector,
+        specialized_array_offset::LENGTH,
+        Word::fixnum(1024),
+    )?;
+    let sequence = Sequence::Array {
+        object: vector,
+        element_type: ArrayElementType::Bit,
+    };
+    assert_eq!(sequence_values(&ctx, sequence), Err(ObjectError::Layout));
+    Ok(())
+}
+
+#[test]
 fn packed_bits_cross_word_boundaries_and_reject_damaged_storage() -> TestResult {
     let (runtime, mut ctx) = setup()?;
     let bits: Vec<_> = (0..65)

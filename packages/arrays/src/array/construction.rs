@@ -1,8 +1,8 @@
 use super::{
     ArrayElementType, ArrayOptions, ObjectError, Runtime, ThreadContext, Word, allocate, layout,
-    metadata_offset, validate_element, with_roots, write,
+    metadata_offset, validate_element,
 };
-use ncl_object::with_root;
+use ncl_object::{fix, with_root};
 
 /// Allocate a general, possibly displaced, multidimensional array.
 ///
@@ -47,61 +47,38 @@ pub fn make_array(
     {
         return Err(ObjectError::TypeError);
     }
+    let mut flags = 0;
+    if adjustable {
+        flags |= layout::array_offset::FLAG_ADJUSTABLE;
+    }
+    if fill_pointer.is_some() {
+        flags |= layout::array_offset::FLAG_HAS_FILL_POINTER;
+    }
+    if displaced_to.is_some() {
+        flags |= layout::array_offset::FLAG_DISPLACED;
+    }
     let rank = dimensions.len();
-    let displaced = displaced_to.is_some();
-    let storage = match displaced_to {
+    let words = metadata_offset(rank, 4);
+    let mut header = Vec::with_capacity(words);
+    header.extend([element_type.as_word(), fix(rank)?]);
+    for dimension in dimensions {
+        header.push(fix(*dimension)?);
+    }
+    let fill_pointer = fill_pointer.map_or(Ok(Word::fixnum(-1)), fix)?;
+    let offset = fix(displaced_index_offset)?;
+    let flags = i64::try_from(flags).map_err(|_| ObjectError::Layout)?;
+    let mut storage = match displaced_to {
         Some(target) => target,
         None => make_filled_vector(ctx, runtime, ArrayElementType::T, total, initial_element)?,
     };
-    with_roots(ctx, &[storage], |ctx, rooted| {
-        let object = allocate(
-            ctx,
-            runtime,
+    with_root(ctx, &mut storage, |ctx, storage| {
+        let object = allocate(ctx, runtime, layout::widetag::NON_SIMPLE_ARRAY, words)?;
+        header.extend([fill_pointer, *storage, offset, Word::fixnum(flags)]);
+        ctx.write_object_words(
+            object,
             layout::widetag::NON_SIMPLE_ARRAY,
-            metadata_offset(rank, 4),
-        )?;
-        let write_meta = |ctx: &mut ThreadContext, slot: usize, value: Word| {
-            write(ctx, object, slot, value, layout::widetag::NON_SIMPLE_ARRAY)
-        };
-        write_meta(ctx, 0, element_type.as_word())?;
-        write_meta(
-            ctx,
-            1,
-            Word::fixnum(i64::try_from(dimensions.len()).map_err(|_| ObjectError::Layout)?),
-        )?;
-        for (index, dimension) in dimensions.iter().copied().enumerate() {
-            write_meta(
-                ctx,
-                2 + index,
-                Word::fixnum(i64::try_from(dimension).map_err(|_| ObjectError::Layout)?),
-            )?;
-        }
-        let fp = match fill_pointer {
-            Some(value) => i64::try_from(value).map_err(|_| ObjectError::Layout)?,
-            None => -1,
-        };
-        write_meta(ctx, metadata_offset(rank, 0), Word::fixnum(fp))?;
-        let storage = rooted.first().ok_or(ObjectError::Layout)?;
-        write_meta(ctx, metadata_offset(rank, 1), **storage)?;
-        write_meta(
-            ctx,
-            metadata_offset(rank, 2),
-            Word::fixnum(i64::try_from(displaced_index_offset).map_err(|_| ObjectError::Layout)?),
-        )?;
-        let mut flags = 0;
-        if adjustable {
-            flags |= layout::array_offset::FLAG_ADJUSTABLE;
-        }
-        if fill_pointer.is_some() {
-            flags |= layout::array_offset::FLAG_HAS_FILL_POINTER;
-        }
-        if displaced {
-            flags |= layout::array_offset::FLAG_DISPLACED;
-        }
-        write_meta(
-            ctx,
-            metadata_offset(rank, 3),
-            Word::fixnum(i64::try_from(flags).map_err(|_| ObjectError::Layout)?),
+            0,
+            header.iter().copied(),
         )?;
         Ok(object)
     })

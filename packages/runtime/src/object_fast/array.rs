@@ -1,7 +1,5 @@
 //! `AREF`, `SVREF` and their setters, for fixnum subscripts in bounds.
 
-mod packed;
-
 use std::ptr::NonNull;
 
 use ncl_object::{
@@ -257,19 +255,11 @@ extern "C" fn svref_set(thread: NonNull<Thread>, vector: Word, index: Word, valu
 }
 
 /// `(registration name, entry address)` for every entry of this module.
-pub(super) fn entries() -> [Entry; 9] {
+pub(super) fn entries() -> [Entry; 7] {
     [
         ("%AREF-2", ncl_sys::function_address!(aref_1)),
         ("%AREF-3", ncl_sys::function_address!(aref_2)),
         ("%AREF-4", ncl_sys::function_address!(aref_3)),
-        (
-            "%PACK-SUBSCRIPTS-3",
-            ncl_sys::function_address!(packed::pack_subscripts),
-        ),
-        (
-            "%AREF-SET-PACKED-3",
-            ncl_sys::function_address!(packed::aref_set_packed),
-        ),
         ("%AREF-SET-3", ncl_sys::function_address!(aref_set_1)),
         ("%AREF-SET-4", ncl_sys::function_address!(aref_set_2)),
         ("%SVREF-2", ncl_sys::function_address!(svref)),

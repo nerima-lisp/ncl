@@ -9,9 +9,6 @@ enum Direct {
     Prim(Prim),
     /// The name under which the native entry's address is registered.
     Builtin(&'static str),
-    /// A store through three subscripts. Native entries take at most four
-    /// arguments, so one entry packs the subscripts and another stores.
-    StoreThroughThreeSubscripts,
 }
 
 const CL: &str = "COMMON-LISP";
@@ -56,7 +53,6 @@ const DIRECT_CALLS: &[(&str, &str, usize, Direct)] = &[
     (CL, "AREF", 4, Direct::Builtin("%AREF-4")),
     (EXT, "AREF-SET", 3, Direct::Builtin("%AREF-SET-3")),
     (EXT, "AREF-SET", 4, Direct::Builtin("%AREF-SET-4")),
-    (EXT, "AREF-SET", 5, Direct::StoreThroughThreeSubscripts),
     (CL, "SVREF", 2, Direct::Builtin("%SVREF-2")),
     (EXT, "SVREF-SET", 3, Direct::Builtin("%SVREF-SET-3")),
     (
@@ -92,47 +88,26 @@ impl Context<'_> {
             return Ok(None);
         }
         f.safepoint()?;
-        let value = match direct {
-            Direct::Prim(op) => f.one(
-                OpKind::Prim {
-                    op: op.clone(),
-                    args: values.to_vec(),
-                    condition: None,
-                },
-                Ty::Word,
-            )?,
-            Direct::Builtin(entry) => self.native_entry(f, entry, values.to_vec())?,
-            Direct::StoreThroughThreeSubscripts => {
-                let (array, rest) = values.split_at(1);
-                let (subscripts, value) = rest.split_at(3);
-                let packed = self.native_entry(f, "%PACK-SUBSCRIPTS-3", subscripts.to_vec())?;
-                let args = [array, &[packed], value].concat();
-                f.safepoint()?;
-                self.native_entry(f, "%AREF-SET-PACKED-3", args)?
-            }
+        let args = values.to_vec();
+        let kind = match direct {
+            Direct::Prim(op) => OpKind::Prim {
+                op: op.clone(),
+                args,
+                condition: None,
+            },
+            Direct::Builtin(entry) => OpKind::Builtin {
+                name: (*entry).to_owned(),
+                args,
+                specialization: None,
+                specialization_disabled: self.specialization_disabled(),
+            },
         };
+        let value = f.one(kind, Ty::Word)?;
         if self.preserve_multiple_values {
             f.none(OpKind::SetMultipleValues {
                 values: vec![value],
             })?;
         }
         Ok(Some(value))
-    }
-
-    fn native_entry(
-        &self,
-        f: &mut FunctionLowerer,
-        entry: &str,
-        args: Vec<ValueId>,
-    ) -> Result<ValueId, LowerError> {
-        f.one(
-            OpKind::Builtin {
-                name: entry.to_owned(),
-                args,
-                specialization: None,
-                specialization_disabled: self.specialization_disabled(),
-            },
-            Ty::Word,
-        )
     }
 }

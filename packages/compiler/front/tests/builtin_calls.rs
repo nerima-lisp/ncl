@@ -16,7 +16,7 @@ use ncl_object::Word;
 const CL: &str = "COMMON-LISP";
 const EXT: &str = "NCL-EXT";
 
-const ENTRIES: [(&str, &str, usize, &str); 44] = [
+const ENTRIES: [(&str, &str, usize, &str); 42] = [
     (CL, "+", 2, "+"),
     (CL, "-", 2, "-"),
     (CL, "*", 2, "*"),
@@ -54,9 +54,6 @@ const ENTRIES: [(&str, &str, usize, &str); 44] = [
     (CL, "AREF", 4, "%AREF-4"),
     (EXT, "AREF-SET", 3, "%AREF-SET-3"),
     (EXT, "AREF-SET", 4, "%AREF-SET-4"),
-    // A store through three subscripts uses two entries.
-    (EXT, "AREF-SET", 5, "%PACK-SUBSCRIPTS-3"),
-    (EXT, "AREF-SET", 5, "%AREF-SET-PACKED-3"),
     (CL, "SVREF", 2, "%SVREF-2"),
     (EXT, "SVREF-SET", 3, "%SVREF-SET-3"),
     (CL, "%STRUCTURE-REF", 3, "%%STRUCTURE-REF-3"),

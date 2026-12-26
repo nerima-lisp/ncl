@@ -315,9 +315,9 @@ impl Runtime {
             let Some(adapter) = implementation.keyword_adapter else {
                 return Ok((implementation.function)(ctx, self, &args, values));
             };
-            let adapted = adapter(&args)?;
-            Ok(crate::with_roots(ctx, &adapted, |ctx, roots| {
-                let args = crate::BuiltinArgs::from_rooted(&adapted, roots);
+            let words = adapter(&args)?;
+            Ok(crate::with_roots(ctx, &words, |ctx, roots| {
+                let args = crate::BuiltinArgs::from_rooted(&words, roots);
                 (implementation.function)(ctx, self, &args, values)
             }))
         });

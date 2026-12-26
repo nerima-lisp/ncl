@@ -1,0 +1,73 @@
+use std::cell::Cell;
+
+use ncl_codegen::{
+    Aarch64Abi, AbiError, ContextField, RuntimeAbi, RuntimeFunction, compile_function_aarch64,
+    compile_function_x86_64,
+};
+use ncl_ir::{
+    BlockId, Constant, Function, FunctionBuilder, FunctionId, HandlerKind, HandlerRegion,
+    HandlerRegionId, OpKind, Terminator, Ty,
+};
+
+#[derive(Default)]
+struct BindingAbi {
+    entered: Cell<bool>,
+    left: Cell<bool>,
+}
+
+impl RuntimeAbi for BindingAbi {
+    fn builtin_address(&self, identifier: ncl_object::BuiltinIdentifier) -> Result<u64, AbiError> {
+        Aarch64Abi.builtin_address(identifier)
+    }
+
+    fn field_offset(&self, field: ContextField) -> Result<i32, AbiError> {
+        Aarch64Abi.field_offset(field)
+    }
+
+    fn runtime_address(&self, function: RuntimeFunction) -> Result<u64, AbiError> {
+        if function == RuntimeFunction::EnterSingleBinding {
+            self.entered.set(true);
+        }
+        if function == RuntimeFunction::LeaveProgv {
+            self.left.set(true);
+        }
+        Ok(0x1000)
+    }
+}
+
+fn binding_function() -> Result<Function, Box<dyn std::error::Error>> {
+    let mut builder = FunctionBuilder::new(FunctionId(1), "single-binding", Vec::new(), Vec::new());
+    let nil = builder.add_constant(Constant::Nil);
+    let symbol = builder.push_op(OpKind::Const { result: nil }, &[Ty::Word])?[0];
+    let value = builder.push_op(OpKind::Const { result: nil }, &[Ty::Word])?[0];
+    let region = HandlerRegionId(0);
+    builder.push_op(OpKind::EnterHandler { region }, &[])?;
+    builder.push_op(OpKind::LeaveHandler { region }, &[])?;
+    builder.terminate(Terminator::Return { values: Vec::new() })?;
+    let handler = builder.create_block(Vec::new());
+    builder.terminate(Terminator::Return { values: Vec::new() })?;
+    builder.add_handler_region(HandlerRegion {
+        id: region,
+        kind: HandlerKind::SingleBinding,
+        protected: vec![BlockId(0)],
+        handler,
+        cleanup: None,
+        catch_tag: None,
+        binding_targets: vec![symbol, value],
+        depth: 0,
+        parent: None,
+    });
+    Ok(builder.finish())
+}
+
+#[test]
+fn both_targets_select_the_single_binding_entry() -> Result<(), Box<dyn std::error::Error>> {
+    let function = binding_function()?;
+    let arm = BindingAbi::default();
+    compile_function_aarch64(&function, &arm)?;
+    assert!(arm.entered.get() && arm.left.get());
+    let x86 = BindingAbi::default();
+    compile_function_x86_64(&function, &x86)?;
+    assert!(x86.entered.get() && x86.left.get());
+    Ok(())
+}

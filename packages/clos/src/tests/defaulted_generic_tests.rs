@@ -35,3 +35,36 @@ fn defaulted_generic_functions_require_their_registered_builtins() -> Result<(),
     assert!(initialize_defaulted_generic_functions(&mut ctx, &runtime).is_err());
     Ok(())
 }
+
+#[test]
+fn startup_registration_rejects_invalid_method_descriptions() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    register(&runtime)?;
+    let mut scope = Scope::new(&mut ctx);
+    let name = scope.intern(&runtime, COMMON_LISP, "MAKE-INSTANCE")?;
+    let function = symbol_function(scope.context(), scope.get(name).as_word())?;
+    let function = scope.root(Local::from_word(function));
+    for methods in [
+        &[(&["SYMBOL", "T"][..], "%MAKE-INSTANCE-DEFAULT")][..],
+        &[(&["NCL-NO-SUCH-CLASS"][..], "%MAKE-INSTANCE-DEFAULT")][..],
+        &[(&["SYMBOL"][..], "%NCL-NO-SUCH-DEFAULT")][..],
+    ] {
+        assert!(
+            initialize_generic_function_with_specializers(
+                &mut scope,
+                &runtime,
+                name,
+                &["%CLASS"],
+                methods,
+            )
+            .is_err()
+        );
+        assert_eq!(
+            symbol_function(scope.context(), scope.get(name).as_word())?,
+            scope.get(function).as_word(),
+        );
+    }
+    Ok(())
+}

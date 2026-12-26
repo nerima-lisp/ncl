@@ -95,8 +95,17 @@ fn check_new_instance_initargs<'scope>(
     if initargs.is_empty() {
         return Ok(());
     }
-    let declared = declared_initargs(scope, class)?;
-    let accepted = ncl_clos::accepted_new_instance_arguments(scope, runtime, class, declared)?;
+    let accepted = ncl_clos::class_memo(
+        scope,
+        runtime,
+        "%CLOS-NEW-INSTANCE-INITARGS",
+        &["ALLOCATE-INSTANCE", "INITIALIZE-INSTANCE", "SHARED-INITIALIZE"],
+        class,
+        |scope| {
+            let declared = declared_initargs(scope, class)?;
+            ncl_clos::accepted_new_instance_arguments(scope, runtime, class, declared)
+        },
+    )?;
     ncl_clos::check_initialization_arguments(scope, runtime, initargs, accepted)
 }
 

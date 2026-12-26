@@ -62,7 +62,11 @@ fn class_designator(
     lookup_class_designator(ctx, runtime, value)?.ok_or(ObjectError::TypeError)
 }
 
-fn lookup_class_designator(
+/// Resolves a class object or a class name in its package.
+///
+/// # Errors
+/// Returns an object error for an invalid class designator.
+pub fn lookup_class_designator(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     value: Word,

@@ -269,8 +269,9 @@ fn call_internal_initialization(
         return Ok(None);
     };
     if !matches!(classify_object(scope.context(), class), ObjectRef::SimpleVector(_))
-        || !has_class_identity(scope.context_mut(), runtime, class)?
+        || simple_vector_length(scope.context(), class)? <= CLASS_KIND
         || simple_vector_ref(scope.context(), class, CLASS_KIND)? != Word::fixnum(0)
+        || !has_class_identity(scope.context_mut(), runtime, class)?
         || !mop::class_is_instantiable(scope.context(), class)?
     {
         return Ok(None);

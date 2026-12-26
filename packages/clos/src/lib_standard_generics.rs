@@ -141,11 +141,18 @@ pub fn initialize(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Obje
     )
 }
 
+type MethodDefinition = (&'static [&'static str], &'static str);
+type GenericDefinition = (
+    &'static str,
+    &'static [&'static str],
+    &'static [MethodDefinition],
+);
+
 fn initialize_method_protocol_generics(
     scope: &mut Scope<'_>,
     runtime: &Runtime,
 ) -> Result<(), ObjectError> {
-    let definitions: &[(&str, &[&str], &[(&[&str], &str)])] = &[
+    let definitions: &[GenericDefinition] = &[
         (
             "ADD-METHOD",
             &["%GF", "%METHOD"],

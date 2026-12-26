@@ -53,12 +53,19 @@ fn loop_duplicate_variables_signal_during_expansion_and_when_compiled()
 
 #[test]
 fn compile_defers_user_macro_condition_until_call() -> Result<(), Box<dyn std::error::Error>> {
-    assert_forms(&[(
-        "(progn (defmacro fail-at-expansion () (error 'type-error :datum 42 :expected-type 'symbol)) \
+    assert_forms(&[
+        (
+            "(progn (defmacro fail-at-expansion () (error 'type-error :datum 42 :expected-type 'symbol)) \
          (let ((f (compile nil '(lambda () (fail-at-expansion))))) \
            (handler-case (funcall f) (type-error (c) (type-error-datum c)))))",
-        "42",
-    )])
+            "42",
+        ),
+        (
+            "(handler-case (compile nil '(lambda () (fail-at-expansion))) \
+              (type-error (c) (type-error-datum c)))",
+            "42",
+        ),
+    ])
 }
 
 #[test]

@@ -112,10 +112,11 @@ impl<'a> FormExpander<'a> {
         if let Some(kind) = SpecialForm::from_symbol(&name) {
             return Ok(Step::Done(special::parse(self, kind, form.get())?));
         }
+        let depth = self.ctx.dynamic_frame_depth();
         let local = self.local_macro_replacement(&name, &form);
         let local = match local {
             Ok(local) => local,
-            Err(error) => return self.defer_macro_error(error),
+            Err(error) => return self.defer_macro_error(error, depth),
         };
         if let Some(replacement) = local {
             return Ok(Step::Retry {
@@ -134,7 +135,7 @@ impl<'a> FormExpander<'a> {
         let global = self.global_macro_call(&name, head, &form, elements.as_slice());
         let global = match global {
             Ok(global) => global,
-            Err(error) => return self.defer_macro_error(error),
+            Err(error) => return self.defer_macro_error(error, depth),
         };
         if let Some((name, replacement)) = global {
             return Ok(Step::Retry {
@@ -159,7 +160,7 @@ impl<'a> FormExpander<'a> {
         }))
     }
 
-    fn defer_macro_error(&mut self, error: FrontError) -> Result<Step, FrontError> {
+    fn defer_macro_error(&mut self, error: FrontError, depth: usize) -> Result<Step, FrontError> {
         if !matches!(error, FrontError::MacroExpansion { .. })
             || !self.defer_macro_errors
             || !self.uninterned.holds_constants
@@ -169,6 +170,7 @@ impl<'a> FormExpander<'a> {
         let Some(condition) = self.ctx.take_pending_condition() else {
             return Err(error);
         };
+        self.ctx.finish_non_local_exit(depth);
         let condition = HeapRootedWord::new(self.ctx, condition)?;
         let condition = self.constant(condition.get())?;
         Ok(Step::Done(Expr::Call {

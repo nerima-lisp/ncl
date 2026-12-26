@@ -402,7 +402,7 @@ fn repeated_variables_and_incompatible_accumulations_are_program_errors() {
         "(loop for x in '(1) collect x thereis x)",
     ] {
         check(&[(
-            &format!("(handler-case {form} (program-error () :program-error))"),
+            &format!("(handler-case (eval '{form}) (program-error () :program-error))"),
             ":PROGRAM-ERROR",
         )]);
     }

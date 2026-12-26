@@ -48,6 +48,62 @@ fn literal_vector_can_refer_to_itself() -> Result<(), Box<dyn std::error::Error>
 }
 
 #[test]
+fn literal_graph_operations_report_allocation_failures_and_recover()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    let object = runtime.eval("(vector 123456789012345678901234567890 2/3 \"literal\")")?;
+    let object = HeapRootedWord::new(&runtime.context, object)?;
+    let mut capture_failures = 0;
+    let mut encoded = None;
+    for count in 0..2048 {
+        let mut capture = Capture::new(&mut runtime)?;
+        runtime
+            .context
+            .thread_access()
+            .set_fail_allocation_after_for_test(count)
+            .map_err(ncl_object::ObjectError::from)?;
+        let result = runtime.with_evaluator_access(|runtime| capture.form(runtime, object.get()));
+        runtime
+            .context
+            .thread_access()
+            .set_fail_allocation_after_for_test(usize::MAX)
+            .map_err(ncl_object::ObjectError::from)?;
+        if result.is_ok() {
+            encoded = Some(capture.finish().encode()?);
+            break;
+        }
+        capture_failures += 1;
+    }
+    assert!(capture_failures > 0);
+    let bytes = encoded.ok_or("capture did not recover")?;
+    let mut restore_failures = 0;
+    let mut restored = false;
+    for count in 0..2048 {
+        let mut restore = Restore::new(&runtime, Graph::decode(&bytes)?)?;
+        let id = *restore.forms().first().ok_or("missing form")?;
+        runtime
+            .context
+            .thread_access()
+            .set_fail_allocation_after_for_test(count)
+            .map_err(ncl_object::ObjectError::from)?;
+        let result = runtime.with_evaluator_access(|runtime| restore.form(runtime, id));
+        runtime
+            .context
+            .thread_access()
+            .set_fail_allocation_after_for_test(usize::MAX)
+            .map_err(ncl_object::ObjectError::from)?;
+        if result.is_ok() {
+            restored = true;
+            break;
+        }
+        restore_failures += 1;
+    }
+    assert!(restore_failures > 0);
+    assert!(restored, "restore did not recover");
+    Ok(())
+}
+
+#[test]
 fn named_class_load_form_restores_the_same_class() -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;
     runtime.eval("(defclass capture-class-item () ())")?;

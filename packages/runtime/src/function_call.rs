@@ -74,7 +74,8 @@ fn call_function_inner(
     ctx.validate_forwarding(designator_word)?;
     let function = resolve_function(ctx, designator)?;
     ctx.validate_forwarding(function.as_word())?;
-    if let Some(result) = runtime.call_builtin_if_registered(ctx, function, args.as_slice(), values) {
+    if let Some(result) = runtime.call_builtin_if_registered(ctx, function, args.as_slice(), values)
+    {
         let result = result?;
         publish_context_values(ctx, result, values);
         return Ok(result);

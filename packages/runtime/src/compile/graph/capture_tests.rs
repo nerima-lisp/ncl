@@ -88,6 +88,32 @@ fn file_load_initializes_a_read_time_instance() -> Result<(), Box<dyn std::error
     std::fs::write(&path, source)?;
     let mut runtime = Runtime::new()?;
     let fasl = runtime.compile_file(&path)?;
+    let image = ncl_objfile::FaslReader::read(
+        &std::fs::read(&fasl)?,
+        super::super::host_architecture(),
+        0,
+    )?;
+    let graph = super::super::decode_payload(&image.sections.debug)?;
+    let mut pending = vec![*graph.forms.last().ok_or("missing final form")?];
+    let mut seen = vec![false; graph.nodes.len()];
+    let mut reachable = Vec::new();
+    while let Some(id) = pending.pop() {
+        let index = usize::try_from(id)?;
+        let visited = seen.get_mut(index).ok_or("invalid node")?;
+        if *visited {
+            continue;
+        }
+        *visited = true;
+        let node = graph.nodes.get(index).ok_or("invalid node")?;
+        reachable.push(format!("{id}: {node:?}"));
+        if let Node::Cons(car, cdr) = node {
+            pending.extend([*car, *cdr]);
+        }
+    }
+    runtime.eval("(progn (push :direct *file-init-events*) 42)")?;
+    let direct = runtime.eval("*file-init-events*")?;
+    assert_eq!(runtime.format_result(direct), "(:DIRECT)");
+    runtime.eval("(setf *file-init-events* nil)")?;
     let loaded = runtime.load_file(&fasl);
     let events = runtime.eval("(reverse *file-init-events*)")?;
     let events = runtime.format_result(events);
@@ -96,7 +122,7 @@ fn file_load_initializes_a_read_time_instance() -> Result<(), Box<dyn std::error
     if let Err(error) = loaded {
         return Err(format!("load: {error}; events: {events}").into());
     }
-    assert_eq!(events, "(:CREATE :INIT)");
+    assert_eq!(events, "(:CREATE :INIT)", "reachable nodes: {reachable:?}");
     let value = runtime.eval("(slot-value *file-init-loaded* 'value)")?;
     assert_eq!(runtime.format_result(value), "42");
     Ok(())

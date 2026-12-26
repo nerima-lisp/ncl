@@ -114,6 +114,14 @@ fn definitions_made_for_the_compiler_serve_the_load() -> TestResult {
 }
 
 #[test]
+fn read_time_side_effect_does_not_recur_in_a_new_process() -> TestResult {
+    check(&[(
+        "read-time-side-effect",
+        "(defun f () #.(progn (princ \"read-time\") 42)) (f)",
+    )])
+}
+
+#[test]
 fn definitions_that_a_macro_or_progn_yields_serve_the_load() -> TestResult {
     check(&[
         (

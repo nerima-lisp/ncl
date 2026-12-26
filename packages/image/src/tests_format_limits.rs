@@ -14,7 +14,7 @@ fn section_counts_are_checked_before_allocation() {
     };
     let bytes = empty.to_bytes().unwrap();
     assert_eq!(ImageFile::from_bytes(&bytes).unwrap(), empty);
-    let mut one_feature = empty.clone();
+    let mut one_feature = empty;
     one_feature.features.push(String::new());
     assert_eq!(
         ImageFile::from_bytes(&one_feature.to_bytes().unwrap()).unwrap(),

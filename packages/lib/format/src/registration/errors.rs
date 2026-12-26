@@ -19,18 +19,16 @@ pub(super) fn format_error_to_object_error(
     arguments: &[Word],
     stream: Option<Word>,
 ) -> ObjectError {
-    if matches!(
-        error.kind,
-        FormatErrorKind::Parse(ParseErrorKind::NestingLimit)
-    ) {
+    let Some(cause) = format_error_cause(&error.kind) else {
         return ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded);
-    }
+    };
     if let Some(mut stream) = stream {
         return match with_root(ctx, &mut stream, |ctx, stream| {
             Ok(record_format_error(
                 ctx,
                 runtime,
                 error,
+                cause,
                 format_control,
                 arguments,
                 Some(*stream),
@@ -39,7 +37,7 @@ pub(super) fn format_error_to_object_error(
             Ok(error) | Err(error) => error,
         };
     }
-    record_format_error(ctx, runtime, error, format_control, arguments, None)
+    record_format_error(ctx, runtime, error, cause, format_control, arguments, None)
 }
 
 pub(super) const fn stream_write_error_to_object_error(
@@ -58,6 +56,7 @@ fn record_format_error(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     error: &FormatError,
+    cause: FormatErrorCause,
     format_control: Word,
     arguments: &[Word],
     stream: Option<Word>,
@@ -72,7 +71,7 @@ fn record_format_error(
         Err(error) => return error,
     };
     ctx.set_pending_lisp_error(LispError::FormatError(FormatErrorData {
-        cause: format_error_cause(&error.kind),
+        cause,
         position: error.position,
         directive: error.directive,
         format_control,
@@ -125,8 +124,8 @@ fn format_argument_list(
     })
 }
 
-const fn format_error_cause(error: &FormatErrorKind) -> FormatErrorCause {
-    match error {
+const fn format_error_cause(error: &FormatErrorKind) -> Option<FormatErrorCause> {
+    Some(match error {
         FormatErrorKind::Parse(kind) => FormatErrorCause::Parse(match kind {
             ParseErrorKind::UnterminatedDirective => FormatParseError::UnterminatedDirective,
             ParseErrorKind::InvalidParameter => FormatParseError::InvalidParameter,
@@ -139,7 +138,7 @@ const fn format_error_cause(error: &FormatErrorKind) -> FormatErrorCause {
                 }
             }
             ParseErrorKind::UnterminatedFunctionName => FormatParseError::UnterminatedFunctionName,
-            ParseErrorKind::NestingLimit => FormatParseError::InvalidParameter,
+            ParseErrorKind::NestingLimit => return None,
         }),
         FormatErrorKind::MissingArgument => FormatErrorCause::MissingArgument,
         FormatErrorKind::WrongArgumentType => FormatErrorCause::WrongArgumentType,
@@ -160,5 +159,5 @@ const fn format_error_cause(error: &FormatErrorKind) -> FormatErrorCause {
         FormatErrorKind::Print(PrintError::Circularity) => {
             FormatErrorCause::Print(FormatPrintError::Circularity)
         }
-    }
+    })
 }

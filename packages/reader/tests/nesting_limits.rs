@@ -33,14 +33,14 @@ fn nested_lists_quotes_and_mixed_forms_stop_at_the_limit() {
                     text.push_str(&closing);
                     text
                 };
-                assert!(read_from_string(&mut ctx, &runtime, &input(63), &options).is_ok());
-                let mut malformed = input(63);
+                assert!(read_from_string(&mut ctx, &runtime, &input(127), &options).is_ok());
+                let mut malformed = input(127);
                 if kind != 1 {
                     malformed.pop();
                     assert!(read_from_string(&mut ctx, &runtime, &malformed, &options).is_err());
                 }
                 assert!(matches!(
-                    read_from_string(&mut ctx, &runtime, &input(64), &options),
+                    read_from_string(&mut ctx, &runtime, &input(128), &options),
                     Err(ReadError::Object(ObjectError::Storage(
                         StorageCondition::CapacityExceeded
                     )))
@@ -73,7 +73,7 @@ fn read_from_string_builtin_returns_storage_exhaustion() {
             .unwrap(),
     )
     .unwrap();
-    let input = format!("{}nil{}", "(".repeat(64), ")".repeat(64));
+    let input = format!("{}nil{}", "(".repeat(128), ")".repeat(128));
     let value = make_string(&mut ctx, &runtime, &input.chars().collect::<Vec<_>>()).unwrap();
     assert_eq!(
         runtime.call_builtin(&mut ctx, function, &[value, Word::TRUE]),
@@ -156,7 +156,7 @@ fn custom_reader_macro_reentry_shares_the_depth_limit() {
                 .function(&mut ctx, "COMMON-LISP", "READ-FROM-STRING")
                 .unwrap();
             let reader = FunctionObject::try_from(reader).unwrap();
-            let text = format!("{}nil", "!".repeat(64));
+            let text = format!("{}nil", "!".repeat(65));
             let text = make_string(&mut ctx, &runtime, &text.chars().collect::<Vec<_>>()).unwrap();
             assert_eq!(
                 runtime.call_builtin(&mut ctx, reader, &[text]),

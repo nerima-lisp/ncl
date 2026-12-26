@@ -7,11 +7,11 @@ use ncl_object::{
 
 const LIMIT: usize = 256 * 1024 * 1024;
 
-pub(crate) fn read_file(path: &Path) -> io::Result<Vec<u8>> {
+pub fn read_file(path: &Path) -> io::Result<Vec<u8>> {
     let file = std::fs::File::open(path)?;
     if file
         .metadata()
-        .is_ok_and(|metadata| metadata.len() > LIMIT as u64)
+        .is_ok_and(|metadata| metadata.len() > u64::try_from(LIMIT).unwrap_or(u64::MAX))
     {
         return Err(too_large());
     }

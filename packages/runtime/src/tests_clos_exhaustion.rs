@@ -114,7 +114,7 @@ fn slot_access_recovers() -> Result<(), super::RuntimeError> {
 
 #[test]
 fn add_and_remove_method_recovers() -> Result<(), super::RuntimeError> {
-    super::clos_direct_exhaustion_tests::recovers(
+    super::clos_direct_exhaustion_tests::succeeds_when_full(
         &["(progn (defgeneric g (x)) (defmethod g (x) 1))"],
         "(list (list 'remove-method #'g (find-method #'g nil (list (find-class t)))))",
         "(null (find-method #'g nil (list (find-class t)) nil))",
@@ -218,7 +218,7 @@ fn next_method_recovers() -> Result<(), super::RuntimeError> {
 fn expand_defmethod_recovers() -> Result<(), super::RuntimeError> {
     super::clos_direct_exhaustion_tests::recovers(
         &["(defgeneric e (x))"],
-        "(list (list 'defmethod '(defmethod e :around ((x integer) &optional y &rest r &key z) (declare (ignorable r)) (list (call-next-method) (next-method-p) #'call-next-method (lambda (v) (call-next-method v)) y z))))",
+        "(list (list 'defmethod '(defmethod e :around ((x integer) &optional y &rest r &key z) (declare (ignorable r)) (list (call-next-method) (next-method-p) #'call-next-method (lambda (v) (call-next-method v)) y z)) nil))",
         "(consp *answer*)",
         "T",
     )
@@ -228,7 +228,7 @@ fn expand_defmethod_recovers() -> Result<(), super::RuntimeError> {
 fn expand_setf_defmethod_recovers() -> Result<(), super::RuntimeError> {
     super::clos_direct_exhaustion_tests::recovers(
         &[],
-        "(list (list 'defmethod '(defmethod (setf place) (v (o integer)) v)))",
+        "(list (list 'defmethod '(defmethod (setf place) (v (o integer)) v) nil))",
         "(consp *answer*)",
         "T",
     )
@@ -238,7 +238,7 @@ fn expand_setf_defmethod_recovers() -> Result<(), super::RuntimeError> {
 fn expand_defgeneric_recovers() -> Result<(), super::RuntimeError> {
     super::clos_direct_exhaustion_tests::recovers(
         &[],
-        "(list (list 'defgeneric '(defgeneric h (a b) (:documentation \"d\") (:argument-precedence-order b a) (:method-combination progn) (:method progn ((a integer) b) a))))",
+        "(list (list 'defgeneric '(defgeneric h (a b) (:documentation \"d\") (:argument-precedence-order b a) (:method-combination progn) (:method progn ((a integer) b) a)) nil))",
         "(consp *answer*)",
         "T",
     )
@@ -248,7 +248,7 @@ fn expand_defgeneric_recovers() -> Result<(), super::RuntimeError> {
 fn expand_defclass_recovers() -> Result<(), super::RuntimeError> {
     super::clos_direct_exhaustion_tests::recovers_fresh(
         &[],
-        "(let ((calls nil)) (dotimes (i 600 calls) (let ((form (copy-tree '(defclass w (standard-object) ((a :initarg :a :initform 1 :accessor wa :reader wr :writer ww :type integer :documentation \"d\") (s :allocation :class) b) (:default-initargs :a 2) (:documentation \"c\"))))) (setf (second form) (gensym)) (push (list 'defclass form) calls))))",
+        "(let ((calls nil)) (dotimes (i 600 calls) (let ((form (copy-tree '(defclass w (standard-object) ((a :initarg :a :initform 1 :accessor wa :reader wr :writer ww :type integer :documentation \"d\") (s :allocation :class) b) (:default-initargs :a 2) (:documentation \"c\"))))) (setf (second form) (gensym)) (push (list 'defclass form nil) calls))))",
         "(consp *answer*)",
         "T",
     )
@@ -259,7 +259,7 @@ fn define_class_recovers() -> Result<(), super::RuntimeError> {
     super::clos_direct_exhaustion_tests::recovers_fresh(
         &[],
         "(let ((calls nil)) (dotimes (i 600 calls) (push (list 'common-lisp::%clos-define-class (gensym) nil '((a :initform 1 :accessor qa))) calls)))",
-        "(progn (unless (slot-exists-p (allocate-instance (find-class (second *attempt*))) 'a) (error \"missing slot\")) (defclass q () ((a :initform 1 :accessor qa))) (qa (make-instance 'q)))",
+        "(let ((name (second *attempt*))) (unless (slot-exists-p (allocate-instance (find-class name)) 'a) (error \"missing slot\")) (eval (list 'defclass name nil '((a :initform 1 :accessor qa)))) (qa (make-instance name)))",
         "1",
     )
 }

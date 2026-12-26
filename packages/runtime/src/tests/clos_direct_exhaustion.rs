@@ -30,7 +30,26 @@ fn nth_call(
 
 /// Apply the function named by the head of `call` to the rest of it.
 fn apply(runtime: &mut Runtime, call: Word) -> Result<(Word, usize), ObjectError> {
-    let mut scope = Scope::new(&mut runtime.context);
+    let thread = runtime.context.thread_access().as_non_null();
+    let mut invocation = crate::support::NativeInvocation {
+        object: &runtime.object,
+        context: &mut runtime.context,
+    };
+    let previous = ncl_sys::replace_native_context(
+        thread,
+        Some(std::ptr::NonNull::from(&mut invocation).cast()),
+    );
+    let result = apply_with_context(invocation.context, invocation.object, call);
+    let _ = ncl_sys::replace_native_context(thread, previous);
+    result
+}
+
+fn apply_with_context(
+    context: &mut ncl_object::ThreadContext,
+    runtime: &ncl_object::Runtime,
+    call: Word,
+) -> Result<(Word, usize), ObjectError> {
+    let mut scope = Scope::new(context);
     let words = scope.list_to_handle_vec(Local::from_word(call))?;
     let name = *words.as_slice().first().ok_or(ObjectError::Layout)?;
     let name = scope.get(name).as_word();
@@ -43,7 +62,7 @@ fn apply(runtime: &mut Runtime, call: Word) -> Result<(Word, usize), ObjectError
     }
     let mut values = MultipleValues::new();
     let result = scope.call_function(
-        &runtime.object,
+        runtime,
         function,
         &arguments,
         &mut BuiltinFunctionCaller,
@@ -60,7 +79,7 @@ fn apply(runtime: &mut Runtime, call: Word) -> Result<(Word, usize), ObjectError
 /// Exhaust the heap, then return one block at a time until a call from `calls`
 /// succeeds. Every earlier call must report the exhausted heap, and `check`
 /// must answer `expected` about the value bound to `*answer*`.
-pub(super) fn recovers(
+pub fn recovers(
     setup: &[&str],
     calls: &str,
     check: &str,
@@ -69,7 +88,7 @@ pub(super) fn recovers(
     exercise(setup, calls, check, expected, Mode::Recover)
 }
 
-pub(super) fn recovers_fresh(
+pub fn recovers_fresh(
     setup: &[&str],
     calls: &str,
     check: &str,
@@ -78,7 +97,7 @@ pub(super) fn recovers_fresh(
     exercise(setup, calls, check, expected, Mode::Fresh)
 }
 
-pub(super) fn succeeds_when_full(
+pub fn succeeds_when_full(
     setup: &[&str],
     calls: &str,
     check: &str,
@@ -87,7 +106,7 @@ pub(super) fn succeeds_when_full(
     exercise(setup, calls, check, expected, Mode::Full)
 }
 
-pub(super) fn recovers_dispatch(
+pub fn recovers_dispatch(
     setup: &[&str],
     calls: &str,
     check: &str,
@@ -182,7 +201,7 @@ fn exercise(
     Ok(())
 }
 
-pub(super) fn succeeds_sequence_when_full(setup: &[&str], calls: &str) -> Result<(), RuntimeError> {
+pub fn succeeds_sequence_when_full(setup: &[&str], calls: &str) -> Result<(), RuntimeError> {
     let mut runtime = Runtime::new()?;
     for source in setup {
         runtime.eval(source)?;

@@ -6,12 +6,14 @@ on:
       - 'specs/tla/**'
       - '.github/workflows/tlc.yml'
       - 'scripts/run_tlc.py'
+      - 'scripts/tests/test_run_tlc.py'
       - 'scripts/check_protocol_map.py'
   pull_request:
     paths:
       - 'specs/tla/**'
       - '.github/workflows/tlc.yml'
       - 'scripts/run_tlc.py'
+      - 'scripts/tests/test_run_tlc.py'
       - 'scripts/check_protocol_map.py'
   workflow_dispatch:
 

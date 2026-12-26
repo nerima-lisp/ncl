@@ -64,7 +64,6 @@ impl Thread {
         thread.roots.push(cell.as_ptr());
         token
     }
-
     /// Pop a contiguous span of the most recently pushed roots.
     pub(crate) fn pop_root_span(&mut self, token: RootToken) -> bool {
         token.generation == 0

@@ -206,6 +206,22 @@ mod payload_tests {
             .get_mut(PAYLOAD_MAGIC.len() + 2)
             .ok_or("missing length")? ^= 1;
         assert!(decode_payload(&bad_length).is_err());
+        let mut overflow_length = bytes.clone();
+        let length_start = PAYLOAD_MAGIC.len() + 2;
+        overflow_length
+            .get_mut(length_start..length_start + 8)
+            .ok_or("missing length")?
+            .copy_from_slice(&u64::MAX.to_le_bytes());
+        let overflow = decode_payload(&overflow_length);
+        if usize::BITS == 64 {
+            assert!(
+                matches!(overflow, Err(RuntimeError::Native(message)) if message == "runtime FASL source length overflow")
+            );
+        } else {
+            assert!(
+                matches!(overflow, Err(RuntimeError::Native(message)) if message == "runtime FASL source is too large")
+            );
+        }
         let mut legacy = bytes.clone();
         legacy
             .get_mut(PAYLOAD_MAGIC.len()..PAYLOAD_MAGIC.len() + 2)

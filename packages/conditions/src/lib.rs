@@ -39,6 +39,7 @@ pub use class::{
     condition_class_name, condition_class_of, make_condition, make_condition_record,
     make_typed_condition, wire_condition_root_to_t,
 };
+pub use condition_builtins::condition_object_error;
 pub use conversion::condition_from_lisp_error;
 pub use error::ConditionError;
 pub use handler::{

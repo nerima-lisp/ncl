@@ -335,6 +335,89 @@ fn compilation_propagates_failure_to_hold_a_macro_condition() {
 }
 
 #[test]
+fn compilation_defers_a_macro_condition_as_a_held_object() {
+    let mut f = Fixture::new();
+    ncl_conditions::register(&f.runtime).unwrap();
+    let macro_name = f.user("FAILING-MACRO");
+    set_symbol_macro(&mut f.ctx, macro_name, true).unwrap();
+    let form = f.list(&[macro_name]);
+    let condition = ncl_conditions::make_typed_condition(
+        &mut f.ctx,
+        &f.runtime,
+        ncl_conditions::ConditionIdentifier::ProgramError,
+        &[],
+    )
+    .unwrap();
+    let condition = ncl_object::HeapRootedWord::new(&f.ctx, condition.as_word()).unwrap();
+    let mut caller = InvalidConditionCaller(condition.get());
+    let registry = ncl_compiler_front::MacroRegistry::new();
+    let mut expander = ncl_compiler_front::FormExpander::new(&mut f.ctx, &f.runtime, &registry);
+    expander.set_caller(&mut caller);
+    expander.defer_macro_errors();
+    expander.hold_constants();
+
+    let Expr::Call {
+        operator,
+        arguments,
+    } = expander.expand(form).unwrap()
+    else {
+        panic!("expected a deferred ERROR call");
+    };
+    assert_eq!(
+        operator,
+        ncl_compiler_front::ast::Operator::Name(SymbolRef::interned("COMMON-LISP", "ERROR"))
+    );
+    let [Expr::Constant(Literal::Object { identity })] = arguments.as_slice() else {
+        panic!("expected a held condition");
+    };
+    let objects: Vec<_> = expander.take_objects().collect();
+    assert_eq!(objects.len(), 1);
+    assert_eq!(objects[0].0, *identity);
+    assert_eq!(objects[0].1.get(), condition.get());
+}
+
+#[derive(Default)]
+struct UnregisteringCaller(Option<ThreadContext>);
+
+impl MacroCaller for UnregisteringCaller {
+    fn call_macro(
+        &mut self,
+        ctx: &mut ThreadContext,
+        _runtime: &Runtime,
+        name: &SymbolRef,
+        _form: Word,
+        _environment: Word,
+    ) -> Result<Word, FrontError> {
+        self.0 = Some(std::mem::take(ctx));
+        ctx.set_pending_condition(Word::NIL);
+        Err(FrontError::MacroExpansion {
+            name: name.clone(),
+            detail: "unregistered context".to_owned(),
+        })
+    }
+}
+
+#[test]
+fn compilation_propagates_failure_to_root_a_macro_condition() {
+    let mut f = Fixture::new();
+    let macro_name = f.user("FAILING-MACRO");
+    set_symbol_macro(&mut f.ctx, macro_name, true).unwrap();
+    let form = f.list(&[macro_name]);
+    let mut caller = UnregisteringCaller::default();
+    let registry = ncl_compiler_front::MacroRegistry::new();
+    let mut expander = ncl_compiler_front::FormExpander::new(&mut f.ctx, &f.runtime, &registry);
+    expander.set_caller(&mut caller);
+    expander.defer_macro_errors();
+    expander.hold_constants();
+
+    assert_eq!(
+        expander.expand(form),
+        Err(FrontError::Object(ncl_object::ObjectError::Layout))
+    );
+    f.ctx = caller.0.take().unwrap();
+}
+
+#[test]
 fn a_local_macro_shadows_a_global_macro() {
     let mut f = Fixture::new();
     let macro_name = f.intern("COMMON-LISP-USER", "M");

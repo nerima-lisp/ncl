@@ -10,6 +10,7 @@ enum ExpansionCase {
     TypedWithDestructuring,
     Package,
     TypedPackage,
+    InvalidAccumulator,
 }
 
 fn sweep_expansion_failure(case: ExpansionCase) -> Result<(), ObjectError> {
@@ -76,6 +77,11 @@ fn sweep_expansion_failure(case: ExpansionCase) -> Result<(), ObjectError> {
             ExpansionCase::Destructuring => {
                 vec![for_word, pattern, equals, Word::NIL, then, Word::NIL]
             }
+            ExpansionCase::InvalidAccumulator => {
+                let sum = symbol(&mut ctx, &runtime, "SUM")?;
+                let collect = symbol(&mut ctx, &runtime, "COLLECT")?;
+                vec![sum, Word::fixnum(1), collect, Word::fixnum(2)]
+            }
         };
         let success = ncl_object::with_rooted_slice(&mut ctx, &input, |ctx, roots| {
             let ast = parse_loop(ctx, &runtime, roots)?;
@@ -90,6 +96,15 @@ fn sweep_expansion_failure(case: ExpansionCase) -> Result<(), ObjectError> {
                 }
                 Ok(expansion) => {
                     assert!(expansion.is_cons());
+                    if matches!(case, ExpansionCase::InvalidAccumulator) {
+                        let actual = elements(ctx, expansion)?;
+                        assert_eq!(actual.len(), 2);
+                        assert_eq!(actual[0], symbol(ctx, &runtime, "ERROR")?);
+                        let quoted = elements(ctx, actual[1])?;
+                        assert_eq!(quoted.len(), 2);
+                        assert_eq!(quoted[0], symbol(ctx, &runtime, "QUOTE")?);
+                        assert_eq!(quoted[1], symbol(ctx, &runtime, "PROGRAM-ERROR")?);
+                    }
                     Ok(true)
                 }
                 Err(error) => Err(error),
@@ -108,6 +123,11 @@ fn destructuring_expansion_propagates_allocation_failures() -> Result<(), Object
     sweep_expansion_failure(ExpansionCase::Destructuring)?;
     sweep_expansion_failure(ExpansionCase::ParallelDestructuring)?;
     sweep_expansion_failure(ExpansionCase::TypedDestructuring)
+}
+
+#[test]
+fn invalid_accumulator_diagnostic_propagates_allocation_failures() -> Result<(), ObjectError> {
+    sweep_expansion_failure(ExpansionCase::InvalidAccumulator)
 }
 
 #[test]

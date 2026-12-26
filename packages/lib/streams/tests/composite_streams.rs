@@ -4,6 +4,9 @@
 )]
 //! Composite streams and sequence I/O under GC stress.
 
+use ncl_arrays::{
+    ArrayElementType as GeneralElementType, ArrayOptions, array_row_major_ref, make_array,
+};
 use ncl_object::{
     ArrayElementType, FunctionObject, ObjectError, Package, Runtime, ThreadContext, Word, car, cdr,
     make_cons, make_simple_vector, make_specialized_array, push_root, set_symbol_special,
@@ -361,6 +364,38 @@ fn sequences_move_through_strings_vectors_lists_and_byte_arrays() {
     );
     lisp.apply("WRITE-SEQUENCE", &[vector, output]);
     assert_eq!(lisp.written(output), "de");
+}
+
+#[test]
+fn sequences_move_through_a_general_vector() {
+    let mut lisp = Lisp::new();
+    ncl_arrays::register_layouts(&lisp.runtime).unwrap();
+    let options = ArrayOptions {
+        element_type: GeneralElementType::T,
+        initial_element: Word::NIL,
+        adjustable: true,
+        fill_pointer: Some(2),
+        displaced_to: None,
+        displaced_index_offset: 0,
+    };
+    let vector = make_array(&mut lisp.ctx, &lisp.runtime, &[3], options).unwrap();
+    let vector = lisp.keep(vector);
+    let input = lisp.input("abc");
+    assert_eq!(
+        lisp.apply("READ-SEQUENCE", &[vector, input]),
+        Word::fixnum(2)
+    );
+    assert_eq!(
+        array_row_major_ref(&lisp.ctx, lisp.get(vector), 0),
+        Ok(character('a'))
+    );
+    assert_eq!(
+        array_row_major_ref(&lisp.ctx, lisp.get(vector), 1),
+        Ok(character('b'))
+    );
+    let output = lisp.output();
+    lisp.apply("WRITE-SEQUENCE", &[vector, output]);
+    assert_eq!(lisp.written(output), "ab");
 }
 
 #[test]

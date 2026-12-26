@@ -157,6 +157,24 @@ fn print_cases() -> [MappingCase; 4] {
 }
 
 #[test]
+fn nesting_limit_maps_to_storage_condition() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    let error = FormatError::new(
+        0,
+        None,
+        FormatErrorKind::Parse(ParseErrorKind::NestingLimit),
+    );
+    assert_eq!(
+        format_error_to_object_error(&mut ctx, &runtime, &error, Word::NIL, &[], None),
+        ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded),
+    );
+    assert!(ctx.take_pending_lisp_error().is_none());
+    Ok(())
+}
+
+#[test]
 fn format_error_variants_map_condition_class_and_slots() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();

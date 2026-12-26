@@ -486,7 +486,10 @@ mod tests {
 
     #[test]
     fn single_binding_failure_does_not_push_a_frame() -> Result<(), ObjectError> {
-        let (_runtime, mut ctx) = context();
+        let (runtime, mut ctx) = context();
+        let name = make_string(&mut ctx, &runtime, &['X'])?;
+        let symbol = make_symbol(&mut ctx, &runtime, name)?;
+        ctx.enter_single_binding(symbol, Word::fixnum(8))?;
         ctx.enter_catch(Word::fixnum(3))?;
         assert!(
             ctx.enter_single_binding(Word::fixnum(1), Word::NIL)
@@ -495,6 +498,9 @@ mod tests {
         ctx.throw(Word::fixnum(3), Word::NIL)?;
         ctx.leave_catch()?;
         assert!(!ctx.thread.pending());
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::fixnum(8)));
+        ctx.leave_progv()?;
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::UNBOUND));
         Ok(())
     }
 

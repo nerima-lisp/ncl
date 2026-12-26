@@ -591,12 +591,14 @@ fn r5_compile_file_uses_and_restores_the_dynamic_readtable() {
 }
 
 #[test]
-fn r5_load_fasl_reads_in_the_dynamic_package_and_restores_the_caller_package() {
+fn r5_load_fasl_preserves_compiled_symbols_and_restores_dynamic_bindings() {
     let source = std::env::temp_dir().join(format!(
         "ncl-r5-load-fasl-package-{}.lisp",
         std::process::id()
     ));
-    let contents = "(|SETQ| |*R5-FASL-INITIAL-READTABLE-RESULT*| 'MiXeD \
+    let contents = "(|SETQ| |*R5-FASL-INITIAL-PACKAGE*| |*PACKAGE*| \
+                    |*R5-FASL-INITIAL-READTABLE*| |*READTABLE*| \
+                    |*R5-FASL-INITIAL-READTABLE-RESULT*| 'MiXeD \
                     |*READTABLE*| |*R5-FASL-UPCASE-READTABLE*|) \
                     'MiXeD 'R5-FASL-PACKAGE-MARKER";
     test_value(fs::write(&source, contents));
@@ -608,6 +610,9 @@ fn r5_load_fasl_reads_in_the_dynamic_package_and_restores_the_caller_package() {
              (defparameter *r5-fasl-caller-readtable* *readtable*) \
              (defparameter *r5-fasl-upcase-readtable* *readtable*) \
              (defparameter *r5-fasl-downcase-readtable* (copy-readtable)) \
+             (defparameter *r5-fasl-initial-package* nil) \
+             (defparameter *r5-fasl-initial-readtable* nil) \
+             (defparameter *r5-fasl-initial-readtable-result* nil) \
              (setq *package* (find-package \"R5-FASL-LOAD-TARGET\"))",
     ));
     test_value(runtime.eval("(defparameter |*R5-FASL-INITIAL-READTABLE-RESULT*| nil)"));
@@ -636,13 +641,17 @@ fn r5_load_fasl_reads_in_the_dynamic_package_and_restores_the_caller_package() {
     let load_bindings_restored = test_value(runtime.eval(&form));
     assert_eq!(runtime.format_result(load_bindings_restored), "T");
     let observed = test_value(runtime.eval(
-        "(and (find-symbol \"mixed\" \"R5-FASL-LOAD-TARGET\") \
-                  (find-symbol \"MIXED\" \"R5-FASL-LOAD-TARGET\") \
-                  (find-symbol \"R5-FASL-PACKAGE-MARKER\" \"R5-FASL-LOAD-TARGET\") \
-                  (string= (symbol-name \
-                      (symbol-value (find-symbol \
-                          \"*R5-FASL-INITIAL-READTABLE-RESULT*\" \
-                          \"R5-FASL-LOAD-TARGET\"))) \"mixed\") \
+        "(and (not (find-symbol \"mixed\" \"R5-FASL-LOAD-TARGET\")) \
+                  (not (find-symbol \"MIXED\" \"R5-FASL-LOAD-TARGET\")) \
+                  (not (find-symbol \"R5-FASL-PACKAGE-MARKER\" \"R5-FASL-LOAD-TARGET\")) \
+                  (eq *r5-fasl-initial-readtable-result* \
+                      (find-symbol \"MIXED\" \"COMMON-LISP-USER\")) \
+                  (eq (symbol-package *r5-fasl-initial-readtable-result*) \
+                      (find-package \"COMMON-LISP-USER\")) \
+                  (eq *r5-fasl-initial-package* (find-package \"R5-FASL-LOAD-TARGET\")) \
+                  (eq *r5-fasl-initial-readtable* *r5-fasl-downcase-readtable*) \
+                  (null (symbol-value (find-symbol \
+                      \"*R5-FASL-INITIAL-READTABLE-RESULT*\" \"R5-FASL-LOAD-TARGET\"))) \
                   (eq *package* *r5-fasl-caller-package*) \
                   (eq *readtable* *r5-fasl-caller-readtable*))",
     ));

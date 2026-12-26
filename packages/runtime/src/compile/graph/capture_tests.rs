@@ -184,8 +184,12 @@ fn file_load_restores_the_class_in_an_instance_creation_form()
         (defparameter *file-class-loaded* #.(make-instance 'file-class-item :value 42))";
     std::fs::write(&path, source)?;
     let mut runtime = Runtime::new()?;
-    let fasl = runtime.compile_file(&path)?;
-    let loaded = runtime.load_file(&fasl);
+    let fasl = runtime
+        .compile_file(&path)
+        .map_err(|error| format!("compile: {error}"))?;
+    let loaded = runtime
+        .load_file(&fasl)
+        .map_err(|error| format!("load: {error}"));
     std::fs::remove_file(path)?;
     std::fs::remove_file(fasl)?;
     loaded?;

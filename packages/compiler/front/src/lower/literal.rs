@@ -175,6 +175,7 @@ const fn ir_specialized_array_element_type(
         ArrayElementType::T => Err(LowerError::Unsupported {
             form: "specialized array with element type T",
         }),
+        ArrayElementType::Nil => Ok(SpecializedArrayElementType::Nil),
     }
 }
 
@@ -189,6 +190,7 @@ const fn ir_array_element_type(element_type: ArrayElementType) -> IrArrayElement
         ArrayElementType::Unsigned => IrArrayElementType::Unsigned,
         ArrayElementType::SingleFloat => IrArrayElementType::SingleFloat,
         ArrayElementType::DoubleFloat => IrArrayElementType::DoubleFloat,
+        ArrayElementType::Nil => IrArrayElementType::Nil,
     }
 }
 

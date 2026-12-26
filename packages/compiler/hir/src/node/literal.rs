@@ -152,4 +152,6 @@ pub enum LiteralElementType {
     SingleFloat,
     /// Double-precision floats.
     DoubleFloat,
+    /// No values: the empty type.
+    Nil,
 }

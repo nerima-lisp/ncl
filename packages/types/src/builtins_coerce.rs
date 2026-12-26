@@ -103,7 +103,7 @@ fn coerce_to(
 /// The element type and required length of a result type that names vectors.
 #[expect(
     clippy::wildcard_enum_match_arm,
-    reason = "Only array specifiers name vectors."
+    reason = "Only array specifiers and the union for a sized string name vectors."
 )]
 fn vector_target(spec: &TypeSpecifier) -> Option<(Element, Option<usize>)> {
     let exact = |dimension: &ArrayDimension| match dimension {
@@ -146,6 +146,16 @@ fn vector_target(spec: &TypeSpecifier) -> Option<(Element, Option<usize>)> {
                 Some(_) => return None, // check-added-lines: allow(wildcard) not a vector
             };
             (element(element_type), length)
+        }
+        TypeSpecifier::Or(members) => {
+            let [string, empty] = members.as_slice() else {
+                return None;
+            };
+            let target = vector_target(string)?;
+            if target.0 != Element::Character || vector_target(empty)? != (Element::Nil, target.1) {
+                return None;
+            }
+            target
         }
         _ => return None, // check-added-lines: allow(wildcard) not a vector
     })
@@ -291,6 +301,7 @@ fn coerce_to_vector(
             make_string(ctx, runtime, &chars)
         }
         Element::Bit => make_specialized_array(ctx, runtime, ArrayElementType::Bit, &elements),
+        Element::Nil => make_specialized_array(ctx, runtime, ArrayElementType::Nil, &elements),
         Element::T => make_simple_vector(ctx, runtime, &elements),
         Element::Fixnum => checked_vector(ctx, runtime, ArrayElementType::Fixnum, &elements),
         Element::Signed => checked_vector(ctx, runtime, ArrayElementType::Signed, &elements),

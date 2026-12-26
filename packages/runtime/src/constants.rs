@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 
-use ncl_arrays::{ArrayOptions, array_row_major_set, make_array};
+use ncl_arrays::{ArrayOptions, array_row_major_set, make_array, make_filled_vector};
 use ncl_object::{
     ArrayElementType, HeapRootedWord, ObjectError, Package, Runtime as ObjectRuntime,
     ThreadContext, Word, make_bignum_from_limbs, make_complex, make_cons, make_double, make_ratio,
@@ -139,6 +139,10 @@ fn resolve_structure_constant(
         }
         ncl_ir::StructureKind::SpecializedArray { element_type } => {
             let element_type = runtime_specialized_array_element_type(*element_type);
+            if element_type == ArrayElementType::Nil {
+                let default = element_type.default_initial_element();
+                return make_filled_vector(ctx, runtime, element_type, elements.len(), default);
+            }
             make_specialized_array(ctx, runtime, element_type, &values()?)
         }
         ncl_ir::StructureKind::Array {
@@ -160,6 +164,7 @@ const fn runtime_specialized_array_element_type(
         ncl_ir::SpecializedArrayElementType::Unsigned => ArrayElementType::Unsigned,
         ncl_ir::SpecializedArrayElementType::SingleFloat => ArrayElementType::SingleFloat,
         ncl_ir::SpecializedArrayElementType::DoubleFloat => ArrayElementType::DoubleFloat,
+        ncl_ir::SpecializedArrayElementType::Nil => ArrayElementType::Nil,
     }
 }
 
@@ -174,6 +179,7 @@ const fn runtime_array_element_type(element_type: ncl_ir::ArrayElementType) -> A
         ncl_ir::ArrayElementType::Unsigned => ArrayElementType::Unsigned,
         ncl_ir::ArrayElementType::SingleFloat => ArrayElementType::SingleFloat,
         ncl_ir::ArrayElementType::DoubleFloat => ArrayElementType::DoubleFloat,
+        ncl_ir::ArrayElementType::Nil => ArrayElementType::Nil,
     }
 }
 
@@ -209,8 +215,10 @@ fn resolve_general_array(
                 displaced_index_offset: 0,
             },
         )?;
-        for (index, value) in rooted_values.iter().copied().enumerate() {
-            array_row_major_set(ctx, array, index, *value)?;
+        if element_type != ArrayElementType::Nil {
+            for (index, value) in rooted_values.iter().copied().enumerate() {
+                array_row_major_set(ctx, array, index, *value)?;
+            }
         }
         Ok(array)
     })
@@ -222,12 +230,17 @@ const fn default_array_element(element_type: ArrayElementType) -> Word {
         | ArrayElementType::Fixnum
         | ArrayElementType::Signed
         | ArrayElementType::Unsigned => Word::fixnum(0),
-        ArrayElementType::Character | ArrayElementType::BaseChar => Word::character(0),
+        ArrayElementType::Character | ArrayElementType::BaseChar | ArrayElementType::Nil => {
+            Word::character(0)
+        }
         ArrayElementType::T | ArrayElementType::SingleFloat | ArrayElementType::DoubleFloat => {
             Word::NIL
         }
     }
 }
+
+#[cfg(test)]
+mod failure_tests;
 
 #[cfg(test)]
 mod reference_tests;

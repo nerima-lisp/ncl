@@ -84,7 +84,9 @@ fn parse_list(items: &[TypeForm]) -> Result<TypeSpecifier, TypeError> {
             parse_number_range(tail, NumberKind::Float)
         }
         "SIGNED-BYTE" | "UNSIGNED-BYTE" | "MOD" => parse_byte_range(operator, tail),
-        "STRING" | "SIMPLE-STRING" | "BASE-STRING" | "SIMPLE-BASE-STRING" => {
+        "STRING" => parse_sized_string(tail, false),
+        "SIMPLE-STRING" => parse_sized_string(tail, true),
+        "BASE-STRING" | "SIMPLE-BASE-STRING" => {
             let element = TypeSpecifier::Named(NamedType::Character);
             parse_sized_vector(tail, element, operator.starts_with("SIMPLE"))
         }
@@ -171,7 +173,17 @@ fn parse_byte_range(operator: &str, items: &[TypeForm]) -> Result<TypeSpecifier,
     ))
 }
 
-/// `(string size)` and its relatives: a vector of a fixed element type.
+/// `(string size)`: the vectors of every subtype of `character`, which upgrade
+/// to either `character` or `nil`.
+fn parse_sized_string(items: &[TypeForm], simple: bool) -> Result<TypeSpecifier, TypeError> {
+    let vector_of = |element| parse_sized_vector(items, TypeSpecifier::Named(element), simple);
+    Ok(TypeSpecifier::Or(vec![
+        vector_of(NamedType::Character)?,
+        vector_of(NamedType::Nil)?,
+    ]))
+}
+
+/// `(bit-vector size)` and its relatives: a vector of a fixed element type.
 fn parse_sized_vector(
     items: &[TypeForm],
     element: TypeSpecifier,

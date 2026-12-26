@@ -68,6 +68,76 @@ pub fn sequence_value(ctx: &ThreadContext, word: Word) -> Result<Sequence, Objec
     }
 }
 
+/// The name of a symbol, or `None` for any other object.
+fn symbol_text(ctx: &ThreadContext, word: Word) -> Result<Option<String>, ObjectError> {
+    let ObjectRef::Symbol(symbol) = classify_object(ctx, word) else {
+        return Ok(None);
+    };
+    let name = ncl_object::symbol_name(ctx, symbol)?;
+    (0..ncl_object::string_length(ctx, name)?)
+        .map(|index| ncl_object::string_ref(ctx, name, index))
+        .collect::<Result<String, _>>()
+        .map(Some)
+}
+
+/// Whether `word` is at least `least`, or `None` when it is no integer.
+fn integer_at_least(
+    ctx: &ThreadContext,
+    word: Word,
+    least: i64,
+) -> Result<Option<bool>, ObjectError> {
+    Ok(match (word.as_fixnum(), classify_object(ctx, word)) {
+        (Some(value), _) => Some(value >= least),
+        (None, ObjectRef::Bignum(value)) => {
+            let value = ncl_object::Bignum::from_word(value);
+            Some(!ncl_object::bignum_sign(ctx, value)?)
+        }
+        (None, _) => None,
+    })
+}
+
+/// Whether the lower bound `bound` of an integer type leaves only natural
+/// numbers, or `None` when it is no bound: an integer, a list of one, or `*`.
+fn natural_bound(ctx: &ThreadContext, bound: Word) -> Result<Option<bool>, ObjectError> {
+    if !bound.is_cons() {
+        return match integer_at_least(ctx, bound, 0)? {
+            None if symbol_text(ctx, bound)?.as_deref() == Some("*") => Ok(Some(false)),
+            natural => Ok(natural),
+        };
+    }
+    if ncl_object::cdr(ctx, bound)? != Word::NIL {
+        return Ok(None);
+    }
+    integer_at_least(ctx, ncl_object::car(ctx, bound)?, -1)
+}
+
+/// The upgraded type of the integer type `(name . operands)`, judged by the sign
+/// of its lower bound alone. `None` when that is no well-formed integer type
+/// with operands.
+fn integer_element_type(
+    ctx: &ThreadContext,
+    name: &str,
+    operands: &[Word],
+) -> Result<Option<ArrayElementType>, ObjectError> {
+    let natural = match (name, operands) {
+        ("UNSIGNED-BYTE" | "MOD" | "SIGNED-BYTE", [size]) => integer_at_least(ctx, *size, 1)?
+            .filter(|positive| *positive)
+            .map(|_| name != "SIGNED-BYTE"),
+        ("INTEGER", [low]) => natural_bound(ctx, *low)?,
+        ("INTEGER", [low, high]) if natural_bound(ctx, *high)?.is_some() => {
+            natural_bound(ctx, *low)?
+        }
+        (_, _) => None,
+    };
+    Ok(natural.map(|natural| {
+        if natural {
+            ArrayElementType::Unsigned
+        } else {
+            ArrayElementType::Signed
+        }
+    }))
+}
+
 fn has_fill_pointer(ctx: &ThreadContext, array: Word) -> Result<bool, ObjectError> {
     Ok(matches!(classify_object(ctx, array), ObjectRef::Array(_))
         && ncl_arrays::array_has_fill_pointer_p(ctx, array)?)
@@ -92,6 +162,25 @@ fn array_values(ctx: &ThreadContext, array: Word) -> Result<Vec<Word>, ObjectErr
         .collect()
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Representation {
+    List,
+    Vector(ArrayElementType),
+}
+
+impl Representation {
+    /// The representation that satisfies both operands of an `and` type.
+    fn intersection(self, other: Self) -> Option<Self> {
+        match (self, other) {
+            (Self::Vector(ArrayElementType::T), Self::Vector(element))
+            | (Self::Vector(element), Self::Vector(ArrayElementType::T)) => {
+                Some(Self::Vector(element))
+            }
+            (left, right) => (left == right).then_some(left),
+        }
+    }
+}
+
 /// Allocate the simple vector that represents `element_type`.
 pub fn vector_from(
     ctx: &mut ThreadContext,
@@ -108,7 +197,8 @@ pub fn vector_from(
         | ArrayElementType::Signed
         | ArrayElementType::Unsigned
         | ArrayElementType::SingleFloat
-        | ArrayElementType::DoubleFloat => {
+        | ArrayElementType::DoubleFloat
+        | ArrayElementType::Nil => {
             ncl_object::make_specialized_array(ctx, runtime, element_type, values)
         }
     }

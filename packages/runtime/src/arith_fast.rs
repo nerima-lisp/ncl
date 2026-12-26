@@ -13,18 +13,64 @@
 //! Each entry inlines a fixnum tag check and falls back to the same generic
 //! `ncl_object::Runtime::call_builtin` dispatch `funcall`/`apply` already use
 //! (`ncl-lib-numbers`'s `arithmetic::{add,sub,mul}`/`comparison::less`) for
-//! any non-fixnum operand or fixnum overflow, so bignum promotion and mixed
+//! any other operand or fixnum overflow, so bignum promotion and mixed
 //! float/ratio arithmetic behave identically whether or not the fast path
 //! fires.
+//!
+//! `+`, `-` and `*` also answer for two floats, with the operations the
+//! generic builtins fold with. Every float is a binary64 object, whichever
+//! format it was read in, and no float operation signals.
 use std::ptr::NonNull;
 
-use ncl_object::{BuiltinPackage, Word};
-use ncl_sys::Thread;
+use ncl_object::{BuiltinPackage, ThreadContext, Word, make_double, number_offset, widetag};
+use ncl_sys::{Thread, with_native_context};
 
+use crate::builtin_trampoline::signal_builtin_error;
 use crate::object_fast::{Entry, call_generic};
+use crate::support::NativeInvocation;
 
-/// Add two fixnums, falling back to the generic numeric tower on overflow or
-/// a non-fixnum operand.
+fn float_operands(context: &mut ThreadContext, left: Word, right: Word) -> Option<(f64, f64)> {
+    let float = |tag: u8, payload: &[u64]| {
+        let bits = payload.get(number_offset::DOUBLE_BITS).copied();
+        bits.filter(|_| tag == widetag::DOUBLE_FLOAT)
+            .map(f64::from_bits)
+    };
+    context.thread_access().read_followed(
+        left,
+        |tag, payload| Some((right, float(tag, payload)?)),
+        |left, tag, payload| Some((left, float(tag, payload)?)),
+    )
+}
+
+/// The result of `operate` on two floats, or `None` for any other operands.
+///
+/// The operands are read before the result is allocated, so a collection there
+/// leaves no stale word behind. A failed allocation signals as it does in the
+/// generic builtin.
+fn on_floats(
+    thread: NonNull<Thread>,
+    left: Word,
+    right: Word,
+    operate: fn(f64, f64) -> f64,
+) -> Option<Word> {
+    with_native_context(thread, |invocation: &mut NativeInvocation<'_>| {
+        let context = &mut *invocation.context;
+        let object = invocation.object;
+        let (left, right) = float_operands(context, left, right)?;
+        Some(match make_double(context, object, operate(left, right)) {
+            Ok(float) => float.as_word(),
+            Err(error) => Word::from_bits(signal_builtin_error(context, object, error)),
+        })
+    })?
+}
+
+/// `+` folds from the integer 0, so the sum of two negative zeros is positive.
+fn add_floats(left: f64, right: f64) -> f64 {
+    0.0 + left + right
+}
+
+/// Add two fixnums or two floats, falling back to the generic numeric tower on overflow or
+/// any other operand.
 extern "C" fn native_add_fast(thread: NonNull<Thread>, left: Word, right: Word) -> Word {
     if let (Some(x), Some(y)) = (left.as_fixnum(), right.as_fixnum())
         && let Some(sum) = x.checked_add(y)
@@ -34,11 +80,14 @@ extern "C" fn native_add_fast(thread: NonNull<Thread>, left: Word, right: Word) 
             return word;
         }
     }
+    if let Some(float) = on_floats(thread, left, right, add_floats) {
+        return float;
+    }
     call_generic(thread, BuiltinPackage::CommonLisp, "+", [left, right])
 }
 
-/// Subtract two fixnums, falling back to the generic numeric tower on
-/// overflow or a non-fixnum operand.
+/// Subtract two fixnums or two floats, falling back to the generic numeric tower on
+/// overflow or any other operand.
 extern "C" fn native_sub_fast(thread: NonNull<Thread>, left: Word, right: Word) -> Word {
     if let (Some(x), Some(y)) = (left.as_fixnum(), right.as_fixnum())
         && let Some(difference) = x.checked_sub(y)
@@ -47,6 +96,9 @@ extern "C" fn native_sub_fast(thread: NonNull<Thread>, left: Word, right: Word) 
         if word.as_fixnum() == Some(difference) {
             return word;
         }
+    }
+    if let Some(float) = on_floats(thread, left, right, |x, y| x - y) {
+        return float;
     }
     call_generic(thread, BuiltinPackage::CommonLisp, "-", [left, right])
 }
@@ -89,8 +141,8 @@ extern "C" fn native_one_minus_fast(thread: NonNull<Thread>, value: Word) -> Wor
     )
 }
 
-/// Multiply two fixnums, falling back to the generic numeric tower on
-/// overflow or a non-fixnum operand.
+/// Multiply two fixnums or two floats, falling back to the generic numeric tower on
+/// overflow or any other operand.
 extern "C" fn native_mul_fast(thread: NonNull<Thread>, left: Word, right: Word) -> Word {
     if let (Some(x), Some(y)) = (left.as_fixnum(), right.as_fixnum())
         && let Some(product) = x.checked_mul(y)
@@ -99,6 +151,9 @@ extern "C" fn native_mul_fast(thread: NonNull<Thread>, left: Word, right: Word) 
         if word.as_fixnum() == Some(product) {
             return word;
         }
+    }
+    if let Some(float) = on_floats(thread, left, right, |x, y| x * y) {
+        return float;
     }
     call_generic(thread, BuiltinPackage::CommonLisp, "*", [left, right])
 }
@@ -123,6 +178,10 @@ pub fn entries() -> [Entry; 6] {
         ("<", ncl_sys::function_address!(native_less_fast)),
     ]
 }
+
+#[cfg(test)]
+#[path = "arith_fast/float_allocation_tests.rs"]
+mod float_allocation_tests;
 
 #[cfg(test)]
 mod tests {

@@ -120,6 +120,7 @@ pub enum SpecializedArrayElementType {
     Unsigned,
     SingleFloat,
     DoubleFloat,
+    Nil,
 }
 /// Element representation of a general array constant.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -133,6 +134,7 @@ pub enum ArrayElementType {
     Unsigned,
     SingleFloat,
     DoubleFloat,
+    Nil,
 }
 /// The shape of a frozen heap object described by a constant.
 #[derive(Clone, Debug, Eq, PartialEq)]

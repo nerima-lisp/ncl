@@ -1,116 +1,142 @@
 //! `AREF`, `SVREF` and their setters, for fixnum subscripts in bounds.
 
+mod packed;
+
 use std::ptr::NonNull;
 
 use ncl_object::{
-    BuiltinPackage, ThreadContext, Word, array_offset, simple_vector_offset, widetag,
+    ArrayElementType, BuiltinPackage, ThreadContext, Word, array_offset, simple_vector_offset,
+    validate_array_element, widetag,
 };
 use ncl_sys::Thread;
 
 use super::words::{self, Words};
 use super::{Entry, call_generic, in_context};
 
-/// Where an element is, as far as one object can tell.
-enum Place {
-    /// Payload slot of the simple vector that was looked at.
-    Slot(usize),
-    /// Element `index` of another object, with that array's element type code.
-    Stored {
-        storage: Word,
-        index: usize,
-        element_type: Word,
-    },
+/// The element type code of an array that takes any object.
+const ANY: Word = Word::fixnum(0);
+
+/// The vector that holds an element.
+struct Place {
+    storage: Word,
+    /// The element's index in `storage`.
+    index: usize,
+    /// The array's element type code.
+    element_type: Word,
 }
 
-fn subscript(word: Word, bound: usize) -> Option<usize> {
-    let index = usize::try_from(word.as_fixnum()?).ok()?;
-    (index < bound).then_some(index)
-}
-
-fn vector_slot(words: &Words<'_>, index: Word) -> Option<usize> {
+fn vector_slot(words: &Words<'_>, index: usize) -> Option<usize> {
     if words.widetag != widetag::SIMPLE_VECTOR {
         return None;
     }
     let length = words.index(simple_vector_offset::LENGTH)?;
-    Some(simple_vector_offset::DATA + subscript(index, length)?)
+    (index < length).then_some(simple_vector_offset::DATA + index)
 }
 
-/// The element of a non-displaced array of `subscripts.len()` dimensions.
-fn array_place(words: &Words<'_>, subscripts: &[Word]) -> Option<Place> {
-    let rank = subscripts.len();
-    if words.widetag != widetag::NON_SIMPLE_ARRAY || words.index(array_offset::RANK)? != rank {
+/// The element of a non-displaced array of `N` dimensions.
+#[inline]
+fn array_place<const N: usize>(words: &Words<'_>, subscripts: &[Word; N]) -> Option<Place> {
+    if words.widetag != widetag::NON_SIMPLE_ARRAY || words.index(array_offset::RANK)? != N {
         return None;
     }
+    let (dimensions, metadata) = words.split::<N, 4>(array_offset::DYNAMIC_BASE)?;
+    let [_fill_pointer, storage, offset, flags] = metadata;
     let mut row_major = 0usize;
-    for (axis, &word) in subscripts.iter().enumerate() {
-        let dimension = words.index(array_offset::DYNAMIC_BASE + axis)?;
-        row_major = row_major
-            .checked_mul(dimension)?
-            .checked_add(subscript(word, dimension)?)?;
+    for (dimension, &subscript) in dimensions.into_iter().zip(subscripts) {
+        let dimension = words::index(dimension)?;
+        let subscript = words::index(subscript).filter(|&index| index < dimension)?;
+        row_major = row_major.checked_mul(dimension)?.checked_add(subscript)?;
     }
-    // After the dimensions: fill pointer, storage, storage offset, flags.
-    let metadata = array_offset::DYNAMIC_BASE + rank;
-    let flags = words.index(metadata + 3)?;
-    if u64::try_from(flags).ok()? & array_offset::FLAG_DISPLACED != 0 {
+    if u64::try_from(words::index(flags)?).ok()? & array_offset::FLAG_DISPLACED != 0 {
         return None;
     }
-    Some(Place::Stored {
-        storage: words.word(metadata + 1)?,
-        index: words.index(metadata + 2)?.checked_add(row_major)?,
+    Some(Place {
+        storage,
+        index: words::index(offset)?.checked_add(row_major)?,
         element_type: words.word(array_offset::ELEMENT_TYPE)?,
     })
 }
 
-fn place(words: &Words<'_>, subscripts: &[Word]) -> Option<Place> {
-    if let [index] = subscripts
+/// A simple vector holds its own elements, which can be any object.
+#[inline]
+fn place<const N: usize>(words: &Words<'_>, array: Word, subscripts: &[Word; N]) -> Option<Place> {
+    if let [index] = subscripts.as_slice()
         && words.widetag == widetag::SIMPLE_VECTOR
     {
-        return vector_slot(words, *index).map(Place::Slot);
+        return Some(Place {
+            storage: array,
+            index: words::index(*index)?,
+            element_type: ANY,
+        });
     }
     array_place(words, subscripts)
 }
 
-fn element(context: &mut ThreadContext, array: Word, subscripts: &[Word]) -> Option<Word> {
-    let found = words::read(context, array, |words| match place(words, subscripts)? {
-        Place::Slot(slot) => words.word(slot).map(Ok),
-        Place::Stored { storage, index, .. } => Some(Err((storage, index))),
-    })?;
-    match found {
-        Ok(value) => Some(value),
-        Err((storage, index)) => words::read(context, storage, |words| {
-            words.word(vector_slot(words, fixnum(index)?)?)
-        }),
+fn element<const N: usize>(
+    context: &mut ThreadContext,
+    array: Word,
+    subscripts: &[Word; N],
+) -> Option<Word> {
+    words::read_followed(
+        context,
+        array,
+        |words| {
+            let place = place(words, array, subscripts)?;
+            Some((place.storage, place.index))
+        },
+        |index, words| words.word(vector_slot(words, index)?),
+    )
+}
+
+/// Whether an array of the element type coded by `element_type` takes `value`,
+/// when that is known without the heap.
+fn accepts(element_type: Word, value: Word) -> Option<bool> {
+    if element_type == ANY {
+        return Some(true);
+    }
+    let integer = value.as_fixnum()?;
+    match ArrayElementType::from_word(element_type).ok()? {
+        ArrayElementType::Signed => Some(true),
+        ArrayElementType::Unsigned => Some(integer >= 0),
+        _ => None, // check-added-lines: allow(wildcard) the generic check answers
     }
 }
 
-fn fixnum(index: usize) -> Option<Word> {
-    i64::try_from(index).ok().map(Word::fixnum)
-}
-
-/// Store into an array whose element type is `T`, whose code is zero.
-fn set_element(
+fn set_element<const N: usize>(
     context: &mut ThreadContext,
     array: Word,
-    subscripts: &[Word],
+    subscripts: &[Word; N],
     value: Word,
 ) -> Option<Word> {
-    match words::read(context, array, |words| place(words, subscripts))? {
-        Place::Slot(slot) => words::write(context, array, value, |_| Some(slot))?,
-        Place::Stored {
-            storage,
-            index,
-            element_type,
-        } if element_type == Word::fixnum(0) => {
-            words::write(context, storage, value, |words| {
-                vector_slot(words, fixnum(index)?)
-            })?;
-        }
-        Place::Stored { .. } => return None,
+    let mut undecided = None;
+    let stored = words::write_followed(
+        context,
+        array,
+        value,
+        |words| {
+            let place = place(words, array, subscripts)?;
+            let accepted = accepts(place.element_type, value);
+            let target = (place.storage, place.index);
+            if accepted.is_none() {
+                undecided = Some(place);
+            }
+            accepted?.then_some(target)
+        },
+        |index, words| vector_slot(words, index),
+    );
+    if stored.is_none() {
+        let place = undecided?;
+        let element_type = ArrayElementType::from_word(place.element_type).ok()?;
+        validate_array_element(context, element_type, value).ok()?;
+        words::write(context, place.storage, value, |words| {
+            vector_slot(words, place.index)
+        })?;
     }
     Some(value)
 }
 
 fn simple_vector_element(context: &mut ThreadContext, vector: Word, index: Word) -> Option<Word> {
+    let index = words::index(index)?;
     words::read(context, vector, |words| {
         words.word(vector_slot(words, index)?)
     })
@@ -122,6 +148,7 @@ fn set_simple_vector_element(
     index: Word,
     value: Word,
 ) -> Option<Word> {
+    let index = words::index(index)?;
     words::write(context, vector, value, |words| vector_slot(words, index))?;
     Some(value)
 }
@@ -142,6 +169,27 @@ extern "C" fn aref_2(thread: NonNull<Thread>, array: Word, row: Word, column: Wo
             BuiltinPackage::CommonLisp,
             "AREF",
             [array, row, column],
+        );
+    };
+    word
+}
+
+extern "C" fn aref_3(
+    thread: NonNull<Thread>,
+    array: Word,
+    plane: Word,
+    row: Word,
+    column: Word,
+) -> Word {
+    let answer = in_context(thread, |context| {
+        element(context, array, &[plane, row, column])
+    });
+    let Some(word) = answer else {
+        return call_generic(
+            thread,
+            BuiltinPackage::CommonLisp,
+            "AREF",
+            [array, plane, row, column],
         );
     };
     word
@@ -209,10 +257,19 @@ extern "C" fn svref_set(thread: NonNull<Thread>, vector: Word, index: Word, valu
 }
 
 /// `(registration name, entry address)` for every entry of this module.
-pub(super) fn entries() -> [Entry; 6] {
+pub(super) fn entries() -> [Entry; 9] {
     [
         ("%AREF-2", ncl_sys::function_address!(aref_1)),
         ("%AREF-3", ncl_sys::function_address!(aref_2)),
+        ("%AREF-4", ncl_sys::function_address!(aref_3)),
+        (
+            "%PACK-SUBSCRIPTS-3",
+            ncl_sys::function_address!(packed::pack_subscripts),
+        ),
+        (
+            "%AREF-SET-PACKED-3",
+            ncl_sys::function_address!(packed::aref_set_packed),
+        ),
         ("%AREF-SET-3", ncl_sys::function_address!(aref_set_1)),
         ("%AREF-SET-4", ncl_sys::function_address!(aref_set_2)),
         ("%SVREF-2", ncl_sys::function_address!(svref)),
@@ -222,7 +279,7 @@ pub(super) fn entries() -> [Entry; 6] {
 
 #[cfg(test)]
 mod tests {
-    use ncl_object::{Word, array_offset, widetag};
+    use ncl_object::{Word, widetag};
 
     use super::{Place, array_place, vector_slot};
     use crate::object_fast::words::Words;
@@ -235,26 +292,18 @@ mod tests {
         [0, 2, 2, 3, 0, 0, 0, 0].map(Word::fixnum)
     }
 
-    fn element_index(
-        words: &[Word],
-        missing: Option<usize>,
-        subscripts: [i64; 2],
-    ) -> Option<usize> {
-        let read = |slot: usize| words.get(slot).copied().filter(|_| missing != Some(slot));
-        let looked = Words::new(widetag::NON_SIMPLE_ARRAY, &read);
-        match array_place(&looked, &subscripts.map(Word::fixnum))? {
-            Place::Stored { index, .. } => Some(index),
-            Place::Slot(_) => None,
-        }
+    fn element_index(words: &[Word], subscripts: [i64; 2]) -> Option<usize> {
+        let payload: Vec<u64> = words.iter().map(|word| word.bits()).collect();
+        let looked = Words::new(widetag::NON_SIMPLE_ARRAY, &payload);
+        array_place(&looked, &subscripts.map(Word::fixnum)).map(|Place { index, .. }| index)
     }
 
     #[test]
     fn a_word_that_cannot_be_read_leaves_the_call_to_the_generic_builtin() {
         let words = payload();
-        assert_eq!(element_index(&words, None, [1, 2]), Some(5));
-        let fill_pointer = array_offset::DYNAMIC_BASE + 2;
-        for slot in (0..words.len()).filter(|&slot| slot != fill_pointer) {
-            assert_eq!(element_index(&words, Some(slot), [1, 2]), None, "{slot}");
+        assert_eq!(element_index(&words, [1, 2]), Some(5));
+        for length in 0..words.len() {
+            assert_eq!(element_index(&words[..length], [1, 2]), None, "{length}");
         }
     }
 
@@ -264,7 +313,7 @@ mod tests {
             for bad in [Word::NIL, Word::fixnum(-1)] {
                 let mut words = payload();
                 words[slot] = bad;
-                assert_eq!(element_index(&words, None, [1, 2]), None, "{slot}");
+                assert_eq!(element_index(&words, [1, 2]), None, "{slot}");
             }
         }
     }
@@ -274,16 +323,15 @@ mod tests {
         let mut words = payload();
         words[2] = Word::fixnum(HUGE);
         words[3] = Word::fixnum(HUGE * 2);
-        assert_eq!(element_index(&words, None, [HUGE - 1, 0]), None);
+        assert_eq!(element_index(&words, [HUGE - 1, 0]), None);
         words[3] = Word::fixnum(HUGE);
         words[6] = Word::fixnum(HUGE);
-        assert_eq!(element_index(&words, None, [HUGE - 1, HUGE - 1]), None);
+        assert_eq!(element_index(&words, [HUGE - 1, HUGE - 1]), None);
     }
 
     #[test]
     fn a_vector_without_a_readable_length_has_no_slot() {
-        let read = |_| None;
-        let looked = Words::new(widetag::SIMPLE_VECTOR, &read);
-        assert_eq!(vector_slot(&looked, Word::fixnum(0)), None);
+        let looked = Words::new(widetag::SIMPLE_VECTOR, &[]);
+        assert_eq!(vector_slot(&looked, 0), None);
     }
 }

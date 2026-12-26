@@ -1,29 +1,41 @@
-//! Reads and writes of the words of a heap object.
+//! Reads and writes of the words of heap objects.
 
 use ncl_object::{ThreadContext, Word};
 
 /// The words of one header object, as an entry sees them.
 pub(super) struct Words<'a> {
     pub(super) widetag: u8,
-    payload: &'a dyn Fn(usize) -> Option<Word>,
+    payload: &'a [u64],
 }
 
-#[cfg(test)]
 impl<'a> Words<'a> {
-    pub(super) fn new(widetag: u8, payload: &'a dyn Fn(usize) -> Option<Word>) -> Self {
+    pub(super) const fn new(widetag: u8, payload: &'a [u64]) -> Self {
         Self { widetag, payload }
     }
-}
 
-impl Words<'_> {
     pub(super) fn word(&self, slot: usize) -> Option<Word> {
-        (self.payload)(slot)
+        self.payload.get(slot).copied().map(Word::from_bits)
+    }
+
+    /// The first `N` words, the next `M` words, both counted from `slot`.
+    pub(super) fn split<const N: usize, const M: usize>(
+        &self,
+        slot: usize,
+    ) -> Option<([Word; N], [Word; M])> {
+        let (first, rest) = self.payload.get(slot..)?.split_first_chunk::<N>()?;
+        let next = rest.first_chunk::<M>()?;
+        Some((first.map(Word::from_bits), next.map(Word::from_bits)))
     }
 
     /// The word at `slot` as a non-negative integer.
     pub(super) fn index(&self, slot: usize) -> Option<usize> {
-        usize::try_from(self.word(slot)?.as_fixnum()?).ok()
+        index(self.word(slot)?)
     }
+}
+
+/// `word` as a non-negative integer.
+pub(super) fn index(word: Word) -> Option<usize> {
+    usize::try_from(word.as_fixnum()?).ok()
 }
 
 /// Answer `look` from the words of `object`. `None` when `object` has no header.
@@ -33,10 +45,23 @@ pub(super) fn read<T>(
     object: Word,
     look: impl FnOnce(&Words<'_>) -> Option<T>,
 ) -> Option<T> {
-    context
-        .thread_access()
-        .with_object_words(object, |widetag, payload| look(&Words { widetag, payload }))
-        .flatten()
+    let here = |_: &Words<'_>| Some((object, ()));
+    read_followed(context, object, here, |(), words| look(words))
+}
+
+/// As `read`, but `look` sees the object that `follow` names from the words of
+/// `object`, with what `follow` found. Both run under one heap lock.
+pub(super) fn read_followed<R, T>(
+    context: &mut ThreadContext,
+    object: Word,
+    follow: impl FnOnce(&Words<'_>) -> Option<(Word, R)>,
+    look: impl FnOnce(R, &Words<'_>) -> Option<T>,
+) -> Option<T> {
+    context.thread_access().read_followed(
+        object,
+        |widetag, payload| follow(&Words::new(widetag, payload)),
+        |found, widetag, payload| look(found, &Words::new(widetag, payload)),
+    )
 }
 
 /// Store `value` in the payload slot `choose` picks, and record the store for
@@ -48,9 +73,23 @@ pub(super) fn write(
     value: Word,
     choose: impl FnOnce(&Words<'_>) -> Option<usize>,
 ) -> Option<()> {
-    context
-        .thread_access()
-        .store_chosen_object_word(object, value, |widetag, payload| {
-            choose(&Words { widetag, payload })
-        })
+    let here = |_: &Words<'_>| Some((object, ()));
+    write_followed(context, object, value, here, |(), words| choose(words))
+}
+
+/// As `write`, but into the object that `follow` names from the words of
+/// `object`. Both closures run under one heap lock.
+pub(super) fn write_followed<R>(
+    context: &mut ThreadContext,
+    object: Word,
+    value: Word,
+    follow: impl FnOnce(&Words<'_>) -> Option<(Word, R)>,
+    choose: impl FnOnce(R, &Words<'_>) -> Option<usize>,
+) -> Option<()> {
+    context.thread_access().store_followed(
+        object,
+        value,
+        |widetag, payload| follow(&Words::new(widetag, payload)),
+        |found, widetag, payload| choose(found, &Words::new(widetag, payload)),
+    )
 }

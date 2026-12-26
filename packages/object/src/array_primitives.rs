@@ -1,7 +1,8 @@
 use crate::{
     Bignum, ObjectError, ObjectRef, Runtime, ThreadContext, Word, allocate, classify_object, get,
-    layout, put, with_roots,
+    layout, with_rooted_slice,
 };
+use core::cell::Cell;
 
 /// Element type tags represented by specialized array objects.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -16,15 +17,84 @@ pub enum ArrayElementType {
     Unsigned = 6,
     SingleFloat = 7,
     DoubleFloat = 8,
+    /// The empty type: no value is an element.
+    Nil = 9,
 }
 
 impl ArrayElementType {
+    /// Bits in one payload word of a simple bit vector, lowest index in the
+    /// lowest bit. The bits past the end of the vector are zero.
+    pub const BITS_PER_WORD: usize = 32;
+
+    /// The element type tag as an array object stores it.
+    #[must_use]
+    pub const fn as_word(self) -> Word {
+        Word::fixnum(match self {
+            Self::T => 0,
+            Self::Bit => 1,
+            Self::Character => 2,
+            Self::BaseChar => 3,
+            Self::Fixnum => 4,
+            Self::Signed => 5,
+            Self::Unsigned => 6,
+            Self::SingleFloat => 7,
+            Self::DoubleFloat => 8,
+            Self::Nil => 9,
+        })
+    }
+
+    const fn elements_per_word(self) -> usize {
+        match self {
+            Self::Bit => Self::BITS_PER_WORD,
+            Self::T
+            | Self::Character
+            | Self::BaseChar
+            | Self::Fixnum
+            | Self::Signed
+            | Self::Unsigned
+            | Self::SingleFloat
+            | Self::DoubleFloat
+            | Self::Nil => 1,
+        }
+    }
+
+    /// Payload words a specialized array of `length` elements uses for them.
+    #[must_use]
+    pub const fn data_words(self, length: usize) -> usize {
+        length.div_ceil(self.elements_per_word())
+    }
+
+    /// The payload words that represent `elements` in a specialized array.
+    ///
+    /// # Errors
+    /// Returns [`ObjectError::TypeError`] when an element of a bit vector is not a bit.
+    pub fn encode(self, elements: &[Word]) -> Result<Vec<Word>, ObjectError> {
+        if self != Self::Bit {
+            return Ok(elements.to_vec());
+        }
+        elements
+            .chunks(Self::BITS_PER_WORD)
+            .map(|bits| {
+                bits.iter()
+                    .rev()
+                    .try_fold(0_i64, |word, bit| match bit.as_fixnum() {
+                        Some(bit @ (0 | 1)) => Ok(word << 1 | bit),
+                        Some(_) | None => Err(ObjectError::TypeError),
+                    })
+                    .map(Word::fixnum)
+            })
+            .collect()
+    }
+
     /// The value new elements take when the caller supplies no initial element.
+    ///
+    /// A vector of element type `nil` is a string, whose readers expect
+    /// characters, although no value is an element of it.
     #[must_use]
     pub const fn default_initial_element(self) -> Word {
         match self {
             Self::Bit | Self::Fixnum | Self::Signed | Self::Unsigned => Word::fixnum(0),
-            Self::Character | Self::BaseChar => Word::character(0),
+            Self::Character | Self::BaseChar | Self::Nil => Word::character(0),
             Self::T | Self::SingleFloat | Self::DoubleFloat => Word::NIL,
         }
     }
@@ -44,6 +114,7 @@ impl ArrayElementType {
             Some(6) => Ok(Self::Unsigned),
             Some(7) => Ok(Self::SingleFloat),
             Some(8) => Ok(Self::DoubleFloat),
+            Some(9) => Ok(Self::Nil),
             // check-added-lines: allow(wildcard) unsupported element type codes return a layout error
             _ => Err(ObjectError::Layout),
         }
@@ -74,6 +145,7 @@ pub fn validate_array_element(
             _ => false,
         },
         ArrayElementType::SingleFloat | ArrayElementType::DoubleFloat | ArrayElementType::T => true,
+        ArrayElementType::Nil => false,
     };
     valid.then_some(value).ok_or(ObjectError::TypeError)
 }
@@ -94,39 +166,85 @@ pub fn make_specialized_array(
     for value in values.iter().copied() {
         validate_array_element(ctx, element_type, value)?;
     }
-    with_roots(ctx, values, |ctx, values| {
-        let object = allocate(
-            ctx,
-            runtime,
-            layout::widetag::SPECIALIZED_ARRAY,
-            values.len().checked_add(2).ok_or(ObjectError::Layout)?,
-        )?;
-        put(
-            ctx,
+    let length = Word::fixnum(i64::try_from(values.len()).map_err(|_| ObjectError::Layout)?);
+    let data = element_type.encode(values)?;
+    with_rooted_slice(ctx, &data, |ctx, data| {
+        let tag = layout::widetag::SPECIALIZED_ARRAY;
+        let words = data
+            .len()
+            .checked_add(layout::specialized_array_offset::DATA)
+            .ok_or(ObjectError::Layout)?;
+        let object = allocate(ctx, runtime, tag, words)?;
+        let header = [element_type.as_word(), length];
+        ctx.write_object_words(
             object,
+            tag,
             layout::specialized_array_offset::ELEMENT_TYPE,
-            // check-added-lines: allow(as-cast) Preserve the repr(u8) tag encoding.
-            Word::fixnum(i64::from(element_type as u8)),
+            header.into_iter(),
         )?;
-        put(
-            ctx,
+        ctx.write_object_words(
             object,
-            layout::specialized_array_offset::LENGTH,
-            Word::fixnum(i64::try_from(values.len()).map_err(|_| ObjectError::Layout)?),
+            tag,
+            layout::specialized_array_offset::DATA,
+            data.iter().copied(),
         )?;
-        for (index, value) in values.iter().copied().enumerate() {
-            put(
-                ctx,
-                object,
-                layout::specialized_array_offset::DATA + index,
-                *value,
-            )?;
-        }
         Ok(object)
     })
 }
 
-/// Read one specialized array element from its object representation.
+/// Where a specialized array keeps one element.
+struct Place {
+    element_type: ArrayElementType,
+    slot: usize,
+    /// Bit position in the word; zero unless the array packs its elements.
+    shift: usize,
+    word: Word,
+}
+
+impl Place {
+    fn find(
+        widetag: u8,
+        payload: &dyn Fn(usize) -> Option<Word>,
+        index: usize,
+    ) -> Result<Self, ObjectError> {
+        if widetag != layout::widetag::SPECIALIZED_ARRAY {
+            return Err(ObjectError::TypeError);
+        }
+        let read = |slot| payload(slot).ok_or(ObjectError::Layout);
+        let length = read(layout::specialized_array_offset::LENGTH)?
+            .as_fixnum()
+            .and_then(|length| usize::try_from(length).ok())
+            .ok_or(ObjectError::Layout)?;
+        if index >= length {
+            return Err(ObjectError::TypeError);
+        }
+        let element_type =
+            ArrayElementType::from_word(read(layout::specialized_array_offset::ELEMENT_TYPE)?)?;
+        let packed = element_type.elements_per_word();
+        let slot = layout::specialized_array_offset::DATA + index / packed;
+        Ok(Self {
+            element_type,
+            slot,
+            shift: index % packed,
+            word: read(slot)?,
+        })
+    }
+
+    /// The word that holds `value` at this place and keeps its neighbours.
+    fn with_element(&self, value: Word) -> Result<Word, ObjectError> {
+        if self.element_type != ArrayElementType::Bit {
+            return Ok(value);
+        }
+        let word = self.word.as_fixnum().ok_or(ObjectError::Layout)?;
+        let bit = value.as_fixnum().ok_or(ObjectError::TypeError)?;
+        Ok(Word::fixnum(
+            word & !(1 << self.shift) | (bit & 1) << self.shift,
+        ))
+    }
+}
+
+/// Read one specialized array element from its object representation. An array
+/// of `nil` never stores an element, so every read yields its default.
 ///
 /// # Errors
 /// Returns [`ObjectError`] for an invalid array, element, or index.
@@ -135,25 +253,20 @@ pub fn specialized_array_ref(
     object: Word,
     index: usize,
 ) -> Result<Word, ObjectError> {
-    let len = length(
-        ctx,
-        object,
-        layout::widetag::SPECIALIZED_ARRAY,
-        layout::specialized_array_offset::LENGTH,
-    )?;
-    if index >= len {
-        return Err(ObjectError::TypeError);
+    let place = ctx
+        .thread
+        .with_object_words(object, |widetag, payload| {
+            Place::find(widetag, payload, index)
+        })
+        .ok_or(ObjectError::TypeError)??;
+    if place.element_type == ArrayElementType::Bit {
+        let word = place.word.as_fixnum().ok_or(ObjectError::Layout)?;
+        return Ok(Word::fixnum(word >> place.shift & 1));
     }
-    validate_array_element(
-        ctx,
-        specialized_array_element_type(ctx, object)?,
-        get(
-            ctx,
-            object,
-            layout::widetag::SPECIALIZED_ARRAY,
-            layout::specialized_array_offset::DATA + index,
-        )?,
-    )
+    if place.element_type == ArrayElementType::Nil {
+        return Ok(place.word);
+    }
+    validate_array_element(ctx, place.element_type, place.word)
 }
 
 /// Write one specialized array element in its object representation.
@@ -166,19 +279,29 @@ pub fn specialized_array_set(
     index: usize,
     value: Word,
 ) -> Result<(), ObjectError> {
-    let len = length(
-        ctx,
-        object,
-        layout::widetag::SPECIALIZED_ARRAY,
-        layout::specialized_array_offset::LENGTH,
-    )?;
-    if index >= len {
-        return Err(ObjectError::TypeError);
-    }
     let value = validate_array_element(ctx, specialized_array_element_type(ctx, object)?, value)?;
-    let slot = layout::specialized_array_offset::DATA + index;
-    get(ctx, object, layout::widetag::SPECIALIZED_ARRAY, slot)?;
-    put(ctx, object, slot, value)
+    let stored = Cell::new(value);
+    let mut failure = ObjectError::TypeError;
+    ctx.thread
+        .store_chosen_object_words(
+            object,
+            core::iter::once(()).map(|()| stored.get()),
+            |widetag, payload| {
+                let chosen = Place::find(widetag, payload, index)
+                    .and_then(|place| Ok((place.slot, place.with_element(value)?)));
+                match chosen {
+                    Ok((slot, word)) => {
+                        stored.set(word);
+                        Some(slot)
+                    }
+                    Err(error) => {
+                        failure = error;
+                        None
+                    }
+                }
+            },
+        )
+        .ok_or(failure)
 }
 
 /// Return the dimensions encoded in an array object's representation.

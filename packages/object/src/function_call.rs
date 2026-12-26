@@ -305,21 +305,20 @@ impl Runtime {
         if implementation.nested_evaluation {
             return call_nested_builtin(ctx, self, args, values, implementation);
         }
-        let mut rooted_values = Vec::with_capacity(args.len() + 1);
-        rooted_values.push(function.as_word());
-        rooted_values.extend_from_slice(args);
-        let result = crate::with_roots(ctx, &rooted_values, |ctx, rooted_values| {
-            let original: Vec<Word> = rooted_values[1..].iter().map(|value| **value).collect();
-            let args = crate::BuiltinArgs::from_rooted(&original, &rooted_values[1..]);
-            let adapted = if let Some(adapter) = implementation.keyword_adapter {
-                adapter(&args)?
-            } else {
-                original
+        let mut words = Vec::with_capacity(args.len() + 1);
+        words.push(function.as_word());
+        words.extend_from_slice(args);
+        let result = crate::with_roots(ctx, &words, |ctx, roots| {
+            let (_, words) = words.split_first().ok_or(ObjectError::Layout)?;
+            let (_, roots) = roots.split_first().ok_or(ObjectError::Layout)?;
+            let args = crate::BuiltinArgs::from_rooted(words, roots);
+            let Some(adapter) = implementation.keyword_adapter else {
+                return Ok((implementation.function)(ctx, self, &args, values));
             };
-            Ok(crate::with_roots(ctx, &adapted, |ctx, rooted_adapted| {
-                let callback_args: Vec<Word> = rooted_adapted.iter().map(|value| **value).collect();
-                let callback_args = crate::BuiltinArgs::from_rooted(&callback_args, rooted_adapted);
-                (implementation.function)(ctx, self, &callback_args, values)
+            let words = adapter(&args)?;
+            Ok(crate::with_roots(ctx, &words, |ctx, roots| {
+                let args = crate::BuiltinArgs::from_rooted(&words, roots);
+                (implementation.function)(ctx, self, &args, values)
             }))
         });
         let pending_errors = ctx.take_pending_runtime_errors();

@@ -1,10 +1,10 @@
 //! Result type specifiers accepted by MAP and CONCATENATE.
 
+use super::Representation;
 use ncl_object::typed::ConditionErrorData;
 use ncl_object::{
-    ArrayElementType, HeapRootedWord, LispError, Local, ObjectError, ObjectRef, Package, Runtime,
-    Scope, ThreadContext, Word, classify_object, string_length, string_ref, symbol_name,
-    with_roots,
+    ArrayElementType, HeapRootedWord, LispError, Local, ObjectError, Package, Runtime, Scope,
+    ThreadContext, Word, with_roots,
 };
 use ncl_types::NamedType;
 
@@ -53,25 +53,6 @@ impl LengthRange {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Representation {
-    List,
-    Vector(ArrayElementType),
-}
-
-impl Representation {
-    /// The representation that satisfies both operands of an `and` type.
-    fn intersection(self, other: Self) -> Option<Self> {
-        match (self, other) {
-            (Self::Vector(ArrayElementType::T), Self::Vector(element))
-            | (Self::Vector(element), Self::Vector(ArrayElementType::T)) => {
-                Some(Self::Vector(element))
-            }
-            (left, right) => (left == right).then_some(left),
-        }
-    }
-}
-
 /// The sequence representation and lengths named by a result type specifier.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResultType {
@@ -95,8 +76,12 @@ impl ResultType {
             ncl_types::expand_deftype_specifier(scope.context_mut(), runtime, specifier)?;
         let expanded = scope.root::<Word>(Local::from_word(expanded));
         let specifier = scope.get(expanded).as_word();
-        if let Some(result) = parse(scope.context_mut(), runtime, specifier)? {
-            return Ok(result);
+        let checked = check_integers(scope.context_mut(), runtime, specifier);
+        let specifier = scope.get(expanded).as_word();
+        match checked.and_then(|()| parse(scope.context_mut(), runtime, specifier)) {
+            Ok(Some(result)) => return Ok(result),
+            Ok(None) | Err(ObjectError::TypeError) => {}
+            Err(error) => return Err(error),
         }
         let specifier = scope.get(expanded).as_word();
         let datum = if specifier.is_cons() {
@@ -257,26 +242,15 @@ fn length_error<T>(
     Err(ObjectError::TypeError)
 }
 
-fn symbol_text(ctx: &ThreadContext, word: Word) -> Result<Option<String>, ObjectError> {
-    let ObjectRef::Symbol(symbol) = classify_object(ctx, word) else {
-        return Ok(None);
-    };
-    let name = symbol_name(ctx, symbol)?;
-    (0..string_length(ctx, name)?)
-        .map(|index| string_ref(ctx, name, index))
-        .collect::<Result<String, _>>()
-        .map(Some)
-}
-
 /// Split a type specifier into its name and operands.
 fn type_form(
     ctx: &ThreadContext,
     specifier: Word,
 ) -> Result<Option<(String, Vec<Word>)>, ObjectError> {
     if !specifier.is_cons() {
-        return Ok(symbol_text(ctx, specifier)?.map(|name| (name, Vec::new())));
+        return Ok(super::symbol_text(ctx, specifier)?.map(|name| (name, Vec::new())));
     }
-    let Some(name) = symbol_text(ctx, ncl_object::car(ctx, specifier)?)? else {
+    let Some(name) = super::symbol_text(ctx, ncl_object::car(ctx, specifier)?)? else {
         return Ok(None);
     };
     let operands = super::sequence_value(ctx, ncl_object::cdr(ctx, specifier)?)
@@ -284,6 +258,39 @@ fn type_form(
     Ok(Some((name, operands)))
 }
 
+/// Reject a malformed integer type wherever `specifier` names a type.
+fn check_integers(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    specifier: Word,
+) -> Result<(), ObjectError> {
+    if !specifier.is_cons() {
+        return Ok(());
+    }
+    let Some((name, operands)) = type_form(ctx, specifier)? else {
+        return Ok(());
+    };
+    let types = match name.as_str() {
+        "OR" | "AND" | "NOT" | "CONS" | "COMPLEX" => operands.as_slice(),
+        "VECTOR" | "ARRAY" | "SIMPLE-ARRAY" => operands.get(..1).unwrap_or_default(),
+        "INTEGER" | "UNSIGNED-BYTE" | "SIGNED-BYTE" | "MOD"
+            if !operands.is_empty()
+                && super::integer_element_type(ctx, &name, &operands)?.is_none()
+                && upgraded_element(ctx, runtime, specifier).is_none() =>
+        {
+            return Err(ObjectError::TypeError);
+        }
+        _ => &[], // check-added-lines: allow(wildcard) the other types nest no element type
+    };
+    with_roots(ctx, types, |ctx, types| {
+        types
+            .iter()
+            .try_for_each(|part| check_integers(ctx, runtime, part.get()))
+    })
+}
+
+/// Read a sequence type, or return `None` for a type that names no single
+/// sequence representation. A malformed sequence type is a type error.
 fn parse(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -302,6 +309,7 @@ fn parse(
         ("CONS", [_, tail]) => cons_type(ctx, runtime, *tail).map(Some),
         ("OR", alternatives) => union_type(ctx, runtime, alternatives),
         ("AND", constraints) => intersection_type(ctx, runtime, constraints),
+        ("NOT", [excluded]) => parse(ctx, runtime, *excluded).map(|_| None),
         ("SIMPLE-VECTOR", size) => sized_vector(ctx, ArrayElementType::T, size),
         ("STRING" | "SIMPLE-STRING" | "BASE-STRING" | "SIMPLE-BASE-STRING", size) => {
             sized_vector(ctx, ArrayElementType::Character, size)
@@ -311,19 +319,26 @@ fn parse(
         }
         ("VECTOR", []) => sized_vector(ctx, ArrayElementType::T, &[]),
         ("VECTOR", [element, size @ ..]) => element_vector(ctx, runtime, *element, size),
-        ("ARRAY" | "SIMPLE-ARRAY", [element, dimensions]) => {
-            if dimensions.as_fixnum() == Some(1) {
-                return element_vector(ctx, runtime, *element, &[]);
-            }
-            if !dimensions.is_cons() {
-                return Ok(None);
-            }
+        ("ARRAY" | "SIMPLE-ARRAY", [element, rank]) if rank.as_fixnum() == Some(1) => {
+            element_vector(ctx, runtime, *element, &[])
+        }
+        ("ARRAY" | "SIMPLE-ARRAY", [element, dimensions]) if dimensions.is_cons() => {
             let dimensions = super::sequence_value(ctx, *dimensions)
                 .and_then(|dimensions| super::selection::sequence_values(ctx, dimensions))?;
-            match dimensions.as_slice() {
-                [_] => element_vector(ctx, runtime, *element, &dimensions),
-                _ => Ok(None), // check-added-lines: allow(wildcard) sequences are rank-one arrays
+            if let [_] = dimensions.as_slice() {
+                return element_vector(ctx, runtime, *element, &dimensions);
             }
+            for dimension in dimensions {
+                vector_length(ctx, &[dimension])?.ok_or(ObjectError::TypeError)?;
+            }
+            Ok(None)
+        }
+        ("ARRAY" | "SIMPLE-ARRAY", [_, rank]) if *rank != Word::NIL => {
+            let rank = vector_length(ctx, &[*rank])?;
+            rank.map(|_| None).ok_or(ObjectError::TypeError)
+        }
+        ("LIST" | "NULL", [_, ..]) | ("CONS" | "ARRAY" | "SIMPLE-ARRAY", [_, _, _, ..]) => {
+            Err(ObjectError::TypeError)
         }
         _ => Ok(None), // check-added-lines: allow(wildcard) every other type is not a sequence type
     }
@@ -352,20 +367,17 @@ fn union_type(
 ) -> Result<Option<ResultType>, ObjectError> {
     with_roots(ctx, alternatives, |ctx, alternatives| {
         let mut union: Option<ResultType> = None;
+        let mut mixed = false;
         for alternative in alternatives {
-            let Some(parsed) = parse(ctx, runtime, alternative.get())? else {
-                return Ok(None);
-            };
-            if let Some(known) = &mut union {
-                if known.representation != parsed.representation {
-                    return Ok(None);
+            match (parse(ctx, runtime, alternative.get())?, &mut union) {
+                (Some(parsed), Some(known)) if known.representation == parsed.representation => {
+                    known.lengths.extend(parsed.lengths);
                 }
-                known.lengths.extend(parsed.lengths);
-            } else {
-                union = Some(parsed);
+                (Some(parsed), None) => union = Some(parsed),
+                (_, _) => mixed = true,
             }
         }
-        Ok(union)
+        Ok(union.filter(|_| !mixed))
     })
 }
 
@@ -378,21 +390,19 @@ fn intersection_type(
 ) -> Result<Option<ResultType>, ObjectError> {
     with_roots(ctx, constraints, |ctx, constraints| {
         let mut intersection: Option<ResultType> = None;
+        let mut disjoint = false;
         for constraint in constraints {
             let Some(parsed) = parse(ctx, runtime, constraint.get())? else {
                 continue;
             };
-            intersection = match intersection {
-                Some(known) => {
-                    let Some(narrowed) = known.intersection(&parsed) else {
-                        return Ok(None);
-                    };
-                    Some(narrowed)
-                }
+            let narrowed = match intersection {
+                Some(known) => known.intersection(&parsed),
                 None => Some(parsed),
             };
+            disjoint |= narrowed.is_none();
+            intersection = narrowed;
         }
-        Ok(intersection)
+        Ok(intersection.filter(|_| !disjoint))
     })
 }
 
@@ -402,11 +412,8 @@ fn element_vector(
     element: Word,
     size: &[Word],
 ) -> Result<Option<ResultType>, ObjectError> {
-    let Some(length) = vector_length(ctx, size)? else {
-        return Ok(None);
-    };
-    Ok(element_type(ctx, runtime, element)?
-        .map(|element_type| ResultType::vector(element_type, length)))
+    let element_type = element_type(ctx, runtime, element)?.ok_or(ObjectError::TypeError)?;
+    sized_vector(ctx, element_type, size)
 }
 
 fn sized_vector(
@@ -414,7 +421,8 @@ fn sized_vector(
     element_type: ArrayElementType,
     size: &[Word],
 ) -> Result<Option<ResultType>, ObjectError> {
-    Ok(vector_length(ctx, size)?.map(|length| ResultType::vector(element_type, length)))
+    let length = vector_length(ctx, size)?.ok_or(ObjectError::TypeError)?;
+    Ok(Some(ResultType::vector(element_type, length)))
 }
 
 /// Read an optional size operand, or return `None` when it is invalid.
@@ -423,10 +431,21 @@ fn vector_length(ctx: &ThreadContext, size: &[Word]) -> Result<Option<LengthRang
         [] => Some(LengthRange::ANY),
         [size] => match size.as_fixnum() {
             Some(size) => usize::try_from(size).ok().map(LengthRange::exactly),
-            None => (symbol_text(ctx, *size)?.as_deref() == Some("*")).then_some(LengthRange::ANY),
+            None => (super::symbol_text(ctx, *size)?.as_deref() == Some("*"))
+                .then_some(LengthRange::ANY),
         },
         _ => None, // check-added-lines: allow(wildcard) vector types take at most one size
     })
+}
+
+/// The upgraded type of a specifier that the type model can represent.
+fn upgraded_element(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    specifier: Word,
+) -> Option<ArrayElementType> {
+    let specifier = ncl_types::parse_type_specifier_with_runtime(ctx, runtime, specifier).ok()?;
+    ncl_types::upgraded_element(&specifier).map(ncl_types::Element::array_element_type)
 }
 
 /// Upgrade an element type specifier, or return `None` when it names no type.
@@ -435,28 +454,37 @@ fn element_type(
     runtime: &Runtime,
     specifier: Word,
 ) -> Result<Option<ArrayElementType>, ObjectError> {
-    if specifier == Word::NIL || specifier == Word::TRUE {
+    if specifier == Word::NIL {
+        return Ok(Some(ArrayElementType::Nil));
+    }
+    if specifier == Word::TRUE {
         return Ok(Some(ArrayElementType::T));
     }
     let Some((name, operands)) = type_form(ctx, specifier)? else {
-        return Ok(None);
+        return Ok(upgraded_element(ctx, runtime, specifier));
     };
-    let first = operands.first().and_then(|operand| operand.as_fixnum());
-    Ok(match name.as_str() {
-        "BIT" => Some(ArrayElementType::Bit),
-        "CHARACTER" | "BASE-CHAR" | "STANDARD-CHAR" | "EXTENDED-CHAR" => {
-            Some(ArrayElementType::Character)
+    if operands.is_empty()
+        && matches!(
+            name.as_str(),
+            "CHARACTER" | "BASE-CHAR" | "STANDARD-CHAR" | "EXTENDED-CHAR"
+        )
+    {
+        return Ok(Some(ArrayElementType::Character));
+    }
+    let integers = super::integer_element_type(ctx, &name, &operands)?;
+    Ok(match upgraded_element(ctx, runtime, specifier) {
+        // The type model holds one set of floats, so the name tells them apart.
+        Some(ArrayElementType::SingleFloat)
+            if matches!(name.as_str(), "DOUBLE-FLOAT" | "LONG-FLOAT") =>
+        {
+            Some(ArrayElementType::DoubleFloat)
         }
-        "FIXNUM" => Some(ArrayElementType::Fixnum),
-        "MOD" if matches!(first, Some(1 | 2)) => Some(ArrayElementType::Bit),
-        "UNSIGNED-BYTE" | "MOD" => Some(ArrayElementType::Unsigned),
-        "INTEGER" if first.is_some_and(|low| low >= 0) => Some(ArrayElementType::Unsigned),
-        "INTEGER" | "SIGNED-BYTE" => Some(ArrayElementType::Signed),
-        "FLOAT" | "SHORT-FLOAT" | "SINGLE-FLOAT" => Some(ArrayElementType::SingleFloat),
-        "DOUBLE-FLOAT" | "LONG-FLOAT" => Some(ArrayElementType::DoubleFloat),
-        "*" | "OR" | "AND" | "NOT" | "MEMBER" | "EQL" | "SATISFIES" => Some(ArrayElementType::T),
-        name => (NamedType::from_name(name).is_some() || runtime.class(ctx, name).is_some())
-            .then_some(ArrayElementType::T),
+        Some(element) => Some(element),
+        None if integers.is_some() => integers,
+        None => (matches!(name.as_str(), "*" | "OR" | "AND" | "NOT" | "SATISFIES")
+            || NamedType::from_name(&name).is_some()
+            || runtime.class(ctx, &name).is_some())
+        .then_some(ArrayElementType::T),
     })
 }
 

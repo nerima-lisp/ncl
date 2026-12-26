@@ -75,7 +75,15 @@ impl ThreadContext {
     ) -> Result<Vec<Word>, ObjectError> {
         self.thread
             .with_object_words(object, |widetag, payload| {
-                (widetag == tag).then(|| slots.map(payload).collect::<Option<Vec<_>>>())
+                (widetag == tag).then(|| {
+                    // A range that ends inside the object is no longer than the object.
+                    let last = slots.clone().next_back().and_then(payload);
+                    let mut words = Vec::with_capacity(last.map_or(0, |_| slots.len()));
+                    for slot in slots {
+                        words.push(payload(slot)?);
+                    }
+                    Some(words)
+                })
             })
             .flatten()
             .ok_or(ObjectError::TypeError)?

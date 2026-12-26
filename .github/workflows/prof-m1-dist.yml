@@ -1,0 +1,61 @@
+name: M1 disposable combined benchmark
+on:
+  push:
+    branches: [prof/m1-dist]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Build measurement binary
+        run: cargo build --locked --release
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: linux
+      - name: Measure SBCL and NCL
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/m1-dist"
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          echo "CORPUS=$corpus" >> "$GITHUB_ENV"
+          status=0
+          python3 conformance/cl-bench/driver_supervisor.py --engine sbcl --runner "$SBCL_BIN" \
+            --driver conformance/cl-bench/sbcl-driver.lisp --cwd "$corpus" \
+            --minimum-sample-seconds 0.000001 --child-timeout-seconds 300 > "$RUNNER_TEMP/m1-dist/sbcl.json" || status=$?
+          test "$status" -le 1
+          test -s "$RUNNER_TEMP/m1-dist/sbcl.json"
+          export NCL_CL_BENCH_SBCL_RESULTS="$RUNNER_TEMP/m1-dist/sbcl.json"
+          export NCL_CL_BENCH_CHECKPOINT="$RUNNER_TEMP/m1-dist/checkpoint.jsonl"
+          status=0
+          (cd "$corpus" && timeout 17400 "$GITHUB_WORKSPACE/conformance/cl-bench/ncl-driver.sh" \
+            "$GITHUB_WORKSPACE/target/release/ncl" default) > "$RUNNER_TEMP/m1-dist/ncl.json" || status=$?
+          test "$status" -le 1
+          test -s "$RUNNER_TEMP/m1-dist/ncl.json"
+      - name: Build profiling binary
+        run: |
+          CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only \
+            CARGO_TARGET_DIR="$RUNNER_TEMP/profile-target" cargo build --locked --release
+      - name: Profile nonpassing benchmarks
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq linux-perf
+          sudo sysctl -w kernel.perf_event_paranoid=-1
+          python3 .github/prof/m1_dist.py "$CORPUS" "$RUNNER_TEMP/profile-target/release/ncl" "$RUNNER_TEMP/m1-dist"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-dist
+          path: ${{ runner.temp }}/m1-dist/
+          if-no-files-found: warn

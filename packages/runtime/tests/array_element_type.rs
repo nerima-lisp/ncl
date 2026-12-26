@@ -10,7 +10,7 @@ fn make_array_canonical_nil_element_type_runs_through_reader_and_compiler() {
         .eval("(array-element-type (make-array '(0) :element-type nil))")
         .unwrap_or_else(|error| panic!("MAKE-ARRAY with NIL element type failed: {error}"));
 
-    assert_eq!(runtime.format_result(element_type), "T");
+    assert_eq!(runtime.format_result(element_type), "NIL");
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn runtime_class_lookup_only_applies_to_atomic_type_specifiers() {
 
         assert_eq!(
             runtime.format_result(result),
-            "(T T T T)",
+            "(T T T UNSIGNED-BYTE)",
             "compile={compile}"
         );
     }
@@ -224,7 +224,7 @@ fn upgraded_array_element_type_handles_non_class_designators() {
 
         assert_eq!(
             runtime.format_result(result),
-            "(FIXNUM UNSIGNED-BYTE CHARACTER)",
+            "(SIGNED-BYTE UNSIGNED-BYTE CHARACTER)",
             "compile={compile}"
         );
     }

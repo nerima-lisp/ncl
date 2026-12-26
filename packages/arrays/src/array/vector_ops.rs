@@ -1,8 +1,56 @@
 use super::{
-    AdjustOptions, ObjectError, Runtime, ThreadContext, Word, adjust_array, adjustable_array_p,
-    array_dimensions, array_element_type, array_row_major_ref, array_row_major_set, fill_pointer,
-    set_fill_pointer, validate_element, with_roots,
+    AdjustOptions, ArrayElementType, ObjectError, Runtime, ThreadContext, Word, adjust_array,
+    adjustable_array_p, array_dimensions, array_element_type, array_row_major_ref,
+    array_row_major_set, fill_pointer, layout, metadata_offset, set_fill_pointer, validate_element,
+    with_roots,
 };
+
+/// The parts of a vector with a fill pointer that a push needs.
+struct FillVector {
+    element_type: Word,
+    size: usize,
+    fill: usize,
+    storage: Word,
+    offset: usize,
+}
+
+impl FillVector {
+    fn read(ctx: &mut ThreadContext, object: Word) -> Result<Self, ObjectError> {
+        ctx.thread_access()
+            .with_object_words(object, |widetag, payload| {
+                if widetag != layout::widetag::NON_SIMPLE_ARRAY {
+                    return Err(ObjectError::TypeError);
+                }
+                let word = |slot| payload(slot).ok_or(ObjectError::Layout);
+                let index = |slot| {
+                    word(slot)?
+                        .as_fixnum()
+                        .and_then(|value| usize::try_from(value).ok())
+                        .ok_or(ObjectError::Layout)
+                };
+                let rank = index(layout::array_offset::RANK)?;
+                let flags = word(metadata_offset(rank, 3))?
+                    .as_fixnum()
+                    .and_then(|flags| u64::try_from(flags).ok())
+                    .ok_or(ObjectError::Layout)?;
+                if flags & layout::array_offset::FLAG_HAS_FILL_POINTER == 0 {
+                    return Err(ObjectError::TypeError);
+                }
+                Ok(Self {
+                    element_type: word(layout::array_offset::ELEMENT_TYPE)?,
+                    size: if rank == 1 {
+                        index(layout::array_offset::DYNAMIC_BASE)?
+                    } else {
+                        0
+                    },
+                    fill: index(metadata_offset(rank, 0))?,
+                    storage: word(metadata_offset(rank, 1))?,
+                    offset: index(metadata_offset(rank, 2))?,
+                })
+            })
+            .ok_or(ObjectError::TypeError)?
+    }
+}
 
 /// Push an element into a vector with a fill pointer, returning its old pointer.
 ///
@@ -14,14 +62,31 @@ pub fn vector_push(
     object: Word,
     value: Word,
 ) -> Result<Option<usize>, ObjectError> {
-    let pointer = fill_pointer(ctx, object)?;
-    let dimensions = array_dimensions(ctx, object)?;
-    if dimensions.len() != 1 || pointer >= dimensions[0] {
+    let vector = FillVector::read(ctx, object)?;
+    if vector.fill >= vector.size {
         return Ok(None);
     }
-    array_row_major_set(ctx, object, pointer, value)?;
-    set_fill_pointer(ctx, object, pointer + 1)?;
-    Ok(Some(pointer))
+    validate_element(
+        ctx,
+        ArrayElementType::from_word(vector.element_type)?,
+        value,
+    )?;
+    let index = vector
+        .offset
+        .checked_add(vector.fill)
+        .ok_or(ObjectError::Layout)?;
+    let simple_vector = layout::widetag::SIMPLE_VECTOR;
+    let slot = layout::simple_vector_offset::DATA
+        .checked_add(index)
+        .ok_or(ObjectError::Layout)?;
+    let stored =
+        ctx.write_object_words(vector.storage, simple_vector, slot, core::iter::once(value));
+    if stored.is_err() {
+        array_row_major_set(ctx, vector.storage, index, value)?;
+    }
+    let next = i64::try_from(vector.fill + 1).map_err(|_| ObjectError::Layout)?;
+    ncl_object::put(ctx, object, metadata_offset(1, 0), Word::fixnum(next))?;
+    Ok(Some(vector.fill))
 }
 
 /// Push an element, extending the vector when its current capacity is exhausted.

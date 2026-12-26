@@ -2288,7 +2288,7 @@ fn make_array_integer_designators_accept_bignums_and_validate_bounds() -> Result
 }
 
 #[test]
-fn make_array_nil_element_type_upgrades_to_t() -> Result<(), ObjectError> {
+fn make_array_nil_element_type_upgrades_to_itself() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
 
     let keyword_package = runtime
@@ -2303,9 +2303,6 @@ fn make_array_nil_element_type_upgrades_to_t() -> Result<(), ObjectError> {
     let nil = ncl_object::Package::from_word(common_lisp_package)
         .intern(&mut ctx, &runtime, "NIL")?
         .0;
-    let general_type = ncl_object::Package::from_word(common_lisp_package)
-        .intern(&mut ctx, &runtime, "T")?
-        .0;
     let array = call(
         &runtime,
         &mut ctx,
@@ -2314,7 +2311,7 @@ fn make_array_nil_element_type_upgrades_to_t() -> Result<(), ObjectError> {
     )?;
     assert_eq!(
         call(&runtime, &mut ctx, "ARRAY-ELEMENT-TYPE", &[array])?,
-        general_type
+        Word::NIL
     );
     Ok(())
 }
@@ -2326,14 +2323,8 @@ fn make_array_builtin_accepts_canonical_nil_element_type() -> Result<(), ObjectE
     let keyword_package = runtime
         .find_package(&ctx, "KEYWORD")
         .ok_or(ObjectError::PackageConflict)?;
-    let common_lisp_package = runtime
-        .find_package(&ctx, "COMMON-LISP")
-        .ok_or(ObjectError::PackageConflict)?;
     let element_type = ncl_object::Package::from_word(keyword_package)
         .intern(&mut ctx, &runtime, "ELEMENT-TYPE")?
-        .0;
-    let general_type = ncl_object::Package::from_word(common_lisp_package)
-        .intern(&mut ctx, &runtime, "T")?
         .0;
     let array = call(
         &runtime,
@@ -2343,7 +2334,7 @@ fn make_array_builtin_accepts_canonical_nil_element_type() -> Result<(), ObjectE
     )?;
     assert_eq!(
         call(&runtime, &mut ctx, "ARRAY-ELEMENT-TYPE", &[array])?,
-        general_type
+        Word::NIL
     );
     Ok(())
 }

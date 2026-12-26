@@ -112,7 +112,10 @@ fn vector_hash(ctx: &ThreadContext, word: Word) -> Result<u64, ObjectError> {
     };
     if !matches!(
         array_element_type(ctx, word)?,
-        ArrayElementType::Character | ArrayElementType::BaseChar | ArrayElementType::Bit
+        ArrayElementType::Character
+            | ArrayElementType::BaseChar
+            | ArrayElementType::Bit
+            | ArrayElementType::Nil
     ) {
         return Ok(IDENTITY);
     }

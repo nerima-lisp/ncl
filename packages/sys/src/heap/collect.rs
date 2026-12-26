@@ -6,6 +6,8 @@ use crate::heap::pages::{PageError, PageRange};
 mod live_set;
 #[path = "collect/reclaim.rs"]
 mod reclaim;
+#[path = "collect/remembered.rs"]
+mod remembered;
 #[path = "collect/roots.rs"]
 mod roots;
 #[path = "collect/weak_mark.rs"]
@@ -49,6 +51,14 @@ impl super::Heap {
             return Err(error);
         }
         Self::begin_collection_state(&mut state);
+        #[cfg(feature = "test-support")]
+        if !full
+            && self
+                .strict_forwarding
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            test_support::assert_remembered_set_is_complete(&state);
+        }
         let roots = Self::snapshot_roots(&state);
         let mut live = Self::mark_roots(&mut state, &roots, full);
         Self::move_live_objects(&mut state, &mut live);
@@ -110,6 +120,7 @@ impl super::Heap {
             let weak = source.weak;
             let finalizer = source.finalizer;
             let source_pointer = source.words.as_ptr();
+            let source_page = state.page_index(source.start);
             let Some((new_address, new_words, page, offset)) = allocate_copy(
                 &mut *state,
                 &mut evacuation,
@@ -141,6 +152,9 @@ impl super::Heap {
                 continue;
             };
             source.forwarded_to = Some(new_index);
+            if let Some(page) = source_page {
+                live.note_moved_from(page);
+            }
             source.alive = false;
             if source.kind != PageKind::Cons
                 && let Some(header) = source.words.first_mut()
@@ -158,8 +172,11 @@ impl super::Heap {
     }
 
     fn is_hash_table(state: &super::State, index: usize) -> bool {
-        state.objects[index].kind != PageKind::Cons
-            && state.objects[index].words.first().copied() == Some(u64::from(HASH_TABLE_WIDETAG))
+        state.objects.get(index).is_some_and(|object| {
+            object.widetag == HASH_TABLE_WIDETAG
+                && object.kind != PageKind::Cons
+                && object.words.first().copied() == Some(u64::from(HASH_TABLE_WIDETAG))
+        })
     }
     fn hash_table_weakness(state: &super::State, index: usize) -> Option<Weakness> {
         if !Self::is_hash_table(state, index) {
@@ -180,6 +197,16 @@ impl super::Heap {
             _ => None,
         }
     }
+    /// The entry vector of a hash table.
+    fn hash_table_entries(state: &super::State, table: usize) -> Option<usize> {
+        let entries = state
+            .objects
+            .get(table)?
+            .words
+            .get(HASH_TABLE_KV)
+            .copied()?;
+        Self::find(state, Word::from_bits(entries))
+    }
     fn weak_kv_indices(state: &super::State, live: &LiveSet) -> HashMap<usize, Weakness> {
         let mut result = HashMap::new();
         for index in live.indices() {
@@ -189,13 +216,7 @@ impl super::Heap {
             let Some(weakness) = Self::hash_table_weakness(state, index) else {
                 continue;
             };
-            if let Some(kv) = state.objects[index]
-                .words
-                .get(HASH_TABLE_KV)
-                .copied()
-                .map(Word::from_bits)
-                .and_then(|value| Self::find(state, value))
-            {
+            if let Some(kv) = Self::hash_table_entries(state, index) {
                 result.insert(kv, weakness);
             }
         }
@@ -226,18 +247,19 @@ impl super::Heap {
                 ));
             }
             Self::decrement_hash_table_count(state, table, removed);
+            let unused = VECTOR_DATA + cleanup.high_water * 2;
+            if let Some(entries) = state.objects.get_mut(cleanup.key_values)
+                && let Some(unused) = entries.words.get_mut(unused..)
+            {
+                unused.fill(cleanup.marker);
+            }
         }
     }
 
     fn hash_table_cleanup_data(state: &super::State, table: usize) -> Option<HashTableCleanupData> {
         let weakness = Self::hash_table_weakness(state, table)?;
         let object = state.objects.get(table)?;
-        let key_values = object
-            .words
-            .get(HASH_TABLE_KV)
-            .copied()
-            .map(Word::from_bits)
-            .and_then(|value| Self::find(state, value))?;
+        let key_values = Self::hash_table_entries(state, table)?;
         let index_vector = object
             .words
             .get(HASH_TABLE_INDEX)
@@ -400,6 +422,9 @@ impl super::Heap {
     }
 }
 
+#[cfg(test)]
+#[path = "collect/concurrent_tests.rs"]
+mod concurrent_tests;
 #[cfg(test)]
 #[path = "collect/evacuation_tests.rs"]
 mod evacuation_tests;

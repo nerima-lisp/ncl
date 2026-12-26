@@ -8,7 +8,7 @@ type Callback = fn(
     &mut MultipleValues,
 ) -> Result<Word, ObjectError>;
 
-fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
+pub fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
@@ -58,7 +58,7 @@ fn run(
 }
 
 /// `define_qualified` for methods without a qualifier.
-fn define<'ctx>(
+pub fn define<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     lambda_list: &[&str],
@@ -74,7 +74,7 @@ fn define<'ctx>(
 /// Gives the generic function `name` the lambda list `lambda_list` and one
 /// method for each `(qualifier, specializer, function)`: the first method calls
 /// the first function name, and so on.
-fn define_qualified<'ctx>(
+pub fn define_qualified<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     lambda_list: &[&str],
@@ -99,7 +99,12 @@ fn define_qualified<'ctx>(
     for (qualifier, specializer, function) in methods.iter().copied() {
         let (qualifier, qualifiers) = match qualifier {
             Some(qualifier) => {
-                let qualifier = scope.intern(runtime, "KEYWORD", qualifier)?;
+                let package = if qualifier == "AND" {
+                    COMMON_LISP
+                } else {
+                    "KEYWORD"
+                };
+                let qualifier = scope.intern(runtime, package, qualifier)?;
                 (qualifier, make_form(scope, runtime, &[qualifier])?)
             }
             None => (nil, nil),
@@ -129,7 +134,7 @@ fn define_qualified<'ctx>(
     Ok(name)
 }
 
-fn call<'ctx>(
+pub fn call<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,
     name: ncl_object::Handle<'ctx>,
@@ -147,20 +152,21 @@ fn call<'ctx>(
     run(scope, runtime, clos_dispatch_builtin, &words)
 }
 
-fn stored_entries<'ctx>(
+pub fn stored_entries<'ctx>(
     scope: &mut Scope<'ctx>,
-    runtime: &Runtime,
+    _runtime: &Runtime,
     name: ncl_object::Handle<'ctx>,
 ) -> Result<Option<usize>, ObjectError> {
-    let key = scope.intern(runtime, "NCL", DISPATCH_CACHE_KEY_NAME)?;
-    let Some(cache) = current_dispatch_cache(scope, name, key)? else {
-        return Ok(None);
-    };
-    let entries = simple_vector_ref(scope.context(), scope.get(cache).as_word(), CACHE_ENTRIES)?;
-    form_elements(scope.context(), entries).map(|entries| Some(entries.len()))
+    let name = scope.get(name).as_word();
+    let cache = current_dispatch_cache(scope.context_mut(), name)?;
+    Ok(cache.map(|(_, cache)| cache.entries_length / cache.entry_width()))
 }
 
-fn class_named(scope: &mut Scope<'_>, runtime: &Runtime, name: &str) -> Result<Word, ObjectError> {
+pub fn class_named(
+    scope: &mut Scope<'_>,
+    runtime: &Runtime,
+    name: &str,
+) -> Result<Word, ObjectError> {
     let name = scope.intern(runtime, COMMON_LISP, name)?;
     let name = scope.get(name).as_word();
     class_designator(scope.context_mut(), runtime, name)

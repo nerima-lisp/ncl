@@ -236,7 +236,7 @@ pub fn read_word(heap: &Heap, object: Word, slot: usize) -> Option<Word> {
     heap.read_word(object, slot + 1)
 }
 
-/// Write a payload word in a live object.
+/// Write a payload word in a live object. A stored reference also needs [`write_barrier`].
 pub fn write_word(heap: &Heap, object: Word, slot: usize, value: Word) -> bool {
     heap.write_word(object, slot + 1, value)
 }
@@ -275,7 +275,7 @@ pub fn read_object_word(thread: &Thread, object: Word, slot: usize) -> Option<Wo
     heap.read_word(object, slot + 1)
 }
 
-/// Write a header-object payload word through a registered thread.
+/// Write a header-object payload word. A stored reference also needs [`write_barrier`].
 pub fn write_object_word(thread: &mut Thread, object: Word, slot: usize, value: Word) -> bool {
     let Some(heap) = thread.heap() else {
         return false;
@@ -283,7 +283,7 @@ pub fn write_object_word(thread: &mut Thread, object: Word, slot: usize, value: 
     heap.write_word(object, slot, value)
 }
 
-/// Write a cons payload word through a registered thread.
+/// Write a cons payload word. A stored reference also needs [`write_barrier`].
 pub fn write_cons_word(thread: &mut Thread, object: Word, slot: usize, value: Word) -> bool {
     let Some(heap) = thread.heap() else {
         return false;

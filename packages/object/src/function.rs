@@ -7,6 +7,13 @@ use ncl_sys::Word;
 
 crate::word_newtype!(Function);
 
+// check-added-lines: allow(panic) compile-time layout invariant of `make_closure`, not a runtime panic.
+const _: () = assert!(
+    function_offset::LAMBDA_LIST == function_offset::NAME + 1
+        && function_offset::CODE == function_offset::LAMBDA_LIST + 1
+        && function_offset::CAPTURES == function_offset::CODE + 1
+);
+
 /// Allocate a simple function object.
 ///
 /// # Errors
@@ -55,34 +62,25 @@ pub fn make_closure(
     code: CodeObject,
     values: &[Word],
 ) -> Result<Function, ObjectError> {
-    let mut name = name;
-    let mut lambda_list = lambda_list;
-    let mut code = code.into();
-    with_root(ctx, &mut name, |ctx, name| {
-        with_root(ctx, &mut lambda_list, |ctx, lambda_list| {
-            with_root(ctx, &mut code, |ctx, code| {
-                with_roots(ctx, values, |ctx, values| {
-                    let object = allocate(
-                        ctx,
-                        runtime,
-                        widetag::CLOSURE,
-                        function_offset::CAPTURES + values.len(),
-                    )?;
-                    for (slot, value) in [
-                        (function_offset::NAME, *name),
-                        (function_offset::LAMBDA_LIST, *lambda_list),
-                        (function_offset::CODE, *code),
-                    ] {
-                        put(ctx, object, slot, value)?;
-                    }
-                    for (index, value) in values.iter().copied().enumerate() {
-                        put(ctx, object, function_offset::CAPTURES + index, *value)?;
-                    }
-                    set_function_entry(ctx, Function::from_word(object), entry)?;
-                    Ok(Function::from_word(object))
-                })
-            })
-        })
+    let words = [name, lambda_list, code.into()]
+        .into_iter()
+        .chain(values.iter().copied())
+        .collect::<Vec<_>>();
+    with_roots(ctx, &words, |ctx, words| {
+        let object = allocate(
+            ctx,
+            runtime,
+            widetag::CLOSURE,
+            function_offset::NAME + words.len(),
+        )?;
+        ctx.write_object_words(
+            object,
+            widetag::CLOSURE,
+            function_offset::NAME,
+            words.iter().map(|word| **word),
+        )?;
+        set_function_entry(ctx, Function::from_word(object), entry)?;
+        Ok(Function::from_word(object))
     })
 }
 

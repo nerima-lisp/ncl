@@ -95,6 +95,7 @@ fn array_type(
             Element::T => "SIMPLE-VECTOR",
             Element::Bit => "SIMPLE-BIT-VECTOR",
             Element::Character => "SIMPLE-BASE-STRING",
+            Element::Nil => "SIMPLE-STRING",
             Element::Fixnum | Element::Signed | Element::Unsigned | Element::Float => {
                 return simple_vector_of_any_element(ctx, runtime).map(Some);
             }
@@ -102,6 +103,7 @@ fn array_type(
         (true, false) => match element {
             Element::Bit => "BIT-VECTOR",
             Element::Character => "BASE-STRING",
+            Element::Nil => "STRING",
             Element::T | Element::Fixnum | Element::Signed | Element::Unsigned | Element::Float => {
                 "VECTOR"
             }

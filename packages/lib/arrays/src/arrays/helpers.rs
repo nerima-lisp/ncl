@@ -155,6 +155,7 @@ pub(super) fn array_element_type_symbol(
         ArrayElementType::Unsigned => "UNSIGNED-BYTE",
         ArrayElementType::SingleFloat => "SINGLE-FLOAT",
         ArrayElementType::DoubleFloat => "DOUBLE-FLOAT",
+        ArrayElementType::Nil => return Ok(Word::NIL),
     };
     common_lisp_symbol(ctx, runtime, name)
 }

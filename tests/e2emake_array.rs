@@ -121,7 +121,7 @@ fn make_array_accepts_integer_interval_designators() {
         ),
         (
             "(array-element-type (make-array 1 :element-type (quote (integer (-1) *))))",
-            "SIGNED-BYTE",
+            "UNSIGNED-BYTE",
         ),
         (
             "(array-element-type (make-array 1 :element-type (quote (integer 0 (10)))))",

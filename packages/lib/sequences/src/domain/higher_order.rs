@@ -4,7 +4,6 @@ use ncl_object::{
     FunctionArguments, FunctionCaller, FunctionDesignator, List, MultipleValues, ObjectError,
     Runtime, Sequence, ThreadContext, Word, simple_vector_length, simple_vector_ref,
 };
-use std::collections::HashSet;
 
 use super::result_type::ResultType;
 
@@ -48,14 +47,24 @@ fn values(ctx: &ThreadContext, sequence: Sequence) -> Result<Vec<Word>, ObjectEr
     match sequence {
         Sequence::List(list) => {
             let mut result = Vec::new();
-            let mut seen = HashSet::new();
             let mut cursor = list_word(list);
+            // A circular list comes back to `checkpoint`, which moves to the
+            // current cons each time the number of elements doubles.
+            let mut checkpoint = cursor;
+            let mut next_checkpoint = 1;
             while cursor != Word::NIL {
-                if !cursor.is_cons() || !seen.insert(cursor) {
+                if !cursor.is_cons() {
                     return Err(ObjectError::TypeError);
                 }
                 result.push(ncl_object::car(ctx, cursor)?);
                 cursor = ncl_object::cdr(ctx, cursor)?;
+                if cursor == checkpoint {
+                    return Err(ObjectError::TypeError);
+                }
+                if result.len() == next_checkpoint {
+                    checkpoint = cursor;
+                    next_checkpoint *= 2;
+                }
             }
             Ok(result)
         }

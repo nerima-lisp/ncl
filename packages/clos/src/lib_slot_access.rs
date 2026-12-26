@@ -1,8 +1,9 @@
-/// The position of a slot in the instance, or `None` when its class has no slot
-/// of that name.
+/// The position of a slot in the instances of `class`, or `None` when the class
+/// has no slot of that name. `condition` is its `is_condition_descriptor`.
 fn slot_index(
     ctx: &ThreadContext,
-    instance: Instance,
+    class: Word,
+    condition: bool,
     designator: Word,
 ) -> Result<Option<usize>, ObjectError> {
     if let Ok(index) = Fixnum::try_from_word(designator) {
@@ -10,13 +11,11 @@ fn slot_index(
             .map(Some)
             .map_err(|_| ObjectError::TypeError);
     }
-    let class = instance_class(ctx, instance)?;
-    if is_condition_descriptor(ctx, class)? {
+    if condition {
         return ncl_conditions::ConditionClass::from_word(class).slot_position(ctx, designator);
     }
     let slots = simple_vector_ref(ctx, class, CLASS_EFFECTIVE_SLOTS)?;
-    for index in 0..simple_vector_length(ctx, slots)? {
-        let descriptor = simple_vector_ref(ctx, slots, index)?;
+    for (index, descriptor) in simple_vector_words(ctx, slots)?.into_iter().enumerate() {
         if slot_key(ctx, descriptor)? == designator {
             return Ok(Some(index));
         }
@@ -29,6 +28,8 @@ fn slot_index(
 struct SlotPlace {
     instance: Instance,
     designator: Word,
+    /// Whether the instance is a condition, which has no class-allocated slots.
+    condition: bool,
     /// `None` when the class of the instance has no such slot.
     index: Option<usize>,
 }
@@ -36,10 +37,13 @@ struct SlotPlace {
 fn slot_place(ctx: &mut ThreadContext, args: &BuiltinArgs<'_>) -> Result<SlotPlace, ObjectError> {
     let instance = instance_arg(ctx, args.required(0)?)?;
     let designator = args.required(1)?;
+    let class = instance_class(ctx, instance)?;
+    let condition = is_condition_descriptor(ctx, class)?;
     Ok(SlotPlace {
         instance,
         designator,
-        index: slot_index(ctx, instance, designator)?,
+        condition,
+        index: slot_index(ctx, class, condition, designator)?,
     })
 }
 
@@ -49,24 +53,23 @@ fn stored_slot(ctx: &ThreadContext, place: SlotPlace) -> Result<Option<Word>, Ob
     let Some(index) = place.index else {
         return Ok(None);
     };
-    if is_condition_descriptor(ctx, instance_class(ctx, place.instance)?)? {
+    if place.condition {
         return slot_ref(ctx, place.instance, index).map(Some);
     }
     initialization::read_slot(ctx, place.instance, index).map(Some)
 }
 
-/// Store `value` in the slot at `index`. A condition has no class-allocated
-/// slots.
+/// Store `value` in the slot of `place`, whose position is `index`.
 fn store_slot(
     ctx: &mut ThreadContext,
-    instance: Instance,
+    place: SlotPlace,
     index: usize,
     value: Word,
 ) -> Result<(), ObjectError> {
-    if is_condition_descriptor(ctx, instance_class(ctx, instance)?)? {
-        return slot_set(ctx, instance, index, value);
+    if place.condition {
+        return slot_set(ctx, place.instance, index, value);
     }
-    initialization::write_slot(ctx, instance, index, value)
+    initialization::write_slot(ctx, place.instance, index, value)
 }
 
 /// The access that found no slot, as CLHS SLOT-MISSING names it.
@@ -194,9 +197,16 @@ fn slot_set_builtin(
     let place = slot_place(ctx, args)?;
     let value = args.required(2)?;
     let Some(index) = place.index else {
-        return slot_missing(ctx, runtime, place, Some(value), SlotOperation::Write, values);
+        return slot_missing(
+            ctx,
+            runtime,
+            place,
+            Some(value),
+            SlotOperation::Write,
+            values,
+        );
     };
-    store_slot(ctx, place.instance, index, value)?;
+    store_slot(ctx, place, index, value)?;
     Ok(value)
 }
 
@@ -224,7 +234,7 @@ fn slot_makunbound_builtin(
     let Some(index) = place.index else {
         return slot_missing(ctx, runtime, place, None, SlotOperation::Makunbound, values);
     };
-    store_slot(ctx, place.instance, index, Word::UNBOUND)?; // check-added-lines: allow(unbound) SLOT-MAKUNBOUND stores the marker
+    store_slot(ctx, place, index, Word::UNBOUND)?; // check-added-lines: allow(unbound) SLOT-MAKUNBOUND stores the marker
     Ok(place.instance.as_word())
 }
 
@@ -253,3 +263,7 @@ fn set_initfunction_builtin(
 #[cfg(test)]
 #[path = "tests/slot_access_tests.rs"]
 mod slot_access_tests;
+
+#[cfg(test)]
+#[path = "tests/slot_names_tests.rs"]
+mod slot_names_tests;

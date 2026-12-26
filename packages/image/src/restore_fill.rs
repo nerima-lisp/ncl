@@ -2,9 +2,10 @@
 
 use ncl_hash_tables::HashTable;
 use ncl_object::{
-    ObjectError, Runtime, ThreadContext, Word, code_offset, function_offset, instance_offset,
-    make_simple_vector, number_offset, rplaca, rplacd, simple_vector_offset, simple_vector_set,
-    specialized_array_offset, string_offset, structure_offset, symbol_offset,
+    ArrayElementType, ObjectError, Runtime, ThreadContext, Word, code_offset, function_offset,
+    instance_offset, make_simple_vector, number_offset, rplaca, rplacd, simple_vector_offset,
+    simple_vector_set, specialized_array_offset, string_offset, structure_offset, symbol_offset,
+    widetag,
 };
 use ncl_sys::StorageCondition;
 
@@ -85,11 +86,13 @@ pub(super) fn fill_objects(
                 element_type,
                 elements,
             } => {
+                let element_type =
+                    ArrayElementType::from_word(Word::fixnum(i64::from(*element_type)))?;
                 put(
                     ctx,
                     word,
                     specialized_array_offset::ELEMENT_TYPE,
-                    Word::fixnum(i64::from(*element_type)),
+                    element_type.as_word(),
                 )?;
                 put(
                     ctx,
@@ -97,14 +100,13 @@ pub(super) fn fill_objects(
                     specialized_array_offset::LENGTH,
                     fix(elements.len())?,
                 )?;
-                for (offset, element) in elements.iter().enumerate() {
-                    put(
-                        ctx,
-                        word,
-                        specialized_array_offset::DATA + offset,
-                        Word::from_bits(*element),
-                    )?;
-                }
+                let elements: Vec<Word> = elements.iter().copied().map(Word::from_bits).collect();
+                ctx.write_object_words(
+                    word,
+                    widetag::SPECIALIZED_ARRAY,
+                    specialized_array_offset::DATA,
+                    element_type.encode(&elements)?.into_iter(),
+                )?;
             }
             Record::HashTable { entries, .. } => {
                 let table = HashTable::from_word(word);

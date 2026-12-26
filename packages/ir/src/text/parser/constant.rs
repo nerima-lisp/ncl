@@ -79,6 +79,7 @@ fn structure_kind_read(r: &mut Reader<'_>) -> Result<StructureKind, ParseError> 
                 5 => SpecializedArrayElementType::Unsigned,
                 6 => SpecializedArrayElementType::SingleFloat,
                 7 => SpecializedArrayElementType::DoubleFloat,
+                9 => SpecializedArrayElementType::Nil,
                 /* check-added-lines: allow(wildcard) Unknown encoded specialized element types are invalid. */
                 _ => {
                     return Err(ParseError("bad specialized array element type".into()));
@@ -97,6 +98,7 @@ fn structure_kind_read(r: &mut Reader<'_>) -> Result<StructureKind, ParseError> 
                 6 => ArrayElementType::Unsigned,
                 7 => ArrayElementType::SingleFloat,
                 8 => ArrayElementType::DoubleFloat,
+                9 => ArrayElementType::Nil,
                 _ => return Err(ParseError("bad array element type".into())), // check-added-lines: allow(wildcard) encoded element type is validated explicitly
             };
             let dimensions = (0..r.u()?)

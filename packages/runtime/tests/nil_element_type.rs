@@ -1,5 +1,5 @@
-//! `make-array` upgrades the element type `nil` to `t`, so the array types that
-//! name `nil` hold the arrays it makes.
+//! CLHS 15.1.2.1: `nil` is a subtype of both `bit` and `character`, so it
+//! upgrades to itself, and arrays of it are no arrays of `t`.
 
 use ncl_runtime::Runtime;
 
@@ -7,7 +7,7 @@ use ncl_runtime::Runtime;
 fn array_types_of_nil_elements_follow_the_upgraded_element_type() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     for (source, expected) in [
-        ("(upgraded-array-element-type nil)", "T"),
+        ("(upgraded-array-element-type nil)", "NIL"),
         (
             "(typep (make-array 0 :element-type nil) '(vector nil))",
             "T",
@@ -17,7 +17,7 @@ fn array_types_of_nil_elements_follow_the_upgraded_element_type() {
             "(list (multiple-value-list (subtypep '(vector nil) '(vector t)))
                    (multiple-value-list (subtypep '(vector t) '(vector nil)))
                    (multiple-value-list (subtypep '(array nil) '(array (or)))))",
-            "((T T) (T T) (T T))",
+            "((NIL T) (NIL T) (T T))",
         ),
     ] {
         let value = runtime

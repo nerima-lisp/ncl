@@ -13,6 +13,11 @@
 //! parameter can compare it against its position. The entry function produced by
 //! [`lower_toplevel`] takes no parameters.
 //!
+//! A function that matches its keyword arguments in line declares further
+//! parameters named `keyword-argument-N` after its positional ones, two for each
+//! keyword pair it reads directly. Like an `&optional` parameter, one that the
+//! caller did not supply reads as `nil`.
+//!
 //! # Lowering rules
 //!
 //! These implement "front end の lowering 規則" of `compiler-pipeline.org`:

@@ -2,9 +2,10 @@ use super::{
     HASH_TABLE_HIGH_WATER, HASH_TABLE_KV, HASH_TABLE_MARKER, HashMap, LiveSet, VECTOR_DATA,
     Weakness, Word,
 };
-use crate::heap::scan;
+use crate::heap::scan::Layouts;
 pub(super) struct WeakMarkContext<'a> {
     pub(super) state: &'a super::super::State,
+    pub(super) layouts: &'a Layouts,
     pub(super) full: bool,
     pub(super) live: &'a mut LiveSet,
     pub(super) stack: &'a mut Vec<usize>,
@@ -13,7 +14,18 @@ pub(super) struct WeakMarkContext<'a> {
 }
 
 impl WeakMarkContext<'_> {
-    pub(super) fn drain(&mut self) {
+    /// Mark what the stack reaches, then what the vectors in `weak_entries` hold
+    /// if no table that was reached owns them.
+    ///
+    /// The table of such a vector is dead, but an old vector outlives it until
+    /// the next full collection, so its words have to stay valid.
+    pub(super) fn drain_with(&mut self, weak_entries: Vec<usize>) {
+        self.drain();
+        self.stack.extend(weak_entries);
+        self.drain();
+    }
+
+    fn drain(&mut self) {
         loop {
             while let Some(index) = self.stack.pop() {
                 if !self.live.insert(index) {
@@ -26,15 +38,17 @@ impl WeakMarkContext<'_> {
                 if self.weak_kv.contains_key(&index) {
                     continue;
                 }
-                for slot in scan::layout(self.state, index) {
-                    if self.state.objects[index].weak.is_some() && slot == 1 {
+                let Some(object) = self.state.objects.get(index) else {
+                    continue;
+                };
+                if self.live.is_settled(index, object) {
+                    continue;
+                }
+                for slot in self.layouts.reference_words(object) {
+                    if object.weak.is_some() && slot == 1 {
                         continue;
                     }
-                    if let Some(value) = self.state.objects[index]
-                        .words
-                        .get(slot)
-                        .copied()
-                        .map(Word::from_bits)
+                    if let Some(value) = object.words.get(slot).copied().map(Word::from_bits)
                         && let Some(next) = super::super::Heap::find(self.state, value)
                     {
                         self.stack.push(next);
@@ -58,8 +72,11 @@ impl WeakMarkContext<'_> {
     }
 
     fn mark_table(&mut self, table: usize, weakness: Weakness) {
-        let words = &self.state.objects[table].words;
-        for slot in scan::layout(self.state, table) {
+        let Some(object) = self.state.objects.get(table) else {
+            return;
+        };
+        let words = &object.words;
+        for slot in self.layouts.reference_words(object) {
             if slot != HASH_TABLE_KV
                 && let Some(next) = words
                     .get(slot)
@@ -71,12 +88,7 @@ impl WeakMarkContext<'_> {
                 self.stack.push(next);
             }
         }
-        let Some(kv) = words
-            .get(HASH_TABLE_KV)
-            .copied()
-            .map(Word::from_bits)
-            .and_then(|value| super::super::Heap::find(self.state, value))
-        else {
+        let Some(kv) = super::super::Heap::hash_table_entries(self.state, table) else {
             return;
         };
         self.weak_kv.insert(kv, weakness);
@@ -91,6 +103,7 @@ impl WeakMarkContext<'_> {
             .and_then(Word::as_fixnum)
             .and_then(|value| usize::try_from(value).ok())
             .unwrap_or(0);
+        let mut waits = false;
         for position in 0..high_water {
             let Some(key) = self.state.objects[kv]
                 .words
@@ -122,10 +135,13 @@ impl WeakMarkContext<'_> {
                         self.mark_value(key);
                         self.mark_value(value);
                     } else {
-                        self.pending.push(table);
+                        waits = true;
                     }
                 }
             }
+        }
+        if waits {
+            self.pending.push(table);
         }
     }
 

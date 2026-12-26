@@ -1,4 +1,4 @@
-use super::{Heap, PageKind, State, WIDETAG_MASK, Word};
+use super::{Heap, LOGICAL_PAGE_SIZE, PageKind, State, WIDETAG_MASK, Word};
 use std::sync::atomic::Ordering;
 
 const CLOSURE_WIDETAG: u8 = 9;
@@ -81,6 +81,103 @@ impl Heap {
         Self::mark_cards(&mut state, index, first..end);
         drop(state);
         Some(())
+    }
+
+    /// Read a word that `object` holds or leads to, under one acquisition of the
+    /// heap lock. `follow` sees the widetag and payload words of `object` and
+    /// names the header object to read, which may be `object` itself; `look`
+    /// sees that one. Neither may use the heap.
+    pub(crate) fn read_followed<R, T>(
+        &self,
+        object: Word,
+        follow: impl FnOnce(u8, &[u64]) -> Option<(Word, R)>,
+        look: impl FnOnce(R, u8, &[u64]) -> Option<T>,
+    ) -> Option<T> {
+        let mut state = self.lock_state();
+        let (index, found) = self.follow(&mut state, object, follow)?;
+        let (widetag, payload) = Self::header_object(&state, index)?;
+        let seen = look(found, widetag, payload);
+        drop(state);
+        seen
+    }
+
+    /// Store `value` in a payload slot of an object that `object` is or leads to,
+    /// under one acquisition of the heap lock. `follow` names the object as in
+    /// `read_followed` and `choose` picks its slot. `None` when nothing was
+    /// stored.
+    ///
+    /// The store is recorded for the collector when `value` refers to a heap
+    /// object. The collector neither traces nor moves any other word, so an old
+    /// object need not be remembered for one.
+    pub(crate) fn store_followed<R>(
+        &self,
+        object: Word,
+        value: Word,
+        follow: impl FnOnce(u8, &[u64]) -> Option<(Word, R)>,
+        choose: impl FnOnce(R, u8, &[u64]) -> Option<usize>,
+    ) -> Option<()> {
+        let mut state = self.lock_state();
+        let (index, found) = self.follow(&mut state, object, follow)?;
+        let (widetag, payload) = Self::header_object(&state, index)?;
+        let slot = choose(found, widetag, payload)?;
+        let words = &mut state.objects.get_mut(index)?.words;
+        *words.get_mut(1..)?.get_mut(slot)? = value.bits();
+        if Self::is_heap_pointer(value) {
+            Self::mark_cards(&mut state, index, slot..slot.checked_add(1)?);
+        }
+        drop(state);
+        Some(())
+    }
+
+    fn follow<R>(
+        &self,
+        state: &mut State,
+        object: Word,
+        follow: impl FnOnce(u8, &[u64]) -> Option<(Word, R)>,
+    ) -> Option<(usize, R)> {
+        let index = self.find_followed(state, object)?;
+        let (widetag, payload) = Self::header_object(state, index)?;
+        let (target, found) = follow(widetag, payload)?;
+        let index = if target == object {
+            index
+        } else {
+            self.find_followed(state, target)?
+        };
+        Some((index, found))
+    }
+
+    /// As `find_for_mutator`, with a shorter way to an object that starts a page.
+    pub(super) fn find_followed(&self, state: &mut State, value: Word) -> Option<usize> {
+        let first = Self::find_first_on_page(state, value);
+        first.or_else(|| self.find_for_mutator(state, value))
+    }
+
+    /// The live, unmoved header object at `value` when it starts its page, as
+    /// every large object does. Its index needs no rank in the page's bitmap.
+    pub(super) fn find_first_on_page(state: &State, value: Word) -> Option<usize> {
+        if value.lowtag() != Word::pointer(0, crate::LowTag::OtherPointer).lowtag() {
+            return None;
+        }
+        let base = state.page_range.as_ref()?.base_address();
+        let offset = value.address().checked_sub(base)?;
+        if !offset.is_multiple_of(LOGICAL_PAGE_SIZE) {
+            return None;
+        }
+        let page = state.pages.get(offset / LOGICAL_PAGE_SIZE)?;
+        let &(start, index) = page.object_starts.first()?;
+        let object = state.objects.get(index)?;
+        (start == 0 && object.alive && object.forwarded_to.is_none()).then_some(index)
+    }
+
+    /// The widetag and payload words of the header object at `index`.
+    fn header_object(state: &State, index: usize) -> Option<(u8, &[u64])> {
+        let entry = state.objects.get(index)?;
+        if entry.kind == PageKind::Cons {
+            return None;
+        }
+        let (header, payload) = entry.words.split_first()?;
+        let widetag = u8::try_from(header & WIDETAG_MASK).unwrap_or(0);
+        Some((widetag, payload))
     }
 
     fn look_at<T>(

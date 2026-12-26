@@ -1,6 +1,9 @@
 use super::super::{Heap, State};
+use super::live_set::OLD_GENERATION;
 use super::{LiveSet, PageKind, Word};
+use crate::heap::scan::Layouts;
 use crate::heap_state::PageMetadata;
+use std::collections::HashSet;
 
 /// Pair each registered slot with the word it must hold after the collection.
 pub(super) fn expected_root_words(
@@ -33,6 +36,25 @@ impl Heap {
         });
         drop(state);
         count
+    }
+}
+
+/// Check that every old object without a dirty card refers to old objects only,
+/// which lets a minor collection skip it.
+pub(super) fn assert_remembered_set_is_complete(state: &State) {
+    let layouts = Layouts::of(state);
+    let remembered: HashSet<usize> = state.dirty_cards.iter().map(|(index, _)| *index).collect();
+    for (index, object) in state.objects.iter().enumerate() {
+        if !object.alive || object.generation < OLD_GENERATION || remembered.contains(&index) {
+            continue;
+        }
+        let missed = Heap::young_references(state, &layouts, object).next();
+        // check-added-lines: allow(panic) test-only assertions
+        assert_eq!(
+            missed, None,
+            "object {index} with widetag {} refers to a younger object without a dirty card",
+            object.widetag
+        );
     }
 }
 

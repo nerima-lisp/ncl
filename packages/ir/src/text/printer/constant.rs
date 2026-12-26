@@ -110,6 +110,7 @@ fn structure_kind(w: &mut Writer, kind: &crate::StructureKind) {
                 crate::SpecializedArrayElementType::Unsigned => 5,
                 crate::SpecializedArrayElementType::SingleFloat => 6,
                 crate::SpecializedArrayElementType::DoubleFloat => 7,
+                crate::SpecializedArrayElementType::Nil => 9,
             });
         }
         crate::StructureKind::Array {
@@ -127,6 +128,7 @@ fn structure_kind(w: &mut Writer, kind: &crate::StructureKind) {
                 crate::ArrayElementType::Unsigned => 6,
                 crate::ArrayElementType::SingleFloat => 7,
                 crate::ArrayElementType::DoubleFloat => 8,
+                crate::ArrayElementType::Nil => 9,
             });
             vec_len(w, dimensions.len());
             for dimension in dimensions {

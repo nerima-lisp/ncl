@@ -51,6 +51,36 @@ fn mapping_operations_reject_a_dotted_list() {
 }
 
 #[test]
+fn mapcar_rejects_a_list_that_becomes_circular_after_any_prefix() {
+    let runtime = Runtime::new().unwrap();
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime).unwrap();
+    ncl_lib_sequences::register(&runtime).unwrap();
+    let reverse = runtime
+        .function(&mut ctx, "COMMON-LISP", "REVERSE")
+        .unwrap();
+    for length in 1..=9 {
+        let mut conses = Vec::new();
+        let mut list = Word::NIL;
+        for _ in 0..length {
+            list = make_cons(&mut ctx, &runtime, Word::NIL, list).unwrap();
+            conses.push(list);
+        }
+        let mapped = call(&runtime, &mut ctx, "MAPCAR", &[reverse, list]).unwrap();
+        let count = call(&runtime, &mut ctx, "LIST-LENGTH", &[mapped]).unwrap();
+        assert_eq!(count, Word::fixnum(length));
+        for target in &conses {
+            ncl_object::rplacd(&mut ctx, conses[0], *target).unwrap();
+            assert_eq!(
+                call(&runtime, &mut ctx, "MAPCAR", &[reverse, list]),
+                Err(ObjectError::TypeError),
+                "{length} conses"
+            );
+        }
+    }
+}
+
+#[test]
 fn remove_duplicates_rejects_a_start_that_is_not_an_index() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();

@@ -1,9 +1,10 @@
 use super::{
-    BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, Stream, ThreadContext, Unit,
-    Word, bounds, call_gray, car, cdr, classify_object, element_type_of, is_gray, next_unit,
-    resolve, simple_vector_length, simple_vector_ref, simple_vector_set, stream_from_args,
-    stream_or_default, stream_state, string_length, string_ref, write_byte_to_stream, write_octets,
-    write_to_stream, writes_file,
+    BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Runtime, Stream, StreamKind,
+    ThreadContext, Unit, Word, bounds, call_gray, car, cdr, classify_object, element_type_of,
+    is_gray, kind_of, next_unit, resolve, simple_vector_length, simple_vector_ref,
+    simple_vector_set, stream_from_args, stream_or_default, stream_state, string_length,
+    string_ref, write_byte_to_stream, write_octets, write_string_to_stream, write_to_stream,
+    writes_file,
 };
 use crate::file::{file_element, symbol_text};
 use crate::type_error::type_error;
@@ -209,6 +210,27 @@ pub fn write_sequence_adapter(
         ];
         call_gray(ctx, runtime, "STREAM-WRITE-SEQUENCE", &arguments)?;
         return args.required(0);
+    }
+    if kind_of(ctx, leaf)? == StreamKind::StringOutput
+        && matches!(
+            classify_object(ctx, args.required(0)?),
+            ObjectRef::String(_)
+        )
+    {
+        let sequence = args.required(0)?;
+        return with_roots(ctx, &[sequence, stream], |ctx, roots| {
+            let sequence = *roots.first().ok_or(ObjectError::Layout)?;
+            let stream = *roots.get(1).ok_or(ObjectError::Layout)?;
+            write_string_to_stream(
+                ctx,
+                runtime,
+                Stream::from_word(*stream),
+                *sequence,
+                start,
+                end,
+            )?;
+            Ok(*sequence)
+        });
     }
     let file = writes_file(ctx, leaf);
     let target = if file { leaf.into() } else { stream };

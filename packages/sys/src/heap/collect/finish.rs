@@ -1,5 +1,5 @@
 use super::super::Word;
-use super::super::scan;
+use super::super::scan::Layouts;
 use super::LiveSet;
 use super::reclaim::reclaim_empty_pages;
 use crate::heap::{PageError, PageRange};
@@ -71,20 +71,17 @@ impl super::super::Heap {
             }
         }
         let weak_kv = Self::weak_kv_indices(state, live);
+        let layouts = Layouts::of(state);
         for index in 0..state.objects.len() {
-            if !state.objects.get(index).is_some_and(|object| object.alive) {
+            let Some(object) = state.objects.get(index).filter(|object| object.alive) else {
+                continue;
+            };
+            if weak_kv.contains_key(&index) || live.is_settled(index, object) {
                 continue;
             }
-            if weak_kv.contains_key(&index) {
-                continue;
-            }
-            for slot in scan::layout(state, index) {
-                if slot == 1
-                    && state
-                        .objects
-                        .get(index)
-                        .is_some_and(|object| object.weak.is_some())
-                {
+            let weak = object.weak.is_some();
+            for slot in layouts.reference_words(object) {
+                if slot == 1 && weak {
                     continue;
                 }
                 if let Some(value) = state
@@ -93,6 +90,7 @@ impl super::super::Heap {
                     .and_then(|object| object.words.get(slot))
                     .copied()
                     .map(Word::from_bits)
+                    && live.moved_from(state.page_index(value.address()))
                     && let Some(address) = Self::relocated_address(state, live, value)
                     && let Some(word) = state
                         .objects
@@ -107,17 +105,7 @@ impl super::super::Heap {
         Self::retire_dead_code(state, live, full);
         Self::clear_dead_weak_and_collect(state, live, full);
         let decommit_result = reclaim_empty_pages(state, decommit_group);
-        state.dirty_cards = state
-            .dirty_cards
-            .iter()
-            .copied()
-            .filter(|(index, _)| {
-                state
-                    .objects
-                    .get(*index)
-                    .is_some_and(|object| object.alive && object.generation > 0)
-            })
-            .collect();
+        Self::refresh_remembered(state, live, &layouts, weak_kv.keys().copied());
         let hooks = state.after_gc_hooks.clone();
         for thread in state.threads.iter().copied() {
             // SAFETY: collection owns the stop-the-world phase, so mutator snapshots are not changing.

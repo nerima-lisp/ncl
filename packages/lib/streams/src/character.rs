@@ -1,9 +1,8 @@
 use crate::{CLOSED, DATA, FILE_OUTPUT, POSITION, STRING_INPUT, STRING_OUTPUT};
 use ncl_object::{
     BuiltinArgs, MultipleValues, ObjectError, ObjectRef, Package, Runtime, ThreadContext, Word,
-    car, cdr, classify_object, make_cons, make_simple_vector, make_string, pop_root, push_root,
-    simple_vector_length, simple_vector_ref, simple_vector_set, string_length, string_ref,
-    with_root,
+    car, cdr, classify_object, make_cons, make_simple_vector, make_string, simple_vector_length,
+    simple_vector_ref, simple_vector_set, string_length, string_ref, with_root,
 };
 use ncl_streams::{Stream, make_stream, stream_state};
 
@@ -17,6 +16,7 @@ mod input;
 mod output;
 mod sequence;
 mod state;
+mod string_buffer;
 
 pub(crate) use adapters::*;
 pub(crate) use attributes::*;

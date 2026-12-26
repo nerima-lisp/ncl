@@ -1,6 +1,9 @@
-use crate::object_access::{fix, get, put};
+use crate::object_access::{get, put};
 use crate::{ObjectError, Runtime, ThreadContext, allocate, structure_offset, widetag, with_roots};
 use ncl_sys::Word;
+
+// check-added-lines: allow(panic) compile-time layout invariant of `make_structure`, not a runtime panic.
+const _: () = assert!(structure_offset::SLOTS == structure_offset::LAYOUT + 1);
 
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -69,17 +72,17 @@ pub fn make_structure(
     if runtime.structure_layout_size(layout) != Some(slots.len()) {
         return Err(ObjectError::Layout);
     }
-    with_roots(ctx, slots, |ctx, slots| {
-        let object = allocate(ctx, runtime, widetag::STRUCTURE, 1 + slots.len())?;
-        put(
-            ctx,
+    let words = std::iter::once(Word::fixnum(i64::from(layout.0)))
+        .chain(slots.iter().copied())
+        .collect::<Vec<_>>();
+    with_roots(ctx, &words, |ctx, words| {
+        let object = allocate(ctx, runtime, widetag::STRUCTURE, words.len())?;
+        ctx.write_object_words(
             object,
+            widetag::STRUCTURE,
             structure_offset::LAYOUT,
-            fix(layout.0 as usize)?,
+            words.iter().map(|word| **word),
         )?;
-        for (index, value) in slots.iter().copied().enumerate() {
-            put(ctx, object, structure_offset::SLOTS + index, *value)?;
-        }
         Ok(object)
     })
 }

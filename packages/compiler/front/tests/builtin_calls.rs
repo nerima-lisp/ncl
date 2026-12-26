@@ -16,7 +16,7 @@ use ncl_object::Word;
 const CL: &str = "COMMON-LISP";
 const EXT: &str = "NCL-EXT";
 
-const ENTRIES: [(&str, &str, usize, &str); 41] = [
+const ENTRIES: [(&str, &str, usize, &str); 44] = [
     (CL, "+", 2, "+"),
     (CL, "-", 2, "-"),
     (CL, "*", 2, "*"),
@@ -51,14 +51,27 @@ const ENTRIES: [(&str, &str, usize, &str); 41] = [
     (CL, "CDR", 1, "cdr"),
     (CL, "AREF", 2, "%AREF-2"),
     (CL, "AREF", 3, "%AREF-3"),
+    (CL, "AREF", 4, "%AREF-4"),
     (EXT, "AREF-SET", 3, "%AREF-SET-3"),
     (EXT, "AREF-SET", 4, "%AREF-SET-4"),
+    // A store through three subscripts uses two entries.
+    (EXT, "AREF-SET", 5, "%PACK-SUBSCRIPTS-3"),
+    (EXT, "AREF-SET", 5, "%AREF-SET-PACKED-3"),
     (CL, "SVREF", 2, "%SVREF-2"),
     (EXT, "SVREF-SET", 3, "%SVREF-SET-3"),
     (CL, "%STRUCTURE-REF", 3, "%%STRUCTURE-REF-3"),
     (CL, "%STRUCTURE-SET", 4, "%%STRUCTURE-SET-4"),
     (CL, "%STRUCTURE-P", 2, "%%STRUCTURE-P-2"),
 ];
+
+/// The entries `ENTRIES` lists for one call, in order.
+fn listed(package: &str, name: &str, count: usize) -> Vec<&'static str> {
+    ENTRIES
+        .iter()
+        .filter(|row| (row.0, row.1, row.2) == (package, name, count))
+        .map(|row| row.3)
+        .collect()
+}
 
 /// The direct entries named anywhere in the lowering of `form`, in order.
 fn direct_entries(fx: &mut Fixture, form: Word) -> Vec<String> {
@@ -86,10 +99,11 @@ fn call(fx: &mut Fixture, operator: Word, count: usize) -> Word {
 #[test]
 fn each_listed_call_uses_its_entry() {
     let mut fx = Fixture::new();
-    for (package, name, count, entry) in ENTRIES {
+    for (package, name, count, _) in ENTRIES {
         let operator = fx.intern(package, name);
         let form = call(&mut fx, operator, count);
-        assert_eq!(direct_entries(&mut fx, form), [entry], "{name}");
+        let entries = listed(package, name, count);
+        assert_eq!(direct_entries(&mut fx, form), entries, "{name}");
     }
 }
 
@@ -100,12 +114,8 @@ fn another_argument_count_is_an_ordinary_call() {
         let operator = fx.intern(package, name);
         let form = call(&mut fx, operator, count + 1);
         // `AREF` and `AREF-SET` have one entry per rank.
-        let listed: Vec<&str> = ENTRIES
-            .iter()
-            .filter(|row| (row.0, row.1, row.2) == (package, name, count + 1))
-            .map(|row| row.3)
-            .collect();
-        assert_eq!(direct_entries(&mut fx, form), listed, "{name}");
+        let entries = listed(package, name, count + 1);
+        assert_eq!(direct_entries(&mut fx, form), entries, "{name}");
     }
 }
 

@@ -278,3 +278,121 @@ fn gc_stress_keeps_no_empty_page_groups() {
         0
     );
 }
+
+#[test]
+fn a_closure_keeps_every_capture_in_order_across_collections() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let code = make_code_object(&mut ctx, &runtime, 1, 1, Word::NIL, Word::NIL, Word::NIL)
+        .unwrap_or_else(|error| panic!("code: {error:?}"));
+    let mut code_word = code.into();
+    let code_token = ncl_object::push_root(&mut ctx, &mut code_word);
+    let mut shared =
+        make_string(&mut ctx, &runtime, &['S']).unwrap_or_else(|error| panic!("string: {error:?}"));
+    let shared_token = ncl_object::push_root(&mut ctx, &mut shared);
+
+    for count in [0_u8, 1, 200] {
+        let captures = (0..count)
+            .map(|index| {
+                if index % 2 == 0 {
+                    shared
+                } else {
+                    Word::fixnum(i64::from(index))
+                }
+            })
+            .collect::<Vec<_>>();
+        let code = CodeObject::from_word(code_word);
+        let closure = make_closure(&mut ctx, &runtime, 7, shared, shared, code, &captures)
+            .unwrap_or_else(|error| panic!("closure: {error:?}"));
+        let mut closure_word = closure.into();
+        let closure_token = ncl_object::push_root(&mut ctx, &mut closure_word);
+        for _ in 0..2 {
+            ctx.collect(true)
+                .unwrap_or_else(|error| panic!("collection: {error:?}"));
+        }
+        let closure = Function::from_word(closure_word);
+
+        assert_eq!(ncl_object::function_entry(&ctx, closure), Ok(7));
+        assert_eq!(function_name(&ctx, closure), Ok(shared));
+        assert_eq!(function_lambda_list(&ctx, closure), Ok(shared));
+        assert_eq!(
+            function_code(&ctx, closure),
+            Ok(CodeObject::from_word(code_word))
+        );
+        for index in 0..count {
+            let expected = if index % 2 == 0 {
+                shared
+            } else {
+                Word::fixnum(i64::from(index))
+            };
+            assert_eq!(
+                ncl_object::closure_ref(&ctx, closure, usize::from(index)),
+                Ok(expected),
+                "capture {index} of {count}"
+            );
+        }
+        assert!(ncl_object::closure_ref(&ctx, closure, usize::from(count)).is_err());
+        assert!(ncl_object::pop_root(&mut ctx, closure_token));
+    }
+    assert!(ncl_object::pop_root(&mut ctx, shared_token));
+    assert!(ncl_object::pop_root(&mut ctx, code_token));
+}
+
+#[test]
+fn a_structure_keeps_every_slot_in_order_across_collections() {
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)
+        .unwrap_or_else(|error| panic!("register: {error:?}"));
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
+    let mut shared =
+        make_string(&mut ctx, &runtime, &['S']).unwrap_or_else(|error| panic!("string: {error:?}"));
+    let shared_token = ncl_object::push_root(&mut ctx, &mut shared);
+
+    for count in [0_u8, 1, 4, 200] {
+        let slots = (0..count)
+            .map(|index| {
+                if index % 2 == 0 {
+                    shared
+                } else {
+                    Word::fixnum(i64::from(index))
+                }
+            })
+            .collect::<Vec<_>>();
+        let layout = runtime
+            .register_structure_layout(slots.len())
+            .unwrap_or_else(|error| panic!("layout: {error:?}"));
+        let mut structure = make_structure(&mut ctx, &runtime, layout, &slots)
+            .unwrap_or_else(|error| panic!("structure: {error:?}"));
+        let structure_token = ncl_object::push_root(&mut ctx, &mut structure);
+        for full in [false, true] {
+            ctx.collect(full)
+                .unwrap_or_else(|error| panic!("collection: {error:?}"));
+        }
+
+        assert_eq!(
+            ncl_object::structure_layout(&ctx, structure),
+            Ok(layout),
+            "{count} slots"
+        );
+        for index in 0..count {
+            let expected = if index % 2 == 0 {
+                shared
+            } else {
+                Word::fixnum(i64::from(index))
+            };
+            assert_eq!(
+                ncl_object::structure_ref(&ctx, structure, usize::from(index)),
+                Ok(expected),
+                "slot {index} of {count}"
+            );
+        }
+        assert!(ncl_object::pop_root(&mut ctx, structure_token));
+    }
+    assert!(ncl_object::pop_root(&mut ctx, shared_token));
+}

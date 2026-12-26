@@ -244,6 +244,14 @@ fn handler_case_clauses_run_after_the_protected_form_unwinds()
 }
 
 #[test]
+fn handler_case_observes_progv_restoration() -> Result<(), Box<dyn std::error::Error>> {
+    assert_forms(&[(
+        "(progn (defparameter *rt-progv* 1) (handler-case (progv '(*rt-progv*) '(2) (funcall (compile nil '(lambda () (car 9))))) (type-error () *rt-progv*)))",
+        "1",
+    )])
+}
+
+#[test]
 fn handler_case_no_error_runs_outside_the_handlers() -> Result<(), Box<dyn std::error::Error>> {
     assert_forms(&[
         (

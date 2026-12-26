@@ -103,6 +103,7 @@ impl WeakMarkContext<'_> {
             .and_then(Word::as_fixnum)
             .and_then(|value| usize::try_from(value).ok())
             .unwrap_or(0);
+        let mut waits = false;
         for position in 0..high_water {
             let Some(key) = self.state.objects[kv]
                 .words
@@ -134,10 +135,13 @@ impl WeakMarkContext<'_> {
                         self.mark_value(key);
                         self.mark_value(value);
                     } else {
-                        self.pending.push(table);
+                        waits = true;
                     }
                 }
             }
+        }
+        if waits {
+            self.pending.push(table);
         }
     }
 

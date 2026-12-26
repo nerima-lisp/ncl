@@ -57,6 +57,12 @@ fn a_range_outside_the_object_or_of_another_type_is_refused() -> Result<(), Obje
         ctx.read_object_words(vector, VECTOR, ELEMENTS..past_the_end + 1),
         Err(ObjectError::Layout)
     );
+    for slots in [0..usize::MAX, past_the_end..usize::MAX] {
+        assert_eq!(
+            ctx.read_object_words(vector, VECTOR, slots),
+            Err(ObjectError::Layout)
+        );
+    }
     assert_eq!(
         ctx.write_object_words(vector, VECTOR, ELEMENTS + 199, fixnums(7..9).into_iter()),
         Err(ObjectError::Layout)

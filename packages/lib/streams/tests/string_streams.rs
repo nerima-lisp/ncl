@@ -238,3 +238,61 @@ fn output_stream_survives_gc_stress_and_strict_forwarding() {
     assert!(pop_root(&mut ctx, write_char_root));
     assert!(pop_root(&mut ctx, make_output_root));
 }
+
+#[test]
+fn output_chunks_preserve_boundaries_under_gc_stress() {
+    let (runtime, mut ctx) = setup(false);
+    let make_output = function(&runtime, &mut ctx, "MAKE-STRING-OUTPUT-STREAM");
+    let mut write_sequence = function(&runtime, &mut ctx, "WRITE-SEQUENCE").as_word();
+    let write_root = push_root(&mut ctx, &mut write_sequence);
+    let mut get_output = function(&runtime, &mut ctx, "GET-OUTPUT-STREAM-STRING").as_word();
+    let get_root = push_root(&mut ctx, &mut get_output);
+    let mut fresh_line = function(&runtime, &mut ctx, "FRESH-LINE").as_word();
+    let fresh_root = push_root(&mut ctx, &mut fresh_line);
+    let mut stream = runtime.call_builtin(&mut ctx, make_output, &[]).unwrap();
+    let stream_root = push_root(&mut ctx, &mut stream);
+    let text = format!("{}\nλ", "a".repeat(65_535));
+    let mut source = make_string(&mut ctx, &runtime, &text);
+    let source_root = push_root(&mut ctx, &mut source);
+    ctx.set_gc_stress(true);
+    runtime
+        .call_builtin(
+            &mut ctx,
+            FunctionObject::try_from(write_sequence).unwrap(),
+            &[source, stream],
+        )
+        .unwrap();
+    assert_eq!(
+        runtime.call_builtin(
+            &mut ctx,
+            FunctionObject::try_from(fresh_line).unwrap(),
+            &[stream]
+        ),
+        Ok(Word::TRUE)
+    );
+    let output = runtime
+        .call_builtin(
+            &mut ctx,
+            FunctionObject::try_from(get_output).unwrap(),
+            &[stream],
+        )
+        .unwrap();
+    assert_eq!(string_length(&ctx, output).unwrap(), 65_538);
+    assert_eq!(string_ref(&ctx, output, 0).unwrap(), 'a');
+    assert_eq!(string_ref(&ctx, output, 65_535).unwrap(), '\n');
+    assert_eq!(string_ref(&ctx, output, 65_536).unwrap(), 'λ');
+    assert_eq!(string_ref(&ctx, output, 65_537).unwrap(), '\n');
+    assert_eq!(
+        runtime.call_builtin(
+            &mut ctx,
+            FunctionObject::try_from(fresh_line).unwrap(),
+            &[stream]
+        ),
+        Ok(Word::NIL)
+    );
+    assert!(pop_root(&mut ctx, source_root));
+    assert!(pop_root(&mut ctx, stream_root));
+    assert!(pop_root(&mut ctx, fresh_root));
+    assert!(pop_root(&mut ctx, get_root));
+    assert!(pop_root(&mut ctx, write_root));
+}

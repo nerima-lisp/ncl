@@ -17,6 +17,7 @@ mod input;
 mod output;
 mod sequence;
 mod state;
+mod string_buffer;
 
 pub(crate) use adapters::*;
 pub(crate) use attributes::*;

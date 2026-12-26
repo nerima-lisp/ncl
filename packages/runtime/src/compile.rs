@@ -20,7 +20,7 @@ pub fn file(runtime: &mut Runtime, path: &Path) -> Result<PathBuf, RuntimeError>
 
 /// Compile the source file at `path`, writing the FASL to `output_path`.
 pub fn file_to(runtime: &mut Runtime, path: &Path, output_path: &Path) -> Result<(), RuntimeError> {
-    let bytes = std::fs::read(path).map_err(|error| RuntimeError::Io {
+    let bytes = crate::load::limited::read_file(path).map_err(|error| RuntimeError::Io {
         path: path.display().to_string(),
         error,
     })?;

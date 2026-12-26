@@ -15,6 +15,7 @@ use ncl_readtables::Readtable as ObjectReadtable;
 
 mod gray;
 mod keywords;
+pub(crate) mod limited;
 mod modules;
 mod read_options;
 mod stream;
@@ -115,7 +116,7 @@ fn file_contents(
     path: &Path,
     options: FileLoadOptions,
 ) -> Result<Word, FileLoadError> {
-    let bytes = std::fs::read(path).map_err(|error| RuntimeError::Io {
+    let bytes = limited::read_file(path).map_err(|error| RuntimeError::Io {
         path: path.display().to_string(),
         error,
     })?;

@@ -30,6 +30,38 @@ fn pathname_literal_round_trips_through_capture_and_restore()
 }
 
 #[test]
+fn initialization_restores_nested_literals_and_self_reference()
+-> Result<(), Box<dyn std::error::Error>> {
+    let path =
+        std::env::temp_dir().join(format!("ncl-fasl-nested-init-{}.lisp", std::process::id()));
+    let source = "
+        (eval-when (:compile-toplevel :load-toplevel :execute)
+          (defclass nested-init-item () ((value :initform nil)))
+          (defmethod make-load-form ((item nested-init-item) &optional environment)
+            (declare (ignore environment))
+            (values '(make-instance 'nested-init-item)
+                    `(setf (slot-value ',item 'value)
+                           ',(vector 2/3 #C(2 3) #p\"sample.lisp\" item)))))
+        (defparameter *nested-init-loaded* #.(make-instance 'nested-init-item))";
+    std::fs::write(&path, source)?;
+    let mut runtime = Runtime::new()?;
+    let fasl = runtime.compile_file(&path)?;
+    let loaded = runtime.load_file(&fasl);
+    std::fs::remove_file(path)?;
+    std::fs::remove_file(fasl)?;
+    loaded?;
+    let result = runtime.eval(
+        "(let ((v (slot-value *nested-init-loaded* 'value)))
+           (and (= (aref v 0) 2/3)
+                (= (aref v 1) #C(2 3))
+                (equal (aref v 2) #p\"sample.lisp\")
+                (eq (aref v 3) *nested-init-loaded*)))",
+    )?;
+    assert_eq!(runtime.format_result(result), "T");
+    Ok(())
+}
+
+#[test]
 fn restore_rejects_invalid_values_and_excessive_depth() -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;
     let mut deep = (1..=256)
@@ -125,7 +157,9 @@ fn literal_vector_can_refer_to_itself() -> Result<(), Box<dyn std::error::Error>
 fn literal_graph_operations_report_allocation_failures_and_recover()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;
-    let object = runtime.eval("(vector 123456789012345678901234567890 2/3 \"literal\")")?;
+    let object = runtime.eval(
+        "(vector 123456789012345678901234567890 2/3 \"literal\" '(1 2 3) #p\"sample.lisp\")",
+    )?;
     let object = HeapRootedWord::new(&runtime.context, object)?;
     let mut capture_failures = 0;
     let mut encoded = None;
@@ -166,7 +200,11 @@ fn literal_graph_operations_report_allocation_failures_and_recover()
             .thread_access()
             .set_fail_allocation_after_for_test(usize::MAX)
             .map_err(ncl_object::ObjectError::from)?;
-        if result.is_ok() {
+        if let Ok(value) = result {
+            assert_eq!(
+                runtime.format_result(value),
+                runtime.format_result(object.get())
+            );
             restored = true;
             break;
         }

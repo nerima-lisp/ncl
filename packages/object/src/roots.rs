@@ -144,6 +144,9 @@ pub fn with_root<T>(
     finish_root(ctx, token, result)
 }
 
+/// The most words `with_roots` keeps in its own frame.
+const INLINE_ROOTS: usize = 8;
+
 /// Run a callback while keeping the given words rooted on the thread root stack.
 ///
 /// # Errors
@@ -154,29 +157,37 @@ pub fn with_roots<T>(
     values: &[Word],
     f: impl FnOnce(&mut ThreadContext, &[RootSlot<'_>]) -> Result<T, ObjectError>,
 ) -> Result<T, ObjectError> {
-    let mut cells: Vec<Cell<Word>> = values.iter().copied().map(Cell::new).collect();
-    let mut tokens = Vec::with_capacity(cells.len());
-    for cell in &mut cells {
-        match try_push_root(ctx, cell.get_mut()) {
-            Ok(token) => tokens.push(token),
-            Err(error) => {
-                for token in tokens.into_iter().rev() {
-                    if !try_pop_root(ctx, token).is_ok_and(|popped| popped) {
-                        return Err(ObjectError::RootStackCorrupted);
-                    }
-                }
-                return Err(error);
-            }
-        }
+    if values.is_empty() {
+        return f(ctx, &[]);
     }
-    let slots: Vec<RootSlot<'_>> = cells.iter().map(RootSlot::new).collect();
-    let result = f(ctx, &slots);
-    for token in tokens.into_iter().rev() {
-        if !try_pop_root(ctx, token).is_ok_and(|popped| popped) {
-            return Err(ObjectError::RootStackCorrupted);
-        }
+    let unused = Cell::new(Word::NIL);
+    if values.len() > INLINE_ROOTS {
+        let mut words = values.to_vec();
+        let mut slots = vec![RootSlot::new(&unused); values.len()];
+        return with_root_slots(ctx, &mut words, &mut slots, f);
     }
-    result
+    let mut words = [Word::NIL; INLINE_ROOTS];
+    let mut slots = [RootSlot::new(&unused); INLINE_ROOTS];
+    let (words, _) = words.split_at_mut(values.len());
+    let (slots, _) = slots.split_at_mut(values.len());
+    words.copy_from_slice(values);
+    with_root_slots(ctx, words, slots, f)
+}
+
+/// Root `words` as one span and run a callback with a slot for each of them.
+fn with_root_slots<'a, T>(
+    ctx: &mut ThreadContext,
+    words: &'a mut [Word],
+    slots: &mut [RootSlot<'a>],
+    f: impl FnOnce(&mut ThreadContext, &[RootSlot<'_>]) -> Result<T, ObjectError>,
+) -> Result<T, ObjectError> {
+    let token = ncl_sys::register_root_set(&mut ctx.thread, words);
+    let cells = Cell::from_mut(words).as_slice_of_cells();
+    for (slot, cell) in slots.iter_mut().zip(cells) {
+        *slot = RootSlot::new(cell);
+    }
+    let result = f(ctx, slots);
+    finish_root(ctx, token, result)
 }
 
 /// Run a callback with a contiguous mutable word slice registered as roots.

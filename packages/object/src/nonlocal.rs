@@ -300,6 +300,26 @@ impl ThreadContext {
         Ok(())
     }
 
+    /// Establish one dynamic binding using the same frame as `progv`.
+    ///
+    /// # Errors
+    /// Returns an object error if the symbol or its value cell is invalid.
+    pub fn enter_single_binding(&mut self, symbol: Word, value: Word) -> Result<(), ObjectError> {
+        let previous = symbol_value(self, symbol)?;
+        let bindings = vec![ProgvBinding {
+            symbol: HeapRootedWord::new(self, symbol)?,
+            previous: HeapRootedWord::new(self, previous)?,
+        }];
+        if let Err(error) = set_symbol_value(self, symbol, value) {
+            return match restore_progv_bindings(self, bindings) {
+                Ok(()) => Err(error),
+                Err(rollback_error) => Err(rollback_error),
+            };
+        }
+        self.push_frame(DynamicFrame::Progv { bindings });
+        Ok(())
+    }
+
     /// Leave the innermost `progv` frame, restoring every rebound symbol's
     /// previous value.
     ///
@@ -437,6 +457,65 @@ mod tests {
         assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::fixnum(2)));
         ctx.leave_progv().expect("leave");
         assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::fixnum(1)));
+    }
+
+    #[test]
+    fn single_binding_restores_nested_values_after_gc_and_throw() -> Result<(), ObjectError> {
+        let (runtime, mut ctx) = context();
+        let name = make_string(&mut ctx, &runtime, &['X'])?;
+        let mut symbol = make_symbol(&mut ctx, &runtime, name)?;
+        let root = crate::push_root(&mut ctx, &mut symbol);
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::UNBOUND));
+        ctx.enter_single_binding(symbol, Word::fixnum(1))?;
+        ctx.enter_catch(Word::fixnum(3))?;
+        ctx.enter_single_binding(symbol, Word::fixnum(2))?;
+        ctx.set_gc_stress(true);
+        ctx.set_strict_forwarding(true);
+        ctx.collect(true)?;
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::fixnum(2)));
+        ctx.throw(Word::fixnum(3), Word::fixnum(4))?;
+        ctx.leave_progv()?;
+        assert!(ctx.thread.pending());
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::fixnum(1)));
+        ctx.leave_catch()?;
+        ctx.leave_progv()?;
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::UNBOUND));
+        assert!(crate::pop_root(&mut ctx, root));
+        Ok(())
+    }
+
+    #[test]
+    fn single_binding_failure_does_not_push_a_frame() -> Result<(), ObjectError> {
+        let (_runtime, mut ctx) = context();
+        ctx.enter_catch(Word::fixnum(3))?;
+        assert!(
+            ctx.enter_single_binding(Word::fixnum(1), Word::NIL)
+                .is_err()
+        );
+        ctx.throw(Word::fixnum(3), Word::NIL)?;
+        ctx.leave_catch()?;
+        assert!(!ctx.thread.pending());
+        Ok(())
+    }
+
+    #[test]
+    fn single_binding_roots_previous_heap_value() -> Result<(), ObjectError> {
+        let (runtime, mut ctx) = context();
+        let name = make_string(&mut ctx, &runtime, &['X'])?;
+        let mut symbol = make_symbol(&mut ctx, &runtime, name)?;
+        let root = crate::push_root(&mut ctx, &mut symbol);
+        let previous = make_string(&mut ctx, &runtime, &['o', 'l', 'd'])?;
+        crate::set_symbol_value(&mut ctx, symbol, previous)?;
+        ctx.enter_single_binding(symbol, Word::fixnum(9))?;
+        ctx.set_gc_stress(true);
+        ctx.set_strict_forwarding(true);
+        ctx.collect(true)?;
+        ctx.leave_progv()?;
+        let restored = crate::symbol_value(&ctx, symbol)?;
+        assert_eq!(crate::string_ref(&ctx, restored, 0), Ok('o'));
+        assert_eq!(crate::string_ref(&ctx, restored, 2), Ok('d'));
+        assert!(crate::pop_root(&mut ctx, root));
+        Ok(())
     }
 
     #[test]

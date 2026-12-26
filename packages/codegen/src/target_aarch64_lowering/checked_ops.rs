@@ -260,6 +260,11 @@ pub(super) fn lower_enter_handler_op(
             vec![u64::from(region.0)],
             definition.binding_targets.clone(),
         ),
+        ncl_ir::HandlerKind::SingleBinding => (
+            RuntimeFunction::EnterSingleBinding,
+            vec![u64::from(region.0)],
+            definition.binding_targets.clone(),
+        ),
     };
     lower_checked_call(
         assembler,
@@ -299,7 +304,9 @@ pub(super) fn lower_leave_handler_op(
     let runtime_function = match definition.kind {
         ncl_ir::HandlerKind::Catch => RuntimeFunction::LeaveCatch,
         ncl_ir::HandlerKind::UnwindProtect => RuntimeFunction::LeaveUnwindProtect,
-        ncl_ir::HandlerKind::Progv => RuntimeFunction::LeaveProgv,
+        ncl_ir::HandlerKind::Progv | ncl_ir::HandlerKind::SingleBinding => {
+            RuntimeFunction::LeaveProgv
+        }
     };
     lower_checked_call(
         assembler,

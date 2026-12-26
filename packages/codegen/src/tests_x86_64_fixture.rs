@@ -31,6 +31,7 @@ impl RuntimeAbi for X86_64FixtureAbi {
             | RuntimeFunction::EnterCatch
             | RuntimeFunction::EnterUnwindProtect
             | RuntimeFunction::EnterProgv
+            | RuntimeFunction::EnterSingleBinding
             | RuntimeFunction::SignalTypeError
             | RuntimeFunction::LeaveCatch
             | RuntimeFunction::LeaveUnwindProtect

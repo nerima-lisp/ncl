@@ -17,7 +17,7 @@
 @@ -105,15 +105,17 @@
    #-(or :ecl :clasp)
    (let ((wildcard (directory-wildcard dirname)))
-+    #+:ncl (directory (merge-pathnames (pathname "*")
++    #+ncl (directory (merge-pathnames (pathname "*")
 +                                      (pathname-as-directory dirname)))
      #+:abcl (system::list-directory dirname)
      #+:sbcl (directory wildcard :resolve-symlinks follow-symlinks)
@@ -31,17 +31,50 @@
                           (cl::directory-subdirs dirname)))
    #-(or :sbcl :cmu :scl :lispworks :openmcl :allegro :clisp :cormanlisp :ecl :abcl :digitool :clasp
 -        :dotcl)
-+        :dotcl :ncl)
++        :dotcl ncl)
    (error "LIST-DIRECTORY not implemented"))
 @@ -143,5 +143,6 @@
    #+(or :cmu :scl :abcl) (or (probe-file (pathname-as-directory pathspec))
                               (probe-file pathspec))
-+  #+:ncl (or (probe-file (pathname-as-directory pathspec)) (probe-file pathspec))
++  #+ncl (or (probe-file (pathname-as-directory pathspec)) (probe-file pathspec))
    #+:cormanlisp (or (and (ccl:directory-p pathspec)
                           (pathname-as-directory pathspec))
                      (probe-file pathspec))
 @@ -154,3 +155,3 @@
    #-(or :sbcl :cmu :scl :lispworks :openmcl :allegro :clisp :cormanlisp :ecl :abcl :digitool :clasp
 -        :dotcl)
-+        :dotcl :ncl)
++        :dotcl ncl)
    (error "FILE-EXISTS-P not implemented"))
+@@ -296,3 +296,31 @@
+-  #-(or :allegro :sbcl :ccl-has-delete-directory)
++  #+ncl
++  (let* ((root (merge-pathnames (pathname-as-directory dirname)))
++         (canonical (file-exists-p root)))
++    (unless (member if-does-not-exist '(:error :ignore))
++      (error "IF-DOES-NOT-EXIST must be one of :ERROR or :IGNORE."))
++    (cond
++      ((null canonical)
++       (ecase if-does-not-exist
++         (:error (error "~S is not a directory" dirname))
++         (:ignore nil)))
++      ((not (string= (namestring root) (namestring canonical)))
++       (delete-file (pathname-as-file root)))
++      (t
++       (labels
++           ((delete-entry (path)
++              (let ((canonical (file-exists-p path)))
++                (unless canonical
++                  (error "File ~S does not exist." path))
++                (cond
++                  ((directory-pathname-p path)
++                   (if (string= (namestring path) (namestring canonical))
++                       (progn
++                         (dolist (child (list-directory path))
++                           (delete-entry child))
++                         (ncl-ext:delete-empty-directory path))
++                       (delete-file (pathname-as-file path))))
++                  (t (delete-file path)))))
++         (delete-entry root))))
++  #-(or :allegro :sbcl :ccl-has-delete-directory ncl)
+   (walk-directory dirname
+                   (lambda (file)

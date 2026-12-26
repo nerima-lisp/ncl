@@ -53,7 +53,7 @@ The results for these libraries are measured on a patched copy of the pinned sou
 | closer-mop           | =libraries/closer-mop/ncl.patch=           | =closer-mop-packages.lisp= reads the first name to import as the package to import from on an unlisted implementation |
 | cl-fad               | =libraries/cl-fad/ncl.patch=               | =temporary-files.lisp= calls its own =getenv= while loading, which signals an error on an unlisted implementation |
 
-A patch is what a library needs to be loadable (=load できる=); whether NCL loads it is what =results.json= records. It does not make all of it work: the listed unsupported operations signal an error except for =cl-fad:delete-directory-and-files=, which currently returns without removing directories.
+A patch is what a library needs to be loadable (=load できる=); whether NCL loads it is what =results.json= records. It does not make all of it work: the listed unsupported operations signal an error when used.
 
 | library          | not supported on NCL |
 |------------------+----------------------|
@@ -61,7 +61,6 @@ A patch is what a library needs to be loadable (=load できる=); whether NCL l
 | bordeaux-threads | threads (make, current, name, join, yield, list, interrupt, destroy, alive), condition variables, semaphores, atomic operations, =with-timeout=. Locks are NCL mutexes; =:thread-support= is not on =*features*= |
 | cffi             | foreign memory allocation, loading libraries, symbol lookup, foreign function calls, callbacks, pointers to Lisp vector data |
 | static-vectors   | every static vector operation |
-| cl-fad           | =delete-directory-and-files= leaves directories in place because NCL has no directory-removal operation |
 | usocket          | every socket operation. The library is not patched, so =socket-connect= fails on the undefined backend function rather than a =usocket= condition |
 | closer-mop       | 57 of the 68 metaobject functions it re-exports, which signal =undefined-function=, and the 15 metaobject classes that =COMMON-LISP= does not export, which =find-class= rejects |
 | closer-mop       | =ensure-method=, which signals =undefined-function= for =generic-function-name= |
@@ -99,7 +98,11 @@ The =test_library_unsupported= suite checks selected unsupported operations in t
 | usocket | =test_usocket= | =socket-connect= (undefined backend function) |
 | closer-mop | =test_closer_mop= | =finalize-inheritance=, =validate-superclass=, =ensure-class=, =compute-slots=, =generic-function-methods=, =intern-eql-specializer=, =ensure-method=, =subclassp= |
 
-Known operations without a matching error-test call include =bordeaux-threads= thread name/join/interrupt/destroy/alive operations; CFFI pointer calls, varargs, calling a =defcfun=, =with-foreign-pointer= and =with-foreign-string=; =static-vectors:with-static-vector= and =with-static-vectors=; =cl-fad:delete-directory-and-files=; and all =usocket= operations other than =socket-connect=. The cl-fad result test requires =delete-directory-and-files= to remove a temporary tree; that requirement needs an NCL directory-removal operation. The suite also does not cover most of the 57 unimplemented closer-mop functions, =ensure-generic-function=, =compute-effective-method-function=, =warn-on-defmethod-without-generic-function=, or the closer-mop operations that return a wrong value without signaling. Those items remain documented gaps, not verified error cases.
+The cl-fad NCL patch uses =DIRECTORY= and =PROBE-FILE= for pathname results. Its recursive delete walks Lisp-side, calls =NCL-EXT:DELETE-EMPTY-DIRECTORY= after deleting children, and compares each directory pathname with its =PROBE-FILE= truename before recursing. When they differ, the path is a symbolic link and the patch deletes the link itself with =DELETE-FILE= without traversing its target.
+
+=test_cl_fad= compares =list-directory=, =file-exists-p=, =directory-exists-p= and =walk-directory= against the exact contents of a temporary tree. It also deletes a tree containing a symbolic link to an outside directory and checks that the outside file remains.
+
+Known operations without a matching error-test call include =bordeaux-threads= thread name/join/interrupt/destroy/alive operations; CFFI pointer calls, varargs, calling a =defcfun=, =with-foreign-pointer= and =with-foreign-string=; =static-vectors:with-static-vector= and =with-static-vectors=; and all =usocket= operations other than =socket-connect=. The suite also does not cover most of the 57 unimplemented closer-mop functions, =ensure-generic-function=, =compute-effective-method-function=, =warn-on-defmethod-without-generic-function=, or the closer-mop operations that return a wrong value without signaling. Those items remain documented gaps, not verified error cases.
 
 The =trivial-gray-streams= patch does not connect =stream-read-sequence=, =stream-write-sequence= or =stream-file-position= to NCL. The new subclass test checks whether the =cl= functions call those methods and whether the returned buffer, sequence, and position values are correct.
 

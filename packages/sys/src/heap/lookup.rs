@@ -1,4 +1,4 @@
-use super::{Heap, PageKind, State, WIDETAG_MASK, Word};
+use super::{Heap, LOGICAL_PAGE_SIZE, PageKind, State, WIDETAG_MASK, Word};
 use std::sync::atomic::Ordering;
 
 const CLOSURE_WIDETAG: u8 = 9;
@@ -135,15 +135,38 @@ impl Heap {
         object: Word,
         follow: impl FnOnce(u8, &[u64]) -> Option<(Word, R)>,
     ) -> Option<(usize, R)> {
-        let index = self.find_for_mutator(state, object)?;
+        let index = self.find_followed(state, object)?;
         let (widetag, payload) = Self::header_object(state, index)?;
         let (target, found) = follow(widetag, payload)?;
         let index = if target == object {
             index
         } else {
-            self.find_for_mutator(state, target)?
+            self.find_followed(state, target)?
         };
         Some((index, found))
+    }
+
+    /// As `find_for_mutator`, with a shorter way to an object that starts a page.
+    pub(super) fn find_followed(&self, state: &mut State, value: Word) -> Option<usize> {
+        let first = Self::find_first_on_page(state, value);
+        first.or_else(|| self.find_for_mutator(state, value))
+    }
+
+    /// The live, unmoved header object at `value` when it starts its page, as
+    /// every large object does. Its index needs no rank in the page's bitmap.
+    pub(super) fn find_first_on_page(state: &State, value: Word) -> Option<usize> {
+        if value.lowtag() != Word::pointer(0, crate::LowTag::OtherPointer).lowtag() {
+            return None;
+        }
+        let base = state.page_range.as_ref()?.base_address();
+        let offset = value.address().checked_sub(base)?;
+        if !offset.is_multiple_of(LOGICAL_PAGE_SIZE) {
+            return None;
+        }
+        let page = state.pages.get(offset / LOGICAL_PAGE_SIZE)?;
+        let &(start, index) = page.object_starts.first()?;
+        let object = state.objects.get(index)?;
+        (start == 0 && object.alive && object.forwarded_to.is_none()).then_some(index)
     }
 
     /// The widetag and payload words of the header object at `index`.

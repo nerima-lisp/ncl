@@ -36,24 +36,13 @@ fn class_definition(ctx: &ThreadContext, class: Word) -> Option<[Word; DEFINITIO
 /// Each class of the precedence list of `class` and its `DEFINITION_FIELDS`, or
 /// `None` when `class` has no such list or one of them is not a complete class
 /// descriptor.
-fn class_definitions(ctx: &ThreadContext, class: Word) -> Result<Option<Vec<Word>>, ObjectError> {
-    let Ok(precedence) = mop::class_precedence_order(ctx, class) else {
-        return Ok(None);
-    };
+fn class_definitions(ctx: &ThreadContext, class: Word) -> Option<Vec<Word>> {
     let mut words = Vec::new();
-    for ancestor in precedence {
-        if !matches!(classify_object(ctx, ancestor), ObjectRef::SimpleVector(_))
-            || simple_vector_length(ctx, ancestor)? <= CLASS_DEFAULT_INITARGS
-        {
-            return Ok(None);
-        }
-        let Some(fields) = class_definition(ctx, ancestor) else {
-            return Ok(None);
-        };
+    for ancestor in mop::class_precedence_order(ctx, class).ok()? {
         words.push(ancestor);
-        words.extend(fields);
+        words.extend(class_definition(ctx, ancestor)?);
     }
-    Ok(Some(words))
+    Some(words)
 }
 
 /// The value after `indicator` on the property list of `symbol`, or `NIL`.
@@ -176,7 +165,7 @@ pub fn class_memo<'ctx>(
     // Read before the value, so that a change in between makes the entry stale.
     let mut fields = memo_state(scope, runtime, generics)?;
     let class_word = scope.get(class).as_word();
-    let Some(definitions) = class_definitions(scope.context(), class_word)? else {
+    let Some(definitions) = class_definitions(scope.context(), class_word) else {
         return compute(scope);
     };
     let definitions = root_words(scope, &definitions);
@@ -228,3 +217,7 @@ mod instance_memo_tests;
 #[cfg(test)]
 #[path = "tests/metaobject_failure_tests.rs"]
 mod metaobject_failure_tests;
+
+#[cfg(test)]
+#[path = "tests/memo_failure_tests.rs"]
+mod memo_failure_tests;

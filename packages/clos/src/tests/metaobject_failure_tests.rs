@@ -12,13 +12,13 @@ const ALLOCATION_LIMIT: usize = 4096;
 /// Neither a list, a symbol nor a class.
 const NUMBER: Word = Word::fixnum(5);
 
-type Operator = fn(
+pub type Operator = fn(
     &mut ThreadContext,
     &Runtime,
     &BuiltinArgs<'_>,
     &mut MultipleValues,
 ) -> Result<Word, ObjectError>;
-type Prepare = for<'ctx> fn(&mut Scope<'ctx>, &Runtime) -> Result<HandleVec<'ctx>, ObjectError>;
+pub type Prepare = for<'ctx> fn(&mut Scope<'ctx>, &Runtime) -> Result<HandleVec<'ctx>, ObjectError>;
 
 #[derive(Clone, Copy)]
 enum Datum<'a> {
@@ -50,7 +50,7 @@ fn build<'ctx>(
     }
 }
 
-fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
+pub fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
@@ -59,7 +59,7 @@ fn setup() -> Result<(Runtime, ThreadContext), ObjectError> {
     Ok((runtime, ctx))
 }
 
-fn run(
+pub fn run(
     scope: &mut Scope<'_>,
     runtime: &Runtime,
     operator: Operator,
@@ -75,7 +75,7 @@ fn run(
 
 /// Fails each allocation of calling `operator` in turn, in a fresh runtime,
 /// until none is left to fail. Returns the result of that last call.
-fn sweep(prepare: Prepare, operator: Operator) -> Result<Word, ObjectError> {
+pub fn sweep(prepare: Prepare, operator: Operator) -> Result<Word, ObjectError> {
     for count in 0..ALLOCATION_LIMIT {
         let (runtime, mut ctx) = setup()?;
         let mut scope = Scope::new(&mut ctx);

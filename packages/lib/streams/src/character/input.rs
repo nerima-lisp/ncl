@@ -19,15 +19,7 @@ pub fn string_output_at_line_start(
     if state_kind(ctx, state)? != StreamKind::StringOutput {
         return Err(ObjectError::TypeError);
     }
-    let output = simple_vector_ref(ctx, state, 2)?;
-    if output == Word::NIL {
-        return Ok(true);
-    }
-    let character = car(ctx, output)?;
-    match classify_object(ctx, character) {
-        ObjectRef::Character(code) => Ok(char::from_u32(code) == Some('\n')),
-        _ => Err(ObjectError::Layout), // check-added-lines: allow(wildcard) reject non-character output data
-    }
+    Ok(super::string_buffer::column(ctx, state)? == 0)
 }
 
 /// The result of looking for the next unit of input.

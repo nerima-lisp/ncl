@@ -8,12 +8,15 @@ use ncl_object::{
     ratio_numerator, simple_vector_length, simple_vector_ref, string_length, string_ref,
     symbol_name, symbol_package,
 };
+use std::collections::HashMap;
 
 #[derive(Default)]
 pub struct Capture {
     forms: Vec<Id>,
     nodes: Vec<Node>,
     roots: Vec<HeapRootedWord>,
+    identities: HashMap<Word, usize>,
+    epoch: Option<u64>,
     depth: usize,
 }
 
@@ -42,14 +45,11 @@ impl Capture {
     }
 
     fn add_inner(&mut self, runtime: &mut Runtime, word: Word) -> Result<Id, RuntimeError> {
-        if let Some(index) = self.roots.iter().position(|root| root.get() == word) {
+        let (index, fresh) = self.reserve(runtime, word)?;
+        if !fresh {
             return u32::try_from(index).map_err(|_| invalid());
         }
-        let id = u32::try_from(self.nodes.len()).map_err(|_| invalid())?;
-        self.roots
-            .push(HeapRootedWord::new(&runtime.context, word)?);
-        self.nodes.push(Node::Nil);
-        let index = usize::try_from(id).map_err(|_| invalid())?;
+        let id = u32::try_from(index).map_err(|_| invalid())?;
         let node = if word == Word::NIL {
             Node::Nil
         } else if word == Word::TRUE {
@@ -108,13 +108,7 @@ impl Capture {
                     runtime,
                     Package::from_word(self.root(index)?).name(&runtime.context)?,
                 )?),
-                ObjectRef::Cons(_) => {
-                    let first = car(&runtime.context, self.root(index)?)?;
-                    let first = self.add(runtime, first)?;
-                    let rest = cdr(&runtime.context, self.root(index)?)?;
-                    let rest = self.add(runtime, rest)?;
-                    Node::Cons(first, rest)
-                }
+                ObjectRef::Cons(_) => self.cons(runtime, index)?,
                 ObjectRef::SimpleVector(_) => {
                     let length = simple_vector_length(&runtime.context, self.root(index)?)?;
                     let mut elements = Vec::with_capacity(length);
@@ -141,6 +135,57 @@ impl Capture {
 
     fn root(&self, index: usize) -> Result<Word, RuntimeError> {
         Ok(self.roots.get(index).ok_or_else(invalid)?.get())
+    }
+
+    fn reserve(&mut self, runtime: &Runtime, word: Word) -> Result<(usize, bool), RuntimeError> {
+        let epoch = runtime.context.heap().ok_or_else(invalid)?.gc_epoch();
+        if self.epoch != Some(epoch) {
+            self.identities.clear();
+            self.identities.extend(
+                self.roots
+                    .iter()
+                    .enumerate()
+                    .map(|(index, root)| (root.get(), index)),
+            );
+            self.epoch = Some(epoch);
+        }
+        if let Some(index) = self.identities.get(&word) {
+            return Ok((*index, false));
+        }
+        let index = self.nodes.len();
+        u32::try_from(index).map_err(|_| invalid())?;
+        self.roots
+            .push(HeapRootedWord::new(&runtime.context, word)?);
+        self.nodes.push(Node::Nil);
+        self.identities.insert(word, index);
+        Ok((index, true))
+    }
+
+    fn cons(&mut self, runtime: &mut Runtime, start: usize) -> Result<Node, RuntimeError> {
+        let mut current = start;
+        loop {
+            let first = car(&runtime.context, self.root(current)?)?;
+            let first = self.add(runtime, first)?;
+            let rest = cdr(&runtime.context, self.root(current)?)?;
+            let next = if matches!(classify_object(&runtime.context, rest), ObjectRef::Cons(_)) {
+                let (index, fresh) = self.reserve(runtime, rest)?;
+                Some((index, fresh))
+            } else {
+                None
+            };
+            if let Some((index, fresh)) = next {
+                let id = u32::try_from(index).map_err(|_| invalid())?;
+                *self.nodes.get_mut(current).ok_or_else(invalid)? = Node::Cons(first, id);
+                if fresh {
+                    current = index;
+                    continue;
+                }
+            } else {
+                let rest = self.add(runtime, rest)?;
+                *self.nodes.get_mut(current).ok_or_else(invalid)? = Node::Cons(first, rest);
+            }
+            return self.nodes.get(start).cloned().ok_or_else(invalid);
+        }
     }
 
     fn instance(&mut self, runtime: &mut Runtime, index: usize) -> Result<Node, RuntimeError> {

@@ -90,10 +90,6 @@
           "cl-fad-714257f064cbe326855701be1aa5ef1199f3c676/temporary-files.lisp": {
             "before": "178a227e88acbb18b4dc3056f37585f4011ba813aa0c619666597d15f71efa2f",
             "after": "975b2c4da16297e18aab07dde0c7a21706a75b72845cb33bdd6c9dfc8df9c366"
-          },
-          "cl-fad-714257f064cbe326855701be1aa5ef1199f3c676/fad.lisp": {
-            "before": "51653d9deb0b9e823c4b56f01c57e5a9317e50c7195b0b80196c4832d5e25d12",
-            "after": "b5b99ebaa6fce20130fbf701b1f971dd7a895f1d5e5df1223374e18d7fdd7a40"
           }
         }
       }

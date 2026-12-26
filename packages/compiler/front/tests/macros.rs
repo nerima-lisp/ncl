@@ -107,6 +107,62 @@ fn a_global_macro_is_expanded_through_the_caller() {
     assert_marker(expanded, "GLOBAL");
 }
 
+#[test]
+fn registered_compiler_macros_expand_decline_and_propagate_errors() {
+    let mut f = Fixture::new();
+    f.cl("T");
+    let expanded = f.user("REGISTERED-EXPAND");
+    let expanded = ncl_object::HeapRootedWord::new(&f.ctx, expanded).unwrap();
+    let declined = f.user("REGISTERED-DECLINE");
+    let declined = ncl_object::HeapRootedWord::new(&f.ctx, declined).unwrap();
+    let failing = f.user("REGISTERED-FAIL");
+    let failing = ncl_object::HeapRootedWord::new(&f.ctx, failing).unwrap();
+    let form_expanded = f.list(&[expanded.get(), Word::NIL]);
+    let form_expanded = ncl_object::HeapRootedWord::new(&f.ctx, form_expanded).unwrap();
+    let form_declined = f.list(&[declined.get(), Word::NIL]);
+    let form_declined = ncl_object::HeapRootedWord::new(&f.ctx, form_declined).unwrap();
+    let form_failing = f.list(&[failing.get(), Word::NIL]);
+    let form_failing = ncl_object::HeapRootedWord::new(&f.ctx, form_failing).unwrap();
+    let form_wrong_arity = f.list(&[expanded.get()]);
+    let form_wrong_arity = ncl_object::HeapRootedWord::new(&f.ctx, form_wrong_arity).unwrap();
+    let mut registry = ncl_compiler_front::MacroRegistry::new();
+    registry.insert(ncl_compiler_front::CompilerMacro {
+        name: SymbolRef::interned("COMMON-LISP-USER", "REGISTERED-EXPAND"),
+        arity: ncl_compiler_front::ArityPattern::new(1, Some(1)),
+        expander: |_, _, _| Ok(Some(Word::TRUE)),
+        feature: None,
+    });
+    registry.insert(ncl_compiler_front::CompilerMacro {
+        name: SymbolRef::interned("COMMON-LISP-USER", "REGISTERED-DECLINE"),
+        arity: ncl_compiler_front::ArityPattern::new(1, Some(1)),
+        expander: |_, _, _| Ok(None),
+        feature: None,
+    });
+    registry.insert(ncl_compiler_front::CompilerMacro {
+        name: SymbolRef::interned("COMMON-LISP-USER", "REGISTERED-FAIL"),
+        arity: ncl_compiler_front::ArityPattern::new(1, Some(1)),
+        expander: |_, _, _| Err(FrontError::UnsupportedLiteral),
+        feature: None,
+    });
+    let mut expander = ncl_compiler_front::FormExpander::new(&mut f.ctx, &f.runtime, &registry);
+    assert_eq!(
+        expander.expand(form_expanded.get()),
+        Ok(Expr::Constant(Literal::T))
+    );
+    assert!(matches!(
+        expander.expand(form_declined.get()),
+        Ok(Expr::Call { .. })
+    ));
+    assert_eq!(
+        expander.expand(form_failing.get()),
+        Err(FrontError::UnsupportedLiteral)
+    );
+    assert!(matches!(
+        expander.expand(form_wrong_arity.get()),
+        Ok(Expr::Call { .. })
+    ));
+}
+
 struct TrueMarker;
 
 impl MacroCaller for TrueMarker {

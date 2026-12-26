@@ -12,7 +12,44 @@ from pathlib import Path
 
 ROOT = Path("specs/tla")
 ALIASES = {"code_retire_two_modules": "code_retire", "heap_pages": "heap", "heap_liveness": "heap"}
-VIOLATION = re.compile(r"Error: (Invariant .+ is violated|Temporal properties were violated)")
+EXPECTED = re.compile(r"^\s*\\\*\s*EXPECT:\s*(INVARIANT|PROPERTY)\s+([A-Za-z_][A-Za-z_0-9]*)\s*$", re.MULTILINE)
+SECTION = re.compile(r"^\s*(INVARIANTS?|PROPERTIES|PROPERTY|SPECIFICATION|INIT|NEXT|CONSTANTS?|CONSTRAINTS?|ACTION_CONSTRAINTS?|SYMMETRY|CHECK_DEADLOCK|VIEW|ALIAS|POSTCONDITION)\b(.*)$")
+NAME = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
+DISTINCT = re.compile(r"\b([\d,]+) distinct states found,\s*0 states left on queue\.")
+
+
+def properties(text):
+    text = re.sub(r"\(\*.*?\*\)", "", text, flags=re.DOTALL)
+    result = {"INVARIANT": [], "PROPERTY": []}
+    section = None
+    for line in text.splitlines():
+        line = line.split("\\*", 1)[0]
+        match = SECTION.match(line)
+        if match:
+            keyword, line = match.groups()
+            section = ("INVARIANT" if keyword in {"INVARIANT", "INVARIANTS"}
+                       else "PROPERTY" if keyword in {"PROPERTY", "PROPERTIES"} else None)
+        if section:
+            result[section].extend(NAME.findall(line))
+    return result
+
+
+def validate_config(cfg, negative):
+    text = cfg.read_text(encoding="utf-8")
+    declared = properties(text)
+    if not any(declared.values()):
+        raise ValueError(f"no invariant or property in {cfg}")
+    if not negative:
+        return None
+    expected = EXPECTED.findall(text)
+    if len(expected) != 1:
+        raise ValueError(f"exactly one EXPECT is required in {cfg}")
+    kind, name = expected[0]
+    if name not in declared[kind]:
+        raise ValueError(f"expected {kind} {name} is not declared in {cfg}")
+    if kind == "PROPERTY" and declared[kind] != [name]:
+        raise ValueError(f"temporal negative must have exactly one property in {cfg}")
+    return kind, name
 
 
 def discover(root):
@@ -23,6 +60,7 @@ def discover(root):
     cases = []
     for is_negative, configs in ((False, positive), (True, negative)):
         for cfg in configs:
+            validate_config(cfg, is_negative)
             name = ALIASES.get(cfg.stem, cfg.stem) if not is_negative else cfg.stem
             module = cfg.parent / f"{name}.tla"
             if not module.is_file():
@@ -38,6 +76,7 @@ def discover(root):
 
 def run_case(case, root):
     negative, cfg, module = case
+    expected = validate_config(cfg, negative)
     with tempfile.TemporaryDirectory(prefix="ncl-tlc-") as temporary:
         directory = Path(temporary)
         for source in list(root.glob("*.tla")) + list((root / "negative").glob("*.tla")):
@@ -53,15 +92,24 @@ def run_case(case, root):
                                    stderr=subprocess.STDOUT, text=True, errors="replace")
         success_text = False
         violation = False
+        distinct = 0
         for line in process.stdout:
             print(line, end="", flush=True)
             success_text |= "No error has been found" in line
-            violation |= bool(VIOLATION.search(line))
+            match = DISTINCT.search(line)
+            if match:
+                distinct = int(match.group(1).replace(",", ""))
+            if expected:
+                kind, name = expected
+                if kind == "INVARIANT":
+                    violation |= bool(re.search(rf"^Error: Invariant {re.escape(name)} is violated(?:\.| by the initial state:)", line))
+                else:
+                    violation |= line.strip() == "Error: Temporal properties were violated."
         status = process.wait()
         print(f"{cfg}: exit={status}, elapsed={time.monotonic() - start:.1f}s", flush=True)
         if negative:
-            return status != 0 and violation
-        return status == 0 and success_text
+            return status == (12 if expected[0] == "INVARIANT" else 13) and violation
+        return status == 0 and success_text and distinct > 0
 
 
 def main():

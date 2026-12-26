@@ -60,57 +60,67 @@ fn recovers(setup: &str, operation: &str, expected: &str) {
 }
 
 #[test]
-fn allocate_instance_recovers() {
-    recovers(
-        "(progn (defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y))))",
-        "(slot-boundp (allocate-instance (find-class 'point)) 'x)",
+fn allocate_instance_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &["(defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y)))"],
+        "(list (list 'allocate-instance (find-class 'point)))",
+        "(slot-boundp *answer* 'x)",
         "NIL",
-    );
+    )
 }
 
 #[test]
-fn make_instance_default_initargs_recovers() {
-    recovers(
-        "(progn (defclass d () ((x :initarg :x :reader dx)) (:default-initargs :x 7)))",
-        "(dx (make-instance 'd))",
+fn make_instance_default_initargs_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &["(defclass d () ((x :initarg :x :reader dx)) (:default-initargs :x 7))"],
+        "(list (list 'make-instance (find-class 'd)))",
+        "(dx *answer*)",
         "7",
-    );
+    )
 }
 
 #[test]
-fn shared_initialize_recovers() {
-    recovers(
-        "(progn (defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y))))",
-        "(slot-value (shared-initialize (allocate-instance (find-class 'point)) t :y 2) 'y)",
+fn shared_initialize_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &["(defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y)))"],
+        "(let ((calls nil)) (dotimes (i 600 calls) (push (list 'shared-initialize (allocate-instance (find-class 'point)) t :y 2) calls)))",
+        "(slot-value *answer* 'y)",
         "2",
-    );
+    )
 }
 
 #[test]
-fn reinitialize_instance_recovers() {
-    recovers(
-        "(progn (defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y))))",
-        "(point-x (reinitialize-instance (make-instance 'point) :x 5))",
+fn reinitialize_instance_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &["(defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y)))"],
+        "(let ((calls nil)) (dotimes (i 600 calls) (push (list 'reinitialize-instance (make-instance 'point) :x 5) calls)))",
+        "(point-x *answer*)",
         "5",
-    );
+    )
 }
 
 #[test]
-fn change_class_recovers() {
-    recovers(
-        "(progn (defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y))) (defclass other () ((x :initarg :x) (z :initform 3))))",
-        "(let ((p (make-instance 'point :x 4))) (change-class p 'other) (list (slot-value p 'x) (slot-value p 'z)))",
+fn change_class_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &[
+            "(progn (defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y))) (defclass other () ((x :initarg :x) (z :initform 3))))",
+        ],
+        "(let ((calls nil)) (dotimes (i 600 calls) (push (list 'change-class (make-instance 'point :x 4) 'other) calls)))",
+        "(list (slot-value *answer* 'x) (slot-value *answer* 'z))",
         "(4 3)",
-    );
+    )
 }
 
 #[test]
-fn shared_slots_recovers() {
-    recovers(
-        "(progn (defclass s () ((n :allocation :class :initform 9) (m :initform 1))) (defclass s2 () ((n :allocation :class) (k :initform 2))))",
-        "(let ((o (make-instance 's))) (change-class o 's2) (slot-value o 'k))",
+fn shared_slots_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &[
+            "(progn (defclass s () ((n :allocation :class :initform 9) (m :initform 1))) (defclass s2 () ((n :allocation :class) (k :initform 2))))",
+        ],
+        "(let ((calls nil)) (dotimes (i 600 calls) (push (list 'change-class (make-instance 's) 's2) calls)))",
+        "(slot-value *answer* 'k)",
         "2",
-    );
+    )
 }
 
 #[test]
@@ -150,12 +160,13 @@ fn add_and_remove_method_recovers() {
 }
 
 #[test]
-fn compute_applicable_recovers() {
-    recovers(
-        "(progn (defgeneric g (x)) (defmethod g ((x integer)) 1) (defmethod g (x) 2))",
-        "(length (compute-applicable-methods #'g (list 5)))",
+fn compute_applicable_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &["(progn (defgeneric g (x)) (defmethod g ((x integer)) 1) (defmethod g (x) 2))"],
+        "(list (list 'compute-applicable-methods #'g (list 5)))",
+        "(length *answer*)",
         "2",
-    );
+    )
 }
 
 #[test]
@@ -168,21 +179,23 @@ fn method_qualifiers_recovers() {
 }
 
 #[test]
-fn ensure_generic_recovers() {
-    recovers(
-        "(progn)",
-        "(progn (ensure-generic-function 'fresh :lambda-list '(a b)) (fboundp 'fresh) t)",
+fn ensure_generic_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &[],
+        "(list (list 'ensure-generic-function 'fresh :lambda-list '(a b)))",
+        "(progn (fboundp 'fresh) t)",
         "T",
-    );
+    )
 }
 
 #[test]
-fn make_instances_obsolete_recovers() {
-    recovers(
-        "(progn (defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y))))",
-        "(progn (make-instances-obsolete 'point) t)",
+fn make_instances_obsolete_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &["(defclass point () ((x :initarg :x :initform 1 :accessor point-x) (y :initarg :y)))"],
+        "(list (list 'make-instances-obsolete 'point))",
+        "(progn *answer* t)",
         "T",
-    );
+    )
 }
 
 #[test]
@@ -222,39 +235,43 @@ fn next_method_recovers() {
 }
 
 #[test]
-fn expand_defmethod_recovers() {
-    recovers(
-        "(progn (defgeneric e (x)))",
-        "(consp (macroexpand-1 '(defmethod e :around ((x integer) &optional y &rest r &key z) (declare (ignorable r)) (list (call-next-method) (next-method-p) #'call-next-method (lambda (v) (call-next-method v)) y z))))",
+fn expand_defmethod_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &["(defgeneric e (x))"],
+        "(list (list 'defmethod '(defmethod e :around ((x integer) &optional y &rest r &key z) (declare (ignorable r)) (list (call-next-method) (next-method-p) #'call-next-method (lambda (v) (call-next-method v)) y z))))",
+        "(consp *answer*)",
         "T",
-    );
+    )
 }
 
 #[test]
-fn expand_setf_defmethod_recovers() {
-    recovers(
-        "(progn)",
-        "(consp (macroexpand-1 '(defmethod (setf place) (v (o integer)) v)))",
+fn expand_setf_defmethod_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &[],
+        "(list (list 'defmethod '(defmethod (setf place) (v (o integer)) v)))",
+        "(consp *answer*)",
         "T",
-    );
+    )
 }
 
 #[test]
-fn expand_defgeneric_recovers() {
-    recovers(
-        "(progn)",
-        "(consp (macroexpand-1 '(defgeneric h (a b) (:documentation \"d\") (:argument-precedence-order b a) (:method-combination progn) (:method progn ((a integer) b) a))))",
+fn expand_defgeneric_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &[],
+        "(list (list 'defgeneric '(defgeneric h (a b) (:documentation \"d\") (:argument-precedence-order b a) (:method-combination progn) (:method progn ((a integer) b) a))))",
+        "(consp *answer*)",
         "T",
-    );
+    )
 }
 
 #[test]
-fn expand_defclass_recovers() {
-    recovers(
-        "(progn)",
-        "(consp (macroexpand-1 '(defclass w (standard-object) ((a :initarg :a :initform 1 :accessor wa :reader wr :writer ww :type integer :documentation \"d\") (s :allocation :class) b) (:default-initargs :a 2) (:documentation \"c\"))))",
+fn expand_defclass_recovers() -> Result<(), super::RuntimeError> {
+    super::clos_direct_exhaustion_tests::recovers(
+        &[],
+        "(list (list 'defclass '(defclass w (standard-object) ((a :initarg :a :initform 1 :accessor wa :reader wr :writer ww :type integer :documentation \"d\") (s :allocation :class) b) (:default-initargs :a 2) (:documentation \"c\"))))",
+        "(consp *answer*)",
         "T",
-    );
+    )
 }
 
 #[test]

@@ -23,10 +23,21 @@ fn object_protocol_registrations() -> Vec<Registration> {
                 lambda_list: LambdaList::with_rest(ARGS_1, KEY_ARGUMENTS),
                 convention: ncl_object::BuiltinConvention::Adapted,
             },
-            callback,
+            if name == "ALLOCATE-INSTANCE" { allocate_instance_generic } else { callback },
             |args| Ok(args.as_slice().to_vec()),
         ),
     })
+    .chain(std::iter::once(Registration {
+        identifier: BuiltinIdentifier::new(BuiltinPackage::NclMop, BuiltinName::new("%ALLOCATE-INSTANCE-DEFAULT")),
+        implementation: BuiltinImplementation::adapted(
+            Builtin {
+                lambda_list: LambdaList::with_rest(ARGS_1, KEY_ARGUMENTS),
+                convention: ncl_object::BuiltinConvention::Adapted,
+            },
+            allocate_instance_builtin,
+            |args| Ok(args.as_slice().to_vec()),
+        ),
+    }))
     .collect()
 }
 
@@ -133,10 +144,16 @@ fn make_instances_obsolete_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     args: &BuiltinArgs<'_>,
-    _values: &mut MultipleValues,
+    values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let designator = args.required(0)?;
-    class_designator(ctx, runtime, designator)
+    let class = class_designator(ctx, runtime, designator)?;
+    if matches!(classify_object(ctx, designator), ObjectRef::Symbol(_)) {
+        return lib_method_combination_registration::dispatch_generic_function(
+            ctx, runtime, (COMMON_LISP, "MAKE-INSTANCES-OBSOLETE"), &[class], values,
+        );
+    }
+    Ok(class)
 }
 
 fn ensure_generic_function_builtin(

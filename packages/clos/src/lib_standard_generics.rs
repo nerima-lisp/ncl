@@ -4,7 +4,7 @@
 
 use super::lib_method_combination_registration::{
     adapted_registration, dispatch_generic_function, dispatch_standard_generic_function,
-    initialize_generic_function, simple_error,
+    initialize_generic_function, initialize_generic_function_with_specializers, simple_error,
 };
 use super::{
     BuiltinArgs, BuiltinIdentifier, BuiltinImplementation, BuiltinName, BuiltinPackage,
@@ -12,7 +12,7 @@ use super::{
     ObjectRef, Registration, Runtime, Scope, ThreadContext, Word, class_name_builtin,
     classify_object, dispatch_list_to_handles, form_elements, intern_names,
     lookup_class_designator, make_form, method_entry, quoted, set_class_name_builtin,
-    symbol_function, symbol_name_string,
+    set_generic_lambda_list, symbol_function, symbol_name_string,
 };
 
 const fn parameter(name: &'static str) -> ncl_object::Parameter {
@@ -101,6 +101,7 @@ pub fn registrations() -> Vec<Registration> {
 /// Attach the first methods of the generic functions of [`registrations`].
 pub fn initialize(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
     let mut scope = Scope::new(ctx);
+    initialize_method_protocol_generics(&mut scope, runtime)?;
     let make_load_form = scope.intern(runtime, COMMON_LISP, "MAKE-LOAD-FORM")?;
     initialize_generic_function(
         &mut scope,
@@ -138,6 +139,153 @@ pub fn initialize(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), Obje
         &["%NEW-VALUE", "%NAMED-CLASS"],
         "%SETF-CLASS-NAME-DEFAULT",
     )
+}
+
+fn initialize_method_protocol_generics(
+    scope: &mut Scope<'_>,
+    runtime: &Runtime,
+) -> Result<(), ObjectError> {
+    let definitions: &[(&str, &[&str], &[(&[&str], &str)])] = &[
+        (
+            "ADD-METHOD",
+            &["%GF", "%METHOD"],
+            &[(
+                &["STANDARD-GENERIC-FUNCTION", "METHOD"],
+                "%ADD-METHOD-DEFAULT",
+            )],
+        ),
+        (
+            "REMOVE-METHOD",
+            &["%GF", "%METHOD"],
+            &[(
+                &["STANDARD-GENERIC-FUNCTION", "T"],
+                "%REMOVE-METHOD-DEFAULT",
+            )],
+        ),
+        (
+            "COMPUTE-APPLICABLE-METHODS",
+            &["%GF", "%ARGS"],
+            &[(
+                &["STANDARD-GENERIC-FUNCTION", "T"],
+                "%COMPUTE-APPLICABLE-METHODS-DEFAULT",
+            )],
+        ),
+        (
+            "MAKE-INSTANCES-OBSOLETE",
+            &["%CLASS"],
+            &[
+                (&["SYMBOL"], "%MAKE-INSTANCES-OBSOLETE-DEFAULT"),
+                (&["STANDARD-CLASS"], "%MAKE-INSTANCES-OBSOLETE-DEFAULT"),
+            ],
+        ),
+        (
+            "FIND-METHOD",
+            &["%GF", "%QUALIFIERS", "%SPECIALIZERS"],
+            &[(
+                &["STANDARD-GENERIC-FUNCTION", "T", "T"],
+                "%FIND-METHOD-DEFAULT",
+            )],
+        ),
+        (
+            "METHOD-QUALIFIERS",
+            &["%METHOD"],
+            &[(&["STANDARD-METHOD"], "%METHOD-QUALIFIERS-DEFAULT")],
+        ),
+        (
+            "MAKE-INSTANCE",
+            &["%CLASS"],
+            &[
+                (&["SYMBOL"], "%MAKE-INSTANCE-DEFAULT"),
+                (&["STANDARD-CLASS"], "%MAKE-INSTANCE-DEFAULT"),
+                (&["NCL-MOP::CONDITION-CLASS"], "%MAKE-INSTANCE-DEFAULT"),
+            ],
+        ),
+        (
+            "ALLOCATE-INSTANCE",
+            &["%CLASS"],
+            &[
+                (&["STANDARD-CLASS"], "%ALLOCATE-INSTANCE-DEFAULT"),
+                (&["STRUCTURE-CLASS"], "%ALLOCATE-INSTANCE-DEFAULT"),
+            ],
+        ),
+        (
+            "INITIALIZE-INSTANCE",
+            &["%INSTANCE"],
+            &[
+                (&["STANDARD-OBJECT"], "%INITIALIZE-INSTANCE-DEFAULT"),
+                (&["CONDITION"], "%INITIALIZE-INSTANCE-DEFAULT"),
+            ],
+        ),
+        (
+            "REINITIALIZE-INSTANCE",
+            &["%INSTANCE"],
+            &[
+                (&["STANDARD-OBJECT"], "%REINITIALIZE-INSTANCE-DEFAULT"),
+                (&["CONDITION"], "%REINITIALIZE-INSTANCE-DEFAULT"),
+            ],
+        ),
+        (
+            "SHARED-INITIALIZE",
+            &["%INSTANCE", "%SLOTS"],
+            &[
+                (&["STANDARD-OBJECT", "T"], "%SHARED-INITIALIZE-DEFAULT"),
+                (&["CONDITION", "T"], "%SHARED-INITIALIZE-DEFAULT"),
+            ],
+        ),
+        (
+            "CHANGE-CLASS",
+            &["%INSTANCE", "%CLASS"],
+            &[
+                (&["T", "SYMBOL"], "%CHANGE-CLASS-DEFAULT"),
+                (
+                    &["STANDARD-OBJECT", "STANDARD-CLASS"],
+                    "%CHANGE-CLASS-DEFAULT",
+                ),
+            ],
+        ),
+        (
+            "UPDATE-INSTANCE-FOR-DIFFERENT-CLASS",
+            &["%PREVIOUS", "%CURRENT"],
+            &[(
+                &["STANDARD-OBJECT", "STANDARD-OBJECT"],
+                "%UPDATE-DIFFERENT-CLASS-DEFAULT",
+            )],
+        ),
+    ];
+    for (name, parameters, methods) in definitions {
+        let generic_name = scope.intern(runtime, COMMON_LISP, name)?;
+        initialize_generic_function_with_specializers(
+            scope,
+            runtime,
+            generic_name,
+            parameters,
+            methods,
+        )?;
+        if matches!(
+            *name,
+            "ADD-METHOD"
+                | "REMOVE-METHOD"
+                | "COMPUTE-APPLICABLE-METHODS"
+                | "MAKE-INSTANCES-OBSOLETE"
+                | "FIND-METHOD"
+                | "METHOD-QUALIFIERS"
+        ) {
+            let mut lambda_list = scope.root_many(&[]);
+            for parameter in *parameters {
+                let symbol = scope.intern(runtime, NCL_MOP, parameter)?;
+                super::dispatch_push_handle(scope, &mut lambda_list, symbol);
+            }
+            if *name == "FIND-METHOD" {
+                let optional = scope.intern(runtime, COMMON_LISP, "&OPTIONAL")?;
+                let errorp = scope.intern(runtime, NCL_MOP, "%ERRORP")?;
+                super::dispatch_push_handle(scope, &mut lambda_list, optional);
+                super::dispatch_push_handle(scope, &mut lambda_list, errorp);
+            }
+            let lambda_list = scope.make_list(runtime, &lambda_list)?;
+            set_generic_lambda_list(scope, runtime, generic_name, lambda_list)?;
+        }
+    }
+    Ok(())
 }
 
 /// Make `(SETF DOCUMENTATION)` a generic function. The registered writer

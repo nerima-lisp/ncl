@@ -72,24 +72,21 @@ fn creation_and_reinitialization_keep_builtin_base_methods() -> Result<(), Objec
     for name in ["MAKE-INSTANCE", "REINITIALIZE-INSTANCE"] {
         let mut scope = Scope::new(&mut ctx);
         let symbol = scope.intern(&runtime, COMMON_LISP, name)?;
-        let quoted_name = quoted(&mut scope, &runtime, symbol)?;
-        assert!(initialization_base(&mut scope, &runtime, symbol, quoted_name)?.is_some());
         let original = symbol_function(scope.context(), scope.get(symbol).as_word())?;
-        let arguments = [scope.get(symbol).as_word()];
-        drop(scope);
-        clos_ensure_initialization_base_builtin(
-            &mut ctx,
-            &runtime,
-            &BuiltinArgs::new(&arguments),
-            &mut MultipleValues::new(),
-        )?;
-        let mut scope = Scope::new(&mut ctx);
-        let symbol = scope.intern(&runtime, COMMON_LISP, name)?;
         let registry = method_registry(&mut scope, &runtime, symbol)?;
         let registry = dispatch_list_to_handles(&mut scope, registry)?;
-        assert_eq!(registry.len(), 1);
-        let entry = dispatch_list_to_handles(&mut scope, registry.as_slice()[0])?;
-        assert_eq!(scope.get(entry.as_slice()[2]).as_word(), original);
+        assert!(!registry.is_empty());
+        for method in registry.iter().copied() {
+            let entry = dispatch_list_to_handles(&mut scope, method)?;
+            assert_ne!(scope.get(entry.as_slice()[2]).as_word(), original);
+        }
+        assert!(generic_function_registered_for_name(
+            &mut scope, &runtime, symbol
+        )?);
+        assert_eq!(
+            symbol_function(scope.context(), scope.get(symbol).as_word())?,
+            original
+        );
     }
     Ok(())
 }

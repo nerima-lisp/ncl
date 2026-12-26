@@ -458,7 +458,7 @@ fn assert_rewritten_method_body(
 }
 
 #[test]
-fn initialization_method_expansion_installs_the_base_generic() -> Result<(), ObjectError> {
+fn initialization_method_expansion_preserves_registered_generic() -> Result<(), ObjectError> {
     let (runtime, mut context) = setup()?;
     let mut scope = Scope::new(&mut context);
     let defmethod = scope.intern(&runtime, COMMON_LISP, "DEFMETHOD")?;
@@ -486,11 +486,10 @@ fn initialization_method_expansion_installs_the_base_generic() -> Result<(), Obj
     let expansion_word = scope.get(expansion).as_word();
     let forms = list_words(&mut scope, expansion_word)?;
     let conditional = list_words(&mut scope, forms[1])?;
-    let setup = list_words(&mut scope, conditional[3])?;
-    let base_registration = list_words(&mut scope, setup[1])?;
+    let registered = list_words(&mut scope, conditional[1])?;
     assert_eq!(
-        symbol_name_string(scope.context(), base_registration[0])?,
-        "%CLOS-ENSURE-INITIALIZATION-BASE"
+        symbol_name_string(scope.context(), registered[0])?,
+        "%CLOS-GENERERIC-FUNCTION-REGISTERED-P"
     );
     Ok(())
 }

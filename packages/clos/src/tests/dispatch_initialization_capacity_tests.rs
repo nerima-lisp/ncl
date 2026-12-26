@@ -1,18 +1,21 @@
 use super::*;
 
 #[test]
-fn dispatch_initialization_name_recovers_after_capacity_exhaustion() -> Result<(), ObjectError> {
+fn initialization_registry_lookup_recovers_after_capacity_exhaustion() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
+    register(&runtime)?;
     let mut scope = Scope::new(&mut ctx);
-    let name = scope.intern(&runtime, "NCL", "NOT-INITIALIZATION")?;
+    let name = scope.intern(&runtime, COMMON_LISP, "MAKE-INSTANCE")?;
     let input = [scope.get(name).as_word()];
     drop(scope);
     check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
         let mut scope = Scope::new(ctx);
         let name = scope.root(Local::from_word(*input.first().ok_or(ObjectError::Layout)?));
-        assert!(!is_initialization_base_name(&mut scope, &runtime, name)?);
+        assert!(generic_function_registered_for_name(
+            &mut scope, &runtime, name
+        )?);
         Ok(true)
     })
 }
@@ -37,7 +40,7 @@ fn fill_with_conses(
 }
 
 #[test]
-fn initialization_specializers_recover_from_each_failed_allocation() -> Result<(), ObjectError> {
+fn initialization_registration_recovers_from_each_failed_allocation() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
@@ -60,21 +63,27 @@ fn initialization_specializers_recover_from_each_failed_allocation() -> Result<(
                 *chain = Word::NIL;
                 ctx.collect(true)?;
                 fill_with_conses(ctx, &runtime, chain, capacity - room)?;
-                let result = {
+                let result = (|| {
                     let mut scope = Scope::new(ctx);
-                    initialization_specializers(&mut scope, &runtime, 2)
-                        .map(|specializers| scope.get(specializers).as_word())
-                };
+                    let name = scope.intern(&runtime, COMMON_LISP, "SHARED-INITIALIZE")?;
+                    lib_method_combination_registration::initialize_generic_function_with_specializers(
+                        &mut scope,
+                        &runtime,
+                        name,
+                        &["%INSTANCE", "%SLOTS"],
+                        &[(&["STANDARD-OBJECT", "T"], "%SHARED-INITIALIZE-DEFAULT")],
+                    )?;
+                    let registry = method_registry(&mut scope, &runtime, name)?;
+                    Ok::<_, ObjectError>(scope.get(registry).as_word())
+                })();
                 match result {
-                    Ok(specializers) => {
-                        let [instance, second] = form_elements(ctx, specializers)?[..] else {
+                    Ok(registry) => {
+                        let [entry] = form_elements(ctx, registry)?[..] else {
                             return Err(ObjectError::Layout);
                         };
-                        let instance = form_elements(ctx, instance)?;
-                        let second = form_elements(ctx, second)?;
-                        assert_eq!(instance.len(), 2);
-                        assert_ne!(instance.first(), second.first());
-                        assert_eq!(instance.last(), second.last());
+                        let fields = form_elements(ctx, entry)?;
+                        let specializers = *fields.first().ok_or(ObjectError::Layout)?;
+                        assert_eq!(form_elements(ctx, specializers)?.len(), 2);
                         recovered = true;
                         break;
                     }

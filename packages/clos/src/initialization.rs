@@ -289,29 +289,6 @@ fn resolve_class(
     Err(type_error(ctx, value, ObjectType::SimpleVector))
 }
 
-fn update_supplied_slots<'scope>(
-    scope: &mut Scope<'scope>,
-    instance: Instance,
-    class: Handle<'scope, Word>,
-    initargs: &HandleVec<'scope, Word>,
-) -> Result<(), ObjectError> {
-    let slots = class_slots(scope.context(), scope.get(class).as_word())?;
-    let initarg_words = scope
-        .get_many(initargs)
-        .into_iter()
-        .map(Local::as_word)
-        .collect::<Vec<_>>();
-    let initargs = InitArgList::new(&initarg_words);
-    let class_word = scope.get(class).as_word();
-    for (index, slot) in slots.into_iter().enumerate() {
-        let keys = slot_keys(scope.context(), class_word, slot)?;
-        if let Some(value) = initargs.value_for_any(&keys) {
-            write_slot(scope.context_mut(), instance, index, value.0)?;
-        }
-    }
-    Ok(())
-}
-
 fn make_instance_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -319,14 +296,33 @@ fn make_instance_builtin(
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
     let mut scope = Scope::new(ctx);
-    let supplied = initarg_words(scope.context_mut(), args, 1)?;
+    let supplied = rooted_initargs(&mut scope, args, 1)?;
     let class: Handle<'_, Word> = scope.root(Local::from_word(args.required(0)?));
     let requested_class = scope.get(class).as_word();
+    let named_class = matches!(
+        classify_object(scope.context(), requested_class),
+        ObjectRef::Symbol(_)
+    );
     let class_word = resolve_class(scope.context_mut(), runtime, requested_class)?;
     let class: Handle<'_, Word> = scope.root(Local::from_word(class_word));
-    let initargs = defaulted_initargs(&mut scope, runtime, class, supplied, values)?;
+    if named_class {
+        let arguments = rooted_arguments(&mut scope, &[class], &supplied);
+        return call_common_lisp(&mut scope, runtime, "MAKE-INSTANCE", &arguments, values);
+    }
+    let supplied_words = supplied
+        .iter()
+        .map(|handle| scope.get(*handle).as_word())
+        .collect::<Vec<_>>();
+    let initargs = defaulted_initargs(&mut scope, runtime, class, &supplied_words, values)?;
     let class_word = scope.get(class).as_word();
-    let instance = if is_standard_class(scope.context(), class_word)? {
+    let standard = is_standard_class(scope.context(), class_word)?;
+    let needs_validation = standard && !initargs.is_empty();
+    let custom_allocation =
+        needs_validation && ncl_clos::allocation_has_user_method(&mut scope, runtime, class)?;
+    if needs_validation && !custom_allocation {
+        check_new_instance_initargs(&mut scope, runtime, class, &initargs)?;
+    }
+    let instance = if standard {
         // CLHS 7.1: MAKE-INSTANCE calls ALLOCATE-INSTANCE, which users extend.
         let arguments = rooted_arguments(&mut scope, &[class], &initargs);
         let allocated =
@@ -346,7 +342,7 @@ fn make_instance_builtin(
     };
     let instance_handle: Handle<'_, Word> = scope.root(Local::from_word(instance.as_word()));
     values.clear();
-    if is_standard_class(scope.context(), scope.get(class).as_word())? {
+    if custom_allocation {
         check_make_instance_initargs(&mut scope, runtime, class, instance_handle, &initargs)?;
     }
     let arguments = rooted_arguments(&mut scope, &[instance_handle], &initargs);

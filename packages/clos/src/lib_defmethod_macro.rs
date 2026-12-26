@@ -213,8 +213,7 @@ fn defmethod_macro_expansion<'ctx>(
         runtime,
         &[defun, name, wrapper_lambda, dispatch_call],
     )?;
-    let initialization_base = initialization_base(scope, runtime, name, quoted_name)?;
-    let generic_initialization = if is_defgeneric_method || initialization_base.is_some() {
+    let generic_initialization = if is_defgeneric_method {
         None
     } else {
         let generic_lambda_list = implicit_generic_lambda_list(scope, runtime, &user_lambda)?;
@@ -256,12 +255,7 @@ fn defmethod_macro_expansion<'ctx>(
         let if_symbol = scope.intern(runtime, COMMON_LISP, "IF")?;
         let is_registered = make_form(scope, runtime, &[registered, quoted_name])?;
         let nil = scope.root(ncl_object::Local::from_word(Word::NIL));
-        let setup = if let Some(base) = initialization_base {
-            make_form(scope, runtime, &[progn, base, wrapper])?
-        } else {
-            wrapper
-        };
-        let condition = make_form(scope, runtime, &[if_symbol, is_registered, nil, setup])?;
+        let condition = make_form(scope, runtime, &[if_symbol, is_registered, nil, wrapper])?;
         Some(condition)
     };
     let mut result = scope.root_many(&[]);
@@ -315,19 +309,6 @@ fn gensym<'ctx>(
     let package = runtime.ensure_package(scope.context_mut(), "NCL")?;
     let symbol = ncl_object::Package::from_word(package).gensym(scope.context_mut(), runtime)?;
     Ok(scope.root(ncl_object::Local::from_word(symbol)))
-}
-
-fn initialization_base<'ctx>(
-    scope: &mut ncl_object::Scope<'ctx>,
-    runtime: &Runtime,
-    name: ncl_object::Handle<'ctx>,
-    quoted_name: ncl_object::Handle<'ctx>,
-) -> Result<Option<ncl_object::Handle<'ctx>>, ObjectError> {
-    if !is_initialization_base_name(scope, runtime, name)? {
-        return Ok(None);
-    }
-    let ensure = scope.intern(runtime, COMMON_LISP, "%CLOS-ENSURE-INITIALIZATION-BASE")?;
-    Ok(Some(make_form(scope, runtime, &[ensure, quoted_name])?))
 }
 
 fn method_lambda_list<'ctx>(

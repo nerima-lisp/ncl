@@ -86,6 +86,20 @@ fn check_make_instance_initargs<'scope>(
     ncl_clos::check_initialization_arguments(scope, runtime, initargs, accepted)
 }
 
+fn check_new_instance_initargs<'scope>(
+    scope: &mut Scope<'scope>,
+    runtime: &Runtime,
+    class: Handle<'scope, Word>,
+    initargs: &HandleVec<'scope, Word>,
+) -> Result<(), ObjectError> {
+    if initargs.is_empty() {
+        return Ok(());
+    }
+    let declared = declared_initargs(scope, class)?;
+    let accepted = ncl_clos::accepted_new_instance_arguments(scope, runtime, class, declared)?;
+    ncl_clos::check_initialization_arguments(scope, runtime, initargs, accepted)
+}
+
 /// Whether `accepted`, a list of keys or `T`, has every key of `initargs`. The
 /// arguments may be valid without that: `:ALLOW-OTHER-KEYS` allows any key.
 fn accepts_every_key<'scope>(

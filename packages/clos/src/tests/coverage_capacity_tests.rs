@@ -173,7 +173,7 @@ fn method_combination_expansion_recovers_after_capacity_exhaustion() -> Result<(
 }
 
 #[test]
-fn shared_initialization_specializers_recover_after_capacity_exhaustion() -> Result<(), ObjectError>
+fn shared_initialization_registration_recovers_after_capacity_exhaustion() -> Result<(), ObjectError>
 {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
@@ -182,10 +182,18 @@ fn shared_initialization_specializers_recover_after_capacity_exhaustion() -> Res
     check_capacity_recovery(&mut ctx, &runtime, &[], |ctx, _| {
         let value = {
             let mut scope = Scope::new(ctx);
-            let specializers = initialization_specializers(&mut scope, &runtime, 2)?;
-            scope.get(specializers).as_word()
+            let name = scope.intern(&runtime, COMMON_LISP, "SHARED-INITIALIZE")?;
+            lib_method_combination_registration::initialize_generic_function_with_specializers(
+                &mut scope,
+                &runtime,
+                name,
+                &["%INSTANCE", "%SLOTS"],
+                &[(&["STANDARD-OBJECT", "T"], "%SHARED-INITIALIZE-DEFAULT")],
+            )?;
+            let registry = method_registry(&mut scope, &runtime, name)?;
+            scope.get(registry).as_word()
         };
-        assert_eq!(form_elements(ctx, value)?.len(), 2);
+        assert_eq!(form_elements(ctx, value)?.len(), 1);
         Ok(true)
     })
 }

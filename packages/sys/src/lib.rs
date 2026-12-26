@@ -83,7 +83,9 @@ pub fn with_native_context<T, R>(
 ) -> Option<R> {
     // SAFETY: native callbacks receive the live thread pointer supplied by the
     // invocation ABI.
-    unsafe { thread.as_ptr().as_mut()?.with_native_context(callback) }
+    let context = unsafe { thread.as_ptr().as_ref()?.native_context()? };
+    // SAFETY: the installing caller keeps the context live for the invocation.
+    Some(callback(unsafe { &mut *context.as_ptr().cast::<T>() }))
 }
 
 /// Replace the opaque context installed for synchronous native execution.

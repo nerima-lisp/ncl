@@ -93,7 +93,7 @@ fn call_native(
         .get_mut(4..)
         .filter(|rest| !rest.is_empty())
         .map_or(Ok(0), |rest| {
-            u64::try_from(rest.as_mut_ptr().addr()).map_err(|_| ObjectError::Layout)
+            u64::try_from(rest.as_mut_ptr().expose_provenance()).map_err(|_| ObjectError::Layout)
         })?;
     let (result, count) = ctx.thread_access().invoke_entry_with_function_address(
         entry,

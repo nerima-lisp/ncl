@@ -270,8 +270,7 @@ impl Runtime {
             crate::function_offset::BUILTIN_INDEX,
         )
         .and_then(Word::as_fixnum)
-        .and_then(|value| usize::try_from(value).ok())
-        else {
+        .and_then(|value| usize::try_from(value).ok()) else {
             return false;
         };
         self.builtins

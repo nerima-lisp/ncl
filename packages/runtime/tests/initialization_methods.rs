@@ -101,3 +101,77 @@ fn reinitialize_instance_updates_only_supplied_slots() {
         .unwrap_or_else(|error| panic!("reinitialization: {error}"));
     assert_eq!(result, Word::TRUE);
 }
+
+#[test]
+fn reinitialization_calls_shared_initialize_with_nil() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defparameter *ncl-reinit-slots* :unseen)",
+        "(defclass ncl-reinit-shared () ((value :initarg :value)))",
+        "(defmethod shared-initialize :before ((object ncl-reinit-shared) slots &rest args) \
+           (declare (ignore args)) (setq *ncl-reinit-slots* slots))",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let result = runtime
+        .eval(
+            "(let ((object (make-instance 'ncl-reinit-shared :value 1))) \
+        (setq *ncl-reinit-slots* :unseen) (reinitialize-instance object :value 2) \
+        (and (null *ncl-reinit-slots*) (= (slot-value object 'value) 2)))",
+        )
+        .unwrap_or_else(|error| panic!("reinitialization: {error}"));
+    assert_eq!(result, Word::TRUE);
+}
+
+#[test]
+fn odd_initargs_signal_before_a_user_around_method() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defparameter *ncl-odd-called* nil)",
+        "(defclass ncl-odd-initargs () ())",
+        "(defmethod make-instance :around ((class (eql (find-class 'ncl-odd-initargs))) &rest args) \
+           (declare (ignore args)) (setq *ncl-odd-called* t) (call-next-method))",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let result = runtime
+        .eval(
+            "(and \
+        (handler-case (progn (make-instance (find-class 'ncl-odd-initargs) :broken) nil) \
+          (program-error () t)) \
+        (null *ncl-odd-called*))",
+        )
+        .unwrap_or_else(|error| panic!("odd initargs: {error}"));
+    assert_eq!(result, Word::TRUE);
+}
+
+#[test]
+fn saved_initialize_function_observes_added_and_removed_methods() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    for form in [
+        "(defclass ncl-saved-init () ())",
+        "(defparameter *ncl-saved-init* #'initialize-instance)",
+        "(defparameter *ncl-saved-init-count* 0)",
+        "(defparameter *ncl-saved-init-method* \
+           (defmethod initialize-instance :after ((object ncl-saved-init) &rest args) \
+             (declare (ignore args)) (incf *ncl-saved-init-count*)))",
+    ] {
+        runtime
+            .eval(form)
+            .unwrap_or_else(|error| panic!("{form}: {error}"));
+    }
+    let result = runtime
+        .eval(
+            "(let ((object (allocate-instance (find-class 'ncl-saved-init)))) \
+        (funcall *ncl-saved-init* object) \
+        (remove-method #'initialize-instance *ncl-saved-init-method*) \
+        (funcall *ncl-saved-init* object) \
+        (and (eq *ncl-saved-init* #'initialize-instance) (= *ncl-saved-init-count* 1)))",
+        )
+        .unwrap_or_else(|error| panic!("saved initialization function: {error}"));
+    assert_eq!(result, Word::TRUE);
+}

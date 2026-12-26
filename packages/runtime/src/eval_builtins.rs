@@ -160,7 +160,7 @@ fn compile_lambda_definition(
     };
     let (result, undefined_function_condition) =
         ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
-            let result = runtime.eval_form_with_values(form.get());
+            let result = runtime.compile_lambda_form_with_values(form.get());
             let condition = if matches!(&result, Err(RuntimeError::UndefinedFunction { .. })) {
                 runtime.pending_undefined_function_condition()
             } else {

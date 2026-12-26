@@ -69,6 +69,7 @@ pub struct FormExpander<'a> {
     assignment_depth: usize,
     /// How many symbol macro references are being expanded.
     symbol_macro_depth: usize,
+    defer_macro_errors: bool,
     uninterned: UninternedTable,
     /// The environment list after each local definition in scope.
     local_definitions: Vec<HeapRootedWord>,
@@ -104,6 +105,7 @@ impl<'a> FormExpander<'a> {
             symbol_macro_places: Vec::new(),
             assignment_depth: 0,
             symbol_macro_depth: 0,
+            defer_macro_errors: false,
             uninterned,
             local_definitions: Vec::new(),
             parameter_specials: Vec::new(),
@@ -113,6 +115,11 @@ impl<'a> FormExpander<'a> {
     /// Install the macro caller used for global and local macro calls.
     pub fn set_caller(&mut self, caller: &'a mut dyn MacroCaller) {
         self.caller = Some(caller);
+    }
+
+    /// Defer conditions from macro expansion until the compiled form runs.
+    pub const fn defer_macro_errors(&mut self) {
+        self.defer_macro_errors = true;
     }
 
     /// The object-layer context.

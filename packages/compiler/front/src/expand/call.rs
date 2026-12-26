@@ -160,7 +160,10 @@ impl<'a> FormExpander<'a> {
     }
 
     fn defer_macro_error(&mut self, error: FrontError) -> Result<Step, FrontError> {
-        if !matches!(error, FrontError::MacroExpansion { .. }) || !self.uninterned.holds_constants {
+        if !matches!(error, FrontError::MacroExpansion { .. })
+            || !self.defer_macro_errors
+            || !self.uninterned.holds_constants
+        {
             return Err(error);
         }
         let Some(condition) = self.ctx.take_pending_condition() else {

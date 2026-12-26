@@ -21,6 +21,7 @@ fn sweep_expansion_failure(case: ExpansionCase) -> Result<(), ObjectError> {
         let with_word = symbol(&mut ctx, &runtime, "WITH")?;
         let first = symbol(&mut ctx, &runtime, "X")?;
         let second = symbol(&mut ctx, &runtime, "Y")?;
+        let third = symbol(&mut ctx, &runtime, "Z")?;
         let pattern = list(&mut ctx, &runtime, &[first, second])?;
         let equals = symbol(&mut ctx, &runtime, "=")?;
         let then = symbol(&mut ctx, &runtime, "THEN")?;
@@ -58,7 +59,7 @@ fn sweep_expansion_failure(case: ExpansionCase) -> Result<(), ObjectError> {
                 then,
                 Word::NIL,
                 and,
-                first,
+                third,
                 equals,
                 Word::NIL,
             ],

@@ -2,7 +2,7 @@
 //!
 //! An old object is remembered only for a store that puts a heap reference in it.
 
-use crate::heap::Heap;
+use crate::heap::{Heap, State};
 use crate::{
     HeapConfig, LowTag, ReferenceLayout, StorageCondition, Thread, ThreadAccess, TypeTag, Word,
 };
@@ -234,6 +234,59 @@ fn a_moved_target_leads_to_its_copy_unless_forwarding_is_strict() -> Result<(), 
     let third = Word::fixnum(3);
     assert_eq!(store(&mut thread, holder, link, Some(0), third), None);
     assert_eq!(payload_word(&heap, copy, 0), Some(second));
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
+#[test]
+fn an_object_that_starts_a_page_is_found_as_any_other() -> Result<(), StorageCondition> {
+    let heap = Heap::new(HeapConfig::default());
+    let mut thread = Thread::new();
+    register(&heap, &mut thread)?;
+    let mut words = vec![
+        heap.alloc_large(&mut thread, VECTOR, SLOTS)?,
+        heap.alloc_large(&mut thread, VECTOR, SLOTS)?,
+        Word::fixnum(0),
+        Word::NIL,
+        Word::pointer(0, LowTag::OtherPointer),
+        Word::pointer(usize::MAX & !0xf, LowTag::OtherPointer),
+    ];
+    // Enough objects of either kind to start several pages.
+    for _ in 0..SLOTS {
+        words.push(heap.alloc(&mut thread, NUMBER, 7)?);
+        words.push(heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?);
+    }
+    let as_function = |word: &Word| Word::pointer(word.address(), LowTag::Function);
+    words.extend(words.clone().iter().map(as_function));
+
+    let mut state = heap.lock_state();
+    assert_eq!(state.flush_pending_allocations(), Ok(()));
+    let compare = |state: &mut State| {
+        let mut first = 0;
+        for &word in &words {
+            let found = heap.find_for_mutator(state, word);
+            assert_eq!(heap.find_followed(state, word), found, "{word:?}");
+            if let Some(index) = Heap::find_first_on_page(state, word) {
+                assert_eq!(Some(index), found, "{word:?}");
+                first += 1;
+            }
+        }
+        first
+    };
+    assert!(compare(&mut state) > 2, "small objects start pages too");
+
+    let [moved, copy] = [words[0], words[1]].map(|word| Heap::find(&state, word));
+    let moved = moved.unwrap_or(usize::MAX);
+    state.objects[moved].forwarded_to = copy;
+    for (alive, strict) in [(true, false), (false, false), (false, true)] {
+        state.objects[moved].alive = alive;
+        heap.set_strict_forwarding(strict);
+        assert_eq!(Heap::find_first_on_page(&state, words[0]), None);
+        compare(&mut state);
+    }
+    state.objects[moved].forwarded_to = None;
+    assert_eq!(heap.find_followed(&mut state, words[0]), None, "dead");
+    drop(state);
     heap.unregister_thread(&thread);
     Ok(())
 }

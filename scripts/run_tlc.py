@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 ROOT = Path("specs/tla")
-ALIASES = {"code_retire_two_modules": "code_retire"}
+ALIASES = {"code_retire_two_modules": "code_retire", "heap_pages": "heap", "heap_liveness": "heap"}
 VIOLATION = re.compile(r"Error: (Invariant .+ is violated|Temporal properties were violated)")
 
 

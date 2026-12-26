@@ -98,7 +98,7 @@ fn specialized_character_vectors_support_sequence_reads() -> Result<(), ObjectEr
     for element_type in [ArrayElementType::Character, ArrayElementType::BaseChar] {
         let vector =
             ncl_object::make_specialized_array(&mut ctx, &runtime, element_type, &characters)?;
-        let vector = ncl_object::HeapRootedWord::new(&mut ctx, vector)?;
+        let vector = ncl_object::HeapRootedWord::new(&ctx, vector)?;
         assert_eq!(
             call(&mut ctx, &runtime, "LENGTH", &[vector.get()])?,
             Word::fixnum(2)
@@ -106,10 +106,36 @@ fn specialized_character_vectors_support_sequence_reads() -> Result<(), ObjectEr
         for (index, expected) in characters.iter().copied().enumerate() {
             let index = i64::try_from(index).map_err(|_| ObjectError::Layout)?;
             assert_eq!(
-                call(&mut ctx, &runtime, "ELT", &[vector.get(), Word::fixnum(index)])?,
+                call(
+                    &mut ctx,
+                    &runtime,
+                    "ELT",
+                    &[vector.get(), Word::fixnum(index)]
+                )?,
                 expected
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn nil_element_vectors_have_their_declared_length() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup()?;
+    for length in [0, 3] {
+        let vector = ncl_arrays::make_filled_vector(
+            &mut ctx,
+            &runtime,
+            ArrayElementType::Nil,
+            length,
+            ArrayElementType::Nil.default_initial_element(),
+        )?;
+        let vector = ncl_object::HeapRootedWord::new(&ctx, vector)?;
+        let length = i64::try_from(length).map_err(|_| ObjectError::Layout)?;
+        assert_eq!(
+            call(&mut ctx, &runtime, "LENGTH", &[vector.get()])?,
+            Word::fixnum(length)
+        );
     }
     Ok(())
 }

@@ -128,41 +128,6 @@ const BUILTINS: [BuiltinDescriptor; 7] = [
     },
 ];
 
-#[derive(Clone, Copy)]
-struct InitArgValue(Word);
-
-#[derive(Clone, Copy)]
-struct InitArg {
-    key: Word,
-    value: InitArgValue,
-}
-
-struct InitArgList {
-    values: Vec<InitArg>,
-}
-
-impl InitArgList {
-    fn new(words: &[Word]) -> Self {
-        let (pairs, _) = words.as_chunks::<2>();
-        let values = pairs
-            .iter()
-            .map(|&[key, value]| InitArg {
-                key,
-                value: InitArgValue(value),
-            })
-            .collect();
-        Self { values }
-    }
-
-    /// The value of the leftmost argument that any of `keys` names.
-    fn value_for_any(&self, keys: &[Word]) -> Option<InitArgValue> {
-        self.values
-            .iter()
-            .find(|argument| keys.contains(&argument.key))
-            .map(|argument| argument.value)
-    }
-}
-
 /// The initialization arguments after the `leading` required ones.
 ///
 /// CLHS 3.5.1.6: an odd number of them is a program error.

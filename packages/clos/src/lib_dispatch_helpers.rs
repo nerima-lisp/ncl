@@ -127,6 +127,7 @@ fn dispatch_method_match(
     Ok(Some(specificity))
 }
 
+#[derive(Clone, Copy)]
 enum SelectorArgument {
     Actual(Word),
     Future(Word),

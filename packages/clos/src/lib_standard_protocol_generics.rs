@@ -5,11 +5,7 @@ type GenericDefinition = (
     &'static [MethodDefinition],
 );
 
-fn initialize_method_protocol_generics(
-    scope: &mut Scope<'_>,
-    runtime: &Runtime,
-) -> Result<(), ObjectError> {
-    let definitions: &[GenericDefinition] = &[
+const PROTOCOL_GENERIC_DEFINITIONS: &[GenericDefinition] = &[
         (
             "ADD-METHOD",
             &["%GF", "%METHOD"],
@@ -115,15 +111,27 @@ fn initialize_method_protocol_generics(
                 "%UPDATE-DIFFERENT-CLASS-DEFAULT",
             )],
         ),
-    ];
-    for (name, parameters, methods) in definitions {
+];
+
+fn initialize_method_protocol_generics(
+    scope: &mut Scope<'_>,
+    runtime: &Runtime,
+) -> Result<(), ObjectError> {
+    let has_condition = runtime.class(scope.context_mut(), "CONDITION")
+        .is_some_and(|class| !class.is_unbound() && class != Word::fixnum(1));
+    for (name, parameters, methods) in PROTOCOL_GENERIC_DEFINITIONS {
         let generic_name = scope.intern(runtime, COMMON_LISP, name)?;
+        let methods = methods.iter().copied()
+            .filter(|(classes, _)| has_condition
+                || !matches!(*name, "INITIALIZE-INSTANCE" | "REINITIALIZE-INSTANCE" | "SHARED-INITIALIZE")
+                || classes.first() != Some(&"CONDITION"))
+            .collect::<Vec<_>>();
         initialize_generic_function_with_specializers(
             scope,
             runtime,
             generic_name,
             parameters,
-            methods,
+            &methods,
         )?;
         if matches!(
             *name,

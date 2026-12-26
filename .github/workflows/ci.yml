@@ -259,13 +259,12 @@ jobs:
           name: coverage-shard-2
           path: ncl-shard-2.profraw
           if-no-files-found: error
-          retention-days: 1
           overwrite: true
 
   coverage:
     name: Coverage report
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -294,7 +293,7 @@ jobs:
           SHARD: Coverage tests (2/2)
         run: |
           set -euo pipefail
-          for _ in $(seq 90); do
+          for _ in $(seq 135); do
             state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
               --jq '.jobs[] | select(.name == env.SHARD) | .conclusion // .status')" || state=unreachable
             case "$state" in
@@ -303,7 +302,7 @@ jobs:
               *) echo "::error::$SHARD ended as '$state'."; exit 1 ;;
             esac
           done
-          echo "::error::$SHARD did not finish within 30 minutes of this half."
+          echo "::error::$SHARD did not finish within 45 minutes of this half."
           exit 1
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:

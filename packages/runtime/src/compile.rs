@@ -35,7 +35,7 @@ pub fn file_to(
     })?;
     let contents = String::from_utf8(bytes)
         .map_err(|_| RuntimeError::Native("source file is not valid UTF-8".to_owned()))?;
-    let mut graph = graph::Capture::default();
+    let mut graph = graph::Capture::new(runtime)?;
     crate::load::source_forms_with_capture(
         runtime,
         &contents,

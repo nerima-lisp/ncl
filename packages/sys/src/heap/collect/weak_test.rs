@@ -1,6 +1,11 @@
 use super::super::super::{Heap, HeapConfig, ReferenceLayout, TypeTag, Weakness};
 use super::super::LiveSet;
-use crate::{LowTag, Thread, Word};
+use super::super::constants::{HASH_TABLE_WEAKNESS, HASH_TABLE_WIDETAG};
+use super::{
+    HASH_TABLE_HIGH_WATER, HASH_TABLE_KV, HASH_TABLE_MARKER, HashMap, Layouts, VECTOR_DATA,
+    WeakMarkContext,
+};
+use crate::{LowTag, StorageCondition, Thread, Word};
 
 #[test]
 fn full_collection_clears_weak_value_outside_the_live_set() {
@@ -112,6 +117,58 @@ fn live_weak_value_tracks_relocated_referent() -> Result<(), String> {
         expected
     );
     drop(state);
+    heap.unregister_thread(&thread);
+    Ok(())
+}
+
+#[test]
+fn a_table_waits_once_however_many_of_its_pairs_are_dead() -> Result<(), StorageCondition> {
+    const VECTOR: TypeTag = TypeTag { widetag: 30 };
+    const TABLE: TypeTag = TypeTag {
+        widetag: HASH_TABLE_WIDETAG,
+    };
+    let heap = Heap::new(HeapConfig::default());
+    for (tag, first) in [(TABLE, HASH_TABLE_MARKER), (VECTOR, VECTOR_DATA)] {
+        let layout = ReferenceLayout {
+            reference_words: Vec::new(),
+            boxed_from: Some(first),
+        };
+        assert!(heap.register_layout(tag.widetag, layout).is_ok());
+    }
+    let mut thread = Thread::new();
+    heap.register_thread(&mut thread)?;
+    let entries = heap.alloc(&mut thread, VECTOR, 7)?;
+    for slot in VECTOR_DATA..VECTOR_DATA + 6 {
+        let unheld = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
+        heap.write_words(entries, &[(slot, unheld)]);
+    }
+    let table = heap.alloc(&mut thread, TABLE, 13)?;
+    let words = [
+        (HASH_TABLE_WEAKNESS, Word::fixnum(4)),
+        (HASH_TABLE_HIGH_WATER, Word::fixnum(3)),
+        (HASH_TABLE_MARKER, Word::NIL),
+        (HASH_TABLE_KV, entries),
+    ];
+    heap.write_words(table, &words);
+
+    let mut state = heap.lock_state();
+    assert_eq!(state.flush_pending_allocations(), Ok(()));
+    let table = Heap::find(&state, table).unwrap_or(usize::MAX);
+    let mut live = LiveSet::new(state.objects.len());
+    let mut pending = Vec::new();
+    let mut mark = WeakMarkContext {
+        state: &state,
+        layouts: &Layouts::of(&state),
+        full: true,
+        live: &mut live,
+        stack: &mut vec![table],
+        weak_kv: &mut HashMap::new(),
+        pending: &mut pending,
+    };
+    mark.drain_with(Vec::new());
+    drop(state);
+    assert_eq!(pending, [table]);
+    assert_eq!(live.len(), 2, "only the table and its entry vector");
     heap.unregister_thread(&thread);
     Ok(())
 }

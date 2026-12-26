@@ -42,7 +42,7 @@ fn native_safepoint_waiting_for_gate_is_a_parked_mutator() {
                 std::ptr::NonNull::from(&mut thread),
                 frame[3..].as_mut_ptr().cast(),
                 code.address(),
-            )
+            );
         };
         worker_heap.unregister_thread(&thread);
     });

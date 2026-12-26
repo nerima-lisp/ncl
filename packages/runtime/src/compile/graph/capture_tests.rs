@@ -70,3 +70,34 @@ fn file_capture_keeps_a_read_time_instance() -> Result<(), Box<dyn std::error::E
     assert_eq!(calls, "1");
     Ok(())
 }
+
+#[test]
+fn file_load_initializes_a_read_time_instance() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::env::temp_dir().join(format!("ncl-fasl-init-{}.lisp", std::process::id()));
+    let source = "
+        (eval-when (:compile-toplevel :load-toplevel :execute)
+          (defvar *file-init-events* nil)
+          (defclass file-init-item () ((value :initform nil)))
+          (defmethod make-load-form ((item file-init-item) &optional environment)
+            (declare (ignore environment))
+            (values '(progn (push :create *file-init-events*) (make-instance 'file-init-item))
+                    `(progn (push :init *file-init-events*) (setf (slot-value ',item 'value) 42)))))
+        (eval-when (:compile-toplevel)
+          (defparameter *file-init-object* (make-instance 'file-init-item)))
+        (defparameter *file-init-loaded* #.*file-init-object*)";
+    std::fs::write(&path, source)?;
+    let mut runtime = Runtime::new()?;
+    let fasl = runtime.compile_file(&path)?;
+    let loaded = runtime.load_file(&fasl);
+    let events = runtime.eval("(reverse *file-init-events*)")?;
+    let events = runtime.format_result(events);
+    std::fs::remove_file(path)?;
+    std::fs::remove_file(fasl)?;
+    if let Err(error) = loaded {
+        return Err(format!("load: {error}; events: {events}").into());
+    }
+    assert_eq!(events, "(:CREATE :INIT)");
+    let value = runtime.eval("(slot-value *file-init-loaded* 'value)")?;
+    assert_eq!(runtime.format_result(value), "42");
+    Ok(())
+}

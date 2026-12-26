@@ -11,9 +11,8 @@ fn make_load_form_call_keeps_both_values() -> Result<(), Box<dyn std::error::Err
            (declare (ignore item environment))
            (values '(list :created) '(list :initialized)))",
     )?;
-    let direct = runtime.eval(
-        "(multiple-value-list (make-load-form (make-instance 'capture-values-item)))",
-    )?;
+    let direct = runtime
+        .eval("(multiple-value-list (make-load-form (make-instance 'capture-values-item)))")?;
     assert_eq!(
         runtime.format_result(direct),
         "((LIST :CREATED) (LIST :INITIALIZED))"

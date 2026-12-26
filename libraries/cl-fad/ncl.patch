@@ -9,7 +9,7 @@
 -          dotcl)
 +          dotcl ncl)
      (error "~S is not supported on your implementation" 'getenv))
-  
+ 
    (defun directory-from-environment (environment-variable-name)
 
 --- a/cl-fad-714257f064cbe326855701be1aa5ef1199f3c676/fad.lisp
@@ -74,7 +74,7 @@
 +                         (ncl-ext:delete-empty-directory path))
 +                       (delete-file (pathname-as-file path))))
 +                  (t (delete-file path)))))
-+         (delete-entry root))))
++         (delete-entry root))))))
 +  #-(or :allegro :sbcl :ccl-has-delete-directory ncl)
    (walk-directory dirname
                    (lambda (file)

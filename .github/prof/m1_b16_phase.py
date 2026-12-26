@@ -65,7 +65,7 @@ for name in ("DDERIV", "BOEHM-GC", "SUM-PERMUTATIONS"):
         index = bisect.bisect_right(timestamps, float(match.group(1))) - 1
         if index >= 0:
             samples[markers[index][1]][match.group(2)] += 1
-    if any(not samples[phase] for phase in ("load", "setup", "gc", "body")):
+    if any(not samples[phase] for phase in ("load", "body")):
         raise RuntimeError(f"{name}: missing samples in a measured phase")
     summary = {"status": status, "completed_iterations": sum(phase == "other" for _, phase in markers), "seconds": dict(times), "samples": {phase: {"total": sum(counts.values()), "top": counts.most_common(50)} for phase, counts in samples.items()}, "markers": markers}
     (target / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")

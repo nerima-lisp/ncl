@@ -2,14 +2,14 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::super::{
-    delete_empty_directory_builtin, delete_file_builtin, directory_builtin, expand_pattern,
-    file_write_date_builtin, truename_builtin, Runtime,
+    Runtime, delete_empty_directory_builtin, delete_file_builtin, directory_builtin,
+    expand_pattern, file_write_date_builtin, truename_builtin,
 };
-use super::{runtime_and_context, TestDirectory};
+use super::{TestDirectory, runtime_and_context};
 use crate::accessors::pathname_directory_builtin;
 use ncl_object::{
-    classify_object, string_length, string_ref, symbol_name, BuiltinArgs, Local, MultipleValues,
-    ObjectRef, Scope, ThreadContext, Word,
+    BuiltinArgs, Local, MultipleValues, ObjectRef, Scope, ThreadContext, Word, classify_object,
+    string_length, string_ref, symbol_name,
 };
 
 fn rust_string(ctx: &ThreadContext, word: Word) -> String {

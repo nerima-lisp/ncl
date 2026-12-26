@@ -27,8 +27,8 @@ use accessors::{
 };
 pub use error::PathnameError;
 use filesystem::{
-    delete_empty_directory_builtin, delete_file_builtin, directory_builtin, file_write_date_builtin,
-    probe_file_builtin, truename_builtin,
+    delete_empty_directory_builtin, delete_file_builtin, directory_builtin,
+    file_write_date_builtin, probe_file_builtin, truename_builtin,
 };
 pub use named_file::opened_file;
 use pathname::{

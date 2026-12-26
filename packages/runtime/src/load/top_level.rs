@@ -40,7 +40,7 @@ const OTHER_DEFINITIONS: [&str; 8] = [
 /// the `COMMON-LISP` macro `name`.
 fn evaluates_definition(mode: TopLevelMode, name: &str) -> bool {
     match mode.ordinary_form() {
-        OrdinaryForm::Evaluate => false,
+        OrdinaryForm::Evaluate | OrdinaryForm::EvaluateFasl => false,
         OrdinaryForm::Compile => COMPILE_TIME_DEFINITIONS.contains(&name),
         OrdinaryForm::Skip => {
             COMPILE_TIME_DEFINITIONS.contains(&name) || OTHER_DEFINITIONS.contains(&name)
@@ -170,6 +170,7 @@ fn process_ordinary(
     }
     keeping_readtable(runtime, options, |runtime| match treatment {
         OrdinaryForm::Evaluate => runtime.load_form(whole.get()),
+        OrdinaryForm::EvaluateFasl => runtime.load_fasl_form(whole.get()),
         OrdinaryForm::Compile => runtime.compile_only(whole.get()).map(|()| Word::NIL),
         OrdinaryForm::Skip => Ok(Word::NIL),
     })

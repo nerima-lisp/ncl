@@ -102,6 +102,7 @@ fn compile_builtin(
         .get(1)
         .map(|word| HeapRootedWord::new(ctx, word))
         .transpose()?;
+    let mut deferred = false;
     let result = if let Some(definition) = definition.as_ref() {
         let definition_word = definition.get();
         let function = match FunctionObject::try_from(definition_word) {
@@ -113,7 +114,9 @@ fn compile_builtin(
                 definition_word
             }
             Err(_) if definition_word.is_cons() => {
-                compile_lambda_definition(ctx, object, definition_word)?
+                let (function, had_error) = compile_lambda_definition(ctx, object, definition_word)?;
+                deferred = had_error;
+                function
             }
             Err(_) => return Err(ObjectError::TypeError),
         };
@@ -136,7 +139,8 @@ fn compile_builtin(
         name.get()
     };
 
-    values.set(&[result, Word::NIL, Word::NIL]);
+    let flag = if deferred { Word::TRUE } else { Word::NIL };
+    values.set(&[result, flag, flag]);
     Ok(result)
 }
 
@@ -144,7 +148,7 @@ fn compile_lambda_definition(
     ctx: &mut ThreadContext,
     object: &ObjectRuntime,
     definition: Word,
-) -> Result<Word, ObjectError> {
+) -> Result<(Word, bool), ObjectError> {
     let function_form = {
         let mut scope = Scope::new(ctx);
         let definition = scope.root(Local::from_word(definition));
@@ -158,18 +162,18 @@ fn compile_lambda_definition(
     let Some(pointer) = ctx.evaluator_runtime() else {
         return Err(ObjectError::Layout);
     };
-    let (result, undefined_function_condition) =
+    let (result, undefined_function_condition, deferred) =
         ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
-            let result = runtime.compile_lambda_form_with_values(form.get());
+            let (result, deferred) = runtime.track_deferred_errors(|runtime| runtime.compile_lambda_form_with_values(form.get()));
             let condition = if matches!(&result, Err(RuntimeError::UndefinedFunction { .. })) {
                 runtime.pending_undefined_function_condition()
             } else {
                 None
             };
-            (result, condition)
+            (result, condition, deferred)
         });
     match result {
-        Ok((function, _)) => Ok(function),
+        Ok((function, _)) => Ok((function, deferred)),
         Err(error) => Err(crate::native_error::runtime_error_to_object_error(
             ctx,
             object,

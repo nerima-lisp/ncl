@@ -173,6 +173,7 @@ impl<'a> FormExpander<'a> {
         self.ctx.finish_non_local_exit(depth);
         let condition = HeapRootedWord::new(self.ctx, condition)?;
         let condition = self.constant(condition.get())?;
+        self.deferred_macro_errors.push(error.to_string());
         Ok(Step::Done(Expr::Call {
             operator: Operator::Name(SymbolRef::interned("COMMON-LISP", "ERROR")),
             arguments: vec![Expr::Constant(condition)],

@@ -57,6 +57,8 @@ fn a_malformed_integer_element_type_is_a_type_error() {
             "(vector (integer (0 1)))",
             "(vector (integer 0 5 6))",
             "(vector malformed-integer)",
+            "(vector (not malformed-integer))",
+            "(vector (complex (integer \"a\")))",
             "(vector (or (integer \"a\")))",
             "(vector (and (integer \"a\") fixnum))",
             "(vector (not (integer \"a\")))",
@@ -87,6 +89,8 @@ fn a_malformed_constraint_of_an_and_type_is_a_type_error() {
             "(and vector (array t foo))",
             "(and vector (array t (-1)))",
             "(and vector (array t 1 1))",
+            "(and vector (array t (-1 2)))",
+            "(and vector (array t (2 foo)))",
             "(and vector (array t (1 . 2)))",
             "(and vector (vector ((bit) 1)))",
             "(vector (or . 5))",
@@ -129,6 +133,10 @@ fn a_constraint_that_leaves_the_representation_open_is_no_error() {
     check(
         &[
             "(and vector (vector t))",
+            "(and vector (vector *))",
+            "(and vector (or list (array t (2 *))))",
+            "(vector (complex *))",
+            "(vector (complex (integer 0 18446744073709551616)))",
             "(and vector (simple-array t))",
             "(and simple-array vector)",
             "(and vector (array * *))",

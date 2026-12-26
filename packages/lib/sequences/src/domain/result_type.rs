@@ -271,7 +271,7 @@ fn check_integers(
         return Ok(());
     };
     let types = match name.as_str() {
-        "OR" | "AND" | "NOT" | "CONS" => operands.as_slice(),
+        "OR" | "AND" | "NOT" | "CONS" | "COMPLEX" => operands.as_slice(),
         "VECTOR" | "ARRAY" | "SIMPLE-ARRAY" => operands.get(..1).unwrap_or_default(),
         "INTEGER" | "UNSIGNED-BYTE" | "SIGNED-BYTE" | "MOD"
             if !operands.is_empty()
@@ -324,10 +324,13 @@ fn parse(
         ("ARRAY" | "SIMPLE-ARRAY", [element, dimensions]) if dimensions.is_cons() => {
             let dimensions = super::sequence_value(ctx, *dimensions)
                 .and_then(|dimensions| super::selection::sequence_values(ctx, dimensions))?;
-            match dimensions.as_slice() {
-                [_] => element_vector(ctx, runtime, *element, &dimensions),
-                _ => Ok(None), // check-added-lines: allow(wildcard) sequences are rank-one arrays
+            if let [_] = dimensions.as_slice() {
+                return element_vector(ctx, runtime, *element, &dimensions);
             }
+            for dimension in dimensions {
+                vector_length(ctx, &[dimension])?.ok_or(ObjectError::TypeError)?;
+            }
+            Ok(None)
         }
         ("ARRAY" | "SIMPLE-ARRAY", [_, rank]) if *rank != Word::NIL => {
             let rank = vector_length(ctx, &[*rank])?;

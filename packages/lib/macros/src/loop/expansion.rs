@@ -310,9 +310,12 @@ impl Expander<'_, '_> {
                 ncl_conditions::ConditionIdentifier::ProgramError,
                 &[],
             )
-            .map_err(|error| match error {
-                ncl_conditions::ConditionError::Object(error) => error,
-                _ => ObjectError::Layout,
+            .map_err(|error| {
+                if let ncl_conditions::ConditionError::Object(error) = error {
+                    error
+                } else {
+                    ObjectError::Layout
+                }
             })?;
             self.emit.ctx.set_pending_condition(condition.as_word());
             return Err(ObjectError::TypeError);

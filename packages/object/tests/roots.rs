@@ -1,8 +1,8 @@
 //! Integration tests for rooted word stacks and heap-root registration.
 
 use ncl_object::{
-    ObjectError, Runtime, ThreadContext, Word, pop_root, push_heap_root, push_root, try_pop_root,
-    try_push_root, unregister_heap_root,
+    HeapRootedWord, ObjectError, Runtime, ThreadContext, Word, car, make_cons, pop_root,
+    push_heap_root, push_root, try_pop_root, try_push_root, unregister_heap_root, with_roots,
 };
 
 fn setup() -> (Runtime, Box<ThreadContext>) {
@@ -74,4 +74,36 @@ fn unregister_heap_root_reports_invalid_tokens() {
         unregister_heap_root(&runtime, token),
         Err(ObjectError::RootStackCorrupted)
     );
+}
+
+#[test]
+fn with_roots_follows_every_word_through_a_collection() -> Result<(), ObjectError> {
+    let (runtime, mut ctx) = setup();
+    let mut conses = Vec::new();
+    for count in 0..=20 {
+        let words: Vec<_> = conses.iter().map(HeapRootedWord::get).collect();
+        with_roots(&mut ctx, &words, |ctx, roots| {
+            ctx.collect(true)?;
+            assert_eq!(roots.len(), words.len());
+            for (index, root) in (0_i64..).zip(roots) {
+                assert_eq!(car(ctx, root.get()), Ok(Word::fixnum(index)));
+            }
+            Ok(())
+        })?;
+        let cons = make_cons(&mut ctx, &runtime, Word::fixnum(count), Word::NIL)?;
+        conses.push(HeapRootedWord::new(&ctx, cons)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn with_roots_of_no_words_leaves_the_root_stack_alone() -> Result<(), ObjectError> {
+    let (_runtime, mut ctx) = setup();
+    let mut extra = Word::NIL;
+    let extra_token = with_roots(&mut ctx, &[], |ctx, roots| {
+        assert!(roots.is_empty());
+        Ok(push_root(ctx, &mut extra))
+    })?;
+    assert!(pop_root(&mut ctx, extra_token));
+    Ok(())
 }

@@ -101,8 +101,6 @@ impl Thread {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if !self.transition_to_lisp_if_idle(&stop_world) {
-                    // Native code may have changed callee-saved roots since entering Native.
-                    self.publish_snapshot();
                     #[cfg(test)]
                     TEST_NATIVE_WAIT_SIGNAL.with(|signal| {
                         if let Some(signal) = signal.borrow().as_ref() {
@@ -250,5 +248,54 @@ mod tests {
         assert_eq!(roots_len, 1);
         assert_eq!(native_state, NativeState::Native);
         assert!(worker.join().is_ok());
+    }
+
+    #[test]
+    fn leaving_native_does_not_republish_while_collection_is_requested() {
+        let heap = Arc::new(crate::Heap::new(crate::HeapConfig::default()));
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (start_tx, start_rx) = mpsc::channel();
+        let (waiting_tx, waiting_rx) = mpsc::channel();
+        let (result_tx, result_rx) = mpsc::channel();
+        let worker_heap = Arc::clone(&heap);
+        let worker = thread::spawn(move || {
+            let mut thread = Thread::new();
+            assert!(worker_heap.register_thread(&mut thread).is_ok());
+            thread.enter_native();
+            thread.stack_bounds = Some((1, 2));
+            thread.stack_scan_start = Some(1);
+            thread.callee_saved = [0x1234; 16];
+            TEST_NATIVE_WAIT_SIGNAL.with(|signal| *signal.borrow_mut() = Some(waiting_tx));
+            assert!(ready_tx.send(()).is_ok());
+            assert!(start_rx.recv().is_ok());
+            thread.leave_native();
+            let snapshot = (
+                thread.stack_bounds,
+                thread.stack_scan_start,
+                thread.callee_saved,
+            );
+            worker_heap.unregister_thread(&thread);
+            assert!(result_tx.send(snapshot).is_ok());
+        });
+        assert!(ready_rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        let mut stop_world = heap
+            .stop_world
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        stop_world.requested = true;
+        drop(stop_world);
+        assert!(start_tx.send(()).is_ok());
+        let waiting = waiting_rx.recv_timeout(Duration::from_secs(5));
+        let mut stop_world = heap
+            .stop_world
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        stop_world.requested = false;
+        drop(stop_world);
+        heap.stop_world_ready.notify_all();
+        let result = result_rx.recv_timeout(Duration::from_secs(5));
+        assert!(worker.join().is_ok());
+        assert!(waiting.is_ok());
+        assert_eq!(result, Ok((Some((1, 2)), Some(1), [0x1234; 16])));
     }
 }

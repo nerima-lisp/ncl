@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use ncl_object::{Runtime, ThreadContext, Word};
+use ncl_object::{HeapRootedWord, Runtime, ThreadContext, Word};
 
 use crate::ThreadError;
 use crate::state::{lock, make_named_object, read_handle, read_slot};
@@ -206,9 +206,11 @@ pub fn with_mutex<T>(
     mutex: Word,
     f: impl FnOnce(&mut ThreadContext) -> Result<T, ThreadError>,
 ) -> Result<T, ThreadError> {
-    get_mutex(ctx, mutex, true, None)?;
+    mutex_handle(ctx, mutex)?;
+    let mutex = HeapRootedWord::new(ctx, mutex)?;
+    get_mutex(ctx, mutex.get(), true, None)?;
     let result = f(ctx);
-    let released = release_mutex(ctx, mutex);
+    let released = release_mutex(ctx, mutex.get());
     match (result, released) {
         (Err(error), _) | (Ok(_), Err(error)) => Err(error),
         (Ok(value), Ok(())) => Ok(value),

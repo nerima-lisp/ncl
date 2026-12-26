@@ -153,7 +153,7 @@ impl Thread {
     }
     /// Publish a word found by conservative stack or register scanning.
     pub fn publish_conservative_root(&mut self, value: Word) {
-        self.conservative_roots.push(value);
+        self.enter_lisp_state().conservative_roots.push(value);
     }
     /// Return the current safepoint state.
     #[must_use]

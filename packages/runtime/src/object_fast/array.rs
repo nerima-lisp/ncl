@@ -3,8 +3,8 @@
 use std::ptr::NonNull;
 
 use ncl_object::{
-    ArrayElementType, BuiltinPackage, ThreadContext, Word, array_offset, simple_vector_offset,
-    push_heap_root, validate_array_element, widetag,
+    ArrayElementType, BuiltinPackage, ThreadContext, Word, array_offset, push_heap_root,
+    simple_vector_offset, validate_array_element, widetag,
 };
 use ncl_sys::{Thread, with_native_context};
 
@@ -257,18 +257,23 @@ extern "C" fn svref_set(thread: NonNull<Thread>, vector: Word, index: Word, valu
     word
 }
 
-extern "C" fn vector_push_extend(thread: NonNull<Thread>, mut value: Word, mut vector: Word) -> Word {
+extern "C" fn vector_push_extend(
+    thread: NonNull<Thread>,
+    mut value: Word,
+    mut vector: Word,
+) -> Word {
     let Some(result) = with_native_context(thread, |invocation: &mut NativeInvocation<'_>| {
         let context = &mut *invocation.context;
         let object = invocation.object;
         let value_root = push_heap_root(object, &mut value);
         let vector_root = push_heap_root(object, &mut vector);
-        let result = ncl_arrays::vector_push_extend(context, object, vector, value, 1)
-            .and_then(|(index, _)| {
+        let result = ncl_arrays::vector_push_extend(context, object, vector, value, 1).and_then(
+            |(index, _)| {
                 i64::try_from(index)
                     .map(Word::fixnum)
                     .map_err(|_| ncl_object::ObjectError::Layout)
-            });
+            },
+        );
         let result = match result {
             Ok(word) => word,
             Err(error) => Word::from_bits(signal_builtin_error(context, object, error)),

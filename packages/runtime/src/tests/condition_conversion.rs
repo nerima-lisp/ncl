@@ -16,13 +16,7 @@ fn condition_converter_with_pending_object_error(
 #[test]
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 fn macro_call_rejects_and_clears_pending_native_error() -> Result<(), Box<dyn std::error::Error>> {
-    static ENTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    extern "C" fn fail(thread: std::ptr::NonNull<ncl_sys::Thread>) -> Word {
-        ENTERED.store(true, std::sync::atomic::Ordering::SeqCst);
-        // SAFETY: the native invocation supplies its live registered thread.
-        unsafe { ncl_sys::native_car(thread, Word::fixnum(1)) }
-    }
-    let native = native_entry_code(fail as *const () as usize)?;
+    let native = native_entry_code(ncl_sys::native_car as *const () as usize)?;
     let mut runtime = Runtime::new()?;
     let code = ncl_object::make_code_object(
         &mut runtime.context,
@@ -48,11 +42,19 @@ fn macro_call_rejects_and_clears_pending_native_error() -> Result<(), Box<dyn st
             &mut runtime.context,
             &runtime.object,
             function,
+            &[Word::NIL],
+        ),
+        Ok(Word::NIL),
+    );
+    assert_eq!(
+        crate::support::call_macro_function(
+            &mut runtime.context,
+            &runtime.object,
+            function,
             &[Word::fixnum(1)],
         ),
         Err(ObjectError::Layout),
     );
-    assert!(ENTERED.load(std::sync::atomic::Ordering::SeqCst));
     assert!(!runtime.context.thread_access().runtime_error_pending());
     Ok(())
 }

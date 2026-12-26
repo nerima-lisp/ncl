@@ -1,8 +1,6 @@
 //! Dynamic (special-variable) binding for `let`/`let*`.
 
-use ncl_ir::{
-    BlockId, HandlerKind, HandlerRegion, HandlerRegionId, OpKind, Terminator, Ty, ValueId,
-};
+use ncl_ir::{BlockId, HandlerKind, HandlerRegion, HandlerRegionId, Terminator, Ty, ValueId};
 
 use crate::ast::Expr;
 use crate::declaration::Declaration;
@@ -215,11 +213,7 @@ impl Context<'_> {
     /// unbound) when leaving normally and when a non-local exit unwinds past
     /// this point. Bindings close in the reverse order of opening.
     ///
-    /// This reuses exactly the `progv` handler-region machinery (the same
-    /// GC-safe binding stack, established via [`HandlerKind::Progv`] and the
-    /// `EnterProgv`/`LeaveProgv` runtime functions): a binding that names a
-    /// special variable behaves precisely like a one-variable `progv` wrapped
-    /// around the rest of the form.
+    /// The single-binding handler uses the same restoration stack as `progv`.
     pub(super) fn open_dynamic_binding(
         &mut self,
         f: &mut FunctionLowerer,
@@ -227,35 +221,15 @@ impl Context<'_> {
         value: ValueId,
     ) -> Result<DynamicBinding, LowerError> {
         let symbol = f.symbol(name)?;
-        let nil = f.nil()?;
         f.safepoint()?;
-        let symbols = f.one(
-            OpKind::Builtin {
-                name: "CONS".to_owned(),
-                args: vec![symbol, nil],
-                specialization: None,
-                specialization_disabled: self.specialization_disabled(),
-            },
-            Ty::Word,
-        )?;
-        f.safepoint()?;
-        let values = f.one(
-            OpKind::Builtin {
-                name: "CONS".to_owned(),
-                args: vec![value, nil],
-                specialization: None,
-                specialization_disabled: self.specialization_disabled(),
-            },
-            Ty::Word,
-        )?;
         let region_id = HandlerRegionId(self.next_region);
         self.next_region += 1;
         let first_new_region = self.regions.len();
         let start = self.enter(f, region_id)?;
         f.env().bind_special(name.clone());
         Ok(DynamicBinding {
-            symbols,
-            values,
+            symbols: symbol,
+            values: value,
             region_id,
             first_new_region,
             start,
@@ -300,7 +274,7 @@ impl Context<'_> {
         })?;
         self.regions.push(HandlerRegion {
             id: binding.region_id,
-            kind: HandlerKind::Progv,
+            kind: HandlerKind::SingleBinding,
             protected,
             handler,
             cleanup: None,

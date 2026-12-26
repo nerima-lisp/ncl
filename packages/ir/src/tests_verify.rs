@@ -2219,6 +2219,7 @@ fn handler_fixnum_function(kind: HandlerKind, builtin_args: Vec<ValueId>) -> Fun
     let name = match kind {
         HandlerKind::Catch => "catch-fixnum-join",
         HandlerKind::Progv => "progv-fixnum-join",
+        HandlerKind::SingleBinding => "single-binding-fixnum-join",
         HandlerKind::UnwindProtect => "unwind-fixnum-join",
     };
     finish(

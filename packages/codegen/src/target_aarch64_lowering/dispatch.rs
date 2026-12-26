@@ -273,7 +273,7 @@ fn try_dispatch_candidates(
                     },
                 )?;
             }
-            HandlerKind::UnwindProtect | HandlerKind::Progv => {
+            HandlerKind::UnwindProtect | HandlerKind::Progv | HandlerKind::SingleBinding => {
                 emit(assembler, Inst::B { label: target })?;
             }
         }

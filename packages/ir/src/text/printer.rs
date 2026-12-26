@@ -90,6 +90,7 @@ fn encode_function(w: &mut Writer, f: &Function) {
             crate::HandlerKind::Catch => 0,
             crate::HandlerKind::UnwindProtect => 1,
             crate::HandlerKind::Progv => 2,
+            crate::HandlerKind::SingleBinding => 3,
         });
         vec_len(w, h.protected.len());
         for b in &h.protected {

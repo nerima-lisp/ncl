@@ -112,6 +112,8 @@ pub enum RuntimeFunction {
     EnterUnwindProtect,
     /// Enter a progv handler.
     EnterProgv,
+    /// Enter a single dynamic binding.
+    EnterSingleBinding,
     /// Leave a catch handler.
     LeaveCatch,
     /// Leave an unwind-protect handler.

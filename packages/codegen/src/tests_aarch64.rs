@@ -69,6 +69,7 @@ impl RuntimeAbi for Aarch64FixtureAbi {
             | RuntimeFunction::EnterCatch
             | RuntimeFunction::EnterUnwindProtect
             | RuntimeFunction::EnterProgv
+            | RuntimeFunction::EnterSingleBinding
             | RuntimeFunction::SignalTypeError
             | RuntimeFunction::WriteBarrier
             | RuntimeFunction::LeaveCatch

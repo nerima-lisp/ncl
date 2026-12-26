@@ -425,6 +425,7 @@ pub enum HandlerKind {
     Catch,
     UnwindProtect,
     Progv,
+    SingleBinding,
 }
 /// A basic block.
 #[derive(Clone, Debug, Eq, PartialEq)]

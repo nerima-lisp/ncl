@@ -183,6 +183,14 @@ pub fn verify(function: &Function) -> Result<(), Vec<VerifyError>> {
                     errors.push(VerifyError::HandlerMismatch(region.handler));
                 }
             }
+            crate::HandlerKind::SingleBinding => {
+                if region.binding_targets.len() != 2
+                    || region.catch_tag.is_some()
+                    || region.cleanup.is_some()
+                {
+                    errors.push(VerifyError::HandlerMismatch(region.handler));
+                }
+            }
         }
         let handler_params = blocks
             .get(&region.handler)
@@ -193,9 +201,9 @@ pub fn verify(function: &Function) -> Result<(), Vec<VerifyError>> {
                 region.binding_targets.is_empty()
             }
             crate::HandlerKind::Catch => handler_params.len() - 1 == region.binding_targets.len(),
-            crate::HandlerKind::UnwindProtect | crate::HandlerKind::Progv => {
-                handler_params.is_empty()
-            }
+            crate::HandlerKind::UnwindProtect
+            | crate::HandlerKind::Progv
+            | crate::HandlerKind::SingleBinding => handler_params.is_empty(),
         };
         if !handler_inputs_match {
             errors.push(VerifyError::HandlerMismatch(region.handler));

@@ -15,7 +15,7 @@ enum State {
     Done,
 }
 
-pub(crate) struct Restore {
+pub struct Restore {
     graph: Graph,
     roots: HeapRootedWords,
     states: Vec<State>,
@@ -75,6 +75,15 @@ impl Restore {
         }
         self.set_state(index, State::Creating)?;
         let node = self.graph.nodes.get(index).ok_or_else(invalid)?.clone();
+        self.materialize(runtime, index, node)
+    }
+
+    fn materialize(
+        &mut self,
+        runtime: &mut Runtime,
+        index: usize,
+        node: Node,
+    ) -> Result<Word, RuntimeError> {
         match node {
             Node::Nil => self.set(index, Word::NIL)?,
             Node::True => self.set(index, Word::TRUE)?,
@@ -101,15 +110,7 @@ impl Restore {
                 self.set(index, value.into())?;
             }
             Node::Ratio(numerator, denominator) | Node::Complex(numerator, denominator) => {
-                let first = self.object(runtime, numerator)?;
-                let first = HeapRootedWord::new(&runtime.context, first)?;
-                let second = self.object(runtime, denominator)?;
-                let value: Word = if matches!(self.graph.nodes.get(index), Some(Node::Ratio(..))) {
-                    make_ratio(&mut runtime.context, &runtime.object, first.get(), second)?.into()
-                } else {
-                    make_complex(&mut runtime.context, &runtime.object, first.get(), second)?.into()
-                };
-                self.set(index, value)?;
+                self.number_pair(runtime, index, numerator, denominator)?;
             }
             Node::Symbol { package, name } => {
                 let symbol = if let Some(package) = package {
@@ -167,28 +168,7 @@ impl Restore {
                     simple_vector_set(&mut runtime.context, self.get(index)?, position, value)?;
                 }
             }
-            Node::Pathname(parts) => {
-                let args = HeapRootedWords::new(&runtime.context, &[Word::NIL; 12])?;
-                for (position, (id, keyword)) in parts
-                    .into_iter()
-                    .zip(["HOST", "DEVICE", "DIRECTORY", "NAME", "TYPE", "VERSION"])
-                    .enumerate()
-                {
-                    let value = self.object(runtime, id)?;
-                    args.get(position * 2 + 1).ok_or_else(invalid)?.set(value);
-                    let package = runtime
-                        .object
-                        .find_package(&runtime.context, "KEYWORD")
-                        .ok_or_else(invalid)?;
-                    let symbol = Package::from_word(package)
-                        .intern(&mut runtime.context, &runtime.object, keyword)?
-                        .0;
-                    args.get(position * 2).ok_or_else(invalid)?.set(symbol);
-                }
-                let words = args.iter().map(|root| root.get()).collect::<Vec<_>>();
-                let word = super::capture::call(runtime, "MAKE-PATHNAME", &words)?.0;
-                self.set(index, word)?;
-            }
+            Node::Pathname(parts) => self.pathname(runtime, index, parts)?,
             Node::Instance { creation, .. } => {
                 let creation = self.object(runtime, creation)?;
                 let created = runtime.eval_form(creation)?;
@@ -201,6 +181,52 @@ impl Restore {
         }
         self.set_state(index, State::Done)?;
         self.get(index)
+    }
+
+    fn number_pair(
+        &mut self,
+        runtime: &mut Runtime,
+        index: usize,
+        first: Id,
+        second: Id,
+    ) -> Result<(), RuntimeError> {
+        let first = self.object(runtime, first)?;
+        let first = HeapRootedWord::new(&runtime.context, first)?;
+        let second = self.object(runtime, second)?;
+        let value: Word = if matches!(self.graph.nodes.get(index), Some(Node::Ratio(..))) {
+            make_ratio(&mut runtime.context, &runtime.object, first.get(), second)?.into()
+        } else {
+            make_complex(&mut runtime.context, &runtime.object, first.get(), second)?.into()
+        };
+        self.set(index, value)
+    }
+
+    fn pathname(
+        &mut self,
+        runtime: &mut Runtime,
+        index: usize,
+        parts: [Id; 6],
+    ) -> Result<(), RuntimeError> {
+        let args = HeapRootedWords::new(&runtime.context, &[Word::NIL; 12])?;
+        for (position, (id, keyword)) in parts
+            .into_iter()
+            .zip(["HOST", "DEVICE", "DIRECTORY", "NAME", "TYPE", "VERSION"])
+            .enumerate()
+        {
+            let value = self.object(runtime, id)?;
+            args.get(position * 2 + 1).ok_or_else(invalid)?.set(value);
+            let package = runtime
+                .object
+                .find_package(&runtime.context, "KEYWORD")
+                .ok_or_else(invalid)?;
+            let symbol = Package::from_word(package)
+                .intern(&mut runtime.context, &runtime.object, keyword)?
+                .0;
+            args.get(position * 2).ok_or_else(invalid)?.set(symbol);
+        }
+        let words = args.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
+        let word = super::capture::call(runtime, "MAKE-PATHNAME", &words)?.0;
+        self.set(index, word)
     }
 
     fn initialize(&mut self, runtime: &mut Runtime, index: usize) -> Result<(), RuntimeError> {
@@ -247,7 +273,7 @@ impl Restore {
                     State::Initializing | State::Done => {}
                 },
                 Node::Cons(car, cdr) | Node::Ratio(car, cdr) | Node::Complex(car, cdr) => {
-                    pending.extend([*car, *cdr])
+                    pending.extend([*car, *cdr]);
                 }
                 Node::Vector(parts) => pending.extend(parts),
                 Node::Pathname(parts) => pending.extend(parts),

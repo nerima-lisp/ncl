@@ -37,7 +37,7 @@ pub(super) fn source_forms_with_print(
     )
 }
 
-pub(crate) fn source_forms_with_capture(
+pub fn source_forms_with_capture(
     runtime: &mut Runtime,
     source: &str,
     mode: TopLevelMode,

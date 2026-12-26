@@ -25,7 +25,7 @@ mod top_level;
 pub use keywords::keyword_arguments;
 use read_options::common_lisp_variable_value;
 pub use read_options::current_read_options;
-pub(crate) use source::source_forms_with_capture;
+pub use source::source_forms_with_capture;
 use source::{fasl_forms, source_forms_with_print};
 pub use source::{source_forms, source_forms_with_mode};
 pub use support::print_loaded_value;

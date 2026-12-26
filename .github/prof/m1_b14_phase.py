@@ -52,10 +52,12 @@ times = collections.Counter()
 for (start, phase), (finish, _) in zip(markers, markers[1:] + [(end, "end")]):
     times[phase] += finish - start
 samples = collections.defaultdict(collections.Counter)
-script = subprocess.run(["perf", "script", "-i", str(perf_data), "-F", "comm,time,sym"], capture_output=True, text=True, check=True)
+script = subprocess.run(["perf", "script", "-i", str(perf_data), "-F", "comm,time,ip,sym"], capture_output=True, text=True, check=True)
+(output / "perf-script.txt").write_text(script.stdout)
+(output / "perf-script.stderr").write_text(script.stderr)
 timestamps = [stamp for stamp, _ in markers]
 for line in script.stdout.splitlines():
-    match = re.match(r"\s*ncl\s+(\d+\.\d+):\s+(.*)", line)
+    match = re.match(r"\s*ncl\s+(\d+\.\d+):\s+[0-9a-fA-F]+\s+(\S.*)", line)
     if not match:
         continue
     index = bisect.bisect_right(timestamps, float(match.group(1))) - 1

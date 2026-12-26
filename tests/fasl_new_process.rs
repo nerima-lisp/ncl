@@ -122,6 +122,88 @@ fn read_time_side_effect_does_not_recur_in_a_new_process() -> TestResult {
 }
 
 #[test]
+fn shared_instance_remains_identical_in_a_new_process() -> TestResult {
+    check(&[(
+        "shared-instance",
+        "(eval-when (:compile-toplevel :load-toplevel :execute)
+           (defclass saved-object () ())
+           (defmethod make-load-form ((object saved-object) &optional environment)
+             (declare (ignore object environment))
+             '(make-instance 'saved-object)))
+         (eval-when (:compile-toplevel)
+           (defparameter *saved-object* (make-instance 'saved-object)))
+         (defparameter *first-object* #.*saved-object*)
+         (defparameter *second-object* #.*saved-object*)
+         (if (eq *first-object* *second-object*) 42 0)",
+    )])
+}
+
+#[test]
+fn compile_pathnames_survive_in_a_new_process() -> TestResult {
+    check(&[(
+        "compile-pathnames",
+        "(if (and (equal (namestring #.*compile-file-pathname*)
+                         #.(namestring *compile-file-pathname*))
+                  (equal (namestring #.*compile-file-truename*)
+                         #.(namestring *compile-file-truename*)))
+             42 0)",
+    )])
+}
+
+#[test]
+fn load_form_dependencies_are_created_and_initialized_in_order() -> TestResult {
+    let setup = "
+      (eval-when (:compile-toplevel :load-toplevel :execute)
+        (defvar *events* nil)
+        (defclass saved-item ()
+          ((name :initarg :name) (make :initarg :make :initform nil)
+           (init :initform nil)))
+        (defmethod make-load-form ((item saved-item) &optional environment)
+          (declare (ignore environment))
+          (let ((name (slot-value item 'name))
+                (make (slot-value item 'make))
+                (init (slot-value item 'init)))
+            (values `(progn (push (list :create ',name) *events*)
+                            (make-instance 'saved-item :name ',name :make ',make))
+                    `(progn (push (list :init ',name) *events*)
+                            (setf (slot-value ',item 'init) ',init))))))
+      (eval-when (:compile-toplevel)
+        (defparameter *aa* (make-instance 'saved-item :name 'a))
+        (defparameter *bb* (make-instance 'saved-item :name 'b))
+        (defparameter *cc* (make-instance 'saved-item :name 'c))
+        SETUP)
+      FORMS
+      (if (and CHECKS (equal (reverse *events*) 'EVENTS)) 42 0)";
+    let cases = [
+        ("order-4", "(setf (slot-value *bb* 'init) *aa*)",
+         "(defparameter *b* #.*bb*) (defparameter *a* #.*aa*)",
+         "(eq (slot-value *b* 'init) *a*)",
+         "((:create b) (:create a) (:init a) (:init b))"),
+        ("order-7", "(setf (slot-value *bb* 'make) *aa* (slot-value *aa* 'init) *bb*)",
+         "(defparameter *a* #.*aa*) (defparameter *b* #.*bb*)",
+         "(and (eq (slot-value *b* 'make) *a*) (eq (slot-value *a* 'init) *b*))",
+         "((:create a) (:create b) (:init b) (:init a))"),
+        ("order-12", "(setf (slot-value *bb* 'init) *aa* (slot-value *cc* 'init) *bb*)",
+         "(defparameter *c* #.*cc*) (defparameter *b* #.*bb*) (defparameter *a* #.*aa*)",
+         "(and (eq (slot-value *c* 'init) *b*) (eq (slot-value *b* 'init) *a*))",
+         "((:create c) (:create b) (:create a) (:init a) (:init b) (:init c))"),
+        ("order-13", "(setf (slot-value *bb* 'make) *aa* (slot-value *cc* 'make) *bb* (slot-value *aa* 'init) *cc* (slot-value *bb* 'init) *cc*)",
+         "(defparameter *a* #.*aa*) (defparameter *b* #.*bb*) (defparameter *c* #.*cc*)",
+         "(and (eq (slot-value *b* 'make) *a*) (eq (slot-value *c* 'make) *b*) (eq (slot-value *a* 'init) *c*) (eq (slot-value *b* 'init) *c*))",
+         "((:create a) (:create b) (:create c) (:init c) (:init b) (:init a))"),
+    ];
+    for (name, definitions, forms, checks, events) in cases {
+        let source = setup.replace("SETUP", definitions).replace("FORMS", forms)
+            .replace("CHECKS", checks).replace("EVENTS", events);
+        let actual = printed_by_the_load(name, &source)?;
+        if actual != "42" {
+            return Err(format!("{name}: {actual}").into());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn definitions_that_a_macro_or_progn_yields_serve_the_load() -> TestResult {
     check(&[
         (

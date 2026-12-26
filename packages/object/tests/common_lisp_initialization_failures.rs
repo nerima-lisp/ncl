@@ -39,7 +39,7 @@ fn initialization_can_be_retried_after_heap_exhaustion() -> Result<(), ObjectErr
     }
     let first = Package::from_word(package.get())
         .find_symbol_by_name(&mut ctx, "&ALLOW-OTHER-KEYS")?
-        .expect("first standard symbol");
+        .unwrap_or_else(|| panic!("first standard symbol missing"));
     let first = HeapRootedWord::new(&ctx, first.0)?;
 
     with_rooted_slice(&mut ctx, &vec![Word::NIL; root_count], |ctx, roots| {
@@ -66,7 +66,10 @@ fn initialization_can_be_retried_after_heap_exhaustion() -> Result<(), ObjectErr
 
     ctx.collect(true)?;
     intern_standard_common_lisp_symbols(&mut ctx, &runtime)?;
-    assert_eq!(runtime.ensure_package(&mut ctx, "COMMON-LISP")?, package.get());
+    assert_eq!(
+        runtime.ensure_package(&mut ctx, "COMMON-LISP")?,
+        package.get()
+    );
     let package = Package::from_word(package.get());
     assert_eq!(
         package.find_symbol_by_name(&mut ctx, "&ALLOW-OTHER-KEYS")?,

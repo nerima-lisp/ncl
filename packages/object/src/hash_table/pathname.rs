@@ -52,21 +52,23 @@ fn class_and_slots(
     (0..simple_vector_length(ctx, slots)?)
         .map(|index| simple_vector_ref(ctx, slots, index))
         .collect::<Result<Vec<_>, _>>()
-        .map(|mut slots| {
+        .and_then(|mut slots| {
             if string_equal(ctx, name, PHYSICAL_CLASS_NAME)
                 && let Some(version) = slots.get_mut(VERSION_SLOT)
-                && is_newest(ctx, *version)
+                && is_newest(ctx, *version)?
             {
                 *version = Word::NIL;
             }
-            Some((class, slots))
+            Ok(Some((class, slots)))
         })
 }
 
 /// Whether a version is `:NEWEST`. Every symbol that is a version is a keyword.
-fn is_newest(ctx: &ThreadContext, version: Word) -> bool {
-    matches!(classify_object(ctx, version), ObjectRef::Symbol(_))
-        && symbol_name(ctx, version).is_ok_and(|name| string_equal(ctx, name, "NEWEST"))
+fn is_newest(ctx: &ThreadContext, version: Word) -> Result<bool, ObjectError> {
+    Ok(
+        matches!(classify_object(ctx, version), ObjectRef::Symbol(_))
+            && string_equal(ctx, symbol_name(ctx, version)?, "NEWEST"),
+    )
 }
 
 /// Whether both objects are pathnames of the same class with `EQUAL`

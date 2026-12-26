@@ -2,7 +2,17 @@ name: TLC
 
 on:
   push:
+    paths:
+      - 'specs/tla/**'
+      - '.github/workflows/tlc.yml'
+      - 'scripts/run_tlc.py'
+      - 'scripts/check_protocol_map.py'
   pull_request:
+    paths:
+      - 'specs/tla/**'
+      - '.github/workflows/tlc.yml'
+      - 'scripts/run_tlc.py'
+      - 'scripts/check_protocol_map.py'
   workflow_dispatch:
 
 permissions:
@@ -18,21 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
-      - run: nix run nixpkgs#actionlint -- .github/workflows/tlc.yml
-
-  protocol-map:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          fetch-depth: 0
-      - run: python3 scripts/check_protocol_map.py --self-test
-      - run: python3 scripts/run_tlc.py --self-test
-      - name: Check protocol changes
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 scripts/check_protocol_map.py --base "$BASE_SHA"
+      - run: nix run nixpkgs#actionlint -- .github/workflows/tlc.yml .github/workflows/protocol-map.yml
 
   tlc:
     runs-on: ubuntu-24.04
@@ -41,6 +37,7 @@ jobs:
       _JAVA_OPTIONS: -Xmx5g
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: python3 scripts/run_tlc.py --self-test
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
       - name: Check positive and negative models
         run: nix shell nixpkgs#tlaplus -c python3 scripts/run_tlc.py

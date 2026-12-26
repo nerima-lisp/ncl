@@ -158,6 +158,29 @@ fn broadcast_writes_every_component_and_reports_the_last() {
 }
 
 #[test]
+fn string_sequence_ranges_and_broadcast_preserve_chunk_boundaries() {
+    let mut lisp = Lisp::new();
+    let first = lisp.output();
+    let second = lisp.output();
+    let broadcast = lisp.make("MAKE-BROADCAST-STREAM", &[first, second]);
+    let source = lisp.string(&format!("x{}λ\ny", "a".repeat(65_535)));
+    let start = lisp.symbol("KEYWORD", "START");
+    let end = lisp.symbol("KEYWORD", "END");
+    let one = lisp.keep(Word::fixnum(1));
+    let boundary = lisp.keep(Word::fixnum(65_537));
+    let empty = lisp.keep(Word::fixnum(3));
+    lisp.apply("WRITE-SEQUENCE", &[source, first, start, empty, end, empty]);
+    lisp.apply("WRITE-SEQUENCE", &[source, first, start, one, end, boundary]);
+    let expected = format!("{}λ", "a".repeat(65_535));
+    assert_eq!(lisp.written(first), expected);
+    assert_eq!(lisp.written(first), "");
+    let text = lisp.string("λ\n");
+    lisp.apply("WRITE-STRING", &[text, broadcast]);
+    assert_eq!(lisp.written(first), "λ\n");
+    assert_eq!(lisp.written(second), "λ\n");
+}
+
+#[test]
 fn two_way_and_concatenated_route_input() {
     let mut lisp = Lisp::new();
     let head = lisp.input("a");

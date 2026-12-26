@@ -172,8 +172,8 @@ fn file_load_initializes_a_read_time_instance() -> Result<(), Box<dyn std::error
 }
 
 #[test]
-fn file_load_restores_the_class_in_an_instance_creation_form() -> Result<(), Box<dyn std::error::Error>>
-{
+fn file_load_restores_the_class_in_an_instance_creation_form()
+-> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::temp_dir().join(format!("ncl-fasl-class-{}.lisp", std::process::id()));
     let source = "
         (eval-when (:compile-toplevel :load-toplevel :execute)

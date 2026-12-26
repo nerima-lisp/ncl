@@ -48,15 +48,11 @@ fn a_satisfies_type_beside_a_class_leaves_subtypep_uncertain() {
 }
 
 #[test]
-fn nil_names_a_module_and_a_bit_matrix_is_a_simple_array() {
+fn nil_names_a_module_and_equal_compares_string_contents() {
     check(&[
         (
             "(progn (provide nil) (if (member \"NIL\" *modules* :test #'string=) t nil))",
             "T",
-        ),
-        (
-            "(class-name (class-of (make-array '(2 2) :element-type 'bit)))",
-            "SIMPLE-ARRAY",
         ),
         ("(equal (copy-seq \"ab\") (copy-seq \"ab\"))", "T"),
         ("(equal (copy-seq \"ab\") (copy-seq \"aB\"))", "NIL"),

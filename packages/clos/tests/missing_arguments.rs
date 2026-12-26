@@ -34,7 +34,7 @@ fn a_missing_required_argument_is_a_type_error() {
             let result = (implementation.function)(
                 &mut ctx,
                 &runtime,
-                &BuiltinArgs::new(&arguments[..supplied]),
+                &BuiltinArgs::new(arguments.get(..supplied).unwrap()),
                 &mut MultipleValues::new(),
             );
             assert!(

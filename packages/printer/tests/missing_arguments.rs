@@ -12,6 +12,7 @@ fn a_missing_required_argument_is_a_type_error() {
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
     ncl_printer::register(&mut ctx, &runtime).unwrap();
+    ncl_lib_streams::register(&runtime).unwrap();
 
     for (package, name, required) in [
         ("COMMON-LISP", "PRINC", 1),
@@ -28,7 +29,7 @@ fn a_missing_required_argument_is_a_type_error() {
             let result = (implementation.function)(
                 &mut ctx,
                 &runtime,
-                &BuiltinArgs::new(&arguments[..supplied]),
+                &BuiltinArgs::new(arguments.get(..supplied).unwrap()),
                 &mut MultipleValues::new(),
             );
             assert!(

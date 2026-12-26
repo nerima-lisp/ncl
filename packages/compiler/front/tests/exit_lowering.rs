@@ -96,7 +96,7 @@ fn a_go_out_of_unwind_protect_is_found_inside_every_form() {
     let binding = fx.list(&[flag, protected]);
     let bindings = fx.list(&[binding]);
     let empty = fx.list(&[]);
-    let execute = fx.list(&[]);
+    let execute = fx.cl("EVAL");
     let situation = fx.list(&[execute]);
 
     let wrappers = [

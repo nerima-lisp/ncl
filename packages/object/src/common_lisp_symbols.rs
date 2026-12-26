@@ -1,4 +1,33 @@
-pub const COMMON_LISP_SYMBOLS: &str = include_str!("common_lisp_symbols.txt");
+use std::sync::OnceLock;
+
+use crate::{ObjectError, Package, Runtime, ThreadContext};
+
+const COMMON_LISP_SYMBOLS: &str = include_str!("common_lisp_symbols.txt");
+
+pub fn is_standard(name: &str) -> bool {
+    static NAMES: OnceLock<Vec<&str>> = OnceLock::new();
+    NAMES
+        .get_or_init(|| COMMON_LISP_SYMBOLS.lines().collect())
+        .binary_search(&name)
+        .is_ok()
+}
+
+/// Intern the standard Common Lisp names after the standard library is registered.
+///
+/// # Errors
+/// Returns an allocation or package error if a standard symbol cannot be interned.
+pub fn intern_standard_common_lisp_symbols(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+) -> Result<(), ObjectError> {
+    let mut package = runtime.ensure_package(ctx, "COMMON-LISP")?;
+    crate::with_root(ctx, &mut package, |ctx, package| {
+        for name in COMMON_LISP_SYMBOLS.lines() {
+            Package::from_word(*package).intern(ctx, runtime, name)?;
+        }
+        Ok(())
+    })
+}
 
 #[cfg(test)]
 mod tests {
@@ -8,7 +37,7 @@ mod tests {
     use crate::package::{EXTERNAL, FindStatus};
     use crate::{ObjectError, Package, Runtime, ThreadContext, Word, get, widetag};
 
-    use super::COMMON_LISP_SYMBOLS;
+    use super::{COMMON_LISP_SYMBOLS, intern_standard_common_lisp_symbols};
 
     #[test]
     fn standard_names_match_the_ansi_test_list() {
@@ -28,6 +57,7 @@ mod tests {
         let runtime = Runtime::new()?;
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime)?;
+        intern_standard_common_lisp_symbols(&mut ctx, &runtime)?;
         let package = Package::from_word(runtime.ensure_package(&mut ctx, "COMMON-LISP")?);
         for name in COMMON_LISP_SYMBOLS.lines() {
             assert!(

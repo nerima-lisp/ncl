@@ -3,6 +3,33 @@ use crate::Runtime;
 use ncl_object::HeapRootedWord;
 
 #[test]
+fn make_load_form_call_keeps_both_values() -> Result<(), Box<dyn std::error::Error>> {
+    let mut runtime = Runtime::new()?;
+    runtime.eval(
+        "(defclass capture-values-item () ())
+         (defmethod make-load-form ((item capture-values-item) &optional environment)
+           (declare (ignore item environment))
+           (values '(list :created) '(list :initialized)))",
+    )?;
+    let object = runtime.eval("(make-instance 'capture-values-item)")?;
+    let object = HeapRootedWord::new(&runtime.context, object)?;
+    let (creation, values) = runtime.with_evaluator_access(|runtime| {
+        super::capture::call(runtime, "MAKE-LOAD-FORM", &[object.get()])
+    })?;
+    let creation = HeapRootedWord::new(&runtime.context, creation)?;
+    let initialization = HeapRootedWord::new(
+        &runtime.context,
+        *values.as_slice().get(1).ok_or("missing second value")?,
+    )?;
+    assert_eq!(runtime.format_result(creation.get()), "(LIST :CREATED)");
+    assert_eq!(
+        runtime.format_result(initialization.get()),
+        "(LIST :INITIALIZED)"
+    );
+    Ok(())
+}
+
+#[test]
 fn instance_capture_invokes_make_load_form_once() -> Result<(), Box<dyn std::error::Error>> {
     let mut runtime = Runtime::new()?;
     runtime.eval(

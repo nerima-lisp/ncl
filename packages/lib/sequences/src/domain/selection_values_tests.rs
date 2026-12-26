@@ -162,7 +162,10 @@ fn packed_bits_cross_word_boundaries_and_reject_damaged_storage() -> TestResult 
     assert_eq!(specialized_values(&ctx, vector, 0..65)?, bits);
     assert_eq!(specialized_values(&ctx, vector, 30..35)?, bits[30..35]);
     for range in [0..1, 31..32, 32..33, 64..65] {
-        assert_eq!(specialized_values(&ctx, vector, range.clone())?, bits[range]);
+        assert_eq!(
+            specialized_values(&ctx, vector, range.clone())?,
+            bits[range]
+        );
     }
     assert_eq!(specialized_values(&ctx, vector, 1..1)?, []);
     assert_eq!(specialized_values(&ctx, vector, 65..65)?, []);
@@ -178,7 +181,12 @@ fn packed_bits_cross_word_boundaries_and_reject_damaged_storage() -> TestResult 
     let header = header_over(&mut ctx, &runtime, vector)?;
     put(&mut ctx, header, STORAGE_INDEX, Word::fixnum(30))?;
     assert_eq!(header_values(&ctx, header)?, Some(bits[30..34].to_vec()));
-    put(&mut ctx, vector, specialized_array_offset::DATA + 1, Word::NIL)?;
+    put(
+        &mut ctx,
+        vector,
+        specialized_array_offset::DATA + 1,
+        Word::NIL,
+    )?;
     assert_eq!(
         specialized_values(&ctx, vector, 30..35),
         Err(ObjectError::Layout)

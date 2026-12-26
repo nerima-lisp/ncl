@@ -15,9 +15,10 @@ fn an_initarg_of_a_shared_slot_follows_the_class_definition() -> Result<(), Obje
         ("NCL", "SHARED-SLOT-CLASS"),
         ("NCL", "SHARED"),
         ("KEYWORD", "SHARED"),
-        (COMMON_LISP, "NIL"),
     ];
-    let [name, slot, initarg, nil] = intern_names(&mut scope, &runtime, names)?;
+    let [name, slot, initarg] = intern_names(&mut scope, &runtime, names)?;
+    let parent = runtime.class(scope.context_mut(), "STANDARD-OBJECT").ok_or(ObjectError::Layout)?;
+    let parent = scope.root::<Word>(Local::from_word(parent));
     let mut previous = None;
     for value in 1..=3 {
         let slots = [SlotSpec {
@@ -29,7 +30,7 @@ fn an_initarg_of_a_shared_slot_follows_the_class_definition() -> Result<(), Obje
             accessors: Vec::new(),
             shared: true,
         }];
-        defclass_register(&mut scope, &runtime, name, nil, &slots)?;
+        defclass_register(&mut scope, &runtime, name, parent, &slots)?;
         for value in [10 * value, value].map(Word::fixnum) {
             let class = runtime
                 .class(scope.context_mut(), "SHARED-SLOT-CLASS")
@@ -130,6 +131,8 @@ fn a_shared_slot_follows_an_initform_that_changes_the_class() -> Result<(), Obje
     let change = initfunction(&mut scope, &runtime, "%TEST-CHANGE", change)?;
     let change = scope.root::<Word>(Local::from_word(change));
     let nil = scope.root::<Word>(Local::from_word(Word::NIL));
+    let parent = runtime.class(scope.context_mut(), "STANDARD-OBJECT").ok_or(ObjectError::Layout)?;
+    let parent = scope.root::<Word>(Local::from_word(parent));
     let mut cells = Vec::new();
     let mut classes = Vec::new();
     for initform in [change, nil] {
@@ -147,7 +150,8 @@ fn a_shared_slot_follows_an_initform_that_changes_the_class() -> Result<(), Obje
         let slots = scope.make_simple_vector(&runtime, &descriptors)?;
         let slots = scope.get(slots).as_word();
         let none = Word::NIL;
-        let class = make_class(scope.context_mut(), &runtime, none, none, slots, none)?;
+        let superclass = scope.get(parent).as_word();
+        let class = make_class(scope.context_mut(), &runtime, none, superclass, slots, none)?;
         cells.push(cell);
         classes.push(scope.root::<Word>(Local::from_word(class)));
     }

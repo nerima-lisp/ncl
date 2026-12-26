@@ -19,3 +19,27 @@ fn private_common_lisp_symbols_remain_usable_without_being_inherited() {
         assert_eq!(runtime.format_result(result), "T", "{source}");
     }
 }
+
+#[test]
+fn fasl_load_preserves_private_symbol_references() {
+    let path = std::env::temp_dir().join(format!(
+        "ncl-private-symbol-fasl-{}.lisp",
+        std::process::id()
+    ));
+    std::fs::write(
+        &path,
+        "(progn (defstruct fasl-private-test value) (eq 'cl::%structure-ref (find-symbol \"%STRUCTURE-REF\" \"COMMON-LISP\")))",
+    )
+    .unwrap_or_else(|error| panic!("source: {error}"));
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime
+        .compile_file(&path)
+        .unwrap_or_else(|error| panic!("compile: {error}"));
+    let result = runtime
+        .load_file(path.with_extension("fasl"))
+        .unwrap_or_else(|error| panic!("load: {error}"));
+    assert_eq!(runtime.format_result(result), "T");
+    std::fs::remove_file(&path).unwrap_or_else(|error| panic!("source cleanup: {error}"));
+    std::fs::remove_file(path.with_extension("fasl"))
+        .unwrap_or_else(|error| panic!("FASL cleanup: {error}"));
+}

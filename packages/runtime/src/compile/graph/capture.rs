@@ -55,42 +55,42 @@ impl Capture {
         } else if word == Word::TRUE {
             Node::True
         } else {
-            match classify_object(&runtime.context, self.roots[index].get()) {
+            match classify_object(&runtime.context, self.root(index)?) {
                 ObjectRef::Fixnum(value) => Node::Fixnum(value),
                 ObjectRef::Character(value) => {
                     Node::Character(char::from_u32(value).ok_or_else(invalid)?)
                 }
                 ObjectRef::Bignum(_) => {
-                    let value = Bignum::from_word(self.roots[index].get());
+                    let value = Bignum::from_word(self.root(index)?);
                     Node::Bignum {
                         negative: bignum_sign(&runtime.context, value)?,
                         limbs: bignum_limbs(&runtime.context, value)?,
                     }
                 }
                 ObjectRef::DoubleFloat(_) => {
-                    let value = DoubleFloat::from_word(self.roots[index].get());
+                    let value = DoubleFloat::from_word(self.root(index)?);
                     Node::Double(double_value(&runtime.context, value)?.to_bits())
                 }
                 ObjectRef::Ratio(_) => {
-                    let value = Ratio::from_word(self.roots[index].get());
+                    let value = Ratio::from_word(self.root(index)?);
                     let numerator = ratio_numerator(&runtime.context, value)?;
                     let numerator = self.add(runtime, numerator)?;
-                    let value = Ratio::from_word(self.roots[index].get());
+                    let value = Ratio::from_word(self.root(index)?);
                     let denominator = ratio_denominator(&runtime.context, value)?;
                     let denominator = self.add(runtime, denominator)?;
                     Node::Ratio(numerator, denominator)
                 }
                 ObjectRef::Complex(_) => {
-                    let value = Complex::from_word(self.roots[index].get());
+                    let value = Complex::from_word(self.root(index)?);
                     let real = complex_real(&runtime.context, value)?;
                     let real = self.add(runtime, real)?;
-                    let value = Complex::from_word(self.roots[index].get());
+                    let value = Complex::from_word(self.root(index)?);
                     let imaginary = complex_imag(&runtime.context, value)?;
                     let imaginary = self.add(runtime, imaginary)?;
                     Node::Complex(real, imaginary)
                 }
                 ObjectRef::Symbol(_) => {
-                    let word = self.roots[index].get();
+                    let word = self.root(index)?;
                     let name = text(runtime, symbol_name(&runtime.context, word)?)?;
                     let package = symbol_package(&runtime.context, word)?;
                     let package = if package == Word::NIL {
@@ -103,30 +103,30 @@ impl Capture {
                     };
                     Node::Symbol { package, name }
                 }
-                ObjectRef::String(_) => Node::String(text(runtime, self.roots[index].get())?),
+                ObjectRef::String(_) => Node::String(text(runtime, self.root(index)?)?),
                 ObjectRef::Package(_) => Node::Package(text(
                     runtime,
-                    Package::from_word(self.roots[index].get()).name(&runtime.context)?,
+                    Package::from_word(self.root(index)?).name(&runtime.context)?,
                 )?),
                 ObjectRef::Cons(_) => {
-                    let first = car(&runtime.context, self.roots[index].get())?;
+                    let first = car(&runtime.context, self.root(index)?)?;
                     let first = self.add(runtime, first)?;
-                    let rest = cdr(&runtime.context, self.roots[index].get())?;
+                    let rest = cdr(&runtime.context, self.root(index)?)?;
                     let rest = self.add(runtime, rest)?;
                     Node::Cons(first, rest)
                 }
                 ObjectRef::SimpleVector(_) => {
-                    let length = simple_vector_length(&runtime.context, self.roots[index].get())?;
+                    let length = simple_vector_length(&runtime.context, self.root(index)?)?;
                     let mut elements = Vec::with_capacity(length);
                     for position in 0..length {
                         let value =
-                            simple_vector_ref(&runtime.context, self.roots[index].get(), position)?;
+                            simple_vector_ref(&runtime.context, self.root(index)?, position)?;
                         elements.push(self.add(runtime, value)?);
                     }
                     Node::Vector(elements)
                 }
                 ObjectRef::Instance(_) | ObjectRef::Structure(_) => {
-                    let pathname = call(runtime, "PATHNAMEP", &[self.roots[index].get()])?.0;
+                    let pathname = call(runtime, "PATHNAMEP", &[self.root(index)?])?.0;
                     if pathname != Word::NIL {
                         let mut parts = [0; 6];
                         for (position, (part, name)) in parts
@@ -141,7 +141,7 @@ impl Capture {
                             ])
                             .enumerate()
                         {
-                            let value = call(runtime, name, &[self.roots[index].get()])?.0;
+                            let value = call(runtime, name, &[self.root(index)?])?.0;
                             if position == 0 && value != Word::NIL {
                                 return Err(RuntimeError::Native(
                                     "unsupported logical pathname literal".to_owned(),
@@ -152,7 +152,7 @@ impl Capture {
                         Node::Pathname(parts)
                     } else {
                         let (creation, values) =
-                            call(runtime, "MAKE-LOAD-FORM", &[self.roots[index].get()])?;
+                            call(runtime, "MAKE-LOAD-FORM", &[self.root(index)?])?;
                         let initialization = values
                             .as_slice()
                             .get(1)
@@ -172,15 +172,19 @@ impl Capture {
                         }
                     }
                 }
-                _ => {
-                    return Err(RuntimeError::Native(
-                        "unsupported FASL literal object".to_owned(),
-                    ));
+                other => {
+                    return Err(RuntimeError::Native(format!(
+                        "unsupported FASL literal object: {other:?}"
+                    )));
                 }
             }
         };
-        self.nodes[index] = node;
+        *self.nodes.get_mut(index).ok_or_else(invalid)? = node;
         Ok(id)
+    }
+
+    fn root(&self, index: usize) -> Result<Word, RuntimeError> {
+        Ok(self.roots.get(index).ok_or_else(invalid)?.get())
     }
 }
 

@@ -37,6 +37,26 @@ fn a_satisfies_type_beside_a_class_leaves_subtypep_uncertain() {
             "(NIL NIL)",
         ),
         (
+            "(multiple-value-list
+               (subtypep '(or (satisfies evenp) ncl-subtype-a) 'integer))",
+            "(NIL NIL)",
+        ),
+        (
+            "(multiple-value-list
+               (subtypep 'integer '(or (satisfies evenp) ncl-subtype-a)))",
+            "(NIL NIL)",
+        ),
+        (
+            "(multiple-value-list
+               (subtypep '(and (satisfies evenp) ncl-subtype-a) 'integer))",
+            "(NIL NIL)",
+        ),
+        (
+            "(multiple-value-list
+               (subtypep 'integer '(and (satisfies evenp) ncl-subtype-a)))",
+            "(NIL NIL)",
+        ),
+        (
             "(multiple-value-list (subtypep '(or integer symbol) 'atom))",
             "(T T)",
         ),

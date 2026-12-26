@@ -59,11 +59,11 @@ pub use builtin_package::BuiltinPackage;
 pub use character_case::{char_downcase, char_upcase, fold_character_code};
 pub use character_name::{char_name, name_char};
 pub use classify::{ObjectRef, classify, classify_object, object_widetag};
-pub use common_lisp_symbols::intern_standard_common_lisp_symbols;
 pub use code::code_slot;
 pub use code::{
     CodeObject, code_constants, code_debug, code_entry, code_size, code_stack_map, make_code_object,
 };
+pub use common_lisp_symbols::intern_standard_common_lisp_symbols;
 pub use cons::{rplaca, rplacd};
 pub use context::ThreadContext;
 pub use float::{ExactReal, ratio_to_f64, real_to_f64};

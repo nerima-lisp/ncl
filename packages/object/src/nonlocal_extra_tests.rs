@@ -4,7 +4,86 @@
     reason = "The unit tests expect valid runtime setup and control transitions."
 )]
 mod tests {
-    use crate::{Runtime, ThreadContext, Word, make_string, pop_root, push_root, string_length};
+    use crate::{
+        ObjectError, Runtime, ThreadContext, Word, make_string, make_symbol, pop_root, push_root,
+        string_length,
+    };
+
+    fn context() -> Result<(Runtime, ThreadContext), ObjectError> {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        ctx.register(&runtime)?;
+        Ok((runtime, ctx))
+    }
+
+    #[test]
+    fn single_binding_restores_nested_values_after_gc_and_throw() -> Result<(), ObjectError> {
+        let (runtime, mut ctx) = context()?;
+        let name = make_string(&mut ctx, &runtime, &['X'])?;
+        let mut symbol = make_symbol(&mut ctx, &runtime, name)?;
+        let root = push_root(&mut ctx, &mut symbol);
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::UNBOUND));
+        ctx.enter_single_binding(symbol, Word::fixnum(1))?;
+        ctx.enter_catch(Word::fixnum(3))?;
+        ctx.enter_single_binding(symbol, Word::fixnum(2))?;
+        ctx.set_gc_stress(true);
+        ctx.set_strict_forwarding(true);
+        ctx.collect(true)?;
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::fixnum(2)));
+        ctx.throw(Word::fixnum(3), Word::fixnum(4))?;
+        ctx.leave_progv()?;
+        assert!(ctx.thread.pending());
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::fixnum(1)));
+        ctx.leave_catch()?;
+        ctx.leave_progv()?;
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::UNBOUND));
+        assert!(pop_root(&mut ctx, root));
+        Ok(())
+    }
+
+    #[test]
+    fn single_binding_failure_does_not_push_a_frame() -> Result<(), ObjectError> {
+        let (runtime, mut ctx) = context()?;
+        let name = make_string(&mut ctx, &runtime, &['X'])?;
+        let symbol = make_symbol(&mut ctx, &runtime, name)?;
+        ctx.enter_single_binding(symbol, Word::fixnum(8))?;
+        ctx.enter_catch(Word::fixnum(3))?;
+        assert!(
+            ctx.enter_single_binding(Word::fixnum(1), Word::NIL)
+                .is_err()
+        );
+        assert_eq!(
+            ctx.enter_single_binding(Word::TRUE, Word::NIL),
+            Err(ObjectError::TypeError)
+        );
+        ctx.throw(Word::fixnum(3), Word::NIL)?;
+        ctx.leave_catch()?;
+        assert!(!ctx.thread.pending());
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::fixnum(8)));
+        ctx.leave_progv()?;
+        assert_eq!(crate::symbol_value(&ctx, symbol), Ok(Word::UNBOUND));
+        Ok(())
+    }
+
+    #[test]
+    fn single_binding_roots_previous_heap_value() -> Result<(), ObjectError> {
+        let (runtime, mut ctx) = context()?;
+        let name = make_string(&mut ctx, &runtime, &['X'])?;
+        let mut symbol = make_symbol(&mut ctx, &runtime, name)?;
+        let root = push_root(&mut ctx, &mut symbol);
+        let previous = make_string(&mut ctx, &runtime, &['o', 'l', 'd'])?;
+        crate::set_symbol_value(&mut ctx, symbol, previous)?;
+        ctx.enter_single_binding(symbol, Word::fixnum(9))?;
+        ctx.set_gc_stress(true);
+        ctx.set_strict_forwarding(true);
+        ctx.collect(true)?;
+        ctx.leave_progv()?;
+        let restored = crate::symbol_value(&ctx, symbol)?;
+        assert_eq!(crate::string_ref(&ctx, restored, 0), Ok('o'));
+        assert_eq!(crate::string_ref(&ctx, restored, 2), Ok('d'));
+        assert!(pop_root(&mut ctx, root));
+        Ok(())
+    }
 
     #[test]
     fn unwind_protect_restores_all_pending_values() {

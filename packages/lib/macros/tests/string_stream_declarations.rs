@@ -31,7 +31,7 @@ fn an_unreadable_body_form_is_an_error() -> Result<(), ObjectError> {
             .ok_or(ObjectError::UndefinedFunction)?;
         let function = FunctionObject::try_from(function)?;
         assert!(matches!(
-            runtime.call_builtin(&mut ctx, function, &[form]),
+            runtime.call_builtin(&mut ctx, function, &[form, Word::NIL]),
             Err(ObjectError::Storage(_))
         ));
     }

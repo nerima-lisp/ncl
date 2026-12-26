@@ -10,7 +10,7 @@ use ncl_object::{
 };
 
 #[derive(Default)]
-pub(crate) struct Capture {
+pub struct Capture {
     forms: Vec<Id>,
     nodes: Vec<Node>,
     roots: Vec<HeapRootedWord>,
@@ -126,51 +126,7 @@ impl Capture {
                     Node::Vector(elements)
                 }
                 ObjectRef::Instance(_) | ObjectRef::Structure(_) => {
-                    let pathname = call(runtime, "PATHNAMEP", &[self.root(index)?])?.0;
-                    if pathname != Word::NIL {
-                        let mut parts = [0; 6];
-                        for (position, (part, name)) in parts
-                            .iter_mut()
-                            .zip([
-                                "PATHNAME-HOST",
-                                "PATHNAME-DEVICE",
-                                "PATHNAME-DIRECTORY",
-                                "PATHNAME-NAME",
-                                "PATHNAME-TYPE",
-                                "PATHNAME-VERSION",
-                            ])
-                            .enumerate()
-                        {
-                            let value = call(runtime, name, &[self.root(index)?])?.0;
-                            if position == 0 && value != Word::NIL {
-                                return Err(RuntimeError::Native(
-                                    "unsupported logical pathname literal".to_owned(),
-                                ));
-                            }
-                            *part = self.add(runtime, value)?;
-                        }
-                        Node::Pathname(parts)
-                    } else {
-                        let (creation, values) =
-                            call(runtime, "MAKE-LOAD-FORM", &[self.root(index)?])?;
-                        let initialization = values
-                            .as_slice()
-                            .get(1)
-                            .copied()
-                            .filter(|value| *value != Word::NIL);
-                        let creation = HeapRootedWord::new(&runtime.context, creation)?;
-                        let initialization = initialization
-                            .map(|value| HeapRootedWord::new(&runtime.context, value))
-                            .transpose()?;
-                        let creation = self.add(runtime, creation.get())?;
-                        let initialization = initialization
-                            .map(|value| self.add(runtime, value.get()))
-                            .transpose()?;
-                        Node::Instance {
-                            creation,
-                            initialization,
-                        }
-                    }
+                    self.instance(runtime, index)?
                 }
                 other => {
                     return Err(RuntimeError::Native(format!(
@@ -185,6 +141,53 @@ impl Capture {
 
     fn root(&self, index: usize) -> Result<Word, RuntimeError> {
         Ok(self.roots.get(index).ok_or_else(invalid)?.get())
+    }
+
+    fn instance(&mut self, runtime: &mut Runtime, index: usize) -> Result<Node, RuntimeError> {
+        let pathname = call(runtime, "PATHNAMEP", &[self.root(index)?])?.0;
+        if pathname == Word::NIL {
+            let (creation, values) = call(runtime, "MAKE-LOAD-FORM", &[self.root(index)?])?;
+            let initialization = values
+                .as_slice()
+                .get(1)
+                .copied()
+                .filter(|value| *value != Word::NIL);
+            let creation = HeapRootedWord::new(&runtime.context, creation)?;
+            let initialization = initialization
+                .map(|value| HeapRootedWord::new(&runtime.context, value))
+                .transpose()?;
+            let creation = self.add(runtime, creation.get())?;
+            let initialization = initialization
+                .map(|value| self.add(runtime, value.get()))
+                .transpose()?;
+            Ok(Node::Instance {
+                creation,
+                initialization,
+            })
+        } else {
+            let mut parts = [0; 6];
+            for (position, (part, name)) in parts
+                .iter_mut()
+                .zip([
+                    "PATHNAME-HOST",
+                    "PATHNAME-DEVICE",
+                    "PATHNAME-DIRECTORY",
+                    "PATHNAME-NAME",
+                    "PATHNAME-TYPE",
+                    "PATHNAME-VERSION",
+                ])
+                .enumerate()
+            {
+                let value = call(runtime, name, &[self.root(index)?])?.0;
+                if position == 0 && value != Word::NIL {
+                    return Err(RuntimeError::Native(
+                        "unsupported logical pathname literal".to_owned(),
+                    ));
+                }
+                *part = self.add(runtime, value)?;
+            }
+            Ok(Node::Pathname(parts))
+        }
     }
 }
 

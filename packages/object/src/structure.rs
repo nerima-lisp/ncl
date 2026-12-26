@@ -2,7 +2,7 @@ use crate::object_access::{get, put};
 use crate::{ObjectError, Runtime, ThreadContext, allocate, structure_offset, widetag, with_roots};
 use ncl_sys::Word;
 
-// check-added-lines: allow(panic) compile-time layout invariant of `make_structure`, not a runtime panic.
+// check-added-lines: allow(panic) compile-time layout invariant of `make_structure_from_words`, not a runtime panic.
 const _: () = assert!(structure_offset::SLOTS == structure_offset::LAYOUT + 1);
 
 #[repr(transparent)]
@@ -57,6 +57,36 @@ impl Runtime {
             .get(&id.0)
             .copied()
     }
+
+    /// Allocate a structure object from its layout number followed by its slots.
+    ///
+    /// # Errors
+    /// Returns an error when the first word is not a layout number, the number of
+    /// slots is not that of the layout, or allocation fails.
+    pub fn make_structure_from_words(
+        &self,
+        ctx: &mut ThreadContext,
+        words: &[Word],
+    ) -> Result<Word, ObjectError> {
+        let (layout, slots) = words.split_first().ok_or(ObjectError::Layout)?;
+        let layout = layout
+            .as_fixnum()
+            .and_then(|layout| u32::try_from(layout).ok())
+            .ok_or(ObjectError::TypeError)?;
+        if self.structure_layout_size(StructureLayout(layout)) != Some(slots.len()) {
+            return Err(ObjectError::Layout);
+        }
+        with_roots(ctx, words, |ctx, words| {
+            let object = allocate(ctx, self, widetag::STRUCTURE, words.len())?;
+            ctx.write_object_words(
+                object,
+                widetag::STRUCTURE,
+                structure_offset::LAYOUT,
+                words.iter().map(|word| **word),
+            )?;
+            Ok(object)
+        })
+    }
 }
 
 /// Allocate a structure object.
@@ -69,22 +99,10 @@ pub fn make_structure(
     layout: StructureLayout,
     slots: &[Word],
 ) -> Result<Word, ObjectError> {
-    if runtime.structure_layout_size(layout) != Some(slots.len()) {
-        return Err(ObjectError::Layout);
-    }
     let words = std::iter::once(Word::fixnum(i64::from(layout.0)))
         .chain(slots.iter().copied())
         .collect::<Vec<_>>();
-    with_roots(ctx, &words, |ctx, words| {
-        let object = allocate(ctx, runtime, widetag::STRUCTURE, words.len())?;
-        ctx.write_object_words(
-            object,
-            widetag::STRUCTURE,
-            structure_offset::LAYOUT,
-            words.iter().map(|word| **word),
-        )?;
-        Ok(object)
-    })
+    runtime.make_structure_from_words(ctx, &words)
 }
 
 /// Read a structure layout identifier.

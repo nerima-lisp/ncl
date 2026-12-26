@@ -145,6 +145,26 @@ pub fn set_function_entry(
         Err(ObjectError::Layout)
     }
 }
+
+impl Runtime {
+    /// Replace the native entry of the function registered as `identifier`.
+    ///
+    /// # Errors
+    /// Returns an error when no such function is registered or `entry` cannot be encoded.
+    pub fn set_builtin_entry(
+        &self,
+        ctx: &ThreadContext,
+        identifier: crate::BuiltinIdentifier,
+        entry: usize,
+    ) -> Result<(), ObjectError> {
+        let symbol = self
+            .builtin_symbol(identifier)
+            .ok_or(ObjectError::Unbound)?;
+        let function = crate::symbol_function(ctx, symbol)?;
+        set_function_entry(ctx, Function::from_word(function), entry)
+    }
+}
+
 /// Read a function name.
 ///
 /// # Errors

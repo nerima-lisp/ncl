@@ -309,3 +309,98 @@ fn array_and_structure_entries_survive_a_collection() {
     runtime.set_gc_stress(true);
     assert_eq!(evaluate(&mut runtime, "(direct-fill)"), "((1) (2) (3) (4))");
 }
+
+/// The text `render` gives for each number from 1 to `count`.
+fn repeated(count: usize, render: impl Fn(usize) -> String) -> String {
+    (1..=count).map(render).collect()
+}
+
+/// A runtime that knows structures of each of `sizes` slots, with the layout of
+/// the one of N slots in `*direct-layout-N*`.
+fn constructor_runtime(sizes: &[usize]) -> Runtime {
+    let mut runtime = runtime();
+    runtime
+        .eval(
+            // The layout of an object comes after those it includes.
+            "(defun direct-own-layout (o)
+               (let ((own nil))
+                 (dotimes (i 200 own)
+                   (if (common-lisp::%structure-p o i) (setq own i)))))",
+        )
+        .expect("layout helper");
+    for size in sizes {
+        let slots = repeated(*size, |slot| format!(" s{slot}"));
+        for source in [
+            format!("(defstruct direct-sized-{size}{slots})"),
+            format!(
+                "(defvar *direct-layout-{size}* (direct-own-layout (make-direct-sized-{size})))"
+            ),
+        ] {
+            runtime.eval(&source).expect(&source);
+        }
+    }
+    runtime
+}
+
+#[test]
+fn a_constructor_keeps_its_arguments_through_a_collection() {
+    let sizes = [0, 1, 3, 4, 6, 7, 8, 9];
+    let mut runtime = constructor_runtime(&sizes);
+    runtime.set_strict_forwarding(true);
+    runtime.set_gc_stress(true);
+    for size in sizes {
+        let slots = repeated(size, |slot| format!(" (list {slot})"));
+        let lists = repeated(size, |slot| format!(" (list (list {slot}))"));
+        let layout = format!("*direct-layout-{size}*");
+        let reads = repeated(size, |slot| {
+            format!(" (common-lisp::%structure-ref o (1- {slot}) {layout})")
+        });
+        let expected = repeated(size, |slot| format!(" ({slot})"));
+        for made in [
+            format!("(common-lisp::%structure-make {layout}{slots})"),
+            format!("(car (mapcar #'common-lisp::%structure-make (list {layout}){lists}))"),
+        ] {
+            let source = format!("(let ((o {made})) (list (direct-sized-{size}-p o){reads}))");
+            assert_eq!(
+                evaluate(&mut runtime, &source),
+                format!("(T{expected})"),
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_constructor_returns_one_value() {
+    let mut runtime = constructor_runtime(&[1]);
+    let source = "(length (multiple-value-list
+        (common-lisp::%structure-make *direct-layout-1* (floor 7 2))))";
+    assert_eq!(evaluate(&mut runtime, source), "1");
+}
+
+#[test]
+fn a_rejected_constructor_call_matches_a_call_from_rust() {
+    let mut runtime = constructor_runtime(&[1, 8]);
+    for arguments in [
+        &["'a", "1"][..],
+        &["-1", "1"],
+        &["(expt 2 40)", "1"],
+        &["(expt 2 80)", "1"],
+        &["100000", "1"],
+        &["*direct-layout-1*"],
+        &["*direct-layout-1*", "1", "2"],
+        &["*direct-layout-8*", "1", "2", "3", "4", "5", "6", "7"],
+    ] {
+        let direct = arguments.join(" ");
+        let lists = format!("(list {})", arguments.join(") (list "));
+        let source = format!(
+            "(let ((x (direct-outcome (lambda () (common-lisp::%structure-make {direct}))))
+                   (y (direct-outcome
+                        (lambda () (mapcar #'common-lisp::%structure-make {lists})))))
+               (list (equal x y) (not (member (car x) '(type-error serious)))))"
+        );
+        assert_eq!(evaluate(&mut runtime, &source), "(T NIL)", "{direct}");
+    }
+    let source = "(car (direct-outcome (lambda () (apply #'common-lisp::%structure-make nil))))";
+    assert_eq!(evaluate(&mut runtime, source), "SERIOUS");
+}

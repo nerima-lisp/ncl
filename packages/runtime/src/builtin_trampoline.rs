@@ -53,6 +53,9 @@ use keyword_impl::install_keyword_builtins;
 #[path = "builtin_trampoline_arity.rs"]
 mod arity_impl;
 use arity_impl::wrong_argument_count_native;
+#[path = "builtin_trampoline_structure.rs"]
+mod structure_impl;
+pub use structure_impl::install_structure_make;
 #[path = "arith_fast.rs"]
 mod arith_fast;
 pub use arith_fast::entries as arith_entries;
@@ -367,6 +370,21 @@ fn build_x86_64_stub(address: u64) -> Result<Vec<u8>, RuntimeError> {
         .map(|blob| blob.bytes)
         .map_err(|error| RuntimeError::Native(error.to_string()))
 }
+/// Publish a stub that passes a native call on to the dispatcher at `address`.
+fn publish_stub(address: u64) -> Result<CodePtr, RuntimeError> {
+    let bytes = if cfg!(target_arch = "aarch64") {
+        build_aarch64_stub(address)?
+    } else {
+        build_x86_64_stub(address)?
+    };
+    let mut code = alloc_code(bytes.len())?;
+    write_code(&mut code, 0, &bytes)?;
+    seal_code(&mut code)?;
+    synchronize_code(&mut code)?;
+    activate_code(&mut code)?;
+    Ok(code)
+}
+
 /// Publish the generic builtin trampoline and install it on `object` as the
 /// default `ENTRY` for every builtin with no ISA-specific fast path.
 ///
@@ -391,28 +409,9 @@ pub fn install(
         usize::try_from(make_rest_list)
             .map_err(|_| RuntimeError::Native("make-rest-list address overflow".to_owned()))?,
     );
-    let builtin_address = dispatch_address()?;
     install_keyword_builtins(object)?;
-    let undefined_address = undefined_function_dispatch_address()?;
-    let build = |address| {
-        if cfg!(target_arch = "aarch64") {
-            build_aarch64_stub(address)
-        } else {
-            build_x86_64_stub(address)
-        }
-    };
-    let bytes = build(builtin_address)?;
-    let undefined_bytes = build(undefined_address)?;
-    let mut code = alloc_code(bytes.len())?;
-    write_code(&mut code, 0, &bytes)?;
-    let mut undefined_code = alloc_code(undefined_bytes.len())?;
-    write_code(&mut undefined_code, 0, &undefined_bytes)?;
-    seal_code(&mut code)?;
-    seal_code(&mut undefined_code)?;
-    synchronize_code(&mut code)?;
-    synchronize_code(&mut undefined_code)?;
-    activate_code(&mut code)?;
-    activate_code(&mut undefined_code)?;
+    let code = publish_stub(dispatch_address()?)?;
+    let undefined_code = publish_stub(undefined_function_dispatch_address()?)?;
     object.install_generic_builtin_entry(ctx, code.address())?;
     Ok((code, undefined_code))
 }

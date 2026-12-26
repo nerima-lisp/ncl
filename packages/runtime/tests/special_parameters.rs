@@ -43,7 +43,23 @@ fn nested_special_bindings_restore_values_and_initialization_order() {
             "(list (catch 'done (let ((*binding-test* 20)) (throw 'done *binding-test*))) *binding-test*)",
             "(20 10)",
         ),
+        (
+            "(list (catch 'done (let ((*binding-test* 20)) (let ((*binding-test* (throw 'done 7))) *binding-test*))) *binding-test*)",
+            "(7 10)",
+        ),
     ]);
+}
+
+#[test]
+fn compiled_special_binding_survives_gc_stress_and_strict_forwarding() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    runtime.set_gc_stress(true);
+    runtime.set_strict_forwarding(true);
+    let source = "(progn (defvar *gc-binding* (list 1 2)) (list (let ((*gc-binding* (list 3 4))) (list *gc-binding* (list 5 6))) *gc-binding*))";
+    let value = runtime
+        .eval(source)
+        .unwrap_or_else(|error| panic!("{source}: {error}"));
+    assert_eq!(runtime.format_result(value), "(((3 4) (5 6)) (1 2))");
 }
 
 #[test]

@@ -30,9 +30,9 @@ mod optimization;
 pub(crate) mod signal;
 mod support;
 #[cfg(test)]
-mod tests_file_environment;
-#[cfg(test)]
 mod tests_common_lisp_exports;
+#[cfg(test)]
+mod tests_file_environment;
 #[cfg(test)]
 mod tests_function_call_drain;
 mod time;

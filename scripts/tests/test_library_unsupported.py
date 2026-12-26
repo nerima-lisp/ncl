@@ -56,6 +56,7 @@ UNSUPPORTED = {
     )],
     # usocket is not patched: the error is the undefined backend function.
     "usocket": [('(usocket:socket-connect "127.0.0.1" 1)', "SOCKET-CONNECT-INTERNAL")],
+    "trivial-gray-streams": [],
     "closer-mop": [(f"(c2mop:{call})", name) for call, name in (
         ("finalize-inheritance (find-class 'integer)", "FINALIZE-INHERITANCE"),
         ("validate-superclass (find-class 'integer) (find-class 'number)", "VALIDATE-SUPERCLASS"),
@@ -107,6 +108,31 @@ SUPPORTED = {
     "cl-fad": [
         '(stringp (cl-fad::getenv "PATH"))',
         '(null (cl-fad::getenv "NCL_TEST_UNSET_VARIABLE"))',
+    ],
+    "trivial-gray-streams": [
+        "(progn (defclass gray-sequence-probe "
+        "(trivial-gray-streams:fundamental-character-io-stream) "
+        "((position :initform 7 :accessor gray-probe-position) "
+        "(written :initform nil :accessor gray-probe-written))) "
+        "(defmethod trivial-gray-streams:stream-read-sequence "
+        "((stream gray-sequence-probe) sequence start end) "
+        "(declare (ignore stream)) "
+        "(setf (aref sequence start) #\\x (aref sequence (+ start 1)) #\\y) end) "
+        "(defmethod trivial-gray-streams:stream-write-sequence "
+        "((stream gray-sequence-probe) sequence start end) "
+        "(setf (gray-probe-written stream) (subseq sequence start end)) sequence) "
+        "(defmethod trivial-gray-streams:stream-file-position "
+        "((stream gray-sequence-probe) &optional position) "
+        "(if position (progn (setf (gray-probe-position stream) position) t) "
+        "(gray-probe-position stream))) "
+        "(let* ((stream (make-instance 'gray-sequence-probe)) "
+        "(buffer (make-string 4 :initial-element #\\_)) (source \"abcd\")) "
+        "(and (= (read-sequence buffer stream :start 1 :end 3) 3) "
+        "(string= buffer \"_xy_\") "
+        "(eq (write-sequence source stream :start 1 :end 3) source) "
+        "(string= (gray-probe-written stream) \"bc\") "
+        "(= (file-position stream) 7) (file-position stream 2) "
+        "(= (file-position stream) 2))))",
     ],
 }
 
@@ -170,6 +196,9 @@ class Unsupported(unittest.TestCase):
 
     def test_cl_fad(self):
         self.check("cl-fad")
+
+    def test_trivial_gray_streams(self):
+        self.check("trivial-gray-streams")
 
 
 if __name__ == "__main__":

@@ -165,6 +165,7 @@ fn unbound_slot_instance_builtin(
 }
 
 /// Preserve object errors and map other condition-system failures to a layout error.
+#[must_use]
 pub const fn condition_object_error(error: crate::ConditionError) -> ObjectError {
     match error {
         crate::ConditionError::Object(error) => error,

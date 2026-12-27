@@ -56,7 +56,7 @@ fn default_initializers_reject_an_unpaired_keyword() -> Result<(), ObjectError> 
     ] {
         let arguments = [Word::NIL; 5];
         assert_eq!(
-            call(&runtime, &mut ctx, name, &arguments[..leading + 1]),
+            call(&runtime, &mut ctx, name, &arguments[..=leading]),
             Err(ObjectError::TypeError),
             "{name}"
         );

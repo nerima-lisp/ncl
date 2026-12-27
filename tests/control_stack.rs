@@ -121,6 +121,11 @@ fn walking_a_deep_value_signals_the_condition() {
         "(pprint x (make-broadcast-stream))",
         "(typep 1 x)",
         "(eval (list (car '`1) x))",
+        "(coerce 1 x)",
+        "(make-array 1 :element-type x)",
+        "(make-sequence (list (quote vector) x) 1)",
+        "(upgraded-array-element-type x)",
+        "(upgraded-complex-part-type x)",
     ] {
         let form = on_a_deep_value("(list x)", &format!("(progn {body} :returned)"));
         assert_prints(&caught(&form), ":CAUGHT");

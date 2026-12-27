@@ -33,10 +33,7 @@ fn find_class_accepts_nil_errorp_at_read_time() {
         .eval("(find-class 'symbol)")
         .unwrap_or_else(|error| panic!("FIND-CLASS: {error}"));
     assert_eq!(actual, runtime.format_result(expected));
-    check(
-        "(eq '#.(find-class 'symbol nil) (find-class 'symbol))",
-        "T",
-    );
+    check("(eq '#.(find-class 'symbol nil) (find-class 'symbol))", "T");
     check("#.(find-class 'rt1-no-such-class nil)", "NIL");
 }
 

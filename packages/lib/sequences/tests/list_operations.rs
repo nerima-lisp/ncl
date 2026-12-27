@@ -25,6 +25,7 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
         "GET-PROPERTIES",
         "LIST",
         "LIST-LENGTH",
+        "LENGTH",
         "LISTP",
         "LAST",
         "LDIFF",
@@ -65,6 +66,53 @@ fn setup() -> (Runtime, ThreadContext, HashMap<String, FunctionObject>) {
     })
     .collect();
     (runtime, ctx, functions)
+}
+
+#[test]
+fn length_checks_list_spines() -> Result<(), ObjectError> {
+    let (runtime, mut ctx, functions) = setup();
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "LENGTH", &[Word::NIL]),
+        Word::fixnum(0)
+    );
+    let list = call(
+        &runtime,
+        &mut ctx,
+        &functions,
+        "LIST",
+        &[Word::fixnum(1), Word::fixnum(2), Word::fixnum(3)],
+    );
+    let root = ncl_object::HeapRootedWord::new(&ctx, list)?;
+    assert_eq!(
+        call(&runtime, &mut ctx, &functions, "LENGTH", &[root.get()]),
+        Word::fixnum(3)
+    );
+    let tail = ncl_object::cdr(&ctx, root.get())?;
+    let final_cons = ncl_object::cdr(&ctx, tail)?;
+    ncl_object::rplacd(&mut ctx, final_cons, Word::fixnum(4))?;
+    assert_eq!(
+        call_result(&runtime, &mut ctx, &functions, "LENGTH", &[root.get()]),
+        Err(ObjectError::TypeError)
+    );
+    let tail = ncl_object::cdr(&ctx, root.get())?;
+    let final_cons = ncl_object::cdr(&ctx, tail)?;
+    ncl_object::rplacd(&mut ctx, final_cons, tail)?;
+    assert_eq!(
+        call_result(&runtime, &mut ctx, &functions, "LENGTH", &[root.get()]),
+        Err(ObjectError::TypeError)
+    );
+    let tail = ncl_object::cdr(&ctx, root.get())?;
+    let final_cons = ncl_object::cdr(&ctx, tail)?;
+    ncl_object::rplacd(&mut ctx, final_cons, final_cons)?;
+    assert_eq!(
+        call_result(&runtime, &mut ctx, &functions, "LENGTH", &[root.get()]),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        call_result(&runtime, &mut ctx, &functions, "LENGTH", &[Word::fixnum(4)]),
+        Err(ObjectError::TypeError)
+    );
+    Ok(())
 }
 
 fn call_result(

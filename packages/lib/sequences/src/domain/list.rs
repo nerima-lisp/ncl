@@ -374,7 +374,28 @@ fn sequence_word(value: Sequence) -> Word {
 }
 
 fn sequence_length(ctx: &ThreadContext, value: Sequence) -> Result<usize, ObjectError> {
-    Ok(sequence_values(ctx, value)?.len())
+    let Sequence::List(list) = value else {
+        return Ok(sequence_values(ctx, value)?.len());
+    };
+    let mut cursor = list_word(list);
+    let mut checkpoint = cursor;
+    let mut next_checkpoint = 1usize;
+    let mut length = 0usize;
+    while cursor != Word::NIL {
+        if !cursor.is_cons() {
+            return Err(ObjectError::TypeError);
+        }
+        cursor = object_cdr(ctx, cursor)?;
+        length = length.checked_add(1).ok_or(ObjectError::TypeError)?;
+        if cursor == checkpoint {
+            return Err(ObjectError::TypeError);
+        }
+        if length == next_checkpoint {
+            checkpoint = cursor;
+            next_checkpoint = next_checkpoint.saturating_mul(2);
+        }
+    }
+    Ok(length)
 }
 fn sequence_elt(ctx: &ThreadContext, value: Sequence, index: Word) -> Result<Word, ObjectError> {
     let index = usize::try_from(index.as_fixnum().ok_or(ObjectError::TypeError)?)

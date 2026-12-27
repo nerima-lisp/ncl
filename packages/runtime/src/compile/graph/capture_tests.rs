@@ -1,5 +1,5 @@
 use super::{Capture, Graph, Node, Restore};
-use crate::Runtime;
+use crate::{Runtime, RuntimeError};
 use ncl_object::{
     HeapRootedWord, Package, Word, simple_vector_ref, symbol_function, symbol_package,
 };
@@ -12,11 +12,10 @@ fn capture_rejects_excessive_vector_depth() -> Result<(), Box<dyn std::error::Er
     )?;
     let deep = HeapRootedWord::new(&runtime.context, deep)?;
     let mut capture = Capture::new(&mut runtime)?;
-    assert!(
-        runtime
-            .with_evaluator_access(|runtime| capture.form(runtime, deep.get()))
-            .is_err()
-    );
+    assert!(matches!(
+        runtime.with_evaluator_access(|runtime| capture.form(runtime, deep.get())),
+        Err(RuntimeError::Native(message)) if message == "FASL object graph nesting exceeds 256"
+    ));
 
     let shallow = runtime.eval(
         "(loop with value = 0 repeat 255 do (setf value (vector value)) finally (return value))",

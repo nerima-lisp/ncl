@@ -126,7 +126,7 @@ fn both_targets_report_an_unavailable_progv_entry() -> Result<(), Box<dyn std::e
         compile_function_x86_64(&function, &abi).err(),
     ] {
         assert!(
-            matches!(error, Some(CodegenError::Abi(message)) if message.contains("EnterProgv"))
+            matches!(error, Some(CodegenError::Unsupported(message)) if message.contains("EnterProgv"))
         );
     }
     Ok(())
@@ -156,7 +156,7 @@ fn value_cell_lowering_uses_the_runtime_entry_and_propagates_its_failure()
         compile_function_x86_64(&function, &unavailable).err(),
     ] {
         assert!(
-            matches!(error, Some(CodegenError::Abi(message)) if message.contains("MakeValueCell"))
+            matches!(error, Some(CodegenError::Unsupported(message)) if message.contains("MakeValueCell"))
         );
     }
     Ok(())

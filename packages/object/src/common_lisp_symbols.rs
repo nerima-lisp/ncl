@@ -40,6 +40,17 @@ mod tests {
     use super::{COMMON_LISP_SYMBOLS, intern_standard_common_lisp_symbols};
 
     #[test]
+    fn initialization_propagates_unregistered_context_error() -> Result<(), ObjectError> {
+        let runtime = Runtime::new()?;
+        let mut ctx = ThreadContext::new();
+        assert_eq!(
+            intern_standard_common_lisp_symbols(&mut ctx, &runtime),
+            Err(ObjectError::TypeError)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn standard_names_match_the_ansi_test_list() {
         let expected: BTreeSet<_> = include_str!("../tests/data/ansi-cl-symbol-names.txt")
             .lines()

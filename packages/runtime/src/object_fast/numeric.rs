@@ -86,6 +86,13 @@ unary!(oddp, "ODDP", |v| v.as_fixnum().map(|x| boolean(x & 1 != 0)));
 unary!(evenp, "EVENP", |v| v
     .as_fixnum()
     .map(|x| boolean(x & 1 == 0)));
+unary!(code_char, "CODE-CHAR", |v| v
+    .as_fixnum()
+    .and_then(|code| u32::try_from(code).ok())
+    .filter(|code| *code <= u32::from(char::MAX))
+    .map(|code| char::from_u32(code).map_or(Word::NIL, |value| {
+        Word::character(u32::from(value))
+    })));
 
 binary!(eq, "EQ", |l, r| Some(boolean(l == r)));
 /// Distinct words are `EQL` only as two numbers of equal value, which the
@@ -148,7 +155,7 @@ extern "C" fn store_cdr(thread: NonNull<Thread>, cons: Word, value: Word) -> Wor
 }
 
 /// `(registration name, entry address)` for every entry of this module.
-pub(super) fn entries() -> [(&'static str, Result<u64, FunctionAddressError>); 23] {
+pub(super) fn entries() -> [(&'static str, Result<u64, FunctionAddressError>); 24] {
     [
         ("%=-2", ncl_sys::function_address!(equal)),
         ("%/=-2", ncl_sys::function_address!(not_equal)),
@@ -165,6 +172,7 @@ pub(super) fn entries() -> [(&'static str, Result<u64, FunctionAddressError>); 2
         ("%MINUSP-1", ncl_sys::function_address!(minusp)),
         ("%ODDP-1", ncl_sys::function_address!(oddp)),
         ("%EVENP-1", ncl_sys::function_address!(evenp)),
+        ("%CODE-CHAR-1", ncl_sys::function_address!(code_char)),
         ("%EQ-2", ncl_sys::function_address!(eq)),
         ("%EQL-2", ncl_sys::function_address!(eql)),
         ("%NULL-1", ncl_sys::function_address!(null)),

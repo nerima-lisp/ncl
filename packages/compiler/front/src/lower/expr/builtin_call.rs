@@ -31,6 +31,7 @@ const DIRECT_CALLS: &[(&str, &str, usize, Direct)] = &[
     (CL, "1+", 1, Direct::Builtin("1+")),
     (CL, "1-", 1, Direct::Builtin("1-")),
     (CL, "CONS", 2, Direct::Builtin("CONS")),
+    (CL, "CODE-CHAR", 1, Direct::Builtin("%CODE-CHAR-1")),
     (
         CL,
         "VECTOR-PUSH-EXTEND",

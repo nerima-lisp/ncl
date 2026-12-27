@@ -86,9 +86,23 @@ pub(super) extern "C" fn aref_set_packed(
 
 #[cfg(test)]
 mod tests {
-    use ncl_object::Word;
+    use ncl_object::{Runtime, ThreadContext, Word, make_cons};
 
-    use super::{SUBSCRIPT_LIMIT, pack, unpack};
+    use super::{SUBSCRIPT_LIMIT, listed, pack, unpack};
+
+    #[test]
+    fn listed_subscripts_reject_an_improper_tail() {
+        let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+        let mut context = ThreadContext::new();
+        context
+            .register(&runtime)
+            .unwrap_or_else(|error| panic!("register: {error:?}"));
+        let tail = make_cons(&mut context, &runtime, Word::fixnum(2), Word::fixnum(3))
+            .unwrap_or_else(|error| panic!("tail: {error:?}"));
+        let head = make_cons(&mut context, &runtime, Word::fixnum(1), tail)
+            .unwrap_or_else(|error| panic!("head: {error:?}"));
+        assert_eq!(listed(&context, head), None);
+    }
 
     #[test]
     fn packed_subscripts_come_back_in_order() {

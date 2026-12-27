@@ -12,8 +12,19 @@ const BINARY: [&str; 16] = [
     "-", "*",
 ];
 
-const UNARY: [&str; 11] = [
-    "zerop", "plusp", "minusp", "oddp", "evenp", "null", "not", "atom", "consp", "1+", "1-",
+const UNARY: [&str; 12] = [
+    "zerop",
+    "plusp",
+    "minusp",
+    "oddp",
+    "evenp",
+    "null",
+    "not",
+    "atom",
+    "consp",
+    "1+",
+    "1-",
+    "code-char",
 ];
 
 /// Fixnums at both ends, every other numeric type, and non-numbers.
@@ -66,6 +77,32 @@ fn unary_calls_match_funcall() {
         );
         assert_eq!(evaluate(&mut runtime, &source), "NIL", "{name}");
     }
+}
+
+#[test]
+fn code_char_boundaries_match_funcall() {
+    let mut runtime = runtime();
+    let source = "(let ((bad '()))
+      (dolist (a (list -1 0 127 #xD7FF #xD800 #xDFFF #xE000 #x10FFFF #x110000
+                       (expt 2 80) 1.5 'a nil) bad)
+        (let ((x (direct-outcome (lambda () (code-char a))))
+              (y (direct-outcome (lambda () (funcall #'code-char a)))))
+          (unless (equal x y) (push (list a x y) bad)))))";
+    assert_eq!(evaluate(&mut runtime, source), "NIL");
+    assert_eq!(
+        evaluate(
+            &mut runtime,
+            "(length (multiple-value-list (code-char (floor 127 1))))"
+        ),
+        "1"
+    );
+    assert_eq!(
+        evaluate(
+            &mut runtime,
+            "(flet ((code-char (x) (list x))) (code-char 65))"
+        ),
+        "(65)"
+    );
 }
 
 #[test]

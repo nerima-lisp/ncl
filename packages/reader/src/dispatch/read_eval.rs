@@ -32,7 +32,7 @@ pub(super) fn read_eval_dispatch(
     if is_read_suppressed(ctx, runtime, opts)? {
         return Ok(Word::NIL);
     }
-    if ctx.evaluator_runtime().is_none() {
+    if !ctx.evaluator_is_active() {
         return Err(ReadError::ReadEvalUnavailable);
     }
     let form = HeapRootedWord::new(ctx, form)?;

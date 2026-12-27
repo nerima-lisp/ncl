@@ -53,7 +53,7 @@ fn start(fail_next: bool) -> (Runtime, ThreadContext, ReadOptions) {
     runtime.set_load_port(Box::new(CollectingPort {
         fail_next: AtomicBool::new(fail_next),
     }));
-    ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     ctx.set_strict_forwarding(true);
     ctx.thread_access().set_conservative_scan_for_test(false);
     let options = ReadOptions::standard(&mut ctx, &runtime)

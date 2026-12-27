@@ -76,7 +76,9 @@ pub struct ThreadContext {
     values: Vec<Word>,
     pending: RuntimeErrorPayloadSlot<ObjectError>,
     pending_lisp_error: RuntimeErrorPayloadSlot<LispError>,
-    pending_condition: Option<Word>,
+    pending_condition: Box<Cell<Word>>,
+    has_pending_condition: bool,
+    pending_condition_root: Option<RootToken>,
     pub(crate) handler: Option<usize>,
     pub(crate) cleanup: Option<usize>,
     pub(crate) catch: Option<usize>,
@@ -104,7 +106,9 @@ impl ThreadContext {
             values: Vec::new(),
             pending: RuntimeErrorPayloadSlot::new(),
             pending_lisp_error: RuntimeErrorPayloadSlot::new(),
-            pending_condition: None,
+            pending_condition: Box::new(Cell::new(Word::NIL)),
+            has_pending_condition: false,
+            pending_condition_root: None,
             handler: None,
             cleanup: None,
             catch: None,
@@ -149,6 +153,7 @@ impl ThreadContext {
         self.canonical_symbols = Some(Arc::clone(&runtime.canonical_symbols));
         self.condition_handler_root =
             Some(self.thread.push_root_cell(&self.condition_handler_head));
+        self.pending_condition_root = Some(self.thread.push_root_cell(&self.pending_condition));
         self.ensure_standard_packages(runtime)
     }
 
@@ -260,12 +265,17 @@ impl ThreadContext {
         }
     }
     /// Store the condition object produced for the latest typed builtin error.
-    pub const fn set_pending_condition(&mut self, condition: Word) {
-        self.pending_condition = Some(condition);
+    pub fn set_pending_condition(&mut self, condition: Word) {
+        self.pending_condition.set(condition);
+        self.has_pending_condition = true;
     }
     /// Take the pending condition object, if one was produced at the builtin boundary.
-    pub const fn take_pending_condition(&mut self) -> Option<Word> {
-        self.pending_condition.take()
+    pub fn take_pending_condition(&mut self) -> Option<Word> {
+        if std::mem::take(&mut self.has_pending_condition) {
+            Some(self.pending_condition.replace(Word::NIL))
+        } else {
+            None
+        }
     }
     /// Run a collection for this registered context.
     ///
@@ -400,6 +410,7 @@ impl Drop for ThreadContext {
     fn drop(&mut self) {
         if self.registered {
             let _ = self.condition_handler_root.take();
+            let _ = self.pending_condition_root.take();
             ncl_sys::unregister_thread(&self.thread);
             self.registered = false;
         }

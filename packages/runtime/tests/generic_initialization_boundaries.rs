@@ -43,7 +43,7 @@ fn malformed_generic_lambda_lists_are_rejected() {
 #[test]
 fn no_applicable_method_is_called_before_keyword_validation() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
-    let form = "(progn (defgeneric ncl-no-key-match (x &key y)) (defmethod ncl-no-key-match ((x integer) &key y) (list x y)) (defmethod no-applicable-method ((gf t) &rest args) (declare (ignore args)) (if (eq gf #'ncl-no-key-match) :seen :other)) (ncl-no-key-match :not-an-integer :y 2))";
+    let form = "(progn (defgeneric ncl-no-key-match (x &key y)) (defmethod ncl-no-key-match ((x integer) &key y) (list x y)) (defmethod no-applicable-method ((gf t) &rest args) (declare (ignore args)) (if (eq gf #'ncl-no-key-match) :seen :other)) (ncl-no-key-match :not-an-integer :unknown 2))";
     assert_eq!(eval(&mut runtime, form), ":SEEN");
 }
 

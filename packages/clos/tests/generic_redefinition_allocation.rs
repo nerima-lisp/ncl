@@ -2,7 +2,7 @@
 
 use ncl_object::{
     BuiltinArgs, FunctionObject, Local, MultipleValues, ObjectError, Runtime, Scope,
-    StorageCondition, ThreadContext, Word,
+    StorageCondition, ThreadContext,
 };
 
 const LIMIT: usize = 1024;

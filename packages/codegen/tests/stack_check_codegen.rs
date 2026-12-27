@@ -131,6 +131,8 @@ fn an_abi_that_cannot_give_the_check_stops_compilation() {
                 .contains("control-stack check is unavailable")
         );
     }
-    let outside = Checked(Ok(-8));
-    assert!(compile_function_aarch64(&function, &outside).is_err());
+    // Negative, and past the reach of the scaled load.
+    for offset in [-8, 40_000] {
+        assert!(compile_function_aarch64(&function, &Checked(Ok(offset))).is_err());
+    }
 }

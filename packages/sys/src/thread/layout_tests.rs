@@ -103,3 +103,12 @@ fn setting_cons_tlab_preserves_header_tlab() {
         assert!(thread.cons_tlab_page.is_none());
     }
 }
+
+#[test]
+fn an_unknown_stack_floor_leaves_recursion_unchecked() {
+    let mut thread = Thread::new();
+    thread.set_stack_floor(0);
+    thread.lower_stack_limit();
+    assert_eq!(thread.stack_limit(), 0);
+    assert!(!Thread::stack_is_below(thread.stack_limit()));
+}

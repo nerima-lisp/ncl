@@ -1,0 +1,43 @@
+name: M1 G13 STAK paired measurement
+on:
+  push:
+    branches: [prof/m1-g13-stak-ab]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 1d1f9fbc7b39f8f730abb7790f3986e566ea40a9
+          path: baseline
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.98.0
+      - uses: ./.github/actions/install-sbcl
+        with:
+          platform: linux
+      - name: Build baseline
+        working-directory: baseline
+        run: CARGO_TARGET_DIR="$RUNNER_TEMP/g13-base" CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build --locked --release
+      - name: Build candidate
+        run: CARGO_TARGET_DIR="$RUNNER_TEMP/g13-candidate" CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only cargo build --locked --release
+      - name: Compare on one runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          corpus="$(PYTHONPATH=scripts python3 -c 'import sys; from pathlib import Path; from conformance_scoreboard import checkout_source; print(checkout_source("cl-bench", Path(sys.argv[1])))' "$RUNNER_TEMP/cl-bench")"
+          mkdir -p "$RUNNER_TEMP/m1-g13-pair"
+          python3 .github/prof/m1_g13_pair.py "$corpus" "$RUNNER_TEMP/g13-base/release/ncl" "$RUNNER_TEMP/g13-candidate/release/ncl" "$SBCL_BIN" "$RUNNER_TEMP/m1-g13-pair"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m1-g13-stak-pair
+          path: ${{ runner.temp }}/m1-g13-pair/
+          if-no-files-found: warn

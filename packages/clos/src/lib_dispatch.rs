@@ -81,6 +81,12 @@ fn clos_dispatch_builtin(
     dispatch_uncached(&mut scope, runtime, name, &arguments, argument_list, values)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DispatchCachePolicy {
+    Cache,
+    DirectDefault,
+}
+
 fn dispatch_cached_initialization(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -88,6 +94,7 @@ fn dispatch_cached_initialization(
     default_name: &str,
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
+    cache_policy: DispatchCachePolicy,
 ) -> Result<Option<Word>, ObjectError> {
     let mut scope = Scope::new(ctx);
     let arguments = root_words(&mut scope, args.as_slice());
@@ -112,7 +119,7 @@ fn dispatch_cached_initialization(
     if let Some(selected) = selected {
         return invoke_initialization_selection(&mut scope, runtime, selected, &arguments, default_name, values).map(Some);
     }
-    if let Some(result) = dispatch_uncached_initialization(&mut scope, runtime, symbol, &arguments, default_name, values)? {
+    if let Some(result) = dispatch_uncached_initialization(&mut scope, runtime, symbol, &arguments, default_name, values, cache_policy)? {
         return Ok(Some(result));
     }
     let argument_list = scope.make_list(runtime, &arguments)?;
@@ -162,6 +169,7 @@ fn dispatch_uncached_initialization<'ctx>(
     arguments: &ncl_object::HandleVec<'ctx>,
     default_name: &str,
     values: &mut MultipleValues,
+    cache_policy: DispatchCachePolicy,
 ) -> Result<Option<Word>, ObjectError> {
     if !has_method_registry(scope, runtime, name)? { return Ok(None); }
     let state = dispatch_state(scope, runtime, name)?;
@@ -179,7 +187,8 @@ fn dispatch_uncached_initialization<'ctx>(
     let applicable = lib_dispatch_selection::applicable_entries(scope, runtime, name, arguments, &entries)?;
     let groups = lib_dispatch_selection::collect_applicable_methods(scope, runtime, combination, MethodCombination::Standard, order, applicable)?;
     if groups.primary.is_empty() { return Ok(None); }
-    if let [function] = groups.primary.as_slice()
+    if cache_policy == DispatchCachePolicy::DirectDefault
+        && let [function] = groups.primary.as_slice()
         && groups.before.is_empty()
         && groups.after.is_empty()
         && groups.around.is_empty()

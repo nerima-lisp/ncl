@@ -53,7 +53,7 @@ fn initialization_cache_and_normal_dispatch_make_equivalent_instances() -> Resul
         let words = [scope.get(class).as_word()];
         let object = dispatch_cached_initialization(
             scope.context_mut(), &runtime, "MAKE-INSTANCE", "%MAKE-INSTANCE-DEFAULT",
-            &BuiltinArgs::new(&words), &mut MultipleValues::new(),
+            &BuiltinArgs::new(&words), &mut MultipleValues::new(), DispatchCachePolicy::Cache,
         )?.ok_or(ObjectError::Layout)?;
         let object: Handle<'_, Word> = scope.root(Local::from_word(object));
         let actual = instance_class(scope.context(), Instance::from_word(scope.get(object).as_word()))?;

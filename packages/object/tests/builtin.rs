@@ -85,12 +85,8 @@ fn registration_preserves_lambda_list_during_gc() -> Result<(), ObjectError> {
     let runtime = Runtime::new()?;
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime)?;
-    let package = runtime
-        .ensure_package(&mut ctx, "NCL-TEST")
-        .expect("package");
-    Package::from_word(package)
-        .intern(&mut ctx, &runtime, "ADD")
-        .expect("intern");
+    let package = runtime.ensure_package(&mut ctx, "NCL-TEST")?;
+    Package::from_word(package).intern(&mut ctx, &runtime, "ADD")?;
     ctx.thread_access().set_conservative_scan_for_test(false);
     ctx.set_strict_forwarding(true);
     ctx.set_gc_stress(true);
@@ -98,27 +94,19 @@ fn registration_preserves_lambda_list_during_gc() -> Result<(), ObjectError> {
         lambda_list: LambdaList::new(REQUIRED_PARAMETERS, &[], None, &[], false),
         convention: BuiltinConvention::Direct(Arity::exact(2)),
     };
-    let function = runtime
-        .register_builtin(
-            &mut ctx,
-            TEST_ID,
-            BuiltinImplementation::direct(descriptor, add_builtin),
-        )
-        .expect("register builtin under GC stress");
-    let lambda =
-        ncl_object::function_lambda_list(&ctx, ncl_object::Function::from_word(function.as_word()))
-            .expect("read lambda list");
-    ctx.validate_forwarding(lambda)
-        .expect("current lambda list");
-    assert_eq!(
-        ncl_object::string_length(&ctx, lambda).expect("lambda string length"),
-        9
-    );
+    let function = runtime.register_builtin(
+        &mut ctx,
+        TEST_ID,
+        BuiltinImplementation::direct(descriptor, add_builtin),
+    )?;
+    let lambda = ncl_object::function_lambda_list(
+        &ctx,
+        ncl_object::Function::from_word(function.as_word()),
+    )?;
+    ctx.validate_forwarding(lambda)?;
+    assert_eq!(ncl_object::string_length(&ctx, lambda)?, 9);
     for (index, expected) in "LEFTRIGHT".chars().enumerate() {
-        assert_eq!(
-            ncl_object::string_ref(&ctx, lambda, index).expect("lambda character"),
-            expected
-        );
+        assert_eq!(ncl_object::string_ref(&ctx, lambda, index)?, expected);
     }
     Ok(())
 }

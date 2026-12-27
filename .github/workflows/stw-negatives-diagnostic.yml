@@ -1,0 +1,46 @@
+name: STW negative diagnostics
+
+on:
+  push:
+    paths:
+      - '.github/workflows/stw-negatives-diagnostic.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - run: nix run nixpkgs#actionlint -- .github/workflows/stw-negatives-diagnostic.yml
+
+  stw-negatives:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      _JAVA_OPTIONS: -Xmx5g
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - name: Check STW negative models
+        run: |
+          nix shell nixpkgs#tlaplus -c python3 - <<'PY'
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, "scripts")
+          from run_tlc import run_case
+
+          root = Path("specs/tla")
+          failed = []
+          for name in ("stw_legacy_request", "stw_native_frame", "stw_native_snapshot", "stw_no_quorum"):
+              cfg = root / "negative" / f"{name}.cfg"
+              module = cfg.with_suffix(".tla")
+              if not run_case((True, cfg, module), root):
+                  failed.append(name)
+          if failed:
+              raise SystemExit(f"Expected counterexamples not found: {', '.join(failed)}")
+          PY

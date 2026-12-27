@@ -238,7 +238,7 @@ fn expand_type_argument_tail(
     let Some(count) = last_changed else {
         return Ok((tail, false));
     };
-    for value in values[..count].iter().rev() {
+    for value in values.iter().take(count).rev() {
         suffix.set(make_cons(ctx, runtime, value.get(), suffix.get())?);
     }
     Ok((suffix, true))

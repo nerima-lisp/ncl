@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use super::signal::signal_file_error;
 use crate::load::{keyword_arguments, keyword_name, signal_file_failure};
-use crate::{Runtime, RuntimeError, compile, file_environment};
+use crate::{Evaluation, RuntimeError, compile, evaluator::EvaluatorAccess, file_environment};
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, HeapRootedWord, LambdaList, MultipleValues, ObjectError, Parameter,
@@ -111,10 +111,14 @@ fn compile_file_builtin(
         return Err(signal_file_error(ctx, object, &designator));
     };
     let output_path = output_file(ctx, object, args, &pathname)?;
-    let Some(pointer) = ctx.evaluator_runtime() else {
+    let Some(access) = ctx.evaluator_access::<EvaluatorAccess>() else {
         return Err(ObjectError::Layout);
     };
-    let deferred = ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
+    let deferred = {
+        let runtime = &mut Evaluation {
+            context: ctx,
+            access: &access,
+        };
         let compiled = file_environment::enter_compile_file(runtime, &pathname, &truename)
             .and_then(|()| {
                 let (compiled, deferred) = runtime.track_deferred_errors(|runtime| {
@@ -128,19 +132,19 @@ fn compile_file_builtin(
         let result = match compiled {
             Ok(deferred) => Ok(deferred),
             Err(RuntimeError::Io { path, .. }) if Path::new(&path) == output_path => {
-                Err(signal_output_failure(ctx, object, &output_path))
+                Err(signal_output_failure(runtime.context, object, &output_path))
             }
             Err(error) => Err(signal_file_failure(
-                ctx,
+                runtime.context,
                 object,
-                runtime,
+                &access.evaluator,
                 &designator,
                 error,
             )),
         };
         runtime.clear_pending_undefined_function_condition();
         result
-    })?;
+    }?;
     let Ok(output_truename) = std::fs::canonicalize(&output_path) else {
         return Err(signal_output_failure(ctx, object, &output_path));
     };

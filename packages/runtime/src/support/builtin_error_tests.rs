@@ -16,7 +16,7 @@ fn builtin_conversion_exhaustion_signals_reserved_storage_condition()
     runtime.with_evaluator_access(|runtime| {
         crate::builtin_trampoline::signal_builtin_error(
             &mut runtime.context,
-            &runtime.object,
+            &runtime.access.object,
             ObjectError::TypeError,
         );
         Ok(())
@@ -26,7 +26,10 @@ fn builtin_conversion_exhaustion_signals_reserved_storage_condition()
         .context
         .take_pending_condition()
         .ok_or("missing condition")?;
-    assert_eq!(Some(condition), runtime.evaluator.storage_condition());
+    assert_eq!(
+        Some(condition),
+        runtime.access.evaluator.storage_condition()
+    );
     assert_eq!(
         ncl_conditions::condition_report(&runtime.context, condition).as_deref(),
         Some("STORAGE-CONDITION condition")
@@ -165,7 +168,9 @@ fn compiled_entry_clears_unwind_after_pending_object_error()
             let _ =
                 ncl_sys::replace_native_context(thread, Some(NonNull::from(&mut marker).cast()));
         }
-        let result = runtime.invoke_compiled(native.address(), function.get());
+        let result = runtime
+            .evaluation()
+            .invoke_compiled(native.address(), function.get());
         let _ = ncl_sys::replace_native_context(thread, None);
         assert!(matches!(
             result,
@@ -229,7 +234,9 @@ fn compiled_entry_propagates_object_error_from_condition_converter()
         .object
         .register_lisp_error_converter(convert_with_object_error);
     assert!(matches!(
-        runtime.invoke_compiled(native.address(), function.get()),
+        runtime
+            .evaluation()
+            .invoke_compiled(native.address(), function.get()),
         Err(crate::RuntimeError::Object(ObjectError::Layout))
     ));
     let condition = runtime
@@ -308,12 +315,12 @@ fn pending_native_capacity_error_signals_reserved_condition()
 
     runtime.with_evaluator_access(|runtime| {
         assert!(matches!(
-            signal_pending_native_error(&mut runtime.context, &runtime.object, error),
+            signal_pending_native_error(&mut runtime.context, &runtime.access.object, error),
             Ok(())
         ));
         assert_eq!(runtime.context.take_pending(), Some(ObjectError::TypeError));
         let condition = runtime.context.take_pending_condition();
-        assert_eq!(condition, runtime.evaluator.storage_condition());
+        assert_eq!(condition, runtime.access.evaluator.storage_condition());
         assert!(condition.is_some());
         assert!(runtime.context.take_non_local_exit());
         Ok(())

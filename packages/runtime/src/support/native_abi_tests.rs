@@ -276,7 +276,9 @@ fn compiled_entry_propagates_native_error_conversion_failure()
         .object
         .register_lisp_error_converter(reject_conversion);
     assert!(matches!(
-        runtime.invoke_compiled(native.address(), function.get()),
+        runtime
+            .evaluation()
+            .invoke_compiled(native.address(), function.get()),
         Err(RuntimeError::Object(ObjectError::Layout))
     ));
     Ok(())
@@ -297,7 +299,7 @@ fn compiled_entry_preserves_unhandled_native_car_condition()
         Word::fixnum(7),
     )?;
     assert!(matches!(
-        runtime.invoke_compiled(native.address(), function.get()),
+        runtime.evaluation().invoke_compiled(native.address(), function.get()),
         Err(RuntimeError::PendingCondition { report: Some(report), .. })
             if report.contains(" is not of type ")
     ));
@@ -345,7 +347,7 @@ fn compiled_entry_reports_native_cons_heap_exhaustion() -> Result<(), Box<dyn st
     assert!(matches!(
         result,
         Err(RuntimeError::PendingCondition { condition, .. })
-            if Some(condition.get()) == runtime.evaluator.storage_condition()
+            if Some(condition.get()) == runtime.access.evaluator.storage_condition()
     ));
     assert!(!runtime.context.thread_access().runtime_error_pending());
     drop(strings);

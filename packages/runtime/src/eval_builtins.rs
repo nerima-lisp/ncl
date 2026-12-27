@@ -1,4 +1,4 @@
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, RuntimeError, evaluator::EvaluatorAccess};
 use ncl_object::{
     Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier, BuiltinImplementation, BuiltinName,
     BuiltinPackage, FunctionObject, HeapRootedWord, LambdaList, Local, MultipleValues, ObjectError,
@@ -59,20 +59,21 @@ fn eval_builtin(
     args: &BuiltinArgs<'_>,
     values: &mut MultipleValues,
 ) -> Result<Word, ObjectError> {
-    let Some(pointer) = ctx.evaluator_runtime() else {
+    let Some(access) = ctx.evaluator_access::<EvaluatorAccess>() else {
         return Err(ObjectError::Layout);
     };
     let form = HeapRootedWord::new(ctx, args.required(0)?)?;
-    let (result, undefined_function_condition) =
-        ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
-            let result = runtime.eval_form_with_values(form.get());
-            let condition = if matches!(&result, Err(RuntimeError::UndefinedFunction { .. })) {
-                runtime.pending_undefined_function_condition()
-            } else {
-                None
-            };
-            (result, condition)
-        });
+    let mut evaluation = Evaluation {
+        context: ctx,
+        access: &access,
+    };
+    let result = evaluation.eval_form_with_values(form.get());
+    let undefined_function_condition =
+        if matches!(&result, Err(RuntimeError::UndefinedFunction { .. })) {
+            evaluation.pending_undefined_function_condition()
+        } else {
+            None
+        };
     match result {
         Ok((value, evaluated_values)) => {
             values.set(&evaluated_values);
@@ -160,21 +161,21 @@ fn compile_lambda_definition(
         form.get(&scope).as_word()
     };
     let form = HeapRootedWord::new(ctx, function_form)?;
-    let Some(pointer) = ctx.evaluator_runtime() else {
+    let Some(access) = ctx.evaluator_access::<EvaluatorAccess>() else {
         return Err(ObjectError::Layout);
     };
-    let (result, undefined_function_condition, deferred) =
-        ncl_sys::with_opaque_mut(pointer, |runtime: &mut Runtime| {
-            let (result, deferred) = runtime.track_deferred_errors(|runtime| {
-                runtime.compile_lambda_form_with_values(form.get())
-            });
-            let condition = if matches!(&result, Err(RuntimeError::UndefinedFunction { .. })) {
-                runtime.pending_undefined_function_condition()
-            } else {
-                None
-            };
-            (result, condition, deferred)
-        });
+    let mut evaluation = Evaluation {
+        context: ctx,
+        access: &access,
+    };
+    let (result, deferred) = evaluation
+        .track_deferred_errors(|evaluation| evaluation.compile_lambda_form_with_values(form.get()));
+    let undefined_function_condition =
+        if matches!(&result, Err(RuntimeError::UndefinedFunction { .. })) {
+            evaluation.pending_undefined_function_condition()
+        } else {
+            None
+        };
     match result {
         Ok((function, _)) => Ok((function, deferred)),
         Err(error) => Err(crate::native_error::runtime_error_to_object_error(

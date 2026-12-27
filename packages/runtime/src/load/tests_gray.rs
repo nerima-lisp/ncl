@@ -180,12 +180,18 @@ fn the_evaluation_bypasses_and_restores_the_pass_runner_and_options() {
     assert!(unrelated > 0);
     assert_eq!(first_use, unrelated);
     assert!(!runtime.object.gray_protocol_unloaded());
-    assert_eq!(runtime.options, options);
+    assert_eq!(runtime.access.compilation.options(), options);
 }
 
 #[test]
-fn a_definition_that_cannot_be_evaluated_is_reported_and_tried_again() {
-    let mut runtime = start();
+fn a_definition_that_cannot_be_evaluated_is_reported_and_tried_again() -> Result<(), RuntimeError> {
+    let runs = Rc::new(Cell::new(0_usize));
+    let counter = Rc::clone(&runs);
+    let options = RuntimeOptions::default();
+    let mut runtime = Runtime::with_options_and_pass_runner(options, move |passes, module| {
+        counter.set(counter.get() + 1);
+        passes.run(module)
+    })?;
     // One form, because a locked current package also rejects the reader.
     let failed = runtime.eval(
         "(progn (ncl-ext::lock-package (find-package \"COMMON-LISP-USER\"))
@@ -197,13 +203,18 @@ fn a_definition_that_cannot_be_evaluated_is_reported_and_tried_again() {
         failed.map(|_| ())
     );
     assert!(runtime.object.gray_protocol_unloaded());
+    assert_eq!(runtime.access.compilation.options(), options);
+    assert!(runtime.access.compilation.has_pass_runner());
 
+    let before = runs.get();
     runtime
         .eval("(ncl-ext::unlock-package (cl:find-package \"COMMON-LISP-USER\"))")
         .unwrap_or_else(|error| panic!("unlock: {error}"));
+    assert!(runs.get() > before);
     assert_true(&mut runtime, "(fboundp 'ncl-gray:stream-read-char)");
     assert!(!runtime.object.gray_protocol_unloaded());
     assert_true(&mut runtime, "(null (package-use-list \"NCL-GRAY\"))");
+    Ok(())
 }
 
 #[test]

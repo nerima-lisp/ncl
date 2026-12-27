@@ -21,7 +21,7 @@ fn make_table(runtime: &mut Runtime, constants: &[Constant]) -> Result<Word, Run
         handler_regions: Vec::new(),
         debug: Vec::new(),
     };
-    runtime.make_constants(
+    runtime.evaluation().make_constants(
         &function,
         &BTreeMap::new(),
         &mut HashMap::new(),

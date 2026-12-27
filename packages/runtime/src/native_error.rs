@@ -205,14 +205,14 @@ pub fn pending_object_error(
 /// A nested evaluation keeps the default report, because a handler outside it
 /// may still take the condition. A report function that fails also leaves the
 /// default report, and neither its condition nor its exit outlives the call.
-pub fn report_unhandled(runtime: &mut crate::Runtime, error: &mut RuntimeError) {
+pub fn report_unhandled(runtime: &mut crate::Evaluation<'_>, error: &mut RuntimeError) {
     let RuntimeError::PendingCondition { condition, report } = error else {
         return;
     };
     if ncl_conditions::report_function(&runtime.context, condition.get()).is_none() {
         return;
     }
-    let object = std::rc::Rc::clone(&runtime.object);
+    let object = std::rc::Rc::clone(&runtime.access.object);
     let mut text = Ok(None);
     let ended = runtime.invoke_native(|thread| {
         if let Some(result) = ncl_sys::with_native_context(

@@ -1,5 +1,5 @@
 use crate::evalwhen::{OrdinaryForm, TopLevelMode, eval_when_mode};
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, RuntimeError};
 use ncl_compiler_front::form::word_string;
 use ncl_object::{
     HeapRootedWord, HeapRootedWords, ObjectRef, Runtime as ObjectRuntime, Word, classify_object,
@@ -49,7 +49,7 @@ fn evaluates_definition(mode: TopLevelMode, name: &str) -> bool {
 }
 
 pub(super) fn eval_top_level(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     options: &mut ReadOptions,
     form: Word,
     mode: TopLevelMode,
@@ -63,7 +63,7 @@ pub(super) fn eval_top_level(
 /// Each of `enclosing` is the start of a `locally`, `macrolet`, or
 /// `symbol-macrolet` form up to its body, outermost first.
 fn process(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     options: &mut ReadOptions,
     form: &HeapRootedWord,
     enclosing: &mut Vec<HeapRootedWords>,
@@ -92,7 +92,7 @@ fn process(
     let Some((head, arguments)) = elements.split_first() else {
         return process_ordinary(runtime, options, form, enclosing, ordinary);
     };
-    let Some(name) = top_level_name(&runtime.context, &runtime.object, *head)? else {
+    let Some(name) = top_level_name(&runtime.context, &runtime.access.object, *head)? else {
         return process_ordinary(runtime, options, form, enclosing, ordinary);
     };
     let (body_start, body_mode, encloses) = if name == "PROGN" {
@@ -103,12 +103,16 @@ fn process(
         };
         (1, body_mode, false)
     } else if name == "LOCALLY" {
-        let declarations = leading_declarations(&mut runtime.context, &runtime.object, arguments);
+        let declarations =
+            leading_declarations(&mut runtime.context, &runtime.access.object, arguments);
         (declarations, mode, true)
     } else if name == "MACROLET" || name == "SYMBOL-MACROLET" {
         let after_definitions = arguments.get(1..).unwrap_or_default();
-        let declarations =
-            leading_declarations(&mut runtime.context, &runtime.object, after_definitions);
+        let declarations = leading_declarations(
+            &mut runtime.context,
+            &runtime.access.object,
+            after_definitions,
+        );
         (1 + declarations, mode, true)
     } else {
         let treatment = if evaluates_definition(mode, &name) {
@@ -145,7 +149,7 @@ fn process(
 /// `Runtime` and therefore excludes a [`ncl_object::Scope`] borrowed from its
 /// context.
 fn process_ordinary(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     options: &mut ReadOptions,
     form: &HeapRootedWord,
     enclosing: &[HeapRootedWords],
@@ -155,14 +159,14 @@ fn process_ordinary(
     for start in enclosing.iter().rev() {
         whole.set(make_cons(
             &mut runtime.context,
-            &runtime.object,
+            &runtime.access.object,
             whole.get(),
             Word::NIL,
         )?);
         for word in start.as_slice().iter().rev() {
             whole.set(make_cons(
                 &mut runtime.context,
-                &runtime.object,
+                &runtime.access.object,
                 word.get(),
                 whole.get(),
             )?);
@@ -215,9 +219,9 @@ fn leading_declarations(
 /// Run `evaluate` with the reader's readtable rooted, and refresh the cached
 /// word afterwards: evaluation can collect and move it.
 fn keeping_readtable<T>(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     options: &mut ReadOptions,
-    evaluate: impl FnOnce(&mut Runtime) -> Result<T, RuntimeError>,
+    evaluate: impl FnOnce(&mut Evaluation<'_>) -> Result<T, RuntimeError>,
 ) -> Result<T, RuntimeError> {
     let readtable_root =
         HeapRootedWord::new(&runtime.context, options.readtable().object().as_word())?;

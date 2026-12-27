@@ -1,15 +1,15 @@
 //! Shared execution state and control traversal.
 
 use ncl_object::{
-    Bignum, ObjectError, ObjectRef, Runtime, SizeLimit, ThreadContext, Word, bignum_limbs,
-    bignum_sign, classify_object,
+    Bignum, ObjectRef, Runtime, SizeLimit, ThreadContext, Word, bignum_limbs, bignum_sign,
+    classify_object,
 };
 use ncl_printer::{
     CharSink, LayoutEvent, LayoutText, NewlineKind, PrintError, PrintOptions, StringSink, write,
 };
 
 use crate::model::{ControlPart, Directive, DirectiveKind, FormatControl, Parameter};
-use crate::output_size::{CHARACTER_BYTES, storage};
+use crate::output_size::CHARACTER_BYTES;
 use crate::parser::ParseErrorKind;
 
 /// A FORMAT failure retains its location and typed cause.

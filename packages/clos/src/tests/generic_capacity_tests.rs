@@ -20,7 +20,7 @@ fn defgeneric_expansion_recovers_after_capacity_exhaustion() -> Result<(), Objec
     let form = list(&mut scope, &runtime, &words)?;
     let input = [scope.get(form).as_word()];
     drop(scope);
-    check_capacity_recovery(&mut ctx, &runtime, &input, |ctx, input| {
+    check_recovery_from_each_allocation(&mut ctx, &runtime, &input, |ctx, input| {
         let expansion = defgeneric_macro_builtin(
             ctx,
             &runtime,

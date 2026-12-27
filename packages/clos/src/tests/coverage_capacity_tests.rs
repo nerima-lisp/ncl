@@ -36,52 +36,113 @@ mod long_groups_capacity_tests;
 #[path = "method_combination_package_lock_tests.rs"]
 mod method_combination_package_lock_tests;
 
+const FULL: ObjectError = ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded);
+
+/// Bounds a sweep, far above the allocations of one attempt.
+const ALLOCATION_LIMIT: usize = 65_536;
+
+/// Root fillers until neither an object with a header nor a cons fits.
+fn fill_heap(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    roots: &mut [Word],
+) -> Result<usize, ObjectError> {
+    let mut filled = 0;
+    loop {
+        let before = filled;
+        for size in [
+            Some(65_536),
+            Some(4_096),
+            Some(256),
+            Some(16),
+            Some(1),
+            None,
+        ] {
+            loop {
+                let made = match size {
+                    Some(words) => ncl_object::allocate(ctx, runtime, 0x7f, words),
+                    None => ncl_object::make_cons(ctx, runtime, Word::NIL, Word::NIL),
+                };
+                match made {
+                    Ok(value) => {
+                        *roots.get_mut(filled).ok_or(ObjectError::Layout)? = value;
+                        filled += 1;
+                    }
+                    Err(error) if error == FULL => break,
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        if filled == before {
+            return Ok(filled);
+        }
+    }
+}
+
+/// Require a failure on a full heap, then a success once enough of it is released.
 fn check_capacity_recovery(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
     inputs: &[Word],
     mut attempt: impl FnMut(&mut ThreadContext, &[Word]) -> Result<bool, ObjectError>,
 ) -> Result<(), ObjectError> {
-    let mut initial = vec![Word::NIL; 1024];
-    initial
-        .get_mut(..inputs.len())
-        .ok_or(ObjectError::Layout)?
-        .copy_from_slice(inputs);
+    let mut initial = inputs.to_vec();
+    initial.resize(inputs.len() + 16_384, Word::NIL);
     ncl_object::with_rooted_slice(ctx, &initial, |ctx, roots| {
-        let mut next = inputs.len();
-        for size in [65_536, 4_096, 256, 16, 1] {
-            loop {
-                match ncl_object::allocate(ctx, runtime, 0x7f, size) {
-                    Ok(value) => {
-                        *roots.get_mut(next).ok_or(ObjectError::Layout)? = value;
-                        next += 1;
-                    }
-                    Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
-                        break;
-                    }
-                    Err(error) => return Err(error),
-                }
-            }
-        }
-        let mut exhausted = false;
-        for position in (inputs.len()..next).rev() {
+        let mut recovered = |ctx: &mut ThreadContext, roots: &[Word]| match attempt(
+            ctx,
+            roots.get(..inputs.len()).ok_or(ObjectError::Layout)?,
+        ) {
+            Err(error) if error == FULL => Ok(false),
+            result => result,
+        };
+        let fillers = roots.get_mut(inputs.len()..).ok_or(ObjectError::Layout)?;
+        let filled = fill_heap(ctx, runtime, fillers)?;
+        assert!(!recovered(ctx, roots)?, "a full heap reports no failure");
+        for position in (inputs.len()..inputs.len() + filled).rev() {
             *roots.get_mut(position).ok_or(ObjectError::Layout)? = Word::NIL;
             ctx.collect(true)?;
-            let input = roots.get(..inputs.len()).ok_or(ObjectError::Layout)?;
-            match attempt(ctx, input) {
-                Ok(true) => {
-                    assert!(exhausted);
-                    return Ok(());
-                }
-                Ok(false)
-                | Err(ObjectError::Storage(ncl_object::StorageCondition::CapacityExceeded)) => {
-                    exhausted = true;
-                }
-                Err(error) => return Err(error),
+            if recovered(ctx, roots)? {
+                return Ok(());
             }
         }
         Err(ObjectError::Layout)
     })
+}
+
+/// Fail every allocation of an attempt in turn, then check a full heap.
+fn check_recovery_from_each_allocation(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    inputs: &[Word],
+    mut attempt: impl FnMut(&mut ThreadContext, &[Word]) -> Result<bool, ObjectError>,
+) -> Result<(), ObjectError> {
+    let inputs = ncl_object::with_rooted_slice(ctx, inputs, |ctx, inputs| {
+        for failures in 0..ALLOCATION_LIMIT {
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(failures)?;
+            let result = attempt(ctx, inputs);
+            let probe = if matches!(result, Ok(true)) {
+                Some(ncl_object::allocate(ctx, runtime, 0x7f, 1))
+            } else {
+                None
+            };
+            ctx.thread_access()
+                .set_fail_allocation_after_for_test(usize::MAX)?;
+            match result {
+                Ok(true) => {
+                    assert!(failures > 0, "the attempt allocates nothing");
+                    assert!(matches!(probe, Some(Err(error)) if error == FULL));
+                    return Ok(inputs.to_vec());
+                }
+                Ok(false) => panic!("allocation failure returned an unexpected value"),
+                Err(error) if error == FULL => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(ObjectError::Layout)
+    })?;
+    check_capacity_recovery(ctx, runtime, &inputs, attempt)
 }
 
 #[test]

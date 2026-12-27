@@ -111,28 +111,34 @@ fn main() -> std::process::ExitCode {
                     )
                 })
             };
-            match result {
-                Ok((printed, failure)) => {
-                    if let Some(text) = printed {
-                        println!("{text}");
-                    }
-                    if failure {
-                        std::process::ExitCode::from(1)
-                    } else {
-                        std::process::ExitCode::SUCCESS
-                    }
-                }
-                Err(error) => {
-                    eprintln!("ncl-profiler: {error}");
-                    std::process::ExitCode::from(1)
-                }
-            }
+            report_file_result(result)
         }
         Some(argument) => {
             eprintln!("unsupported option: {argument}");
             std::process::ExitCode::from(2)
         }
         None => repl(runtime_options, allocation_diagnostics),
+    }
+}
+
+fn report_file_result(
+    result: Result<(Option<String>, bool), impl std::fmt::Display>,
+) -> std::process::ExitCode {
+    match result {
+        Ok((printed, failure)) => {
+            if let Some(text) = printed {
+                println!("{text}");
+            }
+            if failure {
+                std::process::ExitCode::from(1)
+            } else {
+                std::process::ExitCode::SUCCESS
+            }
+        }
+        Err(error) => {
+            eprintln!("ncl-profiler: {error}");
+            std::process::ExitCode::from(1)
+        }
     }
 }
 

@@ -8,18 +8,14 @@ use ncl_object::{
 };
 use ncl_sys::StorageCondition;
 
-fn assert_failure_still_pending(
-    ctx: &mut ThreadContext,
-    runtime: &Runtime,
-    count: usize,
-) -> Result<(), ObjectError> {
+fn assert_failure_still_pending(ctx: &mut ThreadContext, runtime: &Runtime, count: usize) {
     for _ in 0..=count {
         if let Err(error) = make_string(ctx, runtime, &['X']) {
             assert_eq!(
                 error,
                 ObjectError::Storage(StorageCondition::CapacityExceeded)
             );
-            return Ok(());
+            return;
         }
     }
     panic!("allocation failure was consumed before the operation succeeded");
@@ -38,7 +34,7 @@ fn package_construction_reports_each_allocation_failure() -> Result<(), ObjectEr
         match result {
             Ok(_) => {
                 assert!(failures > 0);
-                assert_failure_still_pending(&mut ctx, &runtime, count)?;
+                assert_failure_still_pending(&mut ctx, &runtime, count);
                 return Ok(());
             }
             Err(error) => {
@@ -71,7 +67,7 @@ fn intern_reports_each_allocation_failure_and_can_be_retried() -> Result<(), Obj
         match result {
             Ok(_) => {
                 assert!(failures > 0);
-                assert_failure_still_pending(&mut ctx, &runtime, count)?;
+                assert_failure_still_pending(&mut ctx, &runtime, count);
                 return Ok(());
             }
             Err(error) => {
@@ -122,7 +118,7 @@ fn intern_reports_table_growth_failures_and_preserves_symbols() -> Result<(), Ob
                 assert!(failures > 2);
                 let table = get(&ctx, package.get(), widetag::PACKAGE, INTERNAL)?;
                 assert!(HashTable::from_word(table).capacity(&ctx)? > initial_capacity);
-                assert_failure_still_pending(&mut ctx, &runtime, count)?;
+                assert_failure_still_pending(&mut ctx, &runtime, count);
                 return Ok(());
             }
             Err(error) => {

@@ -522,3 +522,19 @@ fn compiled_macro_expansion_restores_non_simple_condition() {
     let result = runtime.eval(&source);
     assert!(matches!(result, Err(RuntimeError::PendingCondition { .. })));
 }
+
+#[test]
+fn a_form_is_not_lowered_below_the_stack_limit() {
+    let mut runtime =
+        Runtime::new().unwrap_or_else(|error| panic!("runtime initialization failed: {error}"));
+    let (expr, mut literals) = runtime
+        .expand_form(ncl_object::Word::fixnum(1))
+        .unwrap_or_else(|error| panic!("expansion failed: {error}"));
+    runtime.set_stack_floor(usize::MAX);
+    assert!(matches!(
+        runtime.compile_form(&expr, &mut literals),
+        Err(RuntimeError::Object(ObjectError::Storage(
+            ncl_sys::StorageCondition::ControlStackExhausted
+        )))
+    ));
+}

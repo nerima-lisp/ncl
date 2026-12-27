@@ -1,7 +1,7 @@
 //! Entering native code from Rust and collecting what it left behind.
 use std::ptr::NonNull;
 
-use ncl_object::{HeapRootedWord, ObjectError, ThreadContext, Word};
+use ncl_object::{HeapRootedWord, ObjectError, Word};
 use ncl_sys::invoke_entry_with_function_address;
 
 use crate::native_error::{self, native_failure};
@@ -29,8 +29,7 @@ impl Runtime {
         entry: usize,
         function: Word,
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
-        self.invoke_native(|context| {
-            let thread = context.thread_access().as_non_null();
+        self.invoke_native(|thread| {
             invoke_entry_with_function_address(
                 entry,
                 thread.as_ptr(),
@@ -46,7 +45,7 @@ impl Runtime {
     /// conditions and non-local exits it left behind into a Rust result.
     pub(crate) fn invoke_native(
         &mut self,
-        enter: impl FnOnce(&mut ThreadContext) -> (u64, u64),
+        enter: impl FnOnce(NonNull<ncl_sys::Thread>) -> (u64, u64),
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
         let context = &mut self.context;
         let depth = context.dynamic_frame_depth();
@@ -63,7 +62,7 @@ impl Runtime {
             // Nested invocations must retain pending errors for their caller.
             let _ = native_context.context.take_pending_runtime_errors();
         }
-        let result = enter(native_context.context);
+        let result = enter(thread);
         let pending_errors = native_context.context.take_pending_runtime_errors();
         let native_runtime_error = match pending_errors.native {
             Some(error) => native_error::signal_pending_native_error(

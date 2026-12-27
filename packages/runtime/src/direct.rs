@@ -304,9 +304,10 @@ impl Runtime {
             .map_err(|_| ObjectError::Layout)?;
         // Compiled code publishes one value before the call.
         self.context.set_multiple_value_area(&[Word::NIL])?;
-        self.invoke_native(|context| {
-            context.thread_access().invoke_entry_with_function_address(
+        self.invoke_native(|thread| {
+            ncl_sys::invoke_entry_with_function_address(
                 entry,
+                thread.as_ptr(),
                 function.bits(),
                 count,
                 registers,

@@ -193,7 +193,7 @@ ChangeRoots(t, r) ==
 \* native_safepoint captures a frame before collection; the fixed path stays Lisp.
 CaptureFrame(t) ==
   /\ ~v.requested /\ t \in LispThreads /\ t # v.gate
-  /\ v.state[t] = "Running" /\ t \notin v.captured
+  /\ v.state[t] \in {"Running", "PollRequested"} /\ t \notin v.captured
   /\ v' = [v EXCEPT !.captured = @ \cup {t},
                     !.ownCollected = @ \ {t},
                     !.frameVersion[t] = v.realVersion[t]]
@@ -203,7 +203,7 @@ FrameWriteStart(t) ==
   /\ t \in v.captured /\ t \in v.ownCollected
   /\ t \notin v.frameWriting /\ t \notin v.frameReady
   /\ t \in v.threads /\ t # v.gate
-  /\ (v.state[t] = "Running" \/ (LegacyNativeFrame /\ v.native[t] = "Native"))
+  /\ (v.state[t] \in {"Running", "PollRequested"} \/ (LegacyNativeFrame /\ v.native[t] = "Native"))
   /\ v' = [v EXCEPT !.frameWriting = @ \cup {t}]
 
 FrameWriteFinish(t) ==
@@ -212,7 +212,7 @@ FrameWriteFinish(t) ==
                     !.realVersion[t] = v.frameVersion[t]]
 
 ReturnGenerated(t) ==
-  /\ t \in v.frameReady /\ v.native[t] = "Lisp" /\ v.state[t] = "Running"
+  /\ t \in v.frameReady /\ v.native[t] = "Lisp" /\ v.state[t] \in {"Running", "PollRequested"}
   /\ v' = [v EXCEPT !.badReturn = @ \/ (v.realVersion[t] # v.frameVersion[t]),
                     !.frameReady = @ \ {t}, !.captured = @ \ {t},
                     !.ownCollected = @ \ {t}]

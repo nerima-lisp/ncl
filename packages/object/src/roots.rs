@@ -249,13 +249,9 @@ pub fn with_heap_rooted_mut_slice<T>(
     let mut rooted = HeapRootedMutSlice {
         heap: Arc::clone(&runtime.heap),
         values: values.to_vec(),
-        tokens: Vec::with_capacity(values.len()),
+        tokens: Vec::new(),
     };
-    for value in &mut rooted.values {
-        rooted
-            .tokens
-            .push(ncl_sys::push_heap_root(&rooted.heap, value));
-    }
+    rooted.tokens = rooted.heap.push_roots(&mut rooted.values);
     let result = f(&mut rooted.values);
     if !rooted.unregister_all() {
         rooted.preserve_failed_roots();
@@ -272,12 +268,8 @@ struct HeapRootedMutSlice {
 
 impl HeapRootedMutSlice {
     fn unregister_all(&mut self) -> bool {
-        let mut valid = true;
-        for token in self.tokens.drain(..).rev() {
-            if self.heap.unregister_root(token).is_err() {
-                valid = false;
-            }
-        }
+        let valid = self.heap.unregister_roots(&self.tokens).is_ok();
+        self.tokens.clear();
         valid
     }
 

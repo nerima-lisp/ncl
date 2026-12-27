@@ -1,6 +1,6 @@
 use super::{
     FunctionObject, NativeCallResult, NativeInvocation, ObjectRuntime, ThreadContext, Word,
-    error_result, unregister_heap_roots,
+    error_result,
 };
 use ncl_object::MultipleValues;
 use ncl_sys::Thread;
@@ -75,35 +75,20 @@ pub(super) fn dispatch_with_context(
     };
     let mut values = MultipleValues::new();
     let result = if count <= registers.len() {
-        let mut arguments = [Word::NIL; 4];
-        for (target, source) in arguments.iter_mut().zip(registers).take(count) {
+        let mut arguments = [Word::NIL; 5];
+        arguments[0] = function.as_word();
+        for (target, source) in arguments.iter_mut().skip(1).zip(registers).take(count) {
             *target = Word::from_bits(source);
         }
-        let mut root_tokens = [None; 4];
-        let (arguments, _) = arguments.split_at_mut(count);
-        let (root_tokens, _) = root_tokens.split_at_mut(count);
-        call_with_heap_rooted_arguments(
-            context,
-            object,
-            function.as_word(),
-            arguments,
-            root_tokens,
-            &mut values,
-        )
+        let (arguments, _) = arguments.split_at_mut(count + 1);
+        call_with_heap_rooted_arguments(context, object, arguments, &mut values)
     } else {
         let Ok(mut arguments) = copy_extended_arguments(registers, rest, count) else {
             context.set_pending(ncl_object::ObjectError::Layout);
             return error_result();
         };
-        let mut root_tokens = vec![None; count];
-        call_with_heap_rooted_arguments(
-            context,
-            object,
-            function.as_word(),
-            &mut arguments,
-            &mut root_tokens,
-            &mut values,
-        )
+        arguments.insert(0, function.as_word());
+        call_with_heap_rooted_arguments(context, object, &mut arguments, &mut values)
     };
     match result {
         Ok(value) => publish_result(context, value, &values),
@@ -202,33 +187,18 @@ fn copy_extended_arguments(
 fn call_with_heap_rooted_arguments(
     context: &mut ThreadContext,
     object: &ObjectRuntime,
-    function: Word,
-    arguments: &mut [Word],
-    root_tokens: &mut [Option<ncl_sys::RootToken>],
+    words: &[Word],
     values: &mut MultipleValues,
 ) -> Result<Word, ncl_object::ObjectError> {
-    if arguments.len() != root_tokens.len() {
-        return Err(ncl_object::ObjectError::Layout);
-    }
-    let mut rooted_function = function;
-    let function_token = ncl_object::push_heap_root(object, &mut rooted_function);
-    for (argument, token) in arguments.iter_mut().zip(root_tokens.iter_mut()) {
-        *token = Some(ncl_object::push_heap_root(object, argument));
-    }
-    let result = FunctionObject::try_from(rooted_function).and_then(|function| {
+    ncl_object::with_heap_rooted_mut_slice(object, words, |rooted| {
+        let (function, arguments) = rooted
+            .split_first_mut()
+            .ok_or(ncl_object::ObjectError::Layout)?;
+        let function = FunctionObject::try_from(*function)?;
         object
             .call_builtin_if_registered(context, function, arguments, values)
             .ok_or(ncl_object::ObjectError::Unbound)?
-    });
-    let arguments_popped = unregister_heap_roots(
-        object,
-        root_tokens.iter_mut().rev().filter_map(Option::take),
-    );
-    let function_popped = ncl_object::unregister_heap_root(object, function_token);
-    if arguments_popped.is_err() || function_popped.is_err() {
-        return Err(ncl_object::ObjectError::RootStackCorrupted);
-    }
-    result
+    })
 }
 
 fn publish_result(

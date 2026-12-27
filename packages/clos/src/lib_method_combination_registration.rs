@@ -3,7 +3,8 @@ use super::{
     COMMON_LISP, Handle, LambdaList, Local, MultipleValues, NCL_MOP, ObjectError, Package,
     Registration, Runtime, Scope, ThreadContext, Word, allocate_standard_method,
     class_name_builtin, clos_dispatch_builtin, dispatch_push_handle, method_registry_entry,
-    set_generic_function_mapping, set_generic_required_arity, set_method_registry, symbol_function,
+    register_dispatch_symbols, set_generic_function_mapping, set_generic_required_arity,
+    set_method_registry, symbol_function,
 };
 
 const NO_APPLICABLE_METHOD_GENERIC_FUNCTION: ncl_object::Parameter = ncl_object::Parameter {
@@ -44,6 +45,7 @@ pub fn register_method_combination_packages(
     runtime: &Runtime,
 ) -> Result<(), ObjectError> {
     runtime.ensure_package(ctx, NCL_MOP)?;
+    register_dispatch_symbols(ctx, runtime)?;
     let common_lisp = runtime.ensure_package(ctx, COMMON_LISP)?;
     let externals = ["NO-APPLICABLE-METHOD", "SLOT-MISSING", "SLOT-UNBOUND"];
     for external in externals {

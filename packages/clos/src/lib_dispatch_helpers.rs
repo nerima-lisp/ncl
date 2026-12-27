@@ -13,6 +13,17 @@ enum MethodCombination {
     CustomShort,
 }
 
+fn register_dispatch_symbols(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
+    let mut scope = Scope::new(ctx);
+    for name in [METHOD_COMBINATION_FUNCTION_KEY_NAME, SHORT_METHOD_COMBINATION_KEY_NAME] {
+        scope.intern(runtime, "NCL", name)?;
+    }
+    for name in ["AROUND", "BEFORE", "AFTER", "MOST-SPECIFIC-LAST"] {
+        scope.intern(runtime, "KEYWORD", name)?;
+    }
+    Ok(())
+}
+
 fn short_combination_descriptor<'ctx>(
     scope: &mut Scope<'ctx>,
     runtime: &Runtime,

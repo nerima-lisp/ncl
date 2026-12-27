@@ -47,7 +47,7 @@ impl Evaluation<'_> {
         &mut self,
         enter: impl FnOnce(NonNull<ncl_sys::Thread>) -> (u64, u64),
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
-        let context = &mut self.context;
+        let context = &mut *self.context;
         let depth = context.dynamic_frame_depth();
         let thread = context.thread_access().as_non_null();
         let mut native_context = NativeInvocation {

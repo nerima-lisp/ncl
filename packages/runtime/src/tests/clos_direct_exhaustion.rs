@@ -33,7 +33,7 @@ fn apply(runtime: &mut Evaluation<'_>, call: Word) -> Result<(Word, usize), Obje
     let thread = runtime.context.thread_access().as_non_null();
     let mut invocation = crate::support::NativeInvocation {
         object: &runtime.access.object,
-        context: &mut runtime.context,
+        context: runtime.context,
     };
     let previous = ncl_sys::replace_native_context(
         thread,

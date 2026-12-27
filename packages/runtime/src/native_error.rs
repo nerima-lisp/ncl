@@ -209,7 +209,7 @@ pub fn report_unhandled(runtime: &mut crate::Evaluation<'_>, error: &mut Runtime
     let RuntimeError::PendingCondition { condition, report } = error else {
         return;
     };
-    if ncl_conditions::report_function(&runtime.context, condition.get()).is_none() {
+    if ncl_conditions::report_function(runtime.context, condition.get()).is_none() {
         return;
     }
     let object = std::rc::Rc::clone(&runtime.access.object);

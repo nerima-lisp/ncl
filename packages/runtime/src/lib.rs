@@ -244,7 +244,7 @@ impl Evaluation<'_> {
     ) -> Result<(ncl_compiler_front::ast::Expr, direct::SharedLiterals), RuntimeError> {
         let registry = MacroRegistry::new();
         let mut caller = RuntimeMacroCaller;
-        let mut expander = FormExpander::new(&mut self.context, &self.access.object, &registry);
+        let mut expander = FormExpander::new(self.context, &self.access.object, &registry);
         expander.set_caller(&mut caller);
         expander.hold_constants();
         if compiling {
@@ -288,7 +288,7 @@ impl Evaluation<'_> {
     ) -> Result<(), RuntimeError> {
         let registry = MacroRegistry::new();
         let mut caller = RuntimeMacroCaller;
-        let mut expander = FormExpander::new(&mut self.context, &self.access.object, &registry);
+        let mut expander = FormExpander::new(self.context, &self.access.object, &registry);
         expander.set_caller(&mut caller);
         let outcome = enclosing
             .iter()
@@ -304,7 +304,7 @@ impl Evaluation<'_> {
             let mut pending = None;
             if let Ok(error @ RuntimeError::PendingCondition { .. }) =
                 native_error::pending_object_error(
-                    &mut self.context,
+                    self.context,
                     ObjectError::TypeError,
                     &mut pending,
                 )
@@ -403,7 +403,7 @@ impl Evaluation<'_> {
             &mut literals.uninterned_symbols,
             &mut literals.literal_objects,
         )?;
-        let function = ncl_object::HeapRootedWord::new(&self.context, entry_function.get())?;
+        let function = ncl_object::HeapRootedWord::new(self.context, entry_function.get())?;
         function_roots.push(entry_function);
         self.link_nested_code(&pending_entry_codes, &entry_code)?;
         let mut published_entry = (entry, entry_native.into_metadata()?);
@@ -435,16 +435,15 @@ impl Evaluation<'_> {
             return Ok(());
         }
         let codes: Vec<Word> = nested.iter().map(|(_, code)| code.get()).collect();
-        let siblings =
-            ncl_object::make_simple_vector(&mut self.context, &self.access.object, &codes)?;
+        let siblings = ncl_object::make_simple_vector(self.context, &self.access.object, &codes)?;
         // Nothing below allocates or polls, so the vector needs no root.
         for code in nested.iter().map(|(_, code)| code).chain([entry_code]) {
             let constants = ncl_object::code_constants(
-                &self.context,
+                self.context,
                 ncl_object::CodeObject::from_word(code.get()),
             )?;
-            let last = ncl_object::simple_vector_length(&self.context, constants)? - 1;
-            ncl_object::simple_vector_set(&mut self.context, constants, last, siblings)?;
+            let last = ncl_object::simple_vector_length(self.context, constants)? - 1;
+            ncl_object::simple_vector_set(self.context, constants, last, siblings)?;
         }
         Ok(())
     }

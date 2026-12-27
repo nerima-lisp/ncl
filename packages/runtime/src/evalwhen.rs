@@ -106,15 +106,12 @@ pub fn eval_when_mode(
     };
     let words = if *first == Word::NIL {
         Vec::new()
-    } else if matches!(
-        classify_object(&runtime.context, *first),
-        ObjectRef::Cons(_)
-    ) {
-        ncl_compiler_front::form::list(&mut runtime.context, *first)?
+    } else if matches!(classify_object(runtime.context, *first), ObjectRef::Cons(_)) {
+        ncl_compiler_front::form::list(runtime.context, *first)?
     } else {
         vec![*first]
     };
-    let mut uninterned = UninternedTable::new(&mut runtime.context);
+    let mut uninterned = UninternedTable::new(runtime.context);
     let mut situations = Situations::default();
     for word in words {
         let situation = situation(runtime, &mut uninterned, word)?;
@@ -134,15 +131,12 @@ fn situation(
     uninterned: &mut UninternedTable,
     word: Word,
 ) -> Result<EvalSituation, RuntimeError> {
-    if !matches!(
-        classify_object(&runtime.context, word),
-        ObjectRef::Symbol(_)
-    ) {
+    if !matches!(classify_object(runtime.context, word), ObjectRef::Symbol(_)) {
         return Err(malformed(
             "eval-when situations must be keywords, COMPILE, LOAD, or EVAL",
         ));
     }
-    let name = symbol_ref(&mut runtime.context, uninterned, word)?;
+    let name = symbol_ref(runtime.context, uninterned, word)?;
     EvalSituation::from_symbol(&name)
         .ok_or_else(|| malformed(&format!("unknown eval-when situation {name}")))
 }

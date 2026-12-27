@@ -106,7 +106,7 @@ impl Evaluation<'_> {
         let symbol = self
             .operator_symbol(name, literals)
             .ok_or(ObjectError::UndefinedFunction)?;
-        let symbol = HeapRootedWord::new(&self.context, symbol)?;
+        let symbol = HeapRootedWord::new(self.context, symbol)?;
         self.function_cell(symbol.get())
             .ok_or(ObjectError::UndefinedFunction)?;
         let mut prepared = Vec::with_capacity(arguments.len());
@@ -114,7 +114,7 @@ impl Evaluation<'_> {
             prepared.push(match argument {
                 Expr::Constant(literal) => {
                     let value = self.literal_value(literal, literals)?;
-                    Step::Value(HeapRootedWord::new(&self.context, value)?)
+                    Step::Value(HeapRootedWord::new(self.context, value)?)
                 }
                 // check-added-lines: allow(wildcard) `direct_call` admits only calls here.
                 _ => self.prepare(argument, literals, compiled)?,
@@ -180,7 +180,7 @@ impl Evaluation<'_> {
         literals: &mut SharedLiterals,
     ) -> Option<FunctionObject> {
         let symbol = self.operator_symbol(name, literals)?;
-        if symbol_is_macro(&self.context, symbol).ok()? {
+        if symbol_is_macro(self.context, symbol).ok()? {
             return None;
         }
         self.function_cell(symbol)
@@ -193,7 +193,7 @@ impl Evaluation<'_> {
         };
         // A name that does not resolve is left for compilation to report.
         crate::constants::resolve_constant(
-            &mut self.context,
+            self.context,
             &self.access.object,
             &constant,
             &[],
@@ -204,7 +204,7 @@ impl Evaluation<'_> {
     }
 
     fn function_cell(&self, symbol: Word) -> Option<FunctionObject> {
-        FunctionObject::try_from(symbol_function(&self.context, symbol).ok()?).ok()
+        FunctionObject::try_from(symbol_function(self.context, symbol).ok()?).ok()
     }
 
     fn literal_value(
@@ -230,7 +230,7 @@ impl Evaluation<'_> {
                     .checked_sub(1)
                     .ok_or(ObjectError::Layout)?;
                 Ok(ncl_object::simple_vector_ref(
-                    &self.context,
+                    self.context,
                     constants,
                     last,
                 )?)
@@ -248,7 +248,7 @@ impl Evaluation<'_> {
         let mut roots = Vec::with_capacity(arguments.len());
         for argument in arguments {
             let value = self.run_step(argument, compiled)?.0;
-            roots.push(HeapRootedWord::new(&self.context, value)?);
+            roots.push(HeapRootedWord::new(self.context, value)?);
         }
         #[cfg(test)]
         {
@@ -289,7 +289,7 @@ impl Evaluation<'_> {
         count: usize,
     ) -> Result<(Word, Vec<Word>), RuntimeError> {
         let designated = Function::from_word(function);
-        let entry = function_entry(&self.context, designated)?;
+        let entry = function_entry(self.context, designated)?;
         if entry == 0 {
             return Err(ObjectError::Layout.into());
         }

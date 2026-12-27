@@ -15,7 +15,7 @@ fn builtin_conversion_exhaustion_signals_reserved_storage_condition()
     runtime.object.register_lisp_error_converter(exhaust);
     runtime.with_evaluator_access(|runtime| {
         crate::builtin_trampoline::signal_builtin_error(
-            &mut runtime.context,
+            runtime.context,
             &runtime.access.object,
             ObjectError::TypeError,
         );
@@ -315,7 +315,7 @@ fn pending_native_capacity_error_signals_reserved_condition()
 
     runtime.with_evaluator_access(|runtime| {
         assert!(matches!(
-            signal_pending_native_error(&mut runtime.context, &runtime.access.object, error),
+            signal_pending_native_error(runtime.context, &runtime.access.object, error),
             Ok(())
         ));
         assert_eq!(runtime.context.take_pending(), Some(ObjectError::TypeError));

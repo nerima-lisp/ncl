@@ -373,7 +373,7 @@ impl ThreadContext {
     ///     (),
     /// );
     /// ```
-    pub fn thread_access(&mut self) -> ncl_sys::ThreadAccess<'_> {
+    pub const fn thread_access(&mut self) -> ncl_sys::ThreadAccess<'_> {
         ncl_sys::ThreadAccess::new(&mut self.thread)
     }
     /// Mark an object as weak with the requested policy.

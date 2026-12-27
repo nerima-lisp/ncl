@@ -414,7 +414,7 @@ fn source_forms_with_print(
 ) -> Result<Word, RuntimeError> {
     let mut input = StringSource::new(source);
     let mut options = None;
-    let result_root = HeapRootedWord::new(&runtime.context, Word::NIL)?;
+    let result_root = HeapRootedWord::new(runtime.context, Word::NIL)?;
 
     // Read one form, evaluate it, then read the next: package markers such as
     // `cl-bench:` only resolve once a preceding `defpackage`/`in-package` in
@@ -427,12 +427,12 @@ fn source_forms_with_print(
             } else {
                 match options.take() {
                     Some(options) => options,
-                    None => ReadOptions::standard(&mut runtime.context, &runtime.access.object)?,
+                    None => ReadOptions::standard(runtime.context, &runtime.access.object)?,
                 }
             };
             if !use_dynamic_reader {
                 let readtable_root = HeapRootedWord::new(
-                    &runtime.context,
+                    runtime.context,
                     current_options.readtable().object().as_word(),
                 )?;
                 apply_current_read_flags(runtime, &mut current_options)?;
@@ -441,7 +441,7 @@ fn source_forms_with_print(
                 )));
             }
             let Some(form) = read(
-                &mut runtime.context,
+                runtime.context,
                 &runtime.access.object,
                 &mut input,
                 &current_options,
@@ -452,7 +452,7 @@ fn source_forms_with_print(
             let package = if use_dynamic_reader {
                 None
             } else {
-                in_package_name(&runtime.context, form)?
+                in_package_name(runtime.context, form)?
             };
             result_root.set(eval_top_level(runtime, &mut current_options, form, mode)?);
             if let Some(package) = package {

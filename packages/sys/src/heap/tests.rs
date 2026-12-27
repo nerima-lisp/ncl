@@ -28,6 +28,33 @@ fn tags_round_trip() {
     assert_eq!(format!("{v:?}"), "Word(0xffffffffffffffac)");
 }
 
+#[cfg(feature = "test-support")]
+#[test]
+fn conservative_scan_switch_controls_saved_register_pinning() {
+    for enabled in [true, false] {
+        let heap = Heap::new(HeapConfig::default());
+        let mut thread = Thread::new();
+        assert_eq!(heap.register_thread(&mut thread), Ok(()));
+        heap.set_conservative_scan_for_test(enabled);
+        thread.read_only_from(&[]);
+        let mut root = heap
+            .alloc_cons(&mut thread, Word::fixnum(42), Word::NIL)
+            .unwrap_or(Word::NIL);
+        assert_ne!(root, Word::NIL);
+        let original = root;
+        let token = thread.push_root(&mut root);
+        thread.callee_saved[0] = original.bits();
+        assert_eq!(heap.collect(false), Ok(()));
+        if enabled {
+            assert_eq!(root, original);
+        } else {
+            assert_ne!(root, original);
+        }
+        assert!(thread.pop_root(token));
+        heap.unregister_thread(&thread);
+    }
+}
+
 #[test]
 fn allocation_and_limit() {
     let h = Heap::new(HeapConfig {

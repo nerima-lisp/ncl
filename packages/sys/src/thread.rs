@@ -233,7 +233,15 @@ impl Thread {
     }
     pub(crate) fn conservative_snapshot(&self) -> Vec<Word> {
         let mut values = self.conservative_roots.clone();
-        values.extend(self.callee_saved.iter().copied().map(Word::from_bits));
+        #[cfg(feature = "test-support")]
+        let scan_registers = self
+            .heap()
+            .is_none_or(crate::heap::Heap::conservative_scan_enabled);
+        #[cfg(not(feature = "test-support"))]
+        let scan_registers = true;
+        if scan_registers {
+            values.extend(self.callee_saved.iter().copied().map(Word::from_bits));
+        }
         let mut precise_root_addresses = std::collections::HashSet::new();
         if self.safepoint_state() == SafepointState::Collecting && !self.has_native_frame_snapshot()
         {

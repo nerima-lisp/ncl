@@ -1,6 +1,8 @@
 //! Required arguments of generic-function builtins.
 
-use ncl_object::{BuiltinArgs, FunctionObject, MultipleValues, ObjectError, Runtime, ThreadContext, Word};
+use ncl_object::{
+    BuiltinArgs, FunctionObject, MultipleValues, ObjectError, Runtime, ThreadContext, Word,
+};
 
 #[test]
 fn missing_required_arguments_are_rejected() -> Result<(), ObjectError> {
@@ -30,14 +32,25 @@ fn missing_required_arguments_are_rejected() -> Result<(), ObjectError> {
         ("MAKE-INSTANCE", 1),
         ("FIND-METHOD", 1),
     ] {
-        let function = ["COMMON-LISP", "NCL-EXT", "NCL-MOP"].iter()
+        let function = ["COMMON-LISP", "NCL-EXT", "NCL-MOP"]
+            .iter()
             .find_map(|package| runtime.function(&mut ctx, package, name))
             .ok_or(ObjectError::Layout)?;
-        let implementation = runtime.builtin_implementation(&ctx, FunctionObject::try_from(function)?).ok_or(ObjectError::Layout)?;
+        let implementation = runtime
+            .builtin_implementation(&ctx, FunctionObject::try_from(function)?)
+            .ok_or(ObjectError::Layout)?;
         let arguments = [Word::NIL; 4];
         for supplied in 0..required {
-            let result = (implementation.function)(&mut ctx, &runtime, &BuiltinArgs::new(&arguments[..supplied]), &mut MultipleValues::new());
-            assert!(matches!(result, Err(ObjectError::TypeError)), "{name} with {supplied} arguments returned {result:?}");
+            let result = (implementation.function)(
+                &mut ctx,
+                &runtime,
+                &BuiltinArgs::new(&arguments[..supplied]),
+                &mut MultipleValues::new(),
+            );
+            assert!(
+                matches!(result, Err(ObjectError::TypeError)),
+                "{name} with {supplied} arguments returned {result:?}"
+            );
         }
     }
     Ok(())

@@ -108,7 +108,7 @@ impl ThreadContext {
         self.frames.push(frame);
     }
 
-    fn pop_frame(&mut self) -> Option<DynamicFrame> {
+    pub(crate) fn pop_frame(&mut self) -> Option<DynamicFrame> {
         let frame = self.frames.pop()?;
         if let Some(kind) = frame.kind() {
             self.thread.pop_control_depth(kind);
@@ -146,10 +146,9 @@ impl ThreadContext {
     /// dropping it releases the roots of its saved values.
     pub fn finish_non_local_exit(&mut self, depth: usize) -> bool {
         let pending = self.take_non_local_exit();
-        while self.frames.len() > depth
-            && matches!(self.frames.last(), Some(DynamicFrame::Cleanup { .. }))
-        {
-            drop(self.pop_frame());
+        self.discard_suspended_exits(depth);
+        if pending {
+            self.release_stack_reserve_at_boundary(depth);
         }
         pending
     }
@@ -202,6 +201,9 @@ impl ThreadContext {
         };
         if handled {
             self.thread.set_pending(false);
+            if pending_tag.is_some() {
+                self.release_stack_reserve_at_catch();
+            }
         }
         released.and(discarded)
     }

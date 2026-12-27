@@ -163,6 +163,14 @@ pub trait RuntimeAbi {
     /// # Errors
     /// Returns [`AbiError::UnsupportedRuntimeFunction`] when the function is unavailable.
     fn runtime_address(&self, function: RuntimeFunction) -> Result<u64, AbiError>;
+    /// Returns the control-stack check that every prologue makes. `None`
+    /// compiles unchecked frames, for code that runs without a runtime.
+    ///
+    /// # Errors
+    /// Returns [`AbiError`] when the runtime cannot provide the check it needs.
+    fn stack_check(&self) -> Result<Option<StackCheck>, AbiError> {
+        Ok(None)
+    }
     /// Returns a runtime constant encoded as a machine word.
     fn constant_word(&self, _name: &str) -> Option<i64> {
         None
@@ -171,6 +179,15 @@ pub trait RuntimeAbi {
     fn constant_word_named(&self, name: ConstantName<'_>) -> Option<i64> {
         self.constant_word(name.as_str())
     }
+}
+
+/// The control-stack check of a generated prologue.
+#[derive(Clone, Copy, Debug)]
+pub struct StackCheck {
+    /// Offset in the thread context of the lowest address a frame may reach.
+    pub limit_offset: i32,
+    /// Address of the `extern "C" fn(thread)` that signals an exhausted stack.
+    pub signal_address: u64,
 }
 
 /// Errors raised while resolving a runtime ABI selector.
@@ -182,6 +199,8 @@ pub enum AbiError {
     UnsupportedContextField(ContextField),
     /// The runtime does not expose this entry point.
     UnsupportedRuntimeFunction(RuntimeFunction),
+    /// The runtime cannot provide the control-stack check.
+    UnsupportedStackCheck,
 }
 
 /// Converts an IR builtin spelling into the object-layer registry key.

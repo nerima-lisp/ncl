@@ -77,6 +77,10 @@ impl Runtime {
         };
         let _ = ncl_sys::replace_native_context(thread, previous);
         let ((value, value_count), _) = (result, native_context);
+        // Leaving the outermost call unwinds every frame, on the error paths too.
+        if previous.is_none() {
+            context.release_stack_reserve();
+        }
         if let Some(error) = native_runtime_error {
             return Err(error);
         }
@@ -116,12 +120,12 @@ impl Runtime {
             }
             return Err(mapped_error);
         }
+        // Nested evaluation can pass the exit to its compiled caller.
+        if previous.is_some() && context.is_unwinding() {
+            context.discard_suspended_exits(depth);
+            return Err(ObjectError::NonLocalExit.into());
+        }
         if context.finish_non_local_exit(depth) {
-            // Nested evaluation can pass the exit to its compiled caller.
-            if previous.is_some() {
-                context.set_non_local_exit(true);
-                return Err(ObjectError::NonLocalExit.into());
-            }
             return Err(ObjectError::ControlError.into());
         }
         let value_count = usize::try_from(value_count).map_err(|_| ObjectError::Layout)?;

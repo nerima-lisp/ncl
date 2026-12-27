@@ -31,6 +31,36 @@ pub extern "C" fn ncl_signal_type_error(
     .unwrap_or(Word::NIL)
 }
 
+/// Signal that a generated frame does not fit above the stack limit.
+pub extern "C" fn ncl_signal_stack_exhausted(thread: NonNull<Thread>) -> Word {
+    ncl_sys::with_native_context(
+        thread,
+        |invocation: &mut crate::support::NativeInvocation<'_>| {
+            if let Err(error) = signal_stack_exhausted(invocation.context) {
+                invocation.context.set_pending(error);
+            }
+            Word::NIL
+        },
+    )
+    .unwrap_or(Word::NIL)
+}
+
+/// Offer the reserved `STORAGE-CONDITION` to the handlers, which run on the
+/// reserve. A second exhaustion before their exit ends stops at the top level
+/// without running them again.
+pub fn signal_stack_exhausted(ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+    let condition = reserved_storage_condition(ctx).ok_or(ObjectError::Storage(
+        ncl_sys::StorageCondition::ControlStackExhausted,
+    ))?;
+    if ctx.enter_stack_reserve() {
+        return signal_rooted_condition(ctx, condition);
+    }
+    ctx.set_pending_condition(condition);
+    ncl_conditions::record_unhandled(ctx);
+    ctx.set_pending(ObjectError::TypeError);
+    Ok(())
+}
+
 pub fn signal_type_error(
     ctx: &mut ThreadContext,
     runtime: &Runtime,

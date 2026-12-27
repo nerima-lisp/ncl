@@ -40,6 +40,7 @@ mod roots;
 mod runtime;
 pub mod scope;
 mod simple_vector;
+mod stack_reserve;
 mod string;
 mod structure;
 mod structure_registry;

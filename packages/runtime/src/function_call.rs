@@ -12,22 +12,22 @@ use ncl_object::{
 pub struct RuntimeFunctionCaller;
 
 pub fn invoke_condition_handler(
-    runtime: std::ptr::NonNull<()>,
     ctx: &mut ThreadContext,
     handler: Word,
     arguments: &[Word],
 ) -> Result<Word, ObjectError> {
-    ncl_sys::with_opaque_mut(runtime, |runtime: &mut crate::Runtime| {
-        let mut caller = RuntimeFunctionCaller;
-        let mut values = MultipleValues::default();
-        caller.call_function(
-            ctx,
-            &runtime.object,
-            FunctionDesignator::try_from_word(ctx, handler)?,
-            FunctionArguments::new(arguments),
-            &mut values,
-        )
-    })
+    let access = ctx
+        .evaluator_access::<crate::evaluator::EvaluatorAccess>()
+        .ok_or(ObjectError::Layout)?;
+    let mut caller = RuntimeFunctionCaller;
+    let mut values = MultipleValues::default();
+    caller.call_function(
+        ctx,
+        &access.object,
+        FunctionDesignator::try_from_word(ctx, handler)?,
+        FunctionArguments::new(arguments),
+        &mut values,
+    )
 }
 
 impl FunctionCaller for RuntimeFunctionCaller {

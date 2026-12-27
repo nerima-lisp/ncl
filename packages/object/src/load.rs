@@ -98,7 +98,7 @@ impl Runtime {
     ///
     /// Returns the error of the definition that could not be evaluated.
     pub fn load_gray_protocol(&self, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
-        if ctx.evaluator_runtime().is_none() || !self.gray_protocol_unloaded() {
+        if !ctx.evaluator_is_active() || !self.gray_protocol_unloaded() {
             return Ok(());
         }
         let port = self.installed_load_port()?;

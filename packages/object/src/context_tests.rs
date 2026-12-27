@@ -4,7 +4,6 @@ use ncl_sys::{NativeError, NativeOperation, Word};
 use std::cell::Cell;
 
 fn echo_condition_handler(
-    _runtime: std::ptr::NonNull<()>,
     _context: &mut ThreadContext,
     handler: Word,
     arguments: &[Word],
@@ -49,10 +48,9 @@ fn pending_error_payloads_keep_source_flags_in_sync() {
         context.invoke_condition_handler(handler, &[]),
         Err(ObjectError::Layout)
     );
-    let mut runtime_marker = ();
-    context.set_evaluator_runtime(std::ptr::addr_of_mut!(runtime_marker));
+    let previous = context.replace_evaluator_access(Some(std::rc::Rc::new(())));
     assert_eq!(context.invoke_condition_handler(handler, &[]), Ok(handler));
-    context.clear_evaluator_runtime();
+    context.restore_evaluator_access(previous);
 }
 
 #[test]

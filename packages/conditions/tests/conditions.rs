@@ -45,7 +45,6 @@ const FAIL_PARAMETERS: &[Parameter] = &[Parameter {
     reason = "The condition-handler callback ABI requires a Result return."
 )]
 fn transfer_during_handler(
-    _runtime: std::ptr::NonNull<()>,
     ctx: &mut ThreadContext,
     _handler: Word,
     _arguments: &[Word],
@@ -55,12 +54,11 @@ fn transfer_during_handler(
 }
 
 fn handlers_transfer_control(ctx: &mut ThreadContext) {
-    ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     ctx.set_condition_handler_invoker(transfer_during_handler);
 }
 
 fn collect_during_handler(
-    _runtime: std::ptr::NonNull<()>,
     ctx: &mut ThreadContext,
     _handler: Word,
     _arguments: &[Word],
@@ -74,15 +72,15 @@ fn collect_during_handler(
 /// argument with itself while `gc_stress` forces a collection on every
 /// allocation, modelling a Lisp handler body that conses.
 fn allocate_a_cons_during_handler_invocation(
-    runtime: std::ptr::NonNull<()>,
     ctx: &mut ThreadContext,
     _handler: Word,
     arguments: &[Word],
 ) -> Result<Word, ncl_object::ObjectError> {
     let argument = arguments.first().copied().unwrap_or(Word::NIL);
-    ncl_sys::with_opaque_mut(runtime, |runtime: &mut Runtime| {
-        ncl_object::make_cons(ctx, runtime, argument, argument)
-    })
+    let runtime = ctx
+        .evaluator_access::<Runtime>()
+        .ok_or(ncl_object::ObjectError::Layout)?;
+    ncl_object::make_cons(ctx, &runtime, argument, argument)
 }
 
 #[expect(
@@ -90,7 +88,6 @@ fn allocate_a_cons_during_handler_invocation(
     reason = "The condition-handler callback ABI requires a Result return."
 )]
 fn assert_simple_condition_report(
-    _runtime: std::ptr::NonNull<()>,
     ctx: &mut ThreadContext,
     _handler: Word,
     arguments: &[Word],
@@ -108,7 +105,6 @@ fn assert_simple_condition_report(
 }
 
 fn invoke_continue_restart_from_condition(
-    _runtime: std::ptr::NonNull<()>,
     ctx: &mut ThreadContext,
     _handler: Word,
     arguments: &[Word],
@@ -284,7 +280,7 @@ fn signal_roots_removed_handler_record_during_callback_collection() {
     let class = ncl_conditions::condition_class(&mut ctx, &runtime, "TYPE-ERROR").unwrap();
     ctx.set_strict_forwarding(true);
     ctx.set_condition_handler_invoker(collect_during_handler);
-    ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
 
     let chain = push_handler(&mut ctx, &runtime, class, Word::NIL).unwrap();
     let condition = make_condition(&mut ctx, &runtime, class, &[]).unwrap();
@@ -350,7 +346,7 @@ fn condition_builtins_keep_string_report_values_and_ignore_condition_arguments()
         make_string(&mut ctx, &runtime, &"argument".chars().collect::<Vec<_>>()).unwrap();
     let message_token = push_root(&mut ctx, &mut message);
     let argument_token = push_root(&mut ctx, &mut argument);
-    ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     let signal = builtin(&runtime, &mut ctx, "SIGNAL");
     let mut simple_condition = class(&runtime, &mut ctx, "SIMPLE-CONDITION").as_word();
     let simple_condition_token = push_root(&mut ctx, &mut simple_condition);
@@ -454,7 +450,7 @@ fn cerror_continue_restart_resumes_after_the_handler() {
     let name_token = push_root(&mut ctx, &mut continue_name);
     let mut error_class = class(&runtime, &mut ctx, "ERROR").as_word();
     let class_token = push_root(&mut ctx, &mut error_class);
-    ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     let chain = push_handler(
         &mut ctx,
         &runtime,
@@ -626,9 +622,10 @@ fn handler_invocation_survives_allocation_under_gc_stress() {
     // condition object, rooted for the whole call, must come out identifying
     // as the same class it went in as.
     let (runtime, mut ctx) = setup();
+    let runtime = std::rc::Rc::new(runtime);
     ctx.set_strict_forwarding(true);
     ctx.set_condition_handler_invoker(allocate_a_cons_during_handler_invocation);
-    ctx.set_evaluator_runtime(std::ptr::NonNull::from(&runtime).as_ptr().cast());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::clone(&runtime)));
 
     let mut class = class(&runtime, &mut ctx, "TYPE-ERROR").as_word();
     let class_token = push_root(&mut ctx, &mut class);

@@ -64,7 +64,7 @@ pub struct PendingRuntimeErrors {
 }
 
 pub type ConditionHandlerInvoker =
-    fn(std::ptr::NonNull<()>, &mut ThreadContext, Word, &[Word]) -> Result<Word, ObjectError>;
+    fn(&mut ThreadContext, Word, &[Word]) -> Result<Word, ObjectError>;
 
 #[derive(Debug)]
 pub struct ThreadContext {
@@ -358,10 +358,10 @@ impl ThreadContext {
         let Some(invoker) = self.condition_handler_invoker else {
             return Ok(Word::NIL);
         };
-        let Some(runtime) = self.evaluator_runtime else {
+        if !self.evaluator_is_active() {
             return Err(ObjectError::Layout);
-        };
-        invoker(runtime, self, handler, arguments)
+        }
+        invoker(self, handler, arguments)
     }
     /// Return a restricted view of the thread's native and heap operations.
     ///

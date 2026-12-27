@@ -140,10 +140,11 @@ impl ArrayView {
                     return Err(ObjectError::Layout);
                 }
                 let fill = array_index(ctx, word, base)?;
-                if fill > dimensions[0] {
+                let dimension = dimensions.first_mut().ok_or(ObjectError::Layout)?;
+                if fill > *dimension {
                     return Err(ObjectError::Layout);
                 }
-                dimensions[0] = fill;
+                *dimension = fill;
             }
             ArrayElementType::from_word(array_slot(ctx, word, array_offset::ELEMENT_TYPE)?)?
         };
@@ -153,7 +154,12 @@ impl ArrayView {
                 | ArrayElementType::BaseChar
                 | ArrayElementType::Nil => ArrayKind::String,
                 ArrayElementType::Bit => ArrayKind::Bits,
-                _ => ArrayKind::Other,
+                ArrayElementType::T
+                | ArrayElementType::Fixnum
+                | ArrayElementType::Signed
+                | ArrayElementType::Unsigned
+                | ArrayElementType::SingleFloat
+                | ArrayElementType::DoubleFloat => ArrayKind::Other,
             }
         } else {
             ArrayKind::Other
@@ -201,7 +207,7 @@ fn array_element(
                     .ok_or(ObjectError::Layout)?;
                 word = array_slot(ctx, word, base + 1)?;
             }
-            _ => return Err(ObjectError::TypeError),
+            Some(_) | None => return Err(ObjectError::TypeError),
         }
     }
 }

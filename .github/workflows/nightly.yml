@@ -214,3 +214,12 @@ jobs:
         run: cargo miri setup
       - name: Run pure native word validation tests under Miri
         run: cargo miri test --locked -p ncl-sys --lib native_word_tests -- --nocapture
+      - name: Reproduce runtime and context overlap
+        if: ${{ !cancelled() }}
+        run: cargo miri test --locked -p ncl-object --test miri_runtime_alias runtime_and_context_overlap -- --nocapture
+      - name: Reproduce callback and context overlap
+        if: ${{ !cancelled() }}
+        run: cargo miri test --locked -p ncl-object --test miri_reentry_before callback_overlaps_the_context_argument -- --nocapture
+      - name: Reproduce invalidated thread pointer
+        if: ${{ !cancelled() }}
+        run: cargo miri test --locked -p ncl-object --test miri_reentry_before callback_invalidates_the_thread_pointer -- --nocapture

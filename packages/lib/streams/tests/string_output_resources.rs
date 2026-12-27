@@ -93,8 +93,8 @@ fn many_short_output_streams_can_remain_live() {
     let make_output = function(&runtime, &mut ctx, "MAKE-STRING-OUTPUT-STREAM");
     let write_char = function(&runtime, &mut ctx, "WRITE-CHAR");
     let get_output = function(&runtime, &mut ctx, "GET-OUTPUT-STREAM-STRING");
-    let mut streams = make_simple_vector(&mut ctx, &runtime, &[Word::NIL; 200]).unwrap();
-    let streams_root = push_root(&mut ctx, &mut streams);
+    let mut retained = make_simple_vector(&mut ctx, &runtime, &[Word::NIL; 200]).unwrap();
+    let retained_root = push_root(&mut ctx, &mut retained);
     for index in 0..200 {
         let mut stream = runtime.call_builtin(&mut ctx, make_output, &[]).unwrap();
         let stream_root = push_root(&mut ctx, &mut stream);
@@ -105,18 +105,18 @@ fn many_short_output_streams_can_remain_live() {
                 &[Word::character(u32::from('x')), stream],
             )
             .unwrap();
-        simple_vector_set(&mut ctx, streams, index, stream).unwrap();
+        simple_vector_set(&mut ctx, retained, index, stream).unwrap();
         assert!(pop_root(&mut ctx, stream_root));
     }
     for index in 0..200 {
-        let stream = simple_vector_ref(&ctx, streams, index).unwrap();
+        let stream = simple_vector_ref(&ctx, retained, index).unwrap();
         let output = runtime
             .call_builtin(&mut ctx, get_output, &[stream])
             .unwrap();
         assert_eq!(string_length(&ctx, output), Ok(1));
         assert_eq!(string_ref(&ctx, output, 0), Ok('x'));
     }
-    assert!(pop_root(&mut ctx, streams_root));
+    assert!(pop_root(&mut ctx, retained_root));
 }
 
 #[test]

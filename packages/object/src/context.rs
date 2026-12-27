@@ -89,6 +89,7 @@ pub struct ThreadContext {
     /// Active `catch`/`unwind-protect`/`progv` dynamic-extent frames,
     /// innermost last. See [`crate::nonlocal`].
     pub(crate) frames: Vec<crate::nonlocal::DynamicFrame>,
+    pub(crate) stack_reserve: Option<crate::stack_reserve::StackReserve>,
     evaluator_access: EvaluatorAccessSlot,
 }
 impl ThreadContext {
@@ -116,6 +117,7 @@ impl ThreadContext {
             condition_handler_invoker: None,
             gc_stress: false,
             frames: Vec::new(),
+            stack_reserve: None,
             evaluator_access: EvaluatorAccessSlot::default(),
         }
     }
@@ -291,6 +293,10 @@ impl ThreadContext {
         if let Some(heap) = &self.heap {
             heap.set_release_all_groups(on);
         }
+    }
+    /// Check the control stack against `floor` instead of the thread's own.
+    pub fn set_stack_floor(&mut self, floor: usize) {
+        self.thread.set_stack_floor(floor);
     }
     /// Configure strict stale-word checking for this context's heap.
     pub fn set_strict_forwarding(&self, on: bool) {

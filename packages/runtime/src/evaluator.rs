@@ -1,4 +1,4 @@
-use std::cell::{RefCell, RefMut};
+use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -153,10 +153,8 @@ impl EvaluatorService {
         *self.local.pending_undefined_function_condition.borrow_mut() = None;
     }
 
-    pub(crate) fn pending_undefined_function_condition_mut(
-        &self,
-    ) -> RefMut<'_, Option<HeapRootedWord>> {
-        self.local.pending_undefined_function_condition.borrow_mut()
+    pub(crate) fn set_pending_undefined_function_condition(&self, condition: HeapRootedWord) {
+        *self.local.pending_undefined_function_condition.borrow_mut() = Some(condition);
     }
 }
 
@@ -164,14 +162,24 @@ impl EvaluatorService {
 use ncl_object::NativeInvocation;
 
 /// Typed services available to native callbacks during an evaluator invocation.
+#[derive(Debug)]
 pub struct EvaluatorAccess {
     pub(crate) evaluator: EvaluatorService,
     pub(crate) object: Rc<ObjectRuntime>,
+    pub(crate) compilation: crate::CompilationState,
 }
 
 impl EvaluatorAccess {
-    pub(crate) const fn new(evaluator: EvaluatorService, object: Rc<ObjectRuntime>) -> Self {
-        Self { evaluator, object }
+    pub(crate) const fn new(
+        evaluator: EvaluatorService,
+        object: Rc<ObjectRuntime>,
+        compilation: crate::CompilationState,
+    ) -> Self {
+        Self {
+            evaluator,
+            object,
+            compilation,
+        }
     }
 }
 
@@ -191,15 +199,15 @@ pub fn alloc_code_collecting(
     }
 }
 
-impl crate::Runtime {
+impl crate::Evaluation<'_> {
     pub(crate) fn compile_native(
         &mut self,
         function: &ncl_ir::Function,
         type_error_list_constant_index: Option<i64>,
     ) -> Result<NativeCompilation, RuntimeError> {
         let abi = NativeAbi {
-            object: &self.object,
-            undefined_function_stub: self.evaluator.state.undefined_function_stub,
+            object: &self.access.object,
+            undefined_function_stub: self.access.evaluator.state.undefined_function_stub,
             type_error_list_constant_index,
         };
         #[cfg(target_arch = "aarch64")]
@@ -260,28 +268,33 @@ impl crate::Runtime {
         }
         Ok(())
     }
+}
 
+impl crate::Runtime {
     pub(crate) fn with_evaluator_access<T>(
         &mut self,
-        operation: impl FnOnce(&mut Self) -> Result<T, crate::RuntimeError>,
+        operation: impl FnOnce(&mut crate::Evaluation<'_>) -> Result<T, crate::RuntimeError>,
     ) -> Result<T, crate::RuntimeError> {
         self.context
             .set_condition_handler_invoker(crate::function_call::invoke_condition_handler);
         let evaluator = std::ptr::from_mut(self).cast();
         let previous_evaluator = self.context.replace_evaluator_runtime(evaluator);
-        let previous_access =
-            self.context
-                .replace_evaluator_access(Some(Rc::new(EvaluatorAccess::new(
-                    self.evaluator.clone(),
-                    Rc::clone(&self.object),
-                ))));
-        let mut result = operation(self);
-        if previous_evaluator.is_none()
+        let previous_access = self
+            .context
+            .replace_evaluator_access(Some(Rc::clone(&self.access)));
+        let mut evaluation = crate::Evaluation {
+            context: &mut self.context,
+            access: &self.access,
+        };
+        let mut result = operation(&mut evaluation);
+        if previous_access.is_none()
             && let Err(error) = &mut result
         {
-            crate::native_error::report_unhandled(self, error);
+            crate::native_error::report_unhandled(&mut evaluation, error);
         }
-        self.clear_pending_undefined_function_condition();
+        self.access
+            .evaluator
+            .clear_pending_undefined_function_condition();
         self.context.restore_evaluator_runtime(previous_evaluator);
         self.context.restore_evaluator_access(previous_access);
         result

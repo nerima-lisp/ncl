@@ -1,4 +1,4 @@
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, RuntimeError};
 use ncl_compiler_front::form::{UninternedTable, symbol_ref};
 use ncl_compiler_front::{EvalSituation, FrontError, SymbolRef};
 use ncl_object::{ObjectRef, Word, classify_object};
@@ -97,7 +97,7 @@ impl Situations {
 /// The mode for the body of the `eval-when` form with these `arguments`, or
 /// `None` when the body is discarded.
 pub fn eval_when_mode(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     arguments: &[Word],
     mode: TopLevelMode,
 ) -> Result<Option<TopLevelMode>, RuntimeError> {
@@ -130,7 +130,7 @@ pub fn eval_when_mode(
 }
 
 fn situation(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     uninterned: &mut UninternedTable,
     word: Word,
 ) -> Result<EvalSituation, RuntimeError> {

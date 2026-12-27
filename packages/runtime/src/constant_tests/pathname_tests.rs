@@ -20,6 +20,7 @@ fn pathname_constant_rejects_missing_and_non_string_namestrings() -> Result<(), 
         function.constants = constants;
         assert!(
             runtime
+                .evaluation()
                 .make_constants(
                     &function,
                     &BTreeMap::new(),
@@ -41,7 +42,7 @@ fn literal_object_rejects_an_unresolved_reference() -> Result<(), String> {
         value: ConstantIndex(0),
     }];
     let mut literals = HashMap::new();
-    let result = runtime.make_constants(
+    let result = runtime.evaluation().make_constants(
         &function,
         &BTreeMap::new(),
         &mut HashMap::new(),
@@ -73,7 +74,7 @@ fn pathname_constant_rejects_extra_and_unresolved_elements() -> Result<(), Strin
     ] {
         let mut function = constant_alias_function();
         function.constants = constants;
-        let result = runtime.make_constants(
+        let result = runtime.evaluation().make_constants(
             &function,
             &BTreeMap::new(),
             &mut HashMap::new(),

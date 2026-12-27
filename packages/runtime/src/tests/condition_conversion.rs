@@ -192,7 +192,9 @@ fn compiled_entry_propagates_converter_failure() -> Result<(), Box<dyn std::erro
         .object
         .register_lisp_error_converter(fail_conversion);
     assert!(matches!(
-        runtime.invoke_compiled(native.address(), function.get()),
+        runtime
+            .evaluation()
+            .invoke_compiled(native.address(), function.get()),
         Err(RuntimeError::Object(ObjectError::Layout))
     ));
     assert!(!runtime.context.thread_access().runtime_error_pending());
@@ -200,7 +202,9 @@ fn compiled_entry_propagates_converter_failure() -> Result<(), Box<dyn std::erro
         .object
         .register_lisp_error_converter(convert_with_native_error);
     assert!(matches!(
-        runtime.invoke_compiled(native.address(), function.get()),
+        runtime
+            .evaluation()
+            .invoke_compiled(native.address(), function.get()),
         Err(RuntimeError::NativeFailure {
             error: ncl_sys::NativeError::TypeMismatch { .. },
             ..

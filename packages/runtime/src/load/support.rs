@@ -1,13 +1,15 @@
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, RuntimeError};
 use ncl_compiler_front::form::word_string;
 use ncl_object::{
     FunctionObject, HeapRootedWord, ObjectError, ObjectRef, Runtime as ObjectRuntime,
     ThreadContext, Word, car, cdr, classify_object, make_string, symbol_name, with_root,
 };
 
-pub fn print_loaded_value(runtime: &mut Runtime, value: Word) -> Result<(), RuntimeError> {
-    let object = &runtime.object;
-    let context = &mut runtime.context;
+pub fn print_loaded_value(
+    context: &mut ThreadContext,
+    object: &ObjectRuntime,
+    value: Word,
+) -> Result<(), RuntimeError> {
     let value = HeapRootedWord::new(context, value)?;
     let printed = call_output_builtin(context, object, "PRIN1", &[value.get()])
         .and_then(|_| call_output_builtin(context, object, "TERPRI", &[]));
@@ -21,8 +23,11 @@ pub fn print_loaded_value(runtime: &mut Runtime, value: Word) -> Result<(), Runt
     }
 }
 
-pub(super) fn write_standard_output(runtime: &mut Runtime, text: &str) -> Result<(), RuntimeError> {
-    let object = &runtime.object;
+pub(super) fn write_standard_output(
+    runtime: &mut Evaluation<'_>,
+    text: &str,
+) -> Result<(), RuntimeError> {
+    let object = &runtime.access.object;
     let context = &mut runtime.context;
     let mut text = make_string(context, object, &text.chars().collect::<Vec<_>>())?;
     with_root(context, &mut text, |context, text| {

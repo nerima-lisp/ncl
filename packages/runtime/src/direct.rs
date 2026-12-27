@@ -16,7 +16,7 @@ use ncl_object::{
 };
 
 use crate::invoke::CompiledForm;
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, RuntimeError};
 
 /// Operators the compiler may open-code instead of calling the global function.
 const OPEN_CODED: [&str; 10] = [
@@ -45,7 +45,7 @@ enum Step {
     Compiled(usize),
 }
 
-impl Runtime {
+impl Evaluation<'_> {
     /// Evaluate a form read by `load`, directly when it is simple enough.
     pub(crate) fn load_form(&mut self, form: Word) -> Result<Word, RuntimeError> {
         self.load_form_with_mode(form, false)
@@ -57,7 +57,7 @@ impl Runtime {
 
     fn load_form_with_mode(&mut self, form: Word, compiling: bool) -> Result<Word, RuntimeError> {
         // A custom pass runner observes compilation, so compile everything.
-        if self.pass_runner.is_some() {
+        if self.access.compilation.has_pass_runner() {
             return if compiling {
                 self.compile_lambda_form_with_values(form)
                     .map(|(value, _)| value)
@@ -194,7 +194,7 @@ impl Runtime {
         // A name that does not resolve is left for compilation to report.
         crate::constants::resolve_constant(
             &mut self.context,
-            &self.object,
+            &self.access.object,
             &constant,
             &[],
             &mut literals.uninterned_symbols,
@@ -252,7 +252,7 @@ impl Runtime {
         }
         #[cfg(test)]
         {
-            self.direct_calls += 1;
+            self.access.compilation.record_direct_call();
         }
         // The cell is read after the arguments, as compiled code reads it.
         let Some(function) = self.function_cell(symbol.get()) else {
@@ -263,7 +263,7 @@ impl Runtime {
         let mut values = roots.iter().map(HeapRootedWord::get).collect::<Vec<_>>();
         let count = values.len();
         values.resize(count.max(ARGUMENT_SLOTS), Word::NIL);
-        let object = Rc::clone(&self.object);
+        let object = Rc::clone(&self.access.object);
         ncl_object::with_heap_rooted_mut_slice(&object, &values, |arguments| {
             Ok(self.enter_function(function, arguments, count))
         })?

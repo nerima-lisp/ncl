@@ -26,12 +26,12 @@ fn runtime() -> Result<Runtime, RuntimeError> {
 /// Evaluate `form`, returning its printed value or error and the number of
 /// calls that were made without compiling.
 fn run(runtime: &mut Runtime, form: &str) -> (Result<String, String>, usize) {
-    let before = runtime.direct_calls;
+    let before = runtime.access.compilation.direct_calls();
     let result = match runtime.eval(form) {
         Ok(value) => Ok(runtime.format_result(value)),
         Err(error) => Err(error.to_string()),
     };
-    (result, runtime.direct_calls - before)
+    (result, runtime.access.compilation.direct_calls() - before)
 }
 
 fn count(runtime: &mut Runtime) -> Result<String, String> {

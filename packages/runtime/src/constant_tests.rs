@@ -26,6 +26,7 @@ fn constant_object_aliases_survive_gc_stress_and_strict_forwarding() -> Result<(
     runtime.context.set_strict_forwarding(true);
     let function = constant_alias_function();
     let table = runtime
+        .evaluation()
         .make_constants(
             &function,
             &BTreeMap::new(),
@@ -45,7 +46,7 @@ fn unavailable_function_entry_reports_its_function_id() -> Result<(), String> {
     let mut function = constant_alias_function();
     function.constants = vec![Constant::FunctionEntry(FunctionId(42))];
 
-    let result = runtime.make_constants(
+    let result = runtime.evaluation().make_constants(
         &function,
         &BTreeMap::new(),
         &mut HashMap::new(),
@@ -294,6 +295,7 @@ fn general_array_constants_preserve_shape_type_contents_and_cross_table_identity
     };
     let mut literal_objects = HashMap::new();
     let first_table = runtime
+        .evaluation()
         .make_constants(
             &function(0, "first-array-literal"),
             &BTreeMap::new(),
@@ -307,6 +309,7 @@ fn general_array_constants_preserve_shape_type_contents_and_cross_table_identity
         .map_err(|error| format!("root first array: {error:?}"))?;
 
     let second_table = runtime
+        .evaluation()
         .make_constants(
             &function(1, "second-array-literal"),
             &BTreeMap::new(),
@@ -373,6 +376,7 @@ fn general_array_heap_elements_survive_gc_stress_and_strict_forwarding() -> Resu
         debug: Vec::new(),
     };
     let table = runtime
+        .evaluation()
         .make_constants(
             &function,
             &BTreeMap::new(),
@@ -463,7 +467,7 @@ fn malformed_array_constants_return_errors() -> Result<(), String> {
             handler_regions: Vec::new(),
             debug: Vec::new(),
         };
-        let result = runtime.make_constants(
+        let result = runtime.evaluation().make_constants(
             &function,
             &BTreeMap::new(),
             &mut HashMap::new(),

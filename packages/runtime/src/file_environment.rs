@@ -1,4 +1,4 @@
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, RuntimeError};
 use ncl_object::{
     ObjectError, Package, Runtime as ObjectRuntime, ThreadContext, Word, make_cons,
     set_symbol_special, set_symbol_value, symbol_value, with_root, with_rooted_slice,
@@ -60,7 +60,7 @@ pub fn register(context: &mut ThreadContext, object: &ObjectRuntime) -> Result<(
 }
 
 pub fn enter_load(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     pathname: &Path,
     truename: &Path,
 ) -> Result<(), RuntimeError> {
@@ -75,7 +75,7 @@ pub fn enter_load(
 }
 
 /// Bind the load variables for a source that has no file.
-pub fn enter_stream_load(runtime: &mut Runtime) -> Result<(), RuntimeError> {
+pub fn enter_stream_load(runtime: &mut Evaluation<'_>) -> Result<(), RuntimeError> {
     enter(
         runtime,
         &[("*LOAD-PATHNAME*", None), ("*LOAD-TRUENAME*", None)],
@@ -84,7 +84,7 @@ pub fn enter_stream_load(runtime: &mut Runtime) -> Result<(), RuntimeError> {
 }
 
 pub fn enter_compile_file(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     pathname: &Path,
     truename: &Path,
 ) -> Result<(), RuntimeError> {
@@ -99,11 +99,11 @@ pub fn enter_compile_file(
 }
 
 fn enter(
-    runtime: &mut Runtime,
+    runtime: &mut Evaluation<'_>,
     path_bindings: &[(&str, Option<&Path>)],
     value_bindings: &[&str],
 ) -> Result<(), RuntimeError> {
-    let object = &runtime.object;
+    let object = &runtime.access.object;
     let context = &mut runtime.context;
     let binding_count = path_bindings.len() + value_bindings.len();
     let root_count = binding_count * 2;

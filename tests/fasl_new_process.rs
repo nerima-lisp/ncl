@@ -195,7 +195,7 @@ fn fasl_graph_gc_stress_strict_forwarding() -> TestResult {
     let mut runtime = ncl_runtime::Runtime::new()?;
     runtime.set_gc_stress(true);
     runtime.set_strict_forwarding(true);
-    let fasl = runtime.compile_file(&source.0)?;
+    let (fasl, _) = runtime.compile_file(&source.0)?;
     let value = runtime.load_file(fasl)?;
     if runtime.format_result(value) != "42" {
         return Err("FASL graph lost a circular reference during collection".into());

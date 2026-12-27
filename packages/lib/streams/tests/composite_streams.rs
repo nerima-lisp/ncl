@@ -473,6 +473,50 @@ fn read_sequence_rejects_characters_in_a_fixnum_vector() {
 }
 
 #[test]
+fn read_sequence_rejects_bytes_in_a_character_vector() {
+    let mut lisp = Lisp::new();
+    ncl_arrays::register_layouts(&lisp.runtime).unwrap();
+    let vector = make_array(
+        &mut lisp.ctx,
+        &lisp.runtime,
+        &[2],
+        ArrayOptions {
+            element_type: GeneralElementType::Character,
+            initial_element: character('z'),
+            adjustable: true,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )
+    .unwrap();
+    let vector = lisp.keep(vector);
+    let path = std::env::temp_dir().join(format!("ncl-sequence-byte-{}", std::process::id()));
+    std::fs::write(&path, [65_u8]).unwrap();
+    let name = lisp.string(path.to_str().unwrap());
+    let element_type = lisp.symbol("KEYWORD", "ELEMENT-TYPE");
+    let byte = lisp.symbol("COMMON-LISP", "UNSIGNED-BYTE");
+    let width = make_cons(&mut lisp.ctx, &lisp.runtime, Word::fixnum(8), Word::NIL).unwrap();
+    let width = lisp.keep(width);
+    let (byte, width) = (lisp.get(byte), lisp.get(width));
+    let byte_type = make_cons(&mut lisp.ctx, &lisp.runtime, byte, width).unwrap();
+    let byte_type = lisp.keep(byte_type);
+    let input = lisp.make("OPEN", &[name, element_type, byte_type]);
+    assert_eq!(
+        lisp.try_apply("READ-SEQUENCE", &[vector, input]),
+        Err(ObjectError::TypeError)
+    );
+    for index in 0..2 {
+        assert_eq!(
+            array_row_major_ref(&lisp.ctx, lisp.get(vector), index),
+            Ok(character('z'))
+        );
+    }
+    lisp.apply("CLOSE", &[input]);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn write_sequence_rejects_a_dotted_list_without_changing_it_or_the_stream() {
     let mut lisp = Lisp::new();
     let list = make_cons(&mut lisp.ctx, &lisp.runtime, character('a'), Word::fixnum(7)).unwrap();

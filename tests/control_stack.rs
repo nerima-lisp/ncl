@@ -108,6 +108,21 @@ fn on_a_deep_value(wrap: &str, body: &str) -> String {
 const DEPTH: usize = 500_000;
 
 #[test]
+fn type_specifier_consumers_preserve_stack_exhaustion() {
+    for body in [
+        "(make-string 1 :element-type x)",
+        "(macroexpand-1 (list 'loop 'with 'v 'of-type x))",
+        "(ncl-ext::push-handler x #'identity)",
+        "(ncl-ext::push-handler-group (list x) (list #'identity))",
+        "(subtypep x t)",
+        "(subtypep t x)",
+    ] {
+        let form = on_a_deep_value("(list x)", &format!("(progn {body} :returned)"));
+        assert_prints(&caught(&form), ":CAUGHT");
+    }
+}
+
+#[test]
 fn walking_a_deep_value_signals_the_condition() {
     for body in [
         "(copy-tree x)",

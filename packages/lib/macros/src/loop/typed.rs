@@ -170,7 +170,10 @@ fn typed_candidate_matches(
                 .get(type_spec)
                 .map(|root| **root)
                 .ok_or(ObjectError::TypeError)?;
-            let specifier = ncl_types::parse_type_specifier(ctx, type_word).map_err(|_| {
+            let specifier = ncl_types::parse_type_specifier(ctx, type_word).map_err(|error| {
+                if let ncl_types::TypeError::Object(error @ ObjectError::Storage(_)) = error {
+                    return error;
+                }
                 invalid_type = true;
                 ObjectError::TypeError
             })?;

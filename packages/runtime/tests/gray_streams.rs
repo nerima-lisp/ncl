@@ -2,6 +2,29 @@
 use ncl_runtime::Runtime;
 
 #[test]
+fn dotted_sequence_error_preserves_gray_output_state() {
+    let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
+    let source = r"(progn
+      (defclass column-probe (ncl-gray:fundamental-character-output-stream) ())
+      (defvar *column-probe-writes* nil)
+      (defmethod ncl-gray:stream-line-column ((stream column-probe)) 7)
+      (defmethod ncl-gray:stream-write-char ((stream column-probe) character)
+        (push character *column-probe-writes*) character)
+      (let* ((stream (make-instance 'column-probe))
+             (sequence (cons #\a 7))
+             (caught (handler-case (progn (write-sequence sequence stream) nil)
+                       (type-error () t))))
+        (if (and caught (eql (car sequence) #\a) (eql (cdr sequence) 7)
+                 (null *column-probe-writes*)
+                 (= (ncl-ext::%stream-column stream) 7))
+            1 0)))";
+    let value = runtime
+        .eval(source)
+        .unwrap_or_else(|error| panic!("{source}: {error}"));
+    assert_eq!(value.as_fixnum(), Some(1));
+}
+
+#[test]
 fn gray_protocol_accepts_user_stream_classes() {
     let mut runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error}"));
     for source in [

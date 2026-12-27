@@ -9,6 +9,14 @@ enum Direct {
     Prim(Prim),
     /// The name under which the native entry's address is registered.
     Builtin(&'static str),
+    StoreThroughThreeSubscripts,
+}
+
+enum Step {
+    Prim(Prim),
+    Builtin(&'static str),
+    PackSubscripts,
+    StorePacked,
 }
 
 const CL: &str = "COMMON-LISP";
@@ -23,6 +31,7 @@ const DIRECT_CALLS: &[(&str, &str, usize, Direct)] = &[
     (CL, "1+", 1, Direct::Builtin("1+")),
     (CL, "1-", 1, Direct::Builtin("1-")),
     (CL, "CONS", 2, Direct::Builtin("CONS")),
+    (CL, "CODE-CHAR", 1, Direct::Builtin("%CODE-CHAR-1")),
     (
         CL,
         "VECTOR-PUSH-EXTEND",
@@ -59,6 +68,7 @@ const DIRECT_CALLS: &[(&str, &str, usize, Direct)] = &[
     (CL, "AREF", 4, Direct::Builtin("%AREF-4")),
     (EXT, "AREF-SET", 3, Direct::Builtin("%AREF-SET-3")),
     (EXT, "AREF-SET", 4, Direct::Builtin("%AREF-SET-4")),
+    (EXT, "AREF-SET", 5, Direct::StoreThroughThreeSubscripts),
     (CL, "SVREF", 2, Direct::Builtin("%SVREF-2")),
     (EXT, "SVREF-SET", 3, Direct::Builtin("%SVREF-SET-3")),
     (
@@ -93,22 +103,47 @@ impl Context<'_> {
         if f.env().lookup_function(name).is_some() {
             return Ok(None);
         }
-        f.safepoint()?;
-        let args = values.to_vec();
-        let kind = match direct {
-            Direct::Prim(op) => OpKind::Prim {
-                op: op.clone(),
-                args,
-                condition: None,
-            },
-            Direct::Builtin(entry) => OpKind::Builtin {
-                name: (*entry).to_owned(),
-                args,
-                specialization: None,
-                specialization_disabled: self.specialization_disabled(),
-            },
+        let steps = match direct {
+            Direct::Prim(op) => vec![Step::Prim(op.clone())],
+            Direct::Builtin(entry) => vec![Step::Builtin(entry)],
+            Direct::StoreThroughThreeSubscripts => vec![Step::PackSubscripts, Step::StorePacked],
         };
-        let value = f.one(kind, Ty::Word)?;
+        let mut value = ValueId(0);
+        for step in steps {
+            f.safepoint()?;
+            let kind = match step {
+                Step::Prim(op) => OpKind::Prim {
+                    op,
+                    args: values.to_vec(),
+                    condition: None,
+                },
+                Step::Builtin(entry) => OpKind::Builtin {
+                    name: entry.to_owned(),
+                    args: values.to_vec(),
+                    specialization: None,
+                    specialization_disabled: self.specialization_disabled(),
+                },
+                Step::PackSubscripts => OpKind::Builtin {
+                    name: "%PACK-SUBSCRIPTS-3".to_owned(),
+                    args: values.iter().copied().skip(1).take(3).collect(),
+                    specialization: None,
+                    specialization_disabled: self.specialization_disabled(),
+                },
+                Step::StorePacked => OpKind::Builtin {
+                    name: "%AREF-SET-PACKED-3".to_owned(),
+                    args: values
+                        .iter()
+                        .take(1)
+                        .copied()
+                        .chain(std::iter::once(value))
+                        .chain(values.iter().copied().skip(4).take(1))
+                        .collect(),
+                    specialization: None,
+                    specialization_disabled: self.specialization_disabled(),
+                },
+            };
+            value = f.one(kind, Ty::Word)?;
+        }
         if self.preserve_multiple_values {
             f.none(OpKind::SetMultipleValues {
                 values: vec![value],

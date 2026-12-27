@@ -10,3 +10,24 @@
                 ,@gray-class-symbols
                 ,@gray-function-symbols)
                (:export
+--- a/trivial-gray-streams-20241012-git/streams.lisp
++++ b/trivial-gray-streams-20241012-git/streams.lisp
+@@ -302,6 +302,18 @@
+     (if position
+ 	(setf (stream-file-position stream) position)
+ 	(stream-file-position stream))))
++#+ncl
++(progn
++  (defmethod ncl-gray:stream-read-sequence
++      ((stream fundamental-input-stream) sequence start end)
++    (or-fallback (stream-read-sequence stream sequence start end)))
++  (defmethod ncl-gray:stream-write-sequence
++      ((stream fundamental-output-stream) sequence start end)
++    (or-fallback (stream-write-sequence stream sequence start end)))
++  (defmethod ncl-gray:stream-file-position ((stream fundamental-stream) &optional position)
++    (if position
++        (setf (stream-file-position stream) position)
++        (stream-file-position stream))))
+ 
+ ;; deprecated
+ (defclass trivial-gray-stream-mixin () ())

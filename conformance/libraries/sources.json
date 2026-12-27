@@ -61,6 +61,10 @@
           "trivial-gray-streams-20241012-git/package.lisp": {
             "before": "0a0a0cef0c34f23eb519e3e8339c1c502ac312fea206152ac376925764ff0ac0",
             "after": "7991da776c8e558fef22a91ac84803aa1afb5a09ae399c635fe7f5af957b4bb2"
+          },
+          "trivial-gray-streams-20241012-git/streams.lisp": {
+            "before": "532b59c3e352e215048a50005cf189d587d22effbf8351ce1c08393ca92daa7c",
+            "after": "a8c5b2501e2586b19133b756440a1975ff0eebb5049929d5c4c1b99e6fcf7fd6"
           }
         }
       }

@@ -12,6 +12,8 @@ use layout::outgoing_words;
 #[path = "target_aarch64_support.rs"]
 mod support;
 use support::{add_map, initialize_arguments};
+#[path = "target_aarch64_stack.rs"]
+mod stack;
 #[path = "target_aarch64_switch.rs"]
 mod switch;
 
@@ -140,6 +142,7 @@ fn compile_function_aarch64_with_multiple_values(
         },
     )?;
     let body_bytes = frame.size_bytes().saturating_sub(32);
+    let exhausted = stack::check(&mut assembler, abi, body_bytes)?;
     if body_bytes > 0 {
         if body_bytes <= 4095 {
             emit(
@@ -465,6 +468,7 @@ fn compile_function_aarch64_with_multiple_values(
         }
         position = position.saturating_add(1);
     }
+    stack::signal(&mut assembler, exhausted, &mut maps, &mut safepoint_sites)?;
     let blob = assembler
         .finish()
         .map_err(|error| CodegenError::Encode(error.to_string()))?;

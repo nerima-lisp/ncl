@@ -153,6 +153,10 @@ impl Runtime {
     pub fn set_gc_stress(&mut self, on: bool) {
         self.context.set_gc_stress(on);
     }
+    /// Treats `floor` as the lowest address of the control stack.
+    pub fn set_stack_floor(&mut self, floor: usize) {
+        self.context.set_stack_floor(floor);
+    }
     /// Enables or disables strict forwarding checks.
     pub fn set_strict_forwarding(&self, on: bool) {
         self.context.set_strict_forwarding(on);

@@ -1,0 +1,58 @@
+name: STW positive diagnostics
+
+on:
+  push:
+    paths:
+      - '.github/workflows/stw-positive-diagnostic.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - run: nix run nixpkgs#actionlint -- .github/workflows/stw-positive-diagnostic.yml
+
+  stw:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [safety, liveness]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      _JAVA_OPTIONS: -Xmx5g
+      CHECK_KIND: ${{ matrix.kind }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - name: Check STW model
+        run: |
+          nix shell nixpkgs#tlaplus -c python3 - <<'PY'
+          import os
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          kind = os.environ['CHECK_KIND']
+          lines = Path('specs/tla/stw.cfg').read_text().splitlines(keepends=True)
+          invariants = [line for line in lines if line.startswith('INVARIANTS ')]
+          properties = [line for line in lines if line.startswith('PROPERTIES ')]
+          if len(invariants) != 1 or len(properties) != 1 or kind not in ('safety', 'liveness'):
+              raise SystemExit('Unexpected STW configuration')
+          excluded = properties[0] if kind == 'safety' else invariants[0]
+          with tempfile.TemporaryDirectory(prefix='ncl-stw-') as directory:
+              cfg = Path(directory) / 'stw.cfg'
+              cfg.write_text(''.join(line for line in lines if line != excluded))
+              command = ['tlc', '-workers', '1']
+              if kind == 'liveness':
+                  command += ['-lncheck', 'final']
+              command += ['-config', str(cfg), 'stw.tla']
+              print('Configuration:', cfg.read_text(), 'Command:', command, flush=True)
+              result = subprocess.run(command, cwd='specs/tla', check=False)
+              raise SystemExit(result.returncode)
+          PY

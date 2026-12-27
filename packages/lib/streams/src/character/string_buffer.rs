@@ -7,6 +7,9 @@ use ncl_object::{string_offset, widetag};
 const INITIAL_CHUNK: usize = 128;
 const CHUNK: usize = 65_536;
 
+#[cfg(test)]
+mod tests;
+
 fn head_used(count: usize, capacity: usize) -> Result<usize, ObjectError> {
     if !(INITIAL_CHUNK..=CHUNK).contains(&capacity) || !capacity.is_power_of_two() {
         return Err(ObjectError::Layout);

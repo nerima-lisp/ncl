@@ -63,12 +63,12 @@ pub(super) fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(),
     );
     let (gensym_counter, _) = common.intern(ctx, runtime, "*GENSYM-COUNTER*")?;
     set_symbol_special(ctx, gensym_counter, true)?;
-    if symbol_value(&ctx, gensym_counter)? == Word::UNBOUND {
+    if symbol_value(ctx, gensym_counter)? == Word::UNBOUND {
         set_symbol_value(ctx, gensym_counter, Word::fixnum(0))?;
     }
     let (current_package, _) = common.intern(ctx, runtime, "*PACKAGE*")?;
     set_symbol_special(ctx, current_package, true)?;
-    if symbol_value(&ctx, current_package)? == Word::UNBOUND {
+    if symbol_value(ctx, current_package)? == Word::UNBOUND {
         let user = runtime
             .find_package(ctx, "COMMON-LISP-USER")
             .ok_or(ObjectError::Layout)?;

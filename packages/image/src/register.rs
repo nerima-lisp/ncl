@@ -73,7 +73,7 @@ const ROWS: &[Row] = &[
 ///
 /// Returns an object-layer error when package creation, interning, or
 /// registration fails.
-pub fn register(runtime: &Runtime, mut ctx: &mut ThreadContext) -> Result<(), ObjectError> {
+pub fn register(runtime: &Runtime, ctx: &mut ThreadContext) -> Result<(), ObjectError> {
     ctx.ensure_standard_packages(runtime)?;
     for row in ROWS {
         let (symbol, _status) = runtime
@@ -83,10 +83,10 @@ pub fn register(runtime: &Runtime, mut ctx: &mut ThreadContext) -> Result<(), Ob
             // `*POSIX-ARGV*` is the only variable this crate owns.
             Kind::Variable => bind_command_line(runtime, ctx, symbol)?,
             Kind::Function => {
-                runtime.define_function(&mut ctx, row.package, row.name, Word::UNBOUND)?;
+                runtime.define_function(ctx, row.package, row.name, Word::UNBOUND)?;
             }
             Kind::ClassAndFunction => {
-                runtime.define_function(&mut ctx, row.package, row.name, Word::UNBOUND)?;
+                runtime.define_function(ctx, row.package, row.name, Word::UNBOUND)?;
                 runtime.define_class(ctx, row.name, Word::fixnum(1))?;
             }
         }

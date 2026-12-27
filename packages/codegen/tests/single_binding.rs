@@ -14,7 +14,9 @@ use ncl_ir::{
 #[derive(Default)]
 struct BindingAbi {
     entered: Cell<bool>,
+    entered_progv: Cell<bool>,
     left: Cell<bool>,
+    reject_progv: bool,
 }
 
 impl RuntimeAbi for BindingAbi {
@@ -27,8 +29,14 @@ impl RuntimeAbi for BindingAbi {
     }
 
     fn runtime_address(&self, function: RuntimeFunction) -> Result<u64, AbiError> {
+        if function == RuntimeFunction::EnterProgv && self.reject_progv {
+            return Err(AbiError::UnsupportedRuntimeFunction(function));
+        }
         if function == RuntimeFunction::EnterSingleBinding {
             self.entered.set(true);
+        }
+        if function == RuntimeFunction::EnterProgv {
+            self.entered_progv.set(true);
         }
         if function == RuntimeFunction::LeaveProgv {
             self.left.set(true);
@@ -79,5 +87,33 @@ fn both_targets_select_the_single_binding_entry() -> Result<(), Box<dyn std::err
     let x86 = BindingAbi::default();
     compile_function_x86_64(&function, &x86)?;
     assert!(x86.entered.get() && x86.left.get());
+    Ok(())
+}
+
+#[test]
+fn both_targets_keep_the_progv_entry() -> Result<(), Box<dyn std::error::Error>> {
+    let mut function = binding_function()?;
+    function.handler_regions[0].kind = HandlerKind::Progv;
+    let arm = BindingAbi::default();
+    compile_function_aarch64(&function, &arm)?;
+    assert!(arm.entered_progv.get() && arm.left.get());
+    assert!(!arm.entered.get());
+    let x86 = BindingAbi::default();
+    compile_function_x86_64(&function, &x86)?;
+    assert!(x86.entered_progv.get() && x86.left.get());
+    assert!(!x86.entered.get());
+    Ok(())
+}
+
+#[test]
+fn both_targets_report_an_unavailable_progv_entry() -> Result<(), Box<dyn std::error::Error>> {
+    let mut function = binding_function()?;
+    function.handler_regions[0].kind = HandlerKind::Progv;
+    let abi = BindingAbi {
+        reject_progv: true,
+        ..BindingAbi::default()
+    };
+    assert!(compile_function_aarch64(&function, &abi).is_err());
+    assert!(compile_function_x86_64(&function, &abi).is_err());
     Ok(())
 }

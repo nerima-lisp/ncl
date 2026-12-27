@@ -1,8 +1,9 @@
 //! Single-binding handler validation and text round trips.
 
 use ncl_ir::{
-    BasicBlock, BlockId, Constant, ConstantIndex, Function, FunctionId, HandlerKind, HandlerRegion,
-    HandlerRegionId, Op, OpKind, Terminator, Ty, ValueId, VerifyError, parse, verify,
+    BasicBlock, BlockId, Constant, ConstantIndex, DebugLocation, DebugLocationId, FileId, FormId,
+    Function, FunctionId, HandlerKind, HandlerRegion, HandlerRegionId, Op, OpKind, Terminator, Ty,
+    ValueId, VerifyError, parse, verify,
 };
 
 fn binding_function() -> Function {
@@ -68,6 +69,30 @@ fn single_binding_round_trips_and_verifies() {
     let function = binding_function();
     assert_eq!(parse(&function.to_string()), Ok(function.clone()));
     assert_eq!(verify(&function), Ok(()));
+}
+
+#[test]
+fn single_binding_round_trips_with_source_locations() {
+    let mut function = binding_function();
+    function.debug.push(DebugLocation {
+        file: FileId(2),
+        line: 7,
+        column: 4,
+        form: FormId(3),
+    });
+    function.blocks[0].ops[2].loc = Some(DebugLocationId(0));
+    assert_eq!(parse(&function.to_string()), Ok(function.clone()));
+    assert_eq!(verify(&function), Ok(()));
+}
+
+#[test]
+fn parser_rejects_a_source_location_outside_the_id_range() {
+    let mut function = binding_function();
+    function.blocks[0].ops[2].loc = Some(DebugLocationId(0xabcdef12));
+    let source = function.to_string();
+    assert_eq!(source.matches(",abcdef12,").count(), 1);
+    let invalid = source.replace(",abcdef12,", ",100000000,");
+    assert!(parse(&invalid).is_err());
 }
 
 #[test]

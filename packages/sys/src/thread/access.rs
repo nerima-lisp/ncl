@@ -250,7 +250,7 @@ impl<'a> ThreadAccess<'a> {
         self.thread.get_mut().request_poll();
     }
 
-    /// Disable the conservative stack scan for a regression that needs the
+    /// Disable conservative stack and saved-register scans for a regression that needs the
     /// collect to relocate a word whose address remains in a caller frame.
     #[cfg(feature = "test-support")]
     #[doc(hidden)]

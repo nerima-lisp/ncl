@@ -1,7 +1,7 @@
 name: M1 G13 diagnostic profile
 on:
   push:
-    branches: [prof/m1-g13]
+    branches: [prof/m1-g13-stak]
 permissions:
   contents: read
 jobs:

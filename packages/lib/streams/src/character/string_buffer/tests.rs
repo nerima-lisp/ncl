@@ -63,7 +63,7 @@ fn malformed_state_and_chunk_return_errors_without_mutation() -> Result<(), Obje
     assert_eq!(column(&ctx, not_vector), Err(ObjectError::TypeError));
 
     let short = make_simple_vector(&mut ctx, &runtime, &[Word::NIL, Word::fixnum(1)])?;
-    let short = HeapRootedWord::new(&mut ctx, short)?;
+    let short = HeapRootedWord::new(&ctx, short)?;
     assert_eq!(
         append(&mut ctx, &runtime, short.get(), &value),
         Err(ObjectError::TypeError)
@@ -87,7 +87,7 @@ fn malformed_state_and_chunk_return_errors_without_mutation() -> Result<(), Obje
     }
 
     let list = make_cons(&mut ctx, &runtime, Word::fixnum(7), Word::NIL)?;
-    let list = HeapRootedWord::new(&mut ctx, list)?;
+    let list = HeapRootedWord::new(&ctx, list)?;
     let state = state(&mut ctx, &runtime, 1, list.get())?;
     assert_eq!(
         append(&mut ctx, &runtime, state.get(), &value),
@@ -105,9 +105,9 @@ fn malformed_state_and_chunk_return_errors_without_mutation() -> Result<(), Obje
 fn invalid_count_preserves_chunk_and_position() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
     let chunk = make_string(&mut ctx, &runtime, &['a'; INITIAL_CHUNK])?;
-    let chunk = HeapRootedWord::new(&mut ctx, chunk)?;
+    let chunk = HeapRootedWord::new(&ctx, chunk)?;
     let list = make_cons(&mut ctx, &runtime, chunk.get(), Word::NIL)?;
-    let list = HeapRootedWord::new(&mut ctx, list)?;
+    let list = HeapRootedWord::new(&ctx, list)?;
     let state = state(&mut ctx, &runtime, 129, list.get())?;
     let before = ctx.read_object_words(
         chunk.get(),
@@ -143,9 +143,9 @@ fn invalid_count_preserves_chunk_and_position() -> Result<(), ObjectError> {
 fn truncated_chunk_list_is_rejected_when_reading() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
     let chunk = make_string(&mut ctx, &runtime, &['a'; 2 * INITIAL_CHUNK])?;
-    let chunk = HeapRootedWord::new(&mut ctx, chunk)?;
+    let chunk = HeapRootedWord::new(&ctx, chunk)?;
     let list = make_cons(&mut ctx, &runtime, chunk.get(), Word::NIL)?;
-    let list = HeapRootedWord::new(&mut ctx, list)?;
+    let list = HeapRootedWord::new(&ctx, list)?;
     let state = state(&mut ctx, &runtime, 129, list.get())?;
     assert_eq!(contents(&ctx, state.get()), Err(ObjectError::TypeError));
     assert_eq!(column(&ctx, state.get()), Err(ObjectError::TypeError));
@@ -156,12 +156,12 @@ fn truncated_chunk_list_is_rejected_when_reading() -> Result<(), ObjectError> {
 fn non_character_in_chunk_returns_layout() -> Result<(), ObjectError> {
     let (runtime, mut ctx) = setup()?;
     let chunk = make_string(&mut ctx, &runtime, &['a'; INITIAL_CHUNK])?;
-    let chunk = HeapRootedWord::new(&mut ctx, chunk)?;
+    let chunk = HeapRootedWord::new(&ctx, chunk)?;
     ctx.write_object_words(
         chunk.get(),
         widetag::STRING,
         string_offset::DATA,
-        [Word::fixnum(7)].into_iter(),
+        std::iter::once(Word::fixnum(7)),
     )?;
     let list = make_cons(&mut ctx, &runtime, chunk.get(), Word::NIL)?;
     let state = state(&mut ctx, &runtime, 1, list)?;

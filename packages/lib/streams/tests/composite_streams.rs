@@ -399,6 +399,97 @@ fn sequences_move_through_a_general_vector() {
 }
 
 #[test]
+fn multidimensional_arrays_are_rejected_without_changing_data_or_streams() {
+    let mut lisp = Lisp::new();
+    ncl_arrays::register_layouts(&lisp.runtime).unwrap();
+    let array = make_array(
+        &mut lisp.ctx,
+        &lisp.runtime,
+        &[2, 2],
+        ArrayOptions {
+            element_type: GeneralElementType::T,
+            initial_element: Word::fixnum(7),
+            adjustable: true,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )
+    .unwrap();
+    let array = lisp.keep(array);
+    let input = lisp.input("ab");
+    let output = lisp.output();
+    let original = lisp.string("original");
+    lisp.apply("WRITE-STRING", &[original, output]);
+
+    assert_eq!(
+        lisp.try_apply("READ-SEQUENCE", &[array, input]),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(
+        lisp.try_apply("WRITE-SEQUENCE", &[array, output]),
+        Err(ObjectError::TypeError)
+    );
+    for index in 0..4 {
+        assert_eq!(
+            array_row_major_ref(&lisp.ctx, lisp.get(array), index),
+            Ok(Word::fixnum(7))
+        );
+    }
+    assert_eq!(lisp.apply("READ-CHAR", &[input]), character('a'));
+    assert_eq!(lisp.written(output), "original");
+}
+
+#[test]
+fn read_sequence_rejects_characters_in_a_fixnum_vector() {
+    let mut lisp = Lisp::new();
+    ncl_arrays::register_layouts(&lisp.runtime).unwrap();
+    let vector = make_array(
+        &mut lisp.ctx,
+        &lisp.runtime,
+        &[2],
+        ArrayOptions {
+            element_type: GeneralElementType::Fixnum,
+            initial_element: Word::fixnum(7),
+            adjustable: true,
+            fill_pointer: None,
+            displaced_to: None,
+            displaced_index_offset: 0,
+        },
+    )
+    .unwrap();
+    let vector = lisp.keep(vector);
+    let input = lisp.input("ab");
+    assert_eq!(
+        lisp.try_apply("READ-SEQUENCE", &[vector, input]),
+        Err(ObjectError::TypeError)
+    );
+    for index in 0..2 {
+        assert_eq!(
+            array_row_major_ref(&lisp.ctx, lisp.get(vector), index),
+            Ok(Word::fixnum(7))
+        );
+    }
+}
+
+#[test]
+fn write_sequence_rejects_a_dotted_list_without_changing_it_or_the_stream() {
+    let mut lisp = Lisp::new();
+    let list = make_cons(&mut lisp.ctx, &lisp.runtime, character('a'), Word::fixnum(7)).unwrap();
+    let list = lisp.keep(list);
+    let output = lisp.output();
+    let original = lisp.string("original");
+    lisp.apply("WRITE-STRING", &[original, output]);
+    assert_eq!(
+        lisp.try_apply("WRITE-SEQUENCE", &[list, output]),
+        Err(ObjectError::TypeError)
+    );
+    assert_eq!(car(&lisp.ctx, lisp.get(list)), Ok(character('a')));
+    assert_eq!(cdr(&lisp.ctx, lisp.get(list)), Ok(Word::fixnum(7)));
+    assert_eq!(lisp.written(output), "original");
+}
+
+#[test]
 fn sequences_accept_lists_and_reject_unsupported_values() {
     let mut lisp = Lisp::new();
     let output = lisp.output();

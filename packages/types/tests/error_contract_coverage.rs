@@ -303,23 +303,34 @@ fn expansion_preserves_order_and_the_unchanged_improper_suffix() {
     let second = install_expander(&mut ctx, &runtime, "COV-T-SECOND", Word::fixnum(42));
     let or = intern(&mut ctx, &runtime, "COMMON-LISP", "OR");
     let null = intern(&mut ctx, &runtime, "COMMON-LISP", "NULL");
-    let integer = intern(&mut ctx, &runtime, "COMMON-LISP", "INTEGER");
     let suffix = make_cons(&mut ctx, &runtime, null, Word::fixnum(7)).unwrap();
     let second_cell = make_cons(&mut ctx, &runtime, second, suffix).unwrap();
     let first_cell = make_cons(&mut ctx, &runtime, first, second_cell).unwrap();
     let initial = make_cons(&mut ctx, &runtime, null, first_cell).unwrap();
     let form = make_cons(&mut ctx, &runtime, or, initial).unwrap();
+    let suffix = ncl_object::HeapRootedWord::new(&ctx, suffix).unwrap();
     let mut caller = MappingExpander {
-        expansions: vec![(Word::fixnum(41), integer), (Word::fixnum(42), null)],
+        expansions: vec![
+            (Word::fixnum(41), Word::fixnum(100)),
+            (Word::fixnum(42), Word::fixnum(101)),
+        ],
         calls: Vec::new(),
     };
+    ctx.set_gc_stress(true);
+    ctx.set_strict_forwarding(true);
     let expanded = expand_deftype_specifier_with(&mut ctx, &runtime, form, &mut caller).unwrap();
     let tail = ncl_object::cdr(&ctx, expanded).unwrap();
     let first_result = ncl_object::cdr(&ctx, tail).unwrap();
     let second_result = ncl_object::cdr(&ctx, first_result).unwrap();
-    assert_eq!(ncl_object::car(&ctx, first_result).unwrap(), integer);
-    assert_eq!(ncl_object::car(&ctx, second_result).unwrap(), null);
-    assert_eq!(ncl_object::cdr(&ctx, second_result).unwrap(), suffix);
+    assert_eq!(
+        ncl_object::car(&ctx, first_result).unwrap(),
+        Word::fixnum(100)
+    );
+    assert_eq!(
+        ncl_object::car(&ctx, second_result).unwrap(),
+        Word::fixnum(101)
+    );
+    assert_eq!(ncl_object::cdr(&ctx, second_result).unwrap(), suffix.get());
     assert_eq!(caller.calls.len(), 2);
     assert_eq!(caller.calls[0].0, Word::fixnum(41));
     assert_eq!(caller.calls[1].0, Word::fixnum(42));

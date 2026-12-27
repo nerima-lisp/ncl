@@ -120,15 +120,11 @@ fn equal_arrays_have_identical_hashes() -> Result<(), ObjectError> {
 }
 
 #[test]
-#[expect(
-    clippy::unwrap_used,
-    reason = "The test unwraps successful setup calls to assert string equality behavior."
-)]
-fn string_equal_compares_content_against_a_lisp_string() {
-    let runtime = Runtime::new().unwrap();
+fn string_equal_compares_content_against_a_lisp_string() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
     let mut context = ThreadContext::new();
-    context.register(&runtime).unwrap();
-    let word = make_string(&mut context, &runtime, &['A', 'B', 'C']).unwrap();
+    context.register(&runtime)?;
+    let word = make_string(&mut context, &runtime, &['A', 'B', 'C'])?;
 
     assert!(!string_equal(&context, Word::fixnum(1), "1"));
     assert!(!string_equal(&context, word, "AB"));
@@ -138,59 +134,59 @@ fn string_equal_compares_content_against_a_lisp_string() {
         hash_key(&context, HashTest::Equal, word),
         Ok(string_hash("ABC"))
     );
+    Ok(())
 }
 
 #[test]
-#[expect(
-    clippy::unwrap_used,
-    reason = "The test unwraps successful equality operations to assert their values."
-)]
-fn equality_and_hashing_cover_strings_and_numbers() {
-    let runtime = Runtime::new().unwrap_or_else(|error| panic!("runtime: {error:?}"));
+fn equality_and_hashing_cover_strings_and_numbers() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
     let mut context = ThreadContext::new();
-    context
-        .register(&runtime)
-        .unwrap_or_else(|error| panic!("register: {error:?}"));
-    let left_string = make_string(&mut context, &runtime, &['a', 'b']).unwrap_or(Word::NIL);
-    let right_string = make_string(&mut context, &runtime, &['A', 'B']).unwrap_or(Word::NIL);
-    assert!(!equal(&context, HashTest::Equal, left_string, right_string).unwrap());
-    assert!(equal(&context, HashTest::Equalp, left_string, right_string).unwrap());
-    assert!(!equal(&context, HashTest::Equalp, left_string, Word::NIL).unwrap());
-    let bignum = make_bignum_from_i128(&mut context, &runtime, 1_234_567_890_123)
-        .map_or(Word::NIL, Into::into);
-    let same_bignum = make_bignum_from_i128(&mut context, &runtime, 1_234_567_890_123)
-        .map_or(Word::NIL, Into::into);
-    let double = make_double(&mut context, &runtime, 2.5).map_or(Word::NIL, Into::into);
-    let same_double = make_double(&mut context, &runtime, 2.5).map_or(Word::NIL, Into::into);
-    let ratio = make_ratio(&mut context, &runtime, bignum, double).map_or(Word::NIL, Into::into);
-    let same_ratio =
-        make_ratio(&mut context, &runtime, same_bignum, same_double).map_or(Word::NIL, Into::into);
-    let complex = make_complex(&mut context, &runtime, ratio, bignum).map_or(Word::NIL, Into::into);
-    let same_complex =
-        make_complex(&mut context, &runtime, same_ratio, same_bignum).map_or(Word::NIL, Into::into);
+    context.register(&runtime)?;
+    let left_string = make_string(&mut context, &runtime, &['a', 'b'])?;
+    let right_string = make_string(&mut context, &runtime, &['A', 'B'])?;
+    assert!(!equal(
+        &context,
+        HashTest::Equal,
+        left_string,
+        right_string
+    )?);
+    assert!(equal(
+        &context,
+        HashTest::Equalp,
+        left_string,
+        right_string
+    )?);
+    assert!(!equal(&context, HashTest::Equalp, left_string, Word::NIL)?);
+    let bignum = make_bignum_from_i128(&mut context, &runtime, 1_234_567_890_123)?.into();
+    let same_bignum = make_bignum_from_i128(&mut context, &runtime, 1_234_567_890_123)?.into();
+    let double = make_double(&mut context, &runtime, 2.5)?.into();
+    let same_double = make_double(&mut context, &runtime, 2.5)?.into();
+    let ratio = make_ratio(&mut context, &runtime, bignum, double)?.into();
+    let same_ratio = make_ratio(&mut context, &runtime, same_bignum, same_double)?.into();
+    let complex = make_complex(&mut context, &runtime, ratio, bignum)?.into();
+    let same_complex = make_complex(&mut context, &runtime, same_ratio, same_bignum)?.into();
     for (left, right) in [
         (bignum, same_bignum),
         (double, same_double),
         (ratio, same_ratio),
         (complex, same_complex),
     ] {
-        assert!(equal(&context, HashTest::Eql, left, right).unwrap());
+        assert!(equal(&context, HashTest::Eql, left, right)?);
         assert_eq!(
             hash_key(&context, HashTest::Eql, left),
             hash_key(&context, HashTest::Eql, right)
         );
     }
-    assert!(equal(&context, HashTest::Equal, ratio, same_ratio).unwrap());
-    assert!(equal(&context, HashTest::Equalp, complex, same_complex).unwrap());
+    assert!(equal(&context, HashTest::Equal, ratio, same_ratio)?);
+    assert!(equal(&context, HashTest::Equalp, complex, same_complex)?);
     assert_eq!(
         hash_key(&context, HashTest::Equal, complex),
         hash_key(&context, HashTest::Equal, same_complex)
     );
 
-    let left_cons = make_cons(&mut context, &runtime, left_string, ratio).unwrap_or(Word::NIL);
-    let right_cons =
-        make_cons(&mut context, &runtime, right_string, same_ratio).unwrap_or(Word::NIL);
-    assert!(equal(&context, HashTest::Equalp, left_cons, right_cons).unwrap());
+    let left_cons = make_cons(&mut context, &runtime, left_string, ratio)?;
+    let right_cons = make_cons(&mut context, &runtime, right_string, same_ratio)?;
+    assert!(equal(&context, HashTest::Equalp, left_cons, right_cons)?);
     assert_eq!(
         hash_key(&context, HashTest::Equalp, left_cons),
         hash_key(&context, HashTest::Equalp, right_cons)
@@ -199,4 +195,5 @@ fn equality_and_hashing_cover_strings_and_numbers() {
         hash_key(&context, HashTest::Eq, Word::fixnum(4)),
         Ok(crate::hash_table::sxhash(Word::fixnum(4)))
     );
+    Ok(())
 }

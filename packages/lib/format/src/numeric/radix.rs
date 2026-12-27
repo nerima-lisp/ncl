@@ -1,9 +1,9 @@
-use ncl_object::{ObjectRef, Word, classify_object};
+use ncl_object::{ObjectRef, SizeLimit, Word, classify_object};
 use ncl_printer::{PrintOptions, StringSink, write};
 
 use crate::dispatch::RadixDirective;
 use crate::executor::{
-    ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter,
+    ExecutionState, FormatError, FormatErrorKind, FormatOutput, ResolvedParameter, repeated,
 };
 use crate::model::Directive;
 
@@ -90,7 +90,13 @@ fn integer(
     } else {
         text
     };
-    output.write_str(&integer_field(&grouped, width, pad, directive.at_sign))
+    output.write_str(&integer_field(
+        output.room(),
+        &grouped,
+        width,
+        pad,
+        directive,
+    )?)
 }
 
 fn format_as_a(
@@ -107,29 +113,37 @@ fn format_as_a(
         return output.print(state, value, &options, directive);
     }
     let mut text = render(state, directive, value, &options)?;
-    let padding = repeated(pad, width.saturating_sub(text.chars().count()), directive)?;
+    let padding = repeated(
+        output.room(),
+        pad,
+        width.saturating_sub(text.chars().count()),
+        directive,
+    )?;
     text.push_str(&padding);
     output.write_str(&text)
 }
 
-fn integer_field(number: &str, width: usize, pad: char, force_sign: bool) -> String {
+fn integer_field(
+    room: SizeLimit,
+    number: &str,
+    width: usize,
+    pad: char,
+    directive: &Directive,
+) -> Result<String, FormatError> {
     let negative = number.starts_with('-');
     let digits = number.strip_prefix('-').unwrap_or(number);
     let sign = if negative {
         "-"
-    } else if force_sign {
+    } else if directive.at_sign {
         "+"
     } else {
         ""
     };
     let padding = width.saturating_sub(sign.len() + digits.len());
-    let mut result = String::new();
-    for _ in 0..padding {
-        result.push(pad);
-    }
+    let mut result = repeated(room, pad, padding, directive)?;
     result.push_str(sign);
     result.push_str(digits);
-    result
+    Ok(result)
 }
 
 fn group_digits(number: &str, separator: char, interval: usize) -> String {
@@ -466,20 +480,6 @@ fn character_parameter(
         Some(ResolvedParameter::Character(value)) => Ok(*value),
         Some(ResolvedParameter::Integer(_)) => Err(invalid(directive)),
     }
-}
-
-fn repeated(character: char, count: usize, directive: &Directive) -> Result<String, FormatError> {
-    let bytes = count
-        .checked_mul(character.len_utf8())
-        .ok_or_else(|| invalid(directive))?;
-    let mut result = String::new();
-    result
-        .try_reserve_exact(bytes)
-        .map_err(|_| invalid(directive))?;
-    for _ in 0..count {
-        result.push(character);
-    }
-    Ok(result)
 }
 
 pub(super) const fn invalid(directive: &Directive) -> FormatError {

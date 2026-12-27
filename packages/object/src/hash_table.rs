@@ -1,6 +1,7 @@
 //! Heap-resident open-addressed hash tables.
 
 use crate::object_access::{fix, get, put};
+use crate::{AdmittedCount, SizeLimit};
 use crate::{ObjectError, Runtime, ThreadContext, allocate, finish_root, make_simple_vector};
 use crate::{simple_vector_length, simple_vector_ref, simple_vector_set, widetag};
 use ncl_sys::Word;
@@ -83,6 +84,10 @@ pub(crate) const KV: usize = 11;
 pub(crate) const INDEX: usize = 12;
 const EMPTY: i64 = -1;
 const TOMBSTONE: i64 = -2;
+/// Admit a capacity: each slot takes a key, a value, and an index entry.
+fn admit_capacity(runtime: &Runtime, capacity: usize) -> Result<AdmittedCount, ObjectError> {
+    SizeLimit::of(runtime).admit(capacity, 3 * size_of::<Word>())
+}
 // Index entries are EMPTY, TOMBSTONE, or positions into live key/value pairs.
 // Removed key slots use a reserved tagged word and their value slots form a free-position list.
 impl HashTable {
@@ -95,6 +100,7 @@ impl HashTable {
         rehash_size: crate::RootSlot<'_>,
         rehash_threshold: crate::RootSlot<'_>,
     ) -> Result<Self, ObjectError> {
+        let capacity = admit_capacity(runtime, capacity)?.get();
         let mut marker = make_simple_vector(ctx, runtime, &[])?;
         let marker_token = crate::push_root(ctx, &mut marker);
         let result = (|| {
@@ -350,6 +356,7 @@ impl HashTable {
         runtime: &Runtime,
         capacity: usize,
     ) -> Result<(), ObjectError> {
+        let capacity = admit_capacity(runtime, capacity)?.get();
         let mut table_word = self.0;
         let table_token = crate::push_root(ctx, &mut table_word);
         let result = (|| {

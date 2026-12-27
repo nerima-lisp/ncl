@@ -115,10 +115,7 @@ pub(super) fn execute_tab(
         output.line_start &= spaces == 0;
         return Ok(());
     }
-    for _ in 0..spaces {
-        output.write_char(' ')?;
-    }
-    Ok(())
+    output.write_repeated(' ', spaces)
 }
 
 fn absolute_tab_spaces(
@@ -249,16 +246,21 @@ pub(super) fn execute_logical_block(
         drop(scope);
         return result;
     }
-    let (column, line_start) = (output.column, output.line_start);
+    let (column, line_start, written) = (output.column, output.line_start, output.written);
     output.recording = Some(LayoutText::new());
     let result = write_block(directive, state, list, &block, output);
     drop(scope);
     let recorded = output.recording.take().unwrap_or_default();
     output.column = column;
     output.line_start = line_start;
+    // The recorded characters are counted again when the laid out text is written.
+    output.written = written;
     result?;
     let limits = layout_limits(state.ctx, state.runtime);
-    output.write_str(&recorded.lay_out(limits, column))
+    let text = recorded
+        .lay_out_within(limits, column, output.room())
+        .map_err(|error| object_error(directive, error))?;
+    output.write_str(&text)
 }
 
 struct LogicalBlock<'a> {

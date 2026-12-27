@@ -236,7 +236,14 @@ fn make_string_builtin(
     if let Some(specifier) = element_type {
         check_element_type(ctx, runtime, specifier, initial_word)?;
     }
-    make_result_string(ctx, runtime, std::iter::repeat_n(initial, size))
+    // The heap bounds the size; no Rust buffer is sized from it.
+    make_filled_vector(
+        ctx,
+        runtime,
+        ArrayElementType::Character,
+        size,
+        Word::character(u32::from(initial)),
+    )
 }
 
 /// Reject an `:element-type` that is refutably not a subtype of `character`,

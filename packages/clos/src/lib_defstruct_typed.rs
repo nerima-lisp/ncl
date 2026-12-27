@@ -130,7 +130,9 @@ impl<'a> TypedDefstruct<'a> {
         let kind = scope.intern(runtime, COMMON_LISP, kind)?;
         let key = scope.intern(runtime, "NCL", SEQUENCE_LAYOUT_KEY_NAME)?;
         let mut cells = self.inherited_cells(scope, runtime, kind, key)?;
-        for _ in 0..self.initial_offset {
+        let offset = ncl_object::SizeLimit::of(runtime)
+            .admit(self.initial_offset, size_of::<ncl_object::Word>())?;
+        for _ in 0..offset.get() {
             cells.push(scope, ncl_object::Local::from_word(Word::NIL));
         }
         let name_index = cells.len();

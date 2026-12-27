@@ -1,7 +1,8 @@
 //! Shared execution state and control traversal.
 
 use ncl_object::{
-    Bignum, ObjectRef, Runtime, ThreadContext, Word, bignum_limbs, bignum_sign, classify_object,
+    Bignum, ObjectError, ObjectRef, Runtime, SizeLimit, ThreadContext, Word, bignum_limbs,
+    bignum_sign, classify_object,
 };
 use ncl_printer::{
     CharSink, LayoutEvent, LayoutText, NewlineKind, PrintError, PrintOptions, StringSink, write,
@@ -88,6 +89,26 @@ impl std::error::Error for FormatError {
             | FormatErrorKind::LabelledTail => None,
         }
     }
+}
+
+/// The bytes one output character takes in the buffers of this crate.
+const CHARACTER_BYTES: usize = size_of::<char>();
+
+/// `count` copies of `character`, when `room` admits them.
+pub fn repeated(
+    room: SizeLimit,
+    character: char,
+    count: usize,
+    directive: &Directive,
+) -> Result<String, FormatError> {
+    let count = room
+        .admit(count, CHARACTER_BYTES)
+        .map_err(|error| storage(directive, error))?;
+    Ok(std::iter::repeat_n(character, count.get()).collect())
+}
+
+fn storage(directive: &Directive, error: ObjectError) -> FormatError {
+    FormatError::at(directive, FormatErrorKind::Print(PrintError::Object(error)))
 }
 
 /// Execution may escape the current enclosing control construct.
@@ -210,20 +231,49 @@ pub struct FormatOutput<'a> {
     pub(crate) recording: Option<LayoutText>,
     /// Blanks in literal text allow a fill-style line break after them.
     pub(crate) fill: bool,
+    /// What the characters written here may take.
+    limit: SizeLimit,
+    pub(crate) written: usize,
 }
 
 impl FormatOutput<'_> {
-    pub(crate) fn new(sink: &mut dyn CharSink) -> FormatOutput<'_> {
+    pub(crate) fn new(sink: &mut dyn CharSink, limit: SizeLimit) -> FormatOutput<'_> {
         FormatOutput {
             sink,
             column: 0,
             line_start: true,
             recording: None,
             fill: false,
+            limit,
+            written: 0,
         }
     }
 
+    /// The part of the limit that the text written so far leaves.
+    pub(crate) const fn room(&self) -> SizeLimit {
+        self.limit
+            .less(self.written.saturating_mul(CHARACTER_BYTES))
+    }
+
+    /// Write `count` copies of `character`, refusing them all when they do not fit.
+    pub(crate) fn write_repeated(
+        &mut self,
+        character: char,
+        count: usize,
+    ) -> Result<(), FormatError> {
+        let count = self.room().admit(count, CHARACTER_BYTES).map_err(|error| {
+            FormatError::new(0, None, FormatErrorKind::Print(PrintError::Object(error)))
+        })?;
+        for _ in 0..count.get() {
+            self.write_char(character)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn write_char(&mut self, character: char) -> Result<(), FormatError> {
+        self.room().admit(1, CHARACTER_BYTES).map_err(|error| {
+            FormatError::new(0, None, FormatErrorKind::Print(PrintError::Object(error)))
+        })?;
         if let Some(recording) = &mut self.recording {
             recording.push_char(character);
         } else {
@@ -259,6 +309,7 @@ impl FormatOutput<'_> {
                 column.saturating_add(1)
             };
         }
+        self.written = self.written.saturating_add(text.characters().len());
         recording.append(text);
         self.column = column;
         self.line_start = line_start;
@@ -329,6 +380,7 @@ impl FormatOutput<'_> {
     }
 
     const fn track(&mut self, character: char) {
+        self.written = self.written.saturating_add(1);
         if character == '\n' {
             self.column = 0;
             self.line_start = true;
@@ -357,7 +409,7 @@ pub fn execute(
         arguments,
         ctx,
         runtime,
-        &mut FormatOutput::new(sink),
+        &mut FormatOutput::new(sink, SizeLimit::of(runtime)),
     )
 }
 
@@ -370,7 +422,7 @@ pub fn execute_recorded(
     runtime: &Runtime,
 ) -> Result<(LayoutText, usize), FormatError> {
     let mut sink = StringSink::new();
-    let mut output = FormatOutput::new(&mut sink);
+    let mut output = FormatOutput::new(&mut sink, SizeLimit::of(runtime));
     output.recording = Some(LayoutText::new());
     let consumed = run(control, arguments, ctx, runtime, &mut output)?;
     Ok((output.recording.take().unwrap_or_default(), consumed))

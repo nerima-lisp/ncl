@@ -20,10 +20,10 @@ use std::cell::RefCell;
 
 use ncl_object::{
     Bignum, BuiltinArgs, HeapRootedWord, MultipleValues, ObjectError, ObjectRef, Runtime,
-    ThreadContext, Word, bignum_sign, car, cdr, classify_object, make_string,
+    SizeLimit, ThreadContext, Word, bignum_sign, car, cdr, classify_object, make_string,
 };
 
-use self::layout::layout;
+use self::layout::layout_within;
 use crate::PrintOptions;
 use crate::array::string_characters;
 use crate::builtins::{call_builtin, emit, funcall, intern, output_stream, variable_value};
@@ -185,12 +185,9 @@ fn logical_block(
     let text = string_characters(ctx, string)?;
     let limits = layout_limits(ctx, runtime);
     let column = column_of(ctx, runtime, target.get())?;
-    write_text(
-        ctx,
-        runtime,
-        &target,
-        &layout(&text, &events, limits, column),
-    )
+    let room = SizeLimit::of(runtime);
+    let laid_out = layout_within(&text, &events, limits, column, room)?;
+    write_text(ctx, runtime, &target, &laid_out)
 }
 
 fn run_body(

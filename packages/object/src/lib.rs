@@ -41,6 +41,7 @@ mod roots;
 mod runtime;
 pub mod scope;
 mod simple_vector;
+mod size_limit;
 mod string;
 mod structure;
 mod structure_registry;
@@ -110,6 +111,7 @@ pub use scope::{Handle, HandleVec, Local, Scope};
 pub use simple_vector::{
     make_simple_vector, simple_vector_length, simple_vector_ref, simple_vector_set,
 };
+pub use size_limit::{AdmittedCount, SizeLimit};
 pub use string::{make_string, string_length, string_ref, string_set};
 pub use structure::{
     StructureLayout, make_structure, structure_layout, structure_ref, structure_set,

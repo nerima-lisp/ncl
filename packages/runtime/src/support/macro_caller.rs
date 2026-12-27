@@ -287,17 +287,17 @@ pub fn call_macro_function(
                 object: runtime,
                 context: ctx,
             };
-            let previous =
-                replace_native_context(thread, Some(NonNull::from(&mut native_context).cast()));
-            let (result, _) = invoke_entry_with_function_address(
-                entry,
-                thread.as_ptr(),
-                function_word.bits(),
-                argument_count,
-                registers,
-                rest,
-            );
-            let _restored_context = replace_native_context(thread, previous);
+            let ((result, _), had_caller) =
+                ncl_sys::enter_with_native_context(thread, &mut native_context, |thread| {
+                    invoke_entry_with_function_address(
+                        entry,
+                        thread.as_ptr(),
+                        function_word.bits(),
+                        argument_count,
+                        registers,
+                        rest,
+                    )
+                });
             let pending_errors = ctx.take_pending_runtime_errors();
             if pending_errors.native.is_some() {
                 return Err(ObjectError::Layout);
@@ -319,7 +319,7 @@ pub fn call_macro_function(
             if let Some(error) = pending_errors.object {
                 return Err(error);
             }
-            propagate_exit(ctx, previous.is_some(), Ok(Word::from_bits(result)))
+            propagate_exit(ctx, had_caller, Ok(Word::from_bits(result)))
         })
     })
 }

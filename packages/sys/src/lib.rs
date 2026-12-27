@@ -14,15 +14,16 @@ mod heap_state;
 mod heap_types;
 mod invoke;
 mod native_builtins;
+mod native_context;
 mod native_error;
+#[cfg(test)]
+mod native_word_tests;
 mod native_words;
 mod os;
 mod stw;
 mod sync;
 mod thread;
 mod word;
-#[cfg(test)]
-mod native_word_tests;
 
 pub use allocation_tracking::{
     AllocationTrackingAllocator, AllocationTrackingError, AllocationTrackingScope,
@@ -46,6 +47,7 @@ pub use invoke::{invoke_entry, invoke_entry_with_function, invoke_entry_with_fun
 pub use native_builtins::{
     native_add, native_car, native_cons, native_less, native_mul, native_safepoint, native_sub,
 };
+pub use native_context::{enter_with_native_context, replace_native_context, with_native_context};
 pub use native_error::{NativeError, NativeOperation, OverflowSemantics};
 pub use native_words::{CALL_ARGUMENTS_LIMIT, NativeWordCopyError, copy_native_words};
 pub use sync::{Condvar, Mutex, Semaphore, WaitQueue};
@@ -74,32 +76,6 @@ impl Thread {
                 .is_some_and(|end| end == self.roots.len())
             && (0..token.count).all(|_| self.roots.pop().is_some())
     }
-}
-
-/// Run a callback with the opaque context installed for synchronous native execution.
-pub fn with_native_context<T, R>(
-    thread: std::ptr::NonNull<Thread>,
-    callback: impl FnOnce(&mut T) -> R,
-) -> Option<R> {
-    // SAFETY: native callbacks receive the live thread pointer supplied by the
-    // invocation ABI.
-    let context = unsafe { thread.as_ptr().as_ref()?.native_context()? };
-    // SAFETY: the installing caller keeps the context live for the invocation.
-    Some(callback(unsafe { &mut *context.as_ptr().cast::<T>() }))
-}
-
-/// Replace the opaque context installed for synchronous native execution.
-///
-/// Returns the previous context so a caller can restore it, which must not
-/// be silently discarded.
-#[must_use]
-pub fn replace_native_context(
-    thread: std::ptr::NonNull<Thread>,
-    context: Option<std::ptr::NonNull<()>>,
-) -> Option<std::ptr::NonNull<()>> {
-    // SAFETY: native callbacks receive the live thread pointer supplied by the
-    // invocation ABI.
-    unsafe { thread.as_ptr().as_mut()?.replace_native_context(context) }
 }
 
 /// Reborrow an opaque pointer at the boundary where it was created.

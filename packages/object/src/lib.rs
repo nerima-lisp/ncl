@@ -26,6 +26,7 @@ mod instance;
 mod keyword_builtins;
 pub mod layout;
 mod load;
+mod native_invocation;
 mod nonlocal;
 #[cfg(test)]
 mod nonlocal_extra_tests;
@@ -84,6 +85,7 @@ pub use layout::{
     symbol_flag, symbol_offset, value_cell_offset, widetag,
 };
 pub use load::LoadPort;
+pub use native_invocation::NativeInvocation;
 pub use ncl_sys::ReferenceLayout;
 pub use ncl_sys::RootSlot;
 pub use ncl_sys::{ThreadLayout, thread_layout};

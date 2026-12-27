@@ -325,7 +325,11 @@ pub fn call_macro_function(
 }
 
 pub fn call_failure(ctx: &mut ThreadContext, name: &SymbolRef, error: ObjectError) -> FrontError {
-    if error == ObjectError::NonLocalExit {
+    if matches!(
+        error,
+        ObjectError::NonLocalExit
+            | ObjectError::Storage(ncl_sys::StorageCondition::ControlStackExhausted)
+    ) {
         return FrontError::Object(error);
     }
     let detail = pending_condition_message(ctx, || error.to_string());

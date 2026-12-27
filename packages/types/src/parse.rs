@@ -46,6 +46,7 @@ pub fn parse_type_specifier_with_runtime(
 }
 
 fn to_type_form(ctx: &mut ThreadContext, word: Word) -> Result<TypeForm, TypeError> {
+    ctx.check_control_stack()?;
     if word == Word::NIL {
         return Ok(TypeForm::Value(crate::Value::Nil));
     }

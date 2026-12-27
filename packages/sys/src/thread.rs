@@ -72,6 +72,8 @@ pub struct Thread {
     runtime_error_flags: u64,
     stack_scan_start: Option<usize>,
     pub(crate) code_epoch: u64,
+    pub(crate) stack_limit: usize,
+    stack_floor: usize,
     gc_state: std::sync::OnceLock<PublishedThreadGcStateHandle>,
 }
 impl Default for Thread {
@@ -122,6 +124,8 @@ impl Thread {
             runtime_error_flags: 0,
             stack_scan_start: None,
             code_epoch: 0,
+            stack_limit: 0,
+            stack_floor: 0,
             gc_state: std::sync::OnceLock::new(),
         }
     }

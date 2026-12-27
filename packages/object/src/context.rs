@@ -89,6 +89,7 @@ pub struct ThreadContext {
     /// Active `catch`/`unwind-protect`/`progv` dynamic-extent frames,
     /// innermost last. See [`crate::nonlocal`].
     pub(crate) frames: Vec<crate::nonlocal::DynamicFrame>,
+    pub(crate) stack_reserve: Option<crate::stack_reserve::StackReserve>,
     evaluator_access: EvaluatorAccessSlot,
 }
 impl ThreadContext {
@@ -116,6 +117,7 @@ impl ThreadContext {
             condition_handler_invoker: None,
             gc_stress: false,
             frames: Vec::new(),
+            stack_reserve: None,
             evaluator_access: EvaluatorAccessSlot::default(),
         }
     }

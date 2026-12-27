@@ -1,5 +1,16 @@
 use crate::{CodeError, Thread, ThreadAccess, alloc_code, publish_code};
 
+#[test]
+fn identity_and_pointer_survive_owner_moves_and_reborrows() {
+    let mut thread = crate::OwnedThread::new(Thread::new());
+    let original = thread.pointer();
+    thread.get_mut().request_poll();
+    let mut moved = thread;
+    let mut access = ThreadAccess::new(&mut moved);
+    assert_eq!(access.as_non_null(), original);
+    assert_eq!(access.identity(), original.as_ptr().addr());
+}
+
 #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 #[test]
 fn thread_access_invokes_with_the_explicit_function_object() -> Result<(), CodeError> {
@@ -13,7 +24,7 @@ fn thread_access_invokes_with_the_explicit_function_object() -> Result<(), CodeE
     publish_code(&mut code)?;
 
     let function_object = 0x1234_5678_9abc_def0_u64;
-    let mut thread = Thread::new();
+    let mut thread = crate::OwnedThread::new(Thread::new());
     let mut access = ThreadAccess::new(&mut thread);
     let (returned_function, _) =
         access.invoke_entry_with_function(&code, 0, function_object, 0, [0; 4], 0);
@@ -24,6 +35,6 @@ fn thread_access_invokes_with_the_explicit_function_object() -> Result<(), CodeE
 #[cfg(feature = "test-support")]
 #[test]
 fn disabling_the_conservative_scan_without_a_heap_does_nothing() {
-    let mut thread = Thread::new();
+    let mut thread = crate::OwnedThread::new(Thread::new());
     ThreadAccess::new(&mut thread).set_conservative_scan_for_test(false);
 }

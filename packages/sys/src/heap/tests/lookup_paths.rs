@@ -32,8 +32,8 @@ fn record_index(heap: &Heap, object: Word) -> usize {
 fn words_are_seen_and_stored_only_in_the_payload_of_a_header_object() -> Result<(), StorageCondition>
 {
     let heap = Heap::new(HeapConfig::default());
-    let mut thread = Thread::new();
-    let mut stranger = Thread::new();
+    let mut thread = crate::OwnedThread::new(Thread::new());
+    let mut stranger = crate::OwnedThread::new(Thread::new());
     heap.register_thread(&mut thread)?;
     let record = heap.alloc(&mut thread, RECORD, SLOTS)?;
     let cons = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
@@ -81,7 +81,7 @@ fn words_are_seen_and_stored_only_in_the_payload_of_a_header_object() -> Result<
 #[test]
 fn a_forwarding_chain_without_a_live_end_finds_nothing() -> Result<(), StorageCondition> {
     let heap = Heap::new(HeapConfig::default());
-    let mut thread = Thread::new();
+    let mut thread = crate::OwnedThread::new(Thread::new());
     heap.register_thread(&mut thread)?;
     let moved = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
     let copy = heap.alloc_cons(&mut thread, Word::NIL, Word::NIL)?;
@@ -110,8 +110,10 @@ fn a_forwarding_chain_without_a_live_end_finds_nothing() -> Result<(), StorageCo
 #[test]
 fn the_forwarded_object_count_is_that_of_the_registered_heap() -> Result<(), StorageCondition> {
     let heap = Heap::new(HeapConfig::default());
-    let mut thread = Thread::new();
-    let count = |thread: &mut Thread| ThreadAccess::new(thread).forwarded_object_count_for_test();
+    let mut thread = crate::OwnedThread::new(Thread::new());
+    let count = |thread: &mut crate::OwnedThread| {
+        ThreadAccess::new(thread).forwarded_object_count_for_test()
+    };
     assert_eq!(count(&mut thread), 0);
 
     heap.register_thread(&mut thread)?;

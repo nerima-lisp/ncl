@@ -123,6 +123,13 @@ fn type_specifier_consumers_preserve_stack_exhaustion() {
 }
 
 #[test]
+fn coerce_preserves_exhaustion_in_deftype_expansion() {
+    let form = "(progn (deftype deep () (labels ((f (n) (1+ (f n)))) (f 0))) \
+                (handler-case (coerce 1 'deep) (storage-condition () :caught)))";
+    assert_prints(form, ":CAUGHT");
+}
+
+#[test]
 fn walking_a_deep_value_signals_the_condition() {
     for body in [
         "(copy-tree x)",

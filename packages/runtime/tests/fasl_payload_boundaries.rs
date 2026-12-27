@@ -66,7 +66,7 @@ fn load_rejects_corrupt_runtime_payloads() -> Result<(), Box<dyn std::error::Err
         (
             "hash",
             {
-                let mut p = original.clone();
+                let mut p = original;
                 p[19] ^= 1;
                 p
             },

@@ -7,7 +7,6 @@ use ncl_object::{
     ThreadContext, Word, car, cdr, make_cons, make_string, put, slot_ref,
 };
 use ncl_packages::{PackageListOperations, PackageOperations};
-use std::ptr::NonNull;
 
 /// What the handler does with the condition.
 #[derive(Clone, Copy, Debug)]
@@ -23,12 +22,7 @@ enum Answer {
 }
 
 /// Act on the answer that the handler word encodes, then collect.
-fn respond(
-    _: NonNull<()>,
-    ctx: &mut ThreadContext,
-    handler: Word,
-    _: &[Word],
-) -> Result<Word, ObjectError> {
+fn respond(ctx: &mut ThreadContext, handler: Word, _: &[Word]) -> Result<Word, ObjectError> {
     if handler == Word::fixnum(1) {
         ctx.set_non_local_exit(true);
     } else if handler == Word::fixnum(2) {
@@ -53,7 +47,7 @@ fn start() -> Result<(Runtime, ThreadContext), ObjectError> {
     ctx.register(&runtime)?;
     ncl_conditions::register(&runtime, &mut ctx)?;
     ncl_lib_packages::register(&runtime, &mut ctx)?;
-    ctx.set_evaluator_runtime(NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     ctx.set_condition_handler_invoker(respond);
     Ok((runtime, ctx))
 }

@@ -50,7 +50,7 @@ fn start_with(port: CollectingPort) -> Result<(Runtime, ThreadContext), ObjectEr
     runtime.ensure_package(&mut ctx, "NCL-GRAY")?;
     runtime.ensure_package(&mut ctx, "GRAY-USER")?;
     runtime.set_load_port(Box::new(port));
-    ctx.set_evaluator_runtime(std::ptr::NonNull::<()>::dangling().as_ptr());
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     ctx.set_strict_forwarding(true);
     ctx.thread_access().set_conservative_scan_for_test(false);
     Ok((runtime, ctx))

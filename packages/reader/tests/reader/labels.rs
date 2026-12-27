@@ -34,8 +34,7 @@ fn read_eval_uses_the_evaluator_when_enabled() {
         .unwrap();
 
     // The reader checks for an active evaluator before calling the EVAL stub above.
-    let mut evaluator_sentinel = ();
-    ctx.set_evaluator_runtime(std::ptr::from_mut(&mut evaluator_sentinel));
+    let _ = ctx.replace_evaluator_access(Some(std::rc::Rc::new(())));
     let mut opts = standard(&runtime, &mut ctx);
     opts.set_read_evaluation(ncl_reader::ReadEvaluation::Enabled);
 

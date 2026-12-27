@@ -1,7 +1,6 @@
 //! Per-mutator thread registration and control state.
 
 mod evaluator_access;
-mod evaluator_runtime;
 mod standard_packages;
 use evaluator_access::EvaluatorAccessSlot;
 
@@ -90,7 +89,6 @@ pub struct ThreadContext {
     /// Active `catch`/`unwind-protect`/`progv` dynamic-extent frames,
     /// innermost last. See [`crate::nonlocal`].
     pub(crate) frames: Vec<crate::nonlocal::DynamicFrame>,
-    evaluator_runtime: Option<std::ptr::NonNull<()>>,
     evaluator_access: EvaluatorAccessSlot,
 }
 impl ThreadContext {
@@ -118,7 +116,6 @@ impl ThreadContext {
             condition_handler_invoker: None,
             gc_stress: false,
             frames: Vec::new(),
-            evaluator_runtime: None,
             evaluator_access: EvaluatorAccessSlot::default(),
         }
     }

@@ -72,13 +72,8 @@ fn quoted_read_reports_allocation_failure_after_read_eval() {
         let runtime = bounded_runtime();
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime).unwrap();
-        let mut evaluator_sentinel = ();
-        register_eval_stub(
-            &mut ctx,
-            &runtime,
-            &mut evaluator_sentinel,
-            exhaust_heap_and_return_form,
-        );
+
+        register_eval_stub(&mut ctx, &runtime, exhaust_heap_and_return_form);
         let opts = standard(&runtime, &mut ctx);
         if intern_quote {
             let package = runtime.find_package(&ctx, "COMMON-LISP").unwrap();
@@ -128,13 +123,8 @@ fn quoted_read_reports_allocation_failure_after_one_cons() {
     Package::from_word(package)
         .intern(&mut ctx, &runtime, "QUOTE")
         .unwrap();
-    let mut evaluator_sentinel = ();
-    register_eval_stub(
-        &mut ctx,
-        &runtime,
-        &mut evaluator_sentinel,
-        leave_one_allocation,
-    );
+
+    register_eval_stub(&mut ctx, &runtime, leave_one_allocation);
     let opts = standard(&runtime, &mut ctx);
     let error = read_from_string(&mut ctx, &runtime, "'#.41", &opts).unwrap_err();
     assert_eq!(format!("{error:?}"), "Object(Storage(CapacityExceeded))");
@@ -157,13 +147,8 @@ fn an_array_literal_reports_heap_exhaustion_after_its_contents_are_read() {
         let runtime = bounded_runtime();
         let mut ctx = ThreadContext::new();
         ctx.register(&runtime).unwrap();
-        let mut evaluator_sentinel = ();
-        register_eval_stub(
-            &mut ctx,
-            &runtime,
-            &mut evaluator_sentinel,
-            exhaust_heap_and_keep_contents,
-        );
+
+        register_eval_stub(&mut ctx, &runtime, exhaust_heap_and_keep_contents);
         let opts = standard(&runtime, &mut ctx);
         let error = read_from_string(&mut ctx, &runtime, text, &opts).unwrap_err();
         assert_eq!(
@@ -209,13 +194,8 @@ fn bounded_heap_failure_propagates_from_read_eval_symbol_lookup() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    let mut evaluator_sentinel = ();
-    register_eval_stub(
-        &mut ctx,
-        &runtime,
-        &mut evaluator_sentinel,
-        set_read_base_to_form,
-    );
+
+    register_eval_stub(&mut ctx, &runtime, set_read_base_to_form);
     let mut opts = standard(&runtime, &mut ctx);
     opts.set_read_evaluation(ncl_reader::ReadEvaluation::Enabled);
     let mut roots = vec![opts.readtable().object().as_word()];
@@ -336,13 +316,8 @@ fn bounded_heap_dynamic_read_suppression_refresh_succeeds_after_heap_exhaustion(
     let runtime = bounded_runtime();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    let mut evaluator_sentinel = ();
-    register_eval_stub(
-        &mut ctx,
-        &runtime,
-        &mut evaluator_sentinel,
-        exhaust_heap_and_return_form,
-    );
+
+    register_eval_stub(&mut ctx, &runtime, exhaust_heap_and_return_form);
     let mut opts = standard(&runtime, &mut ctx);
     opts.set_read_suppression(ncl_reader::ReadSuppression::Dynamic);
     opts.set_dynamic_read_suppression(false);
@@ -358,13 +333,8 @@ fn bounded_heap_failure_propagates_from_dynamic_read_base_refresh() {
     let runtime = bounded_runtime();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    let mut evaluator_sentinel = ();
-    register_eval_stub(
-        &mut ctx,
-        &runtime,
-        &mut evaluator_sentinel,
-        exhaust_heap_and_return_form,
-    );
+
+    register_eval_stub(&mut ctx, &runtime, exhaust_heap_and_return_form);
     let mut opts = standard(&runtime, &mut ctx);
     opts.set_read_base(ncl_reader::ReadBase::new(10).unwrap().dynamic());
 
@@ -381,13 +351,8 @@ fn dynamic_read_base_rejects_invalid_values_after_read_eval() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    let mut evaluator_sentinel = ();
-    register_eval_stub(
-        &mut ctx,
-        &runtime,
-        &mut evaluator_sentinel,
-        set_read_base_to_form,
-    );
+
+    register_eval_stub(&mut ctx, &runtime, set_read_base_to_form);
     let mut opts = standard(&runtime, &mut ctx);
     opts.set_read_base(ncl_reader::ReadBase::new(10).unwrap().dynamic());
 
@@ -405,13 +370,8 @@ fn dynamic_read_base_refreshes_after_read_eval() {
     let runtime = Runtime::new().unwrap();
     let mut ctx = ThreadContext::new();
     ctx.register(&runtime).unwrap();
-    let mut evaluator_sentinel = ();
-    register_eval_stub(
-        &mut ctx,
-        &runtime,
-        &mut evaluator_sentinel,
-        set_read_base_to_form,
-    );
+
+    register_eval_stub(&mut ctx, &runtime, set_read_base_to_form);
     let mut opts = standard(&runtime, &mut ctx);
     opts.set_read_base(ncl_reader::ReadBase::new(10).unwrap().dynamic());
 

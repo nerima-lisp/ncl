@@ -254,19 +254,11 @@ pub fn accepted_initialization_arguments<'ctx>(
         let name = scope.intern(runtime, COMMON_LISP, name)?;
         let registry = method_registry(scope, runtime, name)?;
         let entries = dispatch_list_to_handles(scope, registry)?;
-        for entry in
-            lib_dispatch_selection::applicable_entries(scope, runtime, name, arguments, &entries)?
-        {
-            let lambda_list = *entry.fields.as_slice().get(6).ok_or(ObjectError::Layout)?;
-            // The system supplied methods carry no lambda list.
-            if scope.get(lambda_list).as_word() == Word::TRUE {
-                continue;
-            }
-            let shape = lambda_shape(scope, runtime, lambda_list)?;
-            if shape.allow_other_keys {
+        let applicable = lib_dispatch_selection::applicable_entries(scope, runtime, name, arguments, &entries)?;
+        for entry in applicable {
+            if collect_initialization_keywords(scope, runtime, &entry.fields, &mut keywords)? {
                 return Ok(scope.root(Local::from_word(Word::TRUE)));
             }
-            keywords.extend(shape.keywords);
         }
     }
     let mut accepted = scope.root_many(&[]);
@@ -297,24 +289,8 @@ pub fn allocation_has_user_method<'ctx>(
     let function = symbol_function(scope.context(), scope.get(default).as_word())?;
     let function: Handle<'_, Word> = scope.root(Local::from_word(function));
     let class_word = scope.get(class).as_word();
-    let name_word = scope.get(name).as_word();
-    let first = cached_call(scope.context_mut(), name_word, &[class_word], None)?;
-    let cached = match first {
-        CacheLookup::Found(call) => Some(call),
-        CacheLookup::NeedsClasses(count) => {
-            let class_word = scope.get(class).as_word();
-            let arguments = root_words(scope, &[class_word]);
-            let classes = selector_classes(scope, runtime, &arguments, count)?;
-            let words = handle_words(scope, &arguments);
-            let classes = handle_words(scope, &classes);
-            let name_word = scope.get(name).as_word();
-            match cached_call(scope.context_mut(), name_word, &words, Some(&classes))? {
-                CacheLookup::Found(call) => Some(call),
-                CacheLookup::Missing | CacheLookup::NeedsClasses(_) => None,
-            }
-        }
-        CacheLookup::Missing => None,
-    };
+    let arguments = root_words(scope, &[class_word]);
+    let cached = cached_initialization_call(scope, runtime, name, &arguments)?;
     if let Some(call) = cached {
         return Ok(!matches!(call,
             SelectedCall::Method { function: selected, next: Word::NIL, builtin: true }
@@ -367,16 +343,29 @@ pub fn accepted_new_instance_arguments<'ctx>(
                 dispatch_future_instance_match(scope.context_mut(), runtime, specializers, class_word, trailing)?
             };
             if !applicable { continue; }
-            let lambda_list = *fields.as_slice().get(6).ok_or(ObjectError::Layout)?;
-            if scope.get(lambda_list).as_word() == Word::TRUE { continue; }
-            let shape = lambda_shape(scope, runtime, lambda_list)?;
-            if shape.allow_other_keys { return Ok(scope.root(Local::from_word(Word::TRUE))); }
-            keywords.extend(shape.keywords);
+            if collect_initialization_keywords(scope, runtime, &fields, &mut keywords)? {
+                return Ok(scope.root(Local::from_word(Word::TRUE)));
+            }
         }
     }
     let mut accepted = scope.root_many(&[]);
     for keyword in keywords { dispatch_push_handle(scope, &mut accepted, keyword); }
     scope.make_list(runtime, &accepted)
+}
+
+fn collect_initialization_keywords<'ctx>(
+    scope: &mut Scope<'ctx>,
+    runtime: &Runtime,
+    fields: &ncl_object::HandleVec<'ctx>,
+    keywords: &mut Vec<ncl_object::Handle<'ctx>>,
+) -> Result<bool, ObjectError> {
+    let lambda_list = *fields.as_slice().get(6).ok_or(ObjectError::Layout)?;
+    if scope.get(lambda_list).as_word() == Word::TRUE {
+        return Ok(false);
+    }
+    let shape = lambda_shape(scope, runtime, lambda_list)?;
+    keywords.extend(shape.keywords);
+    Ok(shape.allow_other_keys)
 }
 
 /// CLHS 7.1.2: signals PROGRAM-ERROR for an initialization argument that is not

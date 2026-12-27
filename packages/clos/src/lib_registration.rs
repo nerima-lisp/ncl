@@ -77,12 +77,7 @@ macro_rules! ordinary_generic_entry {
             args: &BuiltinArgs<'_>,
             values: &mut MultipleValues,
         ) -> Result<Word, ObjectError> {
-            if let Some(result) = dispatch_cached_initialization(ctx, runtime, $name, $default, args, values, DispatchCachePolicy::DirectDefault)? {
-                return Ok(result);
-            }
-            lib_method_combination_registration::dispatch_standard_generic_function(
-                ctx, runtime, $name, args, values,
-            )
+            dispatch_cached_initialization(ctx, runtime, $name, $default, args, values, DispatchCachePolicy::DirectDefault)
         }
     };
 }
@@ -95,27 +90,30 @@ macro_rules! standard_generic_entry {
             args: &BuiltinArgs<'_>,
             values: &mut MultipleValues,
         ) -> Result<Word, ObjectError> {
-            let generic = $generic;
-            let name = generic.name();
-            let leading = generic.leading();
-            if !args.as_slice().len().saturating_sub(leading).is_multiple_of(2) {
-                ctx.set_pending_lisp_error(ncl_object::LispError::ProgramError(ncl_object::ProgramError::OddKeywordArguments));
-                return Err(ObjectError::TypeError);
-            }
-            if let Some(result) = call_internal_initialization(ctx, runtime, name, args, values)? {
-                return Ok(result);
-            }
-            let default = generic.default();
-            if let Some(default) = default
-                && let Some(result) = dispatch_cached_initialization(ctx, runtime, name, default, args, values, DispatchCachePolicy::Cache)?
-            {
-                return Ok(result);
-            }
-            lib_method_combination_registration::dispatch_standard_generic_function(
-                ctx, runtime, name, args, values,
-            )
+            standard_generic_dispatch(ctx, runtime, args, values, $generic)
         }
     };
+}
+
+fn standard_generic_dispatch(
+    ctx: &mut ThreadContext,
+    runtime: &Runtime,
+    args: &BuiltinArgs<'_>,
+    values: &mut MultipleValues,
+    generic: StandardGeneric,
+) -> Result<Word, ObjectError> {
+    let name = generic.name();
+    if !args.as_slice().len().saturating_sub(generic.leading()).is_multiple_of(2) {
+        ctx.set_pending_lisp_error(ncl_object::LispError::ProgramError(ncl_object::ProgramError::OddKeywordArguments));
+        return Err(ObjectError::TypeError);
+    }
+    if let Some(result) = call_internal_initialization(ctx, runtime, name, args, values)? {
+        return Ok(result);
+    }
+    if let Some(default) = generic.default() {
+        return dispatch_cached_initialization(ctx, runtime, name, default, args, values, DispatchCachePolicy::Cache);
+    }
+    lib_method_combination_registration::dispatch_standard_generic_function(ctx, runtime, name, args, values)
 }
 
 fn call_internal_initialization(
@@ -253,9 +251,9 @@ fn initial_builtin_registrations() -> Vec<Registration> {
                 identifier: BuiltinIdentifier::new(descriptor.package, descriptor.name),
                 implementation: BuiltinImplementation::adapted(descriptor.builtin, callback, |args| Ok(args.as_slice().to_vec())),
             });
-            if descriptor.name.as_str() == "MAKE-INSTANCE" {
+            for package in descriptor.aliases {
                 registrations.push(Registration {
-                    identifier: BuiltinIdentifier::new(BuiltinPackage::NclMop, descriptor.name),
+                    identifier: BuiltinIdentifier::new(*package, descriptor.name),
                     implementation: BuiltinImplementation::adapted(descriptor.builtin, make_instance_alias, |args| Ok(args.as_slice().to_vec())),
                 });
             }
@@ -265,12 +263,6 @@ fn initial_builtin_registrations() -> Vec<Registration> {
             identifier: BuiltinIdentifier::new(descriptor.package, descriptor.name),
             implementation,
         });
-        for package in descriptor.aliases {
-            registrations.push(Registration {
-                identifier: BuiltinIdentifier::new(*package, descriptor.name),
-                implementation,
-            });
-        }
     }
     registrations
 }

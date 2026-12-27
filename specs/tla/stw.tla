@@ -3,8 +3,8 @@ EXTENDS Naturals, FiniteSets, TLC
 
 CONSTANTS Threads, MaxEpoch, NoThread, RootVersions, NoQuorum, LegacyRequest,
           LegacyNativeSnapshot, LegacyNativeFrame
-ASSUME /\ IsFiniteSet(Threads) /\ Cardinality(Threads) = 3
-       /\ MaxEpoch = 3 /\ NoThread \notin Threads
+ASSUME /\ IsFiniteSet(Threads) /\ Cardinality(Threads) >= 1
+       /\ MaxEpoch \in Nat \ {0} /\ NoThread \notin Threads
        /\ IsFiniteSet(RootVersions) /\ RootVersions # {}
        /\ NoQuorum \in BOOLEAN /\ LegacyRequest \in BOOLEAN
        /\ LegacyNativeSnapshot \in BOOLEAN

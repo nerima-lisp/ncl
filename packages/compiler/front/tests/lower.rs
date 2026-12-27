@@ -69,7 +69,7 @@ fn eval_lowering_publishes_single_value_defaults_in_nested_functions() {
     let expr = fx.expand(lambda).expect("expand lambda");
 
     let ordinary = lower_toplevel(&expr).expect("ordinary lower");
-    let eval = lower_toplevel_for_eval(&expr).expect("EVAL lower");
+    let eval = lower_toplevel_for_eval(&expr, 0).expect("EVAL lower");
 
     let is_value_default =
         |kind: &OpKind| matches!(kind, OpKind::SetMultipleValues { values } if values.len() == 1);
@@ -1317,7 +1317,7 @@ fn lowers_multiple_value_call_return_with_value_restoration() {
     let form = fx.list(&[multiple_value_call, list_designator, block_form]);
 
     let expr = fx.expand(form).expect("expand multiple-value-call return");
-    let lowered = lower_toplevel_for_eval(&expr).expect("lower multiple-value-call return");
+    let lowered = lower_toplevel_for_eval(&expr, 0).expect("lower multiple-value-call return");
     assert_verifies(&lowered.entry);
     for nested in &lowered.nested {
         assert_verifies(nested);
@@ -1394,7 +1394,7 @@ fn escaping_block_return_preserves_multiple_values_and_live_cells() {
     let expr = fx
         .expand(form)
         .expect("expand escaping block multiple values");
-    let lowered = lower_toplevel_for_eval(&expr).expect("lower escaping block multiple values");
+    let lowered = lower_toplevel_for_eval(&expr, 0).expect("lower escaping block multiple values");
     assert_verifies(&lowered.entry);
     for nested in &lowered.nested {
         assert_verifies(nested);
@@ -1512,7 +1512,7 @@ fn eval_lowering_resets_the_value_count_after_an_operand_call() {
 
     for form in [addition, assignment, tagbody, empty_let, load_time] {
         let expr = fx.expand(form).expect("expand");
-        let lowered = lower_toplevel_for_eval(&expr).expect("EVAL lower");
+        let lowered = lower_toplevel_for_eval(&expr, 0).expect("EVAL lower");
         assert_verifies(&lowered.entry);
         let operations = lowered
             .entry
@@ -1545,7 +1545,7 @@ fn a_block_without_an_exit_accepts_a_variable_moved_into_a_cell() {
     let form = fx.form("FLET", &[definitions, call]);
 
     let expr = fx.expand(form).expect("expand");
-    let lowered = lower_toplevel_for_eval(&expr).expect("EVAL lower");
+    let lowered = lower_toplevel_for_eval(&expr, 0).expect("EVAL lower");
     assert_verifies(&lowered.entry);
     for function in &lowered.nested {
         assert_verifies(function);
@@ -1569,7 +1569,7 @@ fn an_escaping_block_hands_its_handler_values_defined_outside_the_region() {
     let form = fx.form("LET", &[bindings, block, name]);
 
     let expr = fx.expand(form).expect("expand");
-    let function = lower_toplevel_for_eval(&expr).expect("EVAL lower").entry;
+    let function = lower_toplevel_for_eval(&expr, 0).expect("EVAL lower").entry;
     assert_verifies(&function);
     assert!(!function.handler_regions.is_empty());
     for region in &function.handler_regions {
@@ -1603,7 +1603,7 @@ fn a_catch_handler_restores_the_thrown_values() {
     let form = fx.form("CATCH", &[tag, throw]);
 
     let expr = fx.expand(form).expect("expand");
-    let function = lower_toplevel_for_eval(&expr).expect("EVAL lower").entry;
+    let function = lower_toplevel_for_eval(&expr, 0).expect("EVAL lower").entry;
     assert_verifies(&function);
     assert!(!function.handler_regions.is_empty());
     for region in &function.handler_regions {
@@ -1625,7 +1625,7 @@ fn a_global_function_reference_checks_for_an_empty_cell() {
     let form = fx.form("FUNCTION", &[name]);
 
     let expr = fx.expand(form).expect("expand");
-    let function = lower_toplevel_for_eval(&expr).expect("EVAL lower").entry;
+    let function = lower_toplevel_for_eval(&expr, 0).expect("EVAL lower").entry;
     assert_verifies(&function);
     assert!(any_op(&function, |op| matches!(
         op,
@@ -1694,7 +1694,7 @@ fn a_lowering_error_in_any_subform_is_reported() {
         let expr = fx.expand(form).expect("expand");
         assert!(
             matches!(
-                lower_toplevel_for_eval(&expr),
+                lower_toplevel_for_eval(&expr, 0),
                 Err(LowerError::EscapingControl { .. })
             ),
             "form {index} did not report its unresolved exit"
@@ -1711,7 +1711,7 @@ fn a_toplevel_throw_lowers_without_a_block_after_the_exit() {
     let form = fx.form("THROW", &[tag, Word::fixnum(1)]);
 
     let expr = fx.expand(form).expect("expand");
-    for lowered in [lower_toplevel(&expr), lower_toplevel_for_eval(&expr)] {
+    for lowered in [lower_toplevel(&expr), lower_toplevel_for_eval(&expr, 0)] {
         assert_verifies(&lowered.expect("lower").entry);
     }
 }
@@ -1748,7 +1748,7 @@ fn a_block_that_never_returns_can_be_an_operand() {
 
     for (index, form) in [caught, looped].into_iter().enumerate() {
         let expr = fx.expand(form).expect("expand");
-        let lowered = lower_toplevel_for_eval(&expr).expect("lower");
+        let lowered = lower_toplevel_for_eval(&expr, 0).expect("lower");
         if let Err(errors) = verify(&lowered.entry) {
             panic!(
                 "form {index} does not verify: {errors:?}\n{}",

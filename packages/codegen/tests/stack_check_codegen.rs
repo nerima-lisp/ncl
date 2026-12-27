@@ -9,7 +9,7 @@ use ncl_codegen::{
     AbiError, ContextField, RuntimeAbi, RuntimeFunction, StackCheck, X86_64Abi,
     compile_function_aarch64, compile_function_x86_64,
 };
-use ncl_ir::{FunctionBuilder, FunctionId, OpKind, Param, Terminator, Ty};
+use ncl_ir::{FunctionBuilder, OpKind, Param, Terminator, Ty};
 
 struct Checked;
 
@@ -33,7 +33,7 @@ impl RuntimeAbi for Checked {
 
 fn identity() -> ncl_ir::Function {
     let mut builder = FunctionBuilder::new(
-        FunctionId(0),
+        ncl_ir::FunctionId(1),
         "identity",
         vec![Param {
             name: "x".into(),

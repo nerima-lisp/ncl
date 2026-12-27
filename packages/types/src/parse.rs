@@ -89,6 +89,7 @@ fn to_type_form_with_runtime(
     runtime: &Runtime,
     word: Word,
 ) -> Result<TypeForm, TypeError> {
+    ctx.check_control_stack()?;
     let mut scope = Scope::new(ctx);
     let word: Handle<'_, Word> = scope.root(Local::from_word(word));
     let word_value = scope.get(word).as_word();

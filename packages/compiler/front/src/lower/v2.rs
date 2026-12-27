@@ -60,6 +60,7 @@ pub(super) struct Context<'a> {
     blocks: Vec<BlockId>,
     targets: Vec<NonLocalTarget>,
     preserve_multiple_values: bool,
+    pub(super) stack_limit: usize,
     next_region: u32,
     pub(super) lexical_facts: Vec<LexicalFacts>,
 }
@@ -74,14 +75,19 @@ pub(super) struct LexicalFacts {
 }
 
 impl<'a> Context<'a> {
-    pub(super) fn new(module: &'a mut Lowerer, preserve_multiple_values: bool) -> Self {
-        Self::with_targets(module, Vec::new(), preserve_multiple_values)
+    pub(super) fn new(
+        module: &'a mut Lowerer,
+        preserve_multiple_values: bool,
+        stack_limit: usize,
+    ) -> Self {
+        Self::with_targets(module, Vec::new(), preserve_multiple_values, stack_limit)
     }
 
     fn with_targets(
         module: &'a mut Lowerer,
         targets: Vec<NonLocalTarget>,
         preserve_multiple_values: bool,
+        stack_limit: usize,
     ) -> Self {
         Self {
             module,
@@ -90,6 +96,7 @@ impl<'a> Context<'a> {
             blocks: vec![BlockId(0)],
             targets,
             preserve_multiple_values,
+            stack_limit,
             next_region: 0,
             lexical_facts: vec![LexicalFacts::default()],
         }

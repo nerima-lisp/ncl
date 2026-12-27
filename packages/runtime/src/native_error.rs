@@ -65,11 +65,14 @@ pub fn signal_pending_native_error(
 ) -> Result<(), ObjectError> {
     match native_condition(error) {
         NativeCondition::Lisp(error) => crate::signal::signal_lisp_error(ctx, object, error),
-        NativeCondition::Object(ObjectError::Storage(StorageCondition::CapacityExceeded)) => {
-            crate::signal::reserved_storage_condition(ctx)
-                .ok_or(ObjectError::Storage(StorageCondition::CapacityExceeded))
-                .and_then(|condition| crate::signal::signal_rooted_condition(ctx, condition))
+        NativeCondition::Object(ObjectError::Storage(StorageCondition::ControlStackExhausted)) => {
+            crate::signal::signal_stack_exhausted(ctx)
         }
+        NativeCondition::Object(ObjectError::Storage(
+            exhausted @ StorageCondition::CapacityExceeded,
+        )) => crate::signal::reserved_storage_condition(ctx)
+            .ok_or(ObjectError::Storage(exhausted))
+            .and_then(|condition| crate::signal::signal_rooted_condition(ctx, condition)),
         NativeCondition::Object(error) => {
             crate::signal::signal_lisp_error(ctx, object, LispError::Object(error))
         }

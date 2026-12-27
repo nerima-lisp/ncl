@@ -134,6 +134,9 @@ pub fn signal(ctx: &mut ThreadContext, condition: Word) -> Result<(), ConditionE
 /// Returns an object-layer error when the condition or a record is
 /// malformed, or the failure of an invoked handler.
 pub fn signal_matched(ctx: &mut ThreadContext, condition: Word) -> Result<bool, ConditionError> {
+    if ctx.handlers_are_spent() {
+        return Ok(false);
+    }
     let class = condition_class_of(ctx, condition)?.as_word();
     let class = HeapRootedWord::new(ctx, class)?;
     let condition = HeapRootedWord::new(ctx, condition)?;

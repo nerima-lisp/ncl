@@ -221,6 +221,7 @@ fn read_step(
     c: char,
 ) -> Result<Option<Datum>, ReadError> {
     let _depth = ReadDepth::enter(&READ_DEPTH, MAX_READ_DEPTH)?;
+    ctx.check_control_stack()?;
     let kind = syntax_kind(ctx, readtable_from_word(rt.get())?, c)?;
     match kind {
         SyntaxKind::Constituent | SyntaxKind::SingleEscape | SyntaxKind::MultipleEscape => {

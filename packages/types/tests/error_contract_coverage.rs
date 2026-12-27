@@ -331,9 +331,14 @@ fn expansion_preserves_order_and_the_unchanged_improper_suffix() {
         Word::fixnum(101)
     );
     assert_eq!(ncl_object::cdr(&ctx, second_result).unwrap(), suffix.get());
-    assert_eq!(caller.calls.len(), 2);
-    assert_eq!(caller.calls[0].0, Word::fixnum(41));
-    assert_eq!(caller.calls[1].0, Word::fixnum(42));
+    assert_eq!(
+        caller
+            .calls
+            .iter()
+            .map(|(function, _)| *function)
+            .collect::<Vec<_>>(),
+        vec![Word::fixnum(41), Word::fixnum(42)]
+    );
 }
 
 #[test]

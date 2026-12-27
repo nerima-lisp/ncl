@@ -130,6 +130,23 @@ fn coerce_preserves_exhaustion_in_deftype_expansion() {
 }
 
 #[test]
+fn long_flat_type_specifiers_do_not_exhaust_the_stack() {
+    assert_prints(
+        "(typep 1 (cons 'or (make-list 200000 :initial-element 'integer)))",
+        "T",
+    );
+    assert_prints(
+        "(typep 1 (cons 'member (make-list 200000 :initial-element 2)))",
+        "NIL",
+    );
+    assert_prints(
+        "(let ((tail (list 'integer))) (setf (cdr tail) tail) \
+                   (handler-case (typep 1 (cons 'or tail)) (type-error () :caught)))",
+        ":CAUGHT",
+    );
+}
+
+#[test]
 fn walking_a_deep_value_signals_the_condition() {
     for body in [
         "(copy-tree x)",

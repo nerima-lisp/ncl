@@ -214,3 +214,5 @@ jobs:
         run: cargo miri setup
       - name: Run pure native word validation tests under Miri
         run: cargo miri test --locked -p ncl-sys --lib native_word_tests -- --nocapture
+      - name: Run evaluator re-entry tests under Miri
+        run: cargo miri test --locked -p ncl-object --test miri_reentry -- --nocapture

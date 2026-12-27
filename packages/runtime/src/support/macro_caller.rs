@@ -165,7 +165,7 @@ impl MacroCaller for RuntimeMacroCaller {
         name: &SymbolRef,
         expander: &Expr,
     ) -> Result<Word, FrontError> {
-        crate::local_macro::compile(ctx.evaluator_runtime(), name, expander)
+        crate::local_macro::compile(ctx, name, expander)
     }
 
     fn call_local_macro(

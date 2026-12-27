@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, HashMap};
 use ncl_object::{HeapRootedWord, Word};
 
 use super::NativeCompilation;
-use crate::{PublishedFunction, Runtime, RuntimeError};
+use crate::{Evaluation, PublishedFunction, RuntimeError};
 
-impl Runtime {
+impl Evaluation<'_> {
     pub(crate) fn make_function_object(
         &mut self,
         function: &ncl_ir::Function,
@@ -24,7 +24,7 @@ impl Runtime {
         )?;
         let code_object = ncl_object::make_code_object(
             &mut self.context,
-            &self.object,
+            &self.access.object,
             entry,
             compiled.size,
             constants,
@@ -33,7 +33,7 @@ impl Runtime {
         )?;
         let function_object = ncl_object::make_simple_fun(
             &mut self.context,
-            &self.object,
+            &self.access.object,
             entry,
             Word::NIL,
             Word::NIL,
@@ -80,7 +80,7 @@ impl Runtime {
                 .map(Cell::get)
                 .chain([Word::NIL])
                 .collect::<Vec<_>>();
-            ncl_object::make_simple_vector(&mut self.context, &self.object, &values)
+            ncl_object::make_simple_vector(&mut self.context, &self.access.object, &values)
                 .map_err(Into::into)
         });
         for token in roots.into_iter().rev() {
@@ -100,7 +100,7 @@ impl Runtime {
         let ncl_ir::Constant::FunctionEntry(id) = constant else {
             return crate::constants::resolve_constant(
                 &mut self.context,
-                &self.object,
+                &self.access.object,
                 constant,
                 values,
                 uninterned_symbols,

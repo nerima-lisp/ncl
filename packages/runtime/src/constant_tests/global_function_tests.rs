@@ -22,6 +22,7 @@ fn function_constant_survives_collection_inside_list() -> Result<(), String> {
         },
     ];
     let table = runtime
+        .evaluation()
         .make_constants(
             &function,
             &BTreeMap::new(),
@@ -76,7 +77,7 @@ fn function_constant_rejects_bad_arity_and_unbound_cells() -> Result<(), String>
     ] {
         let mut function = constant_alias_function();
         function.constants = constants;
-        let result = runtime.make_constants(
+        let result = runtime.evaluation().make_constants(
             &function,
             &BTreeMap::new(),
             &mut HashMap::new(),

@@ -13,6 +13,7 @@ mod direct;
 mod direct_tests;
 mod error;
 mod eval_builtins;
+mod evaluation;
 mod evaluator;
 mod evalwhen;
 mod file_environment;
@@ -27,6 +28,7 @@ mod native_error;
 mod nonlocal;
 mod object_fast;
 mod optimization;
+mod runtime_api;
 pub(crate) mod signal;
 mod support;
 #[cfg(test)]
@@ -38,26 +40,20 @@ mod tests_function_call_drain;
 mod time;
 mod uninterned_symbols;
 pub use error::RuntimeError;
-use evaluator::EvaluatorService;
+use evaluation::{CompilationState, Evaluation};
+use evaluator::{EvaluatorAccess, EvaluatorService};
 pub use function_call::RuntimeFunctionCaller;
 pub use native_error::NativeCondition;
 use ncl_compiler_front::{FormExpander, MacroRegistry, lower_toplevel_for_eval};
 use ncl_object::{ObjectError, Runtime as ObjectRuntime, ThreadContext, Word};
-use ncl_printer::{PrintOptions, StringSink, write};
 pub use optimization::{OptimizationMode, RuntimeOptions};
 use support::RuntimeMacroCaller;
 /// A running NCL instance and its published native code.
 #[derive(Debug)]
 pub struct Runtime {
-    options: RuntimeOptions,
-    pub(crate) pass_runner: Option<optimization::StoredPassRunner>,
-    /// Calls made without compiling, so tests can tell which path ran.
-    #[cfg(test)]
-    direct_calls: usize,
     context: ThreadContext,
-    evaluator: EvaluatorService,
+    access: Rc<EvaluatorAccess>,
     object: Rc<ObjectRuntime>,
-    deferred_error: bool,
 }
 #[derive(Debug)]
 pub(crate) struct PublishedFunction {
@@ -117,18 +113,19 @@ impl Runtime {
             &context,
             storage_condition,
         )?);
-        let runtime = Self {
-            options: RuntimeOptions {
-                opt_diagnostics: false,
-                ..options
-            },
-            pass_runner: None,
-            #[cfg(test)]
-            direct_calls: 0,
-            context,
+        let compilation = CompilationState::new(RuntimeOptions {
+            opt_diagnostics: false,
+            ..options
+        });
+        let access = Rc::new(EvaluatorAccess::new(
             evaluator,
+            Rc::clone(&object),
+            compilation,
+        ));
+        let runtime = Self {
+            context,
+            access,
             object,
-            deferred_error: false,
         };
         runtime.install_standard_functions(options)
     }
@@ -146,7 +143,7 @@ impl Runtime {
         ncl_object::intern_standard_common_lisp_symbols(&mut self.context, &self.object)?;
         self.context.set_values(&[]);
         let _ = self.context.set_multiple_value_area(&[]);
-        self.options = options;
+        self.access.compilation.set_options(options);
         Ok(self)
     }
     /// Enables or disables collection before each allocation.
@@ -213,6 +210,9 @@ impl Runtime {
     pub fn load_file(&mut self, path: impl AsRef<std::path::Path>) -> Result<Word, RuntimeError> {
         self.with_evaluator_access(|runtime| load::file(runtime, path.as_ref()))
     }
+}
+
+impl Evaluation<'_> {
     pub(crate) fn eval_form(&mut self, form: Word) -> Result<Word, RuntimeError> {
         self.eval_form_with_values(form).map(|(value, _)| value)
     }
@@ -223,10 +223,12 @@ impl Runtime {
         self.compile_form_with_values(form)
     }
     pub(crate) fn pending_undefined_function_condition(&self) -> Option<Word> {
-        self.evaluator.pending_undefined_function_condition()
+        self.access.evaluator.pending_undefined_function_condition()
     }
     fn clear_pending_undefined_function_condition(&self) {
-        self.evaluator.clear_pending_undefined_function_condition();
+        self.access
+            .evaluator
+            .clear_pending_undefined_function_condition();
     }
     /// Expand `form`, returning the live objects its literals refer to.
     fn expand_form(
@@ -242,7 +244,7 @@ impl Runtime {
     ) -> Result<(ncl_compiler_front::ast::Expr, direct::SharedLiterals), RuntimeError> {
         let registry = MacroRegistry::new();
         let mut caller = RuntimeMacroCaller;
-        let mut expander = FormExpander::new(&mut self.context, &self.object, &registry);
+        let mut expander = FormExpander::new(&mut self.context, &self.access.object, &registry);
         expander.set_caller(&mut caller);
         expander.hold_constants();
         if compiling {
@@ -257,7 +259,7 @@ impl Runtime {
         });
         let diagnostics = expander.take_deferred_macro_errors();
         if !diagnostics.is_empty() {
-            self.deferred_error = true;
+            self.access.compilation.record_deferred_error();
         }
         for diagnostic in diagnostics {
             eprintln!("error: {diagnostic}");
@@ -266,10 +268,13 @@ impl Runtime {
     }
 
     fn track_deferred_errors<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (T, bool) {
-        let outer = std::mem::replace(&mut self.deferred_error, false);
+        let compilation = &self.access.compilation;
+        let outer = compilation.replace_deferred_error(false);
         let result = f(self);
-        let deferred = std::mem::replace(&mut self.deferred_error, outer);
-        self.deferred_error |= deferred;
+        let deferred = compilation.replace_deferred_error(outer);
+        if deferred {
+            compilation.record_deferred_error();
+        }
         (result, deferred)
     }
     /// Replace the top-level form in `form` while it is a macro call, with the
@@ -283,7 +288,7 @@ impl Runtime {
     ) -> Result<(), RuntimeError> {
         let registry = MacroRegistry::new();
         let mut caller = RuntimeMacroCaller;
-        let mut expander = FormExpander::new(&mut self.context, &self.object, &registry);
+        let mut expander = FormExpander::new(&mut self.context, &self.access.object, &registry);
         expander.set_caller(&mut caller);
         let outcome = enclosing
             .iter()
@@ -296,7 +301,7 @@ impl Runtime {
     }
     fn expansion_error(&mut self, error: ncl_compiler_front::FrontError) -> RuntimeError {
         if matches!(error, ncl_compiler_front::FrontError::MacroExpansion { .. }) {
-            let mut pending = self.evaluator.pending_undefined_function_condition_mut();
+            let mut pending = None;
             if let Ok(error @ RuntimeError::PendingCondition { .. }) =
                 native_error::pending_object_error(
                     &mut self.context,
@@ -304,6 +309,11 @@ impl Runtime {
                     &mut pending,
                 )
             {
+                if let Some(condition) = pending {
+                    self.access
+                        .evaluator
+                        .set_pending_undefined_function_condition(condition);
+                }
                 return error;
             }
         }
@@ -348,13 +358,7 @@ impl Runtime {
                 .chain(lowered.nested)
                 .collect(),
         };
-        let options = self.options;
-        let mut default_runner = optimization::default_pass_runner(options);
-        let pass_runner: &mut optimization::PassRunner = match self.pass_runner.as_mut() {
-            Some(runner) => runner.0.as_mut(),
-            None => &mut default_runner,
-        };
-        optimization::verify_and_optimize(&mut module, options, pass_runner)?;
+        self.access.compilation.optimize(&mut module)?;
         let constant_indices = evaluator::prepare_type_error_constants(&mut module);
         let (entry, nested_functions) = module.functions.split_first().ok_or_else(|| {
             RuntimeError::Native("optimization removed entry function".to_owned())
@@ -431,7 +435,8 @@ impl Runtime {
             return Ok(());
         }
         let codes: Vec<Word> = nested.iter().map(|(_, code)| code.get()).collect();
-        let siblings = ncl_object::make_simple_vector(&mut self.context, &self.object, &codes)?;
+        let siblings =
+            ncl_object::make_simple_vector(&mut self.context, &self.access.object, &codes)?;
         // Nothing below allocates or polls, so the vector needs no root.
         for code in nested.iter().map(|(_, code)| code).chain([entry_code]) {
             let constants = ncl_object::code_constants(
@@ -443,28 +448,8 @@ impl Runtime {
         }
         Ok(())
     }
-    /// Format a result for the command-line frontend.
-    pub fn format_result(&mut self, value: Word) -> String {
-        if value == Word::TRUE {
-            return "T".to_owned();
-        }
-        if let Some(number) = value.as_fixnum() {
-            return number.to_string();
-        }
-        let mut sink = StringSink::new();
-        let options = PrintOptions::new().with_readably(true);
-        if write(&mut self.context, &self.object, value, &mut sink, &options).is_ok() {
-            sink.into_string()
-        } else {
-            format!("0x{:x}", value.bits())
-        }
-    }
-    /// Create a function caller that can invoke this runtime's published code.
-    #[must_use]
-    pub const fn function_caller(&self) -> RuntimeFunctionCaller {
-        RuntimeFunctionCaller
-    }
 }
+
 #[cfg(test)]
 #[path = "tests/clos_direct_exhaustion.rs"]
 mod clos_direct_exhaustion_tests;

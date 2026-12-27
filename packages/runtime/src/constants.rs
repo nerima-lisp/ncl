@@ -389,6 +389,7 @@ mod tests {
             debug: Vec::new(),
         };
         let table = runtime
+            .evaluation()
             .make_constants(
                 &function,
                 &BTreeMap::new(),

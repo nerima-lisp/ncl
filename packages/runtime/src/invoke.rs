@@ -6,7 +6,7 @@ use ncl_sys::invoke_entry_with_function_address;
 
 use crate::native_error::{self, native_failure};
 use crate::support::NativeInvocation;
-use crate::{Runtime, RuntimeError};
+use crate::{Evaluation, RuntimeError};
 
 /// A form that has been compiled and published but has not run.
 pub struct CompiledForm {
@@ -14,7 +14,7 @@ pub struct CompiledForm {
     pub function: HeapRootedWord,
 }
 
-impl Runtime {
+impl Evaluation<'_> {
     /// Run the entry of a compiled form.
     pub(crate) fn run_compiled(
         &mut self,
@@ -51,7 +51,7 @@ impl Runtime {
         let depth = context.dynamic_frame_depth();
         let thread = context.thread_access().as_non_null();
         let mut native_context = NativeInvocation {
-            object: &self.object,
+            object: &self.access.object,
             context,
         };
         let previous = ncl_sys::replace_native_context(
@@ -83,18 +83,20 @@ impl Runtime {
             && pending_errors.native.is_some()
             && let Some(error) = context.take_pending()
         {
-            let mut pending = self.evaluator.pending_undefined_function_condition_mut();
+            let mut pending = None;
             context.finish_non_local_exit(depth);
-            return Err(native_error::pending_object_error(
-                context,
-                error,
-                &mut pending,
-            )?);
+            let mapped = native_error::pending_object_error(context, error, &mut pending)?;
+            if let Some(condition) = pending {
+                self.access
+                    .evaluator
+                    .set_pending_undefined_function_condition(condition);
+            }
+            return Err(mapped);
         }
         if let Some(error) = pending_errors.lisp
-            && let Some(converter) = self.object.lisp_error_converter()
+            && let Some(converter) = self.access.object.lisp_error_converter()
         {
-            let converted = converter(context, &self.object, error);
+            let converted = converter(context, &self.access.object, error);
             let converted_errors = context.take_pending_runtime_errors();
             let condition = converted?;
             context.set_pending_condition(condition);
@@ -106,10 +108,13 @@ impl Runtime {
             }
         }
         if let Some(error) = pending_errors.object {
-            let mapped_error = {
-                let mut pending = self.evaluator.pending_undefined_function_condition_mut();
-                native_error::pending_object_error(context, error, &mut pending)?
-            };
+            let mut pending = None;
+            let mapped_error = native_error::pending_object_error(context, error, &mut pending)?;
+            if let Some(condition) = pending {
+                self.access
+                    .evaluator
+                    .set_pending_undefined_function_condition(condition);
+            }
             if previous.is_none() {
                 context.finish_non_local_exit(depth);
             }

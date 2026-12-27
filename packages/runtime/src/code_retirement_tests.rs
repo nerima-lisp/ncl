@@ -138,7 +138,7 @@ fn two_threads_compile_and_call_while_others_collect() -> Result<(), String> {
 fn link_single(runtime: &mut Runtime, code: Word) -> Result<(), RuntimeError> {
     let code = HeapRootedWord::new(&runtime.context, code)?;
     let nested = [(0, code)];
-    runtime.link_nested_code(&nested, &nested[0].1)
+    runtime.evaluation().link_nested_code(&nested, &nested[0].1)
 }
 
 #[test]

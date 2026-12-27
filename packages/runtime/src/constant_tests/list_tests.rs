@@ -16,6 +16,7 @@ fn a_list_constant_keeps_its_elements_and_last_cdr_across_collections() -> Resul
         },
     ];
     let table = runtime
+        .evaluation()
         .make_constants(
             &function,
             &BTreeMap::new(),

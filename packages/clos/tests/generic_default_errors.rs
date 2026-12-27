@@ -1,4 +1,4 @@
-use ncl_object::{BuiltinArgs, FunctionObject, LispError, MultipleValues, ObjectError, ProgramError, Runtime, ThreadContext, Word};
+use ncl_object::{BuiltinArgs, FunctionObject, LispError, Local, MultipleValues, ObjectError, ProgramError, Runtime, Scope, ThreadContext, Word};
 
 fn call(runtime: &Runtime, ctx: &mut ThreadContext, name: &str, args: &[Word]) -> Result<Word, ObjectError> {
     let function = runtime.function(ctx, "NCL-MOP", name).ok_or(ObjectError::Layout)?;
@@ -46,5 +46,18 @@ fn default_methods_reject_an_invalid_instance_or_generic() -> Result<(), ObjectE
         assert_eq!(call(&runtime, &mut ctx, name, &arguments), Err(ObjectError::TypeError), "{name}");
         assert!(matches!(ctx.take_pending_lisp_error(), Some(LispError::TypeError { datum, .. }) if datum == bad), "{name}");
     }
+    Ok(())
+}
+
+#[test]
+fn initialization_argument_check_rejects_a_non_list_of_accepted_keywords() -> Result<(), ObjectError> {
+    let runtime = Runtime::new()?;
+    let mut ctx = ThreadContext::new();
+    ctx.register(&runtime)?;
+    ncl_clos::register(&runtime, &mut ctx)?;
+    let mut scope = Scope::new(&mut ctx);
+    let arguments = scope.root_many(&[Local::from_word(Word::fixnum(7)), Local::from_word(Word::NIL)]);
+    let accepted = scope.root(Local::from_word(Word::fixnum(9)));
+    assert_eq!(ncl_clos::check_initialization_arguments(&mut scope, &runtime, &arguments, accepted), Err(ObjectError::TypeError));
     Ok(())
 }

@@ -166,6 +166,25 @@ fn mop_make_instance_uses_the_current_standard_generic_function() {
 }
 
 #[test]
+fn change_class_preserves_shared_slots_and_calls_the_update_method() {
+    check(
+        &[
+            "(defclass ncl-change-old () ((shared :initarg :shared)))",
+            "(defclass ncl-change-new () ((shared :initarg :shared) (added :initarg :added)))",
+            "(defparameter *ncl-change-previous* nil)",
+            "(defmethod update-instance-for-different-class :after \
+                ((previous ncl-change-old) (current ncl-change-new) &rest args) \
+               (setq *ncl-change-previous* (slot-value previous 'shared)))",
+        ],
+        "(let* ((object (make-instance 'ncl-change-old :shared 17)) \
+                 (result (change-class object 'ncl-change-new :added 29))) \
+           (list (eq result object) (slot-value object 'shared) \
+                 (slot-value object 'added) *ncl-change-previous*))",
+        "(T 17 29 17)",
+    );
+}
+
+#[test]
 fn find_method_default_distinguishes_omitted_errorp_from_nil() {
     check(
         &[],

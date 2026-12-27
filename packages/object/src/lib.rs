@@ -42,6 +42,7 @@ mod runtime;
 pub mod scope;
 mod simple_vector;
 mod size_limit;
+mod stack_reserve;
 mod string;
 mod structure;
 mod structure_registry;

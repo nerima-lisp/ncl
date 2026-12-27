@@ -19,6 +19,8 @@ mod frame;
 use frame::outgoing_words;
 #[path = "target_x86_64_safepoint.rs"]
 mod safepoint;
+#[path = "target_x86_64_stack.rs"]
+mod stack;
 use safepoint::add_map;
 
 /// Offset of the frame header's function-object word from the frame pointer.
@@ -220,6 +222,7 @@ fn compile_function_x86_64_with_multiple_values(
         Inst::MovMR(Mem::base(FRAME_POINTER, HEADER_FLAGS_OFFSET), ENTRY),
     )?;
     let body_bytes = frame.size_bytes().saturating_sub(INHERITED_HEADER_BYTES);
+    let exhausted = stack::check(&mut assembler, abi, body_bytes)?;
     if body_bytes > 0 {
         emit(
             &mut assembler,
@@ -460,6 +463,7 @@ fn compile_function_x86_64_with_multiple_values(
         }
         position = position.saturating_add(1);
     }
+    stack::signal(&mut assembler, exhausted, &mut maps, &mut safepoint_sites)?;
     let blob = assembler
         .finish()
         .map_err(|error| CodegenError::Encode(error.to_string()))?;

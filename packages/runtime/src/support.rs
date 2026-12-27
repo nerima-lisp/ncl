@@ -102,6 +102,16 @@ impl RuntimeAbi for NativeAbi<'_> {
         i32::try_from(offset).map_err(|_| AbiError::UnsupportedContextField(field))
     }
 
+    fn stack_check(&self) -> Result<Option<ncl_codegen::StackCheck>, AbiError> {
+        let limit_offset = i32::try_from(ncl_sys::thread_layout().stack_limit)
+            .map_err(|_| AbiError::UnsupportedStackCheck)?;
+        let signal_address = ncl_sys::function_address!(crate::signal::ncl_signal_stack_exhausted)
+            .map_err(|_| AbiError::UnsupportedStackCheck)?;
+        Ok(Some(ncl_codegen::StackCheck {
+            limit_offset,
+            signal_address,
+        }))
+    }
     fn runtime_address(&self, function: RuntimeFunction) -> Result<u64, AbiError> {
         match function {
             RuntimeFunction::SafepointSlow => ncl_sys::function_address!(ncl_sys::native_safepoint)

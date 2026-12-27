@@ -28,7 +28,7 @@ pub(super) fn write_standard_output(
     text: &str,
 ) -> Result<(), RuntimeError> {
     let object = &runtime.access.object;
-    let context = &mut runtime.context;
+    let context = &mut *runtime.context;
     let mut text = make_string(context, object, &text.chars().collect::<Vec<_>>())?;
     with_root(context, &mut text, |context, text| {
         call_output_builtin(context, object, "WRITE-STRING", &[*text]).map(|_| ())

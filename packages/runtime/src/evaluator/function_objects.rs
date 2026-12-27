@@ -23,7 +23,7 @@ impl Evaluation<'_> {
             literal_objects,
         )?;
         let code_object = ncl_object::make_code_object(
-            &mut self.context,
+            self.context,
             &self.access.object,
             entry,
             compiled.size,
@@ -32,7 +32,7 @@ impl Evaluation<'_> {
             Word::NIL,
         )?;
         let function_object = ncl_object::make_simple_fun(
-            &mut self.context,
+            self.context,
             &self.access.object,
             entry,
             Word::NIL,
@@ -40,8 +40,8 @@ impl Evaluation<'_> {
             code_object,
         )?;
         Ok((
-            HeapRootedWord::new(&self.context, function_object.as_word())?,
-            HeapRootedWord::new(&self.context, code_object.as_word())?,
+            HeapRootedWord::new(self.context, function_object.as_word())?,
+            HeapRootedWord::new(self.context, code_object.as_word())?,
         ))
     }
 
@@ -71,7 +71,7 @@ impl Evaluation<'_> {
                 }
             }
             if let Some(value) = values.last_mut() {
-                roots.push(ncl_object::push_root(&mut self.context, value.get_mut()));
+                roots.push(ncl_object::push_root(self.context, value.get_mut()));
             }
         }
         let result = failure.and_then(|()| {
@@ -80,11 +80,11 @@ impl Evaluation<'_> {
                 .map(Cell::get)
                 .chain([Word::NIL])
                 .collect::<Vec<_>>();
-            ncl_object::make_simple_vector(&mut self.context, &self.access.object, &values)
+            ncl_object::make_simple_vector(self.context, &self.access.object, &values)
                 .map_err(Into::into)
         });
         for token in roots.into_iter().rev() {
-            let _ = ncl_object::pop_root(&mut self.context, token);
+            let _ = ncl_object::pop_root(self.context, token);
         }
         result
     }
@@ -99,7 +99,7 @@ impl Evaluation<'_> {
     ) -> Result<Word, RuntimeError> {
         let ncl_ir::Constant::FunctionEntry(id) = constant else {
             return crate::constants::resolve_constant(
-                &mut self.context,
+                self.context,
                 &self.access.object,
                 constant,
                 values,

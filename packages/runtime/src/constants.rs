@@ -426,6 +426,13 @@ mod tests {
                 vec![1]
             );
         }
+        assert_empty_array_constants(&runtime, &table)
+    }
+
+    fn assert_empty_array_constants(
+        runtime: &Runtime,
+        table: &HeapRootedWord,
+    ) -> Result<(), String> {
         for (index, expected) in [ArrayElementType::T, ArrayElementType::Fixnum]
             .into_iter()
             .enumerate()

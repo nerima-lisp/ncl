@@ -54,7 +54,7 @@ pub(super) fn eval_top_level(
     form: Word,
     mode: TopLevelMode,
 ) -> Result<Word, RuntimeError> {
-    let form = HeapRootedWord::new(&runtime.context, form)?;
+    let form = HeapRootedWord::new(runtime.context, form)?;
     process(runtime, options, &form, &mut Vec::new(), mode)
 }
 
@@ -83,16 +83,16 @@ fn process(
         })
     })?;
     if !matches!(
-        classify_object(&runtime.context, form.get()),
+        classify_object(runtime.context, form.get()),
         ObjectRef::Cons(_)
     ) {
         return process_ordinary(runtime, options, form, enclosing, ordinary);
     }
-    let elements = ncl_compiler_front::form::list(&mut runtime.context, form.get())?;
+    let elements = ncl_compiler_front::form::list(runtime.context, form.get())?;
     let Some((head, arguments)) = elements.split_first() else {
         return process_ordinary(runtime, options, form, enclosing, ordinary);
     };
-    let Some(name) = top_level_name(&runtime.context, &runtime.access.object, *head)? else {
+    let Some(name) = top_level_name(runtime.context, &runtime.access.object, *head)? else {
         return process_ordinary(runtime, options, form, enclosing, ordinary);
     };
     let (body_start, body_mode, encloses) = if name == "PROGN" {
@@ -103,16 +103,12 @@ fn process(
         };
         (1, body_mode, false)
     } else if name == "LOCALLY" {
-        let declarations =
-            leading_declarations(&mut runtime.context, &runtime.access.object, arguments);
+        let declarations = leading_declarations(runtime.context, &runtime.access.object, arguments);
         (declarations, mode, true)
     } else if name == "MACROLET" || name == "SYMBOL-MACROLET" {
         let after_definitions = arguments.get(1..).unwrap_or_default();
-        let declarations = leading_declarations(
-            &mut runtime.context,
-            &runtime.access.object,
-            after_definitions,
-        );
+        let declarations =
+            leading_declarations(runtime.context, &runtime.access.object, after_definitions);
         (1 + declarations, mode, true)
     } else {
         let treatment = if evaluates_definition(mode, &name) {
@@ -129,12 +125,12 @@ fn process(
     if body.is_empty() {
         return process_ordinary(runtime, options, form, enclosing, body_mode.ordinary_form());
     }
-    let body = HeapRootedWords::new(&runtime.context, body)?;
+    let body = HeapRootedWords::new(runtime.context, body)?;
     let outer = enclosing.len();
     if encloses {
-        enclosing.push(HeapRootedWords::new(&runtime.context, start)?);
+        enclosing.push(HeapRootedWords::new(runtime.context, start)?);
     }
-    let result = HeapRootedWord::new(&runtime.context, Word::NIL)?;
+    let result = HeapRootedWord::new(runtime.context, Word::NIL)?;
     let processed: Result<(), RuntimeError> = body.iter().try_for_each(|form| {
         result.set(process(runtime, options, form, enclosing, body_mode)?);
         Ok(())
@@ -155,17 +151,17 @@ fn process_ordinary(
     enclosing: &[HeapRootedWords],
     treatment: OrdinaryForm,
 ) -> Result<Word, RuntimeError> {
-    let whole = HeapRootedWord::new(&runtime.context, form.get())?;
+    let whole = HeapRootedWord::new(runtime.context, form.get())?;
     for start in enclosing.iter().rev() {
         whole.set(make_cons(
-            &mut runtime.context,
+            runtime.context,
             &runtime.access.object,
             whole.get(),
             Word::NIL,
         )?);
         for word in start.as_slice().iter().rev() {
             whole.set(make_cons(
-                &mut runtime.context,
+                runtime.context,
                 &runtime.access.object,
                 word.get(),
                 whole.get(),
@@ -224,7 +220,7 @@ fn keeping_readtable<T>(
     evaluate: impl FnOnce(&mut Evaluation<'_>) -> Result<T, RuntimeError>,
 ) -> Result<T, RuntimeError> {
     let readtable_root =
-        HeapRootedWord::new(&runtime.context, options.readtable().object().as_word())?;
+        HeapRootedWord::new(runtime.context, options.readtable().object().as_word())?;
     let evaluated = evaluate(runtime);
     let readtable = readtable_root.get();
     readtable_root

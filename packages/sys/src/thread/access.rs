@@ -126,7 +126,7 @@ impl<'a> ThreadAccess<'a> {
 
     /// Return the thread's address for synchronous native entry calls.
     #[must_use]
-    pub fn as_non_null(&mut self) -> NonNull<Thread> {
+    pub const fn as_non_null(&mut self) -> NonNull<Thread> {
         self.thread.pointer()
     }
 

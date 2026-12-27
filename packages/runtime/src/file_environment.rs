@@ -104,7 +104,7 @@ fn enter(
     value_bindings: &[&str],
 ) -> Result<(), RuntimeError> {
     let object = &runtime.access.object;
-    let context = &mut runtime.context;
+    let context = &mut *runtime.context;
     let binding_count = path_bindings.len() + value_bindings.len();
     let root_count = binding_count * 2;
     let slots = vec![Word::NIL; root_count];

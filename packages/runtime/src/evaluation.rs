@@ -6,13 +6,13 @@ use crate::evaluator::EvaluatorAccess;
 use crate::optimization::{self, StoredPassRunner};
 use crate::{RuntimeError, RuntimeOptions};
 
-pub(crate) struct Evaluation<'a> {
+pub struct Evaluation<'a> {
     pub(crate) context: &'a mut ThreadContext,
     pub(crate) access: &'a EvaluatorAccess,
 }
 
 #[derive(Debug)]
-pub(crate) struct CompilationState {
+pub struct CompilationState {
     options: Cell<RuntimeOptions>,
     pass_runner: RefCell<Option<StoredPassRunner>>,
     deferred_error: Cell<bool>,
@@ -21,7 +21,7 @@ pub(crate) struct CompilationState {
 }
 
 impl CompilationState {
-    pub(crate) fn new(options: RuntimeOptions) -> Self {
+    pub(crate) const fn new(options: RuntimeOptions) -> Self {
         Self {
             options: Cell::new(options),
             pass_runner: RefCell::new(None),
@@ -36,7 +36,7 @@ impl CompilationState {
     }
 
     #[cfg(test)]
-    pub(crate) fn options(&self) -> RuntimeOptions {
+    pub(crate) const fn options(&self) -> RuntimeOptions {
         self.options.get()
     }
 
@@ -48,7 +48,7 @@ impl CompilationState {
         self.pass_runner.borrow().is_some()
     }
 
-    pub(crate) fn replace_deferred_error(&self, value: bool) -> bool {
+    pub(crate) const fn replace_deferred_error(&self, value: bool) -> bool {
         self.deferred_error.replace(value)
     }
 
@@ -62,7 +62,7 @@ impl CompilationState {
     }
 
     #[cfg(test)]
-    pub(crate) fn direct_calls(&self) -> usize {
+    pub(crate) const fn direct_calls(&self) -> usize {
         self.direct_calls.get()
     }
 
@@ -91,7 +91,7 @@ impl CompilationState {
     }
 }
 
-pub(crate) struct BuiltInPasses<'a> {
+pub struct BuiltInPasses<'a> {
     state: &'a CompilationState,
     options: RuntimeOptions,
     pass_runner: Option<StoredPassRunner>,

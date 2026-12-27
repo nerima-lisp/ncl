@@ -158,7 +158,7 @@ fn apropos(
 ) -> Result<Word, ObjectError> {
     if !ctx.evaluator_is_active() {
         return Err(ObjectError::Layout);
-    };
+    }
     let list = matching_symbols(ctx, object, args)?;
     let cursor = HeapRootedWord::new(ctx, list)?;
     while cursor.get() != Word::NIL {

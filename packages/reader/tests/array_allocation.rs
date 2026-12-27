@@ -4,7 +4,8 @@ use ncl_arrays::{ArrayOptions, make_array};
 use ncl_object::{
     ArrayElementType, Builtin, BuiltinArgs, BuiltinConvention, BuiltinIdentifier,
     BuiltinImplementation, BuiltinName, BuiltinPackage, HeapRootedWord, LambdaList, MultipleValues,
-    ObjectError, Package, Parameter, ParameterType, Runtime, ThreadContext, Word, array_offset,
+    ObjectError, Package, Parameter, ParameterType, Runtime, StorageCondition, ThreadContext, Word,
+    array_offset,
 };
 use ncl_reader::{
     CustomMacroKind, ReadError, ReadOptions, Readtable, StringSource, read, set_macro_character,
@@ -32,12 +33,24 @@ fn read_failing_at(text: &str, count: usize) -> Result<bool, ReadError> {
 #[test]
 fn array_syntax_reports_each_failed_allocation() {
     for text in ["#(1 2)", "#*101", "#2a((1 2))"] {
-        let failures =
-            (0..ALLOCATION_LIMIT).position(|count| read_failing_at(text, count) == Ok(true));
+        let failures: Vec<_> = (0..ALLOCATION_LIMIT)
+            .map(|count| read_failing_at(text, count))
+            .take_while(|result| *result != Ok(true))
+            .collect();
         assert!(
-            failures.is_some_and(|count| count > 0),
-            "{text}: {failures:?}"
+            (1..ALLOCATION_LIMIT).contains(&failures.len()),
+            "{text}: {} failures",
+            failures.len()
         );
+        for (count, result) in failures.iter().enumerate() {
+            assert_eq!(
+                *result,
+                Err(ReadError::Object(ObjectError::Storage(
+                    StorageCondition::CapacityExceeded
+                ))),
+                "{text} failing at {count}"
+            );
+        }
     }
 }
 

@@ -193,7 +193,7 @@ pub fn delete_file_builtin(
 ///
 /// # Errors
 ///
-/// Returns a file error when deletion fails.
+/// Returns a file error when deletion fails, unless a missing path is ignored.
 pub fn delete_directory_tree_builtin(
     ctx: &mut ThreadContext,
     runtime: &Runtime,
@@ -202,8 +202,21 @@ pub fn delete_directory_tree_builtin(
 ) -> Result<Word, ObjectError> {
     let path = resolve_file(ctx, runtime, args)?;
     let path: PathBuf = path.components().collect();
-    match std::fs::remove_dir_all(path) {
+    let policy = args.required(1)?;
+    if policy != Word::NIL && policy != Word::TRUE {
+        return Err(ObjectError::TypeError);
+    }
+    let ignore_missing = policy == Word::TRUE;
+    match std::fs::remove_dir_all(&path) {
         Ok(()) => Ok(Word::TRUE),
+        Err(error)
+            if ignore_missing
+                && error.kind() == std::io::ErrorKind::NotFound
+                && matches!(std::fs::symlink_metadata(&path), Err(ref metadata_error)
+                    if metadata_error.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            Ok(Word::NIL)
+        }
         Err(error) => Err(io_error(ctx, &error, args.required(0)?)),
     }
 }

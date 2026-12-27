@@ -250,11 +250,15 @@ fn call_delete_tree(
     runtime: &Runtime,
     ctx: &mut ThreadContext,
     path: &Path,
+    ignore_missing: bool,
 ) -> Result<Word, ncl_object::ObjectError> {
     let mut scope = Scope::new(ctx);
     let pathname = crate::pathname::pathname_from_path(scope.context_mut(), runtime, path)?;
     let pathname = scope.root::<Word>(Local::from_word(pathname));
-    let args = [scope.get(pathname).as_word()];
+    let args = [
+        scope.get(pathname).as_word(),
+        if ignore_missing { Word::TRUE } else { Word::NIL },
+    ];
     delete_directory_tree_builtin(
         scope.context_mut(),
         runtime,
@@ -290,7 +294,7 @@ fn delete_tree_preserves_symlink_targets_and_reports_errors() -> Result<(), std:
     std::os::unix::fs::symlink(&outside.0, tree.join("child-link"))?;
     let (runtime, mut ctx) = runtime_and_context();
     assert_eq!(
-        call_delete_tree(&runtime, &mut ctx, &tree),
+        call_delete_tree(&runtime, &mut ctx, &tree, false),
         Ok(Word::TRUE)
     );
     assert!(!parent.join("tree").exists());
@@ -301,7 +305,7 @@ fn delete_tree_preserves_symlink_targets_and_reports_errors() -> Result<(), std:
         std::os::unix::fs::symlink(&outside.0, &link)?;
         let path = if slash { link.join("") } else { link.clone() };
         assert_eq!(
-            call_delete_tree(&runtime, &mut ctx, &path),
+            call_delete_tree(&runtime, &mut ctx, &path, false),
             Ok(Word::TRUE)
         );
         assert!(std::fs::symlink_metadata(&link).is_err());
@@ -311,10 +315,55 @@ fn delete_tree_preserves_symlink_targets_and_reports_errors() -> Result<(), std:
     let file = root.0.join("file");
     std::fs::write(&file, "file")?;
     for path in [file.clone(), root.0.join("missing")] {
-        let result = call_delete_tree(&runtime, &mut ctx, &path);
+        let result = call_delete_tree(&runtime, &mut ctx, &path, false);
         assert_file_error(&mut ctx, result);
         assert_eq!(std::fs::read_to_string(&keep)?, "keep");
     }
+    assert_eq!(
+        call_delete_tree(&runtime, &mut ctx, &root.0.join("missing"), true),
+        Ok(Word::NIL)
+    );
+    let result = call_delete_tree(&runtime, &mut ctx, &file, true);
+    assert_file_error(&mut ctx, result);
+    let broken = root.0.join("broken");
+    std::os::unix::fs::symlink(root.0.join("missing-target"), &broken)?;
+    assert_eq!(
+        call_delete_tree(&runtime, &mut ctx, &broken, true),
+        Ok(Word::TRUE)
+    );
+    assert!(std::fs::symlink_metadata(&broken).is_err());
+    assert_eq!(std::fs::read_to_string(&keep)?, "keep");
     assert_eq!(std::fs::read_to_string(file)?, "file");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn delete_tree_does_not_ignore_permission_errors() -> Result<(), std::io::Error> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = TestDirectory::new()?;
+    let locked = root.0.join("locked");
+    std::fs::create_dir(&locked)?;
+    let broken = locked.join("broken");
+    let probe = locked.join("probe");
+    std::os::unix::fs::symlink(root.0.join("missing"), &broken)?;
+    std::os::unix::fs::symlink(root.0.join("missing"), &probe)?;
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555))?;
+    let denied = match std::fs::remove_file(&probe) {
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => true,
+        Ok(()) => false,
+        Err(error) => {
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))?;
+            return Err(error);
+        }
+    };
+    let (runtime, mut ctx) = runtime_and_context();
+    let result = denied.then(|| call_delete_tree(&runtime, &mut ctx, &broken, true));
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))?;
+    if let Some(result) = result {
+        assert_file_error(&mut ctx, result);
+        assert!(std::fs::symlink_metadata(&broken)?.file_type().is_symlink());
+    }
     Ok(())
 }

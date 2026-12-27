@@ -64,7 +64,7 @@ const EXTENSION_BUILTINS: [(BuiltinPackage, &str, u8, ncl_object::RustBuiltin); 
     (
         BuiltinPackage::NclExt,
         "DELETE-DIRECTORY-TREE",
-        1,
+        2,
         delete_directory_tree_builtin,
     ),
 ];

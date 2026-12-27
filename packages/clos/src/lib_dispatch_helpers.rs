@@ -14,11 +14,13 @@ enum MethodCombination {
 }
 
 fn register_dispatch_symbols(ctx: &mut ThreadContext, runtime: &Runtime) -> Result<(), ObjectError> {
+    const INTERNAL_KEYS: [&str; 2] = [METHOD_COMBINATION_FUNCTION_KEY_NAME, SHORT_METHOD_COMBINATION_KEY_NAME];
+    const COMBINATION_KEYWORDS: [&str; 4] = ["AROUND", "BEFORE", "AFTER", "MOST-SPECIFIC-LAST"];
     let mut scope = Scope::new(ctx);
-    for name in [METHOD_COMBINATION_FUNCTION_KEY_NAME, SHORT_METHOD_COMBINATION_KEY_NAME] {
+    for name in INTERNAL_KEYS {
         scope.intern(runtime, "NCL", name)?;
     }
-    for name in ["AROUND", "BEFORE", "AFTER", "MOST-SPECIFIC-LAST"] {
+    for name in COMBINATION_KEYWORDS {
         scope.intern(runtime, "KEYWORD", name)?;
     }
     Ok(())
